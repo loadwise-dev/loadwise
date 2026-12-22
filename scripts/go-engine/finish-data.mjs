@@ -1,6 +1,7 @@
 // Writes engine/internal/finish/data/finish-data.json, the static tables the Go finisher embeds: fix examples and the
-// rule registry's derived properties. The tables come from the built CLI (`dist/lib`), so they never drift from the
-// JavaScript they replace; each section lives in scripts/go-engine/finish-data/<name>.mjs.
+// rule registry's derived properties. The tables come from the built CLI (`dist/lib`), so they never drift from it;
+// each section lives in scripts/go-engine/finish-data/<name>.mjs. Tables with no TypeScript source are data, edited by
+// hand in scripts/go-engine/finish-data/fixed-tables.json.
 //
 //   node scripts/go-engine/finish-data.mjs [--dist <dir>] [--check]
 //

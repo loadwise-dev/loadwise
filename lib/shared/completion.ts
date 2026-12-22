@@ -29,7 +29,7 @@ const usageByCommand = new Map([
   ['rel contracts', contractsUsage],
   ['rel migrations', migrationsUsage],
   ['sec dockerfile', specializedUsage('dockerfile')],
-  // `baseline` has no help text of its own here; asking for it would only load the Node check to print nothing.
+  // `baseline` has no help text of its own here.
   ['baseline', ''],
 ]);
 const subcommandParents = new Set(['perf', 'rel', 'maint', 'sec', 'agent', 'editor']);
@@ -40,21 +40,21 @@ const directoryOperand = /(?:^|\s)\[directory\]/;
 
 // The entry points bin/loadwise.ts routes these commands to. `check`, `lsp` and `completion` print text this module
 // already has.
-async function runCommand(args: readonly string[], checkUsage: string): Promise<number> {
+async function runCommand(args: readonly string[]): Promise<number> {
   const [command, ...rest] = args;
   if (command === 'explain') return (await import('./explain.js')).runExplain(rest);
   if (command === 'report-fp') return (await import('./report-fp.js')).runReportFp(rest);
   if (command === 'editor') return (await import('../editor/setup.js')).runEditor(rest);
   if (command === 'agent') return (await import('./agent/agent-init.js')).runAgentCommand(rest);
-  return (await import('./cli-dispatch.js')).dispatch(args, checkUsage);
+  return (await import('./cli-dispatch.js')).dispatch(args);
 }
 
-async function readHelp(command: readonly string[], checkUsage: string): Promise<string> {
+async function readHelp(command: readonly string[]): Promise<string> {
   if (command[0] === 'lsp') return 'Usage: loadwise lsp [--stdio]';
   // These usage modules are cheap to import and already provide the CLI text.
   const known = usageByCommand.get(command.join(' '));
   if (known !== undefined) return known;
-  return captureCommandOutput(() => runCommand([...command, '--help'], checkUsage));
+  return captureCommandOutput(() => runCommand([...command, '--help']));
 }
 
 function optionLines(help: string, command: string) {
@@ -137,13 +137,13 @@ async function runCompletion(
     check,
   };
   for (const command of commands.filter((name) => name !== 'check')) {
-    const help = command === 'completion' ? usage : await readHelp([command], checkUsage);
+    const help = command === 'completion' ? usage : await readHelp([command]);
     const subcommands = discoverSubcommands(command, help);
     const scope = scopeFromHelp(command, help, subcommands);
     scopes[command] = command === 'fix' ? { ...scope, operands: 'directory' } : scope;
     for (const child of subcommands) {
       const fullName = `${command} ${child}`;
-      const childHelp = await readHelp([command, child], checkUsage);
+      const childHelp = await readHelp([command, child]);
       if (childHelp) scopes[fullName] = scopeFromHelp(fullName, childHelp);
     }
   }

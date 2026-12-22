@@ -222,17 +222,15 @@ test('check --online keeps the performance result when OSV fails', async (contex
 
 const binDirectory = path.dirname(cli);
 const helper = path.resolve(import.meta.dirname, '../../lib/security/deps/report-helper.js');
-const unbuiltEngine = !goCheck(['check'], {}, binDirectory, process.cwd()) && 'no Go engine binary';
 
-// The CLI would hide a check the engine hands back to Node, so the engine is run directly.
 for (const { name, remoteFailure, typed, code } of [
   { name: 'beside its source scan', remoteFailure: false, typed: true, code: 1 },
   { name: 'without a source configuration', remoteFailure: false, typed: false, code: 1 },
   { name: 'when the database cannot answer', remoteFailure: true, typed: true, code: 2 },
 ]) {
-  test(`the Go engine answers check --online ${name}`, { skip: unbuiltEngine }, async (context) => {
+  test(`the Go engine answers check --online ${name}`, async (context) => {
     const { root, env } = await project(context, { remoteFailure, typed });
-    const environment: NodeJS.ProcessEnv = { ...env, LOADWISE_ENGINE: 'go' };
+    const environment: NodeJS.ProcessEnv = { ...env };
     const started = goCheck(['check', '--online', '--only', 'perf,sec', '--json'], environment, binDirectory, root);
     assert.ok(started);
     // The launcher passes its own Node options on; those of this test process hold paths relative to the checkout.

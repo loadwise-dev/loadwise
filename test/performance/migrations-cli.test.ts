@@ -8,8 +8,7 @@ import type { TestContext } from 'node:test';
 import type { Finding } from '../../lib/shared/types.js';
 import { localStatements } from '../../lib/performance/sql/local-statements.js';
 
-const CLI = path.join(import.meta.dirname, '..', '..', 'lib', 'performance', 'migrations', 'cli.js');
-const RUNNER = `import(require('node:url').pathToFileURL(${JSON.stringify(CLI)}).href).then((m) => m.run(process.argv.slice(1))).then((code) => { process.exitCode = code; });`;
+const CLI = path.join(import.meta.dirname, '..', '..', 'bin', 'loadwise.js');
 // A database URL that cannot resolve: the checks must succeed without ever using it.
 const SENTINEL_DATABASE_URL = 'postgres://sentinel:sentinel@sentinel.invalid:1/never';
 const OLD_MIGRATION = 'prisma/migrations/20240101_init/migration.sql';
@@ -34,7 +33,7 @@ function write(root: string, name: string, text: string) {
 // Asynchronous so the independent subtests below can run their CLI processes side by side.
 function migrations(cwd: string, ...args: string[]) {
   return new Promise<{ code: number; stdout: string; stderr: string }>((resolve, reject) => {
-    const child = spawn(process.execPath, ['-e', RUNNER, '--', ...args], {
+    const child = spawn(process.execPath, [CLI, 'rel', 'migrations', ...args], {
       cwd,
       env: { ...process.env, DATABASE_URL: SENTINEL_DATABASE_URL },
       timeout: migrationCliTimeoutMs,

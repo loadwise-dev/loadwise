@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { pillars } from '../reporting/pillars.js';
-import { runChecker } from '../reporting/run-checker.js';
+import { spawnChecker } from '../reporting/spawn-checker.js';
 import { reportNames } from '../reporting/checker-names.js';
 import { verification } from '../reporting/confidence.js';
 import { decisionCriteria } from '../reporting/triage-criteria.js';
@@ -374,7 +374,7 @@ async function runAgentTriage(args: string[]): Promise<number> {
   const includeReviewFirst = values['include-review-first'] === true;
   const checkers = selectedCheckers(values.only);
   const directory = positionals[0] ?? '.';
-  const scan = await runChecker(
+  const scan = await spawnChecker(
     ['check', '--json', '--include-contextual', '--only', checkers.join(','), ...scopeArguments(values), directory],
     process.cwd(),
   );

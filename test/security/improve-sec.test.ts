@@ -2,10 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findVulnerabilities } from '../../lib/security/deps/osv.js';
 import { asResponse } from '../types/osv-fake.js';
-import { withContext, sinkArgument, lintBothWays, stubs } from './helpers.js';
-import type { SourceFile } from 'typescript';
 import type { TestContext } from 'node:test';
-import type { SecurityRuleContext } from '../../lib/shared/types.js';
 import type { OsvBatchQuery } from '../types/osv-fake.js';
 import { tempDirectory } from '../shared/temp-project.js';
 
@@ -81,65 +78,4 @@ test('an OSV batch that never stops paging fails instead of looping', async (con
     /kept paging/,
   );
   assert.equal(batches, 100);
-});
-
-function tracedInRoute(body: string, files: Record<string, string> = stubs.express) {
-  const source = [
-    "import express from 'express';",
-    'declare function sink(value: unknown): void;',
-    'const app = express();',
-    `app.get('/items', async (req, res) => { ${body} });`,
-  ].join('\n');
-  return withContext(source, files, (context: SecurityRuleContext, sourceFile: SourceFile) =>
-    context.taint.trace(sinkArgument(sourceFile), 'sql'),
-  );
-}
-
-test('taint passes through Promise.resolve, await and a then callback, with and without types', () => {
-  for (const files of [stubs.express, {}]) {
-    assert.equal(
-      tracedInRoute('const q = await Promise.resolve(req.query.q); sink("x" + q);', files)?.label,
-      'req.query.q',
-    );
-    assert.equal(
-      tracedInRoute('Promise.resolve(req.query.q).then((v) => sink("x" + v));', files)?.label,
-      'req.query.q',
-    );
-    assert.equal(tracedInRoute('sink(`${String(req.query.q).trim().toLowerCase()}`);', files)?.label, 'req.query.q');
-  }
-});
-
-test('a numeric conversion inside the promise or the callback still clears taint', () => {
-  assert.equal(tracedInRoute('sink(await Promise.resolve(Number(req.query.q)));'), undefined);
-  assert.equal(tracedInRoute('Promise.resolve(req.query.q).then((v) => sink(parseInt(v, 10)));'), undefined);
-  assert.equal(tracedInRoute('fetch("https://example.com").then((v) => sink(v));'), undefined);
-});
-
-function pathTraversals(body: string) {
-  const source = [
-    "import express from 'express';",
-    "import path from 'path';",
-    "import { readFile } from 'fs/promises';",
-    'const app = express();',
-    `app.get('/files/:name', async (req, res) => { ${body} });`,
-  ].join('\n');
-  return lintBothWays(source, stubs.express).typed.filter(({ ruleId }) => ruleId === 'path-traversal');
-}
-
-test('a containment check against the literal root with a trailing separator quiets path-traversal', () => {
-  const guarded = (root: string, prefix: string) =>
-    `const full = path.resolve(${root}, req.params.name); if (!full.startsWith(${prefix})) throw new Error('outside'); await readFile(full);`;
-  assert.equal(pathTraversals(guarded("'/srv'", "'/srv/'")).length, 0);
-  assert.equal(pathTraversals(guarded("'/srv/'", "'/srv/'")).length, 0);
-  assert.equal(pathTraversals(guarded("'C:\\srv'", "'C:\\srv\\'")).length, 0);
-});
-
-test('a literal prefix without a separator or for another root is still path-traversal', () => {
-  const guarded = (root: string, prefix: string) =>
-    `const full = path.resolve(${root}, req.params.name); if (!full.startsWith(${prefix})) throw new Error('outside'); await readFile(full);`;
-  assert.equal(pathTraversals(guarded("'/srv'", "'/srv'")).length, 1);
-  assert.equal(pathTraversals(guarded("'/srv'", "'/sr/'")).length, 1);
-  assert.equal(pathTraversals(guarded("'/srv'", "'/'")).length, 1);
-  assert.equal(pathTraversals(guarded("'/'", "'/'")).length, 1);
-  assert.equal(pathTraversals(guarded("'/srv'", "'/srv/other/'")).length, 1);
 });

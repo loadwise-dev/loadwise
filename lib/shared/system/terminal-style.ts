@@ -30,13 +30,6 @@ function supportsColor(stream: { isTTY?: boolean } = process.stdout): boolean {
   return Boolean(stream.isTTY);
 }
 
-/** Formats a checker section header (`== Performance ==` in plain text, bold cyan rule in TTY). */
-function styleSectionHeader(title: string, enabled = supportsColor()): string {
-  if (!enabled) return `== ${title} ==`;
-  const bar = '━'.repeat(Math.max(4, 52 - title.length));
-  return `${ansi.boldCyan}━━ ${title} ${ansi.dimCyan}${bar}${ansi.reset}`;
-}
-
 function styleSeverity(severity: string): string {
   if (severity === 'critical') return `${ansi.boldRed}critical${ansi.reset}`;
   if (severity === 'high') return `${ansi.red}${ansi.bold}high${ansi.reset}`;
@@ -117,13 +110,4 @@ function stylePatchLine(line: string, enabled = supportsColor()): string {
   return color + line + ansi.reset;
 }
 
-/** Applies TTY color to a multi-line already-sanitized text block, preserving trailing newline. */
-function styleTerminalText(text: string, enabled = supportsColor()): string {
-  if (!enabled || !text) return text;
-  const endsWithNewline = text.endsWith('\n');
-  const lines = (endsWithNewline ? text.slice(0, -1) : text).split('\n');
-  const styled = lines.map((line) => styleTerminalLine(line, true)).join('\n');
-  return endsWithNewline ? styled + '\n' : styled;
-}
-
-export { stylePatchLine, styleSectionHeader, styleTerminalLine, styleTerminalText };
+export { stylePatchLine, styleTerminalLine };

@@ -26,11 +26,11 @@ test('a created file updates the finished workspace probe and a deleted one walk
   const session = createScanSession({
     root,
     name: 'probe fixture',
-    defaultCli: path.join(cliDirectory, 'scanner.cjs'),
+    defaultCli: '',
     settings: () => ({
       enabled: true,
       project: '',
-      cli: '',
+      cli: path.join(cliDirectory, 'scanner.cjs'),
       severity: 'default',
       codeLens: true,
       useProjectCheckers: false,

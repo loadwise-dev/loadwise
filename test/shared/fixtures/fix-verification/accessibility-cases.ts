@@ -1,5 +1,5 @@
 // One minimal sample per accessibility fix builder.
-import type { FixVerificationCase } from '../../../types/fix-verification.js';
+import type { FixVerificationCase } from '../../fix-verification-cases.js';
 
 const buttonInForm = [
   'export function SaveForm() {',

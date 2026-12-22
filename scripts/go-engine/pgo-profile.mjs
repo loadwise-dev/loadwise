@@ -120,7 +120,6 @@ function scanEnvironment(binary, profiles) {
   for (const key of Object.keys(env)) if (/^LOADWISE_ENGINE/i.test(key) || key === 'GOMAXPROCS') delete env[key];
   return {
     ...env,
-    LOADWISE_ENGINE: 'go',
     LOADWISE_ENGINE_BINARY: binary,
     LOADWISE_NO_CACHE: '1',
     // One `scan` process per request: a `serve` engine still open when the CLI exits is killed before its profile is

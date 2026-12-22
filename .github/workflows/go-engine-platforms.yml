@@ -1,0 +1,64 @@
+name: go-engine-platforms
+
+# Runs the Go tests on macOS and Windows; go-engine.yml runs them on Linux. A weekly run catches changes of the runner
+# images.
+on:
+  pull_request:
+    paths:
+      - 'engine/**'
+      - '.github/workflows/go-engine-platforms.yml'
+  schedule:
+    - cron: '41 2 * * 0'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: go-engine-platforms-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GO_VERSION: '1.27.5'
+  GOTOOLCHAIN: local
+
+jobs:
+  test:
+    name: go test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: |
+            engine/go.sum
+            engine/typescript-go.pin.json
+            engine/patches/**
+            engine/_tsgo-additions/**
+      - name: Prepare the pinned PostgreSQL parser and compiler
+        run: |
+          npm ci --omit=dev --omit=optional --ignore-scripts
+          node --input-type=module -e "import { embedLibpgQuery } from './scripts/go-engine/common.mjs'; embedLibpgQuery()"
+          node scripts/go-engine/pin.mjs
+      - name: go test
+        working-directory: engine
+        env:
+          GOFLAGS: -mod=readonly
+        run: |
+          go vet ./...
+          go test -vet=off -ldflags=-w ./...

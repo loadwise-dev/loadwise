@@ -1,17 +1,15 @@
 // The scan `loadwise fix` takes its findings and edits from. The Go engine answers it as `check --runs`: each
 // checker's JSON report, as the checker children of `loadwise check` print them, and what the folder's layout says
-// about fixing it (engine/internal/checkrun/runs.go). With LOADWISE_ENGINE=js, or for a check the engine hands over,
-// the Node CLI runs the checkers itself.
+// about fixing it (engine/internal/checkrun/runs.go).
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { parseCheckArgs } from '../check-args.js';
-import { scanForFixesWithNode } from '../js-engine-fallback.js';
-import { packageRoot } from '../package-root.js';
 import { hasRequiredFindingFields } from '../reporting/scan-response.js';
 import { pillarOfRule } from '../rule-registry.js';
+import { engineStartFailure, killedMessage, type GoCheck } from '../../../bin/go-check.js';
 import { childEnvironment } from '../system/child-environment.js';
+import { engineCommand } from '../system/go-binary.js';
 import { withLauncherRequest } from '../system/launcher-request.js';
-import { engineBinary, goEngineSelected } from '../system/go-binary.js';
 import { isRecord } from '../system/is-record.js';
 import { relativePosix } from '../system/posix-path.js';
 import { realTarget } from '../system/real-target.js';
@@ -37,8 +35,6 @@ interface EngineRuns {
   facts: { projectConfig: string; uncheckedWorkspaces: string[]; skippedSources: boolean; readOnlyProjects: boolean };
 }
 
-// The engine's exit code for a check the Node CLI must run instead (bin/go-check.ts).
-const handedOverCode = 3;
 const completedCodes = [0, 1];
 const inferredProjectFixGuidance =
   'To apply fixes, select an individual project or declare its workspace in the root manifest.';
@@ -70,33 +66,36 @@ function rulesCheckOptions(options: CheckOptions, ruleIds: ReadonlySet<string>):
 
 type EngineOutput = { code: number; stdout: string; stderr: string };
 
+/** Runs the engine with `args` and keeps what it prints. */
 function startEngine(args: readonly string[], variables: NodeJS.ProcessEnv = {}): Promise<EngineOutput> {
   // `checker` is the engine's own word, not one of the command line a crash report names.
   const argv = args[0] === 'checker' ? args.slice(1) : args;
-  return withLauncherRequest(argv, variables, (env) => captureEngine(args, env));
+  const run = engineCommand(args);
+  return withLauncherRequest(argv, { ...run.env, ...variables }, (env) => captureEngine({ ...run, env }));
 }
 
-function captureEngine(args: readonly string[], variables: NodeJS.ProcessEnv): Promise<EngineOutput> {
-  return new Promise((resolve) => {
-    const engine = spawn(engineBinary(), args, {
+function captureEngine({ binary, args, env }: GoCheck): Promise<EngineOutput> {
+  return new Promise((resolve, reject) => {
+    const engine = spawn(binary, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
-      env: childEnvironment({ LOADWISE_PACKAGE_ROOT: packageRoot, ...variables }),
+      env: childEnvironment(env),
     });
     const stdout: string[] = [];
     const stderr: string[] = [];
     engine.stdout.setEncoding('utf8').on('data', (chunk: string) => stdout.push(chunk));
     engine.stderr.setEncoding('utf8').on('data', (chunk: string) => stderr.push(chunk));
-    // An engine that cannot start hands the scan over, as the launcher does for `loadwise check`.
-    engine.on('error', () => resolve({ code: handedOverCode, stdout: '', stderr: '' }));
-    engine.on('close', (code) =>
-      resolve({ code: code ?? handedOverCode, stdout: stdout.join(''), stderr: stderr.join('') }),
-    );
+    engine.on('error', (error) => reject(new CliUsageError(engineStartFailure(error))));
+    engine.on('close', (code, signal) => {
+      if (code === null)
+        reject(new CliUsageError(signal === 'SIGKILL' ? killedMessage : `The scan was stopped by ${signal}.`));
+      else resolve({ code, stdout: stdout.join(''), stderr: stderr.join('') });
+    });
   });
 }
 
 // The folder's layout can leave sources unread that hold callers a fix breaks, and the scan then refuses to be one for
-// fixes: requireFixCoverage of check.ts, in its order and words.
+// fixes.
 function requireFixCoverage({ directory }: CheckOptions, { facts }: EngineRuns): void {
   if (facts.readOnlyProjects) throw new Error(inferredProjectFixGuidance);
   if (facts.uncheckedWorkspaces.length)
@@ -115,14 +114,14 @@ function printEngineNotes({ notes, runs }: EngineRuns): void {
   for (const note of notes) if (!carried.has(note)) process.stderr.write(terminalSafe(note + '\n'));
 }
 
-/** The scan by the Go engine, or undefined when the engine hands it over to the Node CLI. */
+/** The checkers' runs from the Go engine. */
 async function scanWithEngine(
   options: CheckOptions,
   scopeArgs: readonly string[],
   checkers: readonly string[] | undefined,
   fixSelection: string,
   repeated: boolean,
-): Promise<FixScan | undefined> {
+): Promise<FixScan> {
   if (!options.selected.length) return { runs: [], hasProjectConfig: true };
   const { code, stdout, stderr } = await startEngine([
     'check',
@@ -133,8 +132,7 @@ async function scanWithEngine(
     '--fix-selection',
     fixSelection,
   ]);
-  if (code === handedOverCode) return undefined;
-  // A check that ends before any checker runs prints what the Node CLI prints for it.
+  // A check that ends before any checker runs prints its own error.
   if (code !== 0) throw new CliUsageError(stderr.replace(/\r?\n$/, ''));
   const report: EngineRuns = JSON.parse(stdout);
   requireFixCoverage(options, report);
@@ -216,10 +214,7 @@ async function scanForFixes(
   if (action && !repeated) printScanScope(options, action);
   const fixSelection = selectedIds ? [...selectedIds].join(',') : 'all';
   const engineCheckers = narrowed ? narrowed.selected.map(({ name }) => name) : checkers;
-  const scan =
-    (goEngineSelected()
-      ? await scanWithEngine(options, scopeArgs, engineCheckers, fixSelection, repeated)
-      : undefined) ?? (await scanForFixesWithNode(options, fixSelection));
+  const scan = await scanWithEngine(options, scopeArgs, engineCheckers, fixSelection, repeated);
   if (!repeated) for (const run of scan.runs) process.stderr.write(terminalSafe(run?.stderr ?? ''));
   return options.selected.flatMap((pillar, index) => {
     const run = scan.runs[index];
@@ -235,14 +230,5 @@ async function scanForFixes(
   });
 }
 
-export {
-  handedOverCode,
-  inferredProjectFixGuidance,
-  printEngineNotes,
-  printScanScope,
-  projectPath,
-  scanForFixes,
-  startEngine,
-};
+export { printEngineNotes, scanForFixes, startEngine };
 export type { EngineRuns };
-export type { FixScan };

@@ -5,7 +5,6 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import type { CliFinding } from './types/cli-finding.js';
-import * as typescript from 'typescript';
 import { cleanupBenchmarkFixture } from './cleanup.js';
 
 const serviceCount = 8;
@@ -107,21 +106,17 @@ function makeCorpus() {
   return { artifacts, expected: expected.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
 }
 
-function runCli(
-  root: string,
-  config: string,
-  expected: readonly string[],
-  native: boolean,
-): { ms: number; peakMiB: number } {
+function runCli(root: string, config: string, expected: readonly string[]): { ms: number; peakMiB: number } {
   const started = performance.now();
-  const flags = native ? ['--engine', 'native'] : ['--engine', 'js'];
   const result = spawnSync(
     process.execPath,
-    ['--require', path.join(root, 'peak.cjs'), bin, 'perf', ...flags, '-p', config, '--json'],
+    ['--require', path.join(root, 'peak.cjs'), bin, 'perf', '-p', config, '--json'],
     {
       cwd: root,
       encoding: 'utf8',
       maxBuffer: 4 * 1024 * 1024,
+      // The strict default hides the fixture's rules.
+      env: { ...process.env, LOADWISE_SHOW_UNPROVEN_RULES: '1' },
     },
   );
   const ms = Math.round(performance.now() - started);
@@ -148,7 +143,6 @@ function benchmarkLarge(args: readonly string[]): void {
   if (reuse !== -1 && (!args[reuse + 1]?.trim() || args[reuse + 1].startsWith('--')))
     throw new Error('--reuse requires a fixture directory.');
   const { artifacts, expected } = makeCorpus();
-  const native = args.includes('--native');
   const base = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Temp', 'AI-Work') : os.tmpdir();
   fs.mkdirSync(base, { recursive: true });
   const root = reuse === -1 ? fs.mkdtempSync(path.join(base, 'loadwise-3200-')) : path.resolve(args[reuse + 1]);
@@ -172,13 +166,13 @@ function benchmarkLarge(args: readonly string[]): void {
       .filter(([name]) => name.startsWith('service-') && !name.endsWith('.json'))
       .reduce((sum, [, source]) => sum + source.split('\n').length, 0);
     console.log(
-      `${sourceFileCount} JS/TS files, ${serviceCount} services, ${sourceLines} source lines, ${expected.length} exact findings. ${process.version}, TypeScript ${typescript.version}, ${os.platform()} ${os.arch()}.`,
+      `${sourceFileCount} JS/TS files, ${serviceCount} services, ${sourceLines} source lines, ${expected.length} exact findings. ${process.version}, ${os.platform()} ${os.arch()}.`,
     );
     for (const config of ['tsconfig.json', 'solution.json']) {
-      const results = Array.from({ length: samples }, () => runCli(root, config, expected, native));
+      const results = Array.from({ length: samples }, () => runCli(root, config, expected));
       const median = [...results].sort((left, right) => left.ms - right.ms)[Math.floor(samples / 2)].ms;
       console.log(
-        `${config} (${native ? 'native' : 'js'}): ${samples} fresh process times ${results.map((result) => result.ms).join('/')} ms (median ${median} ms), Node process peak RSS ${results.map((result) => result.peakMiB).join('/')} MiB. OS cache is not flushed.`,
+        `${config}: ${samples} fresh process times ${results.map((result) => result.ms).join('/')} ms (median ${median} ms), Node process peak RSS ${results.map((result) => result.peakMiB).join('/')} MiB. OS cache is not flushed.`,
       );
     }
   } finally {

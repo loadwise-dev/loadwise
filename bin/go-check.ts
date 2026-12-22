@@ -1,8 +1,6 @@
 // `loadwise check`, with or without the word, the standalone checkers, `rel contracts`, `rel migrations` and
-// `sec dockerfile` run as one Go
-// process, before the CLI loads any checker code. The engine exits with fallbackExitCode, having printed nothing, when
-// the Node CLI must run the command instead. Only node: built-ins, the dependency-free environment filter and the
-// engine lookup are imported here, so deciding loads no checker code.
+// `sec dockerfile` run as one Go process, before the CLI loads any command. Only node: built-ins and small modules are
+// imported here, so a scan starts without the rest of the CLI.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,17 +12,15 @@ import { childEnvironment } from '../lib/shared/system/child-environment.js';
 import { resolveEngineBinary } from '../lib/shared/system/engine-binary.js';
 import { withLauncherRequest } from '../lib/shared/system/launcher-request.js';
 
-const fallbackExitCode = 3;
+const startFailureCode = 2;
 const signalExitBase = 128;
 const forwardedSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 // The engine never sends SIGKILL to itself and the launcher does not forward it, so it is the system's: on Linux and
 // macOS that is almost always the out-of-memory killer, which leaves no other trace in a CI log.
 const killedMessage =
-  "Loadwise's scan engine was killed (SIGKILL), usually because the machine or container ran out of memory: give it more memory or scan a smaller folder.\n";
-// The modes of a standalone checker that the engine does not have. A --fix starts in Node, which has the engine scan.
-const checkerNodeOptions = new Set(['--watch', '--fix']);
-// A request for help or the version scans nothing, so the Node CLI answers it.
-const informationOptions = ['--help', '-h', '--version', '-v'];
+  "Loadwise's scan engine was killed (SIGKILL), usually because the machine or container ran out of memory: give it more memory or scan a smaller folder.";
+// The checkers Node can watch, starting the engine for each scan. The others refuse the option.
+const watchedCheckers = new Set(['perf', 'rel', 'a11y']);
 
 // Commands other than check that the engine runs whole, help and errors included, by their first two arguments.
 const standaloneCommands = new Map([
@@ -33,6 +29,10 @@ const standaloneCommands = new Map([
   ['sec dockerfile', 'dockerfile'],
 ]);
 
+function engineStartFailure(error: Error): string {
+  return `Loadwise could not start its scan engine: ${error.message}`;
+}
+
 interface GoCheck {
   binary: string;
   args: string[];
@@ -40,10 +40,10 @@ interface GoCheck {
 }
 
 // packageRoot of lib/shared/package-root.ts: the nearest folder above the built bin/ that has a package.json.
-function packageRootAbove(directory: string, exists: (file: string) => boolean): string | undefined {
+function packageRootAbove(directory: string, exists: (file: string) => boolean): string {
   for (let folder = directory; ; folder = path.dirname(folder)) {
     if (exists(path.join(folder, 'package.json'))) return folder;
-    if (folder === path.dirname(folder)) return undefined;
+    if (folder === path.dirname(folder)) throw new Error('No package.json above ' + directory);
   }
 }
 
@@ -54,7 +54,7 @@ function dependencyHelper(binDirectory: string): string {
   return JSON.stringify([process.execPath, ...process.execArgv, script]);
 }
 
-// An option that selected the TypeScript engine, which the Go engine answers by saying that it was removed.
+// An option that selected an engine Loadwise no longer has. The Go engine says that it was removed.
 function namesRemovedEngine(options: readonly string[]): boolean {
   return options.some(
     (option, index) =>
@@ -76,67 +76,65 @@ function isUnnamedCheck(argv: readonly string[]): boolean {
   return command === undefined || command === 'check' || !recognizedCommands.has(command);
 }
 
-// Whether the options need the Node CLI. An option that selected the TypeScript engine never does: the Go engine says
-// that it was removed, whatever else the command line asks for.
-function keptByNode(
-  options: readonly string[],
-  command: { isCheck: boolean; isChecker: boolean; unnamedCheck: boolean },
-): boolean {
-  if (command.unnamedCheck && options.some((option) => informationOptions.includes(option))) return true;
+// Whether Node runs the command around the engine's scans: it watches for changes and applies fixes. A removed engine
+// never starts either, because the engine answers that option whatever else the command line asks for.
+function keptByNode(options: readonly string[], checker: string | undefined): boolean {
   if (namesRemovedEngine(options)) return false;
-  if (command.isCheck) return options.includes('--watch');
-  return command.isChecker && options.some((option) => checkerNodeOptions.has(option));
+  if (checker === undefined) return options.includes('--watch');
+  return options.includes('--fix') || (options.includes('--watch') && watchedCheckers.has(checker));
 }
 
-/**
- * The Go command to start for the command line `argv` (process.argv without node and the script), or undefined when the
- * Node CLI runs it: another command, LOADWISE_ENGINE=js (or non-go value), LOADWISE_GO_CHECK=0, or no engine binary where resolveEngineBinary of lib/shared/system/engine-binary.ts looks for it. Throws
- * its EngineInstallError when the engine package npm installed is not the one this release pins.
- *
- * These commands default to Go whenever LOADWISE_ENGINE is unset and the engine binary exists. A checker `check`
- * started that reports its findings back over IPC stays in Node, because the Go process cannot.
- */
-function goCheck(
-  argv: readonly string[],
-  env: NodeJS.ProcessEnv,
+// The engine's own command line for `argv` (process.argv without node and the script), or undefined for a command of the
+// Node CLI. `cli` and `checker` read the command line whole.
+function engineArguments(argv: readonly string[]): string[] | undefined {
+  const standalone = standaloneCommands.get(argv.slice(0, 2).join(' '));
+  if (standalone) return [standalone, ...argv.slice(2)];
+  const isChecker = checkerSubcommands.get(argv[0] ?? '')?.has(argv[1] ?? '') === false;
+  const unnamedCheck = isUnnamedCheck(argv);
+  if (argv[0] !== 'check' && !isChecker && !unnamedCheck) return undefined;
+  if (keptByNode(optionsOf(argv), isChecker ? argv[0] : undefined)) return undefined;
+  if (unnamedCheck) return ['cli', ...argv];
+  return isChecker ? ['checker', ...argv] : [...argv];
+}
+
+function optionsOf(args: readonly string[]): readonly string[] {
+  const endOfOptions = args.indexOf('--');
+  return endOfOptions === -1 ? args : args.slice(0, endOfOptions);
+}
+
+/** How to start the engine with `args`. Throws EngineInstallError when there is no engine binary to start. */
+function engineRun(
+  args: readonly string[],
+  environment: NodeJS.ProcessEnv,
   binDirectory: string,
   cwd: string,
   platform: NodeJS.Platform = process.platform,
   exists: (file: string) => boolean = fs.existsSync,
   plugAndPlay: boolean = process.versions.pnp !== undefined,
-): GoCheck | undefined {
-  const unnamedCheck = isUnnamedCheck(argv);
-  const isCheck = argv[0] === 'check' || unnamedCheck;
-  const command = isCheck ? 'check' : standaloneCommands.get(argv.slice(0, 2).join(' '));
-  const isChecker = !command && checkerSubcommands.get(argv[0] ?? '')?.has(argv[1] ?? '') === false;
-  if (!command && !isChecker) return undefined;
-  if (env.LOADWISE_GO_CHECK === '0' || env.LOADWISE_INTERNAL_COLLECT_FIX_SIGNALS === '1') return undefined;
-  const selected = env.LOADWISE_ENGINE;
-  if (selected !== undefined && selected !== '' && selected !== 'go') return undefined;
-  // `cli` and `checker` read the command line whole.
-  const args = argv.slice(unnamedCheck ? 0 : isCheck || isChecker ? 1 : 2);
-  const endOfOptions = args.indexOf('--');
-  const options = endOfOptions === -1 ? args : args.slice(0, endOfOptions);
-  if (keptByNode(options, { isCheck, isChecker, unnamedCheck })) return undefined;
+): GoCheck {
   const packageRoot = packageRootAbove(binDirectory, exists);
-  if (!packageRoot) return undefined;
-  const binary = resolveEngineBinary({ packageRoot, environment: env, cwd, platform, exists });
-  if (!binary) return undefined;
   // Yarn Plug'n'Play has no node_modules folder for the engine to walk, so Node resolves ast-grep for it.
   const astGrep = plugAndPlay ? findAstGrepBinary(packageRoot) : undefined;
   return {
-    binary,
-    args: unnamedCheck ? ['cli', ...args] : command ? [command, ...args] : ['checker', ...argv],
+    binary: resolveEngineBinary({ packageRoot, environment, cwd, platform, exists }),
+    args: [...args],
     env: {
       LOADWISE_PACKAGE_ROOT: packageRoot,
       ...(astGrep && { LOADWISE_AST_GREP_DIR: path.dirname(astGrep) }),
-      ...((isCheck || isChecker) &&
-        options.includes('--online') && { LOADWISE_DEPENDENCY_HELPER: dependencyHelper(binDirectory) }),
+      ...(optionsOf(args).includes('--online') && { LOADWISE_DEPENDENCY_HELPER: dependencyHelper(binDirectory) }),
     },
   };
 }
 
-/** Runs the Go check with the terminal's streams; resolves to its exit code, or fallbackExitCode when it cannot start. */
+type EngineLocation = Parameters<typeof engineRun> extends [unknown, ...infer Location] ? Location : never;
+
+/** The engine command that runs the command line `argv` whole, or undefined when it is a command of the Node CLI. */
+function goCheck(argv: readonly string[], ...location: EngineLocation): GoCheck | undefined {
+  const args = engineArguments(argv);
+  return args && engineRun(args, ...location);
+}
+
+/** Runs the Go check with the terminal's streams; resolves to its exit code. */
 function spawnGoCheck({ binary, args, env }: GoCheck): Promise<number> {
   return new Promise((resolve) => {
     const child = spawn(binary, args, {
@@ -150,9 +148,12 @@ function spawnGoCheck({ binary, args, env }: GoCheck): Promise<number> {
       resolve(code);
     };
     for (const signal of forwardedSignals) process.on(signal, forward);
-    child.on('error', () => settle(fallbackExitCode));
+    child.on('error', (error) => {
+      process.stderr.write(engineStartFailure(error) + '\n');
+      settle(startFailureCode);
+    });
     child.on('exit', (code, signal) => {
-      if (signal === 'SIGKILL') process.stderr.write(killedMessage);
+      if (signal === 'SIGKILL') process.stderr.write(killedMessage + '\n');
       settle(code ?? (signal ? signalExitBase + os.constants.signals[signal] : 2));
     });
   });
@@ -172,5 +173,5 @@ async function runGoCheck(check: GoCheck): Promise<number> {
   return withLauncherRequest(typedCommandLine(check.args), check.env, (env) => spawnGoCheck({ ...check, env }));
 }
 
-export { fallbackExitCode, goCheck, runGoCheck };
+export { engineRun, engineStartFailure, goCheck, killedMessage, runGoCheck };
 export type { GoCheck };

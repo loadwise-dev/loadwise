@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { listenForEditorRefresh } from './agent/editor-signal.js';
 import { skipEditorRefreshVariable } from './agent/notify-editor.js';
-import { fallbackExitCode, goCheck, type GoCheck } from '../../bin/go-check.js';
+import { engineStartFailure } from '../../bin/go-check.js';
 import { watchCheckInputs } from './check-watch-inputs.js';
 import {
   checkerGroupVariable,
@@ -12,7 +12,7 @@ import {
   stopWatchWorker,
   verifyClosedWatchWorker,
 } from './check-watch-process.js';
-import { cliEntryPath } from './package-root.js';
+import { engineCommand } from './system/go-binary.js';
 import { terminalSafe } from './system/terminal-safe.js';
 import { childEnvironment } from './system/child-environment.js';
 import { nextEnvAncestorDependencies } from './system/next-env-dependencies.js';
@@ -31,7 +31,6 @@ interface WatchInput {
 /** A source checker that watches: it prints its own errors, so a scan without a report adds nothing. */
 interface Scanner {
   command: string;
-  nodeArgs: readonly string[];
   env: NodeJS.ProcessEnv;
   /** Written to each scan's standard input. */
   input(): string;
@@ -43,16 +42,14 @@ const editorTimeoutMilliseconds = editorTimeoutMinutes * 60 * 1000;
 const maximumReportChars = 64 * 1024 * 1024;
 const stopSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
-// A command the Go engine can run starts it without a Node process. An engine that cannot be resolved is reported by
-// the Node command, which resolves it the same way.
-function directEngine(command: string, args: readonly string[]): GoCheck | undefined {
-  try {
-    return goCheck([command, ...args], process.env, path.dirname(cliEntryPath), process.cwd());
-  } catch {
-    return undefined;
-  }
+// Each change runs one scan of the engine, without the --watch that the environment stands in for.
+function scanEngine(scanner: Scanner | undefined, args: readonly string[]) {
+  const command = scanner ? ['checker', scanner.command] : ['check'];
+  const scanArgs = scanner ? args.filter((argument) => argument !== '--watch') : args;
+  return engineCommand([...command, ...scanArgs]);
 }
 
+// Throws when there is no engine to start, so a watch that could never scan ends at once.
 function watchCheck({
   args,
   directory,
@@ -61,6 +58,7 @@ function watchCheck({
   inheritedConfigFiles,
   scanner,
 }: WatchInput): Promise<number> {
+  const engine = scanEngine(scanner, args);
   return new Promise((resolve) => {
     let debounce: NodeJS.Timeout | undefined;
     let worker: ChildProcess | undefined;
@@ -112,26 +110,20 @@ function watchCheck({
       else console.error(terminalSafe(message));
     }
 
-    function scan(useNode = false): void {
+    function scan(): void {
       if (closing || worker) return;
       dirty = false;
       const inherited = inheritedConfigFiles?.() ?? [];
       inputs.updateDependencies([...dependencyFiles, ...inherited, ...nextEnvAncestorDependencies(directory)]);
       let stdout = '';
       let errorMessage: string | undefined;
-      // `check` gets no childHeapFlags: it only orchestrates, and passes them to each checker it spawns.
-      const scanned = scanner?.command ?? 'check';
-      const command = [...(scanner?.nodeArgs ?? []), cliEntryPath, scanned, ...args];
-      // The engine runs one scan of the watch, which the scanner's environment marks, so it gets no --watch.
-      const scanArgs = scanner ? args.filter((argument) => argument !== '--watch') : args;
-      const engine = useNode ? undefined : directEngine(scanned, scanArgs);
-      const child = spawn(engine?.binary ?? process.execPath, engine?.args ?? command, {
+      const child = spawn(engine.binary, engine.args, {
         detached: process.platform !== 'win32',
         windowsHide: true,
         stdio: [scanner ? 'pipe' : 'ignore', 'pipe', 'inherit'],
         env: childEnvironment({
           ...scanner?.env,
-          ...engine?.env,
+          ...engine.env,
           LOADWISE_AGENT: '0',
           [checkerGroupVariable]: '1',
           [runHiddenRulesVariable]: '1',
@@ -157,8 +149,6 @@ function watchCheck({
           return closing ? finish() : close();
         }
         if (closing) return finish();
-        // The engine printed nothing: it cannot run this check, or could not start.
-        if (engine && !errorMessage && (code === fallbackExitCode || child.pid === undefined)) return scan(true);
         exitCode = code === 0 || code === 1 ? code : 2;
         if (errorMessage) printWatchError(errorMessage);
         else if (format === 'editor') {
@@ -196,7 +186,7 @@ function watchCheck({
       });
       child.on('error', (error: Error) => {
         if (settled) return;
-        if (!engine || child.pid !== undefined) errorMessage = error.message;
+        errorMessage = child.pid === undefined ? engineStartFailure(error) : error.message;
         // A failed spawn has no process tree to wait for. A later close is harmless.
         if (child.pid === undefined) complete(true, null);
       });
@@ -204,8 +194,7 @@ function watchCheck({
         if (settled) return;
         clearTimeout(deadline);
         // Checker pipes belong to the worker, so the leader can close while its group is still running.
-        const expectedExit = expectedWatchExit(code, signal) || (Boolean(engine) && code === fallbackExitCode);
-        stopping ??= verifyClosedWatchWorker(child.pid, expectedExit).catch(() => false);
+        stopping ??= verifyClosedWatchWorker(child.pid, expectedWatchExit(code, signal)).catch(() => false);
         void stopping.then((treeStopped) => complete(treeStopped, code));
       });
     }

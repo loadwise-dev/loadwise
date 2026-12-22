@@ -96,8 +96,6 @@ test(
   async (context) => {
     const root = tempProject(context, {});
     removeEditorSignalFolder(context, root);
-    // The mocked workers stand in for Node checks.
-    withEnvironment(context, { LOADWISE_GO_CHECK: '0' });
     const worker = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
     const failedSpawn = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
     const replacement = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
@@ -161,17 +159,14 @@ test(
   },
 );
 
-test('a change is checked by the engine itself, and by Node when the engine cannot run the check', async (context) => {
+test('a change is checked by one run of the engine', async (context) => {
   const root = tempProject(context, { 'loadwise-engine': '' });
   const binary = path.join(root, 'loadwise-engine');
   withEnvironment(context, {
-    LOADWISE_ENGINE: undefined,
-    LOADWISE_GO_CHECK: undefined,
     LOADWISE_ENGINE_BINARY: binary,
   });
   const engine = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
-  const node = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
-  const launch = context.mock.method(childProcess, 'spawn', (command: string) => (command === binary ? engine : node));
+  const launch = context.mock.method(childProcess, 'spawn', () => engine);
   syncBuiltinESMExports();
   context.after(() => {
     launch.mock.restore();
@@ -183,10 +178,7 @@ test('a change is checked by the engine itself, and by Node when the engine cann
   assert.ok(close);
   await until(() => launch.mock.callCount() === 1, 'the engine check');
   assert.deepEqual(launch.mock.calls[0]?.arguments.slice(0, 2), [binary, ['check']]);
-  engine.emit('close', 3, null);
-  await until(() => launch.mock.callCount() === 2, 'the Node check');
-  assert.equal(launch.mock.calls[1]?.arguments[0], process.execPath);
-  node.emit('close', 0, null);
+  engine.emit('close', 0, null);
   await new Promise<void>((resolve) => setImmediate(resolve));
   close.call(process, 'SIGTERM');
   assert.equal(await stopped, 0);
@@ -196,11 +188,9 @@ test('a source checker watch starts the engine without --watch and hands it the 
   const root = tempProject(context, { 'loadwise-engine': '' });
   const binary = path.join(root, 'loadwise-engine');
   withEnvironment(context, {
-    LOADWISE_ENGINE: undefined,
-    LOADWISE_GO_CHECK: undefined,
     LOADWISE_ENGINE_BINARY: binary,
   });
-  // A started process: a child without a pid never started, and Node runs its scan instead. No process has this id.
+  // A started process: a child without a pid never started. No process has this id.
   const engine = Object.assign(new EventEmitter(), {
     pid: 2 ** 30,
     stdin: new PassThrough(),
@@ -221,7 +211,7 @@ test('a source checker watch starts the engine without --watch and hands it the 
     syncBuiltinESMExports();
   });
   const existing = new Set(process.rawListeners('SIGTERM'));
-  const scanner = { command: 'rel', nodeArgs: [], env: { LOADWISE_MARKER: '1' }, input: () => 'context' };
+  const scanner = { command: 'rel', env: { LOADWISE_MARKER: '1' }, input: () => 'context' };
   const args = ['--watch', '-p', 'tsconfig.json'];
   const stopped = watchCheck({ args, directory: root, format: 'text', dependencyFiles: [], scanner });
   const close = process.rawListeners('SIGTERM').find((listener) => !existing.has(listener));
@@ -687,6 +677,8 @@ test(
 
 test('watch holds a queued refresh until a closed worker process group is gone', async (context) => {
   const root = tempProject(context, { 'source.ts': 'export const data = 1;' });
+  // The pretended platform names the engine file differently from this machine's build.
+  withEnvironment(context, { LOADWISE_ENGINE_BINARY: process.execPath });
   const recorded: { changed(event: string, file: string): void } = {
     changed: () => assert.fail('No watch installed'),
   };
@@ -764,6 +756,8 @@ async function enableMockTimers(context: TestContext): Promise<void> {
 
 async function verifyEditorWatchTimeout(context: TestContext, platformName: 'linux' | 'win32', queuedChange: boolean) {
   const root = tempProject(context, { 'source.ts': 'export const count = 1;' });
+  // The pretended platform names the engine file differently from this machine's build.
+  withEnvironment(context, { LOADWISE_ENGINE_BINARY: process.execPath });
   await enableMockTimers(context);
   const first = Object.assign(new EventEmitter(), {
     pid: 4321,

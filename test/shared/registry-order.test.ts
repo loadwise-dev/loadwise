@@ -49,7 +49,6 @@ const sortedLists: Readonly<Record<string, readonly string[]>> = {
   'lib/editor/security-examples.ts': ['phase5Examples'],
   'lib/editor/performance-examples.ts': ['examples', 'polyglot', 'mongooseIndexExamples'],
   'lib/editor/standalone-performance-examples.ts': ['standaloneExamples'],
-  'lib/maintainability/examples.ts': ['examples'],
 };
 
 function listLiteralOf(expression: ts.Expression): ts.ObjectLiteralExpression | ts.ArrayLiteralExpression | undefined {

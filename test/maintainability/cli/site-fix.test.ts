@@ -2,22 +2,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
-import type { Statement } from 'typescript';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { tempDirectory } from '../../shared/temp-project.js';
 import { applyAllChangesToText, applyFix } from '../../../lib/shared/fix/apply-line-fix.js';
-import { buildFix, createFileCache } from '../../../lib/maintainability/cli/site-fix.js';
 import type { Finding, FindingFix, FixChange } from '../../../lib/shared/types.js';
-import type { FunctionWithBody } from '../../../lib/maintainability/types/site-fix-nodes.js';
 import type { FileMap } from '../../types/project-files.js';
 import { parseReport } from '../../types/cli-report.js';
 import { fixOf } from '../../types/finding-fix.js';
 import { fixNoteOf } from '../../types/fix-note.js';
 import { evaluateCommonJs as load, type EvaluatedFunction } from '../../types/evaluated-module.js';
-import { extractionEdit, ownStatements } from '../../../lib/maintainability/site-fixes/extract-block.js';
-import { forOwnNodes, receiverUse } from '../../../lib/maintainability/site-fixes/extract-block-ast.js';
 interface DayComparer {
   sameDay(first: string, second: string): boolean;
 }
@@ -449,34 +444,6 @@ test('duplicate-implementation fix makes the copy call the exported function', a
     assert.equal(new Usage().sameDay(first, second), sameDay(first, second));
 });
 
-test('an aliased shared import keeps a callable local duplicate', (context) => {
-  const implementation = 'function format(value: string) {\n  return value.trim().toLowerCase();\n}\n';
-  const directory = project(context, {
-    'shared.ts': 'export ' + implementation,
-    'consumer.ts': [
-      "import { format as sharedFormat } from './shared';",
-      implementation,
-      'export const label = format(" EXAMPLE ");',
-    ].join('\n'),
-  });
-  const fix = buildFix(
-    {
-      ruleId: 'duplicate-implementation',
-      message: 'duplicate implementation',
-      file: 'shared.ts',
-      line: 1,
-      column: 17,
-      related: [{ file: 'consumer.ts', line: 2, column: 10 }],
-    },
-    createFileCache(directory),
-    { comments: false },
-  );
-  assert.ok(fix);
-  const result = fixedFiles(directory, fix)['consumer.ts'];
-  assert.match(result, /function format\(value: string\) \{\n  return sharedFormat\(value\);/);
-  assert.match(result, /label = format\(/);
-});
-
 test('duplicate-implementation offers no fix when the copies read this', (context) => {
   const method = [
     '  total(items) {',
@@ -852,31 +819,6 @@ test('a class method gets a private-style method called through this', (context)
   assert.deepEqual(run(text), run(source));
 });
 
-test('block extraction walks deep expressions and preserves subtree and receiver boundaries', () => {
-  const source = ts.createSourceFile(
-    'scope.ts',
-    `{
-    this.value${'+1'.repeat(5500)};
-    ignored(child);
-    const nested = () => inner;
-    function local(){ return arguments; }
-    last;
-  }
-  { const arrow = () => arguments; }`,
-    ts.ScriptTarget.Latest,
-    true,
-  );
-  const [block, arrowBlock] = source.statements;
-  const names: string[] = [];
-  forOwnNodes(block, (node) => {
-    if (ts.isCallExpression(node)) return false;
-    if (ts.isIdentifier(node)) names.push(node.text);
-  });
-  assert.deepEqual(names, ['value', 'nested', 'last']);
-  assert.equal(receiverUse(block), 'this');
-  assert.equal(receiverUse(arrowBlock), 'blocked');
-});
-
 test('no extraction when the block returns, awaits, leaves an outer loop or is one line', (context) => {
   const variants = {
     'returns.cjs': nestedGroups.replace('result.set(member.id, group.name);', 'return result;'),
@@ -974,27 +916,6 @@ function typeErrors(file: string, text: string) {
     .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
 }
 
-test('block extraction ignores library declarations with offsets inside the surrounding function', () => {
-  // Put Math's declaration offset in lib.es5.d.ts between the start of collect and the loop.
-  const padding = ' '.repeat(100_000);
-  const text = `function collect(rows: number[]) {
-  /*${padding}*/
-  const out: number[] = [];
-  for (const row of rows) {
-    const rounded = Math.round(row);
-    out.push(rounded);
-  }
-  return out;
-}`;
-  const sourceFile = ts.createSourceFile('collect.ts', text, ts.ScriptTarget.Latest, true);
-  const fn = sourceFile.statements.find(isFunctionWithBody);
-  assert.ok(fn && ts.isBlock(fn.body));
-  const extraction = extractionEdit(fn.body.statements[1], fn, sourceFile);
-  assert.ok(extraction);
-  assert.doesNotMatch(extraction.edits[0].text, /Math/);
-  assert.match(extraction.edits[1].text, /Math\.round\(row\)/);
-});
-
 test('TypeScript extraction makes a private method with the narrowed parameter types', (context) => {
   const source = typedGroups('const name = this.current?.name;\n    if (!name) return;', 'name');
   const directory = project(context, { 'tally.ts': source, 'lookup.ts': lookupModule });
@@ -1047,52 +968,6 @@ test('high-branch-complexity returns the one outer let a moved block updates', (
     assert.equal(load(text).settle({ level }, rules), load(source).settle({ level }, rules));
   fs.writeFileSync(path.join(directory, 'settle.cjs'), text);
   assert.equal(ruleFindings(directory, 'high-branch-complexity').length, 0);
-});
-
-function isFunctionWithBody(node: Statement): node is Statement & FunctionWithBody {
-  return ts.isFunctionDeclaration(node) && node.body !== undefined;
-}
-
-test('no TypeScript extraction when a parameter would be typed {} or unknown', () => {
-  const variants = {
-    'empty.ts': [
-      "import { Doc } from './doc';",
-      'export function collect(doc: Doc, out: string[]) {',
-      '  for (const response of Object.values(doc.responses ?? {})) {',
-      "    if (!response || '$ref' in response) continue;",
-      '    for (const media of Object.values(response.content ?? {})) {',
-      '      out.push(media.example);',
-      '      out.push(media.schema);',
-      '      out.push(media.other);',
-      '    }',
-      '  }',
-      '}',
-    ],
-    'caught.ts': [
-      "import { z } from 'zod';",
-      'export function collect(input: string, out: string[]) {',
-      '  try {',
-      '    JSON.parse(input);',
-      '  } catch (error) {',
-      '    if (error instanceof z.ZodError) {',
-      '      for (const issue of error.issues) {',
-      '        out.push(issue.message);',
-      '        out.push(issue.path);',
-      '      }',
-      '    }',
-      '  }',
-      '}',
-    ],
-  };
-  for (const [file, lines] of Object.entries(variants)) {
-    const sourceFile = ts.createSourceFile(file, lines.join('\n'), ts.ScriptTarget.Latest, true);
-    const fn = sourceFile.statements.find(isFunctionWithBody);
-    assert.ok(fn);
-    for (const statement of ownStatements(fn)) {
-      const extraction = extractionEdit(statement, fn, sourceFile);
-      assert.doesNotMatch(extraction?.edits[1].text ?? '', /\((response|error|media): (\{\}|unknown)/, file);
-    }
-  }
 });
 
 test('extracted block names drop the is or has of a boolean condition', (context) => {

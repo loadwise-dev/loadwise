@@ -310,13 +310,6 @@ function topLevelTokens(tokens: MysqlToken[]): MysqlToken[] {
   });
 }
 
-function mysqlOptionTokens(tokens: MysqlToken[]): MysqlToken[] {
-  if (tokens[0]?.upper !== 'ALTER') return topLevelTokens(tokens);
-  const name = alterTableName(tokens);
-  if (!name) return [];
-  return splitTopLevelCommas(tokens.slice(name.next)).filter(isStatementOption).flat();
-}
-
 function recognizeAlterTable(tokens: MysqlToken[]): AlterTableStatement | null {
   const name = alterTableName(tokens);
   if (!name) return null;
@@ -439,4 +432,4 @@ function parseMysqlStatements(text: string): MysqlStatement[] {
   });
 }
 
-export { parseMysqlStatements, splitStatementRanges, tokenizeRange, mysqlOptionTokens };
+export { parseMysqlStatements, splitStatementRanges, tokenizeRange };

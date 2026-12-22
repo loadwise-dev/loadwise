@@ -178,11 +178,11 @@ test('mixed-language workspaces refresh polyglot security before Kotlin-capable 
   const session = createScanSession({
     root,
     name: 'mixed workspace',
-    defaultCli: path.join(cliDirectory, 'scanner.cjs'),
+    defaultCli: '',
     settings: () => ({
       enabled: true,
       project: '',
-      cli: '',
+      cli: path.join(cliDirectory, 'scanner.cjs'),
       severity: 'default',
       codeLens: true,
       useProjectCheckers: true,

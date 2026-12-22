@@ -4,12 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { resolveAstGrepBinary } from '../../../lib/performance/polyglot.js';
-import { cliEntryPath, packagePath } from '../../../lib/shared/package-root.js';
+import { cliEntryPath } from '../../../lib/shared/package-root.js';
 import { tempProject } from '../../shared/temp-project.js';
 import { parseReport } from '../../types/cli-report.js';
-
-const binary = packagePath('engine', 'bin', process.platform === 'win32' ? 'loadwise-engine.exe' : 'loadwise-engine');
-const skip = !process.env.LOADWISE_ENGINE_BINARY && !fs.existsSync(binary) && 'Go engine is not built';
 
 function git(root: string, ...args: string[]) {
   execFileSync('git', ['-C', root, '-c', 'user.name=test', '-c', 'user.email=test@example.org', ...args], {
@@ -28,26 +25,20 @@ function project(context: TestContext) {
   return root;
 }
 
-function compareEngines(root: string, expectedStatus: number) {
-  const run = (engine: 'js' | 'go') => {
-    const args = [cliEntryPath, 'maint', '--engine', engine, '--changed-since', 'HEAD', '--json', '.'];
-    const { status, stdout, stderr } = spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8' });
-    assert.equal(status, expectedStatus, engine + ': ' + (stderr || stdout));
-    return { report: parseReport(stdout), stderr };
-  };
-  const expected = run('js');
-  const actual = run('go');
-  assert.deepEqual(actual, expected);
-  return actual;
+function scanChanged(root: string, expectedStatus: number) {
+  const args = [cliEntryPath, 'maint', '--changed-since', 'HEAD', '--json', '.'];
+  const { status, stdout, stderr } = spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8' });
+  assert.equal(status, expectedStatus, stderr || stdout);
+  return { report: parseReport(stdout), stderr };
 }
 
-test('Go and JS report only enabled cross-file rules when a source is unchanged', { skip }, (context) => {
+test('a changed-line scan reports only enabled cross-file rules when a source is unchanged', (context) => {
   const root = project(context);
   fs.writeFileSync(path.join(root, 'app.js'), 'export const current = 2;\n');
   const scanWithDisabledRules = (...disabled: string[]) => {
     const rules = Object.fromEntries(disabled.map((ruleId) => [ruleId, 'off']));
     fs.writeFileSync(path.join(root, 'loadwise.config.json'), JSON.stringify({ rules }));
-    return compareEngines(root, 0);
+    return scanChanged(root, 0);
   };
 
   const filtered = scanWithDisabledRules('duplicate-implementation', 'unused-export', 'dependency-cycle');
@@ -71,7 +62,7 @@ test('Go and JS report only enabled cross-file rules when a source is unchanged'
   assert.doesNotMatch(disabled.stderr, /changed-lines maintainability scan skipped/);
 });
 
-test('Go and JS report changed Python findings and omit ignored files from coverage', { skip }, async (context) => {
+test('a changed-line scan reports changed Python findings and omits ignored files from coverage', async (context) => {
   if (!(await resolveAstGrepBinary())) return context.skip('Optional parser unavailable');
   const root = project(context);
   const nested = [
@@ -88,7 +79,7 @@ test('Go and JS report changed Python findings and omit ignored files from cover
   fs.writeFileSync(path.join(root, 'changed.py'), nested);
   git(root, 'add', 'changed.py', 'ignored.py');
 
-  const { report } = compareEngines(root, 1);
+  const { report } = scanChanged(root, 1);
   assert.equal(report.scannedFiles, 1);
   assert.equal(report.dependencyFiles, 0);
   assert.deepEqual(report.languageCounts, { Python: 1 });

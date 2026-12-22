@@ -16,10 +16,8 @@ import {
   writeRuleExample,
 } from '../../scripts/rule-docs.js';
 import { runNpm } from '../../scripts/pack-smoke.js';
-import { loadBuilders } from '../../lib/performance/site-fix.js';
-import { inlineFixRuleIds } from '../../lib/maintainability/cli/site-fix.js';
 import { repositoryUrl, ruleDocUrl } from '../../lib/shared/reporting/rule-docs.js';
-import { packageRoot } from '../../lib/shared/package-root.js';
+import { packagePath, packageRoot } from '../../lib/shared/package-root.js';
 import { ruleOptionSchemas } from '../../lib/shared/config.js';
 import { tempProject } from './temp-project.js';
 
@@ -146,8 +144,8 @@ test('package.json files covers every runtime require reachable from bin/', () =
     .map((name) => path.join(root, 'dist', 'bin', name));
   const reachable = entries.flatMap((entry) => [...runtimeRequires(entry)]);
   assert.ok(
-    reachable.some((file) => file.includes(path.join('lib', 'maintainability'))),
-    'bin reaches the maintainability checker',
+    reachable.some((file) => file.includes(path.join('lib', 'shared', 'agent'))),
+    'bin reaches the agent commands',
   );
   const missing = reachable.filter((file) => !fs.existsSync(file)).map((file) => path.relative(root, file));
   assert.deepEqual(missing, [], `missing runtime files: ${missing.join(', ')}`);
@@ -196,10 +194,12 @@ test('every registered rule id has a page and every page has a registered rule i
   );
 });
 
-test('the shared fix registry does not leave inline edits documented as manual', async () => {
-  const builders = await loadBuilders();
-  assert.ok(builders?.size);
-  const ids = [...builders.keys(), ...inlineFixRuleIds()];
+test('the shared fix registry does not leave inline edits documented as manual', () => {
+  // The tables the Go engine embeds name every rule with a fix generator.
+  const finishData: { sitefix: { javaScriptRules: string[] }; maint: { fixRuleIds: string[] } } = JSON.parse(
+    fs.readFileSync(packagePath('engine/internal/finish/data/finish-data.json'), 'utf8'),
+  );
+  const ids = [...finishData.sitefix.javaScriptRules, ...finishData.maint.fixRuleIds];
   assert.ok(ids.includes('var-declaration'));
   const mismatches = ids.filter((id) => pageById.get(id)?.fixable !== 'inline');
   assert.deepEqual(mismatches, []);

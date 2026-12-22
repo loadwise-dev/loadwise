@@ -1,7 +1,7 @@
 name: go-engine-cpu
 
 # Holds the Go engine to the CPU budget in scripts/go-engine/cpu-budget.json: the engine CPU seconds of a cold
-# `loadwise check --engine go` of the pinned Rallly commit, median of three runs after one warm-up run. Only the engine
+# `loadwise check` of the pinned Rallly commit, median of three runs after one warm-up run. Only the engine
 # processes are measured, with GOGC, GOMEMLIMIT and parallelism fixed, so runner load moves the number little. The
 # second job scans two large repositories inside the memory and cores of a small runner or container. This
 # workflow is not part of the release gate (release.yml main-ci-green) and runs only when the engine or the CLI changes.

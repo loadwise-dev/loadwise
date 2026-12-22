@@ -39,7 +39,7 @@ function runNode(script: string, args: readonly string[], options: Partial<Spawn
 function fixture(context: TestContext, { showHiddenRules = true } = {}) {
   const directory = tempDirectory(context, 'loadwise-action-');
   const project = path.join(directory, 'example app');
-  const invocationLog = path.join(directory, 'invocations');
+  const scanLog = path.join(directory, 'scans');
   const outputFile = path.join(directory, 'step-outputs');
   const observerDir = path.join(directory, '.observer');
   const observer = path.join(observerDir, 'observe.cjs');
@@ -49,11 +49,13 @@ function fixture(context: TestContext, { showHiddenRules = true } = {}) {
   fs.writeFileSync(path.join(observerDir, 'package.json'), '{"type":"commonjs"}\n');
   fs.writeFileSync(
     observer,
-    "if (require('node:path').basename(process.argv[1] ?? '') === 'loadwise.js') {\n" +
-      "  require('node:fs').appendFileSync(process.env.LOADWISE_TEST_INVOCATIONS, process.argv[2] + '\\n');\n" +
-      '  const report = process.env.LOADWISE_TEST_REPORT;\n' +
-      '  if (report) { process.stdout.write(report); process.exit(0); }\n' +
-      '}\n',
+    "const childProcess = require('node:child_process');\n" +
+      'const spawn = childProcess.spawn;\n' +
+      'childProcess.spawn = (command, args, options) => {\n' +
+      "  if (args[0] === 'check') require('node:fs').appendFileSync(process.env.LOADWISE_TEST_SCANS, 'scan\\n');\n" +
+      '  return spawn(command, args, options);\n' +
+      '};\n' +
+      "require('node:module').syncBuiltinESMExports();\n",
   );
   fs.copyFileSync(path.join(repository, 'examples/slow.ts'), path.join(project, 'slow.ts'));
   fs.writeFileSync(path.join(project, 'tsconfig.json'), '{"include":["*.ts"]}');
@@ -68,7 +70,7 @@ function fixture(context: TestContext, { showHiddenRules = true } = {}) {
           ...process.env,
           GITHUB_STEP_SUMMARY: '',
           NODE_OPTIONS: `--require "${observer.replaceAll('\\', '/')}"`,
-          LOADWISE_TEST_INVOCATIONS: invocationLog,
+          LOADWISE_TEST_SCANS: scanLog,
           GITHUB_OUTPUT: outputFile,
           RUNNER_TEMP: directory,
           LOADWISE_CHECKERS: 'perf',
@@ -89,8 +91,8 @@ function fixture(context: TestContext, { showHiddenRules = true } = {}) {
           .split(/\r?\n/)
           .map((line) => line.split(/=(.*)/).slice(0, 2)),
       );
-      const invocations = fs.existsSync(invocationLog) ? fs.readFileSync(invocationLog, 'utf8').trim().split('\n') : [];
-      return { ...result, outputs, invocations };
+      const scans = fs.existsSync(scanLog) ? fs.readFileSync(scanLog, 'utf8').trim().split('\n').length : 0;
+      return { ...result, outputs, scans };
     },
   };
 }
@@ -249,7 +251,7 @@ test('changed-only contract gating reports an incomplete comparison when the bas
   const incomplete = actionRun.run({ ...gates, GITHUB_STEP_SUMMARY: summary, LOADWISE_BASE_SHA: unavailable });
   assert.deepEqual(incomplete.outputs, { 'exit-code': '2', coverage: 'incomplete' });
   assert.match(incomplete.stderr, /cannot compare API contracts without a usable base commit/i);
-  assert.deepEqual(incomplete.invocations, ['rel']);
+  assert.equal(incomplete.scans, 1);
   assert.match(fs.readFileSync(summary, 'utf8'), /\| reliability \| 0 \| 0 \| incomplete \|/);
 
   const text = { LOADWISE_UPLOAD_SARIF: 'false', LOADWISE_ANNOTATIONS: 'false' };
@@ -271,7 +273,7 @@ test('the action installs locked dependencies for its own source in a fresh runn
     fs.readFileSync(path.join(repository, 'package-lock.json')),
   );
   assert.ok(fs.existsSync(path.join(runtime, 'dist/bin/github-action.js')));
-  assert.ok(fs.existsSync(path.join(runtime, 'dist/lib/shared/check.js')));
+  assert.ok(fs.existsSync(path.join(runtime, 'dist/lib/shared/check-args.js')));
   assert.ok(fs.existsSync(path.join(runtime, 'dist/lib/shared/reporting/action-comparison.js')));
   assert.ok(fs.existsSync(path.join(runtime, 'polyglot/performance/sgconfig.yml')));
   assert.ok(!fs.existsSync(path.join(runtime, 'dist/test')));
@@ -315,10 +317,10 @@ test('the composite exposes outputs and only post-processes a completed uncancel
 });
 
 test('one report produces SARIF and annotations while preserving a findings exit code', (context) => {
-  const { stdout, outputs, invocations } = fixture(context).run();
+  const { stdout, outputs, scans } = fixture(context).run();
   assert.equal(outputs['exit-code'], '1');
   assert.equal(outputs.coverage, 'complete');
-  assert.deepEqual(invocations, ['perf']);
+  assert.equal(scans, 1);
   assert.match(stdout, /^::warning file=example app\/slow\.ts,line=\d+,col=\d+,title=/m);
   const sarif: SarifReport = JSON.parse(fs.readFileSync(outputs['sarif-file'] ?? '', 'utf8'));
   assert.equal(sarif.runs.length, 1);
@@ -327,32 +329,29 @@ test('one report produces SARIF and annotations while preserving a findings exit
 });
 
 test('the action respects text-only output and the contract threshold', (context) => {
-  const { stdout, outputs, invocations } = fixture(context, { showHiddenRules: false }).run({
+  const { stdout, outputs, scans } = fixture(context, { showHiddenRules: false }).run({
     LOADWISE_UPLOAD_SARIF: 'false',
     LOADWISE_ANNOTATIONS: 'false',
     LOADWISE_FAIL_ON: 'contract',
   });
   assert.deepEqual(outputs, { 'exit-code': '0', coverage: 'complete' });
-  assert.deepEqual(invocations, ['perf']);
+  assert.equal(scans, 1);
   assert.match(stdout, /^== Performance ==/m);
   assert.doesNotMatch(stdout, /^::warning/m);
 });
 
 test('invalid options report exit code 2 and no SARIF to upload', (context) => {
-  const { stderr, outputs, invocations } = fixture(context).run({ LOADWISE_CHECKERS: 'unknown' });
+  const { stderr, outputs } = fixture(context).run({ LOADWISE_CHECKERS: 'unknown' });
   assert.match(stderr, /Unknown --only name/);
   assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
-  assert.deepEqual(invocations, []);
 });
 
 test('the Action validates leading-dash checker and threshold inputs as values', (context) => {
   const actionRun = fixture(context);
   const checker = actionRun.run({ LOADWISE_CHECKERS: '--fix' });
   assert.match(checker.stderr, /Unknown --only name/);
-  assert.deepEqual(checker.invocations, []);
   const threshold = actionRun.run({ LOADWISE_FAIL_ON: '--fix' });
   assert.match(threshold.stderr, /--fail-on must be all or contract/);
-  assert.deepEqual(threshold.invocations, []);
 });
 
 test('the Action rejects an unknown scope and a scope that contradicts changed-only before scanning', (context) => {
@@ -362,10 +361,10 @@ test('the Action rejects an unknown scope and a scope that contradicts changed-o
     [{ LOADWISE_SCOPE: 'changed', LOADWISE_CHANGED_ONLY: 'false' }, /scope: changed contradicts changed-only: false/],
   ];
   for (const [overrides, message] of cases) {
-    const { stderr, outputs, invocations } = fixture(context).run(overrides);
+    const { stderr, outputs, scans } = fixture(context).run(overrides);
     assert.match(stderr, message);
     assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
-    assert.deepEqual(invocations, []);
+    assert.equal(scans, 0);
   }
 });
 
@@ -380,32 +379,30 @@ test('the Action rejects mistyped boolean inputs before scanning', (context) => 
   };
   for (const [input, value] of Object.entries(invalidInputs)) {
     const variable = 'LOADWISE_' + input.toUpperCase().replaceAll('-', '_');
-    const { stderr, outputs, invocations } = fixture(context).run({ [variable]: value });
+    const { stderr, outputs, scans } = fixture(context).run({ [variable]: value });
     assert.ok(stderr.includes(input + ' must be true or false.'), stderr);
     assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
-    assert.deepEqual(invocations, []);
+    assert.equal(scans, 0);
   }
 });
 
 test('invalid skip selectors stay on a single diagnostic line', (context) => {
-  const { stderr, outputs, invocations } = fixture(context).run({
+  const { stderr, outputs } = fixture(context).run({
     LOADWISE_CHECKERS: '',
     LOADWISE_SKIP: 'unknown\nchecker\u2028name',
   });
   assert.match(stderr, /Unknown --skip name "unknown\\nchecker name"/);
   assert.equal(stderr.trimEnd().split(/[\r\n\u0085\u2028\u2029]/).length, 1);
   assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
-  assert.deepEqual(invocations, []);
 });
 
 test('the Action logs invalid config errors as one escaped diagnostic', (context) => {
-  const { stderr, outputs, invocations } = fixture(context).run({
+  const { stderr, outputs } = fixture(context).run({
     LOADWISE_CONFIG: 'missing\nconfig\u2028[example].json',
   });
   assert.match(stderr, /^Loadwise: .*missing\\u000aconfig\\u2028\\u005bexample\]\.json/);
   assert.equal(stderr.trimEnd().split(/[\r\n\u0085\u2028\u2029]/).length, 1);
   assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
-  assert.deepEqual(invocations, []);
 });
 
 test('the action accepts a project-relative config containing spaces and keeps one scan', (context) => {
@@ -414,13 +411,13 @@ test('the action accepts a project-relative config containing spaces and keeps o
     path.join(actionRun.project, 'settings with spaces.json'),
     '{"rules":{"array-repeated-find":"off"}}',
   );
-  const { stdout, outputs, invocations } = actionRun.run({
+  const { stdout, outputs, scans } = actionRun.run({
     LOADWISE_CONFIG: 'settings with spaces.json',
     LOADWISE_IGNORE: 'array-repeated-membership\nreduce-copy-accumulator',
   });
   assert.doesNotMatch(stdout, /array-repeated-find|array-repeated-membership|reduce-copy-accumulator/);
   assert.ok(outputs['sarif-file']);
-  assert.deepEqual(invocations, ['perf']);
+  assert.equal(scans, 1);
 });
 
 test('the action resolves a relative baseline file containing spaces from the scan directory', (context) => {
@@ -437,7 +434,7 @@ test('the action resolves a relative baseline file containing spaces from the sc
   const result = actionRun.run({ LOADWISE_BASELINE: 'known findings.baseline' });
   assert.equal(result.outputs['exit-code'], '0');
   assert.doesNotMatch(result.stdout, /^::warning/m);
-  assert.deepEqual(result.invocations, ['perf']);
+  assert.equal(result.scans, 1);
 });
 
 test('action inputs preserve paths with spaces and repeated workspace scopes', (context) => {
@@ -453,20 +450,20 @@ test('action inputs preserve paths with spaces and repeated workspace scopes', (
     fs.writeFileSync(path.join(directory, 'tsconfig.json'), '{"include":["*.ts"]}');
     fs.copyFileSync(path.join(repository, 'examples/slow.ts'), path.join(directory, 'slow.ts'));
   }
-  const { stdout, outputs, invocations } = actionRun.run({
+  const { stdout, outputs, scans } = actionRun.run({
     LOADWISE_WORKSPACES: 'packages/package one\npackages/package two',
   });
   assert.match(stdout, /package one/);
   assert.match(stdout, /package two/);
   assert.doesNotMatch(stdout, /omitted/);
   assert.ok(outputs['sarif-file']);
-  assert.ok(invocations.length > 0 && invocations.every((entry) => entry === 'perf'));
+  assert.equal(scans, 1);
 });
 
 test('the job summary counts findings and skipped coverage without a second scan', (context) => {
   const actionRun = fixture(context);
   const summaryFile = path.join(actionRun.project, '../job-summary');
-  const { stdout, outputs, invocations } = actionRun.run({
+  const { stdout, outputs, scans } = actionRun.run({
     GITHUB_STEP_SUMMARY: summaryFile,
     LOADWISE_CHECKERS: '',
     LOADWISE_SKIP: 'rel,maint,sec',
@@ -475,32 +472,33 @@ test('the job summary counts findings and skipped coverage without a second scan
   });
   assert.equal(outputs['exit-code'], '1');
   assert.equal(outputs['sarif-file'], undefined);
-  assert.deepEqual(invocations, ['perf']);
+  assert.equal(scans, 1);
   assert.match(stdout, /finding\(s\)/);
   const summary = fs.readFileSync(summaryFile, 'utf8');
   assert.match(summary, /\| performance \| [1-9][0-9]* \| 0 \| complete \|/);
   assert.match(summary, /\| accessibility \| — \| — \| not-applicable \|/);
 });
 
+test('the job summary prints maintainability findings that carry an example without annotations or uploads', (context) => {
+  const actionRun = fixture(context);
+  fs.writeFileSync(path.join(actionRun.project, 'package.json'), '{"name":"example","version":"1.0.0"}');
+  fs.writeFileSync(path.join(actionRun.project, 'tsconfig.json'), '{"include":["src"]}');
+  fs.mkdirSync(path.join(actionRun.project, 'src'));
+  fs.writeFileSync(path.join(actionRun.project, 'src/unused.ts'), 'export const unused = 1;\n');
+  const { stdout, outputs, stderr } = actionRun.run({
+    GITHUB_STEP_SUMMARY: path.join(actionRun.directory, 'job-summary'),
+    LOADWISE_CHECKERS: 'maint',
+    LOADWISE_UPLOAD_SARIF: 'false',
+    LOADWISE_ANNOTATIONS: 'false',
+  });
+  assert.deepEqual(outputs, { 'exit-code': '0', coverage: 'complete' }, stderr);
+  assert.match(stdout, /unreferenced-file/);
+});
+
 test('a SARIF write failure preserves completed scan coverage', (context) => {
   const { outputs, stderr } = fixture(context).run({ RUNNER_TEMP: '' });
   assert.match(stderr, /RUNNER_TEMP is not set/);
   assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'complete' });
-});
-
-test('strict coverage requires a usable findings array even without uploads or annotations', (context) => {
-  for (const report of ['{}', '{"findings":[{}]}']) {
-    for (const upload of ['true', 'false']) {
-      const { outputs, stderr } = fixture(context).run({
-        LOADWISE_TEST_REPORT: report,
-        LOADWISE_STRICT_COVERAGE: 'true',
-        LOADWISE_UPLOAD_SARIF: upload,
-        LOADWISE_ANNOTATIONS: 'false',
-      });
-      assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
-      assert.match(stderr, /strict-coverage requires a report/);
-    }
-  }
 });
 
 test('strict coverage keeps partial checker diagnostics without claiming a missing report', (context) => {
@@ -605,11 +603,7 @@ test('the action stages and compiles an unbuilt git checkout without devDependen
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     fs.cpSync(origin, destination, {
       recursive: true,
-      filter: (entry) => {
-        const rel = path.relative(repository, entry).split(path.sep).join('/');
-        if (rel.startsWith('lib/performance/vendor/')) return true;
-        return !entry.endsWith('.js') && !entry.endsWith('.cjs');
-      },
+      filter: (entry) => !entry.endsWith('.js') && !entry.endsWith('.cjs'),
     });
   };
   for (const entry of [
@@ -636,7 +630,7 @@ test('the action stages and compiles an unbuilt git checkout without devDependen
   runNode(path.join(source, 'scripts/stage-action.ts'), ['--compile', runtime]);
   runNode(path.join(runtime, 'dist/bin/loadwise.js'), ['--help']);
   assert.ok(fs.existsSync(path.join(runtime, 'dist/bin/github-action.js')));
-  assert.ok(fs.existsSync(path.join(runtime, 'dist/lib/shared/check.js')));
+  assert.ok(fs.existsSync(path.join(runtime, 'dist/lib/shared/check-args.js')));
   assert.ok(fs.existsSync(path.join(runtime, 'dist/lib/shared/reporting/action-comparison.js')));
 });
 
@@ -651,14 +645,12 @@ for (const build of ['prebuilt', 'source']) {
       'package-lock.json',
       'polyglot/security/sgconfig.yml',
       'schema/loadwise.config.schema.json',
-      'lib/performance/vendor/typescript/package.json',
       `${prefix}bin/github-action.${extension}`,
-      `${prefix}lib/shared/check.${extension}`,
+      `${prefix}lib/shared/check-args.${extension}`,
       `engine/bin/loadwise-engine${process.platform === 'win32' ? '.exe' : ''}`,
-      ...(build === 'prebuilt' ? ['dist/polyglot/scan.js'] : []),
     ];
     const omitted = [
-      `${prefix}lib/shared/check.${extension}.map`,
+      `${prefix}lib/shared/check-args.${extension}.map`,
       'examples/slow.ts',
       'docs/assets/cli-workflow.gif',
       'agent/hooks/check-edited-file.mjs',

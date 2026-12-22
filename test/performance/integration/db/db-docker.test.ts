@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { run } from '../../../../lib/performance/db/cli.js';
-import { loadSnapshot } from '../../../../lib/performance/schema/context.js';
+import type { SchemaSnapshot } from '../../../../lib/performance/types/db-snapshot.js';
 import type { Finding } from '../../../../lib/shared/types.js';
 import { packagePath, packageRoot } from '../../../../lib/shared/package-root.js';
 import { tempDirectory } from '../../../shared/temp-project.js';
@@ -153,7 +153,7 @@ test('PostgreSQL 18', { skip: !enabled && 'set LOADWISE_DOCKER_TESTS=1', timeout
     );
     assert.match(result.stdout, /^Note: HypoPG is not installed/m);
     assertNoSecrets([result.stdout, result.stderr, fs.readFileSync(snapshotFile, 'utf8')], [password, url]);
-    const snapshot = loadSnapshot(snapshotFile);
+    const snapshot: SchemaSnapshot = JSON.parse(fs.readFileSync(snapshotFile, 'utf8'));
     assert.equal(snapshot.dialect, 'postgres');
     assert.equal(snapshot.tables['public.orders'].rowEstimate, 50_000);
     assert.equal(snapshot.roundTrip?.kind, 'measured');

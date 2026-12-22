@@ -24,13 +24,7 @@ the Go output:
 go test -trimpath ./internal/engine -run TestReplayRecordedCases -args -update
 ```
 
-## Recording again
+## Where the cases came from
 
-Only possible while the TypeScript engine is in the repository. After `npm run build`:
-
-```
-node scripts/go-engine/record-cases/record.mjs
-```
-
-It runs the built tests on a real disk under Node's permission model, with git as the only program they may start,
-and takes about 25 minutes. Expected findings always come from the TypeScript engine.
+They were recorded from the last commit that had the TypeScript engine. They are now changed with `-update` or by hand;
+the script that recorded them went with that engine.

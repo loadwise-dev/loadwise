@@ -2,7 +2,6 @@ import { configuredRuleIds } from './reporting/pillar-rules.js';
 import { pillarOfRule, rulesByPillar, subcommandScanRules } from './rule-registry.js';
 import type { Finding } from './types.js';
 import type { PillarName } from './types/pillar-name.js';
-import type { LoadwiseSettings } from './types/settings.js';
 
 // Strict default: a performance, reliability or security rule shows its findings by default only once labelled
 // evidence from projects Loadwise was not tuned on admits it. The evidence and the admission criterion live in
@@ -89,25 +88,6 @@ export function isFactualConfirmation(finding: Pick<Finding, 'ruleId' | 'confide
   if (finding.confidence !== 'confirmed') return false;
   if (finding.ruleId === dependencyRule) return true;
   return secretRules.has(finding.ruleId) && secretEvidence.has(finding.confidenceReason ?? '');
-}
-
-/**
- * The rules a default report can leave unrun: every finding they could report would be hidden by the strict default.
- * Rules with a factual confirmation can still show, and so can any rule the config raises to "warn" or "error" or
- * shows with `showUnprovenRules`.
- */
-export function unrunnableHiddenRules(settings: Pick<LoadwiseSettings, 'mayShowHiddenRule'>): string[] {
-  return [...configuredRuleIds()].filter((ruleId) => {
-    const pillar = pillarOfRule(ruleId);
-    return (
-      pillar !== undefined &&
-      strictPillars.has(pillar) &&
-      isRuleHiddenByDefault(ruleId) &&
-      !secretRules.has(ruleId) &&
-      ruleId !== dependencyRule &&
-      !settings.mayShowHiddenRule(ruleId)
-    );
-  });
 }
 
 // Every other confirmation keeps its label and reason, so review lists can put it first, but stays hidden with the

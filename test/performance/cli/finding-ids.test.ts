@@ -5,7 +5,6 @@ import path from 'node:path';
 import test from 'node:test';
 import { findingBaseIds } from '../../../lib/shared/reporting/finding-ids.js';
 import { assignFindingIds } from '../../../lib/shared/reporting/declared-finding-ids.js';
-import { assignFindingIds as assignMaintFindingIds } from '../../../lib/maintainability/cli/finding-ids.js';
 import type { Finding } from '../../../lib/shared/types.js';
 import os from 'node:os';
 import type { TestContext } from 'node:test';
@@ -36,8 +35,6 @@ test('a finding on a unique line keeps the id that hashes rule, file and line te
   const root = tempProject(context, { 'b.ts': fn('a').join('\n') });
   const [finding] = assignFindingIds(findingsOn(root, 'b.ts'), root);
   assert.equal(finding.id, sha([rule, 'b.ts', call]));
-  const [maint] = assignMaintFindingIds([{ ...finding, file: 'b.ts', id: undefined }], root);
-  assert.equal(maint.id, finding.id);
 });
 
 test('configured edits change the selection ID without changing the baseline fingerprint', (context) => {
@@ -96,13 +93,6 @@ test('identical lines the declaration names cannot tell apart keep ordinal suffi
   fs.writeFileSync(path.join(root, 'b.ts'), [same, ...fn('b')].join('\n'));
   const mixed = assignFindingIds(findingsOn(root, 'b.ts'), root);
   assert.deepEqual(ids(mixed), [sha([base, 'a']), `${sha([base, 'a'])}-2`, sha([base, 'b'])]);
-});
-
-test('maintainability ids tell identical lines apart the same way', (context) => {
-  const root = tempProject(context, { 'b.ts': [...fn('a'), ...fn('b')].join('\n') });
-  const relative = findingsOn(root, 'b.ts').map((finding: Finding) => ({ ...finding, file: 'b.ts' }));
-  const base = sha([rule, 'b.ts', call]);
-  assert.deepEqual(ids(assignMaintFindingIds(relative, root)), [sha([base, 'a']), sha([base, 'b'])]);
 });
 
 test('names every declaration when assigning duplicate ids in a large file', (context) => {

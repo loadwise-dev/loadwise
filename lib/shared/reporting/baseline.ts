@@ -17,7 +17,6 @@ import type {
   BaselineDocument,
   BaselineEntry,
   BaselineFiltered,
-  BaselineFlagOptions,
   BaselineOption,
   BaselineRunOptions,
   BaselineScope,
@@ -45,16 +44,6 @@ interface ApplyBaselineInput {
   absoluteFileOf: (finding: Finding) => string;
   /** The folder the finding ids were computed against. */
   idRoot?: string;
-}
-
-/** The command-line values that decide whether a scan is partial. */
-interface BaselineScanValues {
-  staged?: boolean;
-  'changed-since'?: string;
-  workspace?: readonly string[];
-  ignore?: readonly string[];
-  'min-impact'?: string;
-  graph?: unknown;
 }
 
 const DEFAULT_BASELINE_NAME = 'loadwise-baseline.json';
@@ -522,31 +511,6 @@ function applyBaselineOptions({
   return filterPillarBaseline(file, pillar, findings, findingKeys, partialScan);
 }
 
-// `scannedPaths` are the absolute files or folders the scan was limited to, if any.
-function baselineForScan(
-  options: BaselineFlagOptions,
-  values: BaselineScanValues,
-  scannedPaths: readonly string[] = [],
-): BaselineRunOptions {
-  const partialScan = Boolean(
-    values.staged ||
-    values['changed-since'] !== undefined ||
-    values.workspace?.length ||
-    values.ignore?.length ||
-    values['min-impact'] ||
-    values.graph,
-  );
-  // A maint --graph scan reads an import graph whose scope is not a set of paths; a baseline
-  // written from it still replaces the whole section.
-  const scope = {
-    paths: scannedPaths,
-    workspaces: values.workspace ?? [],
-    ignoredRules: values.ignore ?? [],
-    minImpact: values['min-impact'],
-  };
-  return { ...options, partialScan, scope };
-}
-
 function baselineNoteLines({ hidden, stale }: { hidden: number; stale: number | null }): string[] {
   const lines = [`${hidden} baseline findings hidden.`];
   if (stale === null)
@@ -558,12 +522,5 @@ function baselineNoteLines({ hidden, stale }: { hidden: number; stale: number | 
   return lines;
 }
 
-export {
-  applyBaselineOptions,
-  baselineForScan,
-  baselineNoteLines,
-  extractBaselineFlags,
-  pruneBaseline,
-  resolveBaselineFile,
-};
+export { applyBaselineOptions, baselineNoteLines, extractBaselineFlags, pruneBaseline, resolveBaselineFile };
 export type { BaselinePruned };

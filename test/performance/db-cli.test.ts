@@ -14,7 +14,7 @@ import type { connect as connectToDatabase } from '../../lib/performance/db/driv
 import type { DbDriver, PgClient } from '../../lib/performance/types/db-connection.js';
 import type { DbFinding } from '../../lib/performance/types/db-model.js';
 import type { RecordedResponse } from '../types/db-fake.js';
-import { loadSnapshot } from '../../lib/performance/schema/context.js';
+import type { SchemaSnapshot } from '../../lib/performance/types/db-snapshot.js';
 import {
   createRecordingAdapter,
   createSignals,
@@ -437,7 +437,7 @@ test('a full PostgreSQL run reports catalog and HypoPG-validated plan findings w
   assert.ok(adapter.sent.every(({ text }) => !/ANALYZE/.test(text)));
   assert.equal(unbalancedTransactions(adapter.sent), false);
   assert.equal(adapter.closed, true);
-  const loaded = loadSnapshot(snapshotFile);
+  const loaded: SchemaSnapshot = JSON.parse(fs.readFileSync(snapshotFile, 'utf8'));
   assert.equal(loaded.tables['public.orders']?.rowEstimate, 2_400_000);
   assert.equal(loaded.roundTrip?.runs, 20);
 });

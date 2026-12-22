@@ -22,7 +22,7 @@ import type { FixableFinding } from '../../types/findings.js';
 import { isolateHistory } from '../history-test-state.js';
 import { collidingFileIds, withFileId } from '../file-id-stats.js';
 import { findProjectRoot } from '../../../lib/shared/agent/agent-init.js';
-import * as performance from '../../../lib/performance/cli/fix-cli.js';
+import * as performance from '../../../lib/shared/fix/checker-fix-source.js';
 import * as maintainability from '../../../lib/shared/fix/checker-fix-maint.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
 import { tempDirectory, tempProject } from '../temp-project.js';

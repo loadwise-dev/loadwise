@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { createContextFingerprintReader } from '../../../lib/shared/analysis/context-fingerprint.js';
 import {
   createVerdictSourceReader,
   hashLine,
@@ -46,9 +45,7 @@ test('one source read per decision keeps singleton statement ordinals and stable
   const file = fs.realpathSync.native(path.join(root, script));
   const reviews = [review('first', 2, 3), review('argument', 3, 5), review('options', 4, 7), review('return', 6)];
   const expected = reviews.map(({ line, column }) => sourceFingerprint(file, line, column));
-  const baseline = createContextFingerprintReader(new Map([[file, new Set([2, 3, 4])]]));
   assert.ok(expected[1]?.contextHash);
-  assert.notEqual(baseline(file, 3, 5), expected[1].contextHash);
   const reads = context.mock.method(fs, 'readFileSync');
   assert.equal(saveReviewOutcomes(root, reviews), reviews.length);
   assert.equal(reads.mock.calls.filter((call) => call.arguments[0] === file).length, reviews.length);

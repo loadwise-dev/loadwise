@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import type { Finding, SkippedFile } from '../../lib/shared/types.js';
-import type { SourceLocation } from '../../lib/maintainability/types/polyglot-scan.js';
+
+interface SourceLocation {
+  file: string;
+  line: number;
+}
 
 /** A checker's `--json` output as the CLI tests read it. */
 export interface CliJsonReport {

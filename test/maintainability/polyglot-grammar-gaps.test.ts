@@ -3,16 +3,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempDirectory } from '../shared/temp-project.js';
-import { analyzePolyglot } from '../../lib/maintainability/polyglot.js';
+import { scanPolyglotFolder } from './polyglot-cli.js';
 import { checkPolyglot } from '../../lib/performance/polyglot.js';
 import { checkSecurityPolyglot } from '../../lib/security/polyglot.js';
 import { relatedFilesOf } from '../types/polyglot-report.js';
 import { nativeOnly } from '../shared/optional-ast-grep.js';
 
-async function scan(context: TestContext, sources: Record<string, string>) {
+function scan(context: TestContext, sources: Record<string, string>) {
   const root = tempDirectory(context, 'maintainability-grammar-gaps-');
   for (const [name, source] of Object.entries(sources)) fs.writeFileSync(path.join(root, name), source);
-  return { root, ...(await analyzePolyglot({ root, files: Object.keys(sources) })) };
+  return { root, ...scanPolyglotFolder(root) };
 }
 
 const deepGo = (name: string) => `package main
@@ -36,16 +36,16 @@ func ${name}(items []int, limit int) *int {
 test(
   'Go generic methods preserve body findings and reject invalid type parameters and bodies',
   nativeOnly,
-  async (context) => {
+  (context) => {
     const method = deepGo('(store *Store) Read[T Item]').replace('new(total * 2)', '&total');
-    const { findings, unparsable } = await scan(context, {
+    const { findings, skipped } = scan(context, {
       'method.go': method,
       'receiver.go': 'package main\nfunc (d Deps) Get[H Handle](k ModuleKey) (H, bool) { return h, true }',
       'keyword.go': method.replace('[T Item]', '[T return]'),
       'broken.go': method.replace('return &total', 'return 1 +'),
       'constraint.go': method.replace('[T Item]', '[T 2]'),
     });
-    assert.deepEqual(unparsable.map((issue) => issue.file).sort(), ['broken.go', 'constraint.go', 'keyword.go']);
+    assert.deepEqual(skipped.map((issue) => issue.file).sort(), ['broken.go', 'constraint.go', 'keyword.go']);
     assert.deepEqual(
       findings.map(({ file, line, ruleId }) => [file, line, ruleId]),
       [['method.go', 7, 'deep-control-flow']],
@@ -54,7 +54,7 @@ test(
 );
 
 test('Go 1.26 new(expr) calls parse and keep their findings', nativeOnly, async (context) => {
-  const { root, findings, unparsable } = await scan(context, {
+  const { root, findings, skipped } = scan(context, {
     'deep.go': deepGo('Deep'),
     'values.go': `package main
 
@@ -72,7 +72,7 @@ func values() Params {
 func paths() { move("app", new("/"), new("parent")) }
 `,
   });
-  assert.deepEqual(unparsable, []);
+  assert.deepEqual(skipped, []);
   assert.deepEqual(
     findings.map(({ file, line, ruleId }) => [file, line, ruleId]),
     [['deep.go', 7, 'deep-control-flow']],
@@ -99,7 +99,7 @@ func scan(values []string) {
     _ = &tls.Config{InsecureSkipVerify: true}
 }
 `;
-  const { root } = await scan(context, { 'probe.go': source, 'probe_test.go': source });
+  const { root } = scan(context, { 'probe.go': source, 'probe_test.go': source });
   const positions = (report: Awaited<ReturnType<typeof checkPolyglot>>) => {
     assert.equal(report.scannedFiles, 2);
     assert.equal(report.skippedFiles, 0);
@@ -113,25 +113,25 @@ func scan(values []string) {
   assert.deepEqual(positions(await checkSecurityPolyglot([root])), [['probe.go', 10, 'go-tls-insecure-skip-verify']]);
 });
 
-test('duplicate Go bodies compare their original new(expr) text', nativeOnly, async (context) => {
-  const { findings, unparsable } = await scan(context, {
+test('duplicate Go bodies compare their original new(expr) text', nativeOnly, (context) => {
+  const { findings, skipped } = scan(context, {
     'first.go': deepGo('First'),
     'second.go': deepGo('Second'),
     // The retry renames `new` to `ne_` internally; a body that really says `ne_` is different code.
     'renamed.go': deepGo('Renamed').replace('new(total', 'ne_(total'),
   });
-  assert.deepEqual(unparsable, []);
+  assert.deepEqual(skipped, []);
   const duplicates = findings.filter(({ ruleId }) => ruleId === 'duplicate-implementation');
   assert.equal(duplicates.length, 1);
   assert.deepEqual([duplicates[0].file, ...relatedFilesOf(duplicates[0])], ['first.go', 'second.go']);
 });
 
-test('a Go composite-literal new argument stays unparsable rather than misread', nativeOnly, async (context) => {
-  const { unparsable } = await scan(context, {
+test('a Go composite-literal new argument stays unparsable rather than misread', nativeOnly, (context) => {
+  const { skipped } = scan(context, {
     'literal.go': 'package main\n\nfunc names() *[]string { return new([]string{"a"}) }\n',
   });
   assert.deepEqual(
-    unparsable.map(({ file }) => file),
+    skipped.map(({ file }) => file),
     ['literal.go'],
   );
 });
@@ -140,7 +140,7 @@ test(
   'Kotlin annotated function types parse in parameters, properties and type arguments',
   nativeOnly,
   async (context) => {
-    const { root, findings, unparsable } = await scan(context, {
+    const { root, findings, skipped } = scan(context, {
       'Screen.kt': `fun Screen(content: @Composable () -> Unit) {}
 fun Row(content: @Composable RowScope.() -> Unit = {}) {}
 val slot: @Composable (Int) -> Unit = {}
@@ -158,7 +158,7 @@ fun Slots(items: List<@Composable () -> Unit>, fallback: (@Composable () -> Unit
 }
 `,
     });
-    assert.deepEqual(unparsable, []);
+    assert.deepEqual(skipped, []);
     assert.deepEqual(
       findings.map(({ file, line, ruleId }) => [file, line, ruleId]),
       [['Screen.kt', 9, 'deep-control-flow']],
@@ -182,13 +182,13 @@ fun Slots(items: List<@Composable () -> Unit>, fallback: (@Composable () -> Unit
   },
 );
 
-test('C __typeof__ of an address parses in typedefs and function bodies', nativeOnly, async (context) => {
-  const { unparsable, languageCounts } = await scan(context, {
+test('C __typeof__ of an address parses in typedefs and function bodies', nativeOnly, (context) => {
+  const { skipped, languageCounts } = scan(context, {
     'bridge.h': `typedef __typeof__(&native_core_thumbhash) NativeCoreThumbhashFn;
 typedef typeof(&other) OtherFn;
 int read_flag(int value) { __typeof__(&value) pointer = &value; return *pointer & 1; }
 `,
   });
   assert.deepEqual(languageCounts, { C: 1 });
-  assert.deepEqual(unparsable, []);
+  assert.deepEqual(skipped, []);
 });

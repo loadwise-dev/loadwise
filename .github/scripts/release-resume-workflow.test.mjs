@@ -131,11 +131,13 @@ test('the tagged run builds the engine packages, pins them before packing and st
   assert.ok(packed >= 0 && packed < checked && checked < smoked);
   // The Go engine is tested from the two tarballs that are published, not from a build in the checkout.
   const engineSmoke = steps[position('Run a check on the installed Go engine')];
-  assert.equal(engineSmoke.env.LOADWISE_ENGINE, 'go');
   assert.match(engineSmoke.run, /release-package\/loadwise-\$version\.tgz/);
   assert.match(engineSmoke.run, /engine-packages\/loadwise-engine-linux-x64-\$version\.tgz/);
-  assert.equal(jobs['pack-smoke'].env.LOADWISE_ENGINE, 'js');
-  assert.equal(jobs.verify.env.LOADWISE_ENGINE, 'js');
+  // The engine packages are not on npm yet, so the package smoke test is given this run's binary.
+  assert.match(
+    steps[verify].run,
+    /LOADWISE_ENGINE_BINARY="\$RUNNER_TEMP\/smoke-engine\/package\/bin\/loadwise-engine"/,
+  );
 });
 
 test('engine packages already on npm are skipped, and tarballs pack-smoke did not check are never staged', (context) => {

@@ -91,7 +91,8 @@ function build(go, target, units) {
 function main() {
   const go = goCommand();
   if (!go) {
-    const message = 'Go is not installed, so the Go scan engine was not built (--engine go will be unavailable).';
+    const message =
+      'Go is not installed, so the Go scan engine was not built (loadwise cannot scan from this checkout).';
     console.error((process.argv.includes('--require') ? 'Error: ' : 'Note: ') + message);
     if (process.argv.includes('--require')) process.exitCode = 1;
     return;

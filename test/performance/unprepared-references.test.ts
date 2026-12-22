@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import test from 'node:test';
-import { executable } from '../../lib/performance/engine/native-runtime.js';
 import { tempProject } from '../shared/temp-project.js';
 import type { TestContext } from 'node:test';
 import { withReviewFirstOptIn } from '../shared/show-review-first.js';
@@ -15,14 +14,6 @@ function optedInProject(...[context, files, options]: Parameters<typeof tempProj
 }
 
 const cli = path.join(import.meta.dirname, '..', '..', 'bin', 'loadwise.js');
-const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
-let nativeSkip: string | false =
-  nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 13) ? 'native requires Node 22.13+' : false;
-try {
-  if (!nativeSkip) executable();
-} catch {
-  nativeSkip = 'optional native compiler is absent';
-}
 
 const unpreparedNote = /references configs that are not generated yet/g;
 const sequentialFetch = (name: string) =>
@@ -73,76 +64,57 @@ const expectedFiles: Record<string, string[]> = {
   a11y: ['app/app.vue'],
 };
 
-for (const engine of ['js', 'native'] as const) {
-  for (const [checker, files] of Object.entries(expectedFiles)) {
-    test(
-      `${checker} --engine ${engine} checks an unprepared Nuxt 4 project with one note`,
-      { skip: engine === 'native' && nativeSkip },
-      (context) => {
-        const root = nuxtProject(context);
-        const result = runChecker(root, [checker, '-p', '.', '--json', '--include-contextual', '--engine', engine]);
-        assert.ok(result.status === 0 || result.status === 1, result.stderr);
-        assert.equal(result.stderr.match(unpreparedNote)?.length, 1, result.stderr);
-        assert.match(
-          result.stderr,
-          /checked the sources in .* with default settings\. Run `nuxi prepare` for full coverage\./,
-        );
-        const found = findingFiles(result.stdout);
-        for (const file of files) assert.ok(found.includes(file), `${file} has no finding: ${found.join(', ')}`);
-      },
+for (const [checker, files] of Object.entries(expectedFiles)) {
+  test(`${checker} checks an unprepared Nuxt 4 project with one note`, (context) => {
+    const root = nuxtProject(context);
+    const result = runChecker(root, [checker, '-p', '.', '--json', '--include-contextual']);
+    assert.ok(result.status === 0 || result.status === 1, result.stderr);
+    assert.equal(result.stderr.match(unpreparedNote)?.length, 1, result.stderr);
+    assert.match(
+      result.stderr,
+      /checked the sources in .* with default settings\. Run `nuxi prepare` for full coverage\./,
     );
-  }
-
-  test(
-    `--engine ${engine} still fails on a missing reference outside a generated folder`,
-    { skip: engine === 'native' && nativeSkip },
-    (context) => {
-      const references = JSON.stringify({
-        files: [],
-        references: [{ path: './.nuxt/tsconfig.app.json' }, { path: './packages/web/tsconfig.json' }],
-      });
-      const root = nuxtProject(context, references);
-      const result = runChecker(root, ['perf', '-p', '.', '--json', '--engine', engine]);
-      assert.equal(result.status, 2);
-      assert.match(result.stderr, /Project config does not exist: .*packages[\\/]web[\\/]tsconfig\.json/);
-    },
-  );
-
-  test(
-    `--engine ${engine} follows the references that exist and notes the ungenerated ones`,
-    { skip: engine === 'native' && nativeSkip },
-    (context) => {
-      const references = JSON.stringify({
-        files: [],
-        references: [{ path: './tsconfig.app.json' }, { path: './.nuxt/tsconfig.server.json' }],
-      });
-      const root = nuxtProject(context, references, { 'tsconfig.app.json': '{"include":["app/**/*.ts"]}' });
-      const result = runChecker(root, ['rel', '-p', '.', '--json', '--engine', engine]);
-      assert.ok(result.status === 0 || result.status === 1, result.stderr);
-      assert.equal(result.stderr.match(unpreparedNote)?.length, 1, result.stderr);
-      assert.match(result.stderr, /\(\.nuxt\/tsconfig\.server\.json\); checked the project without them\./);
-      assert.ok(findingFiles(result.stdout).includes('app/utils/load.ts'));
-    },
-  );
-
-  test(
-    `--engine ${engine} checks the folder when the config lists only declarations and missing files`,
-    { skip: engine === 'native' && nativeSkip },
-    (context) => {
-      const references = JSON.stringify({
-        files: ['env.d.ts', 'missing.ts'],
-        references: [{ path: './.nuxt/tsconfig.app.json' }],
-      });
-      const root = nuxtProject(context, references, { 'env.d.ts': 'declare const buildId: string;\n' });
-      const result = runChecker(root, ['perf', '-p', '.', '--json', '--include-contextual', '--engine', engine]);
-      assert.ok(result.status === 0 || result.status === 1, result.stderr);
-      assert.match(result.stderr, /checked the sources in .* with default settings/);
-      const found = findingFiles(result.stdout);
-      for (const file of expectedFiles.perf)
-        assert.ok(found.includes(file), `${file} has no finding: ${found.join(', ')}`);
-    },
-  );
+    const found = findingFiles(result.stdout);
+    for (const file of files) assert.ok(found.includes(file), `${file} has no finding: ${found.join(', ')}`);
+  });
 }
+
+test('still fails on a missing reference outside a generated folder', (context) => {
+  const references = JSON.stringify({
+    files: [],
+    references: [{ path: './.nuxt/tsconfig.app.json' }, { path: './packages/web/tsconfig.json' }],
+  });
+  const root = nuxtProject(context, references);
+  const result = runChecker(root, ['perf', '-p', '.', '--json']);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /Project config does not exist: .*packages[\\/]web[\\/]tsconfig\.json/);
+});
+
+test('follows the references that exist and notes the ungenerated ones', (context) => {
+  const references = JSON.stringify({
+    files: [],
+    references: [{ path: './tsconfig.app.json' }, { path: './.nuxt/tsconfig.server.json' }],
+  });
+  const root = nuxtProject(context, references, { 'tsconfig.app.json': '{"include":["app/**/*.ts"]}' });
+  const result = runChecker(root, ['rel', '-p', '.', '--json']);
+  assert.ok(result.status === 0 || result.status === 1, result.stderr);
+  assert.equal(result.stderr.match(unpreparedNote)?.length, 1, result.stderr);
+  assert.match(result.stderr, /\(\.nuxt\/tsconfig\.server\.json\); checked the project without them\./);
+  assert.ok(findingFiles(result.stdout).includes('app/utils/load.ts'));
+});
+
+test('checks the folder when the config lists only declarations and missing files', (context) => {
+  const references = JSON.stringify({
+    files: ['env.d.ts', 'missing.ts'],
+    references: [{ path: './.nuxt/tsconfig.app.json' }],
+  });
+  const root = nuxtProject(context, references, { 'env.d.ts': 'declare const buildId: string;\n' });
+  const result = runChecker(root, ['perf', '-p', '.', '--json', '--include-contextual']);
+  assert.ok(result.status === 0 || result.status === 1, result.stderr);
+  assert.match(result.stderr, /checked the sources in .* with default settings/);
+  const found = findingFiles(result.stdout);
+  for (const file of expectedFiles.perf) assert.ok(found.includes(file), `${file} has no finding: ${found.join(', ')}`);
+});
 
 test('worker threads report the same findings as the main thread beside an ungenerated reference', (context) => {
   const references = JSON.stringify({

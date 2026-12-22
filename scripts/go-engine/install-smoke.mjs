@@ -341,7 +341,7 @@ function verifiedEngine(cacheRoot) {
 /** Throws unless the CLI used the binary of this platform's package, installed for this case. */
 function checkVerifiedEngine(cacheRoot, root) {
   const binary = verifiedEngine(cacheRoot);
-  if (!binary) throw new Error('The CLI verified no installed engine package: another engine ran.');
+  if (!binary) throw new Error('The CLI verified no installed engine package.');
   const realBinary = fs.realpathSync(binary);
   const packageFolderName = `engine-${platformKey}`;
   if (!realBinary.includes(packageFolderName))
@@ -355,8 +355,7 @@ function checkVerifiedEngine(cacheRoot, root) {
 
 /**
  * Yarn Plug'n'Play keeps packages in zip archives, from which a binary cannot start. It unpacks ast-grep's platform
- * package by itself only for the .exe it holds on Windows. Elsewhere the engine says it skipped ast-grep, unless the
- * check fell back to the Node CLI, which does not.
+ * package by itself only for the .exe it holds on Windows. Elsewhere the engine says it skipped ast-grep.
  */
 function astGrepStaysZipped({ linker }, platform = process.platform) {
   return linker === 'pnp' && platform !== 'win32';
@@ -373,14 +372,11 @@ async function checkWorkingInstall(command, folder, context) {
   if (reported.stdout.trim() !== version) throw new Error(`--version printed ${reported.stdout.trim()}.`);
 
   const scan = [...command, 'check', '--json', '--fail-on', 'all'];
-  // The second run requires the Go engine, so a first run that quietly used another engine cannot pass both.
-  for (const runEnv of [env, { ...env, LOADWISE_ENGINE: 'go' }]) {
-    const result = await run(scan, { cwd: folder, env: runEnv });
-    if (result.status !== 1 || findingCount(result.stdout) === 0)
-      throw new Error(`Expected exit 1 and ${findingRule}.\n` + describe(scan, result));
-    if (result.stderr.includes(astGrepSkipped) && !astGrepStaysZipped(context.testCase))
-      throw new Error(`The engine did not find the installed ast-grep.\n` + describe(scan, result));
-  }
+  const result = await run(scan, options);
+  if (result.status !== 1 || findingCount(result.stdout) === 0)
+    throw new Error(`Expected exit 1 and ${findingRule}.\n` + describe(scan, result));
+  if (result.stderr.includes(astGrepSkipped) && !astGrepStaysZipped(context.testCase))
+    throw new Error(`The engine did not find the installed ast-grep.\n` + describe(scan, result));
   checkVerifiedEngine(cacheRoot, root);
 
   const usage = await run([...command, 'check', '--no-such-option'], options);
@@ -390,9 +386,7 @@ async function checkWorkingInstall(command, folder, context) {
 }
 
 async function checkMissingEngine(command, folder, context) {
-  // Until the JavaScript engine is removed, only a run that requires Go reports the missing package.
-  const env = { ...context.env, LOADWISE_ENGINE: 'go' };
-  const result = await run([...command, 'check'], { cwd: folder, env });
+  const result = await run([...command, 'check'], { cwd: folder, env: context.env });
   const output = result.stdout + result.stderr;
   const problems = missingEngineProblems({ status: result.status, output }, context.testCase.manager);
   if (problems.length > 0) throw new Error(`${problems.join('; ')}\n${output.slice(-failureOutputLength)}`);

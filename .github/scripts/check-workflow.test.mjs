@@ -69,7 +69,7 @@ test('a chained install cannot borrow the flags of another command', () => {
   assert.deepEqual(installCommands([{ run }]), ['npm ci', 'npm install --ignore-scripts', 'npm --prefix tools i']);
 });
 
-test('CI installs skip lifecycle scripts and retain optional binaries for native checks', () => {
+test('CI installs skip lifecycle scripts and retain optional binaries for ast-grep checks', () => {
   for (const definition of [check, workflow('coverage'), release, workflow('stress')]) {
     let installs = 0;
     for (const [name, job] of Object.entries(definition.jobs)) {
@@ -113,9 +113,18 @@ test('signing and resumption accept the same release tag pattern', () => {
   assert.match(sign.at(-1).run, /jq -r --arg name "\$bundle_name"/);
 });
 
-test('the serial native-engine rerun uses the same bounded test runner as the shards', () => {
-  const native = check.jobs['check-serial'].steps.find((step) => step.env?.PERF_CHECK_TEST_NATIVE === '1');
-  assert.match(native.run, /^node dist\/scripts\/run-tests\.js --test-concurrency=2 -- dist\/test\/performance\//);
+test('every job that runs tests or benchmarks has the engine binary first', () => {
+  const runsTheEngine = /dist\/scripts\/run-tests\.js|npm run bench:/;
+  const providesTheEngine = /^\.\/\.github\/actions\/(build-)?scan-engine$/;
+  for (const definition of [check, workflow('coverage'), release, workflow('stress')]) {
+    for (const [name, job] of Object.entries(definition.jobs)) {
+      const steps = job.steps ?? [];
+      const firstTest = steps.findIndex((step) => runsTheEngine.test(step.run ?? ''));
+      if (firstTest === -1) continue;
+      const engine = steps.findIndex((step) => providesTheEngine.test(step.uses ?? ''));
+      assert.ok(engine !== -1 && engine < firstTest, `${definition.name} / ${name}`);
+    }
+  }
 });
 
 test('the Action smoke workflow watches each direct local import of the entrypoint', () => {

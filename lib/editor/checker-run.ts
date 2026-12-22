@@ -2,7 +2,7 @@
 // the Go engine directly, because a Node process per scan costs more than the scan itself.
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { fallbackExitCode, goCheck } from '../../bin/go-check.js';
+import { goCheck } from '../../bin/go-check.js';
 import { checkerGroupVariable } from '../shared/check-watch-process.js';
 import { ChildOutput } from '../shared/reporting/child-output.js';
 import { stopChildGracefully, trackCheckerChild } from '../shared/reporting/spawn-checker.js';
@@ -110,30 +110,18 @@ interface EditorCommand {
   env: NodeJS.ProcessEnv;
 }
 
-// An engine that cannot be resolved is reported by the CLI, which resolves it the same way.
-function directEngine({ cli, defaultCli, root }: EditorCommand, args: readonly string[]) {
-  if (path.resolve(cli) !== path.resolve(defaultCli)) return;
-  try {
-    return goCheck(args, process.env, path.dirname(cli), root);
-  } catch {
-    return;
-  }
-}
-
 async function runCliProcess(command: EditorCommand, args: readonly string[]) {
-  const { cli, root, signal, env } = command;
-  const engine = directEngine(command, args);
-  if (engine) {
-    try {
-      const run = { command: engine.binary, args: engine.args, cwd: root, signal, env: { ...env, ...engine.env } };
-      const result = await runEditorProcess(run);
-      if (result.code !== fallbackExitCode) return result;
-    } catch (error) {
-      // Only an engine that never started is replaced; a failed scan is reported.
-      if (signal.aborted || !(error instanceof Error && 'syscall' in error)) throw error;
-    }
-  }
-  return runEditorProcess({ command: process.execPath, args: [cli, ...args], cwd: root, signal, env });
+  const { cli, defaultCli, root, signal, env } = command;
+  const ownCli = path.resolve(cli) === path.resolve(defaultCli);
+  const engine = ownCli ? goCheck(args, process.env, path.dirname(cli), root) : undefined;
+  if (!engine) return runEditorProcess({ command: process.execPath, args: [cli, ...args], cwd: root, signal, env });
+  return runEditorProcess({
+    command: engine.binary,
+    args: engine.args,
+    cwd: root,
+    signal,
+    env: { ...env, ...engine.env },
+  });
 }
 
 function checkerOutcome(report: Record<string, unknown>, checker: Pillar): CheckerOutcome {

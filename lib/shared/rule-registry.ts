@@ -66,10 +66,4 @@ function pillarOfRule(ruleId: string): PillarName | undefined {
   return pillarOrder.find((pillar) => Object.hasOwn(rulesByPillar[pillar].impactByRule, ruleId));
 }
 
-// The pillar a finding of the shared source pass belongs to: its analyzer's, except that reliability rules still found
-// by the performance analyzer belong to reliability.
-function sourcePillarOf(ruleId: string, analyzerPillar: PillarName): PillarName {
-  return pillarOfRule(ruleId) === 'reliability' ? 'reliability' : analyzerPillar;
-}
-
-export { rulesByPillar, pillarOrder, pillarOfRule, sourcePillarOf, subcommandScanRules };
+export { rulesByPillar, pillarOrder, pillarOfRule, subcommandScanRules };

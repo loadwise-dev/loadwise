@@ -114,12 +114,12 @@ test('every release platform resolves the package the release scripts write, aga
   }
 });
 
-test('a platform without an installed engine package falls back, and names the fix once the engine is required', (context) => {
+test('a platform without an installed engine package names the fix, and reads as undefined when the engine is optional', (context) => {
   const { lookup } = install(context);
   const missing = { ...lookup, platform: 'darwin' as const, arch: 'arm64' };
-  assert.equal(resolveEngineBinary(missing), undefined);
+  assert.equal(resolveEngineBinary(missing, false), undefined);
   assert.throws(
-    () => resolveEngineBinary(missing, true),
+    () => resolveEngineBinary(missing),
     (error: unknown) =>
       error instanceof EngineInstallError &&
       error.message.includes('needs the Go engine binary for darwin-arm64') &&
@@ -131,7 +131,7 @@ test('a platform without an installed engine package falls back, and names the f
 
 test('a platform no release serves names the supported ones, not a package to install', (context) => {
   const { lookup } = install(context);
-  assert.throws(() => resolveEngineBinary({ ...lookup, platform: 'freebsd', arch: 'x64' }, true), {
+  assert.throws(() => resolveEngineBinary({ ...lookup, platform: 'freebsd', arch: 'x64' }), {
     name: 'EngineInstallError',
     message: `Loadwise has no Go engine binary for freebsd-x64. Supported platforms: ${supportedPlatforms}. On freebsd-x64, set LOADWISE_ENGINE_BINARY to an engine built from source.`,
   });
@@ -141,19 +141,18 @@ test('a source checkout says to build the engine, and a package without pins say
   const manifest = JSON.stringify({ name: 'loadwise', version });
   const checkout = tempProject(context, { 'package.json': manifest, 'engine/go.mod': 'module engine\n' });
   const unbuilt = { packageRoot: checkout, environment: {}, cwd: checkout };
-  assert.equal(resolveEngineBinary(unbuilt), undefined);
-  assert.throws(() => resolveEngineBinary(unbuilt, true), /this checkout has not built it\. Run npm run build:engine/);
+  assert.equal(resolveEngineBinary(unbuilt, false), undefined);
+  assert.throws(() => resolveEngineBinary(unbuilt), /this checkout has not built it\. Run npm run build:engine/);
   const unpinned = tempProject(context, { 'package.json': manifest });
   const lookup = { packageRoot: unpinned, environment: {}, cwd: unpinned, platform: 'linux' as const, arch: 'x64' };
-  assert.throws(() => resolveEngineBinary(lookup, true), /engine-linux-x64, which is not installed/);
+  assert.throws(() => resolveEngineBinary(lookup), /engine-linux-x64, which is not installed/);
 });
 
-test('an engine package of another version stops the run instead of falling back', (context) => {
+test('an engine package of another version stops the run', (context) => {
   const { lookup } = install(context, { installedVersion: '1.2.2' });
   const expected = /@loadwise\/engine-linux-x64 1\.2\.2 is installed, and loadwise 1\.2\.3 needs exactly 1\.2\.3/;
   assert.throws(() => resolveEngineBinary(lookup), expected);
-  assert.throws(() => resolveEngineBinary(lookup, true), expected);
-  assert.throws(() => resolveEngineBinary(lookup), EngineInstallError);
+  assert.throws(() => resolveEngineBinary(lookup, false), EngineInstallError);
 });
 
 test('a binary that does not match the pinned SHA-256 stops the run and leaves no stamp', (context) => {
@@ -183,12 +182,12 @@ test('LOADWISE_ENGINE_BINARY and a local build come before the installed package
   fs.writeFileSync(custom, '');
   const override = (value: string) => ({ ...lookup, environment: { LOADWISE_ENGINE_BINARY: value } });
   assert.equal(resolveEngineBinary(override('tools/engine')), custom);
-  assert.equal(resolveEngineBinary(override(custom), true), custom);
-  assert.equal(resolveEngineBinary(override('')), undefined);
-  assert.equal(resolveEngineBinary(override('tools/missing')), undefined);
-  assert.throws(() => resolveEngineBinary(override(''), true), /LOADWISE_ENGINE_BINARY is empty/);
+  assert.equal(resolveEngineBinary(override(custom)), custom);
+  assert.equal(resolveEngineBinary(override(''), false), undefined);
+  assert.equal(resolveEngineBinary(override('tools/missing'), false), undefined);
+  assert.throws(() => resolveEngineBinary(override('')), /LOADWISE_ENGINE_BINARY is empty/);
   assert.throws(
-    () => resolveEngineBinary(override('tools/missing'), true),
+    () => resolveEngineBinary(override('tools/missing')),
     /needs the Go engine binary at .*missing, which LOADWISE_ENGINE_BINARY names, and no file is there/,
   );
 
@@ -256,6 +255,4 @@ test('the check launcher starts the installed engine package and stops on a mism
     () => goCheck(['check'], mismatched.environment, mismatchedBin, mismatched.root, 'linux'),
     EngineInstallError,
   );
-  const javascript = { ...mismatched.environment, LOADWISE_ENGINE: 'js' };
-  assert.equal(goCheck(['check'], javascript, mismatchedBin, mismatched.root, 'linux'), undefined);
 });

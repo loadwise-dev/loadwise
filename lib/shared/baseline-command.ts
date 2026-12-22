@@ -1,11 +1,7 @@
 // `loadwise baseline prune`: drops baseline rows whose findings no longer occur, so the file shrinks as code is fixed.
 import { parseCheckArgs, requireFullScan } from './check-args.js';
 import { parsedReport, requireCompleteRun, sourceCoverageGap } from './reporting/check-runs.js';
-import { handedOverCode, printEngineNotes, startEngine, type EngineRuns } from './fix/fix-scan.js';
-import { scanForPruneWithNode } from './js-engine-fallback.js';
-import { cliEntryPath } from './package-root.js';
-import { engineBinary, goEngineSelected } from './system/go-binary.js';
-import { goCheck } from '../../bin/go-check.js';
+import { printEngineNotes, startEngine, type EngineRuns } from './fix/fix-scan.js';
 import { incompleteDependencyCoverage } from '../security/deps/scan.js';
 import { pruneBaseline } from './reporting/baseline.js';
 import { CliUsageError } from './system/sentry.js';
@@ -64,20 +60,15 @@ function scanFlags(args: readonly string[]): string[] {
   );
 }
 
-// Hidden contextual findings stay in the comparison, so a baseline that recorded them keeps those rows. Undefined
-// when the Go engine does not run this scan and the Node CLI has to.
+// Hidden contextual findings stay in the comparison, so a baseline that recorded them keeps those rows.
 async function scanWithEngine(options: CheckOptions, args: readonly string[]) {
-  // Throws the install message when the engine is selected and no binary is there.
-  engineBinary();
-  const check = goCheck(
-    ['check', '--runs', '--json', '--include-contextual', ...scanFlags(args)],
-    process.env,
-    path.dirname(cliEntryPath),
-    process.cwd(),
-  );
-  if (!check) return undefined;
-  const { code, stdout, stderr } = await startEngine(check.args, check.env);
-  if (code === handedOverCode) return undefined;
+  const { code, stdout, stderr } = await startEngine([
+    'check',
+    '--runs',
+    '--json',
+    '--include-contextual',
+    ...scanFlags(args),
+  ]);
   if (code !== 0) throw new CliUsageError(stderr.replace(/\r?\n$/, ''));
   const report: EngineRuns = JSON.parse(stdout);
   printEngineNotes(report);
@@ -133,8 +124,7 @@ async function runBaseline(args: readonly string[]): Promise<number> {
   // stale, so every report is validated before anything is written.
   const sourceGap = sourceCoverageGap(options);
   if (sourceGap) throw new Error(`Cannot prune the baseline because ${sourceGap}. No baseline entries were removed.`);
-  const runs =
-    (goEngineSelected() ? await scanWithEngine(options, scanArgs) : undefined) ?? (await scanForPruneWithNode(options));
+  const runs = await scanWithEngine(options, scanArgs);
   const reports = selected.map((pillar, index) => {
     requireCompleteRun(runs[index], pillar.title, 'No baseline entries were removed.');
     const report = runs[index]?.notApplicable ? undefined : parsedReport(runs[index]);

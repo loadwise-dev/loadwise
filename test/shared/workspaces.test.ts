@@ -9,31 +9,19 @@ import test, { afterEach, beforeEach } from 'node:test';
 import type { TestContext } from 'node:test';
 import {
   configlessCoverage,
-  configlessSources,
   discoverWorkspaces,
   selectWorkspaces,
-  hasWorkspaceSources,
   workspaceFileInventory,
 } from '../../lib/shared/workspaces.js';
 import type { Finding } from '../../lib/shared/types.js';
 import { listFiles } from '../../lib/shared/system/project-files.js';
 import { workspaceGitEntries } from '../../lib/shared/system/git-inventory.js';
-import { executable } from '../../lib/performance/engine/native-runtime.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 
-import { workspaceTarget } from '../../lib/performance/cli/cli-policy.js';
-import { sourceSweepFiles } from '../../lib/performance/analysis/unscanned-javascript.js';
 import { reviewFirstOptInConfig, showReviewFirst } from './show-review-first.js';
 import { showUnprovenRulesInChildren } from './show-review-first.js';
 
 showUnprovenRulesInChildren();
-
-let nativeSkip: string | false = false;
-try {
-  executable();
-} catch {
-  nativeSkip = 'optional native compiler is absent';
-}
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const slowSource = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
@@ -172,15 +160,15 @@ test('workspace globs keep manifestless source folders in configless package and
     'packages/app/package.json': { main: 'src/util/index.ts', workspaces: ['src/*'] },
     'packages/app/src/util/index.ts': quietSource,
   });
-  const packageSource = path.join(root, 'packages', 'app', 'src', 'util', 'index.ts');
-  const selected = workspaceTarget({ project: root, workspace: ['packages/app'], fix: true }, []);
-  assert.ok(selected);
-  assert.deepEqual(selected.standaloneFiles, [packageSource]);
-  assert.deepEqual(selected.skippedSources, []);
-  const whole = workspaceTarget({ project: root, workspace: [], fix: true }, []);
-  assert.ok(whole);
-  assert.deepEqual(whole.standaloneFiles, [path.join(root, 'src', 'util', 'index.ts'), packageSource]);
-  assert.deepEqual(whole.skippedSources, []);
+  for (const [selection, scannedFiles] of [
+    [['--workspace', 'packages/app'], 1],
+    [[], 2],
+  ] as const) {
+    const run = loadwise(root, 'perf', ...selection, '--json');
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(JSON.parse(run.stdout).scannedFiles, scannedFiles);
+    assert.doesNotMatch(run.stderr, /skipped/);
+  }
 });
 
 function loadwise(root: string, ...args: string[]) {
@@ -215,11 +203,6 @@ test('a root with no config discovers immediate apps and services with their own
   });
   const git = spawnSync('git', ['init', '--quiet'], { cwd: root, encoding: 'utf8' });
   assert.equal(git.status, 0, git.stderr);
-  const options = { project: root, workspace: [] };
-  const target = workspaceTarget(options, []);
-  assert.deepEqual(target?.configs, [path.join(root, 'apps', 'frontend'), path.join(root, 'services', 'api')]);
-  assert.equal(workspaceTarget({ ...options, watch: true }, []), undefined);
-  assert.equal(workspaceTarget({ ...options, fix: true }, []), undefined);
 
   const result = loadwise(root, 'check', '--only', 'perf,rel,sec', '--json');
   assert.equal(result.code, 1, result.stderr);
@@ -231,11 +214,6 @@ test('a root with no config discovers immediate apps and services with their own
     'apps/frontend/tools/build.ts swallowed-error',
     'services/api/index.ts swallowed-error',
   ]);
-
-  fs.writeFileSync(path.join(root, 'loadwise.config.json'), '{}');
-  assert.equal(workspaceTarget(options, []), undefined, 'a project policy keeps explicit project selection');
-  fs.writeFileSync(path.join(root, 'tsconfig.json'), '{"files":[]}');
-  assert.equal(workspaceTarget(options, []), undefined, 'a root compiler config keeps its own inputs');
 });
 
 test('inferred projects report findings but only an explicitly selected project can be fixed', (context) => {
@@ -266,33 +244,6 @@ test('inferred projects report findings but only an explicitly selected project 
   assert.notEqual(fs.readFileSync(source, 'utf8'), slowSource);
 });
 
-test('inferred projects, loose sources and other nested configs share one repository listing', (context) => {
-  const root = monorepo(context, {
-    'package.json': {},
-    'root.ts': quietSource,
-    'apps/one/tsconfig.json': tsconfig,
-    'apps/one/index.ts': quietSource,
-    'services/two/tsconfig.json': tsconfig,
-    'services/two/index.ts': quietSource,
-    'examples/other/tsconfig.json': tsconfig,
-    'examples/other/index.ts': quietSource,
-  });
-  assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
-  const spawn = context.mock.method(childProcess, 'spawnSync');
-  syncBuiltinESMExports();
-  context.after(() => {
-    spawn.mock.restore();
-    syncBuiltinESMExports();
-  });
-  const target = workspaceTarget({ project: root, workspace: [] }, []);
-  assert.deepEqual(target?.standaloneFiles, [path.join(root, 'root.ts')]);
-  assert.deepEqual(target?.skippedSources, [path.join(root, 'examples', 'other', 'index.ts')]);
-  const listings = spawn.mock.calls.filter(
-    ({ arguments: [command, args] }) => gitListingDirectory(command, args) !== undefined,
-  );
-  assert.equal(listings.length, 1);
-});
-
 // Git is spawned by absolute path on Windows with leading `-c` options, so match by name and membership.
 function gitListingDirectory(command: unknown, args: unknown): string | undefined {
   if (typeof command !== 'string' || !Array.isArray(args) || !args.includes('ls-files')) return undefined;
@@ -306,180 +257,6 @@ function gitListingDirectory(command: unknown, args: unknown): string | undefine
   const directoryIndex = args.indexOf('-C') + 1;
   return directoryIndex > 0 ? args[directoryIndex] : undefined;
 }
-
-test('package JS fallbacks and a whole-workspace reliability sweep share one Git listing', (context) => {
-  const root = monorepo(context, {
-    'a/first.js': quietSource,
-    'b/second.js': quietSource,
-    'b/.gitignore': 'ignored.js\n',
-    'b/ignored.js': quietSource,
-    'tools/check.ts': quietSource,
-  });
-  assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
-  const a = path.join(root, 'a');
-  const b = path.join(root, 'b');
-  const scopes = new Map([a, b].map((scope) => [scope, { configs: [], checksLeftOut: true }]));
-  const expected = [a, b, root].map((directory) => listFiles(directory));
-  const spawn = context.mock.method(childProcess, 'spawnSync');
-  syncBuiltinESMExports();
-  context.after(() => {
-    spawn.mock.restore();
-    syncBuiltinESMExports();
-  });
-  const filesIn = sourceSweepFiles(scopes, new Set([root]));
-  assert.deepEqual(
-    [a, b, root].map((directory) => filesIn(directory)),
-    expected,
-  );
-  const listings = spawn.mock.calls.filter(
-    ({ arguments: [command, args] }) => gitListingDirectory(command, args) !== undefined,
-  );
-  assert.equal(listings.length, 1);
-});
-
-test('Go performance and accessibility share the workspace listing only for a whole-workspace fallback', async (context) => {
-  const { analyzeSources, performanceAnalyzers, accessibilityAnalyzer } =
-    await import('../../lib/performance/projects.js');
-  const { describePolicy } = await import('../../lib/performance/parallel/worker-policy.js');
-  const root = monorepo(context, {
-    ...packageFiles('first', 'first'),
-    ...packageFiles('second', 'second'),
-    'first/one.js': quietSource,
-    'second/two.js': quietSource,
-    'second/.gitignore': 'ignored.js\n',
-    'second/ignored.js': quietSource,
-    'unselected/other.js': quietSource,
-  });
-  assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
-  const folders = ['first', 'second'].map((name) => path.join(root, name));
-  const project = folders.map((folder) => path.join(folder, 'tsconfig.json'));
-  const spawn = context.mock.method(childProcess, 'spawnSync');
-  syncBuiltinESMExports();
-  context.after(() => {
-    spawn.mock.restore();
-    syncBuiltinESMExports();
-  });
-  for (const name of ['LOADWISE_ENGINE', 'LOADWISE_CONCURRENCY']) {
-    const previous = process.env[name];
-    context.after(() => {
-      if (previous === undefined) delete process.env[name];
-      else process.env[name] = previous;
-    });
-  }
-  process.env.LOADWISE_CONCURRENCY = 'auto';
-  function listings(analyzers: typeof performanceAnalyzers, standaloneScope?: string[]) {
-    spawn.mock.resetCalls();
-    const candidates: string[] = [];
-    analyzeSources({
-      project,
-      files: [],
-      standaloneScope,
-      analyzers,
-      policy: describePolicy({}, { settingsDirectory: root }),
-      // Observe the fallback candidates without submitting any programs to the engine.
-      onlyFiles(file) {
-        if (file.endsWith('.js')) candidates.push(path.basename(file));
-        return false;
-      },
-    });
-    assert.deepEqual(candidates, ['one.js', 'two.js']);
-    return spawn.mock.calls.flatMap(({ arguments: [command, args] }) => gitListingDirectory(command, args) ?? []);
-  }
-  process.env.LOADWISE_ENGINE = 'go';
-  assert.deepEqual(listings(performanceAnalyzers, [root]), [root]);
-  assert.deepEqual(listings([accessibilityAnalyzer], [root]), [root]);
-  assert.deepEqual(listings(performanceAnalyzers, folders), folders);
-  assert.deepEqual(listings([accessibilityAnalyzer], [folders[0]]), folders);
-  assert.deepEqual(listings(performanceAnalyzers), folders);
-  process.env.LOADWISE_ENGINE = 'js';
-  assert.deepEqual(listings(performanceAnalyzers, [root]), folders);
-});
-
-test('configless workspace discovery lists each package once and sees new files on the next call', (context) => {
-  const packageNames = ['one', 'two', 'three'];
-  const root = monorepo(context, {
-    'package.json': { workspaces: ['packages/*'] },
-    ...Object.fromEntries(
-      packageNames.flatMap((name) => [
-        [`packages/${name}/package.json`, { name }],
-        [`packages/${name}/index.ts`, quietSource],
-      ]),
-    ),
-  });
-  const spawn = context.mock.method(childProcess, 'spawnSync');
-  syncBuiltinESMExports();
-  context.after(() => {
-    spawn.mock.restore();
-    syncBuiltinESMExports();
-  });
-
-  const discover = () => workspaceTarget({ project: root, workspace: [], fix: false }, []);
-  const searchedPackages = () =>
-    spawn.mock.calls.flatMap(({ arguments: [command, args] }) => {
-      const directory = gitListingDirectory(command, args);
-      return directory === undefined ? [] : [path.basename(directory)];
-    });
-  assert.equal(discover()?.standaloneFiles.length, packageNames.length);
-  assert.deepEqual(searchedPackages().sort(), [...packageNames].sort());
-
-  fs.writeFileSync(path.join(root, 'packages', 'one', 'extra.ts'), quietSource);
-  spawn.mock.resetCalls();
-  assert.equal(discover()?.standaloneFiles.length, packageNames.length + 1);
-  assert.deepEqual(searchedPackages().sort(), [...packageNames].sort());
-
-  assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
-  spawn.mock.resetCalls();
-  assert.equal(discover()?.standaloneFiles.length, packageNames.length + 1);
-  assert.deepEqual(searchedPackages(), [path.basename(root)]);
-
-  fs.writeFileSync(path.join(root, 'packages', 'two', 'extra.ts'), quietSource);
-  spawn.mock.resetCalls();
-  assert.equal(discover()?.standaloneFiles.length, packageNames.length + 2);
-  assert.deepEqual(searchedPackages(), [path.basename(root)]);
-});
-
-test('a subfolder workspace shares one Git listing scoped to the workspace', (context) => {
-  const root = monorepo(context, {
-    'outside/unrelated.ts': quietSource,
-    'project/package.json': { workspaces: ['packages/*'] },
-    'project/packages/one/package.json': { name: 'one' },
-    'project/packages/one/index.ts': quietSource,
-    'project/packages/one/nested/.gitignore': 'private.ts\n',
-    'project/packages/one/nested/visible.ts': quietSource,
-    'project/packages/one/nested/private.ts': quietSource,
-    'project/packages/two/package.json': { name: 'two' },
-    'project/packages/two/index.ts': quietSource,
-  });
-  const workspace = path.join(root, 'project');
-  const nested = path.join(workspace, 'packages', 'one', 'nested');
-  assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
-  assert.equal(spawnSync('git', ['init', '-q'], { cwd: nested }).status, 0);
-  const sources = ['one', 'two'].flatMap((name) => {
-    const directory = path.join(workspace, 'packages', name);
-    return listFiles(directory)
-      .filter((file) => file.endsWith('.ts'))
-      .map((file) => path.join(directory, file));
-  });
-  assert.ok(sources.includes(path.join(nested, 'visible.ts')));
-  assert.ok(!sources.includes(path.join(nested, 'private.ts')));
-
-  const spawn = context.mock.method(childProcess, 'spawnSync');
-  syncBuiltinESMExports();
-  context.after(() => {
-    spawn.mock.restore();
-    syncBuiltinESMExports();
-  });
-  const discover = () => workspaceTarget({ project: workspace, workspace: [], fix: false }, []);
-  assert.deepEqual(discover()?.standaloneFiles, sources);
-  assert.deepEqual(
-    spawn.mock.calls.flatMap(({ arguments: [command, args] }) =>
-      [gitListingDirectory(command, args)].flatMap((directory) =>
-        directory === undefined ? [] : [path.resolve(directory)],
-      ),
-    ),
-    [workspace, nested],
-  );
-});
 
 test('workspace discovery reuses the repository listing without crossing package and nested Git boundaries', (context) => {
   const root = monorepo(context, {
@@ -664,16 +441,6 @@ test('workspace listing uses the linked worktree index', (context) => {
     ),
     [linked, root],
   );
-  spawn.mock.resetCalls();
-  assert.equal(workspaceTarget({ project: linked, workspace: [], fix: false }, [])?.standaloneFiles.length, 2);
-  assert.deepEqual(
-    spawn.mock.calls.flatMap(({ arguments: [command, args] }) =>
-      [gitListingDirectory(command, args)].flatMap((directory) =>
-        directory === undefined ? [] : [path.resolve(directory)],
-      ),
-    ),
-    [app],
-  );
 });
 
 test('package.json workspaces as an array expands * and nested ** globs', (context) => {
@@ -847,7 +614,7 @@ const syncReadSource =
   'const { readFileSync } = require("node:fs");\nmodule.exports = async () => readFileSync("demo");\n';
 const findingFiles = (findings: Finding[]) => findings.map(({ file, ruleId }) => `${file} ${ruleId}`);
 
-test('a package without a config is checked with the standalone defaults on both engines', (context) => {
+test('a package without a config is checked with the standalone defaults', (context) => {
   const root = monorepo(context, {
     'package.json': { workspaces: ['packages/*'] },
     ...packageFiles('packages/typed', 'typed'),
@@ -859,15 +626,13 @@ test('a package without a config is checked with the standalone defaults on both
     discoverWorkspaces(root).withoutConfig.map(({ name }) => name),
     ['bare', 'plain'],
   );
-  for (const engine of nativeSkip ? ['js'] : ['js', 'native']) {
-    const run = loadwise(root, 'perf', '-p', '.', '--engine', engine, '--json');
-    assert.equal(run.code, 1, run.stderr);
-    const report = JSON.parse(run.stdout);
-    assert.deepEqual(findingFiles(report.findings), ['packages/plain/index.js node-sync-fs-in-async']);
-    assert.deepEqual(report.packages.map(({ name }: { name: string }) => name).sort(), ['plain', 'typed']);
-    // A package with no sources has nothing to check, so it is not reported as skipped.
-    assert.doesNotMatch(run.stderr, /workspace bare/);
-  }
+  const run = loadwise(root, 'perf', '-p', '.', '--json');
+  assert.equal(run.code, 1, run.stderr);
+  const report = JSON.parse(run.stdout);
+  assert.deepEqual(findingFiles(report.findings), ['packages/plain/index.js node-sync-fs-in-async']);
+  assert.deepEqual(report.packages.map(({ name }: { name: string }) => name).sort(), ['plain', 'typed']);
+  // A package with no sources has nothing to check, so it is not reported as skipped.
+  assert.doesNotMatch(run.stderr, /workspace bare/);
   const selected = loadwise(root, 'check', '--only', 'perf,sec', '--workspace', 'plain', '--json');
   assert.equal(selected.code, 1, selected.stderr);
   assert.deepEqual(findingFiles(JSON.parse(selected.stdout).performance.findings), [
@@ -897,14 +662,12 @@ test('a workspace root with its own entry checks root sources beside its workspa
     'lib/nested/tsconfig.json': tsconfig,
     'lib/nested/index.ts': slowSource,
   });
-  for (const engine of nativeSkip ? ['js'] : ['js', 'native']) {
-    const run = loadwise(root, 'perf', '--engine', engine, '--json');
-    assert.equal(run.code, 1, run.stderr);
-    assert.deepEqual(findingFiles(JSON.parse(run.stdout).findings), ['lib/index.js node-sync-fs-in-async']);
-    const selected = loadwise(root, 'perf', '--workspace', 'typed', '--engine', engine, '--json');
-    assert.equal(selected.code, 0, selected.stderr);
-    assert.deepEqual(findingFiles(JSON.parse(selected.stdout).findings), []);
-  }
+  const run = loadwise(root, 'perf', '--json');
+  assert.equal(run.code, 1, run.stderr);
+  assert.deepEqual(findingFiles(JSON.parse(run.stdout).findings), ['lib/index.js node-sync-fs-in-async']);
+  const selected = loadwise(root, 'perf', '--workspace', 'typed', '--json');
+  assert.equal(selected.code, 0, selected.stderr);
+  assert.deepEqual(findingFiles(JSON.parse(selected.stdout).findings), []);
 });
 
 test('a root config that leaves workspace packages out is checked beside the packages it leaves out', (context) => {
@@ -921,18 +684,6 @@ test('a root config that leaves workspace packages out is checked beside the pac
     'packages/nested/tools/index.ts':
       'export function run(work: () => void) {\n  try {\n    work();\n  } catch {}\n}\n',
   });
-  const target = workspaceTarget({ project: root, workspace: [], fix: false }, []);
-  assert.ok(target);
-  // The root config's scan swept the nested package's sources for swallowed errors before, so they stay swept.
-  assert.deepEqual(target.skippedSources, []);
-  // The root joins as its folder, but the tools package owns its listed TypeScript sources.
-  assert.deepEqual(target.configs, [
-    root,
-    path.join(root, 'packages', 'typed', 'tsconfig.json'),
-    path.join(root, 'tools', 'covered', 'tsconfig.json'),
-  ]);
-  assert.deepEqual(target.standaloneFiles, [path.join(root, 'packages', 'plain', 'index.js')]);
-  assert.equal(workspaceTarget({ project: root, workspace: [], fix: false, watch: true }, []), undefined);
 
   const run = loadwise(root, 'check', '--only', 'perf', '--json');
   assert.equal(run.code, 1, run.stderr);
@@ -997,27 +748,21 @@ export class UserResolver {
       .filter((finding) => finding.file === resolver && finding.ruleId === 'graphql-n-plus-one-resolver')
       .map(({ line }) => line);
   }
-  for (const engine of nativeSkip ? ['js'] : ['js', 'native']) {
-    const scoped = loadwise(root, 'perf', '-p', 'packages/typed/tsconfig.json', '--engine', engine, '--json');
-    assert.equal(scoped.code, 1, scoped.stderr);
-    assert.deepEqual(resolverLines(JSON.parse(scoped.stdout).findings), [8], engine);
-    const explicit = loadwise(root, 'perf', '-p', 'jsconfig.json', '--engine', engine, '--json');
-    assert.equal(explicit.code, 1, explicit.stderr);
-    assert.deepEqual(resolverLines(JSON.parse(explicit.stdout).findings), [12], engine);
-    const whole = loadwise(root, 'perf', '-p', '.', '--engine', engine, '--json');
-    assert.equal(whole.code, 1, whole.stderr);
-    const { findings } = JSON.parse(whole.stdout);
-    assert.deepEqual(resolverLines(findings), [8], engine);
-    assert.deepEqual(
-      findingFiles(findings.filter(({ ruleId }: Finding) => ruleId === 'node-sync-fs-in-async')),
-      [
-        'packages/invalid/source.ts node-sync-fs-in-async',
-        'packages/typed/excluded.ts node-sync-fs-in-async',
-        'root.js node-sync-fs-in-async',
-      ],
-      engine,
-    );
-  }
+  const scoped = loadwise(root, 'perf', '-p', 'packages/typed/tsconfig.json', '--json');
+  assert.equal(scoped.code, 1, scoped.stderr);
+  assert.deepEqual(resolverLines(JSON.parse(scoped.stdout).findings), [8]);
+  const explicit = loadwise(root, 'perf', '-p', 'jsconfig.json', '--json');
+  assert.equal(explicit.code, 1, explicit.stderr);
+  assert.deepEqual(resolverLines(JSON.parse(explicit.stdout).findings), [12]);
+  const whole = loadwise(root, 'perf', '-p', '.', '--json');
+  assert.equal(whole.code, 1, whole.stderr);
+  const { findings } = JSON.parse(whole.stdout);
+  assert.deepEqual(resolverLines(findings), [8]);
+  assert.deepEqual(findingFiles(findings.filter(({ ruleId }: Finding) => ruleId === 'node-sync-fs-in-async')), [
+    'packages/invalid/source.ts node-sync-fs-in-async',
+    'packages/typed/excluded.ts node-sync-fs-in-async',
+    'root.js node-sync-fs-in-async',
+  ]);
   const combined = loadwise(root, 'check', '--only', 'perf,rel,sec', '--json');
   assert.equal(combined.code, 1, combined.stderr);
   assert.deepEqual(resolverLines(JSON.parse(combined.stdout).performance.findings), [8]);
@@ -1032,9 +777,6 @@ test('a root tsconfig that excludes configless packages still has their JavaScri
     'packages/plain/package.json': { name: 'plain' },
     'packages/plain/index.js': syncReadSource,
   });
-  const target = workspaceTarget({ project: root, workspace: [], fix: false }, []);
-  assert.ok(target);
-  assert.deepEqual(target.standaloneFiles, [path.join(root, 'packages', 'plain', 'index.js')]);
   const run = loadwise(root, 'perf', '--json');
   assert.deepEqual(findingFiles(JSON.parse(run.stdout).findings), [
     'packages/plain/index.js node-sync-fs-in-async',
@@ -1071,16 +813,7 @@ test('a configless package split into admin and server folders is checked throug
     'packages/plugin/tools/tsconfig.json': tsconfig,
     'packages/plugin/tools/index.ts': slowSource,
   });
-  const target = workspaceTarget({ project: root, workspace: [], fix: false }, []);
-  assert.ok(target);
   const plugin = path.join(root, 'packages', 'plugin');
-  assert.deepEqual(target.configs, [
-    path.join(plugin, 'admin', 'tsconfig.json'),
-    path.join(plugin, 'server', 'jsconfig.json'),
-  ]);
-  assert.deepEqual(target.standaloneFiles, [path.join(plugin, 'index.js')]);
-  // tools/ keeps its own config, which only a scan of that folder applies.
-  assert.deepEqual(target.skippedSources, [path.join(plugin, 'tools', 'index.ts')]);
   const run = loadwise(root, 'perf', '--json');
   const files = findingFiles(JSON.parse(run.stdout).findings).map((entry) => entry.split(' ')[0]);
   assert.deepEqual(
@@ -1095,29 +828,19 @@ test('a configless package split into admin and server folders is checked throug
   assert.doesNotMatch(complete.stderr, /sub-folder's own/);
 });
 
-test('a package with sources only under admin and server configs counts as having workspace sources', (context) => {
+test('a package with sources only under an admin config is scanned', (context) => {
   const nestedOnly = monorepo(context, {
     'package.json': { workspaces: ['packages/*'] },
     'packages/plugin/package.json': { name: 'plugin' },
     'packages/plugin/admin/tsconfig.json': tsconfig,
     'packages/plugin/admin/index.ts': slowSource,
   });
-  assert.equal(hasWorkspaceSources(nestedOnly), true);
   const run = loadwise(nestedOnly, 'perf', '--json');
   const files = findingFiles(JSON.parse(run.stdout).findings).map((entry) => entry.split(' ')[0]);
   assert.deepEqual([...new Set(files)], ['packages/plugin/admin/index.ts']);
-  // A config under any other folder name is not an admin or server project, and a config-only folder has no sources.
-  const otherFolder = monorepo(context, {
-    'package.json': { workspaces: ['packages/*'] },
-    'packages/plugin/package.json': { name: 'plugin' },
-    'packages/plugin/tools/tsconfig.json': tsconfig,
-    'packages/plugin/tools/index.ts': slowSource,
-    'packages/plugin/server/tsconfig.json': tsconfig,
-  });
-  assert.equal(hasWorkspaceSources(otherFolder), false);
 });
 
-test('a root config that covers its packages or references them keeps the single-project scan', (context) => {
+test('a root config that covers its packages keeps the single-project scan', (context) => {
   // The JavaScript-only package and the empty package config add nothing: the root config without
   // `allowJs` already checks that JavaScript with the standalone defaults.
   const covering = monorepo(context, {
@@ -1129,15 +852,8 @@ test('a root config that covers its packages or references them keeps the single
     'packages/empty/package.json': { name: 'empty' },
     'packages/empty/tsconfig.json': { include: ['src/**/*.ts'] },
   });
-  assert.equal(workspaceTarget({ project: covering, workspace: [], fix: false }, []), undefined);
   const run = loadwise(covering, 'perf', '--json');
   assert.match(run.stderr, /\(packages\/scripts\/index\.js\) were checked with standalone settings/);
-  const referencing = monorepo(context, {
-    'package.json': { workspaces: ['packages/*'] },
-    'tsconfig.json': { files: [], references: [{ path: 'packages/typed' }] },
-    ...packageFiles('packages/typed', 'typed'),
-  });
-  assert.equal(workspaceTarget({ project: referencing, workspace: [], fix: false }, []), undefined);
 });
 
 test("a package whose TypeScript sits under a sub-folder's own tsconfig is noted, skipped and blocks fixes", (context) => {
@@ -1275,7 +991,7 @@ test('maint --workspace keeps only the chosen packages, by name or path, in chec
   assert.equal(loadwise(root, 'maint', '.', '--workspace', 'missing').code, 2);
 });
 
-test('two configs on the TypeScript 7 engine report a shared file once', { skip: nativeSkip }, (context) => {
+test('two configs report a shared file once', (context) => {
   const root = monorepo(context, {
     'package.json': { workspaces: ['packages/*'] },
     'shared.ts': slowSource,
@@ -1284,7 +1000,7 @@ test('two configs on the TypeScript 7 engine report a shared file once', { skip:
     'packages/b/package.json': { name: 'b' },
     'packages/b/tsconfig.json': JSON.stringify({ include: ['../../shared.ts'] }),
   });
-  const report = JSON.parse(loadwise(root, 'perf', '-p', '.', '--engine', 'native', '--json').stdout);
+  const report = JSON.parse(loadwise(root, 'perf', '-p', '.', '--json').stdout);
   assert.equal(report.scannedFiles, 1);
   assert.equal(report.findings.length, 3);
 });
@@ -1301,7 +1017,7 @@ test('JavaScript under a sub-folder jsconfig, or a git-ignored tsconfig, is not 
     'plain-package/package.json': { name: 'plain' },
     'plain-package/index.js': syncReadSource,
   });
-  assert.equal(configlessSources(path.join(root, 'jsconfig-package')), undefined);
+  assert.deepEqual(configlessCoverage(path.join(root, 'jsconfig-package'))?.sources, []);
   // Git hides the ignored config from the inventory, so only the disk check can see it.
   const ignoredPackage = path.join(root, 'ignored-package');
   assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
@@ -1309,8 +1025,8 @@ test('JavaScript under a sub-folder jsconfig, or a git-ignored tsconfig, is not 
     listFiles(ignoredPackage).filter((file) => file.startsWith('src/')),
     ['src/index.ts'],
   );
-  assert.equal(configlessSources(ignoredPackage), undefined);
-  assert.equal(configlessSources(path.join(root, 'plain-package'))?.length, 1);
+  assert.deepEqual(configlessCoverage(ignoredPackage)?.sources, []);
+  assert.equal(configlessCoverage(path.join(root, 'plain-package'))?.sources.length, 1);
 });
 
 test('a monorepo whose only package keeps its TypeScript under a sub-folder tsconfig names it as skipped', (context) => {
@@ -1382,24 +1098,22 @@ test('workspace reliability sweeps do not revive sources under skipped project c
     ...packageFiles('packages/configured', 'configured'),
     'scripts/check.ts': emptyCatch,
   });
-  for (const engine of nativeSkip ? ['js'] : ['js', 'native']) {
-    const selected = loadwise(root, 'rel', '--workspace', 'plain', '--engine', engine, '--json');
-    assert.equal(selected.code, 1, selected.stderr);
-    assert.match(selected.stderr, /workspace plain .* skipped those sources/);
-    assert.deepEqual(findingFiles(JSON.parse(selected.stdout).findings), ['packages/plain/index.ts swallowed-error']);
+  const selected = loadwise(root, 'rel', '--workspace', 'plain', '--json');
+  assert.equal(selected.code, 1, selected.stderr);
+  assert.match(selected.stderr, /workspace plain .* skipped those sources/);
+  assert.deepEqual(findingFiles(JSON.parse(selected.stdout).findings), ['packages/plain/index.ts swallowed-error']);
 
-    const configured = loadwise(root, 'rel', '--workspace', 'configured', '--engine', engine, '--json');
-    assert.equal(configured.code, 0, configured.stderr);
-    assert.doesNotMatch(configured.stderr, /workspace plain/);
+  const configured = loadwise(root, 'rel', '--workspace', 'configured', '--json');
+  assert.equal(configured.code, 0, configured.stderr);
+  assert.doesNotMatch(configured.stderr, /workspace plain/);
 
-    const all = loadwise(root, 'rel', '--engine', engine, '--json');
-    assert.equal(all.code, 1, all.stderr);
-    assert.match(all.stderr, /workspace plain .* skipped those sources/);
-    assert.deepEqual(findingFiles(JSON.parse(all.stdout).findings), [
-      'packages/plain/index.ts swallowed-error',
-      'scripts/check.ts swallowed-error',
-    ]);
-  }
+  const all = loadwise(root, 'rel', '--json');
+  assert.equal(all.code, 1, all.stderr);
+  assert.match(all.stderr, /workspace plain .* skipped those sources/);
+  assert.deepEqual(findingFiles(JSON.parse(all.stdout).findings), [
+    'packages/plain/index.ts swallowed-error',
+    'scripts/check.ts swallowed-error',
+  ]);
 });
 
 test('configless scans infer nested projects directly and report them skipped in publishing-root scans', (context) => {
@@ -1418,24 +1132,22 @@ test('configless scans infer nested projects directly and report them skipped in
     ...packageFiles('packages/configured', 'configured'),
   });
   for (const root of [direct, workspace]) {
-    for (const engine of nativeSkip ? ['js'] : ['js', 'native']) {
-      const run = loadwise(root, 'rel', '--engine', engine, '--json');
-      assert.equal(run.code, 1, run.stderr);
-      // Without declared workspaces the nested project is inferred and scanned with its own config.
-      if (root === direct) {
-        assert.match(run.stderr, /scanned 1 nested project\(s\) with their own config: nested\./);
-        assert.deepEqual(findingFiles(JSON.parse(run.stdout).findings), [
-          'index.ts swallowed-error',
-          'nested/index.ts swallowed-error',
-        ]);
-        continue;
-      }
-      assert.match(
-        run.stderr,
-        /sub-folder's own tsconfig\.json or jsconfig\.json holds some sources; skipped those sources/,
-      );
-      assert.deepEqual(findingFiles(JSON.parse(run.stdout).findings), ['index.ts swallowed-error']);
+    const run = loadwise(root, 'rel', '--json');
+    assert.equal(run.code, 1, run.stderr);
+    // Without declared workspaces the nested project is inferred and scanned with its own config.
+    if (root === direct) {
+      assert.match(run.stderr, /scanned 1 nested project\(s\) with their own config: nested\./);
+      assert.deepEqual(findingFiles(JSON.parse(run.stdout).findings), [
+        'index.ts swallowed-error',
+        'nested/index.ts swallowed-error',
+      ]);
+      continue;
     }
+    assert.match(
+      run.stderr,
+      /sub-folder's own tsconfig\.json or jsconfig\.json holds some sources; skipped those sources/,
+    );
+    assert.deepEqual(findingFiles(JSON.parse(run.stdout).findings), ['index.ts swallowed-error']);
   }
 });
 

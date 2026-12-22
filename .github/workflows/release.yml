@@ -62,10 +62,6 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      # pack-smoke.js installs loadwise alone, and its engine packages are not on npm yet, so it tests the JavaScript
-      # engine. The last step installs an engine package beside it and tests the Go engine.
-      LOADWISE_ENGINE: js
     outputs:
       package-sha256: ${{ steps.verify.outputs.sha256 }}
       engine-sha256: ${{ steps.verify.outputs.engine-sha256 }}
@@ -118,7 +114,12 @@ jobs:
             const current = process.argv[1];
             console.log(stable.filter((version) => version !== current).slice(-2).reverse().join(","));
           ' "${GITHUB_REF_NAME#v}")
-          node dist/scripts/pack-smoke.js "$tarball" ${previous:+--previous-versions "$previous"}
+          # pack-smoke.js installs loadwise alone and the engine packages are not on npm yet, so it is given the binary of
+          # this run's Linux package.
+          mkdir "$RUNNER_TEMP/smoke-engine"
+          tar -xzf "$RUNNER_TEMP/engine-packages/loadwise-engine-linux-x64-${GITHUB_REF_NAME#v}.tgz" -C "$RUNNER_TEMP/smoke-engine"
+          LOADWISE_ENGINE_BINARY="$RUNNER_TEMP/smoke-engine/package/bin/loadwise-engine" \
+            node dist/scripts/pack-smoke.js "$tarball" ${previous:+--previous-versions "$previous"}
           sha256=$(sha256sum "$tarball")
           echo "sha256=${sha256%% *}" >> "$GITHUB_OUTPUT"
       - name: Upload the verified tarball
@@ -128,12 +129,9 @@ jobs:
           path: ${{ runner.temp }}/release-package/*.tgz
           if-no-files-found: error
           compression-level: 0
-      # Installs the Linux engine package beside loadwise, as npm does once both are published, and requires the Go
-      # engine. A binary that cannot be found, does not match its pin or cannot start fails the release here, before
-      # anything is staged.
+      # Installs the Linux engine package beside loadwise, as npm does once both are published. A binary that cannot be
+      # found, does not match its pin or cannot start fails the release here, before anything is staged.
       - name: Run a check on the installed Go engine
-        env:
-          LOADWISE_ENGINE: go
         run: |
           version="${GITHUB_REF_NAME#v}"
           mkdir "$RUNNER_TEMP/engine-smoke"
@@ -150,9 +148,6 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      # The recall bench below measures the JavaScript engine. go-engine.yml tests the Go engine.
-      LOADWISE_ENGINE: js
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

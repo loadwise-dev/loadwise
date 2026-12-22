@@ -6,8 +6,6 @@ import { createHash } from 'node:crypto';
 import { findProjectRoot, readableHistory, reviewFile, storedRecords } from '../fix/history-store.js';
 import { relativePosix } from '../system/posix-path.js';
 import { readAnchors } from '../reporting/anchors.js';
-import { watchedRepository, withoutSourceObservation } from '../system/source-observation.js';
-import { isPathInsideOrEqual } from '../system/path-inside.js';
 import type { Finding } from '../types.js';
 import type { HistoryStorage, ReviewOutcome } from '../types/review-history.js';
 
@@ -284,7 +282,6 @@ function rememberedVerdicts(
   const { announce = true } = options;
   const storesByProject = new Map<string, VerdictStore[]>();
   const projectByDirectory = new Map<string, string>();
-  let keyedDirectories: ReadonlySet<string> | undefined;
   const storesFor = (directory: string) => {
     let project = projectByDirectory.get(directory);
     if (project === undefined) {
@@ -293,11 +290,7 @@ function rememberedVerdicts(
     }
     let stores = storesByProject.get(project);
     if (!stores) {
-      const histories = readHistories(project);
-      // Nested packages often share the repository's store. An additional package-local store is not in the key.
-      const directories = (keyedDirectories ??= keyedHistoryDirectories());
-      const load = () => loadVerdicts(histories);
-      stores = histories.every(({ directory }) => directories.has(directory)) ? withoutSourceObservation(load) : load();
+      stores = loadVerdicts(readHistories(project));
       storesByProject.set(project, stores);
     }
     return stores;
@@ -432,27 +425,6 @@ function verdictStats(project: string): RuleVerdictStats[] {
   );
 }
 
-function keyedHistoryDirectories(): ReadonlySet<string> {
-  const topLevel = watchedRepository();
-  if (!topLevel) return new Set();
-  // For a launch outside Git the cache fingerprints the scanned project, which includes its repository's stores.
-  const base = isPathInsideOrEqual(topLevel, process.cwd()) ? process.cwd() : topLevel;
-  return withoutSourceObservation(() => new Set(readHistories(base).map(({ directory }) => directory)));
-}
-
-/** Changes whenever saved review decisions change, so a cached report is not replayed across a new verdict. */
-function verdictsFingerprint(fileBase: string): string {
-  const hash = createHash('sha256');
-  for (const history of readHistories(fileBase)) {
-    hash.update(`${history.directory}\0`);
-    // A restored review can have the same name, size and timestamps but a different decision.
-    for (const { name, receipt } of storedRecords([history], reviewFile)) {
-      hash.update(JSON.stringify([name, receipt.outcomes])).update('\0');
-    }
-  }
-  return hash.digest('hex').slice(0, lineHashLength);
-}
-
 export {
   createVerdictSourceReader,
   hashLine,
@@ -464,6 +436,5 @@ export {
   sourceFingerprint,
   verdictAnchor,
   verdictStats,
-  verdictsFingerprint,
 };
 export type { ListedVerdict, RuleVerdictStats, VerdictAnchor };

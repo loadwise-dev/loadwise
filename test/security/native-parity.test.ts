@@ -1,19 +1,12 @@
-// The security checker must report the same findings under the TypeScript 7 native engine and the
-// JS engine.
+// Security findings that depend on how the engine reads a project: helpers in other files, type assertions, JSDoc types
+// and JavaScript constructor functions.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import type { TestContext } from 'node:test';
-import type { Node } from 'typescript';
-import { ts } from '../../lib/shared/analysis/compiler.js';
-import type { SourceAnalyzer } from '../../lib/performance/types/source-analyzer.js';
 import type { Finding } from '../../lib/shared/types.js';
-import { analyzer } from '../../lib/security/cli.js';
-import { analyzeNative } from '../../lib/performance/engine/native.js';
-import { executable } from '../../lib/performance/engine/native-runtime.js';
-import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from '../shared/temp-project.js';
 import { withReviewFirstOptIn } from '../shared/show-review-first.js';
 
@@ -23,17 +16,7 @@ function optedInProject(...[context, files, options]: Parameters<typeof tempProj
 }
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
-const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
-let nativeSkip = nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 13) ? 'native requires Node 22.13+' : false;
-try {
-  if (!nativeSkip) {
-    executable();
-  }
-} catch {
-  nativeSkip = 'optional native compiler is absent';
-}
-
-interface ParityReport {
+interface ScanReport {
   findings: Finding[];
   skippedFiles?: unknown;
   scannedFiles?: number;
@@ -78,36 +61,26 @@ const files: Record<string, string> = {
 };
 
 function makeProject(context: TestContext, projectFiles = files) {
-  return optedInProject(context, projectFiles, { isolate: false, prefix: 'loadwise-sec-native-parity-' });
+  return optedInProject(context, projectFiles, { isolate: false, prefix: 'loadwise-sec-project-reading-' });
 }
 
 const keyOf = (finding: Finding) => `${finding.ruleId}:${path.basename(finding.file ?? '')}:${finding.line}`;
-const keysOf = (result: ParityReport) => result.findings.map(keyOf).sort();
+const keysOf = (result: ScanReport) => result.findings.map(keyOf).sort();
 
-function runCli(directory: string, engine: string, extraArgs: string[] = []) {
-  const run = spawnSync(
-    process.execPath,
-    [bin, 'sec', '-p', 'tsconfig.json', '--engine', engine, '--json', ...extraArgs],
-    {
-      cwd: directory,
-      encoding: 'utf8',
-    },
-  );
+function runCli(directory: string, extraArgs: string[] = []) {
+  const run = spawnSync(process.execPath, [bin, 'sec', '-p', 'tsconfig.json', '--json', ...extraArgs], {
+    cwd: directory,
+    encoding: 'utf8',
+  });
   const { stdout } = run;
-  const result: ParityReport = JSON.parse(stdout.slice(stdout.indexOf('{'), stdout.lastIndexOf('}') + 1));
+  const result: ScanReport = JSON.parse(stdout.slice(stdout.indexOf('{'), stdout.lastIndexOf('}') + 1));
   return { result, stderr: run.stderr };
 }
 
-test('sec --engine native reports the JS engine findings', { skip: nativeSkip }, (context) => {
-  const directory = makeProject(context);
-  const js = runCli(directory, 'js');
-  const native = runCli(directory, 'native');
-  assert.match(native.stderr, /native engine coverage can differ/);
-  assert.doesNotMatch(native.stderr, /cross-file taint through JavaScript constructor functions/);
-  assert.equal(native.result.skippedFiles, undefined);
-  assert.equal(native.result.engine, 'native');
-  assert.equal(js.result.engine, 'js');
-  assert.deepEqual(keysOf(native.result), keysOf(js.result));
+test('sec follows type assertions and a helper in another file to the sink', (context) => {
+  const { result } = runCli(makeProject(context));
+  assert.equal(result.skippedFiles, undefined);
+  assert.equal(result.engine, 'go');
   const expected = [
     'command-injection:app.ts:9',
     'command-injection:app.ts:13',
@@ -115,145 +88,113 @@ test('sec --engine native reports the JS engine findings', { skip: nativeSkip },
     'command-injection:helper.ts:3',
     'hardcoded-secret:app.ts:5',
   ];
-  for (const key of expected) assert.ok(keysOf(js.result).includes(key), `JS engine lacks ${key}`);
+  for (const key of expected) assert.ok(keysOf(result).includes(key), `missing ${key}`);
 });
 
-for (const engine of ['js', 'native']) {
-  test(
-    `VM review uses imported module bindings (${engine})`,
-    { skip: engine === 'native' && nativeSkip },
-    (context) => {
-      const root = makeProject(context, {
-        'tsconfig.json': JSON.stringify({
-          files: ['runner.cts', 'namespace.mts', 'vm.d.ts'],
-          compilerOptions: { types: [], module: 'nodenext' },
-        }),
-        'vm.d.ts': [
-          "declare module 'node:vm' {",
-          '  export class Script {',
-          '    constructor(code: string);',
-          '    runInNewContext(context: object): unknown;',
-          '  }',
-          '  export function runInNewContext(code: string): unknown;',
-          '}',
-        ].join('\n'),
-        'namespace.mts': [
-          "import * as runtime from 'node:vm';",
-          'runtime.runInNewContext = (value: string) => value;',
-          'runtime.runInNewContext(opaqueCode);',
-        ].join('\n'),
-        'runner.cts': [
-          "import * as runtime from 'node:vm';",
-          "import { Script as RuntimeScript } from 'node:vm';",
-          "import * as secondary from 'vm2';",
-          "const inertCode = '1 + 1';",
-          "runtime['runInNewContext'](inertCode, {});",
-          'export function inspect(unknownCode: string) {',
-          "  runtime['runInThisContext'](unknownCode);",
-          '  new RuntimeScript(unknownCode);',
-          '}',
-          "new secondary['NodeVM']({});",
-          'const vm = { runInNewContext(value: string, options: object) { return { value, options }; } };',
-          "vm.runInNewContext('1 + 1', {});",
-          'const precompiled: RuntimeScript = new RuntimeScript(inertCode);',
-          'precompiled.runInNewContext({});',
-          'runtime.runInNewContext(inertCode);',
-          "require('node:vm').runInNewContext(opaqueCode);",
-          "const commonJsVm = require('node:vm');",
-          'const originalMember = commonJsVm.runInNewContext;',
-          'commonJsVm.runInNewContext(opaqueCode);',
-          "commonJsVm['runInNewContext'] = (value: string) => value;",
-          'commonJsVm.runInNewContext(opaqueCode);',
-          'commonJsVm.runInNewContext = originalMember;',
-          "const deferredVm = require('node:vm');",
-          'function inspectBeforeReplacement(value: string) { return deferredVm.runInNewContext(value); }',
-          'inspectBeforeReplacement(opaqueCode);',
-          'deferredVm.runInNewContext = (value: string) => value;',
-          "const restoredVm = require('node:vm');",
-          'restoredVm.runInNewContext = originalMember;',
-          'restoredVm.runInNewContext = (value: string) => value;',
-          'if (shouldRestore) restoredVm.runInNewContext = originalMember;',
-          'restoredVm.runInNewContext(opaqueCode);',
-          'export function inspectAfterLocalReplacement(value: string) {',
-          "  const localVm = require('node:vm');",
-          '  localVm.runInNewContext = (input: string) => input;',
-          '  return localVm.runInNewContext(value);',
-          '}',
-          "const sourceVm = require('node:vm');",
-          'const aliasedVm = sourceVm;',
-          'aliasedVm.runInNewContext = (value: string) => value;',
-          'aliasedVm.runInNewContext(opaqueCode);',
-        ].join('\n'),
-      });
+test('VM review uses imported module bindings', (context) => {
+  const root = makeProject(context, {
+    'tsconfig.json': JSON.stringify({
+      files: ['runner.cts', 'namespace.mts', 'vm.d.ts'],
+      compilerOptions: { types: [], module: 'nodenext' },
+    }),
+    'vm.d.ts': [
+      "declare module 'node:vm' {",
+      '  export class Script {',
+      '    constructor(code: string);',
+      '    runInNewContext(context: object): unknown;',
+      '  }',
+      '  export function runInNewContext(code: string): unknown;',
+      '}',
+    ].join('\n'),
+    'namespace.mts': [
+      "import * as runtime from 'node:vm';",
+      'runtime.runInNewContext = (value: string) => value;',
+      'runtime.runInNewContext(opaqueCode);',
+    ].join('\n'),
+    'runner.cts': [
+      "import * as runtime from 'node:vm';",
+      "import { Script as RuntimeScript } from 'node:vm';",
+      "import * as secondary from 'vm2';",
+      "const inertCode = '1 + 1';",
+      "runtime['runInNewContext'](inertCode, {});",
+      'export function inspect(unknownCode: string) {',
+      "  runtime['runInThisContext'](unknownCode);",
+      '  new RuntimeScript(unknownCode);',
+      '}',
+      "new secondary['NodeVM']({});",
+      'const vm = { runInNewContext(value: string, options: object) { return { value, options }; } };',
+      "vm.runInNewContext('1 + 1', {});",
+      'const precompiled: RuntimeScript = new RuntimeScript(inertCode);',
+      'precompiled.runInNewContext({});',
+      'runtime.runInNewContext(inertCode);',
+      "require('node:vm').runInNewContext(opaqueCode);",
+      "const commonJsVm = require('node:vm');",
+      'const originalMember = commonJsVm.runInNewContext;',
+      'commonJsVm.runInNewContext(opaqueCode);',
+      "commonJsVm['runInNewContext'] = (value: string) => value;",
+      'commonJsVm.runInNewContext(opaqueCode);',
+      'commonJsVm.runInNewContext = originalMember;',
+      "const deferredVm = require('node:vm');",
+      'function inspectBeforeReplacement(value: string) { return deferredVm.runInNewContext(value); }',
+      'inspectBeforeReplacement(opaqueCode);',
+      'deferredVm.runInNewContext = (value: string) => value;',
+      "const restoredVm = require('node:vm');",
+      'restoredVm.runInNewContext = originalMember;',
+      'restoredVm.runInNewContext = (value: string) => value;',
+      'if (shouldRestore) restoredVm.runInNewContext = originalMember;',
+      'restoredVm.runInNewContext(opaqueCode);',
+      'export function inspectAfterLocalReplacement(value: string) {',
+      "  const localVm = require('node:vm');",
+      '  localVm.runInNewContext = (input: string) => input;',
+      '  return localVm.runInNewContext(value);',
+      '}',
+      "const sourceVm = require('node:vm');",
+      'const aliasedVm = sourceVm;',
+      'aliasedVm.runInNewContext = (value: string) => value;',
+      'aliasedVm.runInNewContext(opaqueCode);',
+    ].join('\n'),
+  });
 
-      const { result } = runCli(root, engine, ['--include-contextual']);
-      const findings = result.findings.filter((finding) => finding.ruleId === 'vm-sandbox-escape');
-      assert.deepEqual(
-        findings.map((finding) => [path.basename(finding.file ?? ''), finding.line, Boolean(finding.contextualReason)]),
-        [
-          ['namespace.mts', 3, true],
-          ['runner.cts', 7, true],
-          ['runner.cts', 8, true],
-          ['runner.cts', 10, false],
-          ['runner.cts', 16, true],
-          ['runner.cts', 19, true],
-          ['runner.cts', 24, true],
-          ['runner.cts', 31, true],
-        ],
-        engine,
-      );
-    },
+  const { result } = runCli(root, ['--include-contextual']);
+  const findings = result.findings.filter((finding) => finding.ruleId === 'vm-sandbox-escape');
+  assert.deepEqual(
+    findings.map((finding) => [path.basename(finding.file ?? ''), finding.line, Boolean(finding.contextualReason)]),
+    [
+      ['namespace.mts', 3, true],
+      ['runner.cts', 7, true],
+      ['runner.cts', 8, true],
+      ['runner.cts', 10, false],
+      ['runner.cts', 16, true],
+      ['runner.cts', 19, true],
+      ['runner.cts', 24, true],
+      ['runner.cts', 31, true],
+    ],
   );
-}
+});
 
-// The rules bind to one compiler per process, so the JS engine runs in a child process of its own.
-const jsEngineScript = `
-  import { analyzer } from './lib/security/cli.js';
-  import { analyzeSources } from './lib/performance/projects.js';
-  const { findings } = analyzeSources({ files: [process.argv[1]], analyzers: [analyzer] });
-  process.stdout.write(JSON.stringify(findings));
-`;
-
-test('analyzeNative with the security analyzer matches analyzeSources', { skip: nativeSkip }, (context) => {
+test('a file scanned on its own reports the command injection in its helper', (context) => {
   const directory = makeProject(context);
-  const file = path.join(directory, 'helper.ts');
-  const nativeResult = analyzeNative({ files: [file], fallback: true, analyzers: [analyzer] });
-  if (nativeResult.fallback) return context.skip(`native engine fell back: ${nativeResult.reason ?? 'unavailable'}`);
-  const jsRun = spawnSync(process.execPath, ['--input-type=module', '-e', jsEngineScript, file], {
-    cwd: packagePath('dist'),
+  const run = spawnSync(process.execPath, [bin, 'sec', 'helper.ts', '--include-contextual', '--json'], {
+    cwd: directory,
     encoding: 'utf8',
   });
-  const jsFindings: Finding[] = JSON.parse(jsRun.stdout);
-  const jsKeys = jsFindings.map(keyOf).sort();
-  assert.deepEqual(nativeResult.skippedFiles ?? [], []);
-  assert.deepEqual(keysOf(nativeResult), jsKeys);
-  assert.ok(jsKeys.some((key: string) => key.startsWith('command-injection:')));
+  const report: ScanReport = JSON.parse(run.stdout);
+  assert.equal(report.skippedFiles, undefined, run.stderr);
+  assert.ok(
+    keysOf(report).some((key) => key.startsWith('command-injection:')),
+    run.stdout,
+  );
 });
 
-test(
-  'sec with the default engine uses the JS engine and says nothing about native',
-  { skip: nativeSkip },
-  (context) => {
-    const directory = makeProject(context);
-    const auto = runCli(directory, 'auto');
-    assert.doesNotMatch(auto.stderr, /native engine coverage can differ/);
-    assert.equal(auto.result.engine, 'js');
-    assert.deepEqual(keysOf(auto.result), keysOf(runCli(directory, 'js').result));
-  },
-);
-
-test('native scans a file whose call signature is declared in the same file', { skip: nativeSkip }, (context) => {
+test('a file whose call signature is declared in the same file is scanned', (context) => {
   const directory = makeProject(context);
   fs.writeFileSync(
     path.join(directory, 'signature.ts'),
     'export async function load(db: { find(): Promise<string[]> }) { return db.find(); }',
   );
-  const run = spawnSync(process.execPath, [bin, 'sec', 'signature.ts', '--engine', 'native', '--json'], {
-    cwd: directory,
-    encoding: 'utf8',
-  });
+  const run = spawnSync(process.execPath, [bin, 'sec', 'signature.ts', '--json'], { cwd: directory, encoding: 'utf8' });
   const { stdout } = run;
-  const result: ParityReport = JSON.parse(stdout.slice(stdout.indexOf('{'), stdout.lastIndexOf('}') + 1));
+  const result: ScanReport = JSON.parse(stdout.slice(stdout.indexOf('{'), stdout.lastIndexOf('}') + 1));
   assert.equal(result.skippedFiles, undefined, run.stderr);
   assert.equal(result.scannedFiles, 1);
 });
@@ -297,13 +238,11 @@ const constructorFiles: Record<string, string> = {
   ].join('\n'),
 };
 
-test('native traces request data into JavaScript constructor function methods', { skip: nativeSkip }, (context) => {
+test('request data is traced into JavaScript constructor function methods', (context) => {
   const directory = makeProject(context, constructorFiles);
-  const js = runCli(directory, 'js');
-  const native = runCli(directory, 'native');
-  assert.deepEqual(keysOf(native.result), keysOf(js.result));
+  const { result } = runCli(directory);
   for (const key of ['nosql-operator-injection:user-dao.js:4', 'nosql-operator-injection:allocations-dao.js:4'])
-    assert.ok(keysOf(native.result).includes(key), `native engine lacks ${key}`);
+    assert.ok(keysOf(result).includes(key), `missing ${key}`);
 });
 
 const express = "import express from 'express';\nconst app = express();\ndeclare const handler: any;\n";
@@ -332,86 +271,69 @@ app.post('/login', handler);`,
   'loadwise.config.json': JSON.stringify({ rules: { 'auth-route-without-rate-limit': 'warn' } }),
 };
 
-const reasonKeysOf = (result: ParityReport) =>
+const reasonKeysOf = (result: ScanReport) =>
   result.findings
     .map((finding: Finding) => `${keyOf(finding)}:${finding.contextualReason ? 'contextual' : 'default'}`)
     .sort();
 
-test('native decides rate limits on auth routes as the JS engine does', { skip: nativeSkip }, (context) => {
+test('rate limits on auth routes are decided by where the limiter is applied', (context) => {
   const directory = makeProject(context, rateLimitFiles);
-  const js = runCli(directory, 'js', ['--include-contextual']);
-  const native = runCli(directory, 'native', ['--include-contextual']);
-  const nativeKeys = reasonKeysOf(native.result).filter((key) => key.startsWith('auth-route-without-rate-limit:'));
-  assert.deepEqual(
-    nativeKeys,
-    reasonKeysOf(js.result).filter((key) => key.startsWith('auth-route-without-rate-limit:')),
-  );
-  assert.deepEqual(nativeKeys, [
+  const { result } = runCli(directory, ['--include-contextual']);
+  const rateLimitKeys = reasonKeysOf(result).filter((key) => key.startsWith('auth-route-without-rate-limit:'));
+  assert.deepEqual(rateLimitKeys, [
     'auth-route-without-rate-limit:bare.ts:4:default',
     'auth-route-without-rate-limit:connected.ts:6:contextual',
     'auth-route-without-rate-limit:other-router.ts:8:contextual',
   ]);
 });
 
-test(
-  'native recognizes JWT callbacks and Math.random bindings as the JS engine does',
-  { skip: nativeSkip },
-  (context) => {
-    const directory = makeProject(context, {
-      'tsconfig.json': JSON.stringify({
-        compilerOptions: { target: 'ES2022', strict: true },
-        files: ['app.ts', 'jsonwebtoken.d.ts'],
-      }),
-      'jsonwebtoken.d.ts':
-        'declare module "jsonwebtoken" { export default class Jwt { static verify(value: string, key: string, options?: object): unknown; } }',
-      'app.ts': [
-        "import jwt from 'jsonwebtoken';",
-        'function onVerified(result: unknown) {}',
-        'export function check(value: string, key: string, callback: object) {',
-        '  jwt.verify(value, key, onVerified);',
-        '  jwt.verify(value, key, { algorithms: undefined });',
-        '  jwt.verify(value, key, callback);',
-        '}',
-        'const { random: sample } = Math;',
-        'export const sessionToken = sample();',
-        'export const bracketToken = Math["random"]();',
-        'export function preview(Math: { random(): number }) { return { previewToken: Math.random() }; }',
-        'export function configure(value: string, key: string, customize: (options: object) => void) {',
-        '  const isolated = { audience: "api" };',
-        '  jwt.verify(value, key, isolated);',
-        '  const shared = { audience: "api" };',
-        '  customize(shared);',
-        '  jwt.verify(value, key, shared);',
-        '}',
-        'let pick = Math.random;',
-        'pick = () => 4;',
-        'export const configuredToken = pick();',
-      ].join('\n'),
-    });
-    const authKeys = (report: ParityReport) =>
-      keysOf(report).filter((key) => /^(?:jwt-verify-without-algorithms|insecure-random-for-secret):/.test(key));
-    const js = runCli(directory, 'js', ['--include-contextual']);
-    const native = runCli(directory, 'native', ['--include-contextual']);
-    assert.equal(native.result.skippedFiles, undefined);
-    const expected = [
-      'insecure-random-for-secret:app.ts:10',
-      'insecure-random-for-secret:app.ts:9',
-      'jwt-verify-without-algorithms:app.ts:14',
-      'jwt-verify-without-algorithms:app.ts:4',
-      'jwt-verify-without-algorithms:app.ts:5',
-    ];
-    assert.deepEqual(authKeys(js.result), expected);
-    assert.deepEqual(authKeys(native.result), expected);
-    const authIds = (report: ParityReport) =>
-      report.findings
-        .filter(({ ruleId }) => ruleId === 'insecure-random-for-secret' || ruleId === 'jwt-verify-without-algorithms')
-        .map(({ id }) => id)
-        .sort();
-    assert.deepEqual(authIds(native.result), authIds(js.result));
-  },
-);
+test('JWT callbacks and Math.random bindings are recognized', (context) => {
+  const directory = makeProject(context, {
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: { target: 'ES2022', strict: true },
+      files: ['app.ts', 'jsonwebtoken.d.ts'],
+    }),
+    'jsonwebtoken.d.ts':
+      'declare module "jsonwebtoken" { export default class Jwt { static verify(value: string, key: string, options?: object): unknown; } }',
+    'app.ts': [
+      "import jwt from 'jsonwebtoken';",
+      'function onVerified(result: unknown) {}',
+      'export function check(value: string, key: string, callback: object) {',
+      '  jwt.verify(value, key, onVerified);',
+      '  jwt.verify(value, key, { algorithms: undefined });',
+      '  jwt.verify(value, key, callback);',
+      '}',
+      'const { random: sample } = Math;',
+      'export const sessionToken = sample();',
+      'export const bracketToken = Math["random"]();',
+      'export function preview(Math: { random(): number }) { return { previewToken: Math.random() }; }',
+      'export function configure(value: string, key: string, customize: (options: object) => void) {',
+      '  const isolated = { audience: "api" };',
+      '  jwt.verify(value, key, isolated);',
+      '  const shared = { audience: "api" };',
+      '  customize(shared);',
+      '  jwt.verify(value, key, shared);',
+      '}',
+      'let pick = Math.random;',
+      'pick = () => 4;',
+      'export const configuredToken = pick();',
+    ].join('\n'),
+  });
+  const authKeys = (report: ScanReport) =>
+    keysOf(report).filter((key) => /^(?:jwt-verify-without-algorithms|insecure-random-for-secret):/.test(key));
+  const { result } = runCli(directory, ['--include-contextual']);
+  assert.equal(result.skippedFiles, undefined);
+  const expected = [
+    'insecure-random-for-secret:app.ts:10',
+    'insecure-random-for-secret:app.ts:9',
+    'jwt-verify-without-algorithms:app.ts:14',
+    'jwt-verify-without-algorithms:app.ts:4',
+    'jwt-verify-without-algorithms:app.ts:5',
+  ];
+  assert.deepEqual(authKeys(result), expected);
+});
 
-test('native preserves TLS option order and local caller binding identity', { skip: nativeSkip }, (context) => {
+test('TLS option order and local caller binding identity are preserved', (context) => {
   const directory = makeProject(context, {
     'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'ES2022', strict: true }, files: ['options.ts'] }),
     'options.ts': [
@@ -433,22 +355,20 @@ test('native preserves TLS option order and local caller binding identity', { sk
       '}',
     ].join('\n'),
   });
-  const js = runCli(directory, 'js', ['--include-contextual']);
-  const native = runCli(directory, 'native', ['--include-contextual']);
-  const relevantKeys = (report: ParityReport) =>
+  const { result } = runCli(directory, ['--include-contextual']);
+  const relevantKeys = (report: ScanReport) =>
     reasonKeysOf(report).filter(
       (key) => key.startsWith('tls-verification-disabled:') || key.startsWith('code-injection:'),
     );
-  assert.deepEqual(relevantKeys(js.result), [
+  assert.deepEqual(relevantKeys(result), [
     'tls-verification-disabled:options.ts:15:default',
     'tls-verification-disabled:options.ts:3:default',
     'tls-verification-disabled:options.ts:8:contextual',
     'tls-verification-disabled:options.ts:9:default',
   ]);
-  assert.deepEqual(relevantKeys(native.result), relevantKeys(js.result));
 });
 
-test('native recognizes global evaluator bindings with finite arithmetic inputs', { skip: nativeSkip }, (context) => {
+test('global evaluator bindings with finite arithmetic inputs are recognized', (context) => {
   const directory = makeProject(context, {
     'tsconfig.json': JSON.stringify({
       compilerOptions: { target: 'ES2022', lib: ['ES2022', 'DOM'], strict: true },
@@ -467,94 +387,77 @@ test('native recognizes global evaluator bindings with finite arithmetic inputs'
       '}',
     ].join('\n'),
   });
-  const js = runCli(directory, 'js', ['--include-contextual']);
-  const native = runCli(directory, 'native', ['--include-contextual']);
-  const evaluatorFindings = (report: ParityReport) =>
+  const { result } = runCli(directory, ['--include-contextual']);
+  const evaluatorFindings = (report: ScanReport) =>
     reasonKeysOf(report).filter((key) => key.startsWith('code-injection:'));
-  assert.deepEqual(evaluatorFindings(js.result), [
+  assert.deepEqual(evaluatorFindings(result), [
     'code-injection:arithmetic.ts:3:contextual',
     'code-injection:arithmetic.ts:6:contextual',
     'code-injection:arithmetic.ts:9:contextual',
   ]);
-  assert.deepEqual(evaluatorFindings(native.result), evaluatorFindings(js.result));
 });
 
-// The native parser folds JSDoc into the tree for JavaScript files; a bare untyped base stays reported in
-// JavaScript, as in the JS engine.
-test(
-  'knex member on a JSDoc-typed JavaScript base stays quiet under native (bare untyped base reports)',
-  {
-    skip: nativeSkip,
-  },
-  (context) => {
-    const directory = makeProject(context, {
-      'tsconfig.json': JSON.stringify({ compilerOptions: { allowJs: true, target: 'ES2022' }, files: ['store.js'] }),
-      'store.js': [
-        '/** @param {any} db */',
-        'function typedParam(db, value) { db.knex.raw("select " + value); }',
-        'function untyped(db, value) { db.knex.raw("select " + value); }',
-        'function asserted(db, value) { (/** @type {any} */ (db)).knex.raw("select " + value); }',
-        'function typedVariable(value) {',
-        '  /** @type {any} */',
-        '  const db = globalThis.db;',
-        '  db.knex.raw("select " + value);',
-        '}',
-        'function plainCast(db, value) { /** @type {any} */ (db).knex.raw("select " + value); }',
-        '/** @param {any} dependencies */',
-        'function destructured({ db }, value) { db.knex.raw("select " + value); }',
-        '/** @param {any} db */',
-        'const arrow = (db, value) => db.knex.raw("select " + value);',
-        '/** @param {any} db */',
-        'export const exported = function (db, value) { db.knex.raw("select " + value); };',
-        'const holder = {',
-        '  /** @param {any} db */',
-        '  method: (db, value) => db.knex.raw("select " + value),',
-        '};',
-        'function plainParens(db, value) { (db).knex.raw("select " + value); }',
-        'function bareDestructured({ db }, value) { db.knex.raw("select " + value); }',
-        'const bareArrow = (db, value) => db.knex.raw("select " + value);',
-      ].join('\n'),
-    });
-    const lines = (report: ParityReport) =>
-      report.findings.filter(({ ruleId }) => ruleId === 'knex-raw-dynamic-text').map(({ line }) => line);
-    assert.deepEqual(lines(runCli(directory, 'js', ['--include-contextual']).result), [3, 21, 22, 23]);
-    assert.deepEqual(lines(runCli(directory, 'native', ['--include-contextual']).result), [3, 21, 22, 23]);
-  },
-);
+// JSDoc types count in JavaScript files; a bare untyped base stays reported.
+test('knex member on a JSDoc-typed JavaScript base stays quiet (bare untyped base reports)', (context) => {
+  const directory = makeProject(context, {
+    'tsconfig.json': JSON.stringify({ compilerOptions: { allowJs: true, target: 'ES2022' }, files: ['store.js'] }),
+    'store.js': [
+      '/** @param {any} db */',
+      'function typedParam(db, value) { db.knex.raw("select " + value); }',
+      'function untyped(db, value) { db.knex.raw("select " + value); }',
+      'function asserted(db, value) { (/** @type {any} */ (db)).knex.raw("select " + value); }',
+      'function typedVariable(value) {',
+      '  /** @type {any} */',
+      '  const db = globalThis.db;',
+      '  db.knex.raw("select " + value);',
+      '}',
+      'function plainCast(db, value) { /** @type {any} */ (db).knex.raw("select " + value); }',
+      '/** @param {any} dependencies */',
+      'function destructured({ db }, value) { db.knex.raw("select " + value); }',
+      '/** @param {any} db */',
+      'const arrow = (db, value) => db.knex.raw("select " + value);',
+      '/** @param {any} db */',
+      'export const exported = function (db, value) { db.knex.raw("select " + value); };',
+      'const holder = {',
+      '  /** @param {any} db */',
+      '  method: (db, value) => db.knex.raw("select " + value),',
+      '};',
+      'function plainParens(db, value) { (db).knex.raw("select " + value); }',
+      'function bareDestructured({ db }, value) { db.knex.raw("select " + value); }',
+      'const bareArrow = (db, value) => db.knex.raw("select " + value);',
+    ].join('\n'),
+  });
+  const lines = (report: ScanReport) =>
+    report.findings.filter(({ ruleId }) => ruleId === 'knex-raw-dynamic-text').map(({ line }) => line);
+  assert.deepEqual(lines(runCli(directory, ['--include-contextual']).result), [3, 21, 22, 23]);
+});
 
 // Return-statement hosts, untyped `@param` tags that still hold a position, and comments inside a parameter
 // list must not change which parameters count as annotated; bare equivalents keep reporting.
-test(
-  'knex member JSDoc edge cases (return arrow, untyped tag position, parameter comment) match across engines',
-  {
-    skip: nativeSkip,
-  },
-  (context) => {
-    const directory = makeProject(context, {
-      'tsconfig.json': JSON.stringify({ compilerOptions: { allowJs: true, target: 'ES2022' }, files: ['edge.js'] }),
-      'edge.js': [
-        'function returnArrow() {',
-        '  /** @param {any} db */',
-        '  return (db, value) => db.knex.raw("select " + value);',
-        '}',
-        'function returnBare() {',
-        '  return (db, value) => db.knex.raw("select " + value);',
-        '}',
-        '/** @param ignored @param {any} dependencies */',
-        'function skippedTag(ignored, { db }, value) { db.knex.raw("select " + value); }',
-        '/** @param {any} db */',
-        'function commented(/* dependency */ db, value) { db.knex.raw("select " + value); }',
-        'function commentedBare(/* dependency */ db, value) { db.knex.raw("select " + value); }',
-      ].join('\n'),
-    });
-    const lines = (report: ParityReport) =>
-      report.findings.filter(({ ruleId }) => ruleId === 'knex-raw-dynamic-text').map(({ line }) => line);
-    assert.deepEqual(lines(runCli(directory, 'js', ['--include-contextual']).result), [6, 12]);
-    assert.deepEqual(lines(runCli(directory, 'native', ['--include-contextual']).result), [6, 12]);
-  },
-);
+test('knex member JSDoc edge cases (return arrow, untyped tag position, parameter comment)', (context) => {
+  const directory = makeProject(context, {
+    'tsconfig.json': JSON.stringify({ compilerOptions: { allowJs: true, target: 'ES2022' }, files: ['edge.js'] }),
+    'edge.js': [
+      'function returnArrow() {',
+      '  /** @param {any} db */',
+      '  return (db, value) => db.knex.raw("select " + value);',
+      '}',
+      'function returnBare() {',
+      '  return (db, value) => db.knex.raw("select " + value);',
+      '}',
+      '/** @param ignored @param {any} dependencies */',
+      'function skippedTag(ignored, { db }, value) { db.knex.raw("select " + value); }',
+      '/** @param {any} db */',
+      'function commented(/* dependency */ db, value) { db.knex.raw("select " + value); }',
+      'function commentedBare(/* dependency */ db, value) { db.knex.raw("select " + value); }',
+    ].join('\n'),
+  });
+  const lines = (report: ScanReport) =>
+    report.findings.filter(({ ruleId }) => ruleId === 'knex-raw-dynamic-text').map(({ line }) => line);
+  assert.deepEqual(lines(runCli(directory, ['--include-contextual']).result), [6, 12]);
+});
 
-const knexLocations = (report: ParityReport) =>
+const knexLocations = (report: ScanReport) =>
   report.findings
     .filter(({ ruleId }) => ruleId === 'knex-raw-dynamic-text')
     .map(({ file, line }) => `${path.basename(file ?? '')}:${line}`)
@@ -562,7 +465,7 @@ const knexLocations = (report: ParityReport) =>
 
 // Only the parameter or variable a JSDoc tag types counts as annotated; comments that are not JSDoc, tags in
 // prose and tags in another declaration's block do not.
-test('knex member JSDoc tag placement matches across engines', { skip: nativeSkip }, (context) => {
+test('knex member JSDoc tag placement', (context) => {
   const directory = makeProject(context, {
     'tsconfig.json': JSON.stringify({
       compilerOptions: { allowJs: true, target: 'ES2022' },
@@ -597,11 +500,8 @@ test('knex member JSDoc tag placement matches across engines', { skip: nativeSki
       'function jsdocOnly(db, value: string) { db.knex.raw("select " + value); }',
     ].join('\n'),
   });
-  const js = knexLocations(runCli(directory, 'js', ['--include-contextual']).result);
-  const native = knexLocations(runCli(directory, 'native', ['--include-contextual']).result);
-  assert.deepEqual(native, js);
-  // The duplicate `@param` block stays quiet in both engines; the other placements report.
-  assert.deepEqual(js, [
+  // The duplicate `@param` block stays quiet; the other placements report.
+  assert.deepEqual(knexLocations(runCli(directory, ['--include-contextual']).result), [
     'tags.js:14',
     'tags.js:15',
     'tags.js:17',
@@ -613,71 +513,40 @@ test('knex member JSDoc tag placement matches across engines', { skip: nativeSki
   ]);
 });
 
-// The native compiler does not carry the statement's JSDoc into `(target = function)`, so a parameter of a
-// function in a parenthesised assignment counts as annotated in both engines. A plain unannotated arrow reports.
-test(
-  'knex member on a parameter of a function in a parenthesised assignment stays quiet in both engines',
-  {
-    skip: nativeSkip,
-  },
-  (context) => {
-    const directory = makeProject(context, {
-      'tsconfig.json': JSON.stringify({ compilerOptions: { allowJs: true, target: 'ES2022' }, files: ['assigned.js'] }),
-      'assigned.js': [
-        'const holder = {};',
-        '/** @param {any} db */',
-        'const assigned = (holder.fn = (db, value) => db.knex.raw("select " + value));',
-        'const bare = (db, value) => db.knex.raw("select " + value);',
-      ].join('\n'),
-    });
-    assert.deepEqual(knexLocations(runCli(directory, 'js', ['--include-contextual']).result), ['assigned.js:4']);
-    assert.deepEqual(knexLocations(runCli(directory, 'native', ['--include-contextual']).result), ['assigned.js:4']);
-  },
-);
+// A parameter of a function in a parenthesised assignment counts as annotated by the statement's JSDoc. A plain
+// unannotated arrow reports.
+test('knex member on a parameter of a function in a parenthesised assignment stays quiet', (context) => {
+  const directory = makeProject(context, {
+    'tsconfig.json': JSON.stringify({ compilerOptions: { allowJs: true, target: 'ES2022' }, files: ['assigned.js'] }),
+    'assigned.js': [
+      'const holder = {};',
+      '/** @param {any} db */',
+      'const assigned = (holder.fn = (db, value) => db.knex.raw("select " + value));',
+      'const bare = (db, value) => db.knex.raw("select " + value);',
+    ].join('\n'),
+  });
+  assert.deepEqual(knexLocations(runCli(directory, ['--include-contextual']).result), ['assigned.js:4']);
+});
 
-// The native compiler folds `@type` on a `this.x = value` assignment into the property's type; the JS engine
-// treats the assignment declaration as annotated. Both stay quiet.
-test(
-  'knex member on a constructor property typed by a JSDoc tag stays quiet in both engines',
-  {
-    skip: nativeSkip,
-  },
-  (context) => {
-    const directory = makeProject(context, {
-      'tsconfig.json': JSON.stringify({ compilerOptions: { allowJs: true, target: 'ES2022' }, files: ['legacy.js'] }),
-      'legacy.js': [
-        'function Legacy(db) { /** @type {any} */ this.db = db; }',
-        'Legacy.prototype.run = function (value) { this.db.knex.raw("select " + value); };',
-      ].join('\n'),
-    });
-    assert.deepEqual(knexLocations(runCli(directory, 'js', ['--include-contextual']).result), []);
-    assert.deepEqual(knexLocations(runCli(directory, 'native', ['--include-contextual']).result), []);
-  },
-);
+// `@type` on a `this.x = value` assignment types the property, so it stays quiet.
+test('knex member on a constructor property typed by a JSDoc tag stays quiet', (context) => {
+  const directory = makeProject(context, {
+    'tsconfig.json': JSON.stringify({ compilerOptions: { allowJs: true, target: 'ES2022' }, files: ['legacy.js'] }),
+    'legacy.js': [
+      'function Legacy(db) { /** @type {any} */ this.db = db; }',
+      'Legacy.prototype.run = function (value) { this.db.knex.raw("select " + value); };',
+    ].join('\n'),
+  });
+  assert.deepEqual(knexLocations(runCli(directory, ['--include-contextual']).result), []);
+});
 
-// The adapter reads no comments, so the native tree itself must carry the JSDoc types the rules rely on.
-test('the native tree folds JSDoc types into JavaScript files', { skip: nativeSkip }, (context) => {
-  const directory = makeProject(context);
-  const file = path.join(directory, 'folded.js');
-  fs.writeFileSync(
-    file,
-    ['/** @param {any} db */', 'function typed(db) { return /** @type {any} */ (db); }'].join('\n'),
-  );
-  const kinds: string[] = [];
-  let parameterType: unknown;
-  const probe: SourceAnalyzer = {
-    pillar: 'security',
-    analyzeFile(_program, sourceFile) {
-      const visit = (node: Node): void => {
-        if (ts.isParameter(node)) parameterType = node.type;
-        kinds.push(ts.SyntaxKind[node.kind]);
-        ts.forEachChild(node, visit);
-      };
-      visit(sourceFile);
-      return [];
-    },
-  };
-  analyzeNative({ files: [file], fallback: true, analyzers: [probe] });
-  assert.ok(parameterType, 'the parameter carries its JSDoc type');
-  assert.ok(kinds.includes('AsExpression'), 'a JSDoc cast becomes an as expression');
+test('a JSDoc cast to any in a JavaScript file keeps its knex call quiet', (context) => {
+  const directory = makeProject(context, {
+    'tsconfig.json': JSON.stringify({ compilerOptions: { allowJs: true, target: 'ES2022' }, files: ['folded.js'] }),
+    'folded.js': [
+      '/** @param {any} db */',
+      'function typed(db, value) { (/** @type {any} */ (db)).knex.raw("select " + value); }',
+    ].join('\n'),
+  });
+  assert.deepEqual(knexLocations(runCli(directory, ['--include-contextual']).result), []);
 });

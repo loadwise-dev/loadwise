@@ -52,7 +52,6 @@ type registryData struct {
 	CheckOptions                    []checkOption                    `json:"checkOptions"`
 	FixOptionNames                  []string                         `json:"fixOptionNames"`
 	ExpectedCliError                string                           `json:"expectedCliError"`
-	UnrunnableHiddenRules           []string                         `json:"unrunnableHiddenRules"`
 
 	known      map[string]map[string]bool
 	impact     map[string]map[string]bool

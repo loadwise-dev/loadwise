@@ -191,7 +191,7 @@ function parsePillar(
     return null;
   }
   const skipped = section.skippedFiles;
-  const engine = section.engine === 'js' || section.engine === 'native' ? section.engine : undefined;
+  const engine = typeof section.engine === 'string' ? section.engine : undefined;
   const skippedFiles = Array.isArray(skipped) ? skipped.length : typeof skipped === 'number' ? skipped : 0;
   const skippedFilesCoverage = coverage?.status === 'incomplete' && coverage.exitCode === incompleteExitCode;
   const scannedFiles = section.scannedFiles;

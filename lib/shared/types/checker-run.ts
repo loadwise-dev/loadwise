@@ -7,19 +7,7 @@ export interface ChildRun {
   code: number;
   stdout: string;
   stderr: string;
-  hasAutomaticFixes?: true;
-  findingCount?: number;
   notApplicable?: 'no-frontend-sources';
-}
-
-/** What `loadwise check` hands each pillar. */
-export interface PillarRunOptions {
-  directory: string;
-  flags: string[];
-  workspaces: readonly string[];
-  relative: (target: string) => string;
-  online?: boolean;
-  contractFlags?: string[];
 }
 
 /** A checker `loadwise check` can run. */

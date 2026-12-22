@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { parseArgs } from 'node:util';
 import { checkCrashFlag } from '../../lib/shared/check-options.js';
-import { sourceCheckOptions, validateSourceOptions } from '../../lib/shared/source-options.js';
+import { sourceCheckOptions, validateWatchOptions } from '../../lib/shared/source-options.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 import { tempDirectory } from './temp-project.js';
 import {
@@ -281,7 +281,7 @@ test('global crash handlers still exit with status 2 when the thrown value canno
 test('isExpectedCliError classifies CliUsageError regardless of message wording and rejects unexpected errors', async () => {
   const { CliUsageError, isExpectedCliError } = await import('../../lib/shared/system/sentry.js');
   assert.equal(isExpectedCliError(new CliUsageError('--only needs at least one finding id.')), true);
-  assert.equal(isExpectedCliError(new CliUsageError('--native is an alias for --engine native.')), true);
+  assert.equal(isExpectedCliError(new CliUsageError('--engine must be auto or go.')), true);
   assert.equal(isExpectedCliError(new CliUsageError('arbitrary validation wording')), true);
   assert.equal(isExpectedCliError(new TypeError('Cannot read properties of undefined')), false);
 });
@@ -294,12 +294,12 @@ test('a missing project directory is an expected usage error, not a crash to rep
 test('source option validation throws CliUsageError that isExpectedCliError classifies as expected', async () => {
   const { CliUsageError, isExpectedCliError } = await import('../../lib/shared/system/sentry.js');
   for (const args of [
-    ['--fix', '--only', ','],
-    ['--native', '--engine', 'js'],
+    ['--watch', '--only', ','],
+    ['--engine', 'js'],
   ]) {
     const { values, positionals } = parseArgs({ args, options: sourceCheckOptions, allowPositionals: true });
     assert.throws(
-      () => validateSourceOptions(values, positionals, {}),
+      () => validateWatchOptions(values, positionals, {}),
       (error) => error instanceof CliUsageError && isExpectedCliError(error),
     );
   }

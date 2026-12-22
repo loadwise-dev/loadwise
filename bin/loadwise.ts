@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { fallbackExitCode, goCheck, runGoCheck, type GoCheck } from './go-check.js';
+import { goCheck, runGoCheck, type GoCheck } from './go-check.js';
 import { EngineInstallError } from '../lib/shared/system/engine-binary.js';
 
 const usageExitCode = 2;
 
-// An installed engine that is not the one this release pins stops here with its fix, instead of a stack or a scan on
-// another engine.
+// A missing engine, or an installed one that is not the one this release pins, stops here with its fix instead of a
+// stack.
 function goCheckOrExit(): GoCheck | undefined {
   try {
     return goCheck(process.argv.slice(2), process.env, import.meta.dirname, process.cwd());
@@ -18,10 +18,7 @@ function goCheckOrExit(): GoCheck | undefined {
 
 // A check the Go engine runs on its own exits here, before the CLI loads anything else.
 const goCheckRun = goCheckOrExit();
-if (goCheckRun) {
-  const code = await runGoCheck(goCheckRun);
-  if (code !== fallbackExitCode) process.exit(code);
-}
+if (goCheckRun) process.exit(await runGoCheck(goCheckRun));
 
 const [
   { checkCrashFlag, checkHelpFlag, commandTag, crashReportOption, recognizedCommands },
@@ -121,8 +118,7 @@ Exit codes: 0 passed, 1 findings met the threshold, 2 incomplete scan or invalid
 Keep the same directory, checker selection and Git filters when previewing fixes.
 Use loadwise fix --help for fix options.`;
 
-// Each command loads only the code it needs, so a quick `--version` or `explain` does not pay for
-// the scanners.
+// Each command loads only the code it needs, so a quick `--version` or `explain` does not pay for the others.
 async function main(args: readonly string[]): Promise<number> {
   const [command, ...rest] = args;
   if (command === '--version' || command === '-v') {
@@ -151,12 +147,12 @@ async function main(args: readonly string[]): Promise<number> {
       checkUsage,
       crashReportOption,
     );
-  return (await import('../lib/shared/cli-dispatch.js')).dispatch(args, checkUsage);
+  return (await import('../lib/shared/cli-dispatch.js')).dispatch(args);
 }
 
-// perf, rel, maint, sec and a11y run in this process, whose default heap limit is too small for very large
-// projects. One re-spawn with a larger limit keeps their output and exit code the same; a limit the
-// user set is never replaced.
+// A checker's subcommands and fixes hold a whole project's report in this process, whose default heap limit is too
+// small for very large projects. One re-spawn with a larger limit keeps their output and exit code the same; a limit
+// the user set is never replaced.
 const inProcessCheckers = new Set(['perf', 'rel', 'maint', 'sec', 'a11y']);
 // A help or version request scans nothing (checkers reject --version with a usage error), so it is not worth a
 // second Node start-up.
@@ -254,18 +250,5 @@ if (invalidConcurrency) {
 } else if (scansProject(commandArgs) && shouldRespawnWithLargerHeap()) {
   respawnWithLargerHeap(import.meta.filename, args);
 } else {
-  void startMain(commandArgs, reportCrashesFlag);
-}
-
-async function startMain(commandArgs: readonly string[], reportCrashesFlag: boolean): Promise<void> {
-  if (
-    process.env.LOADWISE_INTERNAL_WORKING_TREE_HANDOFF === '1' &&
-    process.send &&
-    process.connected &&
-    ['perf', 'rel', 'maint', 'a11y'].includes(commandArgs[0] ?? '')
-  ) {
-    const { acceptWorkingTreeHandoff } = await import('../lib/shared/system/git-inventory.js');
-    await acceptWorkingTreeHandoff();
-  }
-  await runMain(commandArgs, reportCrashesFlag);
+  void runMain(commandArgs, reportCrashesFlag);
 }

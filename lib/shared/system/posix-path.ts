@@ -16,14 +16,9 @@ function relativePosix(from: string, to: string, pathFlavor: PathFlavor = path):
   return toPosixPath(pathFlavor.relative(from, to), pathFlavor);
 }
 
-/** A path relative to the working directory with `/` separators, as findings report files; `''` for the directory itself. */
-function relativeToWorkingDirectory(filename: string): string {
-  return relativePosix(process.cwd(), filename);
-}
-
 /** Text with every backslash replaced by `/`, whatever the platform. */
 function normalizeSlashes(text: string): string {
   return text.replaceAll('\\', '/');
 }
 
-export { normalizeSlashes, relativePosix, relativeToWorkingDirectory, toPosixPath };
+export { normalizeSlashes, relativePosix, toPosixPath };

@@ -52,34 +52,18 @@ test('checker dispatch enables a cold compile cache before import and respects h
     cacheDirectory = packageRoot;
     return { status: nodeModule.constants.compileCacheStatus.ENABLED, directory: cacheDirectory };
   });
-  // Stop at the real dynamic import boundary without loading or running any checker.
-  const dispatcher = new URL('../../lib/shared/js-engine-fallback.js', import.meta.url).href;
-  const hooks = nodeModule.registerHooks({
-    resolve(specifier, options, nextResolve) {
-      if (options.parentURL !== dispatcher) return nextResolve(specifier, options);
-      events.push(specifier);
-      return { url: 'data:text/javascript,export const main = () => 0', shortCircuit: true };
-    },
-  });
-  context.after(() => hooks.deregister());
+  // The commands below are refused before they scan or watch anything.
   async function startup(...args: string[]) {
-    assert.equal(await dispatch(args, ''), 0);
+    await assert.rejects(dispatch(args));
     return events.splice(0);
   }
-  for (const [command, checker] of Object.entries({
-    perf: 'performance',
-    rel: 'reliability',
-    a11y: 'accessibility',
-    maint: 'maintainability',
-  })) {
-    const entry = `../${checker}/cli.js`;
+  for (const command of ['perf', 'rel', 'a11y']) {
     cacheDirectory = undefined;
-    assert.deepEqual(await startup(command, '--help'), [entry]);
-    assert.deepEqual(await startup(command, '--version'), [entry]);
-    assert.deepEqual(await startup(command, '--engine', 'go'), ['enable', entry]);
-    assert.deepEqual(await startup(command, '--engine', 'js'), [entry]);
+    assert.deepEqual(await startup(command, '--watch', '--yes'), ['enable']);
+    assert.deepEqual(await startup(command, '--watch', '--yes'), []);
   }
   cacheDirectory = undefined;
+  assert.deepEqual(await startup('perf', '--watch', '--version'), []);
   process.env.NODE_DISABLE_COMPILE_CACHE = '1';
-  assert.deepEqual(await startup('perf'), ['../performance/cli.js']);
+  assert.deepEqual(await startup('perf', '--watch', '--yes'), []);
 });

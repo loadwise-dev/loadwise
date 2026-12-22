@@ -5,7 +5,7 @@ import { pendingReviews, readPendingReview } from './pending-review.js';
 import { errorMessage } from '../system/error-code.js';
 import { terminalSafe } from '../system/terminal-safe.js';
 import { isRecord } from '../system/is-record.js';
-import { runChecker } from '../reporting/run-checker.js';
+import { spawnChecker } from '../reporting/spawn-checker.js';
 import { packageManifest } from '../package-root.js';
 import { realTarget } from '../system/real-target.js';
 import { optionArguments } from '../system/shell-argument.js';
@@ -200,7 +200,7 @@ function reportPage(document: string, args: ToolArguments, offset: number): Tool
 }
 
 async function scanProject(directory: string, flags: readonly string[]) {
-  const { code: exitCode, stdout, stderr } = await runChecker(['check', '--json', ...flags], directory);
+  const { code: exitCode, stdout, stderr } = await spawnChecker(['check', '--json', ...flags], directory);
   if (!stdout.trim()) throw new Error(stderr.trim() || 'The scanner produced no report.');
   const report: unknown = JSON.parse(stdout);
   return { version: 1, command: 'check', directory, exitCode, notes: stderr.trim(), report };

@@ -7,7 +7,6 @@ import { createHash } from 'node:crypto';
 import type { HistoryStorage, ReviewOutcome } from '../types/review-history.js';
 import { isTempRoot, realDirectory, safeExists } from '../project-root.js';
 import { isRecord } from '../system/is-record.js';
-import { snapshotRoot } from '../system/probe-snapshot.js';
 import type { ReversalProof } from './fix-reversal-proof.js';
 
 type ReversalState = 'applying' | 'applied' | 'reversing' | 'reversed';
@@ -48,10 +47,6 @@ const reversalOnlySuffix = '.reversal';
 // a project: some users keep a package.json there for personal npm tools. Real paths, because the start folder can
 // be reached through a link or a Windows 8.3 short name.
 function findProjectRoot(start: string): string {
-  return snapshotRoot(start, () => walkToProjectRoot(start));
-}
-
-function walkToProjectRoot(start: string): string {
   const directory = path.resolve(start);
   const home = realDirectory(os.homedir());
   let configRoot: string | undefined;

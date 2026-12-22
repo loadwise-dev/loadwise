@@ -11,11 +11,9 @@ import {
   sortByImpactWithinFiles,
 } from '../shared/reporting/impact-levels.js';
 import { assignFindingIds } from '../shared/reporting/declared-finding-ids.js';
-import { dropSkippedRules } from '../shared/reporting/skipped-rules.js';
 import { createTestWriteClassifier } from '../shared/reporting/test-writes.js';
 import { withdrawConfirmation } from '../shared/reporting/confidence.js';
 import { attachExample } from '../shared/reporting/finding-text.js';
-import { reportTextFindings } from '../shared/reporting/automatic-fix-signal.js';
 import { printFullReport } from '../shared/reporting/source-text.js';
 import { exitCodeWithSkips } from '../shared/reporting/exit-code-with-skips.js';
 import { notifyEditor } from '../shared/agent/notify-editor.js';
@@ -28,7 +26,6 @@ import type { LoadwiseSettings } from '../shared/types/settings.js';
 type Pillar = 'performance' | 'reliability';
 
 interface ReportOptions {
-  pillar: Pillar;
   settings: LoadwiseSettings;
   json: boolean | undefined;
   includeContextual: boolean;
@@ -58,9 +55,8 @@ type Report = Omit<PolyglotScan, 'findings'> & {
 };
 
 function printReport(report: Report, options: ReportOptions): number {
-  const { pillar, settings, json, includeContextual, minImpact } = options;
+  const { settings, json, includeContextual, minImpact } = options;
   assignFindingIds(report.findings, findProjectRoot(path.resolve('.')));
-  dropSkippedRules(report, pillar);
   const { selected, contextualCount } = selectFindings(
     settings.apply(report.findings, process.cwd()),
     includeContextual,
@@ -74,10 +70,9 @@ function printReport(report: Report, options: ReportOptions): number {
   }
   if (json) console.log(JSON.stringify(report, null, 2));
   else {
-    printFullReport(report, { 'include-contextual': includeContextual }, undefined, terminalPrinter(console.log));
+    printFullReport(report, includeContextual, terminalPrinter(console.log));
     const warningNote = settings.warningNote(report.findings);
     if (warningNote) console.log(warningNote);
-    reportTextFindings(report.findings);
   }
   return settings.exitCount(report.findings) ? 1 : 0;
 }
@@ -110,7 +105,6 @@ async function runPolyglot(args: readonly string[], pillar: Pillar = 'performanc
     }
   }
   const code = printReport(result, {
-    pillar,
     settings,
     json: values.json,
     includeContextual: values['include-contextual'] ?? false,

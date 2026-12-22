@@ -3,8 +3,14 @@ import path from 'node:path';
 import { loadConfig } from './config.js';
 import { loadQueryPolicy, validateQueryPolicy } from './query-policy.js';
 import { errorMessage } from './system/error-code.js';
-import type { PolicySource } from '../performance/cli/cli-types.js';
+import type { PerformancePolicy } from '../performance/types/performance-policy.js';
 import type { ScanSettings } from '../performance/types/source-scan-values.js';
+
+/** Where a scan reads its policy from, and how to read it again in watch mode. */
+interface PolicySource {
+  filename: string | undefined;
+  read(): PerformancePolicy | undefined;
+}
 
 // The "performance" section of loadwise.config.json holds the query policy.
 function configPolicySource(filename: string): PolicySource {

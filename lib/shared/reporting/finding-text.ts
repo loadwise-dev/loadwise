@@ -73,9 +73,13 @@ function findingLabel({ ruleId, id }: Pick<Finding, 'ruleId' | 'id'>): string {
   return id ? `[${ruleId} #${id}]` : `[${ruleId}]`;
 }
 
+// A maintainability finding carries a before and after comparison instead of one piece of code.
+const hasExampleCode = ({ example }: Finding): boolean =>
+  typeof example === 'object' && example !== null && 'code' in example;
+
 // A suggestion is already the exact change for this site and is spelled out in the message.
 const needsExample = (finding: Finding): finding is Finding & { example: FindingExample } =>
-  !finding.fix && Boolean(finding.example) && !finding.suggestion;
+  !finding.fix && hasExampleCode(finding) && !finding.suggestion;
 
 function findingDetailLines(finding: Finding, { example = true } = {}): string[] {
   const lines: string[] = [];

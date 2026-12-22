@@ -144,8 +144,8 @@ function ciShard(files: readonly string[], option: string): string[] {
     .map(({ file }) => file);
 }
 
-// Longest-processing-time assignment over the weighted suites in the selection, so an explicit subset such as the
-// native-engine files is balanced too. Every shard of one CI job passes the same file list, so they agree on it.
+// Longest-processing-time assignment over the weighted suites in the selection, so an explicit subset of them is
+// balanced too. Every shard of one CI job passes the same file list, so they agree on it.
 function slowSuiteBuckets(
   count: number,
   selected: ReadonlySet<string>,

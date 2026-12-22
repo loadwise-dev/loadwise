@@ -28,8 +28,7 @@ const engineTarget = `${process.platform}-${process.arch}`;
 const enginePackage = `@loadwise/engine-${engineTarget}`;
 const releasePinsPath = 'engine/release-pins.json';
 const executableMode = 0o700;
-const compiledRoots = ['bin', 'lib', 'polyglot'];
-const vendorRoot = path.join('lib', 'performance', 'vendor');
+const compiledRoots = ['bin', 'lib'];
 
 interface CacheManifest {
   key: string;
@@ -43,7 +42,7 @@ function runtimeEntries(): string[] {
     'polyglot',
     'schema',
     builtEngine,
-    ...(prebuilt ? ['dist/bin', 'dist/lib', 'dist/polyglot', 'lib/performance/vendor'] : ['bin', 'lib']),
+    ...(prebuilt ? ['dist/bin', 'dist/lib'] : ['bin', 'lib']),
   ];
 }
 
@@ -141,7 +140,7 @@ function compileRuntime(runtime: string): void {
     const entries = fs.readdirSync(path.join(runtime, root), { recursive: true, withFileTypes: true });
     for (const entry of entries) {
       const relative = path.relative(runtime, path.join(entry.parentPath, entry.name));
-      if (!entry.isFile() || !/(?<!\.d)\.c?ts$/.test(relative) || relative.startsWith(vendorRoot)) continue;
+      if (!entry.isFile() || !/(?<!\.d)\.c?ts$/.test(relative)) continue;
       const output = path.join(runtime, 'dist', relative.replace(/ts$/, 'js'));
       fs.mkdirSync(path.dirname(output), { recursive: true });
       try {

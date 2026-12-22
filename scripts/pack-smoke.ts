@@ -90,7 +90,6 @@ const EXPECTED_CHECK_POLYGLOT_RULE = 'deep-control-flow';
 
 const POLYGLOT_RULE_FILES = [
   'polyglot/maintainability/sgconfig.yml',
-  'dist/polyglot/maintainability/rules.js',
   ...['performance', 'reliability', 'security'].flatMap((pillar) => [
     `polyglot/${pillar}/sgconfig.yml`,
     `polyglot/${pillar}/rules/python.yml`,
@@ -244,7 +243,7 @@ function createProject(project: string, tarball: string, omitOptional = false): 
   );
   for (const [file, text] of Object.entries(FIXTURES)) fs.writeFileSync(path.join(project, file), text);
   // In the default install, optional dependencies stay in: they carry the ast-grep binary the polyglot rules run on, as in a user's install,
-  // and without it every Python check skips. The default engine is TypeScript 6 either way. CI's `npm ci` has already
+  // and without it every Python check skips. The Go engine is the built one this script names. CI's `npm ci` has already
   // cached the same versions, so --prefer-offline needs no network for them.
   const install = installWithRetry(
     () =>
@@ -492,7 +491,7 @@ async function main(argv: readonly string[]): Promise<number> {
     step('install without optional dependencies', () => createProject(minimal, tarball, true));
     console.log('Installed bytes without optional dependencies:', installedBytes(path.join(minimal, 'node_modules')));
     enableUnprovenRules(minimal);
-    step('JS engine works without optional dependencies', () => checkNodeScan(minimal));
+    step('Node scan works without optional dependencies', () => checkNodeScan(minimal));
     await runEnvironmentChecks({ root, tarball, project, minimal, fixtures: FIXTURES, runNpm, previousVersions });
     console.log(`Package smoke test passed in ${((performance.now() - started) / 1000).toFixed(1)} s.`);
     return 0;

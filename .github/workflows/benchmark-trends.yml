@@ -11,11 +11,6 @@ permissions:
   contents: read
   actions: read
 
-# These jobs test the JavaScript engine, and say so: an engine binary that happens to be present would otherwise
-# switch them to the Go engine, which go-engine.yml builds and tests.
-env:
-  LOADWISE_ENGINE: js
-
 jobs:
   benchmark:
     # Pinned on purpose so timings stay comparable when ubuntu-latest moves.

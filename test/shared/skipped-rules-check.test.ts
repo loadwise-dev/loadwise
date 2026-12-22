@@ -32,7 +32,7 @@ function fixture(context: TestContext): string {
 }
 
 function loadwise(root: string, runHiddenRules: boolean, ...args: string[]) {
-  const env: NodeJS.ProcessEnv = { ...process.env, LOADWISE_AGENT: '0', LOADWISE_ENGINE: 'go' };
+  const env: NodeJS.ProcessEnv = { ...process.env, LOADWISE_AGENT: '0' };
   delete env.LOADWISE_SHOW_UNPROVEN_RULES;
   delete env.LOADWISE_NO_CACHE;
   if (runHiddenRules) env[runHiddenRulesVariable] = '1';

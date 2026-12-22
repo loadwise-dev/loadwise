@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
-import { loadPolicy } from '../../lib/maintainability/project.js';
 import { validateQueryPolicy } from '../../lib/shared/query-policy.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { isRecord } from '../../lib/shared/system/is-record.js';
+import { maintPolicyRun } from './maint-policy-run.js';
+import { tempDirectory } from './temp-project.js';
+import type { TestContext } from 'node:test';
 
 const schema: unknown = JSON.parse(fs.readFileSync(packagePath('schema/loadwise.config.schema.json'), 'utf8'));
 
@@ -40,20 +43,30 @@ test('scope schemas distinguish Drizzle table imports, Knex qualified names and 
   assert.throws(() => validateQueryPolicy({ prismaScopes: { orders: { ...scope, field: 'AND' } } }));
 });
 
-test('maintainability schemas require placement and access inputs and positive limits', () => {
+// Writes a maintainability policy and asks a maintainability run whether it accepts it.
+function policyRunner(context: TestContext) {
+  const directory = tempDirectory(context, 'loadwise-policy-schema-');
+  return (policy: unknown) => {
+    const file = path.join(directory, 'policy.json');
+    fs.writeFileSync(file, JSON.stringify(policy));
+    return maintPolicyRun(directory, file);
+  };
+}
+
+test('maintainability schemas require placement and access inputs and positive limits', (context) => {
+  const run = policyRunner(context);
   const policy = schemaRecord(schema, 'properties', 'maintainability', 'properties');
   assert.deepEqual(schemaRecord(policy, 'placement', 'items').required, ['suffix', 'under']);
   assert.deepEqual(schemaRecord(policy, 'dataAccess').required, ['modules', 'allowIn']);
   assert.equal(schemaRecord(policy, 'limits').additionalProperties, false);
   assert.equal(schemaRecord(schema, 'definitions', 'sizeLimit').minimum, 1);
-  assert.doesNotThrow(() =>
-    loadPolicy(undefined, {
-      placement: [{ suffix: '.model.ts', under: ['src'] }],
-      dataAccess: { modules: ['pg', './src/db'], allowIn: ['src/data'] },
-      limits: { largeClassMembers: 1 },
-    }),
-  );
-  assert.throws(() => loadPolicy(undefined, { limits: { longParameterCount: 0 } }));
+  const complete = run({
+    placement: [{ suffix: '.model.ts', under: ['src'] }],
+    dataAccess: { modules: ['pg', './src/db'], allowIn: ['src/data'] },
+    limits: { largeClassMembers: 1 },
+  });
+  assert.equal(complete.status, 0, complete.stderr);
+  assert.equal(run({ limits: { longParameterCount: 0 } }).status, 2);
 });
 
 test('fix change lines and refused finding locations are one-based', () => {
@@ -105,7 +118,8 @@ test('packed parallelReads schema exposes and enforces the runtime group fields'
   }
 });
 
-test('packed boundaries schema exposes and enforces the runtime folder fields', () => {
+test('packed boundaries schema exposes and enforces the runtime folder fields', (context) => {
+  const run = policyRunner(context);
   const boundaries = schemaRecord(schema, 'properties', 'maintainability', 'properties', 'boundaries');
   assert.equal(boundaries.type, 'array');
   const item = schemaRecord(boundaries, 'items');
@@ -135,10 +149,13 @@ test('packed boundaries schema exposes and enforces the runtime folder fields', 
   });
   const acceptedBySchema = (value: string) =>
     pathPatterns.some(({ accepted, excluded }) => accepted.test(value) && !excluded?.test(value));
-  for (const value of ['src/domain', './src/http/', 'src\\http', '.', './.', 'src\n', 'src\n/child']) {
+  const acceptedFolders = ['src/domain', './src/http/', 'src\\http', '.', './.', 'src\n', 'src\n/child'];
+  for (const value of acceptedFolders) {
     assert.equal(acceptedBySchema(value), true, value);
-    assert.doesNotThrow(() => loadPolicy(undefined, { boundaries: [{ from: value, disallow: [value] }] }));
   }
+  // One run accepts every folder spelling at once.
+  const accepted = run({ boundaries: acceptedFolders.map((value) => ({ from: value, disallow: [value] })) });
+  assert.equal(accepted.status, 0, accepted.stderr);
   for (const value of [
     '',
     '/outside',
@@ -152,12 +169,14 @@ test('packed boundaries schema exposes and enforces the runtime folder fields', 
     'src\u2028\\',
   ]) {
     assert.equal(acceptedBySchema(value), false, value);
-    assert.throws(() => loadPolicy(undefined, { boundaries: [{ from: value, disallow: [value] }] }), /relative path/);
+    const refused = run({ boundaries: [{ from: value, disallow: [value] }] });
+    assert.equal(refused.status, 2, value);
+    assert.match(refused.stderr, /relative path/, value);
   }
 
   const example = [{ from: 'src/domain', disallow: ['src/http'] }];
-  assert.deepEqual(loadPolicy(undefined, { boundaries: example }).boundaries, example);
-  assert.deepEqual(loadPolicy(undefined, { boundaries: [] }).boundaries, []);
+  assert.equal(run({ boundaries: example }).status, 0);
+  assert.equal(run({ boundaries: [] }).status, 0);
   for (const rule of [
     { from: false, disallow: ['src/http'] },
     { from: 'src/domain', disallow: 'src/http' },
@@ -165,6 +184,6 @@ test('packed boundaries schema exposes and enforces the runtime folder fields', 
     { from: 'src/domain', disallow: [false] },
     { from: 'src/domain', disallow: ['src/http'], extra: true },
   ]) {
-    assert.throws(() => loadPolicy(undefined, { boundaries: [rule] }));
+    assert.equal(run({ boundaries: [rule] }).status, 2, JSON.stringify(rule));
   }
 });

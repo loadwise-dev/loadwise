@@ -11,12 +11,6 @@ const projectRootByDirectory = new Map<string, string | undefined>();
 let temporaryDirectory: string | undefined;
 let homeDirectory: string | undefined;
 
-function resetProjectRootCache(): void {
-  projectRootByDirectory.clear();
-  temporaryDirectory = undefined;
-  homeDirectory = undefined;
-}
-
 // The real path, because Windows can report the temp folder by its 8.3 short name
 // (C:\Users\ABCDEF~1\...).
 function realTemporaryDirectory(): string {
@@ -70,4 +64,4 @@ function findProjectRoot(start: string): string {
   return nearestProjectRoot(directory) ?? directory;
 }
 
-export { findProjectRoot, resetProjectRootCache };
+export { findProjectRoot };

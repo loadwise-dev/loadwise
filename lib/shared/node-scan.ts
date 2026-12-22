@@ -96,7 +96,7 @@ async function runScan(options: ScanOptions, root: string, signal?: AbortSignal)
     baseline: options.baseline === undefined ? undefined : path.resolve(root, options.baseline),
   });
   const { spawnChecker } = await import('./reporting/spawn-checker.js');
-  const { code, stdout, stderr } = await spawnChecker(['check', '--json', ...args], root, undefined, undefined, signal);
+  const { code, stdout, stderr } = await spawnChecker(['check', '--json', ...args], root, signal);
   if (signal?.aborted) return abortedResult;
   const notes = stderr.trim();
   if (!stdout.trim()) {

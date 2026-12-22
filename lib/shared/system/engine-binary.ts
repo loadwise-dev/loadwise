@@ -1,6 +1,6 @@
 // Finds the Go engine binary this run starts: LOADWISE_ENGINE_BINARY, then the checkout's own build in engine/bin,
 // then the `@loadwise/engine-<platform>-<arch>` package npm installed as an optional dependency of loadwise.
-// bin/go-check.ts and lib/shared/system/go-binary.ts both ask here, so the launcher and the checkers agree.
+// bin/go-check.ts and lib/shared/system/go-binary.ts both ask here, so the launcher and the CLI agree.
 // The launcher decides before the CLI loads anything else, so only node: built-ins and two helpers without imports of
 // their own are imported.
 //
@@ -35,10 +35,6 @@ const stampMode = 0o600;
 const writableByOthers = 0o022;
 // The platforms a release publishes an engine package for.
 const releasePlatforms = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-arm64', 'win32-x64'];
-
-// The JavaScript engine still scans when no Go engine binary is found. Version 0.13 removes it: set this to false, and
-// a machine without a binary gets the error of missingEngineMessage instead of another engine.
-const javascriptEngineFallback = true;
 
 /** The installed engine is missing, or is not the one this loadwise release pins. The message tells the user the fix. */
 class EngineInstallError extends Error {
@@ -225,17 +221,16 @@ function missingEngineMessage(packageRoot: string, platform: string, arch: strin
 }
 
 /**
- * The absolute path of the engine binary to start. Undefined when there is none and the JavaScript engine takes over;
- * with `required`, that case throws EngineInstallError instead. An installed engine package of another version, or
- * whose binary does not match the release's SHA-256 pin, always throws EngineInstallError.
+ * The absolute path of the engine binary to start. Throws EngineInstallError when there is none, and when an installed
+ * engine package is of another version or its binary does not match the release's SHA-256 pin. Without `required`, a
+ * missing binary is undefined instead.
  */
-function resolveEngineBinary(lookup: EngineLookup, required: true): string;
-function resolveEngineBinary(lookup: EngineLookup, required?: boolean): string | undefined;
-function resolveEngineBinary(lookup: EngineLookup, required = !javascriptEngineFallback): string | undefined {
+function resolveEngineBinary(lookup: EngineLookup, required?: true): string;
+function resolveEngineBinary(lookup: EngineLookup, required: false): string | undefined;
+function resolveEngineBinary(lookup: EngineLookup, required = true): string | undefined {
   const { packageRoot, environment, cwd, platform = process.platform, arch = process.arch } = lookup;
   const exists = lookup.exists ?? fs.existsSync;
   const configured = environment[binaryVariable];
-  // An empty value turns the Go engine off.
   if (configured !== undefined) {
     const absolute = path.resolve(cwd, configured);
     if (configured && exists(absolute)) return absolute;

@@ -1,14 +1,9 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
-import { compilerTsconfig } from '../../lib/shared/js-engine-fallback.js';
-import { packageRoot } from '../../lib/shared/package-root.js';
-import { resolveEngineBinary } from '../../lib/shared/system/engine-binary.js';
-import { syntaxOperation } from '../../lib/shared/system/syntax-engine.js';
+import { readTsconfig } from '../../lib/shared/tsconfig-reading.js';
 import { tempProject } from './temp-project.js';
 
-const isBuilt = Boolean(resolveEngineBinary({ packageRoot, environment: process.env, cwd: process.cwd() }));
-const needsEngine = { skip: !isBuilt && 'no Go engine binary' };
 const sources = { 'src/a.ts': 'export const a = 1;\n', 'src/b.ts': 'export const b = 2;\n', 'other/c.ts': '' };
 
 const cases: Record<string, Record<string, string>> = {
@@ -31,21 +26,39 @@ const cases: Record<string, Record<string, string>> = {
   'missing config': {},
 };
 
-function comparable(reading: ReturnType<typeof compilerTsconfig>) {
-  const resolve = (file: string) => path.resolve(file).toLowerCase();
-  return {
-    ...reading,
-    files: reading.files?.map(resolve).sort() ?? null,
-    extendedFiles: reading.extendedFiles.map(resolve).sort(),
-  };
+interface Reading {
+  files: string[] | null;
+  extendedFiles?: string[];
+  hasReferences?: boolean;
 }
 
+// What TypeScript 6.0.3 read from the same files, by paths in the project.
+const readings: Record<string, Reading> = {
+  'comments and trailing commas': { files: ['src/a.ts', 'src/b.ts'] },
+  'include with exclude': { files: ['src/a.ts', 'src/b.ts'] },
+  'explicit files': { files: ['src/b.ts'] },
+  'references only': { files: [], hasReferences: true },
+  'extends chain': { files: ['src/a.ts', 'src/b.ts'], extendedFiles: ['base/middle.json', 'base/root.json'] },
+  'missing base': { files: ['src/a.ts', 'src/b.ts'] },
+  'broken syntax': { files: ['src/a.ts', 'src/b.ts'] },
+  'not an object': { files: ['other/c.ts', 'src/a.ts', 'src/b.ts'] },
+  empty: { files: ['other/c.ts', 'src/a.ts', 'src/b.ts'] },
+  'JavaScript config': { files: ['src/a.ts', 'src/b.ts', 'src/d.js'] },
+  'missing config': { files: null },
+};
+
 for (const [name, files] of Object.entries(cases)) {
-  test(`the Go engine reads a tsconfig as the compiler does: ${name}`, needsEngine, (context) => {
+  test(`a tsconfig is read as the TypeScript compiler reads it: ${name}`, (context) => {
     const directory = tempProject(context, { ...sources, ...files });
-    const config = path.join(directory, 'jsconfig.json' in files ? 'jsconfig.json' : 'tsconfig.json');
-    // The compiler aborts on a broken config it is given with backslashes, so it reads the path as it spells it.
-    const compiled = compilerTsconfig(config.replaceAll(path.sep, '/'));
-    assert.deepEqual(comparable(syntaxOperation('tsconfig', { config })), comparable(compiled));
+    const reading = readTsconfig(path.join(directory, 'jsconfig.json' in files ? 'jsconfig.json' : 'tsconfig.json'));
+    const relative = (file: string) => path.relative(directory, file).replaceAll(path.sep, '/');
+    assert.deepEqual(
+      {
+        ...reading,
+        files: reading.files?.map(relative).sort() ?? null,
+        extendedFiles: reading.extendedFiles.map(relative).sort(),
+      },
+      { extendedFiles: [], hasReferences: false, ...readings[name] },
+    );
   });
 }

@@ -11,8 +11,7 @@ on:
     paths:
       - 'package.json'
       - 'package-lock.json'
-      - 'bin/loadwise.ts'
-      - 'bin/go-check.ts'
+      - 'bin/**'
       - 'lib/shared/system/engine-binary.ts'
       - 'scripts/go-engine/**'
       - '.github/workflows/install-smoke.yml'

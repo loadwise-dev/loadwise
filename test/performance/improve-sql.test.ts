@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { before, describe, test } from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
 import type { TestContext } from 'node:test';
+import type { Finding } from '../../lib/shared/types.js';
 
 import { ensureLoaded, parseStatements, splitStatements } from '../../lib/performance/sql/pg-parser.js';
-import { changedFilesSince } from '../../lib/performance/migrations/enforce.js';
 import * as performanceChangedLines from '../../lib/shared/reporting/changed-findings.js';
-import * as maintainabilityChangedLines from '../../lib/maintainability/cli/changed-lines.js';
 import { parseChangedRanges } from '../../lib/shared/changed-lines.js';
-import { compareOpenApi } from '../../lib/performance/contracts/openapi.js';
+
+const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 
 function temporaryRepository(context: TestContext) {
   const directory = fs.realpathSync(tempDirectory(context, 'loadwise-improve-sql-'));
@@ -73,32 +73,43 @@ describe('pg statement splitter', () => {
 });
 
 describe('--changed-since migrations', () => {
-  test('a renamed and edited migration is enforced under its new path', (context) => {
+  function enforcedFiles(root: string) {
+    const run = spawnSync(
+      process.execPath,
+      [bin, 'rel', 'migrations', '--changed-since', 'main', '--dialect', 'postgres', '--json'],
+      {
+        cwd: root,
+        encoding: 'utf8',
+      },
+    );
+    const report: { findings: Finding[] } = JSON.parse(run.stdout);
+    const enforced = report.findings.filter((finding) => !finding.contextualReason);
+    return [...new Set(enforced.map((finding) => finding.file))];
+  }
+
+  const drops = Array.from({ length: 20 }, (_, index) => `ALTER TABLE t DROP COLUMN c${index};`).join('\n') + '\n';
+
+  function renamedMigration(context: TestContext, edit: string) {
     const root = temporaryRepository(context);
-    const body = Array.from({ length: 20 }, (_, index) => `SELECT ${index};`).join('\n') + '\n';
-    write(root, 'migrations/001_old.sql', body);
-    write(root, 'migrations/002_kept.sql', 'SELECT 2;\n');
+    write(root, 'migrations/001_old.sql', drops);
+    write(root, 'migrations/002_kept.sql', 'ALTER TABLE t DROP COLUMN kept;\n');
     git(root, 'add', '.');
     git(root, 'commit', '-q', '-m', 'base');
     git(root, 'checkout', '-q', '-b', 'feature');
     git(root, 'mv', 'migrations/001_old.sql', 'migrations/001_new.sql');
-    write(root, 'migrations/001_new.sql', body + 'SELECT 99;\n');
+    write(root, 'migrations/001_new.sql', drops + edit);
     git(root, 'commit', '-q', '-am', 'rename');
+    return root;
+  }
 
-    const changed = [...changedFilesSince('main', root)].map((file) => path.basename(file));
-    assert.deepEqual(changed, ['001_new.sql']);
+  test('a renamed and edited migration is enforced under its new path', (context) => {
+    assert.deepEqual(enforcedFiles(renamedMigration(context, 'ALTER TABLE t DROP COLUMN added;\n')), [
+      'migrations/001_new.sql',
+    ]);
   });
 
   test('a migration renamed without edits stays unenforced', (context) => {
-    const root = temporaryRepository(context);
-    write(root, 'migrations/001_old.sql', 'SELECT 1;\n');
-    git(root, 'add', '.');
-    git(root, 'commit', '-q', '-m', 'base');
-    git(root, 'checkout', '-q', '-b', 'feature');
-    git(root, 'mv', 'migrations/001_old.sql', 'migrations/001_new.sql');
-    git(root, 'commit', '-q', '-m', 'rename');
-
-    assert.deepEqual([...changedFilesSince('main', root)], []);
+    assert.deepEqual(enforcedFiles(renamedMigration(context, '')), []);
   });
 });
 
@@ -136,16 +147,29 @@ describe('changed lines with quoted git paths', () => {
 
   test('maintainability --staged finds a staged file whose name git quotes', (context) => {
     const root = temporaryRepository(context);
-    write(root, 'plain.js', 'module.exports = 1;\n');
+    write(root, 'package.json', '{}');
     git(root, 'add', '.');
     git(root, 'commit', '-q', '-m', 'base');
-    stageUnusualName(root, unusualName, 'export const one = 1;\nexport const two = 2;\n');
+    // Git quotes a non-ASCII name in its diff headers.
+    write(
+      root,
+      'src/café.js',
+      'export function read(a, b, c, d, e, f, g, h) {\n  return [a, b, c, d, e, f, g, h];\n}\n',
+    );
+    git(root, 'add', '.');
 
-    const changes = maintainabilityChangedLines.readChangedRanges(root, { staged: true });
-    assert.deepEqual([...changes.entries()], [[unusualName, [[1, Infinity]]]]);
+    const run = spawnSync(process.execPath, [bin, 'maint', '--staged', '--all-findings', '--json', '.'], {
+      cwd: root,
+      encoding: 'utf8',
+    });
+    const report: { findings: Finding[] } = JSON.parse(run.stdout);
+    assert.ok(
+      report.findings.some((finding) => finding.file?.endsWith('café.js')),
+      run.stdout + run.stderr,
+    );
   });
 
-  test('maintainability diff parsing reads C-quoted headers and keeps plain ones', () => {
+  test('diff parsing reads C-quoted headers and keeps plain ones', () => {
     const diff = [
       'diff --git "a/tab\\there.js" "b/tab\\there.js"',
       '--- "a/tab\\there.js"',
@@ -159,61 +183,5 @@ describe('changed lines with quoted git paths', () => {
     const changes = parseChangedRanges(diff);
     assert.deepEqual(changes.get('tab\there.js'), [[2, 4]]);
     assert.deepEqual(changes.get('plain name.js'), [[1, 1]]);
-  });
-});
-
-describe('OpenAPI numeric widening and narrowing', () => {
-  interface DocumentTypes {
-    requestType: string;
-    responseType: string;
-    parameterType: string;
-  }
-
-  function documentWith({ requestType, responseType, parameterType }: DocumentTypes) {
-    return JSON.stringify({
-      openapi: '3.0.0',
-      paths: {
-        '/items': {
-          post: {
-            parameters: [{ in: 'query', name: 'limit', schema: { type: parameterType } }],
-            requestBody: {
-              content: {
-                'application/json': {
-                  schema: { type: 'object', properties: { price: { type: requestType } } },
-                },
-              },
-            },
-            responses: {
-              200: {
-                content: {
-                  'application/json': {
-                    schema: { type: 'object', properties: { total: { type: responseType } } },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-    });
-  }
-
-  test('widening a request integer to number and narrowing a response number to integer are not breaking', () => {
-    const findings = compareOpenApi(
-      documentWith({ requestType: 'integer', responseType: 'number', parameterType: 'integer' }),
-      documentWith({ requestType: 'number', responseType: 'integer', parameterType: 'number' }),
-    );
-    assert.deepEqual(findings, []);
-  });
-
-  test('narrowing a request number to integer and widening a response integer to number still break', () => {
-    const findings = compareOpenApi(
-      documentWith({ requestType: 'number', responseType: 'integer', parameterType: 'number' }),
-      documentWith({ requestType: 'integer', responseType: 'number', parameterType: 'integer' }),
-    );
-    assert.deepEqual(
-      findings.map((finding) => finding.ruleId),
-      ['api-type-changed', 'api-type-changed', 'api-type-changed'],
-    );
   });
 });

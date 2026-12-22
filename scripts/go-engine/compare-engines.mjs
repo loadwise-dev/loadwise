@@ -1,13 +1,14 @@
-// Proves the Go engine reports what the TypeScript engine reports, on pinned corpus repositories, and holds each Go run
-// to the time and memory limits in compare-engines.json.
+// Compares what two Loadwise builds report on pinned corpus repositories, and holds each run of the new engine to the
+// time and memory limits in compare-engines.json.
 //
-//   node scripts/go-engine/compare-engines.mjs                      the fast set, fetched at its pinned commits
-//   node scripts/go-engine/compare-engines.mjs --set full --shard 2/8
-//   node scripts/go-engine/compare-engines.mjs --repos NodeGoat,rallly --corpus <folder of pinned checkouts>
+//   node scripts/go-engine/compare-engines.mjs --baseline <old>       the fast set, fetched at its pinned commits
+//   node scripts/go-engine/compare-engines.mjs --baseline <old> --set full --shard 2/8
+//   node scripts/go-engine/compare-engines.mjs --baseline <old> --repos NodeGoat,rallly --corpus <pinned checkouts>
 //
-// Other options: --out <folder> (reports and differences), --engine <binary>, --js-root <checkout with a built dist/>.
-// Build first: `npx tsc -p tsconfig.json` and `node scripts/go-engine/build.mjs --require`.
-// Exits 1 when a repository differs, is handed over to Node, fails to run or exceeds a limit.
+// <old> is an engine binary, or the dist/bin/loadwise.js of another Loadwise version. Other options: --out <folder>
+// (reports and differences), --engine <binary> (the new engine, engine/bin by default). Build first:
+// `node scripts/go-engine/build.mjs --require`, and `npm run build` unless --corpus is given.
+// Exits 1 when a repository differs, is handed over, fails to run or exceeds a limit.
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -50,14 +51,14 @@ function diffLists(left, right, at, found) {
   for (const item of left) {
     const match = unmatched.get(keyOf(item))?.shift();
     if (!match) {
-      found.push(`${at}: ONLY JS ${describe(item)}`);
+      found.push(`${at}: ONLY BASELINE ${describe(item)}`);
       continue;
     }
     reordered ||= match.index < previousIndex;
     previousIndex = match.index;
     diffValues(item, match.item, item?.ruleId ? `${at}[${item.ruleId} ${item.file}:${item.line}]` : at, found);
   }
-  for (const { item } of [...unmatched.values()].flat()) found.push(`${at}: ONLY GO ${describe(item)}`);
+  for (const { item } of [...unmatched.values()].flat()) found.push(`${at}: ONLY NEW ${describe(item)}`);
   if (reordered) found.push(`${at}: ORDER differs`);
 }
 
@@ -66,13 +67,12 @@ function diffValues(left, right, at, found) {
   if (Array.isArray(left) && Array.isArray(right)) return diffLists(left, right, at, found);
   if (isObject(left) && isObject(right) && !Array.isArray(left) && !Array.isArray(right)) {
     for (const name of new Set([...Object.keys(left), ...Object.keys(right)])) {
-      // Each report names the engine that scanned it: the one expected difference, and the proof that Go ran in Go.
+      // Each report names the engine that scanned it, which an older version may differ in. The new one is always Go.
       if (name === 'engine' && typeof right[name] === 'string') {
-        if (left[name] !== 'js' || right[name] !== 'go')
-          found.push(`${at}.engine: expected js | go, got ${shown(left[name])} | ${shown(right[name])}`);
+        if (right[name] !== 'go') found.push(`${at}.engine: expected go, got ${shown(right[name])}`);
       } else diffValues(left[name], right[name], `${at}.${name}`, found);
     }
-  } else if (left !== right) found.push(`${at}: js ${shown(left)} | go ${shown(right)}`);
+  } else if (left !== right) found.push(`${at}: baseline ${shown(left)} | new ${shown(right)}`);
 }
 
 const noteLines = (stderr) => stderr.split(/\r?\n/).filter(Boolean);
@@ -85,24 +85,25 @@ function parsedReport(stdout) {
   }
 }
 
-/** `handover` (Go left the check to Node), `failed`, `different` or `identical`, with the lines that say why. */
-function compareRuns(js, go) {
-  if (go.code === handoverExitCode) return { status: 'handover', details: noteLines(go.stderr) };
+/** `handover` (the new engine declined the check), `failed`, `different` or `identical`, with the lines that say why. */
+function compareRuns(baseline, candidate) {
+  if (candidate.code === handoverExitCode) return { status: 'handover', details: noteLines(candidate.stderr) };
   const reports = [];
-  for (const [engine, result] of [
-    ['js', js],
-    ['go', go],
+  for (const [side, result] of [
+    ['baseline', baseline],
+    ['new', candidate],
   ]) {
     const report = reportExitCodes.has(result.code) ? parsedReport(result.stdout) : undefined;
     if (!report) {
       const exit = result.signal ?? `exit ${result.code}`;
-      return { status: 'failed', details: [`${engine} printed no report (${exit})`, ...noteLines(result.stderr)] };
+      return { status: 'failed', details: [`${side} printed no report (${exit})`, ...noteLines(result.stderr)] };
     }
     reports.push(report);
   }
-  const details = js.code === go.code ? [] : [`exit code: js ${js.code} | go ${go.code}`];
+  const details =
+    baseline.code === candidate.code ? [] : [`exit code: baseline ${baseline.code} | new ${candidate.code}`];
   diffValues(reports[0], reports[1], 'report', details);
-  diffLists(noteLines(js.stderr), noteLines(go.stderr), 'stderr', details);
+  diffLists(noteLines(baseline.stderr), noteLines(candidate.stderr), 'stderr', details);
   return { status: details.length ? 'different' : 'identical', details };
 }
 
@@ -174,7 +175,7 @@ function runToFiles(command, args, { cwd, env, outputBase }) {
   });
 }
 
-/** The Go run under the platform's process accounting: its result plus peak memory. */
+/** The new engine's run under the platform's process accounting: its result plus peak memory. */
 async function runMeasured(binary, options) {
   const measurement = `${options.outputBase}.measure`;
   fs.rmSync(measurement, { force: true });
@@ -206,36 +207,43 @@ function engineEnvironment(out, overrides) {
     LOADWISE_NO_CACHE: '1',
     // Rules hidden by default are compared too.
     LOADWISE_SHOW_UNPROVEN_RULES: '1',
-    // Review history must not carry over from the machine or from the other engine's run.
+    // Review history must not carry over from the machine or from the other run.
     LOCALAPPDATA: state,
     XDG_STATE_HOME: state,
     ...overrides,
   };
 }
 
-async function compareRepo(name, checkout, { out, engine, jsRoot }) {
+/** How to run the baseline: an engine binary, or the CLI of another version under this Node. */
+function baselineCommand(baseline) {
+  if (baseline.endsWith('.js'))
+    return { command: process.execPath, args: [baseline, ...checkArguments], overrides: {} };
+  return { command: baseline, args: checkArguments, overrides: { LOADWISE_PACKAGE_ROOT: repositoryRoot } };
+}
+
+async function compareRepo(name, checkout, { out, engine, baseline }) {
   const folder = path.join(out, name);
   fs.mkdirSync(folder, { recursive: true });
-  const js = await runToFiles(process.execPath, [path.join(jsRoot, 'dist/bin/loadwise.js'), ...checkArguments], {
+  const { command, args, overrides } = baselineCommand(baseline);
+  const old = await runToFiles(command, args, {
     cwd: checkout,
-    env: engineEnvironment(out, { LOADWISE_ENGINE: 'js', LOADWISE_GO_CHECK: '0' }),
-    outputBase: path.join(folder, 'js'),
+    env: engineEnvironment(out, overrides),
+    outputBase: path.join(folder, 'baseline'),
   });
-  const go = await runMeasured(engine, {
+  const candidate = await runMeasured(engine, {
     cwd: checkout,
     env: engineEnvironment(out, {
-      LOADWISE_ENGINE: 'go',
-      LOADWISE_PACKAGE_ROOT: jsRoot,
-      // Says why on stderr when the engine hands the check over.
+      LOADWISE_PACKAGE_ROOT: repositoryRoot,
+      // Says why on stderr when the engine declines the check.
       LOADWISE_CHECK_DEBUG: '1',
     }),
-    outputBase: path.join(folder, 'go'),
+    outputBase: path.join(folder, 'new'),
   });
-  return { ...compareRuns(js, go), js, go };
+  return { ...compareRuns(old, candidate), old, candidate };
 }
 
 /** Fetches the pins the way the corpus scorer does, with the same bytes on every platform. */
-async function fetchCheckouts(pins, root, jsRoot) {
+async function fetchCheckouts(pins, root) {
   Object.assign(process.env, {
     GIT_LFS_SKIP_SMUDGE: '1',
     GIT_CONFIG_COUNT: '2',
@@ -244,7 +252,7 @@ async function fetchCheckouts(pins, root, jsRoot) {
     GIT_CONFIG_KEY_1: 'core.longpaths',
     GIT_CONFIG_VALUE_1: 'true',
   });
-  const script = pathToFileURL(path.join(jsRoot, 'dist/scripts/prepare-corpus.js'));
+  const script = pathToFileURL(path.join(repositoryRoot, 'dist/scripts/prepare-corpus.js'));
   const { prepareCorpus } = await import(script.href);
   await prepareCorpus(root, { repos: pins });
 }
@@ -270,27 +278,30 @@ async function main() {
   const selected = selectRepos(pins, names, option('--shard'));
 
   const out = path.resolve(option('--out', path.join(os.tmpdir(), 'loadwise-compare-engines')));
-  const jsRoot = path.resolve(option('--js-root', repositoryRoot));
+  const baselineOption = option('--baseline');
+  if (!baselineOption) throw new Error('--baseline <engine binary or loadwise.js> is required.');
+  const baseline = path.resolve(baselineOption);
   const engine = path.resolve(option('--engine', binaryPath()));
   fs.mkdirSync(out, { recursive: true });
   let corpus = option('--corpus');
   if (!corpus) {
     corpus = path.join(out, 'corpus');
-    await fetchCheckouts(selected, corpus, jsRoot);
+    await fetchCheckouts(selected, corpus);
   }
 
   const summary = [];
   for (const { name, commit } of selected) {
     const checkout = path.resolve(corpus, name);
     verifyCheckout(checkout, commit);
-    const { status, details, js, go } = await compareRepo(name, checkout, { out, engine, jsRoot });
-    const problems = status === 'identical' || status === 'different' ? overLimits(go, limitsFor(settings, name)) : [];
+    const { status, details, old, candidate } = await compareRepo(name, checkout, { out, engine, baseline });
+    const compared = status === 'identical' || status === 'different';
+    const problems = compared ? overLimits(candidate, limitsFor(settings, name)) : [];
     const lines = [...details, ...problems.map((problem) => `LIMIT ${problem}`)];
     if (lines.length) fs.writeFileSync(path.join(out, name, 'differences.txt'), lines.join('\n') + '\n');
-    const memory = go.peakMemoryMiB === undefined ? '?' : go.peakMemoryMiB.toFixed(0);
+    const memory = candidate.peakMemoryMiB === undefined ? '?' : candidate.peakMemoryMiB.toFixed(0);
     console.log(
       `${name}: ${status}${problems.length ? ', over limit' : ''} ` +
-        `(js ${js.wallSeconds.toFixed(1)} s, go ${go.wallSeconds.toFixed(1)} s, go peak ${memory} MiB)`,
+        `(baseline ${old.wallSeconds.toFixed(1)} s, new ${candidate.wallSeconds.toFixed(1)} s, new peak ${memory} MiB)`,
     );
     for (const line of lines) console.log(`  ${line}`);
     summary.push({
@@ -298,9 +309,9 @@ async function main() {
       status,
       overLimits: problems,
       differences: details.length,
-      jsWallSeconds: js.wallSeconds,
-      goWallSeconds: go.wallSeconds,
-      goPeakMemoryMiB: go.peakMemoryMiB,
+      baselineWallSeconds: old.wallSeconds,
+      wallSeconds: candidate.wallSeconds,
+      peakMemoryMiB: candidate.peakMemoryMiB,
     });
     const report = { platform: process.platform, arch: process.arch, cpus: os.availableParallelism(), repos: summary };
     fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify(report, null, 2) + '\n');

@@ -57,8 +57,6 @@ const data = {
   checkOptions: Object.entries(checkOptions.checkOptions).map(([name, option]) => ({ name, ...option })),
   fixOptionNames: commandHelp.helpOptionNames(fixUsage.fixUsage),
   expectedCliError: expected[1],
-  // Checks for the Go side: what Node computes from these tables for a project without a config.
-  unrunnableHiddenRules: reviewFirst.unrunnableHiddenRules({ mayShowHiddenRule: () => false }),
 };
 
 const target = fileURLToPath(new URL('registry.json', import.meta.url));

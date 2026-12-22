@@ -1,5 +1,4 @@
 package-lock.json
-lib/performance/vendor/
 examples/**/*.ts
 examples/**/*.html
 test/performance/integration/orms/app.ts

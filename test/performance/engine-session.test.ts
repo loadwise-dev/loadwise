@@ -5,8 +5,6 @@ import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { resetEngineSession, startEngineRun } from '../../lib/shared/system/engine-session.js';
-import { overlapWithEngine, runOverlappedWork } from '../../lib/performance/engine/engine-overlap.js';
-import { noteOnce, resetCoverageNotes } from '../../lib/shared/reporting/coverage-notes.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from '../shared/temp-project.js';
 
@@ -169,59 +167,3 @@ test(
     assert.match(answers[1].stderr, /^loadwise-engine: the scan request is not valid JSON/);
   },
 );
-
-function captureOutput(context: TestContext): string[] {
-  const written: string[] = [];
-  for (const stream of [process.stdout, process.stderr]) {
-    const name = stream === process.stdout ? 'stdout' : 'stderr';
-    const write = context.mock.method(stream, 'write', (chunk: string | Uint8Array) => {
-      written.push(`${name}:${String(chunk)}`);
-      return true;
-    });
-    context.after(() => write.mock.restore());
-  }
-  return written;
-}
-
-test('overlapped work writes its output, notes and error where its result is taken', (context) => {
-  resetCoverageNotes();
-  context.after(() => resetCoverageNotes());
-  const written = captureOutput(context);
-  const work = overlapWithEngine(() => {
-    console.log('scanned');
-    noteOnce('shared', 'Note: from the work');
-    console.error('warned');
-    return 42;
-  });
-  const failing = overlapWithEngine(() => {
-    console.error('before failing');
-    throw new Error('work failed');
-  });
-  runOverlappedWork();
-  assert.deepEqual(written, []);
-  // Had the work run where it is taken, this note would already have claimed the key.
-  noteOnce('shared', 'Note: from the scan');
-  assert.equal(work.take(), 42);
-  assert.throws(() => failing.take(), /work failed/);
-  assert.deepEqual(written, [
-    'stderr:Note: from the scan\n',
-    'stdout:scanned\n',
-    'stderr:warned\n',
-    'stderr:before failing\n',
-  ]);
-});
-
-test('work no engine request ran is done where its result is taken', (context) => {
-  const written = captureOutput(context);
-  let runs = 0;
-  const work = overlapWithEngine(() => {
-    runs++;
-    console.error('ran');
-    return 'value';
-  });
-  assert.equal(runs, 0);
-  assert.equal(work.take(), 'value');
-  runOverlappedWork();
-  assert.equal(runs, 1);
-  assert.deepEqual(written, ['stderr:ran\n']);
-});

@@ -1,26 +1,16 @@
-// `loadwise sec polyglot`, and `sec dockerfile` where Node runs it: only the named files.
+// `loadwise sec polyglot`: only the named files.
 import { parseArgs } from 'node:util';
 import { loadSettings } from '../shared/config.js';
 import { resolveFormat } from '../shared/formats/index.js';
 import { parseMinImpact } from '../shared/reporting/impact-levels.js';
 import { exitCodeWithSkips } from '../shared/reporting/exit-code-with-skips.js';
-import * as report from '../shared/reporting/source-report.js';
+import { printResult } from '../shared/reporting/source-report.js';
 import { contractRules } from '../shared/rules/security/rule-ids.js';
 import { specializedUsage } from '../shared/usage/security.js';
 import { checkSecurityPolyglot } from './polyglot.js';
-import type { ScanResult } from '../shared/types.js';
-import type { LoadwiseSettings } from '../shared/types/settings.js';
-import type { SourceReportPillar, SourceReportResult } from '../shared/types/source-report.js';
+import type { SourceReportResult } from '../shared/types/source-report.js';
 
-// ast-grep's scan keeps a numeric zero where it skipped nothing.
-type NamedFileScan = Pick<ScanResult, 'scannedFiles' | 'findings'> & { skippedFiles?: ScanResult['skippedFiles'] | 0 };
-
-async function runSpecializedFiles(
-  command: 'polyglot' | 'dockerfile',
-  args: readonly string[],
-  pillar: SourceReportPillar,
-  scan: (positionals: string[], settings: LoadwiseSettings, directory: string) => Promise<NamedFileScan>,
-): Promise<number> {
+async function runSecurityPolyglot(args: readonly string[]): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
@@ -34,37 +24,23 @@ async function runSpecializedFiles(
     },
   });
   if (values.help) {
-    console.log(specializedUsage(command));
+    console.log(specializedUsage('polyglot'));
     return 0;
   }
   resolveFormat(values);
   parseMinImpact(values['min-impact']);
-  if (!positionals.length)
-    throw new Error(
-      command === 'dockerfile' ? 'Pass at least one Dockerfile.' : 'Pass at least one file or directory to polyglot.',
-    );
+  if (!positionals.length) throw new Error('Pass at least one file or directory to polyglot.');
   const directory = process.cwd();
   const settings = loadSettings({ directory, explicit: values['loadwise-config'] });
-  const result = await scan(positionals, settings, directory);
+  const result = await checkSecurityPolyglot(positionals, settings.isIgnored, settings.isRuleOffEverywhere);
   const printable: SourceReportResult = {
     scannedFiles: result.scannedFiles,
     findings: result.findings,
+    // ast-grep's scan keeps a numeric zero where it skipped nothing.
     ...(result.skippedFiles ? { skippedFiles: result.skippedFiles } : {}),
   };
-  const code = await report.printResult(
-    printable,
-    { ...values, ignore: [], settings, projectDirectory: directory },
-    pillar,
-  );
+  const code = printResult(printable, { ...values, ignore: [], settings, projectDirectory: directory }, contractRules);
   return exitCodeWithSkips(printable, code);
 }
 
-const scanPolyglotFiles = (positionals: string[], settings: LoadwiseSettings) =>
-  checkSecurityPolyglot(positionals, settings.isIgnored, settings.isRuleOffEverywhere);
-
-// No security rule has a site fix for these languages, so the report needs no fix builders.
-function runSecurityPolyglot(args: readonly string[]): Promise<number> {
-  return runSpecializedFiles('polyglot', args, { command: 'sec', contractRules }, scanPolyglotFiles);
-}
-
-export { runSecurityPolyglot, runSpecializedFiles, scanPolyglotFiles };
+export { runSecurityPolyglot };

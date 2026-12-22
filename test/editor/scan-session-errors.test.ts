@@ -15,7 +15,8 @@ async function scanErrors(root: string, cli: string): Promise<string[]> {
   const session = createScanSession({
     root,
     name: 'errors fixture',
-    defaultCli: cli,
+    // The server's own CLI would start its engine instead of the script the test stands in.
+    defaultCli: path.join(root, 'own-cli.js'),
     settings: () => settings(cli),
     log() {},
     logError: (message) => errors.push(message),
@@ -46,7 +47,7 @@ test('disabling the session clears all checker reports in one notification', asy
   const session = createScanSession({
     root,
     name: 'clear fixture',
-    defaultCli: cli,
+    defaultCli: path.join(root, 'own-cli.js'),
     settings: () => current,
     log() {},
     logError: assert.fail,

@@ -4,8 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { analyzePolyglot } from '../../lib/maintainability/polyglot.js';
-import { CliUsageError, isExpectedCliError } from '../../lib/shared/system/sentry.js';
+import { scanPolyglotFolder } from './polyglot-cli.js';
 import type { Finding } from '../../lib/shared/types.js';
 import { relatedFilesOf, type CliJsonReport } from '../types/polyglot-report.js';
 import { nativeOnly } from '../shared/optional-ast-grep.js';
@@ -29,8 +28,8 @@ const braced = (prefix: string, decision: string, work: string, suffix: string) 
 test(
   'Python reports production debugger stops and excludes shadows and development entrypoints',
   nativeOnly,
-  async (context) => {
-    const { root, files, write } = fixture(context);
+  (context) => {
+    const { root, write } = fixture(context);
     write('service.py', 'import pdb\n\ndef serve():\n    breakpoint()\n    pdb.set_trace()\n');
     write('shadow.py', 'import pdb\ndef simulate(pdb, breakpoint):\n    breakpoint()\n    pdb.set_trace()\n');
     write('nested.py', 'def init():\n    import pdb\ndef serve():\n    pdb.set_trace()\n');
@@ -41,7 +40,7 @@ test(
     write('test_services/api.py', 'breakpoint()\n');
     write('test_services/test_api.py', 'breakpoint()\n');
     write('cli.py', 'if __name__ == "__main__":\n    breakpoint()\n');
-    const { findings } = await analyzePolyglot({ root, files });
+    const { findings } = scanPolyglotFolder(root);
     assert.deepEqual(
       findings
         .filter(({ ruleId }) => ruleId === 'python-interactive-debugger')
@@ -52,8 +51,8 @@ test(
   },
 );
 
-test('Python debugger imports respect function boundaries and attribute names', nativeOnly, async (context) => {
-  const { root, files, write } = fixture(context);
+test('Python debugger imports respect function boundaries and attribute names', nativeOnly, (context) => {
+  const { root, write } = fixture(context);
   write(
     'service.py',
     `def inspect():
@@ -69,7 +68,7 @@ def unrelated():
     pdb.set_trace()
 `,
   );
-  const { findings } = await analyzePolyglot({ root, files });
+  const { findings } = scanPolyglotFolder(root);
   assert.deepEqual(
     findings.filter(({ ruleId }) => ruleId === 'python-interactive-debugger').map(({ line }) => line),
     [3, 5, 8],
@@ -79,8 +78,8 @@ def unrelated():
 test(
   'oversized Go scans retain findings at the end of the file and reject partial matches on syntax errors',
   nativeOnly,
-  async (context) => {
-    const { root, files, write } = fixture(context);
+  (context) => {
+    const { root, write } = fixture(context);
     // ast-grep skips a file only when both its byte count and line count exceed its limits.
     const lines = 201_000;
     const prefix = 'package demo\n' + '// generated filler\n'.repeat(lines);
@@ -88,24 +87,24 @@ test(
     write('clean.go', prefix);
     write('large.go', prefix + nested);
     write('broken.go', prefix + nested + '\nfunc broken( {');
-    const { findings, unparsable } = await analyzePolyglot({ root, files });
+    const { findings, skipped } = scanPolyglotFolder(root);
     assert.deepEqual(
       findings.map(({ file, ruleId, line }) => [file, ruleId, line]),
       [['large.go', 'deep-control-flow', lines + 6]],
     );
     assert.deepEqual(
-      unparsable.map(({ file }) => file),
+      skipped.map(({ file }) => file),
       ['broken.go'],
     );
-    assert.match(unparsable[0].parseError, /invalid or unsupported syntax/);
+    assert.match(skipped[0].reason, /invalid or unsupported syntax/);
   },
 );
 
 test(
   'Go retries retain wide signatures despite inspection output and discard capped results',
   nativeOnly,
-  async (context) => {
-    const { root, files, write } = fixture(context);
+  (context) => {
+    const { root, write } = fixture(context);
     const filler = '// generated filler\n'.repeat(201_000);
     // JSON would repeat the entire signature for each parameter before writing stdout.
     const parameters = Array.from({ length: 1_000 }, (_, index) => 'p' + index).join(',');
@@ -115,62 +114,26 @@ test(
     write('capped.go', signature + 'var _ = new(int)\n'.repeat(66_000) + filler);
     const hugeList = Array.from({ length: 20_000 }, (_, index) => 'p' + index).join(',');
     write('extreme.go', 'package demo\nfunc inspect(' + hugeList + ' int) {}\n' + filler);
-    const { findings, unparsable } = await analyzePolyglot({ root, files });
+    const { findings, skipped } = scanPolyglotFolder(root);
     assert.deepEqual(
       findings.map(({ file, ruleId }) => [file, ruleId]),
       [['wide.go', 'long-parameter-list']],
     );
     assert.match(findings[0].message, /1000 parameters/);
-    assert.deepEqual(unparsable.map(({ file }) => file).sort(), ['capped.go', 'extreme.go']);
+    assert.deepEqual(skipped.map(({ file }) => file).sort(), ['capped.go', 'extreme.go']);
   },
 );
 
-test('an input path over the parser command limit is an expected CLI error', nativeOnly, async (context) => {
-  const { root } = fixture(context);
-  const longName = 'a'.repeat(15000) + '.py';
-  await assert.rejects(analyzePolyglot({ root, files: [longName] }), (error: unknown) => {
-    assert.ok(error instanceof CliUsageError);
-    assert.ok(isExpectedCliError(error));
-    return true;
-  });
-});
-
-test('oversized Go retries share a deadline across batches and reset for a new scan', nativeOnly, async (context) => {
-  const { root, files, write } = fixture(context);
-  let now = 0;
-  context.mock.method(performance, 'now', () => now);
-  const source = 'package demo\nfunc inspect(value int) {}\n' + '// generated filler\n'.repeat(201_000);
-  write('first.go', source);
-  // The next oversized file must be handled by a separate parser batch.
-  for (let i = 0; i < 399; i++) write('small' + i + '.go', 'package demo\n');
-  write('next.go', source);
-  const { unparsable } = await analyzePolyglot({
-    root,
-    files,
-    parameterLimit(file) {
-      if (file === 'first.go') now += 45_000;
-      return 5;
-    },
-  });
-  assert.deepEqual(unparsable, [
-    { file: 'next.go', parseError: 'next.go: The file exceeds the Go parser size limit.' },
-  ]);
-  const fresh = await analyzePolyglot({ root, files: ['next.go'] });
-  assert.deepEqual(fresh.unparsable, []);
-});
-
-test('maintainability reports the cause when Go exceeds the whole-file retry budget', nativeOnly, async (context) => {
-  const { root, files, write } = fixture(context);
+test('maintainability reports the cause when Go exceeds the whole-file retry budget', nativeOnly, (context) => {
+  const { root, write } = fixture(context);
   write('generated.go', 'package demo\n' + ('//' + 'x'.repeat(128) + '\n').repeat(201_000));
-  const { findings, unparsable } = await analyzePolyglot({ root, files });
+  const { findings, skipped } = scanPolyglotFolder(root);
   assert.deepEqual(findings, []);
-  assert.deepEqual(unparsable, [
-    { file: 'generated.go', parseError: 'generated.go: The file exceeds the Go parser size limit.' },
-  ]);
+  assert.deepEqual(skipped, [{ file: 'generated.go', reason: ' The file exceeds the Go parser size limit.' }]);
 });
 
-test('Python debugger calls in the alternatives to a script guard still run on import', nativeOnly, async (context) => {
-  const { root, files, write } = fixture(context);
+test('Python debugger calls in the alternatives to a script guard still run on import', nativeOnly, (context) => {
+  const { root, write } = fixture(context);
   write(
     'service.py',
     [
@@ -182,16 +145,16 @@ test('Python debugger calls in the alternatives to a script guard still run on i
       '    breakpoint()',
     ].join('\n'),
   );
-  const { findings, unparsable } = await analyzePolyglot({ root, files });
-  assert.deepEqual(unparsable, []);
+  const { findings, skipped } = scanPolyglotFolder(root);
+  assert.deepEqual(skipped, []);
   assert.deepEqual(
     findings.filter(({ ruleId }) => ruleId === 'python-interactive-debugger').map(({ line }) => line),
     [4, 6],
   );
 });
 
-test('Python recognizes equivalent string literals in script guards', nativeOnly, async (context) => {
-  const { root, files, write } = fixture(context);
+test('Python recognizes equivalent string literals in script guards', nativeOnly, (context) => {
+  const { root, write } = fixture(context);
   for (const [file, literal] of [
     ['raw.py', 'r"__main__"'],
     ['triple-single.py', "'''__main__'''"],
@@ -203,8 +166,8 @@ test('Python recognizes equivalent string literals in script guards', nativeOnly
     write(file, `if __name__ == ${literal}:\n    breakpoint()\n`);
   }
   write('service.py', 'breakpoint()\n');
-  const { findings, unparsable } = await analyzePolyglot({ root, files });
-  assert.deepEqual(unparsable, []);
+  const { findings, skipped } = scanPolyglotFolder(root);
+  assert.deepEqual(skipped, []);
   assert.deepEqual(
     findings
       .filter(({ ruleId }) => ruleId === 'python-interactive-debugger')
@@ -214,49 +177,44 @@ test('Python recognizes equivalent string literals in script guards', nativeOnly
   );
 });
 
-test(
-  'Python distinguishes project-local pdb modules and packages from the standard library',
-  nativeOnly,
-  async (context) => {
-    const { root, files, write } = fixture(context);
-    for (const directory of ['unshadowed', 'local-module', 'local-package/pdb']) {
-      fs.mkdirSync(path.join(root, directory), { recursive: true });
-    }
-    const source = 'import pdb\npdb.set_trace()\nbreakpoint()\n';
-    write('unshadowed/service.py', source);
-    write('local-module/service.py', source);
-    write('local-package/service.py', source);
-    // Local import resolution is relevant even when a shadowing file is outside the selected scan.
-    fs.writeFileSync(path.join(root, 'local-module/pdb.py'), 'def set_trace(): return None\n');
-    fs.writeFileSync(path.join(root, 'local-package/pdb/__init__.py'), 'def set_trace(): return None\n');
-    const { findings, unparsable } = await analyzePolyglot({ root, files });
-    assert.deepEqual(unparsable, []);
-    assert.deepEqual(
-      findings
-        .filter(({ ruleId }) => ruleId === 'python-interactive-debugger')
-        .map(({ file, line }) => `${file}:${line}`)
-        .sort(),
-      ['local-module/service.py:3', 'local-package/service.py:3', 'unshadowed/service.py:2', 'unshadowed/service.py:3'],
-    );
-  },
-);
+test('Python distinguishes project-local pdb modules and packages from the standard library', nativeOnly, (context) => {
+  const { root, write } = fixture(context);
+  for (const directory of ['unshadowed', 'local-module', 'local-package/pdb']) {
+    fs.mkdirSync(path.join(root, directory), { recursive: true });
+  }
+  const source = 'import pdb\npdb.set_trace()\nbreakpoint()\n';
+  write('unshadowed/service.py', source);
+  write('local-module/service.py', source);
+  write('local-package/service.py', source);
+  // Local import resolution is relevant even when a shadowing file is outside the selected scan.
+  fs.writeFileSync(path.join(root, 'local-module/pdb.py'), 'def set_trace(): return None\n');
+  fs.writeFileSync(path.join(root, 'local-package/pdb/__init__.py'), 'def set_trace(): return None\n');
+  const { findings, skipped } = scanPolyglotFolder(root);
+  assert.deepEqual(skipped, []);
+  assert.deepEqual(
+    findings
+      .filter(({ ruleId }) => ruleId === 'python-interactive-debugger')
+      .map(({ file, line }) => `${file}:${line}`)
+      .sort(),
+    ['local-module/service.py:3', 'local-package/service.py:3', 'unshadowed/service.py:2', 'unshadowed/service.py:3'],
+  );
+});
 
-test('oversized Python debugger evidence leaves other scan findings available', nativeOnly, async (context) => {
-  const { root, files, write } = fixture(context);
+test('oversized Python debugger evidence leaves other scan findings available', nativeOnly, (context) => {
+  const { root, write } = fixture(context);
   write('crowded.py', 'breakpoint()\n'.repeat(130));
   write('normal.py', 'breakpoint()\n');
-  const warning = context.mock.method(process.stderr, 'write', () => true);
-  const { findings, unparsable } = await analyzePolyglot({ root, files });
-  assert.deepEqual(unparsable, []);
+  const { findings, skipped, stderr } = scanPolyglotFolder(root);
+  assert.deepEqual(skipped, []);
   assert.deepEqual(
     findings.filter(({ ruleId }) => ruleId === 'python-interactive-debugger').map(({ file }) => file),
     ['normal.py'],
   );
-  assert.ok(warning.mock.calls.some(({ arguments: args }) => String(args[0]).includes('per-file limit for 1 file')));
+  assert.match(stderr, /per-file limit for 1 file/);
 });
 
-test('mixed-case extensions retain debugger and caller-visible parameter checks', nativeOnly, async (context) => {
-  const { root, files, write } = fixture(context);
+test('mixed-case extensions retain debugger and caller-visible parameter checks', nativeOnly, (context) => {
+  const { root, write } = fixture(context);
   write(
     'service.Py',
     `def run():
@@ -271,16 +229,16 @@ def plain(a,b,c,d,e,f): pass
   write('Controller.JAVA', 'class Controller { void read(@RequestParam int a,int b,int c,int d,int e,int f) {} }');
   write('Binding.cS', 'class Binding { void Read([FromQuery] int a,int b,int c,int d,int e,int f) {} }');
   write('bridge.RS', '/* outer /* nested */\nGenerated by a tool\n*/\nfn skip(a:i32,b:i32,c:i32,d:i32,e:i32,f:i32) {}');
-  const { findings, unparsable } = await analyzePolyglot({ root, files });
-  assert.deepEqual(unparsable, []);
+  const { findings, skipped } = scanPolyglotFolder(root);
+  assert.deepEqual(skipped, []);
   assert.deepEqual(findings.map(({ file, line, ruleId }) => [file, line, ruleId]).sort(), [
     ['service.Py', 2, 'python-interactive-debugger'],
     ['service.Py', 7, 'long-parameter-list'],
   ]);
 });
 
-test('polyglot parameter counts use the caller-visible signature threshold', nativeOnly, async (context) => {
-  const { root, files, write } = fixture(context);
+test('polyglot parameter counts use the caller-visible signature threshold', nativeOnly, (context) => {
+  const { root, write } = fixture(context);
   write(
     'service.py',
     'def below(a,b,c,d): return 1\ndef equal(a,b,c,d,e): return 2\ndef above(a,b,c,d,e,f): return 3\n',
@@ -350,7 +308,7 @@ test('polyglot parameter counts use the caller-visible signature threshold', nat
     ].join(''),
   );
 
-  const { findings } = await analyzePolyglot({ root, files });
+  const { findings } = scanPolyglotFolder(root);
   assert.deepEqual(
     findings
       .filter(({ ruleId }) => ruleId === 'long-parameter-list')
@@ -371,121 +329,113 @@ test('polyglot parameter counts use the caller-visible signature threshold', nat
   );
 });
 
-test(
-  'polyglot parameter counts leave out test files and framework-supplied parameters',
-  nativeOnly,
-  async (context) => {
-    const { root, files, write } = fixture(context);
-    for (const directory of ['tests', 'pkg']) fs.mkdirSync(path.join(root, directory));
-    const sixFixtures = 'def test_checkout(client, db, user, cart, mailer, monkeypatch):\n    assert client\n';
-    write('tests/test_checkout.py', sixFixtures);
-    write('test_orders.py', sixFixtures);
-    write('conftest.py', '@pytest.fixture\ndef order(client, db, user, cart, mailer, monkeypatch):\n    return 1\n');
-    write('pkg/service_test.go', 'package pkg\nfunc helper(a,b,c,d,e,f int) {}\n');
-    write(
-      'api.py',
-      [
-        '@router.get("/items")',
-        'def list_items(q: str = None, skip: int = 0, limit: int = 10, db: Session = Depends(get_db), user: User = Depends(current_user), sort: str = "id"):',
-        '    return []',
-        '',
-        '@click.command()',
-        '@click.option("--name")',
-        '# a comment between decorator and function',
-        'async def cli(a, b, c, d, e, f):',
-        '    return 1',
-        '',
-        '@app.route(',
-        '    "/x",',
-        ')',
-        'def routed(a, b, c, d, e, f):',
-        '    return 1',
-        '',
-        'def current_user(token: str = Depends(scheme), db: Session = Depends(get_db), a=1, b=2, c=3, d=4):',
-        '    return 1',
-        '',
-        'def train(model, data, *, lr=0.1, epochs=10, batch_size=32, seed=0):',
-        '    return 1',
-        '',
-        'def gather(a, b, c, *args, flag=False, **kwargs):',
-        '    return 1',
-        '',
-        'value = compute(',
-        '    1,',
-        ')',
-        'def plain(a, b, c, d, e, f):',
-        '    return 1',
-      ].join('\n') + '\n',
-    );
-    write(
-      'Controller.java',
-      [
-        'class Controller {',
-        'Object list(@RequestParam String a, @RequestParam String b, @PathVariable long c, @RequestParam int d, @RequestParam int e, @RequestHeader String f) { return null; }',
-        'Object mixed(@RequestParam String a, int b, int c, int d, int e, int f, int g) { return null; }',
-        'Object check(@Nullable String a, @Valid String b, int c, int d, int e, int f) { return null; }',
-        '}',
-      ].join('\n') + '\n',
-    );
-    write(
-      'Controller.cs',
-      [
-        'class Controller {',
-        'object List([FromQuery] int a, [FromQuery] int b, [FromQuery] int c, [FromRoute] int d, [FromServices] object e, [FromQuery] int f) { return null; }',
-        'object Mixed([FromQuery] int a, int b, int c, int d, int e, int f, int g) { return null; }',
-        'object Check([NotNull] string a, int b, int c, int d, int e, int f) { return null; }',
-        '}',
-      ].join('\n') + '\n',
-    );
+test('polyglot parameter counts leave out test files and framework-supplied parameters', nativeOnly, (context) => {
+  const { root, write } = fixture(context);
+  for (const directory of ['tests', 'pkg']) fs.mkdirSync(path.join(root, directory));
+  const sixFixtures = 'def test_checkout(client, db, user, cart, mailer, monkeypatch):\n    assert client\n';
+  write('tests/test_checkout.py', sixFixtures);
+  write('test_orders.py', sixFixtures);
+  write('conftest.py', '@pytest.fixture\ndef order(client, db, user, cart, mailer, monkeypatch):\n    return 1\n');
+  write('pkg/service_test.go', 'package pkg\nfunc helper(a,b,c,d,e,f int) {}\n');
+  write(
+    'api.py',
+    [
+      '@router.get("/items")',
+      'def list_items(q: str = None, skip: int = 0, limit: int = 10, db: Session = Depends(get_db), user: User = Depends(current_user), sort: str = "id"):',
+      '    return []',
+      '',
+      '@click.command()',
+      '@click.option("--name")',
+      '# a comment between decorator and function',
+      'async def cli(a, b, c, d, e, f):',
+      '    return 1',
+      '',
+      '@app.route(',
+      '    "/x",',
+      ')',
+      'def routed(a, b, c, d, e, f):',
+      '    return 1',
+      '',
+      'def current_user(token: str = Depends(scheme), db: Session = Depends(get_db), a=1, b=2, c=3, d=4):',
+      '    return 1',
+      '',
+      'def train(model, data, *, lr=0.1, epochs=10, batch_size=32, seed=0):',
+      '    return 1',
+      '',
+      'def gather(a, b, c, *args, flag=False, **kwargs):',
+      '    return 1',
+      '',
+      'value = compute(',
+      '    1,',
+      ')',
+      'def plain(a, b, c, d, e, f):',
+      '    return 1',
+    ].join('\n') + '\n',
+  );
+  write(
+    'Controller.java',
+    [
+      'class Controller {',
+      'Object list(@RequestParam String a, @RequestParam String b, @PathVariable long c, @RequestParam int d, @RequestParam int e, @RequestHeader String f) { return null; }',
+      'Object mixed(@RequestParam String a, int b, int c, int d, int e, int f, int g) { return null; }',
+      'Object check(@Nullable String a, @Valid String b, int c, int d, int e, int f) { return null; }',
+      '}',
+    ].join('\n') + '\n',
+  );
+  write(
+    'Controller.cs',
+    [
+      'class Controller {',
+      'object List([FromQuery] int a, [FromQuery] int b, [FromQuery] int c, [FromRoute] int d, [FromServices] object e, [FromQuery] int f) { return null; }',
+      'object Mixed([FromQuery] int a, int b, int c, int d, int e, int f, int g) { return null; }',
+      'object Check([NotNull] string a, int b, int c, int d, int e, int f) { return null; }',
+      '}',
+    ].join('\n') + '\n',
+  );
 
-    const { findings } = await analyzePolyglot({ root, files });
-    assert.deepEqual(
-      findings
-        .filter(({ ruleId }) => ruleId === 'long-parameter-list')
-        .map(({ file, line }) => [file, line])
-        .sort(),
-      [
-        ['Controller.cs', 3],
-        ['Controller.cs', 4],
-        ['Controller.java', 3],
-        ['Controller.java', 4],
-        ['api.py', 29],
-      ],
-    );
-  },
-);
+  const { findings } = scanPolyglotFolder(root);
+  assert.deepEqual(
+    findings
+      .filter(({ ruleId }) => ruleId === 'long-parameter-list')
+      .map(({ file, line }) => [file, line])
+      .sort(),
+    [
+      ['Controller.cs', 3],
+      ['Controller.cs', 4],
+      ['Controller.java', 3],
+      ['Controller.java', 4],
+      ['api.py', 29],
+    ],
+  );
+});
 
-test(
-  'a comment before a bare * still marks the Python parameters after it as keyword-only',
-  nativeOnly,
-  async (context) => {
-    const { root, files, write } = fixture(context);
-    write(
-      'train.py',
-      [
-        'def train(',
-        '    # options (with "quotes", brackets [ and a * star)',
-        '    *, a, b, c, d, e, f',
-        '):',
-        '    return 1',
-        '',
-        'def plain(',
-        '    # options',
-        '    a, b, c, d, e, f',
-        '):',
-        '    return 1',
-      ].join('\n') + '\n',
-    );
-    const { findings } = await analyzePolyglot({ root, files });
-    assert.deepEqual(
-      findings.filter(({ ruleId }) => ruleId === 'long-parameter-list').map(({ file, line }) => [file, line]),
-      [['train.py', 7]],
-    );
-  },
-);
+test('a comment before a bare * still marks the Python parameters after it as keyword-only', nativeOnly, (context) => {
+  const { root, write } = fixture(context);
+  write(
+    'train.py',
+    [
+      'def train(',
+      '    # options (with "quotes", brackets [ and a * star)',
+      '    *, a, b, c, d, e, f',
+      '):',
+      '    return 1',
+      '',
+      'def plain(',
+      '    # options',
+      '    a, b, c, d, e, f',
+      '):',
+      '    return 1',
+    ].join('\n') + '\n',
+  );
+  const { findings } = scanPolyglotFolder(root);
+  assert.deepEqual(
+    findings.filter(({ ruleId }) => ruleId === 'long-parameter-list').map(({ file, line }) => [file, line]),
+    [['train.py', 7]],
+  );
+});
 
-test('quoted Python defaults keep the keyword-only separator outside the string', nativeOnly, async (context) => {
-  const { root, files, write } = fixture(context);
+test('quoted Python defaults keep the keyword-only separator outside the string', nativeOnly, (context) => {
+  const { root, write } = fixture(context);
   write(
     'train.py',
     [
@@ -493,15 +443,15 @@ test('quoted Python defaults keep the keyword-only separator outside the string'
       "def plain(text='''one ', * marker''', a=1, b=2, c=3, d=4, e=5): return text",
     ].join('\n'),
   );
-  const { findings } = await analyzePolyglot({ root, files });
+  const { findings } = scanPolyglotFolder(root);
   assert.deepEqual(
     findings.filter(({ ruleId }) => ruleId === 'long-parameter-list').map(({ line }) => line),
     [2],
   );
 });
 
-test('Rust duplicates include substantial functions with implicit returns', nativeOnly, async (context) => {
-  const { root, files, write } = fixture(context);
+test('Rust duplicates include substantial functions with implicit returns', nativeOnly, (context) => {
+  const { root, write } = fixture(context);
   const body = [
     '    let mut subtotal = count * price;',
     '    if count > 10 {',
@@ -511,7 +461,7 @@ test('Rust duplicates include substantial functions with implicit returns', nati
   ].join('\n');
   const signature = '(count: i32, price: i32, discount: i32) -> i32';
   write('orders.rs', `fn total${signature} {\n${body}\n}\nfn amount${signature} {\n${body}\n}\n`);
-  const { findings } = await analyzePolyglot({ root, files });
+  const { findings } = scanPolyglotFolder(root);
   assert.equal(findings.filter(({ ruleId }) => ruleId === 'duplicate-implementation').length, 1);
 });
 
@@ -544,8 +494,8 @@ test('maintainability applies a config-relative polyglot parameter limit overrid
   );
 });
 
-test('polyglot compares original C# bodies after retrying conditional assignments', nativeOnly, async (context) => {
-  const { root, files, write } = fixture(context);
+test('polyglot compares original C# bodies after retrying conditional assignments', nativeOnly, (context) => {
+  const { root, write } = fixture(context);
   const body = `{
     var count = total + 1;
     if (count > limit) {
@@ -557,7 +507,7 @@ test('polyglot compares original C# bodies after retrying conditional assignment
   write('First.cs', `class First { int Run() ${body} }`);
   write('Second.cs', `class Second { int Run() ${body} }`);
   write('Plain.cs', `class Plain { int Run() ${body.replace('owner?.Value', 'owner .Value')} }`);
-  const { findings, languageCounts } = await analyzePolyglot({ root, files });
+  const { findings, languageCounts } = scanPolyglotFolder(root);
   assert.deepEqual(languageCounts, { 'C#': 3 });
   const duplicates = findings.filter(({ ruleId }) => ruleId === 'duplicate-implementation');
   assert.equal(duplicates.length, 1);
@@ -567,12 +517,12 @@ test('polyglot compares original C# bodies after retrying conditional assignment
 test(
   'a C# assignment with no right-hand side is reported as unparsable, valid conditional assignment is not',
   nativeOnly,
-  async (context) => {
-    const { root, files, write } = fixture(context);
+  (context) => {
+    const { root, write } = fixture(context);
     write('Broken.cs', 'class Probe { void Run() { target?.Value = ; } }\n');
     write('Valid.cs', 'class Probe { object target; void Run() { target?.Value = 1; } }\n');
-    const { unparsable } = await analyzePolyglot({ root, files });
-    const reported = unparsable.map(({ file, parseError }) => [file, /invalid or unsupported syntax/.test(parseError)]);
+    const { skipped } = scanPolyglotFolder(root);
+    const reported = skipped.map(({ file, reason }) => [file, /invalid or unsupported syntax/.test(reason)]);
     assert.deepEqual(reported, [['Broken.cs', true]]);
   },
 );
@@ -606,39 +556,31 @@ const fixtures: [language: string, extension: string, source: DepthSource][] = [
 ];
 
 for (const [language, extension, source] of fixtures) {
-  test(
-    language + ' counts four nested control bodies once and leaves shallower code clean',
-    nativeOnly,
-    async (context) => {
-      const { root, files, write } = fixture(context);
-      write('deep sample' + extension, source(6));
-      write('shallow' + extension, source(3));
-      const { findings, languageCounts } = await analyzePolyglot({ root, files });
-      assert.deepEqual(languageCounts, { [language]: 2 });
-      assert.deepEqual(
-        findings.map((item) => [item.file, item.ruleId, item.line]),
-        [[files[0], 'deep-control-flow', language === 'Go' ? 6 : 5]],
-      );
-    },
-  );
+  test(language + ' counts four nested control bodies once and leaves shallower code clean', nativeOnly, (context) => {
+    const { root, files, write } = fixture(context);
+    write('deep sample' + extension, source(6));
+    write('shallow' + extension, source(3));
+    const { findings, languageCounts } = scanPolyglotFolder(root);
+    assert.deepEqual(languageCounts, { [language]: 2 });
+    assert.deepEqual(
+      findings.map((item) => [item.file, item.ruleId, item.line]),
+      [[files[0], 'deep-control-flow', language === 'Go' ? 6 : 5]],
+    );
+  });
 }
 
-test(
-  'else-if chains, literal source text, and nested callables do not accumulate depth',
-  nativeOnly,
-  async (context) => {
-    const { root, files, write } = fixture(context);
-    write(
-      'Branch.java',
-      'class Branch { void f(boolean x) { if (x) {} else if (x) {} else if (x) {} else if (x) {} else if (x) {} } }',
-    );
-    write('nested.py', 'def f(x):\n if x:\n  if x:\n   if x:\n    def inner(y):\n     if y:\n      pass\n');
-    write('text.rs', 'fn main() { let _ = "if a { if b { if c { if d {"; }');
-    assert.deepEqual((await analyzePolyglot({ root, files })).findings, []);
-  },
-);
+test('else-if chains, literal source text, and nested callables do not accumulate depth', nativeOnly, (context) => {
+  const { root, write } = fixture(context);
+  write(
+    'Branch.java',
+    'class Branch { void f(boolean x) { if (x) {} else if (x) {} else if (x) {} else if (x) {} else if (x) {} } }',
+  );
+  write('nested.py', 'def f(x):\n if x:\n  if x:\n   if x:\n    def inner(y):\n     if y:\n      pass\n');
+  write('text.rs', 'fn main() { let _ = "if a { if b { if c { if d {"; }');
+  assert.deepEqual(scanPolyglotFolder(root).findings, []);
+});
 
-test('an else suite shares the enclosing decision depth across grammar wrappers', nativeOnly, async (context) => {
+test('an else suite shares the enclosing decision depth across grammar wrappers', nativeOnly, (context) => {
   const { root, files, write } = fixture(context);
   write('alternative.py', 'def f(x):\n if x:\n  return\n else:\n  if x:\n   if x:\n    if x:\n     pass\n');
   write(
@@ -650,42 +592,29 @@ test('an else suite shares the enclosing decision depth across grammar wrappers'
   for (const extension of ['c', 'cpp']) {
     write('alternative.' + extension, 'void f(int x) { if (x) {} else { if (x) { if (x) { if (x) {} } } } }');
   }
-  const { findings } = await analyzePolyglot({ root, files });
+  const { findings } = scanPolyglotFolder(root);
   assert.deepEqual(findings.map((finding) => finding.file).sort(), [...files].sort());
 });
 
-test('explicit files are accounted for and unparsable files are returned for skipping', nativeOnly, async (context) => {
-  const { root, write } = fixture(context);
-  write('empty.py', '');
-  assert.deepEqual((await analyzePolyglot({ root, files: ['empty.py', 'empty.py'] })).languageCounts, { Python: 1 });
-  write('invalid.py', 'def @@@:\n');
-  const { findings, unparsable } = await analyzePolyglot({ root, files: ['invalid.py'] });
-  assert.deepEqual(findings, []);
-  assert.equal(unparsable.length, 1);
-  assert.equal(unparsable[0].file, 'invalid.py');
-  assert.match(unparsable[0].parseError, /^invalid\.py:1:\d+ /);
-  await assert.rejects(analyzePolyglot({ root, files: ['absent.py'] }), /absent.py/);
-});
-
-test('skipped files are listed in input order across languages', nativeOnly, async (context) => {
+test('skipped files are listed by name across languages', nativeOnly, (context) => {
   const { root, files, write } = fixture(context);
   for (let index = 20; index > 0; index--) {
     write('broken' + index + '.py', 'def @@@:\n'.repeat(index));
     write('clean' + index + '.py', 'pass\n');
     write('broken' + index + '.go', 'package main\n\nfunc broken( {\n\tif {{{\n');
   }
-  const { unparsable } = await analyzePolyglot({ root, files });
+  const { skipped } = scanPolyglotFolder(root);
   assert.deepEqual(
-    unparsable.map(({ file }) => file),
-    files.filter((file) => file.startsWith('broken')),
+    skipped.map(({ file }) => file),
+    files.filter((file) => file.startsWith('broken')).sort(),
   );
 });
 
 test(
   'explicit selection supports header extensions, scripts, uppercase names and multiple input batches',
   nativeOnly,
-  async (context) => {
-    const { root, files, write } = fixture(context);
+  (context) => {
+    const { root, write } = fixture(context);
     function implementation(name: string) {
       return (
         'def ' +
@@ -710,7 +639,7 @@ test(
     write('driver.h', 'int read_count(void);\n');
     for (const extension of ['cc', 'cxx', 'hh', 'hpp', 'hxx']) write('decl.' + extension, 'class Job {};\n');
     write('script.kts', 'val enabled = true\n');
-    const { findings, languageCounts } = await analyzePolyglot({ root, files });
+    const { findings, languageCounts } = scanPolyglotFolder(root);
     assert.equal(findings.length, 1);
     assert.equal(findings[0].ruleId, 'duplicate-implementation');
     assert.deepEqual(languageCounts, { Python: 402, C: 1, 'C++': 5, Kotlin: 1 });
@@ -769,26 +698,3 @@ test(
     assert.deepEqual([...new Set(report.findings.map((finding: Finding) => finding.file))], ['deep.go']);
   },
 );
-
-test('a parser binary that cannot start marks its batch unparsed instead of failing the scan', async (t) => {
-  const { scanBatchOrSkip } = await import('../../lib/maintainability/polyglot.js');
-  const { createDuplicateIndex } = await import('../../lib/maintainability/polyglot-duplicates.js');
-  const root = tempDirectory(t, 'loadwise-missing-parser-');
-  const unparsable: { file: string; parseError: string }[] = [];
-  await scanBatchOrSkip(
-    path.join(root, 'missing', 'ast-grep.exe'),
-    { args: ['scan'], language: 'Python', rules: '' },
-    {
-      root,
-      files: ['app.py'],
-      findings: [],
-      duplicates: createDuplicateIndex(),
-      unparsable,
-      parameterLimit: () => 5,
-      retryLargeGo: async () => undefined,
-    },
-  );
-  assert.equal(unparsable.length, 1);
-  assert.equal(unparsable[0].file, 'app.py');
-  assert.match(unparsable[0].parseError, /could not start the ast-grep parser .*ENOENT/);
-});

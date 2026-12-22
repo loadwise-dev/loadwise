@@ -39,24 +39,14 @@ for (const [index, line] of source.split(/\r?\n/).entries()) {
 assert.ok(expected.length > 0);
 run(compiler, ['-p', 'tsconfig.json'], 0);
 
-function verify(flags) {
-  assert.ok(fs.existsSync(checker), 'Run npm run build before verifying the ORM fixture.');
-  const { engine, ...result } = JSON.parse(run(checker, ['perf', '-p', 'tsconfig.json', '--json', ...flags], 1));
-  assert.equal(engine, flags.length ? 'native' : 'js');
-  assert.equal(result.scannedFiles, 1);
-  // Comparing the complete set catches reports on clean controls as well as missed detections.
-  assert.deepEqual(
-    result.findings
-      .map(({ file, line, column, ruleId }) => ({ file, line, column, ruleId }))
-      .sort((left, right) => left.line - right.line),
-    expected,
-  );
-  console.log(`${flags.length ? 'Native' : 'Default'} checker matched all ${expected.length} locations.`);
-  return result;
-}
-
-const args = process.argv.slice(2);
-if (args.length && !(args.length === 1 && args[0] === '--native'))
-  throw new Error('Usage: npm run verify -- [--native]');
-const classic = verify([]);
-if (args.length) assert.deepEqual(verify(['--native']), classic);
+assert.ok(fs.existsSync(checker), 'Run npm run build before verifying the ORM fixture.');
+const result = JSON.parse(run(checker, ['perf', '-p', 'tsconfig.json', '--json'], 1));
+assert.equal(result.scannedFiles, 1);
+// Comparing the complete set catches reports on clean controls as well as missed detections.
+assert.deepEqual(
+  result.findings
+    .map(({ file, line, column, ruleId }) => ({ file, line, column, ruleId }))
+    .sort((left, right) => left.line - right.line),
+  expected,
+);
+console.log(`The checker matched all ${expected.length} locations.`);

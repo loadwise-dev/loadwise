@@ -19,9 +19,6 @@ jobs:
     env:
       LOADWISE_NO_CACHE: '1'
       LOADWISE_MAINT_WORKERS: '2'
-      # The pinned scores are the JavaScript engine's. Scoring the Go engine is a decision, not a side effect of a
-      # binary being present.
-      LOADWISE_ENGINE: js
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

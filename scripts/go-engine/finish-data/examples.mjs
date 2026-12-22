@@ -3,6 +3,7 @@
 // examples built from the message are recorded once per branch, with a placeholder where text from the message is
 // spliced in; the Go side picks the branch and substitutes the text back.
 import { compareCodeUnits } from '../common.mjs';
+import fixedTables from './fixed-tables.json' with { type: 'json' };
 
 const methodPlaceholder = 'Lwmethodplaceholder';
 const selectPlaceholder = 'select: { lwSelectPlaceholder }';
@@ -18,7 +19,6 @@ export default async function examples({ importLib }) {
   const reliability = await importLib('editor/reliability-examples.js', ['examples']);
   const security = await importLib('editor/security-examples.js', ['examples']);
   const accessibility = await importLib('editor/accessibility-examples.js', ['examples']);
-  const maintainability = await importLib('maintainability/examples.js');
   const { exampleLanguages } = await importLib('shared/reporting/finding-text.js', ['exampleLanguages']);
 
   const ormOwners = Object.keys(performance.ormBatchReads);
@@ -116,6 +116,6 @@ export default async function examples({ importLib }) {
     distinct,
     mongooseIndexExamples: performance.mongooseIndexExamples,
     reliabilityRules: Object.keys(reliability.examples),
-    maintainability: maintainability.examples,
+    maintainability: fixedTables.examples.maintainability,
   };
 }

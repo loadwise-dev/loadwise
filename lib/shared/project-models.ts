@@ -7,7 +7,7 @@ import { isRecord } from './system/is-record.js';
 import { didYouMean } from './system/nearest-match.js';
 import type { SinkKind } from './types.js';
 
-// Keyed by every SinkKind so a kind added to the taint engine fails to compile until it is listed.
+// Keyed by every SinkKind so a kind added to that type fails to compile until it is listed.
 const sinkKindNames: Record<SinkKind, true> = {
   sql: true,
   nosql: true,
@@ -82,10 +82,6 @@ const keysByGroup: Record<ModelGroup, readonly string[]> = {
 };
 const groupsWithKinds: ReadonlySet<ModelGroup> = new Set(['sanitizers', 'validators']);
 const validatorResults: readonly unknown[] = [true, false, 'returns'];
-
-function isProjectPath(module: string): boolean {
-  return module.startsWith('./');
-}
 
 // A path must stay inside the project: an absolute path or a `..` segment names a file the scan
 // cannot tie to this configuration.
@@ -169,5 +165,5 @@ function validateSecurityModels(models: unknown, problems: string[]): void {
   }
 }
 
-export { isProjectPath, modelGroups, modelSinkKinds, validateSecurityModels };
+export { modelGroups, modelSinkKinds, validateSecurityModels };
 export type { ModelGroup, ModelTarget, SanitizerModel, SecurityModels, ValidatorModel, ValidatorResult };

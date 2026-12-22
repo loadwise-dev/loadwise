@@ -36,7 +36,7 @@ function project(context: TestContext) {
   fs.writeFileSync(path.join(root, 'slow.ts'), example);
   const run = (args: string[]) =>
     spawnSync(process.execPath, [bin, ...showReviewFirst(['perf', ...args])], { cwd: root, encoding: 'utf8' });
-  const scan = () => parseReport(run(['slow.ts', '--json', '--engine', 'js']).stdout).findings;
+  const scan = () => parseReport(run(['slow.ts', '--json']).stdout).findings;
   return { root, run, scan };
 }
 
@@ -86,29 +86,13 @@ test('--fix --only applies just the listed fix without a terminal', (context) =>
   const { run, scan } = project(context);
   const [chosen, ...others] = scan();
   assert.ok(chosen.id);
-  const result = run(['slow.ts', '--fix', '--only', chosen.id, '--json', '--engine', 'js']);
+  const result = run(['slow.ts', '--fix', '--only', chosen.id, '--json']);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), { applied: [chosen.id], alreadyApplied: [], failed: [] });
   assert.deepEqual(
     scan().map(({ id }) => id),
     others.map(({ id }) => id),
   );
-});
-
-test('fix commands retain auto for configs with legacy compiler options', (context) => {
-  const { root, run } = project(context);
-  fs.writeFileSync(
-    path.join(root, 'tsconfig.json'),
-    '{"compilerOptions":{"moduleResolution":"classic"},"files":["slow.ts"]}',
-  );
-  const report = run(['-p', 'tsconfig.json', '--engine', 'auto']);
-  assert.equal(report.status, 1, report.stderr);
-  const command = report.stdout.match(/^Fix all: npx loadwise perf (.+)$/m)?.[1];
-  assert.match(command ?? '', /--engine auto --fix --only /);
-  assert.ok(command);
-  const fixed = run([...command.split(' '), '--no-format']);
-  assert.equal(fixed.status, 0, fixed.stdout + fixed.stderr);
-  assert.equal(fixed.stderr, '');
 });
 
 test('the suggested lookup fix preserves strict equality and first-match results', (context) => {
@@ -161,15 +145,12 @@ test('a printed command reruns the same scan when its file and policy paths cont
     'custom config.json',
     '--schema',
     'schema.json',
-    '--engine',
-    'js',
   ];
   const report = run(inputs);
   assert.equal(report.status, 1, report.stderr);
   const command = report.stdout.match(/^Fix all: npx loadwise (.+)$/m)?.[1];
   assert.ok(command, report.stdout);
-  for (const option of ['--policy', '--loadwise-config', '--schema', '--engine js'])
-    assert.ok(command.includes(option));
+  for (const option of ['--policy', '--loadwise-config', '--schema']) assert.ok(command.includes(option));
   const windows = process.platform === 'win32';
   const shell = windows ? 'powershell.exe' : '/bin/sh';
   const shellArgs = windows
@@ -192,7 +173,7 @@ test('a printed command reruns the same scan when its file and policy paths cont
 test('--fix --only reports an unknown id and exits 2', (context) => {
   const { run, scan } = project(context);
   const [chosen] = scan();
-  const result = run(['slow.ts', '--fix', '--only', `${chosen.id},000000000000`, '--json', '--engine', 'js']);
+  const result = run(['slow.ts', '--fix', '--only', `${chosen.id},000000000000`, '--json']);
   assert.equal(result.status, 2, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), {
     applied: [chosen.id],
@@ -214,7 +195,7 @@ test('--fix --only treats a change made by an earlier id in the run as success',
     ].join('\n'),
   );
   const run = (args: string[]) =>
-    spawnSync(process.execPath, [bin, ...showReviewFirst(['perf', 'shared.ts', '--engine', 'js', ...args])], {
+    spawnSync(process.execPath, [bin, ...showReviewFirst(['perf', 'shared.ts', ...args])], {
       cwd: root,
       encoding: 'utf8',
     });

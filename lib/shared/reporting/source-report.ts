@@ -1,27 +1,19 @@
-// The report of the security checker, alone or as the security half of a shared perf and sec run: finding
-// ids, contextual selection, changed-line filtering, site fixes and examples, then text or JSON output and
-// the exit code. `pillar` is { command, contractRules, attachFixes }: the loadwise subcommand printed in fix commands,
-// the rule ids that `--fail-on contract` enforces and, for a checker whose findings have them, its site-fix builders.
+// The report of `loadwise sec deps` and `loadwise sec polyglot`: finding ids, contextual selection and examples, then
+// text or JSON output and the exit code. `contractRules` are the rule ids that `--fail-on contract` enforces.
 import path from 'node:path';
 import { filterMinImpact, sortByImpactWithinFiles } from './impact-levels.js';
-import { fixAllCommand } from '../fix/fix-command.js';
-import { needsFixReview } from '../fix/review-fix-mode.js';
 import { applyBaselineOptions, baselineNoteLines } from './baseline.js';
 import { resolveFormat, renderReports } from '../formats/index.js';
 import { impactByRule } from '../rules/security/rule-ids.js';
 import type { Finding } from '../types.js';
 import type { BaselineFiltered } from '../types/baseline.js';
 import type { OutputFormat } from '../types/report-formats.js';
-import type { SourceReportPillar, SourceReportResult, SourceReportValues } from '../types/source-report.js';
+import type { SourceReportResult, SourceReportValues } from '../types/source-report.js';
 import { findProjectRoot } from '../nearest-project-root.js';
 import { terminalPrinter, terminalSafe } from '../system/terminal-safe.js';
-import { normalizeSlashes } from '../system/posix-path.js';
-import { reportTextFindings } from './automatic-fix-signal.js';
-import { assignFindingIds as assignFindingIdsFindingIds } from './declared-finding-ids.js';
-import { keepChangedFindings } from './changed-findings.js';
+import { assignFindingIds } from './declared-finding-ids.js';
 import { hiddenFindingsLine, printFindingSections } from './needs-review.js';
-import { dropSkippedRules, skippedRulesNote } from './skipped-rules.js';
-import { attachExample, printFindings, findingLabel } from './finding-text.js';
+import { attachExample, printFindings } from './finding-text.js';
 import { createTestWriteClassifier } from './test-writes.js';
 import { withdrawConfirmation } from './confidence.js';
 import { incompleteDependencyCoverage } from '../../security/deps/scan.js';
@@ -33,12 +25,7 @@ function findingRoot(project?: string): string {
   return findProjectRoot(path.resolve(project ?? '.'));
 }
 
-function assignFindingIds(findings: Finding[], root: string): void {
-  assignFindingIdsFindingIds(findings, root);
-}
-
 function selectFindings(result: SourceReportResult, values: SourceReportValues): Finding[] {
-  dropSkippedRules(result, 'security');
   if (values.settings) result.findings = values.settings.apply(result.findings, process.cwd());
   result.findings = result.findings.filter((finding: Finding) => !values.ignore.includes(finding.ruleId));
   if (values['include-contextual'] !== undefined) {
@@ -59,23 +46,16 @@ function selectFindings(result: SourceReportResult, values: SourceReportValues):
   return result.findings;
 }
 
-// `print` receives each output line; the shared perf and sec run collects them per pillar.
-async function printResult(
+function printResult(
   result: SourceReportResult,
   values: SourceReportValues,
-  pillar: SourceReportPillar,
-  print: LinePrinter = console.log,
-): Promise<number> {
+  contractRules: ReadonlySet<string>,
+): number {
   // Ids are assigned before filtering, so collision suffixes do not depend on which findings are
   // shown.
   const idRoot = findingRoot(values.project);
   assignFindingIds(result.findings, idRoot);
   selectFindings(result, values);
-  if (values.changedLines) {
-    const sourceFindings = result.findings.filter(({ ruleId }: Finding) => ruleId !== 'dependency-known-vulnerability');
-    const dependencies = result.findings.filter(({ ruleId }: Finding) => ruleId === 'dependency-known-vulnerability');
-    result.findings = [...keepChangedFindings(sourceFindings, values.changedLines), ...dependencies];
-  }
   const format = resolveFormat(values);
   const incomplete = incompleteDependencyCoverage(result);
   const skippedFile = result.skippedFiles?.[0];
@@ -99,7 +79,7 @@ async function printResult(
   });
   if (baseline && 'written' in baseline) {
     const message = `Wrote ${baseline.written} finding(s) to ${path.relative(process.cwd(), baseline.file) || baseline.file}.`;
-    (format === 'text' ? print : console.error)(message);
+    (format === 'text' ? console.log : console.error)(message);
     return 0;
   }
   if (baseline) {
@@ -107,17 +87,16 @@ async function printResult(
     result.baselineHidden = baseline.hidden;
     result.baselineStale = baseline.stale;
   }
-  const isContract = ({ ruleId }: Finding): boolean => pillar.contractRules.has(ruleId);
+  const isContract = ({ ruleId }: Finding): boolean => contractRules.has(ruleId);
   const contractOnly = values['fail-on'] === 'contract';
   if (contractOnly) {
     result.contractFindingCount = result.findings.filter(isContract).length;
   }
-  if (result.findings.length) await pillar.attachFixes?.(result.findings);
   for (const finding of result.findings) {
     finding.fixable = Boolean(finding.fix);
     attachExample(finding);
   }
-  printSourceReport(result, values, baseline, { format, print, incomplete });
+  printSourceReport(result, values, baseline, { format, incomplete });
   const exitCount =
     values.settings?.exitCount(result.findings, contractOnly ? isContract : undefined) ??
     (contractOnly
@@ -131,9 +110,9 @@ function printSourceReport(
   result: SourceReportResult,
   values: SourceReportValues,
   baseline: BaselineFiltered | undefined,
-  { format, print, incomplete }: { format: OutputFormat; print: LinePrinter; incomplete: string | undefined },
+  { format, incomplete }: { format: OutputFormat; incomplete: string | undefined },
 ): void {
-  if (format === 'json') print(JSON.stringify(result, null, values.watch ? 0 : 2));
+  if (format === 'json') console.log(JSON.stringify(result, null, 2));
   else if (format !== 'text') {
     const output = renderReports(format, [
       {
@@ -144,14 +123,12 @@ function printSourceReport(
         coverage: incomplete ? { status: 'incomplete', reason: incomplete } : undefined,
       },
     ]);
-    if (output) print(output);
-  } else if (values.changedLines) printChangedFindings(result.findings, values.fixCommand, terminalPrinter(print));
-  else printTextSummary(result, values, terminalPrinter(print));
-  if (format === 'text') {
-    reportTextFindings(result.findings);
-    if (baseline) for (const line of baselineNoteLines(baseline)) print(line);
+    if (output) console.log(output);
+  } else {
+    printTextSummary(result, values, terminalPrinter(console.log));
+    if (baseline) for (const line of baselineNoteLines(baseline)) console.log(line);
     const warningNote = values.settings?.warningNote(result.findings);
-    if (warningNote && !values.changedLines) print(warningNote);
+    if (warningNote) console.log(warningNote);
   }
 }
 
@@ -159,7 +136,7 @@ function printTextSummary(result: SourceReportResult, values: SourceReportValues
   printFindingSections(
     result.findings,
     values['include-contextual'],
-    (group) => printFindings(group, values.fixCommand, print),
+    (group) => printFindings(group, undefined, print),
     print,
   );
   const summary = `${result.scannedFiles} file(s) checked, ${result.findings.length} finding(s)`;
@@ -171,38 +148,6 @@ function printTextSummary(result: SourceReportResult, values: SourceReportValues
   if (result.contextualFindingCount && !values['include-contextual']) {
     print(hiddenFindingsLine(result.contextualFindingCount, { triage: true }));
   }
-  if (result.skippedUnprovenRules) print(skippedRulesNote);
-  const fixableIds = result.findings
-    .filter((finding: Finding) => finding.fixable && !needsFixReview(finding.fix))
-    .map((finding: Finding) => finding.id);
-  if (values.fixCommand && fixableIds.length) {
-    print(`Fix all: ${values.fixCommand} --fix --only ${fixableIds.join(',')}`);
-  }
 }
 
-// Env files, Dockerfiles and compose files comment with #; source files with //.
-const hashCommentFile = /(?:^|\/)(?:\.env[^/]*|[^/]*Dockerfile[^/]*|[^/]*\.ya?ml)$/i;
-
-function dismissCommentPrefix(file: string | undefined): string {
-  return hashCommentFile.test(normalizeSlashes(file ?? '')) ? '#' : '//';
-}
-
-// Terse form for commits: where it is, what it says, then the exact command to fix or dismiss it.
-function printChangedFindings(findings: Finding[], fixCommand: string | undefined, print: LinePrinter): void {
-  for (const finding of findings) {
-    print(`${finding.file}:${finding.line} ${findingLabel(finding)} ${finding.impactLevel}: ${finding.message}`);
-    if (fixCommand && finding.fixable) print(`  fix:     ${fixCommand} --id ${finding.id}`);
-    print(`  dismiss: ${dismissCommentPrefix(finding.file)} loadwise-reviewed ${finding.ruleId} -- <reason>`);
-  }
-  const fixableIds = findings
-    .filter((finding: Finding) => finding.fixable && !needsFixReview(finding.fix))
-    .map((finding: Finding) => finding.id);
-  if (fixCommand && fixableIds.length > 1) print(`Fix all: ${fixCommand} --id ${fixableIds.join(',')}`);
-  print(
-    findings.length
-      ? `${findings.length} new finding(s) in changed lines. Apply fixes, then \`git add\` the files and commit again.`
-      : 'No new findings in changed lines.',
-  );
-}
-
-export { findingRoot, assignFindingIds, selectFindings, printResult, fixAllCommand };
+export { printResult };

@@ -15,9 +15,6 @@ permissions:
 # Reuse the lockfile-keyed setup-node cache on every shard. Cache misses still fetch from npm.
 env:
   npm_config_prefer_offline: 'true'
-  # Every job here tests the JavaScript engine, and says so: an engine binary that happens to be present would
-  # otherwise switch it to the Go engine, which go-engine.yml builds and tests.
-  LOADWISE_ENGINE: js
 
 # A new push to a pull request cancels its superseded run. On main the running check always finishes and only the
 # newest commit waits behind it, so merging many pull requests in a row does not queue a full matrix for each.
@@ -159,8 +156,8 @@ jobs:
             echo "package-smoke=true" >> "$GITHUB_OUTPUT"
           fi
 
-          # Detection depends on the checkers, the CLI, the polyglot engine and the analyzer dependency versions.
-          if git diff --quiet --no-renames "$base" HEAD -- lib/ bench/ bin/ polyglot/ scripts/engine-parity.ts package.json package-lock.json \
+          # Detection depends on the engine, the CLI, the polyglot rules and the dependency versions.
+          if git diff --quiet --no-renames "$base" HEAD -- engine/ scripts/go-engine/ lib/ bench/ bin/ polyglot/ package.json package-lock.json \
             npm-shrinkwrap.json ':(top,glob)tsconfig*.json' .github/workflows/check.yml; then
             echo "detection-bench=false" >> "$GITHUB_OUTPUT"
           else
@@ -196,8 +193,7 @@ jobs:
               echo "::notice::Documentation-only PR; skipping Windows and Node 22 matrices."
             elif [[ "$HAS_FULL_CI_LABEL" == "true" ]] || ! git diff --quiet --no-renames "$base" HEAD -- \
               .github/ editor/ hooks/ bin/ package.json package-lock.json ':(top,glob)tsconfig*.json' \
-              scripts/ agent/ polyglot/ lib/editor/ lib/performance/vendor/ lib/shared/system/ \
-              lib/shared/analysis/scan-cache.ts lib/shared/changed-lines.ts lib/maintainability/cli/changed-lines.ts; then
+              scripts/ agent/ polyglot/ lib/editor/ lib/shared/system/ lib/shared/changed-lines.ts; then
               echo "full-matrix=true" >> "$GITHUB_OUTPUT"
             else
               echo "full-matrix=false" >> "$GITHUB_OUTPUT"
@@ -318,6 +314,7 @@ jobs:
         with:
           name: dist
           path: dist
+      - uses: ./.github/actions/build-scan-engine
       - run: node dist/scripts/run-tests.js dist/test/shared/docs-sync.test.js dist/test/shared/site-docs.test.js
 
   # Ubuntu + Node 24 shards run on code changes, unless a busy queue moves them into `check-serial`.
@@ -451,7 +448,6 @@ jobs:
       - uses: ./.github/actions/scan-engine
       - run: npm run bench:detection -- --expected bench/detection/known-failures.json
       - run: npm run bench:incremental
-      - run: npm run bench:parity:fixtures
       # Compares against the baseline for this runner's platform in bench/perf-baseline.json; without one it only reports.
       # Seed linux-x64 from this job's own output, never from a local machine (see bench/perf-gate.ts).
       - run: npm run bench:perf-gate -- --runs 3
@@ -470,14 +466,14 @@ jobs:
       LOADWISE_REQUIRE_AST_GREP: '1'
       FIRST_SHARD: ${{ matrix.first }}
       SECOND_SHARD: ${{ matrix.second }}
-      NATIVE_SHARD: ${{ matrix.native }}
+      PLATFORM_SHARD: ${{ matrix.half }}
     strategy:
       fail-fast: false
       matrix:
-        # `native` is this runner's half of the native-engine files: the same split as the native-engine job.
+        # `half` is this runner's share of the platform-sensitive suites.
         include:
-          - { first: 1, second: 3, native: 1 }
-          - { first: 2, second: 4, native: 2 }
+          - { first: 1, second: 3, half: 1 }
+          - { first: 2, second: 4, half: 2 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -492,72 +488,20 @@ jobs:
           name: dist
           path: dist
       - uses: ./.github/actions/scan-engine
-      - name: Run full JavaScript test shards
+      - name: Run full test shards
         if: needs.scope.outputs.macos-full == 'true'
         run: node dist/scripts/run-tests.js --ci-shard="$FIRST_SHARD,$SECOND_SHARD/4"
-      - name: Run full native test shards
-        if: needs.scope.outputs.macos-full == 'true'
-        run: >-
-          node dist/scripts/run-tests.js --ci-shard="$NATIVE_SHARD/2" --test-concurrency=2 --
-          dist/test/performance/*.test.js dist/test/performance/*/*.test.js
-          dist/test/shared/analysis/ast-semantics.test.js
-          dist/test/reliability/switch-exhaustive.test.js
-          dist/test/reliability/cli.test.js
-        env:
-          PERF_CHECK_TEST_NATIVE: '1'
-      - name: Run platform-sensitive JavaScript test suites
+      - name: Run platform-sensitive test suites
         if: needs.scope.outputs.macos-full != 'true'
         run: >-
-          node dist/scripts/run-tests.js --ci-shard="$NATIVE_SHARD/2" --
+          node dist/scripts/run-tests.js --ci-shard="$PLATFORM_SHARD/2" --
           dist/test/editor/*.test.js
           dist/test/shared/*.test.js
           dist/test/shared/*/*.test.js
           dist/test/agent-hooks/*.test.js
-          dist/test/performance/engine/native.test.js
           dist/test/performance/tooling-fs-context.test.js
           dist/test/performance/cli.test.js
-      - name: Run native-engine smoke tests
-        if: needs.scope.outputs.macos-full != 'true'
-        run: >-
-          node dist/scripts/run-tests.js --ci-shard="$NATIVE_SHARD/2" --test-concurrency=2 --
-          dist/test/performance/engine/native.test.js
           dist/test/reliability/cli.test.js
-        env:
-          PERF_CHECK_TEST_NATIVE: '1'
-
-  native-engine:
-    name: performance tests on the native engine (shard ${{ matrix.shard }}/2)
-    needs: [scope, build, engine]
-    if: needs.scope.outputs.docs-only != 'true' && needs.scope.outputs.serial != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dist
-          path: dist
-      - uses: ./.github/actions/scan-engine
-      # Weighted like the other shards, so the two halves of the native files finish closer together.
-      - run: >-
-          node dist/scripts/run-tests.js --ci-shard=${{ matrix.shard }}/2 --test-concurrency=2 --
-          dist/test/performance/*.test.js dist/test/performance/*/*.test.js
-          dist/test/shared/analysis/ast-semantics.test.js
-          dist/test/reliability/switch-exhaustive.test.js
-          dist/test/reliability/cli.test.js
-        env:
-          PERF_CHECK_TEST_NATIVE: '1'
 
   editor-package:
     needs: [scope, build, engine]
@@ -569,8 +513,8 @@ jobs:
       macos: ${{ needs.scope.outputs.macos != 'false' }}
       arm64: ${{ needs.scope.outputs.full-matrix != 'false' }}
 
-  # While the hosted runners are busy the tests run in this one job instead of the `check` and `native-engine` jobs, so
-  # pull requests finish one after another.
+  # While the hosted runners are busy the tests run in this one job instead of the `check` jobs, so pull requests
+  # finish one after another.
   check-serial:
     env:
       LOADWISE_REQUIRE_AST_GREP: '1'
@@ -602,14 +546,6 @@ jobs:
         run: |
           LOADWISE_REQUIRE_AST_GREP=1 node dist/test/shared/optional-ast-grep.js
           npm run bench:recall:smoke
-      - run: >-
-          node dist/scripts/run-tests.js --test-concurrency=2 --
-          dist/test/performance/*.test.js dist/test/performance/*/*.test.js
-          dist/test/shared/analysis/ast-semantics.test.js
-          dist/test/reliability/switch-exhaustive.test.js
-          dist/test/reliability/cli.test.js
-        env:
-          PERF_CHECK_TEST_NATIVE: '1'
 
   # The one check the main branch requires, so jobs can be added, split or renamed without editing the ruleset.
   passed:
@@ -626,7 +562,6 @@ jobs:
       - check-compat
       - node-minimum
       - macos
-      - native-engine
       - editor-package
       - detection-bench
     # This job only reads the completed job results and needs no checkout or dependencies.
@@ -654,7 +589,6 @@ jobs:
             'node-minimum': docsOnly && outputs['package-smoke'] !== 'true',
             'detection-bench': outputs['detection-bench'] !== 'true',
             macos: outputs.macos === 'false',
-            'native-engine': docsOnly || serial,
           };
           const failures = [];
           for (const [job, { result }] of Object.entries(results)) {

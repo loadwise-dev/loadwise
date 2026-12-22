@@ -10,7 +10,6 @@ import type { TestContext } from 'node:test';
 import { fileOf } from '../types/finding-fix.js';
 import { parseReport } from '../types/cli-report.js';
 import type { CliReport } from '../types/cli-report.js';
-import * as nativeRuntime from '../../lib/performance/engine/native-runtime.js';
 import { tempDirectory } from '../shared/temp-project.js';
 import { reviewFirstOptInConfig } from '../shared/show-review-first.js';
 
@@ -124,30 +123,9 @@ test('opting out preserves existing performance checks and malformed policy file
   assert.equal(invalidAuto.stdout.trim(), '');
 });
 
-const [major, minor] = process.versions.node.split('.').map(Number);
-let nativeSkip = major < 22 || (major === 22 && minor < 13) ? 'native requires Node 22.13+' : false;
-try {
-  if (!nativeSkip) nativeRuntime.executable();
-} catch {
-  nativeSkip = 'optional native compiler is absent';
-}
-
-test('the native CLI agrees with the default engine on opted-in scope findings', { skip: nativeSkip }, (context) => {
-  const { root, write } = project(context);
-  write('app/' + policyName, policyFor('Invoice'));
-  const args = ['-p', 'app'];
-  const stable = checked(root, args, 1, 'sec');
-  assert.deepEqual(locations(stable), [expectedProject[1]]);
-  const native = checked(root, ['--native', ...args], 1, 'sec');
-  assert.equal(native.skippedFiles, undefined);
-  assert.deepEqual(native.findings, stable.findings);
-  const missing = run(root, ['--native', ...args, '--policy', 'missing.json'], 'sec');
-  assert.equal(missing.status, 2, missing.stdout || missing.stderr);
-});
-
 // The first snapshot includes spawning the CLI and building the TypeScript program.
 const watchStartupTimeout = 30_000;
-// Each refresh is a full scan, which takes the js engine several seconds while coverage is measured.
+// Each refresh is a full scan, which takes several seconds while coverage is measured.
 const watchTransitionTimeout = 30_000;
 const watchTestTimeout = 240_000;
 

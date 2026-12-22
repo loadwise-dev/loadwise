@@ -8,8 +8,6 @@ import type { Finding } from '../../lib/shared/types.js';
 import type { TestContext } from 'node:test';
 import type { FileMap } from '../types/project-files.js';
 import { packagePath } from '../../lib/shared/package-root.js';
-import { parsedReport } from '../../lib/shared/check.js';
-import { goEngineSelected } from '../../lib/shared/system/go-binary.js';
 import { tempProject } from './temp-project.js';
 import { reviewFirstOptInConfig, showReviewFirst } from './show-review-first.js';
 import { showUnprovenRulesInChildren } from './show-review-first.js';
@@ -24,9 +22,6 @@ const tsconfig = JSON.stringify({ compilerOptions: { strict: true }, include: ['
 function project(context: TestContext, files: FileMap) {
   return tempProject(context, files, { isolate: false, prefix: 'loadwise-check-' });
 }
-
-// The engine a report names is the one this run selects.
-const scanEngine = goEngineSelected() ? 'go' : 'js';
 
 function loadwise(root: string, ...args: string[]) {
   return loadwiseDefault(root, ...showReviewFirst(args));
@@ -58,7 +53,7 @@ test('check passes option-like project and workspace names through to its childr
   assert.equal(report.maintainability.scannedFiles, 1);
 });
 
-test('combined JSON preserves the engine for every checker using the shared compiler', (context) => {
+test('combined JSON names the engine for every checker of the shared pass', (context) => {
   const root = project(context, {
     'tsconfig.json': tsconfig,
     'index.ts': quietSource,
@@ -68,7 +63,7 @@ test('combined JSON preserves the engine for every checker using the shared comp
   assert.equal(run.code, 0, run.stderr);
   const report = JSON.parse(run.stdout);
   for (const key of ['performance', 'reliability', 'security', 'accessibility']) {
-    assert.equal(report[key].engine, scanEngine, key);
+    assert.equal(report[key].engine, 'go', key);
   }
   assert.equal(report.maintainability.engine, undefined);
 });
@@ -414,41 +409,6 @@ test('a missing project path is named, and a file path keeps the generic message
   assert.match(file.stderr, /Expected a project directory\./);
 });
 
-test('parsedReport treats unreadable output from a clean exit as a missing report', () => {
-  let unreadable = 0;
-  const run = { code: 0, stdout: 'stray line\n{"findings":[]}', stderr: '' };
-  assert.equal(
-    parsedReport(run, false, () => unreadable++),
-    null,
-  );
-  assert.equal(unreadable, 1);
-  assert.equal(
-    parsedReport({ ...run, code: 2 }, false, () => unreadable++),
-    null,
-  );
-  assert.equal(unreadable, 1, 'an exit 2 run is already a failure');
-});
-
-test('parsedReport validates findings before adding confidence and exempts inapplicable checkers', () => {
-  for (const code of [0, 1]) {
-    for (const stdout of ['', 'null', '{}', '{"findings":[null]}', '{"findings":[{}]}']) {
-      let unreadable = false;
-      assert.equal(
-        parsedReport({ code, stdout, stderr: '' }, true, () => {
-          unreadable = true;
-        }),
-        null,
-      );
-      assert.ok(unreadable);
-    }
-  }
-  const skipped = { code: 0, stdout: '', stderr: '', notApplicable: 'no-frontend-sources' } as const;
-  assert.equal(
-    parsedReport(skipped, true, () => assert.fail('inapplicable checker')),
-    null,
-  );
-});
-
 test('--only and --skip select checkers, and --json keys follow the selection', (context) => {
   const root = project(context, { 'tsconfig.json': tsconfig, 'a.ts': slowSource });
   const keys = (...args: string[]) => Object.keys(JSON.parse(loadwise(root, '--json', ...args).stdout));
@@ -471,26 +431,6 @@ test('an invalid checker name exits 2 and names the valid checkers', (context) =
   const unknown = loadwise(root, '--only', 'perf,lint');
   assert.equal(unknown.code, 2);
   assert.match(unknown.stderr, /Unknown --only name "lint"; use perf, rel, maint, sec, a11y\./);
-});
-
-test('perf and sec selected together share one child whose envelope splits into two reports', (context) => {
-  const root = project(context, { 'tsconfig.json': tsconfig, 'a.ts': slowSource });
-  const run = loadwise(root, 'perf', '-p', 'tsconfig.json', '--with', 'sec', '--json');
-  assert.equal(run.code, 1, run.stderr);
-  const envelope = JSON.parse(run.stdout);
-  assert.deepEqual(Object.keys(envelope), ['performance', 'security']);
-  assert.equal(envelope.performance.code, 1);
-  assert.equal(JSON.parse(envelope.performance.stdout).findings.length, 3);
-  assert.deepEqual(envelope.security, {
-    code: 0,
-    stdout: JSON.stringify({ scannedFiles: 1, findings: [], engine: scanEngine }, null, 2) + '\n',
-  });
-  const check = JSON.parse(loadwise(root, '--json', '--only', 'perf,sec').stdout);
-  assert.deepEqual(check, {
-    performance: JSON.parse(envelope.performance.stdout),
-    security: JSON.parse(envelope.security.stdout),
-  });
-  assert.equal(loadwise(root, 'perf', '--with', 'maint').code, 2);
 });
 
 test('changed-only scans use the selected project repository and keep caller-relative paths', (context) => {

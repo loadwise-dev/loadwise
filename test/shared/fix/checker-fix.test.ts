@@ -8,8 +8,6 @@ import type { Finding } from '../../../lib/shared/types.js';
 import { tempProject } from '../temp-project.js';
 
 const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
-const engines = ['go', 'js'] as const;
-type Engine = (typeof engines)[number];
 
 const hashSource = (comment: string) =>
   [
@@ -43,11 +41,11 @@ function project(context: TestContext): string {
   });
 }
 
-function loadwise(engine: Engine, root: string, ...args: string[]) {
+function loadwise(root: string, ...args: string[]) {
   return spawnSync(process.execPath, [bin, ...args], {
     cwd: root,
     encoding: 'utf8',
-    env: { ...process.env, LOADWISE_ENGINE: engine, LOADWISE_AGENT: '0', LOADWISE_NO_CACHE: '1' },
+    env: { ...process.env, LOADWISE_AGENT: '0', LOADWISE_NO_CACHE: '1' },
   });
 }
 
@@ -60,36 +58,34 @@ interface Found {
   file: string;
 }
 
-function findings(engine: Engine, root: string, ...args: string[]): Found[] {
-  const run = loadwise(engine, root, ...args, '--json', '--all-findings');
+function findings(root: string, ...args: string[]): Found[] {
+  const run = loadwise(root, ...args, '--json', '--all-findings');
   return JSON.parse(run.stdout).findings;
 }
 
-for (const engine of engines) {
-  test(`sec --fix --yes --all-findings holds a doubtful finding for --only (${engine})`, (context) => {
-    const root = project(context);
-    const run = loadwise(engine, root, 'sec', '--fix', '--yes', '--all-findings', '--no-format');
-    assert.match(run.stdout, /1 fix\(es\) require individual review/);
-    assert.deepEqual(changedFiles(root), ['src/plain.ts']);
-    const held = findings(engine, root, 'sec').find(({ file }) => file === 'src/reviewed.ts');
-    assert.ok(held);
-    assert.equal(loadwise(engine, root, 'sec', '--fix', '--only', held.id).status, 0);
-    assert.deepEqual(changedFiles(root), ['src/plain.ts', 'src/reviewed.ts']);
-  });
+test('sec --fix --yes --all-findings holds a doubtful finding for --only', (context) => {
+  const root = project(context);
+  const run = loadwise(root, 'sec', '--fix', '--yes', '--all-findings', '--no-format');
+  assert.match(run.stdout, /1 fix\(es\) require individual review/);
+  assert.deepEqual(changedFiles(root), ['src/plain.ts']);
+  const held = findings(root, 'sec').find(({ file }) => file === 'src/reviewed.ts');
+  assert.ok(held);
+  assert.equal(loadwise(root, 'sec', '--fix', '--only', held.id).status, 0);
+  assert.deepEqual(changedFiles(root), ['src/plain.ts', 'src/reviewed.ts']);
+});
 
-  test(`maint --fix --only applies two exports of one list (${engine})`, (context) => {
-    const root = project(context);
-    const ids = findings(engine, root, 'maint', '.')
-      .filter(({ ruleId, file }) => ruleId === 'unused-export' && file === 'src/helpers.mjs')
-      .map(({ id }) => id);
-    assert.equal(ids.length, 2);
-    const run = loadwise(engine, root, 'maint', '.', '--fix', '--only', ids.join(','), '--json', '--no-format');
-    assert.equal(run.status, 0, run.stdout + run.stderr);
-    const { applied, alreadyApplied } = JSON.parse(run.stdout);
-    assert.deepEqual([...applied, ...alreadyApplied], ids);
-    assert.match(fs.readFileSync(path.join(root, 'src/helpers.mjs'), 'utf8'), /export \{ keep \};/);
-  });
-}
+test('maint --fix --only applies two exports of one list', (context) => {
+  const root = project(context);
+  const ids = findings(root, 'maint', '.')
+    .filter(({ ruleId, file }) => ruleId === 'unused-export' && file === 'src/helpers.mjs')
+    .map(({ id }) => id);
+  assert.equal(ids.length, 2);
+  const run = loadwise(root, 'maint', '.', '--fix', '--only', ids.join(','), '--json', '--no-format');
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const { applied, alreadyApplied } = JSON.parse(run.stdout);
+  assert.deepEqual([...applied, ...alreadyApplied], ids);
+  assert.match(fs.readFileSync(path.join(root, 'src/helpers.mjs'), 'utf8'), /export \{ keep \};/);
+});
 
 // A scan marks a finding with a saved verdict as contextual and still attaches its edit.
 const judged = (file: string): Finding => ({

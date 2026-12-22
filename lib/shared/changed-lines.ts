@@ -172,8 +172,4 @@ function readChangedRanges(
   return changes;
 }
 
-function overlapsChangedRange(ranges: readonly LineRange[], firstLine: number, lastLine: number): boolean {
-  return ranges.some(([start, end]) => firstLine <= end && lastLine >= start);
-}
-
-export { overlapsChangedRange, parseChangedRanges, readChangedRanges, runGit };
+export { parseChangedRanges, readChangedRanges, runGit };

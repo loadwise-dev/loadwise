@@ -1,4 +1,4 @@
-// The Go engine's CPU budget: a cold `loadwise check --engine go` of a pinned medium repository (Rallly, pinned in
+// The Go engine's CPU budget: a cold `loadwise check` of a pinned medium repository (Rallly, pinned in
 // bench/corpus/manifest.json) must stay within the CPU seconds recorded in cpu-budget.json for this platform. It catches
 // regressions that add work without changing findings, such as an analysis that is no longer memoized, a slow regular
 // expression on a hot path or a file read twice.
@@ -33,7 +33,6 @@ const updateRuns = 5;
 const runTimeoutMs = 20 * 60 * 1000;
 // Fixed so the runner's memory (tuneGC in engine/cmd/loadwise-engine/gc.go) and core count do not move the measurement.
 const measuredEnvironment = {
-  LOADWISE_ENGINE: 'go',
   LOADWISE_NO_CACHE: '1',
   LOADWISE_CONCURRENCY: '4',
   LOADWISE_MAINT_WORKERS: '2',

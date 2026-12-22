@@ -1,5 +1,5 @@
 {
-  "$comment": "Go engine CPU seconds for a cold `loadwise check` (LOADWISE_ENGINE=go) of the pinned Rallly commit; see cpu-gate.mjs. Change only with `node scripts/go-engine/cpu-gate.mjs --project <rallly> --update` (median of 5 runs) on the platform being recorded. CI gates linux-x64 on ubuntu-24.04. A platform has no entry until it is recorded; a win32-x64 entry is for local runs on a hybrid-core desktop, where medians of quiet and busy sessions differed by up to 50%, so give it `tolerance: 0.5`.",
+  "$comment": "Go engine CPU seconds for a cold `loadwise check` of the pinned Rallly commit; see cpu-gate.mjs. Change only with `node scripts/go-engine/cpu-gate.mjs --project <rallly> --update` (median of 5 runs) on the platform being recorded. CI gates linux-x64 on ubuntu-24.04. A platform has no entry until it is recorded; a win32-x64 entry is for local runs on a hybrid-core desktop, where medians of quiet and busy sessions differed by up to 50%, so give it `tolerance: 0.5`.",
   "tolerance": 0.25,
   "counterTolerance": 0.02,
   "projectCommit": "3eb3a9700163a27b1b2514723786a058df1b74cc",

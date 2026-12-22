@@ -17,7 +17,6 @@ const projectSettings = [
 ];
 const lintable = /\.(?:[cm]?[jt]s|[jt]sx)$/i;
 const formattable = /\.(?:jsonc?|mdx?|ya?ml|html?|css)$/i;
-const vendorDirectory = 'lib/performance/vendor/';
 // The child starts directly, so Windows' native command length limit applies.
 const batchLimit = 12_000;
 
@@ -58,7 +57,7 @@ async function readStagedDiff(stagedModes) {
         metadata = undefined;
         if (newMode !== '100644' && newMode !== '100755') continue;
         const file = field.toString('utf8');
-        if (file.startsWith(vendorDirectory) || !(lintable.test(file) || formattable.test(file))) continue;
+        if (!lintable.test(file) && !formattable.test(file)) continue;
         // Formatter arguments are strings. A lossy decode could point to a different index entry.
         if (Buffer.from(file).equals(field)) stagedModes.set(file, newMode);
       }

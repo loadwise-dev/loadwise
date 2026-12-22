@@ -5,18 +5,13 @@ import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
-import { applyBaselineOptions, baselineForScan } from '../../lib/shared/reporting/baseline.js';
 import type { MarkerPair } from '../../lib/shared/types/managed-blocks.js';
 import { replaceBlocks } from '../../lib/shared/agent/managed-blocks.js';
 import { runReviewMcp } from '../../lib/shared/agent/review-mcp.js';
 import { writeFileAtomic } from '../../lib/shared/system/atomic-write.js';
-import type { Finding } from '../../lib/shared/types.js';
 import type { BaselineCount, BaselineDocument } from '../../lib/shared/types/baseline.js';
 import { isolateHistory } from './history-test-state.js';
-import { impactByRule } from '../../lib/shared/rules/performance/rule-ids.js';
 import { tempDirectory } from './temp-project.js';
-
-type BaselineScanValues = Parameters<typeof baselineForScan>[1];
 
 interface ReviewReply {
   id: number;
@@ -103,6 +98,24 @@ function readPerformanceFindings(root: string): BaselineCount[] {
   return findings;
 }
 
+const scanSample = (idName: string) => `export function join(orders: { ${idName}: string }[], users: { id: string }[]) {
+  return orders.map((order) => users.find((user) => user.id === order.${idName}));
+}
+`;
+
+const queryInLoopSample = `import { PrismaClient } from '@prisma/client';
+const prisma = new PrismaClient();
+export async function load(ids: string[]) {
+  for (const id of ids) await prisma.user.findUnique({ where: { id } });
+}
+`;
+
+const scanRule = 'array-repeated-find';
+const queryInLoopRule = 'prisma-query-in-loop';
+const scanEntry = [scanRule, 'packages/api/a.ts'];
+const webEntry = [scanRule, 'packages/web/b.ts'];
+const queryEntry = [queryInLoopRule, 'packages/api/c.ts'];
+
 function writeWorkspaceProject(context: TestContext) {
   const root = temporaryDirectory(context, 'loadwise-improve-baseline-');
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ workspaces: ['packages/*'] }));
@@ -110,68 +123,45 @@ function writeWorkspaceProject(context: TestContext) {
     fs.mkdirSync(path.join(root, 'packages', name), { recursive: true });
     fs.writeFileSync(path.join(root, 'packages', name, 'package.json'), JSON.stringify({ name }));
   }
+  fs.writeFileSync(path.join(root, 'packages/api/a.ts'), scanSample('userId'));
+  fs.writeFileSync(path.join(root, 'packages/web/b.ts'), scanSample('userId'));
+  fs.writeFileSync(path.join(root, 'packages/api/c.ts'), queryInLoopSample);
   return root;
+}
+
+function writeBaseline(root: string, ...filters: string[]) {
+  const args = [bin, 'perf', '-p', '.', '--all-findings', '--write-baseline', ...filters];
+  const env = { ...process.env, LOADWISE_AGENT: '0' };
+  const run = spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8', env, windowsHide: true });
+  assert.equal(run.status, 0, run.stderr);
+  const entries = readPerformanceFindings(root);
+  return {
+    entries: entries.map(({ ruleId, file }) => [ruleId, file]),
+    fingerprintOf: (file: string) => entries.find((entry) => entry.file === file)?.fingerprint,
+  };
 }
 
 test('--write-baseline on a partial scan keeps entries outside the scanned workspaces and filters', (context) => {
   const root = writeWorkspaceProject(context);
-  const finding = (ruleId: string, file: string, id: string): Finding => ({ ruleId, file, id, message: '' });
-  const write = (values: BaselineScanValues, findings: Finding[]) =>
-    applyBaselineOptions({
-      options: baselineForScan({ writeBaseline: {} }, values),
-      pillar: 'performance',
-      findings,
-      projectRoot: root,
-      absoluteFileOf: (item) => path.join(root, item.file ?? ''),
-    });
-  write({}, [
-    finding('n-plus-one-query', 'packages/api/a.ts', 'api1'),
-    finding('n-plus-one-query', 'packages/web/b.ts', 'web1'),
-    finding('unbounded-query', 'packages/api/c.ts', 'api2'),
-  ]);
-  write({ workspace: ['web'] }, [finding('n-plus-one-query', 'packages/web/b.ts', 'web2')]);
-  write({ ignore: ['unbounded-query'] }, [
-    finding('n-plus-one-query', 'packages/api/a.ts', 'api1'),
-    finding('n-plus-one-query', 'packages/web/b.ts', 'web2'),
-  ]);
-  const entries = readPerformanceFindings(root);
-  assert.deepEqual(
-    entries.map(({ ruleId, file, fingerprint }) => [ruleId, file, fingerprint]),
-    [
-      ['n-plus-one-query', 'packages/api/a.ts', 'api1'],
-      ['n-plus-one-query', 'packages/web/b.ts', 'web2'],
-      ['unbounded-query', 'packages/api/c.ts', 'api2'],
-    ],
-  );
+  const full = writeBaseline(root);
+  assert.deepEqual(full.entries, [scanEntry, webEntry, queryEntry]);
+
+  fs.writeFileSync(path.join(root, 'packages/web/b.ts'), scanSample('buyerId'));
+  const workspaceOnly = writeBaseline(root, '--workspace', 'web');
+  assert.deepEqual(workspaceOnly.entries, [scanEntry, webEntry, queryEntry]);
+  assert.notEqual(workspaceOnly.fingerprintOf('packages/web/b.ts'), full.fingerprintOf('packages/web/b.ts'));
+
+  fs.writeFileSync(path.join(root, 'packages/api/c.ts'), 'export {};\n');
+  assert.deepEqual(writeBaseline(root, '--ignore', queryInLoopRule).entries, [scanEntry, webEntry, queryEntry]);
   // A full scan still replaces the whole section.
-  write({}, []);
-  assert.deepEqual(readPerformanceFindings(root), []);
+  assert.deepEqual(writeBaseline(root).entries, [scanEntry, webEntry]);
 });
 
 test('--write-baseline with --min-impact keeps entries for rules below the threshold', (context) => {
   const root = writeWorkspaceProject(context);
-  const lowRule = Object.keys(impactByRule).find((ruleId) => impactByRule[ruleId] === 'low');
-  const criticalRule = Object.keys(impactByRule).find((ruleId) => impactByRule[ruleId] === 'critical');
-  assert.ok(lowRule);
-  assert.ok(criticalRule);
-  const write = (values: BaselineScanValues, findings: Finding[]) =>
-    applyBaselineOptions({
-      options: baselineForScan({ writeBaseline: {} }, values),
-      pillar: 'performance',
-      findings,
-      projectRoot: root,
-      absoluteFileOf: (item) => path.join(root, item.file ?? ''),
-    });
-  write({}, [
-    { ruleId: lowRule, file: 'a.ts', id: 'low1', message: '' },
-    { ruleId: criticalRule, file: 'a.ts', id: 'critical1', message: '' },
-  ]);
-  write({ 'min-impact': 'high' }, []);
-  const entries = readPerformanceFindings(root);
-  assert.deepEqual(
-    entries.map(({ ruleId }) => ruleId),
-    [lowRule],
-  );
+  writeBaseline(root);
+  fs.writeFileSync(path.join(root, 'packages/api/c.ts'), 'export {};\n');
+  assert.deepEqual(writeBaseline(root, '--min-impact', 'high').entries, [scanEntry, webEntry]);
 });
 
 test('writeFileAtomic replaces through a temporary file and keeps the mode and symlink target', (context) => {

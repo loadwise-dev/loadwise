@@ -7,5 +7,5 @@
     "inlineSources": true,
     "sourceRoot": "app:///"
   },
-  "include": ["bin/**/*.ts", "lib/**/*.ts", "lib/**/*.cts", "polyglot/**/*.ts"]
+  "include": ["bin/**/*.ts", "lib/**/*.ts"]
 }

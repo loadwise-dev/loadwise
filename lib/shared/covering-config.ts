@@ -5,7 +5,7 @@ import path from 'node:path';
 import { readTsconfig } from './tsconfig-reading.js';
 import { isPathInsideOrEqual } from './system/path-inside.js';
 import { CliUsageError } from './system/sentry.js';
-import { isFile, projectConfig, projectConfigs } from './workspaces.js';
+import { isFile, projectConfigs } from './workspaces.js';
 
 function isPackageRoot(directory: string): boolean {
   return isFile(path.join(directory, 'package.json')) || fs.existsSync(path.join(directory, '.git'));
@@ -34,14 +34,6 @@ function coveringConfig(directory: string): string | undefined {
   return undefined;
 }
 
-// Empty changed-line scans still need project rule packs, even without a compiler program.
-function sourceSettingsDirectory(project: string | undefined): string {
-  const input = path.resolve(project ?? '.');
-  if (isFile(input)) return path.dirname(input);
-  const config = projectConfig(input) ?? coveringConfig(input);
-  return config ? path.dirname(config) : input;
-}
-
 /** The config a `-p` input names: the file itself, the folder's own, or the ancestor's that covers the folder. */
 function resolveConfig(input: string): string {
   const absolute = path.resolve(input);
@@ -57,4 +49,4 @@ function resolveConfig(input: string): string {
   throw new CliUsageError('No tsconfig.json or jsconfig.json in ' + input + '. Pass source files explicitly.');
 }
 
-export { coveringConfig, resolveConfig, sourceSettingsDirectory };
+export { coveringConfig, resolveConfig };

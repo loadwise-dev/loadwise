@@ -23,25 +23,25 @@ function project(context: TestContext, source = example) {
 
 test('--fix --yes rewrites every fixable finding and the rescan comes back clean', (context) => {
   const run = project(context);
-  const fixed = run(['slow.ts', '--fix', '--yes', '--engine', 'js']);
+  const fixed = run(['slow.ts', '--fix', '--yes']);
   assert.equal(fixed.status, 0, fixed.stderr);
   assert.match(fixed.stdout, /Applied 3 of 3 automatic fix\(es\)\./);
-  const rescan = run(['slow.ts', '--json', '--engine', 'js']);
+  const rescan = run(['slow.ts', '--json']);
   assert.equal(rescan.status, 0, rescan.stdout);
   assert.deepEqual(JSON.parse(rescan.stdout).findings, []);
 });
 
 test('--fix --yes leaves findings below --min-impact unchanged', (context) => {
   const run = project(context);
-  const skipped = run(['slow.ts', '--fix', '--yes', '--min-impact', 'high', '--engine', 'js']);
+  const skipped = run(['slow.ts', '--fix', '--yes', '--min-impact', 'high']);
   assert.equal(skipped.status, 0, skipped.stderr);
   assert.doesNotMatch(skipped.stdout, /Applied [1-9]/);
-  assert.equal(JSON.parse(run(['slow.ts', '--json', '--engine', 'js']).stdout).findings.length, 3);
+  assert.equal(JSON.parse(run(['slow.ts', '--json']).stdout).findings.length, 3);
 });
 
 test('--fix without a terminal asks for --yes instead of changing files', (context) => {
   const run = project(context);
-  const refused = run(['slow.ts', '--fix', '--engine', 'js']);
+  const refused = run(['slow.ts', '--fix']);
   assert.equal(refused.status, 2);
   assert.match(refused.stderr, /--fix --yes/);
   assert.doesNotMatch(refused.stderr, /Unexpected Loadwise error/);
@@ -50,7 +50,7 @@ test('--fix without a terminal asks for --yes instead of changing files', (conte
 
 test('--fix without a terminal passes on a file with nothing to fix', (context) => {
   const run = project(context, 'export const answer = 42;\n');
-  const clean = run(['slow.ts', '--fix', '--engine', 'js']);
+  const clean = run(['slow.ts', '--fix']);
   assert.equal(clean.status, 0, clean.stderr);
   assert.doesNotMatch(clean.stderr, /--fix --yes/);
 });
@@ -89,13 +89,9 @@ test('text reports and --fix print a control character from the scanned code as 
   assert.notEqual(marked, example);
   const run = project(context, marked);
   fs.writeFileSync(path.join(run.root, 'package.json'), '{}');
-  const json = run(['slow.ts', '--json', '--engine', 'js']);
+  const json = run(['slow.ts', '--json']);
   assert.ok(json.stdout.includes('\\u001b[2J'), 'JSON keeps the exact text');
-  for (const result of [
-    run(['slow.ts', '--engine', 'js']),
-    run(['.', '--only', 'perf'], 'check'),
-    run(['slow.ts', '--fix', '--yes', '--engine', 'js']),
-  ]) {
+  for (const result of [run(['slow.ts']), run(['.', '--only', 'perf'], 'check'), run(['slow.ts', '--fix', '--yes'])]) {
     assert.ok(result.stdout.includes('\uFFFD[2J'), result.stdout);
     assert.ok(!result.stdout.includes('\u001b'), result.stdout);
   }
@@ -104,7 +100,7 @@ test('text reports and --fix print a control character from the scanned code as 
 test('a folder passed where a source file belongs points to -p', (context) => {
   const run = project(context);
   fs.mkdirSync(path.join(run.root, 'app'));
-  const result = run(['app', '--engine', 'js']);
+  const result = run(['app']);
   assert.equal(result.status, 2);
   assert.match(result.stderr, /app is a directory; pass it with -p app to scan a project\./);
 });

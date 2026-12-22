@@ -10,16 +10,15 @@ import { accessibilityUsage } from './usage/accessibility.js';
 import { maintainabilityUsage } from './usage/maintainability.js';
 import { reliabilityUsage } from './usage/reliability.js';
 import { securityUsage } from './usage/security.js';
-import { checkerMain, runNodeCheck, type CheckerMain as CommandMain } from './js-engine-fallback.js';
-import { isWatchScan } from './source-watch.js';
 import { isWatchedCommand, runSourceWatch } from './source-watch-command.js';
-import { cliEntryPath } from './package-root.js';
-import { goEngineSelected } from './system/go-binary.js';
+import { engineCommand } from './system/go-binary.js';
 import { CliUsageError } from './system/sentry.js';
-import { fallbackExitCode, goCheck, runGoCheck } from '../../bin/go-check.js';
+import { runGoCheck } from '../../bin/go-check.js';
 
 // The baseline flags are stripped before parseArgs runs, so checkOptions does not list them.
 const checkOptionNames = [...Object.keys(checkOptions), 'baseline', 'write-baseline'];
+type CommandMain = (args: string[]) => Promise<number> | number;
+
 const cacheableCheckers = new Set(['perf', 'rel', 'a11y', 'maint']);
 const informationOptions = new Set(['--help', '-h', '--version', '-v']);
 const unknownOptionMessage = /^Unknown option '--([^'=]+)/;
@@ -84,15 +83,10 @@ async function runExplained(command: string, rest: readonly string[], main: Comm
 // `perf migrations` and `perf contracts` are the old names of the `rel` commands, which the Go engine answers.
 async function runRenamedCommand(args: string[]): Promise<number> {
   console.error(`Note: \`loadwise perf ${args[0]}\` is now \`loadwise rel ${args[0]}\`.`);
-  const goArguments = ['rel', ...args];
-  const check = goCheck(goArguments, process.env, path.dirname(cliEntryPath), process.cwd());
-  const code = check ? await runGoCheck(check) : fallbackExitCode;
-  if (code !== fallbackExitCode) return code;
-  const main = await checkerMain('rel');
-  return main(args);
+  return runGoCheck(engineCommand(args));
 }
 
-// The commands of a checker that are not a source scan and stay in TypeScript, as the checker CLIs run them.
+// The commands of a checker that are not a source scan.
 async function keptSubcommand(command: string, args: string[]): Promise<CommandMain | undefined> {
   const [subcommand] = args;
   const rest = args.slice(1);
@@ -115,49 +109,28 @@ async function keptSubcommand(command: string, args: string[]): Promise<CommandM
   return undefined;
 }
 
-// `--watch` of a source checker on the Go engine. The TypeScript engine's watch, and the scans a watch starts in
-// Node, are the fallback's.
-function watchesOnGoEngine(command: string, args: readonly string[]): command is 'perf' | 'rel' | 'a11y' {
-  if (!isWatchedCommand(command) || isWatchScan() || !goEngineSelected()) return false;
-  const endOfOptions = args.indexOf('--');
-  const options = endOfOptions === -1 ? args : args.slice(0, endOfOptions);
-  const namesOtherEngine = options.some(
-    (option, index) =>
-      option === '--native' ||
-      /^--engine=(?:js|native)$/.test(option) ||
-      (option === '--engine' && ['js', 'native'].includes(options[index + 1])),
-  );
-  return options.includes('--watch') && !namesOtherEngine;
-}
-
 async function commandMain(command: string | undefined): Promise<CommandMain | undefined> {
   if (command === 'fix') return (await import('./fix.js')).runFix;
   if (command === undefined || !Object.hasOwn(checkerUsages, command)) return undefined;
   return async (args) => {
     const kept = await keptSubcommand(command, args);
     if (kept) return kept(args);
-    if (watchesOnGoEngine(command, args)) return runSourceWatch(command, args);
-    const main = await checkerMain(command);
-    return main(args);
+    // The engine runs every scan of a checker on its own (bin/go-check.ts), so what is left is a watch.
+    if (isWatchedCommand(command)) return runSourceWatch(command, args);
+    throw new CliUsageError(`loadwise ${command} has no --watch.`);
   };
 }
 
-async function runCheckCommand(args: string[], checkUsage: string): Promise<number> {
-  const endOfOptions = args.indexOf('--');
-  const watchFlag = args.indexOf('--watch');
-  if (watchFlag !== -1 && (endOfOptions === -1 || watchFlag < endOfOptions)) {
-    const options = parseCheckArgs(args);
-    if (options.values.watch && !options.values.help) {
-      return (await import('./check-watch-command.js')).runWatchedCheck(args, options);
-    }
-  }
-  return runNodeCheck(args, checkUsage);
+// The engine runs every other check on its own (bin/go-check.ts).
+async function watchCheckCommand(args: string[]): Promise<number> {
+  const options = parseCheckArgs(args);
+  return (await import('./check-watch-command.js')).runWatchedCheck(args, options);
 }
 
-// Load checker dependencies only after the CLI has handled usage and version requests.
-export async function dispatch(args: readonly string[], checkUsage: string): Promise<number> {
+// Load command dependencies only after the CLI has handled usage and version requests.
+export async function dispatch(args: readonly string[]): Promise<number> {
   const [command, ...rest] = args;
-  // The checker imports most of its modules before its main function can enable the cache.
+  // A command imports most of its modules before its main function can enable the cache.
   if (
     cacheableCheckers.has(command) &&
     !rest.some((option) => informationOptions.has(option)) &&
@@ -174,7 +147,7 @@ export async function dispatch(args: readonly string[], checkUsage: string): Pro
   if (main) return runExplained(command, rest, main);
   await rejectMissingFirstArgument(command);
   try {
-    return await runCheckCommand(command === 'check' ? rest : [...args], checkUsage);
+    return await watchCheckCommand(command === 'check' ? rest : [...args]);
   } catch (error) {
     const typed = unknownOptionOf(error);
     if (typed === undefined) throw error;

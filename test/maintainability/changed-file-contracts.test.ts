@@ -3,11 +3,12 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { filterToChangedLines, readChangedRanges } from '../../lib/maintainability/cli/changed-lines.js';
+import { readChangedRanges } from '../../lib/shared/changed-lines.js';
 import { tempDirectory } from '../shared/temp-project.js';
 import type { TestContext } from 'node:test';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
+const options = { pathspecs: ['tsconfig*.json', '**/tsconfig*.json', '*.ts', '*.js'], keepUnchangedRenames: true };
 const scopes = [
   { selection: { staged: true }, args: ['--staged'] },
   { selection: { since: 'HEAD' }, args: ['--changed-since', 'HEAD'] },
@@ -60,7 +61,7 @@ test('changed scopes enforce production tsconfig strictness on the lines touched
   git('add', '.');
 
   for (const { selection, args } of scopes) {
-    const paths = readChangedRanges(root, selection);
+    const paths = readChangedRanges(root, selection, options);
     assert.ok(paths.has('tsconfig.json'));
     assert.ok(paths.has(nested));
     assert.ok(!paths.has('other.json'));
@@ -86,13 +87,9 @@ test('changed scopes enforce placement on rename-only destinations without inven
   git('mv', 'src/routes/old.route.ts', allowed);
   assert.equal(git('diff', '--cached', '--name-status').match(/^R100\t/gm)?.length, 2);
   for (const { selection, args } of scopes) {
-    const ranges = readChangedRanges(root, selection);
+    const ranges = readChangedRanges(root, selection, options);
     assert.deepEqual(ranges.get(forbidden), []);
     assert.deepEqual(ranges.get(allowed), []);
-    assert.deepEqual(
-      filterToChangedLines([{ file: forbidden, line: 1, ruleId: 'high-branch-complexity', message: '' }], ranges),
-      [],
-    );
     assert.deepEqual(report(...args), [[forbidden, 'file-placement']]);
   }
 });

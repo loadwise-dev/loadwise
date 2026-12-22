@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { scanDependencies } from '../../lib/security/deps/scan.js';
 import { applyBaselineOptions } from '../../lib/shared/reporting/baseline.js';
-import { assignFindingIds, selectFindings } from '../../lib/shared/reporting/source-report.js';
+import { assignFindingIds } from '../../lib/shared/reporting/declared-finding-ids.js';
 import { findLockfile, readLockfilePackages } from '../../lib/security/deps/lockfiles.js';
 import { cvssScore } from '../../lib/security/deps/cvss-score.js';
 import { main as depsMain } from '../../lib/security/deps/cli.js';
 import { findVulnerabilities } from '../../lib/security/deps/osv.js';
-import { main as securityMain } from '../../lib/security/cli.js';
 import { asResponse } from '../types/osv-fake.js';
 import type { TestContext } from 'node:test';
 import type { OsvRecord, VulnerabilityLookupOptions } from '../../lib/security/types/osv-vulnerability.js';
@@ -227,6 +227,35 @@ function scanOptionsFor(
   vulnerabilitiesByPackage: Record<string, OsvRecord[]>,
 ): VulnerabilityLookupOptions {
   return { fetchImpl: fakeOsv(vulnerabilitiesByPackage).fetchImpl, cacheDirectory: cacheDirectory(context) };
+}
+
+// Runs `loadwise sec` with `fetch` answered from `vulnerabilitiesByPackage` and an empty advisory cache. The preload is
+// a Node option, which the lookup process the CLI starts under --online inherits.
+function spawnSec(context: TestContext, args: string[], vulnerabilitiesByPackage: Record<string, OsvRecord[]> = {}) {
+  const preload = path.join(tempDirectory(context, 'loadwise-deps-preload-'), 'osv.mjs');
+  fs.writeFileSync(
+    preload,
+    `const records = ${JSON.stringify(vulnerabilitiesByPackage)};
+globalThis.fetch = async (input, init) => {
+  const url = String(input);
+  if (!url.endsWith('/v1/querybatch')) {
+    const id = decodeURIComponent(url.split('/v1/vulns/')[1]);
+    const record = Object.values(records).flat().find((candidate) => candidate.id === id);
+    return new Response(JSON.stringify(record ?? {}), { status: record ? 200 : 404 });
+  }
+  const results = JSON.parse(init.body).queries.map(({ package: { name }, version }) => ({
+    vulns: (records[name + '@' + version] ?? []).map(({ id }) => ({ id })),
+  }));
+  return new Response(JSON.stringify({ results }));
+};
+`,
+  );
+  const cache = cacheDirectory(context);
+  return spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, bin, 'sec', ...args], {
+    encoding: 'utf8',
+    windowsHide: true,
+    env: { ...process.env, HOME: cache, LOCALAPPDATA: cache, XDG_CACHE_HOME: cache },
+  });
 }
 
 async function captured(run: () => Promise<number>) {
@@ -692,18 +721,17 @@ test('incomplete online advisory coverage blocks security edits before they are 
     'deno.lock': JSON.stringify({ version: '5', jsr: { '@example/library@1.0.0': { integrity: 'example' } } }),
   });
   const file = path.join(root, 'app.ts');
-  const options = scanOptionsFor(context, {});
-  const report = await captured(() => securityMain(['--json', '--include-contextual', '-p', root], options));
-  const findings: Finding[] = JSON.parse(report.lines[0]).findings;
+  const report = spawnSec(context, ['--json', '--include-contextual', '-p', root]);
+  const findings: Finding[] = JSON.parse(report.stdout).findings;
   const finding = findings.find(({ ruleId }) => ruleId === 'cookie-missing-security-flags');
   assert.ok(finding?.fixable && finding.id);
   const args = ['--fix', '--only', finding.id, '--no-format', '-p', root];
-  const incomplete = await captured(() => securityMain(['--online', ...args], options));
-  assert.equal(incomplete.code, 2);
+  const incomplete = spawnSec(context, ['--online', ...args]);
+  assert.equal(incomplete.status, 2, incomplete.stderr);
   assert.equal(fs.readFileSync(file, 'utf8'), source);
 
-  const complete = await captured(() => securityMain(args, options));
-  assert.equal(complete.code, 0);
+  const complete = spawnSec(context, args);
+  assert.equal(complete.status, 0, complete.stderr);
   assert.match(fs.readFileSync(file, 'utf8'), /httpOnly: true/);
 });
 
@@ -1166,10 +1194,6 @@ test('npm advisory paths are expanded only for the report fields a consumer read
   assert.ok(Object.keys(details).includes('dependencyPaths'));
   assert.ok(deferred(affected, 'message') && deferred(details, 'dependencyPaths'));
   assignFindingIds(findings, root);
-  assert.deepEqual(
-    selectFindings({ scannedFiles: 1, findings }, { ignore: [affected.ruleId], projectDirectory: root }),
-    [],
-  );
   const baseline = {
     pillar: 'security' as const,
     findings,
@@ -1722,13 +1746,12 @@ test('sec --online adds dependency findings to the source report', async (contex
     'tsconfig.json': JSON.stringify({ compilerOptions: { types: [] }, include: ['*.ts'] }),
     'a.ts': 'export const one = 1;\n',
   });
-  const options = scanOptionsFor(context, { 'alpha@1.0.0': [vulnerability('GHSA-aaaa')] });
-  const run = await captured(() =>
-    securityMain(['--online', '--json', '-p', path.join(root, 'tsconfig.json')], options),
-  );
-  assert.equal(run.code, 1);
-  assert.match(run.lines.join('\n'), /dependency-known-vulnerability/);
-  assert.deepEqual(JSON.parse(run.lines[0]).dependencyCoverage, {
+  const run = spawnSec(context, ['--online', '--json', '-p', path.join(root, 'tsconfig.json')], {
+    'alpha@1.0.0': [vulnerability('GHSA-aaaa')],
+  });
+  assert.equal(run.status, 1, run.stderr);
+  assert.match(run.stdout, /dependency-known-vulnerability/);
+  assert.deepEqual(JSON.parse(run.stdout).dependencyCoverage, {
     manager: 'npm',
     lockfile: path.join(root, 'package-lock.json'),
     skippedIdentities: 0,

@@ -1,5 +1,5 @@
-// Runs commands that stay in TypeScript with the Go engine and checks what their processes really loaded: no module of
-// the old scan engine and no compiler, so neither can come back through an import the static graph does not show.
+// Runs the commands that stay in TypeScript and checks what their processes really loaded: TypeScript is not installed
+// with the package, so none may load it through a require the import graph does not show.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -8,11 +8,10 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { cliEntryPath, packageRoot } from '../../lib/shared/package-root.js';
 import { resolveEngineBinary } from '../../lib/shared/system/engine-binary.js';
-import { bannedPackages, isEngineModule } from './engine-folders.js';
 import { tempProject } from './temp-project.js';
 
 const hook = pathToFileURL(path.join(packageRoot, 'dist/test/shared/module-trace-hook.js')).href;
-const binary = resolveEngineBinary({ packageRoot, environment: {}, cwd: packageRoot });
+const binary = resolveEngineBinary({ packageRoot, environment: process.env, cwd: process.cwd() }, false);
 const needsEngine = { skip: !binary && 'the Go engine binary is not built' };
 const project = {
   'tsconfig.json': '{ "compilerOptions": { "strict": true }, "include": ["src"] }\n',
@@ -39,18 +38,8 @@ const commands = [
   ['check', '--watch', '--review'],
 ];
 
-/** The modules under Loadwise and its dependencies that no kept command may load, out of the URLs a run traced. */
-function forbiddenModules(urls: readonly string[]): string[] {
-  const builtRoot = pathToFileURL(path.join(packageRoot, 'dist')).href + '/';
-  return urls.filter((url) => {
-    const packagePathStart = url.lastIndexOf('/node_modules/');
-    if (packagePathStart !== -1) return bannedPackages.test(url.slice(packagePathStart + '/node_modules/'.length));
-    return url.startsWith(builtRoot) && isEngineModule(url.slice(builtRoot.length).replace(/\.c?js$/, ''));
-  });
-}
-
 for (const command of commands) {
-  test(`loadwise ${command.join(' ')} loads neither the scan engine nor the compiler`, needsEngine, (context) => {
+  test(`loadwise ${command.join(' ')} does not load TypeScript`, needsEngine, (context) => {
     const directory = tempProject(context, project);
     const traceFile = path.join(directory, 'modules.txt');
     const environment: NodeJS.ProcessEnv = {
@@ -59,7 +48,6 @@ for (const command of commands) {
       NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import ${hook}`,
       NODE_DISABLE_COMPILE_CACHE: '1',
     };
-    delete environment.LOADWISE_ENGINE;
     const result = spawnSync(process.execPath, [cliEntryPath, ...command], {
       cwd: directory,
       env: environment,
@@ -71,6 +59,10 @@ for (const command of commands) {
       traced.some((url) => url.endsWith('/dist/bin/loadwise.js')),
       result.stderr,
     );
-    assert.deepEqual(forbiddenModules(traced), [], result.stderr);
+    assert.deepEqual(
+      traced.filter((url) => url.includes('/node_modules/typescript/')),
+      [],
+      result.stderr,
+    );
   });
 }

@@ -88,8 +88,7 @@ test('pg acquisition timeout fixes use an explicit project budget and require re
       'export const wrappedZero = new PgPool({ connectionTimeoutMillis: 0 satisfies 0 });',
     ].join('\n'),
   });
-  const engine = process.env.PERF_CHECK_TEST_NATIVE === '1' ? ['--engine', 'native'] : [];
-  const unconfigured = loadwise(directory, 'rel', ...engine, '--json');
+  const unconfigured = loadwise(directory, 'rel', '--json');
   const plain: SourceReport = JSON.parse(unconfigured.stdout);
   const rule = 'pool-without-connection-timeout';
   const warnings = plain.findings.filter(({ ruleId }) => ruleId === rule);
@@ -118,7 +117,7 @@ test('pg acquisition timeout fixes use an explicit project budget and require re
       ],
     }),
   );
-  const configured = loadwise(directory, 'rel', ...engine, '--json');
+  const configured = loadwise(directory, 'rel', '--json');
   assert.equal(configured.code, 0, configured.stderr);
   const report: SourceReport = JSON.parse(configured.stdout);
   const configuredWarnings = report.findings.filter(({ ruleId }) => ruleId === rule);
@@ -145,7 +144,7 @@ test('pg acquisition timeout fixes use an explicit project budget and require re
 
   const filename = path.join(directory, 'pool.ts');
   const before = fs.readFileSync(filename, 'utf8');
-  const applied = loadwise(directory, 'rel', ...engine, '--fix', '--yes', '--no-format');
+  const applied = loadwise(directory, 'rel', '--fix', '--yes', '--no-format');
   assert.equal(applied.code, 0, applied.stderr);
   assert.equal(fs.readFileSync(filename, 'utf8'), before);
 });
@@ -231,7 +230,6 @@ test('perf --fix --only still applies a moved rule, with a note naming rel', (co
 
 test('rel scans process listeners and pool timeouts with the selected compiler', (context) => {
   const directory = project(context);
-  const engine = process.env.PERF_CHECK_TEST_NATIVE === '1' ? 'native' : 'js';
   const bluebirdDirectory = path.join(directory, 'node_modules', 'bluebird');
   fs.mkdirSync(bluebirdDirectory, { recursive: true });
   fs.writeFileSync(
@@ -287,7 +285,7 @@ test('rel scans process listeners and pool timeouts with the selected compiler',
       '});',
     ].join('\n'),
   );
-  const scan = loadwise(directory, 'rel', '--engine', engine, '--json');
+  const scan = loadwise(directory, 'rel', '--json');
   assert.equal(scan.code, 1, scan.stderr);
   const report: SourceReport & { skippedFiles?: unknown[] } = JSON.parse(scan.stdout);
   assert.deepEqual(report.skippedFiles ?? [], []);

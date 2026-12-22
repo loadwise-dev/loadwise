@@ -1,5 +1,5 @@
 // Performance fix samples for await and promise ordering, taken from the matching rule tests.
-import type { FixVerificationCase } from '../../../types/fix-verification.js';
+import type { FixVerificationCase } from '../../fix-verification-cases.js';
 import type { FileMap } from '../../../types/project-files.js';
 
 function sample(ruleId: string, source: string, extraFiles: FileMap = {}): FixVerificationCase {

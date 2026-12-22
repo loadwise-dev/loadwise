@@ -6,8 +6,6 @@
 // the shard step times drift apart; a missing or stale entry only costs balance, never coverage.
 export const slowSuiteWeights: Readonly<Record<string, number>> = {
   'editor/language-server': 253,
-  'performance/engine/native': 220,
-  'shared/analysis/scan-cache': 215,
   'performance/cli': 192,
   'performance/contracts-cli': 187,
   'shared/fix': 169,
@@ -29,7 +27,6 @@ export const slowSuiteWeights: Readonly<Record<string, number>> = {
   'shared/agent/agent-verify': 81,
   'shared/check-online': 80,
   'security/files-scope': 78,
-  'security/frontend-client-exposure': 78,
   'performance/frontend/review-previews': 77,
   'reliability/cli': 71,
   'shared/fix-selection': 67,
@@ -44,12 +41,10 @@ export const slowSuiteWeights: Readonly<Record<string, number>> = {
   'reliability/standalone-sources': 59,
   'security/round-two': 58,
   'performance/cli/changed-lines': 57,
-  'performance/engine-selection': 56,
   'maintainability/strictness-preview': 56,
   'shared/completion': 55,
   'shared/reporting/baseline': 55,
   'maintainability/unused/unused-bindings': 48,
-  'performance/seo-meta-frameworks': 48,
   'performance/cli/fix-cli': 47,
   'shared/self-scan': 47,
   'shared/check-failures': 44,
@@ -61,7 +56,6 @@ export const slowSuiteWeights: Readonly<Record<string, number>> = {
   'shared/fix/fix-convergence': 38,
   'shared/reporting/baseline-scope': 37,
   'security/auth-fixes': 36,
-  'performance/review-schema': 35,
   'shared/pre-commit': 33,
   'shared/agent/review-mcp': 32,
   'shared/docs-sync': 32,
@@ -70,16 +64,13 @@ export const slowSuiteWeights: Readonly<Record<string, number>> = {
 // These suites run one at a time after the parallel group. Their seconds cannot be
 // offset one for one by moving a parallel suite. Balance the two groups independently.
 export const timingSuiteWeights: Readonly<Record<string, number>> = {
-  'security/files-github-actions': 15,
   'reliability/boundary-access': 14,
   'security/files-jenkinsfile': 13,
   'security/files-terraform': 9,
   'security/files-package-scripts': 7,
   'security/files-nginx': 6,
   'security/files-hosting-config': 6,
-  'security/files-dockerfile': 5,
   'security/files-secrets': 5,
-  'accessibility/templates-extra': 5,
   'shared/agent-prompt-and-report-fp': 4,
   'shared/system/glob-linear-time': 3,
 };

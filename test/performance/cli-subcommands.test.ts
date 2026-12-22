@@ -15,9 +15,7 @@ const bin = path.join(root, 'dist/bin/loadwise.js');
 const fakeSubcommands = pathToFileURL(path.join(import.meta.dirname, 'fake-subcommands.js')).href;
 
 function run(args: string[], nodeOptions: string[] = [], checker = 'perf') {
-  // The fake modules replace the Node commands, which the Go engine would otherwise answer.
-  const env = { ...process.env, LOADWISE_ENGINE: 'js' };
-  return spawnSync(process.execPath, [...nodeOptions, bin, checker, ...args], { cwd: root, encoding: 'utf8', env });
+  return spawnSync(process.execPath, [...nodeOptions, bin, checker, ...args], { cwd: root, encoding: 'utf8' });
 }
 
 // A config that shows the rules hidden by default, for scans of the repository's examples.
@@ -34,29 +32,21 @@ function snapshotFile(context: TestContext, contents: object) {
   return filename;
 }
 
-test('rel migrations and perf db dispatch to their modules with the remaining arguments', () => {
-  for (const [checker, command] of [
-    ['rel', 'migrations'],
-    ['perf', 'db'],
-  ]) {
-    const result = run([command, '--json', 'extra'], ['--import', fakeSubcommands], checker);
-    assert.equal(result.status, 3, result.stderr);
-    assert.equal(result.stderr, 'fake loaded: ' + command + '\n');
-    assert.deepEqual(JSON.parse(result.stdout), { command, argv: ['--json', 'extra'] });
-  }
-});
-
-test('perf migrations still dispatches, after a note naming rel migrations', () => {
-  const result = run(['migrations', '--json', 'extra'], ['--import', fakeSubcommands]);
+test('perf db dispatches to its module with the remaining arguments', () => {
+  const result = run(['db', '--json', 'extra'], ['--import', fakeSubcommands]);
   assert.equal(result.status, 3, result.stderr);
-  assert.equal(
-    result.stderr,
-    'Note: `loadwise perf migrations` is now `loadwise rel migrations`.\nfake loaded: migrations\n',
-  );
-  assert.deepEqual(JSON.parse(result.stdout), { command: 'migrations', argv: ['--json', 'extra'] });
+  assert.equal(result.stderr, 'fake loaded: db\n');
+  assert.deepEqual(JSON.parse(result.stdout), { argv: ['--json', 'extra'] });
 });
 
-test('source scans never load the migrations or db modules', (context) => {
+test('perf migrations still answers, after a note naming rel migrations', () => {
+  const result = run(['migrations', '--help']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, 'Note: `loadwise perf migrations` is now `loadwise rel migrations`.\n');
+  assert.equal(result.stdout, run(['migrations', '--help'], [], 'rel').stdout);
+});
+
+test('source scans never load the db module', (context) => {
   const result = run(['examples/slow.ts', ...optInConfig(context)], ['--import', fakeSubcommands]);
   assert.equal(result.status, 1, result.stderr);
   assert.doesNotMatch(result.stderr, /fake loaded/);

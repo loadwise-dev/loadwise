@@ -14,18 +14,9 @@
     "outDir": "dist",
     "strict": true
   },
-  "include": [
-    "bin/**/*.ts",
-    "lib/**/*.ts",
-    "lib/**/*.cts",
-    "polyglot/**/*.ts",
-    "scripts/**/*.ts",
-    "bench/**/*.ts",
-    "test/**/*.ts"
-  ],
+  "include": ["bin/**/*.ts", "lib/**/*.ts", "scripts/**/*.ts", "bench/**/*.ts", "test/**/*.ts"],
   "exclude": [
     "node_modules",
-    "lib/performance/vendor",
     "bench/recall/cases",
     "examples",
     "test/performance/fixtures",

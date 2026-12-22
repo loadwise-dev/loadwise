@@ -58,7 +58,7 @@ test('CLI detects all sample problems and accepts the indexed implementation', (
 
 function applyAndVerifyAutomaticFixes(directory: string, filename: string, expectedFixes: number): Buffer {
   const sample = path.join(directory, filename);
-  const fixArguments = [filename, '--fix', '--yes', '--engine', 'js'];
+  const fixArguments = [filename, '--fix', '--yes'];
   const firstRun = run(fixArguments, directory);
   assert.equal(firstRun.status, 0, firstRun.stderr);
   assert.ok(
@@ -67,7 +67,7 @@ function applyAndVerifyAutomaticFixes(directory: string, filename: string, expec
   );
   const fixed = fs.readFileSync(sample);
 
-  const rescan = run([filename, '--json', '--engine', 'js'], directory);
+  const rescan = run([filename, '--json'], directory);
   assert.equal(rescan.status, 0, rescan.stderr);
   assert.deepEqual(parseReport(rescan.stdout).findings, []);
 
@@ -165,13 +165,11 @@ test('absent configured root files are noted while existing roots are checked', 
     'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'ES2022' }, files: ['app.ts', 'uninstalled.d.ts'] }),
     'app.ts': 'export const app = 1;\n',
   });
-  for (const engine of ['js', 'native']) {
-    const result = run(['--engine', engine, '--json'], directory);
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(parseReport(result.stdout).scannedFiles, 1);
-    assert.equal(result.stderr.match(/uninstalled\.d\.ts/g)?.length, 1);
-    assert.match(result.stderr, /checked the project without it/);
-  }
+  const result = run(['--json'], directory);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(parseReport(result.stdout).scannedFiles, 1);
+  assert.equal(result.stderr.match(/uninstalled\.d\.ts/g)?.length, 1);
+  assert.match(result.stderr, /checked the project without it/);
 });
 
 test('Flow syntax skips share a note while ordinary syntax errors keep their own diagnostic', (context) => {
@@ -191,21 +189,19 @@ test('Flow syntax skips share a note while ordinary syntax errors keep their own
   });
   const flowFiles = ['exact.js', 'first.js', 'imports.js', 'second.js'];
   const ordinaryErrors = { 'broken.js': 2, 'regex.js': 2, 'string.js': 2, 'mixed.js': 3, 'opaque-mixed.js': 3 };
-  for (const engine of ['js', 'native']) {
-    const result = run(['--engine', engine, '--json'], directory);
-    assert.equal(result.status, 2, result.stderr);
-    const report: { scannedFiles: number; skippedFiles: { file: string }[] } = JSON.parse(result.stdout);
-    assert.equal(report.scannedFiles, 1);
-    assert.deepEqual(
-      report.skippedFiles.map(({ file }) => file).sort(),
-      ['bad.js', ...Object.keys(ordinaryErrors), ...flowFiles].sort(),
-    );
-    assert.equal(result.stderr.match(/4 Flow-typed files were skipped/g)?.length, 1);
-    assert.match(result.stderr, /bad\.js/);
-    for (const [file, line] of Object.entries(ordinaryErrors))
-      assert.match(result.stderr, new RegExp(`${file}\\(${line},\\d+\\).*expected.*Skipped that file`));
-    for (const file of flowFiles) assert.ok(!result.stderr.includes(file), result.stderr);
-  }
+  const result = run(['--json'], directory);
+  assert.equal(result.status, 2, result.stderr);
+  const report: { scannedFiles: number; skippedFiles: { file: string }[] } = JSON.parse(result.stdout);
+  assert.equal(report.scannedFiles, 1);
+  assert.deepEqual(
+    report.skippedFiles.map(({ file }) => file).sort(),
+    ['bad.js', ...Object.keys(ordinaryErrors), ...flowFiles].sort(),
+  );
+  assert.equal(result.stderr.match(/4 Flow-typed files were skipped/g)?.length, 1);
+  assert.match(result.stderr, /bad\.js/);
+  for (const [file, line] of Object.entries(ordinaryErrors))
+    assert.match(result.stderr, new RegExp(`${file}\\(${line},\\d+\\).*expected.*Skipped that file`));
+  for (const file of flowFiles) assert.ok(!result.stderr.includes(file), result.stderr);
 });
 
 test('contextual findings are counted by default and retrievable at their original locations', (context) => {
@@ -314,7 +310,7 @@ test('plan CLI recognizes both engines and rejects estimates', (context) => {
   assert.equal(run(['plan', 'estimate.json'], directory).status, 2);
 });
 
-test('JavaScript a tsconfig leaves out without allowJs is still checked on both engines', (context) => {
+test('JavaScript a tsconfig leaves out without allowJs is still checked', (context) => {
   const syncRead = 'const { readFileSync } = require("node:fs");\nmodule.exports = async () => readFileSync("demo");\n';
   const directory = fixture(context, {
     'tsconfig.json': JSON.stringify({ compilerOptions: { types: [] } }),
@@ -324,17 +320,15 @@ test('JavaScript a tsconfig leaves out without allowJs is still checked on both 
     // node-sync-fs-in-async is hidden by default; the test is about which JavaScript is checked.
     'loadwise.config.json': JSON.stringify({ rules: { 'node-sync-fs-in-async': 'error' } }),
   });
-  for (const engine of ['js', 'native']) {
-    const result = runDefault(['--engine', engine, '--json'], directory);
-    assert.equal(result.status, 1, result.stderr);
-    const report = parseReport(result.stdout);
-    assert.equal(report.scannedFiles, 2);
-    assert.deepEqual(
-      report.findings.map((finding) => [finding.file, finding.ruleId]),
-      [['report.js', 'node-sync-fs-in-async']],
-    );
-    assert.match(result.stderr, /does not set "allowJs", so 1 JavaScript file\(s\) \(report\.js\) were checked/);
-  }
+  const result = runDefault(['--json'], directory);
+  assert.equal(result.status, 1, result.stderr);
+  const report = parseReport(result.stdout);
+  assert.equal(report.scannedFiles, 2);
+  assert.deepEqual(
+    report.findings.map((finding) => [finding.file, finding.ruleId]),
+    [['report.js', 'node-sync-fs-in-async']],
+  );
+  assert.match(result.stderr, /does not set "allowJs", so 1 JavaScript file\(s\) \(report\.js\) were checked/);
   // A config named with -p is scanned exactly as it lists its files.
   const explicit = runDefault(['-p', 'tsconfig.json', '--json'], directory);
   assert.equal(parseReport(explicit.stdout).findings.length, 0, explicit.stderr);
@@ -352,7 +346,7 @@ test('JavaScript a tsconfig leaves out without allowJs is still checked on both 
   assert.doesNotMatch(runDefault(['--json'], directory).stderr, /allowJs/);
 });
 
-test("JavaScript left out without allowJs keeps the config's exclude and the ignore patterns on both engines", (context) => {
+test("JavaScript left out without allowJs keeps the config's exclude and the ignore patterns", (context) => {
   const syncRead = 'const { readFileSync } = require("node:fs");\nmodule.exports = async () => readFileSync("demo");\n';
   const directory = fixture(context, {
     'tsconfig.json': JSON.stringify({ compilerOptions: { types: [] }, exclude: ['legacy.js'] }),
@@ -364,20 +358,18 @@ test("JavaScript left out without allowJs keeps the config's exclude and the ign
     'legacy.js': syncRead,
     'ignored.js': syncRead,
   });
-  for (const engine of ['js', 'native']) {
-    const result = run(['--engine', engine, '--json'], directory);
-    assert.equal(result.status, 1, result.stderr);
-    assert.deepEqual(
-      parseReport(result.stdout)
-        .findings.map((finding) => finding.file)
-        .sort(),
-      ['report.js', 'report.jsx'],
-    );
-    assert.match(result.stderr, /so 2 JavaScript file\(s\) \(report\.js, report\.jsx\) were checked/);
-  }
+  const result = run(['--json'], directory);
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual(
+    parseReport(result.stdout)
+      .findings.map((finding) => finding.file)
+      .sort(),
+    ['report.js', 'report.jsx'],
+  );
+  assert.match(result.stderr, /so 2 JavaScript file\(s\) \(report\.js, report\.jsx\) were checked/);
 });
 
-test('a companion jsconfig decides which JavaScript is checked on both engines', (context) => {
+test('a companion jsconfig decides which JavaScript is checked', (context) => {
   const syncRead = 'const { readFileSync } = require("node:fs");\nmodule.exports = async () => readFileSync("demo");\n';
   const directory = fixture(context, {
     'tsconfig.json': JSON.stringify({ compilerOptions: { types: [] }, include: ['app.ts'] }),
@@ -386,31 +378,27 @@ test('a companion jsconfig decides which JavaScript is checked on both engines',
     'report.js': syncRead,
     'task.js': syncRead,
   });
-  for (const engine of ['js', 'native']) {
-    const result = run(['--engine', engine, '--json'], directory);
-    assert.equal(result.status, 1, result.stderr);
-    assert.deepEqual(
-      parseReport(result.stdout).findings.map((finding) => finding.file),
-      ['report.js'],
-    );
-    assert.doesNotMatch(result.stderr, /allowJs/);
-  }
+  const result = run(['--json'], directory);
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual(
+    parseReport(result.stdout).findings.map((finding) => finding.file),
+    ['report.js'],
+  );
+  assert.doesNotMatch(result.stderr, /allowJs/);
   // The tsconfig may reference the companion, which then is visited before its companion entry.
   fs.writeFileSync(
     path.join(directory, 'tsconfig.json'),
     JSON.stringify({ compilerOptions: { types: [] }, include: ['app.ts'], references: [{ path: './jsconfig.json' }] }),
   );
-  for (const engine of ['js', 'native']) {
-    const result = run(['--engine', engine, '--json'], directory);
-    assert.equal(result.status, 1, result.stderr);
-    assert.deepEqual(
-      parseReport(result.stdout).findings.map((finding) => finding.file),
-      ['report.js'],
-    );
-  }
+  const referenced = run(['--json'], directory);
+  assert.equal(referenced.status, 1, referenced.stderr);
+  assert.deepEqual(
+    parseReport(referenced.stdout).findings.map((finding) => finding.file),
+    ['report.js'],
+  );
 });
 
-test("a workspace package's companion jsconfig decides which JavaScript is checked on both engines", (context) => {
+test("a workspace package's companion jsconfig decides which JavaScript is checked", (context) => {
   const syncRead = 'const { readFileSync } = require("node:fs");\nmodule.exports = async () => readFileSync("demo");\n';
   // Build nested workspace packages separately from the flat fixture helper.
   const directory = tempDirectory(context, 'loadwise-cli-workspace-');
@@ -428,28 +416,24 @@ test("a workspace package's companion jsconfig decides which JavaScript is check
   for (const [name, contents] of Object.entries(packageFiles)) {
     fs.writeFileSync(path.join(packageDirectory, name), contents);
   }
-  for (const engine of ['js', 'native']) {
-    const result = run(['--engine', engine, '--json'], directory);
-    assert.equal(result.status, 1, result.stderr);
-    assert.deepEqual(
-      parseReport(result.stdout).findings.map((finding) => finding.file),
-      ['packages/api/report.js'],
-    );
-    assert.doesNotMatch(result.stderr, /allowJs/);
-  }
+  const result = run(['--json'], directory);
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual(
+    parseReport(result.stdout).findings.map((finding) => finding.file),
+    ['packages/api/report.js'],
+  );
+  assert.doesNotMatch(result.stderr, /allowJs/);
 });
 
 test('an empty tsconfig beside only JavaScript is checked, and checkJs counts as allowJs', (context) => {
   const syncRead = 'const { readFileSync } = require("node:fs");\nmodule.exports = async () => readFileSync("demo");\n';
   const directory = fixture(context, { 'tsconfig.json': '{}', 'report.js': syncRead });
-  for (const engine of ['js', 'native']) {
-    const result = run(['--engine', engine, '--json'], directory);
-    assert.equal(result.status, 1, result.stderr);
-    assert.deepEqual(
-      parseReport(result.stdout).findings.map((finding) => finding.file),
-      ['report.js'],
-    );
-  }
+  const result = run(['--json'], directory);
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual(
+    parseReport(result.stdout).findings.map((finding) => finding.file),
+    ['report.js'],
+  );
   // A config named with -p is checked exactly, so its lack of inputs stays an error.
   const explicit = run(['-p', 'tsconfig.json', '--json'], directory);
   assert.equal(explicit.status, 2, explicit.stdout);
@@ -460,12 +444,10 @@ test('an empty tsconfig beside only JavaScript is checked, and checkJs counts as
     JSON.stringify({ compilerOptions: { types: [], checkJs: true }, files: ['other.ts'] }),
   );
   fs.writeFileSync(path.join(directory, 'other.ts'), 'export const other = 1;\n');
-  const withCheckJs = ['js', 'native'].map((engine) => run(['--engine', engine, '--json'], directory));
+  const withCheckJs = run(['--json'], directory);
   fs.unlinkSync(path.join(directory, 'other.ts'));
-  for (const result of withCheckJs) {
-    assert.equal(result.status, 0, result.stderr);
-    assert.doesNotMatch(result.stderr, /allowJs/);
-  }
+  assert.equal(withCheckJs.status, 0, withCheckJs.stderr);
+  assert.doesNotMatch(withCheckJs.stderr, /allowJs/);
 });
 
 test('an uninstalled Mongoose loaded with require() is recognised like an import', (context) => {
@@ -485,5 +467,15 @@ test('an uninstalled Mongoose loaded with require() is recognised like an import
     const result = run(['--json'], directory);
     const ruleIds = JSON.parse(result.stdout).findings.map((finding: Finding) => finding.ruleId);
     assert.ok(ruleIds.includes('orm-query-in-loop'), `${form}: ${ruleIds.join(', ')} ${result.stderr}`);
+  }
+});
+
+test('--concurrency accepts off, auto and a positive whole number', (context) => {
+  const directory = fixture(context, { 'app.ts': 'export const app = 1;\n' });
+  for (const value of ['off', 'auto', '4']) assert.equal(run(['app.ts', '--concurrency', value], directory).status, 0);
+  for (const value of ['0', '-1', '1.5', 'many']) {
+    const rejected = run(['app.ts', `--concurrency=${value}`], directory);
+    assert.equal(rejected.status, 2, value);
+    assert.match(rejected.stderr, /--concurrency must be off, auto or a positive whole number/);
   }
 });

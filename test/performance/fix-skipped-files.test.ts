@@ -25,7 +25,7 @@ function projectWithBrokenFile(context: TestContext) {
 
 test('perf --fix --yes applies the fixes of valid files, names the skipped file and exits 2', (context) => {
   const root = projectWithBrokenFile(context);
-  const result = spawnSync(process.execPath, [bin, 'perf', '-p', 'tsconfig.json', '--fix', '--yes', '--engine', 'js'], {
+  const result = spawnSync(process.execPath, [bin, 'perf', '-p', 'tsconfig.json', '--fix', '--yes'], {
     cwd: root,
     encoding: 'utf8',
     env: { ...process.env, LOADWISE_AGENT: '0' },

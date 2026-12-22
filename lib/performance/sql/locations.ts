@@ -77,27 +77,4 @@ function createPositionIndex(text: string): PositionIndex {
   };
 }
 
-let lastIndexedText: string | null = null;
-let lastIndex: PositionIndex | null = null;
-
-function byteOffsetToPosition(text: string, byteOffset: number): SourcePosition {
-  if (lastIndex === null || lastIndexedText !== text) {
-    lastIndex = createPositionIndex(text);
-    lastIndexedText = text;
-  }
-  return lastIndex.fromByteOffset(byteOffset);
-}
-
-// literalStart is the position of the first character of the raw template text (after the
-// backtick).
-function positionInTemplate(literalStart: SourcePosition, rawText: string, charOffset: number): SourcePosition {
-  const before = rawText.slice(0, Math.max(0, charOffset));
-  const lastNewline = before.lastIndexOf('\n');
-  if (lastNewline === -1) {
-    return { line: literalStart.line, column: literalStart.column + before.length };
-  }
-  const lineBreaks = before.split('\n').length - 1;
-  return { line: literalStart.line + lineBreaks, column: before.length - lastNewline };
-}
-
-export { createPositionIndex, findLineIndex, byteOffsetToPosition, positionInTemplate };
+export { createPositionIndex, findLineIndex };

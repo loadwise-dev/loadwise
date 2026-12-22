@@ -1,18 +1,10 @@
-import type * as TsType from 'typescript';
-import type { Node, SourceFile } from 'typescript';
-import type { Finding, FindingFix, FixChange, LoadedFile } from '../types.js';
-import type { CommentableEdit } from './fix-hunks.js';
-
-export type TypeScript = typeof TsType;
+import type { Finding, FindingFix, FixChange } from '../types.js';
 
 /** What the rule tables of a checker say about its rules. */
 export interface RuleDescriptions {
   impactByRule: Readonly<Record<string, string>>;
   descriptionByRule: Readonly<Record<string, string>>;
 }
-
-/** The text of a file as the why-comment code reads it: parsed, with its line offsets. */
-export type ParsedSource = Pick<LoadedFile, 'text' | 'lineStarts'> & { sourceFile: SourceFile };
 
 /**
  * What owns rows of a file: a change's key while formatting a whole run, the change itself when
@@ -96,25 +88,6 @@ export interface WriteTracker {
   format(root: string): void;
 }
 
-export interface WhyCommentInput {
-  ruleId: string;
-  entry: LoadedFile | undefined;
-  edits: CommentableEdit[] | undefined;
-  findingOffset: number;
-  separateEdits?: boolean;
-}
-
-export interface WhyCommentResult {
-  edits: CommentableEdit[] | undefined;
-  comment?: string;
-  row?: number;
-}
-
-export interface CommentedEdits {
-  edits: CommentableEdit[];
-  row: number;
-}
-
 export interface ChangedRowRange {
   finding: Finding;
   key: string;
@@ -140,10 +113,4 @@ export interface IndentedRow {
   row: number;
   indentation: string;
   extra: string;
-}
-
-export interface FormatSide {
-  source: SourceFile;
-  text: string;
-  children: Node[];
 }

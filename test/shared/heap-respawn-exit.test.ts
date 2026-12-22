@@ -10,7 +10,6 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { shouldRespawnWithLargerHeap } from '../../lib/shared/system/heap-limit.js';
-import { goEngineSelected } from '../../lib/shared/system/go-binary.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 import { withoutHeapCap } from './heap-cap.js';
 import { tempDirectory } from './temp-project.js';
@@ -36,7 +35,7 @@ const uncappedEnv = withoutHeapCap(process.env);
 const skip = shouldRespawnWithLargerHeap(uncappedEnv) ? false : 'this machine runs the checkers without re-spawning';
 
 // The Go engine runs a checker itself, so no Node child is re-spawned for it.
-const checkerRespawns = goEngineSelected() ? 0 : 1;
+const checkerRespawns = 0;
 
 function runRespawned(context: TestContext, args: readonly string[]) {
   const directory = tempDirectory(context, 'loadwise-heap-respawn-');

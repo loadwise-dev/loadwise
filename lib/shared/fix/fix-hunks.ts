@@ -38,11 +38,6 @@ function applyEdits(text: string, edits: readonly TextEdit[]): string {
   return result;
 }
 
-function overlapping(edits: readonly TextEdit[]): boolean {
-  const sorted = [...edits].sort((left, right) => left.start - right.start || left.end - right.end);
-  return sorted.some((edit, index) => index > 0 && edit.start < sorted[index - 1].end);
-}
-
 // Groups edits into hunks and renders each as the original and rewritten lines. A why-comment
 // insertion (`comment: true`) joins the hunk that holds its line, or forms its own, without
 // widening any hunk, so leaving the comment out gives exactly the hunks of the code edits alone.
@@ -100,4 +95,4 @@ function normalize(text: string): string {
   return text.replaceAll('\r\n', '\n');
 }
 
-export { applyEdits, lineStartsOf, hunksFor, normalize, overlapping };
+export { applyEdits, lineStartsOf, hunksFor, normalize };

@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 // The cancelled job never starts a step. A job that did start a step was cancelled by a person or a newer push.
 export const MAX_RUN_ATTEMPTS = 3;
 const capacityAnnotation = /not acquired by Runner of type hosted even after multiple attempts/i;
+// A run without a summary job ends as cancelled, not failed, when only a runner allocation went wrong.
+const retriedRunConclusions = new Set(['failure', 'cancelled']);
 const settledConclusions = new Set(['success', 'skipped', 'neutral']);
 
 /** True when the job was cancelled before any step ran, which is how a failed runner allocation looks. */
@@ -24,7 +26,7 @@ export function isCapacityCancellation(job, annotationMessages = []) {
 }
 
 /**
- * Decides whether a finished check run should be re-run. Only a run whose every unsuccessful job was cancelled for
+ * Decides whether a finished run should be re-run. Only a run whose every unsuccessful job was cancelled for
  * capacity is retried, so a real test failure is never hidden behind a re-run, and attempts are bounded.
  */
 export function decideRetry({
@@ -34,7 +36,7 @@ export function decideRetry({
   annotationsByJobId = {},
   maxAttempts = MAX_RUN_ATTEMPTS,
 }) {
-  if (runConclusion !== 'failure') return { retry: false, reason: `run concluded ${runConclusion}` };
+  if (!retriedRunConclusions.has(runConclusion)) return { retry: false, reason: `run concluded ${runConclusion}` };
   if (runAttempt >= maxAttempts)
     return { retry: false, reason: `attempt ${runAttempt} reached the limit of ${maxAttempts}` };
   const unsuccessful = jobs.filter((job) => !settledConclusions.has(job.conclusion));

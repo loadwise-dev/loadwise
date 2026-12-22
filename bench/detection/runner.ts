@@ -10,7 +10,6 @@ import { execFile } from 'node:child_process';
 import ts from 'typescript';
 import { defaultTestTimeoutMilliseconds } from '../../scripts/test-timeout.js';
 import type { Finding, Pillar } from '../../lib/shared/types.js';
-import { openingTagEnd } from '../../lib/accessibility/template-file.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { TEMPLATE_MARKER_EXTENSION, templateCommentRanges } from './template-markers.js';
 import {
@@ -188,6 +187,19 @@ const COMMENT_CLOSE = /--!?>/g;
 const TAG_BOUNDARY = /[\s/>]/;
 // Template elements whose content is raw text, where comment-shaped text is not a comment.
 const RAW_TEXT_ELEMENTS = new Set(['script', 'style', 'textarea', 'title']);
+
+// The index past the `>` that closes the tag at `tagStart`, skipping quoted attribute values; -1 when it never closes.
+function openingTagEnd(text: string, tagStart: number): number {
+  let quote = '';
+  for (let index = tagStart; index < text.length; index++) {
+    const character = text[index];
+    if (quote) {
+      if (character === quote) quote = '';
+    } else if (character === '"' || character === "'") quote = character;
+    else if (character === '>') return index + 1;
+  }
+  return -1;
+}
 
 // One forward pass over a Vue component, so malformed input cannot make it quadratic. Markers come from HTML
 // comments at the top level and in the template's markup (not inside a tag, an interpolation or a raw-text

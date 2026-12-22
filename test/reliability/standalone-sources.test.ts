@@ -1,39 +1,16 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import ts from 'typescript';
-import { spawnSync } from 'node:child_process';
 import type { TestContext } from 'node:test';
-import { standaloneFindings, sweptFolders } from '../../lib/reliability/standalone-sources.js';
-import { executable } from '../../lib/performance/engine/native-runtime.js';
-import { showReviewFirst } from '../shared/show-review-first.js';
-import { showUnprovenRulesInChildren } from '../shared/show-review-first.js';
+import { showReviewFirst, showUnprovenRulesInChildren } from '../shared/show-review-first.js';
 
 showUnprovenRulesInChildren();
 
 const emptyCatch = 'function run() {\n  try {\n    work();\n  } catch {}\n}\n';
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
-const engines = ['js'];
-
-test('explicit config folders use the same file case policy as standalone sources', () => {
-  const folders = sweptFolders({
-    config: 'tsconfig.json',
-    explicit: true,
-    fileNames: ['src/a.ts', 'SRC/nested/b.ts'],
-  });
-  assert.equal(folders.length, ts.sys.useCaseSensitiveFileNames && process.platform !== 'win32' ? 2 : 1);
-});
-const [major, minor] = process.versions.node.split('.').map(Number);
-try {
-  if (major > 22 || (major === 22 && minor >= 13)) {
-    executable();
-    engines.push('native');
-  }
-} catch {
-  // The native compiler is an optional dependency.
-}
 
 function repository(context: TestContext, files: Record<string, string>): string {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-swept-'));
@@ -47,47 +24,8 @@ function repository(context: TestContext, files: Record<string, string>): string
   return directory;
 }
 
-test('an incomplete function stays skipped and points to its opening delimiter', (context) => {
-  const directory = repository(context, { 'partial.ts': 'export function run()\n{\n  work();\n' });
-  const skippedFiles: { file: string; reason: string }[] = [];
-  context.mock.method(console, 'error', () => {});
-  const findings = standaloneFindings({ roots: [directory], isScanned: () => false, skippedFiles });
-  assert.deepEqual(findings, []);
-  assert.equal(skippedFiles.length, 1);
-  assert.equal(path.basename(skippedFiles[0].file), 'partial.ts');
-  assert.match(skippedFiles[0].reason, /TS1005.*opening delimiter at 2:1/);
-});
-
-// The files a sweep reports, given the files the programs analyzed.
-function reported(directory: string, folders: string[], scanned: string[]): string[] {
-  const analyzed = new Set(scanned.map((file) => path.join(directory, file)));
-  return standaloneFindings({ roots: folders, isScanned: (file) => analyzed.has(file), skippedFiles: [] })
-    .map((finding) => path.relative(directory, finding.file ?? '').replaceAll('\\', '/'))
-    .sort();
-}
-
-test('a config named on the command line sweeps only the folders holding its sources', (context) => {
-  const directory = repository(context, {
-    'tsconfig.server.json': '{"include":["src/server"]}',
-    'src/server/main.ts': 'export {};\n',
-    'src/server/helper.js': emptyCatch,
-    'src/build/index.js': emptyCatch,
-  });
-  const folders = sweptFolders({
-    config: path.join(directory, 'tsconfig.server.json'),
-    scope: directory,
-    explicit: true,
-    fileNames: [path.join(directory, 'src/server/main.ts')],
-  });
-  assert.deepEqual(folders, [path.join(directory, 'src', 'server')]);
-  assert.deepEqual(reported(directory, folders, ['src/server/main.ts']), ['src/server/helper.js']);
-  for (const engine of engines) {
-    assert.deepEqual(scan(directory, engine, '-p', 'tsconfig.server.json'), ['src/server/helper.js']);
-  }
-});
-
-function scan(directory: string, engine: string, ...args: string[]): string[] {
-  const run = spawnSync(process.execPath, [cli, ...showReviewFirst(['rel', '--engine', engine, '--json', ...args])], {
+function scan(directory: string, ...args: string[]): string[] {
+  const run = spawnSync(process.execPath, [cli, ...showReviewFirst(['rel', '--json', ...args])], {
     cwd: directory,
     encoding: 'utf8',
   });
@@ -99,30 +37,14 @@ function scan(directory: string, engine: string, ...args: string[]): string[] {
     .sort();
 }
 
-test('explicit sweeps keep distinct sibling folders and skip nested and duplicate folders', () => {
-  const config = path.resolve('tsconfig.json');
-  const root = path.resolve('packages');
-  const siblings = Array.from({ length: 200 }, (_, i) => path.join(root, 'package-' + i));
-  const fileNames = siblings.flatMap((folder) => [
-    path.join(folder, 'nested', 'child.ts'),
-    path.join(folder, 'index.js'),
-    path.join(folder, 'other.ts'),
-  ]);
-  assert.deepEqual(sweptFolders({ config, explicit: true, fileNames }), siblings);
-});
-
-test('a folder input and the packages of a whole monorepo keep their sweep', (context) => {
+test('a config named on the command line sweeps only the folders holding its sources', (context) => {
   const directory = repository(context, {
-    'package.json': '{"private":true,"workspaces":["packages/*"]}',
-    'packages/a/package.json': '{"name":"a"}',
-    'packages/a/tsconfig.json': '{}',
-    'packages/b/package.json': '{"name":"b"}',
-    'packages/b/tsconfig.json': '{}',
+    'tsconfig.server.json': '{"include":["src/server"]}',
+    'src/server/main.ts': 'export {};\n',
+    'src/server/helper.js': emptyCatch,
+    'src/build/index.js': emptyCatch,
   });
-  const configA = path.join(directory, 'packages/a/tsconfig.json');
-  const folderInput = { config: configA, scope: path.join(directory, 'packages/a'), fileNames: [] };
-  assert.deepEqual(sweptFolders(folderInput), [path.join(directory, 'packages/a')]);
-  assert.deepEqual(sweptFolders({ config: configA, fileNames: [] }), [directory]);
+  assert.deepEqual(scan(directory, '-p', 'tsconfig.server.json'), ['src/server/helper.js']);
 });
 
 test('packages picked with --workspace sweep only their own folders', (context) => {
@@ -136,9 +58,7 @@ test('packages picked with --workspace sweep only their own folders', (context) 
     'packages/b/index.js': emptyCatch,
     'tools/root-script.js': emptyCatch,
   });
-  for (const engine of engines) {
-    assert.deepEqual(scan(directory, engine, '--workspace', 'a'), ['packages/a/tools/script.js']);
-  }
+  assert.deepEqual(scan(directory, '--workspace', 'a'), ['packages/a/tools/script.js']);
 });
 
 test('an unfiltered workspace sweep is bounded by its requested root', (context) => {
@@ -150,83 +70,7 @@ test('an unfiltered workspace sweep is bounded by its requested root', (context)
     'monorepo/tools/script.js': emptyCatch,
     'outside.js': emptyCatch,
   });
-  for (const engine of engines) {
-    assert.deepEqual(scan(directory, engine, '-p', 'monorepo'), ['monorepo/tools/script.js']);
-  }
-});
-
-test('standalone exclusions respect the filesystem case policy', (context) => {
-  const directory = repository(context, { 'script.js': emptyCatch });
-  const excluded = path.join(directory, 'SCRIPT.js');
-  const findings = standaloneFindings({
-    roots: [directory],
-    filesIn: () => ['script.js'],
-    isScanned: () => false,
-    skippedFiles: [],
-    excludedFiles: [excluded],
-  });
-  assert.equal(findings.length, fs.existsSync(excluded) ? 0 : 1);
-});
-
-test('a filtered standalone sweep skips oversized sources and continues at the 1 MiB boundary', (context) => {
-  const limit = 1 << 20;
-  const directory = repository(context, {
-    'large.js': emptyCatch.padEnd(limit + 1),
-    'allowed.js': emptyCatch.padEnd(limit),
-  });
-  const coverage = { checked: 0, skipped: 0, excluded: 0 };
-  const skippedFiles: { file: string; reason: string }[] = [];
-  context.mock.method(console, 'error', () => {});
-  const findings = standaloneFindings({
-    roots: [directory],
-    filesIn: () => ['large.js', 'allowed.js'],
-    isScanned: () => false,
-    onlyFiles: (file) => file.endsWith('.js'),
-    skippedFiles,
-    coverage,
-  });
-  assert.deepEqual(coverage, { checked: 1, skipped: 1, excluded: 0 });
-  assert.equal(path.basename(skippedFiles[0].file), 'large.js');
-  assert.match(skippedFiles[0].reason, /1 MiB/);
-  assert.deepEqual(
-    findings.map(({ file }) => file),
-    [path.join(directory, 'allowed.js')],
-  );
-});
-
-test('standalone coverage keeps code around oversized inline images and counts generated paths as excluded', (context) => {
-  const payload = 'A'.repeat(2 ** 20);
-  const image = `const icon = <img\r\n  src="data:image/png;base64,${payload}"\r\n/>;\r\n`;
-  const directory = repository(context, {
-    'icon.tsx': image + emptyCatch,
-    'safe.tsx': image + 'function run() { try { work(); } catch (error) { throw error; } }',
-    'broken.tsx': image + 'const = ;',
-    'truncated.tsx': image.slice(0, -9),
-    'remaining.tsx': image + emptyCatch.padEnd(payload.length + 1),
-    'too-large.tsx': '',
-    'generated/routes.mjs': 'export const routes = "' + payload + '"',
-  });
-  fs.truncateSync(path.join(directory, 'too-large.tsx'), 8 * payload.length + 1);
-  const coverage = { checked: 0, skipped: 0, excluded: 0 };
-  const skippedFiles: { file: string; reason: string }[] = [];
-  context.mock.method(console, 'error', () => {});
-  const findings = standaloneFindings({
-    roots: [directory],
-    isScanned: () => false,
-    skippedFiles,
-    coverage,
-  });
-  assert.deepEqual(coverage, { checked: 2, skipped: 4, excluded: 1 });
-  assert.deepEqual([...new Set(skippedFiles.map(({ file }) => path.basename(file)))].sort(), [
-    'broken.tsx',
-    'remaining.tsx',
-    'too-large.tsx',
-    'truncated.tsx',
-  ]);
-  assert.deepEqual(
-    findings.map(({ file, line }) => [file, line]),
-    [[path.join(directory, 'icon.tsx'), 7]],
-  );
+  assert.deepEqual(scan(directory, '-p', 'monorepo'), ['monorepo/tools/script.js']);
 });
 
 test('malformed standalone reliability files are reported as skipped', (context) => {
@@ -235,23 +79,21 @@ test('malformed standalone reliability files are reported as skipped', (context)
     'src/index.ts': 'export {};\n',
     'tools/bad.ts': 'const = ;\n',
   });
-  for (const engine of engines) {
-    const run = spawnSync(process.execPath, [cli, ...showReviewFirst(['rel', '--engine', engine, '--json'])], {
-      cwd: directory,
-      encoding: 'utf8',
-    });
-    assert.equal(run.status, 2, run.stderr + run.stdout);
-    assert.match(run.stderr, /tools[\\/]bad\.ts.*Skipped that file/);
-    const { skippedFiles, findings } = JSON.parse(run.stdout);
-    assert.deepEqual(
-      skippedFiles.map(({ file }: { file: string }) => file),
-      ['tools/bad.ts'],
-    );
-    assert.deepEqual(findings, []);
-  }
+  const run = spawnSync(process.execPath, [cli, ...showReviewFirst(['rel', '--json'])], {
+    cwd: directory,
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 2, run.stderr + run.stdout);
+  assert.match(run.stderr, /tools[\\/]bad\.ts.*Skipped that file/);
+  const { skippedFiles, findings } = JSON.parse(run.stdout);
+  assert.deepEqual(
+    skippedFiles.map(({ file }: { file: string }) => file),
+    ['tools/bad.ts'],
+  );
+  assert.deepEqual(findings, []);
 });
 
-test('unrelated ignores preserve standalone findings and parse failures in both engines and shared reports', (context) => {
+test('unrelated ignores preserve standalone findings and parse failures in direct and shared reports', (context) => {
   const directory = repository(context, {
     'tsconfig.json': '{"compilerOptions":{"allowJs":true},"include":["src"]}',
     'src/index.ts': 'export {};\n',
@@ -259,7 +101,7 @@ test('unrelated ignores preserve standalone findings and parse failures in both 
     'tools/bad.ts': 'const = ;\n',
     'loadwise.config.json': '{"ignore":["unrelated/**"]}',
   });
-  const commands = [...engines.map((engine) => ['rel', '--engine', engine]), ['check', '--only', 'perf,rel']];
+  const commands = [['rel'], ['check', '--only', 'perf,rel']];
   for (const args of commands) {
     const run = spawnSync(process.execPath, [cli, ...showReviewFirst([...args, '--json'])], {
       cwd: directory,
@@ -309,7 +151,7 @@ test('staged standalone files are checked individually, including parse errors',
   };
   git('init', '-q');
   git('add', 'tools/run.js');
-  for (const engine of engines) assert.deepEqual(scan(directory, engine, '--staged'), ['tools/run.js']);
+  assert.deepEqual(scan(directory, '--staged'), ['tools/run.js']);
   git('rm', '--cached', '-q', 'tools/run.js');
   git('add', 'tools/bad.ts');
   const run = spawnSync(
@@ -334,16 +176,14 @@ test('standalone reliability ignores unparsable files outside rule applicability
     'assets/bad.ts': 'const = ;\n',
     'tools/generated.ts': '// @generated\nconst = ;\n',
   });
-  for (const engine of engines) {
-    const run = spawnSync(process.execPath, [cli, ...showReviewFirst(['rel', '--engine', engine, '--json'])], {
-      cwd: directory,
-      encoding: 'utf8',
-    });
-    assert.equal(run.status, 0, run.stderr + run.stdout);
-    const { skippedFiles, findings } = JSON.parse(run.stdout);
-    assert.equal(skippedFiles, undefined);
-    assert.deepEqual(findings, []);
-  }
+  const run = spawnSync(process.execPath, [cli, ...showReviewFirst(['rel', '--json'])], {
+    cwd: directory,
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 0, run.stderr + run.stdout);
+  const { skippedFiles, findings } = JSON.parse(run.stdout);
+  assert.equal(skippedFiles, undefined);
+  assert.deepEqual(findings, []);
 });
 
 test('a standalone check counts as coverage when no program analyzed a file', (context) => {
@@ -352,16 +192,14 @@ test('a standalone check counts as coverage when no program analyzed a file', (c
     'tsconfig.json': '{"files":["missing.ts"],"compilerOptions":{"allowJs":true}}',
     'tools/run.js': emptyCatch,
   });
-  for (const engine of engines) {
-    assert.deepEqual(scan(directory, engine), ['tools/run.js']);
-    fs.writeFileSync(path.join(directory, 'tools/run.js'), 'work();\n');
-    const clean = spawnSync(process.execPath, [cli, ...showReviewFirst(['rel', '--engine', engine, '--json'])], {
-      cwd: directory,
-      encoding: 'utf8',
-    });
-    assert.equal(clean.status, 0, clean.stderr);
-    fs.writeFileSync(path.join(directory, 'tools/run.js'), emptyCatch);
-  }
+  assert.deepEqual(scan(directory), ['tools/run.js']);
+  fs.writeFileSync(path.join(directory, 'tools/run.js'), 'work();\n');
+  const clean = spawnSync(process.execPath, [cli, ...showReviewFirst(['rel', '--json'])], {
+    cwd: directory,
+    encoding: 'utf8',
+  });
+  assert.equal(clean.status, 0, clean.stderr);
+  fs.writeFileSync(path.join(directory, 'tools/run.js'), emptyCatch);
 });
 
 test('swallowed-error excludes copied files and retains authored sources', (context) => {
@@ -383,21 +221,15 @@ test('swallowed-error excludes copied files and retains authored sources', (cont
     'src/notice-prose.js': '/*! For license information please see our website. */\n' + emptyCatch,
     'src/notice-quoted.js': '// Bundles start with: For license information please see app.LICENSE.txt\n' + emptyCatch,
   });
-  for (const engine of engines) {
-    assert.deepEqual(
-      scan(directory, engine),
-      [
-        'src/apache.js',
-        'src/authored.js',
-        'src/notice-block.js',
-        'src/notice-line.js',
-        'src/notice-prose.js',
-        'src/notice-quoted.js',
-        'src/release.ts',
-        'src/spdx.js',
-        'tools/compiled-tools/adapter.js',
-      ],
-      engine,
-    );
-  }
+  assert.deepEqual(scan(directory), [
+    'src/apache.js',
+    'src/authored.js',
+    'src/notice-block.js',
+    'src/notice-line.js',
+    'src/notice-prose.js',
+    'src/notice-quoted.js',
+    'src/release.ts',
+    'src/spdx.js',
+    'tools/compiled-tools/adapter.js',
+  ]);
 });

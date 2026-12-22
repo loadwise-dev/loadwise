@@ -32,46 +32,18 @@ test('a tsconfig extending an uninstalled package scans with a note and still re
   assert.match(result.stdout, /long-parameter-list/);
 });
 
-test('each scan reports each missing base once across workers and declarations', (context) => {
+test('a scan reports each missing base once however many files share it', (context) => {
   const root = project(context, '{"extends":"@internal/cfg-typescript/esm.json"}');
-  // Both 16-file batches encounter the same base, as does the declaration resolver.
   for (let index = 0; index < 17; index++)
     fs.writeFileSync(path.join(root, 'src', `value${index}.ts`), `export const value${index} = ${index};`);
   fs.writeFileSync(path.join(root, 'src', 'api.d.ts'), "export { save } from './save';");
   fs.mkdirSync(path.join(root, 'server'));
   fs.writeFileSync(path.join(root, 'server', 'tsconfig.json'), '{"extends":"@internal/cfg-typescript/node.json"}');
   fs.writeFileSync(path.join(root, 'server', 'index.ts'), 'export const port = 3000;');
-
-  // Capture worker stderr as well as the main thread's notes, even on small CI hosts.
-  const helper = path.join(tempDirectory(context, 'maintainability-extends-helper-'), 'scan.mjs');
-  fs.writeFileSync(
-    helper,
-    `
-      import os from 'node:os';
-      os.availableParallelism = () => 3;
-      const { scan } = await import(process.argv[2] + 'scan.js');
-      const { loadPolicy } = await import(process.argv[2] + 'project.js');
-      let workers = 0;
-      process.on('worker', () => workers++);
-      await scan(process.cwd(), loadPolicy(), { parallelFrom: 1 });
-      console.error('sequential scan');
-      await scan(process.cwd(), loadPolicy(), { parallelFrom: Infinity });
-      console.log(workers);
-    `,
-  );
-  const library = new URL('../../lib/maintainability/', import.meta.url).href;
-  const result = spawnSync(process.execPath, [helper, library], {
-    cwd: root,
-    encoding: 'utf8',
-    windowsHide: true,
-    env: { ...process.env, LOADWISE_ENGINE: 'js', LOADWISE_MAINT_WORKERS: '2' },
-  });
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout.trim(), '2');
-  for (const notes of result.stderr.split('sequential scan')) {
-    assert.equal(notes.match(/@internal\/cfg-typescript\/esm\.json/g)?.length, 1, notes);
-    assert.equal(notes.match(/@internal\/cfg-typescript\/node\.json/g)?.length, 1, notes);
-  }
+  const result = scan(root);
+  assert.notEqual(result.status, 2, result.stderr);
+  assert.equal(result.stderr.match(/@internal\/cfg-typescript\/esm\.json/g)?.length, 1, result.stderr);
+  assert.equal(result.stderr.match(/@internal\/cfg-typescript\/node\.json/g)?.length, 1, result.stderr);
 });
 
 test('a tsconfig extending a missing relative base still fails', (context) => {

@@ -6,14 +6,14 @@ import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Finding } from '../../lib/shared/types.js';
-import { workspaceTarget } from '../../lib/performance/cli/cli-policy.js';
-import { maximumNestedProjects } from '../../lib/shared/conventional-projects.js';
 import { showReviewFirst } from './show-review-first.js';
 import { showUnprovenRulesInChildren } from './show-review-first.js';
 
 showUnprovenRulesInChildren();
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
+// The most nested projects auto-discovery scans.
+const maximumNestedProjects = 32;
 const tsconfig = JSON.stringify({ compilerOptions: { strict: true }, include: ['**/*.ts'] });
 const emptyCatch = 'export function run(work: () => void) { try { work(); } catch {} }\n';
 const quietSource = 'export function double(value: number) {\n  return value * 2;\n}\n';
@@ -53,14 +53,10 @@ function loadwise(root: string, ...args: string[]) {
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 
-function target(context: TestContext, root: string) {
-  const notes: string[] = [];
-  const error = context.mock.method(console, 'error', (message: string) => notes.push(message));
-  try {
-    return { target: workspaceTarget({ project: root, workspace: [] }, []), notes };
-  } finally {
-    error.mock.restore();
-  }
+function nestedNote(root: string) {
+  return loadwise(root, 'check', '--only', 'rel', '--json')
+    .stderr.split('\n')
+    .filter((line) => /nested project/.test(line));
 }
 
 const findingFiles = (findings: Finding[]) => findings.map(({ file, ruleId }) => `${file} ${ruleId}`);
@@ -73,11 +69,9 @@ test('a root with no config scans every nested project with its own config', (co
     'frontend/tsconfig.json': tsconfig,
     'frontend/src/app.ts': emptyCatch,
   });
-  const { target: scan, notes } = target(context, root);
-  assert.deepEqual(scan?.configs, [path.join(root, 'frontend'), path.join(root, 'server')]);
-  assert.deepEqual(scan?.skippedSources, []);
-  assert.match(notes.join('\n'), /scanned 2 nested project\(s\) with their own config: frontend, server\./);
-  assert.doesNotMatch(notes.join('\n'), /Check the nested project separately/);
+  const notes = nestedNote(root).join('\n');
+  assert.match(notes, /scanned 2 nested project\(s\) with their own config: frontend, server\./);
+  assert.doesNotMatch(notes, /Check the nested project separately/);
 
   const result = loadwise(root, 'check', '--only', 'perf,rel,sec', '--json');
   assert.equal(result.code, 1, result.stderr);
@@ -93,19 +87,21 @@ test('a root config or declared workspaces keep their own project selection', (c
     'tsconfig.json': JSON.stringify({ include: ['root.ts'] }),
     'root.ts': quietSource,
     'server/tsconfig.json': tsconfig,
-    'server/main.ts': quietSource,
+    'server/main.ts': emptyCatch,
   });
-  assert.equal(target(context, root).target, undefined);
+  assert.deepEqual(nestedNote(root), []);
 
   const workspaces = repository(context, {
     'package.json': JSON.stringify({ workspaces: ['packages/*'] }),
     'packages/api/package.json': '{"name":"api"}',
     'packages/api/tsconfig.json': tsconfig,
-    'packages/api/index.ts': quietSource,
+    'packages/api/index.ts': emptyCatch,
     'tools/tsconfig.json': tsconfig,
-    'tools/index.ts': quietSource,
+    'tools/index.ts': emptyCatch,
   });
-  assert.deepEqual(target(context, workspaces).target?.configs, [path.join(workspaces, 'packages/api/tsconfig.json')]);
+  assert.deepEqual(nestedNote(workspaces), []);
+  const result = loadwise(workspaces, 'check', '--only', 'perf', '--json');
+  assert.equal(JSON.parse(result.stdout).performance.scannedFiles, 1, result.stderr);
 });
 
 test('the shallowest config owns a subtree and build, install and test folders are not projects', (context) => {
@@ -125,7 +121,7 @@ test('the shallowest config owns a subtree and build, install and test folders a
     'plain/lib/tsconfig.json': tsconfig,
     'plain/lib/index.ts': quietSource,
   });
-  assert.deepEqual(target(context, root).target?.configs, [path.join(root, 'plain/lib'), path.join(root, 'server')]);
+  assert.match(nestedNote(root).join('\n'), /with their own config: plain\/lib, server\./);
 });
 
 test('auto-discovery stops at the cap and names the skipped projects', (context) => {
@@ -137,10 +133,8 @@ test('auto-discovery stops at the cap and names the skipped projects', (context)
     files[`${name}/index.ts`] = quietSource;
   }
   const root = repository(context, files);
-  const { target: scan, notes } = target(context, root);
-  assert.equal(scan?.configs.length, maximumNestedProjects);
   assert.match(
-    notes.join('\n'),
+    nestedNote(root).join('\n'),
     new RegExp(
       `found ${total} nested projects .* checked at most ${maximumNestedProjects}; skipped ${names.slice(-2).join(', ')}\\.`,
     ),

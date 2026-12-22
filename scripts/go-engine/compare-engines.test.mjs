@@ -10,25 +10,26 @@ function run(engine, { findings = [finding()], skippedFiles = [], code = 1, stde
 
 const detailsOf = (go, js = run('js')) => compareRuns(js, go).details.join('\n');
 
-test('reports that differ only by the engine name are identical', () => {
+test('reports that differ only by the older engine name are identical', () => {
   assert.deepEqual(compareRuns(run('js'), run('go')), { status: 'identical', details: [] });
 });
 
-test('a Go report scanned by the JavaScript engine is a difference', () => {
-  assert.match(detailsOf(run('js')), /engine: expected js \| go/);
+test('two Go builds are compared too, and a new report that Go did not scan is a difference', () => {
+  assert.equal(compareRuns(run('go'), run('go')).status, 'identical');
+  assert.match(detailsOf(run('js')), /engine: expected go/);
 });
 
 test('findings, fixes, skipped files, notes and exit codes that differ are all listed', () => {
-  assert.match(detailsOf(run('go', { findings: [] })), /ONLY JS r\|a\.ts\|1/);
-  assert.match(detailsOf(run('go', { findings: [finding(), finding({ line: 9 })] })), /ONLY GO r\|a\.ts\|9/);
-  assert.match(detailsOf(run('go', { findings: [finding({ fix: { safety: 'safe' } })] })), /\.fix: js undefined/);
-  assert.match(detailsOf(run('go', { skippedFiles: [{ file: 'b.ts', reason: 'parse' }] })), /ONLY GO .*b\.ts/);
-  assert.match(detailsOf(run('go', { stderr: 'Note: two\n' })), /stderr: ONLY JS "Note: one"/);
-  assert.match(detailsOf(run('go', { code: 2 })), /exit code: js 1 \| go 2/);
+  assert.match(detailsOf(run('go', { findings: [] })), /ONLY BASELINE r\|a\.ts\|1/);
+  assert.match(detailsOf(run('go', { findings: [finding(), finding({ line: 9 })] })), /ONLY NEW r\|a\.ts\|9/);
+  assert.match(detailsOf(run('go', { findings: [finding({ fix: { safety: 'safe' } })] })), /\.fix: baseline undefined/);
+  assert.match(detailsOf(run('go', { skippedFiles: [{ file: 'b.ts', reason: 'parse' }] })), /ONLY NEW .*b\.ts/);
+  assert.match(detailsOf(run('go', { stderr: 'Note: two\n' })), /stderr: ONLY BASELINE "Note: one"/);
+  assert.match(detailsOf(run('go', { code: 2 })), /exit code: baseline 1 \| new 2/);
 });
 
 test('a repeated finding is counted, and a changed order is a difference', () => {
-  assert.match(detailsOf(run('go', { findings: [finding(), finding()] })), /ONLY GO/);
+  assert.match(detailsOf(run('go', { findings: [finding(), finding()] })), /ONLY NEW/);
   const two = [finding(), finding({ line: 9 })];
   assert.match(detailsOf(run('go', { findings: two.toReversed() }), run('js', { findings: two })), /ORDER differs/);
 });
@@ -41,7 +42,7 @@ test('exit code 3 is a handover, never an equal result', () => {
   });
 });
 
-test('runs without a report fail even when both engines fail alike', () => {
+test('runs without a report fail even when both fail alike', () => {
   const crashed = { code: null, signal: 'SIGKILL', stdout: '', stderr: '' };
   assert.equal(compareRuns(crashed, crashed).status, 'failed');
   const truncated = { code: 1, stdout: '{', stderr: '' };

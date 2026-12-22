@@ -1,10 +1,7 @@
 import { execFile } from 'node:child_process';
-import syncFs from 'node:fs';
 import fs from 'node:fs/promises';
-import module from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import url, { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { createVSIX } from '@vscode/vsce';
 import { build } from 'esbuild';
@@ -134,41 +131,6 @@ async function installEngine(server) {
   await execute(path.join(destination, binary), ['hello'], { windowsHide: true });
 }
 
-// Keep every shipped public binding entry and the internal protocol constants loaded by the native checker.
-// Splitting shares class and enum instances across those entries. The binary resolver stays at its upstream path.
-async function bundleNativeBindings(server, inventory) {
-  const relative = 'lib/performance/vendor/typescript';
-  const source = path.join(root, relative);
-  const { exports } = await readManifest(source);
-  const entryPoints = Object.values(exports).filter(
-    (entry) => entry.endsWith('.js') && inventory.has(path.posix.join(relative, entry)),
-  );
-  entryPoints.push('dist/api/node/protocol.js');
-  const { metafile } = await build({
-    ...bundleOptions,
-    absWorkingDir: source,
-    entryPoints,
-    outbase: '.',
-    outdir: path.join(server, relative),
-    // The resolver finds the platform binary from its own location, so it stays unbundled. A shared chunk can land in
-    // another folder than the file that imported it, so every import of it uses the `#getExePath` alias that
-    // stageServer adds to the staged manifest.
-    plugins: [
-      {
-        name: 'external-exe-path',
-        setup(builder) {
-          builder.onResolve({ filter: /(?:^#|\/lib\/)getExePath(?:\.js)?$/ }, () => ({
-            path: '#getExePath',
-            external: true,
-          }));
-        },
-      },
-    ],
-    metafile: true,
-  });
-  return new Set(Object.keys(metafile.inputs).map((input) => path.posix.join(relative, input)));
-}
-
 async function stageServer(stage) {
   const server = path.join(stage, 'server');
   await fs.mkdir(server);
@@ -189,44 +151,25 @@ async function stageServer(stage) {
     absWorkingDir: compiled,
     // CI can supply dist without installing the root dependencies a second time.
     nodePaths: [path.join(server, 'node_modules')],
-    entryPoints: [
-      'bin/loadwise.js',
-      ...commands,
-      'lib/shared/workspaces.js',
-      'lib/maintainability/scan-worker.js',
-      'lib/shared/fix/fix-presentation.js',
-      'polyglot/maintainability/rules.js',
-    ],
+    entryPoints: ['bin/loadwise.js', ...commands, 'lib/shared/workspaces.js', 'lib/shared/fix/fix-presentation.js'],
     outbase: '.',
     outdir,
     splitting: false,
-    // The compiler, native binaries, SQL parser and OS-dependent resources use their own loaders.
-    external: [...commands.map((file) => '../' + file), 'typescript', 'libpg-query', '@ast-grep/*', '@typescript/*'],
+    // The SQL parser and the native binaries use their own loaders.
+    external: [...commands.map((file) => '../' + file), 'libpg-query', '@ast-grep/*'],
   });
   const [inventory] = JSON.parse(await npm(root, ['pack', '--dry-run', '--ignore-scripts', '--json']));
-  const bundledBindings = await bundleNativeBindings(server, new Set(inventory.files.map((file) => file.path)));
   for (const { path: relative } of inventory.files) {
-    if (relative.startsWith('docs/') || relative.startsWith('dist/') || bundledBindings.has(relative)) continue;
+    if (relative.startsWith('docs/') || relative.startsWith('dist/')) continue;
     const destination = path.join(server, relative);
     await fs.mkdir(path.dirname(destination), { recursive: true });
     await fs.copyFile(path.join(root, relative), destination);
   }
-  const vendorManifest = path.join(server, 'lib/performance/vendor/typescript/package.json');
-  const manifest = JSON.parse(await fs.readFile(vendorManifest, 'utf8'));
-  manifest.imports = { ...manifest.imports, '#getExePath': './lib/getExePath.js' };
-  await fs.writeFile(vendorManifest, JSON.stringify(manifest, null, 2));
   // After the package files are copied, which include the root package.json this adds the engine pin to.
   await installEngine(server);
   const astGrep = findAstGrepBinary(server);
   if (!astGrep) throw new Error(`Missing ast-grep for ${target}`);
-  const compiler = await import(
-    pathToFileURL(path.join(server, 'lib/performance/vendor/typescript/lib/getExePath.js')).href
-  );
-  await Promise.all(
-    [astGrep, compiler.default({ fs: syncFs, module, path, url })].map((executable) =>
-      execute(executable, ['--version'], { windowsHide: true }),
-    ),
-  );
+  await execute(astGrep, ['--version'], { windowsHide: true });
 }
 
 async function packageExtension(stage) {
