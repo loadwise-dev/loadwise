@@ -265,7 +265,7 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 		case started:
 		case isMaint(child):
 			planned = planMaint(child)
-		case target.Source != nil && isSourceChild(child, target.Source) && plan.ChangedLines.skipsSource():
+		case target.Source != nil && isSourceChild(child, target.Source) && plan.ChangedLines.skipsSource(check, target.Source.Commands):
 			planned.Source = &SourceScan{Source: target.Source}
 		case target.Source != nil && isSourceChild(child, target.Source):
 			source := &sourceRun{

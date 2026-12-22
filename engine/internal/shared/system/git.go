@@ -179,7 +179,7 @@ func spawnGit(executable, directory string, args []string, options GitRunOptions
 	if options.Input != nil {
 		command.Stdin = strings.NewReader(*options.Input)
 	}
-	hideGitWindow(command)
+	HideWindow(command)
 	started := time.Now()
 	err := command.Run()
 	result := GitResult{Stdout: DecodeUTF8(stdout.Bytes()), Stderr: DecodeUTF8(stderr.Bytes())}

@@ -4,17 +4,16 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { valid as validVersion } from 'semver';
 import { noteOnce, noteUnreadable } from '../../shared/reporting/coverage-notes.js';
 import { isRecord } from '../../shared/system/is-record.js';
 import { isTempRoot, safeExists } from '../../shared/project-root.js';
 import type { DependencyPathTrace, Lockfile, LockfilePackage, ManifestDeclaration } from '../types/lockfile.js';
-import type * as TypeScript from 'typescript';
 import { yarnPackages } from './yarn-lock.js';
 import { parseCargoLock } from './cargo-lock.js';
 import { parseJsonFile } from '../../shared/system/read-json.js';
-import { normalizeSlashes, relativePosix } from '../../shared/system/posix-path.js';
+import { maskJsonComments } from '../../shared/system/jsonc-config.js';
+import { relativePosix } from '../../shared/system/posix-path.js';
 
 /** The dependency groups a manifest or a lockfile entry lists by name. */
 interface DependencyFields {
@@ -576,13 +575,20 @@ function bunUsesDefaultRegistry(root: string): boolean {
   );
 }
 
+const stringsAndTrailingCommas = /"(?:\\[\s\S]|[^"\\])*"|,(?=\s*[}\]])/g;
+
+// bun.lock is JSON with comments and trailing commas.
+function parseBunLockJson(filename: string, text: string): unknown {
+  try {
+    const json = maskJsonComments(filename, text.replace(/^\uFEFF/, ''));
+    return JSON.parse(json.replaceAll(stringsAndTrailingCommas, (token) => (token === ',' ? '' : token)));
+  } catch {
+    throw new Error('bun.lock could not be parsed as text JSON with comments.');
+  }
+}
+
 function parseBunLock(text: string, { root, filename, onSkipped }: ParseContext): LockfilePackage[] {
-  // This parser understands JSON with comments while keeping TypeScript off the ordinary lookup path.
-  const loadPackage = createRequire(import.meta.url);
-  const compiler: Pick<typeof TypeScript, 'parseConfigFileTextToJson'> = loadPackage('typescript');
-  const { config, error } = compiler.parseConfigFileTextToJson(normalizeSlashes(filename), text);
-  const lock: unknown = config;
-  if (error) throw new Error('bun.lock could not be parsed as text JSON with comments.');
+  const lock = parseBunLockJson(filename, text);
   if (!isRecord(lock) || typeof lock.lockfileVersion !== 'number' || ![0, 1, 2, 3].includes(lock.lockfileVersion)) {
     throw new Error('bun.lock uses an unsupported lockfile version; use Bun text lockfile version 0, 1, 2 or 3.');
   }

@@ -30,6 +30,15 @@ test('a check on the Go engine starts the bundled engine binary with the package
   });
 });
 
+test('under --online the engine gets the command that looks dependencies up', () => {
+  const helper = path.join(binDirectory, '..', 'lib', 'security', 'deps', 'report-helper.js');
+  assert.equal(
+    decide(['check', '--online'], goEnv)?.env.LOADWISE_DEPENDENCY_HELPER,
+    JSON.stringify([process.execPath, ...process.execArgv, helper]),
+  );
+  assert.equal(decide(['check', '--', '--online'], goEnv)?.env.LOADWISE_DEPENDENCY_HELPER, undefined);
+});
+
 test('the Windows engine binary has the .exe name', () => {
   const windowsBinary = path.join(root, 'engine', 'bin', 'loadwise-engine.exe');
   assert.equal(goCheck(['check'], goEnv, binDirectory, cwd, 'win32', existing(windowsBinary))?.binary, windowsBinary);

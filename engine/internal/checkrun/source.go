@@ -21,7 +21,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/contracts"
 	"github.com/loadwise-dev/loadwise/engine/internal/secfiles"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 // reportNames is reportNames of lib/shared/reporting/checker-names.ts for the source checkers.
@@ -36,7 +35,7 @@ const taintLimitsNoteKey = "taint-limits"
 func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, error) {
 	scan := child.Source
 	// A change without source files, such as a renamed file or a contract document, scans nothing.
-	if scope := c.Plan.ChangedLines; scope != nil && scope.Source != nil && scope.SourceEmpty {
+	if scope := c.Plan.ChangedLines; scope != nil && scope.Source != nil && scope.SourceEmpty && !c.onlineSecurity(scan.Source.Commands) {
 		runs := map[string]*text.ChildRun{}
 		for _, command := range scan.Source.Commands {
 			runs[command] = c.emptySourceRun()
@@ -133,25 +132,17 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		result.Set("packages", packages)
 	}
 	var securityFiles secfiles.Result
+	var dependencies *dependencyScan
+	// Node runs security as a process of its own when it is the only source checker or writes a baseline.
+	ownProcess := securityAlone || check.Baseline.WriteBaseline != nil
 	if withSecurity {
-		if values.online {
-			return nil, unsupported("the dependency vulnerability checks of --online")
-		}
 		found, err := scan.SecurityFiles()
 		if err != nil {
 			return nil, unsupported("a security file scan that fails (%v)", err)
 		}
 		securityFiles = found
-		// Changed-line scans leave the dependency note out; `loadwise sec` prints it ahead of the file scan's notes.
-		var offline []string
-		directory := system.NormalizeSlashes(c.Env.Resolve(scan.Source.Directory))
-		if c.Plan.ChangedLines == nil && secfiles.HasLockfile(c.Session.FS(), directory) {
-			offline = []string{secfiles.OfflineNote}
-		}
-		if securityAlone {
-			stderr = slices.Concat(stderr, offline, found.Stderr)
-		} else {
-			stderr = slices.Concat(stderr, found.Stderr, offline)
+		if dependencies, stderr, err = c.addSecurityNotes(stderr, found.Stderr, scan.Source.Directory, values.online, ownProcess); err != nil {
+			return nil, err
 		}
 	}
 
@@ -161,6 +152,9 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		report, notes, err := c.pillarReport(scan, result, command, taintCoverage, securityFiles)
 		if err != nil {
 			return nil, err
+		}
+		if command == "sec" {
+			notes = append(notes, dependencies.addTo(report, ownProcess)...)
 		}
 		reports[index], reportNotes[index] = report, notes
 	}
@@ -173,6 +167,10 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	outcomes := make([]finish.Outcome, len(commands))
 	var group sync.WaitGroup
 	for index, command := range commands {
+		if command == "sec" && dependencies.failed() {
+			outcomes[index] = finish.Outcome{Code: invalidInputExitCode}
+			continue
+		}
 		group.Go(func() {
 			fixCommand := ""
 			if !readOnly {
@@ -755,10 +753,10 @@ func (c *Context) finishPillar(command string, report *jsv.Object, project, dire
 		ignoredRules:   ignored,
 		minImpact:      values.minImpact,
 		partial: values.staged || values.changedSince != "" || len(values.workspace) > 0 || len(ignored) > 0 ||
-			values.minImpact != "",
+			values.minImpact != "" || finish.IncompleteDependencyCoverage(report, true) != "",
 	})
 	if command == "sec" {
-		return c.Env.FinishSecurity(run)
+		return c.finishSecurity(run)
 	}
 	return c.Env.FinishSourcePillar(run)
 }

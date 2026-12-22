@@ -9,7 +9,8 @@ import (
 	"time"
 )
 
-func hideGitWindow(command *exec.Cmd) { command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
+// HideWindow keeps a console program from opening a window of its own on Windows.
+func HideWindow(command *exec.Cmd) { command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
 
 func cleanupGit(command *exec.Cmd, started time.Time) {
 	root, ok := GitRootFromExecutable(command.Path)
@@ -26,7 +27,7 @@ func cleanupGit(command *exec.Cmd, started time.Time) {
 	}
 	powershell := filepath.Join(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 	cleanup := exec.CommandContext(ctx, powershell, "-NoProfile", "-NonInteractive", "-Command", script)
-	hideGitWindow(cleanup)
+	HideWindow(cleanup)
 	cleanup.Env = gitEnvironment(false)
 	_ = cleanup.Run()
 }

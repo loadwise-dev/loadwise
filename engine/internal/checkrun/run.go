@@ -94,6 +94,8 @@ type Context struct {
 	check *lwconfig.CheckOptions
 	// maintRuns are the maint children finishing while the plan builds, by scan.
 	maintRuns sync.Map
+	// dependencyLookups are the --online lookups under way, by folder.
+	dependencyLookups sync.Map
 	// earlyFailure receives the first of them that cannot be reproduced.
 	earlyFailure chan error
 	// folderFacts is the last checkFolder answer, since fixFacts asks it twice about the checked folder.
@@ -269,7 +271,7 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*che
 				}
 				return context.checkSupported(check)
 			},
-			StartSchemaScan: context.startSchemaScan,
+			StartSchemaScan: context.startSourceExtras,
 			StartMaint:      context.startMaint,
 			AstroDocument:   astrocompiler.ParseDocument,
 		}.Build(options.Cwd, options.Argv, getenv)
@@ -371,6 +373,8 @@ func (c *Context) childRuns() ([]*text.ChildRun, error) {
 // childRun is the runs of one child by pillar; none for a child without a run.
 func (c *Context) childRun(child *plan.Child) (map[string]*text.ChildRun, error) {
 	switch {
+	case isDependencyChild(child.Argv):
+		return c.dependencyRuns(child)
 	case child.NotApplicable != "":
 		runs := map[string]*text.ChildRun{}
 		for _, pillar := range child.Pillars {

@@ -39,9 +39,14 @@ func (scope *ChangedScope) skipsMaint() bool {
 	return scope != nil && (scope.MaintErr != nil || scope.MaintEmpty)
 }
 
-// skipsSource is true when the change has no file a source checker reads.
-func (scope *ChangedScope) skipsSource() bool {
-	return scope != nil && scope.Source != nil && scope.SourceEmpty
+// skipsSource is true when the change has no file the source checkers of the commands read.
+func (scope *ChangedScope) skipsSource(check *lwconfig.CheckOptions, commands []string) bool {
+	return scope != nil && scope.Source != nil && scope.SourceEmpty && !looksUpDependencies(check, commands)
+}
+
+// looksUpDependencies is true when security runs under --online: lockfile advisories do not depend on the changed lines.
+func looksUpDependencies(check *lwconfig.CheckOptions, commands []string) bool {
+	return check.Values.Online && slices.Contains(commands, "sec")
 }
 
 func hasProjectConfig(directory string) bool {
@@ -128,7 +133,7 @@ func prepareChangedLines(check *lwconfig.CheckOptions, hasEngine bool) (*Changed
 	// accessibility (no frontend sources), and for the others in a folder without its own config.
 	needsPlan := hasSource && scope.SourceErr == nil && scope.MaintErr == nil &&
 		(slices.Contains(check.Selected, "a11y") || !hasProjectConfig(check.Directory))
-	if allEmptyOrErr && !needsPlan {
+	if allEmptyOrErr && !needsPlan && !(scope.SourceErr == nil && looksUpDependencies(check, check.Selected)) {
 		scope.ShortCircuit = true
 		return scope, true, nil
 	}

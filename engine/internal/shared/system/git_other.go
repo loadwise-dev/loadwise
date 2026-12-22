@@ -7,5 +7,6 @@ import (
 	"time"
 )
 
-func hideGitWindow(*exec.Cmd)         {}
+// HideWindow keeps a console program from opening a window of its own on Windows.
+func HideWindow(*exec.Cmd)            {}
 func cleanupGit(*exec.Cmd, time.Time) {}

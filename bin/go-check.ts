@@ -29,6 +29,13 @@ function packageRootAbove(directory: string, exists: (file: string) => boolean):
   }
 }
 
+// The Node command the engine starts under --online with the folder to look up (checkrun/online.go), with this
+// process's own Node options, such as those for a proxy or certificates.
+function dependencyHelper(binDirectory: string): string {
+  const script = path.join(binDirectory, '..', 'lib', 'security', 'deps', 'report-helper.js');
+  return JSON.stringify([process.execPath, ...process.execArgv, script]);
+}
+
 /**
  * The Go check to start for the command line `argv` (process.argv without node and the script), or undefined when the
  * Node CLI runs it: another command, LOADWISE_ENGINE=js (or non-go value), LOADWISE_GO_CHECK=0, an explicit engine
@@ -68,7 +75,10 @@ function goCheck(
   return {
     binary,
     args: [isCheck ? 'check' : 'migrations', ...args],
-    env: { LOADWISE_PACKAGE_ROOT: packageRoot },
+    env: {
+      LOADWISE_PACKAGE_ROOT: packageRoot,
+      ...(isCheck && options.includes('--online') && { LOADWISE_DEPENDENCY_HELPER: dependencyHelper(binDirectory) }),
+    },
   };
 }
 

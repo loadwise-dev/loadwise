@@ -4,8 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { resetEngineSession } from '../../lib/performance/engine/engine-session.js';
+import { packageRoot } from '../../lib/shared/package-root.js';
+import { resolveEngineBinary } from '../../lib/shared/system/engine-binary.js';
 import { syntaxBatch, syntaxOperation } from '../../lib/shared/system/syntax-engine.js';
 
+const isBuilt = Boolean(resolveEngineBinary({ packageRoot, environment: process.env, cwd: process.cwd() }));
+const needsEngine = { skip: !isBuilt && 'no Go engine binary' };
 const project = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-syntax-')));
 after(() => {
   resetEngineSession();
@@ -18,7 +22,7 @@ function write(name: string, text: string): string {
   return file;
 }
 
-test('each operation of a batch gets its own answer in order', () => {
+test('each operation of a batch gets its own answer in order', needsEngine, () => {
   const answers = syntaxBatch('diagnostics', [
     { file: 'a.ts', text: 'const value = 1;' },
     { file: 'b.ts', text: 'const = ;' },
@@ -29,7 +33,7 @@ test('each operation of a batch gets its own answer in order', () => {
   );
 });
 
-test('a failing operation reports its error without failing the batch', () => {
+test('a failing operation reports its error without failing the batch', needsEngine, () => {
   const [failed, combined] = syntaxBatch('combineBindings', [
     // @ts-expect-error -- the engine must answer a rule it does not combine with an error
     { ruleId: 'other', before: '', afters: [] },
@@ -43,7 +47,7 @@ test('a failing operation reports its error without failing the batch', () => {
   assert.deepEqual(combined, { after: "import { third } from 'x';" });
 });
 
-test('import offsets count UTF-16 code units', () => {
+test('import offsets count UTF-16 code units', needsEngine, () => {
   const text = "// \u{1F600}\nimport { first } from 'x';\n";
   const { textEdits } = syntaxOperation('mergeImports', {
     file: 'a.ts',
@@ -53,7 +57,7 @@ test('import offsets count UTF-16 code units', () => {
   assert.equal(text.slice(textEdits[0]?.start, textEdits[0]?.end), "import { first } from 'x';");
 });
 
-test('types refuses new errors, also in importers of a lost export, across requests of one run', () => {
+test('types refuses new errors, also in importers of a lost export, across requests of one run', needsEngine, () => {
   write('tsconfig.json', '{"compilerOptions":{"strict":true,"noEmit":true},"include":["*.ts"]}');
   const original = 'export const count: number = 1;\n';
   const library = write('library.ts', original);
