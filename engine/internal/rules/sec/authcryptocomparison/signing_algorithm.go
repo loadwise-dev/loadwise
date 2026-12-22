@@ -3,6 +3,7 @@ package authcryptocomparison
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -96,6 +97,25 @@ type signingAlgorithmEntry struct {
 
 var algorithmsByFile = rule.NewKey[map[*ast.Node][]signingAlgorithmEntry]("authcryptocomparison.algorithmsByFile")
 
+// addSigningAlgorithm records, under its key, the algorithm a `jsonwebtoken` `sign` call uses.
+func addSigningAlgorithm(node *ast.Node, context *model.SecurityRuleContext, byKey map[*ast.Node][]signingAlgorithmEntry) {
+	if !ast.IsCallExpression(node) || len(callArguments(node)) < 2 {
+		return
+	}
+	if name, _ := secexposure.LibraryFunction(node, context, []string{"jsonwebtoken"}); name != "sign" {
+		return
+	}
+	binding := keyBinding(astkit.Argument(node, 1), context)
+	if binding == nil {
+		return
+	}
+	algorithm, defined := algorithmInSignOptions(node)
+	entry := signingAlgorithmEntry{algorithm: algorithm, defined: defined}
+	if !slices.Contains(byKey[binding], entry) {
+		byKey[binding] = append(byKey[binding], entry)
+	}
+}
+
 // signingAlgorithm is the one algorithm every `sign` call with this key uses; ok is false where the TypeScript returns
 // undefined.
 func signingAlgorithm(verify *ast.Node, context *model.SecurityRuleContext) (string, bool) {
@@ -107,23 +127,7 @@ func signingAlgorithm(verify *ast.Node, context *model.SecurityRuleContext) (str
 		result := map[*ast.Node][]signingAlgorithmEntry{}
 		var visit func(node *ast.Node)
 		visit = func(node *ast.Node) {
-			if ast.IsCallExpression(node) && len(callArguments(node)) >= 2 {
-				if name, _ := secexposure.LibraryFunction(node, context, []string{"jsonwebtoken"}); name == "sign" {
-					if binding := keyBinding(astkit.Argument(node, 1), context); binding != nil {
-						algorithm, defined := algorithmInSignOptions(node)
-						entry := signingAlgorithmEntry{algorithm: algorithm, defined: defined}
-						known := false
-						for _, existing := range result[binding] {
-							if existing == entry {
-								known = true
-							}
-						}
-						if !known {
-							result[binding] = append(result[binding], entry)
-						}
-					}
-				}
-			}
+			addSigningAlgorithm(node, context, result)
 			tsx.ForEachChild(node, visit)
 		}
 		visit(context.File.AsNode())

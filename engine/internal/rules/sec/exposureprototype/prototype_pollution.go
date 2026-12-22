@@ -452,6 +452,16 @@ func isWalkedPathVariable(expression *ast.Node, scope *ast.Node) bool {
 	return walked
 }
 
+// Every pushed segment is written out and is not a prototype key.
+func pushesOnlySafeKeys(push *ast.Node) bool {
+	for _, argument := range astkit.Arguments(push) {
+		if !ast.IsStringLiteralLike(argument) || slices.Contains(prototypeKeys, argument.Text()) {
+			return false
+		}
+	}
+	return true
+}
+
 // A guarded path array must be the one used at every step of the walk. Decline aliases,
 // mutations and uses outside element reads, length checks and the membership tests themselves.
 func protectedPathArray(index *ast.Node, scope *ast.Node, typeChecker *checker.Checker) bool {
@@ -484,17 +494,8 @@ func protectedPathArray(index *ast.Node, scope *ast.Node, typeChecker *checker.C
 				if memberName == "length" || (memberName == "includes" && isCalled) {
 					return false
 				}
-				if memberName == "push" && isCalled {
-					allSafe := true
-					for _, argument := range astkit.Arguments(callParent) {
-						if !ast.IsStringLiteralLike(argument) || slices.Contains(prototypeKeys, argument.Text()) {
-							allSafe = false
-							break
-						}
-					}
-					if allSafe {
-						return false
-					}
+				if memberName == "push" && isCalled && pushesOnlySafeKeys(callParent) {
+					return false
 				}
 			}
 			if !ast.IsElementAccessExpression(access) || tsx.Unreparse(access.Expression()) != node {

@@ -171,6 +171,20 @@ func templateTokens(template *ast.Node) []*tokenShape {
 	return tokens
 }
 
+// closesQuote reports whether an unescaped quote follows from offset.
+func closesQuote(text string, offset int, quote byte) bool {
+	// Indexing by byte: a backslash or quote is ASCII, and the byte skipped after a backslash is at worst the first of
+	// a multi-byte character, whose other bytes equal neither.
+	for index := offset; index < len(text); index++ {
+		if quote == '"' && text[index] == '\\' {
+			index++
+		} else if text[index] == quote {
+			return true
+		}
+	}
+	return false
+}
+
 // zx hands its literal text to a shell, so a script that opens with a quote runs to the matching
 // unescaped quote, which can sit inside a token (`"echo done";`) or several tokens later.
 func quotedScriptValues(tokens []*tokenShape) []*ast.Node {
@@ -191,14 +205,8 @@ func quotedScriptValues(tokens []*tokenShape) []*ast.Node {
 				values = append(values, part.expression)
 				continue
 			}
-			// Indexing by byte: a backslash or quote is ASCII, and the byte skipped after a backslash is at worst the
-			// first of a multi-byte character, whose other bytes equal neither.
-			for index := offset; index < len(part.text); index++ {
-				if quote == '"' && part.text[index] == '\\' {
-					index++
-				} else if part.text[index] == quote {
-					return values
-				}
+			if closesQuote(part.text, offset, quote) {
+				return values
 			}
 			offset = 0
 		}

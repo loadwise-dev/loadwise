@@ -252,7 +252,8 @@ func reportScope(target *modelQueryTarget, context *model.SecurityRuleContext, d
 func reportQueryChanges(target *modelQueryTarget, query queryShapeInfo, context *model.SecurityRuleContext) bool {
 	fileSystem := context.FS()
 	filter := argumentAt(query.filterArguments, query.filterIndex)
-	clones := laterCloneFilterChanges(fileSystem, query.end, query.stored.execution, filter, target.scope, context.Checker)
+	source := clonedSource{end: query.end, execution: query.stored.execution, filter: filter}
+	clones := laterCloneFilterChanges(fileSystem, source, target.scope, context.Checker)
 	for _, clone := range clones {
 		cloneTarget := *target
 		cloneTarget.site = clone.site

@@ -38,6 +38,42 @@ var helmetMessages = map[requestsql.ServerFramework]string{
 	requestsql.ServerFrameworkHono:        "This Hono server starts without security headers middleware. Add `app.use(secureHeaders())` from `hono/secure-headers` to set " + headerDefaults + " (or set them at your reverse proxy).",
 }
 
+// Whether the argument, or the function it calls, is an import of something one of the sources declares.
+func importsFromSources(argument *ast.Node, context *rule.Context, sources map[*ast.SourceFile]bool) bool {
+	reference := argument
+	if ast.IsCallExpression(argument) {
+		reference = tsx.Unreparse(argument.Expression())
+	}
+	if !ast.IsIdentifier(reference) {
+		return false
+	}
+	symbol := context.Checker.GetSymbolAtLocation(reference)
+	if symbol == nil || symbol.Flags&ast.SymbolFlagsAlias == 0 {
+		return false
+	}
+	target := context.Checker.GetAliasedSymbol(symbol)
+	if target == nil {
+		return false
+	}
+	for _, declaration := range target.Declarations {
+		if sources[ast.GetSourceFileOfNode(declaration)] {
+			return true
+		}
+	}
+	return false
+}
+
+// Whether node is a `use` or `register` call on the server.
+func registersOn(node *ast.Node, server *ast.Symbol, context *rule.Context) bool {
+	if !ast.IsCallExpression(node) {
+		return false
+	}
+	callee := tsx.Unreparse(node.Expression())
+	return ast.IsPropertyAccessExpression(callee) &&
+		(callee.Name().Text() == "use" || callee.Name().Text() == "register") &&
+		context.Checker.GetSymbolAtLocation(tsx.Unreparse(callee.Expression())) == server
+}
+
 // A server may register shared middleware exported by another workspace package.
 func registeredHeaderMiddleware(call *ast.Node, context *rule.Context, sources map[*ast.SourceFile]bool) bool {
 	callee := tsx.Unreparse(call.Expression())
@@ -50,32 +86,10 @@ func registeredHeaderMiddleware(call *ast.Node, context *rule.Context, sources m
 	}
 	var visit func(node *ast.Node) bool
 	visit = func(node *ast.Node) bool {
-		if ast.IsCallExpression(node) {
-			nodeCallee := tsx.Unreparse(node.Expression())
-			if ast.IsPropertyAccessExpression(nodeCallee) &&
-				(nodeCallee.Name().Text() == "use" || nodeCallee.Name().Text() == "register") &&
-				context.Checker.GetSymbolAtLocation(tsx.Unreparse(nodeCallee.Expression())) == server {
-				for _, argument := range tsx.Arguments(node) {
-					reference := argument
-					if ast.IsCallExpression(argument) {
-						reference = tsx.Unreparse(argument.Expression())
-					}
-					if !ast.IsIdentifier(reference) {
-						continue
-					}
-					symbol := context.Checker.GetSymbolAtLocation(reference)
-					if symbol == nil || symbol.Flags&ast.SymbolFlagsAlias == 0 {
-						continue
-					}
-					target := context.Checker.GetAliasedSymbol(symbol)
-					if target == nil {
-						continue
-					}
-					for _, declaration := range target.Declarations {
-						if sources[ast.GetSourceFileOfNode(declaration)] {
-							return true
-						}
-					}
+		if registersOn(node, server, context) {
+			for _, argument := range tsx.Arguments(node) {
+				if importsFromSources(argument, context, sources) {
+					return true
 				}
 			}
 		}

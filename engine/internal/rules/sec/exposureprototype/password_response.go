@@ -74,6 +74,30 @@ func literalMember(receiver *ast.Node, name string, typeChecker *checker.Checker
 	return value
 }
 
+// defaultScopeExcludes reports whether a Sequelize `define` call's default scope leaves the field out.
+func defaultScopeExcludes(define *ast.Node, field string, typeChecker *checker.Checker) bool {
+	options := astkit.Argument(define, 2)
+	var scope, attributes, excluded *ast.Node
+	if options != nil {
+		scope = literalMember(options, "defaultScope", typeChecker)
+	}
+	if scope != nil {
+		attributes = literalMember(scope, "attributes", typeChecker)
+	}
+	if attributes != nil {
+		excluded = literalMember(attributes, "exclude", typeChecker)
+	}
+	if excluded == nil || !ast.IsArrayLiteralExpression(excluded) {
+		return false
+	}
+	for _, item := range excluded.Elements() {
+		if ast.IsStringLiteralLike(item) && item.Text() == field {
+			return true
+		}
+	}
+	return false
+}
+
 func modelHidesField(read *ast.Node, field string, context *model.SecurityRuleContext) bool {
 	callee := unwrap(read.Expression())
 	if !ast.IsPropertyAccessExpression(callee) || !ast.IsIdentifier(tsx.Unreparse(callee.Expression())) {
@@ -91,26 +115,7 @@ func modelHidesField(read *ast.Node, field string, context *model.SecurityRuleCo
 	}
 	if library != nil && library.Module != nil && libraryModule == "sequelize" {
 		if method, ok := secexposure.MethodName(modelDeclaration); ok && method == "define" {
-			options := astkit.Argument(modelDeclaration, 2)
-			var scope, attributes, excluded *ast.Node
-			if options != nil {
-				scope = literalMember(options, "defaultScope", typeChecker)
-			}
-			if scope != nil {
-				attributes = literalMember(scope, "attributes", typeChecker)
-			}
-			if attributes != nil {
-				excluded = literalMember(attributes, "exclude", typeChecker)
-			}
-			if excluded == nil || !ast.IsArrayLiteralExpression(excluded) {
-				return false
-			}
-			for _, item := range excluded.Elements() {
-				if ast.IsStringLiteralLike(item) && item.Text() == field {
-					return true
-				}
-			}
-			return false
+			return defaultScopeExcludes(modelDeclaration, field, typeChecker)
 		}
 	}
 	if library == nil || library.Module == nil || libraryModule != "mongoose" {
@@ -260,12 +265,13 @@ func exposedPasswordField(call *ast.Node, typeChecker *checker.Checker) (name st
 			continue
 		}
 		for _, property := range typeChecker.GetPropertiesOfType(record) {
-			if passwordField.Test(property.Name) {
-				if !isHiddenField(property) {
-					return property.Name, true
-				}
-				break
+			if !passwordField.Test(property.Name) {
+				continue
 			}
+			if !isHiddenField(property) {
+				return property.Name, true
+			}
+			break
 		}
 	}
 	return "", false

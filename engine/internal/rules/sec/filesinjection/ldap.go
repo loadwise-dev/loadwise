@@ -94,16 +94,13 @@ func filterInLiteral(options *ast.Node, context *model.SecurityRuleContext, memo
 			return property.Name()
 		} else if ast.IsSpreadAssignment(property) {
 			spread := ldapObjectLiteralOf(expressionOf(property), context, map[*ast.Node]bool{})
-			if spread != nil {
-				if _, seen := memo[spread]; !seen {
-					memo[spread] = filterInLiteral(spread, context, memo)
-				}
+			if spread == nil {
+				continue
 			}
-			var spreadFilter *ast.Node
-			if spread != nil {
-				spreadFilter = memo[spread]
+			if _, seen := memo[spread]; !seen {
+				memo[spread] = filterInLiteral(spread, context, memo)
 			}
-			if spreadFilter != nil {
+			if spreadFilter := memo[spread]; spreadFilter != nil {
 				return spreadFilter
 			}
 		}

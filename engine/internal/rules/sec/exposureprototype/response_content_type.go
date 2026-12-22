@@ -69,6 +69,30 @@ type responseChainResult struct {
 	status   responseStatus
 }
 
+// statusArgument is the status `.status(first)` sets.
+func statusArgument(first *ast.Node) responseStatus {
+	if first == nil || !ast.IsNumericLiteral(first) {
+		return responseStatus{kind: responseStatusUnknown}
+	}
+	number, ok := jskit.ToNumber(first.Text())
+	if !ok {
+		// Number(text) is NaN, which is a number that is not an integer.
+		return responseStatus{kind: responseStatusNumber, number: math.NaN()}
+	}
+	return responseStatus{kind: responseStatusNumber, number: number}
+}
+
+// headerMediaType is the type a header setter gives the response, "" when it sets another header.
+func headerMediaType(name *ast.Node, value *ast.Node) mediaType {
+	if name == nil || !ast.IsStringLiteralLike(name) {
+		return mediaTypeUnknown
+	}
+	if jskit.ToLowerCase(name.Text()) != "content-type" {
+		return ""
+	}
+	return mediaTypeOf(value, false)
+}
+
 func responseChain(expression *ast.Node) responseChainResult {
 	receiver := ast.SkipOuterExpressions(expression, ast.OEKAll)
 	var typeOf mediaType
@@ -103,31 +127,14 @@ func responseChain(expression *ast.Node) responseChainResult {
 			}
 		} else if method == "status" {
 			if status.kind == responseStatusUndefined {
-				status = responseStatus{kind: responseStatusUnknown}
-				if first != nil && ast.IsNumericLiteral(first) {
-					number, ok := jskit.ToNumber(first.Text())
-					if ok {
-						status = responseStatus{kind: responseStatusNumber, number: number}
-					} else {
-						// Number(text) is NaN, which is a number that is not an integer.
-						status = responseStatus{kind: responseStatusNumber, number: math.NaN()}
-					}
-				}
+				status = statusArgument(first)
 			}
 		} else if method == "type" || method == "contentType" {
 			if typeOf == "" {
 				typeOf = mediaTypeOf(first, true)
 			}
-		} else {
-			if first == nil || !ast.IsStringLiteralLike(first) {
-				if typeOf == "" {
-					typeOf = mediaTypeUnknown
-				}
-			} else if jskit.ToLowerCase(first.Text()) == "content-type" {
-				if typeOf == "" {
-					typeOf = mediaTypeOf(second, false)
-				}
-			}
+		} else if typeOf == "" {
+			typeOf = headerMediaType(first, second)
 		}
 		receiver = ast.SkipOuterExpressions(callee.Expression(), ast.OEKAll)
 	}

@@ -676,27 +676,34 @@ func executionBody(node *ast.Node) *ast.Node {
 	return scope.Body()
 }
 
+// Records, under each router a `parent.use(...)` call mounts, the parent it is mounted on.
+func addRouterMounts(node *ast.Node, typeChecker *checker.Checker, parents map[*ast.Node][]*ast.Node) {
+	if !ast.IsCallExpression(node) {
+		return
+	}
+	callee := securitybindings.StripExpression(node.Expression())
+	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "use" {
+		return
+	}
+	parent := receiverDeclaration(receiverOf(node), typeChecker)
+	for _, argument := range tsx.Arguments(node) {
+		value := securitybindings.StripExpression(argument)
+		var mounted *ast.Node
+		if ast.IsIdentifier(value) || ast.IsPropertyAccessExpression(value) {
+			mounted = receiverDeclaration(value, typeChecker)
+		}
+		if parent != nil && mounted != nil {
+			parents[mounted] = append(parents[mounted], parent)
+		}
+	}
+}
+
 // Whether a router declared at `router` is mounted, directly or through other routers, on `app` in `source`.
 func mountedOnInFile(router *ast.Node, app *ast.Node, source *ast.SourceFile, typeChecker *checker.Checker) bool {
 	parents := map[*ast.Node][]*ast.Node{}
 	var visit func(node *ast.Node)
 	visit = func(node *ast.Node) {
-		if ast.IsCallExpression(node) {
-			callee := securitybindings.StripExpression(node.Expression())
-			if ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == "use" {
-				parent := receiverDeclaration(receiverOf(node), typeChecker)
-				for _, argument := range tsx.Arguments(node) {
-					value := securitybindings.StripExpression(argument)
-					var mounted *ast.Node
-					if ast.IsIdentifier(value) || ast.IsPropertyAccessExpression(value) {
-						mounted = receiverDeclaration(value, typeChecker)
-					}
-					if parent != nil && mounted != nil {
-						parents[mounted] = append(parents[mounted], parent)
-					}
-				}
-			}
-		}
+		addRouterMounts(node, typeChecker, parents)
 		tsx.ForEachChild(node, visit)
 	}
 	visit(source.AsNode())
@@ -755,6 +762,14 @@ func projectModelCoverageIsExported(statement *ast.Node) bool {
 	return slices.ContainsFunc(modifiers, func(modifier *ast.Node) bool { return modifier.Kind == ast.KindExportKeyword })
 }
 
+// The local name an export specifier exports: `a` in `export { a as b }`.
+func exportedLocalName(specifier *ast.Node) *ast.Node {
+	if name := specifier.AsExportSpecifier().PropertyName; name != nil {
+		return name
+	}
+	return specifier.Name()
+}
+
 // The values a framework middleware file exports, which the framework runs before routes.
 func exportedValues(source *ast.SourceFile) []*ast.Node {
 	var values []*ast.Node
@@ -763,11 +778,7 @@ func exportedValues(source *ast.SourceFile) []*ast.Node {
 			values = append(values, statement.Expression())
 		} else if ast.IsExportDeclaration(statement) && statement.AsExportDeclaration().ExportClause != nil && ast.IsNamedExports(statement.AsExportDeclaration().ExportClause) {
 			for _, element := range statement.AsExportDeclaration().ExportClause.Elements() {
-				name := element.AsExportSpecifier().PropertyName
-				if name == nil {
-					name = element.Name()
-				}
-				values = append(values, name)
+				values = append(values, exportedLocalName(element))
 			}
 		} else if ast.IsFunctionDeclaration(statement) && projectModelCoverageIsExported(statement) {
 			values = append(values, statement)

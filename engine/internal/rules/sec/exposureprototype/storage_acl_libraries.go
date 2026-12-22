@@ -507,6 +507,19 @@ func hasKey(record staticObject, key string) bool {
 	return present
 }
 
+// The statement's resources cover each one the Allow names.
+func coversResources(statementResources []any, resource any) bool {
+	if listIncludes(statementResources, "*") {
+		return true
+	}
+	for _, item := range listOf(resource) {
+		if !listIncludes(statementResources, item) {
+			return false
+		}
+	}
+	return true
+}
+
 // An unconditional Deny that can reach anonymous callers overrides a matching Allow. Unknown principals and actions
 // count as matching, so the rule stays quiet when it cannot tell.
 func deniesEveryone(statement staticObject, action string, resource any) bool {
@@ -516,20 +529,8 @@ func deniesEveryone(statement staticObject, action string, resource any) bool {
 	if hasKey(statement, "NotResource") {
 		return false
 	}
-	if hasKey(statement, "Resource") {
-		statementResources := listOf(statement["Resource"])
-		if !listIncludes(statementResources, "*") {
-			coversAll := true
-			for _, item := range listOf(resource) {
-				if !listIncludes(statementResources, item) {
-					coversAll = false
-					break
-				}
-			}
-			if !coversAll {
-				return false
-			}
-		}
+	if hasKey(statement, "Resource") && !coversResources(listOf(statement["Resource"]), resource) {
+		return false
 	}
 	reachesEveryone := hasKey(statement, "NotPrincipal") || statement["Principal"] == nil || grantsEveryone(statement["Principal"])
 	// NotAction denies every action except the literal patterns it lists.

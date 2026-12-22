@@ -8,6 +8,7 @@
 package injectionrequestforgery
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
@@ -242,26 +243,13 @@ func computeKnexBuilderEvidence(expression *ast.Node, context *model.SecurityRul
 				built = append(built, evidence)
 			}
 		}
-		anyFromKnex := false
-		for _, evidence := range built {
-			if evidence.fromKnex {
-				anyFromKnex = true
-				break
-			}
-		}
-		if anyFromKnex {
+		if slices.ContainsFunc(built, func(evidence *knexBuilderEvidence) bool { return evidence.fromKnex }) {
 			gathered := append([]*ast.Node{}, collected...)
 			for _, evidence := range built {
 				gathered = append(gathered, evidence.arguments...)
 			}
 			gathered = append(gathered, knexMutationArguments(declaration, context)...)
-			everyBuiltKnex := true
-			for _, evidence := range built {
-				if !evidence.everyValueKnex {
-					everyBuiltKnex = false
-					break
-				}
-			}
+			everyBuiltKnex := !slices.ContainsFunc(built, func(evidence *knexBuilderEvidence) bool { return !evidence.everyValueKnex })
 			return &knexBuilderEvidence{
 				arguments:      gathered,
 				fromKnex:       true,

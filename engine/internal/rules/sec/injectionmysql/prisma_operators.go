@@ -256,20 +256,25 @@ func checkNestedFilter(node *ast.Node, context *model.SecurityRuleContext, trave
 		if relationFilterKeys[key] {
 			checkWhere(value, context, traversal, depth+1)
 		} else {
-			checkField(key, true, value, context, traversal, depth+1)
+			checkField(fieldKey{key, true}, value, context, traversal, depth+1)
 		}
 	}
 }
 
+// fieldKey is the name a filter value is written under; known is false where the name cannot be read.
+type fieldKey struct {
+	name  string
+	known bool
+}
+
 func checkField(
-	key string,
-	hasKey bool,
+	key fieldKey,
 	value *ast.Node,
 	context *model.SecurityRuleContext,
 	traversal *whereTraversal,
 	depth int,
 ) {
-	if hasKey && logicalKeys[key] {
+	if key.known && logicalKeys[key.name] {
 		checkLogical(value, context, traversal, depth)
 		return
 	}
@@ -343,9 +348,9 @@ func checkWhere(where *ast.Node, context *model.SecurityRuleContext, traversal *
 			}
 		}
 		if ast.IsShorthandPropertyAssignment(property) {
-			checkField(name, hasName, property.Name(), context, traversal, depth)
+			checkField(fieldKey{name, hasName}, property.Name(), context, traversal, depth)
 		} else if ast.IsPropertyAssignment(property) {
-			checkField(name, hasName, tsx.Unreparse(property.Initializer()), context, traversal, depth)
+			checkField(fieldKey{name, hasName}, tsx.Unreparse(property.Initializer()), context, traversal, depth)
 		}
 	}
 	for _, write := range writes {
@@ -354,7 +359,7 @@ func checkWhere(where *ast.Node, context *model.SecurityRuleContext, traversal *
 			overwritePosition = write.Assignment.Pos()
 		}
 		if write.Name == "" || overwritePosition <= write.Assignment.Pos() {
-			checkField(write.Name, write.Name != "", tsx.Unreparse(write.Assignment.AsBinaryExpression().Right), context, traversal, depth)
+			checkField(fieldKey{write.Name, write.Name != ""}, tsx.Unreparse(write.Assignment.AsBinaryExpression().Right), context, traversal, depth)
 		}
 	}
 	delete(traversal.active, literal)

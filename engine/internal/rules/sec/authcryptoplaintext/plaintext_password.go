@@ -530,6 +530,27 @@ func updatesThroughSetter(call *ast.Node, key string, typeChecker *checker.Check
 	return false
 }
 
+// transformsForwarded reports whether the payload of this `update` call is a call that was given a forwarded value.
+func transformsForwarded(update *ast.Node, forwarded map[*ast.Node]bool, typeChecker *checker.Checker) bool {
+	var payload *ast.Node
+	if arguments := tsx.Arguments(update); len(arguments) > 0 {
+		payload = secexposure.UnwrapAwaited(arguments[0])
+	}
+	source := payload
+	if payload != nil && ast.IsIdentifier(payload) {
+		source = secexposure.UnwrapAwaited(sharedmisc.ConstInitializer(payload, typeChecker))
+	}
+	if source == nil || !ast.IsCallExpression(source) {
+		return false
+	}
+	for _, argument := range tsx.Arguments(source) {
+		if forwarded[ast.SkipOuterExpressions(argument, ast.OEKAll)] {
+			return true
+		}
+	}
+	return false
+}
+
 func writesTransformedPayload(body *ast.Node, parameter *ast.Node, typeChecker *checker.Checker) bool {
 	forwarded := map[*ast.Node]bool{}
 	for _, reference := range coresyntaxast.ReferencesOf(parameter, body, typeChecker) {
@@ -540,24 +561,7 @@ func writesTransformedPayload(body *ast.Node, parameter *ast.Node, typeChecker *
 	var visit func(node *ast.Node)
 	visit = func(node *ast.Node) {
 		if method, _ := methodNameOf(node); method == "update" {
-			var payload *ast.Node
-			if arguments := tsx.Arguments(node); len(arguments) > 0 {
-				payload = secexposure.UnwrapAwaited(arguments[0])
-			}
-			source := payload
-			if payload != nil && ast.IsIdentifier(payload) {
-				source = secexposure.UnwrapAwaited(sharedmisc.ConstInitializer(payload, typeChecker))
-			}
-			isTransformed := false
-			if source != nil && ast.IsCallExpression(source) {
-				for _, argument := range tsx.Arguments(source) {
-					if forwarded[ast.SkipOuterExpressions(argument, ast.OEKAll)] {
-						isTransformed = true
-						break
-					}
-				}
-			}
-			if isTransformed {
+			if transformsForwarded(node, forwarded, typeChecker) {
 				transformed = true
 			} else {
 				direct = true

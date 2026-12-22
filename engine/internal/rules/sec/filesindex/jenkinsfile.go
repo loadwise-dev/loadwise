@@ -697,12 +697,13 @@ func withoutOuterParentheses(expression string) string {
 			depth++
 		} else if char == ')' {
 			depth--
-			if depth == 0 {
-				if index == len(trimmed)-1 {
-					return trimmed[1 : len(trimmed)-1]
-				}
-				return trimmed
+			if depth != 0 {
+				continue
 			}
+			if index == len(trimmed)-1 {
+				return trimmed[1 : len(trimmed)-1]
+			}
+			return trimmed
 		}
 	}
 	return trimmed
@@ -805,6 +806,52 @@ func replayCheckJenkinsfile(call *rule.DirectCall) ([]*rule.Finding, error) {
 	return CheckJenkinsfile(text), nil
 }
 
+// jenkinsShellStep is one shell step, as its scripts' interpolations are judged.
+type jenkinsShellStep struct {
+	name        string
+	isVisible   func(name string) bool
+	constrained map[string]bool
+}
+
+// appendFindings adds the risk of each interpolation in one of the step's scripts.
+func (step jenkinsShellStep) appendFindings(findings []model.FileFinding, interpolations []jenkinsInterpolation, positions *jenkinsPositions) []model.FileFinding {
+	for _, interpolation := range interpolations {
+		line, column := positions.at(interpolation.offset)
+		results := resultExpressions(interpolation.expression)
+		// A derived value such as ${TOKEN.length()} interpolates a number, not the secret.
+		secret := ""
+		for _, result := range results {
+			if derivedFromCredential.Test(result) {
+				continue
+			}
+			if bound := boundCredential(result, step.isVisible); bound != "" {
+				secret = bound
+				break
+			}
+		}
+		if secret != "" {
+			findings = append(findings, rule.EmptyFinding().
+				Set("ruleId", jenkinsCredentialRule).Set("line", line).Set("column", column).
+				Set("message", "The "+step.name+" step interpolates the credential "+secret+" with Groovy string interpolation, which puts the secret on the process command line and in the step arguments. Use a single-quoted script and let the shell read $"+secret+"."))
+			continue
+		}
+		untrusted := ""
+		for _, result := range results {
+			if reference := untrustedReference(result, step.constrained); reference != "" {
+				untrusted = reference
+				break
+			}
+		}
+		if untrusted == "" {
+			continue
+		}
+		findings = append(findings, rule.EmptyFinding().
+			Set("ruleId", jenkinsInjectionRule).Set("line", line).Set("column", column).
+			Set("message", "The "+step.name+" step interpolates "+untrusted+" into its script with Groovy string interpolation, so a crafted value runs as a shell command. Use a single-quoted script and read the value from the environment, for example '... \"$"+envOrParamsPrefix.Replace(untrusted, func(*jsre.Match) string { return "" })+"\"'."))
+	}
+	return findings
+}
+
 func CheckJenkinsfile(text string) []model.FileFinding {
 	tokens := tokenizeJenkinsfile(text)
 	structure := structureOf(tokens)
@@ -825,42 +872,9 @@ func CheckJenkinsfile(text string) []model.FileFinding {
 		if !isShellStep(tokens, index) {
 			continue
 		}
-		isVisible := credentialVisibility(index, scopes, structure)
+		step := jenkinsShellStep{name: token.text, isVisible: credentialVisibility(index, scopes, structure), constrained: constrained}
 		for _, script := range scriptStrings(tokens, index, structure.closing) {
-			for _, interpolation := range script.interpolations {
-				line, column := positions.at(interpolation.offset)
-				results := resultExpressions(interpolation.expression)
-				// A derived value such as ${TOKEN.length()} interpolates a number, not the secret.
-				secret := ""
-				for _, result := range results {
-					if derivedFromCredential.Test(result) {
-						continue
-					}
-					if bound := boundCredential(result, isVisible); bound != "" {
-						secret = bound
-						break
-					}
-				}
-				if secret != "" {
-					findings = append(findings, rule.EmptyFinding().
-						Set("ruleId", jenkinsCredentialRule).Set("line", line).Set("column", column).
-						Set("message", "The "+token.text+" step interpolates the credential "+secret+" with Groovy string interpolation, which puts the secret on the process command line and in the step arguments. Use a single-quoted script and let the shell read $"+secret+"."))
-					continue
-				}
-				untrusted := ""
-				for _, result := range results {
-					if reference := untrustedReference(result, constrained); reference != "" {
-						untrusted = reference
-						break
-					}
-				}
-				if untrusted == "" {
-					continue
-				}
-				findings = append(findings, rule.EmptyFinding().
-					Set("ruleId", jenkinsInjectionRule).Set("line", line).Set("column", column).
-					Set("message", "The "+token.text+" step interpolates "+untrusted+" into its script with Groovy string interpolation, so a crafted value runs as a shell command. Use a single-quoted script and read the value from the environment, for example '... \"$"+envOrParamsPrefix.Replace(untrusted, func(*jsre.Match) string { return "" })+"\"'."))
-			}
+			findings = step.appendFindings(findings, script.interpolations, &positions)
 		}
 	}
 	return findings

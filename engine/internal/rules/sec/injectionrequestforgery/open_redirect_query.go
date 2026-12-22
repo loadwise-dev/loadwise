@@ -383,19 +383,25 @@ func requiredDefaultSource(declaration *ast.Node, typeChecker *checker.Checker) 
 	return nil
 }
 
-func configuredProvider(receiver *ast.Node, getter string, typeChecker *checker.Checker) bool {
-	module := defaultImportSource(receiver, typeChecker)
-	var source *ast.SourceFile
-	if module != nil {
-		if symbol := coresyntaxast.ModuleSymbolAtLocation(module, typeChecker); symbol != nil {
-			for _, declaration := range symbol.Declarations {
-				if ast.IsSourceFile(declaration) {
-					source = declaration.AsSourceFile()
-					break
-				}
-			}
+// moduleSourceFile is the file a module specifier resolves to, nil without one.
+func moduleSourceFile(module *ast.Node, typeChecker *checker.Checker) *ast.SourceFile {
+	if module == nil {
+		return nil
+	}
+	symbol := coresyntaxast.ModuleSymbolAtLocation(module, typeChecker)
+	if symbol == nil {
+		return nil
+	}
+	for _, declaration := range symbol.Declarations {
+		if ast.IsSourceFile(declaration) {
+			return declaration.AsSourceFile()
 		}
 	}
+	return nil
+}
+
+func configuredProvider(receiver *ast.Node, getter string, typeChecker *checker.Checker) bool {
+	source := moduleSourceFile(defaultImportSource(receiver, typeChecker), typeChecker)
 	if source == nil || source.IsDeclarationFile {
 		return false
 	}

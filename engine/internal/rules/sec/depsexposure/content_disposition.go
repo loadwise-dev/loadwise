@@ -1,6 +1,7 @@
 package depsexposure
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -52,10 +53,8 @@ func parts(expression *ast.Node, context *rule.Context, depth int) []contentDisp
 		initializer := injection.InitializerOf(value, context.Checker)
 		if initializer != nil && ast.GetSourceFileOfNode(initializer) == ast.GetSourceFileOfNode(value) {
 			initialParts := parts(initializer, context, depth+1)
-			for _, part := range initialParts {
-				if part.node == nil {
-					return initialParts
-				}
+			if slices.ContainsFunc(initialParts, func(part contentDispositionPart) bool { return part.node == nil }) {
+				return initialParts
 			}
 		}
 	}

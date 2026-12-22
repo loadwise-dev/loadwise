@@ -161,6 +161,35 @@ func rejectsMismatch(condition *ast.Node, name *ast.Node, typeChecker *checker.C
 	return symbol != nil && symbol.ValueDeclaration == tsx.Parent(name) && matches(left.Name().Text(), right)
 }
 
+// factoryKeyWrite reports whether node is a `set` on the cache under a key the factory builds, and returns its expiry
+// argument.
+func factoryKeyWrite(node *ast.Node, cache *ast.Symbol, factory *ast.Node, typeChecker *checker.Checker) (ttl *ast.Node, writes bool) {
+	if !ast.IsCallExpression(node) || !ast.IsPropertyAccessExpression(tsx.Unreparse(node.Expression())) {
+		return nil, false
+	}
+	name, ok := secexposure.MethodName(node)
+	if !ok || name != "set" ||
+		typeChecker.GetSymbolAtLocation(tsx.Unreparse(tsx.Unreparse(node.Expression()).Expression())) != cache {
+		return nil, false
+	}
+	arguments := astkit.Arguments(node)
+	var written *ast.Node
+	if len(arguments) > 0 {
+		written = arguments[0]
+	}
+	if len(arguments) > 2 {
+		ttl = arguments[2]
+	}
+	if written == nil || !ast.IsCallExpression(written) {
+		return nil, false
+	}
+	signature := typeChecker.GetResolvedSignature(written)
+	if signature == nil || signature.Declaration() != factory {
+		return nil, false
+	}
+	return ttl, true
+}
+
 // A redirect token indexes a server-side record. Require the same cache
 // and key factory on issuance, with an explicit expiry on the write.
 func expiringLookup(call *ast.Node, typeChecker *checker.Checker) bool {
@@ -203,25 +232,10 @@ func expiringLookup(call *ast.Node, typeChecker *checker.Checker) bool {
 	found := false
 	var missingLifetime func(node *ast.Node) bool
 	missingLifetime = func(node *ast.Node) bool {
-		if ast.IsCallExpression(node) && ast.IsPropertyAccessExpression(tsx.Unreparse(node.Expression())) {
-			if name, ok := secexposure.MethodName(node); ok && name == "set" &&
-				typeChecker.GetSymbolAtLocation(tsx.Unreparse(tsx.Unreparse(node.Expression()).Expression())) == cache {
-				arguments := astkit.Arguments(node)
-				var written, ttl *ast.Node
-				if len(arguments) > 0 {
-					written = arguments[0]
-				}
-				if len(arguments) > 2 {
-					ttl = arguments[2]
-				}
-				if written != nil && ast.IsCallExpression(written) {
-					if writtenSignature := typeChecker.GetResolvedSignature(written); writtenSignature != nil && writtenSignature.Declaration() == factory {
-						found = true
-						if !hasLifetime(node, ttl, typeChecker) {
-							return true
-						}
-					}
-				}
+		if ttl, writes := factoryKeyWrite(node, cache, factory, typeChecker); writes {
+			found = true
+			if !hasLifetime(node, ttl, typeChecker) {
+				return true
 			}
 		}
 		return tsx.ForEachChildUntil(node, missingLifetime)

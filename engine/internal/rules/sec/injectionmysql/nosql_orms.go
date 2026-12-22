@@ -216,6 +216,26 @@ const (
 	optionShapeScalarOrOption optionShapeKind = "scalar-or-option"
 )
 
+// isScalarOrOption reports whether some part has the option's shape and every other part is a scalar condition.
+func isScalarOrOption(parts []*checker.Type, flags checker.TypeFlags, typeChecker *checker.Checker) bool {
+	someMatch := false
+	for _, part := range parts {
+		if matchesOptionShape(part, flags, typeChecker) {
+			someMatch = true
+			break
+		}
+	}
+	if !someMatch {
+		return false
+	}
+	for _, part := range parts {
+		if !matchesOptionShape(part, flags, typeChecker) && part.Flags()&typeormScalarCondition == 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func typeormOptionShape(property *ast.Node, method string, context *model.SecurityRuleContext) optionShapeKind {
 	key, hasKey := optionKey(property)
 	if !hasKey || key == "" {
@@ -270,28 +290,32 @@ func typeormOptionShape(property *ast.Node, method string, context *model.Securi
 	}
 	// An object-valued option such as select or order is outside the filter. If the same field is
 	// a scalar instead, it supplies an ordinary value. Where is special because it holds the filter.
-	if key != "where" && flags&typeormObjectOption != 0 && isUnion {
-		someMatch := false
-		for _, part := range defined {
-			if matchesOptionShape(part, flags, typeChecker) {
-				someMatch = true
-				break
-			}
+	if key != "where" && flags&typeormObjectOption != 0 && isUnion && isScalarOrOption(defined, flags, typeChecker) {
+		return optionShapeScalarOrOption
+	}
+	return ""
+}
+
+// whereCandidates are the values that can be the filter when a spread may supply `where`.
+func whereCandidates(value *ast.Node) []ormFilterArgument {
+	// Only spreads after the last explicit where can replace that filter.
+	candidates := []ormFilterArgument{}
+	for _, property := range value.Properties() {
+		if ast.IsSpreadAssignment(property) {
+			candidates = append(candidates, ormFilterArgument{filter: tsx.Unreparse(property.Expression())})
+			continue
 		}
-		if someMatch {
-			everyAcceptable := true
-			for _, part := range defined {
-				if !matchesOptionShape(part, flags, typeChecker) && part.Flags()&typeormScalarCondition == 0 {
-					everyAcceptable = false
-					break
-				}
-			}
-			if everyAcceptable {
-				return optionShapeScalarOrOption
+		key, hasKey := optionKey(property)
+		if hasKey && key == "where" && (ast.IsPropertyAssignment(property) || ast.IsShorthandPropertyAssignment(property)) {
+			candidates = candidates[:0]
+			if ast.IsPropertyAssignment(property) {
+				candidates = append(candidates, ormFilterArgument{filter: tsx.Unreparse(property.Initializer())})
+			} else {
+				candidates = append(candidates, ormFilterArgument{filter: property.Name()})
 			}
 		}
 	}
-	return ""
+	return candidates
 }
 
 // `find({ where: { email } })` filters with `where` only, so `order` or `take` from the request is
@@ -352,24 +376,7 @@ func whereOrFilter(argument *ast.Node, method string, context *model.SecurityRul
 	}
 	where, whereUnknown := coresyntaxast.EffectiveProperty(value, "where", nil, 0)
 	if whereUnknown {
-		// Only spreads after the last explicit where can replace that filter.
-		candidates := []ormFilterArgument{}
-		for _, property := range value.Properties() {
-			if ast.IsSpreadAssignment(property) {
-				candidates = append(candidates, ormFilterArgument{filter: tsx.Unreparse(property.Expression())})
-				continue
-			}
-			key, hasKey := optionKey(property)
-			if hasKey && key == "where" && (ast.IsPropertyAssignment(property) || ast.IsShorthandPropertyAssignment(property)) {
-				candidates = candidates[:0]
-				if ast.IsPropertyAssignment(property) {
-					candidates = append(candidates, ormFilterArgument{filter: tsx.Unreparse(property.Initializer())})
-				} else {
-					candidates = append(candidates, ormFilterArgument{filter: property.Name()})
-				}
-			}
-		}
-		return candidates
+		return whereCandidates(value)
 	}
 	// The Mongo driver receives where as one filter document. Only its logical operators introduce branches.
 	if where != nil && ast.IsPropertyAssignment(where) {

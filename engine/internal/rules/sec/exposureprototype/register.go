@@ -95,15 +95,30 @@ func securityContextOf(context *rule.Context) *model.SecurityRuleContext {
 	})
 }
 
+// checkedNodes is the kind of node a check reads: the engine hook for it and the key of the module's `checks` table.
+type checkedNodes struct {
+	hook rule.Hook
+	kind string
+}
+
+var (
+	callNodes               = checkedNodes{sec.HookCall, "CallExpression"}
+	newNodes                = checkedNodes{sec.HookNew, "NewExpression"}
+	propertyAssignmentNodes = checkedNodes{sec.HookPropertyAssignment, "PropertyAssignment"}
+	binaryNodes             = checkedNodes{sec.HookBinary, "BinaryExpression"}
+	propertyAccessNodes     = checkedNodes{sec.HookPropertyAccess, "PropertyAccessExpression"}
+	elementAccessNodes      = checkedNodes{sec.HookElementAccess, "ElementAccessExpression"}
+)
+
 // register links one check under a `module#function` name that order.go lists. It also records the check in the
 // module's `checks` table, which the index of the exposure rules reads.
-func register(namespace *model.SecurityCheckModule, hook rule.Hook, kind string, name string, check model.SecurityCheck, rules ...string) {
+func register(namespace *model.SecurityCheckModule, nodes checkedNodes, name string, check model.SecurityCheck, rules ...string) {
 	if namespace.Checks == nil {
 		namespace.Checks = jskit.NewMap[string, []model.SecurityCheck]()
 	}
-	namespace.Checks.Set(kind, []model.SecurityCheck{check})
+	namespace.Checks.Set(nodes.kind, []model.SecurityCheck{check})
 	rule.Register(rule.Entry{
-		Unit: unitID, Hook: hook, Name: "exposure/" + name, Rules: rules,
+		Unit: unitID, Hook: nodes.hook, Name: "exposure/" + name, Rules: rules,
 		Node: func(context *rule.Context, node *ast.Node) {
 			check(node, securityContextOf(context))
 		},
@@ -111,30 +126,30 @@ func register(namespace *model.SecurityCheckModule, hook rule.Hook, kind string,
 }
 
 func init() {
-	register(&MassAssignmentNamespace, sec.HookCall, "CallExpression", "mass-assignment#checkCall", massAssignmentCheckCall, massAssignmentRuleId)
-	register(&PrototypePollutionNamespace, sec.HookCall, "CallExpression", "prototype-pollution#checkCall", prototypePollutionCheckCall, prototypePollutionRuleId)
-	register(&ReflectedXssNamespace, sec.HookCall, "CallExpression", "reflected-xss#checkCall", reflectedXssCheckCall, reflectedXssRuleId)
-	register(&TemplateAutoescapeNamespace, sec.HookCall, "CallExpression", "template-autoescape#check", templateAutoescapeCheck, templateAutoescapeRuleId)
-	register(&XmlNamespace, sec.HookCall, "CallExpression", "xml#check", xmlCheck, xmlRuleId)
-	register(&PasswordResponseNamespace, sec.HookCall, "CallExpression", "password-response#checkCall", passwordResponseCheckCall, passwordResponseRuleId)
-	register(&UrlSecretsNamespace, sec.HookCall, "CallExpression", "url-secrets#checkCall", urlSecretsCheckCall, urlSecretsRuleId)
-	register(&WebhookVerificationNamespace, sec.HookCall, "CallExpression", "webhook-verification#check", webhookVerificationCheck, webhookRuleId)
-	register(&TrustBoundaryNamespace, sec.HookCall, "CallExpression", "trust-boundary#checkCall", trustBoundaryCheckCall, trustBoundaryRuleId)
-	register(&StorageAclLibrariesNamespace, sec.HookCall, "CallExpression", "storage-acl-libraries#check", storageAclLibrariesCheck, storageAclLibrariesRuleId)
+	register(&MassAssignmentNamespace, callNodes, "mass-assignment#checkCall", massAssignmentCheckCall, massAssignmentRuleId)
+	register(&PrototypePollutionNamespace, callNodes, "prototype-pollution#checkCall", prototypePollutionCheckCall, prototypePollutionRuleId)
+	register(&ReflectedXssNamespace, callNodes, "reflected-xss#checkCall", reflectedXssCheckCall, reflectedXssRuleId)
+	register(&TemplateAutoescapeNamespace, callNodes, "template-autoescape#check", templateAutoescapeCheck, templateAutoescapeRuleId)
+	register(&XmlNamespace, callNodes, "xml#check", xmlCheck, xmlRuleId)
+	register(&PasswordResponseNamespace, callNodes, "password-response#checkCall", passwordResponseCheckCall, passwordResponseRuleId)
+	register(&UrlSecretsNamespace, callNodes, "url-secrets#checkCall", urlSecretsCheckCall, urlSecretsRuleId)
+	register(&WebhookVerificationNamespace, callNodes, "webhook-verification#check", webhookVerificationCheck, webhookRuleId)
+	register(&TrustBoundaryNamespace, callNodes, "trust-boundary#checkCall", trustBoundaryCheckCall, trustBoundaryRuleId)
+	register(&StorageAclLibrariesNamespace, callNodes, "storage-acl-libraries#check", storageAclLibrariesCheck, storageAclLibrariesRuleId)
 
-	register(&MassAssignmentNamespace, sec.HookNew, "NewExpression", "mass-assignment#checkNew", massAssignmentCheckNew, massAssignmentRuleId)
-	register(&TemplateAutoescapeNamespace, sec.HookNew, "NewExpression", "template-autoescape#check", templateAutoescapeCheck, templateAutoescapeRuleId)
-	register(&ValidationPipeNamespace, sec.HookNew, "NewExpression", "validation-pipe#check", validationPipeCheck, validationPipeRuleId)
-	register(&StorageAclLibrariesNamespace, sec.HookNew, "NewExpression", "storage-acl-libraries#check", storageAclLibrariesCheck, storageAclLibrariesRuleId)
+	register(&MassAssignmentNamespace, newNodes, "mass-assignment#checkNew", massAssignmentCheckNew, massAssignmentRuleId)
+	register(&TemplateAutoescapeNamespace, newNodes, "template-autoescape#check", templateAutoescapeCheck, templateAutoescapeRuleId)
+	register(&ValidationPipeNamespace, newNodes, "validation-pipe#check", validationPipeCheck, validationPipeRuleId)
+	register(&StorageAclLibrariesNamespace, newNodes, "storage-acl-libraries#check", storageAclLibrariesCheck, storageAclLibrariesRuleId)
 
-	register(&StorageAclNamespace, sec.HookPropertyAssignment, "PropertyAssignment", "storage-acl#checkProperty", storageAclCheckProperty, storageAclRuleId)
-	register(&NextImageConfigNamespace, sec.HookPropertyAssignment, "PropertyAssignment", "next-image-config#checkProperty", nextImageCheckProperty, nextImageRuleId)
+	register(&StorageAclNamespace, propertyAssignmentNodes, "storage-acl#checkProperty", storageAclCheckProperty, storageAclRuleId)
+	register(&NextImageConfigNamespace, propertyAssignmentNodes, "next-image-config#checkProperty", nextImageCheckProperty, nextImageRuleId)
 
-	register(&PrototypePollutionNamespace, sec.HookBinary, "BinaryExpression", "prototype-pollution#checkAssignment", prototypePollutionCheckAssignment, prototypePollutionRuleId)
-	register(&ReflectedXssNamespace, sec.HookBinary, "BinaryExpression", "reflected-xss#checkAssignment", reflectedXssCheckAssignment, reflectedXssRuleId)
-	register(&TemplateAutoescapeNamespace, sec.HookBinary, "BinaryExpression", "template-autoescape#checkAssignment", templateAutoescapeCheckAssignment, templateAutoescapeRuleId)
-	register(&TrustBoundaryNamespace, sec.HookBinary, "BinaryExpression", "trust-boundary#checkAssignment", trustBoundaryCheckAssignment, trustBoundaryRuleId)
+	register(&PrototypePollutionNamespace, binaryNodes, "prototype-pollution#checkAssignment", prototypePollutionCheckAssignment, prototypePollutionRuleId)
+	register(&ReflectedXssNamespace, binaryNodes, "reflected-xss#checkAssignment", reflectedXssCheckAssignment, reflectedXssRuleId)
+	register(&TemplateAutoescapeNamespace, binaryNodes, "template-autoescape#checkAssignment", templateAutoescapeCheckAssignment, templateAutoescapeRuleId)
+	register(&TrustBoundaryNamespace, binaryNodes, "trust-boundary#checkAssignment", trustBoundaryCheckAssignment, trustBoundaryRuleId)
 
-	register(&UrlSecretsNamespace, sec.HookPropertyAccess, "PropertyAccessExpression", "url-secrets#checkFieldAccess", urlSecretsCheckFieldAccess, urlSecretsRuleId)
-	register(&UrlSecretsNamespace, sec.HookElementAccess, "ElementAccessExpression", "url-secrets#checkFieldAccess", urlSecretsCheckFieldAccess, urlSecretsRuleId)
+	register(&UrlSecretsNamespace, propertyAccessNodes, "url-secrets#checkFieldAccess", urlSecretsCheckFieldAccess, urlSecretsRuleId)
+	register(&UrlSecretsNamespace, elementAccessNodes, "url-secrets#checkFieldAccess", urlSecretsCheckFieldAccess, urlSecretsRuleId)
 }

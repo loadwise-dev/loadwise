@@ -942,6 +942,19 @@ func literalSpread(attributes []*rawAttribute, isSvelte bool) *spreadOf {
 	return &spreadOf{attribute: attribute, literalSpreadProperties: properties}
 }
 
+// bindsVueProp reports whether the attribute is a Vue prop binding of the name.
+func bindsVueProp(attribute *rawAttribute, name string) bool {
+	if !attribute.hasValue {
+		return false
+	}
+	match := vuePropBindingPattern.Exec(attribute.name)
+	if match == nil {
+		return false
+	}
+	bound, _ := match.Group(1)
+	return jskit.ToLowerCase(bound) == name
+}
+
 func spreadCanBeOverridden(attributes []*rawAttribute, spread *rawAttribute, name string, isSvelte bool) bool {
 	for _, attribute := range attributes {
 		if attribute == spread || (isSvelte && attribute.offset < spread.offset) {
@@ -950,12 +963,8 @@ func spreadCanBeOverridden(attributes []*rawAttribute, spread *rawAttribute, nam
 		if !isSvelte && vueDynamicBinding.Test(attribute.name) {
 			return true
 		}
-		if !isSvelte && attribute.hasValue {
-			if match := vuePropBindingPattern.Exec(attribute.name); match != nil {
-				if bound, _ := match.Group(1); jskit.ToLowerCase(bound) == name {
-					return true
-				}
-			}
+		if !isSvelte && bindsVueProp(attribute, name) {
+			return true
 		}
 		if jskit.ToLowerCase(attribute.name) == name {
 			return true
@@ -1039,18 +1048,19 @@ func spreadUrlFindings(spread *spreadOf, context *elementUrlContext) []model.Fil
 
 // elementUrlFindings are the URL bindings of one element: its written attributes plus the URL properties of a single
 // literal spread.
-func elementUrlFindings(element *template.MarkupElement, text string, evidence filesreview.ComponentEvidence, starts []int, units *secmisc.UnitText, noteSkip func(reason string)) []model.FileFinding {
-	lineStart := starts[element.Line-1]
-	start := units.ByteOffset(units.UnitOffset(0, lineStart) + element.Column - 1)
+// The context's attributes are read here, from the source text.
+func elementUrlFindings(context *elementUrlContext, text string) []model.FileFinding {
+	lineStart := context.starts[context.element.Line-1]
+	start := context.units.ByteOffset(context.units.UnitOffset(0, lineStart) + context.element.Column - 1)
 	attributes, unclosedBrace := openingAttributes(text, start)
 	if unclosedBrace {
-		if evidence.IsSvelte && noteSkip != nil {
-			noteSkip("Unclosed Svelte attribute expression prevents URL binding analysis.")
+		if context.evidence.IsSvelte && context.noteSkip != nil {
+			context.noteSkip("Unclosed Svelte attribute expression prevents URL binding analysis.")
 		}
 		return []model.FileFinding{}
 	}
-	context := &elementUrlContext{element: element, attributes: attributes, evidence: evidence, starts: starts, units: units, noteSkip: noteSkip}
-	spread := literalSpread(attributes, evidence.IsSvelte)
+	context.attributes = attributes
+	spread := literalSpread(attributes, context.evidence.IsSvelte)
 	if spread == nil {
 		return directUrlFindings(context)
 	}
@@ -1166,7 +1176,8 @@ func CheckTemplateUrlBindings(fileSystem vfs.FS, file string, text string, noteS
 		}
 	}()
 	for _, element := range urlElements(document.Roots) {
-		findings = append(findings, elementUrlFindings(element, text, evidence, starts, units, noteSkip)...)
+		context := &elementUrlContext{element: element, evidence: evidence, starts: starts, units: units, noteSkip: noteSkip}
+		findings = append(findings, elementUrlFindings(context, text)...)
 	}
 	return findings
 }

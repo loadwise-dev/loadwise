@@ -5,6 +5,8 @@
 package filesinjection
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
@@ -218,15 +220,8 @@ func derivesFromParameter(expression *ast.Node, typeChecker *checker.Checker) bo
 			return
 		}
 		if ast.IsIdentifier(node) {
-			found = false
-			if symbol := typeChecker.GetSymbolAtLocation(node); symbol != nil {
-				for _, declaration := range symbol.Declarations {
-					if ast.IsParameterDeclaration(declaration) {
-						found = true
-						break
-					}
-				}
-			}
+			symbol := typeChecker.GetSymbolAtLocation(node)
+			found = symbol != nil && slices.ContainsFunc(symbol.Declarations, ast.IsParameterDeclaration)
 		}
 		tsx.ForEachChild(node, visit)
 	}

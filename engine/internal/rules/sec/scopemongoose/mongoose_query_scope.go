@@ -163,14 +163,20 @@ type storedQueryOptions struct {
 	aggregate bool
 }
 
+// storedQuerySite is where a query is stored: the variable, the statement that stores it and the block around it.
+type storedQuerySite struct {
+	declaration *ast.Node
+	statement   *ast.Node
+	block       *ast.Node
+}
+
 func inspectStoredQuery(
 	fileSystem vfs.FS,
-	declaration *ast.Node,
-	statement *ast.Node,
-	block *ast.Node,
+	site storedQuerySite,
 	typeChecker *checker.Checker,
 	options storedQueryOptions,
 ) storedQueryTrace {
+	declaration, statement, block := site.declaration, site.statement, site.block
 	changes := []QueryStep{}
 	var refersToQuery func(node *ast.Node) bool
 	refersToQuery = func(node *ast.Node) bool {
@@ -250,7 +256,8 @@ func storedQuerySteps(fileSystem vfs.FS, end *ast.Node, typeChecker *checker.Che
 		tsx.Parent(declarationStatement) != block {
 		return storedQueryTrace{opaque: true}
 	}
-	return inspectStoredQuery(fileSystem, declaration, statement, block, typeChecker, storedQueryOptions{assigned: assigned, aggregate: aggregate})
+	site := storedQuerySite{declaration: declaration, statement: statement, block: block}
+	return inspectStoredQuery(fileSystem, site, typeChecker, storedQueryOptions{assigned: assigned, aggregate: aggregate})
 }
 
 // scopeChangeState is ScopeChange ('trusted' | 'unscoped' | 'opaque' | undefined); "" is undefined. Renamed because
@@ -580,14 +587,21 @@ type cloneFilterSite struct {
 	opaque bool
 }
 
+// clonedSource is the query later clones copy: the expression that builds it, the statement that runs it (nil where none
+// does) and its filter.
+type clonedSource struct {
+	end       *ast.Node
+	execution *ast.Node
+	filter    *ast.Node
+}
+
 func laterCloneFilterChanges(
 	fileSystem vfs.FS,
-	source *ast.Node,
-	execution *ast.Node,
-	sourceFilter *ast.Node,
+	query clonedSource,
 	scope *scopePolicy,
 	typeChecker *checker.Checker,
 ) []cloneFilterSite {
+	source, execution, sourceFilter := query.end, query.execution, query.filter
 	declaration := tsx.Parent(source)
 	if !ast.IsVariableDeclaration(declaration) {
 		return nil

@@ -97,6 +97,15 @@ func optionsObject(argument *ast.Node, context *model.SecurityRuleContext) *ast.
 	return nil
 }
 
+func allStaticPathSources(nodes []*ast.Node, context *model.SecurityRuleContext, depth int) bool {
+	for _, node := range nodes {
+		if !isStaticPathSource(node, context, depth) {
+			return false
+		}
+	}
+	return true
+}
+
 func isStaticPathSource(node *ast.Node, context *model.SecurityRuleContext, depth int) bool {
 	if depth >= 4 {
 		return false
@@ -139,12 +148,7 @@ func isStaticPathSource(node *ast.Node, context *model.SecurityRuleContext, dept
 		isJoin := (library != nil && library.Method != nil && *library.Method == "join") || libraryExported(library) == "join"
 		// `path.resolve()` and `path.join()` with no arguments are the working directory, like `process.cwd()`.
 		if libraryModule(library) == "path" && (isJoin || isResolve) {
-			for _, argument := range tsx.Arguments(value) {
-				if !isStaticPathSource(argument, context, depth+1) {
-					return false
-				}
-			}
-			return true
+			return allStaticPathSources(tsx.Arguments(value), context, depth+1)
 		}
 	}
 	return false

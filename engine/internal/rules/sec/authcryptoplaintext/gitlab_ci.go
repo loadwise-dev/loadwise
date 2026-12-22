@@ -30,13 +30,15 @@ func gitlabJobLikeMaps(root *yamlkit.Map) []*yamlkit.Map {
 	maps := []*yamlkit.Map{root}
 	for _, pair := range root.Items {
 		keyNode := secmisc.StringNode(pair.Key)
-		if keyNode != nil {
-			name, _ := keyNode.Value.(string)
-			if name != "" && !gitlabGlobalKeys[name] {
-				if m := yamlkit.AsMap(pair.Value); m != nil {
-					maps = append(maps, m)
-				}
-			}
+		if keyNode == nil {
+			continue
+		}
+		name, _ := keyNode.Value.(string)
+		if name == "" || gitlabGlobalKeys[name] {
+			continue
+		}
+		if m := yamlkit.AsMap(pair.Value); m != nil {
+			maps = append(maps, m)
 		}
 	}
 	return maps

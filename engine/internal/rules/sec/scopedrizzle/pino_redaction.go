@@ -113,6 +113,16 @@ func redactPaths(value *ast.Node, typeChecker *checker.Checker) *ast.Node {
 var pathPlainSegment = jsre.MustCompile(`(?:[$\w]+|\*)`, "y")
 var pathBracketSegment = jsre.MustCompile(`\[(?:"([^"\\]*)"|'([^'\\]*)'|(\d+|\*))\]`, "y")
 
+// bracketedSegment is the text of a `[...]` segment, from whichever way it was written.
+func bracketedSegment(match *jsre.Match) string {
+	for group := 1; group <= 3; group++ {
+		if value, matched := match.Group(group); matched {
+			return value
+		}
+	}
+	return ""
+}
+
 // pathSegments: ok is false for undefined. Offsets are bytes; every character it tests is ASCII.
 func pathSegments(text string) (segments []string, ok bool) {
 	offset := 0
@@ -124,21 +134,14 @@ func pathSegments(text string) (segments []string, ok bool) {
 			if match == nil || match.Index != offset {
 				return nil, false
 			}
-			segment := ""
-			for group := 1; group <= 3; group++ {
-				if value, matched := match.Group(group); matched {
-					segment = value
-					break
-				}
-			}
-			segments = append(segments, segment)
+			segments = append(segments, bracketedSegment(match))
 			offset = match.End()
 		} else {
+			if offset != 0 && text[offset] != '.' {
+				return nil, false
+			}
 			if offset != 0 {
 				offset++
-				if text[offset-1] != '.' {
-					return nil, false
-				}
 			}
 			match := pathPlainSegment.ExecInput(input, offset)
 			if match == nil || match.Index != offset {

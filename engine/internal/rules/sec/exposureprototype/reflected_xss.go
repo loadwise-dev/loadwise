@@ -48,6 +48,19 @@ func constStringInitializer(expression *ast.Node, typeChecker *checker.Checker) 
 	return nil
 }
 
+// Whether any literal part of the template opens a tag.
+func templateHasMarkup(template *ast.TemplateExpression) bool {
+	if strings.Contains(template.Head.Text(), "<") {
+		return true
+	}
+	for _, span := range template.TemplateSpans.Nodes {
+		if strings.Contains(span.AsTemplateSpan().Literal.Text(), "<") {
+			return true
+		}
+	}
+	return false
+}
+
 // The parts of a string built by a template or `+`, and whether any literal part opens a tag. parts is nil and seen is
 // nil for the first call, as the TS defaults.
 func collectStringParts(expression *ast.Node, typeChecker *checker.Checker, parts *stringParts, seen map[*ast.Node]bool) *stringParts {
@@ -66,14 +79,7 @@ func collectStringParts(expression *ast.Node, typeChecker *checker.Checker, part
 	seen[node] = true
 	if ast.IsTemplateExpression(node) {
 		template := node.AsTemplateExpression()
-		if !collected.hasMarkup {
-			collected.hasMarkup = strings.Contains(template.Head.Text(), "<")
-			for _, span := range template.TemplateSpans.Nodes {
-				if !collected.hasMarkup && strings.Contains(span.AsTemplateSpan().Literal.Text(), "<") {
-					collected.hasMarkup = true
-				}
-			}
-		}
+		collected.hasMarkup = collected.hasMarkup || templateHasMarkup(template)
 		for _, span := range template.TemplateSpans.Nodes {
 			collectStringParts(span.Expression(), typeChecker, collected, seen)
 		}

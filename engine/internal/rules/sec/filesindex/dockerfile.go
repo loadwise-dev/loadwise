@@ -311,33 +311,38 @@ func logicalInstructions(text string) []*dockerInstruction {
 	return instructions
 }
 
+// newStage is the stage a `FROM` instruction starts.
+func newStage(instruction *dockerInstruction) *dockerStage {
+	tokens := []string{}
+	for _, token := range dockerWhitespace.Split(instruction.args) {
+		if !strings.HasPrefix(token, "--") {
+			tokens = append(tokens, token)
+		}
+	}
+	aliasIndex := -1
+	for position, token := range tokens {
+		if jskit.ToLowerCase(token) == "as" {
+			aliasIndex = position
+			break
+		}
+	}
+	var alias *string
+	if aliasIndex != -1 && aliasIndex+1 < len(tokens) {
+		lowered := jskit.ToLowerCase(tokens[aliasIndex+1])
+		alias = &lowered
+	}
+	image := ""
+	if len(tokens) > 0 {
+		image = tokens[0]
+	}
+	return &dockerStage{image: image, alias: alias, line: instruction.line, instructions: []*dockerInstruction{}}
+}
+
 func parseStages(instructions []*dockerInstruction) []*dockerStage {
 	stages := []*dockerStage{}
 	for _, instruction := range instructions {
 		if instruction.name == "FROM" {
-			tokens := []string{}
-			for _, token := range dockerWhitespace.Split(instruction.args) {
-				if !strings.HasPrefix(token, "--") {
-					tokens = append(tokens, token)
-				}
-			}
-			aliasIndex := -1
-			for position, token := range tokens {
-				if jskit.ToLowerCase(token) == "as" {
-					aliasIndex = position
-					break
-				}
-			}
-			var alias *string
-			if aliasIndex != -1 && aliasIndex+1 < len(tokens) {
-				lowered := jskit.ToLowerCase(tokens[aliasIndex+1])
-				alias = &lowered
-			}
-			image := ""
-			if len(tokens) > 0 {
-				image = tokens[0]
-			}
-			stages = append(stages, &dockerStage{image: image, alias: alias, line: instruction.line, instructions: []*dockerInstruction{}})
+			stages = append(stages, newStage(instruction))
 		} else if len(stages) > 0 {
 			last := stages[len(stages)-1]
 			last.instructions = append(last.instructions, instruction)

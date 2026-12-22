@@ -24,6 +24,29 @@ func IsCircleciFile(file string) bool {
 	return circleciPath.Test(system.NormalizeSlashes(file))
 }
 
+// circleStepCommand is the script of `run: <script>` or `run: {command: <script>}`.
+func circleStepCommand(step *yamlkit.Map) *yamlkit.Scalar {
+	run := step.Get("run", true)
+	if command := secmisc.StringNode(run); command != nil {
+		return command
+	}
+	runMap := secmisc.MapNode(run)
+	if runMap == nil {
+		return nil
+	}
+	return secmisc.StringNode(runMap.Get("command", true))
+}
+
+// appendConditionalSteps queues the steps nested in the step's conditions.
+func appendConditionalSteps(pending []any, step *yamlkit.Map) []any {
+	for _, cond := range circleConditionFields {
+		if cm := secmisc.MapNode(step.Get(cond, true)); cm != nil {
+			pending = append(pending, cm.Get("steps", true))
+		}
+	}
+	return pending
+}
+
 func circleRunCommands(root *yamlkit.Map) []*yamlkit.Scalar {
 	var pending []any
 	for _, owner := range append(secmisc.MapValues(root.Get("jobs", true)), secmisc.MapValues(root.Get("commands", true))...) {
@@ -44,21 +67,10 @@ func circleRunCommands(root *yamlkit.Map) []*yamlkit.Scalar {
 			if step == nil {
 				continue
 			}
-			run := step.Get("run", true)
-			command := secmisc.StringNode(run)
-			if command == nil {
-				if runMap := secmisc.MapNode(run); runMap != nil {
-					command = secmisc.StringNode(runMap.Get("command", true))
-				}
-			}
-			if command != nil {
+			if command := circleStepCommand(step); command != nil {
 				commands = append(commands, command)
 			}
-			for _, cond := range circleConditionFields {
-				if cm := secmisc.MapNode(step.Get(cond, true)); cm != nil {
-					pending = append(pending, cm.Get("steps", true))
-				}
-			}
+			pending = appendConditionalSteps(pending, step)
 		}
 	}
 	return commands

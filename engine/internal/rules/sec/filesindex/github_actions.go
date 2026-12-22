@@ -832,12 +832,14 @@ func reportEvaluatedVariables(step *yamlkit.Map, environment taintedEnvironment,
 			if !isTainted || tainted.name != name {
 				continue
 			}
-			at := run.aliasAt
-			if !run.hasAliasAt {
+			var at int
+			switch {
+			case run.hasAliasAt:
+				at = run.aliasAt
+			case hasOffset:
 				at = offset
-				if !hasOffset {
-					at = run.scalar.Range[0] + offsets.at(match.Index) + jskit.Length(commandStart)
-				}
+			default:
+				at = run.scalar.Range[0] + offsets.at(match.Index) + jskit.Length(commandStart)
 			}
 			report(
 				ruleScriptInjection,

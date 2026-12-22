@@ -362,6 +362,39 @@ func queryAliasInitializer(identifier *ast.Node, handler *ast.Node, typeChecker 
 	return declaration.Initializer()
 }
 
+// queryParameterMember is the request member a parameter holds, nil where it holds none.
+func queryParameterMember(declaration *ast.Node, handler *ast.Node, typeChecker *checker.Checker) *model.TaintField {
+	if tsx.Parent(declaration) != handler {
+		return nil
+	}
+	if injected, decided := taintpath.NestSource(declaration, typeChecker); decided {
+		if injected == nil || injected.Container == nil {
+			return nil
+		}
+		return &model.TaintField{TaintContainer: *injected.Container}
+	}
+	handlerParameters := tsx.Parameters(handler)
+	if len(handlerParameters) == 0 || handlerParameters[0] != declaration {
+		return nil
+	}
+	proven := declaredQueryRequest(declaration, typeChecker)
+	if proven == nil {
+		proven = registeredQueryRequest(handler, typeChecker)
+	}
+	if proven != nil {
+		return proven
+	}
+	if declaredType := tsx.DeclaredType(declaration); declaredType != nil &&
+		declaredType.Kind != ast.KindAnyKeyword && declaredType.Kind != ast.KindUnknownKeyword {
+		return nil
+	}
+	source, _ := taintpath.ParameterSource(declaration, typeChecker, "")
+	if source == nil || source.Container == nil {
+		return nil
+	}
+	return &model.TaintField{TaintContainer: *source.Container}
+}
+
 // queryRequestMember returns nil where the TS returns undefined.
 func queryRequestMember(expression *ast.Node, handler *ast.Node, typeChecker *checker.Checker, aliasDepth int, allowAliases bool) *model.TaintField {
 	value := unwrap(expression)
@@ -371,35 +404,7 @@ func queryRequestMember(expression *ast.Node, handler *ast.Node, typeChecker *ch
 			declaration = symbol.ValueDeclaration
 		}
 		if declaration != nil && ast.IsParameterDeclaration(declaration) {
-			if tsx.Parent(declaration) != handler {
-				return nil
-			}
-			if injected, decided := taintpath.NestSource(declaration, typeChecker); decided {
-				if injected == nil || injected.Container == nil {
-					return nil
-				}
-				return &model.TaintField{TaintContainer: *injected.Container}
-			}
-			handlerParameters := tsx.Parameters(handler)
-			if len(handlerParameters) == 0 || handlerParameters[0] != declaration {
-				return nil
-			}
-			proven := declaredQueryRequest(declaration, typeChecker)
-			if proven == nil {
-				proven = registeredQueryRequest(handler, typeChecker)
-			}
-			if proven != nil {
-				return proven
-			}
-			if declaredType := tsx.DeclaredType(declaration); declaredType != nil &&
-				declaredType.Kind != ast.KindAnyKeyword && declaredType.Kind != ast.KindUnknownKeyword {
-				return nil
-			}
-			source, _ := taintpath.ParameterSource(declaration, typeChecker, "")
-			if source == nil || source.Container == nil {
-				return nil
-			}
-			return &model.TaintField{TaintContainer: *source.Container}
+			return queryParameterMember(declaration, handler, typeChecker)
 		}
 		var initializer *ast.Node
 		if allowAliases && aliasDepth < maxQueryAliasDepth {

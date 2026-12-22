@@ -104,6 +104,16 @@ func decoratorArgument(declaration *ast.Node, names map[string]bool, typeChecker
 	return nil
 }
 
+// pathOption is the value of `path` in `@Controller({ path })`, nil without one.
+func pathOption(options *ast.Node) *ast.Node {
+	for _, property := range options.Properties() {
+		if ast.IsPropertyAssignment(property) && ast.IsIdentifier(property.Name()) && property.Name().Text() == "path" {
+			return property.Initializer()
+		}
+	}
+	return nil
+}
+
 func nestFirstSegmentFixed(method *ast.Node, typeChecker *checker.Checker) bool {
 	route := decoratorArgument(method, nestRouteDecorators, typeChecker)
 	var controller *decoratorMatch
@@ -119,17 +129,9 @@ func nestFirstSegmentFixed(method *ast.Node, typeChecker *checker.Checker) bool 
 	if controllerArgument != nil {
 		value := strip(controllerArgument)
 		if ast.IsObjectLiteralExpression(value) {
-			var pathValue *ast.Node
-			for _, property := range value.Properties() {
-				if ast.IsPropertyAssignment(property) && ast.IsIdentifier(property.Name()) && property.Name().Text() == "path" {
-					pathValue = property.Initializer()
-					break
-				}
-			}
-			controllerPath, controllerKnown = literalString(pathValue, typeChecker, 0)
-		} else {
-			controllerPath, controllerKnown = literalString(value, typeChecker, 0)
+			value = pathOption(value)
 		}
+		controllerPath, controllerKnown = literalString(value, typeChecker, 0)
 	}
 	if !controllerKnown {
 		return false

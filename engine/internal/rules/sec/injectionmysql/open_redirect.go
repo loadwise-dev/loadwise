@@ -463,6 +463,17 @@ func assignedSymbol(call *ast.Node, typeChecker *checker.Checker) *ast.Symbol {
 	return nil
 }
 
+// argumentsMention reports whether an argument of the call names one of the symbols.
+func argumentsMention(call *ast.Node, symbols map[*ast.Symbol]bool, typeChecker *checker.Checker) bool {
+	mentioned := false
+	for _, argument := range astkit.Arguments(call) {
+		for symbol := range identifierSymbols(argument, typeChecker) {
+			mentioned = mentioned || symbols[symbol]
+		}
+	}
+	return mentioned
+}
+
 // Whether, before the redirect, a helper named like a validator received the target's value or
 // produced it.
 func isPassedToNamedValidator(sink *ast.Node, target *ast.Node, typeChecker *checker.Checker) bool {
@@ -480,14 +491,7 @@ func isPassedToNamedValidator(sink *ast.Node, target *ast.Node, typeChecker *che
 			if validationName.Test(calleeName) && !usesSubstringCheck(node, typeChecker) {
 				assigned := assignedSymbol(node, typeChecker)
 				producesTarget := assigned != nil && targetSymbols[assigned]
-				receivesTarget := false
-				for _, argument := range astkit.Arguments(node) {
-					for symbol := range identifierSymbols(argument, typeChecker) {
-						if targetSymbols[symbol] {
-							receivesTarget = true
-						}
-					}
-				}
+				receivesTarget := argumentsMention(node, targetSymbols, typeChecker)
 				if producesTarget || receivesTarget {
 					return true
 				}

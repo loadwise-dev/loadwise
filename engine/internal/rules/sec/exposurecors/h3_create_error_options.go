@@ -180,6 +180,17 @@ type inspectedCreateErrorOptions struct {
 	unkeyedOptions []*ast.Node
 }
 
+// discardUnwrittenStatuses settles as unknown each status alias no later property has written: a property that can
+// overwrite may set either one.
+func discardUnwrittenStatuses(statuses *jskit.Map[string, *ast.Node], writtenKeys map[string]bool) {
+	for _, name := range []string{h3StatusCode, h3Status} {
+		if !writtenKeys[name] {
+			statuses.Set(name, nil)
+			writtenKeys[name] = true
+		}
+	}
+}
+
 func inspectCreateErrorOptions(options *ast.Node, context *model.SecurityRuleContext, helpers CreateErrorHelpers) inspectedCreateErrorOptions {
 	writtenKeys := make(map[string]bool)
 	statuses := jskit.NewMap[string, *ast.Node]()
@@ -195,12 +206,7 @@ func inspectCreateErrorOptions(options *ast.Node, context *model.SecurityRuleCon
 			if h3OptionsCanHideDataAccessor(property, knownKey, entry.fromSpread) && dataState.dataWritable == nil {
 				dataState.dataWritable = new(false)
 			}
-			for _, name := range []string{h3StatusCode, h3Status} {
-				if !writtenKeys[name] {
-					statuses.Set(name, nil)
-					writtenKeys[name] = true
-				}
-			}
+			discardUnwrittenStatuses(statuses, writtenKeys)
 		}
 		if key == h3DataProperty && !writtenKeys[key] {
 			inspectDataProperty(property, writtenKeys, &dataState, entry.fromSpread)

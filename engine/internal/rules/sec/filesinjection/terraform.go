@@ -442,6 +442,20 @@ func publicDatabase(at *filesci.HclAttribute, label string, detail string) model
 		label+" "+detail+". Keep the database on private subnets and connect through the application network, a VPN or a bastion.")
 }
 
+// appendWorldNetworks adds a finding for each authorized network that is open to any address.
+func appendWorldNetworks(findings []model.FileFinding, ipConfiguration *filesci.HclBlock, label string) []model.FileFinding {
+	for _, network := range childBlocks(ipConfiguration, "authorized_networks") {
+		at := attribute(network, "value")
+		if at == nil {
+			continue
+		}
+		if value, _ := literalString(&at.Value); worldCidrs.Has(value) {
+			findings = append(findings, publicDatabase(at, label, "authorizes connections from any address"))
+		}
+	}
+	return findings
+}
+
 func publicDatabaseFindings(resource *filesci.HclBlock, resourceType string, name string) []model.FileFinding {
 	label := resourceType + "." + name
 	if publicDatabaseTypes.Has(resourceType) {
@@ -455,15 +469,7 @@ func publicDatabaseFindings(resource *filesci.HclBlock, resourceType string, nam
 		findings := []model.FileFinding{}
 		for _, settings := range childBlocks(resource, "settings") {
 			for _, ipConfiguration := range childBlocks(settings, "ip_configuration") {
-				for _, network := range childBlocks(ipConfiguration, "authorized_networks") {
-					at := attribute(network, "value")
-					if at == nil {
-						continue
-					}
-					if value, _ := literalString(&at.Value); worldCidrs.Has(value) {
-						findings = append(findings, publicDatabase(at, label, "authorizes connections from any address"))
-					}
-				}
+				findings = appendWorldNetworks(findings, ipConfiguration, label)
 			}
 		}
 		return findings

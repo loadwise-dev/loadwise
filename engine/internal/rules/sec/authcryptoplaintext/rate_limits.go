@@ -151,6 +151,15 @@ func CallsLimiter(node *ast.Node, context injection.CheckerHolder) bool {
 	return tsx.ForEachChildUntil(node, func(child *ast.Node) bool { return CallsLimiter(child, context) })
 }
 
+func anyLimiter(arguments []*ast.Node, context injection.CheckerHolder) bool {
+	for _, argument := range arguments {
+		if injection.IsLimiter(argument, context, 0) {
+			return true
+		}
+	}
+	return false
+}
+
 // `router.post(...).as('login').use(throttle)`: a limiter chained onto the call.
 func chainedLimiter(call *ast.Node, context injection.CheckerHolder) bool {
 	current := call
@@ -163,12 +172,8 @@ func chainedLimiter(call *ast.Node, context injection.CheckerHolder) bool {
 		if outer == nil || !ast.IsCallExpression(outer) || !slotIs(outer.Expression(), access) {
 			return false
 		}
-		if chainedMiddlewareMethods[access.Name().Text()] {
-			for _, argument := range tsx.Arguments(outer) {
-				if injection.IsLimiter(argument, context, 0) {
-					return true
-				}
-			}
+		if chainedMiddlewareMethods[access.Name().Text()] && anyLimiter(tsx.Arguments(outer), context) {
+			return true
 		}
 		current = outer
 	}

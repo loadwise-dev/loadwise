@@ -2,6 +2,7 @@
 package scopedrizzle
 
 import (
+	"cmp"
 	"strconv"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -160,6 +161,16 @@ func isNullishArgument(argument *ast.Node, typeChecker *checker.Checker) bool {
 	return ast.IsIdentifier(value) && coresyntaxast.IsUnshadowedGlobal(value, "undefined", typeChecker)
 }
 
+// lastSpreadPosition is the index of the last spread among the properties, -1 without one.
+func lastSpreadPosition(properties []*ast.Node) int {
+	for index := len(properties) - 1; index >= 0; index-- {
+		if ast.IsSpreadAssignment(properties[index]) {
+			return index
+		}
+	}
+	return -1
+}
+
 func collectSecrets(expression *ast.Node, secrets *[]secretSite, typeChecker *checker.Checker, serialized bool) {
 	node := sharedmisc.UnwrapExpression(expression)
 	if node == nil {
@@ -218,12 +229,7 @@ func collectSecrets(expression *ast.Node, secrets *[]secretSite, typeChecker *ch
 		// properties written before a spread are skipped rather than risk a false positive.
 		lastSpreadIndex := -1
 		if serialized {
-			for index := len(properties) - 1; index >= 0; index-- {
-				if ast.IsSpreadAssignment(properties[index]) {
-					lastSpreadIndex = index
-					break
-				}
-			}
+			lastSpreadIndex = lastSpreadPosition(properties)
 		}
 		for index, property := range properties {
 			if index < lastSpreadIndex {
@@ -341,11 +347,7 @@ func collectBindingSecrets(argument *ast.Node, secrets *[]secretSite, typeChecke
 					key = &indexText
 				}
 				if ast.IsSpreadElement(element) {
-					reportAt := at
-					if reportAt == nil {
-						reportAt = element
-					}
-					collect(element.Expression(), path, reportAt, depth+1, collectOptions{writtenKeys: jskit.NewSet[string](), spreadIndices: true})
+					collect(element.Expression(), path, cmp.Or(at, element), depth+1, collectOptions{writtenKeys: jskit.NewSet[string](), spreadIndices: true})
 				} else {
 					collect(element, childBindingPath(path, key), at, depth, freshCollectOptions())
 				}
@@ -571,11 +573,7 @@ func loggingCheck(call *ast.Node, context *model.SecurityRuleContext) {
 				scalarNode = node.Name()
 			}
 			if !isScalarType(scalarNode, typeChecker) {
-				reportAt := site.at
-				if reportAt == nil {
-					reportAt = node
-				}
-				context.Report(reportAt, loggingRuleId, messageFor(name), cliOrTestReason, nil)
+				context.Report(cmp.Or(site.at, node), loggingRuleId, messageFor(name), cliOrTestReason, nil)
 			}
 		}
 	}

@@ -219,19 +219,25 @@ func runsDownloadedCode(script string) bool {
 	return false
 }
 
+// curlWordIndex is the first word that runs `curl`, -1 without one.
+func curlWordIndex(words []string) int {
+	for index, word := range words {
+		match := downloadExecutable.Exec(word)
+		if match == nil {
+			continue
+		}
+		if name, _ := match.Group(1); jskit.ToLowerCase(name) == "curl" {
+			return index
+		}
+	}
+	return -1
+}
+
 // runsInsecureCurl goes word by word, so a script repeating `curl` many times is still scanned in linear time.
 func runsInsecureCurl(script string) bool {
 	for _, command := range curlSplit.Split(script) {
 		words := splitWhitespace(command)
-		curl := -1
-		for index, word := range words {
-			if match := downloadExecutable.Exec(word); match != nil {
-				if name, _ := match.Group(1); jskit.ToLowerCase(name) == "curl" {
-					curl = index
-					break
-				}
-			}
-		}
+		curl := curlWordIndex(words)
 		if curl < 0 {
 			continue
 		}

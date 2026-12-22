@@ -2,6 +2,7 @@
 package filesinjection
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -733,6 +734,26 @@ type previousResult struct {
 	found bool
 }
 
+// declaredAssignment is what the statement leaves the symbol holding; declared is false where the statement is not the
+// variable statement that declares it.
+func declaredAssignment(statement *ast.Node, declaration *ast.Node, context *model.SecurityRuleContext, symbol *ast.Symbol) (result previousResult, declared bool) {
+	if !ast.IsVariableStatement(statement) {
+		return previousResult{}, false
+	}
+	bindings := statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes
+	bindingIndex := slices.Index(bindings, declaration)
+	if bindingIndex == -1 {
+		return previousResult{}, false
+	}
+	// Declarators run left to right, so a later one can replace the initializer's result.
+	for _, binding := range bindings[bindingIndex+1:] {
+		if taintpath.IsReassigned(binding, symbol, context.Checker, false, nil) {
+			return previousResult{found: true}, true
+		}
+	}
+	return previousResult{node: initializerOfDeclaration(bindings[bindingIndex]), found: true}, true
+}
+
 func previousAssignment(statements []*ast.Node, use *ast.Node, context *model.SecurityRuleContext, symbol *ast.Symbol) previousResult {
 	var declaration *ast.Node
 	if len(symbol.Declarations) > 0 {
@@ -751,24 +772,8 @@ func previousAssignment(statements []*ast.Node, use *ast.Node, context *model.Se
 			return previousResult{node: assigned, found: true}
 		}
 
-		if ast.IsVariableStatement(statement) {
-			bindings := statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes
-			bindingIndex := -1
-			for position, binding := range bindings {
-				if binding == declaration {
-					bindingIndex = position
-					break
-				}
-			}
-			if bindingIndex != -1 {
-				// Declarators run left to right, so a later one can replace the initializer's result.
-				for _, binding := range bindings[bindingIndex+1:] {
-					if taintpath.IsReassigned(binding, symbol, context.Checker, false, nil) {
-						return previousResult{found: true}
-					}
-				}
-				return previousResult{node: initializerOfDeclaration(bindings[bindingIndex]), found: true}
-			}
+		if result, declared := declaredAssignment(statement, declaration, context, symbol); declared {
+			return result
 		}
 		if onlyKeepsBackslashes(statement, symbol, context) {
 			continue

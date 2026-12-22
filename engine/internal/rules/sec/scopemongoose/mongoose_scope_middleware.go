@@ -399,14 +399,18 @@ func preHookRegistration(call *ast.Node, operation string, direct bool) schemaCa
 	}
 }
 
-func schemaCall(
-	fileSystem vfs.FS,
-	candidate *ast.Node,
-	schemaModel *localModelSchemaInfo,
-	operation string,
-	scope *scopePolicy,
-	typeChecker *checker.Checker,
-) schemaCallResult {
+// hookSearch is what each call on a schema is read against while looking for the hooks of one operation.
+type hookSearch struct {
+	fileSystem  vfs.FS
+	schemaModel *localModelSchemaInfo
+	operation   string
+	scope       *scopePolicy
+	typeChecker *checker.Checker
+}
+
+func schemaCall(search *hookSearch, candidate *ast.Node) schemaCallResult {
+	fileSystem, schemaModel, typeChecker := search.fileSystem, search.schemaModel, search.typeChecker
+	operation, scope := search.operation, search.scope
 	receiver := secmisc.ReceiverOf(candidate)
 	if receiver == nil || !ast.IsIdentifier(receiver) || secmisc.ResolvedDeclaration(receiver, typeChecker) != schemaModel.declaration {
 		return schemaCallResult{}
@@ -447,6 +451,7 @@ func opaqueSchemaReference(candidate *ast.Node, schemaModel *localModelSchemaInf
 func registeredHooks(fileSystem vfs.FS, schemaModel *localModelSchemaInfo, operation string, scope *scopePolicy, typeChecker *checker.Checker) ([]registeredHook, bool) {
 	var hooks []registeredHook
 	opaque := false
+	search := hookSearch{fileSystem: fileSystem, schemaModel: schemaModel, operation: operation, scope: scope, typeChecker: typeChecker}
 	var visit func(candidate *ast.Node)
 	visit = func(candidate *ast.Node) {
 		if opaque {
@@ -458,7 +463,7 @@ func registeredHooks(fileSystem vfs.FS, schemaModel *localModelSchemaInfo, opera
 		}
 		var result schemaCallResult
 		if ast.IsCallExpression(candidate) {
-			result = schemaCall(fileSystem, candidate, schemaModel, operation, scope, typeChecker)
+			result = schemaCall(&search, candidate)
 		}
 		if result.kind == schemaCallOpaque {
 			opaque = true

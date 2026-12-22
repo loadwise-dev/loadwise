@@ -313,11 +313,7 @@ func separateActionExports(sourceFile *ast.SourceFile, context *model.SecurityRu
 		}
 		for _, entry := range clause.Elements() {
 			if !entry.AsExportSpecifier().IsTypeOnly {
-				propertyName := entry.AsExportSpecifier().PropertyName
-				if propertyName == nil {
-					propertyName = entry.Name()
-				}
-				addLocal(propertyName)
+				addLocal(exportedLocalName(entry))
 			}
 		}
 	}
