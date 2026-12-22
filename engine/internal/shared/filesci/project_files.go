@@ -244,14 +244,7 @@ func ListProjectFiles(fileSystem vfs.FS, root string, isIgnored model.PathPredic
 		excluded, isExcluded := skippedParent(fileSystem, root, file)
 		if !isExcluded && isIgnored != nil && isIgnored(file, false) {
 			// Coalesce siblings when the ignore rules exclude the entire folder.
-			excluded, isExcluded = file, true
-			for excluded != resolvedRoot {
-				parent := tspath.GetDirectoryPath(excluded)
-				if parent == excluded || !isIgnored(parent, true) {
-					break
-				}
-				excluded = parent
-			}
+			excluded, isExcluded = outermostIgnored(file, resolvedRoot, isIgnored), true
 		}
 		// A successful exclusion keeps this path out of grep. If the argument budget is exhausted,
 		// grep can still reach it and needs the same parent check as an eligible file.
@@ -301,6 +294,18 @@ func ListProjectFiles(fileSystem vfs.FS, root string, isIgnored model.PathPredic
 		TextFromIndex:            textFromIndex,
 		Exclusions:               exclusions,
 	}
+}
+
+// outermostIgnored is the highest folder below root that the ignore rules exclude along with path, or path itself.
+func outermostIgnored(path string, root string, isIgnored model.PathPredicate) string {
+	for path != root {
+		parent := tspath.GetDirectoryPath(path)
+		if parent == path || !isIgnored(parent, true) {
+			break
+		}
+		path = parent
+	}
+	return path
 }
 
 // SearchTrackedText is searchTrackedText: tracked text files that contain one of the token formats, found by git's

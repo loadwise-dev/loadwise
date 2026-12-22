@@ -282,22 +282,23 @@ func isKoaRoutePathNode(node *ast.Node, active *jskit.Set[*ast.Node], memo map[*
 	} else if resolved.Kind == ast.KindRegularExpressionLiteral {
 		result = true
 	} else if resolved.Kind == ast.KindArrayLiteralExpression {
-		elements := resolved.Elements()
-		result = len(elements) > 0
-		if result {
-			for _, element := range elements {
-				if !isKoaRoutePathNode(element, active, memo) {
-					result = false
-					break
-				}
-			}
-		}
+		result = areKoaRoutePaths(resolved.Elements(), active, memo)
 	}
 	active.Delete(value)
 	active.Delete(resolved)
 	memo[value] = result
 	memo[resolved] = result
 	return result
+}
+
+// areKoaRoutePaths reports whether a non-empty array holds route paths only.
+func areKoaRoutePaths(elements []*ast.Node, active *jskit.Set[*ast.Node], memo map[*ast.Node]bool) bool {
+	for _, element := range elements {
+		if !isKoaRoutePathNode(element, active, memo) {
+			return false
+		}
+	}
+	return len(elements) > 0
 }
 
 func isKoaRoutePath(node *ast.Node) bool {

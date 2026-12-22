@@ -64,13 +64,7 @@ func moduleUsageConstInitializer(identifier *ast.Node) *ast.Node {
 				continue
 			}
 			list := statement.AsVariableStatement().DeclarationList
-			var declaration *ast.Node
-			for _, item := range list.AsVariableDeclarationList().Declarations.Nodes {
-				if named(item.Name()) {
-					declaration = item
-					break
-				}
-			}
+			declaration := firstNamedDeclaration(list, named)
 			if declaration == nil {
 				continue
 			}
@@ -79,6 +73,16 @@ func moduleUsageConstInitializer(identifier *ast.Node) *ast.Node {
 				return nil
 			}
 			return skipOuter(declaration.Initializer())
+		}
+	}
+	return nil
+}
+
+// firstNamedDeclaration is the first declaration of the list whose name matches, or nil.
+func firstNamedDeclaration(list *ast.Node, named func(name *ast.Node) bool) *ast.Node {
+	for _, item := range list.AsVariableDeclarationList().Declarations.Nodes {
+		if named(item.Name()) {
+			return item
 		}
 	}
 	return nil

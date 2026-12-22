@@ -387,14 +387,12 @@ func Propagation(call *ast.Node, typeChecker *checker.Checker) *model.Propagatio
 		} else if globalNamespaces[receiver.Text()] && coresyntaxast.IsGlobalIdentifier(receiver, typeChecker) {
 			namespace = receiver.Text()
 		}
-		if namespace != "" {
-			if functions, found := OwnLookup(namespaceFunctions, namespace); found {
-				mode, listed := OwnLookup(functions, method)
-				if !listed || mode == "" {
-					return nil
-				}
-				return namedPropagation(mode, method)
+		if functions, found := OwnLookup(namespaceFunctions, namespace); namespace != "" && found {
+			mode, listed := OwnLookup(functions, method)
+			if !listed || mode == "" {
+				return nil
 			}
+			return namedPropagation(mode, method)
 		}
 	}
 	return receiverPropagation(call, callee, typeChecker)

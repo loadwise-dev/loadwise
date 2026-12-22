@@ -314,15 +314,11 @@ func propertyToAttributeName(property string) string {
 
 func angularProperty(inner string, rawValue string) normalizedAttribute {
 	if inner == "formfield" || inner == "formcontrol" {
-		if rawValue != "" {
-			if match := angularFormFieldPath.Exec(jskit.Trim(rawValue)); match != nil {
-				if boundField, _ := match.Group(1); boundField != "" {
-					return normalizedAttribute{
-						kind:  normalizedAttributeKind,
-						name:  inner,
-						value: MarkupAttributeValue{Kind: MarkupValueDynamic, BoundField: boundField},
-					}
-				}
+		if boundField := angularBoundField(rawValue); boundField != "" {
+			return normalizedAttribute{
+				kind:  normalizedAttributeKind,
+				name:  inner,
+				value: MarkupAttributeValue{Kind: MarkupValueDynamic, BoundField: boundField},
 			}
 		}
 	}
@@ -339,6 +335,19 @@ func angularProperty(inner string, rawValue string) normalizedAttribute {
 		return dynamicAttribute(inner)
 	}
 	return dynamicAttribute(propertyToAttributeName(inner))
+}
+
+// angularBoundField is the field a form field expression names, "" where it names none.
+func angularBoundField(rawValue string) string {
+	if rawValue == "" {
+		return ""
+	}
+	match := angularFormFieldPath.Exec(jskit.Trim(rawValue))
+	if match == nil {
+		return ""
+	}
+	boundField, _ := match.Group(1)
+	return boundField
 }
 
 func angularAttribute(name string, rawValue string, plain func() normalizedAttribute) normalizedAttribute {

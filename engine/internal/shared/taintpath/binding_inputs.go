@@ -548,16 +548,7 @@ func BindingPath(element *ast.Node) BindingPathResult {
 				names = append(names, nameSegment(strconv.Itoa(index)))
 			}
 		} else if dotDotDot {
-			excluded := jskit.NewSet[string]()
-			for _, item := range pattern.Elements() {
-				if item.AsBindingElement().DotDotDotToken != nil {
-					continue
-				}
-				if name, ok := bindingKey(item); ok {
-					excluded.Add(name)
-				}
-			}
-			names = append(names, BindingSegment{Kind: BindingSegmentRest, Rest: RestSelector{Names: excluded}})
+			names = append(names, BindingSegment{Kind: BindingSegmentRest, Rest: RestSelector{Names: namedKeys(pattern)}})
 		} else {
 			name, ok := bindingKey(current)
 			names = append(names, optionalNameSegment(name, ok))
@@ -566,6 +557,20 @@ func BindingPath(element *ast.Node) BindingPathResult {
 	}
 	slices.Reverse(names)
 	return BindingPathResult{Names: names, Current: current}
+}
+
+// namedKeys are the keys an object pattern binds by name, which its rest element leaves out.
+func namedKeys(pattern *ast.Node) *jskit.Set[string] {
+	keys := jskit.NewSet[string]()
+	for _, item := range pattern.Elements() {
+		if item.AsBindingElement().DotDotDotToken != nil {
+			continue
+		}
+		if name, ok := bindingKey(item); ok {
+			keys.Add(name)
+		}
+	}
+	return keys
 }
 
 // RestProjection is restProjection; nil when the TS returns undefined.

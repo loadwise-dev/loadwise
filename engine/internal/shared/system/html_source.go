@@ -125,11 +125,7 @@ func readHTMLStartTag(contents []byte, at int) (htmlStartTag, bool) {
 				return tag, false
 			}
 			index = valueEnd + 1
-			if lowerASCII(contents, valueStart, min(valueStart+5, valueEnd)) == "data:" {
-				if comma := bytes.IndexByte(contents[valueStart:valueEnd], ','); comma != -1 {
-					tag.dataURIs = append(tag.dataURIs, [2]int{valueStart + comma + 1, valueEnd})
-				}
-			}
+			tag.addDataURI(contents, valueStart, valueEnd)
 		} else {
 			valueStart = index
 			for index < len(contents) && !isHTMLSpace(contents, index) && contents[index] != '>' {
@@ -141,6 +137,16 @@ func readHTMLStartTag(contents []byte, at int) (htmlStartTag, bool) {
 			tag.typ = lowerASCII(contents, valueStart, valueEnd)
 			tag.hasType = true
 		}
+	}
+}
+
+// addDataURI records the payload of a quoted value that is a data URI.
+func (tag *htmlStartTag) addDataURI(contents []byte, valueStart int, valueEnd int) {
+	if lowerASCII(contents, valueStart, min(valueStart+5, valueEnd)) != "data:" {
+		return
+	}
+	if comma := bytes.IndexByte(contents[valueStart:valueEnd], ','); comma != -1 {
+		tag.dataURIs = append(tag.dataURIs, [2]int{valueStart + comma + 1, valueEnd})
 	}
 }
 

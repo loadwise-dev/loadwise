@@ -71,34 +71,17 @@ func readNunjucks(text string, onComment TemplateComment, onIncomplete Incomplet
 		}
 		bodyStart := open + 2
 		if text[open:open+2] != "{{" {
-			comment := text[open:open+2] == "{#"
-			var end int
-			if comment {
-				end = indexFrom(text, "#}", bodyStart)
-			} else {
-				end = nunjucksStatementEnd(text, bodyStart)
-			}
-			if end < 0 {
-				if onIncomplete != nil {
-					onIncomplete(open)
-				}
+			resume := nunjucksSkippedTagEnd(text, open, onComment)
+			if resume < 0 {
+				reportIncomplete(onIncomplete, open)
 				break
-			}
-			resume := end
-			if comment {
-				resume = end + 2
-				if onComment != nil {
-					onComment(open, resume)
-				}
 			}
 			position = resume
 			continue
 		}
 		close := unquotedIndexOf(text, "}}", bodyStart, defaultQuotes)
 		if close < 0 {
-			if onIncomplete != nil {
-				onIncomplete(open)
-			}
+			reportIncomplete(onIncomplete, open)
 			break
 		}
 		position = close + 2
@@ -108,4 +91,28 @@ func readNunjucks(text string, onComment TemplateComment, onIncomplete Incomplet
 		}
 	}
 	return outputs
+}
+
+// nunjucksSkippedTagEnd is where reading resumes after the `{% %}` statement or `{# #}` comment at open, or negative
+// when it never ends. A comment is reported to onComment.
+func nunjucksSkippedTagEnd(text string, open int, onComment TemplateComment) int {
+	bodyStart := open + 2
+	if text[open:open+2] != "{#" {
+		return nunjucksStatementEnd(text, bodyStart)
+	}
+	end := indexFrom(text, "#}", bodyStart)
+	if end < 0 {
+		return -1
+	}
+	resume := end + 2
+	if onComment != nil {
+		onComment(open, resume)
+	}
+	return resume
+}
+
+func reportIncomplete(onIncomplete IncompleteTemplate, open int) {
+	if onIncomplete != nil {
+		onIncomplete(open)
+	}
 }

@@ -733,17 +733,21 @@ func IsUnusedLocalFunction(fn *ast.Node, typeChecker *checker.Checker) bool {
 	unused := false
 	if name := LocalBindingName(fn); name != nil {
 		if scope := tsx.FindAncestor(parentOf(OutermostWrapper(fn)), ast.IsBlock); scope != nil && typeChecker.GetSymbolAtLocation(name) != nil {
-			unused = true
-			for _, reference := range coresyntaxast.ReferencesOf(name, scope, typeChecker) {
-				if !((reference.Pos() >= fn.Pos() && reference.End() <= fn.End()) || referenceInUnusedFunction(reference, typeChecker)) {
-					unused = false
-					break
-				}
-			}
+			unused = referencedOnlyByDeadCode(fn, name, scope, typeChecker)
 		}
 	}
 	caches.unusedLocalFunctions[fn] = unused
 	return unused
+}
+
+// referencedOnlyByDeadCode reports whether every reference to name sits in fn itself or in another unused function.
+func referencedOnlyByDeadCode(fn *ast.Node, name *ast.Node, scope *ast.Node, typeChecker *checker.Checker) bool {
+	for _, reference := range coresyntaxast.ReferencesOf(name, scope, typeChecker) {
+		if !((reference.Pos() >= fn.Pos() && reference.End() <= fn.End()) || referenceInUnusedFunction(reference, typeChecker)) {
+			return false
+		}
+	}
+	return true
 }
 
 func isInUnusedLocalFunction(call *ast.Node, typeChecker *checker.Checker) bool {

@@ -35,6 +35,15 @@ func selectorKey(expression *ast.Node) string {
 	return ""
 }
 
+func everyNode(nodes []*ast.Node, holds func(node *ast.Node) bool) bool {
+	for _, node := range nodes {
+		if !holds(node) {
+			return false
+		}
+	}
+	return true
+}
+
 // TextChoiceContext returns the advisory context text, or ok=false when the TS returns undefined.
 // Only standalone data or static markup qualifies. A component that also performs
 // business logic keeps its advisory even if most of its strings use one selector.
@@ -112,14 +121,7 @@ func TextChoiceContext(body *ast.Node, score int, threshold int) (string, bool) 
 					return false
 				}
 			}
-			if ast.IsJsxElement(node) {
-				for _, child := range node.AsJsxElement().Children.Nodes {
-					if !literalData(child) {
-						return false
-					}
-				}
-			}
-			return true
+			return !ast.IsJsxElement(node) || everyNode(node.AsJsxElement().Children.Nodes, literalData)
 		}
 		if ast.IsJsxExpression(node) {
 			jsxExpression := node.AsJsxExpression()
@@ -162,10 +164,8 @@ func TextChoiceContext(body *ast.Node, score int, threshold int) (string, bool) 
 			if !coresyntaxast.HasBitFlag(declarationList.LoadFlags(), ast.NodeFlagsConst) {
 				return "", false
 			}
-			for _, declaration := range declarationList.AsVariableDeclarationList().Declarations.Nodes {
-				if !acceptLocal(declaration) {
-					return "", false
-				}
+			if !everyNode(declarationList.AsVariableDeclarationList().Declarations.Nodes, acceptLocal) {
+				return "", false
 			}
 		}
 		result = last.Expression()

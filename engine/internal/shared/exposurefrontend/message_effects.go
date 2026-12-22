@@ -184,6 +184,15 @@ func recordDataBinding(pattern *ast.Node, typeChecker *checker.Checker, values m
 	return true
 }
 
+func everyNode(nodes []*ast.Node, holds func(node *ast.Node) bool) bool {
+	for _, node := range nodes {
+		if !holds(node) {
+			return false
+		}
+	}
+	return true
+}
+
 func messageEffectAdvisory(handler *ast.Node, typeChecker *checker.Checker) *string {
 	body := securitybindings.BodyOf(handler)
 	parameters := tsx.Parameters(handler)
@@ -366,14 +375,7 @@ func messageEffectAdvisory(handler *ast.Node, typeChecker *checker.Checker) *str
 		if ast.IsCallExpression(expression) {
 			method := member(expression.Expression())
 			if method != nil && diagnosticMethods[method.name] && defaultGlobal(method.receiver, "console", typeChecker) {
-				readOnly := true
-				for _, argument := range tsx.Arguments(expression) {
-					if !isReadOnlyValue(argument) {
-						readOnly = false
-						break
-					}
-				}
-				if readOnly {
+				if everyNode(tsx.Arguments(expression), isReadOnlyValue) {
 					logs = true
 					return true
 				}

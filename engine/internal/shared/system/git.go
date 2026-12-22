@@ -246,12 +246,7 @@ func runGit(directory string, args []string, options ...GitRunOptions) GitResult
 	if !repositoryQuery(args) {
 		overrides, err = probeGit(executable, directory, hooksPath, settings.TimeoutMs)
 		if err != nil {
-			if settings.UseCwd {
-				if _, statErr := observed.Stat(directory); errors.Is(statErr, os.ErrNotExist) {
-					return missingGit()
-				}
-			}
-			return GitResult{Error: err, NotFound: errors.Is(err, os.ErrNotExist)}
+			return probeFailure(err, directory, settings.UseCwd)
 		}
 	}
 	arguments := gitArguments(directory, hooksPath, args, overrides, settings.UseCwd)
@@ -260,6 +255,16 @@ func runGit(directory string, args []string, options ...GitRunOptions) GitResult
 		return GitResult{Error: errors.New("The repository is a partial clone and this git is too old to switch lazy fetching off (it needs git 2.45 or later), so git was not run.")}
 	}
 	return result
+}
+
+// probeFailure answers a failed probe: a missing working directory reads as git being missing.
+func probeFailure(err error, directory string, useCwd bool) GitResult {
+	if useCwd {
+		if _, statErr := observed.Stat(directory); errors.Is(statErr, os.ErrNotExist) {
+			return missingGit()
+		}
+	}
+	return GitResult{Error: err, NotFound: errors.Is(err, os.ErrNotExist)}
 }
 
 func missingGit() GitResult {

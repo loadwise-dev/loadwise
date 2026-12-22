@@ -428,27 +428,33 @@ func taskStage(node *ast.Node, typeChecker *checker.Checker) bool {
 func taskIsInvoked(value *ast.Node, state graphqlOutputPath, typeChecker *checker.Checker) bool {
 	result := outermostTypeWrapper(value)
 	pipe := tsx.Parent(result)
-	if ast.IsCallExpression(pipe) {
-		arguments := tsx.Arguments(pipe)
-		if len(arguments) > 0 && tsx.Unreparse(arguments[0]) == result {
-			binding := coresyntaxast.ImportedMember(pipe.Expression(), typeChecker)
-			if binding != nil && binding.Module == "fp-ts/function" && binding.Exported != nil && *binding.Exported == "pipe" {
-				everyStage := true
-				for _, stage := range arguments[1:] {
-					if !taskStage(stage, typeChecker) {
-						everyStage = false
-						break
-					}
-				}
-				if everyStage {
-					result = outermostTypeWrapper(pipe)
-				}
-			}
-		}
+	if pipesTaskStages(pipe, result, typeChecker) {
+		result = outermostTypeWrapper(pipe)
 	}
 	resultParent := tsx.Parent(result)
 	return (ast.IsCallExpression(resultParent) && tsx.Unreparse(resultParent.Expression()) == result) ||
 		(state.invokedTask && returnedFrom(result, state.helper))
+}
+
+// pipesTaskStages reports whether pipe is an fp-ts `pipe` of the task through task stages only, so it is still a task.
+func pipesTaskStages(pipe *ast.Node, task *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsCallExpression(pipe) {
+		return false
+	}
+	arguments := tsx.Arguments(pipe)
+	if len(arguments) == 0 || tsx.Unreparse(arguments[0]) != task {
+		return false
+	}
+	binding := coresyntaxast.ImportedMember(pipe.Expression(), typeChecker)
+	if binding == nil || binding.Module != "fp-ts/function" || binding.Exported == nil || *binding.Exported != "pipe" {
+		return false
+	}
+	for _, stage := range arguments[1:] {
+		if !taskStage(stage, typeChecker) {
+			return false
+		}
+	}
+	return true
 }
 
 func helperReferenceRuns(reference *ast.Node, state graphqlOutputPath, typeChecker *checker.Checker) bool {

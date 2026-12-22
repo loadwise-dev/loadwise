@@ -709,20 +709,26 @@ func PathKeys(expression *ast.Node, scan *model.Scan, mapParameters bool, depth 
 		ast.IsIdentifier(declaration.Name()) &&
 		declaration.AsParameterDeclaration().DotDotDotToken == nil &&
 		IsFunctionNode(tsx.Parent(declaration)) {
-		function := tsx.Parent(declaration)
-		index := slices.Index(tsx.Parameters(function), declaration)
-		calls := CallSites(function, scan)
-		if len(calls) == 1 {
-			arguments := tsx.Arguments(calls[0])
-			spreads := slices.ContainsFunc(arguments[:min(index+1, len(arguments))], ast.IsSpreadElement)
-			if !spreads {
-				var argument *ast.Node
-				if index >= 0 && index < len(arguments) {
-					argument = arguments[index]
-				}
-				keys = append(keys, PathKeys(argument, scan, true, depth+1)...)
-			}
-		}
+		keys = append(keys, callerArgumentKeys(declaration, scan, depth)...)
 	}
 	return keys
+}
+
+// callerArgumentKeys are the keys of what the only call site passes for parameter, or none.
+func callerArgumentKeys(parameter *ast.Node, scan *model.Scan, depth int) []string {
+	function := tsx.Parent(parameter)
+	index := slices.Index(tsx.Parameters(function), parameter)
+	calls := CallSites(function, scan)
+	if len(calls) != 1 {
+		return nil
+	}
+	arguments := tsx.Arguments(calls[0])
+	if slices.ContainsFunc(arguments[:min(index+1, len(arguments))], ast.IsSpreadElement) {
+		return nil
+	}
+	var argument *ast.Node
+	if index >= 0 && index < len(arguments) {
+		argument = arguments[index]
+	}
+	return PathKeys(argument, scan, true, depth+1)
 }

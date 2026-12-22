@@ -346,17 +346,8 @@ func redisReadOf(variable *ast.Node, typeChecker *checker.Checker) *ast.Node {
 		if block == nil || declaration.End() >= variable.Pos() || variable.End() > block.End() {
 			return nil
 		}
-		for current := variable; current != block && !ast.IsFunctionLike(current); current = tsx.Parent(current) {
-			if !ast.IsStatement(current) || !ast.IsBlock(tsx.Parent(current)) {
-				continue
-			}
-			for _, statement := range tsx.Statements(tsx.Parent(current)) {
-				if statement.Pos() >= declaration.End() &&
-					statement.End() <= current.Pos() &&
-					definitelyReplaces(statement, symbol, typeChecker) {
-					return nil
-				}
-			}
+		if replacedOnPath(variable, block, declaration.End(), symbol, typeChecker) {
+			return nil
 		}
 	}
 	if declaration.Initializer() == nil {
@@ -371,6 +362,23 @@ func redisReadOf(variable *ast.Node, typeChecker *checker.Checker) *ast.Node {
 		return read
 	}
 	return nil
+}
+
+// replacedOnPath reports whether a statement between the declaration and the use replaces the value on every path.
+func replacedOnPath(variable *ast.Node, block *ast.Node, declarationEnd int, symbol *ast.Symbol, typeChecker *checker.Checker) bool {
+	for current := variable; current != block && !ast.IsFunctionLike(current); current = tsx.Parent(current) {
+		if !ast.IsStatement(current) || !ast.IsBlock(tsx.Parent(current)) {
+			continue
+		}
+		for _, statement := range tsx.Statements(tsx.Parent(current)) {
+			if statement.Pos() >= declarationEnd &&
+				statement.End() <= current.Pos() &&
+				definitelyReplaces(statement, symbol, typeChecker) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Find the Redis client and whether the write is queued by MULTI or a non-transactional pipeline. The result is

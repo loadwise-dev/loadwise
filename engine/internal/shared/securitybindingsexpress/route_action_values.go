@@ -317,12 +317,7 @@ func ResolveRouteValue(input *ast.Node, checker *checker.Checker, followWrappers
 		} else if ast.IsPropertyAccessExpression(value) || ast.IsElementAccessExpression(value) {
 			next = stableMember(value, checker)
 		} else if followWrappers && ast.IsCallExpression(value) {
-			position, ok := transparentArgument(tsx.Unreparse(value.Expression()), checker)
-			if ok && !hasSpreadArgument(value) {
-				if arguments := tsx.Arguments(value); position < len(arguments) {
-					next = tsx.Unreparse(arguments[position])
-				}
-			}
+			next = forwardedArgument(value, checker)
 		}
 		if next == nil {
 			completed = true
@@ -334,6 +329,19 @@ func ResolveRouteValue(input *ast.Node, checker *checker.Checker, followWrappers
 		onBudgetExhausted()
 	}
 	return value
+}
+
+// forwardedArgument is the argument a transparent wrapper call passes through, nil where there is none.
+func forwardedArgument(call *ast.Node, checker *checker.Checker) *ast.Node {
+	position, ok := transparentArgument(tsx.Unreparse(call.Expression()), checker)
+	if !ok || hasSpreadArgument(call) {
+		return nil
+	}
+	arguments := tsx.Arguments(call)
+	if position >= len(arguments) {
+		return nil
+	}
+	return tsx.Unreparse(arguments[position])
 }
 
 // hasSpreadArgument is `call.arguments.some(ts.isSpreadElement)`.
@@ -416,15 +424,7 @@ func ForwardedExport(sourceFile *ast.SourceFile, name string, checker *checker.C
 		if exportDeclaration.IsTypeOnly || exportDeclaration.ExportClause != nil || exportDeclaration.ModuleSpecifier == nil {
 			continue
 		}
-		var project *ast.SourceFile
-		if symbol := checker.GetSymbolAtLocation(exportDeclaration.ModuleSpecifier); symbol != nil {
-			for _, declaration := range symbol.Declarations {
-				if ast.IsSourceFile(declaration) {
-					project = declaration.AsSourceFile()
-					break
-				}
-			}
-		}
+		project := moduleSourceFile(exportDeclaration.ModuleSpecifier, checker)
 		if project == nil || project.IsDeclarationFile || nodeModulesPath.Test(project.FileName()) {
 			continue
 		}
@@ -443,6 +443,20 @@ func ForwardedExport(sourceFile *ast.SourceFile, name string, checker *checker.C
 		result = &ForwardedValue{Value: value, Anchor: statement}
 	}
 	return result
+}
+
+// moduleSourceFile is the file a module specifier resolves to, nil where it names none.
+func moduleSourceFile(specifier *ast.Node, checker *checker.Checker) *ast.SourceFile {
+	symbol := checker.GetSymbolAtLocation(specifier)
+	if symbol == nil {
+		return nil
+	}
+	for _, declaration := range symbol.Declarations {
+		if ast.IsSourceFile(declaration) {
+			return declaration.AsSourceFile()
+		}
+	}
+	return nil
 }
 
 func isKnexFactory(value *ast.Node, typeChecker *checker.Checker) bool {

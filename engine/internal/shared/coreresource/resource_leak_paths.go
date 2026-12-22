@@ -69,26 +69,25 @@ func releasedBeforeExit(exit *ast.Node, cleanup []*ast.Node, container *ast.Node
 func inSiblingBranch(exit *ast.Node, statement *ast.Node) bool {
 	child, parent := exit, tsx.Parent(exit)
 	for parent != nil {
-		if ast.IsIfStatement(parent) {
-			ifStatement := parent.AsIfStatement()
-			thenStatement, elseStatement := ifStatement.ThenStatement, ifStatement.ElseStatement
-			var exitBranch *ast.Node
-			if child == thenStatement || child == elseStatement {
-				exitBranch = child
-			}
-			if exitBranch != nil {
-				other := thenStatement
-				if exitBranch == thenStatement {
-					other = elseStatement
-				}
-				if other != nil && statement.Pos() >= other.Pos() && statement.End() <= other.End() {
-					return true
-				}
-			}
+		if ast.IsIfStatement(parent) && heldByOtherBranch(parent.AsIfStatement(), child, statement) {
+			return true
 		}
 		child, parent = parent, tsx.Parent(parent)
 	}
 	return false
+}
+
+// heldByOtherBranch reports whether branch is one branch of the if and statement sits inside the other one.
+func heldByOtherBranch(ifStatement *ast.IfStatement, branch *ast.Node, statement *ast.Node) bool {
+	thenStatement, elseStatement := ifStatement.ThenStatement, ifStatement.ElseStatement
+	if branch != thenStatement && branch != elseStatement {
+		return false
+	}
+	other := thenStatement
+	if branch == thenStatement {
+		other = elseStatement
+	}
+	return other != nil && statement.Pos() >= other.Pos() && statement.End() <= other.End()
 }
 
 func jumpsPastRelease(node *ast.Node, container *ast.Node) bool {

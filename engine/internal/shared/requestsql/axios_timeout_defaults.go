@@ -250,23 +250,29 @@ func collectReassignedBindings(source *ast.SourceFile, typeChecker *checker.Chec
 		node := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
 		if ast.IsIdentifier(node) && ast.IsAssignmentTarget(node) {
-			var symbol *ast.Symbol
-			if ast.IsShorthandPropertyAssignment(tsx.Parent(node)) {
-				symbol = typeChecker.GetShorthandAssignmentValueSymbol(tsx.Parent(node))
-			} else {
-				symbol = typeChecker.GetSymbolAtLocation(node)
-			}
-			if symbol != nil {
-				for _, declaration := range symbol.Declarations {
-					bindings[declaration] = true
-				}
-			}
+			markAssignedDeclarations(bindings, node, typeChecker)
 		}
 		tsx.ForEachChild(node, func(child *ast.Node) {
 			pending = append(pending, child)
 		})
 	}
 	return bindings
+}
+
+// markAssignedDeclarations marks the declarations of the binding an assignment target writes.
+func markAssignedDeclarations(bindings map[*ast.Node]bool, target *ast.Node, typeChecker *checker.Checker) {
+	var symbol *ast.Symbol
+	if ast.IsShorthandPropertyAssignment(tsx.Parent(target)) {
+		symbol = typeChecker.GetShorthandAssignmentValueSymbol(tsx.Parent(target))
+	} else {
+		symbol = typeChecker.GetSymbolAtLocation(target)
+	}
+	if symbol == nil {
+		return
+	}
+	for _, declaration := range symbol.Declarations {
+		bindings[declaration] = true
+	}
 }
 
 func isReassigned(declaration *ast.Node, typeChecker *checker.Checker) bool {
@@ -797,20 +803,18 @@ func axiosTimeoutScopeOf(scope *ast.Node, typeChecker *checker.Checker) *axiosTi
 			before[statement] = state
 			continue
 		}
-		if ast.IsVariableStatement(statement) {
-			declarations := statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes
-			if len(declarations) > 1 {
-				before[statement] = state
-				nextState, calledWithoutLimit := trackDeclarationList(declarations, state, initializerLimits, typeChecker)
-				if calledWithoutLimit {
-					unlimitedCallEnd = statement.End()
-				}
-				state = nextState
-				continue
+		declarations := variableDeclarations(statement)
+		if len(declarations) > 1 {
+			before[statement] = state
+			nextState, calledWithoutLimit := trackDeclarationList(declarations, state, initializerLimits, typeChecker)
+			if calledWithoutLimit {
+				unlimitedCallEnd = statement.End()
 			}
-			if len(declarations) == 1 {
-				recordDefaultsBinding(declarations[0], state.identity, typeChecker)
-			}
+			state = nextState
+			continue
+		}
+		if len(declarations) == 1 {
+			recordDefaultsBinding(declarations[0], state.identity, typeChecker)
 		}
 		next := axiosTimeoutAfterNode(statement, state, typeChecker, true)
 		if next.mutates && !ast.IsBlock(statement) {
@@ -832,6 +836,14 @@ func axiosTimeoutScopeOf(scope *ast.Node, typeChecker *checker.Checker) *axiosTi
 	}
 	caches.defaultTimeoutScopes[scope] = evidence
 	return evidence
+}
+
+// variableDeclarations are the declarations of a variable statement, none for any other statement.
+func variableDeclarations(statement *ast.Node) []*ast.Node {
+	if !ast.IsVariableStatement(statement) {
+		return nil
+	}
+	return statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes
 }
 
 // HasPriorAxiosTimeout ports hasPriorAxiosTimeout.

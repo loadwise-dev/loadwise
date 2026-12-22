@@ -189,10 +189,7 @@ func indentLength(line string) int {
 func SQLServerStatements(text string) []SQLServerStatement {
 	results := []SQLServerStatement{}
 	start, codeStart, batch := -1, -1, 0
-	// indentEnd is just past the indent of the cursor's line, found once per line: a line can hold many GOs.
-	indentEnd, scannedLines := indentLength(text), 0
-	// input is text prepared for the rest of a GO line, built at the first one.
-	var input *jsre.Input
+	separators := goSeparators{text: text, indentEnd: indentLength(text)}
 	headerTokens := 0
 	var codeParts strings.Builder
 	pendingHeader := false
@@ -236,17 +233,7 @@ func SQLServerStatements(text string) []SQLServerStatement {
 		}
 		var separator *jsre.Match
 		if sqlServerGo.Test(token) {
-			if newline := strings.LastIndexByte(text[scannedLines:cursor], '\n'); newline >= 0 {
-				lineStart := scannedLines + newline + 1
-				indentEnd = lineStart + indentLength(text[lineStart:])
-			}
-			scannedLines = cursor
-			if cursor == indentEnd {
-				if input == nil {
-					input = jsre.NewInput(text)
-				}
-				separator = sqlServerGoRest.ExecTail(input, next)
-			}
+			separator = separators.at(cursor, next)
 		}
 		if token == ";" || separator != nil {
 			finish(cursor)
@@ -263,4 +250,29 @@ func SQLServerStatements(text string) []SQLServerStatement {
 	}
 	finish(len(text))
 	return results
+}
+
+// goSeparators finds the `GO` batch separators of a text, asked about in the order they appear.
+type goSeparators struct {
+	text string
+	// indentEnd is just past the indent of the cursor's line, found once per line: a line can hold many GOs.
+	indentEnd, scannedLines int
+	// input is text prepared for the rest of a GO line, built at the first one.
+	input *jsre.Input
+}
+
+// at is the rest of the GO line when the `GO` from cursor to next starts its line, else nil.
+func (separators *goSeparators) at(cursor int, next int) *jsre.Match {
+	if newline := strings.LastIndexByte(separators.text[separators.scannedLines:cursor], '\n'); newline >= 0 {
+		lineStart := separators.scannedLines + newline + 1
+		separators.indentEnd = lineStart + indentLength(separators.text[lineStart:])
+	}
+	separators.scannedLines = cursor
+	if cursor != separators.indentEnd {
+		return nil
+	}
+	if separators.input == nil {
+		separators.input = jsre.NewInput(separators.text)
+	}
+	return sqlServerGoRest.ExecTail(separators.input, next)
 }

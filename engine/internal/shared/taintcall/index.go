@@ -241,13 +241,7 @@ func CreateTaint(program *compiler.Program) *model.TaintApi {
 					return nil
 				}
 				if field.Taint != "" {
-					var bound *ast.Node
-					if ast.IsBindingElement(element) {
-						bound = element.Name()
-					} else {
-						bound = element.AsBinaryExpression().Left
-					}
-					projected := source(field.Taint, nodeText(bound), element, result.Hops)
+					projected := source(field.Taint, nodeText(boundTarget(element)), element, result.Hops)
 					projected.SourceKind = result.SourceKind
 					projected.Steps = append(slices.Clone(result.Steps), step(element))
 					result = projected
@@ -919,6 +913,14 @@ func CreateTaint(program *compiler.Program) *model.TaintApi {
 	}
 	taintSlotOfProgram.cached = &cachedTaint{api: &api, maxHops: maxHops}
 	return &api
+}
+
+// boundTarget is what a binding element or a destructuring assignment writes to.
+func boundTarget(element *ast.Node) *ast.Node {
+	if ast.IsBindingElement(element) {
+		return element.Name()
+	}
+	return element.AsBinaryExpression().Left
 }
 
 // promiseSettled is `index === 0 && promiseOfThenCallback(fn)`: nil when undefined or false.

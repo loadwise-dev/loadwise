@@ -121,11 +121,8 @@ func classAllows(body string, forbidden string) (allows bool, readable bool) {
 			if !endOk || len(end) != 1 {
 				return false, false
 			}
-			low, high := start[0], end[0]
-			for position := 0; position < len(forbidden); position++ {
-				if forbidden[position] >= low && forbidden[position] <= high {
-					return true, true
-				}
+			if hasByteBetween(forbidden, start[0], end[0]) {
+				return true, true
 			}
 			index = afterEnd
 			continue
@@ -136,6 +133,15 @@ func classAllows(body string, forbidden string) (allows bool, readable bool) {
 		index = next
 	}
 	return false, true
+}
+
+func hasByteBetween(text string, low byte, high byte) bool {
+	for position := 0; position < len(text); position++ {
+		if text[position] >= low && text[position] <= high {
+			return true
+		}
+	}
+	return false
 }
 
 // classEnd is the index of the `]` closing the class opened at `start`, skipping escapes.

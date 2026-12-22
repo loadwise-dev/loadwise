@@ -1,6 +1,8 @@
 package coreboundary
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -834,14 +836,7 @@ func analyzeAfterNode(afterNode *ast.Node, ctx UpdaterFlowContext) flowOutcome {
 	for parent != nil && child != ctx.Updater {
 		if ast.IsBlock(parent) {
 			statements := tsx.Statements(parent)
-			index := -1
-			for position, statement := range statements {
-				if statement == child {
-					index = position
-					break
-				}
-			}
-			if index != -1 {
+			if index := slices.Index(statements, child); index != -1 {
 				outcome = seqFlow(outcome, func() flowOutcome { return analyzeStatementsFlow(statements, index+1, ctx) })
 			}
 		} else if ast.IsBinaryExpression(parent) &&

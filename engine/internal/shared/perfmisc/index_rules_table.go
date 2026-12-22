@@ -268,24 +268,8 @@ func IsCovering(info *TableInfo, condition IndexProbe) bool {
 	if kind == model.ConditionKindPattern || (kind == model.ConditionKindExpression && condition.Operator == "insensitive") {
 		return HasPatternIndex(info, column) || (info.Dialect != "postgres" && migrationMentions(info, column))
 	}
-	if migrationMentions(info, column) {
-		names := LowerNames(table, column)
-		for _, other := range info.Migration.Others {
-			if other.Method == "hash" && kind == model.ConditionKindRange {
-				continue
-			}
-			// Plain equality and ranges require the leading B-tree key. Other access
-			// methods may support independent keys through operator classes.
-			candidates := other.Keys
-			if other.Method == "btree" && len(candidates) > 1 {
-				candidates = candidates[:1]
-			}
-			for _, key := range candidates {
-				if key.Column != "" && names.Has(key.Column) {
-					return true
-				}
-			}
-		}
+	if migrationMentions(info, column) && coveredByOtherMigrationIndex(info.Migration.Others, LowerNames(table, column), kind) {
+		return true
 	}
 	if kind == model.ConditionKindEq || kind == model.ConditionKindIn || kind == model.ConditionKindNull || kind == model.ConditionKindRange {
 		if schema.Coverage(table, column) == schema.IndexCoverageLeading || migrationLeads(info, column) {
@@ -300,16 +284,43 @@ func IsCovering(info *TableInfo, condition IndexProbe) bool {
 		return HasExpressionIndex(info, condition)
 	}
 	if kind == model.ConditionKindOther {
-		names := LowerNames(table, column)
-		for position := range table.Indexes {
-			index := &table.Indexes[position]
-			if index.Method == "btree" && index.Predicate == "" {
-				continue
+		return coveredByOtherIndexKind(table, LowerNames(table, column))
+	}
+	return false
+}
+
+// coveredByOtherMigrationIndex reports whether a partial or non-btree index of the migrations has a usable key named
+// like the column.
+func coveredByOtherMigrationIndex(others []model.OtherIndex, names *jskit.Set[string], kind model.ConditionKind) bool {
+	for _, other := range others {
+		if other.Method == "hash" && kind == model.ConditionKindRange {
+			continue
+		}
+		// Plain equality and ranges require the leading B-tree key. Other access
+		// methods may support independent keys through operator classes.
+		candidates := other.Keys
+		if other.Method == "btree" && len(candidates) > 1 {
+			candidates = candidates[:1]
+		}
+		for _, key := range candidates {
+			if key.Column != "" && names.Has(key.Column) {
+				return true
 			}
-			for _, key := range index.Keys {
-				if key.Column != "" && names.Has(jskit.ToLowerCase(key.Column)) {
-					return true
-				}
+		}
+	}
+	return false
+}
+
+// coveredByOtherIndexKind reports whether an index other than a full btree has a key on the column.
+func coveredByOtherIndexKind(table *model.SchemaTable, names *jskit.Set[string]) bool {
+	for position := range table.Indexes {
+		index := &table.Indexes[position]
+		if index.Method == "btree" && index.Predicate == "" {
+			continue
+		}
+		for _, key := range index.Keys {
+			if key.Column != "" && names.Has(jskit.ToLowerCase(key.Column)) {
+				return true
 			}
 		}
 	}

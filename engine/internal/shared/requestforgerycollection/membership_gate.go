@@ -238,21 +238,8 @@ func IsMembershipGated(sink *ast.Node, expression *ast.Node, context *model.Secu
 		for _, call := range calls {
 			summary := summaries.SummaryOfCall(call)
 			var stored *storedResultOf
-			if summary != nil {
-				keyed := false
-				for _, index := range summary.MemberOnlyParameters {
-					argument := nodeAt(tsx.Arguments(call), index)
-					if argument != nil {
-						argument = strip(argument)
-					}
-					if argument != nil && symbolOf(argument, typeChecker) == inputSymbol {
-						keyed = true
-						break
-					}
-				}
-				if keyed {
-					stored = storedResult(call, typeChecker)
-				}
+			if summary != nil && passesAsKey(call, summary.MemberOnlyParameters, inputSymbol, typeChecker) {
+				stored = storedResult(call, typeChecker)
 			}
 			if summary == nil || stored == nil {
 				continue
@@ -272,4 +259,18 @@ func IsMembershipGated(sink *ast.Node, expression *ast.Node, context *model.Secu
 		}
 	}
 	return true
+}
+
+// passesAsKey reports whether the call passes the input to a parameter that is only read through members.
+func passesAsKey(call *ast.Node, memberOnlyParameters []int, inputSymbol *ast.Symbol, typeChecker *checker.Checker) bool {
+	for _, index := range memberOnlyParameters {
+		argument := nodeAt(tsx.Arguments(call), index)
+		if argument != nil {
+			argument = strip(argument)
+		}
+		if argument != nil && symbolOf(argument, typeChecker) == inputSymbol {
+			return true
+		}
+	}
+	return false
 }

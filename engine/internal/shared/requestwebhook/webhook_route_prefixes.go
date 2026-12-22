@@ -216,45 +216,50 @@ func expressRoutes(fileSystem vfs.FS, source *ast.SourceFile, typeChecker *check
 	routes := map[*ast.Node][]mountedRoute{}
 	for _, statement := range tsx.Statements(source.AsNode()) {
 		for _, initializer := range statementInitializers(statement) {
-			registration := requestframework.MemberCall(sharedmisc.UnwrapExpression(initializer))
-			if registration == nil || registration.Callee.Name().Text() != "post" {
-				continue
-			}
-			if !perfanalysis.DeclaredInPackage(fileSystem, registration.Callee, typeChecker, expressPackages) {
-				continue
-			}
-			router := expressRouter(registration.Callee.Expression(), typeChecker)
-			pathArgument := astkit.RawArgument(registration.Call, 0)
-			registrationArguments := tsx.Arguments(registration.Call)
-			var callbackArgs []*ast.Node
-			if len(registrationArguments) > 1 {
-				callbackArgs = registrationArguments[1:]
-			}
-			if router == nil {
-				routeCall := requestframework.MemberCall(sharedmisc.UnwrapExpression(registration.Callee.Expression()))
-				if routeCall == nil ||
-					routeCall.Callee.Name().Text() != "route" ||
-					!perfanalysis.DeclaredInPackage(fileSystem, routeCall.Callee, typeChecker, expressPackages) {
-					continue
-				}
-				router = expressRouter(routeCall.Callee.Expression(), typeChecker)
-				pathArgument = astkit.RawArgument(routeCall.Call, 0)
-				callbackArgs = registrationArguments
-			}
-			if router == nil || pathArgument == nil {
-				continue
-			}
-			mounted := routes[router]
-			for _, pathArgumentPart := range literalItems([]*ast.Node{pathArgument}) {
-				if path, ok := perfanalysis.StringValue(pathArgumentPart); ok {
-					mounted = append(mounted, mountedRoute{call: registration.Call, path: path, callbackArgs: callbackArgs})
-				}
-			}
-			routes[router] = mounted
+			recordPostRoute(fileSystem, initializer, typeChecker, routes)
 		}
 	}
 	bySource[source] = routes
 	return routes
+}
+
+// recordPostRoute adds the paths of an Express `post` registration to the routes of its router.
+func recordPostRoute(fileSystem vfs.FS, initializer *ast.Node, typeChecker *checker.Checker, routes map[*ast.Node][]mountedRoute) {
+	registration := requestframework.MemberCall(sharedmisc.UnwrapExpression(initializer))
+	if registration == nil || registration.Callee.Name().Text() != "post" {
+		return
+	}
+	if !perfanalysis.DeclaredInPackage(fileSystem, registration.Callee, typeChecker, expressPackages) {
+		return
+	}
+	router := expressRouter(registration.Callee.Expression(), typeChecker)
+	pathArgument := astkit.RawArgument(registration.Call, 0)
+	registrationArguments := tsx.Arguments(registration.Call)
+	var callbackArgs []*ast.Node
+	if len(registrationArguments) > 1 {
+		callbackArgs = registrationArguments[1:]
+	}
+	if router == nil {
+		routeCall := requestframework.MemberCall(sharedmisc.UnwrapExpression(registration.Callee.Expression()))
+		if routeCall == nil ||
+			routeCall.Callee.Name().Text() != "route" ||
+			!perfanalysis.DeclaredInPackage(fileSystem, routeCall.Callee, typeChecker, expressPackages) {
+			return
+		}
+		router = expressRouter(routeCall.Callee.Expression(), typeChecker)
+		pathArgument = astkit.RawArgument(routeCall.Call, 0)
+		callbackArgs = registrationArguments
+	}
+	if router == nil || pathArgument == nil {
+		return
+	}
+	mounted := routes[router]
+	for _, pathArgumentPart := range literalItems([]*ast.Node{pathArgument}) {
+		if path, ok := perfanalysis.StringValue(pathArgumentPart); ok {
+			mounted = append(mounted, mountedRoute{call: registration.Call, path: path, callbackArgs: callbackArgs})
+		}
+	}
+	routes[router] = mounted
 }
 
 func mountedRouterRoutes(fileSystem vfs.FS, router *ast.Node, prefixes []string, typeChecker *checker.Checker) []mountedRoute {
@@ -580,18 +585,9 @@ func expressCallbacksForArguments(argumentsList []*ast.Node, typeChecker *checke
 		}
 		handler := referenceDeclaration(value, typeChecker)
 		if coresyntaxast.IsFunctionWithBody(handler) {
-			if ast.IsFunctionDeclaration(handler) {
-				var unchanged bool
-				if ast.GetSourceFileOfNode(handler) == ast.GetSourceFileOfNode(value) {
-					unchanged = unchangedBindingBefore(value, handler, value, typeChecker)
-				} else {
-					unchanged = isUnchangedCrossFileFunction(value, handler, typeChecker)
-				}
-				if !unchanged {
-					continue
-				}
+			if referencesUnchangedHandler(value, handler, typeChecker) {
+				push(handler)
 			}
-			push(handler)
 			continue
 		}
 		if initializer := perfanalysis.InitializerOf(value, typeChecker); coresyntaxast.IsFunctionWithBody(initializer) {
@@ -599,6 +595,17 @@ func expressCallbacksForArguments(argumentsList []*ast.Node, typeChecker *checke
 		}
 	}
 	return callbacks
+}
+
+// referencesUnchangedHandler reports whether a reference to a function declaration still names the declared function.
+func referencesUnchangedHandler(value *ast.Node, handler *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsFunctionDeclaration(handler) {
+		return true
+	}
+	if ast.GetSourceFileOfNode(handler) == ast.GetSourceFileOfNode(value) {
+		return unchangedBindingBefore(value, handler, value, typeChecker)
+	}
+	return isUnchangedCrossFileFunction(value, handler, typeChecker)
 }
 
 // A callback reaches the chain only when earlier middleware calls `next()`. An Express middleware

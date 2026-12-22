@@ -120,14 +120,7 @@ func parseSemverVersion(text string) (*semverVersion, bool) {
 	}
 	if prerelease, found := match.Group(4); found && prerelease != "" {
 		for _, identifier := range strings.Split(prerelease, ".") {
-			if semverDigitsOnly.Test(identifier) {
-				number, _ := strconv.ParseFloat(identifier, 64)
-				if number >= 0 && number < semverMaxSafeInteger {
-					version.prerelease = append(version.prerelease, semverIdentifier{text: jskit.NumberToString(number), number: number, isNumber: true})
-					continue
-				}
-			}
-			version.prerelease = append(version.prerelease, semverIdentifier{text: identifier})
+			version.prerelease = append(version.prerelease, parseSemverIdentifier(identifier))
 		}
 	}
 	version.version = jskit.NumberToString(version.major) + "." + jskit.NumberToString(version.minor) + "." + jskit.NumberToString(version.patch)
@@ -139,6 +132,17 @@ func parseSemverVersion(text string) (*semverVersion, bool) {
 		version.version += "-" + strings.Join(names, ".")
 	}
 	return &version, true
+}
+
+// parseSemverIdentifier reads one dot-separated part of a prerelease, numeric where it is a safe integer.
+func parseSemverIdentifier(identifier string) semverIdentifier {
+	if semverDigitsOnly.Test(identifier) {
+		number, _ := strconv.ParseFloat(identifier, 64)
+		if number >= 0 && number < semverMaxSafeInteger {
+			return semverIdentifier{text: jskit.NumberToString(number), number: number, isNumber: true}
+		}
+	}
+	return semverIdentifier{text: identifier}
 }
 
 // semverCompareIdentifiers is compareIdentifiers of semver/internal/identifiers.js.
@@ -354,26 +358,32 @@ func newSemverRange(text string) (*semverRange, bool) {
 		return nil, false
 	}
 	if len(set) > 1 {
-		first := set[0]
-		var kept [][]*semverComparatorValue
-		for _, comparators := range set {
-			if !isNullSet(comparators[0]) {
-				kept = append(kept, comparators)
-			}
-		}
-		set = kept
-		if len(set) == 0 {
-			set = [][]*semverComparatorValue{first}
-		} else if len(set) > 1 {
-			for _, comparators := range set {
-				if len(comparators) == 1 && isAnyComparator(comparators[0]) {
-					set = [][]*semverComparatorValue{comparators}
-					break
-				}
-			}
-		}
+		set = reduceComparatorSets(set)
 	}
 	return &semverRange{set: set}, true
+}
+
+// reduceComparatorSets drops the sets no version satisfies, keeping the first where all of them are dropped. A set
+// that matches any version replaces the rest.
+func reduceComparatorSets(set [][]*semverComparatorValue) [][]*semverComparatorValue {
+	var kept [][]*semverComparatorValue
+	for _, comparators := range set {
+		if !isNullSet(comparators[0]) {
+			kept = append(kept, comparators)
+		}
+	}
+	if len(kept) == 0 {
+		return [][]*semverComparatorValue{set[0]}
+	}
+	if len(kept) == 1 {
+		return kept
+	}
+	for _, comparators := range kept {
+		if len(comparators) == 1 && isAnyComparator(comparators[0]) {
+			return [][]*semverComparatorValue{comparators}
+		}
+	}
+	return kept
 }
 
 // formatted is Range.range.
@@ -721,20 +731,23 @@ func (parsed *semverRange) intersects(other *semverRange) bool {
 			if !isSatisfiable(otherComparators) {
 				continue
 			}
-			allIntersect := true
-			for _, thisComparator := range thisComparators {
-				for _, otherComparator := range otherComparators {
-					if !thisComparator.intersects(otherComparator) {
-						allIntersect = false
-					}
-				}
-			}
-			if allIntersect {
+			if everyPairIntersects(thisComparators, otherComparators) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+func everyPairIntersects(comparators []*semverComparatorValue, others []*semverComparatorValue) bool {
+	for _, comparator := range comparators {
+		for _, other := range others {
+			if !comparator.intersects(other) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // semverValidRange is validRange: the normalized range text, false for an invalid range.
@@ -888,12 +901,7 @@ func simpleSubset(sub, dom []*semverComparatorValue) subsetResult {
 			if needDomGreaterPre != nil && sameTupleWithPrerelease(comparator.version, needDomGreaterPre) {
 				needDomGreaterPre = nil
 			}
-			if comparator.operator == ">" || comparator.operator == ">=" {
-				higher := higherGreater(greater, comparator)
-				if higher == comparator && higher != greater {
-					return subsetFalse
-				}
-			} else if greater.operator == ">=" && !comparator.test(greater.version) {
+			if !allowsLowerBound(comparator, greater) {
 				return subsetFalse
 			}
 		}
@@ -901,12 +909,7 @@ func simpleSubset(sub, dom []*semverComparatorValue) subsetResult {
 			if needDomLesserPre != nil && sameTupleWithPrerelease(comparator.version, needDomLesserPre) {
 				needDomLesserPre = nil
 			}
-			if comparator.operator == "<" || comparator.operator == "<=" {
-				lower := lowerLesser(lesser, comparator)
-				if lower == comparator && lower != lesser {
-					return subsetFalse
-				}
-			} else if lesser.operator == "<=" && !comparator.test(lesser.version) {
+			if !allowsUpperBound(comparator, lesser) {
 				return subsetFalse
 			}
 		}
@@ -926,6 +929,24 @@ func simpleSubset(sub, dom []*semverComparatorValue) subsetResult {
 		return subsetFalse
 	}
 	return subsetTrue
+}
+
+// allowsLowerBound reports whether a comparator of the superset leaves room for the subset's lower bound.
+func allowsLowerBound(comparator, greater *semverComparatorValue) bool {
+	if comparator.operator == ">" || comparator.operator == ">=" {
+		higher := higherGreater(greater, comparator)
+		return higher != comparator || higher == greater
+	}
+	return greater.operator != ">=" || comparator.test(greater.version)
+}
+
+// allowsUpperBound reports whether a comparator of the superset leaves room for the subset's upper bound.
+func allowsUpperBound(comparator, lesser *semverComparatorValue) bool {
+	if comparator.operator == "<" || comparator.operator == "<=" {
+		lower := lowerLesser(lesser, comparator)
+		return lower != comparator || lower == lesser
+	}
+	return lesser.operator != "<=" || comparator.test(lesser.version)
 }
 
 // higherGreater is higherGT: >=1.2.3 is lower than >1.2.3.

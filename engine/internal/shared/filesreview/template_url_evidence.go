@@ -189,52 +189,58 @@ func collectSvelteScriptBlocks(file string, text string) (blocks []SvelteScriptB
 // collected from the file); an empty non-nil slice is "collected, none found".
 func TemplateUrlEvidenceComponentEvidence(file string, text string, scriptBlocks []SvelteScriptBlock) ComponentEvidence {
 	isSvelte := strings.HasSuffix(jskit.ToLowerCase(file), ".svelte")
-	pathHelpers := jskit.NewSet[string]()
-	svelteAssetNames := jskit.NewSet[string]()
-	sveltePageNames := jskit.NewSet[string]()
-	svelteBaseNames := jskit.NewSet[string]()
+	evidence := ComponentEvidence{
+		IsSvelte:         isSvelte,
+		PathHelpers:      jskit.NewSet[string](),
+		SvelteAssetNames: jskit.NewSet[string](),
+		SveltePageNames:  jskit.NewSet[string](),
+		SvelteBaseNames:  jskit.NewSet[string](),
+	}
 	if isSvelte {
 		for _, block := range svelteScriptBlocks(file, text, scriptBlocks) {
 			if !block.isModule {
-				for _, name := range scriptDeclaredNames(block.source).Values() {
-					pathHelpers.Delete(name)
-					svelteAssetNames.Delete(name)
-					svelteBaseNames.Delete(name)
-					sveltePageNames.Delete(name)
-					sveltePageNames.Delete("$" + name)
-				}
+				forgetRedeclaredNames(evidence, scriptDeclaredNames(block.source).Values())
 			}
 			for _, imported := range sourceNamedImports(block.source) {
-				if imported.module == "$app/paths" && sveltePathExports.Has(imported.exported) {
-					pathHelpers.Add(imported.local)
-				}
-				if imported.module == "$app/paths" && imported.exported == "asset" {
-					svelteAssetNames.Add(imported.local)
-				}
-				if imported.module == "$app/paths" && (imported.exported == "base" || imported.exported == "assets") {
-					svelteBaseNames.Add(imported.local)
-				}
-				if imported.exported == "page" && imported.module == "$app/state" {
-					sveltePageNames.Add(imported.local)
-				}
-				if imported.exported == "page" && imported.module == "$app/stores" {
-					sveltePageNames.Add("$" + imported.local)
-				}
+				addSvelteImport(evidence, imported.module, imported.exported, imported.local)
 			}
 		}
 	}
-	routeNames := jskit.NewSet[string]()
+	evidence.RouteNames = jskit.NewSet[string]()
 	if !isSvelte {
 		for _, match := range vueRouteDeclaration.All(text) {
-			routeNames.Add(match.Groups[1])
+			evidence.RouteNames.Add(match.Groups[1])
 		}
 	}
-	return ComponentEvidence{
-		IsSvelte:         isSvelte,
-		RouteNames:       routeNames,
-		PathHelpers:      pathHelpers,
-		SvelteAssetNames: svelteAssetNames,
-		SveltePageNames:  sveltePageNames,
-		SvelteBaseNames:  svelteBaseNames,
+	return evidence
+}
+
+// forgetRedeclaredNames drops the names a component's instance script declares again, which hide what a module script
+// imported.
+func forgetRedeclaredNames(evidence ComponentEvidence, names []string) {
+	for _, name := range names {
+		evidence.PathHelpers.Delete(name)
+		evidence.SvelteAssetNames.Delete(name)
+		evidence.SvelteBaseNames.Delete(name)
+		evidence.SveltePageNames.Delete(name)
+		evidence.SveltePageNames.Delete("$" + name)
+	}
+}
+
+func addSvelteImport(evidence ComponentEvidence, module string, exported string, local string) {
+	if module == "$app/paths" && sveltePathExports.Has(exported) {
+		evidence.PathHelpers.Add(local)
+	}
+	if module == "$app/paths" && exported == "asset" {
+		evidence.SvelteAssetNames.Add(local)
+	}
+	if module == "$app/paths" && (exported == "base" || exported == "assets") {
+		evidence.SvelteBaseNames.Add(local)
+	}
+	if exported == "page" && module == "$app/state" {
+		evidence.SveltePageNames.Add(local)
+	}
+	if exported == "page" && module == "$app/stores" {
+		evidence.SveltePageNames.Add("$" + local)
 	}
 }

@@ -134,19 +134,7 @@ func targetAssignsName(target *ast.Node, name string, scope *ast.Node) bool {
 	}
 	if value.Kind == ast.KindObjectLiteralExpression {
 		for _, property := range value.Properties() {
-			if property.Kind == ast.KindShorthandPropertyAssignment {
-				if property.Name().Text() == name && securitybindings.BindingScopeOf(property.Name()) == scope {
-					return true
-				}
-				continue
-			}
-			if property.Kind == ast.KindPropertyAssignment {
-				if targetAssignsName(property.Initializer(), name, scope) {
-					return true
-				}
-				continue
-			}
-			if property.Kind == ast.KindSpreadAssignment && targetAssignsName(property.Expression(), name, scope) {
+			if propertyAssignsName(property, name, scope) {
 				return true
 			}
 		}
@@ -155,14 +143,26 @@ func targetAssignsName(target *ast.Node, name string, scope *ast.Node) bool {
 	if value.Kind == ast.KindArrayLiteralExpression {
 		for _, element := range value.Elements() {
 			if element.Kind == ast.KindSpreadElement {
-				if targetAssignsName(element.Expression(), name, scope) {
-					return true
-				}
-			} else if targetAssignsName(element, name, scope) {
+				element = element.Expression()
+			}
+			if targetAssignsName(element, name, scope) {
 				return true
 			}
 		}
 		return false
+	}
+	return false
+}
+
+// propertyAssignsName reports whether one property of an object assignment target writes the binding.
+func propertyAssignsName(property *ast.Node, name string, scope *ast.Node) bool {
+	switch property.Kind {
+	case ast.KindShorthandPropertyAssignment:
+		return property.Name().Text() == name && securitybindings.BindingScopeOf(property.Name()) == scope
+	case ast.KindPropertyAssignment:
+		return targetAssignsName(property.Initializer(), name, scope)
+	case ast.KindSpreadAssignment:
+		return targetAssignsName(property.Expression(), name, scope)
 	}
 	return false
 }

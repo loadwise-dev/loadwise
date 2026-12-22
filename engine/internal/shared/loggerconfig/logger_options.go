@@ -303,30 +303,43 @@ func searchProperty(declaration *ast.Node, depth int, ctx *loggerSearchContext) 
 	}
 	var visit func(node *ast.Node)
 	visit = func(node *ast.Node) {
-		if ast.IsBinaryExpression(node) && node.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken {
-			target := sharedmisc.UnwrapExpression(tsx.Unreparse(node.AsBinaryExpression().Left))
-			if ast.IsPropertyAccessExpression(target) &&
-				sharedmisc.UnwrapExpression(tsx.Unreparse(target.Expression())).Kind == ast.KindThisKeyword {
-				symbol := ctx.typeChecker.GetSymbolAtLocation(target.Name())
-				if symbol != nil && symbol.ValueDeclaration == declaration {
-					writeFn := tsx.FindAncestor(node, ast.IsFunctionLike)
-					if isDormantMethod(writeFn, declaration, ctx.typeChecker) {
-						return
-					}
-					if ctx.callSite != nil &&
-						callerFn != nil &&
-						writeFn == callerFn &&
-						tsx.Start(ast.GetSourceFileOfNode(node), node) > ctx.callSite.End() &&
-						!shareEnclosingLoop(node, ctx.callSite, callerFn) {
-						return
-					}
-					searchLogger(tsx.Unreparse(node.AsBinaryExpression().Right), depth+1, ctx)
-				}
+		if assignsThisProperty(node, declaration, ctx.typeChecker) {
+			if cannotReachCallSite(node, declaration, callerFn, ctx) {
+				return
 			}
+			searchLogger(tsx.Unreparse(node.AsBinaryExpression().Right), depth+1, ctx)
 		}
 		tsx.ForEachChild(node, visit)
 	}
 	visit(tsx.Parent(declaration))
+}
+
+// assignsThisProperty reports whether node is `this.<name> = ...` writing the property declaration.
+func assignsThisProperty(node *ast.Node, declaration *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsBinaryExpression(node) || node.AsBinaryExpression().OperatorToken.Kind != ast.KindEqualsToken {
+		return false
+	}
+	target := sharedmisc.UnwrapExpression(tsx.Unreparse(node.AsBinaryExpression().Left))
+	if !ast.IsPropertyAccessExpression(target) ||
+		sharedmisc.UnwrapExpression(tsx.Unreparse(target.Expression())).Kind != ast.KindThisKeyword {
+		return false
+	}
+	symbol := typeChecker.GetSymbolAtLocation(target.Name())
+	return symbol != nil && symbol.ValueDeclaration == declaration
+}
+
+// cannotReachCallSite reports whether a property write cannot take effect before the call site: its method is dormant,
+// or it runs later in the caller's own body.
+func cannotReachCallSite(write *ast.Node, declaration *ast.Node, callerFn *ast.Node, ctx *loggerSearchContext) bool {
+	writeFn := tsx.FindAncestor(write, ast.IsFunctionLike)
+	if isDormantMethod(writeFn, declaration, ctx.typeChecker) {
+		return true
+	}
+	return ctx.callSite != nil &&
+		callerFn != nil &&
+		writeFn == callerFn &&
+		tsx.Start(ast.GetSourceFileOfNode(write), write) > ctx.callSite.End() &&
+		!shareEnclosingLoop(write, ctx.callSite, callerFn)
 }
 
 func typeCanBeUndefined(typ *checker.Type) bool {

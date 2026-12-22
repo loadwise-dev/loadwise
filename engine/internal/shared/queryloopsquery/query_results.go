@@ -474,7 +474,14 @@ func escapesArguments(node *ast.Node, sourceFile *ast.SourceFile, typeChecker *c
 		(ast.IsPropertyAccessExpression(parent) && expressionOf(parent) == use && parent.Name().Text() == "length"))
 }
 
-func hasAssignment(scope *ast.Node, symbol *ast.Symbol, name string, typeChecker *checker.Checker, paramIndex int, hasParamIndex bool) bool {
+// mappedParameter is where a binding sits in the parameters its `arguments` object mirrors; found is false when none
+// does.
+type mappedParameter struct {
+	index int
+	found bool
+}
+
+func hasAssignment(scope *ast.Node, symbol *ast.Symbol, name string, typeChecker *checker.Checker, parameter mappedParameter) bool {
 	assigned := false
 	sourceFile := sourceFileOf(scope)
 	var visit func(node *ast.Node, inOwnArgumentsScope bool)
@@ -494,8 +501,8 @@ func hasAssignment(scope *ast.Node, symbol *ast.Symbol, name string, typeChecker
 			return
 		}
 		if inOwnArgumentsScope &&
-			hasParamIndex &&
-			(isMappedArgumentsWrite(node, paramIndex, sourceFile, typeChecker) || escapesArguments(node, sourceFile, typeChecker)) {
+			parameter.found &&
+			(isMappedArgumentsWrite(node, parameter.index, sourceFile, typeChecker) || escapesArguments(node, sourceFile, typeChecker)) {
 			assigned = true
 			return
 		}
@@ -537,7 +544,7 @@ func isImmutableBinding(identifier *ast.Node, typeChecker *checker.Checker) bool
 		return false
 	}
 	paramIndex, hasParamIndex := mappedParameterIndex(binding, scope)
-	return !hasAssignment(scope, symbol, identifier.Text(), typeChecker, paramIndex, hasParamIndex)
+	return !hasAssignment(scope, symbol, identifier.Text(), typeChecker, mappedParameter{index: paramIndex, found: hasParamIndex})
 }
 
 func isPositiveIntegerLiteral(node *ast.Node) bool {

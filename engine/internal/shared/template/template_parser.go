@@ -169,7 +169,16 @@ type templateParser struct {
 	nextRawTextCloser        int
 }
 
-func newTemplateParser(text string, dialect TemplateDialect, start int, end int, sourcePosition PositionAt, observers *TemplateObservers) *templateParser {
+// templateRegion is the part of a file a parser reads: text from start to end, in one dialect.
+type templateRegion struct {
+	text    string
+	dialect TemplateDialect
+	start   int
+	end     int
+}
+
+func newTemplateParser(region templateRegion, sourcePosition PositionAt, observers *TemplateObservers) *templateParser {
+	text, dialect, start, end := region.text, region.dialect, region.start, region.end
 	parser := &templateParser{
 		position:          start,
 		dialect:           dialect,
@@ -261,29 +270,35 @@ func (p *templateParser) parse(singleRoot bool) []*MarkupElement {
 	roots := *p.stack[0].children
 	undefinedClicks := p.svelteUndefinedClicks
 	if undefinedClicks != nil && !p.svelteMayShadowUndefined {
-		for _, element := range WalkElements(roots) {
-			if element.ScopedNames != nil && element.ScopedNames.Has("undefined") {
-				continue
-			}
-			isUndefinedClick := false
-			for _, attribute := range element.Attributes {
-				if undefinedClicks[attribute] {
-					isUndefinedClick = true
-					break
-				}
-			}
-			if isUndefinedClick {
-				kept := []*MarkupAttribute{}
-				for _, attribute := range element.Attributes {
-					if !undefinedClicks[attribute] {
-						kept = append(kept, attribute)
-					}
-				}
-				element.Attributes = kept
-			}
-		}
+		dropUndefinedClicks(roots, undefinedClicks)
 	}
 	return roots
+}
+
+// dropUndefinedClicks removes the click handlers that are `undefined`, except where an element's scope shadows it.
+func dropUndefinedClicks(roots []*MarkupElement, undefinedClicks map[*MarkupAttribute]bool) {
+	for _, element := range WalkElements(roots) {
+		if element.ScopedNames != nil && element.ScopedNames.Has("undefined") {
+			continue
+		}
+		isUndefinedClick := false
+		for _, attribute := range element.Attributes {
+			if undefinedClicks[attribute] {
+				isUndefinedClick = true
+				break
+			}
+		}
+		if !isUndefinedClick {
+			continue
+		}
+		kept := []*MarkupAttribute{}
+		for _, attribute := range element.Attributes {
+			if !undefinedClicks[attribute] {
+				kept = append(kept, attribute)
+			}
+		}
+		element.Attributes = kept
+	}
 }
 
 func (p *templateParser) top() *openElement {
@@ -945,7 +960,7 @@ func TemplateDocument(file string, text string, dialect TemplateDialect, options
 		}
 		observers = options.Observers
 	}
-	roots := newTemplateParser(text, dialect, start, min(end, len(text)), nil, observers).parse(false)
+	roots := newTemplateParser(templateRegion{text: text, dialect: dialect, start: start, end: min(end, len(text))}, nil, observers).parse(false)
 	return &MarkupDocument{File: file, Roots: roots, Text: text, StandaloneHtml: dialect == DialectHTML}
 }
 
@@ -955,7 +970,7 @@ func hasVueStyleBlock(region string) bool {
 	if openingTagIndex(region, "style") == -1 {
 		return false
 	}
-	blocks := newTemplateParser(region, DialectVue, 0, len(region), nil, nil).parse(false)
+	blocks := newTemplateParser(templateRegion{text: region, dialect: DialectVue, end: len(region)}, nil, nil).parse(false)
 	for _, block := range blocks {
 		if jskit.ToLowerCase(block.TagName) == "style" {
 			return true
@@ -1031,7 +1046,7 @@ func vueClassDisplay(suffix string) *ScopedDisplay {
 // VueBlockDocument parses the selected SFC block until its matching end tag, using the markup parser's normal token
 // boundaries.
 func VueBlockDocument(file string, text string, start int, observers *TemplateObservers) *MarkupDocument {
-	parser := newTemplateParser(text, DialectVue, start, len(text), nil, observers)
+	parser := newTemplateParser(templateRegion{text: text, dialect: DialectVue, start: start, end: len(text)}, nil, observers)
 	roots := parser.parse(true)
 	suffix := sliceText(text, parser.nextOffset(), len(text))
 	precedingStyles := hasVueStyleBlock(sliceText(text, 0, start))
@@ -1050,6 +1065,6 @@ func VueBlockDocument(file string, text string, start int, observers *TemplateOb
 
 // MappedAngularDocument is mappedAngularDocument.
 func MappedAngularDocument(file string, text string, sourcePosition PositionAt) *MarkupDocument {
-	roots := newTemplateParser(text, DialectAngular, 0, len(text), sourcePosition, nil).parse(false)
+	roots := newTemplateParser(templateRegion{text: text, dialect: DialectAngular, end: len(text)}, sourcePosition, nil).parse(false)
 	return &MarkupDocument{File: file, Text: text, Roots: roots}
 }

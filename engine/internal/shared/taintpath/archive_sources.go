@@ -100,24 +100,8 @@ func archiveModule(expression *ast.Node, typeChecker *checker.Checker, depth int
 		if named != nil {
 			return named.Module
 		}
-		if symbol := typeChecker.GetSymbolAtLocation(node); symbol != nil {
-			declaration := symbol.ValueDeclaration
-			if declaration != nil && ast.IsParameterDeclaration(declaration) {
-				callback := callbackOf(declaration)
-				var library *model.LibraryCall
-				if callback != nil {
-					library = securitybindings.LibraryCall(callback.call, &rule.Context{Checker: typeChecker})
-				}
-				if callback != nil && callback.index == 1 && library != nil && library.Module != nil && *library.Module == "yauzl" {
-					called := library.Exported
-					if library.Method != nil {
-						called = library.Method
-					}
-					if called != nil && *called == "open" {
-						return *library.Module
-					}
-				}
-			}
+		if module := openedZipModule(node, typeChecker); module != "" {
+			return module
 		}
 		return follow(constValue(node, typeChecker))
 	}
@@ -148,6 +132,34 @@ func archiveModule(expression *ast.Node, typeChecker *checker.Checker, depth int
 		return follow(arguments[0])
 	}
 	return follow(tsx.Unreparse(callee.Expression()))
+}
+
+// openedZipModule is "yauzl" for the archive parameter of a yauzl `open` callback, otherwise "".
+func openedZipModule(identifier *ast.Node, typeChecker *checker.Checker) string {
+	symbol := typeChecker.GetSymbolAtLocation(identifier)
+	if symbol == nil {
+		return ""
+	}
+	declaration := symbol.ValueDeclaration
+	if declaration == nil || !ast.IsParameterDeclaration(declaration) {
+		return ""
+	}
+	callback := callbackOf(declaration)
+	if callback == nil {
+		return ""
+	}
+	library := securitybindings.LibraryCall(callback.call, &rule.Context{Checker: typeChecker})
+	if callback.index != 1 || library == nil || library.Module == nil || *library.Module != "yauzl" {
+		return ""
+	}
+	called := library.Exported
+	if library.Method != nil {
+		called = library.Method
+	}
+	if called == nil || *called != "open" {
+		return ""
+	}
+	return *library.Module
 }
 
 func collectionModule(expression *ast.Node, typeChecker *checker.Checker, depth int) string {

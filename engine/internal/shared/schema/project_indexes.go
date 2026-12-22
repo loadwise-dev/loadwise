@@ -3,6 +3,7 @@ package schema
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -368,16 +369,7 @@ func applyMigrationEvent(
 	if create != nil {
 		// An index of the same name on the table is replaced, not added next to itself.
 		if create.Name != "" {
-			tableKey := TableKey(create.Table)
-			found := -1
-			for i := len(live) - 1; i >= 0; i-- {
-				index := live[i]
-				if index.Name == create.Name && sameDirectory(index) && TableKey(index.Table) == tableKey {
-					found = i
-					break
-				}
-			}
-			if found >= 0 {
+			if found := lastSameName(live, create, sameDirectory); found >= 0 {
 				copy(live[found:], live[found+1:])
 				live = live[:len(live)-1]
 			}
@@ -387,14 +379,7 @@ func applyMigrationEvent(
 	if event.dropTables != nil {
 		n := 0
 		for _, index := range live {
-			dropped := false
-			for _, table := range event.dropTables {
-				if onTable(index, table) {
-					dropped = true
-					break
-				}
-			}
-			if !dropped {
+			if !sameDirectory(index) || !slices.Contains(event.dropTables, TableKey(index.Table)) {
 				live[n] = index
 				n++
 			}
@@ -446,6 +431,18 @@ func applyMigrationEvent(
 	}
 	clear(live[n:])
 	return live[:n]
+}
+
+// lastSameName is the position of the latest index of the same name on the same table and directory, or -1.
+func lastSameName(live []model.LiveIndex, create *model.IndexCreation, sameDirectory func(model.LiveIndex) bool) int {
+	tableKey := TableKey(create.Table)
+	for i := len(live) - 1; i >= 0; i-- {
+		index := live[i]
+		if index.Name == create.Name && sameDirectory(index) && TableKey(index.Table) == tableKey {
+			return i
+		}
+	}
+	return -1
 }
 
 // decodeUTF8 is buffer.toString('utf8'): each byte that is not valid UTF-8 becomes U+FFFD.

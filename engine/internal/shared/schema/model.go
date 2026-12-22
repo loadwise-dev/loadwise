@@ -231,10 +231,8 @@ func PatternIndex(table *model.SchemaTable, column string, prefix bool) bool {
 			continue
 		}
 		if index.Method == "gin" || index.Method == "gist" {
-			for _, key := range index.Keys {
-				if key.Column != "" && names[key.Column] && strings.HasSuffix(key.Opclass, "_trgm_ops") {
-					return true
-				}
+			if hasTrigramKey(index.Keys, names) {
+				return true
 			}
 			continue
 		}
@@ -248,6 +246,15 @@ func PatternIndex(table *model.SchemaTable, column string, prefix bool) bool {
 			names[leading.Column] &&
 			leading.Opclass != "" &&
 			prefixOperatorClasses.Has(leading.Opclass) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasTrigramKey(keys []model.SchemaIndexKey, names map[string]bool) bool {
+	for _, key := range keys {
+		if key.Column != "" && names[key.Column] && strings.HasSuffix(key.Opclass, "_trgm_ops") {
 			return true
 		}
 	}

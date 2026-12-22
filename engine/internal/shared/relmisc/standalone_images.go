@@ -62,11 +62,8 @@ func CompactInlineImages(descriptor io.Reader, size int, limit int) ([]byte, boo
 		block := pending + string(chunk[:count])
 		lineStart := strings.LastIndex(block, "\n") + 1
 		if lineStart != 0 {
-			if shortened {
-				_, _, hasClosing, _ := imageGroups(block[:strings.Index(block, "\n")])
-				if !hasClosing {
-					return nil, false
-				}
+			if shortened && !closesImage(block[:strings.Index(block, "\n")]) {
+				return nil, false
 			}
 			source.WriteString(block[:lineStart])
 			shortened = false
@@ -88,4 +85,10 @@ func CompactInlineImages(descriptor io.Reader, size int, limit int) ([]byte, boo
 		}
 	}
 	return []byte(source.String() + pending), true
+}
+
+// closesImage reports whether the image attribute on the line has its closing quote.
+func closesImage(line string) bool {
+	_, _, hasClosing, _ := imageGroups(line)
+	return hasClosing
 }

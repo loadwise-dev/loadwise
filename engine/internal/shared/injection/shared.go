@@ -235,25 +235,26 @@ func moduleExportValue(sourceFile *ast.Node, typeChecker *checker.Checker) *ast.
 // `require('./db')` becomes the value that module exports, or nil (the TypeScript's undefined); anything else is
 // returned unchanged.
 func requiredModule(expression *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	if ast.IsCallExpression(expression) {
-		callee := tsx.Unreparse(expression.Expression())
-		arguments := tsx.Arguments(expression)
-		if ast.IsIdentifier(callee) && callee.Text() == "require" && len(arguments) == 1 && ast.IsStringLiteralLike(arguments[0]) {
-			symbol := typeChecker.GetSymbolAtLocation(arguments[0])
-			var declaration *ast.Node
-			if symbol != nil {
-				declaration = symbol.ValueDeclaration
-				if declaration == nil && len(symbol.Declarations) > 0 {
-					declaration = symbol.Declarations[0]
-				}
-			}
-			if declaration != nil && ast.IsSourceFile(declaration) {
-				return moduleExportValue(declaration, typeChecker)
-			}
-			return nil
+	if !ast.IsCallExpression(expression) {
+		return expression
+	}
+	callee := tsx.Unreparse(expression.Expression())
+	arguments := tsx.Arguments(expression)
+	if !ast.IsIdentifier(callee) || callee.Text() != "require" || len(arguments) != 1 || !ast.IsStringLiteralLike(arguments[0]) {
+		return expression
+	}
+	symbol := typeChecker.GetSymbolAtLocation(arguments[0])
+	var declaration *ast.Node
+	if symbol != nil {
+		declaration = symbol.ValueDeclaration
+		if declaration == nil && len(symbol.Declarations) > 0 {
+			declaration = symbol.Declarations[0]
 		}
 	}
-	return expression
+	if declaration != nil && ast.IsSourceFile(declaration) {
+		return moduleExportValue(declaration, typeChecker)
+	}
+	return nil
 }
 
 func isNamespaceImport(expression *ast.Node, typeChecker *checker.Checker) bool {

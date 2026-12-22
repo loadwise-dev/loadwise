@@ -213,19 +213,7 @@ func IsBehindValidatorMiddleware(node *ast.Node) bool {
 		if !ast.IsFunctionLike(current) {
 			continue
 		}
-		// Any other use of the handler, such as a direct call, reaches it with no middleware in front;
-		// exporting it does not call it.
-		registrations := [][]*ast.Node{}
-		for _, entry := range registrationEntries(current) {
-			middleware, registered := middlewareBefore(entry)
-			if !registered {
-				if entry == current || isExportOnly(entry) {
-					continue
-				}
-				middleware = []*ast.Node{}
-			}
-			registrations = append(registrations, middleware)
-		}
+		registrations := middlewarePerRegistration(current)
 		if len(registrations) > 0 && !slices.ContainsFunc(registrations, func(middleware []*ast.Node) bool {
 			return !slices.ContainsFunc(middleware, namesValidator)
 		}) {
@@ -233,4 +221,22 @@ func IsBehindValidatorMiddleware(node *ast.Node) bool {
 		}
 	}
 	return false
+}
+
+// middlewarePerRegistration lists the middleware in front of handler at each use that runs it.
+func middlewarePerRegistration(handler *ast.Node) [][]*ast.Node {
+	// Any other use of the handler, such as a direct call, reaches it with no middleware in front;
+	// exporting it does not call it.
+	registrations := [][]*ast.Node{}
+	for _, entry := range registrationEntries(handler) {
+		middleware, registered := middlewareBefore(entry)
+		if !registered {
+			if entry == handler || isExportOnly(entry) {
+				continue
+			}
+			middleware = []*ast.Node{}
+		}
+		registrations = append(registrations, middleware)
+	}
+	return registrations
 }

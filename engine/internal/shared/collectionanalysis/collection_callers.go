@@ -206,23 +206,29 @@ func isModulePrivate(fn *ast.Node, name *ast.Node) bool {
 			tsx.Unreparse(candidate.Expression()).Text() == name.Text() {
 			return false
 		}
-		if ast.IsExportDeclaration(candidate) {
-			exportClause := candidate.AsExportDeclaration().ExportClause
-			if exportClause == nil || !ast.IsNamedExports(exportClause) {
-				continue
-			}
-			for _, element := range exportClause.AsNamedExports().Elements.Nodes {
-				exported := element.AsExportSpecifier().PropertyName
-				if exported == nil {
-					exported = element.Name()
-				}
-				if exported.Text() == name.Text() {
-					return false
-				}
-			}
+		if ast.IsExportDeclaration(candidate) && exportListNames(candidate, name) {
+			return false
 		}
 	}
 	return true
+}
+
+// exportListNames reports whether an `export { ... }` declaration exports the local binding called like name.
+func exportListNames(declaration *ast.Node, name *ast.Node) bool {
+	exportClause := declaration.AsExportDeclaration().ExportClause
+	if exportClause == nil || !ast.IsNamedExports(exportClause) {
+		return false
+	}
+	for _, element := range exportClause.AsNamedExports().Elements.Nodes {
+		exported := element.AsExportSpecifier().PropertyName
+		if exported == nil {
+			exported = element.Name()
+		}
+		if exported.Text() == name.Text() {
+			return true
+		}
+	}
+	return false
 }
 
 func filesThatCanCall(fn *ast.Node, name *ast.Node, program *compiler.Program) []*ast.SourceFile {

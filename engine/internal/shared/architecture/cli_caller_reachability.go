@@ -278,192 +278,194 @@ func importedFiles(filePath string, text string) []string {
 	}
 	s.SetText(text)
 
-	var specifiers []string
-	var templateDepths []int
-	tok := s.Scan()
-	prev := ast.KindUnknown
-	next := func() ast.Kind {
-		prev = tok
-		if tok == ast.KindTemplateHead {
-			templateDepths = append(templateDepths, 0)
-		} else if tok == ast.KindOpenBraceToken && len(templateDepths) > 0 {
-			templateDepths[len(templateDepths)-1]++
-		} else if tok == ast.KindCloseBraceToken && len(templateDepths) > 0 {
-			if templateDepths[len(templateDepths)-1] == 0 {
-				tok = s.ReScanTemplateToken(false)
-				if tok == ast.KindTemplateTail {
-					templateDepths = templateDepths[:len(templateDepths)-1]
-				}
-				return tok
-			}
-			templateDepths[len(templateDepths)-1]--
-		}
-		tok = s.Scan()
-		return tok
-	}
-
-	isStringLike := func(kind ast.Kind) bool {
-		return kind == ast.KindStringLiteral || kind == ast.KindNoSubstitutionTemplateLiteral
-	}
-
-	// scanFromClause scans after `import`/`export` header tokens until a `from "x"` specifier or header boundary.
-	// When `allowSideEffect` is true, an immediate string literal matches `import "x"`.
-	scanFromClause := func(allowSideEffect bool) {
-		if allowSideEffect && tok == ast.KindStringLiteral {
-			specifiers = append(specifiers, s.TokenValue())
-			next()
-			return
-		}
-		braceDepth := 0
-		for tok != ast.KindEndOfFile {
-			switch tok {
-			case ast.KindOpenBraceToken:
-				braceDepth++
-				next()
-			case ast.KindCloseBraceToken:
-				if braceDepth > 0 {
-					braceDepth--
-					next()
-					continue
-				}
-				return
-			case ast.KindFromKeyword:
-				if braceDepth == 0 {
-					next()
-					if tok == ast.KindStringLiteral {
-						specifiers = append(specifiers, s.TokenValue())
-						next()
-					}
-					return
-				}
-				next()
-			case ast.KindSemicolonToken:
-				return
-			case ast.KindRequireKeyword:
-				// `import x = require("...")`
-				if braceDepth == 0 {
-					next()
-					if tok == ast.KindOpenParenToken {
-						next()
-						if isStringLike(tok) {
-							specifiers = append(specifiers, s.TokenValue())
-							next()
-						}
-					}
-					return
-				}
-				next()
-			case ast.KindImportKeyword, ast.KindExportKeyword:
-				if braceDepth == 0 {
-					return
-				}
-				next()
-			default:
-				if braceDepth == 0 && (tok == ast.KindFunctionKeyword || tok == ast.KindClassKeyword ||
-					tok == ast.KindConstKeyword || tok == ast.KindLetKeyword || tok == ast.KindVarKeyword ||
-					tok == ast.KindInterfaceKeyword || tok == ast.KindEnumKeyword || tok == ast.KindNamespaceKeyword ||
-					tok == ast.KindDefaultKeyword || tok == ast.KindAsyncKeyword || tok == ast.KindDeclareKeyword) {
-					return
-				}
-				next()
-			}
-		}
-	}
-
-	for tok != ast.KindEndOfFile {
-		switch tok {
+	lexer := importLexer{scanner: s, token: s.Scan(), previous: ast.KindUnknown}
+	for lexer.token != ast.KindEndOfFile {
+		switch lexer.token {
 		case ast.KindImportKeyword:
-			if prev == ast.KindDotToken || prev == ast.KindQuestionDotToken {
-				next()
+			if lexer.previous == ast.KindDotToken || lexer.previous == ast.KindQuestionDotToken {
+				lexer.next()
 				continue
 			}
-			next()
-			if tok == ast.KindOpenParenToken {
-				next()
-				if isStringLike(tok) {
-					specifiers = append(specifiers, s.TokenValue())
-					next()
-				}
+			lexer.next()
+			if lexer.token == ast.KindOpenParenToken {
+				lexer.takeCallSpecifier()
 				continue
 			}
-			if tok == ast.KindDotToken {
+			if lexer.token == ast.KindDotToken {
 				// `import.meta`
-				next()
+				lexer.next()
 				continue
 			}
-			scanFromClause(true)
+			lexer.scanFromClause(true)
 			continue
 		case ast.KindExportKeyword:
-			if prev == ast.KindDotToken || prev == ast.KindQuestionDotToken {
-				next()
+			if lexer.previous == ast.KindDotToken || lexer.previous == ast.KindQuestionDotToken {
+				lexer.next()
 				continue
 			}
-			next()
-			if tok == ast.KindTypeKeyword {
-				next()
+			lexer.next()
+			if lexer.token == ast.KindTypeKeyword {
+				lexer.next()
 			}
-			if tok == ast.KindAsteriskToken || tok == ast.KindOpenBraceToken {
-				scanFromClause(false)
+			if lexer.token == ast.KindAsteriskToken || lexer.token == ast.KindOpenBraceToken {
+				lexer.scanFromClause(false)
 			}
 			continue
 		case ast.KindRequireKeyword:
-			if prev == ast.KindQuestionDotToken {
-				next()
+			if lexer.previous == ast.KindQuestionDotToken {
+				lexer.next()
 				continue
 			}
-			next()
-			if tok == ast.KindOpenParenToken {
-				next()
-				if isStringLike(tok) {
-					specifiers = append(specifiers, s.TokenValue())
-					next()
-				}
-			}
+			lexer.next()
+			lexer.takeCallSpecifier()
 			continue
 		case ast.KindIdentifier:
 			name := s.TokenValue()
-			if (name == "require" || name == "define") && prev != ast.KindQuestionDotToken {
-				next()
-				if tok == ast.KindOpenParenToken {
-					next()
-					if name == "require" {
-						if isStringLike(tok) {
-							specifiers = append(specifiers, s.TokenValue())
-							next()
-						}
-					} else {
-						// define(["a", "b"], ...) or define("id", ["a", "b"], ...)
-						if isStringLike(tok) {
-							next()
-							if tok == ast.KindCommaToken {
-								next()
-							} else {
-								continue
-							}
-						}
-						if tok == ast.KindOpenBracketToken {
-							next()
-							for tok != ast.KindCloseBracketToken && tok != ast.KindEndOfFile {
-								if isStringLike(tok) {
-									specifiers = append(specifiers, s.TokenValue())
-									next()
-									if tok == ast.KindCommaToken {
-										next()
-										continue
-									}
-									break
-								}
-								break
-							}
-						}
-					}
-				}
+			if (name == "require" || name == "define") && lexer.previous != ast.KindQuestionDotToken {
+				lexer.next()
+				lexer.takeLoaderArguments(name)
 				continue
 			}
 		}
-		next()
+		lexer.next()
 	}
-	return specifiers
+	return lexer.specifiers
+}
+
+// importLexer walks the tokens of one file, collecting the module specifiers it names.
+type importLexer struct {
+	scanner        *scanner.Scanner
+	token          ast.Kind
+	previous       ast.Kind
+	templateDepths []int
+	specifiers     []string
+}
+
+// next advances one token, reading the `}` that closes a template substitution as the rest of the template.
+func (lexer *importLexer) next() {
+	lexer.previous = lexer.token
+	if lexer.token == ast.KindTemplateHead {
+		lexer.templateDepths = append(lexer.templateDepths, 0)
+	} else if lexer.token == ast.KindOpenBraceToken && len(lexer.templateDepths) > 0 {
+		lexer.templateDepths[len(lexer.templateDepths)-1]++
+	} else if lexer.token == ast.KindCloseBraceToken && len(lexer.templateDepths) > 0 {
+		if lexer.templateDepths[len(lexer.templateDepths)-1] == 0 {
+			lexer.token = lexer.scanner.ReScanTemplateToken(false)
+			if lexer.token == ast.KindTemplateTail {
+				lexer.templateDepths = lexer.templateDepths[:len(lexer.templateDepths)-1]
+			}
+			return
+		}
+		lexer.templateDepths[len(lexer.templateDepths)-1]--
+	}
+	lexer.token = lexer.scanner.Scan()
+}
+
+func (lexer *importLexer) atStringLike() bool {
+	return lexer.token == ast.KindStringLiteral || lexer.token == ast.KindNoSubstitutionTemplateLiteral
+}
+
+// takeSpecifier records the current token and moves past it when it is a string.
+func (lexer *importLexer) takeSpecifier() {
+	if lexer.atStringLike() {
+		lexer.specifiers = append(lexer.specifiers, lexer.scanner.TokenValue())
+		lexer.next()
+	}
+}
+
+// takeCallSpecifier records the string argument of a call whose `(` is the current token, if it is one.
+func (lexer *importLexer) takeCallSpecifier() {
+	if lexer.token == ast.KindOpenParenToken {
+		lexer.next()
+		lexer.takeSpecifier()
+	}
+}
+
+// takeLoaderArguments records what `require(...)` or `define(...)` names; the current token follows the callee.
+func (lexer *importLexer) takeLoaderArguments(callee string) {
+	if lexer.token != ast.KindOpenParenToken {
+		return
+	}
+	lexer.next()
+	if callee == "require" {
+		lexer.takeSpecifier()
+		return
+	}
+	// define(["a", "b"], ...) or define("id", ["a", "b"], ...)
+	if lexer.atStringLike() {
+		lexer.next()
+		if lexer.token != ast.KindCommaToken {
+			return
+		}
+		lexer.next()
+	}
+	if lexer.token != ast.KindOpenBracketToken {
+		return
+	}
+	lexer.next()
+	for lexer.atStringLike() {
+		lexer.takeSpecifier()
+		if lexer.token != ast.KindCommaToken {
+			break
+		}
+		lexer.next()
+	}
+}
+
+// scanFromClause scans after `import`/`export` header tokens until a `from "x"` specifier or header boundary.
+// When `allowSideEffect` is true, an immediate string literal matches `import "x"`.
+func (lexer *importLexer) scanFromClause(allowSideEffect bool) {
+	if allowSideEffect && lexer.token == ast.KindStringLiteral {
+		lexer.takeSpecifier()
+		return
+	}
+	braceDepth := 0
+	for lexer.token != ast.KindEndOfFile {
+		switch lexer.token {
+		case ast.KindOpenBraceToken:
+			braceDepth++
+			lexer.next()
+		case ast.KindCloseBraceToken:
+			if braceDepth > 0 {
+				braceDepth--
+				lexer.next()
+				continue
+			}
+			return
+		case ast.KindFromKeyword:
+			if braceDepth == 0 {
+				lexer.next()
+				if lexer.token == ast.KindStringLiteral {
+					lexer.takeSpecifier()
+				}
+				return
+			}
+			lexer.next()
+		case ast.KindSemicolonToken:
+			return
+		case ast.KindRequireKeyword:
+			// `import x = require("...")`
+			if braceDepth == 0 {
+				lexer.next()
+				lexer.takeCallSpecifier()
+				return
+			}
+			lexer.next()
+		case ast.KindImportKeyword, ast.KindExportKeyword:
+			if braceDepth == 0 {
+				return
+			}
+			lexer.next()
+		default:
+			if braceDepth == 0 && (lexer.token == ast.KindFunctionKeyword || lexer.token == ast.KindClassKeyword ||
+				lexer.token == ast.KindConstKeyword || lexer.token == ast.KindLetKeyword || lexer.token == ast.KindVarKeyword ||
+				lexer.token == ast.KindInterfaceKeyword || lexer.token == ast.KindEnumKeyword || lexer.token == ast.KindNamespaceKeyword ||
+				lexer.token == ast.KindDefaultKeyword || lexer.token == ast.KindAsyncKeyword || lexer.token == ast.KindDeclareKeyword) {
+				return
+			}
+			lexer.next()
+		}
+	}
 }
 
 // aliasLoad is loadAliasCompilerOptions run beside the source walk: its resolver, or the panic it raised.

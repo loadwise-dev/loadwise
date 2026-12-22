@@ -1,6 +1,8 @@
 package template
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -34,15 +36,8 @@ func FormAndLabelTargets(document *MarkupDocument) FormContext {
 			return
 		}
 		hasOpaqueLabels = hasOpaqueLabels || element.MayContainLabels
-		if mayIncludeThymeleafFragments {
-			if !hasOpaqueLabels {
-				for _, attribute := range element.Attributes {
-					if thymeleafFragmentAttribute.Test(attribute.Name) {
-						hasOpaqueLabels = true
-						break
-					}
-				}
-			}
+		if mayIncludeThymeleafFragments && !hasOpaqueLabels {
+			hasOpaqueLabels = slices.ContainsFunc(element.Attributes, isThymeleafFragment)
 		}
 		if element.IsIntrinsic && element.TagName == "form" {
 			if id, _ := StaticAttributeText(element, "id"); id != "" {
@@ -75,6 +70,10 @@ func FormAndLabelTargets(document *MarkupDocument) FormContext {
 		HasOpaqueLabels:    hasOpaqueLabels,
 		FormsByID:          formsByID,
 	}
+}
+
+func isThymeleafFragment(attribute *MarkupAttribute) bool {
+	return thymeleafFragmentAttribute.Test(attribute.Name)
 }
 
 // LabelMayTargetId is labelMayTargetId.

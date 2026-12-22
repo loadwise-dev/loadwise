@@ -288,11 +288,7 @@ func PlanConfigBatches(fileSystem vfs.FS, input ConfigBatchPlanInput) ConfigBatc
 	}
 	if inputBytes+nonInputBytes > limit {
 		for _, file := range input.Inputs {
-			if input.IsFactFile != nil {
-				if input.IsFactFile(file) {
-					retainedFacts.Add(file)
-				}
-			} else if isProjectFactFile(file, input.ReadFile) {
+			if isRetainedFactFile(file, input) {
 				retainedFacts.Add(file)
 			}
 		}
@@ -322,4 +318,11 @@ func PlanConfigBatches(fileSystem vfs.FS, input ConfigBatchPlanInput) ConfigBatc
 		}
 	}
 	return ConfigBatchPlan{Batches: batches, RetainedFacts: retainedFacts, Notes: notes}
+}
+
+func isRetainedFactFile(file string, input ConfigBatchPlanInput) bool {
+	if input.IsFactFile != nil {
+		return input.IsFactFile(file)
+	}
+	return isProjectFactFile(file, input.ReadFile)
 }

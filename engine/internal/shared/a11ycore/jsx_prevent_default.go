@@ -95,10 +95,8 @@ func cancelsDefaultFirst(
 			continue
 		}
 		if ast.IsVariableStatement(statement) {
-			for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
-				if !safeDeclaration(declaration, event) {
-					return false
-				}
+			if !safeDeclarations(statement, event) {
+				return false
 			}
 			continue
 		}
@@ -115,4 +113,13 @@ func cancelsDefaultFirst(
 		}
 	}
 	return false
+}
+
+func safeDeclarations(statement *ast.Node, event string) bool {
+	for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
+		if !safeDeclaration(declaration, event) {
+			return false
+		}
+	}
+	return true
 }

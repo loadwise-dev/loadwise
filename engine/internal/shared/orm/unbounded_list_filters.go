@@ -86,17 +86,22 @@ func idListOf(context *rule.Context, filter *ast.Node, table *model.SchemaTable)
 		if ast.IsCallExpression(value) && ast.IsIdentifier(callee(value)) && callee(value).Text() == "In" {
 			return astkit.Argument(value, 0)
 		}
-		var operator *ast.Node
-		if ast.IsObjectLiteralExpression(value) {
-			for _, candidate := range value.Properties() {
-				if isIdListOperator(context, candidate) {
-					operator = candidate
-					break
-				}
-			}
-		}
+		operator := firstIDListOperator(context, value)
 		if operator != nil && ast.IsPropertyAssignment(operator) {
 			return tsx.Unreparse(operator.Initializer())
+		}
+	}
+	return nil
+}
+
+// firstIDListOperator is the first `in` operator of an object literal value, or nil.
+func firstIDListOperator(context *rule.Context, value *ast.Node) *ast.Node {
+	if !ast.IsObjectLiteralExpression(value) {
+		return nil
+	}
+	for _, candidate := range value.Properties() {
+		if isIdListOperator(context, candidate) {
+			return candidate
 		}
 	}
 	return nil

@@ -233,18 +233,23 @@ func IsClosedAnchoredRegex(node *ast.Node, checker *checker.Checker, forbidden [
 	// entire identifier made of two simple, unescaped ranges, never a union or complement.
 	if strings.Contains(flags, "v") {
 		if intersection := unicodeIntersection.Exec(source); intersection != nil && isBasicMultilingualPlane(intersection.Groups[1], intersection.Groups[2]) {
-			for _, group := range intersection.Groups[1:] {
-				characters := []rune(group)
-				if !spansOpenCharacter(characters[0], characters[2], forbidden) {
-					return true
-				}
-			}
-			return false
+			return anyRangeClosed(intersection.Groups[1:], forbidden)
 		}
 	}
 	return !hasTopLevelAlternation(source) &&
 		!hasOpenRange(source, forbidden) &&
 		!openAlphabet.Test(escapedPunctuation.Replace(source, func(match *jsre.Match) string { return "" }))
+}
+
+// anyRangeClosed reports whether one of the ranges, each written as `a-z`, holds no forbidden character.
+func anyRangeClosed(ranges []string, forbidden []string) bool {
+	for _, group := range ranges {
+		characters := []rune(group)
+		if !spansOpenCharacter(characters[0], characters[2], forbidden) {
+			return true
+		}
+	}
+	return false
 }
 
 // isBasicMultilingualPlane is true when every character of the texts is one UTF-16 unit. The pattern is matched on

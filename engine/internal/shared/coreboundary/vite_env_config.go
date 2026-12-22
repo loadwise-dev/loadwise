@@ -263,20 +263,8 @@ func isRequiredDefineConfig(source *ast.Node, callee *ast.Node) bool {
 			continue
 		}
 		if ast.IsObjectBindingPattern(name) && requiresVite(value) {
-			for _, element := range name.AsBindingPattern().Elements.Nodes {
-				bindingElement := element.AsBindingElement()
-				key := bindingElement.PropertyName
-				if key == nil {
-					key = element.Name()
-				}
-				if bindingElement.Initializer == nil &&
-					bindingElement.DotDotDotToken == nil &&
-					ast.IsIdentifier(element.Name()) &&
-					element.Name().Text() == binding.Text() &&
-					(ast.IsIdentifier(key) || ast.IsStringLiteralLike(key)) &&
-					key.Text() == "defineConfig" {
-					return true
-				}
+			if destructuresDefineConfig(name, binding.Text()) {
+				return true
 			}
 			continue
 		}
@@ -285,6 +273,27 @@ func isRequiredDefineConfig(source *ast.Node, callee *ast.Node) bool {
 			ast.IsPropertyAccessExpression(value) &&
 			value.Name().Text() == "defineConfig" &&
 			requiresVite(skipOuterExpressions(value.Expression())) {
+			return true
+		}
+	}
+	return false
+}
+
+// destructuresDefineConfig reports whether the pattern binds its `defineConfig` property to the name local, with no
+// default value.
+func destructuresDefineConfig(pattern *ast.Node, local string) bool {
+	for _, element := range pattern.AsBindingPattern().Elements.Nodes {
+		bindingElement := element.AsBindingElement()
+		key := bindingElement.PropertyName
+		if key == nil {
+			key = element.Name()
+		}
+		if bindingElement.Initializer == nil &&
+			bindingElement.DotDotDotToken == nil &&
+			ast.IsIdentifier(element.Name()) &&
+			element.Name().Text() == local &&
+			(ast.IsIdentifier(key) || ast.IsStringLiteralLike(key)) &&
+			key.Text() == "defineConfig" {
 			return true
 		}
 	}

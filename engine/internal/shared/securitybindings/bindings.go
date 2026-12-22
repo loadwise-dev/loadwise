@@ -438,18 +438,8 @@ func signatureModule(call *ast.Node, receiver *ast.Node, context *rule.Context) 
 				candidates = append(candidates, declarationModule(signature.Declaration(), receiver, context))
 			}
 		}
-		if len(candidates) > 0 {
-			first := candidates[0]
-			agreed := true
-			for _, candidate := range candidates {
-				if !sameExport(first, candidate) {
-					agreed = false
-					break
-				}
-			}
-			if agreed {
-				return first
-			}
+		if len(candidates) > 0 && allSameExport(candidates) {
+			return candidates[0]
 		}
 	}
 	var declaration *ast.Node
@@ -457,6 +447,16 @@ func signatureModule(call *ast.Node, receiver *ast.Node, context *rule.Context) 
 		declaration = resolved.Declaration()
 	}
 	return declarationModule(declaration, receiver, context)
+}
+
+// allSameExport reports whether every candidate names the export the first one names.
+func allSameExport(candidates []*model.ModuleBinding) bool {
+	for _, candidate := range candidates {
+		if !sameExport(candidates[0], candidate) {
+			return false
+		}
+	}
+	return true
 }
 
 // The identifier a call chain starts from: `knex` in `knex('users').whereRaw(...)`.

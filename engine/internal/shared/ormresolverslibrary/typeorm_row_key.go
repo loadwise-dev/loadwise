@@ -65,14 +65,7 @@ func PinsTypeormKey(table model.SchemaTable, filter *ast.Node, typeChecker *chec
 		}
 		pinned := true
 		for _, key := range index.Keys {
-			keyPinned := false
-			for _, property := range indexKeyProperties(table, key.Column) {
-				if kind, found := values.Get(property); found && kind == PredicateValueKindSingle {
-					keyPinned = true
-					break
-				}
-			}
-			if !keyPinned {
+			if !pinsColumn(table, key.Column, values) {
 				pinned = false
 				break
 			}
@@ -82,4 +75,14 @@ func PinsTypeormKey(table model.SchemaTable, filter *ast.Node, typeChecker *chec
 		}
 	}
 	return boolPointer(false)
+}
+
+// pinsColumn reports whether the filter matches a property of the column against one single value.
+func pinsColumn(table model.SchemaTable, column string, values *jskit.Map[string, PredicateValueKind]) bool {
+	for _, property := range indexKeyProperties(table, column) {
+		if kind, found := values.Get(property); found && kind == PredicateValueKindSingle {
+			return true
+		}
+	}
+	return false
 }

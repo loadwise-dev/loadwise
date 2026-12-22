@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -222,13 +223,7 @@ func UnscannedJavaScript(
 		}
 		leftOut := []string{}
 		for _, filename := range candidates {
-			excluded := false
-			for _, isExcluded := range exclusions {
-				if isExcluded(filename) {
-					excluded = true
-					break
-				}
-			}
+			excluded := slices.ContainsFunc(exclusions, func(isExcluded func(filename string) bool) bool { return isExcluded(filename) })
 			if !excluded {
 				leftOut = append(leftOut, filename)
 			}

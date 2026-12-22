@@ -252,6 +252,30 @@ type stableAliasName struct {
 	original string
 }
 
+// reboundSince reports whether one of the writes at or after position, other than the one computing its value from
+// read, replaces binding.
+func reboundSince(assignments []*ast.Node, binding *ast.Symbol, position int, read *ast.Node, typeChecker *checker.Checker) bool {
+	// Writes are in source order. Older writes cannot undo a later validation.
+	for index := len(assignments) - 1; index >= 0; index-- {
+		target := assignments[index]
+		if target.Pos() < position {
+			break
+		}
+		// An assignment stores its result only after evaluating the right-hand side.
+		parent := tsx.Parent(target)
+		if ast.IsBinaryExpression(parent) {
+			binary := parent.AsBinaryExpression()
+			if tsx.Unreparse(binary.Left) == target && binary.Right.Pos() <= read.Pos() && read.End() <= binary.Right.End() {
+				continue
+			}
+		}
+		if typeChecker.ResolveName(binding.Name, target, ast.SymbolFlagsValue, false) == binding {
+			return true
+		}
+	}
+	return false
+}
+
 // Index direct statements once. An unconditional check applies to later reads in this block
 // and its branches, but never to siblings, the enclosing block, or a nested function.
 func CreateValidatedRootLookup(typeChecker *checker.Checker, exitsEarly func(statement *ast.Node) bool) ValidatedRootLookup {
@@ -333,24 +357,8 @@ func CreateValidatedRootLookup(typeChecker *checker.Checker, exitsEarly func(sta
 		}
 		path := key
 		for path != "" {
-			assignments := targets[path]
-			// Writes are in source order. Older writes cannot undo a later validation.
-			for index := len(assignments) - 1; index >= 0; index-- {
-				target := assignments[index]
-				if target.Pos() < position {
-					break
-				}
-				// An assignment stores its result only after evaluating the right-hand side.
-				parent := tsx.Parent(target)
-				if ast.IsBinaryExpression(parent) {
-					binary := parent.AsBinaryExpression()
-					if tsx.Unreparse(binary.Left) == target && binary.Right.Pos() <= read.Pos() && read.End() <= binary.Right.End() {
-						continue
-					}
-				}
-				if typeChecker.ResolveName(binding.Name, target, ast.SymbolFlagsValue, false) == binding {
-					return true
-				}
+			if reboundSince(targets[path], binding, position, read, typeChecker) {
+				return true
 			}
 			separator := strings.LastIndex(path, ".")
 			if separator < 0 {

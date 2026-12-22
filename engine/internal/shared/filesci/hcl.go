@@ -493,14 +493,7 @@ func parseBody(tokens []hclToken, start int, nesting int) parsedBody {
 		}
 		if token.kind == tokenIdent && isPunct(tokens, index+1, "=") && !isPunct(tokens, index+2, "=") {
 			end := expressionEnd(tokens, index+2, false)
-			expression := []hclToken{}
-			if index+2 < end {
-				for _, candidate := range tokens[index+2 : end] {
-					if candidate.kind != tokenNewline {
-						expression = append(expression, candidate)
-					}
-				}
-			}
+			expression := tokensWithoutNewlines(tokens, index+2, end)
 			attributes.Set(token.text, HclAttribute{Name: token.text, Line: token.line, Column: token.column, Value: valueOf(expression)})
 			index = end
 			continue
@@ -530,6 +523,20 @@ func parseBody(tokens []hclToken, start int, nesting int) parsedBody {
 		index = max(expressionEnd(tokens, index+1, false), index+1)
 	}
 	return parsedBody{attributes: attributes, blocks: blocks, end: len(tokens)}
+}
+
+// tokensWithoutNewlines copies tokens[start:end] without the line breaks; it is empty when start is not before end.
+func tokensWithoutNewlines(tokens []hclToken, start int, end int) []hclToken {
+	kept := []hclToken{}
+	if start >= end {
+		return kept
+	}
+	for _, candidate := range tokens[start:end] {
+		if candidate.kind != tokenNewline {
+			kept = append(kept, candidate)
+		}
+	}
+	return kept
 }
 
 // ParseHcl is parseHcl.

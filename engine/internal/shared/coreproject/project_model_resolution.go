@@ -343,15 +343,7 @@ func reExportedFrom(file *ast.SourceFile, exported string, typeChecker *checker.
 			continue
 		}
 		clause := statement.AsExportDeclaration().ExportClause
-		var element *ast.Node
-		if clause != nil && ast.IsNamedExports(clause) {
-			for _, candidate := range clause.Elements() {
-				if candidate.Name().Text() == exported && !candidate.IsTypeOnly() {
-					element = candidate
-					break
-				}
-			}
-		}
+		element := valueExportNamed(clause, exported)
 		// `export * as group from` exports a namespace, not the names inside it.
 		if clause != nil && element == nil {
 			continue
@@ -385,6 +377,19 @@ func reExportedFrom(file *ast.SourceFile, exported string, typeChecker *checker.
 	}
 	if len(starred) == 1 {
 		return starred[0]
+	}
+	return nil
+}
+
+// valueExportNamed is the specifier of an export clause that exports a value as exported, or nil. clause may be nil.
+func valueExportNamed(clause *ast.Node, exported string) *ast.Node {
+	if clause == nil || !ast.IsNamedExports(clause) {
+		return nil
+	}
+	for _, candidate := range clause.Elements() {
+		if candidate.Name().Text() == exported && !candidate.IsTypeOnly() {
+			return candidate
+		}
 	}
 	return nil
 }

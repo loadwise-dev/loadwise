@@ -2,6 +2,7 @@ package perfanalysis
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -118,30 +119,35 @@ func configuredModes(program *rule.Program, root string, state *schemaToolingSta
 		unreadable("", "TypeError")
 	} else if manifest, ok := parsed.(map[string]any); ok {
 		if manifest["private"] == true && manifest["exports"] == nil {
-			// Object.values of the scripts: a map's values, or an array's elements.
-			var scripts []any
-			switch typed := manifest["scripts"].(type) {
-			case map[string]any:
-				for _, script := range typed {
-					scripts = append(scripts, script)
-				}
-			case []any:
-				scripts = typed
-			}
-			for _, script := range scripts {
-				text, isString := script.(string)
-				if !isString {
-					continue
-				}
-				for _, match := range schemaModeInScript.All(text) {
-					flag, _ := match.Group(1)
-					modes.Add(flag)
-				}
-			}
+			addScriptModes(manifest["scripts"], modes)
 		}
 	}
 	state.packageModes[root] = modes
 	return modes
+}
+
+// addScriptModes adds the schema modes the package.json scripts pass.
+func addScriptModes(declared any, modes *jskit.Set[string]) {
+	// Object.values of the scripts: a map's values, or an array's elements.
+	var scripts []any
+	switch typed := declared.(type) {
+	case map[string]any:
+		for _, script := range typed {
+			scripts = append(scripts, script)
+		}
+	case []any:
+		scripts = typed
+	}
+	for _, script := range scripts {
+		text, isString := script.(string)
+		if !isString {
+			continue
+		}
+		for _, match := range schemaModeInScript.All(text) {
+			flag, _ := match.Group(1)
+			modes.Add(flag)
+		}
+	}
 }
 
 type schemaEnvMode struct {
@@ -293,16 +299,8 @@ func usesOnlyKnownCalls(owner *ast.Node, calls map[*ast.Node]bool, source *ast.S
 		if moduleSpecifier == nil {
 			continue
 		}
-		referencesOwner := false
-		if symbol := typeChecker.GetSymbolAtLocation(moduleSpecifier); symbol != nil {
-			for _, declaration := range symbol.Declarations {
-				if declaration == ownerSource {
-					referencesOwner = true
-					break
-				}
-			}
-		}
-		if !referencesOwner {
+		symbol := typeChecker.GetSymbolAtLocation(moduleSpecifier)
+		if symbol == nil || !slices.Contains(symbol.Declarations, ownerSource) {
 			continue
 		}
 		if ast.IsExportDeclaration(statement) {
@@ -624,26 +622,27 @@ func clearMultiProgramSchemaToolingReason(
 		}
 		key := resolveKey(finding.File())
 		counts, hasCounts := programsForFile.Get(key)
-		wildcard := 0
-		if hasCounts {
-			wildcard, _ = counts.Get(anyExport)
-		}
-		shared := false
 		names, hasTooling := toolingFunctions.Get(key)
-		if hasTooling {
-			for _, name := range names.Values() {
-				count := 0
-				if hasCounts {
-					count, _ = counts.Get(name)
-				}
-				if count+wildcard > 1 {
-					shared = true
-					break
-				}
-			}
-		}
-		if shared || !hasTooling {
+		if !hasTooling || usedByAnotherProgram(names, counts, hasCounts) {
 			finding.Delete("contextualReason")
 		}
 	}
+}
+
+// usedByAnotherProgram reports whether the programs that load a file call one of its tooling functions more than once.
+func usedByAnotherProgram(names *jskit.Set[string], counts *jskit.Map[string, int], hasCounts bool) bool {
+	wildcard := 0
+	if hasCounts {
+		wildcard, _ = counts.Get(anyExport)
+	}
+	for _, name := range names.Values() {
+		count := 0
+		if hasCounts {
+			count, _ = counts.Get(name)
+		}
+		if count+wildcard > 1 {
+			return true
+		}
+	}
+	return false
 }

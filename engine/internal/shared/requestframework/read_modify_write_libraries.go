@@ -8,6 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/request"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -395,27 +396,28 @@ func hasVersionMember(declaration *ast.Node) bool {
 	for _, member := range declaration.Members() {
 		for _, decorator := range perfanalysis.DecoratorsOf(member) {
 			call := perfanalysis.DecoratorCall(decorator)
-			if call == nil {
-				continue
-			}
-			if versionDecorators[call.Name] {
-				return true
-			}
-			// MikroORM `@Property({ version: true })`.
-			var version *ast.Node
-			if call.Name == "Property" {
-				var firstArgument *ast.Node
-				if len(call.Args) > 0 {
-					firstArgument = call.Args[0]
-				}
-				version = perfanalysis.ObjectProperty(firstArgument, "version")
-			}
-			if version != nil && version.Kind == ast.KindTrueKeyword {
+			if call != nil && isVersionDecorator(call) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+func isVersionDecorator(call *model.DecoratorCall) bool {
+	if versionDecorators[call.Name] {
+		return true
+	}
+	// MikroORM `@Property({ version: true })`.
+	if call.Name != "Property" {
+		return false
+	}
+	var firstArgument *ast.Node
+	if len(call.Args) > 0 {
+		firstArgument = call.Args[0]
+	}
+	version := perfanalysis.ObjectProperty(firstArgument, "version")
+	return version != nil && version.Kind == ast.KindTrueKeyword
 }
 
 // The entity class or one it extends (such as a shared base entity) declares a version column.
@@ -439,18 +441,26 @@ func classHasVersionColumn(typ *checker.Type, typeChecker *checker.Checker, dept
 	if hasVersionMember(declaration) {
 		return true
 	}
-	var base *ast.Node
-	if heritageClauses := declaration.ClassLikeData().HeritageClauses; heritageClauses != nil {
-		for _, clause := range heritageClauses.Nodes {
-			if clause.AsHeritageClause().Token == ast.KindExtendsKeyword {
-				if types := clause.AsHeritageClause().Types.Nodes; len(types) > 0 {
-					base = types[0]
-				}
-				break
-			}
-		}
-	}
+	base := extendedClassType(declaration)
 	return base != nil && classHasVersionColumn(typeChecker.GetTypeAtLocation(base), typeChecker, depth+1)
+}
+
+// extendedClassType is the type the class extends, nil where it extends none.
+func extendedClassType(declaration *ast.Node) *ast.Node {
+	heritageClauses := declaration.ClassLikeData().HeritageClauses
+	if heritageClauses == nil {
+		return nil
+	}
+	for _, clause := range heritageClauses.Nodes {
+		if clause.AsHeritageClause().Token != ast.KindExtendsKeyword {
+			continue
+		}
+		if types := clause.AsHeritageClause().Types.Nodes; len(types) > 0 {
+			return types[0]
+		}
+		return nil
+	}
+	return nil
 }
 
 // HasVersionColumn: a MikroORM `@Version` entity rejects a stale flush.

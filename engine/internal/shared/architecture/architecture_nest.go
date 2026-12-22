@@ -95,11 +95,7 @@ func nestModuleBindings(source *ast.SourceFile, resolve model.SpecifierResolver)
 			if _, resolved := resolve("@nestjs/common", source.FileName(), statement.ModuleSpecifier(), nil); resolved {
 				return nil
 			}
-			for _, item := range items {
-				if !item.IsTypeOnly() {
-					framework[item.PropertyNameOrName().Text()] = item.Name().Text()
-				}
-			}
+			addValueImports(framework, items)
 		} else if len(items) == 1 && !items[0].IsTypeOnly() {
 			targets[items[0].Name().Text()] = forwardRefTarget{firstName: items[0].Name(), moduleSpecifier: statement.ModuleSpecifier()}
 		}
@@ -110,6 +106,23 @@ func nestModuleBindings(source *ast.SourceFile, resolve model.SpecifierResolver)
 		return nil
 	}
 	return &nestBindings{framework: framework, targets: targets}
+}
+
+// addValueImports maps each imported export name to its local name, leaving out type-only imports.
+func addValueImports(localNames map[string]string, items []*ast.Node) {
+	for _, item := range items {
+		if !item.IsTypeOnly() {
+			localNames[item.PropertyNameOrName().Text()] = item.Name().Text()
+		}
+	}
+}
+
+func recordImportsArrays(options *ast.Node, forwardRefName *string, targets map[string]forwardRefTarget, records forwardRefRecords) {
+	for _, field := range options.Properties() {
+		if isImportsArray(field) {
+			recordForwardRefImports(tsx.Unreparse(field.Initializer()), forwardRefName, targets, records)
+		}
+	}
 }
 
 // A Nest module cycle still loads its modules. Only tag references whose sole use
@@ -144,11 +157,7 @@ func nestForwardReferences(source *ast.SourceFile, resolve model.SpecifierResolv
 			if options == nil {
 				continue
 			}
-			for _, field := range options.Properties() {
-				if isImportsArray(field) {
-					recordForwardRefImports(tsx.Unreparse(field.Initializer()), forwardRefPointer, targets, records)
-				}
-			}
+			recordImportsArrays(options, forwardRefPointer, targets, records)
 		}
 	}
 	if len(records.imports) == 0 {

@@ -522,14 +522,8 @@ func BoundOf(source model.InputSource, scope model.FunctionWithBody, context *ru
 	if declaresMaxFor(ast.GetSourceFileOfNode(source.Node).AsNode(), source.Name).capped {
 		return BoundStatusBounded
 	}
-	if ast.IsPropertyAccessExpression(source.Node) {
-		if symbol := context.Checker.GetSymbolAtLocation(source.Node.Name()); symbol != nil {
-			for _, declaration := range symbol.Declarations {
-				if maxConstraint.Test(nodeText(declaration)) {
-					return BoundStatusBounded
-				}
-			}
-		}
+	if ast.IsPropertyAccessExpression(source.Node) && declaresMaxConstraint(source.Node.Name(), context) {
+		return BoundStatusBounded
 	}
 	if source.Schema == nil {
 		return BoundStatusUnbounded
@@ -546,6 +540,20 @@ func BoundOf(source model.InputSource, scope model.FunctionWithBody, context *ru
 		}
 	}
 	return BoundStatusUnknown
+}
+
+// declaresMaxConstraint reports whether a declaration of the member states a maximum.
+func declaresMaxConstraint(member *ast.Node, context *rule.Context) bool {
+	symbol := context.Checker.GetSymbolAtLocation(member)
+	if symbol == nil {
+		return false
+	}
+	for _, declaration := range symbol.Declarations {
+		if maxConstraint.Test(nodeText(declaration)) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasRequestDecorator(parameter *ast.Node) bool {

@@ -344,12 +344,7 @@ func readProperty(table *model.SchemaTable, property *ast.Node, typeChecker *che
 		}
 		indexedColumn := name
 		if relation != nil {
-			for _, field := range table.Columns.Values() {
-				if field.ForeignKey != nil && field.ForeignKey.Property == name {
-					indexedColumn = field.Name
-					break
-				}
-			}
+			indexedColumn = relationColumn(table, name)
 		}
 		var indexName *string
 		if value, ok := perfanalysis.StringValue(argumentAt(decorator.Args, 0)); ok {
@@ -368,6 +363,16 @@ func readProperty(table *model.SchemaTable, property *ast.Node, typeChecker *che
 		}
 		table.Indexes = append(table.Indexes, withSource(index, "@Index", false))
 	}
+}
+
+// relationColumn is the foreign key column of a relation property, or the property name where none was read.
+func relationColumn(table *model.SchemaTable, property string) string {
+	for _, field := range table.Columns.Values() {
+		if field.ForeignKey != nil && field.ForeignKey.Property == property {
+			return field.Name
+		}
+	}
+	return property
 }
 
 // singleJoinColumn is the object parameter of readSingleJoinColumn; a nil propertyName is the missing key.

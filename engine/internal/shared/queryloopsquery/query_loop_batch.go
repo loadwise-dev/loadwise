@@ -49,39 +49,52 @@ func elementsMayChange(declaration *ast.Node, symbol *ast.Symbol, typeChecker *c
 	var visit func(node *ast.Node) bool
 	visit = func(node *ast.Node) bool {
 		if ast.IsIdentifier(node) && node != declaration.Name() && typeChecker.GetSymbolAtLocation(node) == symbol {
-			parent := parentOf(node)
-			if ast.IsElementAccessExpression(parent) && expressionOf(parent) == node {
+			if useMayChangeElements(node) {
 				return true
-			}
-			if ast.IsForOfStatement(parent) && tsx.Unreparse(parent.AsForInOrOfStatement().Expression) == node {
-				initializer := parent.AsForInOrOfStatement().Initializer
-				var variable *ast.Node
-				if ast.IsVariableDeclarationList(initializer) {
-					variable = initializer.AsVariableDeclarationList().Declarations.Nodes[0].Name()
-				}
-				if variable != nil && ast.IsIdentifier(variable) && mutatesElement(parent.AsForInOrOfStatement().Statement, variable.Text()) {
-					return true
-				}
-			}
-			if ast.IsPropertyAccessExpression(parent) && expressionOf(parent) == node && ast.IsCallExpression(parentOf(parent)) {
-				callback := astkit.Argument(parentOf(parent), 0)
-				if callback != nil {
-					callback = skipOuterExpressions(callback)
-				}
-				var parameter *ast.Node
-				if callback != nil && ast.IsFunctionLike(callback) {
-					if parameters := tsx.Parameters(callback); len(parameters) > 0 {
-						parameter = parameters[0].Name()
-					}
-				}
-				if callback != nil && parameter != nil && ast.IsIdentifier(parameter) && mutatesElement(callback, parameter.Text()) {
-					return true
-				}
 			}
 		}
 		return tsx.ForEachChildUntil(node, visit)
 	}
 	return visit(sourceFileOf(declaration).AsNode())
+}
+
+// useMayChangeElements reports whether this use of a collection reaches into its elements: an index read, or a loop
+// or callback that mutates them.
+func useMayChangeElements(node *ast.Node) bool {
+	parent := parentOf(node)
+	if ast.IsElementAccessExpression(parent) && expressionOf(parent) == node {
+		return true
+	}
+	if ast.IsForOfStatement(parent) && tsx.Unreparse(parent.AsForInOrOfStatement().Expression) == node {
+		return loopMutatesElement(parent.AsForInOrOfStatement())
+	}
+	if ast.IsPropertyAccessExpression(parent) && expressionOf(parent) == node && ast.IsCallExpression(parentOf(parent)) {
+		return callbackMutatesElement(parentOf(parent))
+	}
+	return false
+}
+
+func loopMutatesElement(loop *ast.ForInOrOfStatement) bool {
+	var variable *ast.Node
+	if ast.IsVariableDeclarationList(loop.Initializer) {
+		variable = loop.Initializer.AsVariableDeclarationList().Declarations.Nodes[0].Name()
+	}
+	return variable != nil && ast.IsIdentifier(variable) && mutatesElement(loop.Statement, variable.Text())
+}
+
+// callbackMutatesElement reports whether the call's callback mutates its first parameter.
+func callbackMutatesElement(call *ast.Node) bool {
+	callback := astkit.Argument(call, 0)
+	if callback != nil {
+		callback = skipOuterExpressions(callback)
+	}
+	var parameter *ast.Node
+	if callback != nil && ast.IsFunctionLike(callback) {
+		if parameters := tsx.Parameters(callback); len(parameters) > 0 {
+			parameter = parameters[0].Name()
+		}
+	}
+	return callback != nil && parameter != nil && ast.IsIdentifier(parameter) && mutatesElement(callback, parameter.Text())
 }
 
 func projectsSingletons(expression *ast.Node, typeChecker *checker.Checker, depth int) bool {
@@ -273,18 +286,7 @@ func IsBatchCollection(expression *ast.Node, owner model.RepeatOwner, typeChecke
 	if ast.IsIdentifier(value) {
 		collection := iteratedCollection(value, owner, typeChecker)
 		if collection != nil {
-			typeSymbol := typeChecker.GetTypeAtLocation(value).Symbol()
-			if typeSymbol == nil || (typeSymbol.Name != "Array" && typeSymbol.Name != "ReadonlyArray") {
-				return false
-			}
-			declaredInDefaultLibrary := false
-			for _, declaration := range typeSymbol.Declarations {
-				if rule.IsDefaultLibrary(typeChecker, sourceFileOf(declaration)) {
-					declaredInDefaultLibrary = true
-					break
-				}
-			}
-			return declaredInDefaultLibrary && !projectsSingletons(collection, typeChecker, 0)
+			return isDefaultLibraryArray(value, typeChecker) && !projectsSingletons(collection, typeChecker, 0)
 		}
 		initializer := collections.LocalInitializer(value, owner, typeChecker)
 		if initializer == nil {
@@ -352,6 +354,20 @@ func IsBatchCollection(expression *ast.Node, owner model.RepeatOwner, typeChecke
 			origin = symbol.ValueDeclaration
 		}
 		return origin != nil && rule.IsDefaultLibrary(typeChecker, sourceFileOf(origin)) && follows(astkit.Arguments(value)[0])
+	}
+	return false
+}
+
+// isDefaultLibraryArray reports whether the value's type is the standard Array or ReadonlyArray.
+func isDefaultLibraryArray(value *ast.Node, typeChecker *checker.Checker) bool {
+	typeSymbol := typeChecker.GetTypeAtLocation(value).Symbol()
+	if typeSymbol == nil || (typeSymbol.Name != "Array" && typeSymbol.Name != "ReadonlyArray") {
+		return false
+	}
+	for _, declaration := range typeSymbol.Declarations {
+		if rule.IsDefaultLibrary(typeChecker, sourceFileOf(declaration)) {
+			return true
+		}
 	}
 	return false
 }

@@ -531,39 +531,54 @@ func readAttributes(table *model.SchemaTable, attributes *ast.Node) {
 		if isTrue(perfanalysis.ObjectProperty(options, "primaryKey")) {
 			table.Indexes = append(table.Indexes, schema.CreateIndex(schema.IndexInit{Keys: []model.SchemaIndexKey{{Column: name}}, Unique: true, Primary: true, Line: column.Line}))
 		}
-		if options != nil {
-			unique, uniqueUnknown := coresyntaxast.EffectiveProperty(options, "unique", &coresyntaxast.EffectivePropertyOptions{GuardSpreadGetters: true}, 0)
-			if unique != nil || uniqueUnknown {
-				var option *ast.Node
-				if !uniqueUnknown && ast.IsPropertyAssignment(unique) {
-					option = callsyntax.SkipOuterExpressions(unique.Initializer())
-				}
-				if optionText, _ := perfanalysis.StringValue(option); isTrue(option) || optionText != "" {
-					addColumnUnique(groups, column, option)
-				} else if option == nil || option.Kind != ast.KindFalseKeyword {
-					table.Complete = boolPointer(false)
-				}
-			}
-		}
-		if references := perfanalysis.ObjectProperty(options, "references"); references != nil {
-			referenced := perfanalysis.ObjectProperty(references, "model")
-			target, ok := perfanalysis.StringValue(referenced)
-			if !ok {
-				target = ""
-				if referenced != nil && ast.IsIdentifier(referenced) {
-					target = referenced.Text()
-				}
-			}
-			referencedKey, hasKey := perfanalysis.StringValue(perfanalysis.ObjectProperty(references, "key"))
-			if !hasKey {
-				referencedKey = "id"
-			}
-			column.ForeignKey = &model.ColumnForeignKey{Table: target, Column: referencedKey}
-		}
+		readUniqueOption(table, groups, column, options)
+		readReference(column, options)
 	}
 	for _, index := range groups.indexes.Values() {
 		table.Indexes = append(table.Indexes, *index)
 	}
+}
+
+// readUniqueOption applies the `unique` option of one attribute; an option the scan cannot read leaves the table
+// incomplete.
+func readUniqueOption(table *model.SchemaTable, groups *indexGroups, column *model.SchemaColumn, options *ast.Node) {
+	if options == nil {
+		return
+	}
+	unique, uniqueUnknown := coresyntaxast.EffectiveProperty(options, "unique", &coresyntaxast.EffectivePropertyOptions{GuardSpreadGetters: true}, 0)
+	if unique == nil && !uniqueUnknown {
+		return
+	}
+	var option *ast.Node
+	if !uniqueUnknown && ast.IsPropertyAssignment(unique) {
+		option = callsyntax.SkipOuterExpressions(unique.Initializer())
+	}
+	if optionText, _ := perfanalysis.StringValue(option); isTrue(option) || optionText != "" {
+		addColumnUnique(groups, column, option)
+	} else if option == nil || option.Kind != ast.KindFalseKeyword {
+		table.Complete = boolPointer(false)
+	}
+}
+
+// readReference applies the `references` option of one attribute.
+func readReference(column *model.SchemaColumn, options *ast.Node) {
+	references := perfanalysis.ObjectProperty(options, "references")
+	if references == nil {
+		return
+	}
+	referenced := perfanalysis.ObjectProperty(references, "model")
+	target, ok := perfanalysis.StringValue(referenced)
+	if !ok {
+		target = ""
+		if referenced != nil && ast.IsIdentifier(referenced) {
+			target = referenced.Text()
+		}
+	}
+	referencedKey, hasKey := perfanalysis.StringValue(perfanalysis.ObjectProperty(references, "key"))
+	if !hasKey {
+		referencedKey = "id"
+	}
+	column.ForeignKey = &model.ColumnForeignKey{Table: target, Column: referencedKey}
 }
 
 func argumentObject(node *ast.Node) *ast.Node {

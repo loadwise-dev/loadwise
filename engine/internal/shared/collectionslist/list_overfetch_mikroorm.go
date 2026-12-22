@@ -196,32 +196,37 @@ func classShape(entity *ast.Node, typeChecker *checker.Checker) *entityShape {
 			continue
 		}
 		for _, decorator := range perfanalysis.DecoratorsOf(member) {
-			call := perfanalysis.DecoratorCall(decorator)
-			imported, hasImport := "", false
-			if call != nil && ast.IsIdentifier(call.Callee) {
-				imported, hasImport = mikroImport(call.Callee, typeChecker)
-			}
-			var literal *ast.Node
-			if call != nil && len(call.Args) > 0 {
-				if options := skipOuterExpressions(call.Args[0]); options != nil && ast.IsObjectLiteralExpression(options) {
-					literal = options
-				}
-			}
-			if hasImport && keyDecorators[imported] {
-				shape.keys[name] = true
-			}
-			if !hasImport || imported != "Property" || literal == nil {
-				continue
-			}
-			if isKeyOptions(literal) {
-				shape.keys[name] = true
-			}
-			if columnType, ok := wideOptionsType(literal, typeChecker); ok && columnType != "" {
-				shape.wide = append(shape.wide, wideColumn(name, columnType))
-			}
+			recordPropertyDecorator(shape, name, decorator, typeChecker)
 		}
 	}
 	return shape
+}
+
+// recordPropertyDecorator adds what one decorator says about the property name: a key, or a wide column.
+func recordPropertyDecorator(shape *entityShape, name string, decorator *ast.Node, typeChecker *checker.Checker) {
+	call := perfanalysis.DecoratorCall(decorator)
+	imported, hasImport := "", false
+	if call != nil && ast.IsIdentifier(call.Callee) {
+		imported, hasImport = mikroImport(call.Callee, typeChecker)
+	}
+	var literal *ast.Node
+	if call != nil && len(call.Args) > 0 {
+		if options := skipOuterExpressions(call.Args[0]); options != nil && ast.IsObjectLiteralExpression(options) {
+			literal = options
+		}
+	}
+	if hasImport && keyDecorators[imported] {
+		shape.keys[name] = true
+	}
+	if !hasImport || imported != "Property" || literal == nil {
+		return
+	}
+	if isKeyOptions(literal) {
+		shape.keys[name] = true
+	}
+	if columnType, ok := wideOptionsType(literal, typeChecker); ok && columnType != "" {
+		shape.wide = append(shape.wide, wideColumn(name, columnType))
+	}
 }
 
 // builderRead is what readBuilder finds: the large type a defineEntity builder declares ("" when none), and whether

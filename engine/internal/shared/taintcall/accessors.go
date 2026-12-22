@@ -222,12 +222,8 @@ func thisFieldWrite(node *ast.Node, name string, typeChecker *checker.Checker) *
 		if ast.IsCallExpression(node) {
 			_, boundName = boundThisFieldName(node, typeChecker)
 		}
-		if !boundName {
-			for _, argument := range tsx.Arguments(node) {
-				if securitybindings.StripExpression(argument).Kind == ast.KindThisKeyword {
-					return &thisWriteResult{}
-				}
-			}
+		if !boundName && slices.ContainsFunc(tsx.Arguments(node), isThisArgument) {
+			return &thisWriteResult{}
 		}
 	}
 	if ast.IsBinaryExpression(node) && ast.IsCallExpression(node.AsBinaryExpression().Right) {
@@ -250,6 +246,10 @@ func thisFieldWrite(node *ast.Node, name string, typeChecker *checker.Checker) *
 		return &thisWriteResult{}
 	}
 	return nil
+}
+
+func isThisArgument(argument *ast.Node) bool {
+	return securitybindings.StripExpression(argument).Kind == ast.KindThisKeyword
 }
 
 // unaryOperand is `node.operand` of a prefix or postfix unary expression.

@@ -26,12 +26,8 @@ func EnclosingHookCallback(node *ast.Node, typeChecker *checker.Checker) *ast.No
 			ast.IsCallExpression(tsx.Parent(current)) {
 			hookCall := tsx.Parent(current)
 			hookCallee := callsyntax.SkipOuterExpressions(hookCall.Expression())
-			if ast.IsPropertyAccessExpression(hookCallee) &&
-				(hookCallee.Name().Text() == "useEffect" || hookCallee.Name().Text() == "useLayoutEffect") {
-				binding := coresyntaxast.ResolveImportedBinding(hookCallee, typeChecker, nil)
-				if binding != nil && binding.Module == "react" {
-					return current
-				}
+			if isReactEffectMember(hookCallee, typeChecker) {
+				return current
 			}
 			if ast.IsIdentifier(hookCallee) && lifecycleHooks[hookCallee.Text()] {
 				return current
@@ -46,6 +42,16 @@ func EnclosingHookCallback(node *ast.Node, typeChecker *checker.Checker) *ast.No
 		current = tsx.Parent(current)
 	}
 	return nil
+}
+
+// isReactEffectMember reports whether the callee is `React.useEffect` or `React.useLayoutEffect`.
+func isReactEffectMember(callee *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsPropertyAccessExpression(callee) ||
+		(callee.Name().Text() != "useEffect" && callee.Name().Text() != "useLayoutEffect") {
+		return false
+	}
+	binding := coresyntaxast.ResolveImportedBinding(callee, typeChecker, nil)
+	return binding != nil && binding.Module == "react"
 }
 
 func mountedRef(registration *ast.Node, typeChecker *checker.Checker) *ast.Symbol {

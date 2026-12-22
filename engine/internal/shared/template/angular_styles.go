@@ -116,41 +116,9 @@ func win32NormalizeString(path string, allowAboveRoot bool) string {
 			if lastSlash == index-1 || dots == 1 {
 				// NOOP
 			} else if dots == 2 {
-				if len(result) < 2 || lastSegmentLength != 2 || result[len(result)-1] != '.' || result[len(result)-2] != '.' {
-					if len(result) > 2 {
-						lastSlashIndex := strings.LastIndex(result, "\\")
-						if lastSlashIndex == -1 {
-							result = ""
-							lastSegmentLength = 0
-						} else {
-							result = result[:lastSlashIndex]
-							lastSegmentLength = len(result) - 1 - strings.LastIndex(result, "\\")
-						}
-						lastSlash = index
-						dots = 0
-						continue
-					} else if len(result) != 0 {
-						result = ""
-						lastSegmentLength = 0
-						lastSlash = index
-						dots = 0
-						continue
-					}
-				}
-				if allowAboveRoot {
-					if len(result) > 0 {
-						result += "\\.."
-					} else {
-						result = ".."
-					}
-					lastSegmentLength = 2
-				}
+				result, lastSegmentLength = win32ParentSegment(result, lastSegmentLength, allowAboveRoot)
 			} else {
-				if len(result) > 0 {
-					result += "\\" + path[lastSlash+1:index]
-				} else {
-					result = path[lastSlash+1 : index]
-				}
+				result = win32AppendSegment(result, path[lastSlash+1:index])
 				lastSegmentLength = index - lastSlash - 1
 			}
 			lastSlash = index
@@ -162,6 +130,65 @@ func win32NormalizeString(path string, allowAboveRoot bool) string {
 		}
 	}
 	return result
+}
+
+// win32ParentSegment applies a `..` segment: it drops the last segment of result, or keeps the `..` where there is
+// none to drop and the path may go above its root. It returns the new result and the length of its last segment.
+func win32ParentSegment(result string, lastSegmentLength int, allowAboveRoot bool) (string, int) {
+	if len(result) < 2 || lastSegmentLength != 2 || result[len(result)-1] != '.' || result[len(result)-2] != '.' {
+		if len(result) > 2 {
+			return win32DropLastSegment(result)
+		} else if len(result) != 0 {
+			return "", 0
+		}
+	}
+	if !allowAboveRoot {
+		return result, lastSegmentLength
+	}
+	return win32AppendSegment(result, ".."), 2
+}
+
+func win32DropLastSegment(result string) (string, int) {
+	lastSlashIndex := strings.LastIndex(result, "\\")
+	if lastSlashIndex == -1 {
+		return "", 0
+	}
+	result = result[:lastSlashIndex]
+	return result, len(result) - 1 - strings.LastIndex(result, "\\")
+}
+
+func win32AppendSegment(result string, segment string) string {
+	if len(result) == 0 {
+		return segment
+	}
+	return result + "\\" + segment
+}
+
+// win32UNCParts finds the server and the share of a path that starts with two separators; matched is false where it
+// does not name both.
+func win32UNCParts(path string) (server string, shareStart int, shareEnd int, matched bool) {
+	length := len(path)
+	j := 2
+	last := j
+	for j < length && !isWin32PathSeparator(path[j]) {
+		j++
+	}
+	if j >= length || j == last {
+		return "", 0, 0, false
+	}
+	server = path[last:j]
+	last = j
+	for j < length && isWin32PathSeparator(path[j]) {
+		j++
+	}
+	if j >= length || j == last {
+		return "", 0, 0, false
+	}
+	shareStart = j
+	for j < length && !isWin32PathSeparator(path[j]) {
+		j++
+	}
+	return server, shareStart, j, true
 }
 
 // win32Normalize is `path.win32.normalize`.
@@ -185,32 +212,15 @@ func win32Normalize(path string) string {
 		// Possible UNC root
 		isAbsolute = true
 		if isWin32PathSeparator(path[1]) {
-			j := 2
-			last := j
-			for j < length && !isWin32PathSeparator(path[j]) {
-				j++
+			server, shareStart, shareEnd, matched := win32UNCParts(path)
+			if matched && shareEnd == length {
+				// We matched a UNC root only
+				return "\\\\" + server + "\\" + path[shareStart:] + "\\"
 			}
-			if j < length && j != last {
-				firstPart := path[last:j]
-				last = j
-				for j < length && isWin32PathSeparator(path[j]) {
-					j++
-				}
-				if j < length && j != last {
-					last = j
-					for j < length && !isWin32PathSeparator(path[j]) {
-						j++
-					}
-					if j == length {
-						// We matched a UNC root only
-						return "\\\\" + firstPart + "\\" + path[last:] + "\\"
-					}
-					if j != last {
-						device = "\\\\" + firstPart + "\\" + path[last:j]
-						hasDevice = true
-						rootEnd = j
-					}
-				}
+			if matched {
+				device = "\\\\" + server + "\\" + path[shareStart:shareEnd]
+				hasDevice = true
+				rootEnd = shareEnd
 			}
 		} else {
 			rootEnd = 1
@@ -285,31 +295,15 @@ func win32Dirname(path string) string {
 		rootEnd = 1
 		offset = 1
 		if isWin32PathSeparator(path[1]) {
-			j := 2
-			last := j
-			for j < length && !isWin32PathSeparator(path[j]) {
-				j++
+			_, _, shareEnd, matched := win32UNCParts(path)
+			if matched && shareEnd == length {
+				// We matched a UNC root only
+				return path
 			}
-			if j < length && j != last {
-				last = j
-				for j < length && isWin32PathSeparator(path[j]) {
-					j++
-				}
-				if j < length && j != last {
-					last = j
-					for j < length && !isWin32PathSeparator(path[j]) {
-						j++
-					}
-					if j == length {
-						// We matched a UNC root only
-						return path
-					}
-					if j != last {
-						// We matched a UNC root with leftovers
-						rootEnd = j + 1
-						offset = j + 1
-					}
-				}
+			if matched {
+				// We matched a UNC root with leftovers
+				rootEnd = shareEnd + 1
+				offset = shareEnd + 1
 			}
 		}
 	} else if isWindowsDeviceRoot(code) && path[1] == ':' {

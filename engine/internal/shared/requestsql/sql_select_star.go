@@ -228,12 +228,7 @@ func StripSqlCommentsAndLiterals(sql string, mysql bool, preserveIdentifiers boo
 				continue
 			}
 			if dollarTag := dollarQuoteTag(rest); dollarTag != "" {
-				closeIndex := strings.Index(sql[index+len(dollarTag):], dollarTag)
-				if closeIndex == -1 {
-					index = len(sql)
-				} else {
-					index = index + len(dollarTag) + closeIndex + len(dollarTag)
-				}
+				index = endOfDollarQuoted(sql, index, dollarTag)
 				output.WriteString("''")
 			} else {
 				output.WriteByte(rest[0])
@@ -242,6 +237,15 @@ func StripSqlCommentsAndLiterals(sql string, mysql bool, preserveIdentifiers boo
 		}
 	}
 	return output.String()
+}
+
+// endOfDollarQuoted is just past the closing tag of the literal at index, or the end of the text where it has none.
+func endOfDollarQuoted(sql string, index int, dollarTag string) int {
+	closeIndex := strings.Index(sql[index+len(dollarTag):], dollarTag)
+	if closeIndex == -1 {
+		return len(sql)
+	}
+	return index + len(dollarTag) + closeIndex + len(dollarTag)
 }
 
 func skipBalancedParens(sql string, openIndex int) int {

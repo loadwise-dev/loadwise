@@ -3,6 +3,7 @@
 package requestsources
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -597,12 +598,8 @@ func computeIsRequestHandler(node *ast.Node) bool {
 		return false
 	}
 	if node.Kind == ast.KindMethodDeclaration {
-		if modifiers := node.Modifiers(); modifiers != nil {
-			for _, modifier := range modifiers.Nodes {
-				if isRouteDecorator(modifier) {
-					return true
-				}
-			}
+		if modifiers := node.Modifiers(); modifiers != nil && slices.ContainsFunc(modifiers.Nodes, isRouteDecorator) {
+			return true
 		}
 		return fastifyRouteOption(node) != "" || request.FrameworkHandlerKind(node) != ""
 	}
@@ -785,14 +782,19 @@ func followsResponse(value *ast.Node, handler model.RequestHandlerFunction, send
 			if depth >= maxAliasDepth {
 				return false
 			}
-			for _, alias := range boundAliases(parent.Name()) {
-				if usesReachResponse(alias, handler, sendsReturnValue, depth) {
-					return true
-				}
-			}
-			return false
+			return anyAliasReachesResponse(parent.Name(), handler, sendsReturnValue, depth)
 		}
 		return false
+	}
+	return false
+}
+
+// anyAliasReachesResponse reports whether a local the value is bound to is used in the response.
+func anyAliasReachesResponse(name *ast.Node, handler model.RequestHandlerFunction, sendsReturnValue bool, depth int) bool {
+	for _, alias := range boundAliases(name) {
+		if usesReachResponse(alias, handler, sendsReturnValue, depth) {
+			return true
+		}
 	}
 	return false
 }

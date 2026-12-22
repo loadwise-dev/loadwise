@@ -653,31 +653,7 @@ func MiddlewareVerdict(argument *ast.Node, context *model.SecurityRuleContext, d
 		}
 	}
 	if ast.IsArrayLiteralExpression(value) {
-		var verdicts []MiddlewareVerdictValue
-		for element := range ReachableMiddleware(value.Elements()) {
-			verdicts = append(verdicts, MiddlewareVerdict(element, context, depth))
-		}
-		var protections []CsrfCoverage
-		for _, verdict := range verdicts {
-			if coverage, ok := CsrfVerdict(&verdict); ok {
-				protections = append(protections, coverage)
-			}
-		}
-		if len(protections) > 0 {
-			shared := []string{}
-			for _, method := range excludedMethods(protections[0]) {
-				if !slices.ContainsFunc(protections, func(coverage CsrfCoverage) bool { return CoversMethod(coverage, method) }) {
-					shared = append(shared, method)
-				}
-			}
-			return MiddlewareVerdictValue{Kind: MiddlewareVerdictCoverage, ExcludedMethods: shared}
-		}
-		for _, kind := range []MiddlewareVerdictKind{MiddlewareVerdictCustom, MiddlewareVerdictUnknown} {
-			if slices.ContainsFunc(verdicts, func(verdict MiddlewareVerdictValue) bool { return verdict.Kind == kind }) {
-				return MiddlewareVerdictValue{Kind: kind}
-			}
-		}
-		return MiddlewareVerdictValue{Kind: MiddlewareVerdictPassive}
+		return middlewareListVerdict(value, context, depth)
 	}
 	if ast.IsArrowFunction(value) || ast.IsFunctionExpression(value) {
 		return functionVerdict(value, false, context, depth)
@@ -695,6 +671,36 @@ func MiddlewareVerdict(argument *ast.Node, context *model.SecurityRuleContext, d
 		return MiddlewareVerdictValue{Kind: MiddlewareVerdictUnknown}
 	}
 	return referenceVerdict(reference, called, context, depth)
+}
+
+// middlewareListVerdict combines the verdicts of an array of middleware: the coverage of its CSRF checks, else the
+// most uncertain kind among them.
+func middlewareListVerdict(list *ast.Node, context *model.SecurityRuleContext, depth int) MiddlewareVerdictValue {
+	var verdicts []MiddlewareVerdictValue
+	for element := range ReachableMiddleware(list.Elements()) {
+		verdicts = append(verdicts, MiddlewareVerdict(element, context, depth))
+	}
+	var protections []CsrfCoverage
+	for _, verdict := range verdicts {
+		if coverage, ok := CsrfVerdict(&verdict); ok {
+			protections = append(protections, coverage)
+		}
+	}
+	if len(protections) > 0 {
+		shared := []string{}
+		for _, method := range excludedMethods(protections[0]) {
+			if !slices.ContainsFunc(protections, func(coverage CsrfCoverage) bool { return CoversMethod(coverage, method) }) {
+				shared = append(shared, method)
+			}
+		}
+		return MiddlewareVerdictValue{Kind: MiddlewareVerdictCoverage, ExcludedMethods: shared}
+	}
+	for _, kind := range []MiddlewareVerdictKind{MiddlewareVerdictCustom, MiddlewareVerdictUnknown} {
+		if slices.ContainsFunc(verdicts, func(verdict MiddlewareVerdictValue) bool { return verdict.Kind == kind }) {
+			return MiddlewareVerdictValue{Kind: kind}
+		}
+	}
+	return MiddlewareVerdictValue{Kind: MiddlewareVerdictPassive}
 }
 
 // Resolves a mounted middleware name, or the factory it calls, to its project declaration.

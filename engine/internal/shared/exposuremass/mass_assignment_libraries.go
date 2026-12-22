@@ -342,13 +342,7 @@ func UpdateDocumentData(update *ast.Node) []*ast.Node {
 	for _, operator := range mongodbFieldOperators {
 		property, unknown := coresyntaxast.EffectiveProperty(update, operator, nil, 0)
 		if unknown {
-			property = nil
-			for position := len(properties) - 1; position >= 0; position-- {
-				if name, ok := coresyntaxast.StaticPropertyName(properties[position].Name(), nil); ok && name == operator {
-					property = properties[position]
-					break
-				}
-			}
+			property = lastPropertyNamed(properties, operator)
 		}
 		if property == nil {
 			continue
@@ -360,6 +354,16 @@ func UpdateDocumentData(update *ast.Node) []*ast.Node {
 		}
 	}
 	return append(operands, spreads...)
+}
+
+// lastPropertyNamed is the last property with that static name, or nil.
+func lastPropertyNamed(properties []*ast.Node, wanted string) *ast.Node {
+	for position := len(properties) - 1; position >= 0; position-- {
+		if name, ok := coresyntaxast.StaticPropertyName(properties[position].Name(), nil); ok && name == wanted {
+			return properties[position]
+		}
+	}
+	return nil
 }
 
 // `updateOne(filter, { $set: data })` writes `data`; `updateOne(filter, data)` lets the caller

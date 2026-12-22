@@ -161,21 +161,30 @@ func PassportJwtOptions(node *ast.Node, context *model.SecurityRuleContext) *ast
 	owner := tsx.FindAncestor(node, ast.IsClassLike)
 	var base *ast.Node
 	if owner != nil {
-		if heritageClauses := owner.ClassLikeData().HeritageClauses; heritageClauses != nil {
-			for _, clause := range heritageClauses.Nodes {
-				if clause.AsHeritageClause().Token == ast.KindExtendsKeyword {
-					if types := clause.AsHeritageClause().Types; types != nil && len(types.Nodes) > 0 {
-						base = types.Nodes[0]
-					}
-					break
-				}
-			}
-		}
+		base = extendedType(owner)
 	}
 	if base != nil && extendsPassportJwtStrategy(tsx.Unreparse(base.Expression()), context.Checker) {
 		if arguments := node.Arguments(); len(arguments) > 0 {
 			return tsx.Unreparse(arguments[0])
 		}
+	}
+	return nil
+}
+
+// extendedType is the type the class extends, nil where it extends none.
+func extendedType(class *ast.Node) *ast.Node {
+	heritageClauses := class.ClassLikeData().HeritageClauses
+	if heritageClauses == nil {
+		return nil
+	}
+	for _, clause := range heritageClauses.Nodes {
+		if clause.AsHeritageClause().Token != ast.KindExtendsKeyword {
+			continue
+		}
+		if types := clause.AsHeritageClause().Types; types != nil && len(types.Nodes) > 0 {
+			return types.Nodes[0]
+		}
+		return nil
 	}
 	return nil
 }

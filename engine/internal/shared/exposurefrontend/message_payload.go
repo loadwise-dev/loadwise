@@ -71,20 +71,8 @@ func CarriesSensitiveKey(message *ast.Node) bool {
 			continue
 		}
 		// Reading the payload can invoke a getter. Its body isn't a serialized value.
-		if ast.IsObjectLiteralExpression(payload) {
-			for _, property := range payload.Properties() {
-				if !ast.IsGetAccessorDeclaration(property) {
-					continue
-				}
-				key := PropertyKey(property)
-				name := ""
-				if key != nil {
-					name = *key
-				}
-				if isSensitiveKey(name) {
-					return true
-				}
-			}
+		if ast.IsObjectLiteralExpression(payload) && hasSensitiveGetter(payload) {
+			return true
 		}
 		// Follow only serialized literal values, excluding overwritten fields and method bodies.
 		for _, member := range secexposure.LiteralValues(payload) {
@@ -92,6 +80,23 @@ func CarriesSensitiveKey(message *ast.Node) bool {
 				return true
 			}
 			pending = append(pending, member)
+		}
+	}
+	return false
+}
+
+func hasSensitiveGetter(object *ast.Node) bool {
+	for _, property := range object.Properties() {
+		if !ast.IsGetAccessorDeclaration(property) {
+			continue
+		}
+		key := PropertyKey(property)
+		name := ""
+		if key != nil {
+			name = *key
+		}
+		if isSensitiveKey(name) {
+			return true
 		}
 	}
 	return false

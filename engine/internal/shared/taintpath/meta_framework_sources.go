@@ -67,10 +67,11 @@ func listedExportNames(name *ast.Node, declaration *ast.Node, typeChecker *check
 			if local == nil {
 				local = element.Name()
 			}
-			if ast.IsIdentifier(local) && local.Text() == name.Text() {
-				if symbol := ExportedLocal(local, typeChecker); symbol != nil && symbol.ValueDeclaration == declaration {
-					names = append(names, element.Name().Text())
-				}
+			if !ast.IsIdentifier(local) || local.Text() != name.Text() {
+				continue
+			}
+			if symbol := ExportedLocal(local, typeChecker); symbol != nil && symbol.ValueDeclaration == declaration {
+				names = append(names, element.Name().Text())
 			}
 		}
 	}

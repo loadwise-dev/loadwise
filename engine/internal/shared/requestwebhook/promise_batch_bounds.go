@@ -159,17 +159,8 @@ func ConfiguredBatchReason(input *ast.Node, checkerAdapter *checker.Checker) (st
 				return "", false
 			}
 		}
-		if initial != nil && ast.IsArrayLiteralExpression(initial) && len(initial.Elements()) <= collections.SmallLiteralLimit {
-			everyLiteral := true
-			for _, element := range initial.Elements() {
-				if !ast.IsStringLiteralLike(element) {
-					everyLiteral = false
-					break
-				}
-			}
-			if everyLiteral {
-				return "This imported list starts with a small number of literal keys. Check whether callers can grow it before scheduling work.", true
-			}
+		if isSmallLiteralList(initial) {
+			return "This imported list starts with a small number of literal keys. Check whether callers can grow it before scheduling work.", true
 		}
 		return "", false
 	}
@@ -194,4 +185,17 @@ func ConfiguredBatchReason(input *ast.Node, checkerAdapter *checker.Checker) (st
 		}
 	}
 	return "", false
+}
+
+// isSmallLiteralList reports whether the value is a short array of string literals.
+func isSmallLiteralList(value *ast.Node) bool {
+	if value == nil || !ast.IsArrayLiteralExpression(value) || len(value.Elements()) > collections.SmallLiteralLimit {
+		return false
+	}
+	for _, element := range value.Elements() {
+		if !ast.IsStringLiteralLike(element) {
+			return false
+		}
+	}
+	return true
 }

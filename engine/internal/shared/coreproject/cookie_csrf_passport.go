@@ -105,6 +105,38 @@ func readsOnlyHeaders(value *ast.Node, typeChecker *checker.Checker) bool {
 	})
 }
 
+// bearerRegistration reports what one node registers: a strategy from passport-http-bearer, or a `bearer` strategy
+// from somewhere else.
+func bearerRegistration(node *ast.Node, typeChecker *checker.Checker) (fromHttpBearer bool, fromElsewhere bool) {
+	if !ast.IsCallExpression(node) {
+		return false, false
+	}
+	if name, ok := propertyName(sharedmisc.UnwrapExpression(node.Expression())); !ok || name != "use" {
+		return false, false
+	}
+	callArguments := tsx.Arguments(node)
+	var first *ast.Node
+	if len(callArguments) > 0 {
+		first = sharedmisc.UnwrapExpression(callArguments[0])
+	}
+	named := first != nil && ast.IsStringLiteralLike(first)
+	strategyIndex := 0
+	if named {
+		strategyIndex = 1
+	}
+	var strategy *ast.Node
+	if strategyIndex < len(callArguments) {
+		strategy = sharedmisc.UnwrapExpression(callArguments[strategyIndex])
+	}
+	if strategy == nil || !ast.IsNewExpression(strategy) || (named && first.Text() != "bearer") {
+		return false, false
+	}
+	if isFromModule(strategy.Expression(), httpBearerModule, typeChecker) {
+		return true, false
+	}
+	return false, named && first.Text() == "bearer"
+}
+
 // Whether the project registers the `bearer` strategy from passport-http-bearer and from nothing else. A
 // registration that is not visible leaves the name unproven.
 func registersOnlyHttpBearer(context *model.SecurityRuleContext) bool {
@@ -113,31 +145,9 @@ func registersOnlyHttpBearer(context *model.SecurityRuleContext) bool {
 		fromElsewhere := false
 		var visit func(node *ast.Node)
 		visit = func(node *ast.Node) {
-			if ast.IsCallExpression(node) {
-				if name, ok := propertyName(sharedmisc.UnwrapExpression(node.Expression())); ok && name == "use" {
-					callArguments := tsx.Arguments(node)
-					var first *ast.Node
-					if len(callArguments) > 0 {
-						first = sharedmisc.UnwrapExpression(callArguments[0])
-					}
-					named := first != nil && ast.IsStringLiteralLike(first)
-					strategyIndex := 0
-					if named {
-						strategyIndex = 1
-					}
-					var strategy *ast.Node
-					if strategyIndex < len(callArguments) {
-						strategy = sharedmisc.UnwrapExpression(callArguments[strategyIndex])
-					}
-					if strategy != nil && ast.IsNewExpression(strategy) && (!named || first.Text() == "bearer") {
-						if isFromModule(strategy.Expression(), httpBearerModule, context.Checker) {
-							fromHttpBearer = true
-						} else if named && first.Text() == "bearer" {
-							fromElsewhere = true
-						}
-					}
-				}
-			}
+			httpBearer, elsewhere := bearerRegistration(node, context.Checker)
+			fromHttpBearer = fromHttpBearer || httpBearer
+			fromElsewhere = fromElsewhere || elsewhere
 			tsx.ForEachChild(node, visit)
 		}
 		for _, source := range requestnode.ProjectSources(context.Context) {

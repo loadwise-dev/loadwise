@@ -201,10 +201,8 @@ func chainMentionsLocals(expression *ast.Node, checker *checker.Checker, trusted
 	for {
 		current := sharedmisc.UnwrapExpression(currentExpr)
 		for ast.IsPropertyAccessExpression(current) || ast.IsElementAccessExpression(current) || ast.IsCallExpression(current) {
-			if !ast.IsCallExpression(current) {
-				if name, ok := coresyntaxast.StaticMemberName(current); ok && name == "locals" {
-					sawLocalsMember = true
-				}
+			if isLocalsMember(current) {
+				sawLocalsMember = true
 			}
 			current = sharedmisc.UnwrapExpression(tsx.Unreparse(current.Expression()))
 		}
@@ -242,6 +240,15 @@ func chainMentionsLocals(expression *ast.Node, checker *checker.Checker, trusted
 		currentExpr = next.expr
 		sawLocalsMember = next.sawLocalsMember
 	}
+}
+
+// isLocalsMember reports whether the member access reads `locals`.
+func isLocalsMember(access *ast.Node) bool {
+	if ast.IsCallExpression(access) {
+		return false
+	}
+	name, ok := coresyntaxast.StaticMemberName(access)
+	return ok && name == "locals"
 }
 
 func destructuresLocals(holder *ast.Node, checker *checker.Checker, trusted localParameters, action ActionFunction, noteBudget func()) bool {

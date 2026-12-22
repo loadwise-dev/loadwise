@@ -159,12 +159,18 @@ func ScriptStrings(node any) []*yamlkit.Scalar {
 	var out []*yamlkit.Scalar
 	for _, item := range seq.Items {
 		if nested := yamlkit.AsSeq(item); nested != nil {
-			for _, sub := range nested.Items {
-				if s := StringNode(sub); s != nil {
-					out = append(out, s)
-				}
-			}
+			out = appendStringNodes(out, nested.Items)
 		} else if s := StringNode(item); s != nil {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// appendStringNodes appends the strings among the items of a nested script list.
+func appendStringNodes(out []*yamlkit.Scalar, items []yamlkit.Item) []*yamlkit.Scalar {
+	for _, item := range items {
+		if s := StringNode(item); s != nil {
 			out = append(out, s)
 		}
 	}
@@ -456,6 +462,19 @@ type shellInjection struct {
 	sink     string
 }
 
+// printedVariables are the untrusted variables a command substitution prints out.
+func printedVariables(units []uint16, substitution Substitution, untrustedVariable *jsre.Regexp) []struct {
+	index int
+	name  string
+} {
+	inner := string(utf16.Decode(units[substitution.Start:substitution.End]))
+	states := QuoteStates(inner, nil)
+	if !printsTextOut(inner, states) {
+		return nil
+	}
+	return expandedVariables(inner, substitution.Start, untrustedVariable, states)
+}
+
 func expandedVariables(text string, offset int, untrustedVariable *jsre.Regexp, states []uint8) []struct {
 	index int
 	name  string
@@ -519,14 +538,8 @@ func shellInjections(line string, untrustedVariable *jsre.Regexp) []shellInjecti
 			nextSubstitution++
 		}
 		for ; nextSubstitution < len(substitutions) && substitutions[nextSubstitution].End <= end; nextSubstitution++ {
-			innerStart := substitutions[nextSubstitution].Start
-			innerEnd := substitutions[nextSubstitution].End
-			inner := string(utf16.Decode(units[innerStart:innerEnd]))
-			innerStates := QuoteStates(inner, nil)
-			if printsTextOut(inner, innerStates) {
-				for _, v := range expandedVariables(inner, innerStart, untrustedVariable, innerStates) {
-					add(v.index, v.name)
-				}
+			for _, v := range printedVariables(units, substitutions[nextSubstitution], untrustedVariable) {
+				add(v.index, v.name)
 			}
 		}
 		coveredUntil = end
@@ -538,16 +551,20 @@ func shellInjectionMessage(inj shellInjection) string {
 	return fmt.Sprintf("`$%s` holds text the commit or branch author controls, and `%s` parses it as code, so the author can inject commands. Pass it as a separate argument or read it from the environment inside the script.", inj.variable, inj.sink)
 }
 
+// offsetOf is the source offset of a position in the line, the line's own where the position cannot be placed.
+func (line scriptLine) offsetOf(index int) int {
+	if line.placed {
+		return line.offset + index
+	}
+	return line.offset
+}
+
 // ReportShellInjectionsIn reports each untrusted variable that a script line hands to eval or inline code.
 func ReportShellInjectionsIn(scripts []*yamlkit.Scalar, source *UnitText, untrustedVariable *jsre.Regexp, ruleID string, report Report) {
 	for _, script := range scripts {
 		for _, sl := range scriptLines(script, source) {
 			for _, inj := range shellInjections(sl.line, untrustedVariable) {
-				offset := sl.offset
-				if sl.placed {
-					offset = sl.offset + inj.index
-				}
-				report(ruleID, offset, shellInjectionMessage(inj))
+				report(ruleID, sl.offsetOf(inj.index), shellInjectionMessage(inj))
 			}
 		}
 	}

@@ -484,6 +484,30 @@ type nameUse struct {
 	deferred bool
 }
 
+// declaredImportNames lists the names an import declaration or `import x =` binds; an entry is nil where the clause
+// has no default name.
+func declaredImportNames(node *ast.Node) []*ast.Node {
+	if ast.IsImportEqualsDeclaration(node) {
+		return []*ast.Node{node.Name()}
+	}
+	var names []*ast.Node
+	clause := node.ImportClause()
+	var bindings *ast.Node
+	if clause != nil {
+		bindings = clause.AsImportClause().NamedBindings
+		names = append(names, clause.Name())
+	}
+	if bindings != nil && ast.IsNamespaceImport(bindings) {
+		names = append(names, bindings.Name())
+	}
+	if bindings != nil && ast.IsNamedImports(bindings) {
+		for _, item := range bindings.Elements() {
+			names = append(names, item.Name())
+		}
+	}
+	return names
+}
+
 // CollectEdges: a nil compilerOptions is the TS default {}.
 func CollectEdges(sourceFile *ast.SourceFile, file string, resolve model.SpecifierResolver, compilerOptions *core.CompilerOptions) []model.ModuleEdge {
 	if compilerOptions == nil {
@@ -553,26 +577,7 @@ func CollectEdges(sourceFile *ast.SourceFile, file string, resolve model.Specifi
 			return
 		}
 		if ast.IsImportDeclaration(node) || ast.IsImportEqualsDeclaration(node) {
-			var names []*ast.Node
-			if ast.IsImportEqualsDeclaration(node) {
-				names = []*ast.Node{node.Name()}
-			} else {
-				clause := node.ImportClause()
-				var bindings *ast.Node
-				if clause != nil {
-					bindings = clause.AsImportClause().NamedBindings
-					names = append(names, clause.Name())
-				}
-				if bindings != nil && ast.IsNamespaceImport(bindings) {
-					names = append(names, bindings.Name())
-				}
-				if bindings != nil && ast.IsNamedImports(bindings) {
-					for _, item := range bindings.Elements() {
-						names = append(names, item.Name())
-					}
-				}
-			}
-			if anyNode(names, func(name *ast.Node) bool { return name != nil && name.Text() == "require" }) {
+			if anyNode(declaredImportNames(node), func(name *ast.Node) bool { return name != nil && name.Text() == "require" }) {
 				addShadow("require", sourceFile.AsNode())
 			}
 			return

@@ -65,6 +65,95 @@ func copyCallbacks(callbacks map[*ast.Node]ActionFunction) map[*ast.Node]ActionF
 	return copied
 }
 
+// providedProperty is what an object literal argument hands to the binding element of a key.
+func providedProperty(object *ast.Node, key string) knownArgument {
+	property, unknownProperty := coresyntaxast.EffectiveProperty(object, key, nil, 0)
+	if property == nil && !unknownProperty && !objectPrototypeOwnProperties[key] {
+		return knownArgument{}
+	}
+	if property == nil {
+		return unknownArgument
+	}
+	if ast.IsPropertyAssignment(property) {
+		return knownArgument{node: sharedmisc.UnwrapExpression(tsx.Unreparse(property.Initializer()))}
+	}
+	if ast.IsShorthandPropertyAssignment(property) {
+		return knownArgument{node: property.Name()}
+	}
+	return unknownArgument
+}
+
+// bindCallbackArguments records the functions a helper call passes to the helper's parameters.
+func bindCallbackArguments(bound map[*ast.Node]ActionFunction, parameters []*ast.Node, arguments []knownArgument, typeChecker *checker.Checker) {
+	for index, parameter := range parameters {
+		actual := arguments[index]
+		if actual.isUndefined() || actual.unknown {
+			continue
+		}
+		callback := ResolveRouteValue(actual.node, typeChecker, false, nil)
+		if RouteActionValuesActionFunction(callback) {
+			bound[parameter] = callback
+		}
+	}
+}
+
+// localsCaller is what decides whether an argument of a helper call is the request's locals.
+type localsCaller struct {
+	// locals are the parameters of the calling helper that hold the locals, nil in the action itself.
+	locals      localParameters
+	action      ActionFunction
+	typeChecker *checker.Checker
+	noteBudget  func()
+}
+
+func (caller localsCaller) trustedParameters(parameters []*ast.Node, arguments []knownArgument) localParameters {
+	trusted := localParameters{}
+	for index, parameter := range parameters {
+		actual := arguments[index]
+		if actual.isUndefined() || actual.unknown {
+			continue
+		}
+		if caller.passesLocals(actual.node) {
+			trusted[parameter] = true
+		}
+	}
+	return trusted
+}
+
+func (caller localsCaller) passesLocals(argument *ast.Node) bool {
+	if caller.locals == nil {
+		return routeLocalsArgument(argument, caller.action, caller.typeChecker)
+	}
+	return ast.IsIdentifier(argument) &&
+		chainMentionsLocals(argument, caller.typeChecker, caller.locals, caller.action, caller.noteBudget)
+}
+
+// mayBePending reports whether an auth call that is not awaited may still be running at the next statement.
+func mayBePending(call *ast.Node, signature *ast.Node, typeChecker *checker.Checker) bool {
+	for _, entry := range typeCases(typeChecker.GetTypeAtLocation(call)) {
+		if entry.Flags()&checker.TypeFlagsUnknown != 0 ||
+			(signature != nil && entry.Flags()&checker.TypeFlagsAny != 0) ||
+			typeChecker.GetPropertyOfType(entry, "then") != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// implementedConstructor is the constructor of the class, nil where the first one has no body or there is none.
+func implementedConstructor(class *ast.Node) *ast.Node {
+	for _, member := range class.Members() {
+		if !ast.IsConstructorDeclaration(member) {
+			continue
+		}
+		if member.Body() != nil {
+			return member
+		}
+		return nil
+	}
+	return nil
+}
+
 // isProjectSource is `!file.isDeclarationFile && !/(?:^|[\\/])node_modules[\\/]/.test(file.fileName)` of a node.
 func isProjectSource(node *ast.Node) bool {
 	file := ast.GetSourceFileOfNode(node)
@@ -186,16 +275,7 @@ func HasUnguardedWrite(action ActionFunction, typeChecker *checker.Checker) HasU
 			key, hasKey := coresyntaxast.StaticPropertyName(name, nil)
 			provided := unknownArgument
 			if hasKey {
-				property, unknownProperty := coresyntaxast.EffectiveProperty(actual.node, key, nil, 0)
-				if property == nil && !unknownProperty && !objectPrototypeOwnProperties[key] {
-					provided = knownArgument{}
-				} else if property != nil {
-					if ast.IsPropertyAssignment(property) {
-						provided = knownArgument{node: sharedmisc.UnwrapExpression(tsx.Unreparse(property.Initializer()))}
-					} else if ast.IsShorthandPropertyAssignment(property) {
-						provided = knownArgument{node: property.Name()}
-					}
-				}
+				provided = providedProperty(actual.node, key)
 			}
 			visitBinding(element, provided)
 		}
@@ -253,37 +333,13 @@ func HasUnguardedWrite(action ActionFunction, typeChecker *checker.Checker) HasU
 		if call != nil || !propagate {
 			boundCallbacks = copyCallbacks(previousCallbacks)
 			if call != nil {
-				for index, parameter := range parameters {
-					actual := argumentsByParameter[index]
-					if actual.isUndefined() || actual.unknown {
-						continue
-					}
-					callback := ResolveRouteValue(actual.node, typeChecker, false, nil)
-					if RouteActionValuesActionFunction(callback) {
-						boundCallbacks[parameter] = callback
-					}
-				}
+				bindCallbackArguments(boundCallbacks, parameters, argumentsByParameter, typeChecker)
 			}
 		}
 		if !preserveLocals {
 			if call != nil {
-				trustedLocals = localParameters{}
-				for index, parameter := range parameters {
-					actual := argumentsByParameter[index]
-					if actual.isUndefined() || actual.unknown {
-						continue
-					}
-					var trusted bool
-					if previousLocals != nil {
-						trusted = ast.IsIdentifier(actual.node) &&
-							chainMentionsLocals(actual.node, typeChecker, previousLocals, action, noteBudgetExhausted)
-					} else {
-						trusted = routeLocalsArgument(actual.node, action, typeChecker)
-					}
-					if trusted {
-						trustedLocals[parameter] = true
-					}
-				}
+				caller := localsCaller{locals: previousLocals, action: action, typeChecker: typeChecker, noteBudget: noteBudgetExhausted}
+				trustedLocals = caller.trustedParameters(parameters, argumentsByParameter)
 			} else {
 				trustedLocals = nil
 			}
@@ -414,19 +470,7 @@ func HasUnguardedWrite(action ActionFunction, typeChecker *checker.Checker) HasU
 				signature = resolved.Declaration()
 			}
 			if !authSeen {
-				if isAwaited(call) {
-					authSeen = true
-				} else {
-					authSeen = true
-					for _, entry := range typeCases(typeChecker.GetTypeAtLocation(call)) {
-						if entry.Flags()&checker.TypeFlagsUnknown != 0 ||
-							(signature != nil && entry.Flags()&checker.TypeFlagsAny != 0) ||
-							typeChecker.GetPropertyOfType(entry, "then") != nil {
-							authSeen = false
-							break
-						}
-					}
-				}
+				authSeen = isAwaited(call) || !mayBePending(call, signature, typeChecker)
 			}
 		} else {
 			inspectInvokedCallbacks(call)
@@ -451,14 +495,7 @@ func HasUnguardedWrite(action ActionFunction, typeChecker *checker.Checker) HasU
 		} else {
 			target := ResolveRouteValue(tsx.Unreparse(node.Expression()), typeChecker, false, noteBudgetExhausted)
 			if ast.IsClassDeclaration(target) || ast.IsClassExpression(target) {
-				for _, member := range target.Members() {
-					if ast.IsConstructorDeclaration(member) {
-						if member.Body() != nil {
-							constructor = member
-						}
-						break
-					}
-				}
+				constructor = implementedConstructor(target)
 			} else if RouteActionValuesActionFunction(target) && target.Body() != nil && !hasAsteriskToken(target) {
 				constructor = target
 			}

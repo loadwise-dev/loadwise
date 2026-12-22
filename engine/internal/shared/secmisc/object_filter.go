@@ -190,12 +190,8 @@ func scopedMongoUpdate(expression *ast.Node, scope *rule.Policy, typeChecker *ch
 			return false
 		}
 		// Every rename target must be a literal other than the scoped field.
-		if key == "$rename" {
-			for _, target := range fields.Values() {
-				if text, ok := stringText(target); !ok || text == scopeField {
-					return false
-				}
-			}
+		if key == "$rename" && !allOtherTargets(fields.Values(), scopeField) {
+			return false
 		}
 		scoped, _ := fields.Get(scopeField)
 		// `$setOnInsert` writes only when an upsert inserts, so a trusted value there keeps the scope.
@@ -206,6 +202,16 @@ func scopedMongoUpdate(expression *ast.Node, scope *rule.Policy, typeChecker *ch
 	}
 	scoped, _ := bare.Get(scopeField)
 	return scoped == nil || trustedValue(scoped, scope, typeChecker)
+}
+
+// allOtherTargets reports whether every rename target is a literal other than the scoped field.
+func allOtherTargets(targets []*ast.Node, scopeField string) bool {
+	for _, target := range targets {
+		if text, ok := stringText(target); !ok || text == scopeField {
+			return false
+		}
+	}
+	return true
 }
 
 func stringText(node *ast.Node) (text string, ok bool) {

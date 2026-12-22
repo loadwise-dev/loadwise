@@ -4,6 +4,8 @@
 package requestforgeryupload
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
@@ -114,13 +116,7 @@ func isCustomConnectAgent(expression *ast.Node, typeChecker *checker.Checker, de
 			return false
 		}
 		for _, branch := range branches {
-			isGuarded := false
-			for _, candidate := range guarded {
-				if candidate == branch {
-					isGuarded = true
-				}
-			}
-			if !isGuarded && !coresyntaxast.StaticNullish(branch, typeChecker) {
+			if !slices.Contains(guarded, branch) && !coresyntaxast.StaticNullish(branch, typeChecker) {
 				return false
 			}
 		}

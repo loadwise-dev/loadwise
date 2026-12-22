@@ -573,16 +573,14 @@ func alterTableStatements(text string, filename string) []alterTableStatement {
 		for literalIndex < len(literals) && literals[literalIndex].end <= match.Index {
 			literalIndex++
 		}
-		if literalIndex < len(literals) {
+		if literalIndex < len(literals) && literals[literalIndex].start < match.Index {
 			literal := literals[literalIndex]
-			if literal.start < match.Index {
-				closed := literal.end-1 > literal.start && text[literal.end-1] == text[literal.start]
-				closeAt := literal.end
-				if closed {
-					closeAt = literal.end - 1
-				}
-				bodyLimit = max(bodyStart, closeAt)
+			closed := literal.end-1 > literal.start && text[literal.end-1] == text[literal.start]
+			closeAt := literal.end
+			if closed {
+				closeAt = literal.end - 1
 			}
+			bodyLimit = max(bodyStart, closeAt)
 		}
 		bodyEnd := bodyLimit
 		if semicolon := strings.Index(text[bodyStart:], ";"); semicolon >= 0 && bodyStart+semicolon < bodyLimit {

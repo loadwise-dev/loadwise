@@ -3,6 +3,8 @@
 package taintcall
 
 import (
+	"cmp"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -208,10 +210,7 @@ func ObjectLiteralResult(expression *ast.Node, next func(node *ast.Node) *model.
 			if spread.ObjectFields == nil || spread.UnknownObjectField != nil {
 				fields = jskit.NewMap[string, *model.TaintResult]()
 				clean = jskit.NewSet[string]()
-				unknownField = spread.UnknownObjectField
-				if unknownField == nil {
-					unknownField = spread
-				}
+				unknownField = cmp.Or(spread.UnknownObjectField, spread)
 			}
 			if whole == nil {
 				unspread := *spread
@@ -219,10 +218,7 @@ func ObjectLiteralResult(expression *ast.Node, next func(node *ast.Node) *model.
 				whole = &unspread
 			}
 			if spread.CleanObjectFields != nil {
-				for _, name := range spread.CleanObjectFields.Values() {
-					fields.Delete(name)
-					clean.Add(name)
-				}
+				markClean(fields, clean, spread.CleanObjectFields.Values())
 			}
 			if spread.ObjectFields != nil {
 				spread.ObjectFields.Each(func(name string, field *model.TaintResult) {
@@ -271,4 +267,12 @@ func ObjectLiteralResult(expression *ast.Node, next func(node *ast.Node) *model.
 	literal.CleanObjectFields = clean
 	literal.ObjectSteps = &objectSteps
 	return &literal
+}
+
+// markClean drops the taint of the fields a later spread leaves clean.
+func markClean(fields *jskit.Map[string, *model.TaintResult], clean *jskit.Set[string], names []string) {
+	for _, name := range names {
+		fields.Delete(name)
+		clean.Add(name)
+	}
 }

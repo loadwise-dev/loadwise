@@ -710,41 +710,17 @@ func EffectiveProperty(object *ast.Node, key string, options *EffectivePropertyO
 	for position := len(properties) - 1; position >= 0; position-- {
 		current := properties[position]
 		if current.Kind == ast.KindSpreadAssignment {
-			if spreadDepth >= maxSpreadDepth {
-				return nil, true
-			}
-			expression := sharedmisc.UnwrapExpression(current.Expression())
-			var spread *ast.Node
-			if expression.Kind == ast.KindObjectLiteralExpression {
-				spread = expression
-			} else if options != nil && options.ResolveSpread != nil {
-				spread = options.ResolveSpread(expression)
-			}
-			if spread == nil || spread.Kind != ast.KindObjectLiteralExpression {
-				return nil, true
-			}
-			// Spreading reads getters, which can change a different property before its value is copied. Callers that
-			// guard spread getters treat any getter this way, including one for the requested key.
-			for _, entry := range spread.Properties() {
-				if entry.Kind != ast.KindGetAccessor {
-					continue
-				}
-				entryName, hasName := StaticPropertyName(entry.Name(), typeChecker)
-				if (options != nil && options.GuardSpreadGetters) || ((!hasName || entryName != key) && !IsPrimitiveGetter(entry)) {
-					return nil, true
-				}
-			}
-			found, foundUnknown := EffectiveProperty(spread, key, options, spreadDepth+1)
+			found, foundUnknown := spreadProperty(current, key, options, typeChecker, spreadDepth)
 			if foundUnknown {
 				return nil, true
 			}
-			if found != nil {
-				if setter != nil {
-					return setter, false
-				}
-				return found, false
+			if found == nil {
+				continue
 			}
-			continue
+			if setter != nil {
+				return setter, false
+			}
+			return found, false
 		}
 		propertyName := current.Name()
 		name, hasName := StaticPropertyName(propertyName, typeChecker)
@@ -773,6 +749,36 @@ func EffectiveProperty(object *ast.Node, key string, options *EffectivePropertyO
 		return current, false
 	}
 	return setter, false
+}
+
+// spreadProperty is what one spread of an object literal contributes to a read of key, with the results of
+// EffectiveProperty.
+func spreadProperty(assignment *ast.Node, key string, options *EffectivePropertyOptions, typeChecker *checker.Checker, spreadDepth int) (*ast.Node, bool) {
+	if spreadDepth >= maxSpreadDepth {
+		return nil, true
+	}
+	expression := sharedmisc.UnwrapExpression(assignment.Expression())
+	var spread *ast.Node
+	if expression.Kind == ast.KindObjectLiteralExpression {
+		spread = expression
+	} else if options != nil && options.ResolveSpread != nil {
+		spread = options.ResolveSpread(expression)
+	}
+	if spread == nil || spread.Kind != ast.KindObjectLiteralExpression {
+		return nil, true
+	}
+	// Spreading reads getters, which can change a different property before its value is copied. Callers that
+	// guard spread getters treat any getter this way, including one for the requested key.
+	for _, entry := range spread.Properties() {
+		if entry.Kind != ast.KindGetAccessor {
+			continue
+		}
+		entryName, hasName := StaticPropertyName(entry.Name(), typeChecker)
+		if (options != nil && options.GuardSpreadGetters) || ((!hasName || entryName != key) && !IsPrimitiveGetter(entry)) {
+			return nil, true
+		}
+	}
+	return EffectiveProperty(spread, key, options, spreadDepth+1)
 }
 
 // matchesAccessorKey: an unknown or dynamic accessor name may be the watched key, so it never proves the write
