@@ -2,6 +2,8 @@
 // them. `resolved` holds the example of every rule and editor language for an empty message. The few performance
 // examples built from the message are recorded once per branch, with a placeholder where text from the message is
 // spliced in; the Go side picks the branch and substitutes the text back.
+import { compareCodeUnits } from '../common.mjs';
+
 const methodPlaceholder = 'Lwmethodplaceholder';
 const selectPlaceholder = 'select: { lwSelectPlaceholder }';
 
