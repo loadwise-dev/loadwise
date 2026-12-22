@@ -35,6 +35,9 @@ type Regexp struct {
 	asciiBoundaries func() *regexp2.Regexp
 	// filter is nil when the pattern guarantees no literal.
 	filter *prefilter
+	// anchored: every match starts at the start of the text. head is then nil when no literal has to be there.
+	anchored bool
+	head     []headAlternative
 }
 
 // MustCompile compiles `/pattern/flags`. The flags i, m, s and u change matching; g only changes Replace; y is
@@ -52,8 +55,11 @@ func MustCompile(pattern string, flags string) *Regexp {
 // engine over all of the engine's patterns. Those are fixed program text, so the table stays small.
 var compiledPatterns sync.Map // "flags/pattern" -> *Regexp
 
-// impossible reports that the prefilter rules out any match in text.
+// impossible reports that the start of the text or the prefilter rules out any match in text.
 func (r *Regexp) impossible(text string) bool {
+	if !r.possibleAtStart(text) {
+		return true
+	}
 	if r.filter == nil {
 		return false
 	}
@@ -112,6 +118,7 @@ func compile(pattern string, flags string) (*Regexp, error) {
 		unicode:    strings.Contains(flags, "u"),
 		filter:     newPrefilter(pattern, flags),
 	}
+	compiled.anchored, compiled.head = anchoring(pattern, flags)
 	if strings.Contains(pattern, `\b`) || strings.Contains(pattern, `\B`) {
 		compiled.asciiBoundaries = sync.OnceValue(func() *regexp2.Regexp {
 			return regexp2.MustCompile(withJavaScriptLines(pattern, dotAll, multiline, true), options)
@@ -275,6 +282,10 @@ var matchBuffers = sync.Pool{New: func() any { return new([]rune) }}
 
 // Test is `pattern.test(text)` for a pattern without the g flag (a g pattern's lastIndex is not modelled).
 func (r *Regexp) Test(text string) bool {
+	// Before the prefilter, which reads the whole text.
+	if !r.possibleAtStart(text) {
+		return false
+	}
 	if r.filter != nil {
 		if possible, decided := r.filter.verdict(text); decided {
 			return possible
@@ -333,6 +344,9 @@ func NewInput(text string) *Input {
 
 // ExecInput is ExecFrom over a prepared text. It skips the literal prefilter, which reads the whole text.
 func (r *Regexp) ExecInput(input *Input, byteOffset int) *Match {
+	if r.cannotStartAt(input.text, byteOffset) || !r.possibleAtStart(input.text) {
+		return nil
+	}
 	engine, characters, from := r.inner, input.runes, byteOffset
 	if input.starts != nil {
 		from, _ = slices.BinarySearch(input.starts, byteOffset)
@@ -354,20 +368,44 @@ func (r *Regexp) ExecInput(input *Input, byteOffset int) *Match {
 			index = input.starts[found.Index]
 		}
 	}
-	return matchOf(index, input.text, input.runes, found)
+	return matchOf(index, input.text, len(input.runes), found)
 }
 
-// ExecFrom is `pattern.exec(text)` with lastIndex at a byte offset.
+// ExecFrom is `pattern.exec(text)` with lastIndex at a byte offset. An offset inside a character stands for the next
+// one.
 func (r *Regexp) ExecFrom(text string, byteOffset int) *Match {
-	if r.impossible(text) {
+	if r.cannotStartAt(text, byteOffset) || r.impossible(text) {
 		return nil
 	}
 	runes := []rune(text)
+	for byteOffset < len(text) && splitsCharacter(text, byteOffset) {
+		byteOffset++
+	}
 	found, _ := r.engineFor(text).FindRunesMatchStartingAt(r.engineInput(text, runes), utf8.RuneCountInString(text[:byteOffset]))
 	if found == nil {
 		return nil
 	}
-	return matchOf(byteLength(text, found.Index), text, runes, found)
+	return matchOf(byteLength(text, found.Index), text, len(runes), found)
+}
+
+// cannotStartAt: lastIndex is past the end, or past the only place an anchored pattern matches.
+func (r *Regexp) cannotStartAt(text string, byteOffset int) bool {
+	return byteOffset > len(text) || r.anchored && byteOffset > 0
+}
+
+// splitsCharacter reports whether the offset is inside a valid character. A stray continuation byte is a character of
+// its own.
+func splitsCharacter(text string, byteOffset int) bool {
+	if utf8.RuneStart(text[byteOffset]) {
+		return false
+	}
+	for start := byteOffset - 1; start >= max(0, byteOffset-utf8.UTFMax+1); start-- {
+		if utf8.RuneStart(text[start]) {
+			_, width := utf8.DecodeRuneInString(text[start:])
+			return start+width > byteOffset
+		}
+	}
+	return false
 }
 
 // byteLength is the length of the first `characters` characters of the text. It is read from the text itself: an
@@ -385,18 +423,41 @@ func byteLength(text string, characters int) int {
 	return size
 }
 
-func matchOf(byteOffset int, text string, characters []rune, found *regexp2.Match) *Match {
+// byteOffsetOf is the byte offset of character `target`, walking from a character whose offset is known. A lookbehind
+// can capture before the match, so it walks both ways.
+func byteOffsetOf(text string, target int, character int, offset int) int {
+	if target >= character {
+		return offset + byteLength(text[offset:], target-character)
+	}
+	for ; character > target; character-- {
+		_, width := utf8.DecodeLastRuneInString(text[:offset])
+		offset -= width
+	}
+	return offset
+}
+
+// matchOf slices the match and its captures out of the text, so their lengths are the text's own byte lengths even
+// where it is not valid UTF-8.
+func matchOf(byteOffset int, text string, characterCount int, found *regexp2.Match) *Match {
+	offsetOf := func(character int) int {
+		// One byte to a character, as in ASCII text.
+		if characterCount == len(text) {
+			return character
+		}
+		return byteOffsetOf(text, character, found.Index, byteOffset)
+	}
 	groups := found.Groups()
 	match := &Match{
 		Index:   byteOffset,
 		Groups:  make([]string, len(groups)),
 		Matched: make([]bool, len(groups)),
-		end:     byteOffset + byteLength(text[byteOffset:], found.Length),
+		end:     offsetOf(found.Index + found.Length),
 	}
 	for number, group := range groups {
 		match.Matched[number] = len(group.Captures) > 0
 		if match.Matched[number] {
-			match.Groups[number] = string(characters[group.Index : group.Index+group.Length])
+			start := offsetOf(group.Index)
+			match.Groups[number] = text[start : start+byteLength(text[start:], group.Length)]
 		}
 		// An unnamed group is named by its number.
 		if group.Name != strconv.Itoa(number) {
@@ -428,7 +489,7 @@ func (r *Regexp) allWithoutFilter(text string) []*Match {
 	for found != nil {
 		byteOffset += byteLength(text[byteOffset:], found.Index-runeOffset)
 		runeOffset = found.Index
-		matches = append(matches, matchOf(byteOffset, text, runes, found))
+		matches = append(matches, matchOf(byteOffset, text, len(runes), found))
 		found, _ = engine.FindNextMatch(found)
 	}
 	return matches

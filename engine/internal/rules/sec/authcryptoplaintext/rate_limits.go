@@ -487,7 +487,7 @@ func controllerPath(classNode *ast.Node) string {
 	return ""
 }
 
-var bodyLimiterCall = jsre.MustCompile(`\b\w*(?:rateLimit|throttl)\w*\s*\(`, "i")
+var bodyLimiterCall = jsre.MustCompilePredicate(`\b\w*(?:rateLimit|throttl)\w*\s*\(`, `\b(?:(?!rateLimit|throttl)\w)*(?:rateLimit|throttl)(?=(\w*))\1\s*\(`, "i")
 var nestPermissionDecorator = jsre.MustCompile(`^@(?:RequirePermissions|Permissions|Roles)\b`, "")
 
 // DirectAuthPath is directAuthPath of rate-limits.ts.

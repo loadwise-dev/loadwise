@@ -93,7 +93,7 @@ var sqlAndPinnedRow = jsre.MustCompile(`\band\s+(?:(?:[\w$]+|"[\w$]+")\.)?(?:id|
 // An `or`, or a `not (...)` around the conjuncts, can match rows the id conjunct does not.
 var sqlWidening = jsre.MustCompile(`\bor\b|\bnot\s*\(`, "i")
 var sqlIdInSubquery = jsre.MustCompile(`\bwhere\s+(?:(?:[\w$]+|"[\w$]+")\.)?(?:id|"id")\s+in\s*\(`, "i")
-var sqlWhereOr = jsre.MustCompile(`\bwhere\b[\s\S]*\bor\b`, "i")
+var sqlWhereOr = jsre.MustCompilePredicate(`\bwhere\b[\s\S]*\bor\b`, `\bwhere\b(?:(?!\bwhere\b)[\s\S])*\bor\b`, "i")
 
 // SqlDialect is SqlDialect.
 type SqlDialect string

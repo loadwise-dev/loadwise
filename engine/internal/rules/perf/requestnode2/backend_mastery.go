@@ -26,7 +26,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-var singleRowRE = jsre.MustCompile("\\bwhere\\b[\\s\\S]*\\bid\\s*=|\\blimit\\s+1\\b", "i")
+var singleRowRE = jsre.MustCompilePredicate("\\bwhere\\b[\\s\\S]*\\bid\\s*=|\\blimit\\s+1\\b", "\\bwhere\\b(?:(?!\\bwhere\\b)[\\s\\S])*\\bid\\s*=|\\blimit\\s+1\\b", "i")
 
 // ---- sql-select-star-in-query ----
 

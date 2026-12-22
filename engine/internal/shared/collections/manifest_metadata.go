@@ -15,7 +15,7 @@ import (
 // Never mutated after initialisation.
 var galleryOrScreenshotPaths = jsre.MustCompile(`(?:GalleryImage|Screenshot)Paths$`, "")
 var manifestPlanField = jsre.MustCompile(`^(?:updates|inserts|rowsToUpdate|rowsToInsert)$`, "")
-var translationPlan = jsre.MustCompile(`Translation.*Plan$`, "")
+var translationPlan = jsre.MustCompilePredicate(`Translation.*Plan$`, `Translation(?:(?!Translation).)*Plan$`, "")
 
 // A manifest describes one package. Distinguish its display metadata from the
 // arbitrary application records that the same installation code may also sync.

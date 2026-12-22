@@ -34,7 +34,7 @@ var linkUrl = jsre.MustCompile(`@link\s+https?:\/\/`, "")
 var copyrightWord = jsre.MustCompile(`\bcopyright\b`, "i")
 var versionNumber = jsre.MustCompile(`\bv?\d+\.\d+\.\d+\b`, "")
 var assetsFolder = jsre.MustCompile(`(?:^|\/)assets\/`, "i")
-var authorUrl = jsre.MustCompile(`@author\b[^\n]*https?:\/\/`, "")
+var authorUrl = jsre.MustCompilePredicate(`@author\b[^\n]*https?:\/\/`, `@author\b(?:(?!@author\b)[^\n])*https?:\/\/`, "")
 var revisionOrVersion = jsre.MustCompile(`\b(?:REVISION|VERSION)\s*:\s*['"]\d`, "")
 
 // NO_CONSOLE_RULES and NO_UNUSED_RULES are read-only lists (Go has no const slices).

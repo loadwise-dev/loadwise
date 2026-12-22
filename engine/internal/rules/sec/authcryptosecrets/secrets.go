@@ -142,7 +142,7 @@ var (
 	whitespace              = jsre.MustCompile(`\s`, "")
 	// Self-describing test text such as 'ci-test-app-secrets-key-32-chars-min': an explicit label
 	// prefix followed by at least three lowercase words, which random credentials do not form.
-	selfLabelledPlaceholder = jsre.MustCompile(`^(?:ci-test|test|dummy|fake|mock)-(?:[a-z]{2,}-){2,}[a-z0-9]+(?:-[a-z0-9]+)*$`, "")
+	selfLabelledPlaceholder = jsre.MustCompile(`^(?:ci-test|test|dummy|fake|mock)-(?:[a-z]{2,}-){2}[a-z0-9]+(?:-[a-z0-9]+)*$`, "")
 	runtimeConfigFile       = jsre.MustCompile(`(?:^|[\\/])config(?:[\\/]|$)`, "i")
 	// `postgres://app:<password>@db.internal/app`: the password in a URL's user information. In a
 	// template head such as `postgres://app:<password>@${host}`, the host is interpolated after the `@`.

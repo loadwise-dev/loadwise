@@ -50,7 +50,7 @@ var ormWriteMethods = map[string]bool{
 // `set`.
 var wrapperProperties = map[string]bool{"data": true, "create": true, "update": true, "$set": true, "set": true, "values": true, "defaults": true}
 var sqlRunMethods = map[string]bool{"query": true, "execute": true, "run": true, "exec": true, "raw": true, "unsafe": true, "prepare": true, "all": true, "get": true}
-var sqlWritesPassword = jsre.MustCompile(`\b(?:insert\s+into|update)\b[\s\S]*\b(?:password|passwd|pwd)\b`, "i")
+var sqlWritesPassword = jsre.MustCompilePredicate(`\b(?:insert\s+into|update)\b[\s\S]*\b(?:password|passwd|pwd)\b`, `\b(?:insert\s+into|update)\b(?:(?!\b(?:insert\s+into|update)\b)[\s\S])*\b(?:password|passwd|pwd)\b`, "i")
 
 const maxWrapperDepth = 3
 

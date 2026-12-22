@@ -2,8 +2,11 @@ package jsre
 
 // FilterVerdict exposes the prefilter to the external differential test: ok is false when the pattern has none.
 func (r *Regexp) FilterVerdict(text string) (possible bool, decided bool, ok bool) {
+	if !r.possibleAtStart(text) {
+		return false, true, true
+	}
 	if r.filter == nil {
-		return true, false, false
+		return true, false, r.head != nil
 	}
 	possible, decided = r.filter.verdict(text)
 	return possible, decided, true

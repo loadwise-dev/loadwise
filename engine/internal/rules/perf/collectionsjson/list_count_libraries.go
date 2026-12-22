@@ -108,7 +108,7 @@ const (
 var (
 	knexCountAlias           = jsre.MustCompile(`^(?:[\w.]+|\*)\s+as\s+(\w+)$`, "i")
 	parentFilterKey          = jsre.MustCompile(`^(?:_?id|\w+Id|\w+_id)$`, "")
-	sqlParentWhere           = jsre.MustCompile(`\bwhere\b[\s\S]*?\b(?:_?id|\w+Id|\w+_id)\s*=`, "i")
+	sqlParentWhere           = jsre.MustCompilePredicate(`\bwhere\b[\s\S]*?\b(?:_?id|\w+Id|\w+_id)\s*=`, `\bwhere\b(?:(?!\bwhere\b)[\s\S])*?\b(?:_?id|\w+Id|\w+_id)\s*=`, "i")
 	builderWhereMethods      = map[string]bool{"where": true, "andWhere": true}
 	kyselyProjectionModifier = map[string]bool{"select": true, "selectAll": true, "clearSelect": true, "$if": true, "$call": true}
 )

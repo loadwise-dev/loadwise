@@ -1,8 +1,10 @@
 package jsre
 
 import (
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -117,6 +119,141 @@ func containsFoldASCII(text string, literal string) bool {
 		}
 	}
 	return false
+}
+
+// headAlternative is a necessary condition for an anchored pattern, read from the start of the text alone: one of
+// them holds where a match exists. It keeps a loop that tries the pattern on every tail of a text from reading every
+// tail to its end.
+type headAlternative struct {
+	// afterSpace: the literal follows `\s*`.
+	afterSpace bool
+	literal    string
+	ignoreCase bool
+}
+
+// anchoring reports whether every branch of the pattern starts with `^` (without the m flag), and the literals that
+// must then be at the start; nil head when a branch requires none.
+func anchoring(pattern string, flags string) (anchored bool, head []headAlternative) {
+	if strings.ContainsAny(flags, "mv") {
+		return false, nil
+	}
+	ignoreCase := strings.Contains(flags, "i")
+	parser := &literalParser{pattern: pattern}
+	complete := true
+	for {
+		if !strings.HasPrefix(pattern[parser.position:], "^") {
+			return false, nil
+		}
+		parser.position++
+		afterSpace := strings.HasPrefix(pattern[parser.position:], `\s*`)
+		if afterSpace {
+			parser.position += len(`\s*`)
+		}
+		start := parser.position
+		literals := parser.prefixes()
+		for _, literal := range literals {
+			first, _ := utf8.DecodeRuneInString(literal)
+			if strings.ContainsRune(literal, utf8.RuneError) || afterSpace && isSpace(first) || ignoreCase && !isASCII(literal) {
+				literals = nil
+				break
+			}
+			if ignoreCase {
+				literal = strings.ToLower(literal)
+			}
+			head = append(head, headAlternative{afterSpace: afterSpace, literal: literal, ignoreCase: ignoreCase})
+		}
+		complete = complete && literals != nil
+		parser.position = start
+		if _, ok := parser.sequence(); !ok {
+			return false, nil
+		}
+		if !parser.more() {
+			break
+		}
+		if parser.peek() != '|' {
+			return false, nil
+		}
+		parser.position++
+	}
+	if !complete {
+		return true, nil
+	}
+	return true, head
+}
+
+// prefixes reads the literals one of which starts every match of the branch at the parser's position: a run of
+// unquantified characters, or those of each branch of an unquantified group. nil when there is none.
+func (p *literalParser) prefixes() []string {
+	if group := strings.HasPrefix(p.pattern[p.position:], "(?:"); group {
+		p.position += len("(?:")
+		var union []string
+		for {
+			branch := p.prefixes()
+			if branch == nil {
+				return nil
+			}
+			union = append(union, branch...)
+			for p.more() && p.peek() != '|' && p.peek() != ')' {
+				if _, _, _, ok := p.atom(); !ok {
+					return nil
+				}
+				if _, _, ok := p.quantifier(); !ok {
+					return nil
+				}
+			}
+			if !p.more() {
+				return nil
+			}
+			separator := p.peek()
+			p.position++
+			if separator == ')' {
+				break
+			}
+		}
+		if _, quantified, ok := p.quantifier(); !ok || quantified {
+			return nil
+		}
+		return union
+	}
+	var run strings.Builder
+	for p.more() && p.peek() != '|' && p.peek() != ')' {
+		literal, _, isLiteral, ok := p.atom()
+		if !ok || !isLiteral {
+			break
+		}
+		if _, quantified, ok := p.quantifier(); !ok || quantified {
+			break
+		}
+		run.WriteString(literal)
+	}
+	if run.Len() == 0 {
+		return nil
+	}
+	return []string{run.String()}
+}
+
+// isSpace covers everything `\s` matches here; skipping one character too many only lets the engine decide.
+func isSpace(character rune) bool {
+	return unicode.IsSpace(character) || character == '\uFEFF'
+}
+
+func (h headAlternative) holds(text string) bool {
+	if h.afterSpace {
+		text = strings.TrimLeftFunc(text, isSpace)
+	}
+	if !h.ignoreCase {
+		return strings.HasPrefix(text, h.literal)
+	}
+	start := text[:min(len(h.literal), len(text))]
+	// The engine folds a few letters outside ASCII onto ASCII ones.
+	if !isASCII(start) && hasASCIILetter(h.literal) {
+		return true
+	}
+	return len(start) == len(h.literal) && containsFoldASCII(start, h.literal)
+}
+
+func (r *Regexp) possibleAtStart(text string) bool {
+	return r.head == nil || slices.ContainsFunc(r.head, func(alternative headAlternative) bool { return alternative.holds(text) })
 }
 
 // literalSet is what a piece of a pattern guarantees: every match of the piece contains one of literals. A nil
