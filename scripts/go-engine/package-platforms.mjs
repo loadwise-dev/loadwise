@@ -3,21 +3,20 @@
 //   node scripts/go-engine/build.mjs --require --all
 //   node scripts/go-engine/package-platforms.mjs [--version <v>] [--out <folder>] [--allow-missing]
 //
-// Output (default out/go-engine-npm, gitignored): one folder per target holding package.json, the binary, README.md and
-// the licenses, plus engine-pins.json with the `optionalDependencies` and `loadwiseEngine.sha256` entries the parent
+// Output (default out/go-engine-npm, gitignored): one folder per target holding package.json, the binary, README.md,
+// Loadwise's LICENSE and THIRD-PARTY-NOTICES.txt for what is compiled into that binary, plus engine-pins.json with the `optionalDependencies` and `loadwiseEngine.sha256` entries the parent
 // package.json needs. Run `npm pack --ignore-scripts` in each folder on Linux or macOS so the executable keeps mode 0755.
-// --allow-missing skips missing binaries only. Every package must include the Loadwise and compiler attribution files.
+// --allow-missing skips missing binaries only. Every package must include the license and the notices.
+// A build of a release tag also fails unless the binaries are the ones engine/release-pins.json names.
 import fs from 'node:fs';
 import path from 'node:path';
-import { cloneDirectory, releaseBinaryPath, releaseTargets, repositoryRoot } from './common.mjs';
+import { releaseBinaryPath, releaseTargets, repositoryRoot } from './common.mjs';
+import { engineNotices } from './notices.mjs';
 import { enginePackageName, engineBinaryRelativePath, sha256Of } from './platform-binary.mjs';
+import { releasePinsProblem } from './release-pins.mjs';
 
 const executableMode = 0o755;
-const licenseFiles = [
-  { from: path.join(repositoryRoot, 'LICENSE'), to: 'LICENSE' },
-  { from: path.join(cloneDirectory, 'LICENSE'), to: 'TYPESCRIPT-GO-LICENSE' },
-  { from: path.join(cloneDirectory, 'NOTICE.txt'), to: 'TYPESCRIPT-GO-NOTICE.txt' },
-];
+const noticesName = 'THIRD-PARTY-NOTICES.txt';
 
 function option(name) {
   const index = process.argv.indexOf(name);
@@ -45,16 +44,15 @@ function isFile(file) {
   return fs.statSync(file, { throwIfNoEntry: false })?.isFile();
 }
 
-function readLicenses() {
-  return licenseFiles.map(({ from, to }) => {
-    const contents = isFile(from) ? fs.readFileSync(from) : undefined;
-    if (!contents?.length)
-      throw new Error(`Missing or empty required attribution file ${from}. Restore it from the matching checkout.`);
-    return { contents, to };
-  });
+function readLicense() {
+  const file = path.join(repositoryRoot, 'LICENSE');
+  const contents = isFile(file) ? fs.readFileSync(file) : undefined;
+  if (!contents?.length)
+    throw new Error(`Missing or empty required attribution file ${file}. Restore it from the matching checkout.`);
+  return contents;
 }
 
-function writeChild(outRoot, rootManifest, version, target, licenses) {
+function writeChild(outRoot, rootManifest, version, { target, license, notices }) {
   const { platform, arch } = target;
   const key = `${platform}-${arch}`;
   const source = releaseBinaryPath(platform, arch);
@@ -65,7 +63,8 @@ function writeChild(outRoot, rootManifest, version, target, licenses) {
   const destination = path.join(folder, binaryRelative);
   fs.copyFileSync(source, destination);
   fs.chmodSync(destination, executableMode);
-  for (const { contents, to } of licenses) fs.writeFileSync(path.join(folder, to), contents);
+  fs.writeFileSync(path.join(folder, 'LICENSE'), license);
+  fs.writeFileSync(path.join(folder, noticesName), notices);
   fs.writeFileSync(path.join(folder, 'README.md'), readme(name, platform, arch));
   writeJson(path.join(folder, 'package.json'), {
     name,
@@ -73,7 +72,7 @@ function writeChild(outRoot, rootManifest, version, target, licenses) {
     description: `Loadwise Go scan engine for ${platform} ${arch}`,
     os: [platform],
     cpu: [arch],
-    files: [binaryRelative, 'README.md', ...licenses.map(({ to }) => to)],
+    files: [binaryRelative, 'README.md', 'LICENSE', noticesName],
     license: rootManifest.license,
     repository: rootManifest.repository,
     homepage: rootManifest.homepage,
@@ -82,6 +81,18 @@ function writeChild(outRoot, rootManifest, version, target, licenses) {
     publishConfig: { access: 'public' },
   });
   return { key, name, sha256: sha256Of(destination) };
+}
+
+/** The committed pins are what the Action at this tag accepts, so a release must not ship other binaries. */
+function requireReleasePins(version, targets) {
+  const built = Object.fromEntries(
+    targets.map(({ platform, arch }) => [`${platform}-${arch}`, sha256Of(releaseBinaryPath(platform, arch))]),
+  );
+  const problem = releasePinsProblem(version, built);
+  if (problem)
+    throw new Error(
+      `${problem}. Write it with scripts/go-engine/release-pins.mjs from this commit's engine-pins.json before tagging.`,
+    );
 }
 
 function main() {
@@ -97,7 +108,13 @@ function main() {
   }
   if (missing.length > 0 && !allowMissing)
     throw new Error(`No built binary for ${missing.join(', ')}. Run node scripts/go-engine/build.mjs --require --all.`);
-  const licenses = available.length > 0 ? readLicenses() : [];
+  // Gathered for every target before the old output goes, so a missing licence text leaves it intact.
+  const contents = available.map((target) => ({
+    target,
+    license: readLicense(),
+    notices: engineNotices(releaseBinaryPath(target.platform, target.arch)),
+  }));
+  if (process.env.GITHUB_REF_TYPE === 'tag') requireReleasePins(version, available);
 
   const isPreviousOutput = fs.existsSync(path.join(outRoot, 'engine-pins.json'));
   if (fs.existsSync(outRoot) && fs.readdirSync(outRoot).length > 0 && !isPreviousOutput)
@@ -105,7 +122,7 @@ function main() {
   fs.rmSync(outRoot, { recursive: true, force: true });
   fs.mkdirSync(outRoot, { recursive: true });
 
-  const written = available.map((target) => writeChild(outRoot, rootManifest, version, target, licenses));
+  const written = contents.map((content) => writeChild(outRoot, rootManifest, version, content));
   writeJson(path.join(outRoot, 'engine-pins.json'), {
     optionalDependencies: Object.fromEntries(written.map(({ name }) => [name, version])),
     loadwiseEngine: { sha256: Object.fromEntries(written.map(({ key, sha256 }) => [key, sha256])) },

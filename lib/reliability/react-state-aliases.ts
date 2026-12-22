@@ -54,7 +54,11 @@ const collectionOwner = /^(?:Weak)?(?:Map|Set)$/;
 
 // A binding known until a different function can write it.
 class WithheldReferent {
-  constructor(readonly value: object) {}
+  readonly value: object;
+
+  constructor(value: object) {
+    this.value = value;
+  }
 }
 
 function referentOf(symbol: object, aliases: Aliases): object | undefined {

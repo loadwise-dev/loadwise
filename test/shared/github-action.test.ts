@@ -615,8 +615,6 @@ test('the action stages and compiles an unbuilt git checkout without devDependen
   for (const entry of [
     'package.json',
     'package-lock.json',
-    'tsconfig.json',
-    'tsconfig.action.json',
     'PERFORMANCE.md',
     'LICENSE',
     'bin',
@@ -634,10 +632,9 @@ test('the action stages and compiles an unbuilt git checkout without devDependen
   }).stdout.trim();
   assert.equal(path.dirname(runtime), runnerTemp);
   assert.ok(!fs.existsSync(path.join(runtime, 'dist/bin/github-action.js')));
-  assert.ok(fs.existsSync(path.join(runtime, 'tsconfig.json')));
   fs.symlinkSync(path.join(repository, 'node_modules'), path.join(runtime, 'node_modules'), 'junction');
-  const tsc = path.join(repository, 'node_modules/typescript/bin/tsc');
-  runNode(tsc, ['-p', path.join(runtime, 'tsconfig.action.json'), '--noCheck']);
+  runNode(path.join(source, 'scripts/stage-action.ts'), ['--compile', runtime]);
+  runNode(path.join(runtime, 'dist/bin/loadwise.js'), ['--help']);
   assert.ok(fs.existsSync(path.join(runtime, 'dist/bin/github-action.js')));
   assert.ok(fs.existsSync(path.join(runtime, 'dist/lib/shared/check.js')));
   assert.ok(fs.existsSync(path.join(runtime, 'dist/lib/shared/reporting/action-comparison.js')));
@@ -657,7 +654,8 @@ for (const build of ['prebuilt', 'source']) {
       'lib/performance/vendor/typescript/package.json',
       `${prefix}bin/github-action.${extension}`,
       `${prefix}lib/shared/check.${extension}`,
-      ...(build === 'prebuilt' ? ['dist/polyglot/scan.js'] : ['tsconfig.json', 'tsconfig.action.json']),
+      `engine/bin/loadwise-engine${process.platform === 'win32' ? '.exe' : ''}`,
+      ...(build === 'prebuilt' ? ['dist/polyglot/scan.js'] : []),
     ];
     const omitted = [
       `${prefix}lib/shared/check.${extension}.map`,

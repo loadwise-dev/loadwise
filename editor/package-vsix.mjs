@@ -10,6 +10,8 @@ import { createVSIX } from '@vscode/vsce';
 import { build } from 'esbuild';
 import { currentTarget, vsixFilename } from '../dist/lib/editor/release-vsix.js';
 import { findAstGrepBinary } from '../dist/lib/shared/system/ast-grep-binary.js';
+import { enginePackageName, engineBinaryRelativePath, sha256Of } from '../scripts/go-engine/platform-binary.mjs';
+import { releasePinsProblem } from '../scripts/go-engine/release-pins.mjs';
 
 const editor = import.meta.dirname;
 const root = path.dirname(editor);
@@ -68,7 +70,7 @@ async function bundleClient(stage) {
 }
 
 // Build from the same files and dependency locks that ship to CLI users. Each VSIX contains the native
-// parsers for its target, so opening an editor never needs a package manager or a binary download.
+// parsers and the scan engine for its target, so opening an editor never needs a package manager or a binary download.
 async function installRuntime(source, destination) {
   await Promise.all(
     ['package.json', 'package-lock.json'].map((file) =>
@@ -85,6 +87,51 @@ async function installRuntime(source, destination) {
     '--no-fund',
   ]);
   await fs.unlink(path.join(destination, 'package-lock.json'));
+}
+
+// The engine package npm would install for this target, with its notices. CI downloads the ones its engine job built into
+// out/go-engine-npm; without one there, this builds it, which needs Go.
+async function enginePackage() {
+  const folder = path.join(root, 'out', 'go-engine-npm', target);
+  const prepared = await fs.stat(path.join(folder, 'package.json')).catch(() => undefined);
+  if (!prepared) {
+    for (const args of [
+      ['build.mjs', '--require', '--target', target],
+      ['package-platforms.mjs', '--allow-missing'],
+    ]) {
+      const [script, ...options] = args;
+      const { stderr } = await execute(process.execPath, [path.join(root, 'scripts/go-engine', script), ...options], {
+        cwd: root,
+        windowsHide: true,
+      });
+      process.stderr.write(stderr);
+    }
+  }
+  process.stderr.write(`Bundling the engine package in ${folder}\n`);
+  return folder;
+}
+
+// Installed where the server's own lookup finds it, and pinned as a release pins it, so the editor verifies the same
+// bytes the CLI does and needs no Loadwise in the project.
+async function installEngine(server) {
+  const folder = await enginePackage();
+  const { version } = await readManifest(root);
+  const packaged = (await readManifest(folder)).version;
+  if (packaged !== version) throw new Error(`${folder} is version ${packaged}, and the extension is ${version}.`);
+  const binary = engineBinaryRelativePath(process.platform);
+  const sha256 = sha256Of(path.join(folder, binary));
+  if (process.env.GITHUB_REF_TYPE === 'tag') {
+    const problem = releasePinsProblem(version, { [target]: sha256 }, root);
+    if (problem) throw new Error(`${problem}. The editor package must carry the released engine.`);
+  }
+  const destination = path.join(server, 'node_modules', enginePackageName(process.platform, process.arch));
+  await fs.cp(folder, destination, { recursive: true });
+  // A downloaded CI artifact has lost the executable bit.
+  await fs.chmod(path.join(destination, binary), 0o755);
+  const manifest = await readManifest(server);
+  manifest.loadwiseEngine = { sha256: { [target]: sha256 } };
+  await fs.writeFile(path.join(server, 'package.json'), JSON.stringify(manifest, null, 2));
+  await execute(path.join(destination, binary), ['hello'], { windowsHide: true });
 }
 
 // Keep every shipped public binding entry and the internal protocol constants loaded by the native checker.
@@ -168,6 +215,8 @@ async function stageServer(stage) {
   const manifest = JSON.parse(await fs.readFile(vendorManifest, 'utf8'));
   manifest.imports = { ...manifest.imports, '#getExePath': './lib/getExePath.js' };
   await fs.writeFile(vendorManifest, JSON.stringify(manifest, null, 2));
+  // After the package files are copied, which include the root package.json this adds the engine pin to.
+  await installEngine(server);
   const astGrep = findAstGrepBinary(server);
   if (!astGrep) throw new Error(`Missing ast-grep for ${target}`);
   const compiler = await import(

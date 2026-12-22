@@ -28,12 +28,15 @@ function htmlCommentEnd(text: string, start: number): number {
 class TemplateSource {
   private readonly lineStarts: number[];
   private readonly lastIndexByNeedle = new Map<string, number>();
+  readonly text: string;
+  readonly end: number;
+  private readonly sourcePosition?: PositionAt;
 
-  constructor(
-    readonly text: string,
-    readonly end: number,
-    private readonly sourcePosition?: PositionAt,
-  ) {
+  constructor(text: string, end: number, sourcePosition?: PositionAt) {
+    this.text = text;
+    this.end = end;
+    this.sourcePosition = sourcePosition;
+
     this.lineStarts = sourcePosition ? [] : lineStartOffsets(text);
   }
 

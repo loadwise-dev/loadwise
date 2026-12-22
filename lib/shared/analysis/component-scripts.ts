@@ -170,11 +170,13 @@ function recordSkippedComponent(skippedFiles: SkippedFile[] | undefined, compone
 class ComponentScripts {
   private readonly scripts = new Map<string, string>();
   private readonly analyzed = new Set<string>();
+  private readonly skippedFiles: SkippedFile[];
+  private readonly canonical: (filename: string) => string;
 
-  constructor(
-    private readonly skippedFiles: SkippedFile[],
-    private readonly canonical: (filename: string) => string,
-  ) {}
+  constructor(skippedFiles: SkippedFile[], canonical: (filename: string) => string) {
+    this.skippedFiles = skippedFiles;
+    this.canonical = canonical;
+  }
 
   /**
    * A config's roots with its reported components replaced by their virtual scripts, and the inputs to report: every

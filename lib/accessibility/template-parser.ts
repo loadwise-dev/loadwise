@@ -102,15 +102,20 @@ class TemplateParser {
   private svelteMayShadowUndefined = false;
   private readonly angularBlocks?: AngularBlockTracker;
   private nextRawTextCloser = -1;
+  private readonly dialect: TemplateDialect;
+  private readonly observers?: TemplateObservers;
 
   constructor(
     text: string,
-    private readonly dialect: TemplateDialect,
+    dialect: TemplateDialect,
     start: number,
     end: number,
     sourcePosition?: PositionAt,
-    private readonly observers?: TemplateObservers,
+    observers?: TemplateObservers,
   ) {
+    this.dialect = dialect;
+    this.observers = observers;
+
     this.position = start;
     this.braceWorkLeft = (end - start) * maxBracePasses;
     this.source = new TemplateSource(text, end, sourcePosition);

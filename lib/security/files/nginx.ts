@@ -86,8 +86,11 @@ class NginxReader {
   private inWord = false;
   private line = 1;
   private lineStart = 0;
+  private readonly text: string;
 
-  constructor(private readonly text: string) {}
+  constructor(text: string) {
+    this.text = text;
+  }
 
   read(): Directive {
     for (let index = 0; index < this.text.length; index++) index = this.readAt(index);

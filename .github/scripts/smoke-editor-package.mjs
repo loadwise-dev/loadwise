@@ -31,6 +31,27 @@ fs.writeFileSync(localCli, '');
 assert.equal(await projectCli(member), fs.realpathSync.native(localCli));
 assert.equal(await projectCli(independent), undefined);
 
+// The extension carries the scan engine, and its CLI finds and verifies it without anything installed in the project.
+const engineProject = path.join(project, 'engine');
+fs.mkdirSync(engineProject);
+fs.writeFileSync(path.join(engineProject, 'clean.ts'), 'export const answer = 42;\n');
+fs.writeFileSync(path.join(engineProject, 'tsconfig.json'), '{}');
+const engine = spawnSync(process.execPath, [cli, 'check', '.'], {
+  cwd: engineProject,
+  env: { ...process.env, LOADWISE_ENGINE: 'go', LOADWISE_SCAN_CACHE_ROOT: path.join(project, 'cache') },
+  encoding: 'utf8',
+  timeout: 60_000,
+});
+assert.equal(engine.status, 0, engine.stderr || engine.error?.message);
+const bundled = path.join(
+  extension,
+  'server',
+  'node_modules',
+  '@loadwise',
+  `engine-${process.platform}-${process.arch}`,
+);
+assert.ok(fs.statSync(path.join(bundled, 'THIRD-PARTY-NOTICES.txt')).size > 0);
+
 const python = path.join(project, 'scan.py');
 fs.writeFileSync(python, 'import re\nfor item in items:\n    re.compile("ab")\n');
 const scan = spawnSync(process.execPath, [cli, 'perf', 'polyglot', python, '--json'], {

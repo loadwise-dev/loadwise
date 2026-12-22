@@ -1,7 +1,10 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 // Node runs this file as .ts straight from an unbuilt Action checkout, where no compiled module
 // exists to import, so it finds the package root itself: above scripts/ as .ts, above
@@ -11,12 +14,22 @@ const runnerTemp = fs.realpathSync.native(process.env.RUNNER_TEMP || os.tmpdir()
 const runtimePrefix = 'loadwise-runtime-';
 const prebuilt = fs.existsSync(path.join(source, 'dist/bin/github-action.js'));
 // Bump the format when the cached layout or the install and compile commands change shape.
-const cacheFormat = 'loadwise-runtime-v1';
+const cacheFormat = 'loadwise-runtime-v2';
 // actions/cache restores into and saves from this fixed staging path; scans never run from it.
 const cacheDirectory = path.join(runnerTemp, 'loadwise-runtime-cache');
 const cacheManifest = 'loadwise-runtime-manifest.json';
 // What a cold setup produces: installed dependencies, plus the compiled output of an unbuilt checkout.
 const cachedEntries = prebuilt ? ['node_modules'] : ['node_modules', 'dist'];
+
+// The Go scan engine: the one built in this checkout, or else the published package engine/release-pins.json names.
+const engineBinaryName = `loadwise-engine${process.platform === 'win32' ? '.exe' : ''}`;
+const builtEngine = `engine/bin/${engineBinaryName}`;
+const engineTarget = `${process.platform}-${process.arch}`;
+const enginePackage = `@loadwise/engine-${engineTarget}`;
+const releasePinsPath = 'engine/release-pins.json';
+const executableMode = 0o755;
+const compiledRoots = ['bin', 'lib', 'polyglot'];
+const vendorRoot = path.join('lib', 'performance', 'vendor');
 
 interface CacheManifest {
   key: string;
@@ -29,9 +42,8 @@ function runtimeEntries(): string[] {
     'package-lock.json',
     'polyglot',
     'schema',
-    ...(prebuilt
-      ? ['dist/bin', 'dist/lib', 'dist/polyglot', 'lib/performance/vendor']
-      : ['bin', 'lib', 'tsconfig.json', 'tsconfig.action.json']),
+    builtEngine,
+    ...(prebuilt ? ['dist/bin', 'dist/lib', 'dist/polyglot', 'lib/performance/vendor'] : ['bin', 'lib']),
   ];
 }
 
@@ -70,6 +82,77 @@ function stageRuntime(): string {
   return runtime;
 }
 
+function readJson(filename: string) {
+  return JSON.parse(fs.readFileSync(filename, 'utf8'));
+}
+
+// Writes the release's binary hash into the staged manifest, which is what the engine lookup verifies against, and
+// returns the package to fetch. Returns nothing when a built binary or LOADWISE_ENGINE_BINARY is used instead.
+async function pinEnginePackage(runtime: string): Promise<string | undefined> {
+  if (process.env.LOADWISE_ENGINE_BINARY || fs.existsSync(path.join(source, builtEngine))) return undefined;
+  const releasePins = await import(pathToFileURL(path.join(source, 'scripts/go-engine/release-pins.mjs')).href);
+  const manifestFile = path.join(runtime, 'package.json');
+  const manifest = readJson(manifestFile);
+  const problem: string | undefined = releasePins.releasePinsProblem(manifest.version, {}, source);
+  if (problem)
+    throw new Error(
+      `No scan engine is published for this commit of the Loadwise Action: ${problem}. Use a release tag, such as loadwise-dev/loadwise@v${manifest.version}, or the commit that tag names.`,
+    );
+  const { sha256 } = releasePins.readReleasePins(source);
+  if (!sha256[engineTarget]) throw new Error(`Loadwise has no scan engine for ${engineTarget} runners.`);
+  fs.writeFileSync(manifestFile, JSON.stringify({ ...manifest, loadwiseEngine: { sha256 } }, null, 2));
+  return `${enginePackage}@${manifest.version}`;
+}
+
+// Unpacks the tarball `npm pack` left in the runtime, and keeps the binary only if it is the pinned one.
+function installEngine(runtime: string): void {
+  const { version, loadwiseEngine } = readJson(path.join(runtime, 'package.json'));
+  const tarball = path.join(runtime, `loadwise-engine-${engineTarget}-${version}.tgz`);
+  const destination = path.join(runtime, 'node_modules', enginePackage);
+  fs.mkdirSync(destination, { recursive: true });
+  // Only the two files the lookup reads. The path is relative because GNU tar reads `C:` as a remote host.
+  execFileSync(
+    'tar',
+    [
+      '-xzf',
+      path.relative(destination, tarball),
+      '--strip-components=1',
+      'package/package.json',
+      `package/bin/${engineBinaryName}`,
+    ],
+    { cwd: destination, stdio: 'inherit' },
+  );
+  const binary = path.join(destination, 'bin', engineBinaryName);
+  const actual = createHash('sha256').update(fs.readFileSync(binary)).digest('hex');
+  const pinned = loadwiseEngine.sha256[engineTarget];
+  if (actual !== pinned) {
+    fs.rmSync(destination, { recursive: true, force: true });
+    throw new Error(
+      `${enginePackage}@${version} from the npm registry holds a binary with SHA-256 ${actual}, and this Action pins ${pinned}.`,
+    );
+  }
+  fs.chmodSync(binary, executableMode);
+  fs.rmSync(tarball);
+}
+
+// An unbuilt checkout has no compiler to install: Node removes the types itself, which needs erasable syntax only.
+function compileRuntime(runtime: string): void {
+  for (const root of compiledRoots) {
+    const entries = fs.readdirSync(path.join(runtime, root), { recursive: true, withFileTypes: true });
+    for (const entry of entries) {
+      const relative = path.relative(runtime, path.join(entry.parentPath, entry.name));
+      if (!entry.isFile() || !/(?<!\.d)\.c?ts$/.test(relative) || relative.startsWith(vendorRoot)) continue;
+      const output = path.join(runtime, 'dist', relative.replace(/ts$/, 'js'));
+      fs.mkdirSync(path.dirname(output), { recursive: true });
+      try {
+        fs.writeFileSync(output, stripTypeScriptTypes(fs.readFileSync(path.join(runtime, relative), 'utf8')));
+      } catch (error) {
+        throw new Error(`Cannot compile ${relative}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
+}
+
 // Maps each file below the entries to its SHA-256, and each symlink to its target, by relative path.
 function fingerprint(root: string, entries: readonly string[], skipMaps = false): Record<string, string> {
   const files: Record<string, string> = {};
@@ -96,7 +179,8 @@ function cacheKey(): string {
   const content = createHash('sha256')
     .update(cacheFormat)
     .update(fs.readFileSync(import.meta.filename));
-  for (const [file, digest] of Object.entries(fingerprint(source, ['action.yml', ...runtimeEntries()], true))) {
+  const keyedEntries = ['action.yml', releasePinsPath, ...runtimeEntries()];
+  for (const [file, digest] of Object.entries(fingerprint(source, keyedEntries, true))) {
     content.update(`${file}\0${digest}\n`);
   }
   const platform = process.env.RUNNER_OS || process.platform;
@@ -211,6 +295,9 @@ function storeCache(runtime: string, key: string): void {
 const [mode, runtimeArgument = '', keyArgument = ''] = process.argv.slice(2);
 if (mode === '--cleanup') cleanupRuntime(runtimeArgument);
 else if (mode === '--prepare-cache') prepareCache();
+else if (mode === '--engine-package') console.log((await pinEnginePackage(runtimeArgument)) ?? '');
+else if (mode === '--install-engine') installEngine(runtimeArgument);
+else if (mode === '--compile') compileRuntime(runtimeArgument);
 else if (mode === '--restore-cache') {
   try {
     process.exitCode = restoreCache(runtimeArgument, keyArgument) ? 0 : 1;

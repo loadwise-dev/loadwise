@@ -6,8 +6,11 @@ export class ChildOutput {
   private used = 0;
   private text = '';
   private truncated = false;
+  private readonly maxBytes: number;
 
-  constructor(private readonly maxBytes = defaultMaxOutputBytes) {}
+  constructor(maxBytes = defaultMaxOutputBytes) {
+    this.maxBytes = maxBytes;
+  }
 
   /** Returns true exactly once, on the first overflow. */
   append(chunk: string): boolean {

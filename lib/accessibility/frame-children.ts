@@ -271,11 +271,13 @@ function firstRender(component: ClassDeclaration, props: Props, checker: Checker
 
 class ChildForwardingProof {
   private remaining = nodeBudget;
+  private readonly checker: CheckerAdapter;
+  private readonly provider: ProviderContract;
 
-  constructor(
-    private readonly checker: CheckerAdapter,
-    private readonly provider: ProviderContract,
-  ) {}
+  constructor(checker: CheckerAdapter, provider: ProviderContract) {
+    this.checker = checker;
+    this.provider = provider;
+  }
 
   openingProps(opening: JsxOpeningLikeElement, env: Environment, carriesChild: boolean): Props | undefined {
     const props = new Map<string, Value>();

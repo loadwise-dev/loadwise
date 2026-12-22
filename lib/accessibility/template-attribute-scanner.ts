@@ -16,16 +16,31 @@ function endsAttributeName(text: string, index: number): boolean {
 }
 
 class AttributeScanner {
+  private readonly dialect: TemplateDialect;
+  private readonly source: TemplateSource;
+  private readonly scanBrace: (open: number) => number;
+  private readonly collectRawHtml: boolean;
+  private readonly collectVueLoops: boolean;
+  private readonly onAttribute?: (name: string, start: number, end: number, tagName?: string) => void;
+  private readonly onSvelteUndefinedClick?: (attribute: MarkupAttribute) => void;
+
   constructor(
-    private readonly dialect: TemplateDialect,
-    private readonly source: TemplateSource,
-    private readonly scanBrace: (open: number) => number,
-    private readonly collectRawHtml: boolean,
-    // `<li v-for="item in items">` is recorded only when the caller consumes the per-loop scopes.
-    private readonly collectVueLoops: boolean,
-    private readonly onAttribute?: (name: string, start: number, end: number, tagName?: string) => void,
-    private readonly onSvelteUndefinedClick?: (attribute: MarkupAttribute) => void,
-  ) {}
+    dialect: TemplateDialect,
+    source: TemplateSource,
+    scanBrace: (open: number) => number,
+    collectRawHtml: boolean,
+    collectVueLoops: boolean,
+    onAttribute?: (name: string, start: number, end: number, tagName?: string) => void,
+    onSvelteUndefinedClick?: (attribute: MarkupAttribute) => void,
+  ) {
+    this.dialect = dialect;
+    this.source = source;
+    this.scanBrace = scanBrace;
+    this.collectRawHtml = collectRawHtml;
+    this.collectVueLoops = collectVueLoops;
+    this.onAttribute = onAttribute;
+    this.onSvelteUndefinedClick = onSvelteUndefinedClick;
+  }
 
   /** Reads the attributes from `from` to the end of the tag, or to the region end when the tag never closes. */
   parse(from: number, tagName?: string): ParsedAttributes {

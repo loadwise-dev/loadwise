@@ -1,42 +1,54 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { linkedModules, moduleDirectory, section } from './notices.mjs';
+import { engineSourceDigest, releasePinsProblem } from './release-pins.mjs';
 
-const licenses = {
-  LICENSE: 'LICENSE',
-  'engine/.typescript-go/LICENSE': 'TYPESCRIPT-GO-LICENSE',
-  'engine/.typescript-go/NOTICE.txt': 'TYPESCRIPT-GO-NOTICE.txt',
-};
+// The real notices need a Go binary and its module cache; packaging only has to ship what they return.
+const noticesStub = `export function engineNotices(binary) {
+  if (process.env.NOTICES_FAIL) throw new Error('Missing licence text for example.com/module');
+  return 'notices of ' + binary.replaceAll('\\\\', '/').split('/').slice(-2).join('/');
+}
+`;
 
-function fixture(context, { missingLicense, includeBinary = true } = {}) {
+function temporaryDirectory(context) {
   const scratch = path.join(os.tmpdir(), 'AI-Work');
   fs.mkdirSync(scratch, { recursive: true });
   const root = fs.mkdtempSync(path.join(scratch, 'loadwise-packages-'));
   context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function writeFile(root, name, contents) {
+  const file = path.join(root, name);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, contents);
+}
+
+function fixture(context, { license = 'license text', includeBinary = true } = {}) {
+  const root = temporaryDirectory(context);
   const scripts = path.join(root, 'scripts/go-engine');
   fs.mkdirSync(scripts, { recursive: true });
-  for (const name of ['package-platforms.mjs', 'common.mjs', 'platform-binary.mjs'])
+  for (const name of ['package-platforms.mjs', 'common.mjs', 'platform-binary.mjs', 'release-pins.mjs'])
     fs.copyFileSync(path.join(import.meta.dirname, name), path.join(scripts, name));
-  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ version: '1.0.0', license: 'MIT' }));
-  fs.mkdirSync(path.join(root, 'engine/.typescript-go'), { recursive: true });
-  for (const name of Object.keys(licenses)) if (name !== missingLicense) fs.writeFileSync(path.join(root, name), name);
-  if (includeBinary) {
-    const binaryDirectory = path.join(root, 'engine/bin/linux-x64');
-    fs.mkdirSync(binaryDirectory, { recursive: true });
-    fs.writeFileSync(path.join(binaryDirectory, 'loadwise-engine'), 'mock binary');
-  }
+  writeFile(root, 'scripts/go-engine/notices.mjs', noticesStub);
+  writeFile(root, 'package.json', JSON.stringify({ version: '1.0.0', license: 'MIT' }));
+  writeFile(root, 'engine/main.go', 'package main\n');
+  writeFile(root, 'LICENSE', license);
+  if (includeBinary) writeFile(root, 'engine/bin/linux-x64/loadwise-engine', 'mock binary');
   const output = path.join(root, 'packages');
-  fs.mkdirSync(output);
-  fs.writeFileSync(path.join(output, 'engine-pins.json'), '{}');
-  fs.writeFileSync(path.join(output, 'previous'), 'preserved');
-  function run(...args) {
+  writeFile(output, 'engine-pins.json', '{}');
+  writeFile(output, 'previous', 'preserved');
+  function run(args, env = {}) {
     return spawnSync(process.execPath, ['scripts/go-engine/package-platforms.mjs', '--out', output, ...args], {
       cwd: root,
       encoding: 'utf8',
       windowsHide: true,
+      env: { ...process.env, GITHUB_REF_TYPE: '', ...env },
     });
   }
   return { root, output, run };
@@ -47,29 +59,25 @@ function assertPreserved(output) {
   assert.equal(fs.readFileSync(path.join(output, 'previous'), 'utf8'), 'preserved');
 }
 
-for (const name of Object.keys(licenses)) {
-  test(`--allow-missing still requires ${name} before replacing output`, (context) => {
-    const { output, run } = fixture(context, { missingLicense: name });
-    const result = run('--allow-missing');
-    assert.equal(result.status, 1, result.stderr);
-    assert.match(result.stderr, /required attribution file/);
-    assert.ok(result.stderr.includes(path.normalize(name)), result.stderr);
-    assertPreserved(output);
-  });
-}
-
-test('an empty compiler notice leaves the previous packages intact', (context) => {
-  const { root, output, run } = fixture(context);
-  fs.writeFileSync(path.join(root, 'engine/.typescript-go/NOTICE.txt'), '');
-  const result = run('--allow-missing');
+test('an empty license leaves the previous packages intact', (context) => {
+  const { output, run } = fixture(context, { license: '' });
+  const result = run(['--allow-missing']);
   assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /empty .*NOTICE\.txt/);
+  assert.match(result.stderr, /required attribution file/);
+  assertPreserved(output);
+});
+
+test('a missing third-party licence text leaves the previous packages intact', (context) => {
+  const { output, run } = fixture(context);
+  const result = run(['--allow-missing'], { NOTICES_FAIL: '1' });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /Missing licence text/);
   assertPreserved(output);
 });
 
 test('--allow-missing can still emit empty pins when there are no binaries to distribute', (context) => {
-  const { output, run } = fixture(context, { missingLicense: 'engine/.typescript-go/LICENSE', includeBinary: false });
-  const result = run('--allow-missing');
+  const { output, run } = fixture(context, { license: '', includeBinary: false });
+  const result = run(['--allow-missing']);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(fs.readdirSync(output), ['engine-pins.json']);
   const pins = JSON.parse(fs.readFileSync(path.join(output, 'engine-pins.json'), 'utf8'));
@@ -78,25 +86,82 @@ test('--allow-missing can still emit empty pins when there are no binaries to di
 
 test('missing required binaries leave the previous packages intact', (context) => {
   const { output, run } = fixture(context);
-  const result = run();
+  const result = run([]);
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /No built binary for .*win32-x64/);
   assertPreserved(output);
 });
 
-test('--allow-missing packages the available binary with all three attribution files', (context) => {
+test('--allow-missing packages the available binary with the license and its notices', (context) => {
   const { output, run } = fixture(context);
-  const result = run('--allow-missing');
+  const result = run(['--allow-missing']);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stderr, /skipped \(no binary\): .*win32-x64/);
   assert.deepEqual(fs.readdirSync(output).sort(), ['engine-pins.json', 'linux-x64']);
   const folder = path.join(output, 'linux-x64');
   const manifest = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8'));
-  for (const [source, destination] of Object.entries(licenses)) {
-    assert.ok(manifest.files.includes(destination));
-    assert.equal(fs.readFileSync(path.join(folder, destination), 'utf8'), source);
-  }
+  assert.deepEqual(manifest.files, ['bin/loadwise-engine', 'README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.txt']);
+  assert.equal(fs.readFileSync(path.join(folder, 'LICENSE'), 'utf8'), 'license text');
+  assert.equal(
+    fs.readFileSync(path.join(folder, 'THIRD-PARTY-NOTICES.txt'), 'utf8'),
+    'notices of linux-x64/loadwise-engine',
+  );
   const pins = JSON.parse(fs.readFileSync(path.join(output, 'engine-pins.json'), 'utf8'));
   assert.deepEqual(pins.optionalDependencies, { '@loadwise/engine-linux-x64': '1.0.0' });
   assert.deepEqual(Object.keys(pins.loadwiseEngine.sha256), ['linux-x64']);
+});
+
+const mockHash = createHash('sha256').update('mock binary').digest('hex');
+
+function writeReleasePins(root, pins) {
+  const complete = { version: '1.0.0', source: engineSourceDigest(root), sha256: { 'linux-x64': mockHash }, ...pins };
+  writeFile(root, 'engine/release-pins.json', JSON.stringify(complete));
+}
+
+test('a tagged build ships only the binaries engine/release-pins.json names', (context) => {
+  const { root, output, run } = fixture(context);
+  const tagged = () => run(['--allow-missing'], { GITHUB_REF_TYPE: 'tag' });
+  assert.match(tagged().stderr, /release-pins\.json is missing/);
+  writeReleasePins(root, { sha256: { 'linux-x64': 'a'.repeat(64) } });
+  const otherBinary = tagged();
+  assert.equal(otherBinary.status, 1);
+  assert.match(otherBinary.stderr, /linux-x64 binary built here/);
+  assertPreserved(output);
+  writeReleasePins(root, {});
+  assert.equal(tagged().status, 0);
+});
+
+test('release pins stop matching when the engine sources or the version change', (context) => {
+  const root = temporaryDirectory(context);
+  writeFile(root, 'engine/main.go', 'package main\n');
+  writeReleasePins(root, {});
+  writeFile(root, 'engine/main_test.go', 'package main\n');
+  writeFile(root, 'engine/bin/loadwise-engine', 'built');
+  writeFile(root, 'engine/.tsgo/generated.go', 'package generated\n');
+  writeFile(root, 'engine/main.go', 'package main\r\n');
+  assert.equal(releasePinsProblem('1.0.0', {}, root), undefined);
+  assert.match(releasePinsProblem('1.1.0', {}, root), /pins version 1\.0\.0/);
+  writeFile(root, 'engine/main.go', 'package main // changed\n');
+  assert.match(releasePinsProblem('1.0.0', {}, root), /engine\/ changed/);
+});
+
+test('the notices cover the modules the binary links, from their module cache folders', () => {
+  const buildInfo = [
+    'engine: go1.27.5',
+    '\tpath\tgithub.com/loadwise-dev/loadwise/engine/cmd/loadwise-engine',
+    '\tdep\tgithub.com/Azure/Thing\tv1.0.0\th1:hash',
+    '\tdep\tgithub.com/loadwise-dev/loadwise/engine/internal/tsgo\tv0.0.0',
+    '\t=>\t./.tsgo\t(devel)\t',
+  ].join('\n');
+  const [linked, ...rest] = linkedModules(buildInfo);
+  assert.deepEqual(rest, []);
+  assert.equal(moduleDirectory('cache', linked), path.join('cache', 'github.com', '!azure', '!thing@v1.0.0'));
+});
+
+test('a component without a licence text fails the notices', (context) => {
+  const root = temporaryDirectory(context);
+  writeFile(root, 'NOTICE', 'a notice is not a licence');
+  writeFile(root, 'EMPTY/LICENSE', ' ');
+  assert.throws(() => section('example', [path.join(root, 'NOTICE')]), /Missing licence text for example/);
+  assert.throws(() => section('example', [path.join(root, 'EMPTY/LICENSE')]), /Empty licence file/);
 });

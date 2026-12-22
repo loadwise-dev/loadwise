@@ -27,8 +27,11 @@ export class RouteActionLoops {
   ignoreBooleanAuthCalls = false;
   private continueWithoutAuth = false;
   private readonly activeDoLoops: DoLoopContext[] = [];
+  private readonly walk: LoopWalk;
 
-  constructor(private readonly walk: LoopWalk) {}
+  constructor(walk: LoopWalk) {
+    this.walk = walk;
+  }
 
   withIgnoredBooleanAuth<T>(ignore: boolean, run: () => T): T {
     const previous = this.ignoreBooleanAuthCalls;

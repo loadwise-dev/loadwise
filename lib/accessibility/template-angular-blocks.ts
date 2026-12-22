@@ -14,8 +14,11 @@ class AngularBlockTracker {
   private conditionalDepth = 0;
   private readonly closingParentheses = new Map<number, number>();
   private scannedUntil = 0;
+  private readonly source: TemplateSource;
 
-  constructor(private readonly source: TemplateSource) {}
+  constructor(source: TemplateSource) {
+    this.source = source;
+  }
 
   /** True while markup sits inside a control-flow block. */
   get conditionalBlockOpen(): boolean {

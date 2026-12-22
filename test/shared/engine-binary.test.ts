@@ -24,7 +24,15 @@ const releaseTargets: { platform: NodeJS.Platform; arch: string }[] = [
   { platform: 'darwin', arch: 'arm64' },
 ];
 const supportedPlatforms = 'darwin-arm64, darwin-x64, linux-arm64, linux-x64, win32-arm64, win32-x64';
-const packagingScripts = ['package-platforms.mjs', 'engine-pins.mjs', 'common.mjs', 'platform-binary.mjs'];
+const packagingScripts = [
+  'package-platforms.mjs',
+  'engine-pins.mjs',
+  'common.mjs',
+  'platform-binary.mjs',
+  'release-pins.mjs',
+];
+// The real notices need a Go binary and its module cache, and these binaries are stand-ins.
+const noticesStub = 'export const engineNotices = () => "notices";';
 
 function sha256(contents: string): string {
   return createHash('sha256').update(contents).digest('hex');
@@ -75,6 +83,7 @@ function runScript(root: string, name: string, ...args: string[]): void {
     cwd: root,
     encoding: 'utf8',
     windowsHide: true,
+    env: { ...process.env, GITHUB_REF_TYPE: '' },
   });
   assert.equal(result.status, 0, result.stderr);
 }
@@ -83,8 +92,7 @@ test('every release platform resolves the package the release scripts write, aga
   const files: Record<string, string> = {
     'package.json': JSON.stringify({ name: 'loadwise', version, license: 'Apache-2.0' }),
     LICENSE: 'license',
-    'engine/.typescript-go/LICENSE': 'compiler license',
-    'engine/.typescript-go/NOTICE.txt': 'compiler notice',
+    'scripts/go-engine/notices.mjs': noticesStub,
   };
   for (const name of packagingScripts)
     files[`scripts/go-engine/${name}`] = fs.readFileSync(packagePath('scripts', 'go-engine', name), 'utf8');
