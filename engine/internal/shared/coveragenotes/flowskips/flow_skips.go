@@ -127,6 +127,9 @@ func (environment *Environment) firstOrdinaryFailure(filename string, failures [
 			continue
 		}
 		if failure.Line < 0 || failure.Line >= len(lines) {
+			if hasPragma && failsOnlyOnFlowSyntax(filename, text) {
+				return -1
+			}
 			return index
 		}
 		source := lines[failure.Line]
@@ -138,6 +141,10 @@ func (environment *Environment) firstOrdinaryFailure(filename string, failures [
 			}
 		}
 		if !explained {
+			// The line patterns explain a file without reparsing it; the rest of Flow's syntax takes a parse.
+			if hasPragma && failsOnlyOnFlowSyntax(filename, text) {
+				return -1
+			}
 			return index
 		}
 	}
