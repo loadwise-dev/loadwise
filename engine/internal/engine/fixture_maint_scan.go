@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
@@ -49,6 +50,8 @@ func replayMaintScan(golden *fixtureGolden, fileSystem *maintFixtureFS, root str
 	var options struct {
 		IndexIdentifiers bool
 		InScope          *maintCallback[bool]
+		// A number, or {"$number": "Infinity"} for a test that keeps the scan on one thread.
+		ParallelFrom any
 	}
 	if raw := golden.Policy["options"]; raw != nil {
 		if err := json.Unmarshal(raw, &options); err != nil {
@@ -60,6 +63,10 @@ func replayMaintScan(golden *fixtureGolden, fileSystem *maintFixtureFS, root str
 	if golden.Entry == "scanChangedFiles" {
 		if err := json.Unmarshal(golden.Policy["changedFiles"], &request.ChangedFiles); err != nil {
 			return nil, err
+		}
+		// The caller scans the whole project instead once this many files changed.
+		if threshold, isNumber := options.ParallelFrom.(float64); isNumber && distinctCount(request.ChangedFiles) >= int(threshold) {
+			request.ChangedFiles = nil
 		}
 	}
 	request.Policy.LimitsFor, err = input.LimitsFor.table()
@@ -119,4 +126,10 @@ func maintScanMetadata(report model.SourceScan) (json.RawMessage, error) {
 		return nil, err
 	}
 	return bytes.ReplaceAll(raw, []byte(maintBase), []byte("<root>")), nil
+}
+
+func distinctCount(names []string) int {
+	distinct := slices.Clone(names)
+	slices.Sort(distinct)
+	return len(slices.Compact(distinct))
 }

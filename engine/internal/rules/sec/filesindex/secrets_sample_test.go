@@ -1,6 +1,8 @@
 package filesindex
 
 import (
+	"bytes"
+	"encoding/json"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -82,4 +84,23 @@ func TestCheckGithubActionsSameOwnerReasonOnlyOnTag(t *testing.T) {
 			t.Errorf("%s:\nwant %s\ngot  %s", testCase.name, testCase.expected, actual)
 		}
 	}
+}
+
+func normalizeJSON(raw []byte) string {
+	var compact bytes.Buffer
+	if json.Compact(&compact, raw) != nil {
+		return string(raw)
+	}
+	return compact.String()
+}
+
+// findingsJSON encodes without HTML escaping, as JSON.stringify writes.
+func findingsJSON(findings []model.FileFinding) string {
+	var encoded bytes.Buffer
+	encoder := json.NewEncoder(&encoded)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(findings); err != nil {
+		return err.Error()
+	}
+	return normalizeJSON(encoded.Bytes())
 }

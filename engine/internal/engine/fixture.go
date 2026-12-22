@@ -265,6 +265,8 @@ type fixtureLayout struct {
 	reportedRaw string
 }
 
+var climbToDevice = regexp.MustCompile(`(\.\./)+/?/\./nul`)
+
 var deviceRoot = regexp.MustCompile(`^//[^/]+/[^/]+`)
 
 func newFixtureLayout(golden *fixtureGolden) *fixtureLayout {
@@ -314,6 +316,9 @@ func newFixtureLayout(golden *fixtureGolden) *fixtureLayout {
 	layout.cwd = layout.root
 	if golden.Cwd != "" && (golden.ReportedAs == "" || tspath.IsRootedDiskPath(golden.ReportedAs)) {
 		layout.cwd = tspath.RemoveTrailingDirectorySeparator(tspath.NormalizeSlashes(golden.Cwd))
+		if strings.HasPrefix(layout.cwd, "//") {
+			layout.cwd = deviceRoot.ReplaceAllString(layout.cwd, "")
+		}
 	}
 	return layout
 }
@@ -348,6 +353,8 @@ func (layout *fixtureLayout) restore(text string) string {
 		// A schema or manifest can be in a sibling folder on the same virtual device.
 		device := strings.TrimSuffix(layout.original, layout.root)
 		text = strings.ReplaceAll(text, "/vfs/", device+"/vfs/")
+		// Where the recorded cwd is on the same device as the files, a path between them comes out relative.
+		text = climbToDevice.ReplaceAllString(text, "//./nul")
 	} else if layout.original == "." {
 		text = strings.ReplaceAll(text, layout.root+"/", "")
 	} else if layout.root != layout.original {
@@ -409,10 +416,23 @@ func fixtureFiles(golden *fixtureGolden, layout *fixtureLayout, renames map[stri
 		}
 	}
 	inCheckout := golden.Cwd == "" || tspath.ContainsPath(tspath.NormalizeSlashes(golden.Cwd), layout.original, tspath.ComparePathsOptions{})
-	if _, has := files[layout.absolute("package.json")]; !has && inCheckout && !strings.HasPrefix(layout.original, "//") {
+	if inCheckout && !strings.HasPrefix(layout.original, "//") && !hasManifestAtOrAbove(files, layout.root) {
 		files[layout.absolute("package.json")] = "{}"
 	}
 	return files, nil
+}
+
+func hasManifestAtOrAbove(files map[string]string, directory string) bool {
+	for {
+		if _, has := files[tspath.CombinePaths(directory, "package.json")]; has {
+			return true
+		}
+		parent := tspath.GetDirectoryPath(directory)
+		if parent == directory {
+			return false
+		}
+		directory = parent
+	}
 }
 
 func newFixtureFS(files map[string]string) *scanFS {
@@ -640,6 +660,7 @@ func replayScan(golden *fixtureGolden, layout *fixtureLayout) ([]*rule.Finding, 
 	}
 	var all []*rule.Finding
 	emails := perfanalysis.EmailPrograms()
+	reported := map[string]bool{}
 	for _, plan := range golden.Config.Programs {
 		options, err := fixtureOptions(layout, plan.Compiler)
 		if err != nil {
@@ -656,7 +677,7 @@ func replayScan(golden *fixtureGolden, layout *fixtureLayout) ([]*rule.Finding, 
 		if err != nil {
 			return nil, err
 		}
-		all = append(all, found...)
+		all = append(all, notYetReported(found, reported)...)
 	}
 	if len(standalone) > 0 {
 		scan, err := fixtureScan(layout, newFixtureFS(files), golden.Config, golden.Policy)
@@ -678,6 +699,24 @@ func replayScan(golden *fixtureGolden, layout *fixtureLayout) ([]*rule.Finding, 
 	emails.Clear(all)
 	sort.SliceStable(all, func(left, right int) bool { return compareFindings(all[left], all[right]) < 0 })
 	return all, nil
+}
+
+// notYetReported drops what an earlier program already reported: a scan lists a finding of a file that several
+// programs share only once.
+func notYetReported(found []*rule.Finding, reported map[string]bool) []*rule.Finding {
+	keys := make([]string, len(found))
+	kept := make([]*rule.Finding, 0, len(found))
+	for index, finding := range found {
+		encoded, err := json.Marshal(finding)
+		keys[index] = string(encoded)
+		if err != nil || !reported[keys[index]] {
+			kept = append(kept, finding)
+		}
+	}
+	for _, key := range keys {
+		reported[key] = true
+	}
+	return kept
 }
 
 // virtualScripts are the Vue and Svelte script blocks Node extracted, which the program holds as virtual files.

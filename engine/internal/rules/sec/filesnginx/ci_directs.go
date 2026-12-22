@@ -34,5 +34,34 @@ func init() {
 			Rules: []string{remoteCodeRule, tlsRule},
 			Run:   filesindex.FileCheckReplay(CheckPackageScripts),
 		},
+		rule.Direct{
+			Entry: "checkWebServerConfig", Checker: "sec", Unit: "R-sec-files-nginx",
+			Run: replayWebServerConfig,
+		},
+		rule.Direct{Entry: "checkTemplateUrlBindings", Checker: "sec", Unit: "R-sec-files-nginx", Run: replayTemplateURLBindings},
 	)
+}
+
+func replayWebServerConfig(call *rule.DirectCall) ([]*rule.Finding, error) {
+	text, err := recordedTargetText(call)
+	if err != nil {
+		return nil, err
+	}
+	return CheckWebServerConfig(text), nil
+}
+
+func replayTemplateURLBindings(call *rule.DirectCall) ([]*rule.Finding, error) {
+	text, err := recordedTargetText(call)
+	if err != nil {
+		return nil, err
+	}
+	return CheckTemplateUrlBindings(call.Scan.FS, call.Target, text, nil), nil
+}
+
+func recordedTargetText(call *rule.DirectCall) (string, error) {
+	text, found := call.Files[call.Target]
+	if !found {
+		return "", rule.Unsupported("the golden of %s records no text for its target %q", call.Entry, call.Target)
+	}
+	return text, nil
 }
