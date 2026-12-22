@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { listenForEditorRefresh } from './agent/editor-signal.js';
 import { skipEditorRefreshVariable } from './agent/notify-editor.js';
+import { fallbackExitCode, goCheck, type GoCheck } from '../../bin/go-check.js';
 import { watchCheckInputs } from './check-watch-inputs.js';
 import {
   checkerGroupVariable,
@@ -23,6 +24,17 @@ interface WatchInput {
   format: 'text' | 'json' | 'editor';
   dependencyFiles: readonly string[];
   inheritedConfigFiles?: () => readonly string[];
+  /** The command each change reruns, when it is not `check`. */
+  scanner?: Scanner;
+}
+
+/** A source checker that watches: it prints its own errors, so a scan without a report adds nothing. */
+interface Scanner {
+  command: string;
+  nodeArgs: readonly string[];
+  env: NodeJS.ProcessEnv;
+  /** Written to each scan's standard input. */
+  input(): string;
 }
 
 const settleMilliseconds = 150;
@@ -31,7 +43,24 @@ const editorTimeoutMilliseconds = editorTimeoutMinutes * 60 * 1000;
 const maximumReportChars = 64 * 1024 * 1024;
 const stopSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
-function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigFiles }: WatchInput): Promise<number> {
+// A check the Go engine can run starts it without a Node process. An engine that cannot be resolved is reported by
+// the Node check, which resolves it the same way.
+function directEngine(args: readonly string[]): GoCheck | undefined {
+  try {
+    return goCheck(['check', ...args], process.env, path.dirname(cliEntryPath), process.cwd());
+  } catch {
+    return undefined;
+  }
+}
+
+function watchCheck({
+  args,
+  directory,
+  format,
+  dependencyFiles,
+  inheritedConfigFiles,
+  scanner,
+}: WatchInput): Promise<number> {
   return new Promise((resolve) => {
     let debounce: NodeJS.Timeout | undefined;
     let worker: ChildProcess | undefined;
@@ -74,7 +103,7 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
       dirty = true;
       if (closing || worker) return;
       if (debounce) clearTimeout(debounce);
-      debounce = setTimeout(scan, settleMilliseconds);
+      debounce = setTimeout(() => scan(), settleMilliseconds);
     }
 
     function printWatchError(message: string): void {
@@ -83,19 +112,23 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
       else console.error(terminalSafe(message));
     }
 
-    function scan(): void {
+    function scan(useNode = false): void {
       if (closing || worker) return;
       dirty = false;
       const inherited = inheritedConfigFiles?.() ?? [];
       inputs.updateDependencies([...dependencyFiles, ...inherited, ...nextEnvAncestorDependencies(directory)]);
       let stdout = '';
       let errorMessage: string | undefined;
-      // No childHeapFlags here: `check` only orchestrates, and it passes them to each checker it spawns.
-      const child = spawn(process.execPath, [cliEntryPath, 'check', ...args], {
+      // `check` gets no childHeapFlags: it only orchestrates, and passes them to each checker it spawns.
+      const command = [...(scanner?.nodeArgs ?? []), cliEntryPath, scanner?.command ?? 'check', ...args];
+      const engine = scanner || useNode ? undefined : directEngine(args);
+      const child = spawn(engine?.binary ?? process.execPath, engine?.args ?? command, {
         detached: process.platform !== 'win32',
         windowsHide: true,
-        stdio: ['ignore', 'pipe', 'inherit'],
+        stdio: [scanner ? 'pipe' : 'ignore', 'pipe', 'inherit'],
         env: childEnvironment({
+          ...scanner?.env,
+          ...engine?.env,
           LOADWISE_AGENT: '0',
           [checkerGroupVariable]: '1',
           [runHiddenRulesVariable]: '1',
@@ -103,6 +136,8 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
         }),
       });
       worker = child;
+      // A scan that ends without reading its input is reported by its exit, not by the broken pipe.
+      child.stdin?.on('error', () => {}).end(scanner?.input());
       let settled = false;
       const complete = (treeStopped: boolean, code: number | null): void => {
         if (settled) return;
@@ -119,6 +154,8 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
           return closing ? finish() : close();
         }
         if (closing) return finish();
+        // The engine printed nothing: it cannot run this check, or could not start.
+        if (engine && !errorMessage && (code === fallbackExitCode || child.pid === undefined)) return scan(true);
         exitCode = code === 0 || code === 1 ? code : 2;
         if (errorMessage) printWatchError(errorMessage);
         else if (format === 'editor') {
@@ -127,7 +164,7 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
           else {
             process.stdout.write(editorScanStart + '\n' + stdout + editorScanEnd + '\n');
           }
-        } else if (format === 'json') {
+        } else if (format === 'json' && (!scanner || stdout.trim())) {
           try {
             console.log(JSON.stringify(JSON.parse(stdout)));
           } catch {
@@ -145,7 +182,7 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
               stopScan(child, true);
             }, editorTimeoutMilliseconds)
           : undefined;
-      child.stdout.setEncoding('utf8').on('data', (text: string) => {
+      child.stdout?.setEncoding('utf8').on('data', (text: string) => {
         if (settled || closing || errorMessage) return;
         if (format === 'text') process.stdout.write(text);
         else if (stdout.length + text.length <= maximumReportChars) stdout += text;
@@ -156,7 +193,7 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
       });
       child.on('error', (error: Error) => {
         if (settled) return;
-        errorMessage = error.message;
+        if (!engine || child.pid !== undefined) errorMessage = error.message;
         // A failed spawn has no process tree to wait for. A later close is harmless.
         if (child.pid === undefined) complete(true, null);
       });
@@ -164,7 +201,7 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
         if (settled) return;
         clearTimeout(deadline);
         // Checker pipes belong to the worker, so the leader can close while its group is still running.
-        const expectedExit = expectedWatchExit(code, signal);
+        const expectedExit = expectedWatchExit(code, signal) || (Boolean(engine) && code === fallbackExitCode);
         stopping ??= verifyClosedWatchWorker(child.pid, expectedExit).catch(() => false);
         void stopping.then((treeStopped) => complete(treeStopped, code));
       });

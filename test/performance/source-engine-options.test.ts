@@ -35,8 +35,10 @@ for (const command of ['perf', 'rel', 'a11y'] as const) {
       assert.equal(plannedScanEngine(), 'js', engine);
     }
     assert.throws(() => parseEngine('--engine', 'other'), /--engine must be auto, native, js or go/);
-    assert.throws(() => parseEngine('--engine', 'go', '--watch'), /--engine go supports one-shot checks/);
+    assert.equal(parseEngine('--engine', 'go', '--watch'), 'js');
+    assert.equal(plannedScanEngine(), 'go');
     assert.equal(parseEngine('--engine', 'js', '--watch'), 'js');
+    assert.equal(plannedScanEngine(), 'js');
     assert.throws(() => parseEngine('--engine', 'go', '--only', 'unknown'), /--only is only valid with --fix/);
     assert.equal(plannedScanEngine(), 'js');
   });

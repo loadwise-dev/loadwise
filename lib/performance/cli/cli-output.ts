@@ -69,7 +69,7 @@ export function selectFindings(
   return result.findings;
 }
 
-// The editor's watcher prints performance, reliability and accessibility findings in one report, so all tables apply.
+// A report can hold performance, reliability and accessibility findings together, so all tables apply.
 const impactByRule = {
   ...rulesByPillar.performance.impactByRule,
   ...rulesByPillar.reliability.impactByRule,

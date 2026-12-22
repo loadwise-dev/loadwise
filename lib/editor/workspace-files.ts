@@ -25,8 +25,7 @@ const sourceSuffixes = new Set([
 const ignoredFolders = new Set(
   '.git node_modules dist build coverage .next .nuxt .venv venv __pycache__ target vendor'.split(' '),
 );
-// Inputs besides source files that change findings. A change restarts the incremental watcher as
-// well.
+// Inputs besides source files that change findings. A change also restarts the scan session.
 const configPatterns = [
   /^schema\.prisma$/,
   /^package\.json$/,
@@ -162,11 +161,11 @@ function classifyChange(root: string, filename: string, project = '', deleted = 
 
 /** Which source groups have inputs under a workspace root. */
 interface FolderInputs {
+  hasFiles: boolean;
   hasSource: boolean;
   hasPerformancePolyglot: boolean;
   hasSecurityPolyglot: boolean;
   hasReliabilityPolyglot: boolean;
-  hasMarkup: boolean;
   hasPerformanceMarkup: boolean;
 }
 
@@ -191,6 +190,7 @@ async function isProbeFile(root: string, filename: string): Promise<boolean> {
 /** Turns on the source groups that one input file belongs to. */
 function recordInputFile(inputs: FolderInputs, directory: string, name: string, includeKotlin: boolean): void {
   const suffix = suffixOf(name);
+  inputs.hasFiles = true;
   inputs.hasSource ||= sourceSuffixes.has(suffix);
   const extension = '.' + suffix;
   inputs.hasSecurityPolyglot ||= sharedExtensions.has(extension);
@@ -198,7 +198,6 @@ function recordInputFile(inputs: FolderInputs, directory: string, name: string, 
   inputs.hasReliabilityPolyglot ||=
     inputs.hasSecurityPolyglot || (includeKotlin && reliabilityExtensions.has(extension));
   if (!inputs.hasPerformanceMarkup && isMarkupFile(name)) {
-    inputs.hasMarkup = true;
     inputs.hasPerformanceMarkup = isPerfMarkupFile(path.join(directory, name));
   }
 }
@@ -206,11 +205,11 @@ function recordInputFile(inputs: FolderInputs, directory: string, name: string, 
 // Breadth first, so we can stop when each source group has a match.
 async function probeWorkspaceFiles(root: string, includeKotlin: boolean, signal: AbortSignal): Promise<FolderInputs> {
   const inputs: FolderInputs = {
+    hasFiles: false,
     hasSource: false,
     hasPerformancePolyglot: false,
     hasSecurityPolyglot: false,
     hasReliabilityPolyglot: false,
-    hasMarkup: false,
     hasPerformanceMarkup: false,
   };
   const pending = [root];

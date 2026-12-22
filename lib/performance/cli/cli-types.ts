@@ -80,6 +80,8 @@ export interface SourceCodeOptions {
   policy?: PerformancePolicy;
   onlyFiles?: (filename: string) => boolean;
   analyzers?: SourceAnalyzer[];
+  /** Leaves out the files no program holds. */
+  programsOnly?: boolean;
 }
 
 export type FindingsReporter = (result: PerformanceScanResult, values: PrintValues) => Finding[];

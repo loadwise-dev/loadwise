@@ -45,12 +45,22 @@ import { selectSkippedRules } from '../../shared/reporting/skipped-rules.js';
 import * as security from '../../security/cli.js';
 import { sharedSecurityInputs } from './shared-security-inputs.js';
 import {
+  currentWatchScan,
+  reportWatchScanError,
+  requireParsedSources,
+  requireWatchedConfig,
+  watchScanSettings,
+  watchSource,
+  type WatchScan,
+} from './watch-rescan.js';
+import {
   analyzeCliSources,
   performanceAnalyzers,
   preReadSources,
   accessibilityAnalyzer,
   reliabilityAnalyzer,
   reliabilityAnalyzers,
+  resolveConfig,
 } from '../projects.js';
 import {
   accessibilityCommand,
@@ -198,7 +208,10 @@ export async function checkCode(
   baselineFlags: BaselineFlagOptions = {},
   pillar: EngineCommand = performanceCommand,
 ): Promise<number | Finding[]> {
-  return withFrontendListings(() => withProbeSnapshot(() => runCodeCheck(args, report, baselineFlags, pillar)));
+  const watchScan = currentWatchScan();
+  const scan = () =>
+    withFrontendListings(() => withProbeSnapshot(() => runCodeCheck(args, report, baselineFlags, pillar, watchScan)));
+  return watchScan ? scan().catch(reportWatchScanError) : scan();
 }
 
 async function runCodeCheck(
@@ -206,6 +219,7 @@ async function runCodeCheck(
   report: ExitCodeReporter | FindingsReporter,
   baselineFlags: BaselineFlagOptions,
   pillar: EngineCommand,
+  watchScan: WatchScan | undefined,
 ): Promise<number | Finding[]> {
   const { values: parsedValues, positionals: namedFiles } = parseCommand(args, sourceCheckOptions);
   if (parsedValues.help) return showHelp(helpByCommand[pillar.command]);
@@ -248,7 +262,9 @@ async function runCodeCheck(
     readOnly: workspace?.readOnly,
     // CLI --ignore ids are filtered by selectFindings, so the settings only add the config's own
     // filters.
-    settings: loadSourceSettings(parsedValues, directory),
+    settings: watchScan
+      ? watchScanSettings(watchScan, parsedValues, directory)
+      : loadSourceSettings(parsedValues, directory),
     // The default baseline file sits in the same folder.
     projectDirectory: directory,
     sourcePillar: pillar.jsonKey,
@@ -280,13 +296,11 @@ async function runCodeCheck(
     performanceRuleEnabled: performanceRuleFilter(settings, performanceRules),
   });
   const policy = policyForSettings(values.settings);
-  // A watch reloads the settings, which a worker thread could not follow.
-  if (!values.watch)
-    describePolicy(policy, {
-      settingsDirectory: directory,
-      explicitConfig: parsedValues['loadwise-config'],
-      performanceRules,
-    });
+  describePolicy(policy, {
+    settingsDirectory: directory,
+    explicitConfig: parsedValues['loadwise-config'],
+    performanceRules,
+  });
   if (withCommands.length)
     return withTaintLimits(() =>
       checkWithPillars({
@@ -302,15 +316,13 @@ async function runCodeCheck(
         markupFiles,
       }),
     );
-  if (values.watch) {
-    const { watchSource } = await import('./watch-source.js');
-    const watched = { pillar, analyzers: analyzersByCommand[pillar.command] };
-    return withoutProbeSnapshot(() => watchSource(values, watched, policyFilename, policyForSettings, policy));
-  }
+  if (values.watch && !watchScan) return withoutProbeSnapshot(() => watchSource(args, values, pillar, policyFilename));
+  if (watchScan) requireWatchedConfig(watchScan);
   const markupInput = { values, workspace, scope, markupFiles, hasNamedSources: positionals.length > 0 };
   // Older editors omit the flag and rely on a11y to return both sets of template findings.
   const sharedMarkup = isEditorScan() && (process.env[editorSharedMarkupVariable] ?? '1') === '1' && !values.fix;
-  const markup = markupForSourceScan(markupInput, pillar.command, sharedMarkup);
+  // A watch reports the program's findings alone.
+  const markup = values.watch ? undefined : markupForSourceScan(markupInput, pillar.command, sharedMarkup);
   const result = await scanSource({
     values,
     positionals,
@@ -347,6 +359,12 @@ async function runCodeCheck(
   // Only the editor's shared template pass keeps findings from both checkers.
   if (report === printResult && !(sharedMarkup && pillar.command === 'a11y'))
     result.findings = takePillar(result.findings, pillar.jsonKey);
+  // A watch report names no fix command, and its refreshes do not ask editors to rescan.
+  if (values.watch) {
+    requireParsedSources(result);
+    delete result.engine;
+    return report(result, values);
+  }
   const code = await reportSourceResult({
     result,
     values,
@@ -400,20 +418,23 @@ async function scanSource({
   allowNoSourceFiles,
 }: ScanSourceInput): Promise<PerformanceScanResult> {
   if (skipProgram) return { scannedFiles: 0, findings: [], engine: plannedScanEngine() };
-  // The editor watcher checks repeatedly in one process, which keeps it on the JS compiler. It
-  // shows the reliability and security findings too, from the same Program.
+  // A caller that takes the findings themselves gets the reliability and security ones too, from one Program.
   const editor = report !== printResult;
+  // A watch follows its one config, without the jsconfig.json a folder input adds.
+  const scanned = values.watch ? resolveConfig(values.project ?? '.') : values.project;
   return await withReviewFixes(values.fix || resolveFormat(values) !== 'text', async () =>
     analyzeSourceCode(
       {
-        project: inferredFiles ? [] : (workspace?.configs ?? values.project),
+        project: inferredFiles ? [] : (workspace?.configs ?? scanned),
         ownership: workspace?.ownership,
         files: positionals,
         standaloneFiles: inferredFiles ?? workspace?.standaloneFiles,
         standaloneScope: workspaceSweepRoots(workspace, values.workspace),
         standaloneExcluded: workspace?.skippedSources,
         policy,
-        onlyFiles: scanFilter(values.settings, scope),
+        // A watch scans ignored files too and drops their findings from the report (performanceRuleFilter).
+        onlyFiles: values.watch ? undefined : scanFilter(values.settings, scope),
+        programsOnly: values.watch,
         analyzers: editor ? await editorAnalyzers() : analyzers,
         allowNoSourceFiles,
       },

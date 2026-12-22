@@ -29,22 +29,27 @@ interface Workspace {
 }
 
 const ordersText = 'one();\ntwo();\nthree();\n';
+// The one run that reports every checker of a folder without a `project` setting.
+const folderCheck = /^check \. --only perf,rel,maint,sec,a11y --json$/m;
 
-// Stands in for bin/loadwise.js: it prints the report saved for the checker, and in watch mode
-// stays running and prints the watch report again whenever it changes.
+// Stands in for bin/loadwise.js: it prints the report saved for the checker. A performance scan of a project
+// reads watch.json when the test saved no perf.json.
 const fakeCli = `const fs = require('node:fs');
 const path = require('node:path');
 const [checker, ...rest] = process.argv.slice(2);
 const reports = path.join(__dirname, path.basename(process.cwd()));
 const read = (name) => { try { return JSON.parse(fs.readFileSync(path.join(reports, name), 'utf8')); } catch { return []; } };
 fs.appendFileSync(path.join(reports, 'runs.log'), [checker, ...rest].join(' ') + '\\n');
-if (rest.includes('--watch')) {
-  fs.writeFileSync(path.join(reports, 'watch.pid'), String(process.pid));
-  const report = () => process.stdout.write(JSON.stringify({ findings: read('watch.json') }) + '\\n');
-  report();
-  fs.watchFile(path.join(reports, 'watch.json'), { interval: 50 }, report);
+const reportName = (command) =>
+  command === 'perf' && !fs.existsSync(path.join(reports, 'perf.json')) ? 'watch' : command;
+const report = (name) => ({ findings: read(name + '.json') });
+if (checker === 'check') {
+  const keys = { perf: 'performance', rel: 'reliability', maint: 'maintainability', sec: 'security', a11y: 'accessibility' };
+  const chosen = rest[rest.indexOf('--only') + 1].split(',');
+  process.stdout.write(JSON.stringify(Object.fromEntries(chosen.map((name) => [keys[name], report(reportName(name))]))));
 } else {
-  process.stdout.write(JSON.stringify({ findings: read((rest[0] === 'polyglot' ? checker + '-polyglot' : checker) + '.json') }));
+  const name = rest[0] === 'polyglot' ? checker + '-polyglot' : rest[0] === '-p' ? reportName(checker) : checker;
+  process.stdout.write(JSON.stringify(report(name)));
 }
 `;
 
@@ -431,7 +436,7 @@ test('opt-in scan policy uses each editor folder configuration and clears disabl
   assert.deepEqual(diagnostics(security), ['pg-dynamic-query-text']);
 });
 
-test('an invalid opted-in project policy retires diagnostics and their watcher until the policy recovers', async (context) => {
+test('an invalid opted-in project policy retires diagnostics until the policy recovers', async (context) => {
   const policy = 'loadwise.config.json';
   const workspace = createWorkspace(temporaryBase(), 'shop', {
     'tsconfig.json': '{}',
@@ -443,16 +448,13 @@ test('an invalid opted-in project policy retires diagnostics and their watcher u
     initializationOptions: { loadwise: { cli: workspace.cli, useProjectCheckers: true } },
   });
   const uri = fileUri(workspace, 'orders.ts');
-  await until(() => client.diagnostics.get(uri)?.length === 3, 'initial watcher diagnostics');
-  const watcher = Number(fs.readFileSync(path.join(workspace.reports, 'watch.pid'), 'utf8'));
-  assert.ok(isRunning(watcher));
+  await until(() => client.diagnostics.get(uri)?.length === 3, 'initial diagnostics');
 
   fs.writeFileSync(path.join(workspace.root, policy), '{');
   client.notify('textDocument/didOpen', {
     textDocument: { uri, languageId: 'typescript', version: 1, text: ordersText },
   });
   client.notify('textDocument/didSave', { textDocument: { uri } });
-  await until(() => !isRunning(watcher), 'the stale watcher to stop');
   await until(() => client.diagnostics.get(uri)?.length === 0, 'the stale diagnostics to clear');
   await until(
     () => client.logs().some((line) => line.includes(policy) && line.includes('Invalid JSON')),
@@ -462,7 +464,6 @@ test('an invalid opted-in project policy retires diagnostics and their watcher u
   fs.writeFileSync(path.join(workspace.root, policy), '{"checkers":["sec"]}');
   client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: fileUri(workspace, policy), type: 2 }] });
   await until(() => codes(client.diagnostics.get(uri)).join() === 'pg-dynamic-query-text', 'the recovered policy');
-  assert.equal(runLog(workspace).match(/--watch/g)?.length, 1);
 });
 
 test('an oversized opted-in policy is reported and clears its folder diagnostics', async (context) => {
@@ -549,7 +550,6 @@ test('diagnostics carry the checker, rule link, severity and related locations, 
     'the end of the scan progress',
   );
   assert.ok(client.notifications.some(({ params }) => /"begin"/.test(JSON.stringify(params))));
-  assert.ok(client.logs().some((line) => /loadwise perf — watching tsconfig\.json incrementally/.test(line)));
   assert.ok(client.logs().some((line) => /loadwise sec — 1 finding\(s\)/.test(line)));
 });
 
@@ -1066,12 +1066,7 @@ test('saves and watched-file changes rescan, workspace folders come and go, and 
   });
   client.notify('textDocument/didSave', { textDocument: { uri: ordersUri } });
   await until(() => client.diagnostics.get(ordersUri)?.length === 0, 'a rescan after a save');
-  // The checkers run one after another and a newer change cancels the rest of a scan, so security
-  // runs once maintainability reports for the latest change.
-  await until(
-    () => /^sec -p tsconfig\.json --json$/m.test(runs().slice(runsBeforeSave)),
-    'security to run again after maintainability',
-  );
+  assert.match(runs().slice(runsBeforeSave), folderCheck);
 
   const invoiceUri = fileUri(billing, 'invoice.ts');
   client.notify('workspace/didChangeWorkspaceFolders', {
@@ -1086,12 +1081,23 @@ test('saves and watched-file changes rescan, workspace folders come and go, and 
   });
   await until(() => client.diagnostics.get(invoiceUri)?.length === 0, 'the removed folder to clear');
 
-  const watcher = Number(fs.readFileSync(path.join(shop.reports, 'watch.pid'), 'utf8'));
-  assert.ok(isRunning(watcher));
+  // A checker that never finishes, so shutdown finds it running.
+  const pidFile = path.join(shop.reports, 'checker.pid');
+  const hang = `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+setInterval(() => {}, 1 << 30);
+return;
+`;
+  fs.writeFileSync(shop.cli, fakeCliSource(hang));
+  client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: ordersUri, type: 2 }] });
+  const checker = await until(
+    () => fs.existsSync(pidFile) && Number(fs.readFileSync(pidFile, 'utf8')),
+    'a running checker',
+  );
+  assert.ok(isRunning(checker));
   await client.request('shutdown');
   client.notify('exit');
   await client.exited;
-  await until(() => !isRunning(watcher), 'the watcher to stop');
+  await until(() => !isRunning(checker), 'the checker to stop');
 });
 
 function isRunning(pid: number): boolean {
@@ -1104,7 +1110,7 @@ function isRunning(pid: number): boolean {
 }
 
 test(
-  'with the bundled checkers, the incremental watcher reports a real finding',
+  'with the bundled checkers, the editor reports a real finding and follows the project config',
   { timeout: 120_000 },
   async (context) => {
     const example = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
@@ -1113,14 +1119,6 @@ test(
       'slow.ts': example,
       // The rule is hidden by default.
       'loadwise.config.json': JSON.stringify({ rules: { 'array-repeated-membership': 'warn' } }),
-    });
-    // On macOS the temporary folder is reached through a /var symlink, and file-system events for the
-    // config under that spelling can go unreported for a minute, so the watcher polls the config instead.
-    const previousWatchFile = process.env.TSC_WATCHFILE;
-    process.env.TSC_WATCHFILE = 'PriorityPollingInterval';
-    context.after(() => {
-      if (previousWatchFile === undefined) delete process.env.TSC_WATCHFILE;
-      else process.env.TSC_WATCHFILE = previousWatchFile;
     });
     const client = await startServer(context, workspace, { initializationOptions: {} });
     const uri = fileUri(workspace, 'slow.ts');
@@ -1135,189 +1133,23 @@ test(
     assert.equal(found.source, 'loadwise perf');
     assert.equal(startLine(found), 5);
     const config = path.join(workspace.root, 'tsconfig.json');
-    fs.writeFileSync(config, JSON.stringify({ files: ['missing.ts'] }));
-    await until(
-      () => client.logs().some((message) => message.includes('missing.ts')),
-      'the invalid config warning',
-      60_000,
-    );
+    const changeConfig = (files: string[]) => {
+      fs.writeFileSync(config, JSON.stringify({ files }));
+      client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: pathToFileURL(config).href, type: 2 }] });
+    };
+    changeConfig(['missing.ts']);
     await until(
       () => !codes(client.diagnostics.get(uri)).includes('array-repeated-membership'),
-      'stale watch diagnostics to clear',
+      'stale diagnostics to clear',
     );
-    fs.writeFileSync(config, JSON.stringify({ files: ['slow.ts'] }));
+    changeConfig(['slow.ts']);
     await until(
       () => codes(client.diagnostics.get(uri)).includes('array-repeated-membership'),
-      'the recovered watch finding',
+      'the recovered finding',
       60_000,
     );
   },
 );
-
-test('ordinary watch stderr keeps valid diagnostics while a failed refresh clears only the watcher', async (context) => {
-  const workspace = createWorkspace(temporaryBase(), 'shop', { 'tsconfig.json': '{}', 'orders.ts': ordersText });
-  seedOrders(workspace);
-  const signal = path.join(workspace.reports, 'watch-signal.txt');
-  fs.writeFileSync(signal, '');
-  // The first report may reach the client before the watcher starts listening for signals.
-  fs.appendFileSync(
-    workspace.cli,
-    `
-    if (rest.includes('--watch')) {
-      let expected = 'note';
-      const timer = setInterval(() => {
-        if (fs.readFileSync(${JSON.stringify(signal)}, 'utf8') !== expected) return;
-        if (expected === 'note') {
-          process.stderr.write('Ordinary coverage note.\\n');
-          expected = 'bad';
-        } else {
-          clearInterval(timer);
-          console.log('{');
-        }
-      }, 50);
-    }
-  `,
-  );
-  const client = await startServer(context, workspace);
-  const uri = fileUri(workspace, 'orders.ts');
-  await until(() => client.diagnostics.get(uri)?.length === 4, 'findings from the watcher and security checker');
-  fs.writeFileSync(signal, 'note');
-  await until(() => client.logs().some((log) => log.includes('Ordinary coverage note.')), 'a coverage note');
-  assert.equal(client.diagnostics.get(uri)?.length, 4);
-  fs.writeFileSync(signal, 'bad');
-  await until(
-    () => codes(client.diagnostics.get(uri)).join() === 'pg-dynamic-query-text',
-    'only the independent checker to remain',
-  );
-});
-
-test('a watcher that reports security leaves only the project files to the security checker', async (context) => {
-  const workspace = createWorkspace(temporaryBase(), 'shop', {
-    'tsconfig.json': '{}',
-    'orders.ts': ordersText,
-    Dockerfile: 'FROM alpine:3.20\nUSER root\n',
-  });
-  seedOrders(workspace);
-  // This checker reports security from the watcher when asked, and then checks only the project files.
-  const watchesSecurity = "process.env.LOADWISE_EDITOR_WATCH_SECURITY === '1'";
-  fs.writeFileSync(
-    workspace.cli,
-    fakeCliSource()
-      .replace(
-        "[checker, ...rest].join(' ')",
-        `[checker, ...rest, ...(${watchesSecurity} ? ['(watched)'] : [])].join(' ')`,
-      )
-      .replace(
-        "{ findings: read('watch.json') }",
-        `{ findings: read('watch.json'), ...(${watchesSecurity} && { security: { findings: read('watch-sec.json') } }) }`,
-      )
-      .replace(": checker) + '.json'", `: checker === 'sec' && ${watchesSecurity} ? 'sec-files' : checker) + '.json'`),
-  );
-  writeReport(workspace, 'watch-sec.json', [
-    { file: 'orders.ts', line: 3, column: 1, ruleId: 'command-injection', message: 'Command text.' },
-  ]);
-  writeReport(workspace, 'sec-files.json', [
-    { file: 'Dockerfile', line: 1, column: 1, ruleId: 'dockerfile-root-user', message: 'Runs as root.' },
-  ]);
-  const client = await startServer(context, workspace);
-  const uri = fileUri(workspace, 'orders.ts');
-  const security = await until(
-    () => (client.diagnostics.get(uri) ?? []).map(record).find((diagnostic) => diagnostic.code === 'command-injection'),
-    'the watcher security finding',
-  );
-  assert.equal(security.source, 'loadwise sec');
-  await until(
-    () => codes(client.diagnostics.get(fileUri(workspace, 'Dockerfile'))).includes('dockerfile-root-user'),
-    'the project file finding',
-  );
-  assert.ok(!codes(client.diagnostics.get(uri)).includes('pg-dynamic-query-text'));
-  assert.match(runLog(workspace), /^perf -p tsconfig\.json --watch --json \(watched\)$/m);
-  assert.match(runLog(workspace), /^sec -p tsconfig\.json --json \(watched\)$/m);
-});
-
-test('alternate configuration casing restarts the watcher on case-insensitive filesystems', async (context) => {
-  const workspace = createWorkspace(temporaryBase(), 'shop', { 'tsconfig.json': '{}', 'src/app.ts': 'run();' });
-  const insensitive = fs.existsSync(path.join(workspace.root, 'TSCONFIG.JSON'));
-  if (!insensitive) fs.writeFileSync(path.join(workspace.root, 'TSCONFIG.JSON'), '{}');
-  const client = await startServer(context, workspace);
-  const watcherStarts = () =>
-    runLog(workspace)
-      .split('\n')
-      .filter((line) => line.includes('--watch')).length;
-  await until(() => watcherStarts() === 1, 'initial watcher');
-  client.notify('workspace/didChangeWatchedFiles', {
-    changes: [{ uri: fileUri(workspace, 'TSCONFIG.JSON'), type: 2 }],
-  });
-  if (insensitive) {
-    await until(() => watcherStarts() === 2, 'watcher restarted by the equivalent config spelling');
-  } else {
-    const uri = fileUri(workspace, 'src/app.ts');
-    writeReport(workspace, 'maint.json', [finding('src/app.ts', 'deep-nesting')]);
-    client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri, type: 2 }] });
-    await until(() => codes(client.diagnostics.get(uri)).includes('deep-nesting'), 'source rescan completed');
-    assert.equal(watcherStarts(), 1);
-  }
-});
-
-test('an exited performance watcher falls back to full scans and restarts after a config change', async (context) => {
-  const workspace = createWorkspace(temporaryBase(), 'shop', { 'tsconfig.json': '{}', 'orders.ts': ordersText });
-  const signal = path.join(workspace.reports, 'watch-exit.txt');
-  fs.writeFileSync(signal, '');
-  // Poll the marker value so an early write cannot be missed during fixture startup.
-  fs.appendFileSync(
-    workspace.cli,
-    `if (rest.includes('--watch')) setInterval(() => {
-      if (fs.readFileSync(${JSON.stringify(signal)}, 'utf8') === 'exit') process.exit(7);
-    }, 50);`,
-  );
-  const finding = (ruleId: string) => ({ file: 'orders.ts', ruleId, line: 1, column: 1, message: ruleId });
-  writeReport(workspace, 'watch.json', [finding('array-repeated-membership')]);
-  writeReport(workspace, 'perf.json', [finding('array-repeated-find')]);
-  const client = await startServer(context, workspace);
-  const ordersUri = fileUri(workspace, 'orders.ts');
-  const diagnostic = () => codes(client.diagnostics.get(ordersUri)).join();
-  const watchRuns = () => runLog(workspace).match(/--watch/g)?.length ?? 0;
-  const watcherPid = () => Number(fs.readFileSync(path.join(workspace.reports, 'watch.pid'), 'utf8'));
-  await until(() => diagnostic() === 'array-repeated-membership', 'initial watcher diagnostics');
-  const failedPid = watcherPid();
-
-  fs.writeFileSync(signal, 'exit');
-  await until(() => diagnostic() === 'array-repeated-find', 'fallback diagnostics after the watcher exits');
-  assert.ok(client.logs().some((log) => log.includes('Falling back to full rescans')));
-  const warnings = client.serverRequests.filter(
-    ({ method, params }) =>
-      method === 'window/showMessageRequest' && /could not finish scanning/.test(String(record(params).message)),
-  );
-  assert.equal(warnings.length, 1, 'unexpected watcher exit warns while full scans take over');
-  assert.equal(isRunning(failedPid), false);
-  assert.equal(watchRuns(), 1);
-  // Windows can hand the exited watcher's pid to the next process, so a restart is proven by the
-  // fixture writing the pid file again, not by a different number.
-  fs.rmSync(path.join(workspace.reports, 'watch.pid'));
-
-  writeReport(workspace, 'perf.json', [finding('filter-for-existence')]);
-  client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: ordersUri, type: 2 }] });
-  await until(() => diagnostic() === 'filter-for-existence', 'another full scan on a source change');
-  assert.equal(watchRuns(), 1);
-
-  fs.writeFileSync(signal, '');
-  writeReport(workspace, 'watch.json', [finding('offset-limit-pagination')]);
-  client.notify('workspace/didChangeWatchedFiles', {
-    changes: [{ uri: fileUri(workspace, 'tsconfig.json'), type: 2 }],
-  });
-  await until(() => diagnostic() === 'offset-limit-pagination', 'fresh watcher diagnostics after the config change');
-  const healthyPid = watcherPid();
-  assert.equal(watchRuns(), 2);
-  assert.ok(isRunning(healthyPid));
-
-  const fallbacks = () => client.logs().filter((log) => log.includes('Falling back to full rescans')).length;
-  await client.request('shutdown');
-  client.notify('exit');
-  await client.exited;
-  await until(() => !isRunning(healthyPid), 'the intentionally stopped watcher to exit');
-  assert.equal(watchRuns(), 2);
-  assert.equal(fallbacks(), 1);
-});
 
 function runLog(workspace: Workspace): string {
   try {
@@ -1382,7 +1214,7 @@ test('an older project CLI returning mixed template results still respects the e
   assert.ok(client.logs().some((line) => line.includes('loadwise perf-markup') && line.includes('2 finding')));
   fs.writeFileSync(path.join(workspace.root, policy), '{"checkers":["a11y"]}');
   client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: fileUri(workspace, policy), type: 2 }] });
-  await until(() => [...runLog(workspace).matchAll(/^a11y /gm)].length === 2, 'second template scan', rescanTimeoutMs);
+  await until(() => [...runLog(workspace).matchAll(/^check /gm)].length === 2, 'second template scan', rescanTimeoutMs);
   await until(
     () =>
       client.notifications.filter(
@@ -1449,31 +1281,27 @@ for (const configured of [false, true]) {
   );
 }
 
-test('editing ordinary YAML can add and remove the first Kubernetes input', async (context) => {
+test('editing ordinary YAML rescans the folder', async (context) => {
   const file = 'service.yaml';
   const workspace = createWorkspace(temporaryBase(), 'cluster', { [file]: 'version: 1\n' });
   const uri = fileUri(workspace, file);
   const client = await startServer(context, workspace);
   const rule = 'kubernetes-privileged-container';
-  writeReport(workspace, 'sec.json', [finding(file, rule)]);
+  // Without a source file there is nothing for maintainability to check.
   await until(
-    () =>
-      client.notifications.some(
-        ({ method, params }) => method === '$/progress' && /"end"/.test(JSON.stringify(params)),
-      ),
-    'initial YAML probe',
+    () => /^check \. --only perf,rel,sec,a11y --json$/m.test(runLog(workspace)),
+    'the initial scan',
     rescanTimeoutMs,
   );
-  assert.doesNotMatch(runLog(workspace), /^sec /m);
-  const edit = (text: string) => {
+  const edit = (text: string, findings: unknown[]) => {
+    writeReport(workspace, 'sec.json', findings);
     fs.writeFileSync(path.join(workspace.root, file), text);
     client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri, type: 2 }] });
   };
-  edit('apiVersion: v1\nkind: Pod\nspec: {}\n');
+  edit('apiVersion: v1\nkind: Pod\nspec: {}\n', [finding(file, rule)]);
   await until(() => codes(client.diagnostics.get(uri)).includes(rule), 'YAML becomes a workload', rescanTimeoutMs);
-  edit('version: 1\n');
+  edit('version: 1\n', []);
   await until(() => client.diagnostics.get(uri)?.length === 0, 'workload removed', rescanTimeoutMs);
-  assert.equal([...runLog(workspace).matchAll(/^sec /gm)].length, 1);
 });
 
 // Reusing polyglot reports needs the selection probe to finish, so tests that prove reuse lengthen
@@ -1728,31 +1556,6 @@ fs.promises.opendir = function(directory, ...args) {
   assert.equal(fs.readFileSync(probes, 'utf8'), 'open\n');
 });
 
-test('with the watcher running, template findings come from an accessibility scan of their own', async (context) => {
-  const workspace = createWorkspace(temporaryBase(), 'shop', {
-    'tsconfig.json': '{}',
-    'orders.ts': ordersText,
-    'index.html': '<img src="a.png">\n',
-  });
-  writeReport(workspace, 'watch.json', [finding('orders.ts', 'array-repeated-membership')]);
-  // The one-shot scan also reports the JSX the watcher already shows; only the template is kept.
-  writeReport(workspace, 'a11y.json', [finding('index.html', 'img-alt'), finding('orders.ts', 'img-alt')]);
-  const client = await startServer(context, workspace);
-  const htmlUri = fileUri(workspace, 'index.html');
-  await until(() => codes(client.diagnostics.get(htmlUri)).join() === 'img-alt', 'the template finding');
-  // The watcher publishes separately from the template scan, so its findings can arrive later.
-  await until(
-    () => codes(client.diagnostics.get(fileUri(workspace, 'orders.ts'))).join() === 'array-repeated-membership',
-    'the watcher finding without the duplicate JSX one',
-  );
-  assert.match(runLog(workspace), /^a11y -p tsconfig\.json --json$/m);
-  assert.match(JSON.stringify(client.serverRequests), /html/);
-
-  writeReport(workspace, 'a11y.json', []);
-  client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: htmlUri, type: 2 }] });
-  await until(() => client.diagnostics.get(htmlUri)?.length === 0, 'a rescan after a template change');
-});
-
 test('a terminal scan refresh picks up a template the editor never reported', async (context) => {
   const workspace = createWorkspace(temporaryBase(), 'shop', { 'tsconfig.json': '{}', 'orders.ts': ordersText });
   writeReport(workspace, 'watch.json', [finding('orders.ts', 'array-repeated-membership')]);
@@ -1829,9 +1632,7 @@ test('a folder without a config is scanned the way loadwise check scans it', asy
   const client = await startServer(context, workspace);
   const uri = fileUri(workspace, 'orders.js');
   await until(() => codes(client.diagnostics.get(uri)).join() === 'array-repeated-membership', 'plain JavaScript');
-  await until(() => /^sec -p \. --json$/m.test(runLog(workspace)), 'the security scan');
-  assert.match(runLog(workspace), /^perf -p \. --json$/m);
-  assert.doesNotMatch(runLog(workspace), /--watch/);
+  assert.match(runLog(workspace), folderCheck);
 });
 
 test('a conventional app gets source diagnostics from a configless editor root', async (context) => {
@@ -1843,8 +1644,7 @@ test('a conventional app gets source diagnostics from a configless editor root',
     () => codes(client.diagnostics.get(fileUri(workspace, file))).includes('swallowed-error'),
     'app diagnostics',
   );
-  assert.match(runLog(workspace), /^rel -p \. --json$/m);
-  assert.doesNotMatch(runLog(workspace), /--watch/);
+  assert.match(runLog(workspace), folderCheck);
 });
 
 test('a tsconfig.json beside a jsconfig.json is scanned as the folder, like loadwise check', async (context) => {
@@ -1854,10 +1654,7 @@ test('a tsconfig.json beside a jsconfig.json is scanned as the folder, like load
     'orders.ts': ordersText,
   });
   const client = await startServer(context, workspace);
-  await until(() => /^sec -p \. --json$/m.test(runLog(workspace)), 'the security scan');
-  assert.match(runLog(workspace), /^perf -p \. --json$/m);
-  assert.match(runLog(workspace), /^rel -p \. --json$/m);
-  assert.doesNotMatch(runLog(workspace), /--watch/);
+  await until(() => folderCheck.test(runLog(workspace)), 'the folder check');
   assert.ok(client.child.exitCode === null);
 });
 
@@ -2358,8 +2155,8 @@ test('palette commands reach initial folders before watcher registration returns
       ),
     );
     await client.request('workspace/executeCommand', { command: 'loadwise.scan', arguments: [] });
-    // The scan returns once the watcher is spawned; the child logs its run only after Node boots.
-    await until(() => /--watch/.test(runLog(workspace)), 'the watcher to start', 5_000);
+    // The scan returns once its checkers have finished.
+    await until(() => folderCheck.test(runLog(workspace)), 'the source scan', 5_000);
   } finally {
     registration.resolve(null);
   }
@@ -2480,7 +2277,7 @@ test('a late answer to an older settings request does not overwrite newer settin
   }
 });
 
-test('a severity change republishes without restarting the watcher; a project change restarts it', async (context) => {
+test('a severity change republishes without rescanning; a project change rescans', async (context) => {
   const workspace = createWorkspace(temporaryBase(), 'shop', { 'tsconfig.json': '{}', 'orders.ts': ordersText });
   seedOrders(workspace);
   const client = await startServer(context, workspace, {
@@ -2488,20 +2285,20 @@ test('a severity change republishes without restarting the watcher; a project ch
     clientCapabilities: { ...capabilities, workspace: { ...capabilities.workspace, configuration: false } },
   });
   const uri = fileUri(workspace, 'orders.ts');
-  const watchRuns = () => runLog(workspace).match(/--watch/g)?.length ?? 0;
-  await until(() => client.diagnostics.get(uri)?.length === 4 && watchRuns() === 1, 'the first scan');
+  const sourceScans = () => runLog(workspace).match(/^(check|perf -p) /gm)?.length ?? 0;
+  await until(() => client.diagnostics.get(uri)?.length === 4 && sourceScans() === 1, 'the first scan');
   client.notify('workspace/didChangeConfiguration', {
     settings: { loadwise: { cli: workspace.cli, severity: 'hint' } },
   });
   const severities = () => (client.diagnostics.get(uri) ?? []).map((item) => record(item).severity);
   await until(() => severities().join() === '4,4,4,4', 'hint severity');
-  // Longer than the scan debounce, so a restart would have started a second watcher.
+  // Longer than the scan debounce, so a rescan would have started.
   await new Promise((resolve) => setTimeout(resolve, 1500));
-  assert.equal(watchRuns(), 1);
+  assert.equal(sourceScans(), 1);
   client.notify('workspace/didChangeConfiguration', {
     settings: { loadwise: { cli: workspace.cli, severity: 'hint', project: 'tsconfig.json' } },
   });
-  await until(() => watchRuns() === 2, 'a new watcher for the new project setting');
+  await until(() => sourceScans() === 2, 'a rescan for the new project setting');
 });
 
 test('opening and closing an unrelated tab skips the 100 files with findings', async (context) => {
@@ -3036,13 +2833,22 @@ test('partial checker output publishes healthy findings and surfaces skipped cov
   seedOrders(workspace);
   const output = path.join(workspace.reports, 'sec-result.json');
   const findings = JSON.parse(fs.readFileSync(path.join(workspace.reports, 'sec.json'), 'utf8'));
-  const result = (code: number, stdout: string, stderr: string) =>
-    fs.writeFileSync(output, JSON.stringify({ code, stdout, stderr }));
+  // The security part of a check: a partial report is one the check marks incomplete.
+  const result = (code: number, security: string, stderr: string) =>
+    fs.writeFileSync(output, JSON.stringify({ code, security, stderr }));
   fs.writeFileSync(
     workspace.cli,
-    fakeCliSource(`if (process.argv[2] === 'sec') {
+    fakeCliSource(`{
        const result = JSON.parse(require('node:fs').readFileSync(${JSON.stringify(output)}, 'utf8'));
-       require('node:fs').writeSync(1, result.stdout);
+       const fs = require('node:fs'), path = require('node:path');
+       const folder = path.join(__dirname, path.basename(process.cwd()));
+       const report = (name) => {
+         try { return { findings: JSON.parse(fs.readFileSync(path.join(folder, name), 'utf8')) }; } catch { return { findings: [] }; }
+       };
+       const coverage = result.code === 2 ? ',"_coverage":{"security":{"status":"incomplete","exitCode":2}}' : '';
+       const others = { performance: report('watch.json'), reliability: report('rel.json'),
+         maintainability: report('maint.json'), accessibility: report('a11y.json') };
+       require('node:fs').writeSync(1, JSON.stringify(others).slice(0, -1) + ',"security":' + result.security + coverage + '}');
        require('node:fs').writeSync(2, result.stderr);
        process.exit(result.code);
      }\n`),

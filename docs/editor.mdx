@@ -233,7 +233,7 @@ The extension declares `extensionKind: ["workspace"]` and does not support virtu
 
 ## Diagnostics and fixes
 
-Each diagnostic shows a source such as `loadwise perf`, `loadwise maint` or `loadwise sec`. The source can group several checkers. For example, the TypeScript watcher reports reliability and accessibility findings under `loadwise perf`. Use the rule ID and its documentation link to identify the check. Related locations can point to other imports in a dependency cycle. The editor anchors live-database findings to the first line of `package.json`.
+Each diagnostic shows a source such as `loadwise perf`, `loadwise maint` or `loadwise sec`. The source can group several checkers. For example, reliability and accessibility findings appear under `loadwise perf`. Use the rule ID and its documentation link to identify the check. Related locations can point to other imports in a dependency cycle. The editor anchors live-database findings to the first line of `package.json`.
 
 By default, declared contract violations are errors and other findings are warnings. Rule levels in `loadwise.config.json` can change that severity. Set `loadwise.severity` to override the display level for the entire folder.
 
@@ -272,8 +272,8 @@ The extension sets the default of `comments.openView` to `never` so the Comments
 
 Loadwise scans each enabled workspace folder when the server starts. Saving a supported file, changing a watched file or finishing a source scan in the project terminal can refresh diagnostics. The editor also watches project configs, package manifests, ignore files, rule packs, SQL migrations and `schema.prisma`. Changes to `.loadwise/dismissed.json` update the displayed findings without rerunning the checkers.
 
-- With a single `tsconfig.json` or `jsconfig.json` and performance, reliability and accessibility enabled together, the server uses `loadwise perf --watch` for TypeScript and JavaScript. It includes security source checks when enabled. Maintainability, security project files and templates run separately.
-- With both configs at the root, the server scans the folder so it can include files from either config. It can also discover projects and supported files in folders without a root config. A narrower checker selection can trigger separate scans. To target one config, set `loadwise.project` relative to the folder.
+- After a change the server runs one `loadwise check` of the folder for the enabled checkers and publishes their reports together, so it covers the same files as a terminal check.
+- With both configs at the root, the server scans the folder so it can include files from either config. It can also discover projects and supported files in folders without a root config. To target one config, set `loadwise.project` relative to the folder. The server then runs one command per checker, which takes longer after each change.
 - Template scans include HTML, Vue, Svelte, Astro and Jinja HTML. Performance and accessibility can share one template scan. Security checks can detect Kubernetes workloads in YAML.
 - Python, Go, Java, C# and Rust can trigger standalone performance, reliability and security scans. Ruby and PHP trigger performance checks, and Kotlin triggers reliability checks. Editing an existing TypeScript or JavaScript file can reuse completed standalone scans when their inputs are unchanged.
 

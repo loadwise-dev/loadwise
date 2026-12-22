@@ -30,6 +30,19 @@ const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 // check took longer than 20 s on macOS, so a test's deadline grows with the number of reports it waits for.
 const scanBudgetMs = 30_000;
 
+/** Sets environment variables for one test; undefined unsets one. */
+function withEnvironment(context: TestContext, variables: Record<string, string | undefined>): void {
+  const set = (name: string, value: string | undefined) => {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  };
+  for (const [name, value] of Object.entries(variables)) {
+    const before = process.env[name];
+    set(name, value);
+    context.after(() => set(name, before));
+  }
+}
+
 test('editor fields ending in a pipe cannot shift the matched file path', () => {
   const root = path.resolve('test');
   const file = 'view | bar.html';
@@ -83,6 +96,8 @@ test(
   async (context) => {
     const root = tempProject(context, {});
     removeEditorSignalFolder(context, root);
+    // The mocked workers stand in for Node checks.
+    withEnvironment(context, { LOADWISE_GO_CHECK: '0' });
     const worker = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
     const failedSpawn = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
     const replacement = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
@@ -145,6 +160,37 @@ test(
     }
   },
 );
+
+test('a change is checked by the engine itself, and by Node when the engine cannot run the check', async (context) => {
+  const root = tempProject(context, { 'loadwise-engine': '' });
+  const binary = path.join(root, 'loadwise-engine');
+  withEnvironment(context, {
+    LOADWISE_ENGINE: undefined,
+    LOADWISE_GO_CHECK: undefined,
+    LOADWISE_ENGINE_BINARY: binary,
+  });
+  const engine = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
+  const node = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
+  const launch = context.mock.method(childProcess, 'spawn', (command: string) => (command === binary ? engine : node));
+  syncBuiltinESMExports();
+  context.after(() => {
+    launch.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const existing = new Set(process.rawListeners('SIGTERM'));
+  const stopped = watchCheck({ args: [], directory: root, format: 'text', dependencyFiles: [] });
+  const close = process.rawListeners('SIGTERM').find((listener) => !existing.has(listener));
+  assert.ok(close);
+  await until(() => launch.mock.callCount() === 1, 'the engine check');
+  assert.deepEqual(launch.mock.calls[0]?.arguments.slice(0, 2), [binary, ['check']]);
+  engine.emit('close', 3, null);
+  await until(() => launch.mock.callCount() === 2, 'the Node check');
+  assert.equal(launch.mock.calls[1]?.arguments[0], process.execPath);
+  node.emit('close', 0, null);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  close.call(process, 'SIGTERM');
+  assert.equal(await stopped, 0);
+});
 
 test(
   'editor watch refreshes on request and clears its finding after a saved fix',

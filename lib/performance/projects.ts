@@ -103,6 +103,8 @@ interface SourceScanOptions {
   analyzers?: SourceAnalyzer[];
   preRead?: ReadonlyMap<string, string | undefined>;
   allowNoSourceFiles?: boolean;
+  /** Leaves out the files no program holds, which a watch does not report. */
+  programsOnly?: boolean;
 }
 
 // Reliability rules that need no types also run on source files outside every analyzed program.
@@ -289,6 +291,7 @@ function scanSources(options: SourceScanOptions, plan: SourceScanPlan): ScanResu
     analyzers,
     preRead,
     allowNoSourceFiles,
+    programsOnly,
   } = options;
   const { parallel, skippedFiles, componentScripts, goFileStats, probes, entries, parseConfig, analyzesRoot } = plan;
   const findings: Finding[] = [];
@@ -564,6 +567,11 @@ function scanSources(options: SourceScanOptions, plan: SourceScanPlan): ScanResu
     goPillars?.length === 1 &&
     (goPillars[0] === 'performance' || goPillars[0] === 'accessibility');
   const filesIn = sourceSweepFiles(scopesWithoutJs, shareFallbackListing ? new Set(standaloneScope) : standaloneRoots);
+  if (programsOnly) {
+    scopesWithoutJs.clear();
+    standaloneRoots.clear();
+    unpreparedSources.length = 0;
+  }
   if (files.length) {
     const paths = files.map((filename: string) => {
       const exists = goFileStats?.fileExists(filename) ?? ts.sys.fileExists(filename);

@@ -23,7 +23,6 @@ A loadwise.config.json "rules" and "overrides" entry for a reliability rule appl
 --fix --only id1,id2 applies exactly those findings' fixes without asking; with --json it prints { applied, alreadyApplied, failed }.
 --fail-on contract exits 1 only for pg-transaction-on-pool.
 migrations reads migration files only; contracts compares the working tree with the merge base of a git ref.
-loadwise perf --watch, used by the editor, also shows reliability findings.
 Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input or configuration.`;
 
 export { reliabilityUsage };

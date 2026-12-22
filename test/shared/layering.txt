@@ -48,7 +48,6 @@ performance/cli/scan-outcome.ts -> security/cli.ts
 performance/cli/shared-security-inputs.ts -> security/cli.ts
 performance/cli/shared-security-inputs.ts -> security/deps/cli.ts
 performance/cli/shared-security-inputs.ts -> security/deps/scan.ts
-performance/cli/watch-security.ts -> security/cli.ts
 performance/collections/client-downloads.ts -> security/auth-crypto/shared.ts
 performance/collections/regex-allocation.ts -> reliability/walk.ts
 performance/datastores/session-store-frameworks.ts -> security/file-context.ts

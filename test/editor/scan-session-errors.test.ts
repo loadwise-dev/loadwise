@@ -34,7 +34,12 @@ const plainJavaScript = { 'package.json': '{ "private": true }\n', 'index.js': '
 
 test('disabling the session clears all checker reports in one notification', async (context) => {
   const root = tempProject(context, plainJavaScript);
-  const directory = tempProject(context, { 'empty.cjs': 'console.log(JSON.stringify({ findings: [] }));' });
+  const emptyReport = 'const empty = { findings: [] };\n';
+  const reportNames = ['performance', 'reliability', 'maintainability', 'security', 'accessibility'];
+  const checkers = reportNames.map((name) => name + ': empty').join(', ');
+  const directory = tempProject(context, {
+    'empty.cjs': emptyReport + `console.log(JSON.stringify({ ${checkers} }));`,
+  });
   const cli = path.join(directory, 'empty.cjs');
   const current = settings(cli);
   let notifications = 0;
@@ -70,7 +75,7 @@ test('a loadwise.cli setting that names a missing file is reported by the settin
   for (const message of errors) assert.match(message, /loadwise\.cli setting names a file that does not exist/);
 });
 
-test('disposing during the CLI path check cannot start a new watcher', async (context) => {
+test('disposing during the CLI path check cannot start a new scan', async (context) => {
   const root = tempProject(context, { 'tsconfig.json': '{}', 'index.ts': 'export {};' });
   const cli = path.join(root, 'index.ts');
   const access = fs.access;
@@ -95,7 +100,7 @@ test('disposing during the CLI path check cannot start a new watcher', async (co
   });
   await session.scanNow();
   assert.equal(cancelled, true);
-  assert.equal(session.watcherPid(), undefined);
+  assert.equal(session.isScanning(), false);
 });
 
 test('a checker that crashes with exit code 1 reports its error output instead of a JSON error', async (context) => {
@@ -106,46 +111,5 @@ test('a checker that crashes with exit code 1 reports its error output instead o
   for (const message of errors) {
     assert.match(message, /checker crashed on startup/);
     assert.doesNotMatch(message, /Unexpected end of JSON input/);
-  }
-});
-
-test('a watcher warning on stderr keeps the scan pending and is logged one line at a time', async (context) => {
-  const root = tempProject(context, { 'tsconfig.json': '{ "include": ["index.ts"] }\n', 'index.ts': 'export {};\n' });
-  const watcher = [
-    "if (process.argv.includes('--watch')) {",
-    "  process.stderr.write('Warning: first half ');",
-    "  setImmediate(() => process.stderr.write('second half\\n'));",
-    '  setInterval(() => {}, 1 << 30);',
-    '} else {',
-    '  process.stdout.write(JSON.stringify({ findings: [] }));',
-    '}',
-  ].join('\n');
-  const cliDirectory = tempProject(context, { 'watcher.cjs': watcher });
-  const cli = path.join(cliDirectory, 'watcher.cjs');
-  const warned = Promise.withResolvers<string>();
-  const errors: string[] = [];
-  const session = createScanSession({
-    root,
-    name: 'watch fixture',
-    defaultCli: cli,
-    settings: () => settings(cli),
-    log() {},
-    logError(message) {
-      errors.push(message);
-      if (message.includes('second half')) warned.resolve(message);
-    },
-    onReports() {},
-    onStatus() {},
-  });
-  try {
-    await session.scanNow();
-    assert.match(await warned.promise, /loadwise perf — Warning: first half second half$/);
-    assert.deepEqual(
-      errors.filter((message) => message.includes('half')),
-      [await warned.promise],
-    );
-    assert.equal(session.isScanning(), true, 'a stderr warning is not the first report');
-  } finally {
-    session.dispose();
   }
 });

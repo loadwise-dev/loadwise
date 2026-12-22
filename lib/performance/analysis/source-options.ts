@@ -46,9 +46,7 @@ function sourceEngine(values: SourceCheckValues, positionals: readonly string[])
   if (!['auto', 'native', 'js', 'go'].includes(engine))
     throw new CliUsageError('--engine must be auto, native, js or go.');
   if (values.watch && engine === 'native')
-    throw new CliUsageError('--native supports one-shot checks. Use --watch with the incremental JS compiler.');
-  if (values.watch && engine === 'go')
-    throw new CliUsageError('--engine go supports one-shot checks. Use --watch with the incremental JS compiler.');
+    throw new CliUsageError('--native supports one-shot checks. Use --watch without --native.');
   if (values.watch && positionals.length) throw new CliUsageError('--watch requires a project config.');
   return engine;
 }

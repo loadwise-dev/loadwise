@@ -38,7 +38,6 @@ function workspaceFixture(root: string) {
       scanNow: async () => true,
       reports: () => reports.values(),
       isScanning: () => false,
-      watcherPid: () => undefined,
       dispose() {},
     },
   };

@@ -10,7 +10,6 @@ import { resolveFormat } from '../shared/formats/index.js';
 import { parseMinImpact } from '../shared/reporting/impact-levels.js';
 import { fixPresentation } from '../shared/fix/fix-presentation.js';
 import { terminalSafe } from '../shared/system/terminal-safe.js';
-import { isEditorWatchSecurity } from '../shared/system/environment.js';
 import { exitCodeWithSkips } from '../performance/cli/scan-outcome.js';
 import type { Finding, ScanResult } from '../shared/types.js';
 import type { LoadwiseSettings } from '../shared/types/settings.js';
@@ -303,10 +302,8 @@ async function scanProjectSources(
     noteConfiglessCoverage(input, coverage.skippedSources);
   }
   if (filesOnly && !coverage) noteUnconfiguredSources(input);
-  // The language server's incremental watcher reports the source findings of this project.
-  const sourcesWatched = isEditorWatchSecurity() && !filesOnly && !values.fix;
   const result: SourceScan['result'] =
-    (filesOnly && !inferredFiles) || sourcesWatched
+    filesOnly && !inferredFiles
       ? { scannedFiles: 0, findings: [], engine: values.sourceEngine === 'native' ? 'native' : plannedScanEngine() }
       : await analyzeWithEngine(
           {

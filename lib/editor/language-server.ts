@@ -35,7 +35,6 @@ import { createEditorDocument, readDiskDocument } from './editor-document.js';
 import { createScanSession, explicitProject } from './scan-session.js';
 import { createProjectWatches } from './project-watches.js';
 import { classifyChange, watchPatternsFor } from './workspace-files.js';
-import { yamlFile } from '../security/files/index.js';
 import { runCommand } from './server-commands.js';
 import { fileKey, filenameOf, isRealPathInside, readEditorSnapshotText } from './workspace-paths.js';
 import { createWorkspaceDiagnostics } from './workspace-diagnostics.js';
@@ -365,7 +364,6 @@ function startServer(connection: Connection): void {
         createdFiles?: string[];
         savedSource?: string;
         sourceEditsOnly: boolean;
-        yamlChanged: boolean;
       }
     >();
     let dismissalsChanged = false;
@@ -390,14 +388,12 @@ function startServer(connection: Connection): void {
           filesAddedOrRemoved: false,
           createdFiles: [],
           sourceEditsOnly: true,
-          yamlChanged: false,
         };
         touched.set(folder, flags);
         flags.restart ||= kind === 'config';
         flags.filesAddedOrRemoved ||= type !== FileChangeType.Changed;
         if (type === FileChangeType.Created) flags.createdFiles?.push(filename);
         if (type === FileChangeType.Deleted) flags.createdFiles = undefined;
-        flags.yamlChanged ||= yamlFile.test(filename);
         if (saved && kind === 'source') flags.savedSource = filename;
         flags.sourceEditsOnly &&=
           knownExisting &&
