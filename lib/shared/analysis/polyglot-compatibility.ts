@@ -210,6 +210,68 @@ function phpHeredocEnd(text: string, body: number, identifier: string): number {
   return text.length;
 }
 
+function blankPhpText(input: Buffer, start: number, end: number): void {
+  for (let at = start; at < end; at++) {
+    if (input[at] !== newlineByte && input[at] !== carriageReturnByte) input[at] = spaceByte;
+  }
+}
+
+/** The offset of the next `<?php` or `<?=` from `start`, or the source length. */
+function phpOpenTagStart(text: string, start: number): number {
+  let open = text.indexOf('<?', start);
+  while (open !== -1 && text[open + 2] !== '=' && !phpOpenTag.test(text.slice(open, open + 6)))
+    open = text.indexOf('<?', open + 2);
+  return open === -1 ? text.length : open;
+}
+
+function startsPhpLineComment(text: string, index: number): boolean {
+  return (text[index] === '/' && text[index + 1] === '/') || (text[index] === '#' && text[index + 1] !== '[');
+}
+
+/** The offset of the `?>` that cuts short a line comment at `start`, or else of the end of its line. */
+function phpLineCommentEnd(text: string, start: number): number {
+  const newline = text.indexOf('\n', start);
+  const lineEnd = newline === -1 ? text.length : newline;
+  const closeInLine = text.slice(start, lineEnd).indexOf('?>');
+  return closeInLine === -1 ? lineEnd : start + closeInLine;
+}
+
+/** The offset after the string, block comment, heredoc or single character at `index`; a `?>` inside one closes nothing. */
+function phpTokenEnd(source: Buffer, text: string, index: number): number {
+  const character = text[index];
+  if (character === "'" || character === '"' || character === '`') return phpStringEnd(source, index);
+  if (character === '/' && text[index + 1] === '*') {
+    const close = text.indexOf('*/', index + 2);
+    return close === -1 ? text.length : close + 2;
+  }
+  if (character === '<' && text.startsWith('<<<', index)) {
+    const heredoc = phpHeredocStart.exec(text.slice(index, index + maxRewriteLookaheadBytes));
+    return heredoc ? phpHeredocEnd(text, index + heredoc[0].length, heredoc[2]) : index + 3;
+  }
+  return index + 1;
+}
+
+/** Reads PHP code from `start` up to the `?>` that closes it, and masks that tag and a comment it cuts short. */
+function maskPhpCode(source: Buffer, text: string, input: Buffer, start: number): { end: number; closed: boolean } {
+  let index = start;
+  while (index < text.length) {
+    if (text.startsWith('?>', index)) {
+      input[index] = ';'.charCodeAt(0);
+      input[index + 1] = spaceByte;
+      return { end: index + 2, closed: true };
+    }
+    if (startsPhpLineComment(text, index)) {
+      const commentEnd = phpLineCommentEnd(text, index);
+      // `?>` ends the comment too; the statement terminator must not stay inside it.
+      if (text.startsWith('?>', commentEnd)) blankPhpText(input, index, commentEnd);
+      index = commentEnd;
+    } else {
+      index = phpTokenEnd(source, text, index);
+    }
+  }
+  return { end: index, closed: false };
+}
+
 /**
  * A PHP template read as plain PHP, keeping every line and byte offset: text outside `<?php ... ?>` and `<?= ... ?>`
  * becomes spaces, each open tag becomes spaces, and each `?>` becomes `; ` because closing PHP mode ends a statement.
@@ -220,54 +282,15 @@ export function maskPhpTemplate(source: Buffer): Buffer | undefined {
   const input = Buffer.from(source);
   let masked = false;
   let index = 0;
-  const blank = (start: number, end: number) => {
-    for (let at = start; at < end; at++) {
-      if (input[at] !== newlineByte && input[at] !== carriageReturnByte) input[at] = spaceByte;
-    }
-  };
   while (index < text.length) {
     // Inline text up to the next `<?php` or `<?=`.
-    let open = text.indexOf('<?', index);
-    while (open !== -1 && text[open + 2] !== '=' && !phpOpenTag.test(text.slice(open, open + 6)))
-      open = text.indexOf('<?', open + 2);
-    const textEnd = open === -1 ? text.length : open;
-    if (source.subarray(index, textEnd).some((byte) => !isAsciiWhitespace(byte))) masked = true;
-    const codeStart = open === -1 ? text.length : open + (text[open + 2] === '=' ? 3 : 5);
-    blank(index, codeStart);
-    index = codeStart;
-    // PHP code up to the `?>` that closes it.
-    while (index < text.length) {
-      const character = text[index];
-      if (character === "'" || character === '"' || character === '`') {
-        index = phpStringEnd(source, index);
-      } else if (character === '/' && text[index + 1] === '*') {
-        const close = text.indexOf('*/', index + 2);
-        index = close === -1 ? text.length : close + 2;
-      } else if ((character === '/' && text[index + 1] === '/') || (character === '#' && text[index + 1] !== '[')) {
-        const newline = text.indexOf('\n', index);
-        const lineEnd = newline === -1 ? text.length : newline;
-        const closeInLine = text.slice(index, lineEnd).indexOf('?>');
-        if (closeInLine === -1) {
-          index = lineEnd;
-          continue;
-        }
-        const close = index + closeInLine;
-        // `?>` ends the comment too; the statement terminator must not stay inside it.
-        blank(index, close);
-        index = close;
-      } else if (character === '<' && text.startsWith('<<<', index)) {
-        const heredoc = phpHeredocStart.exec(text.slice(index, index + maxRewriteLookaheadBytes));
-        index = heredoc ? phpHeredocEnd(text, index + heredoc[0].length, heredoc[2]) : index + 3;
-      } else if (character === '?' && text[index + 1] === '>') {
-        input[index] = ';'.charCodeAt(0);
-        input[index + 1] = spaceByte;
-        masked = true;
-        index += 2;
-        break;
-      } else {
-        index++;
-      }
-    }
+    const open = phpOpenTagStart(text, index);
+    if (source.subarray(index, open).some((byte) => !isAsciiWhitespace(byte))) masked = true;
+    const codeStart = open === text.length ? open : open + (text[open + 2] === '=' ? 3 : 5);
+    blankPhpText(input, index, codeStart);
+    const code = maskPhpCode(source, text, input, codeStart);
+    if (code.closed) masked = true;
+    index = code.end;
   }
   return masked ? input : undefined;
 }

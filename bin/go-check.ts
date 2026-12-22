@@ -102,16 +102,26 @@ function optionsOf(args: readonly string[]): readonly string[] {
   return endOfOptions === -1 ? args : args.slice(0, endOfOptions);
 }
 
+/** Where an engine run starts from; the optional parts default to what this process runs on. */
+interface EngineLocation {
+  environment: NodeJS.ProcessEnv;
+  binDirectory: string;
+  cwd: string;
+  platform?: NodeJS.Platform;
+  exists?: (file: string) => boolean;
+  plugAndPlay?: boolean;
+}
+
 /** How to start the engine with `args`. Throws EngineInstallError when there is no engine binary to start. */
-function engineRun(
-  args: readonly string[],
-  environment: NodeJS.ProcessEnv,
-  binDirectory: string,
-  cwd: string,
-  platform: NodeJS.Platform = process.platform,
-  exists: (file: string) => boolean = fs.existsSync,
-  plugAndPlay: boolean = process.versions.pnp !== undefined,
-): GoCheck {
+function engineRun(args: readonly string[], location: EngineLocation): GoCheck {
+  const {
+    environment,
+    binDirectory,
+    cwd,
+    platform = process.platform,
+    exists = fs.existsSync,
+    plugAndPlay = process.versions.pnp !== undefined,
+  } = location;
   const packageRoot = packageRootAbove(binDirectory, exists);
   // Yarn Plug'n'Play has no node_modules folder for the engine to walk, so Node resolves ast-grep for it.
   const astGrep = plugAndPlay ? findAstGrepBinary(packageRoot) : undefined;
@@ -126,12 +136,10 @@ function engineRun(
   };
 }
 
-type EngineLocation = Parameters<typeof engineRun> extends [unknown, ...infer Location] ? Location : never;
-
 /** The engine command that runs the command line `argv` whole, or undefined when it is a command of the Node CLI. */
-function goCheck(argv: readonly string[], ...location: EngineLocation): GoCheck | undefined {
+function goCheck(argv: readonly string[], location: EngineLocation): GoCheck | undefined {
   const args = engineArguments(argv);
-  return args && engineRun(args, ...location);
+  return args && engineRun(args, location);
 }
 
 /** Runs the Go check with the terminal's streams; resolves to its exit code. */

@@ -396,15 +396,15 @@ async function scanFindings(options: ReturnType<typeof fixOptions>) {
     options;
   const action = dryRun ? 'Previewing fixes' : interactive ? 'Reviewing fixes' : 'Applying fixes';
   const scan = (contextual: boolean, repeated = false) =>
-    scanForFixes(
-      polyglotPreview ? ['maint'] : selected,
-      contextual ? [...scopeArgs, '--include-contextual'] : scopeArgs,
-      json || handoff || patch || polyglotPreview ? undefined : action,
+    scanForFixes({
+      checkers: polyglotPreview ? ['maint'] : selected,
+      scopeArgs: contextual ? [...scopeArgs, '--include-contextual'] : scopeArgs,
+      action: json || handoff || patch || polyglotPreview ? undefined : action,
       // Interactive approval happens after the scan. No sibling removals have been selected yet.
-      interactive ? new Set<string>() : ids,
-      rules,
+      selectedIds: interactive ? new Set<string>() : ids,
+      ruleIds: rules,
       repeated,
-    );
+    });
   const namesHiddenRule = [...(rules ?? [])].some(isRuleHiddenByDefault);
   let contextual = options.allFindings || namesHiddenRule;
   let findings = await scan(contextual);
@@ -539,7 +539,14 @@ async function outputFixResult(
     ? changedFiles
       ? `To apply these fixes, run:\n${applyCommand}`
       : 'No proposed edits to apply.'
-    : fixInstructions(findings.length, selected, manual.length, scopeArgs, rules, options.allFindings);
+    : fixInstructions({
+        findingCount: findings.length,
+        selected,
+        manualCount: manual.length,
+        scopeArgs,
+        rules,
+        allFindings: options.allFindings,
+      });
   const notApplied = refused.map(({ finding, reason }) => ({
     checker: finding.checker,
     id: finding.id,

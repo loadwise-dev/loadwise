@@ -195,19 +195,22 @@ function projectFindings(pillar: PillarDefinition, report: CheckerReport, direct
   });
 }
 
+interface FixScanRequest {
+  checkers?: readonly string[];
+  scopeArgs?: readonly string[];
+  action?: string;
+  selectedIds?: ReadonlySet<string>;
+  ruleIds?: ReadonlySet<string>;
+  repeated?: boolean;
+}
+
 /**
  * Scans for `loadwise fix`: every finding of the selected checkers, with the edits a fix pays for built for
  * `selectedIds` (all of them when undefined). Throws when a checker's scan is not complete, so no fix is applied on
  * a partial report. A `repeated` scan of the same folder prints no notes a second time.
  */
-async function scanForFixes(
-  checkers?: readonly string[],
-  scopeArgs: readonly string[] = [],
-  action?: string,
-  selectedIds?: ReadonlySet<string>,
-  ruleIds?: ReadonlySet<string>,
-  repeated = false,
-): Promise<Finding[]> {
+async function scanForFixes(request: FixScanRequest = {}): Promise<Finding[]> {
+  const { checkers, scopeArgs = [], action, selectedIds, ruleIds, repeated = false } = request;
   const parsed = parseCheckArgs(['--json', ...scopeArgs, ...(checkers ? ['--only', checkers.join(',')] : [])]);
   const narrowed = !checkers && ruleIds ? rulesCheckOptions(parsed, ruleIds) : undefined;
   const options = narrowed ?? parsed;

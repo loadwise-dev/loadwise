@@ -243,7 +243,7 @@ test(
 test('the check launcher starts the installed engine package and stops on a mismatched one', (context) => {
   const { root, binary, environment } = install(context, { arch: process.arch });
   const binDirectory = path.join(root, 'dist', 'bin');
-  assert.deepEqual(goCheck(['check', '--json'], environment, binDirectory, root, 'linux'), {
+  assert.deepEqual(goCheck(['check', '--json'], { environment, binDirectory, cwd: root, platform: 'linux' }), {
     binary,
     args: ['check', '--json'],
     env: { LOADWISE_PACKAGE_ROOT: root },
@@ -252,7 +252,13 @@ test('the check launcher starts the installed engine package and stops on a mism
   const mismatched = install(context, { arch: process.arch, installedVersion: '1.2.2' });
   const mismatchedBin = path.join(mismatched.root, 'dist', 'bin');
   assert.throws(
-    () => goCheck(['check'], mismatched.environment, mismatchedBin, mismatched.root, 'linux'),
+    () =>
+      goCheck(['check'], {
+        environment: mismatched.environment,
+        binDirectory: mismatchedBin,
+        cwd: mismatched.root,
+        platform: 'linux',
+      }),
     EngineInstallError,
   );
 });

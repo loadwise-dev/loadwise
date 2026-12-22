@@ -27,7 +27,7 @@ function existing(...files: string[]): (file: string) => boolean {
 }
 
 function decide(argv: readonly string[], env: NodeJS.ProcessEnv = {}, exists = existing(bundled)) {
-  return goCheck(argv, env, binDirectory, cwd, 'linux', exists);
+  return goCheck(argv, { environment: env, binDirectory, cwd, platform: 'linux', exists });
 }
 
 test('a check starts the bundled engine binary with the package root', () => {
@@ -49,7 +49,11 @@ test('under --online the engine gets the command that looks dependencies up', ()
 
 test('the Windows engine binary has the .exe name', () => {
   const windowsBinary = path.join(root, 'engine', 'bin', 'loadwise-engine.exe');
-  assert.equal(goCheck(['check'], {}, binDirectory, cwd, 'win32', existing(windowsBinary))?.binary, windowsBinary);
+  assert.equal(
+    goCheck(['check'], { environment: {}, binDirectory, cwd, platform: 'win32', exists: existing(windowsBinary) })
+      ?.binary,
+    windowsBinary,
+  );
 });
 
 test('LOADWISE_ENGINE_BINARY names the engine, relative to the working directory', () => {
@@ -63,7 +67,13 @@ test('LOADWISE_ENGINE_BINARY names the engine, relative to the working directory
 test('without an engine binary every scan stops with the message that names the package to install', (context) => {
   const installed = tempProject(context, { 'package.json': '{"name":"loadwise","version":"1.0.0"}' });
   const decideThere = (argv: readonly string[]) =>
-    goCheck(argv, {}, path.join(installed, 'dist', 'bin'), cwd, 'linux', fs.existsSync);
+    goCheck(argv, {
+      environment: {},
+      binDirectory: path.join(installed, 'dist', 'bin'),
+      cwd,
+      platform: 'linux',
+      exists: fs.existsSync,
+    });
   for (const argv of [['check'], ['.'], ['perf'], ['rel', 'contracts'], ['sec', 'dockerfile']])
     assert.throws(() => decideThere(argv), {
       name: 'EngineInstallError',
@@ -147,7 +157,14 @@ function packageWithAstGrep(context: TestContext, installed: boolean): string {
 
 function astGrepFolder(packageRoot: string, plugAndPlay: boolean): string | undefined {
   const exists = (file: string) => file === path.join(packageRoot, 'package.json') || file.endsWith('loadwise-engine');
-  const decision = goCheck(['check'], {}, path.join(packageRoot, 'dist', 'bin'), cwd, 'linux', exists, plugAndPlay);
+  const decision = goCheck(['check'], {
+    environment: {},
+    binDirectory: path.join(packageRoot, 'dist', 'bin'),
+    cwd,
+    platform: 'linux',
+    exists,
+    plugAndPlay,
+  });
   assert.ok(decision);
   return decision.env.LOADWISE_AST_GREP_DIR;
 }

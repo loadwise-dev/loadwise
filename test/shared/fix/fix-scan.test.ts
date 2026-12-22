@@ -28,12 +28,12 @@ function project(context: TestContext): string {
 }
 
 /** Scans and returns the findings with every process the scan started. */
-async function scanWith(context: TestContext, ...scan: Parameters<typeof scanForFixes>) {
+async function scanWith(context: TestContext, scan: Parameters<typeof scanForFixes>[0]) {
   const spawn = context.mock.method(childProcess, 'spawn');
   context.mock.method(process.stderr, 'write', () => true);
   syncBuiltinESMExports();
   try {
-    const findings = await scanForFixes(...scan);
+    const findings = await scanForFixes(scan);
     return { findings, started: spawn.mock.calls.map(({ arguments: [command, args] }) => ({ command, args })) };
   } finally {
     context.mock.restoreAll();
@@ -43,7 +43,7 @@ async function scanWith(context: TestContext, ...scan: Parameters<typeof scanFor
 
 test('the engine scans for fixes in one process', async (context) => {
   const root = project(context);
-  const engine = await scanWith(context, undefined, [root]);
+  const engine = await scanWith(context, { scopeArgs: [root] });
   assert.equal(engine.started.length, 1);
   assert.deepEqual(engine.started[0].args, ['check', '--runs', '--json', root, '--fix-selection', 'all']);
   assert.deepEqual(
@@ -54,11 +54,11 @@ test('the engine scans for fixes in one process', async (context) => {
 
 test('a rule filter and chosen ids narrow the engine scan to the owning checker and the chosen edits', async (context) => {
   const root = project(context);
-  const all = await scanWith(context, undefined, [root]);
+  const all = await scanWith(context, { scopeArgs: [root] });
   const chosen = all.findings.find(({ ruleId }) => ruleId === 'unused-import')?.id;
   assert.ok(chosen);
-  const narrowed = [undefined, [root], undefined, new Set([chosen]), new Set(['unused-import'])] as const;
-  const engine = await scanWith(context, ...narrowed);
+  const narrowed = { scopeArgs: [root], selectedIds: new Set([chosen]), ruleIds: new Set(['unused-import']) };
+  const engine = await scanWith(context, narrowed);
   assert.deepEqual(engine.started[0].args, [
     'check',
     '--runs',
@@ -96,8 +96,8 @@ test('a folder reached through a link has its changed files scanned', async (con
   );
   // A source checker reads the file by its real path, where the engine has to look for the changed lines too.
   fs.writeFileSync(path.join(root, 'src/load.ts'), fs.readFileSync(packagePath('examples/slow.ts'), 'utf8'));
-  const scope = [['perf'], [linked, '--uncommitted']] as const;
-  const engine = await scanWith(context, ...scope);
+  const scope = { checkers: ['perf'], scopeArgs: [linked, '--uncommitted'] };
+  const engine = await scanWith(context, scope);
   assert.deepEqual(
     engine.findings.map(({ ruleId, file }) => [ruleId, file]),
     [
@@ -110,7 +110,7 @@ test('a folder reached through a link has its changed files scanned', async (con
 
 test('a command line the engine refuses fails as a usage error', async (context) => {
   const root = project(context);
-  await assert.rejects(scanWith(context, undefined, [root, '--changed-since', 'no-such-revision']), {
+  await assert.rejects(scanWith(context, { scopeArgs: [root, '--changed-since', 'no-such-revision'] }), {
     name: 'CliUsageError',
     message: /^--changed-since /,
   });

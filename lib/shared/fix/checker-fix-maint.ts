@@ -311,6 +311,31 @@ function isExplicitExportRemoval({ ruleId, fix }: FixableFinding): boolean {
   return ruleId === 'unused-export' && Boolean(fix.requiresExplicitSelection);
 }
 
+/**
+ * Shows each fix in order, asks about the ones `applyAll` does not cover and hands every approved one to `approve`.
+ * Returns true when the user cancelled, which drops the approvals still waiting to be applied.
+ */
+async function reviewFixes(
+  fixable: FixableFinding[],
+  applyAll: boolean,
+  approve: (finding: FixableFinding) => void,
+): Promise<boolean> {
+  let applyRest = applyAll;
+  for (const [index, finding] of fixable.entries()) {
+    printFix(finding, finding.fix, index + 1, fixable.length);
+    const needsReview = needsFixReview(finding.fix);
+    if (!applyRest || needsReview) {
+      const decision = await confirmFix(needsReview);
+      if (decision === 'cancel') return true;
+      if (decision === 'quit') break;
+      if (decision === 'skip') continue;
+      if (decision === 'all') applyRest = true;
+    }
+    approve(finding);
+  }
+  return false;
+}
+
 // Findings must already carry their site fixes. Several fixes can touch one function; a later fix
 // whose lines an earlier one changed is skipped as stale and reappears, rebuilt, on the next run.
 async function applyFixes(
@@ -330,7 +355,6 @@ async function applyFixes(
   withoutComments(findings, comments);
   const tracker = createWriteTracker();
   const written: WrittenByFile = new Map();
-  let applyRest = all;
   const tally: FixTally = { applied: 0, alreadyApplied: [], failed: [] };
   const guard = scope && fixScopeGuard(scope);
   const approved: FixableFinding[] = [];
@@ -339,23 +363,12 @@ async function applyFixes(
     const result = applyFinding(finding, finding.fix, { root, files, tracker, capture, written });
     recordOutcome(finding, result, tally, { capture, history });
   }
-  for (const [index, finding] of fixable.entries()) {
-    printFix(finding, finding.fix, index + 1, fixable.length);
-    const needsReview = needsFixReview(finding.fix);
-    if (!applyRest || needsReview) {
-      const decision = await confirmFix(needsReview);
-      if (decision === 'cancel') {
-        approved.length = 0;
-        break;
-      }
-      if (decision === 'quit') break;
-      if (decision === 'skip') continue;
-      if (decision === 'all') applyRest = true;
-    }
+  const cancelled = await reviewFixes(fixable, all, (finding) => {
     if (guard || isExplicitExportRemoval(finding) || (!all && finding.ruleId === 'unused-import'))
       approved.push(finding);
     else applyApproved(finding);
-  }
+  });
+  if (cancelled) approved.length = 0;
   combineApprovedBindings(approved);
   if (guard) {
     const batch = applyScoped(approved, { root, guard, reviewReservations: findings, format, history });

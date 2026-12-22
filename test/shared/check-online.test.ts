@@ -231,7 +231,11 @@ for (const { name, remoteFailure, typed, code } of [
   test(`the Go engine answers check --online ${name}`, async (context) => {
     const { root, env } = await project(context, { remoteFailure, typed });
     const environment: NodeJS.ProcessEnv = { ...env };
-    const started = goCheck(['check', '--online', '--only', 'perf,sec', '--json'], environment, binDirectory, root);
+    const started = goCheck(['check', '--online', '--only', 'perf,sec', '--json'], {
+      environment,
+      binDirectory,
+      cwd: root,
+    });
     assert.ok(started);
     // The launcher passes its own Node options on; those of this test process hold paths relative to the checkout.
     const engineEnvironment = {

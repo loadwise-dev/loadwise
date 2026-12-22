@@ -20,7 +20,8 @@ function engineBinary(): string {
 
 /** How a command of this CLI starts the engine with `args`. */
 function engineCommand(args: readonly string[]): GoCheck {
-  return asUsageError(() => engineRun(args, process.env, path.dirname(cliEntryPath), process.cwd()));
+  const location = { environment: process.env, binDirectory: path.dirname(cliEntryPath), cwd: process.cwd() };
+  return asUsageError(() => engineRun(args, location));
 }
 
 export { engineBinary, engineCommand };

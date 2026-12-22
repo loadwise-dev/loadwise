@@ -14,14 +14,18 @@ interface HandoffFinding extends Finding {
   related?: FindingLocation[];
 }
 
-function fixInstructions(
-  findingCount: number,
-  selected: readonly string[] | undefined,
-  manualCount: number,
-  scopeArgs: readonly string[] = [],
-  rules?: ReadonlySet<string>,
-  allFindings = false,
-): string {
+/** What a fix run covered, which its closing instructions repeat for the agent that reviews it. */
+interface FixRunSummary {
+  findingCount: number;
+  selected: readonly string[] | undefined;
+  manualCount: number;
+  scopeArgs?: readonly string[];
+  rules?: ReadonlySet<string>;
+  allFindings?: boolean;
+}
+
+function fixInstructions(run: FixRunSummary): string {
+  const { findingCount, selected, manualCount, scopeArgs = [], rules, allFindings = false } = run;
   if (!isAgentSession()) {
     return findingCount
       ? 'Review the changes and remaining findings, then run your tests.'

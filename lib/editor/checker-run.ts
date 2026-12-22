@@ -113,7 +113,9 @@ interface EditorCommand {
 async function runCliProcess(command: EditorCommand, args: readonly string[]) {
   const { cli, defaultCli, root, signal, env } = command;
   const ownCli = path.resolve(cli) === path.resolve(defaultCli);
-  const engine = ownCli ? goCheck(args, process.env, path.dirname(cli), root) : undefined;
+  const engine = ownCli
+    ? goCheck(args, { environment: process.env, binDirectory: path.dirname(cli), cwd: root })
+    : undefined;
   if (!engine) return runEditorProcess({ command: process.execPath, args: [cli, ...args], cwd: root, signal, env });
   return runEditorProcess({
     command: engine.binary,

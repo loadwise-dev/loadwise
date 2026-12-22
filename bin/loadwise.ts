@@ -8,7 +8,11 @@ const usageExitCode = 2;
 // stack.
 function goCheckOrExit(): GoCheck | undefined {
   try {
-    return goCheck(process.argv.slice(2), process.env, import.meta.dirname, process.cwd());
+    return goCheck(process.argv.slice(2), {
+      environment: process.env,
+      binDirectory: import.meta.dirname,
+      cwd: process.cwd(),
+    });
   } catch (error) {
     if (!(error instanceof EngineInstallError)) throw error;
     console.error(error.message);
