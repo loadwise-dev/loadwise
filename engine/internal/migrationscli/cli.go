@@ -245,11 +245,10 @@ func changedFilesSince(ref string, cwd string) (map[string]bool, error) {
 	}
 	// A process that is not a maint or files scan refuses git until it asks for it.
 	defer scanservice.EnableGit()()
-	topOut, err := runGitStrict(cwd, []string{"rev-parse", "--show-toplevel"})
+	top, err := system.RepositoryTop(cwd, gitOutputLimit)
 	if err != nil {
-		return nil, errors.New("--changed-since needs a git repository, and git must be on PATH.")
+		return nil, err
 	}
-	top := strings.TrimSpace(topOut)
 	unresolved := fmt.Errorf(
 		"Cannot resolve git ref `%s` or its merge base with HEAD. In a shallow CI clone, fetch full history "+
 			"(`git fetch --unshallow`, or `fetch-depth: 0` in actions/checkout) and the branch you compare against.",

@@ -202,11 +202,10 @@ func (run *comparisonRun) mergeBaseSince() (string, error) {
 	if run.ref == "" || strings.HasPrefix(run.ref, "-") {
 		return "", errors.New(`--changed-since needs a git ref such as origin/main; refs starting with "-" are rejected.`)
 	}
-	top, ok := run.git(run.directory, "rev-parse", "--show-toplevel")
-	if !ok {
-		return "", errors.New("--changed-since needs a git repository, and git must be on PATH.")
+	top, err := system.RepositoryTop(run.directory, gitOutputLimit)
+	if err != nil {
+		return "", err
 	}
-	top = strings.TrimSpace(top)
 	resolved, ok := run.git(top, "rev-parse", "--verify", "--quiet", "--end-of-options", run.ref+"^{commit}")
 	var base string
 	if ok {
