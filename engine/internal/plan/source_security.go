@@ -96,7 +96,8 @@ func (run *sourceRun) startSecurityFiles() SecurityFiles {
 		}
 	}
 	kubernetes := ruleEnabled(filesindex.KubernetesRule)
-	fileSystem := run.fileSystem
+	// The session's file system, which answers what the engine already asked about the same folders and files.
+	fileSystem := run.options.FS
 	if fileSystem == nil {
 		fileSystem = observed.FS()
 	}

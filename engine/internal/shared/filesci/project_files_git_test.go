@@ -81,7 +81,7 @@ func TestIgnoredFolderIsLeftOutOfTheGitTextSearch(t *testing.T) {
 	result := ListProjectFiles(osvfs.FS(), root, func(name string, _ bool) bool {
 		return name == ignored || strings.HasPrefix(name, ignored+"/")
 	}, false)
-	found := SearchTrackedText(root, marker, result.Exclusions.Values())
+	found := SearchTrackedText(osvfs.FS(), root, marker, result)
 	if found == nil || !slices.Equal(found.Values(), []string{root + "/app.txt"}) {
 		t.Errorf("found %v", found)
 	}

@@ -30,6 +30,9 @@ type ProjectFiles struct {
 	UnverifiedTrackedFiles []string
 	// UnsafeTrackedDirectories: a worktree grep must not open unknown or out-of-scope tracked paths.
 	UnsafeTrackedDirectories bool
+	// TextFromIndex: a tracked file is marked assume-unchanged or skip-worktree, so a git search reads its text from
+	// the index or not at all, whatever is on disk.
+	TextFromIndex bool
 	// Exclusions are git pathspecs for ignored folders, so a repository-wide search can skip them; nil when undefined.
 	Exclusions *jskit.Set[string]
 }

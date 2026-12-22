@@ -172,7 +172,7 @@ var allowedUnrecorded = []Allowance{
 	{"internal/rules/maint/polyglot/polyglot.go", "exec.CommandContext", astGrepReason},
 	{"internal/rules/maint/polyglot/large_go.go", "time.Now", budgetReason},
 	{"internal/rules/maint/polyglot/polyglot.go", "time.Now", budgetReason},
-	{"internal/shared/system/git.go", "exec.CommandContext", "spawnGit, reached only through runGit, whose callers are RunGit and its replay runner (git_observed.go)"},
+	{"internal/shared/system/git.go", "exec.CommandContext", "spawnGit, reached only through runGit, whose callers are RunGitNarrowed (behind RunGit) and its replay runner (git_observed.go)"},
 	{"internal/shared/system/git_windows.go", "exec.CommandContext", "the PowerShell cleanup after a git run that ended in an error; such an answer keeps the check from being stored"},
 	{"internal/shared/system/git.go", "time.Now", "when a git run started, used only by that cleanup to tell the processes the run left behind"},
 	{"internal/shared/system/git_windows.go", "time.Now", "when a git run ended, used only by that cleanup"},

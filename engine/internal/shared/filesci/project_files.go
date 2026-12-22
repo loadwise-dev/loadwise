@@ -25,12 +25,22 @@ const gitListBuffer = 1 << 28
 const gitTimeoutMs = 60_000
 const maxGitExclusionBytes = 16 * 1024
 
+// maxSearchPathspecBytes keeps a search of named files within a command line of any system.
+const maxSearchPathspecBytes = 16 * 1024
+
+// nothingFoundStatus is what `git grep` exits with when no file matches.
+const nothingFoundStatus = 1
+
 var envFileName = jsre.MustCompile(`^\.env(?:\..+)?$`, "i")
 
-func git(directory string, args []string) system.GitResult {
+func gitOptions() system.GitRunOptions {
 	maxBuffer := gitListBuffer
 	timeoutMs := gitTimeoutMs
-	return system.RunGit(directory, args, system.GitRunOptions{MaxBuffer: &maxBuffer, TimeoutMs: &timeoutMs})
+	return system.GitRunOptions{MaxBuffer: &maxBuffer, TimeoutMs: &timeoutMs}
+}
+
+func git(directory string, args []string) system.GitResult {
+	return system.RunGit(directory, args, gitOptions())
 }
 
 func splitNames(directory string, run system.GitResult) []string {
@@ -49,8 +59,8 @@ func succeeded(run system.GitResult) bool {
 
 // Paths are listed relative to `directory`, so they stay in the spelling the caller used for it. Files Git records
 // as symbolic links are left out, as the scan skips links on disk, even where the checkout wrote them as plain files.
-// The second result is false where the TS returns undefined.
-func gitFiles(directory string, pathspec string, includeUntracked bool) ([]string, bool) {
+// ok is false where the TS returns undefined. textFromIndex is that of model.ProjectFiles.
+func gitFiles(directory string, pathspec string, includeUntracked bool) (files []string, textFromIndex bool, ok bool) {
 	untracked := []string{}
 	if includeUntracked {
 		untracked = []string{"--others", "--exclude-standard"}
@@ -58,16 +68,26 @@ func gitFiles(directory string, pathspec string, includeUntracked bool) ([]strin
 	args := append([]string{"ls-files", "-s", "-v", "-z", "--cached"}, untracked...)
 	run := git(directory, append(args, "--", pathspec))
 	if !succeeded(run) {
-		return nil, false
+		return nil, false, false
 	}
 	parsed := system.ParsedWorkingTree(run.Stdout)
-	files := []string{}
+	files = []string{}
 	for _, name := range parsed.Entries {
 		if !parsed.Links.Has(name) {
 			files = append(files, tspath.GetNormalizedAbsolutePath(name, directory))
 		}
 	}
-	return files, true
+	return files, readsTextFromIndex(run.Stdout), true
+}
+
+// `ls-files -v` tags a skip-worktree entry S and puts the tag of an assume-unchanged one in lower case.
+func readsTextFromIndex(listing string) bool {
+	for record := range strings.SplitSeq(listing, "\x00") {
+		if record != "" && (record[0] == 'S' || ('a' <= record[0] && record[0] <= 'z')) {
+			return true
+		}
+	}
+	return false
 }
 
 // The git top-level when it is a different folder than `root`, spelled relative to `root`. The second result is false
@@ -169,14 +189,14 @@ func containsDirectory(fileSystem vfs.FS, root string, directory string) bool {
 // its Dockerfile and compose files in. The file system is the scan's (the TS uses node:fs); includeUntracked is false
 // for the TS default.
 func ListProjectFiles(fileSystem vfs.FS, root string, isIgnored model.PathPredicate, includeUntracked bool) model.ProjectFiles {
-	files, listed := gitFiles(root, ".", includeUntracked)
+	files, textFromIndex, listed := gitFiles(root, ".", includeUntracked)
 	if !listed {
 		return model.ProjectFiles{Files: walk(fileSystem, root, root, []string{}, isIgnored), Tracked: false, TopLevelFiles: []string{}}
 	}
 	top, hasTop := enclosingTopLevel(root)
 	topLevelFiles := []string{}
 	if hasTop {
-		if listedTop, ok := gitFiles(top, ":(glob)*", includeUntracked); ok {
+		if listedTop, _, ok := gitFiles(top, ":(glob)*", includeUntracked); ok {
 			topLevelFiles = listedTop
 		}
 	}
@@ -276,19 +296,59 @@ func ListProjectFiles(fileSystem vfs.FS, root string, isIgnored model.PathPredic
 		TrackedDirectories:       trackedDirectories,
 		UnverifiedTrackedFiles:   unverifiedTrackedFiles,
 		UnsafeTrackedDirectories: unsafeTrackedDirectories,
+		TextFromIndex:            textFromIndex,
 		Exclusions:               exclusions,
 	}
 }
 
 // SearchTrackedText is searchTrackedText: tracked text files that contain one of the token formats, found by git's
-// native search (binary files are skipped). Nil is `undefined` (outside git).
-func SearchTrackedText(root string, pattern string, exclusions []string) *jskit.Set[string] {
-	run := git(root, slices.Concat([]string{"grep", "-I", "-l", "-z", "-E", "-e", pattern, "--", "."}, exclusions))
-	if run.Status != nil && *run.Status == 1 {
+// native search (binary files are skipped). Nil is `undefined` (outside git). Of listed, the listing of the root, it
+// answers for the Files; git may name others as well.
+func SearchTrackedText(fileSystem vfs.FS, root string, pattern string, listed model.ProjectFiles) *jskit.Set[string] {
+	search := []string{"grep", "-I", "-l", "-z", "-E", "-e", pattern, "--"}
+	exclusions := []string{}
+	if listed.Exclusions != nil {
+		exclusions = listed.Exclusions.Values()
+	}
+	everything := slices.Concat(search, []string{"."}, exclusions)
+	run := system.RunGitNarrowed(root, everything, gitOptions(), func(ask func(args []string) system.GitResult) system.GitResult {
+		pathspecs, narrowed := searchPathspecs(fileSystem, root, pattern, listed)
+		switch {
+		case !narrowed:
+			return ask(everything)
+		case len(pathspecs) == 0:
+			status := nothingFoundStatus
+			return system.GitResult{Status: &status}
+		}
+		return ask(slices.Concat(search, pathspecs))
+	})
+	if run.Status != nil && *run.Status == nothingFoundStatus {
 		return jskit.NewSet[string]()
 	}
 	if succeeded(run) {
 		return jskit.NewSet(splitNames(root, run)...)
 	}
 	return nil
+}
+
+// searchPathspecs names the listed files a search has to look at; false when it must look at all of them.
+func searchPathspecs(fileSystem vfs.FS, root string, pattern string, listed model.ProjectFiles) ([]string, bool) {
+	if listed.TextFromIndex {
+		return nil, false
+	}
+	texts, readsRaw := fileSystem.(rawTextFS)
+	prefilter := newTextPrefilter(pattern)
+	if !readsRaw || prefilter == nil {
+		return nil, false
+	}
+	pathspecs := []string{}
+	used := 0
+	for _, file := range prefilter.candidates(texts, listed.Files) {
+		pathspec := ":(literal)" + system.RelativePosix(root, file)
+		if used += len(pathspec) + 3; used > maxSearchPathspecBytes {
+			return nil, false
+		}
+		pathspecs = append(pathspecs, pathspec)
+	}
+	return pathspecs, true
 }

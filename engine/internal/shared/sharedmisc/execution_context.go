@@ -3,6 +3,7 @@ package sharedmisc
 
 import (
 	"strings"
+	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -386,16 +387,70 @@ func (files *executionFiles) workspaceProjectRoot(projectRoot string) string {
 func (files *executionFiles) isDeclaredWorkspace(boundary string, directory string) bool {
 	directories, ok := files.declaredDirectories[boundary]
 	if !ok {
-		directories = map[string]bool{}
-		// Contextual classification requires a readable declaration.
-		if declared, thrown := declaredWorkspaceDirectories(files.fileSystem, boundary); !thrown {
-			for _, entry := range declared {
-				directories[entry] = true
-			}
-		}
+		directories = files.sharedDeclaredDirectories(boundary)
 		files.declaredDirectories[boundary] = directories
 	}
 	return directories[directory]
+}
+
+var declaredDirectoriesKey = rule.NewKey[*sync.Map]("sharedmisc.declared-directories") // boundary -> map[string]bool
+
+// sharedDeclaredDirectories expands the workspace globs of a boundary once per scan where programs may share what
+// they read. A program that met an unreadable folder noted it, and so must every other: such an answer is not shared.
+func (files *executionFiles) sharedDeclaredDirectories(boundary string) map[string]bool {
+	scan := scanOf(files.fileSystem)
+	if scan == nil || !scan.SharesDiskAnswers {
+		return declaredDirectorySet(files.fileSystem, boundary)
+	}
+	shared := declaredDirectoriesKey.InScan(scan, func() *sync.Map { return &sync.Map{} })
+	if known, ok := shared.Load(boundary); ok {
+		return known.(map[string]bool)
+	}
+	watched := &listingFailures{FS: files.fileSystem}
+	directories := declaredDirectorySet(watched, boundary)
+	if !watched.failed {
+		shared.Store(boundary, directories)
+	}
+	return directories
+}
+
+func declaredDirectorySet(fileSystem vfs.FS, boundary string) map[string]bool {
+	directories := map[string]bool{}
+	// Contextual classification requires a readable declaration.
+	if declared, thrown := declaredWorkspaceDirectories(fileSystem, boundary); !thrown {
+		for _, entry := range declared {
+			directories[entry] = true
+		}
+	}
+	return directories
+}
+
+func scanOf(fileSystem vfs.FS) *rule.Scan {
+	if carrier, ok := fileSystem.(interface{ LoadwiseScan() *rule.Scan }); ok {
+		return carrier.LoadwiseScan()
+	}
+	return nil
+}
+
+// listingFailures notices a folder that could not be listed: only the walk of an apparently empty folder reports why
+// (system.ReadChildDirectory).
+type listingFailures struct {
+	vfs.FS
+	failed bool
+}
+
+func (watched *listingFailures) LoadwiseScan() *rule.Scan       { return scanOf(watched.FS) }
+func (watched *listingFailures) LoadwiseProgram() *rule.Program { return rule.ProgramOfFS(watched.FS) }
+
+func (watched *listingFailures) ReadFileBytes(path string) ([]byte, bool) {
+	return rule.ReadFileBytes(watched.FS, path)
+}
+
+func (watched *listingFailures) WalkDir(root string, walk vfs.WalkDirFunc) error {
+	return watched.FS.WalkDir(root, func(path string, entry vfs.DirEntry, err error) error {
+		watched.failed = watched.failed || err != nil
+		return walk(path, entry, err)
+	})
 }
 
 // declaredHelperWorkspaceRole is the role of a declared helper workspace; "" is undefined.

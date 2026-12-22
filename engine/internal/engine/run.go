@@ -153,6 +153,8 @@ func (r *scanRun) newScan(request *protocol.Request, fileSystem *scanFS) *rule.S
 		ReviewFixes:      request.ReviewFixes,
 		Snapshot:         request.Snapshot,
 		SQLParser:        request.SQLParser,
+
+		SharesDiskAnswers: request.OmitInputs,
 	}
 	fileSystem.scan = scan
 	if request.Only != nil {

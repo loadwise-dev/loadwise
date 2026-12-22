@@ -307,25 +307,32 @@ func (s *scanner) filesToRead(root string, unverifiedPaths *jskit.Set[string], l
 	if len(listed.Files) == 0 {
 		return readable(topLevelConfig)
 	}
+	shouldCheckKubernetes := s.shouldCheckKubernetes()
+	eligible := map[string]bool{}
+	var undecided []string
+	for _, absolute := range listed.Files {
+		if s.isScannedConfigFile(absolute) || shouldCheckKubernetes(absolute) ||
+			includesMarkupCheck(absolute, s.options.ShouldCheckMarkup) ||
+			(componentFile.Test(absolute) && (s.options.ShouldCheckUrlBindings == nil || s.options.ShouldCheckUrlBindings(absolute))) {
+			eligible[absolute] = true
+		} else if !isSkippedFile(absolute) {
+			undecided = append(undecided, absolute)
+		}
+	}
 	// The grep prefilter can inspect other index paths. Use only the validated candidates instead when any tracked
 	// parent could resolve outside this workspace.
 	var withTokens *jskit.Set[string]
 	if !listed.UnsafeTrackedDirectories {
-		var exclusions []string
-		if listed.Exclusions != nil {
-			exclusions = listed.Exclusions.Values()
-		}
-		withTokens = filesci.SearchTrackedText(root, filesindex.TokenSearchPattern, exclusions)
+		searched := listed
+		searched.Files = undecided
+		withTokens = filesci.SearchTrackedText(s.options.FS, root, filesindex.TokenSearchPattern, searched)
 	}
 	projectFiles := listed.Files
 	// A failed prefilter gives no information about the files it would have matched.
 	if withTokens != nil {
-		shouldCheckKubernetes := s.shouldCheckKubernetes()
 		projectFiles = nil
 		for _, absolute := range listed.Files {
-			if s.isScannedConfigFile(absolute) || shouldCheckKubernetes(absolute) || withTokens.Has(absolute) ||
-				includesMarkupCheck(absolute, s.options.ShouldCheckMarkup) ||
-				(componentFile.Test(absolute) && (s.options.ShouldCheckUrlBindings == nil || s.options.ShouldCheckUrlBindings(absolute))) {
+			if eligible[absolute] || withTokens.Has(absolute) {
 				projectFiles = append(projectFiles, absolute)
 			}
 		}

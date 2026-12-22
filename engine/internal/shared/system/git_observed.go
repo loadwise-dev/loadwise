@@ -30,10 +30,17 @@ func RunGit(directory string, args []string, options ...GitRunOptions) GitResult
 	if len(options) > 0 {
 		settings = options[0]
 	}
+	return RunGitNarrowed(directory, args, settings, func(ask func(args []string) GitResult) GitResult { return ask(args) })
+}
+
+// RunGitNarrowed is RunGit for a question that answer settles with less work than git would need for args, from its
+// own reads and at most a narrower question to git (ask). The record holds args, whose inputs include those of the
+// narrower question.
+func RunGitNarrowed(directory string, args []string, settings GitRunOptions, answer func(ask func(args []string) GitResult) GitResult) GitResult {
 	if settings.Input == nil && observed.Active() {
 		observed.Asking(gitRunner, directory, args, encodeGitOptions(settings))
 	}
-	result := runGit(directory, args, options...)
+	result := answer(func(narrower []string) GitResult { return runGit(directory, narrower, settings) })
 	if settings.Input != nil {
 		observed.Taint("git read its standard input")
 		return result

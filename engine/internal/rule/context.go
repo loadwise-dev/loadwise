@@ -20,6 +20,9 @@ type Scan struct {
 	CurrentDirectory string
 	// ProgramCount lets rules skip cross-program caches when no other job can reuse them.
 	ProgramCount int
+	// SharesDiskAnswers: no program's outcome is stored by itself, so what one program worked out from the disk may
+	// answer for the others, whose own record of inputs then lacks those reads.
+	SharesDiskAnswers bool
 	// FS is the scan's file system. Rules read through Program.FS or Context.FS instead, which record what a program
 	// depended on.
 	FS vfs.FS
