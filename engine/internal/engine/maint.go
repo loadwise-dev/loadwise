@@ -287,6 +287,18 @@ func scanMaintWithPolicyAndParses(program *rule.Program, request protocol.MaintR
 			return worker
 		}
 		host.ReadAhead = func(filename string) { shared.content(filename) }
+		host.Beside = func() analysismodule.BesideOwner {
+			held := &heldReports{program: &rule.Program{Scan: scan}}
+			beside := &kindFS{scanFS: shared, program: held.program}
+			held.program.FS = beside
+			return analysismodule.BesideOwner{
+				FS: beside,
+				CreateResolver: func(root string, files, declarations []string) model.ModuleResolver {
+					return maintinputs.CreateResolver(beside, root, files, declarations, held.record)
+				},
+				Report: func() { held.replay(program, broken) },
+			}
+		}
 	}
 	if parses != nil {
 		caseSensitive := fileSystem.UseCaseSensitiveFileNames()

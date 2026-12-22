@@ -800,8 +800,11 @@ type entryPointInput struct {
 	root        string
 	inventory   []string
 	sourceFiles []string
-	fileFacts   *jskit.Map[string, model.SourceFacts]
-	testPaths   *analysis.TestPaths
+	// fileFacts is asked once, after the configuration files are read, and may wait for the analysis until then.
+	fileFacts func() *jskit.Map[string, model.SourceFacts]
+	testPaths *analysis.TestPaths
+	// answersThrough is the file system of the functions the owner asks later; nil keeps fileSystem.
+	answersThrough vfs.FS
 }
 
 // createEntryPoints: `inventory` is every project-relative file; `sourceFiles` the analysed ones. Configuration files
@@ -811,7 +814,7 @@ type entryPointInput struct {
 // OperatorScripts stays empty: the caller reads the documents beside the source analysis.
 func createEntryPoints(input entryPointInput) model.EntryPoints {
 	fileSystem, root, inventory, sourceFiles := input.fileSystem, input.root, input.inventory, input.sourceFiles
-	fileFacts, testPaths := input.fileFacts, input.testPaths
+	testPaths := input.testPaths
 	known := jskit.NewSet(sourceFiles...)
 	explicit := map[string]bool{}
 	runtimeEntries := map[string]bool{}
@@ -1189,6 +1192,10 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 		}
 	}
 
+	var fileFacts *jskit.Map[string, model.SourceFacts]
+	if input.fileFacts != nil {
+		fileFacts = input.fileFacts()
+	}
 	// Folders that source code reads from by a computed file name or serves statically hold files
 	// nothing imports.
 	runtimeFolders := collectRuntimeFolders(fileSystem, known, root, fileFacts).Values()
@@ -1289,6 +1296,10 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 		return file[len(packageDirectory)+1:]
 	}
 
+	if input.answersThrough != nil {
+		// Everything read so far is read. The functions below read when the owner asks, and tell the owner.
+		fileSystem = input.answersThrough
+	}
 	// Tests, scripts, configuration and migrations are run by tools, so what they load says nothing
 	// about the application.
 	// The unused-module passes ask about the same file as both an importer and

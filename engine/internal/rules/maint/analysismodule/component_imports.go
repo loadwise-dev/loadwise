@@ -17,16 +17,21 @@ import (
 )
 
 // checkUnusedModules is the unused-module check with the consumers and conventions the analysed scripts do not show.
-func checkUnusedModules(project scannedProject, files projectFiles, options model.ScanOptions, input rootunused.UnusedModulesInput) []*rule.Finding {
-	if len(enabledRules(options, "unreferenced-file", "unused-export")) == 0 {
+func checkUnusedModules(project scannedProject, files projectFiles, options model.ScanOptions, components func() componentImports, input rootunused.UnusedModulesInput) []*rule.Finding {
+	if !checksUnusedModules(options) {
 		return rootunused.CheckUnusedModules(input)
 	}
 	componentFiles := filterFiles(files.inventory, sharedmisc.IsImporterFile)
-	addComponentImports(project, files.jsFiles, componentFiles, &input)
+	components().addTo(&input)
 	addPlatformImports(project, files, componentFiles, &input)
 	findings := rootunused.CheckUnusedModules(input)
 	markComponentKitExports(project, files.inventory, findings)
 	return findings
+}
+
+// checksUnusedModules is whether a rule that asks for the consumers outside the analysed scripts may report.
+func checksUnusedModules(options model.ScanOptions) bool {
+	return len(enabledRules(options, "unreferenced-file", "unused-export")) > 0
 }
 
 // componentSource is one parsed component; source is nil when its imports cannot be known.
@@ -34,28 +39,47 @@ type componentSource struct {
 	source *ast.SourceFile
 }
 
-// addComponentImports makes what .vue, .svelte and .astro files import count as used. They are not reported on.
-func addComponentImports(project scannedProject, jsFiles []string, componentFiles []string, input *rootunused.UnusedModulesInput) {
+// componentImports is what the .vue, .svelte and .astro files import. unreadable names one whose imports are unknown.
+type componentImports struct {
+	unreadable string
+	files      []string
+	usages     []model.ModuleUsage
+}
+
+// addTo makes what the components import count as used. They are not reported on.
+func (imports componentImports) addTo(input *rootunused.UnusedModulesInput) {
+	if imports.unreadable != "" {
+		// Unused findings say so instead of reading as certain.
+		input.UnreadableImporter = imports.unreadable
+	}
+	input.ImporterFiles = append(input.ImporterFiles, imports.files...)
+	input.ImporterUsages = append(input.ImporterUsages, imports.usages...)
+}
+
+// readComponentImports parses the components and resolves what they import.
+func readComponentImports(project scannedProject, files projectFiles) componentImports {
+	var imports componentImports
+	componentFiles := filterFiles(files.inventory, sharedmisc.IsImporterFile)
 	if len(componentFiles) == 0 {
-		return
+		return imports
 	}
 	components := parseComponents(project, componentFiles)
-	resolve := project.host.CreateResolver(project.root, jsFiles, componentFiles)
+	resolve := project.host.CreateResolver(project.root, files.jsFiles, componentFiles)
 	for index, file := range componentFiles {
 		var usage model.ModuleUsage
 		parsed := components[index].source
 		if parsed == nil || contain(func() { usage = collectModuleUsage(parsed, file, resolve) }) != nil {
-			// Its imports are unknown, so unused findings say so instead of reading as certain.
-			input.UnreadableImporter = file
+			imports.unreadable = file
 			continue
 		}
 		// Nothing is reported on a component, so what it re-exports counts as used.
 		for _, reexport := range usage.Reexports {
 			usage.Imports = append(usage.Imports, model.ModuleImport{To: reexport.To, Names: model.ImportedNames{All: true}})
 		}
-		input.ImporterFiles = append(input.ImporterFiles, file)
-		input.ImporterUsages = append(input.ImporterUsages, usage)
+		imports.files = append(imports.files, file)
+		imports.usages = append(imports.usages, usage)
 	}
+	return imports
 }
 
 // parseComponents reads and parses in parallel; only resolving the imports needs the one shared resolver.

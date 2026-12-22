@@ -28,6 +28,8 @@ import (
 type ScanHost struct {
 	WorkerLimit int
 	NewWorkerFS func() vfs.FS
+	// Beside is what work beside the scan's owner reads and resolves through; nil when the host has no scan workers.
+	Beside func() BesideOwner
 	// ReadAhead reads a file into the cache the scan's file systems share; nil when they share none.
 	ReadAhead      func(filename string)
 	ParseFile      func(fileName string, text string) *ast.SourceFile
@@ -381,7 +383,7 @@ type projectFiles struct {
 }
 
 // Declaration files are not analysed or reported, but what they import is still used.
-func declarationUsages(project scannedProject, files projectFiles, identifierIndex *jskit.Map[string, string], defects *fileDefects) []model.ModuleUsage {
+func declarationUsages(project scannedProject, files projectFiles, identifierIndex *jskit.Map[string, string], onFault func(file string, failed *model.FailedSource)) []model.ModuleUsage {
 	fileSystem, host, root := project.fileSystem, project.host, project.root
 	inventory, jsFiles := files.inventory, files.jsFiles
 	declarations := []string{}
@@ -408,7 +410,7 @@ func declarationUsages(project scannedProject, files projectFiles, identifierInd
 			usages = append(usages, collectModuleUsage(source, file, resolve))
 		})
 		if failed != nil {
-			defects.record(file, failed)
+			onFault(file, failed)
 		}
 	}
 	return usages
@@ -546,6 +548,10 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 		analysisOptions.cachedFactsFor = factsCache.Lookup
 	}
 	operatorScripts := startOperatorReferences(fileSystem, host, root, inventory, jsFiles)
+	readDeclarationUsages := startDeclarationUsages(project, files, identifierIndex != nil)
+	componentImports := startComponentImports(project, files, options)
+	finishEntryPoints, abandonEntryPoints := startEntryPoints(project, files, analysisOptions.testPaths)
+	defer abandonEntryPoints()
 	analyses := analyzeFiles(fileSystem, host, root, jsFiles, analysisOptions)
 	polyglot, err := host.awaitPolyglot()
 	if err != nil {
@@ -592,12 +598,9 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	host.NoteFlowSkips(skippedFiles)
 	findings = append(findings, duplicates.Findings()...)
 	findings = append(findings, analysis.CheckGraph(analysis.GraphInput{Files: jsFiles, Edges: edges, Boundaries: policy.Boundaries, ConstEnums: constEnums})...)
-	entryPoints := createEntryPoints(entryPointInput{
-		fileSystem: fileSystem, root: root, inventory: inventory, sourceFiles: jsFiles,
-		fileFacts: fileFacts, testPaths: analysisOptions.testPaths,
-	})
+	entryPoints := finishEntryPoints(fileFacts)
 	entryPoints.OperatorScripts = operatorScripts()
-	declarationUsage := declarationUsages(project, files, identifierIndex, defects)
+	declarationUsage := readDeclarationUsages(identifierIndex, defects)
 	declarations := make([]model.DeclarationUsage, len(declarationUsage))
 	for index, usage := range declarationUsage {
 		declarations[index] = usage.DeclarationUsage
@@ -618,7 +621,7 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	var skippedRules []string
 	// The imports of a file left out are unknown, so a module or export only it uses would be called unused.
 	if len(defects.stacks) == 0 {
-		findings = append(findings, checkUnusedModules(project, files, options, rootunused.UnusedModulesInput{
+		findings = append(findings, checkUnusedModules(project, files, options, componentImports, rootunused.UnusedModulesInput{
 			Files:                jsFiles,
 			Usages:               usages,
 			Declarations:         declarations,
