@@ -49,7 +49,7 @@ func TestParallelEarlyReadBeatsLimitsPanic(test *testing.T) {
 		return model.AnalysisLimits{}
 	}}
 	defer func() {
-		if failure := recover(); failure != 1 {
+		if failure := recover(); failure != UnreadableSource("1") {
 			test.Errorf("failure = %v, want 1 from first.ts", failure)
 		}
 	}()
@@ -73,7 +73,7 @@ func TestParallelNextReadBeatsLaterLimitsPanic(test *testing.T) {
 		NewWorkerFS: func() vfs.FS {
 			created++
 			if created == 2 {
-				return &panicOnProgramFS{FS: owner, failure: "second-read"}
+				return &panicOnProgramFS{FS: owner, failure: UnreadableSource("second-read")}
 			}
 			return owner
 		},
@@ -85,7 +85,7 @@ func TestParallelNextReadBeatsLaterLimitsPanic(test *testing.T) {
 		return model.AnalysisLimits{}
 	}}
 	defer func() {
-		if failure := recover(); failure != "second-read" {
+		if failure := recover(); failure != UnreadableSource("second-read") {
 			test.Errorf("failure = %v, want second-read from second.ts", failure)
 		}
 	}()
@@ -120,7 +120,7 @@ func TestParallelPendingFinishBeatsLaterLimitsPanic(test *testing.T) {
 				optionsFor := resolver.OptionsFor
 				resolver.OptionsFor = func(name string) *core.CompilerOptions {
 					if filename == "/repo/first.ts" {
-						panic("finish-first")
+						panic(UnreadableSource("finish-first"))
 					}
 					return optionsFor(name)
 				}
@@ -135,7 +135,7 @@ func TestParallelPendingFinishBeatsLaterLimitsPanic(test *testing.T) {
 		return model.AnalysisLimits{}
 	}}
 	defer func() {
-		if failure := recover(); failure != "finish-first" {
+		if failure := recover(); failure != UnreadableSource("finish-first") {
 			test.Errorf("failure = %v, want finish-first from first.ts", failure)
 		}
 	}()

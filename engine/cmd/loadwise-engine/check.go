@@ -40,7 +40,7 @@ func runCommandLine(args []string) {
 	var failure *lwconfig.Error
 	switch {
 	case errors.As(err, &failure):
-		os.Stderr.WriteString(failure.Stderr())
+		writeStderr(failure.Stderr())
 		os.Exit(failure.ExitCode())
 	case err != nil:
 		failUnexpectedly(err, args)
@@ -78,14 +78,14 @@ func runCheckArguments(argv []string) {
 	var failure *plan.Error
 	switch {
 	case errors.As(err, &failure):
-		os.Stderr.WriteString(failure.Stderr())
+		writeStderr(failure.Stderr())
 		checkrun.LauncherRequest{CrashReport: failure.Crash}.Send(os.Getenv)
 		os.Exit(failure.ExitCode)
 	case err != nil:
 		failUnexpectedly(err, options.Argv)
 	}
 	os.Stdout.WriteString(result.Stdout)
-	os.Stderr.WriteString(result.Stderr)
+	writeStderr(result.Stderr)
 	result.Launcher.Send(os.Getenv)
 	storeReplay(attempt, result)
 	if file := os.Getenv(timingsVariable); file != "" {
@@ -101,7 +101,7 @@ func runCheckArguments(argv []string) {
 // exits.
 func failUnexpectedly(err error, argv []string) {
 	stderr, request := checkrun.UnexpectedFailure(err, argv, os.Getenv)
-	os.Stderr.WriteString(stderr)
+	writeStderr(stderr)
 	request.Send(os.Getenv)
 	os.Exit(usageExitCode)
 }
@@ -172,7 +172,7 @@ func runCheckPlan(args []string) {
 	var failure *plan.Error
 	switch {
 	case errors.As(err, &failure):
-		fmt.Fprintln(os.Stderr, failure.Message)
+		writeStderr(failure.Message + "\n")
 		os.Exit(failure.ExitCode)
 	case err != nil:
 		fail(err)

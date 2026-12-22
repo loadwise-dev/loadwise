@@ -170,6 +170,8 @@ func decodeTomlBasicString(raw string, multiline bool) string {
 		body = tomlLineContinuation.Replace(body, func(*jsre.Match) string { return "" })
 	}
 	pairedEnd := -1
+	// Prepared once: ExecFrom copies the whole string for every surrogate pair.
+	var input *jsre.Input
 	return tomlBasicEscape.Replace(body, func(match *jsre.Match) string {
 		if match.Index == pairedEnd {
 			return ""
@@ -197,7 +199,10 @@ func decodeTomlBasicString(raw string, multiline bool) string {
 		codePoint, _ := jskit.ParseInt(hex, 16)
 		// Adjacent high and low escapes become one code point in a JavaScript string.
 		if codePoint >= 0xd800 && codePoint <= 0xdbff {
-			if next := tomlBasicEscape.ExecFrom(body, match.End()); next != nil && next.Index == match.End() {
+			if input == nil {
+				input = jsre.NewInput(body)
+			}
+			if next := tomlBasicEscape.ExecInput(input, match.End()); next != nil && next.Index == match.End() {
 				low, valid := jskit.ParseInt(next.Groups[2]+next.Groups[3], 16)
 				if valid && low >= 0xdc00 && low <= 0xdfff {
 					pairedEnd = next.Index

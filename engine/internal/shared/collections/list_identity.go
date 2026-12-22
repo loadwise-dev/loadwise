@@ -60,11 +60,21 @@ func ClosingBracket(text string, open int) int {
 	return closingBracketOfUnits(utf16.Encode([]rune(text)), open)
 }
 
+// ClosingBracketBytes is ClosingBracket with byte offsets, without converting the text: every character it looks for is
+// ASCII, which no other character holds a byte of.
+func ClosingBracketBytes(text string, open int) int {
+	return closingBracket(len(text), func(index int) uint16 { return uint16(text[index]) }, open)
+}
+
 func closingBracketOfUnits(text []uint16, open int) int {
+	return closingBracket(len(text), func(index int) uint16 { return text[index] }, open)
+}
+
+func closingBracket(length int, characterAt func(int) uint16, open int) int {
 	var expected []uint16
 	var quote uint16
-	for index := open; index < len(text); index++ {
-		character := text[index]
+	for index := open; index < length; index++ {
+		character := characterAt(index)
 		if quote != 0 {
 			if character == '\\' {
 				index++

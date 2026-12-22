@@ -350,6 +350,26 @@ func readUint32(memory api.Memory, pointer uint32) uint32 {
 	return value
 }
 
+// The lexer reads the rest of a run of operator characters again from every "/*" in it, so a long run of openings takes
+// time that grows with its square: 32 seconds for 128 KB. A comment banner opens one comment and no migration comes
+// near the limit, which is under a second of lexing.
+const maxRereadBytes = 1 << 26
+
+func lexesTooSlowly(query string) bool {
+	reread, openings := 0, 0
+	for index := 0; index < len(query) && reread <= maxRereadBytes; index++ {
+		if strings.IndexByte("~!@#^&|`?+-*/<>=%", query[index]) == -1 {
+			openings = 0
+			continue
+		}
+		if strings.HasPrefix(query[index:], "/*") {
+			openings++
+		}
+		reread += openings
+	}
+	return reread > maxRereadBytes
+}
+
 // ParseSync is parseSync of libpg-query's index.js, returning the JSON text of the parse result instead of its
 // JSON.parse. Load must have succeeded. Safe for concurrent calls.
 func ParseSync(query string) (string, error) {
@@ -368,6 +388,9 @@ func (inst *instance) parseSync(query string) (parseTree string, failure error) 
 	// Input validation
 	if query == "" {
 		return "", errors.New("Query cannot be empty")
+	}
+	if lexesTooSlowly(query) {
+		return "", &SqlError{Message: "Too many comment openings in one run of operator characters"}
 	}
 	queryPointer, err := inst.stringToPtr(query)
 	if err != nil {

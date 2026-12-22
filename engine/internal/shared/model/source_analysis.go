@@ -85,9 +85,10 @@ type AnalyzedSource struct {
 	FreshFacts *CachedFileFacts
 }
 
-// FailedSource is a file a worker thread could not analyse, with the reason.
+// FailedSource is a file a fault of Loadwise kept from being analysed, with the reason.
 type FailedSource struct {
 	Failure string
+	Stack   string
 }
 
 // SourceAnalysis is the union UnparsableSource | AnalyzedSource | FailedSource: exactly one member is non-nil.

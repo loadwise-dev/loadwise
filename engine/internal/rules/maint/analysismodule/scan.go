@@ -4,6 +4,7 @@ package analysismodule
 import (
 	"errors"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -93,11 +94,13 @@ func analyzeFiles(fileSystem vfs.FS, host ScanHost, root string, jsFiles []strin
 	count := min(host.WorkerLimit, maxSources, len(jsFiles))
 	if count < 2 || host.NewWorkerFS == nil || analysisOptions.CacheEnvironment != nil || analysisOptions.cachedFactsFor != nil {
 		resolve := host.CreateResolver(root, jsFiles, nil)
-		entries := ReadSourceFiles(fileSystem, root, jsFiles)
 		for index, file := range jsFiles {
 			options := analysisOptions.forFile(file)
-			options.Disk = &entries[index]
-			results[index].Unparsable, results[index].Analyzed = AnalyzeSource(fileSystem, root, file, entries[index].Text, resolve, options)
+			results[index].Failed = contain(func() {
+				entry := readSourceFile(fileSystem, platformJoin(root, file))
+				options.Disk = &entry
+				results[index].Unparsable, results[index].Analyzed = AnalyzeSource(fileSystem, root, file, entry.Text, resolve, options)
+			})
 		}
 		return results
 	}
@@ -183,18 +186,23 @@ func analyzeFiles(fileSystem vfs.FS, host ScanHost, root string, jsFiles []strin
 		}
 		slot := &slots[index%count]
 		slot.done.Wait()
-		if slot.failure != nil {
-			panic(slot.failure)
-		}
 		var finish func()
+		switch {
+		case slot.failure != nil:
+			results[index].Failed = faultOf(slot.failure, slot.stack)
+			slot.failure = nil
 		// A malformed source may still have imports, but the serial analyzer never
 		// asks for compiler options unless it resolves one of them.
-		if bind == nil || len(slot.parsed.parseErrors) != 0 {
-			results[index].Unparsable, results[index].Analyzed = slot.parsed.finish(fileSystem, file, resolve, slot.options)
-		} else {
+		case bind == nil || len(slot.parsed.parseErrors) != 0:
+			results[index].Failed = contain(func() {
+				results[index].Unparsable, results[index].Analyzed = slot.parsed.finish(fileSystem, file, resolve, slot.options)
+			})
+		default:
 			bound := bind(slot.parsed.source.FileName())
 			finish = func() {
-				results[index].Unparsable, results[index].Analyzed = slot.parsed.finish(slot.fileSystem, file, bound, slot.options)
+				results[index].Failed = contain(func() {
+					results[index].Unparsable, results[index].Analyzed = slot.parsed.finish(slot.fileSystem, file, bound, slot.options)
+				})
 			}
 		}
 		started = index + 1
@@ -236,6 +244,7 @@ type sourceSlot struct {
 	options    model.AnalysisOptions
 	parsed     parsedSource
 	failure    any
+	stack      string
 	running    chan struct{}
 	testPaths  *analysis.TestPaths
 }
@@ -246,7 +255,11 @@ func (slot *sourceSlot) start(root string, files []string, index int, options mo
 		defer slot.done.Done()
 		// Preserve the engine's error handling and report the first failure in
 		// file order even if another worker fails sooner.
-		defer func() { slot.failure = recover() }()
+		defer func() {
+			if slot.failure = recover(); slot.failure != nil {
+				slot.stack = string(debug.Stack())
+			}
+		}()
 		slot.running <- struct{}{}
 		holding := true
 		defer func() {
@@ -359,7 +372,7 @@ func filterFiles(files []string, keep func(file string) bool) []string {
 }
 
 // Declaration files are not analysed or reported, but what they import is still used.
-func declarationUsages(fileSystem vfs.FS, host ScanHost, root string, inventory []string, jsFiles []string, identifierIndex *jskit.Map[string, string]) []model.ModuleUsage {
+func declarationUsages(fileSystem vfs.FS, host ScanHost, root string, inventory []string, jsFiles []string, identifierIndex *jskit.Map[string, string], defects *fileDefects) []model.ModuleUsage {
 	declarations := []string{}
 	for _, file := range inventory {
 		if declarationSourcePattern.Test(file) {
@@ -370,18 +383,22 @@ func declarationUsages(fileSystem vfs.FS, host ScanHost, root string, inventory 
 		return []model.ModuleUsage{}
 	}
 	resolve := host.CreateResolver(root, jsFiles, declarations)
-	entries := ReadSourceFiles(fileSystem, root, declarations)
 	usages := []model.ModuleUsage{}
-	for index, file := range declarations {
-		entry := entries[index]
-		if entry.Text == nil {
-			continue
+	for _, file := range declarations {
+		failed := contain(func() {
+			entry := readSourceFile(fileSystem, platformJoin(root, file))
+			if entry.Text == nil {
+				return
+			}
+			if identifierIndex != nil && !entry.UTF16 {
+				identifierIndex.Set(file, maintanalysis.IdentifierIndexOf(*entry.Text))
+			}
+			source := createSourceFile(platformJoin(root, file), *entry.Text)
+			usages = append(usages, collectModuleUsage(source, file, resolve))
+		})
+		if failed != nil {
+			defects.record(file, failed)
 		}
-		if identifierIndex != nil && !entry.UTF16 {
-			identifierIndex.Set(file, maintanalysis.IdentifierIndexOf(*entry.Text))
-		}
-		source := createSourceFile(platformJoin(root, file), *entry.Text)
-		usages = append(usages, collectModuleUsage(source, file, resolve))
 	}
 	return usages
 }
@@ -520,10 +537,12 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	if err != nil {
 		return model.SourceScan{}, err
 	}
+	defects := &fileDefects{host: host, skippedFiles: &skippedFiles}
 	for index, file := range jsFiles {
 		result := analyses[index]
 		if result.Failed != nil {
-			return model.SourceScan{}, errors.New(result.Failed.Failure)
+			defects.record(file, result.Failed)
+			continue
 		}
 		if result.Unparsable != nil {
 			fileFacts.Set(file, result.Unparsable.Facts)
@@ -561,7 +580,7 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	findings = append(findings, analysis.CheckGraph(analysis.GraphInput{Files: jsFiles, Edges: edges, Boundaries: policy.Boundaries, ConstEnums: constEnums})...)
 	entryPoints := createEntryPoints(fileSystem, root, inventory, jsFiles, fileFacts, analysisOptions.testPaths)
 	entryPoints.OperatorScripts = operatorScripts()
-	declarationUsage := declarationUsages(fileSystem, host, root, inventory, jsFiles, identifierIndex)
+	declarationUsage := declarationUsages(fileSystem, host, root, inventory, jsFiles, identifierIndex, defects)
 	declarations := make([]model.DeclarationUsage, len(declarationUsage))
 	for index, usage := range declarationUsage {
 		declarations[index] = usage.DeclarationUsage
@@ -579,18 +598,24 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	if completeScope && len(jsFiles) > 0 && len(skippedFiles) == 0 {
 		findings = append(findings, rootunused.CheckUnusedDependencies(fileSystem, root, rootunused.PackageInventory{Inventory: inventory, Usages: usages, Declarations: declarations})...)
 	}
-	findings = append(findings, rootunused.CheckUnusedModules(rootunused.UnusedModulesInput{
-		Files:                jsFiles,
-		Usages:               usages,
-		Declarations:         declarations,
-		IsEntryPoint:         entryPoints.IsEntryPoint,
-		IsToolingFile:        entryPoints.IsToolingFile,
-		WorkspacePackages:    entryPoints.WorkspacePackages,
-		WorkspaceEntries:     entryPoints.WorkspaceEntries,
-		IsPrivateApplication: entryPoints.IsPrivateApplication,
-		OperatorScripts:      &rootunused.OperatorScripts{Commands: entryPoints.OperatorScripts.Commands, Mentions: entryPoints.OperatorScripts.Mentions},
-		SiblingUsages:        entryPoints.SiblingUsages,
-	})...)
+	var skippedRules []string
+	// The imports of a file left out are unknown, so a module or export only it uses would be called unused.
+	if len(defects.stacks) == 0 {
+		findings = append(findings, rootunused.CheckUnusedModules(rootunused.UnusedModulesInput{
+			Files:                jsFiles,
+			Usages:               usages,
+			Declarations:         declarations,
+			IsEntryPoint:         entryPoints.IsEntryPoint,
+			IsToolingFile:        entryPoints.IsToolingFile,
+			WorkspacePackages:    entryPoints.WorkspacePackages,
+			WorkspaceEntries:     entryPoints.WorkspaceEntries,
+			IsPrivateApplication: entryPoints.IsPrivateApplication,
+			OperatorScripts:      &rootunused.OperatorScripts{Commands: entryPoints.OperatorScripts.Commands, Mentions: entryPoints.OperatorScripts.Mentions},
+			SiblingUsages:        entryPoints.SiblingUsages,
+		})...)
+	} else {
+		skippedRules = enabledRules(options, "unreferenced-file", "unused-dependency", "unused-export")
+	}
 	snapshots := architecturequalitydata.ArchivedCopies(append(append([]string{}, jsFiles...), otherSources...))
 	attachContextualReasons(fileSystem, root, findings, snapshots, groups.Generated, groups.Bundles)
 	result := model.SourceScan{
@@ -605,6 +630,8 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 		Findings:          findings,
 		IgnoredAllSources: ignoredAllSources,
 		IdentifierIndex:   identifierIndex,
+		SkippedRules:      skippedRules,
+		Defects:           defects.stacks,
 	}
 	if len(skippedFiles) > 0 {
 		result.SkippedFiles = skippedFiles
@@ -662,16 +689,25 @@ func scanChanged(fileSystem vfs.FS, host ScanHost, root string, policy model.Mai
 	constEnums := jskit.NewMap[string, []string]()
 	groups := architecturequalitydata.CreateSourceGroups()
 	babel := &maintanalysis.BabelJsx{}
+	defects := &fileDefects{host: host, skippedFiles: &skipped}
 	for index, file := range targets {
 		limits := model.AnalysisLimits{SizeLimits: policy.Limits}
 		if policy.LimitsFor != nil {
 			limits = policy.LimitsFor(file)
 		}
-		unparsable, analyzed := AnalyzeSource(fileSystem, root, file, entries[index].Text, resolve, model.AnalysisOptions{
-			Disk: &entries[index], Limits: &limits,
-			DataAccess: policy.DataAccess, DeclarativeRules: policy.DeclarativeRules,
-			NeedsReactInScope: babel.RequiresReactInScope,
+		var unparsable *model.UnparsableSource
+		var analyzed *model.AnalyzedSource
+		failed := contain(func() {
+			unparsable, analyzed = AnalyzeSource(fileSystem, root, file, entries[index].Text, resolve, model.AnalysisOptions{
+				Disk: &entries[index], Limits: &limits,
+				DataAccess: policy.DataAccess, DeclarativeRules: policy.DeclarativeRules,
+				NeedsReactInScope: babel.RequiresReactInScope,
+			})
 		})
+		if failed != nil {
+			defects.record(file, failed)
+			continue
+		}
 		if unparsable != nil {
 			reportUnparsable(host, root, &skipped, file, unparsable.ParseErrors)
 			continue
@@ -700,13 +736,18 @@ func scanChanged(fileSystem vfs.FS, host ScanHost, root string, policy model.Mai
 			Edges: edges, PlacementRuleCount: len(policy.Placement), InScope: options.InScope,
 		}),
 		Findings: findings, SkippedFiles: skipped, SkippedRules: skippedRules, PartialRules: partialRules,
+		Defects: defects.stacks,
 	}, nil
 }
 
+// enabledRules are the ids the run may report.
+func enabledRules(options model.ScanOptions, ids ...string) []string {
+	return slices.DeleteFunc(ids, func(id string) bool { return options.MayEnableRule != nil && !options.MayEnableRule(id) })
+}
+
 func changedCoverage(host ScanHost, options model.ScanOptions, dependenciesChecked, wholeGraph bool) (skipped, partial []string) {
-	enabled := func(id string) bool { return options.MayEnableRule == nil || options.MayEnableRule(id) }
-	for _, id := range []string{"duplicate-implementation", "unreferenced-file", "unused-dependency", "unused-export"} {
-		if enabled(id) && (id != "unused-dependency" || dependenciesChecked) {
+	for _, id := range enabledRules(options, "duplicate-implementation", "unreferenced-file", "unused-dependency", "unused-export") {
+		if id != "unused-dependency" || dependenciesChecked {
 			skipped = append(skipped, id)
 		}
 	}
@@ -714,7 +755,7 @@ func changedCoverage(host ScanHost, options model.ScanOptions, dependenciesCheck
 	if len(skipped) > 0 {
 		missed = append(missed, "rules that need every file ("+strings.Join(skipped, ", ")+")")
 	}
-	if !wholeGraph && enabled("dependency-cycle") {
+	if !wholeGraph && len(enabledRules(options, "dependency-cycle")) > 0 {
 		partial = append(partial, "dependency-cycle")
 		missed = append(missed, "dependency cycles that pass through unchanged files")
 	}

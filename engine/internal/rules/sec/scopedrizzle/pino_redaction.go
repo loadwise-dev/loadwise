@@ -110,7 +110,7 @@ func redactPaths(value *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	return propertyValue(property, typeChecker)
 }
 
-// The sticky `y` patterns of pathSegments are matched with ExecFrom and must start where the scan stands; jsre ignores
+// The sticky `y` patterns of pathSegments are matched with ExecInput and must start where the scan stands; jsre ignores
 // the flag.
 var pathPlainSegment = jsre.MustCompile(`(?:[$\w]+|\*)`, "y")
 var pathBracketSegment = jsre.MustCompile(`\[(?:"([^"\\]*)"|'([^'\\]*)'|(\d+|\*))\]`, "y")
@@ -118,9 +118,11 @@ var pathBracketSegment = jsre.MustCompile(`\[(?:"([^"\\]*)"|'([^'\\]*)'|(\d+|\*)
 // pathSegments: ok is false for undefined. Offsets are bytes; every character it tests is ASCII.
 func pathSegments(text string) (segments []string, ok bool) {
 	offset := 0
+	// One prepared text for every segment: ExecFrom copies the whole path each time.
+	input := jsre.NewInput(text)
 	for offset < len(text) {
 		if text[offset] == '[' {
-			match := pathBracketSegment.ExecFrom(text, offset)
+			match := pathBracketSegment.ExecInput(input, offset)
 			if match == nil || match.Index != offset {
 				return nil, false
 			}
@@ -140,7 +142,7 @@ func pathSegments(text string) (segments []string, ok bool) {
 					return nil, false
 				}
 			}
-			match := pathPlainSegment.ExecFrom(text, offset)
+			match := pathPlainSegment.ExecInput(input, offset)
 			if match == nil || match.Index != offset {
 				return nil, false
 			}

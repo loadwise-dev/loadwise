@@ -246,8 +246,12 @@ func Did(name string, argument string) {
 // StderrEffect names a line a check printed to stderr by itself, ahead of its result.
 const StderrEffect = "stderr"
 
+// CleanStderr takes out of a line what a terminal would run. The shared system package sets it; it imports this one.
+var CleanStderr = func(line string) string { return line }
+
 // Stderr is console.error for a line that does not travel with the check's result: a replayed result prints it again.
 func Stderr(line string) {
+	line = CleanStderr(line)
 	fmt.Fprintln(os.Stderr, line)
 	Did(StderrEffect, line)
 }

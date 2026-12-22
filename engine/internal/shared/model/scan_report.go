@@ -52,4 +52,6 @@ type SourceScan struct {
 	PartialRules      []string
 	IgnoredAllSources bool
 	IdentifierIndex   *jskit.Map[string, string]
+	// Defects are the details of the faults of Loadwise that left files out.
+	Defects []string
 }

@@ -346,23 +346,6 @@ func markupExpressions(markup, dialect string) []string {
 	return expressions
 }
 
-func closingTagEnd(markup, tag string, from int) int {
-	tagToken := jsre.MustCompile(`<(\/?)`+tag+`\b[^>]*>`, "gi")
-	input := jsre.NewInput(markup)
-	depth := 1
-	for token := tagToken.ExecInput(input, from); token != nil; token = tagToken.ExecInput(input, token.End()) {
-		if token.Groups[1] != "" {
-			depth--
-		} else if !strings.HasSuffix(token.Groups[0], "/>") {
-			depth++
-		}
-		if depth == 0 {
-			return token.End()
-		}
-	}
-	return from
-}
-
 func collectBindingInfo(name *ast.Node, source *ast.SourceFile, names *jskit.Set[string], reads *[]string) {
 	if name == nil {
 		return
@@ -453,9 +436,10 @@ var (
 )
 
 func unshadowedVueMarkup(markup, name string) string {
-	result := markup
-	cursor := 0
-	for match := vForTag.Exec(result); match != nil; match = vForTag.ExecFrom(result, cursor) {
+	tags, closings := newVForTags(markup), newClosingTags(markup)
+	var result strings.Builder
+	copied, cursor := 0, 0
+	for match := tags.next(cursor); match != nil; match = tags.next(cursor) {
 		cursor = match.End()
 		expr, double := match.Group(2)
 		quote := "\""
@@ -473,50 +457,84 @@ func unshadowedVueMarkup(markup, name string) string {
 		}
 		names, reads := analyzeBinding(binding)
 		rhs := expr[sep.End():]
+		result.WriteString(markup[copied:match.Index])
 		if names.Has(name) {
-			end := match.End()
 			if !strings.HasSuffix(match.Groups[0], "/>") {
-				end = closingTagEnd(result, match.Groups[1], end)
+				cursor = closings.end(match.Groups[1], cursor)
 			}
-			replacement := "{{ " + rhs + " }}"
-			result = result[:match.Index] + replacement + result[end:]
-			cursor = match.Index + len(replacement)
+			result.WriteString("{{ " + rhs + " }}")
+			copied = cursor
 			continue
 		}
 		sanitized := strings.Join(append(reads, rhs), ", ")
-		opening := vForAttribute.Replace(match.Groups[0], func(attribute *jsre.Match) string {
+		result.WriteString(vForAttribute.Replace(match.Groups[0], func(attribute *jsre.Match) string {
 			// The TS passes a replacement string and the pattern has no capturing groups.
 			return strings.NewReplacer("$$", "$", "$&", attribute.Groups[0], "$`", match.Groups[0][:attribute.Index], "$'", match.Groups[0][attribute.End():]).Replace("v-for=" + quote + sanitized + quote)
-		})
-		result = result[:match.Index] + opening + result[match.End():]
-		cursor = match.Index + len(opening)
+		}))
+		copied = cursor
 	}
-	return result
+	result.WriteString(markup[copied:])
+	return result.String()
 }
 
-var (
-	blockToken    = jsre.MustCompile(`\{(#each\b|:else\}|\/each\s*\})`, "g")
-	eachOpen      = jsre.MustCompile(`\{#each\s+`, "g")
-	eachSeparator = jsre.MustCompile(`\sas\s+`, "")
-)
+var eachSeparator = jsre.MustCompile(`\sas\s+`, "")
+
+// eachOpening is the next `\{#each\s+` of markup and where it ends; start is -1 when there is none.
+func eachOpening(markup string) (start, end int) {
+	const keyword = "{#each"
+	for from := 0; ; {
+		found := strings.Index(markup[from:], keyword)
+		if found == -1 {
+			return -1, -1
+		}
+		start = from + found
+		from = start + len(keyword)
+		if header := jskit.TrimStart(markup[from:]); len(header) < len(markup)-from {
+			return start, len(markup) - len(header)
+		}
+	}
+}
+
+// eachBlockToken is the next `\{(#each\b|:else\}|\/each\s*\})` of markup at or after from, told apart by its second
+// byte; kind is 0 when there is none. It is read by hand, as a regular expression copies the whole markup.
+func eachBlockToken(markup string, from int) (start, end int, kind byte) {
+	for {
+		found := strings.IndexByte(markup[from:], '{')
+		if found == -1 {
+			return 0, 0, 0
+		}
+		start = from + found
+		from = start + 1
+		rest := markup[from:]
+		switch {
+		case strings.HasPrefix(rest, "#each") && (len(rest) == len("#each") || !isWordByte(rest[len("#each")])):
+			return start, from + len("#each"), '#'
+		case strings.HasPrefix(rest, ":else}"):
+			return start, from + len(":else}"), ':'
+		case strings.HasPrefix(rest, "/each"):
+			if closer := jskit.TrimStart(rest[len("/each"):]); strings.HasPrefix(closer, "}") {
+				return start, len(markup) - len(closer) + 1, '/'
+			}
+		}
+	}
+}
 
 // The fallback markup runs against the outer scope, so it must survive the rewrite that masks the binding.
 func eachBlockBounds(markup string, from int) (closeStart, closeEnd, elseEnd int) {
-	input := jsre.NewInput(markup)
 	depth := 1
 	elseEnd = -1
-	for token := blockToken.ExecInput(input, from); token != nil; token = blockToken.ExecInput(input, token.End()) {
-		switch token.Groups[1][0] {
+	for start, end, kind := eachBlockToken(markup, from); kind != 0; start, end, kind = eachBlockToken(markup, end) {
+		switch kind {
 		case '#':
 			depth++
 		case ':':
 			if depth == 1 {
-				elseEnd = token.End()
+				elseEnd = end
 			}
 		default:
 			depth--
 			if depth == 0 {
-				return token.Index, token.End(), elseEnd
+				return start, end, elseEnd
 			}
 		}
 	}
@@ -544,42 +562,44 @@ func splitEachClause(clause string) (binding, key string) {
 }
 
 func unshadowedSvelteMarkup(markup, name string) string {
-	result := markup
-	cursor := 0
-	for match := eachOpen.Exec(result); match != nil; match = eachOpen.ExecFrom(result, cursor) {
-		endUnits := collections.ClosingBracket(result, tsx.UTF16Offset(result, match.Index))
-		if endUnits == -1 {
+	var result strings.Builder
+	rest := markup
+	for start, headerStart := eachOpening(rest); start != -1; start, headerStart = eachOpening(rest) {
+		end := collections.ClosingBracketBytes(rest, start)
+		if end == -1 {
 			break
 		}
-		end := tsx.ByteOffset(result, endUnits)
-		header := result[match.End() : end-1]
-		cursor = end
+		header := rest[headerStart : end-1]
 		separator := eachSeparator.Exec(header)
 		if separator == nil {
+			result.WriteString(rest[:end])
+			rest = rest[end:]
 			continue
 		}
 		collection := jskit.TrimEnd(header[:separator.Index])
 		binding, key := splitEachClause(header[separator.End():])
 		names, reads := analyzeBinding(binding)
+		result.WriteString(rest[:start])
 		if names.Has(name) {
-			closeStart, closeEnd, elseEnd := eachBlockBounds(result, end)
-			fallback := ""
+			closeStart, closeEnd, elseEnd := eachBlockBounds(rest, end)
+			result.WriteString("{" + collection + "}")
+			// The fallback is read again, as it may open blocks of its own.
 			if elseEnd != -1 {
-				fallback = result[elseEnd:closeStart]
+				rest = rest[elseEnd:closeStart] + rest[closeEnd:]
+			} else {
+				rest = rest[closeEnd:]
 			}
-			result = result[:match.Index] + "{" + collection + "}" + fallback + result[closeEnd:]
-			cursor = match.Index + len(collection) + 2
 			continue
 		}
 		expressions := append([]string{collection}, reads...)
 		if key != "" {
 			expressions = append(expressions, key)
 		}
-		replacement := "{" + strings.Join(expressions, "}{") + "}"
-		result = result[:match.Index] + replacement + result[end:]
-		cursor = match.Index + len(replacement)
+		result.WriteString("{" + strings.Join(expressions, "}{") + "}")
+		rest = rest[end:]
 	}
-	return result
+	result.WriteString(rest)
+	return result.String()
 }
 
 func unshadowedMarkup(markup, dialect, name string) string {

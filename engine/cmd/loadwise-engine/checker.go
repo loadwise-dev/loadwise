@@ -23,7 +23,7 @@ func runChecker(args []string) {
 		failUnexpectedly(err, options.Argv)
 	}
 	os.Stdout.WriteString(result.Stdout)
-	os.Stderr.WriteString(result.Stderr)
+	writeStderr(result.Stderr)
 	result.Launcher.Send(os.Getenv)
 	os.Exit(result.Code)
 }

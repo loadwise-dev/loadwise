@@ -76,7 +76,10 @@ func main() {
 	}
 }
 
+// writeStderr prints notes, which quote file names and settings of the scanned project.
+func writeStderr(text string) { os.Stderr.WriteString(system.StderrSafe(text)) }
+
 func fail(err error) {
-	fmt.Fprintln(os.Stderr, "loadwise-engine: "+err.Error())
+	writeStderr("loadwise-engine: " + err.Error() + "\n")
 	os.Exit(1)
 }

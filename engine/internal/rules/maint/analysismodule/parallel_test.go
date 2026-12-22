@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
@@ -110,7 +111,7 @@ type failingPreparationFS struct {
 
 func (files *failingPreparationFS) LoadwiseProgram() *rule.Program {
 	files.started.Add(1)
-	panic(files.index)
+	panic(UnreadableSource(strconv.Itoa(files.index)))
 }
 
 func TestParallelPreparationJoinsWorkersAndRethrowsInOrder(test *testing.T) {
@@ -142,7 +143,7 @@ func TestParallelPreparationJoinsWorkersAndRethrowsInOrder(test *testing.T) {
 		return model.AnalysisLimits{}
 	}}
 	defer func() {
-		if failure := recover(); failure != 1 {
+		if failure := recover(); failure != UnreadableSource("1") {
 			test.Errorf("first worker failure = %v, want 1", failure)
 		}
 		if int(started.Load()) != preparedFirst || !slices.Equal(prepared, files[:preparedFirst]) {
@@ -343,7 +344,7 @@ func TestBoundFileAnalysisJoinsWorkersAndReportsFirstFailure(test *testing.T) {
 	if runtime.GOMAXPROCS(0) < 2 {
 		test.Skip("parallel analysis requires two CPUs")
 	}
-	const finishFailure = "first source failed in finish"
+	finishFailure := UnreadableSource("first source failed in finish")
 	configFailure := maintinputs.ConfigError{Filename: "/repo/tsconfig.json", Message: "invalid"}
 	for _, scenario := range []struct {
 		name         string

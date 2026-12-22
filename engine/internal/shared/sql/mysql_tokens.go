@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
-	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
@@ -25,9 +24,6 @@ type qualifiedName struct {
 type recognizer func(tokens []model.MysqlToken) (model.RecognizedStatement, bool)
 
 const defaultDelimiter = ";"
-
-// DELIMITER_COMMAND of mysql-tokens.ts.
-var delimiterCommand = jsre.MustCompile(`^delimiter[ \t]+(\S+)[^\n]*`, "i")
 
 var columnSkipWords = map[string]bool{"COLUMN": true}
 var nonColumnDropWords = map[string]bool{"INDEX": true, "KEY": true, "PRIMARY": true, "FOREIGN": true, "CONSTRAINT": true, "CHECK": true, "PARTITION": true}
@@ -187,23 +183,31 @@ type delimiterMatch struct {
 	end       int
 }
 
+// readDelimiterCommand is `^delimiter[ \t]+(\S+)[^\n]*`, read by hand: a regular expression copies the whole line for
+// every statement on it.
 func readDelimiterCommand(text string, index int) *delimiterMatch {
-	// Every statement asks, so look for the end of the line only when the line can be a command.
+	// Every statement asks, so look for the end of the line only when the line is a command.
 	const keyword = "delimiter"
 	if len(text)-index < len(keyword) || !strings.EqualFold(text[index:index+len(keyword)], keyword) {
 		return nil
 	}
-	lineEnd := strings.IndexByte(text[index:], '\n')
-	line := text[index:]
-	if lineEnd != -1 {
-		line = text[index : index+lineEnd]
-	}
-	match := delimiterCommand.Exec(line)
-	if match == nil {
+	rest := text[index+len(keyword):]
+	argument := strings.TrimLeft(rest, " \t")
+	if len(argument) == len(rest) {
 		return nil
 	}
-	delimiter, _ := match.Group(1)
-	return &delimiterMatch{delimiter: delimiter, end: index + len(match.Groups[0])}
+	length := strings.IndexFunc(argument, isJsWhitespace)
+	if length == -1 {
+		length = len(argument)
+	}
+	if length == 0 {
+		return nil
+	}
+	end := len(text)
+	if lineEnd := strings.IndexByte(text[index:], '\n'); lineEnd != -1 {
+		end = index + lineEnd
+	}
+	return &delimiterMatch{delimiter: argument[:length], end: end}
 }
 
 func findStatementEnd(text string, start int, delimiter string) int {

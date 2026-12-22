@@ -31,7 +31,7 @@ func beginReplay(options checkrun.Options) *replay.Attempt {
 		Effects: []string{observed.StderrEffect, checkrun.EditorRefresh, checkrun.LauncherEffect},
 	})
 	if attempt == nil && os.Getenv("LOADWISE_CHECK_DEBUG") == "1" {
-		fmt.Fprintln(os.Stderr, "loadwise-engine: replay: the folder "+directory+" cannot hold stored results")
+		writeStderr("loadwise-engine: replay: the folder " + directory + " cannot hold stored results\n")
 	}
 	debugReplay(attempt)
 	return attempt
@@ -46,7 +46,7 @@ func printStored(options checkrun.Options, stored *replay.Stored, started time.T
 		}
 	}
 	os.Stdout.WriteString(stored.Stdout)
-	os.Stderr.WriteString(stored.Stderr)
+	writeStderr(stored.Stderr)
 	for _, effect := range stored.Effects {
 		switch effect.Name {
 		case checkrun.EditorRefresh:
@@ -72,7 +72,7 @@ func storeReplay(attempt *replay.Attempt, result *checkrun.Result) {
 // debugReplay says why a check was not replayed or not stored, and what looking and storing cost, when asked to.
 func debugReplay(attempt *replay.Attempt) {
 	if note := attempt.Note(); note != "" && os.Getenv("LOADWISE_CHECK_DEBUG") == "1" {
-		fmt.Fprintln(os.Stderr, "loadwise-engine: replay: "+note)
+		writeStderr("loadwise-engine: replay: " + note + "\n")
 	}
 	if file := os.Getenv(timingsVariable); file != "" && attempt.Timing() != "" {
 		appendTimings(file, attempt.Timing())

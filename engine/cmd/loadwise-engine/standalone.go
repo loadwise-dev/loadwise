@@ -33,10 +33,10 @@ func runWhole(name, args []string, command func() commandResult) {
 // adds after a command that ran.
 func endCommand(name []string, args []string, result commandResult) {
 	os.Stdout.WriteString(result.Stdout)
-	os.Stderr.WriteString(result.Stderr)
+	writeStderr(result.Stderr)
 	if !result.Threw {
 		if prompt := checkrun.ReviewPrompt(append(name, args...)); prompt != "" {
-			os.Stderr.WriteString(prompt + "\n")
+			writeStderr(prompt + "\n")
 		}
 	}
 	os.Exit(result.Code)

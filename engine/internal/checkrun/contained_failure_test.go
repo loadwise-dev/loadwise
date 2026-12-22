@@ -228,3 +228,36 @@ func TestAFailedCheckerLeavesTheOthersReported(t *testing.T) {
 	result = containedRun(t, root, nil, Options{answers: failMaint}, "--all-findings", "--only", "perf,maint")
 	wants(t, result, []string{"http-in-loop"}, []string{"The maintainability checker failed", "injected maint failure", debugNote})
 }
+
+// The maint engine lists a file it failed on as skipped and sends the details beside it.
+func TestAFailedMaintFileIsSkippedAlone(t *testing.T) {
+	failFile := func(request *protocol.Request, replies []*protocol.Reply) []*protocol.Reply {
+		if len(request.Scans) != 1 || request.Scans[0].Kind != "maint" {
+			return replies
+		}
+		answer := replies[slices.IndexFunc(replies, func(reply *protocol.Reply) bool { return reply.Scan == "maint" })]
+		var result map[string]any
+		if err := json.Unmarshal(answer.Result, &result); err != nil {
+			t.Fatal(err)
+		}
+		result["skippedFiles"] = []map[string]string{{"file": "a/src/broken.ts", "reason": "Internal error: injected maint failure"}}
+		result["defects"] = []string{"a/src/broken.ts: injected maint failure\nstack"}
+		changed, err := json.Marshal(result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer.Result = changed
+		return replies
+	}
+	root := twoPackages(t)
+	result := containedRun(t, root, nil, Options{answers: failFile}, "--json", "--all-findings", "--only", "maint")
+	wants(t, result, []string{"a/src/broken.ts", "injected maint failure"}, []string{debugNote, unexpectedErrorNote})
+	if strings.Contains(result.Stdout, `"defects"`) {
+		t.Errorf("the details reached the report:\n%s", result.Stdout)
+	}
+
+	containedRun(t, root, nil, Options{answers: failFile}, "--write-baseline", "--only", "maint")
+	if written, err := filepath.Glob(filepath.Join(root, "*baseline*")); err != nil || len(written) > 0 {
+		t.Errorf("a baseline was written: %v %v", written, err)
+	}
+}

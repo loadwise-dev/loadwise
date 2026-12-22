@@ -36,6 +36,7 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 		// An error Node expects is the project's, such as an invalid tsconfig; anything else is a failure of the engine.
 		return c.failedMaint(scan.Stderr, childFailure{message: message, internal: !isExpectedCheckerError(message)})
 	}
+	c.containedMaint(scan)
 	check := c.check
 	values := check.Values
 	changed := values.Staged || values.ChangedSince != nil
@@ -130,6 +131,20 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 		run.HasAutomaticFixes = outcome.Signals.HasAutomaticFixes
 	}
 	return run, nil
+}
+
+// containedMaint says what the scan's report cannot: that files it lists as skipped failed inside Loadwise.
+func (c *Context) containedMaint(scan *plan.MaintScan) {
+	defects, _ := scan.Report.Array("defects")
+	if len(defects) == 0 {
+		return
+	}
+	scan.Report.Delete("defects")
+	for _, defect := range defects {
+		details, _ := defect.(string)
+		plan.DebugDetails(c.Getenv, details)
+	}
+	scan.Stderr = append(scan.Stderr, strings.TrimSuffix(c.contained(), "\n"))
 }
 
 // settingsInput is what createSettings made the child's settings from: the config chain, outermost first, its

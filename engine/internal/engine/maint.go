@@ -340,6 +340,7 @@ func maintReply(scan model.SourceScan) *rule.Object {
 	}
 	result.SetIf(len(scan.SkippedRules) > 0, "skippedRules", scan.SkippedRules).SetIf(len(scan.PartialRules) > 0, "partialRules", scan.PartialRules)
 	result.SetIf(scan.IgnoredAllSources, "ignoredAllSources", true)
+	result.SetIf(len(scan.Defects) > 0, "defects", scan.Defects)
 	if scan.IdentifierIndex != nil {
 		entries := make([][2]string, 0, scan.IdentifierIndex.Len())
 		scan.IdentifierIndex.Each(func(file, index string) { entries = append(entries, [2]string{file, index}) })
