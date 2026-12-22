@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -115,12 +116,13 @@ func TestPosixPaths(t *testing.T) {
 // TestNativeListingMatchesGit checks the native untracked walk against `git ls-files` on tricky exclude rules.
 func TestNativeListingMatchesGit(t *testing.T) {
 	for _, ignoreCase := range []string{"true", "false"} {
+		// Git turns precomposeunicode on by itself on macOS.
+		precompose := ignoreCase
 		t.Run("ignorecase="+ignoreCase, func(t *testing.T) {
 			root := t.TempDir()
 			runCommand(t, root, "git", "init", "-q")
 			runCommand(t, root, "git", "config", "core.ignorecase", ignoreCase)
-			// Git turns this on by itself on macOS, and the native walk then leaves every listing to Git.
-			runCommand(t, root, "git", "config", "core.precomposeunicode", "false")
+			runCommand(t, root, "git", "config", "core.precomposeunicode", precompose)
 			write := func(path, text string) {
 				target := filepath.Join(root, filepath.FromSlash(path))
 				if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
@@ -221,12 +223,30 @@ func TestNativeListingDefers(t *testing.T) {
 		t.Fatal(err)
 	}
 	runCommand(t, filepath.Join(root, "nested"), "git", "init", "-q")
-	runCommand(t, root, "git", "config", "core.precomposeunicode", "false")
 	if _, ok := nativeListing(root, NewWorkingTree()); ok {
 		t.Error("an untracked nested repository was listed natively")
 	}
 	if result, ok := nativeListing(t.TempDir(), NewWorkingTree()); !ok || result.status == 0 {
 		t.Errorf("a folder outside Git: ok %v, status %d", ok, result.status)
+	}
+}
+
+// TestNativeListingLeavesComposedNamesToGit checks that a name core.precomposeunicode may respell is listed by Git, and
+// by the engine where Git keeps the spelling of the disk.
+func TestNativeListingLeavesComposedNamesToGit(t *testing.T) {
+	for _, precompose := range []bool{true, false} {
+		root := t.TempDir()
+		runCommand(t, root, "git", "init", "-q")
+		runCommand(t, root, "git", "config", "core.precomposeunicode", strconv.FormatBool(precompose))
+		if _, ok := nativeListing(root, NewWorkingTree()); !ok {
+			t.Errorf("precomposeunicode %v: a folder without such a name was left to Git", precompose)
+		}
+		if err := os.WriteFile(filepath.Join(root, "cafe\u0301.ts"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := nativeListing(root, NewWorkingTree()); ok == precompose {
+			t.Errorf("precomposeunicode %v: listed natively %v", precompose, ok)
+		}
 	}
 }
 

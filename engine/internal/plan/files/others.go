@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
@@ -20,7 +21,8 @@ var listingOverrides = append([]string{"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSP
 // the untracked files are found by walking the folder in parallel with Git's exclude rules, where `git ls-files
 // --others --exclude-standard` costs seconds in a large Windows checkout. It reports false when Git must list the
 // folder itself: on any failure and wherever the walk meets something whose treatment it does not reproduce (links,
-// nested repositories, unreadable folders, split or sparse indexes and unusual exclude settings).
+// nested repositories, unreadable folders, split or sparse indexes, names Git would compose and unusual exclude
+// settings).
 func nativeListing(directory string, tree *WorkingTree) (gitResult, bool) {
 	for _, name := range listingOverrides {
 		if _, set := os.LookupEnv(name); set {
@@ -51,6 +53,9 @@ func nativeListing(directory string, tree *WorkingTree) (gitResult, bool) {
 	if !ok {
 		return gitResult{}, false
 	}
+	if settings.precompose && !isASCII(lines[3]) {
+		return gitResult{}, false
+	}
 	entries, ok := readIndex(filepath.Join(filepath.FromSlash(lines[1]), "index"), settings.hashSize)
 	if !ok {
 		return gitResult{}, false
@@ -60,6 +65,7 @@ func nativeListing(directory string, tree *WorkingTree) (gitResult, bool) {
 		root:       filepath.Clean(directory),
 		prefix:     lines[3],
 		ignoreCase: settings.ignoreCase,
+		precompose: settings.precompose,
 		tree:       tree,
 		semaphore:  make(chan struct{}, max(4, 2*runtime.GOMAXPROCS(0))),
 	}
@@ -95,7 +101,10 @@ func nativeListing(directory string, tree *WorkingTree) (gitResult, bool) {
 }
 
 type coreSettings struct {
-	ignoreCase   bool
+	ignoreCase bool
+	// precompose is core.precomposeunicode, which Git turns on in every repository made on macOS: it lists names in
+	// composed form, however the disk spells them. Only names outside ASCII can differ.
+	precompose   bool
 	excludesFile string
 	hasExcludes  bool
 	hashSize     int
@@ -116,10 +125,16 @@ func parseCoreSettings(output string) (coreSettings, bool) {
 				return settings, false
 			}
 			settings.ignoreCase = enabled
-		case "core.sparsecheckout", "core.precomposeunicode":
+		case "core.sparsecheckout":
 			if enabled, ok := gitBoolean(value, hasValue); !ok || enabled {
 				return settings, false
 			}
+		case "core.precomposeunicode":
+			enabled, ok := gitBoolean(value, hasValue)
+			if !ok {
+				return settings, false
+			}
+			settings.precompose = enabled
 		case "core.excludesfile":
 			settings.excludesFile, settings.hasExcludes = value, true
 		case "extensions.objectformat":
@@ -134,6 +149,15 @@ func parseCoreSettings(output string) (coreSettings, bool) {
 		}
 	}
 	return settings, true
+}
+
+func isASCII(text string) bool {
+	for index := range len(text) {
+		if text[index] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
 }
 
 func gitBoolean(value string, hasValue bool) (bool, bool) {
@@ -205,6 +229,7 @@ type othersWalk struct {
 	root       string
 	prefix     string
 	ignoreCase bool
+	precompose bool
 	tree       *WorkingTree
 	files      []*ignoreList
 
@@ -327,6 +352,10 @@ func (walk *othersWalk) folder(relative string, stack *ignoreStack) {
 		for _, entry := range entries {
 			if equalFold(entry.name, ".git", walk.ignoreCase) {
 				continue
+			}
+			if walk.precompose && !isASCII(entry.name) {
+				walk.unsupported.Store(true)
+				return
 			}
 			path := relative + entry.name
 			key := walk.key(path)
