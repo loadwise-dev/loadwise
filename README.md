@@ -354,7 +354,7 @@ examples/slow.ts:6:50 [array-repeated-membership #b6e872450d12] medium: Each inc
 
 ## Source checks
 
-Run it where `tsconfig.json` or `jsconfig.json` lives, pass `-p path/to/config.json`, or give explicit JS/TS files. `--watch` rescans after saves. The `--engine` and `--native` options of earlier versions were [removed in 0.13](https://loadwise.mintlify.app/guides/upgrade-0.13#removed-options). Project discovery and the engine package are described in [Source checks](https://loadwise.mintlify.app/checkers/performance#source-checks).
+Run it where `tsconfig.json` or `jsconfig.json` lives, pass `-p path/to/config.json`, or give explicit JS/TS files. `--watch` rescans after saves. The `--engine` and `--native` options of earlier versions were [removed in 0.13](https://loadwise.mintlify.app/guides/upgrade-0.13#what-was-removed). Project discovery and the engine package are described in [Source checks](https://loadwise.mintlify.app/checkers/performance#source-checks).
 
 <!-- loadwise:rules:start checker=performance group=source-checks -->
 

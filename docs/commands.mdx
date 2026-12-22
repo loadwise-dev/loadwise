@@ -151,7 +151,7 @@ for (const finding of result.report?.performance?.findings ?? []) {
 - `signal`: an `AbortSignal`. Aborting it stops the scan process and the checkers it started, and the promise settles with `incomplete`, exit code `2` and a `null` report.
 - `workspace`: a list of workspace selectors, each passed as `--workspace`.
 - `confidence`: set to `true` to include the same evidence and suggested checks as `--confidence`.
-- `includeContextual`: set to `true` to include lower-priority findings. These can affect the exit code.
+- `includeContextual`: set to `true` to include lower-priority findings. They never affect the exit code.
 - One Git scope: `staged`, `uncommitted` (booleans), or `changedSince` (a ref). Combining them returns `invalid-input`, as the CLI rejects the combination.
 
 The function has no options for fixes, writing baselines or reviews. `report` holds the checker results and `_coverage` in the same format as `loadwise check --json`, and `notes` holds the CLI's stderr. `incompleteCheckers` lists each checker that did not complete as `{ checker, reason }`, where `reason` is the `_coverage` reason, `exit-code-<n>` or `no-report`. Check `status` before relying on the findings:
