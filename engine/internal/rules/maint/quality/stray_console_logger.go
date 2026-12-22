@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"sync"
@@ -67,9 +68,10 @@ func lacksProjectLogger(fileSystem vfs.FS, fileName string) bool {
 	return remembered(fileSystem, "lacking", directory, searchProjectLogger)
 }
 
-// searchProjectLogger walks up to the repository root: true when dependencies were seen and no logger was.
+// searchProjectLogger walks up to the project's outermost folder: true when dependencies were seen and no logger was.
 func searchProjectLogger(fileSystem vfs.FS, directory string) bool {
 	sawDependencies := false
+	outermost := outermostFolder(fileSystem, directory)
 	for {
 		if hasLoggerModule(fileSystem, directory) {
 			return false
@@ -81,8 +83,33 @@ func searchProjectLogger(fileSystem vfs.FS, directory string) bool {
 			}
 		}
 		parent := tspath.GetDirectoryPath(directory)
-		if parent == directory || fileSystem.DirectoryExists(tspath.CombinePaths(directory, ".git")) {
+		if parent == directory || directory == outermost {
 			return sawDependencies
+		}
+		directory = parent
+	}
+}
+
+// outermostFolder is the repository root. Without a repository it is the workspace root that declares the nearest
+// package, or that package: a package.json further up, such as one in the home folder, is another project's.
+func outermostFolder(fileSystem vfs.FS, directory string) string {
+	nearestPackage, workspaceRoot := "", ""
+	for {
+		marker := tspath.CombinePaths(directory, ".git")
+		if fileSystem.DirectoryExists(marker) || fileSystem.FileExists(marker) {
+			return directory
+		}
+		if fileSystem.FileExists(tspath.CombinePaths(directory, "package.json")) {
+			switch {
+			case nearestPackage == "":
+				nearestPackage = directory
+			case workspaceRoot == "" && sharedcore.IsWorkspaceMember(fileSystem, directory, nearestPackage):
+				workspaceRoot = directory
+			}
+		}
+		parent := tspath.GetDirectoryPath(directory)
+		if parent == directory {
+			return cmp.Or(workspaceRoot, nearestPackage)
 		}
 		directory = parent
 	}

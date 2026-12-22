@@ -22,7 +22,11 @@ func TestStrayConsoleIsContextualOnlyForProblemReportsWithoutALogger(test *testi
 		{"silent debug package", "console.error(error)", map[string]string{"/repo/apps/api/package.json": `{"dependencies":{"debug":"4"}}`}, true},
 		{"package library", "console.error(error)", map[string]string{"/repo/apps/api/package.json": `{"dependencies":{"pino":"9"}}`}, false},
 		{"framework logger", "console.error(error)", map[string]string{"/repo/apps/api/package.json": `{"dependencies":{"@medusajs/utils":"2"}}`}, false},
-		{"root library", "console.error(error)", map[string]string{"/repo/package.json": `{"devDependencies":{"winston":"3"}}`}, false},
+		{"root library", "console.error(error)", map[string]string{"/repo/package.json": `{"workspaces":["apps/*"],"devDependencies":{"winston":"3"}}`}, false},
+		{"repository root library", "console.error(error)", map[string]string{"/repo/.git/HEAD": "", "/repo/package.json": `{"devDependencies":{"winston":"3"}}`}, false},
+		{"library of an unrelated folder above", "console.error(error)", map[string]string{"/package.json": `{"dependencies":{"winston":"3"}}`}, true},
+		{"dependencies of an unrelated folder above", "console.error(error)", map[string]string{
+			"/repo/package.json": "{}", "/repo/apps/api/package.json": "{}", "/package.json": `{"dependencies":{"mongoose":"9"}}`}, false},
 		{"sibling library", "console.error(error)", map[string]string{"/repo/packages/cli/package.json": `{"dependencies":{"winston":"3"}}`}, false},
 		{"logger workspace", "console.error(error)", map[string]string{"/repo/packages/out/package.json": `{"name":"@acme/logger"}`}, false},
 		{"exported workspace logger", "console.error(error)", map[string]string{"/repo/packages/core/package.json": `{"name":"@acme/core","exports":{"./logger":"./src/logger.ts"}}`}, false},
