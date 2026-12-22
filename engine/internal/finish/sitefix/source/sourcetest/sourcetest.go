@@ -84,6 +84,8 @@ type Call struct {
 	Findings []*jsv.Object
 	After    []*jsv.Object
 	Stderr   string
+	// NoComments is the recorded `comments: false` option.
+	NoComments bool
 }
 
 // Run replays calls with the builders registry makes and tallies the rules registry holds. A finding of a rule it
@@ -102,7 +104,7 @@ func Run(t *testing.T, calls []Call, registry Registry) Tallies {
 			originals[index] = Stringify(finding)
 		}
 		builders := registry(call.Cwd)
-		stderr := sitefix.AttachSource(call.Findings, NewDiskLoader(call.Cwd), builders, sitefix.Options{})
+		stderr := sitefix.AttachSource(call.Findings, NewDiskLoader(call.Cwd), builders, sitefix.Options{NoComments: call.NoComments})
 		if stderr != "" && stderr != call.Stderr {
 			t.Errorf("%s: stderr %q, recorded %q", call.Name, stderr, call.Stderr)
 		}
@@ -181,6 +183,9 @@ func Recorded(t *testing.T, folder string) []Call {
 		decoded := golden.Decode(replaceRoot(recorded.Get("findings"), cwd, root)).([]any)
 		after := golden.Decode(replaceRoot(recorded.Get("after"), cwd, root)).([]any)
 		call := Call{Name: project + "#" + strconv.Itoa(index), Cwd: cwd, Stderr: recorded.Str("stderr")}
+		if options, ok := recorded.Get("options").(*jsv.Object); ok {
+			call.NoComments = options.Get("comments") == false
+		}
 		for position := range decoded {
 			call.Findings = append(call.Findings, decoded[position].(*jsv.Object))
 			call.After = append(call.After, after[position].(*jsv.Object))

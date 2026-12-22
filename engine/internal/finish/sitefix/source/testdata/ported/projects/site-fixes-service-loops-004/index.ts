@@ -1,0 +1,1 @@
+export { findEntry } from './lookup';

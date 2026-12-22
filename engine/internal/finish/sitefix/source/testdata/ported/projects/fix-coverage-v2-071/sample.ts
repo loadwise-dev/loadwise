@@ -1,0 +1,1 @@
+fs.readFileSync(path.join(req.query.root, req.query.dir, 'index.html'));

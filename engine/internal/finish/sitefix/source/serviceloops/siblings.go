@@ -85,9 +85,11 @@ func cloneMap(src map[string]string) map[string]string {
 	return dst
 }
 
-func canonical(node *ast.Node, names map[string]string, source *ast.SourceFile, depth int) string {
+// canonical reads node's text from source, its own file, and looks up one-parameter functions in declarations, the
+// helper's file: the generated expression is parsed on its own and declares none.
+func canonical(node *ast.Node, names map[string]string, source, declarations *ast.SourceFile, depth int) string {
 	if ast.IsParenthesizedExpression(node) {
-		return canonical(tsx.Unreparse(node.Expression()), names, source, depth)
+		return canonical(tsx.Unreparse(node.Expression()), names, source, declarations, depth)
 	}
 	if ast.IsIdentifier(node) {
 		parent := tsx.Parent(node)
@@ -113,20 +115,20 @@ func canonical(node *ast.Node, names map[string]string, source *ast.SourceFile, 
 			len(body.Arguments()) == 1 &&
 			ast.IsIdentifier(body.Arguments()[0]) &&
 			body.Arguments()[0].Text() == parameter &&
-			unaryFunctionNamed(source, body.Expression().Text())
+			unaryFunctionNamed(declarations, body.Expression().Text())
 		if forwards {
-			return canonical(body.Expression(), names, source, depth)
+			return canonical(body.Expression(), names, source, declarations, depth)
 		}
 		inner := cloneMap(names)
 		inner[parameter] = fmt.Sprintf("$arrow%d", depth)
-		return "(" + inner[parameter] + ")=>" + canonical(node.Body(), inner, source, depth+1)
+		return "(" + inner[parameter] + ")=>" + canonical(node.Body(), inner, source, declarations, depth+1)
 	}
 	if ast.IsArrowFunction(node) || ast.IsFunctionExpression(node) {
 		return "#" + fixkit.TextOf(source, node)
 	}
 	var children []string
 	tsx.ForEachChild(node, func(child *ast.Node) {
-		children = append(children, canonical(child, names, source, depth))
+		children = append(children, canonical(child, names, source, declarations, depth))
 	})
 	if len(children) > 0 {
 		// The operator of `-value` is not a child node.
@@ -249,7 +251,8 @@ func equivalentWrite(member *ast.Node, callee calleeHelper, write *writePlan, it
 	ownNames := positions(memberParameterNames, "$list")
 	expectedNames := positions(write.parameterNames, "$item")
 	expectedNames[listName] = "$list"
-	return canonical(awaited.Expression(), ownNames, source, 0) == canonical(expectedNode, expectedNames, expectedSource, 0)
+	return canonical(awaited.Expression(), ownNames, source, source, 0) ==
+		canonical(expectedNode, expectedNames, expectedSource, source, 0)
 }
 
 func batchTarget(callee calleeHelper, lines []string, write *writePlan, itemIndex int) *batchTargetResult {

@@ -1,0 +1,14 @@
+const mysql = require('mysql2/promise');
+mysql.createConnection({ ssl: process.env.DB_SSL === 'true' ? {} : undefined });
+mysql.createPool({ ssl: { ca: 'private CA' } });
+mysql.createConnection({ ssl: { verifyIdentity: false } });
+mysql.createPool({ ssl: { rejectUnauthorized: false } });
+mysql.createPool({ ssl: { rejectUnauthorized: true, verifyIdentity: true } });
+mysql.createPool({ ssl: { ...settings } });
+mysql.createPool({ ssl: { [option]: true } });
+mysql.createPool({ ssl: {}, ...settings });
+require('other-db').createPool({ ssl: {} });
+mysql.createPool({});
+mysql.createPool({ ssl: { verifyIdentity } });
+mysql.createPool({ ssl: { get verifyIdentity() { return true; } } });
+mysql.extension().createPool({ ssl: {} });

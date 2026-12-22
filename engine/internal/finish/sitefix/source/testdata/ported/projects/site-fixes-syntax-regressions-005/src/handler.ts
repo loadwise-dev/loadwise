@@ -1,0 +1,1 @@
+async function run() { await Promise.all(ids.map(async id => queue.add('job', await build(id)))) }

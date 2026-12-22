@@ -1,0 +1,1 @@
+(await prisma.user.count({ ['select']: fields })) > 0

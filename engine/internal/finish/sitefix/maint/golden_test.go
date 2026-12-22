@@ -119,6 +119,7 @@ func recordedOptions(value jsv.Value, root string) Options {
 			options.Boundaries = append(options.Boundaries, boundary)
 		}
 	}
+	options.StrictnessPreview = object.Get("strictnessPreview") == true
 	if comments, ok := object.Get("comments").(bool); ok && !comments {
 		options.NoComments = true
 	}

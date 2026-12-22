@@ -1,0 +1,14 @@
+datasource db {
+  provider = "postgresql"
+}
+
+model Order {
+  id       String @id
+  storeId  String // @db.Text
+  note     String @default("{}") // a } in a comment
+  payload  String? @db.Text
+  @@map("orders")
+}
+
+model Empty {
+}

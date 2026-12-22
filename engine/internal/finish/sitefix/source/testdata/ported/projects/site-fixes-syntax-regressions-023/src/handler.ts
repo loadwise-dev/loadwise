@@ -1,0 +1,1 @@
+(await prisma.user.count({ where })) > 0

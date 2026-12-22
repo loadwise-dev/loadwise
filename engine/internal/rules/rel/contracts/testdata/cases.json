@@ -754,6 +754,89 @@
   ]
  },
  {
+  "name": "dependency-only change with a malformed entry",
+  "directory": "",
+  "before": {
+   "openapi.json": "ew==",
+   "shared.json": "eyJ0eXBlIjoibnVtYmVyIn0="
+  },
+  "after": {
+   "openapi.json": "ew==",
+   "shared.json": "eyJ0eXBlIjoiaW50ZWdlciJ9"
+  },
+  "scannedFiles": 1,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+  ]
+ },
+ {
+  "name": "unsupported schema base",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgImdldCI6IHsKICAgICAgICAicmVzcG9uc2VzIjogewogICAgICAgICAgIjIwMCI6IHsKICAgICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICAgImFwcGxpY2F0aW9uL2pzb24iOiB7CiAgICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgICAiJGlkIjogIm1vZGVscy9iYXNlLmpzb24iLAogICAgICAgICAgICAgICAgICAiJHJlZiI6ICJvcmRlci5qc29uIgogICAgICAgICAgICAgICAgfQogICAgICAgICAgICAgIH0KICAgICAgICAgICAgfQogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfQogICAgfQogIH0KfQo=",
+   "models/order.json": "eyJ0eXBlIjoiaW50ZWdlciJ9"
+  },
+  "after": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgImdldCI6IHsKICAgICAgICAicmVzcG9uc2VzIjogewogICAgICAgICAgIjIwMCI6IHsKICAgICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICAgImFwcGxpY2F0aW9uL2pzb24iOiB7CiAgICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgICAiJGlkIjogIm1vZGVscy9iYXNlLmpzb24iLAogICAgICAgICAgICAgICAgICAiJHJlZiI6ICJvcmRlci5qc29uIgogICAgICAgICAgICAgICAgfQogICAgICAgICAgICAgIH0KICAgICAgICAgICAgfQogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfQogICAgfQogIH0KfQo=",
+   "models/order.json": "eyJ0eXBlIjoic3RyaW5nIn0="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "unchanged external reference",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgImdldCI6IHsKICAgICAgICAicmVzcG9uc2VzIjogewogICAgICAgICAgIjIwMCI6IHsKICAgICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICAgImFwcGxpY2F0aW9uL2pzb24iOiB7CiAgICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgICAiJHJlZiI6ICJodHRwczovL2V4YW1wbGUuaW52YWxpZC9tb2RlbCIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K",
+   "shared.json": "e30="
+  },
+  "after": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgImdldCI6IHsKICAgICAgICAicmVzcG9uc2VzIjogewogICAgICAgICAgIjIwMCI6IHsKICAgICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICAgImFwcGxpY2F0aW9uL2pzb24iOiB7CiAgICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgICAiJHJlZiI6ICJodHRwczovL2V4YW1wbGUuaW52YWxpZC9tb2RlbCIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K",
+   "shared.json": "eyJ0eXBlIjoic3RyaW5nIn0="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "newly added entry",
+  "directory": "",
+  "before": {
+   "shared.json": "eyJ0eXBlIjoibnVtYmVyIn0="
+  },
+  "after": {
+   "shared.json": "eyJ0eXBlIjoibnVtYmVyIn0=",
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL2EiOiB7CiAgICAgICJnZXQiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJvayIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K"
+  },
+  "scannedFiles": 0,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "entries sharing a reference",
+  "directory": "",
+  "before": {
+   "first/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgImdldCI6IHsKICAgICAgICAicmVzcG9uc2VzIjogewogICAgICAgICAgIjIwMCI6IHsKICAgICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICAgImFwcGxpY2F0aW9uL2pzb24iOiB7CiAgICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgICAiJHJlZiI6ICIuLi9zaGFyZWQuanNvbiIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K",
+   "second/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgImdldCI6IHsKICAgICAgICAicmVzcG9uc2VzIjogewogICAgICAgICAgIjIwMCI6IHsKICAgICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICAgImFwcGxpY2F0aW9uL2pzb24iOiB7CiAgICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgICAiJHJlZiI6ICIuLi9zaGFyZWQuanNvbiIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K",
+   "shared.json": "eyJ0eXBlIjoiaW50ZWdlciJ9"
+  },
+  "after": {
+   "first/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgImdldCI6IHsKICAgICAgICAicmVzcG9uc2VzIjogewogICAgICAgICAgIjIwMCI6IHsKICAgICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICAgImFwcGxpY2F0aW9uL2pzb24iOiB7CiAgICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgICAiJHJlZiI6ICIuLi9zaGFyZWQuanNvbiIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K",
+   "second/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgImdldCI6IHsKICAgICAgICAicmVzcG9uc2VzIjogewogICAgICAgICAgIjIwMCI6IHsKICAgICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICAgImFwcGxpY2F0aW9uL2pzb24iOiB7CiAgICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgICAiJHJlZiI6ICIuLi9zaGFyZWQuanNvbiIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K",
+   "shared.json": "eyAidHlwZSI6ICJpbnRlZ2VyIiB9"
+  },
+  "scannedFiles": 3,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
   "name": "a folder of a repository",
   "directory": "app",
   "before": {

@@ -1,0 +1,1 @@
+export function read(item) { var item = 1; }

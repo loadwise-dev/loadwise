@@ -1,0 +1,1 @@
+import { title } from 'fixture-lib'; export const result: string = title;

@@ -1,0 +1,1 @@
+const low = [...values].sort((first, second) => first - second)[0];

@@ -1,0 +1,1 @@
+function inspect() { return fs.readFileSync(path.join("/srv", name)); }

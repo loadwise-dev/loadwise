@@ -14,7 +14,7 @@ func TestCanonicalKeepsUnaryOperators(t *testing.T) {
 		if node == nil {
 			t.Fatalf("%s did not parse", expression)
 		}
-		return canonical(node, nil, parsed, 0)
+		return canonical(node, nil, parsed, parsed, 0)
 	}
 	for _, pair := range [][2]string{{"-value", "+value"}, {"!value", "~value"}, {"++value", "--value"}, {"value++", "value--"}, {"value++", "++value"}} {
 		if canonicalText(pair[0]) == canonicalText(pair[1]) {

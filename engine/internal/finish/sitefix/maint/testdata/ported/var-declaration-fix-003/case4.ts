@@ -1,0 +1,1 @@
+export function read() { var item = options.value; return item; }

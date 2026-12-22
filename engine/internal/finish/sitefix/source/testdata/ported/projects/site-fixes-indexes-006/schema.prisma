@@ -1,0 +1,14 @@
+datasource db {
+  provider = "postgresql"
+}
+
+model Order {
+  id       String @id
+  storeId  String
+  note     String @default("{}") // a } in a comment
+  @@index([storeId], map: "orders_idx")
+  @@map("orders")
+}
+
+model Empty {
+}

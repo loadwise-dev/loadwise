@@ -1,0 +1,386 @@
+{
+ "booleanReturns": [
+  {
+   "file": "example.cjs",
+   "source": "function choose(check, next) {\n  if (check()) return true;\n  return next();\n}",
+   "edits": [
+    {
+     "start": 33,
+     "end": 75,
+     "text": "return !!check() || next();"
+    }
+   ]
+  },
+  {
+   "file": "example.cjs",
+   "source": "function choose(check, next) {\n  if (check()) return false;\n  return next();\n}",
+   "edits": [
+    {
+     "start": 33,
+     "end": 76,
+     "text": "return !check() && next();"
+    }
+   ]
+  },
+  {
+   "file": "example.cjs",
+   "source": "function choose(check, next) {\n  if (check()) return next();\n  return true;\n}",
+   "edits": [
+    {
+     "start": 33,
+     "end": 75,
+     "text": "return !check() || next();"
+    }
+   ]
+  },
+  {
+   "file": "example.cjs",
+   "source": "function choose(check, next) {\n  if (check()) return next();\n  return false;\n}",
+   "edits": [
+    {
+     "start": 33,
+     "end": 76,
+     "text": "return !!check() && next();"
+    }
+   ]
+  },
+  {
+   "file": "example.cjs",
+   "source": "function choose(check, next) {\n  if (check()) return false;\n  return true;\n}",
+   "edits": [
+    {
+     "start": 33,
+     "end": 74,
+     "text": "return !check();"
+    }
+   ]
+  },
+  {
+   "file": "example.cjs",
+   "source": "function choose(check, next) {\n  if (check()) return true;\n  return false;\n}",
+   "edits": [
+    {
+     "start": 33,
+     "end": 74,
+     "text": "return !!check();"
+    }
+   ]
+  },
+  {
+   "file": "example.cjs",
+   "source": "function same(a, b) {\n  if ((a === b)) return true;\n  return false;\n}",
+   "edits": [
+    {
+     "start": 24,
+     "end": 67,
+     "text": "return a === b;"
+    }
+   ]
+  },
+  {
+   "file": "example.cjs",
+   "source": "function same(a, b) {\n  if ((a === b)) return false;\n  return true;\n}",
+   "edits": [
+    {
+     "start": 24,
+     "end": 67,
+     "text": "return !(a === b);"
+    }
+   ]
+  },
+  {
+   "file": "example.cjs",
+   "source": "function active(check, first, second) {\n  if (!check) return false\n  return first ?? second\n}",
+   "edits": [
+    {
+     "start": 42,
+     "end": 91,
+     "text": "return !!check && (first ?? second)"
+    }
+   ]
+  },
+  {
+   "file": "example.cjs",
+   "source": "function allowed(input) {\n  if (input === true) { observe(); return true; }\n  return input === 1;\n}",
+   "edits": []
+  },
+  {
+   "file": "example.cjs",
+   "source": "function allowed(input) {\n  if (input === true) return true; // audit\n  return input === 1;\n}",
+   "edits": []
+  },
+  {
+   "file": "example.cjs",
+   "source": "function allowed(input) {\n  if (input === true) return true;\n  /* decision */\n  return input === 1;\n}",
+   "edits": []
+  },
+  {
+   "file": "example.cjs",
+   "source": "function allowed(input) {\n  if (input === true) return input;\n  return input === 1;\n}",
+   "edits": []
+  },
+  {
+   "file": "example.ts",
+   "source": "function allowed(input) {\n  if (input === true) return true;\n  return input === 1;\n}",
+   "edits": []
+  },
+  {
+   "file": "example.ts",
+   "source": "function allowed(input: unknown): boolean {\n  if (input === true) return true;\n  return input === 1;\n}",
+   "edits": [
+    {
+     "start": 46,
+     "end": 100,
+     "text": "return input === true || input === 1;"
+    }
+   ]
+  }
+ ],
+ "joinedLines": [
+  {
+   "source": "matches(\n  [1,,\n  ],\n  {\n    count:  2,\n  },\n)",
+   "joined": "matches([1,, ], { count:  2 })"
+  },
+  {
+   "source": "matches(\r\n  [1,,\r\n  ],\r\n  {\r\n    count:  2,\r\n  },\r\n)",
+   "joined": "matches([1,, ], { count:  2 })"
+  },
+  {
+   "source": "[,\n]",
+   "joined": "[, ]"
+  },
+  {
+   "source": "[1, ,\n]",
+   "joined": "[1, , ]"
+  },
+  {
+   "source": "[1,\n  ,\n]",
+   "joined": "[1, , ]"
+  },
+  {
+   "source": "[1,\r\n  ,\r\n]",
+   "joined": "[1, , ]"
+  },
+  {
+   "source": "matches(\n  // preserve this\n  value\n)",
+   "joined": null
+  },
+  {
+   "source": "matches(\n  `two\nlines`\n)",
+   "joined": null
+  },
+  {
+   "source": "items.some(item => {\n  record(item)\n  return item.ok\n})",
+   "joined": null
+  },
+  {
+   "source": "items.some(item => {\n  return\n  item.ok;\n})",
+   "joined": null
+  },
+  {
+   "source": "items.some(item => {\n  record(item);\n  return item.ok;\n})",
+   "joined": "items.some(item => { record(item); return item.ok; })"
+  }
+ ],
+ "comments": [
+  {
+   "source": "queue.add(`a-${id}`, data /* note */);",
+   "found": true
+  },
+  {
+   "source": "log(`n=${n}`); // keep",
+   "found": true
+  },
+  {
+   "source": "log(`${a}-${ { b: 1 }.b }`); // nested braces",
+   "found": true
+  },
+  {
+   "source": "const pattern = /a\\/\\//;",
+   "found": false
+  },
+  {
+   "source": "const url = `${base}//x`;",
+   "found": false
+  },
+  {
+   "source": "if (ok) return /\\/*x/.test(path);",
+   "found": false
+  },
+  {
+   "source": "const half = total / 2; // rounded later",
+   "found": true
+  },
+  {
+   "source": "const ratio = (a + b) / c / d;",
+   "found": false
+  }
+ ],
+ "extractions": [
+  {
+   "source": "function select(rows: number[], minimum: number, maximum: number, scale: number, offset: number) {\n  const selected: number[] = [];\n  for (const row of rows) {\n    if (row >= minimum && row <= maximum) selected.push(row * scale);\n  }\n  return selected;\n}",
+   "edits": [
+    {
+     "start": 99,
+     "end": 233,
+     "text": "  const selected = buildSelected(rows, minimum, maximum, scale);"
+    },
+    {
+     "start": 254,
+     "end": 254,
+     "text": "\n\nfunction buildSelected(rows: number[], minimum: number, maximum: number, scale: number) {\n  const selected: number[] = [];\n  for (const row of rows) {\n    if (row >= minimum && row <= maximum) selected.push(row * scale);\n  }\n  return selected;\n}"
+    }
+   ]
+  },
+  {
+   "source": "function select(rows: number[], minimum: number, maximum: number, scale: number, offset: number) {\n  const selected: number[] = [];\n  for (const row of rows) {\n    if (row >= minimum && row <= maximum) selected.push(row * scale + offset);\n  }\n  return selected;\n}",
+   "edits": null
+  }
+ ],
+ "statementExtractions": [
+  {
+   "file": "collect.ts",
+   "source": "function collect(rows: number[]) {\n  /*<<PADDING>>*/\n  const out: number[] = [];\n  for (const row of rows) {\n    const rounded = Math.round(row);\n    out.push(rounded);\n  }\n  return out;\n}",
+   "paddingLength": 100000,
+   "statements": [
+    null,
+    [
+     {
+      "start": 100042,
+      "end": 100161,
+      "text": "  const out = buildOut(rows);"
+     },
+     {
+      "start": 100177,
+      "end": 100177,
+      "text": "\n\nfunction buildOut(rows: number[]) {\n  const out: number[] = [];\n  for (const row of rows) {\n    const rounded = Math.round(row);\n    out.push(rounded);\n  }\n  return out;\n}"
+     }
+    ],
+    null,
+    null,
+    null
+   ]
+  },
+  {
+   "file": "empty.ts",
+   "source": "import { Doc } from './doc';\nexport function collect(doc: Doc, out: string[]) {\n  for (const response of Object.values(doc.responses ?? {})) {\n    if (!response || '$ref' in response) continue;\n    for (const media of Object.values(response.content ?? {})) {\n      out.push(media.example);\n      out.push(media.schema);\n      out.push(media.other);\n    }\n  }\n}",
+   "paddingLength": 100000,
+   "statements": [
+    [
+     {
+      "start": 80,
+      "end": 358,
+      "text": "  processResponses(doc, out);"
+     },
+     {
+      "start": 360,
+      "end": 360,
+      "text": "\n\nfunction processResponses(doc: Doc, out: string[]) {\n  for (const response of Object.values(doc.responses ?? {})) {\n    if (!response || '$ref' in response) continue;\n    for (const media of Object.values(response.content ?? {})) {\n      out.push(media.example);\n      out.push(media.schema);\n      out.push(media.other);\n    }\n  }\n}"
+     }
+    ],
+    null,
+    null,
+    null,
+    null,
+    null
+   ]
+  },
+  {
+   "file": "caught.ts",
+   "source": "import { z } from 'zod';\nexport function collect(input: string, out: string[]) {\n  try {\n    JSON.parse(input);\n  } catch (error) {\n    if (error instanceof z.ZodError) {\n      for (const issue of error.issues) {\n        out.push(issue.message);\n        out.push(issue.path);\n      }\n    }\n  }\n}",
+   "paddingLength": 100000,
+   "statements": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ]
+  }
+ ],
+ "scope": {
+  "source": "{\n    this.value+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1;\n    ignored(child);\n    const nested = () => inner;\n    function local(){ return arguments; }\n    last;\n  }\n  { const arrow = () => arguments; }",
+  "ownNames": [
+   "value",
+   "nested",
+   "last"
+  ],
+  "receivers": [
+   "this",
+   "blocked"
+  ]
+ },
+ "optionArguments": [
+  {
+   "source": "read /* ( retry */ ();",
+   "edit": {
+    "start": 20,
+    "end": 20,
+    "text": "{ timeout: 500 }"
+   }
+  },
+  {
+   "source": "read(url);",
+   "edit": {
+    "start": 8,
+    "end": 8,
+    "text": ", { timeout: 500 }"
+   }
+  },
+  {
+   "source": "read(url,);",
+   "edit": {
+    "start": 9,
+    "end": 9,
+    "text": " { timeout: 500 },"
+   }
+  },
+  {
+   "source": "read(\n  url\n);",
+   "edit": {
+    "start": 11,
+    "end": 11,
+    "text": ",\n  { timeout: 500 }"
+   }
+  }
+ ],
+ "flows": [
+  {
+   "source": "function total(rows: number[]) {\n  let sum = 0;\n  for (const row of rows) {\n    sum += row;\n  }\n  return sum;\n}",
+   "found": true,
+   "returned": "sum"
+  },
+  {
+   "source": "function total(rows: number[]) {\n  let sum = 0;\n  for (const row of rows) {\n    sum += row;\n  }\n  return () => sum;\n}",
+   "found": false,
+   "returned": null
+  }
+ ],
+ "rewrites": [
+  {
+   "file": "counts/same.ts",
+   "source": "import { missing } from './unresolved';\nconst items = new Set<number>();\nitems.add(42);",
+   "rewritten": "import { missing } from './unresolved';\nconst items = new Set<number>();\nitems.add(42);\nitems.add(42);",
+   "accepted": true
+  },
+  {
+   "file": "counts/same.ts",
+   "source": "import { missing } from './unresolved';\nconst items = new Set<number>();\nitems.add(42);",
+   "rewritten": "import { missing } from './unresolved';\nconst items = new Set<number>();\nitems.add(42);\nitems.add(\"item\");",
+   "accepted": false
+  },
+  {
+   "file": "labels/same.ts",
+   "source": "import { missing } from './unresolved';\nconst items = new Set<string>();\nitems.add(\"item\");",
+   "rewritten": "import { missing } from './unresolved';\nconst items = new Set<string>();\nitems.add(\"item\");\nitems.add(\"item\");",
+   "accepted": true
+  },
+  {
+   "file": "labels/same.ts",
+   "source": "import { missing } from './unresolved';\nconst items = new Set<string>();\nitems.add(\"item\");",
+   "rewritten": "import { missing } from './unresolved';\nconst items = new Set<string>();\nitems.add(\"item\");\nitems.add(42);",
+   "accepted": false
+  }
+ ]
+}
