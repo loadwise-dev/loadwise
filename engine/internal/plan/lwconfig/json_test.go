@@ -1,6 +1,7 @@
 package lwconfig
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -31,5 +32,14 @@ func TestParseJSONKeepsJavaScriptKeyOrder(t *testing.T) {
 	}
 	if got, want := jskit.JSONStringify(ordered(value)), `{"1":3,"2":2,"b":1,"a":{"1":1,"10":0}}`; got != want {
 		t.Errorf("got %s, want %s", got, want)
+	}
+}
+
+// Millions of nested brackets once overflowed the stack and ended the process.
+func TestDeeplyNestedJSONIsAnError(t *testing.T) {
+	for _, opener := range []string{"[", `{"a":`} {
+		if _, err := parseJSON(strings.Repeat(opener, 3_000_000)); err == nil {
+			t.Errorf("%q: accepted", opener)
+		}
 	}
 }

@@ -83,6 +83,8 @@ var (
 	diagnosticExpressionOrCommaExpected    = &message{1137, categoryError, "Expression or comma expected."}
 	diagnosticAsteriskSlashExpected        = &message{1010, categoryError, "'*/' expected."}
 	diagnosticHexadecimalDigitExpected     = &message{1125, categoryError, "Hexadecimal digit expected."}
+	// TypeScript has no diagnostic for this: it runs out of stack.
+	diagnosticNestedTooDeep = &message{0, categoryError, "The configuration is nested too deeply."}
 )
 
 func formatMessage(message *message, arguments []string) string {

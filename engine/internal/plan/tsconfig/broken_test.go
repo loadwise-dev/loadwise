@@ -2,6 +2,7 @@ package tsconfig
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -25,6 +26,16 @@ func TestSyntaxError(t *testing.T) {
 	for text, want := range cases {
 		if got := SyntaxError("tsconfig.json", text); got != want {
 			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}
+
+// Millions of nested brackets once overflowed the stack and ended the process.
+func TestDeeplyNestedConfigIsReported(t *testing.T) {
+	for _, opener := range []string{"[", `{"a":`} {
+		text := strings.Repeat(opener, 3_000_000)
+		if got := SyntaxError("tsconfig.json", text); got != "The configuration is nested too deeply." {
+			t.Errorf("%q: %q", opener, got)
 		}
 	}
 }

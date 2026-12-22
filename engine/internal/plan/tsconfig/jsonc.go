@@ -112,6 +112,18 @@ func (parser *jsonParser) error(start, length int, message *message, arguments .
 	parser.file.diagnostics = append(parser.file.diagnostics, newFileDiagnostic(parser.file, start, length, message, arguments...))
 }
 
+// maxNesting bounds the recursion: a config of millions of brackets overflows the stack, which ends the process.
+const maxNesting = 100_000
+
+// skipTooDeep reports the value the parser will not descend into and reads nothing further.
+func (parser *jsonParser) skipTooDeep() *jsonNode {
+	start := parser.tokenStart
+	parser.error(start, 1, diagnosticNestedTooDeep)
+	parser.position = len(parser.units)
+	parser.next()
+	return &jsonNode{kind: kindOther, start: start, end: start}
+}
+
 func (parser *jsonParser) parseValue() *jsonNode {
 	start := parser.tokenStart
 	switch parser.token {
@@ -165,6 +177,9 @@ func (parser *jsonParser) parseValue() *jsonNode {
 }
 
 func (parser *jsonParser) parseObject() *jsonNode {
+	if parser.openObjects+parser.openArrays >= maxNesting {
+		return parser.skipTooDeep()
+	}
 	node := &jsonNode{kind: kindObject, start: parser.tokenStart}
 	parser.next()
 	parser.openObjects++
@@ -219,6 +234,9 @@ func (parser *jsonParser) parseObject() *jsonNode {
 }
 
 func (parser *jsonParser) parseArray() *jsonNode {
+	if parser.openObjects+parser.openArrays >= maxNesting {
+		return parser.skipTooDeep()
+	}
 	node := &jsonNode{kind: kindArray, start: parser.tokenStart}
 	parser.next()
 	parser.openArrays++

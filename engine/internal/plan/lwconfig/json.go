@@ -36,8 +36,22 @@ func parseJSON(text string) (any, error) {
 }
 
 type jsonParser struct {
-	text string
-	at   int
+	text  string
+	at    int
+	depth int
+}
+
+// maxJSONDepth bounds the recursion: a file of millions of brackets overflows the stack, which ends the process.
+const maxJSONDepth = 100_000
+
+// nested reads the object or array at the cursor one level deeper.
+func (p *jsonParser) nested(read func() (any, error)) (any, error) {
+	if p.depth >= maxJSONDepth {
+		return nil, p.positioned("Nesting is too deep", p.at)
+	}
+	p.depth++
+	defer func() { p.depth-- }()
+	return read()
 }
 
 func (p *jsonParser) skipSpace() {
@@ -115,9 +129,9 @@ func (p *jsonParser) value() (any, error) {
 	case character == '"':
 		return p.string()
 	case character == '{':
-		return p.object()
+		return p.nested(p.object)
 	case character == '[':
-		return p.array()
+		return p.nested(p.array)
 	case character == '-' || (character >= '0' && character <= '9'):
 		return p.number()
 	case character == 't':

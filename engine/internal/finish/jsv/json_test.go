@@ -100,3 +100,12 @@ func TestQuoteReplacesInvalidUTF8(t *testing.T) {
 		t.Errorf("Quote = %q, want %q", got, want)
 	}
 }
+
+// Millions of nested brackets once overflowed the stack and ended the process.
+func TestDeeplyNestedJSONIsAnError(t *testing.T) {
+	for _, opener := range []string{"[", `{"a":`} {
+		if _, err := jsv.Parse(strings.Repeat(opener, 3_000_000)); err == nil {
+			t.Errorf("%q: accepted", opener)
+		}
+	}
+}
