@@ -9,11 +9,9 @@ import { evaluateMainCi } from './release-main-ci.mjs';
 test('the release guard still runs from a path containing URL delimiters', (context) => {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-release-'));
   const script = path.join(temporary, 'release #1%.mjs');
-  context.after(() => {
-    fs.rmSync(script, { force: true });
-    fs.rmdirSync(temporary);
-  });
+  context.after(() => fs.rmSync(temporary, { recursive: true, force: true }));
   fs.copyFileSync(new URL('./release-main-ci.mjs', import.meta.url), script);
+  fs.copyFileSync(new URL('./find-program.mjs', import.meta.url), path.join(temporary, 'find-program.mjs'));
   const result = spawnSync(process.execPath, [script], {
     env: { ...process.env, GITHUB_SHA: '', GITHUB_REPOSITORY: '' },
     encoding: 'utf8',

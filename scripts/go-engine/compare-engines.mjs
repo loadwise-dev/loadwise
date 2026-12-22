@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { binaryPath, repositoryRoot } from './common.mjs';
+import { requireProgram } from '../../.github/scripts/find-program.mjs';
 
 const handoverExitCode = 3;
 // 0 is clean, 1 has findings, 2 is an incomplete scan. All three print a report.
@@ -258,7 +259,10 @@ async function fetchCheckouts(pins, root) {
 }
 
 function verifyCheckout(checkout, commit) {
-  const head = execFileSync('git', ['-C', checkout, 'rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true });
+  const head = execFileSync(requireProgram('git'), ['-C', checkout, 'rev-parse', 'HEAD'], {
+    encoding: 'utf8',
+    windowsHide: true,
+  });
   if (head.trim() !== commit) throw new Error(`${checkout} is not at its pinned commit ${commit}.`);
 }
 

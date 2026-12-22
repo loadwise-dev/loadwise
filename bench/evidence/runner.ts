@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { inspectPlan } from '../../lib/performance/evidence/plans.js';
 import { packagePath } from '../../lib/shared/package-root.js';
+import { requireProgram } from '../../scripts/find-program.js';
 
 type Profile = 'migrations' | 'contracts' | 'plans';
 
@@ -90,7 +91,7 @@ function contractDocument(parameters: ContractParameter[] = []) {
 
 function git(cwd: string, ...args: string[]): void {
   const identity = ['-c', 'user.name=bench', '-c', 'user.email=bench@example.com', '-c', 'commit.gpgsign=false'];
-  const run = spawnSync('git', [...identity, '-c', 'core.hooksPath=.git/no-hooks', ...args], {
+  const run = spawnSync(requireProgram('git'), [...identity, '-c', 'core.hooksPath=.git/no-hooks', ...args], {
     cwd,
     encoding: 'utf8',
     timeout: 30_000,

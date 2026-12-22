@@ -13,6 +13,8 @@ interface SourceLocation {
 
 const anchoredFile = /\.(?:[cm]?[jt]sx?|vue|svelte)$/i;
 const isPosition = (value: number | undefined): value is number => Number.isInteger(value) && Number(value) > 0;
+const hasAnchor = (location: SourceLocation): location is SourceLocation & { line: number } =>
+  anchoredFile.test(location.file) && isPosition(location.line);
 
 /**
  * One anchor per location, from one engine request. A location with no line or in a file without scripts has none,
@@ -22,16 +24,17 @@ function readAnchors(
   locations: readonly SourceLocation[],
   options: { texts?: Record<string, string>; independent?: boolean } = {},
 ): (Anchor | undefined)[] {
-  const anchors: (Anchor | undefined)[] = locations.map(() => undefined);
-  const wanted: { index: number; location: SourceLocation & { line: number } }[] = [];
-  locations.forEach(({ file, line, column }, index) => {
-    if (!anchoredFile.test(file) || !isPosition(line)) return;
-    wanted.push({ index, location: { file: path.resolve(file), line, ...(isPosition(column) && { column }) } });
-  });
-  if (!wanted.length) return anchors;
-  const answer = syntaxOperation('anchors', { locations: wanted.map(({ location }) => location), ...options });
-  wanted.forEach(({ index }, position) => (anchors[index] = answer.anchors[position]));
-  return anchors;
+  const wanted = locations.filter(hasAnchor);
+  const requests = wanted.map(({ file, line, column }) => ({
+    file: path.resolve(file),
+    line,
+    ...(isPosition(column) && { column }),
+  }));
+  const answers = requests.length ? syntaxOperation('anchors', { locations: requests, ...options }).anchors : [];
+  const anchorOf = new Map<SourceLocation, Anchor | undefined>(
+    wanted.map((location, position) => [location, answers[position]]),
+  );
+  return locations.map((location) => anchorOf.get(location));
 }
 
 export { readAnchors };

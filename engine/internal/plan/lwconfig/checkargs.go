@@ -416,7 +416,11 @@ type gitResult struct {
 
 // spawnGit runs git; runGit records its answer.
 func spawnGit(directory string, args ...string) (gitResult, error) {
-	command := exec.Command("git", args...)
+	executable := system.GitExecutable(directory)
+	if executable == "" {
+		return gitResult{}, newError(missingGit)
+	}
+	command := exec.Command(executable, args...)
 	command.Dir = directory
 	var stdout, stderr strings.Builder
 	command.Stdout, command.Stderr = &stdout, &stderr

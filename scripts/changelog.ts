@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { packageRoot } from '../lib/shared/package-root.js';
 import { writeFileAtomic } from '../lib/shared/system/atomic-write.js';
 import { isRecord } from '../lib/shared/system/is-record.js';
+import { requireProgram } from './find-program.js';
 
 // Keep a Changelog order, used to place a heading that [Unreleased] does not have yet.
 const SECTIONS = ['Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security'] as const;
@@ -172,7 +173,11 @@ function foldFragments(rootDir: string, release?: Release): string[] {
     for (const { fragment } of fragments) addToHeading(lines, UNRELEASED_HEADING, fragment);
     if (release) startRelease(lines, release);
   }
-  const tags = spawnSync('git', ['tag', '--list', 'v*'], { cwd: rootDir, encoding: 'utf8', windowsHide: true });
+  const tags = spawnSync(requireProgram('git'), ['tag', '--list', 'v*'], {
+    cwd: rootDir,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
   const text = lines.join('\n');
   let updated = text;
   if (tags.status === 0) {

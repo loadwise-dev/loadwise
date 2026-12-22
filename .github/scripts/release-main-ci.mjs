@@ -2,6 +2,7 @@
 // and its `go-engine` run too when main ran one for the commit.
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { requireProgram } from './find-program.mjs';
 
 export const REQUIRED_WORKFLOWS = ['check', 'codeql', 'scorecard'];
 // These run on main only for commits that touch their path filters, so a commit without a run is accepted here. It is
@@ -54,8 +55,9 @@ function main() {
   const sha = process.env.GITHUB_SHA;
   const repository = process.env.GITHUB_REPOSITORY;
   if (!sha || !repository) throw new Error('GITHUB_SHA and GITHUB_REPOSITORY are required.');
-  run('git', ['fetch', '--no-tags', 'origin', 'main']);
-  const ancestor = spawnSync('git', ['merge-base', '--is-ancestor', sha, 'origin/main']);
+  const git = requireProgram('git');
+  run(git, ['fetch', '--no-tags', 'origin', 'main']);
+  const ancestor = spawnSync(git, ['merge-base', '--is-ancestor', sha, 'origin/main']);
   if (ancestor.status !== 0)
     throw new Error(`Release commit ${sha} is not on main. Tag a commit that has merged to main.`);
   const listing = JSON.parse(

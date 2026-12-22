@@ -5,8 +5,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 
@@ -34,7 +32,7 @@ var listingArguments = []string{"ls-files", "-s", "-v", "--cached", "--others", 
 // spawnGit is runGit of git.ts for the read-only inventory queries; runGit records its answer. The repository config
 // probe is left out: it only adds filter and lazy-fetch overrides, which neither `ls-files` nor `rev-parse` uses.
 func spawnGit(directory string, args []string, limit int) gitResult {
-	executable := gitExecutable(directory)
+	executable := system.GitExecutable(directory)
 	if executable == "" {
 		return gitResult{status: -1, err: &nodeError{code: "ENOENT", syscall: "spawn", path: "git"}, notFound: true}
 	}
@@ -71,7 +69,7 @@ func explainFailure(directory string, result gitResult) gitResult {
 	}
 	// This second question is not recorded, so the failed check is not stored for replay (internal/replay).
 	observed.Taint("a failed git listing was explained")
-	executable := gitExecutable(directory)
+	executable := system.GitExecutable(directory)
 	command := exec.Command(executable, "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath="+hooksPath(),
 		"-C", directory, "config", "--local", "--includes", "-z", "--list")
 	command.Env = append(os.Environ(), "LC_ALL=C")
@@ -113,106 +111,6 @@ var hooksPath = sync.OnceValue(func() string {
 	}
 	return executable
 })
-
-var gitLookup struct {
-	sync.Mutex
-	key        string
-	executable string
-}
-
-// gitExecutable is gitExecutable of git.ts: the first git on PATH outside the scanned folder and the current folder,
-// never one under node_modules, with an in-project PATH entry only as a Windows fallback.
-func gitExecutable(directory string) string {
-	cwd, _ := os.Getwd()
-	searchPath := os.Getenv("PATH")
-	key := searchPath + "\x00" + cwd + "\x00" + directory
-	gitLookup.Lock()
-	defer gitLookup.Unlock()
-	if gitLookup.key == key && gitLookup.executable != "" {
-		return gitLookup.executable
-	}
-	executable := findGit(directory, cwd, searchPath)
-	gitLookup.key, gitLookup.executable = key, executable
-	return executable
-}
-
-func findGit(directory, cwd, searchPath string) string {
-	windows := runtime.GOOS == "windows"
-	if searchPath == "" && !windows {
-		searchPath = "/usr/bin:/bin"
-	}
-	folders := []string{}
-	for _, folder := range []string{cwd, directory} {
-		absolute, err := filepath.Abs(folder)
-		if err != nil || (!windows && absolute == "/") {
-			continue
-		}
-		folders = append(folders, fileKey(absolute))
-		if real, err := realpathNative(absolute); err == nil {
-			folders = append(folders, fileKey(real))
-		}
-	}
-	inside := func(candidate string) bool {
-		for _, folder := range folders {
-			if candidate == folder || strings.HasPrefix(candidate, strings.TrimSuffix(folder, string(filepath.Separator))+string(filepath.Separator)) {
-				return true
-			}
-		}
-		return false
-	}
-	name := "git"
-	if windows {
-		name = "git.exe"
-	}
-	fallback := ""
-	for _, entry := range filepath.SplitList(searchPath) {
-		if windows {
-			entry = strings.TrimSpace(entry)
-			if len(entry) >= 2 && entry[0] == '"' && entry[len(entry)-1] == '"' {
-				entry = entry[1 : len(entry)-1]
-			}
-		}
-		if !filepath.IsAbs(entry) {
-			continue
-		}
-		candidate := filepath.Join(entry, name)
-		key := fileKey(candidate)
-		if packageFolder(key) {
-			continue
-		}
-		resolved, err := realpathNative(candidate)
-		if err != nil {
-			continue
-		}
-		resolvedKey := fileKey(resolved)
-		info, err := observed.Stat(resolved)
-		if packageFolder(resolvedKey) || err != nil || !info.Mode().IsRegular() {
-			continue
-		}
-		if !windows {
-			if !executableFile(resolved) || inside(key) || inside(resolvedKey) {
-				continue
-			}
-			return resolved
-		}
-		if !inside(key) && !inside(resolvedKey) {
-			return resolved
-		}
-		if key == resolvedKey && fallback == "" {
-			fallback = resolved
-		}
-	}
-	return fallback
-}
-
-func packageFolder(path string) bool {
-	for _, segment := range strings.FieldsFunc(path, func(character rune) bool { return character == '/' || character == '\\' }) {
-		if segment == "node_modules" {
-			return true
-		}
-	}
-	return false
-}
 
 // notARepository is /not a git repository/i.
 func notARepository(stderr string) bool {

@@ -17,6 +17,7 @@ on:
       - 'lib/shared/system/shell-argument.ts'
       - 'lib/shared/types/report-formats.ts'
       - 'scripts/stage-action.ts'
+      - '.github/scripts/find-program.mjs'
       - 'tsconfig*.json'
       - 'package*.json'
 

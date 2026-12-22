@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { requireProgram } from '../.github/scripts/find-program.mjs';
 
 const stagedDiff = ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '--diff-filter=AMT', '-z'];
 const projectSettings = [
@@ -21,7 +22,7 @@ const formattable = /\.(?:jsonc?|mdx?|ya?ml|html?|css)$/i;
 const batchLimit = 12_000;
 
 function git(args, options) {
-  const result = spawnSync('git', args, { encoding: 'utf8', windowsHide: true, ...options });
+  const result = spawnSync(requireProgram('git'), args, { encoding: 'utf8', windowsHide: true, ...options });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(result.stderr.trim() || `git ${args[0]} failed`);
   return result.stdout;
@@ -32,7 +33,7 @@ function nullSeparated(files) {
 }
 
 async function readStagedDiff(stagedModes) {
-  const child = spawn('git', stagedDiff, { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+  const child = spawn(requireProgram('git'), stagedDiff, { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
   const closed = once(child, 'close');
   const hash = createHash('sha256');
 

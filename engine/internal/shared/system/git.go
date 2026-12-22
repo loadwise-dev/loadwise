@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
@@ -50,12 +51,34 @@ const gitPipeGrace = time.Second
 // executable that a junction places inside the project. Tests stand in for links they cannot create.
 var realpath = observed.Realpath
 
-// Never use the child working directory or package binaries for executable lookup.
-func gitExecutable(directory string) string {
+// gitLookup keeps the last answer: one scan asks for the same folder many times.
+var gitLookup struct {
+	sync.Mutex
+	key        string
+	executable string
+}
+
+// GitExecutable is the git to start in directory, "" when there is none. It never comes from the project's folders or
+// from the package binaries npm and npx put on PATH; an in-project PATH entry is only a Windows fallback.
+func GitExecutable(directory string) string {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return ""
 	}
+	searchPath, ok := os.LookupEnv("PATH")
+	if !ok && runtime.GOOS != "windows" {
+		searchPath = "/usr/bin:/bin"
+	}
+	key := searchPath + "\x00" + cwd + "\x00" + directory
+	gitLookup.Lock()
+	defer gitLookup.Unlock()
+	if gitLookup.key != key || gitLookup.executable == "" {
+		gitLookup.key, gitLookup.executable = key, findGit(directory, cwd, searchPath)
+	}
+	return gitLookup.executable
+}
+
+func findGit(directory, cwd, searchPath string) string {
 	roots := []string{}
 	for _, root := range []string{cwd, directory} {
 		absolute, err := filepath.Abs(root)
@@ -78,10 +101,6 @@ func gitExecutable(directory string) string {
 		}
 		return false
 	}
-	searchPath, ok := os.LookupEnv("PATH")
-	if !ok && runtime.GOOS != "windows" {
-		searchPath = "/usr/bin:/bin"
-	}
 	filename := "git"
 	if runtime.GOOS == "windows" {
 		filename = "git.exe"
@@ -90,6 +109,9 @@ func gitExecutable(directory string) string {
 	for _, entry := range filepath.SplitList(searchPath) {
 		if runtime.GOOS == "windows" {
 			entry = strings.TrimSpace(entry)
+			if len(entry) >= 2 && entry[0] == '"' && entry[len(entry)-1] == '"' {
+				entry = entry[1 : len(entry)-1]
+			}
 		}
 		if !filepath.IsAbs(entry) {
 			continue
@@ -212,7 +234,7 @@ func runGit(directory string, args []string, options ...GitRunOptions) GitResult
 	if len(options) > 0 {
 		settings = options[0]
 	}
-	executable := gitExecutable(directory)
+	executable := GitExecutable(directory)
 	if executable == "" {
 		return missingGit()
 	}

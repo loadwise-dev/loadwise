@@ -10,7 +10,7 @@ import (
 )
 
 // registry.json holds the rule tables the Node CLI builds from every checker's rule-ids module. It is generated, not
-// written: `node engine/internal/plan/lwconfig/gen_registry.mjs <dist folder>` after `npm run build`.
+// written: `node engine/internal/plan/lwconfig/gen_registry.mjs` after `npm run build`.
 //
 //go:embed registry.json
 var registryJSON []byte

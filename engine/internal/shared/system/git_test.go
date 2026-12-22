@@ -85,7 +85,7 @@ func TestGitInventoryNodeParity(t *testing.T) {
 	root := t.TempDir()
 	nested := filepath.Join(root, "nested")
 	for _, folder := range []string{root, nested} {
-		if output, err := exec.Command(gitExecutable(root), "init", "-q", folder).CombinedOutput(); err != nil {
+		if output, err := exec.Command(GitExecutable(root), "init", "-q", folder).CombinedOutput(); err != nil {
 			t.Fatalf("%v %s", err, output)
 		}
 		if err := os.WriteFile(filepath.Join(folder, "index.ts"), nil, 0600); err != nil {

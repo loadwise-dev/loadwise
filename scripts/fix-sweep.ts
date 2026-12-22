@@ -22,6 +22,7 @@ import { diffHunks, newTypeErrors, originalLine } from './fix-sweep-types.js';
 import type { AppliedChange, Hunk, NewTypeError } from './fix-sweep-types.js';
 import { packagePath, packageRoot } from '../lib/shared/package-root.js';
 import { parseJsonFile } from '../lib/shared/system/read-json.js';
+import { requireProgram } from './find-program.js';
 
 const CLI_PATH = packagePath('dist', 'bin', 'loadwise.js');
 const MANIFEST_PATH = packagePath('bench', 'corpus', 'manifest.json');
@@ -104,7 +105,7 @@ function tally(findings: readonly ReportedFinding[]): Record<string, number> {
 }
 
 function gitOutput(repoDir: string, args: readonly string[]): string | null {
-  const result = spawnSync('git', ['-C', repoDir, ...args], {
+  const result = spawnSync(requireProgram('git'), ['-C', repoDir, ...args], {
     encoding: 'utf8',
     timeout: GIT_TIMEOUT_MS,
     maxBuffer: GIT_LIST_MAX_BYTES,

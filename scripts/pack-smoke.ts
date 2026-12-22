@@ -13,6 +13,7 @@ import type { SpawnSyncReturns } from 'node:child_process';
 import { packageRoot } from '../lib/shared/package-root.js';
 import { resolveEngineBinary } from '../lib/shared/system/engine-binary.js';
 import { isRecord } from '../lib/shared/system/is-record.js';
+import { requireProgram } from './find-program.js';
 
 const COMMAND_TIMEOUT_MS = 5 * 60 * 1000;
 const FETCH_RETRIES = 5;
@@ -172,7 +173,7 @@ export function runNpm(args: readonly string[], cwd: string, env = process.env):
     maxBuffer: MAX_OUTPUT_BYTES,
     shell: false,
   } as const;
-  if (process.platform !== 'win32') return spawnSync('npm', args, options);
+  if (process.platform !== 'win32') return spawnSync(requireProgram('npm'), args, options);
   // Launch npm's JavaScript entry to preserve arguments without cmd.exe expansion.
   return spawnSync(process.execPath, [windowsNpmCli(), ...args], options);
 }

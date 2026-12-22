@@ -32,13 +32,11 @@ func gitAnswer(result gitResult, err error) observed.Answer {
 	answer := observed.Answer{Status: -1, Stderr: err.Error()}
 	// spawnGit reports a start failure as a plain message; only a missing git is a state that repeats.
 	var failure *Error
-	if !errors.As(err, &failure) || !isMissingProgram(failure.Message) {
+	if !errors.As(err, &failure) || failure.Message != missingGit {
 		answer.Failure = err.Error()
 	}
 	return answer
 }
 
-func isMissingProgram(message string) bool {
-	missing := &exec.Error{Name: "git", Err: exec.ErrNotFound}
-	return message == missing.Error()
-}
+// missingGit is how os/exec reports a git that is not on PATH.
+var missingGit = (&exec.Error{Name: "git", Err: exec.ErrNotFound}).Error()

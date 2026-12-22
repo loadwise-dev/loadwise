@@ -7,6 +7,7 @@ import { performance } from 'node:perf_hooks';
 import { packagePath, packageRoot } from '../lib/shared/package-root.js';
 import { errorCode } from '../lib/shared/system/error-code.js';
 import { isRecord } from '../lib/shared/system/is-record.js';
+import { requireProgram } from './find-program.js';
 
 interface TimingSummary {
   median: number;
@@ -156,7 +157,7 @@ function main(reportPath: string, priorPath?: string): void {
   if (!reportPath) throw new Error('Usage: node dist/scripts/benchmark-trends.js <output.json> [prior.json]');
   const previous = readPriorSnapshot(priorPath);
   const snapshot: Snapshot = {
-    revision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: packageRoot, encoding: 'utf8' }).trim(),
+    revision: execFileSync(requireProgram('git'), ['rev-parse', 'HEAD'], { cwd: packageRoot, encoding: 'utf8' }).trim(),
     environment: {
       node: process.version,
       platform: process.platform,

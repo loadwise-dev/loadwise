@@ -30,7 +30,7 @@ func TestGitExecutableFollowsItsRealPathIntoTheProject(t *testing.T) {
 		}
 		return original(path)
 	}
-	if executable := gitExecutable(project); executable != "" {
+	if executable := GitExecutable(project); executable != "" {
 		t.Errorf("gitExecutable trusted %q, which resolves into the project", executable)
 	}
 }

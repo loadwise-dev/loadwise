@@ -162,7 +162,6 @@ var allowedUnrecorded = []Allowance{
 	{"internal/privatedir", "", "looks at who owns and who can write the folders of the engine's own caches (stored results, compiled code); a check prints the same with a cache and without"},
 	{"internal/plan/files/directories.go", "os.Open", "readEntries reads a listing once for users that depend on it to different degrees; Read, Sorted, Known, RegularFile and PlainEntry record what each hands out, and a failed read is recorded with observed.Opened"},
 	{"internal/plan/files/fsinfo_windows.go", "syscall.CreateFile", "openForQuery records the path and outcome with observed.Looked"},
-	{"internal/plan/files/git_other.go", "syscall.Access", "executableFile records the path and outcome with observed.Looked"},
 	{"internal/engine/fs.go", "observed.UnrecordedFS", "the session answers existence probes from listings it reads once, and records each probe with its answer (observed.File, observed.Directory, observed.Found)"},
 	{"internal/plan/files/git.go", "exec.Command", "spawnGit is called only by the recording runGit and its replay runner (observed.go); explainFailure taints the record before its own question"},
 	{"internal/plan/lwconfig/checkargs.go", "exec.Command", "spawnGit, called only by the recording runGit and its replay runner (observed.go)"},

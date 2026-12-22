@@ -14,7 +14,13 @@ const target = `${process.platform}-${process.arch}`;
 const binaryName = `loadwise-engine${process.platform === 'win32' ? '.exe' : ''}`;
 const binaryContents = 'published engine';
 const pinned = createHash('sha256').update(binaryContents).digest('hex');
-const scripts = ['stage-action.ts', 'go-engine/release-pins.mjs', 'go-engine/common.mjs'];
+const scripts = [
+  'scripts/stage-action.ts',
+  'scripts/go-engine/release-pins.mjs',
+  'scripts/go-engine/common.mjs',
+  'scripts/go-engine/platform-binary.mjs',
+  '.github/scripts/find-program.mjs',
+];
 
 function writeFile(root: string, name: string, contents: string): void {
   const file = path.join(root, name);
@@ -26,8 +32,7 @@ function writeFile(root: string, name: string, contents: string): void {
 async function actionCheckout(context: TestContext) {
   const source = tempDirectory(context);
   const runtime = tempDirectory(context);
-  for (const script of [...scripts, 'go-engine/platform-binary.mjs'])
-    writeFile(source, `scripts/${script}`, fs.readFileSync(path.join(packageRoot, 'scripts', script), 'utf8'));
+  for (const script of scripts) writeFile(source, script, fs.readFileSync(path.join(packageRoot, script), 'utf8'));
   writeFile(source, 'engine/main.go', 'package main\n');
   for (const directory of [source, runtime])
     writeFile(directory, 'package.json', JSON.stringify({ type: 'module', version }));

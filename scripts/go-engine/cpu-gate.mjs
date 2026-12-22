@@ -22,6 +22,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { binaryPath, goCommand, repositoryRoot, run } from './common.mjs';
+import { requireProgram } from '../../.github/scripts/find-program.mjs';
 
 const defaultBudgetFile = path.join(import.meta.dirname, 'cpu-budget.json');
 const manifestFile = path.join(repositoryRoot, 'bench', 'corpus', 'manifest.json');
@@ -210,7 +211,7 @@ function projectPin() {
 }
 
 function git(cwd, args) {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
+  const result = spawnSync(requireProgram('git'), args, { cwd, encoding: 'utf8', windowsHide: true });
   if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed in ${cwd}: ${result.stderr.trim()}`);
   return result.stdout.trim();
 }
@@ -220,9 +221,9 @@ function fetchProject(folder, { url, commit }) {
   if (fs.existsSync(path.join(folder, '.git')) && git(folder, ['rev-parse', 'HEAD']) === commit) return;
   fs.mkdirSync(folder, { recursive: true });
   const options = { cwd: folder, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_LFS_SKIP_SMUDGE: '1' } };
-  run('git', ['init', '--quiet'], options);
-  run('git', ['fetch', '--quiet', '--no-tags', '--depth=1', url, commit], options);
-  run('git', ['checkout', '--quiet', '--detach', commit], options);
+  run(requireProgram('git'), ['init', '--quiet'], options);
+  run(requireProgram('git'), ['fetch', '--quiet', '--no-tags', '--depth=1', url, commit], options);
+  run(requireProgram('git'), ['checkout', '--quiet', '--detach', commit], options);
 }
 
 function verifyProject(folder, commit) {
@@ -282,8 +283,9 @@ function measureCheck({ project, engine, probe }) {
 
 /** The checkout the engine was built from, marked `-dirty` when it has uncommitted changes. */
 function loadwiseCommit() {
-  const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repositoryRoot, encoding: 'utf8' }).stdout?.trim();
-  const dirty = spawnSync('git', ['status', '--porcelain', '--untracked-files=no'], {
+  const program = requireProgram('git');
+  const head = spawnSync(program, ['rev-parse', 'HEAD'], { cwd: repositoryRoot, encoding: 'utf8' }).stdout?.trim();
+  const dirty = spawnSync(program, ['status', '--porcelain', '--untracked-files=no'], {
     cwd: repositoryRoot,
     encoding: 'utf8',
   }).stdout?.trim();

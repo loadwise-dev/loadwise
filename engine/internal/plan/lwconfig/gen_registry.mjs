@@ -1,6 +1,6 @@
-// Regenerates registry.json, the rule and option tables lwconfig reads, from a built Loadwise dist folder:
+// Regenerates registry.json, the rule and option tables lwconfig reads, from this checkout's built dist folder:
 //
-//   node engine/internal/plan/lwconfig/gen_registry.mjs [--check] [<dist folder>]
+//   node engine/internal/plan/lwconfig/gen_registry.mjs [--check]
 //
 // The tables are what the Node CLI computes from lib/shared/rule-registry.ts, lib/shared/reporting/pillar-rules.ts,
 // lib/shared/review-first-rules.ts, lib/shared/config-rule-validation.ts, lib/shared/check-options.ts,
@@ -11,8 +11,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { writeGenerated } from '../../../../scripts/go-engine/generated-file.mjs';
 
-const { values, positionals } = parseArgs({ options: { check: { type: 'boolean' } }, allowPositionals: true });
-const dist = path.resolve(positionals[0] ?? 'dist');
+const { values } = parseArgs({ options: { check: { type: 'boolean' } } });
+const dist = path.join(import.meta.dirname, '../../../../dist');
 const load = (relative) => import(pathToFileURL(path.join(dist, 'lib', relative)).href);
 
 const registry = await load('shared/rule-registry.js');

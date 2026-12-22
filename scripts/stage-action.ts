@@ -104,14 +104,15 @@ async function pinEnginePackage(runtime: string): Promise<string | undefined> {
 }
 
 // Unpacks the tarball `npm pack` left in the runtime, and keeps the binary only if it is the pinned one.
-function installEngine(runtime: string): void {
+async function installEngine(runtime: string): Promise<void> {
+  const programs = await import(pathToFileURL(path.join(source, '.github/scripts/find-program.mjs')).href);
   const { version, loadwiseEngine } = readJson(path.join(runtime, 'package.json'));
   const tarball = path.join(runtime, `loadwise-engine-${engineTarget}-${version}.tgz`);
   const destination = path.join(runtime, 'node_modules', enginePackage);
   fs.mkdirSync(destination, { recursive: true });
   // Only the two files the lookup reads. The path is relative because GNU tar reads `C:` as a remote host.
   execFileSync(
-    'tar',
+    programs.requireProgram('tar'),
     [
       '-xzf',
       path.relative(destination, tarball),
@@ -295,7 +296,7 @@ const [mode, runtimeArgument = '', keyArgument = ''] = process.argv.slice(2);
 if (mode === '--cleanup') cleanupRuntime(runtimeArgument);
 else if (mode === '--prepare-cache') prepareCache();
 else if (mode === '--engine-package') console.log((await pinEnginePackage(runtimeArgument)) ?? '');
-else if (mode === '--install-engine') installEngine(runtimeArgument);
+else if (mode === '--install-engine') await installEngine(runtimeArgument);
 else if (mode === '--compile') compileRuntime(runtimeArgument);
 else if (mode === '--restore-cache') {
   try {

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import ts from 'typescript';
 import { countBy, newEntries } from './count-delta.js';
+import { requireProgram } from './find-program.js';
 
 const CONFIG_NAMES = ['tsconfig.json', 'jsconfig.json'];
 const TYPED_SOURCE = /\.[cm]?[jt]sx?$/;
@@ -171,12 +172,16 @@ function diffHunks(originalFile: string | undefined, fixedFile: string): Hunk[] 
     const lineCount = fs.readFileSync(fixedFile, 'utf8').split('\n').length;
     return [{ oldStart: 0, oldCount: 0, newStart: 1, newCount: lineCount }];
   }
-  const result = spawnSync('git', ['diff', '--no-index', '--no-color', '-U0', '--', originalFile, fixedFile], {
-    cwd: path.dirname(fixedFile),
-    encoding: 'utf8',
-    timeout: DIFF_TIMEOUT_MS,
-    maxBuffer: 64 * 1024 * 1024,
-  });
+  const result = spawnSync(
+    requireProgram('git'),
+    ['diff', '--no-index', '--no-color', '-U0', '--', originalFile, fixedFile],
+    {
+      cwd: path.dirname(fixedFile),
+      encoding: 'utf8',
+      timeout: DIFF_TIMEOUT_MS,
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  );
   if (result.error || (result.status !== 0 && result.status !== DIFF_DIFFERENCES_STATUS))
     throw new Error(`cannot diff ${fixedFile} against its original: ${result.error?.message ?? result.stderr.trim()}`);
   return parseHunks(result.stdout);

@@ -10,6 +10,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { cleanupBenchmarkFixture } from './cleanup.js';
+import { requireProgram } from '../scripts/find-program.js';
 
 const bin = path.resolve(import.meta.dirname, '../bin/loadwise.js');
 const reportKeys = ['performance', 'reliability', 'maintainability', 'security', 'accessibility'] as const;
@@ -95,11 +96,15 @@ const steps: Step[] = [
 const FIXTURE_COMMIT = ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=.git/empty-hooks', 'commit', '-q', '-m'];
 
 function git(root: string, ...args: string[]) {
-  const run = spawnSync('git', ['-c', 'user.name=bench', '-c', 'user.email=bench@example.com', ...args], {
-    cwd: root,
-    encoding: 'utf8',
-    windowsHide: true,
-  });
+  const run = spawnSync(
+    requireProgram('git'),
+    ['-c', 'user.name=bench', '-c', 'user.email=bench@example.com', ...args],
+    {
+      cwd: root,
+      encoding: 'utf8',
+      windowsHide: true,
+    },
+  );
   assert.equal(run.status, 0, run.stderr);
   return run.stdout;
 }
