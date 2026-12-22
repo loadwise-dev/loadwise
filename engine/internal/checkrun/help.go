@@ -2,14 +2,6 @@ package checkrun
 
 // --help: the usage of `loadwise check`, checkUsage of bin/loadwise.ts.
 
-import (
-	"errors"
-	"slices"
-	"strings"
-
-	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
-)
-
 const checkUsage = `Usage: loadwise check [directory] [options]
 
 Scan the current directory or a project directory you supply.
@@ -55,25 +47,3 @@ The default baseline path is loadwise-baseline.json.
 Exit codes: 0 passed, 1 findings met the threshold, 2 incomplete scan or invalid input.
 Keep the same directory, checker selection and Git filters when previewing fixes.
 Use loadwise fix --help for fix options.`
-
-// errHelp stops the plan of a check that only prints its usage.
-var errHelp = errors.New("checkrun: --help")
-
-func asksForHelp(argv []string) bool {
-	return slices.Contains(argv, "--help") || slices.Contains(argv, "-h")
-}
-
-// helpResult is what `loadwise check --help` prints for a valid command line.
-func helpResult(argv []string, check *lwconfig.CheckOptions) *Result {
-	result := &Result{Stdout: checkUsage + "\n"}
-	// bin/loadwise.ts answers --help before anything is parsed, except beside an option only dispatch takes away;
-	// then the command line is parsed first, with its notes.
-	if slices.ContainsFunc(argv, func(argument string) bool {
-		return argument == "--all-findings" || strings.HasPrefix(argument, "--concurrency")
-	}) {
-		var notes strings.Builder
-		writeNotes(&notes, check.Notes, nil)
-		result.Stderr = notes.String()
-	}
-	return result
-}

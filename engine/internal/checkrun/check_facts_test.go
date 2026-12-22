@@ -18,26 +18,28 @@ func TestFixFactsExamineTheCheckedFolderOnce(t *testing.T) {
 	if err != nil || !conventional {
 		t.Fatalf("hasConventionalProjects = %v, %v", conventional, err)
 	}
-	gap, err := context.hasFixCoverageGap("app")
-	if err != nil || !gap {
-		t.Fatalf("hasFixCoverageGap = %v, %v", gap, err)
+	if !context.hasFixCoverageGap("app") {
+		t.Fatal("hasFixCoverageGap = false")
 	}
 	if calls != 1 {
 		t.Fatalf("CheckFolder ran %d times, want 1", calls)
 	}
-	if _, err := context.hasFixCoverageGap("other"); err != nil || calls != 2 {
-		t.Fatalf("another folder must be examined again: %d calls, %v", calls, err)
+	context.hasFixCoverageGap("other")
+	if calls != 2 {
+		t.Fatalf("another folder must be examined again: %d calls", calls)
 	}
 }
 
-func TestFixFactsRepeatAFailedListing(t *testing.T) {
+// A folder that cannot be listed leaves fix coverage incomplete, and ends a check that needs its projects.
+func TestFixFactsOfAFolderThatCannotBeListed(t *testing.T) {
+	denied := errors.New("denied")
 	context := &Context{Plan: &plan.Plan{CheckFolder: func(string) (workspace.CheckFolder, error) {
-		return workspace.CheckFolder{}, errors.New("denied")
+		return workspace.CheckFolder{}, denied
 	}}}
-	for range 2 {
-		var notCovered *Unsupported
-		if _, err := context.hasFixCoverageGap("app"); !errors.As(err, &notCovered) {
-			t.Fatalf("hasFixCoverageGap error = %v, want the unsupported fallback", err)
-		}
+	if !context.hasFixCoverageGap("app") {
+		t.Error("hasFixCoverageGap = false")
+	}
+	if _, err := context.hasConventionalProjects("app"); !errors.Is(err, denied) {
+		t.Errorf("hasConventionalProjects error = %v", err)
 	}
 }

@@ -81,7 +81,7 @@ func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, erro
 	redundant := rule.DirectFor("perf", "checkRedundantSchemaIndexes")
 	schemaFile := rule.DirectFor("perf", "checkSchemaFile")
 	if redundant == nil || schemaFile == nil {
-		return nil, unsupported("the Prisma schema checks")
+		return nil, errors.New("The Prisma schema checks failed: this engine does not register them.")
 	}
 	baseFS := vfs.FS(osvfs.FS())
 	if c.Session != nil {
@@ -111,7 +111,7 @@ func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, erro
 		found, err := redundant.Run(&rule.DirectCall{Scan: carrier.scan, Program: carrier.program, Root: root,
 			Arguments: map[string]json.RawMessage{"options": options}})
 		if err != nil {
-			return nil, schemaUnsupported(err)
+			return nil, fmt.Errorf("The Prisma schema checks failed: %w", err)
 		}
 		for _, finding := range found {
 			if scope == nil || finding.File() != "" && scope.isChanged(c.Env.Resolve(finding.File())) {
@@ -125,7 +125,7 @@ func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, erro
 		}
 		found, err := schemaFile.Run(&rule.DirectCall{Scan: carrier.scan, Program: carrier.program, Root: root})
 		if err != nil {
-			return nil, schemaUnsupported(err)
+			return nil, fmt.Errorf("The Prisma schema checks failed: %w", err)
 		}
 		findings = append(findings, found...)
 	}
@@ -152,12 +152,4 @@ func (scope *changedFiles) hasPrismaFileUnder(root string) bool {
 		}
 	}
 	return false
-}
-
-func schemaUnsupported(err error) error {
-	var reason rule.UnsupportedError
-	if errors.As(err, &reason) {
-		return unsupported("a Prisma schema check (%s)", reason.Reason)
-	}
-	return unsupported("a Prisma schema check that fails (%v)", err)
 }

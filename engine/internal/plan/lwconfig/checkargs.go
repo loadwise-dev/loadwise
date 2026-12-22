@@ -99,6 +99,10 @@ func ParseCommandLine(argv []string, cwd string, getenv func(string) string) (*C
 	return explainCheckOptionError(ParseCheckArgs(args, cwd, getenv))
 }
 
+func validConcurrency(value string) bool {
+	return value == "" || value == "off" || value == "auto" || concurrencyValue.MatchString(value)
+}
+
 func takeConcurrencyOption(given []string) (kept []string, value string, found bool) {
 	end := slices.Index(given, "--")
 	for index := 0; index < len(given); index++ {

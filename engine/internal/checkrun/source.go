@@ -1,6 +1,7 @@
 package checkrun
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -52,10 +53,6 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	values, err := parseSourceArgv(child.Argv)
 	if err != nil {
 		return nil, err
-	}
-	check := c.Plan.Check
-	if !samePath(c.Env.Resolve(scan.Source.Directory), c.Env.Resolve(check.Directory)) && values.loadwiseConfig == "" {
-		return nil, unsupported("a source checker whose settings folder differs from the check's")
 	}
 	stderr := slices.Clone(child.Notes)
 	noteOnce := func(key, line string) {
@@ -129,7 +126,7 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	if withSecurity {
 		found, err := scan.SecurityFiles()
 		if err != nil {
-			return nil, unsupported("a security file scan that fails (%v)", err)
+			return nil, internalFailure("sec", "%w", err)
 		}
 		securityFiles = found
 		if dependencies, stderr, err = c.addSecurityNotes(stderr, found.Stderr, scan.Source.Directory, values.online, securityAlone); err != nil {
@@ -150,7 +147,7 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		reports[index], reportNotes[index] = report, notes
 	}
 	if !shared && !withSecurity {
-		if note := c.emptyIgnoredNote(reports[0]); note != "" {
+		if note := emptyIgnoredNote(scan.Settings, reports[0]); note != "" {
 			stderr = append(stderr, note)
 		}
 	}
@@ -171,7 +168,7 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 			default:
 				fixCommand = c.fixAllCommand(command, project, shared, values)
 			}
-			outcomes[index] = c.finishPillar(command, reports[index], project, scan.Source.Directory, fixCommand, values)
+			outcomes[index] = c.finishPillar(command, reports[index], project, scan, fixCommand, values)
 		})
 	}
 	group.Wait()
@@ -186,7 +183,9 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	for index, command := range commands {
 		outcome := outcomes[index]
 		if len(outcome.Fallback) > 0 {
-			return nil, unsupported("%s fixes only JavaScript builds (%s)", reportNames[command], strings.Join(outcome.Fallback, ", "))
+			// Only migration and database rules lack a Go builder, and check reports neither.
+			return nil, fmt.Errorf("The %s checker failed: no fix builder for %s", reportNames[command],
+				strings.Join(outcome.Fallback, ", "))
 		}
 		for _, line := range reportNotes[index] {
 			childStderr.WriteString(line + "\n")
@@ -238,7 +237,7 @@ func (c *Context) contractRun(compared *contracts.Report, ref, directory string,
 	for _, found := range compared.Findings {
 		finding, err := finish.FromRule(found)
 		if err != nil {
-			return nil, unsupported("a contract finding that does not convert (%v)", err)
+			return nil, internalFailure("rel", "a contract finding does not convert: %w", err)
 		}
 		// Removals point at a line of the base version.
 		if side := finding.Str("side"); side == "old" {
@@ -307,6 +306,10 @@ func mergeContractRun(source, compared *text.ChildRun, isJSON bool) (*text.Child
 		merged.Code = invalidInputExitCode
 	}
 	merged.Stderr = source.Stderr + compared.Stderr
+	// A comparison that failed has no report to merge.
+	if compared.Code == invalidInputExitCode && jskit.Trim(compared.Stdout) == "" {
+		return &merged, nil
+	}
 	count := 0
 	if source.FindingCount != nil {
 		count = *source.FindingCount
@@ -326,7 +329,7 @@ func mergeContractRun(source, compared *text.ChildRun, isJSON bool) (*text.Child
 		parsed, err := jsv.Parse(stdout)
 		report, isObject := parsed.(*jsv.Object)
 		if err != nil || !isObject {
-			return nil, unsupported("a reliability report that does not parse")
+			return nil, internalFailure("rel", "its report does not parse")
 		}
 		reports[index] = report
 	}
@@ -363,11 +366,11 @@ type sourceValues struct {
 }
 
 // parseSourceArgv reads the child's command line as checkers.ts builds it (sharedArgs and pillarFlags of check.ts);
-// an option this port does not reproduce returns *Unsupported.
+// any other option is an internal failure.
 func parseSourceArgv(argv []string) (sourceValues, error) {
 	values := sourceValues{failOn: "all"}
 	if len(argv) == 0 {
-		return values, unsupported("a source checker without a command")
+		return values, errors.New("A source checker has no command.")
 	}
 	for index := 1; index < len(argv); index++ {
 		argument := argv[index]
@@ -412,7 +415,7 @@ func parseSourceArgv(argv []string) (sourceValues, error) {
 		case "--changed-since":
 			values.changedSince = value()
 		default:
-			return values, unsupported("the source checker option %s", name)
+			return values, internalFailure(argv[0], "unknown option %s", name)
 		}
 	}
 	return values, nil
@@ -504,7 +507,7 @@ func appendRuleFindings(result *jsv.Object, findings []*rule.Finding) error {
 	for _, finding := range findings {
 		converted, err := finish.FromRule(finding)
 		if err != nil {
-			return unsupported("a finding that does not convert (%v)", err)
+			return fmt.Errorf("A finding does not convert: %w", err)
 		}
 		items = append(items, converted)
 	}
@@ -524,8 +527,7 @@ func pillarOfFinding(finding *jsv.Object) string {
 }
 
 // emptyIgnoredNote is noteEmptyIgnoredScan of scan-outcome.ts, which only a single perf or rel child runs.
-func (c *Context) emptyIgnoredNote(report *jsv.Object) string {
-	settings := c.Plan.Check.Settings
+func emptyIgnoredNote(settings *lwconfig.Settings, report *jsv.Object) string {
 	if !settings.HasIgnore() {
 		return ""
 	}
@@ -600,7 +602,7 @@ func (c *Context) pillarReport(scan *plan.SourceScan, result *jsv.Object, comman
 		}
 	case "a11y":
 		if scan.AccessibilityMarkup == nil {
-			return nil, nil, unsupported("an accessibility report without its markup scan")
+			return nil, nil, internalFailure("a11y", "its report has no markup scan")
 		}
 		notes = scan.AccessibilityMarkup.Notes
 		if err := c.appendMarkupFindings(report, scan.AccessibilityMarkup); err != nil {
@@ -626,11 +628,11 @@ func appendSkippedFiles(report *jsv.Object, added []any) {
 func (c *Context) appendMarkupFindings(report *jsv.Object, markup *plan.MarkupResult) error {
 	parsed, err := jsv.Parse(string(markup.Result))
 	if err != nil {
-		return unsupported("a markup result that does not parse (%v)", err)
+		return fmt.Errorf("The markup scan result does not parse: %w", err)
 	}
 	result, ok := parsed.(*jsv.Object)
 	if !ok {
-		return unsupported("a markup result that is not an object")
+		return errors.New("The markup scan result is not an object.")
 	}
 	markupScanned, _ := result.Get("scannedFiles").(float64)
 	scanned, _ := report.Get("scannedFiles").(float64)
@@ -662,10 +664,10 @@ func (c *Context) appendMarkupFindings(report *jsv.Object, markup *plan.MarkupRe
 
 // finishPillar is printResult of cli-output.ts (or of source-report.ts for security) for one report, with the values
 // reportPillar gives it.
-func (c *Context) finishPillar(command string, report *jsv.Object, project, directory, fixCommand string, values sourceValues) finish.Outcome {
-	check := c.Plan.Check
+func (c *Context) finishPillar(command string, report *jsv.Object, project string, scan *plan.SourceScan, fixCommand string, values sourceValues) finish.Outcome {
+	directory := scan.Source.Directory
 	pillar := reportNames[command]
-	settings := finish.NewSettings(c.Env, c.settingsInput(check.Settings, nil))
+	settings := finish.NewSettings(c.Env, c.settingsInput(scan.Settings, nil))
 	skipHidden := values.skipHidden && !values.includeContext
 	registry := source.BuildersWith(c.Env.SourceBuilderOptions())
 	loader := c.Env.Loader()

@@ -144,14 +144,14 @@ func (c *Context) emptySourceRun() *text.ChildRun {
 func (c *Context) addContracts(runs []*text.ChildRun) error {
 	check, scope := c.Plan.Check, c.Plan.ChangedLines
 	reliability := slices.Index(check.Selected, "rel")
-	if scope == nil || scope.Contracts == nil || reliability < 0 {
+	if scope == nil || reliability < 0 || scope.Contracts == nil && scope.ContractErr == nil {
 		return nil
 	}
 	values := sourceValues{json: check.Format != "text", ignore: check.Values.Ignore}
 	if check.Values.MinImpact != nil {
 		values.minImpact = *check.Values.MinImpact
 	}
-	compared, err := c.contractRun(scope.Contracts, scope.Ref, check.Directory, values)
+	compared, err := c.comparedContracts(values)
 	if err != nil {
 		return err
 	}
@@ -162,7 +162,16 @@ func (c *Context) addContracts(runs []*text.ChildRun) error {
 	return err
 }
 
+func (c *Context) comparedContracts(values sourceValues) (*text.ChildRun, error) {
+	scope := c.Plan.ChangedLines
+	if scope.ContractErr == nil {
+		return c.contractRun(scope.Contracts, scope.Ref, c.Plan.Check.Directory, values)
+	}
+	// `rel contracts` catches its own errors: the message alone, never reported as a crash.
+	return &text.ChildRun{Code: invalidInputExitCode, Stderr: text.TerminalSafe(scope.ContractErr.Error()) + "\n"}, nil
+}
+
 // comparesContracts is true for the `rel contracts` child whose comparison addContracts reports.
 func (c *Context) comparesContracts(child *plan.Child) bool {
-	return c.Plan.ChangedLines != nil && c.Plan.ChangedLines.Contracts != nil && len(child.Argv) > 1 && child.Argv[1] == "contracts"
+	return c.Plan.ChangedLines != nil && (c.Plan.ChangedLines.Contracts != nil || c.Plan.ChangedLines.ContractErr != nil) && len(child.Argv) > 1 && child.Argv[1] == "contracts"
 }

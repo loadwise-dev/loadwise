@@ -379,11 +379,9 @@ func findBuiltCollection(statement *ast.Node, variables []*freeVariable, typeChe
 	return &builtCollection{variable: variable, declarationStatement: declarationStatement}
 }
 
-// typedParameters is `name: Type` for each parameter; false when a type cannot be written down. When a type prints a
-// union whose order TypeScript and typescript-go could disagree on, unordered is true so callers can still reject the
-// extraction for order-independent reasons before falling back to JavaScript.
-func typedParameters(variables []*freeVariable, returned *freeVariable, typeChecker *checker.Checker, enclosing *ast.Node) (parameters []string, unordered bool, ok bool) {
-	parameters = []string{}
+// typedParameters is `name: Type` for each parameter; false when a type cannot be written down.
+func typedParameters(variables []*freeVariable, returned *freeVariable, typeChecker *checker.Checker, enclosing *ast.Node) ([]string, bool) {
+	parameters := []string{}
 	for _, variable := range variables {
 		var variableType *checker.Type
 		if variable == returned {
@@ -395,14 +393,14 @@ func typedParameters(variables []*freeVariable, returned *freeVariable, typeChec
 		raw, ordered := orderedTypeText(typeChecker, variableType, enclosing, extractionTypeFormat)
 		typeText := strings.ReplaceAll(raw, "; }", " }")
 		if unprintableType.MatchString(typeText) || uselessParameterType.MatchString(jskit.Trim(typeText)) {
-			return nil, false, false
+			return nil, false
 		}
 		if !ordered {
-			unordered = true
+			typeText = writtenTypeText(typeText, variable.symbol.ValueDeclaration)
 		}
 		parameters = append(parameters, variable.symbol.Name+": "+typeText)
 	}
-	return parameters, unordered, true
+	return parameters, true
 }
 
 // dataFlow is what the new function receives and gives back.

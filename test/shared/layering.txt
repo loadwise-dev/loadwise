@@ -376,5 +376,6 @@ shared/rules/security/examples/injection.ts -> security/types/rule-example.ts
 shared/rules/security/examples/moved.ts -> security/types/rule-example.ts
 shared/rules/security/examples/request-forgery.ts -> security/types/rule-example.ts
 shared/rules/security/rule-ids.ts -> security/deps/rule-ids.ts
+shared/system/launcher-request.ts -> editor/check-setup-hint.ts
 shared/system/syntax-engine.ts -> performance/engine/engine-session.ts
 shared/types/source-report.ts -> security/types/lockfile.ts

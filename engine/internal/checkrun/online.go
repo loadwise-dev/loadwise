@@ -6,6 +6,7 @@ package checkrun
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os/exec"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 	"github.com/loadwise-dev/loadwise/engine/internal/secfiles"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -54,16 +56,14 @@ func (c *Context) dependencyLookupOf(directory string) dependencyLookup {
 }
 
 func (c *Context) startDependencyLookup(directory string) dependencyLookup {
-	fail := func(err error) dependencyLookup {
-		return func() (*dependencyScan, error) {
-			return nil, unsupported("a dependency lookup that cannot run (%v)", err)
-		}
+	// A lookup that cannot run fails the security checker, as a lookup that throws does.
+	failed := func(err error) dependencyLookup {
+		scan := c.failedLookup(err, "")
+		return func() (*dependencyScan, error) { return scan, nil }
 	}
 	var command []string
 	if err := json.Unmarshal([]byte(c.Getenv(dependencyHelperVariable)), &command); err != nil || len(command) == 0 {
-		return func() (*dependencyScan, error) {
-			return nil, unsupported("the dependency vulnerability checks of --online")
-		}
+		return failed(errors.New("the launcher named no lookup command in " + dependencyHelperVariable))
 	}
 	helper := exec.Command(command[0], append(command[1:], directory)...)
 	helper.Dir = c.Options.Cwd
@@ -72,15 +72,14 @@ func (c *Context) startDependencyLookup(directory string) dependencyLookup {
 	helper.Stdout, helper.Stderr = &stdout, &stderr
 	// The helper exits when this pipe closes, which the system does however this process ends.
 	if _, err := helper.StdinPipe(); err != nil {
-		return fail(err)
+		return failed(err)
 	}
 	if err := helper.Start(); err != nil {
-		return fail(err)
+		return failed(err)
 	}
 	var (
-		scan   *dependencyScan
-		failed error
-		done   = make(chan struct{})
+		scan *dependencyScan
+		done = make(chan struct{})
 	)
 	go func() {
 		defer close(done)
@@ -89,14 +88,30 @@ func (c *Context) startDependencyLookup(directory string) dependencyLookup {
 			scan, err = parseDependencyScan(stdout.String())
 		}
 		if err != nil {
-			failed = unsupported("a dependency lookup that fails (%v)", err)
+			scan = c.failedLookup(err, stderr.String())
 			return
 		}
 		scan.notes = stderr.String()
+		c.reportLookupCrash(scan)
 	}()
 	return func() (*dependencyScan, error) {
 		<-done
-		return scan, failed
+		return scan, nil
+	}
+}
+
+// failedLookup is a lookup whose helper gave no answer.
+func (c *Context) failedLookup(err error, notes string) *dependencyScan {
+	scan := &dependencyScan{failure: text.TerminalSafe("The dependency lookup did not finish: " + err.Error()), notes: notes}
+	c.reportLookupCrash(scan)
+	return scan
+}
+
+// reportLookupCrash replaces the hint about crash reports with a report in a run that opted in.
+func (c *Context) reportLookupCrash(scan *dependencyScan) {
+	if scan.failed() && !scan.expected && reportsCrashes(c.Options.Argv, c.Getenv) {
+		c.crashed.Store(true)
+		scan.expected = true
 	}
 }
 
@@ -104,7 +119,7 @@ func parseDependencyScan(stdout string) (*dependencyScan, error) {
 	parsed, err := jsv.Parse(stdout)
 	answer, isObject := parsed.(*jsv.Object)
 	if err != nil || !isObject {
-		return nil, unsupported("a dependency answer that does not parse")
+		return nil, errors.New("its answer does not parse")
 	}
 	if report, ok := answer.Get("report").(*jsv.Object); ok {
 		return &dependencyScan{report: report}, nil
@@ -201,8 +216,9 @@ func (c *Context) dependencyRuns(child *plan.Child) (map[string]*text.ChildRun, 
 	if err != nil {
 		return nil, err
 	}
-	if !samePath(directory, c.Env.Resolve(c.Plan.Check.Directory)) && values.loadwiseConfig == "" {
-		return nil, unsupported("a dependency check whose settings folder differs from the check's")
+	settings, err := c.dependencySettings(directory, values)
+	if err != nil {
+		return c.failedChild([]string{"sec"}, child.Notes, childFailure{message: err.Error()})
 	}
 	scan, err := c.dependencyLookupOf(directory)()
 	if err != nil {
@@ -216,7 +232,7 @@ func (c *Context) dependencyRuns(child *plan.Child) (map[string]*text.ChildRun, 
 	if scan.failed() {
 		return map[string]*text.ChildRun{"sec": {Code: invalidInputExitCode, Stderr: stderr + scan.failureLines()}}, nil
 	}
-	outcome := c.finishDependencies(scan.report, directory, values)
+	outcome := c.finishDependencies(scan.report, settings, directory, values)
 	if outcome.Failure != nil {
 		message, err := baselineMessage(outcome.Failure)
 		if err != nil {
@@ -241,10 +257,19 @@ func (scan *dependencyScan) failureLines() string {
 	return scan.failure + "\n" + plan.UnexpectedErrorHint() + "\n"
 }
 
+// dependencySettings are the settings of the folder whose lockfile is checked, as `sec deps` loads them.
+func (c *Context) dependencySettings(directory string, values sourceValues) (*lwconfig.Settings, error) {
+	check := c.Plan.Check
+	if values.loadwiseConfig != "" || samePath(directory, c.Env.Resolve(check.Directory)) {
+		return check.Settings, nil
+	}
+	return lwconfig.LoadWith(lwconfig.LoadOptions{Directory: directory, Ignore: values.ignore, Getenv: c.Getenv})
+}
+
 // finishDependencies is printResult of source-report.ts with the values `sec deps` gives it: no project, so ids are
 // relative to the folder check runs in, and a lockfile scan never proves a baseline entry stale.
-func (c *Context) finishDependencies(report *jsv.Object, directory string, values sourceValues) finish.Outcome {
-	settings := finish.NewSettings(c.Env, c.settingsInput(c.Plan.Check.Settings, values.ignore))
+func (c *Context) finishDependencies(report *jsv.Object, loaded *lwconfig.Settings, directory string, values sourceValues) finish.Outcome {
+	settings := finish.NewSettings(c.Env, c.settingsInput(loaded, values.ignore))
 	format := "text"
 	if values.json {
 		format = "json"

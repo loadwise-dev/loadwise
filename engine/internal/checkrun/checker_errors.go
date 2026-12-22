@@ -30,14 +30,15 @@ const unexpectedErrorNote = "Unexpected Loadwise error. Prefix the command with 
 
 // cliUsageErrors and cliUsageErrorPrefixes are expected whatever their text, as Node throws them as CliUsageError.
 var cliUsageErrors = map[string]bool{
-	"LOADWISE_MAINT_WORKERS must be a positive integer.": true,
-	"No JavaScript or TypeScript source files to check.": true,
+	"LOADWISE_MAINT_WORKERS must be a positive integer.":                    true,
+	"No JavaScript or TypeScript source files to check.":                    true,
+	"--workspace needs a monorepo directory.":                               true,
+	"--workspace found no workspace package with JavaScript or TypeScript.": true,
 }
 
 var cliUsageErrorPrefixes = []string{
 	"Project config does not exist: ",
 	"Input path exceeds the parser command size limit: ",
-	"--workspace ",
 }
 
 func isExpectedCheckerError(message string) bool {

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -41,7 +42,7 @@ func makeHistoryStore(t *testing.T, stateBase, root, suffix string) string {
 
 func writeReviewFile(t *testing.T, dir, name string, outcomes []reviewOutcome) {
 	t.Helper()
-	raw, err := json.Marshal(historyReceipt{Outcomes: outcomes})
+	raw, err := json.Marshal(map[string]any{"outcomes": outcomes})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,13 +67,10 @@ func TestVerdictStoreNoStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	guard := newVerdictGuard(testStateEnv(stateBase), testFlavor())
-	if guard.Detected() {
-		t.Fatal("expected Detected()=false when review-history does not exist")
-	}
 	if fn := guard.remembered(project); fn != nil {
 		_ = fn(findingObj("r1", "src/index.ts", 1))
 	}
-	if guard.Detected() || guard.Announcement() != "" {
+	if guard.Announcement() != "" {
 		t.Fatal("expected no fallback and no announcement when no store exists")
 	}
 }
@@ -90,7 +88,7 @@ func TestVerdictStoreEmptyHistoryDir(t *testing.T) {
 	if fn := guard.remembered(project); fn != nil {
 		t.Fatal("expected nil remembered callback when review-history directory is empty")
 	}
-	if guard.Detected() || guard.Announcement() != "" {
+	if guard.Announcement() != "" {
 		t.Fatal("expected no fallback and no announcement when no root hash matches")
 	}
 }
@@ -153,9 +151,6 @@ func TestVerdictStoreReplaysVerdictsAcrossSuffixesAndAncestors(t *testing.T) {
 					t.Fatal("expected remembered callback")
 				}
 				got := fn(findingObj("no-console", "src/index.ts", 1))
-				if guard.Detected() {
-					t.Fatal("expected native verdict replay without exit-3 fallback")
-				}
 				if got != "Reviewed by an agent: intentional test log" {
 					t.Fatalf("unexpected verdict reason: %q", got)
 				}
@@ -244,16 +239,47 @@ func TestVerdictStoreContextHashFallback(t *testing.T) {
 	}
 }
 
-func TestVerdictGuardConservativeOnBadRealpath(t *testing.T) {
-	stateBase := t.TempDir()
-	project := t.TempDir()
-	makeHistoryStore(t, stateBase, project, "")
-	guard := newVerdictGuard(testStateEnv(stateBase), testFlavor())
-	guard.realpathFn = func(string) (string, bool) { return "", false }
-	fn := guard.remembered(project)
-	_ = fn(findingObj("r1", "missing/index.ts", 1))
-	if !guard.Detected() {
-		t.Fatal("expected Detected()=true when realpath fails")
+func TestVerdictHistoryThatCannotBeTrustedHidesNothing(t *testing.T) {
+	const falsePositive = `{"outcomes":[{"ruleId":"r1","rootFile":"a.ts","lineHash":"%s","status":"false-positive","evidence":"e"}]}`
+	receiptName := func(order string) string {
+		return "170000000000" + order + "-00000000000000000001-00000000-0000-0000-0000-000000000001.review.json"
+	}
+	for name, damage := range map[string]func(t *testing.T, store string){
+		"a record that is not JSON": func(t *testing.T, store string) {
+			if err := os.WriteFile(filepath.Join(store, receiptName("2")), []byte("{"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a record with a second name": func(t *testing.T, store string) {
+			if err := os.Link(filepath.Join(store, receiptName("1")), filepath.Join(store, receiptName("2"))); err != nil {
+				t.Skip(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stateBase, project := t.TempDir(), t.TempDir()
+			for file, text := range map[string]string{"package.json": "{}", "a.ts": "const x = 1;\n"} {
+				if err := os.WriteFile(filepath.Join(project, file), []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			realProject, _ := realpath(project)
+			store := makeHistoryStore(t, stateBase, realProject, "")
+			record := fmt.Sprintf(falsePositive, hashVerdictLine("const x = 1;"))
+			if err := os.WriteFile(filepath.Join(store, receiptName("1")), []byte(record), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			hidden := func() string {
+				return newVerdictGuard(testStateEnv(stateBase), testFlavor()).remembered(project)(findingObj("r1", "a.ts", 1))
+			}
+			if hidden() == "" {
+				t.Fatal("expected the intact history to hide the finding")
+			}
+			damage(t, store)
+			if reason := hidden(); reason != "" {
+				t.Fatalf("expected the finding to stay visible, got %q", reason)
+			}
+		})
 	}
 }
 
@@ -298,8 +324,5 @@ func TestVerdictGuardCachesAncestorsAndNonMatchingStores(t *testing.T) {
 	}
 	if _, ok := guard.storesByProject[guard.flavor.Resolve(project)]; !ok {
 		t.Fatal("expected project store lookup to be shared in storesByProject")
-	}
-	if guard.Detected() {
-		t.Fatal("expected no fallback on unrelated store dir")
 	}
 }

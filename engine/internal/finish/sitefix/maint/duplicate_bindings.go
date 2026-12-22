@@ -193,17 +193,13 @@ func (r *run) checkerFor(sites []*duplicateSite) *checker.Checker {
 }
 
 // newSharedProgram is a program whose roots are the files, which share their syntax trees with the scan, plus the
-// bundled library files. A file name typescript-go would rewrite makes the fix undecided, since the checker could
-// then see other trees than the builder's.
+// bundled library files.
 func newSharedProgram(sources []*ast.SourceFile, options *core.CompilerOptions) *compiler.Program {
 	files := map[string]*ast.SourceFile{}
 	texts := map[string]string{}
 	var roots []string
 	for _, source := range sources {
 		fileName := source.FileName()
-		if !isRootedName(fileName) {
-			panic(undecidedTypeOrder{})
-		}
 		if files[fileName] == nil {
 			roots = append(roots, fileName)
 		}

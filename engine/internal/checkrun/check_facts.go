@@ -1,6 +1,7 @@
 package checkrun
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -27,7 +28,7 @@ func (c *Context) projectPath(directory string) (string, error) {
 	from, fromOK := realpath(c.Options.Cwd)
 	to, toOK := realpath(directory)
 	if !fromOK || !toOK {
-		return "", unsupported("a working directory or project folder without a real path")
+		return "", fmt.Errorf("The project folder %s or the working directory %s no longer exists.", directory, c.Options.Cwd)
 	}
 	if relative := c.Env.Path.RelativePosix(c.Options.Cwd, from, to); relative != "" {
 		return relative, nil
@@ -63,11 +64,7 @@ func (c *Context) fixFacts(options *text.CheckOptions, runs []*text.ChildRun, ex
 	}
 	options.CompleteFixCoverage = true
 	if sourceSelected && !rootConfig {
-		gap, err := c.hasFixCoverageGap(directory)
-		if err != nil {
-			return err
-		}
-		options.CompleteFixCoverage = !gap
+		options.CompleteFixCoverage = !c.hasFixCoverageGap(directory)
 	}
 	return nil
 }
@@ -91,10 +88,11 @@ func (c *Context) hasConventionalProjects(directory string) (bool, error) {
 }
 
 // hasFixCoverageGap is requireFixCoverage of check.ts throwing for a folder without a tsconfig.json or
-// jsconfig.json: uncheckedWorkspaces(directory) is not empty, or configlessCoverage(directory) skipped sources.
-func (c *Context) hasFixCoverageGap(directory string) (bool, error) {
+// jsconfig.json: uncheckedWorkspaces(directory) is not empty, configlessCoverage(directory) skipped sources, or
+// neither can be listed (hasCompleteFixCoverage catches that).
+func (c *Context) hasFixCoverageGap(directory string) bool {
 	facts, err := c.checkFolder(directory)
-	return facts.CoverageGap, err
+	return err != nil || facts.CoverageGap
 }
 
 // checkedFolder is one checkFolder answer.
@@ -104,19 +102,12 @@ type checkedFolder struct {
 	err       error
 }
 
-// checkFolder asks the planner's discovery about the folder; a listing that fails falls back to the JavaScript,
-// whose hasCompleteFixCoverage and usesReadOnlyProjects react to the thrown error differently.
+// checkFolder asks the planner's discovery about the folder.
 func (c *Context) checkFolder(directory string) (workspace.CheckFolder, error) {
-	if c.Plan.CheckFolder == nil {
-		return workspace.CheckFolder{}, unsupported("automatic fixes in a folder without a project config")
-	}
 	if known := c.folderFacts; known != nil && known.directory == directory {
 		return known.facts, known.err
 	}
 	facts, err := c.Plan.CheckFolder(directory)
-	if err != nil {
-		err = unsupported("a folder whose file listing failed (%s)", err.Error())
-	}
 	c.folderFacts = &checkedFolder{directory: directory, facts: facts, err: err}
 	return facts, err
 }

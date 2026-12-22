@@ -1,7 +1,6 @@
 package finish
 
 import (
-	"maps"
 	"os"
 	"strings"
 	"testing"
@@ -43,7 +42,6 @@ func TestUnportedFixRules(t *testing.T) {
 func TestDefaultModeBuilders(t *testing.T) {
 	sourceRegistry := source.BuildersWith(testEnv(t.TempDir()).SourceBuilderOptions())
 	maintRegistry := maint.Builders()
-	maps.Copy(maintRegistry, maint.ExtractionBuilders())
 	var lines []string
 	shown, ported := 0, 0
 	add := func(group string, rules []string, has func(string) bool) {

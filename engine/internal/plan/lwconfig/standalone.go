@@ -110,7 +110,7 @@ func Preprocess(argv []string, getenv func(string) string) ([]string, error) {
 	if !given {
 		concurrency = getenv("LOADWISE_CONCURRENCY")
 	}
-	if concurrency != "" && concurrency != "off" && concurrency != "auto" && !concurrencyValue.MatchString(concurrency) {
+	if !validConcurrency(concurrency) {
 		return nil, &Error{Message: "--concurrency must be off, auto or a positive whole number (got " + concurrency + ").", Plain: true}
 	}
 	args = renameAllFindingsOption(args)

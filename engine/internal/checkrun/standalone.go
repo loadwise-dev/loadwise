@@ -116,10 +116,12 @@ func (s *standaloneRun) failure(err error) (*Result, error) {
 		return nil, err
 	}
 	printed := failure.Stderr()
+	var request LauncherRequest
 	if strings.Count(printed, "\n") > 1 && reportsCrashes(s.options.Argv, s.getenv) {
-		return nil, unsupported("a crash report")
+		// Node reports the crash in place of the hint about reporting it.
+		printed, request.CrashReport = strings.TrimSuffix(printed, unexpectedErrorNote+"\n"), true
 	}
-	return &Result{Stderr: s.stderr.String() + printed, Code: failure.ExitCode()}, nil
+	return &Result{Stderr: s.stderr.String() + printed, Code: failure.ExitCode(), Launcher: request}, nil
 }
 
 func (s *standaloneRun) note(lines ...string) {
@@ -335,14 +337,12 @@ func (s *standaloneRun) childArgv() []string {
 // result is the command's output from its checker's run, with the agent review prompt bin/loadwise.ts adds.
 func (s *standaloneRun) result(run *text.ChildRun) (*Result, error) {
 	c := s.context
-	if s.setup.verdicts.Detected() {
-		return nil, unsupported("remembered review verdicts")
-	}
 	stderr := s.stderr.String() + run.Stderr
 	if c.promptsReview() {
 		stderr += reviewPrompt + "\n"
 	}
-	return &Result{Stdout: run.Stdout, Stderr: s.setup.verdicts.Announcement() + stderr, Code: run.Code}, nil
+	return &Result{Stdout: run.Stdout, Stderr: s.setup.verdicts.Announcement() + stderr, Code: run.Code,
+		Launcher: LauncherRequest{CrashReport: c.crashed.Load()}}, nil
 }
 
 // emptyScope is reportEmptyScope of cli-scan.ts, or printEmptyChangedScope of security/cli.ts: nothing changed, so

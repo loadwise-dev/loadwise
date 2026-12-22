@@ -48,19 +48,7 @@ type Options struct {
 	FS vfs.FS
 	// Boundaries are the folder rules (`boundaries`) that apply to imports a fix introduces.
 	Boundaries []model.FolderBoundary
-	// Undecided is called, possibly from several goroutines, for a finding only the JavaScript builder can decide; the
-	// finding gets no fix. That is a fix that would write a checker-printed union type (TypeScript lists union members
-	// in type-id order and typescript-go in its own), or a duplicate-implementation fix whose checker typescript-go
-	// would build from other files than TypeScript. Only with Undecided set does Attach run the builders that can print
-	// such a type (ExtractionBuilders).
-	Undecided func(finding *jsv.Object)
-	// Stop, when set and true, ends the run before its next build: a caller that falls back on any undecided finding
-	// needs no further fixes.
-	Stop func() bool
 }
-
-// undecidedTypeOrder is the panic value a builder raises when only the JavaScript builder can decide its fix.
-type undecidedTypeOrder struct{}
 
 // Project is the read-only project access of the builders: the directory listing, the nearest tsconfig's options
 // and the file listing the JavaScript takes from the disk.
@@ -115,12 +103,6 @@ func Builders() sitefix.Registry {
 	return newRun(nil, Options{}).registry()
 }
 
-// ExtractionBuilders are deep-control-flow and high-branch-complexity, which Attach runs only with Options.Undecided:
-// an extracted TypeScript parameter whose type is a union could list its members in another order than the JavaScript.
-func ExtractionBuilders() sitefix.Registry {
-	return newRun(nil, Options{}).extractionRegistry()
-}
-
 // AllJavaScriptRules lists every rule with a JavaScript maintainability fix builder, in registry order.
 func AllJavaScriptRules() []string {
 	return append([]string(nil), tables().FixRuleIDs...)
@@ -166,9 +148,6 @@ func AttachPorted(findings []*jsv.Object, load sitefix.Loader, options Options) 
 	for _, finding := range ordered {
 		if jsv.Truthy(finding.Get("fix")) || builders[finding.Str("ruleId")] == nil || !moduleCreatingRules[finding.Str("ruleId")] {
 			continue
-		}
-		if r.stopped() {
-			return r.comments
 		}
 		if fix := r.safeBuildFix(finding, builders); fix != nil {
 			finding.Set("fix", fix)
@@ -222,9 +201,6 @@ func AttachPorted(findings []*jsv.Object, load sitefix.Loader, options Options) 
 			defer wait.Done()
 			for group := range work {
 				for _, finding := range group {
-					if r.stopped() {
-						break
-					}
 					if fix := r.safeBuildFix(finding, builders); fix != nil {
 						finding.Set("fix", fix)
 					}
@@ -305,8 +281,6 @@ func parallelEach(count int, work func(index int)) {
 	wait.Wait()
 }
 
-func (r *run) stopped() bool { return r.options.Stop != nil && r.options.Stop() }
-
 func relatedCount(finding *jsv.Object) int {
 	related, _ := finding.Array("related")
 	return len(related)
@@ -356,12 +330,6 @@ func (r *run) safeBuildFix(finding *jsv.Object, builders sitefix.Registry) (fix 
 		if value := recover(); value != nil {
 			fix = nil
 			if _, thrown := value.(jsThrow); thrown {
-				return
-			}
-			if _, undecided := value.(undecidedTypeOrder); undecided {
-				if r.options.Undecided != nil {
-					r.options.Undecided(finding)
-				}
 				return
 			}
 			if sitefix.PanicHook != nil {

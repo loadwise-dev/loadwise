@@ -1,0 +1,16 @@
+{
+ "files": {
+  "package.json": "{\"name\":\"c\"}",
+  "tsconfig.json": "{\"include\":[\"sub/**/*\"],\"compilerOptions\":{\"strict\":true}}",
+  "sub/a.ts": "export async function f(ids: string[]) {\n  const out = [];\n  for (const id of ids) {\n    out.push(await fetch(\"/x/\" + id));\n  }\n  return out;\n}\n",
+  "loadwise.config.json": "{\"rules\":{\"no-such-rule\":\"off\"}}"
+ },
+ "args": [
+  "sub",
+  "--only",
+  "perf"
+ ],
+ "code": 2,
+ "stdout": "Scope: sub (all files)\nCheckers: perf\n\n== Performance ==\nNo result: the performance checker failed (exit code 2); see the notes below.\n",
+ "stderr": "Invalid <project>\\loadwise.config.json:\n  - unknown rule id \"no-such-rule\" in rules.\n"
+}

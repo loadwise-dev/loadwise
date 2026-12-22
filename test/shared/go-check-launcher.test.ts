@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { goCheck } from '../../bin/go-check.js';
 import { platformPackages } from '../../lib/shared/system/ast-grep-binary.js';
 import { engineBinary, goEngineSelected, selectGoEngine } from '../../lib/shared/system/go-binary.js';
+import { packageRoot } from '../../lib/shared/package-root.js';
 import { CliUsageError } from '../../lib/shared/system/sentry.js';
 
 const root = path.resolve('/package');
@@ -91,7 +96,7 @@ test('the Node CLI keeps every other command line', () => {
   assert.equal(decide(['check'], { LOADWISE_GO_CHECK: '0' }), undefined);
   assert.equal(decide([], goEnv), undefined);
   assert.equal(decide(['--report-crashes', 'check'], goEnv), undefined);
-  for (const option of ['--engine', '--engine=js', '--engine=go', '--native', '--help', '-h', '--watch']) {
+  for (const option of ['--engine', '--engine=js', '--engine=go', '--native', '--watch']) {
     assert.equal(decide(['check', option], goEnv), undefined, option);
     assert.equal(decide(['check', option], {}), undefined, option);
   }
@@ -118,6 +123,10 @@ test('a standalone checker starts the engine, except for its other commands and 
   }
   assert.equal(decide(['perf'], { LOADWISE_ENGINE: 'js' }), undefined);
   assert.equal(decide(['perf'], { LOADWISE_GO_CHECK: '0' }), undefined);
+});
+
+test('the engine prints the help of check itself', () => {
+  for (const option of ['--help', '-h']) assert.deepEqual(decide(['check', option], {})?.args, ['check', option]);
 });
 
 test('goEngineSelected defaults to Go when LOADWISE_ENGINE is unset and the binary exists', (context) => {
@@ -199,4 +208,42 @@ test("each platform names its ast-grep package, and Linux its own C library's fi
   ]);
   assert.deepEqual(platformPackages('win32', 'ia32'), []);
   assert.deepEqual(platformPackages('freebsd', 'x64'), []);
+});
+
+test('a crash the engine leaves for the launcher is sent only when the run opted in', async (context) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-launcher-request-'));
+  const request = path.join(directory, 'request.json');
+  fs.writeFileSync(request, JSON.stringify({ crashReport: true }));
+  const envelopes: string[] = [];
+  const server = createServer((incoming, response) => {
+    let body = '';
+    incoming.on('data', (chunk) => (body += chunk));
+    incoming.on('end', () => {
+      envelopes.push(body);
+      response.end('{}');
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  context.after(() => {
+    server.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const module = pathToFileURL(path.join(packageRoot, 'dist', 'lib', 'shared', 'system', 'launcher-request.js'));
+  const script = `await (await import(${JSON.stringify(module.href)})).handleLauncherRequest(
+    ${JSON.stringify(request)}, process.argv.slice(1), Date.now());`;
+  // The test runner's own marker switches crash reports off.
+  const optedOut: NodeJS.ProcessEnv = { ...process.env };
+  delete optedOut.NODE_TEST_CONTEXT;
+  delete optedOut.LOADWISE_CRASH_REPORTS;
+  delete optedOut.LOADWISE_SENTRY_DSN;
+  const send = async (env: NodeJS.ProcessEnv) =>
+    (await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script, '--', 'check'], { env })).stderr;
+
+  assert.equal(await send(optedOut), '');
+  assert.equal(envelopes.length, 0);
+  const optedIn = { ...optedOut, LOADWISE_SENTRY_DSN: `http://key@127.0.0.1:${address.port}/1` };
+  assert.equal(await send(optedIn), 'Sent a crash report with Loadwise diagnostic metadata.\n');
+  assert.equal(envelopes.length, 1);
 });

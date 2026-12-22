@@ -1,12 +1,10 @@
 package finish
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/golden"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
-	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/maint"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 )
 
@@ -59,10 +57,6 @@ func firstCall(process *golden.Process, name string) *golden.Call {
 // received, with JavaScript's site fixes, and compares the printed report and the report after printing.
 func TestFinishMaintMatchesRecordings(t *testing.T) {
 	compared := 0
-	tally := &fallbackTally{reasons: map[string]int{}}
-	registry := maint.Builders()
-	needsJavaScript := PortedExcept(maint.AllJavaScriptRules(), func(ruleID string) bool { _, ok := registry[ruleID]; return ok })
-	defer tally.log(t, "maintainability (fallbacks with the ported builders)")
 	eachRecordedCall(t, "maintainability/cli.js#printScanReport", func(t *testing.T, call recorded) {
 		ids := firstCall(call.process, "maintainability/cli/finding-ids.js#assignFindingIds")
 		filter := firstCall(call.process, "maintainability/cli.js#filterAdvisories")
@@ -85,30 +79,18 @@ func TestFinishMaintMatchesRecordings(t *testing.T) {
 				}
 			}
 		}
-		mode := "default"
-		if parts := strings.Split(t.Name(), "/"); len(parts) > 2 && strings.HasSuffix(parts[2], "-all") {
-			mode = "all-findings"
-		}
-		pending := UnportedFixRules(objects(call.Args[0].(*jsv.Object).Get("findings")), needsJavaScript)
-		tally.add(prefixed(mode+" fix ", pending)...)
-		if len(pending) > 0 {
-			tally.add(mode + " report falls back")
-		} else {
-			tally.add(mode + " report in Go")
-		}
 		outcome := env.FinishMaint(MaintRun{
 			Report:            report,
 			Root:              options.Str("root"),
 			Settings:          recorded{Call: filter, process: call.process}.settings(env),
 			MinImpact:         minImpact,
 			IncludeContextual: jsv.Truthy(filter.Args[2]),
-			AttachFixes: func(findings []*jsv.Object) []string {
+			AttachFixes: func(findings []*jsv.Object) {
 				for _, finding := range findings {
 					if fix, ok := recordedFixes[finding.Str("id")]; ok {
 						finding.Set("fix", jsv.Clone(fix))
 					}
 				}
-				return nil
 			},
 			Output: maintOutputOf(call.Args[1], call.Cwd),
 		})

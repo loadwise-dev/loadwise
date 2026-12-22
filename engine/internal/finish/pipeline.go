@@ -295,12 +295,9 @@ type MaintRun struct {
 	ChangedLines bool
 	// Baseline is set under --baseline and --write-baseline.
 	Baseline ApplyBaseline
-	// AttachFixes is prepareScanFixes for a source scan. It returns, in first-seen order, the rules of findings whose
-	// fix only JavaScript can decide (maint.Options.Undecided); the report then falls back like an unported rule.
-	// NeedsJavaScriptFix is as in SourceRun.
-	AttachFixes        func(findings []*jsv.Object) (undecided []string)
-	NeedsJavaScriptFix func(ruleID string) bool
-	Output             text.MaintOptions
+	// AttachFixes is prepareScanFixes for a source scan.
+	AttachFixes func(findings []*jsv.Object)
+	Output      text.MaintOptions
 }
 
 // FinishMaint is the maintainability CLI from the scan's report to its exit status.
@@ -328,13 +325,8 @@ func (e *Env) FinishMaint(run MaintRun) Outcome {
 	}
 	CountMaintContracts(report)
 	if report.Get("mode") == "source" {
-		if outcome.Fallback = UnportedFixRules(Findings(report), run.NeedsJavaScriptFix); len(outcome.Fallback) > 0 {
-			return outcome
-		}
 		if run.AttachFixes != nil {
-			if outcome.Fallback = run.AttachFixes(Findings(report)); len(outcome.Fallback) > 0 {
-				return outcome
-			}
+			run.AttachFixes(Findings(report))
 		}
 	}
 	output := run.Output

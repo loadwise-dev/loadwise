@@ -44,9 +44,6 @@ func (r *run) cwd() string {
 
 // readDir is fs.readdirSync of a project folder; the JavaScript throws, and builds no fix, when it cannot be read.
 func (r *run) readDir(folder string) []string {
-	if r.options.Project == nil {
-		panic(undecidedTypeOrder{})
-	}
 	names, ok := r.options.Project.ReadDir(folder)
 	if !ok {
 		panic(jsThrow{})
@@ -199,9 +196,6 @@ func (r *run) compatibleSites(finding *jsv.Object) []*duplicateSite {
 			return nil
 		}
 		sites = append(sites, site)
-	}
-	if r.options.FS == nil {
-		panic(undecidedTypeOrder{})
 	}
 	if !r.shareOneProject(sites) {
 		return nil

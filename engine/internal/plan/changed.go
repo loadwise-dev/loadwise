@@ -30,6 +30,8 @@ type ChangedScope struct {
 	ContractRefErr string
 	// Contracts is the `rel contracts` comparison of a --changed-since run, which joins the reliability report.
 	Contracts *contracts.Report
+	// ContractErr is why the contracts could not be compared.
+	ContractErr error
 	// ShortCircuit is true when checkrun can produce the final report immediately without scanning files.
 	ShortCircuit bool
 }
@@ -116,15 +118,16 @@ func prepareChangedLines(check *lwconfig.CheckOptions, hasEngine bool) (*Changed
 	// With --changed-since (including --uncommitted), `rel contracts` compares API contracts against the base ref.
 	if !scope.Staged && hasRel && scope.Ref != "" {
 		if scope.SourceErr != nil {
-			if !isRefResolutionFailure(scope.SourceErr) {
-				return nil, false, &UnsupportedError{Reason: "changed-since contract checks"}
+			if isRefResolutionFailure(scope.SourceErr) {
+				scope.ContractRefErr = fmt.Sprintf(
+					"Cannot resolve git ref `%s` or its merge base with HEAD. In a shallow CI clone, fetch full history (`git fetch --unshallow`, or `fetch-depth: 0` in actions/checkout) and the branch you compare against.",
+					scope.Ref,
+				)
+			} else {
+				scope.compareContracts(check)
 			}
-			scope.ContractRefErr = fmt.Sprintf(
-				"Cannot resolve git ref `%s` or its merge base with HEAD. In a shallow CI clone, fetch full history (`git fetch --unshallow`, or `fetch-depth: 0` in actions/checkout) and the branch you compare against.",
-				scope.Ref,
-			)
-		} else if err := scope.compareContracts(check); err != nil {
-			return nil, false, err
+		} else {
+			scope.compareContracts(check)
 		}
 	}
 
@@ -140,18 +143,15 @@ func prepareChangedLines(check *lwconfig.CheckOptions, hasEngine bool) (*Changed
 	return scope, false, nil
 }
 
-func (scope *ChangedScope) compareContracts(check *lwconfig.CheckOptions) error {
-	if len(check.Values.Workspace) > 0 {
-		return &UnsupportedError{Reason: "changed-since contract checks of selected workspaces"}
-	}
-	report, err := contracts.Check(check.Directory, scope.Ref, func(file string) bool {
-		return check.Settings == nil || !check.Settings.IsIgnored(check.Directory, file, false)
+// compareContracts records the comparison, or why it failed: then the reliability checker failed, not the check.
+func (scope *ChangedScope) compareContracts(check *lwconfig.CheckOptions) {
+	includes, err := ContractScope(check.Cwd, check.Directory, check.Values.Workspace, func(file string) bool {
+		return check.Settings != nil && check.Settings.IsIgnored(check.Directory, file, false)
 	})
-	if err != nil {
-		return &UnsupportedError{Reason: err.Error()}
+	if err == nil {
+		scope.Contracts, err = contracts.Check(check.Directory, scope.Ref, includes)
 	}
-	scope.Contracts = report
-	return nil
+	scope.ContractErr = err
 }
 
 func isRefResolutionFailure(err error) bool {

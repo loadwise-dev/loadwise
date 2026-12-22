@@ -1,0 +1,14 @@
+{
+ "files": {
+  "a.jsx": "export const A = () => <img src=\"x\" />;\n",
+  "b.html": "<img src=\"x\">\n"
+ },
+ "args": [
+  "--only",
+  "a11y",
+  "--json"
+ ],
+ "code": 1,
+ "stdout": "{\n  \"accessibility\": {\n    \"scannedFiles\": 1,\n    \"findings\": [\n      {\n        \"file\": \"b.html\",\n        \"line\": 1,\n        \"column\": 1,\n        \"ruleId\": \"a11y-img-missing-alt\",\n        \"message\": \"<img> has no alt attribute, so screen readers announce its file name or nothing. Add alt text that says what it shows, or alt=\\\"\\\" when it is purely decorative.\",\n        \"id\": \"c9545988f4ea\",\n        \"impactLevel\": \"high\",\n        \"fixable\": false,\n        \"example\": {\n          \"language\": \"html\",\n          \"code\": \"<img src=\\\"logo.png\\\" alt=\\\"Company logo\\\">\",\n          \"note\": \"For an image submit button, describe its action, for example alt=\\\"Search\\\". Reserve empty alt text for decorative images.\"\n        }\n      }\n    ],\n    \"engine\": \"go\"\n  }\n}\n",
+ "stderr": ""
+}

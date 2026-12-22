@@ -92,15 +92,14 @@ type extractionPlan struct {
 	placement  placement
 	flow       dataFlow
 	typeScript bool
-	unordered  bool
 	signature  helperSignature
 }
 
-func helperSignatureOf(plan *extractionPlan, typeChecker *checker.Checker) (helperSignature, bool, bool) {
+func helperSignatureOf(plan *extractionPlan, typeChecker *checker.Checker) (helperSignature, bool) {
 	container, method := plan.placement.container, plan.placement.method
 	step, ok := indentationStep(plan.statement)
 	if !ok {
-		return helperSignature{}, false, false
+		return helperSignature{}, false
 	}
 	var name string
 	if plan.flow.built != nil {
@@ -109,14 +108,13 @@ func helperSignatureOf(plan *extractionPlan, typeChecker *checker.Checker) (help
 		name, ok = helperName(plan.statement, plan.file.Source)
 	}
 	if !ok {
-		return helperSignature{}, false, false
+		return helperSignature{}, false
 	}
 	var parameters []string
-	var unordered bool
 	if plan.typeScript {
-		parameters, unordered, ok = typedParameters(plan.flow.variables, plan.flow.returned, typeChecker, parent(container))
+		parameters, ok = typedParameters(plan.flow.variables, plan.flow.returned, typeChecker, parent(container))
 		if !ok {
-			return helperSignature{}, false, false
+			return helperSignature{}, false
 		}
 	} else {
 		for _, variable := range plan.flow.variables {
@@ -124,9 +122,9 @@ func helperSignatureOf(plan *extractionPlan, typeChecker *checker.Checker) (help
 		}
 	}
 	if method && ast.IsClassLike(parent(container)) && memberNameTaken(parent(container), name, typeChecker) {
-		return helperSignature{}, false, false
+		return helperSignature{}, false
 	}
-	return helperSignature{name: name, parameters: parameters, step: step}, unordered, true
+	return helperSignature{name: name, parameters: parameters, step: step}, true
 }
 
 // extractionPlan is everything the edits are built from; nil when the statement cannot move without changing
@@ -165,12 +163,11 @@ func (r *run) extractionPlan(statement *ast.Node, fn *ast.Node, file *sitefix.Fi
 		return nil
 	}
 	plan := &extractionPlan{statement: statement, fn: fn, file: file, placement: place, flow: flow, typeScript: typeScript}
-	signature, unordered, ok := helperSignatureOf(plan, typeChecker)
+	signature, ok := helperSignatureOf(plan, typeChecker)
 	if !ok {
 		return nil
 	}
 	plan.signature = signature
-	plan.unordered = unordered
 	return plan
 }
 
@@ -285,7 +282,6 @@ func extractionEdits(plan *extractionPlan) ([]sitefix.Edit, bool) {
 type extractionDraft struct {
 	name       string
 	edits      []sitefix.Edit
-	unordered  bool
 	typeChecks func() bool
 }
 
@@ -301,7 +297,7 @@ func (r *run) extractionDraft(statement *ast.Node, fn *ast.Node, file *sitefix.F
 	typeChecks := func() bool {
 		return !plan.typeScript || r.typeChecksAsBefore(file, sitefix.ApplyEdits(file.Source.Text(), edits))
 	}
-	return &extractionDraft{name: plan.signature.name, edits: edits, unordered: plan.unordered, typeChecks: typeChecks}
+	return &extractionDraft{name: plan.signature.name, edits: edits, typeChecks: typeChecks}
 }
 
 // extractionEdit is extractionDraft with the type check run.

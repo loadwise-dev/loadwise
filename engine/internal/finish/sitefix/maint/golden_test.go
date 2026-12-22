@@ -100,15 +100,6 @@ func stringify(value any) string {
 	return jsv.MustStringify(value, 1)
 }
 
-// portedBuilders are every ported builder, the extraction ones included.
-func portedBuilders() sitefix.Registry {
-	registry := Builders()
-	for ruleID, builder := range ExtractionBuilders() {
-		registry[ruleID] = builder
-	}
-	return registry
-}
-
 // recordedOptions maps the recorded attachSiteFixes options onto Options.
 func recordedOptions(value jsv.Value, root string) Options {
 	paths := winrecording.HostFlavor()
@@ -178,7 +169,7 @@ func TestRecordedMaintainabilityFixes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry := portedBuilders()
+	registry := Builders()
 	var reported sync.Once
 	sitefix.PanicHook = func(finding *jsv.Object, value any) {
 		reported.Do(func() { t.Errorf("%s builder panicked: %v\n%s", finding.Str("ruleId"), value, debug.Stack()) })
@@ -213,15 +204,8 @@ func TestRecordedMaintainabilityFixes(t *testing.T) {
 			}
 			started := time.Now()
 			attachOptions := recordedOptions(options, projectRoot)
-			var undecidedMutex sync.Mutex
-			undecided := map[*jsv.Object]bool{}
-			attachOptions.Undecided = func(finding *jsv.Object) {
-				undecidedMutex.Lock()
-				defer undecidedMutex.Unlock()
-				undecided[finding] = true
-			}
 			Attach(findings, newDiskLoader(projectRoot), attachOptions)
-			t.Logf("%s: %d findings in %v, %d left to JavaScript", name, len(findings), time.Since(started), len(undecided))
+			t.Logf("%s: %d findings in %v", name, len(findings), time.Since(started))
 			for index, finding := range findings {
 				ruleID := finding.Str("ruleId")
 				if _, ported := registry[ruleID]; !ported {
@@ -239,10 +223,6 @@ func TestRecordedMaintainabilityFixes(t *testing.T) {
 				recorded := after[index].(*jsv.Object).Get("fix")
 				if !jsv.IsUndefined(recorded) {
 					tally.fixes++
-				}
-				if undecided[finding] {
-					tally.undecided++
-					continue
 				}
 				got, want := stringify(finding.Get("fix")), stringify(recorded)
 				if got == want {
@@ -265,8 +245,8 @@ func TestRecordedMaintainabilityFixes(t *testing.T) {
 	t.Logf("%d recorded attachSiteFixes calls", calls)
 	for _, ruleID := range rules {
 		tally := tallies[ruleID]
-		t.Logf("%-28s checked %4d  recorded fixes %4d  matched %4d  undecided %d  mismatched %d (fix where none recorded %d)",
-			ruleID, tally.checked, tally.fixes, tally.matched, tally.undecided, len(tally.mismatches), tally.extra)
+		t.Logf("%-28s checked %4d  recorded fixes %4d  matched %4d  mismatched %d (fix where none recorded %d)",
+			ruleID, tally.checked, tally.fixes, tally.matched, len(tally.mismatches), tally.extra)
 		for index, mismatch := range tally.mismatches {
 			if index == 4 {
 				break

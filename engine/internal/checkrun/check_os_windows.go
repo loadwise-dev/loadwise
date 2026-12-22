@@ -5,12 +5,6 @@ import (
 	"syscall"
 )
 
-// trustedAncestor is trustedAncestor of scan-cache-storage.ts on Windows, where fs.Stats has no owner: only a
-// directory is trusted.
-func trustedAncestor(info os.FileInfo, cacheOwned, isCacheDirectory bool) bool {
-	return info.IsDir() && info.Mode()&(os.ModeSymlink|os.ModeIrregular) == 0
-}
-
 // userStateDirectory is storageAt's check of the state base: Windows has no owner to compare.
 func userStateDirectory(os.FileInfo) bool { return true }
 

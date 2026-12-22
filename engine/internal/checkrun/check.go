@@ -30,7 +30,7 @@ var checkerKeys = map[string]string{
 // no-frontend-sources run).
 func (c *Context) notApplicableRun(pillar, reason string) (*text.ChildRun, error) {
 	if pillar != "a11y" || reason != noFrontendSources {
-		return nil, unsupported("the not-applicable %s run (%s)", pillar, reason)
+		return nil, internalFailure(pillar, "no not-applicable run for %q", reason)
 	}
 	note := "Note: no frontend sources (JSX, HTML, Vue, Svelte or Angular templates) in " + c.Plan.Check.Directory +
 		"; skipped the accessibility checker."
@@ -41,9 +41,6 @@ func (c *Context) notApplicableRun(pillar, reason string) (*text.ChildRun, error
 // with the agent review prompt bin/loadwise.ts adds after it.
 func (c *Context) checkOutput(runs []*text.ChildRun, dismissals *dismissalReport) (*Result, error) {
 	check := c.Plan.Check
-	if err := c.checkSupported(check); err != nil {
-		return nil, err
-	}
 	runs = dedupeBrokenConfigNotes(dedupeMissingBaseNotes(runs))
 	selected := checkers(check.Selected)
 	var notes strings.Builder
@@ -84,6 +81,11 @@ func (c *Context) checkOutput(runs []*text.ChildRun, dismissals *dismissalReport
 	if slices.ContainsFunc(runs, func(run *text.ChildRun) bool { return run != nil && run.NotApplicable == "" }) {
 		c.notifyEditor(check.Directory)
 	}
+	if c.offersEditorSetup() {
+		result.Launcher.EditorHint = &EditorHint{Directory: check.Directory,
+			ShowSetup: check.Format == "text" && result.Code != invalidInputCode}
+	}
+	result.Launcher.CrashReport = c.crashed.Load()
 	return result, nil
 }
 
@@ -113,18 +115,6 @@ func writeNotes(out *strings.Builder, notes []string, runs []*text.ChildRun) {
 			out.WriteString(note + "\n")
 		}
 	}
-}
-
-// checkSupported refuses a check whose output depends on what this port does not reproduce: a terminal (colors,
-// the terminal width, the editor setup hint), a second scan, a saved review handoff or scan cache notes.
-func (c *Context) checkSupported(check *lwconfig.CheckOptions) error {
-	switch {
-	case check.Format != "text" && check.Format != "json" && !slices.Contains(renderedFormats, check.Format):
-		return unsupported("--format %s", check.Format)
-	case c.offersEditorSetup():
-		return unsupported("the editor setup hint")
-	}
-	return c.scanCacheSupported()
 }
 
 func checkers(names []string) []text.Checker {

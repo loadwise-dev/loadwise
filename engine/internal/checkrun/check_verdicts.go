@@ -5,17 +5,15 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
@@ -53,10 +51,6 @@ type reviewOutcome struct {
 	Evidence    string  `json:"evidence"`
 }
 
-type historyReceipt struct {
-	Outcomes []reviewOutcome `json:"outcomes"`
-}
-
 type historyStorage struct {
 	root      string
 	directory string
@@ -78,18 +72,18 @@ type realpathEntry struct {
 	ok   bool
 }
 
-// verdictGuard replays saved Loadwise review-history verdicts natively,
-// falling back to Node (via Detected() -> *Unsupported) only when the state
-// directory or a matching store directory is unreadable or symlinked.
+// verdictGuard replays saved Loadwise review-history verdicts. As in lib/shared/agent/remembered-verdicts.ts, a
+// history that is unreadable or untrusted (history-store.ts) holds nothing back; the scan never fails over it.
 type verdictGuard struct {
 	historyBase string
-	flavor      nodepath.Flavor
-	realpathFn  func(string) (string, bool)
-	fs          vfs.FS
-	session     *engine.Session
-	noStore     bool
-	storeDirs   map[string]bool
-	detected    atomic.Bool
+	// configuredHistory is historyBase before its links are resolved.
+	configuredHistory string
+	flavor            nodepath.Flavor
+	realpathFn        func(string) (string, bool)
+	fs                vfs.FS
+	session           *engine.Session
+	noStore           bool
+	storeDirs         map[string]bool
 
 	mu              sync.Mutex
 	hiddenByVerdict map[string]bool
@@ -121,37 +115,20 @@ func newVerdictGuard(getenv func(string) string, flavor nodepath.Flavor) *verdic
 	}
 	base := stateHome(getenv)
 	if base == "" {
-		guard.detected.Store(true)
+		guard.noStore = true
 		return guard
 	}
-	loadwiseDir := filepath.Join(base, "loadwise")
-	historyBase := filepath.Join(loadwiseDir, "review-history")
-	guard.historyBase = historyBase
-
-	for _, dir := range []string{base, loadwiseDir, historyBase} {
-		info, err := os.Lstat(dir)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				guard.noStore = true
-				return guard
-			}
-			guard.detected.Store(true)
-			return guard
-		}
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			guard.detected.Store(true)
-			return guard
-		}
+	historyBase := filepath.Join(base, "loadwise", "review-history")
+	guard.historyBase, guard.configuredHistory = historyBase, historyBase
+	if !trustedHistoryFolders(base) {
+		guard.noStore = true
+		return guard
 	}
 	if realBase, ok := guard.realpathFn(historyBase); ok {
 		guard.historyBase = realBase
 	}
 	entries, err := os.ReadDir(guard.historyBase)
-	if err != nil {
-		guard.detected.Store(true)
-		return guard
-	}
-	if len(entries) == 0 {
+	if err != nil || len(entries) == 0 {
 		guard.noStore = true
 		return guard
 	}
@@ -236,12 +213,6 @@ func hashVerdictLine(text string) string {
 	return hex.EncodeToString(sum[:])[:verdictLineHashLen]
 }
 
-// Detected reports whether the verdict state directory or a matching store
-// could not be safely read in Go and must fall back to Node.
-func (g *verdictGuard) Detected() bool {
-	return g.detected.Load()
-}
-
 // HiddenCount returns the number of unique findings hidden by earlier verdicts.
 func (g *verdictGuard) HiddenCount() int {
 	g.mu.Lock()
@@ -264,7 +235,7 @@ func (g *verdictGuard) Announcement() string {
 
 // remembered implements finish.Env.Remembered, matching lib/shared/agent/remembered-verdicts.ts.
 func (g *verdictGuard) remembered(fileBase string) func(finding *jsv.Object) string {
-	if g.noStore || g.detected.Load() {
+	if g.noStore {
 		return nil
 	}
 	filesByPath := make(map[string]*verdictFileLines)
@@ -279,11 +250,7 @@ func (g *verdictGuard) remembered(fileBase string) func(finding *jsv.Object) str
 		stores, ok := g.storesByProject[project]
 		g.cacheMu.Unlock()
 		if !ok {
-			histories, unsafe := g.readableHistory(project)
-			if unsafe {
-				g.detected.Store(true)
-				return nil
-			}
+			histories := g.readableHistory(project)
 			key := historyStoresKey(histories)
 			g.cacheMu.Lock()
 			cachedStores, cached := g.storesByHistory[key]
@@ -364,9 +331,6 @@ func (g *verdictGuard) remembered(fileBase string) func(finding *jsv.Object) str
 	}
 
 	return func(finding *jsv.Object) string {
-		if g.detected.Load() {
-			return ""
-		}
 		file, ok := finding.Get("file").(string)
 		if !ok || file == "" {
 			return ""
@@ -537,30 +501,33 @@ func (g *verdictGuard) historyCandidates(projectRoot string) []string {
 	}
 }
 
-func (g *verdictGuard) storageAt(root, suffix string) (historyStorage, bool, bool) {
+// storageAt is storageAt(root, false, suffix) of history-store.ts; unsafe is true where it throws.
+func (g *verdictGuard) storageAt(root, suffix string) (storage historyStorage, exists, unsafe bool) {
 	sum := sha256.Sum256([]byte(root))
 	name := hex.EncodeToString(sum[:]) + suffix
+	directory := filepath.Join(g.historyBase, name)
+	// History inside the project it describes is refused.
+	if isWithin(root, filepath.Join(g.configuredHistory, name)) || isWithin(root, directory) {
+		return historyStorage{}, false, true
+	}
 	if g.storeDirs != nil && !g.storeDirs[name] {
 		return historyStorage{}, false, false
 	}
-	dir := filepath.Join(g.historyBase, name)
-	info, err := os.Lstat(dir)
+	info, err := os.Lstat(directory)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return historyStorage{}, false, false
-		}
+		return historyStorage{}, false, !errors.Is(err, os.ErrNotExist)
+	}
+	if !info.IsDir() || !privateEntry(info) {
 		return historyStorage{}, false, true
 	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return historyStorage{}, false, true
-	}
-	return historyStorage{root: root, directory: dir}, true, false
+	return historyStorage{root: root, directory: directory}, true, false
 }
 
-func (g *verdictGuard) readableHistory(project string) ([]historyStorage, bool) {
+// readableHistory is readableHistory of history-store.ts; one untrusted store leaves the project without history.
+func (g *verdictGuard) readableHistory(project string) []historyStorage {
 	root, ok := g.cachedRealpath(g.findProjectRoot(project))
 	if !ok {
-		return nil, true
+		return nil
 	}
 	candidates := g.historyCandidates(root)
 	writeIdx := len(candidates) - 1
@@ -569,7 +536,7 @@ func (g *verdictGuard) readableHistory(project string) ([]historyStorage, bool) 
 		for _, suffix := range allHistorySuffixes {
 			_, exists, unsafe := g.storageAt(candidates[i], suffix)
 			if unsafe {
-				return nil, true
+				return nil
 			}
 			if exists {
 				found = true
@@ -590,17 +557,17 @@ func (g *verdictGuard) readableHistory(project string) ([]historyStorage, bool) 
 	}
 	var storages []historyStorage
 	for _, suffix := range verdictStoreSuffixes {
-		for _, r := range orderedRoots {
-			st, exists, unsafe := g.storageAt(r, suffix)
+		for _, candidate := range orderedRoots {
+			storage, exists, unsafe := g.storageAt(candidate, suffix)
 			if unsafe {
-				return nil, true
+				return nil
 			}
 			if exists {
-				storages = append(storages, st)
+				storages = append(storages, storage)
 			}
 		}
 	}
-	return storages, false
+	return storages
 }
 
 func historyStoresKey(histories []historyStorage) string {
@@ -649,104 +616,15 @@ func loadVerdictStores(histories []historyStorage) []verdictStore {
 	if len(histories) == 0 {
 		return nil
 	}
-	type namedRecord struct {
-		name     string
-		outcomes []reviewOutcome
-	}
-	var records []namedRecord
-	type fileJob struct {
-		name string
-		path string
-	}
-	var jobs []fileJob
-	for _, h := range histories {
-		entries, err := os.ReadDir(h.directory)
-		if err != nil {
-			continue
-		}
-		for _, entry := range entries {
-			name := entry.Name()
-			if !reviewFilePattern.MatchString(name) {
-				continue
-			}
-			jobs = append(jobs, fileJob{name: name, path: filepath.Join(h.directory, name)})
-		}
-	}
-	if len(jobs) == 0 {
+	records := readReviewRecords(histories)
+	if !slices.ContainsFunc(records, func(record reviewRecord) bool { return mayContainRememberedVerdict(record.raw) }) {
 		return nil
 	}
-	raws := make([][]byte, len(jobs))
-	var anyCandidate atomic.Bool
-	workers := min(runtime.GOMAXPROCS(0), len(jobs))
-	next := make(chan int, len(jobs))
-	for i := range jobs {
-		next <- i
-	}
-	close(next)
-	var wg sync.WaitGroup
-	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := range next {
-				job := jobs[i]
-				info, err := os.Lstat(job.path)
-				if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-					continue
-				}
-				raw, err := os.ReadFile(job.path)
-				if err != nil {
-					continue
-				}
-				raws[i] = raw
-				if !anyCandidate.Load() && mayContainRememberedVerdict(raw) {
-					anyCandidate.Store(true)
-				}
-			}
-		}()
-	}
-	wg.Wait()
-	if !anyCandidate.Load() {
-		return nil
-	}
-	results := make([]namedRecord, len(jobs))
-	valid := make([]bool, len(jobs))
-	next = make(chan int, len(jobs))
-	for i := range jobs {
-		if raws[i] != nil {
-			next <- i
-		}
-	}
-	close(next)
-	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := range next {
-				var receipt historyReceipt
-				if err := json.Unmarshal(raws[i], &receipt); err != nil {
-					continue
-				}
-				results[i] = namedRecord{name: jobs[i].name, outcomes: receipt.Outcomes}
-				valid[i] = true
-			}
-		}()
-	}
-	wg.Wait()
-	for i := range results {
-		if valid[i] {
-			records = append(records, results[i])
-		}
-	}
-	sort.Slice(records, func(i, j int) bool {
-		return records[i].name < records[j].name
-	})
 
 	// The candidates of a file are tried in the order of the JavaScript Maps: by when a key was first set.
 	var byLine, byContext orderedVerdicts
 	for _, rec := range records {
-		for i := range rec.outcomes {
-			outcome := rec.outcomes[i]
+		for _, outcome := range rec.outcomes() {
 			if outcome.RuleID == "" || outcome.RootFile == "" {
 				continue
 			}

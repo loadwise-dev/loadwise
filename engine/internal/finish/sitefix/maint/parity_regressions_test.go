@@ -69,6 +69,18 @@ func TestBindingNamesSkipArrayHoles(t *testing.T) {
 	}
 }
 
+type singleFileLoader struct {
+	name string
+	file *sitefix.File
+}
+
+func (l singleFileLoader) Load(name string) *sitefix.File {
+	if name == l.name {
+		return l.file
+	}
+	return nil
+}
+
 func deprecatedFix(t *testing.T, code string) string {
 	t.Helper()
 	const fileName = "C:/scratch/url.js"

@@ -18,19 +18,21 @@ func runChecker(args []string) {
 	if err != nil {
 		fail(err)
 	}
-	result, err := checkrun.RunStandalone(checkrun.Options{Cwd: cwd, Argv: args, PackageRoot: packageRoot(),
-		StdoutTTY: system.IsTerminal(os.Stdout), StderrTTY: system.IsTerminal(os.Stderr)})
-	if err != nil {
-		var unsupported *checkrun.Unsupported
-		if !errors.As(err, &unsupported) {
-			err = fmt.Errorf("the checker failed: %w", err)
-		}
+	options := checkrun.Options{Cwd: cwd, Argv: args, PackageRoot: packageRoot(),
+		StdoutTTY: system.IsTerminal(os.Stdout), StderrTTY: system.IsTerminal(os.Stderr)}
+	result, err := recovered(checkrun.RunStandalone, options)
+	var uncovered *checkrun.Unsupported
+	switch {
+	case errors.As(err, &uncovered):
 		if os.Getenv("LOADWISE_CHECK_DEBUG") == "1" {
 			fmt.Fprintln(os.Stderr, "loadwise-engine: "+err.Error())
 		}
 		os.Exit(unplannedExitCode)
+	case err != nil:
+		failUnexpectedly(err, options.Argv)
 	}
 	os.Stdout.WriteString(result.Stdout)
 	os.Stderr.WriteString(result.Stderr)
+	result.Launcher.Send(os.Getenv)
 	os.Exit(result.Code)
 }

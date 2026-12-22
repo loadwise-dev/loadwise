@@ -11,6 +11,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -174,12 +176,10 @@ func (r *run) shareExportedArrows(sites []*duplicateSite) *sitefix.Result {
 var trailingJS = jsre.MustCompile(`\.js$`, "")
 
 // configChecker resolves the direct, relative type imports the configuration's type names, so an unknown callback
-// input is told apart from an unresolved any. The JavaScript resolves only those imports of the file, and nothing the
-// imported files import; a program that would resolve any other import here leaves the fix undecided.
+// input is told apart from an unresolved any. As in the JavaScript, nothing the imported files import is resolved.
 func (r *run) configChecker(first *duplicateSite, variable *ast.Node) *checker.Checker {
 	source := first.source
 	var imported []*ast.SourceFile
-	resolvedBy := map[string]string{} // specifier -> resolved file name
 	for _, statement := range moduleImports(source) {
 		clause := statement.AsImportDeclaration().ImportClause
 		if clause == nil {
@@ -207,11 +207,8 @@ func (r *run) configChecker(first *duplicateSite, variable *ast.Node) *checker.C
 		if strings.HasPrefix(target, "../") {
 			continue
 		}
-		if entry := r.load.Load(target + ".ts"); entry != nil && entry.Source != nil {
-			if entry.Source != source {
-				imported = append(imported, entry.Source)
-			}
-			resolvedBy[specifier] = entry.Source.FileName()
+		if entry := r.load.Load(target + ".ts"); entry != nil && entry.Source != nil && entry.Source != source {
+			imported = append(imported, withoutImports(entry.Source))
 		}
 	}
 	options := &core.CompilerOptions{
@@ -224,28 +221,22 @@ func (r *run) configChecker(first *duplicateSite, variable *ast.Node) *checker.C
 		Checkers:         new(1),
 	}
 	program := newSharedProgram(append([]*ast.SourceFile{source}, imported...), options)
-	found := map[string]string{}
-	for path, resolutions := range program.GetResolvedModules() {
-		for key, resolution := range resolutions {
-			if !resolution.IsResolved() {
-				continue
-			}
-			if path != source.Path() {
-				panic(undecidedTypeOrder{})
-			}
-			found[key.Name] = resolution.ResolvedFileName
-		}
-	}
-	if len(found) != len(resolvedBy) {
-		panic(undecidedTypeOrder{})
-	}
-	for specifier, fileName := range resolvedBy {
-		if found[specifier] != fileName {
-			panic(undecidedTypeOrder{})
-		}
-	}
 	typeChecker, _ := program.GetTypeChecker(context.Background())
 	return typeChecker
+}
+
+// withoutImports is the file with every module specifier replaced by one that resolves to nothing.
+func withoutImports(source *ast.SourceFile) *ast.SourceFile {
+	if len(source.Imports()) == 0 {
+		return source
+	}
+	text := []byte(source.Text())
+	for _, specifier := range source.Imports() {
+		for index := scanner.SkipTrivia(source.Text(), specifier.Pos()) + 1; index < specifier.End()-1; index++ {
+			text[index] = '?'
+		}
+	}
+	return parser.ParseSourceFile(source.ParseOptions(), string(text), source.ScriptKind)
 }
 
 // configDeclaration is the declaration around a callback property: `const x: T = { items: [{ prop: (v) => ... }] }`

@@ -14,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
@@ -63,6 +64,8 @@ type Error struct {
 	// Printed is all Node writes to stderr for the failure when that is more than Message: a command line error it
 	// does not expect also gets the crash-report hint.
 	Printed string
+	// Crash is set for an unexpected failure the launcher is to report.
+	Crash bool
 }
 
 // Stderr is what the check prints for the failure.
@@ -208,10 +211,6 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 	timings.Discovery = time.Since(phase) - lister.elapsed
 	timings.Listing += lister.elapsed
 	if err != nil {
-		// Under --workspace the checkers fail one by one, each with its own report of it.
-		if len(check.Values.Workspace) > 0 {
-			return nil, &UnsupportedError{Reason: "a --workspace selection that fails (" + err.Error() + ")"}
-		}
 		return nil, &Error{Message: err.Error(), ExitCode: invalidInputCode}
 	}
 	plan.Notes = append(plan.Notes, target.Notes...)
@@ -219,7 +218,6 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 	plan.CheckFolder = func(directory string) (workspace.CheckFolder, error) {
 		return workspace.CheckFolderFacts(cwd, directory, lister)
 	}
-
 	resources := options.machineResources()
 	isMaint := func(child workspace.Child) bool {
 		return len(child.Argv) > 0 && child.Argv[0] == "maint" && maint != nil
@@ -257,26 +255,44 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 		if !started {
 			planned = Child{Pillars: child.Pillars, NotApplicable: child.NotApplicable, Argv: child.Argv}
 		}
+		childSource, sourceError := target.Source, target.SourceError
+		// A second source child, the accessibility checker beside perf's markup check, has a discovery of its own.
+		if isSecondSourceChild(child, target.Source) {
+			own := discovery
+			own.Project = child.Argv[2]
+			childSource, err = workspace.DiscoverSource(cwd, own, []string{child.Argv[0]})
+			sourceError = ""
+			if err != nil {
+				sourceError = err.Error()
+			}
+		}
 		switch {
 		case started:
 		case isMaint(child):
 			planned = planMaint(child)
-		case target.Source != nil && isSourceChild(child, target.Source) && plan.ChangedLines.skipsSource(check, target.Source.Commands):
-			planned.Source = &SourceScan{Source: target.Source}
-		case target.Source != nil && isSourceChild(child, target.Source):
-			if target.SourceError != "" {
-				planned.Notes = slices.Clone(target.Source.Notes)
-				planned.Err = &Error{Message: target.SourceError, ExitCode: invalidInputCode}
+		case childSource != nil && isSourceChild(child, childSource) && plan.ChangedLines.skipsSource(check, childSource.Commands):
+			planned.Source = &SourceScan{Source: childSource, Settings: check.Settings}
+		case childSource != nil && isSourceChild(child, childSource):
+			if sourceError != "" {
+				planned.Notes = slices.Clone(childSource.Notes)
+				planned.Err = &Error{Message: sourceError, ExitCode: invalidInputCode}
 				break
 			}
+			childCheck, settingsNotes, err := sourceCheck(check, childSource.Directory, getenv)
+			if err != nil {
+				planned.Notes = slices.Clone(childSource.Notes)
+				planned.Err = &Error{Message: err.Error(), ExitCode: invalidInputCode}
+				break
+			}
+			planned.Notes = settingsNotes
 			source := &sourceRun{
 				options:     options,
-				check:       check,
+				check:       childCheck,
 				cwd:         cwd,
 				getenv:      getenv,
-				source:      target.Source,
+				source:      childSource,
 				concurrency: concurrency,
-				resources:   resources.share(programBuilders(check.Selected, target.Source)),
+				resources:   resources.share(programBuilders(check.Selected, childSource)),
 				timings:     timings,
 				directories: tree.Directories(),
 			}
@@ -286,6 +302,27 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 	}
 	timings.Total = time.Since(started)
 	return plan, nil
+}
+
+// isSecondSourceChild reports whether child scans sources but is not the checker Discover replayed.
+func isSecondSourceChild(child workspace.Child, replayed *workspace.Source) bool {
+	return len(child.Argv) > 2 && child.Argv[1] == "-p" && (replayed == nil || !isSourceChild(child, replayed))
+}
+
+// sourceCheck is check as the source child sees it: it loads the settings of the folder it scans, which differ from
+// the checked folder's when a config above that folder covers it. It returns the notes loading them printed.
+func sourceCheck(check *lwconfig.CheckOptions, directory string, getenv func(string) string) (*lwconfig.CheckOptions, []string, error) {
+	directory = resolvePath(check.Cwd, directory)
+	if check.Values.Config != nil || system.FileKey(directory) == system.FileKey(check.Directory) {
+		return check, nil, nil
+	}
+	settings, err := lwconfig.LoadSourceSettings(directory, nil, check.Values.Ignore, getenv)
+	if err != nil {
+		return nil, nil, err
+	}
+	child := *check
+	child.Settings = settings
+	return &child, settings.Notes, nil
 }
 
 // isSourceChild reports whether child is the checker Discover replayed: its command and --with list are the

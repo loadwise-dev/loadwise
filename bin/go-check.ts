@@ -1,8 +1,7 @@
 // `loadwise check`, the standalone checkers, `rel contracts`, `rel migrations` and `sec dockerfile` run as one Go
-// process, before the CLI
-// loads any checker code. The engine exits with fallbackExitCode, having printed nothing, when the Node CLI must run
-// the command instead. Only node: built-ins, the dependency-free environment filter and the engine lookup are imported
-// here, so deciding loads no checker code.
+// process, before the CLI loads any checker code. The engine exits with fallbackExitCode, having printed nothing, when
+// the Node CLI must run the command instead. Only node: built-ins, the dependency-free environment filter and the
+// engine lookup are imported here, so deciding loads no checker code.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,8 +13,8 @@ import { resolveEngineBinary } from '../lib/shared/system/engine-binary.js';
 const fallbackExitCode = 3;
 const signalExitBase = 128;
 const forwardedSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
-// Options that select an engine, or that the Node CLI answers without scanning.
-const nodeOnlyOptions = new Set(['--native', '--help', '-h', '--watch']);
+// Options that select another engine, or that only the Node CLI runs.
+const nodeOnlyOptions = new Set(['--native', '--watch']);
 // What a standalone checker leaves to the Node CLI: its other commands, and the modes the engine does not have.
 const checkerNodeCommands = new Map([
   ['perf', new Set(['db', 'traces', 'plan', 'polyglot', 'agent', 'editor', 'migrations', 'contracts'])],
@@ -106,8 +105,22 @@ function goCheck(
   };
 }
 
+// Whether the check could leave the launcher something to do (lib/shared/system/launcher-request.ts): the editor
+// setup hint needs a terminal, a crash report the user's opt-in.
+function mayAskTheLauncher(args: readonly string[]): boolean {
+  const interactive = Boolean(process.stdout.isTTY && process.stderr.isTTY) && !process.env.CI;
+  const reports = process.env.LOADWISE_CRASH_REPORTS;
+  return (
+    interactive ||
+    reports === '1' ||
+    reports === 'true' ||
+    Boolean(process.env.LOADWISE_SENTRY_DSN) ||
+    args.includes('--report-crashes')
+  );
+}
+
 /** Runs the Go check with the terminal's streams; resolves to its exit code, or fallbackExitCode when it cannot start. */
-function runGoCheck({ binary, args, env }: GoCheck): Promise<number> {
+function spawnGoCheck({ binary, args, env }: GoCheck): Promise<number> {
   return new Promise((resolve) => {
     const child = spawn(binary, args, {
       stdio: 'inherit',
@@ -123,6 +136,26 @@ function runGoCheck({ binary, args, env }: GoCheck): Promise<number> {
     child.on('error', () => settle(fallbackExitCode));
     child.on('exit', (code, signal) => settle(code ?? (signal ? signalExitBase + os.constants.signals[signal] : 2)));
   });
+}
+
+/** Runs the Go check, then what it leaves to Node; resolves to the check's exit code. */
+async function runGoCheck(check: GoCheck): Promise<number> {
+  const argv = check.args[0] === 'checker' ? check.args.slice(1) : check.args;
+  const asksTheLauncher = check.args[0] === 'check' || check.args[0] === 'checker';
+  if (!asksTheLauncher || !mayAskTheLauncher(argv)) return spawnGoCheck(check);
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-launcher-'));
+  const file = path.join(directory, 'request.json');
+  try {
+    const startedAt = Date.now();
+    const code = await spawnGoCheck({ ...check, env: { ...check.env, LOADWISE_LAUNCHER_REQUEST: file } });
+    if (fs.existsSync(file)) {
+      const { handleLauncherRequest } = await import('../lib/shared/system/launcher-request.js');
+      await handleLauncherRequest(file, argv, startedAt);
+    }
+    return code;
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 }
 
 export { fallbackExitCode, goCheck, runGoCheck };

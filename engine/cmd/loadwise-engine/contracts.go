@@ -10,8 +10,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/checkrun"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/nodeargs"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
-	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/contracts"
 )
 
@@ -92,7 +92,9 @@ func compareContractsIn(cwd string, args []string, notes *[]string) (commandResu
 	if hasMinImpact && !slices.Contains(impactLevels, minImpact) {
 		return commandResult{}, errors.New("--min-impact must be one of " + strings.Join(impactLevels, ", ") + ".")
 	}
-	includes, err := contractScope(cwd, reportRoot, values.All("workspace"), settings)
+	includes, err := plan.ContractScope(reportRoot, cwd, values.All("workspace"), func(file string) bool {
+		return settings.IsIgnored(cwd, file, false)
+	})
 	if err != nil {
 		return commandResult{}, err
 	}
@@ -112,22 +114,4 @@ func compareContractsIn(cwd string, args []string, notes *[]string) (commandResu
 		return commandResult{}, err
 	}
 	return commandResult{Stdout: run.Stdout, Stderr: run.Stderr, Code: run.Code}, nil
-}
-
-// contractScope is contractScope of cli.ts: which files, named from cwd with forward slashes, are compared.
-func contractScope(cwd, reportRoot string, selectors []string, settings *lwconfig.Settings) (func(file string) bool, error) {
-	ignored := func(file string) bool { return settings.IsIgnored(cwd, file, false) }
-	if len(selectors) == 0 {
-		return func(file string) bool { return !ignored(file) }, nil
-	}
-	folders, err := workspace.SelectedDirectoriesFrom(reportRoot, cwd, selectors)
-	if err != nil {
-		return nil, err
-	}
-	return func(file string) bool {
-		inSelected := slices.ContainsFunc(folders, func(folder string) bool {
-			return folder == "" || folder == "." || strings.HasPrefix(file, folder+"/")
-		})
-		return inSelected && !ignored(file)
-	}, nil
 }

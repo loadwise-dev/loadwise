@@ -754,7 +754,7 @@ func memberType(parameter *ast.Node, source *ast.SourceFile, typeChecker *checke
 	if baseType.Flags()&(checker.TypeFlagsAny|checker.TypeFlagsUnknown) != 0 {
 		return "", false
 	}
-	return checkedTypeText(typeChecker, baseType, parameter, checker.TypeFormatFlagsNoTruncation), true
+	return typeChecker.TypeToStringEx(baseType, parameter, checker.TypeFormatFlagsNoTruncation, nil), true
 }
 
 func parameterTypes(parameters []*ast.Node, multiline bool, source *ast.SourceFile, from int, typeChecker *checker.Checker,

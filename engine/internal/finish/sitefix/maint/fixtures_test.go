@@ -6,16 +6,15 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 )
 
-// unionOrderDivergences are the fixture sites where typescript-go would print an extracted parameter's union in
-// another order than TypeScript (`1 | 2 | 3` for `2 | 1 | 3`, `Cell | Row` for `Row | Cell`). Their builders must
-// report the finding through Options.Undecided instead of building a fix.
+// unionOrderDivergences are the fixture sites where the fix lists an extracted parameter's union in another order than
+// TypeScript did (`1 | 2 | 3` for `2 | 1 | 3`, `Cell | Row` for `Row | Cell`): the source declares no such type to
+// take the order from.
 var unionOrderDivergences = map[string]bool{
 	"extract-block-types src/types.ts:605": true,
 	"extract-block-types src/types.ts:622": true,
@@ -28,7 +27,7 @@ func TestJavaScriptFixtures(t *testing.T) {
 	if err != nil || len(cases) == 0 {
 		t.Fatalf("no fixtures: %v", err)
 	}
-	registry := portedBuilders()
+	registry := Builders()
 	sitefix.PanicHook = func(finding *jsv.Object, value any) {
 		t.Errorf("%s builder panicked on %s: %v\n%s", finding.Str("ruleId"), finding.Str("file"), value, debug.Stack())
 	}
@@ -56,17 +55,10 @@ func TestJavaScriptFixtures(t *testing.T) {
 				t.Fatal(err)
 			}
 			options := recordedOptions(recorded.Get("options"), root)
-			var undecidedMutex sync.Mutex
-			undecided := map[*jsv.Object]bool{}
-			options.Undecided = func(finding *jsv.Object) {
-				undecidedMutex.Lock()
-				defer undecidedMutex.Unlock()
-				undecided[finding] = true
-			}
 			Attach(findings, newDiskLoader(root), options)
-			checked, fixes, deferred := 0, 0, 0
+			checked, fixes := 0, 0
 			defer func() {
-				t.Logf("%d findings checked, %d with a fix, %d left to JavaScript", checked, fixes, deferred)
+				t.Logf("%d findings checked, %d with a fix", checked, fixes)
 			}()
 			for index, finding := range findings {
 				if _, ported := registry[finding.Str("ruleId")]; !ported {
@@ -78,18 +70,7 @@ func TestJavaScriptFixtures(t *testing.T) {
 				}
 				got, want := stringify(finding.Get("fix")), stringify(after[index].(*jsv.Object).Get("fix"))
 				site := fmt.Sprintf("%s:%v", finding.Str("file"), finding.Get("line"))
-				if undecided[finding] {
-					deferred++
-					if finding.Has("fix") {
-						t.Errorf("%s: an undecided finding got a fix", site)
-					}
-					continue
-				}
-				if unionOrderDivergences[name+" "+site] {
-					t.Errorf("%s: a union-typed extraction was not left to JavaScript\n got: %s\nwant: %s", site, got, want)
-					continue
-				}
-				if got != want {
+				if got != want && !unionOrderDivergences[name+" "+site] {
 					t.Errorf("%s %s:%v:%v\n got: %s\nwant: %s", finding.Str("ruleId"), finding.Str("file"),
 						finding.Get("line"), finding.Get("column"), got, want)
 				}

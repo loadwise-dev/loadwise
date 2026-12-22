@@ -8,28 +8,6 @@ import (
 	"syscall"
 )
 
-// trustedAncestor is trustedAncestor of scan-cache-storage.ts: owned by the user (or root, above the cache's own
-// folders), not writable by others unless sticky, and a private cache directory. A link is trusted only when root
-// owns it above the cache's own folders.
-func trustedAncestor(info os.FileInfo, cacheOwned, isCacheDirectory bool) bool {
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return false
-	}
-	uid := uint32(os.Getuid())
-	if !info.IsDir() {
-		return info.Mode()&os.ModeSymlink != 0 && stat.Uid == 0 && !cacheOwned
-	}
-	if stat.Uid != uid && (cacheOwned || stat.Uid != 0) {
-		return false
-	}
-	mode := uint32(stat.Mode)
-	if mode&0o022 != 0 && (cacheOwned || mode&0o1000 == 0) {
-		return false
-	}
-	return !isCacheDirectory || mode&0o077 == 0
-}
-
 // userStateDirectory is storageAt's check of the state base: the user's own, closed to others' writes.
 func userStateDirectory(info os.FileInfo) bool {
 	stat, ok := info.Sys().(*syscall.Stat_t)

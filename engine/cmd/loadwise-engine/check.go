@@ -51,28 +51,33 @@ func runCheck(args []string) {
 	if stdoutTTY {
 		stdoutColumns = system.TerminalColumns(os.Stdout)
 	}
-	result, err := checkrun.Run(checkrun.Options{
+	options := checkrun.Options{
 		Cwd:           cwd,
 		Argv:          append([]string{"check"}, args...),
 		PackageRoot:   packageRoot(),
 		StdoutTTY:     stdoutTTY,
 		StdoutColumns: stdoutColumns,
 		StderrTTY:     system.IsTerminal(os.Stderr),
-	})
+	}
+	result, err := recovered(checkrun.Run, options)
 	var failure *plan.Error
+	var uncovered *checkrun.Unsupported
 	switch {
 	case errors.As(err, &failure):
 		os.Stderr.WriteString(failure.Stderr())
+		checkrun.LauncherRequest{CrashReport: failure.Crash}.Send(os.Getenv)
 		os.Exit(failure.ExitCode)
-	case err != nil:
-		// Unsupported checks and internal errors alike leave the check to the Node CLI.
+	case errors.As(err, &uncovered):
 		if os.Getenv("LOADWISE_CHECK_DEBUG") == "1" {
 			fmt.Fprintln(os.Stderr, "loadwise-engine: "+err.Error())
 		}
 		os.Exit(unplannedExitCode)
+	case err != nil:
+		failUnexpectedly(err, options.Argv)
 	}
 	os.Stdout.WriteString(result.Stdout)
 	os.Stderr.WriteString(result.Stderr)
+	result.Launcher.Send(os.Getenv)
 	if file := os.Getenv(timingsVariable); file != "" {
 		appendTimings(file, result.Timings.String()+fmt.Sprintf(", process %v", time.Since(started)))
 		if work, err := json.Marshal(result.Timings.Work); err == nil {
@@ -80,6 +85,25 @@ func runCheck(args []string) {
 		}
 	}
 	os.Exit(result.Code)
+}
+
+// failUnexpectedly prints a failure Loadwise does not expect, asks the launcher to report it when argv opted in, and
+// exits.
+func failUnexpectedly(err error, argv []string) {
+	stderr, request := checkrun.UnexpectedFailure(err, argv, os.Getenv)
+	os.Stderr.WriteString(stderr)
+	request.Send(os.Getenv)
+	os.Exit(usageExitCode)
+}
+
+// recovered turns a panic of run into the error an unexpected failure ends with.
+func recovered(run func(checkrun.Options) (*checkrun.Result, error), options checkrun.Options) (result *checkrun.Result, err error) {
+	defer func() {
+		if panicked := recover(); panicked != nil {
+			err = fmt.Errorf("%v", panicked)
+		}
+	}()
+	return run(options)
 }
 
 func appendTimings(file, line string) {

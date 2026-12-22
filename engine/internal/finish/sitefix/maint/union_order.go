@@ -1,26 +1,16 @@
 package maint
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// checkedTypeText prints a checker type for a fix. TypeScript lists union members in type-id order and typescript-go
-// by kind and name, so a type that prints a union is used only when both orders provably agree for every union in
-// it; any other makes the fix undecided (see Options.Undecided).
-func checkedTypeText(typeChecker *checker.Checker, t *checker.Type, enclosing *ast.Node, flags checker.TypeFormatFlags) string {
-	text, ordered := orderedTypeText(typeChecker, t, enclosing, flags)
-	if !ordered {
-		panic(undecidedTypeOrder{})
-	}
-	return text
-}
-
-// orderedTypeText is the text checkedTypeText prints, and false when TypeScript could list the members of a union in
-// it in another order. The two texts then differ only in that order, so they have the same length and lines, and a
-// union member that holds `any`, `import(` or `...` holds it in both.
+// orderedTypeText prints a checker type for a fix. TypeScript lists union members in type-id order and typescript-go
+// by kind and name, so ordered is false where the two could differ. The two texts then differ only in that order.
 func orderedTypeText(typeChecker *checker.Checker, t *checker.Type, enclosing *ast.Node, flags checker.TypeFormatFlags) (string, bool) {
 	text := typeChecker.TypeToStringEx(t, enclosing, flags, nil)
 	ordered := !strings.Contains(text, "|") || (&unionOrder{typeChecker, enclosing, flags}).agrees(t, text, 0)
@@ -173,4 +163,45 @@ func (u *unionOrder) unionAgrees(t *checker.Type, text string, depth int) bool {
 		}
 	}
 	return strings.Join(parts, " | ") == text
+}
+
+// writtenTypeText is printed with its members in the order of the declaration's own type annotation, when the two name
+// the same members (the annotation may leave out the `| undefined` of an optional parameter); printed otherwise. The
+// members stay as the checker prints them, so string literals keep the double quotes TypeScript prints.
+func writtenTypeText(printed string, declaration *ast.Node) string {
+	annotation := annotationOf(declaration)
+	if annotation == nil {
+		return printed
+	}
+	members := []*ast.Node{annotation}
+	if ast.IsUnionTypeNode(annotation) {
+		members = annotation.AsUnionTypeNode().Types.Nodes
+	}
+	source := ast.GetSourceFileOfNode(annotation)
+	written := make([]string, len(members))
+	for index, member := range members {
+		written[index] = memberKey(tsx.Text(source, member))
+	}
+	if !slices.Contains(written, "undefined") {
+		written = append(written, "undefined")
+	}
+	position := func(member string) int { return slices.Index(written, memberKey(member)) }
+	ordered := strings.Split(printed, " | ")
+	if slices.ContainsFunc(ordered, func(member string) bool { return position(member) < 0 }) {
+		return printed
+	}
+	slices.SortStableFunc(ordered, func(left, right string) int { return position(left) - position(right) })
+	return strings.Join(ordered, " | ")
+}
+
+func annotationOf(declaration *ast.Node) *ast.Node {
+	if declaration == nil || !(ast.IsParameterDeclaration(declaration) || ast.IsVariableDeclaration(declaration)) {
+		return nil
+	}
+	return declaration.Type()
+}
+
+// memberKey is a union member's text whatever its quote style.
+func memberKey(member string) string {
+	return strings.ReplaceAll(member, "'", `"`)
 }

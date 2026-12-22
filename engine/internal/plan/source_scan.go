@@ -3,6 +3,7 @@ package plan
 import (
 	"encoding/json"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -18,6 +19,8 @@ type SourceScan struct {
 	Failure *ChildFailure
 	// Source is the discovery the scan ran for.
 	Source *workspace.Source
+	// Settings are those of the folder the child scans, which its reports are finished with.
+	Settings *lwconfig.Settings
 	// Pillars are the analyzers of the scan (sharedAnalyzers), in order.
 	Pillars []string
 	// Skipped is true when the child scanned no program (markup only); the fields of the ScanResult are then unset.

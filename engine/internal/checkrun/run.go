@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine"
@@ -50,6 +51,8 @@ type Result struct {
 	Stderr  string
 	Code    int
 	Timings Timings
+	// Launcher is what the Node launcher does after printing.
+	Launcher LauncherRequest
 }
 
 // Timings are where the check spent its time.
@@ -101,10 +104,15 @@ type Context struct {
 	dependencyLookups sync.Map
 	// earlyFailure receives the first of them that cannot be reproduced.
 	earlyFailure chan error
+	// deadline and expired are the opt-in time limit of the check.
+	deadline <-chan time.Time
+	expired  func() error
 	// folderFacts is the last checkFolder answer, since fixFacts asks it twice about the checked folder.
 	folderFacts *checkedFolder
 	// standalone is set when the run is a standalone checker's, such as `loadwise perf`.
 	standalone *standaloneRun
+	// crashed is set when a checker failed unexpectedly in a run that reports crashes.
+	crashed atomic.Bool
 	// report is the structured report, which --review saves.
 	report *jsv.Object
 }
@@ -154,14 +162,18 @@ func Run(options Options) (*Result, error) {
 		return nil, err
 	}
 	options.Argv = argv
+	getenv := options.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	if lwconfig.HelpRequested(options.Argv, getenv) {
+		return &Result{Stdout: checkUsage + "\n"}, nil
+	}
 	var asked *lwconfig.CheckOptions
 	scanned, err := scanCheck(options, func(check *lwconfig.CheckOptions) error {
 		asked = check
 		return internal.apply(check)
 	})
-	if errors.Is(err, errHelp) {
-		return helpResult(options.Argv, asked), nil
-	}
 	if errors.Is(err, errInSequence) {
 		scanned, err = scanInSequence(options, asked.Selected, internal.apply)
 	}
@@ -244,7 +256,13 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*che
 		err  error
 	}
 	building := make(chan planned, 1)
+	context.deadline, context.expired = deadline(options, getenv)
 	go func() {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				building <- planned{err: fmt.Errorf("%v", recovered)}
+			}
+		}()
 		built, err := plan.Options{PackageRoot: options.PackageRoot, Engine: setup.engine, FS: session.FS(),
 			Polyglot: polyglotScan(options.PackageRoot), HoldPolyglot: session.HoldPolyglot,
 			Admit: func(check *lwconfig.CheckOptions) error {
@@ -254,12 +272,6 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*che
 					}
 				}
 				context.check = check
-				if check.Values.Help {
-					return errHelp
-				}
-				if err := context.checkSupported(check); err != nil {
-					return err
-				}
 				if check.Baseline.WriteBaseline != nil && len(check.Selected) > 1 {
 					return errInSequence
 				}
@@ -278,20 +290,22 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*che
 			return nil, unsupported("%s", notPlanned.Reason)
 		}
 		var failure *plan.Error
-		if errors.As(result.err, &failure) && asksForHelp(options.Argv) {
-			return nil, unsupported("--help beside an invalid command line")
-		}
-		// An error Node does not expect is one it reports when asked to.
-		if failure != nil && strings.Count(failure.Stderr(), "\n") > 1 && reportsCrashes(options.Argv, getenv) {
-			return nil, unsupported("a crash report of an invalid command line")
-		}
-		if failure != nil && failure.Printed == "" && systemError.MatchString(failure.Message) && !isExpectedCheckerError(failure.Message) {
-			failure.Printed = text.TerminalSafe(failure.Message) + "\n" + unexpectedErrorNote + "\n"
+		// An error Node does not expect gets the hint about crash reports, or is one when the run opted in.
+		if errors.As(result.err, &failure) {
+			unexpected := failure.Printed == "" && systemError.MatchString(failure.Message) && !isExpectedCheckerError(failure.Message)
+			if unexpected {
+				failure.Printed = text.TerminalSafe(failure.Message) + "\n" + unexpectedErrorNote + "\n"
+			}
+			if strings.Count(failure.Stderr(), "\n") > 1 && reportsCrashes(options.Argv, getenv) {
+				failure.Printed, failure.Crash = text.TerminalSafe(failure.Message)+"\n", true
+			}
 		}
 		if result.err != nil {
 			return nil, result.err
 		}
 		context.Plan = result.plan
+	case <-context.deadline:
+		return nil, context.expired()
 	case err := <-context.earlyFailure:
 		// A maint finish the Node CLI must run ends the check without waiting for the other scans.
 		debugFallback(time.Now())
@@ -313,10 +327,6 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*che
 			debugFallback(scanned)
 			return nil, childErr
 		}
-	}
-	if verdicts.Detected() {
-		debugFallback(scanned)
-		return nil, unsupported("remembered review verdicts")
 	}
 	maintTime, programTime := setup.engineTimes()
 	return &checkScan{context: context, runs: runs, verdicts: verdicts, finished: scanned,
@@ -400,7 +410,12 @@ func (c *Context) childRuns() ([]*text.ChildRun, error) {
 	}
 	byPillar := map[string]*text.ChildRun{}
 	for range c.Plan.Children {
-		result := <-done
+		var result finished
+		select {
+		case result = <-done:
+		case <-c.deadline:
+			return nil, c.expired()
+		}
 		if result.err != nil {
 			return nil, result.err
 		}
@@ -454,7 +469,7 @@ func (c *Context) childRun(child *plan.Child) (map[string]*text.ChildRun, error)
 		}
 		return map[string]*text.ChildRun{"maint": run}, nil
 	default:
-		return nil, unsupported("the checker run `loadwise %v`", child.Argv)
+		return nil, fmt.Errorf("No checker runs `loadwise %v`.", child.Argv)
 	}
 }
 

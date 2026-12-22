@@ -18,8 +18,7 @@ var tables = sync.OnceValue(func() *maintTables {
 	return loaded
 })
 
-// registry holds the ported builders whose output is byte-identical to the JavaScript, plus the extraction builders
-// when Options.Undecided can take the findings they leave to JavaScript; any other rule keeps its JavaScript builder.
+// registry holds the builder of every rule with a maintainability fix.
 func (r *run) registry() sitefix.Registry {
 	builders := sitefix.Registry{
 		"stray-console":            r.strayConsole,
@@ -33,25 +32,11 @@ func (r *run) registry() sitefix.Registry {
 		"long-parameter-list":      r.longParameterList,
 		"large-module":             r.largeModule,
 		"duplicate-implementation": r.duplicateImplementation,
+		"deep-control-flow":        r.deepControlFlow,
+		"high-branch-complexity":   r.branchComplexity,
 	}
 	if r.options.StrictnessPreview && r.options.Project != nil {
 		builders[strictnessRule] = r.strictTypeChecking
 	}
-	if r.options.Undecided != nil {
-		for ruleID, builder := range r.extractionRegistry() {
-			builders[ruleID] = builder
-		}
-	}
 	return builders
-}
-
-// extractionRegistry holds the builders that may move a statement into a new TypeScript function with typed
-// parameters. TypeScript prints the members of a union in type-id order, which follows the order the checker happened
-// to create them; typescript-go sorts them its own way, so a parameter typed `2 | 1 | 3` or `Row | Cell` prints
-// differently. Everything else they produce is byte-identical.
-func (r *run) extractionRegistry() sitefix.Registry {
-	return sitefix.Registry{
-		"deep-control-flow":      r.deepControlFlow,
-		"high-branch-complexity": r.branchComplexity,
-	}
 }

@@ -307,7 +307,7 @@ func TestCheckOutputDeduplicatesNoFrontendSourcesNote(t *testing.T) {
 	}
 }
 
-func TestCheckSupportedAllowsColorAndStdoutTTYButNotEditorSetup(t *testing.T) {
+func TestEditorSetupIsOfferedOnlyToAnInteractiveUser(t *testing.T) {
 	root := t.TempDir()
 	argv := []string{"check", "--only", "perf"}
 	check, err := lwconfig.ParseCommandLine(argv, root, func(string) string { return "" })
@@ -319,36 +319,36 @@ func TestCheckSupportedAllowsColorAndStdoutTTYButNotEditorSetup(t *testing.T) {
 		stdoutTTY bool
 		stderrTTY bool
 		env       map[string]string
-		wantErr   bool
+		offered   bool
 	}{
 		{
-			name:    "FORCE_COLOR=1 piped stays in Go",
+			name:    "FORCE_COLOR=1 piped",
 			env:     map[string]string{"FORCE_COLOR": "1"},
-			wantErr: false,
+			offered: false,
 		},
 		{
-			name:    "NO_COLOR=1 piped stays in Go",
+			name:    "NO_COLOR=1 piped",
 			env:     map[string]string{"NO_COLOR": "1"},
-			wantErr: false,
+			offered: false,
 		},
 		{
-			name:      "StdoutTTY only stays in Go",
+			name:      "StdoutTTY only",
 			stdoutTTY: true,
 			stderrTTY: false,
-			wantErr:   false,
+			offered:   false,
 		},
 		{
-			name:      "StdoutTTY and StderrTTY with CI=1 stays in Go",
+			name:      "StdoutTTY and StderrTTY with CI=1",
 			stdoutTTY: true,
 			stderrTTY: true,
 			env:       map[string]string{"CI": "1"},
-			wantErr:   false,
+			offered:   false,
 		},
 		{
-			name:      "StdoutTTY and StderrTTY interactive falls back for editor setup hint",
+			name:      "StdoutTTY and StderrTTY interactive",
 			stdoutTTY: true,
 			stderrTTY: true,
-			wantErr:   true,
+			offered:   true,
 		},
 	}
 	for _, tc := range cases {
@@ -366,12 +366,8 @@ func TestCheckSupportedAllowsColorAndStdoutTTYButNotEditorSetup(t *testing.T) {
 				Plan:   &plan.Plan{Check: check, Directory: check.Directory},
 				Getenv: getenv,
 			}
-			err := ctx.checkSupported(check)
-			if tc.wantErr && err == nil {
-				t.Fatal("expected unsupported error, got nil")
-			}
-			if !tc.wantErr && err != nil {
-				t.Fatalf("unexpected error: %v", err)
+			if offered := ctx.offersEditorSetup(); offered != tc.offered {
+				t.Fatalf("offersEditorSetup() = %v, want %v", offered, tc.offered)
 			}
 		})
 	}

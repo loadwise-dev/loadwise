@@ -51,15 +51,19 @@ var checkerNames = map[string]string{
 // which runSharedSourceCheck of pillars.ts keeps once.
 func (c *Context) failedChild(commands []string, notes []string, failure childFailure) (map[string]*text.ChildRun, error) {
 	message := failure.describe(commands)
-	// Node reports an unexpected error when asked to, which only it can do.
-	if !isExpectedCheckerError(message) && reportsCrashes(c.Options.Argv, c.Getenv) {
-		return nil, unsupported("a crash report of %s", message)
+	// Node reports an unexpected error when asked to, in place of the hint about asking.
+	reported := !isExpectedCheckerError(message) && reportsCrashes(c.Options.Argv, c.Getenv)
+	if reported {
+		c.crashed.Store(true)
 	}
 	runs := map[string]*text.ChildRun{}
 	for index, command := range commands {
 		runs[command] = &text.ChildRun{Code: invalidInputExitCode}
 		if index == 0 {
 			runs[command] = failedRun(notes, message)
+			if reported {
+				runs[command].Stderr = strings.TrimSuffix(runs[command].Stderr, unexpectedErrorNote+"\n")
+			}
 		}
 	}
 	return runs, nil

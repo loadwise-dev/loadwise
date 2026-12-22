@@ -12,7 +12,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -146,12 +145,8 @@ func (r *run) canonicalCandidate(site *duplicateSite) bool {
 		ast.IsExternalModule(site.source) && !callSensitive(fn)
 }
 
-// testPath is testPathKindInProject(file, () => relative) !== ” (relative "" for none); without a file system the
-// fix is left to the JavaScript.
+// testPath is testPathKindInProject(file, () => relative) !== ” (relative "" for none).
 func (r *run) testPath(file string, relative string) bool {
-	if r.options.FS == nil {
-		panic(undecidedTypeOrder{})
-	}
 	var relativeToScan func(string) string
 	if relative != "" {
 		relativeToScan = func(string) string { return relative }
@@ -743,8 +738,3 @@ func leadingDoc(fn *ast.Node, source *ast.SourceFile) string {
 
 // jsThrow is the panic value of a builder where the JavaScript throws (and so builds no fix).
 type jsThrow struct{}
-
-// isRootedName: typescript-go only shares a syntax tree whose file name it would not rewrite.
-func isRootedName(fileName string) bool {
-	return tspath.IsRootedDiskPath(fileName) && tspath.NormalizePath(fileName) == fileName
-}

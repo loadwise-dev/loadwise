@@ -131,3 +131,38 @@ func TestUndecidedOrderKeepsLengthAndPrintability(t *testing.T) {
 		t.Errorf("visited %d variables, want %d", seen, len(unionsTypeScript))
 	}
 }
+
+// TestWrittenTypeTextTakesTheDeclaredOrder: an undecided union is listed as its declaration writes it, with the
+// checker's quotes; a type the declaration does not write stays as printed.
+func TestWrittenTypeTextTakesTheDeclaredOrder(t *testing.T) {
+	source := sitefix.Parse("C:/scratch/written.ts", "function f(mode?: 'b' | 'a', row: Row) {}\n", core.ScriptKindTS)
+	var parameters []*ast.Node
+	source.AsNode().ForEachChild(func(node *ast.Node) bool {
+		if ast.IsFunctionDeclaration(node) {
+			parameters = node.Parameters()
+		}
+		return false
+	})
+	for _, expectation := range []struct {
+		printed   string
+		parameter int
+		want      string
+	}{
+		{`"a" | "b" | undefined`, 0, `"b" | "a" | undefined`},
+		{`"a" | "c"`, 0, `"a" | "c"`},
+		{"Cell | Row", 1, "Cell | Row"},
+	} {
+		if got := writtenTypeText(expectation.printed, parameters[expectation.parameter]); got != expectation.want {
+			t.Errorf("writtenTypeText(%q) = %q, want %q", expectation.printed, got, expectation.want)
+		}
+	}
+}
+
+// The JavaScript resolves nothing an imported file imports.
+func TestWithoutImportsResolvesNoneOfAFilesModules(t *testing.T) {
+	source := sitefix.Parse("C:/scratch/row.ts", "import { Col } from './col';\nexport * from \"./cell\";\nexport type Row = Col;\n", core.ScriptKindTS)
+	want := "import { Col } from '?????';\nexport * from \"??????\";\nexport type Row = Col;\n"
+	if got := withoutImports(source).Text(); got != want {
+		t.Errorf("withoutImports = %q, want %q", got, want)
+	}
+}

@@ -9,7 +9,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
-	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/maint"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
@@ -68,7 +67,6 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 	if c.standalone != nil {
 		c.standalone.adjustMaint(&output)
 	}
-	registry := maint.Builders()
 	options := &fixOptions{byFile: map[string]*fileOptions{}}
 	maintRun := finish.MaintRun{
 		Report:            scan.Report,
@@ -79,11 +77,7 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 		// A hook stops on any new finding it reports, not only on declared contracts.
 		FailOnAll:   values.FailOn != nil && *values.FailOn == "all" || values.FailOn == nil && changed,
 		AttachFixes: c.maintFixes(scan, options),
-		NeedsJavaScriptFix: finish.PortedExcept(maint.AllJavaScriptRules(), func(ruleID string) bool {
-			_, ported := registry[ruleID]
-			return ported || maint.ExtractionBuilders()[ruleID] != nil
-		}),
-		Output: output,
+		Output:      output,
 	}
 	filterChanged := changed && c.Plan.ChangedLines != nil && c.Plan.ChangedLines.Maint.Ranges != nil
 	filterWorkspace := len(scan.WorkspaceFolders) > 0
@@ -122,9 +116,6 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 			return nil, err
 		}
 		failureLine = failureLines(message)
-	}
-	if len(outcome.Fallback) > 0 {
-		return nil, unsupported("maintainability fixes only JavaScript builds (%s)", strings.Join(outcome.Fallback, ", "))
 	}
 	var stderr strings.Builder
 	for _, line := range append(append([]string{}, scan.Stderr...), options.notes()...) {

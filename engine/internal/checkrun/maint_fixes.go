@@ -28,13 +28,9 @@ import (
 
 // maintFixes is prepareScanFixes of the maintainability CLI: attachSiteFixes with the scan's preview inputs and
 // boundaries. A requested fix (--fix-selection) also selects the imports to rewrite, previews strictness and shares
-// the edit of a list's unused exports. It returns the rules of findings whose fix only the JavaScript builder can
-// decide.
-func (c *Context) maintFixes(scan *plan.MaintScan, options *fixOptions) func(findings []*jsv.Object) []string {
-	return func(findings []*jsv.Object) []string {
-		var mutex sync.Mutex
-		var undecided []string
-		seen := map[string]bool{}
+// the edit of a list's unused exports.
+func (c *Context) maintFixes(scan *plan.MaintScan, options *fixOptions) func(findings []*jsv.Object) {
+	return func(findings []*jsv.Object) {
 		root := c.Env.Resolve(scan.Root)
 		var sessionFS vfs.FS
 		if c.Session != nil {
@@ -62,24 +58,10 @@ func (c *Context) maintFixes(scan *plan.MaintScan, options *fixOptions) func(fin
 			Paths:               &c.Env.Path,
 			FS:                  maintFS,
 			Boundaries:          scan.Boundaries,
-			Undecided: func(finding *jsv.Object) {
-				mutex.Lock()
-				defer mutex.Unlock()
-				if ruleID := finding.Str("ruleId"); !seen[ruleID] {
-					seen[ruleID] = true
-					undecided = append(undecided, ruleID)
-				}
-			},
-			Stop: func() bool {
-				mutex.Lock()
-				defer mutex.Unlock()
-				return len(undecided) > 0
-			},
 		})
-		if selection.requested && len(undecided) == 0 {
+		if selection.requested {
 			shareListRemovals(findings, loader, selection.ids)
 		}
-		return undecided
 	}
 }
 

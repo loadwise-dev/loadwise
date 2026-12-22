@@ -133,7 +133,7 @@ func (c *Context) fixScanFacts() (fixScanFacts, error) {
 	}
 	unchecked, skipped, err := folder.FixCoverage()
 	if err != nil {
-		return facts, unsupported("a folder whose file listing failed (%s)", err.Error())
+		return facts, err
 	}
 	facts.UncheckedWorkspaces, facts.SkippedSources = append(facts.UncheckedWorkspaces, unchecked...), skipped
 	return facts, nil

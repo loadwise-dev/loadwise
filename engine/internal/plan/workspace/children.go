@@ -265,6 +265,9 @@ func (p *planner) planChildren(directory string, selected []string) (children []
 				continue
 			}
 			add(&Child{Pillars: []string{"a11y"}, Argv: p.checkerArgv("a11y", directory, p.pillarFlags("a11y"))})
+			if sourceCommands == nil {
+				sourceCommands = []string{"a11y"}
+			}
 		case pillar == "perf":
 			child := p.sourceChild(pillar, directory)
 			if child != nil && sourceCommands == nil {
@@ -376,6 +379,9 @@ func (p *planner) withoutSourceConfig(directory string, shared []string, add fun
 			add(p.contractsChild())
 		case "a11y":
 			add(&Child{Pillars: []string{"a11y"}, Argv: p.checkerArgv("a11y", directory, p.pillarFlags("a11y"))})
+			if sourceCommands == nil {
+				sourceCommands = []string{"a11y"}
+			}
 		case "perf":
 			if markupPerformance {
 				add(p.sourceChild("perf", directory))
