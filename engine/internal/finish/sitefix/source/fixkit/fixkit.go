@@ -417,10 +417,24 @@ func NewImportInsertion(text string, source *ast.SourceFile, existingImports []*
 		return sitefix.Edit{Start: end, End: end, NewText: lineBreak + joined}
 	}
 	start := 0
-	if m := importPreambleRe.Exec(text); m != nil {
+	// The preamble is over with the first line, and the pattern is run on that line alone: matching decodes all the
+	// text it is given, which is the size of the file for every import a fix adds.
+	if m := importPreambleRe.Exec(firstLine(text)); m != nil {
 		start = m.End()
 	}
 	return sitefix.Edit{Start: start, End: start, NewText: joined + lineBreak}
+}
+
+// firstLine is the text up to its first line break, the break included.
+func firstLine(text string) string {
+	end := strings.IndexAny(text, "\r\n")
+	if end < 0 {
+		return text
+	}
+	if strings.HasPrefix(text[end:], "\r\n") {
+		return text[:end+2]
+	}
+	return text[:end+1]
 }
 
 // WithoutPrismaComment is a schema line up to its `//` comment.

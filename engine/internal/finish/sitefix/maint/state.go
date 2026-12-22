@@ -16,6 +16,11 @@ type fileState struct {
 	boundaries map[*ast.Node]map[*ast.Node]bool
 	// functions are the deep-control-flow and high-branch-complexity findings of the original file.
 	functions []measuredFinding
+	// declared are the names the file binds, for a fix that adds an import.
+	declared declaredNames
+	// text is the file's text as bytes, for the programs of duplicate fixes.
+	textOnce sync.Once
+	text     []byte
 }
 
 // projectState holds what one run reads once from the project.

@@ -7,6 +7,8 @@
 package sitefix
 
 import (
+	"sync"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -24,6 +26,9 @@ type File struct {
 	// Source is the parsed file for .ts/.tsx/.js/.jsx/.mts/.cts/.mjs/.cjs; nil for other files.
 	Source     *ast.SourceFile
 	ScriptKind core.ScriptKind
+	// statements is the table ValidFix reads the file's top-level statements from, built on first use.
+	statementsOnce sync.Once
+	statements     *statementTable
 }
 
 // Loader returns a file by the name a finding or fix target uses, or nil when it cannot be read. A session loader

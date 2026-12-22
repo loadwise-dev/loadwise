@@ -102,7 +102,7 @@ func ValidFix(file *File, edits []Edit) bool {
 			return false
 		}
 	}
-	if file.Source == nil {
+	if file.Source == nil || keepsWholeStatements(file, edits) {
 		return true
 	}
 	return ParseErrorCount(file.Absolute, file.ScriptKind, ApplyEdits(file.Text, edits)) <= len(file.Source.Diagnostics())

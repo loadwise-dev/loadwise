@@ -49,3 +49,17 @@ func TestNewImportGoesAfterTheCommentOnTheLastLine(t *testing.T) {
 		}
 	}
 }
+
+func TestTheImportPreambleIsReadFromTheFirstLineAlone(t *testing.T) {
+	texts := []string{
+		"", "run();", "run();\n#!late\n", "\uFEFF", "\uFEFFrun();\n", "#!/usr/bin/env node", "#!/usr/bin/env node\nrun();\n",
+		"#!/usr/bin/env node\r\nrun();\r\n", "#!/usr/bin/env node\rrun();\r", "\uFEFF#!/usr/bin/env node\n\nrun();\n",
+		"#!a\u2028b\nrun();\n", "\n#!late\n", "\r\n\r\n", "\uFEFF\uFEFF#!x\n",
+	}
+	for _, text := range texts {
+		whole, line := importPreambleRe.Exec(text), importPreambleRe.Exec(firstLine(text))
+		if (whole == nil) != (line == nil) || whole != nil && whole.End() != line.End() {
+			t.Errorf("%q: the preamble of the whole text and of its first line %q differ", text, firstLine(text))
+		}
+	}
+}

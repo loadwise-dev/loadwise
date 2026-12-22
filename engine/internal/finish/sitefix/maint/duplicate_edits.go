@@ -164,26 +164,6 @@ func simpleParameters(fn *ast.Node) bool {
 	return true
 }
 
-// bindingDeclared: a local name that an import or a top-level declaration would clash with.
-func bindingDeclared(source *ast.SourceFile, name string, except *ast.Node) bool {
-	var visit func(node *ast.Node) bool
-	visit = func(node *ast.Node) bool {
-		if node == except {
-			return false
-		}
-		switch node.Kind {
-		case ast.KindVariableDeclaration, ast.KindFunctionDeclaration, ast.KindClassDeclaration, ast.KindParameter,
-			ast.KindImportSpecifier, ast.KindImportClause, ast.KindNamespaceImport, ast.KindEnumDeclaration,
-			ast.KindBindingElement, ast.KindFunctionExpression, ast.KindClassExpression:
-			if declared := node.Name(); declared != nil && ast.IsIdentifier(declared) && declared.Text() == name {
-				return true
-			}
-		}
-		return someChild(node, visit)
-	}
-	return visit(source.AsNode())
-}
-
 // moduleImports are the file's imports whose module specifier is a string literal.
 func moduleImports(source *ast.SourceFile) []*ast.Node {
 	var imports []*ast.Node
@@ -415,7 +395,7 @@ func (r *run) importEdit(copy *duplicateSite, canonical *functionInFile, removed
 		return importEditResult{}, false
 	}
 	local := name
-	if bindingDeclared(source, name, removedDeclaration) {
+	if r.bindingDeclared(source, name, removedDeclaration) {
 		local = "shared" + capitalized(name)
 		if nameUsed(source.AsNode(), local) {
 			return importEditResult{}, false

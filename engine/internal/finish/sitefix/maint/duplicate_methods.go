@@ -389,7 +389,7 @@ func (r *run) sameReferences(site *duplicateSite, references []methodReference, 
 			}
 			continue
 		}
-		if bindingDeclared(existing.source, reference.name, existing.fn) {
+		if r.bindingDeclared(existing.source, reference.name, existing.fn) {
 			return false
 		}
 	}
@@ -493,8 +493,8 @@ func siteEdits(site *duplicateSite, local string) ([]sitefix.Edit, bool) {
 
 // localNameFor is the name the file uses for the shared function; a prefixed one when the file already declares the
 // plain name.
-func localNameFor(source *ast.SourceFile, helper string, fn *ast.Node) (string, bool) {
-	if !bindingDeclared(source, helper, fn) {
+func (r *run) localNameFor(source *ast.SourceFile, helper string, fn *ast.Node) (string, bool) {
+	if !r.bindingDeclared(source, helper, fn) {
 		return helper, true
 	}
 	local := "shared" + capitalized(helper)
@@ -621,7 +621,7 @@ func (r *run) sharedMethodTargets(group []methodCandidate, sharedName string, ex
 				local = imported.local
 			}
 		} else {
-			local, ok = localNameFor(site.source, sharedName, site.fn)
+			local, ok = r.localNameFor(site.source, sharedName, site.fn)
 		}
 		if !ok || local == "" || hasParameterNamed(site.fn, local) {
 			return nil, false

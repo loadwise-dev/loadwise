@@ -188,15 +188,26 @@ func (r *run) checkerFor(sites []*duplicateSite) *checker.Checker {
 		Types:     []string{},
 		Checkers:  new(1),
 	}
-	typeChecker, _ := newSharedProgram(sources, options).GetTypeChecker(context.Background())
+	typeChecker, _ := newSharedProgram(sources, r.textBytes, options).GetTypeChecker(context.Background())
 	return typeChecker
 }
 
+// textBytes is the text of a scanned file as the bytes a program's file system serves, copied once: every duplicate
+// finding makes a program over its files, and a copy for each is the size of the file times its findings.
+func (r *run) textBytes(source *ast.SourceFile) []byte {
+	state := r.fileState(source)
+	state.textOnce.Do(func() { state.text = []byte(source.Text()) })
+	return state.text
+}
+
+// copiedText is the text of a file that is not kept for the run.
+func copiedText(source *ast.SourceFile) []byte { return []byte(source.Text()) }
+
 // newSharedProgram is a program whose roots are the files, which share their syntax trees with the scan, plus the
-// bundled library files.
-func newSharedProgram(sources []*ast.SourceFile, options *core.CompilerOptions) *compiler.Program {
+// bundled library files. textOf is the text its file system serves for a file; the file system only reads it.
+func newSharedProgram(sources []*ast.SourceFile, textOf func(*ast.SourceFile) []byte, options *core.CompilerOptions) *compiler.Program {
 	files := map[string]*ast.SourceFile{}
-	texts := map[string]string{}
+	texts := map[string][]byte{}
 	var roots []string
 	for _, source := range sources {
 		fileName := source.FileName()
@@ -204,7 +215,7 @@ func newSharedProgram(sources []*ast.SourceFile, options *core.CompilerOptions) 
 			roots = append(roots, fileName)
 		}
 		files[fileName] = source
-		texts[fileName] = source.Text()
+		texts[fileName] = textOf(source)
 	}
 	first := sources[0]
 	directory := tspath.GetDirectoryPath(first.FileName())

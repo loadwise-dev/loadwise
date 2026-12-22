@@ -220,7 +220,7 @@ func (r *run) configChecker(first *duplicateSite, variable *ast.Node) *checker.C
 		NoEmit:           core.TSTrue,
 		Checkers:         new(1),
 	}
-	program := newSharedProgram(append([]*ast.SourceFile{source}, imported...), options)
+	program := newSharedProgram(append([]*ast.SourceFile{source}, imported...), copiedText, options)
 	typeChecker, _ := program.GetTypeChecker(context.Background())
 	return typeChecker
 }
