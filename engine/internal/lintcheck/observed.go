@@ -158,7 +158,6 @@ var allowedUnrecorded = []Allowance{
 	{"internal/checkrun/check_editor.go", "os.Lstat", editorReason},
 	{"internal/checkrun/check_editor.go", "os.ReadDir", editorReason},
 	{"internal/checkrun/check_os_windows.go", "syscall.CreateFile", "linkCount records the path with observed.Path"},
-	{"internal/checkrun/run.go", "os.Stderr", "debug timings before a check falls back to Node, which is never stored"},
 	{"internal/shared/system/terminal_style.go", "os.Stdout", "only asks whether stdout is a terminal, which is part of the key"},
 	{"internal/checkrun/online.go", "exec.Command", "the dependency helper; observed.Taint right before it keeps the check from being stored"},
 	{"internal/privatedir", "", "looks at who owns and who can write the folders of the engine's own caches (stored results, compiled code); a check prints the same with a cache and without"},

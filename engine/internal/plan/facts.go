@@ -1,8 +1,10 @@
 package plan
 
 import (
+	"fmt"
 	"runtime"
 	"sync"
+	"sync/atomic"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfcore"
@@ -18,9 +20,17 @@ func (run *sourceRun) factFileMatcher(inputs []string) func(file string) bool {
 	chunk := (len(inputs) + workers - 1) / workers
 	facts := make([]*jskit.Set[string], workers)
 	var group sync.WaitGroup
+	var failed atomic.Value
 	for worker := range workers {
 		part := inputs[min(len(inputs), worker*chunk):min(len(inputs), (worker+1)*chunk)]
 		group.Go(func() {
+			// A panic here would end the process; the caller raises it again, where it is contained.
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					DebugDetails(run.getenv)
+					failed.Store(fmt.Sprint(recovered))
+				}
+			}()
 			retained := 0
 			facts[worker] = perfcore.PlanConfigBatches(nil, perfcore.ConfigBatchPlanInput{
 				Roots:         part,
@@ -35,6 +45,9 @@ func (run *sourceRun) factFileMatcher(inputs []string) func(file string) bool {
 		})
 	}
 	group.Wait()
+	if message := failed.Load(); message != nil {
+		panic(message)
+	}
 	found := make(map[string]bool)
 	for _, set := range facts {
 		for _, file := range set.Values() {

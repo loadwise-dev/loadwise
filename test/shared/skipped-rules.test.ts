@@ -4,9 +4,6 @@ import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { loadSettings } from '../../lib/shared/config.js';
-import { parseCheckArgs, skipsHiddenRules } from '../../lib/shared/check.js';
-import { runHiddenRulesVariable } from '../../lib/shared/check-watch-process.js';
-import { selectGoEngine } from '../../lib/shared/system/go-binary.js';
 import { configuredRuleIds } from '../../lib/shared/reporting/pillar-rules.js';
 import {
   defaultAdmittedRules,
@@ -134,31 +131,4 @@ test('dropping skipped rules marks only the pillars that left rules unrun', (con
   dropSkippedRules(accessibility, 'accessibility');
   assert.equal(accessibility.skippedUnprovenRules, undefined);
   assert.equal(accessibility.findings.length, 1);
-});
-
-test('only a plain default check on the Go engine leaves hidden rules unrun', (context) => {
-  const root = tempDirectory(context, 'loadwise-skip-check-');
-  withEnvironment(context, 'LOADWISE_ENGINE', 'js');
-  withEnvironment(context, runHiddenRulesVariable, undefined);
-  withEnvironment(context, 'LOADWISE_EDITOR_SCAN', undefined);
-  const skips = (...args: string[]) => skipsHiddenRules(parseCheckArgs([root, ...args]));
-  assert.equal(skips('--json'), false, 'the JS engine runs every rule');
-  selectGoEngine();
-  assert.equal(skips(), true);
-  assert.equal(skips('--json'), true);
-  assert.equal(skips('--json', '--min-impact', 'high'), true);
-  for (const args of [
-    ['--include-contextual'],
-    ['--confidence'],
-    ['--review'],
-    ['--report-unused-dismissals'],
-    ['--fail-on', 'contract'],
-    ['--format', 'sarif'],
-    ['--format', 'editor'],
-    [`--baseline=${path.join(root, 'baseline.json')}`],
-    [`--write-baseline=${path.join(root, 'baseline.json')}`],
-  ])
-    assert.equal(skips(...args), false, args.join(' '));
-  process.env[runHiddenRulesVariable] = '1';
-  assert.equal(skips('--json'), false, 'a watch scan runs every rule');
 });

@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { parseArgs } from 'node:util';
 import { checkCrashFlag } from '../../lib/shared/check-options.js';
-import { sourceCheckOptions, validateSourceOptions } from '../../lib/performance/analysis/source-options.js';
+import { sourceCheckOptions, validateSourceOptions } from '../../lib/shared/source-options.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 import { tempDirectory } from './temp-project.js';
 import {

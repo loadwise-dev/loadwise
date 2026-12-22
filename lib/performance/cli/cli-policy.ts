@@ -1,20 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadConfig } from '../../shared/config.js';
 import { CliUsageError } from '../../shared/system/sentry.js';
 import { inferredProjects, maximumNestedProjects } from '../../shared/conventional-projects.js';
 import type { SourceCheckValues } from '../types/source-check-values.js';
-import type { ScanSettings } from '../types/source-scan-values.js';
 import * as ts from 'typescript';
 import type { WorkspaceSourceOwnership } from '../analysis/source-inputs.js';
 import { fileKey } from '../../shared/system/file-key.js';
-import { resolveConfig } from '../analysis/source-inputs.js';
+import { chooseWorkspaces, noteUncheckedWorkspaces } from '../../shared/workspace-choice.js';
+import { resolveConfig } from '../../shared/covering-config.js';
 import { isSourceInput } from '../../shared/system/source-input.js';
 import { excludedBy } from '../analysis/unscanned-javascript.js';
 import { isPathInsideOrEqual } from '../../shared/system/path-inside.js';
-import { validateQueryPolicy, loadQueryPolicy } from '../../shared/query-policy.js';
 import {
-  workspacePackageCoverage,
   configlessCoverage,
   discoverWorkspaces,
   projectConfig,
@@ -25,56 +22,13 @@ import {
   workspaceFileInventory,
   workspaceRootSources,
 } from '../../shared/workspaces.js';
-import { errorMessage } from '../../shared/cli-arguments.js';
 import { terminalSafe } from '../../shared/system/terminal-safe.js';
-import type { PolicySource, WorkspaceTarget } from './cli-types.js';
+import type { WorkspaceTarget } from './cli-types.js';
 import { relativePosix } from '../../shared/system/posix-path.js';
 
 // The folder holding loadwise.config.json: the project, or the working directory for files.
 export function projectDirectory(config: string | undefined, files: readonly string[]): string {
   return files.length ? process.cwd() : path.dirname(resolveConfig(config ?? '.'));
-}
-
-// The "performance" section of loadwise.config.json holds the query policy.
-function configPolicySource(filename: string): PolicySource {
-  return {
-    filename,
-    read() {
-      try {
-        return validateQueryPolicy(loadConfig({ directory: process.cwd(), explicit: filename })?.config.performance);
-      } catch (error) {
-        throw new Error('Cannot load the "performance" section of ' + filename + ': ' + errorMessage(error));
-      }
-    },
-  };
-}
-
-// The explicit --policy file wins, then the "performance" section of loadwise.config.json.
-export function sourcePolicy(explicit: string | undefined, settings: ScanSettings): PolicySource {
-  if (explicit === undefined && settings.performance && settings.filename !== undefined) {
-    return configPolicySource(settings.filename);
-  }
-  const filename = explicit === undefined ? undefined : path.resolve(explicit);
-  return {
-    filename,
-    read() {
-      if (filename === undefined) return;
-      try {
-        return loadQueryPolicy(filename);
-      } catch (error) {
-        throw new Error('Cannot load query policy ' + filename + ': ' + errorMessage(error));
-      }
-    },
-  };
-}
-
-function noteUncheckedWorkspaces(workspaces: readonly (WorkspaceDirectory & { container: boolean })[]): void {
-  for (const { name, container } of workspaces) {
-    const explanation = container
-      ? 'it contains sources outside the outer workspace scan; skipped those sources. Check the nested workspace separately.'
-      : "a sub-folder's own tsconfig.json or jsconfig.json holds some sources; skipped those sources. Add a tsconfig.json to the package to check them.";
-    console.error(`Note: workspace ${name} has no tsconfig.json or jsconfig.json, and ${explanation}`);
-  }
 }
 
 export function noteConfiglessCoverage(directory: string, skippedSources: readonly string[]): void {
@@ -263,31 +217,8 @@ export function workspaceTarget(values: WorkspaceOptions, positionals: readonly 
   const discovered = discoverWorkspaces(directory, values.workspace);
   const toCheck = workspacesToCheck(directory, rootConfig, discovered);
   if (!toCheck) return undefined;
-  const { packages, withoutConfig, keepsSource, ownership } = toCheck;
-  const inventory = workspaceFileInventory(directory, withoutConfig.length > 1);
-  const selectedPackages: (WorkspacePackage | WorkspaceDirectory)[] = [...packages, ...withoutConfig];
-  const selectedDirectories = [...discovered.packages, ...discovered.withoutConfig].map(({ directory }) => directory);
-  const selected = selectedPackages.flatMap((workspace) => {
-    if ('config' in workspace) return [workspace];
-    const { configs, ...packageCoverage } = workspacePackageCoverage(
-      workspace.directory,
-      selectedDirectories,
-      inventory,
-    );
-    const nestedProjects = configs.map((config) => ({
-      name: `${workspace.name}/${path.basename(path.dirname(config))}`,
-      directory: path.dirname(config),
-      config,
-    }));
-    return [
-      { ...workspace, ...packageCoverage, sources: packageCoverage.sources.filter(keepsSource) },
-      ...nestedProjects,
-    ];
-  });
-  const unchecked = selected.flatMap((workspace) =>
-    'skippedSources' in workspace && workspace.skippedSources.length ? [workspace] : [],
-  );
-  const chosen = selected.filter((workspace) => 'config' in workspace || workspace.sources.length);
+  const { ownership } = toCheck;
+  const { inventory, unchecked, chosen } = chooseWorkspaces(directory, discovered, toCheck);
   // A root config the scan falls back to keeps its single-project notes.
   if (!rootConfig || chosen.length) reportUncheckedWorkspaces(unchecked, values.fix);
   if (!chosen.length) {

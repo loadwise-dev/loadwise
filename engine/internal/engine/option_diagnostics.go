@@ -112,6 +112,9 @@ func optionErrorText(diagnostic *ast.Diagnostic) string {
 	return flattenedMessage(diagnostic)
 }
 
+// invalidConfigError is an error in the compiler options the project chose.
+type invalidConfigError struct{ error }
+
 // checkOptions is the head of scanProgram: a fatal option error stops the program, and type libraries that are not
 // installed are noted once. Node prints each distinct note once, as noteOnce does across the programs of a thread.
 func checkOptions(program *rule.Program) error {
@@ -126,7 +129,7 @@ func checkOptions(program *rule.Program) error {
 		}
 	}
 	if len(fatalErrors) > 0 {
-		return errors.New(strings.Join(fatalErrors, "\n"))
+		return invalidConfigError{errors.New(strings.Join(fatalErrors, "\n"))}
 	}
 	if len(missingLibraries) == 0 {
 		return nil

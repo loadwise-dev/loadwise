@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -13,7 +14,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
-	"github.com/loadwise-dev/loadwise/engine/internal/nodeargs"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/secfiles"
@@ -28,37 +28,37 @@ Checks only the named Dockerfiles.
 Exit codes: 0 passed, 1 findings, 2 invalid input or configuration.
 `
 
-var dockerfileOptions = []nodeargs.Option{
-	{Name: "help", Short: "h", Boolean: true},
-	{Name: "json", Boolean: true},
-	{Name: "format"},
-	{Name: "min-impact"},
-	{Name: "include-contextual", Boolean: true},
-	{Name: "loadwise-config"},
+var dockerfileOptions = []lwconfig.Option{
+	{Name: "help", Type: "boolean", Short: "h"},
+	{Name: "json", Type: "boolean"},
+	{Name: "format", Type: "string"},
+	{Name: "min-impact", Type: "string"},
+	{Name: "include-contextual", Type: "boolean"},
+	{Name: "loadwise-config", Type: "string"},
 }
+
+var unknownLongOption = regexp.MustCompile(`^Unknown option '--([^'=]+)`)
 
 // The long options the usage text mentions, in its order, which an unknown option is compared with.
 var dockerfileOptionNames = []string{"format", "json", "min-impact", "all-findings", "loadwise-config"}
 
 func runDockerfile(args []string) {
-	result := dockerfileCommand(workingDirectory(), args)
-	// The Node CLI reports an unexpected failure to Sentry when asked to, which this binary cannot.
-	if result.Threw && reportsCrashes(os.Getenv) && strings.Contains(result.Stderr, unexpectedErrorPrefix) {
-		os.Exit(unplannedExitCode)
-	}
-	endCommand([]string{"sec", "dockerfile"}, args, result)
-}
-
-const unexpectedErrorPrefix = "Unexpected Loadwise error."
-
-func reportsCrashes(getenv func(string) string) bool {
-	enabled := getenv("LOADWISE_CRASH_REPORTS")
-	return enabled == "1" || enabled == "true" || getenv("LOADWISE_SENTRY_DSN") != ""
+	runWhole([]string{"sec", "dockerfile"}, args, func() commandResult {
+		result := dockerfileCommand(workingDirectory(), args)
+		// A run that opted in to crash reports has the launcher send one, in place of the hint about asking.
+		if result.Threw && checkrun.ReportsCrashes(args, os.Getenv) {
+			if stderr, hinted := strings.CutSuffix(result.Stderr, checkrun.UnexpectedErrorNote+"\n"); hinted {
+				result.Stderr = stderr
+				checkrun.LauncherRequest{CrashReport: true}.Send(os.Getenv)
+			}
+		}
+		return result
+	})
 }
 
 // dockerfileCommand is runSpecializedFiles('dockerfile') of lib/security/cli.ts.
 func dockerfileCommand(cwd string, args []string) commandResult {
-	args, err := nodeargs.GlobalOptions(args, os.Getenv)
+	args, err := lwconfig.Preprocess(args, os.Getenv)
 	if err != nil {
 		return commandResult{Stderr: err.Error() + "\n", Code: lwconfig.InvalidInputCode, Threw: true}
 	}
@@ -74,14 +74,14 @@ func dockerfileCommand(cwd string, args []string) commandResult {
 // dockerfileFailure words a thrown error as dispatch and bin/loadwise.ts print it.
 func dockerfileFailure(err error) commandResult {
 	failure := &lwconfig.Error{Message: err.Error()}
-	if parseError, isParseError := errors.AsType[*nodeargs.Error](err); isParseError {
-		if parseError.UnknownLong != "" {
-			failure.Message = unknownDockerfileOption(parseError.UnknownLong)
-		} else {
-			failure.Usage = true
-		}
-	} else if configError, isConfigError := errors.AsType[*lwconfig.Error](err); isConfigError {
+	if configError, isConfigError := errors.AsType[*lwconfig.Error](err); isConfigError {
 		failure = configError
+	}
+	if match := unknownLongOption.FindStringSubmatch(failure.Message); match != nil {
+		failure = &lwconfig.Error{Message: unknownDockerfileOption(match[1])}
+	} else if strings.HasPrefix(failure.Message, "Unknown option '") {
+		// An unknown short option is a usage error, with no hint about crash reports.
+		failure = &lwconfig.Error{Message: failure.Message, Usage: true}
 	}
 	return commandResult{Stderr: failure.Stderr(), Code: lwconfig.InvalidInputCode, Threw: true}
 }
@@ -95,22 +95,22 @@ func unknownDockerfileOption(typed string) string {
 }
 
 func checkDockerfiles(cwd string, args []string, notes *[]string) (commandResult, error) {
-	values, err := nodeargs.Parse(args, dockerfileOptions)
+	values, err := lwconfig.ParseArgs(args, dockerfileOptions)
 	if err != nil {
 		return commandResult{}, err
 	}
-	if values.Bool("help") {
+	if values.Booleans["help"] {
 		return commandResult{Stdout: dockerfileUsage}, nil
 	}
-	format, hasFormat := values.Last("format")
+	format, hasFormat := values.Strings["format"]
 	if hasFormat && format == "" {
 		return commandResult{}, errors.New("--format must be text, json, sarif, github.")
 	}
-	format, err = formats.ResolveFormat(format, values.Bool("json"), false)
+	format, err = formats.ResolveFormat(format, values.Booleans["json"], false)
 	if err != nil {
 		return commandResult{}, err
 	}
-	minImpact, hasMinImpact := values.Last("min-impact")
+	minImpact, hasMinImpact := values.Strings["min-impact"]
 	if hasMinImpact && !slices.Contains(impactLevels, minImpact) {
 		return commandResult{}, errors.New("--min-impact must be one of " + strings.Join(impactLevels, ", ") + ".")
 	}
@@ -118,7 +118,7 @@ func checkDockerfiles(cwd string, args []string, notes *[]string) (commandResult
 		return commandResult{}, errors.New("Pass at least one Dockerfile.")
 	}
 	var explicit *string
-	if config, given := values.Last("loadwise-config"); given {
+	if config, given := values.Strings["loadwise-config"]; given {
 		explicit = &config
 	}
 	settings, err := lwconfig.LoadWith(lwconfig.LoadOptions{Directory: cwd, Explicit: explicit, Cwd: cwd})
@@ -140,7 +140,7 @@ func checkDockerfiles(cwd string, args []string, notes *[]string) (commandResult
 		*notes = append(*notes, line+"\n")
 	}
 	return reportDockerfiles(cwd, scan, settings, dockerfileReport{
-		format: format, minImpact: minImpact, includeContextual: values.Bool("include-contextual"),
+		format: format, minImpact: minImpact, includeContextual: values.Booleans["include-contextual"],
 	})
 }
 

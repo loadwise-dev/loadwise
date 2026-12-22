@@ -90,7 +90,7 @@ func TestChangedFixCommand(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			if got := context.fixAllCommand("perf", testCase.project, true, testCase.values); got != testCase.want {
+			if got := context.fixAllCommand("perf", testCase.project, testCase.values); got != testCase.want {
 				t.Errorf("got %q, want %q", got, testCase.want)
 			}
 		})

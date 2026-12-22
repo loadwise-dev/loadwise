@@ -10,7 +10,7 @@ import { checkComponentMarkup } from './component-markup.js';
 import { checkTemplateUrlBindings } from './template-url-bindings.js';
 import { isServerTemplateFile } from './server-template-markup.js';
 import { checkGithubActions, isGithubActionsFile } from './github-actions.js';
-import { isNamedConfigFile, reportPath, yamlFile } from './config-file-names.js';
+import { isNamedConfigFile, reportPath, yamlFile } from '../../shared/config-file-names.js';
 import { workflowRepositories } from './workflow-repository.js';
 import type { WorkflowRepositories } from './workflow-repository.js';
 import { checkCiPlatforms } from './ci-platforms.js';

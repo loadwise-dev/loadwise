@@ -99,7 +99,7 @@ func TestDockerfileWordsItsFailuresAsNodeDoes(t *testing.T) {
 	for _, test := range cases {
 		result := dockerfileCommand(root, test.args)
 		if result.Code != 2 || !result.Threw || !strings.HasPrefix(result.Stderr, test.want) ||
-			strings.Contains(result.Stderr, unexpectedErrorPrefix) != test.hint {
+			strings.Contains(result.Stderr, "Unexpected Loadwise error.") != test.hint {
 			t.Errorf("args %v: %+v, want stderr starting %q", test.args, result, test.want)
 		}
 	}

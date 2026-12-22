@@ -5,18 +5,18 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import ts from 'typescript';
-import { configFileName, loadConfig, loadSourceSettings, settingsFromConfig } from '../../shared/config.js';
-import { resolveFormat } from '../../shared/formats/index.js';
-import { findRepositoryRoot } from '../../shared/formats/finding-location.js';
-import { childHeapFlags } from '../../shared/system/heap-limit.js';
-import { terminalSafe } from '../../shared/system/terminal-safe.js';
-import { errorMessage } from '../../shared/cli-arguments.js';
-import { resolveConfig } from '../projects.js';
-import type { LoadedConfig } from '../../shared/types/settings.js';
-import type { ScanResult } from '../../shared/types.js';
-import type { EngineCommand } from '../analysis/source-pillars.js';
-import type { ScanValues } from './cli-types.js';
+import { configFileName, loadConfig, loadSourceSettings, settingsFromConfig } from './config.js';
+import { resolveFormat } from './formats/index.js';
+import { findRepositoryRoot } from './formats/finding-location.js';
+import { childHeapFlags } from './system/heap-limit.js';
+import { terminalSafe } from './system/terminal-safe.js';
+import { errorMessage } from './cli-arguments.js';
+import { resolveConfig } from './covering-config.js';
+import { readTsconfig } from './tsconfig-reading.js';
+import type { LoadedConfig } from './types/settings.js';
+import type { ScanResult } from './types.js';
+import type { EngineCommand } from '../performance/analysis/source-pillars.js';
+import type { ScanValues } from '../performance/cli/cli-types.js';
 
 const watchScanVariable = 'LOADWISE_INTERNAL_WATCH_SCAN';
 // A file that does not parse is skipped with the compiler's diagnostic, which ends in its code.
@@ -33,14 +33,19 @@ interface WatchScan {
   previousSettings: LoadedConfig | null;
 }
 
+/** Whether this process is one scan a watch started. */
+function isWatchScan(): boolean {
+  return process.env[watchScanVariable] === '1';
+}
+
 function currentWatchScan(): WatchScan | undefined {
-  if (process.env[watchScanVariable] !== '1') return;
+  if (!isWatchScan()) return;
   return JSON.parse(fs.readFileSync(0, 'utf8'));
 }
 
 function requireWatchedConfig({ config }: WatchScan): void {
   if (!fs.existsSync(config)) throw new Error('Project config does not exist: ' + config);
-  if (ts.readConfigFile(config, ts.sys.readFile).config?.references?.length)
+  if (readTsconfig(config).hasReferences)
     throw new Error('Watch a leaf project with -p. This config contains project references.');
 }
 
@@ -57,19 +62,6 @@ function watchScanSettings(scan: WatchScan, values: Pick<ScanValues, 'ignore'>, 
     if (!scan.keepsPreviousSettings) throw error;
     console.error('Keeping previous watch settings: ' + terminalSafe(errorMessage(error)));
     return settingsFromConfig(scan.previousSettings ?? undefined, values.ignore);
-  }
-}
-
-// Extended configs can live in node_modules or outside the repository, where the folder watch does not look.
-function extendedTsconfigs(config: string): string[] {
-  try {
-    const source = ts.readJsonConfigFile(config, ts.sys.readFile);
-    const host = { ...ts.sys, readDirectory: () => [] };
-    ts.parseJsonSourceFileConfigFileContent(source, host, path.dirname(config), undefined, config);
-    return source.extendedSourceFiles ?? [];
-  } catch {
-    // The scan reports what is wrong with the config, and the folder watch sees its repair.
-    return [];
   }
 }
 
@@ -112,7 +104,7 @@ async function watchSource(
     }
   }
   // Loaded here so one-shot scans do not load the watcher.
-  const { watchCheck } = await import('../../shared/check-watch.js');
+  const { watchCheck } = await import('./check-watch.js');
   await watchCheck({
     args,
     directory: watchedRoot(directory),
@@ -120,7 +112,9 @@ async function watchSource(
     dependencyFiles: [settingsFilename, policyFilename, config].filter((file) => file !== undefined),
     inheritedConfigFiles: () => {
       rememberSettings();
-      return [...settingsChain, ...extendedTsconfigs(config)];
+      // Extended configs can live in node_modules or outside the repository, where the folder watch does not look.
+      // The scan reports what is wrong with a config, and the folder watch sees its repair.
+      return [...settingsChain, ...readTsconfig(config).extendedFiles];
     },
     scanner: {
       command,
@@ -148,6 +142,7 @@ function reportWatchScanError(error: unknown): number {
 
 export {
   currentWatchScan,
+  isWatchScan,
   reportWatchScanError,
   requireParsedSources,
   requireWatchedConfig,

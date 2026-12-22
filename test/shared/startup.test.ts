@@ -53,7 +53,7 @@ test('checker dispatch enables a cold compile cache before import and respects h
     return { status: nodeModule.constants.compileCacheStatus.ENABLED, directory: cacheDirectory };
   });
   // Stop at the real dynamic import boundary without loading or running any checker.
-  const dispatcher = new URL('../../lib/shared/cli-dispatch.js', import.meta.url).href;
+  const dispatcher = new URL('../../lib/shared/js-engine-fallback.js', import.meta.url).href;
   const hooks = nodeModule.registerHooks({
     resolve(specifier, options, nextResolve) {
       if (options.parentURL !== dispatcher) return nextResolve(specifier, options);

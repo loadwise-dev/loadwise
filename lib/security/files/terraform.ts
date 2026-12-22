@@ -6,8 +6,8 @@ import { parseHcl } from './hcl.js';
 import type { HclAttribute, HclBlock, HclValue } from './hcl.js';
 import { isPlaceholderValue, isSecretKey, redactedValueNote } from './secret-values.js';
 import type { FileFinding } from '../types/file-finding.js';
+import { isTerraformFile } from '../../shared/config-file-names.js';
 
-const terraformName = /\.tf$/i;
 const adminPorts: ReadonlyArray<readonly [number, string]> = [
   [22, 'SSH'],
   [1433, 'SQL Server'],
@@ -63,10 +63,6 @@ const credentialArguments = new Set([
 
 function isCredentialArgument(name: string): boolean {
   return credentialArguments.has(name) || /_(?:password|secret)$/.test(name);
-}
-
-function isTerraformFile(file: string): boolean {
-  return terraformName.test(file.split(/[\\/]/).at(-1) ?? '');
 }
 
 function literalString(value: HclValue | undefined): string | undefined {

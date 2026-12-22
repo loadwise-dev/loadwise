@@ -40,7 +40,7 @@ function executable(): string {
 function nativeStartupError(error: unknown): unknown {
   if (!(error instanceof Error) || error.message !== 'SyncRpcChannel: timed out connecting to named pipe') return error;
   return new CliUsageError(
-    'The native TypeScript compiler timed out connecting to its named pipe. Check local pipe permissions or run with --engine js.',
+    'The native TypeScript compiler timed out connecting to its named pipe. Check local pipe permissions, or run without --engine native or --native.',
   );
 }
 

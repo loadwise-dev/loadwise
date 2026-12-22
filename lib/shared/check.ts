@@ -2,7 +2,6 @@
 import path from 'node:path';
 import { conventionalProjects } from './conventional-projects.js';
 import { parseCheckArgs } from './check-args.js';
-import { configFileName, loadConfig } from './config.js';
 import { realTarget } from './system/real-target.js';
 import { runPillar, runPillars } from './reporting/pillar-runners.js';
 import { noSourceConfigReason } from './reporting/checker-names.js';
@@ -14,7 +13,6 @@ import type { OutputFormat, ReportCoverage, ReportEntry } from './types/report-f
 import type { LoadwiseSettings } from './types/settings.js';
 import type { PillarName } from './types/pillar-name.js';
 import {
-  configlessCoverage,
   projectConfig,
   requireCompleteConfiglessSources,
   requireCompleteWorkspaceSources,
@@ -25,15 +23,13 @@ import { terminalSafe } from './system/terminal-safe.js';
 import { optionArguments, quoteArgument } from './system/shell-argument.js';
 import { styleSectionHeader, styleTerminalText } from './system/terminal-style.js';
 import { formatCheckText } from './reporting/check-text.js';
-import { explainFinding } from './reporting/confidence.js';
-import { hasRequiredFindingFields } from './reporting/scan-response.js';
 import { relativePosix } from './system/posix-path.js';
+import { parsedReport, requireCompleteRun, sourceCoverageGap } from './reporting/check-runs.js';
 import { findUnusedDismissals } from './reporting/unused-dismissals.js';
 import type { ReportedSite, UnusedDismissal } from './reporting/unused-dismissals.js';
 import { isAgentSession } from './agent/agent-session.js';
 import { isEditorScan } from './system/environment.js';
 import { skipEditorRefreshVariable } from './agent/notify-editor.js';
-import { runHiddenRulesVariable } from './check-watch-process.js';
 import { goEngineSelected } from './system/go-binary.js';
 import { inferredProjectFixGuidance, printScanScope, projectPath, type FixScan } from './fix/fix-scan.js';
 
@@ -119,27 +115,6 @@ function contractArgs(values: CheckValues, format: OutputFormat, settings: Loadw
     ...values.ignore.flatMap((ruleId: string) => optionArguments('--ignore', ruleId)),
     ...values.workspace.flatMap((selector: string) => optionArguments('--workspace', selector)),
   ];
-}
-
-// Exit 2 means the checker could not run (invalid input, crash: no report) or ran, printed its
-// report and also skipped files it could not analyze. Only the second has a report with findings,
-// and it must be kept.
-// A clean exit with unparseable output is reported through onUnreadable, so one checker's stray
-// line cannot discard the other checkers' reports.
-function parsedReport(run: CheckRun, confidence = false, onUnreadable?: () => void): CheckerReport | null {
-  if (!run || run.notApplicable || ![0, thresholdMetCode, invalidInputCode].includes(run.code)) return null;
-  let report: CheckerReport | null;
-  try {
-    report = JSON.parse(run.stdout);
-  } catch {
-    report = null;
-  }
-  if (!Array.isArray(report?.findings) || !report.findings.every(hasRequiredFindingFields)) {
-    if (run.code !== invalidInputCode) onUnreadable?.();
-    return null;
-  }
-  if (confidence) report.findings.forEach(explainFinding);
-  return report;
 }
 
 function checkerFailed(run: CheckRun): boolean {
@@ -236,28 +211,9 @@ function dedupeMissingBaseNotes(runs: readonly CheckRun[]): CheckRun[] {
   });
 }
 
-// A default report hides the findings of unproven rules, so the Go engine can leave those rules unrun. A run that
-// lists, judges or records hidden findings, or that watches, runs them all.
-function skipsHiddenRules({ values, format, baselineOptions }: CheckOptions): boolean {
-  return (
-    goEngineSelected() &&
-    (format === 'text' || format === 'json') &&
-    !values['include-contextual'] &&
-    !values.confidence &&
-    !values.review &&
-    !values['report-unused-dismissals'] &&
-    values['fail-on'] !== 'contract' &&
-    !baselineOptions.baseline &&
-    !baselineOptions.writeBaseline &&
-    !isEditorScan() &&
-    process.env[runHiddenRulesVariable] !== '1'
-  );
-}
-
 async function scanCheck(
   { values, format, directory, selected, settings, baselineOptions }: CheckOptions,
   maintFlags: readonly string[] = [],
-  skipHiddenRules = false,
 ): Promise<CheckRun[]> {
   // Relative paths keep the fix commands the checkers print short and runnable from the same
   // folder. The working directory is already resolved, so resolve the target too: otherwise a
@@ -268,11 +224,7 @@ async function scanCheck(
   const optionsFor = (pillar: PillarDefinition): PillarRunOptions => ({
     directory,
     contractFlags,
-    flags: [
-      ...flags,
-      ...ignoreArgs(pillar, values.ignore, settings),
-      ...(pillar.name === 'maint' ? maintFlags : skipHiddenRules ? ['--skip-hidden-rules'] : []),
-    ],
+    flags: [...flags, ...ignoreArgs(pillar, values.ignore, settings), ...(pillar.name === 'maint' ? maintFlags : [])],
     online: pillar.name === 'sec' && values.online,
     workspaces: values.workspace,
     relative,
@@ -300,17 +252,6 @@ function requireFixCoverage(options: CheckOptions): void {
   }
 }
 
-// Why a successful scan still left sources unread: a workspace package or nested project without a config it can use.
-// Callers that judge absence (pruning a baseline, unused dismissals) refuse such a scan, as fixes do.
-function sourceCoverageGap({ selected, directory }: Pick<CheckOptions, 'selected' | 'directory'>): string | undefined {
-  if (!selected.some(({ name }) => name !== 'maint') || projectConfig(directory)) return;
-  const unchecked = uncheckedWorkspaces(directory);
-  if (unchecked.length)
-    return 'workspace packages are missing a source config: ' + unchecked.map(({ name }) => name).join(', ');
-  if (configlessCoverage(directory)?.skippedSources?.length)
-    return `no tsconfig.json or jsconfig.json in ${directory} covers the sources under nested project configs`;
-}
-
 function hasCompleteFixCoverage(options: CheckOptions): boolean {
   try {
     requireFixCoverage(options);
@@ -325,8 +266,9 @@ function hasCompleteFixCoverage(options: CheckOptions): boolean {
 async function scanForFixesWithNode(options: CheckOptions, fixSelection: string): Promise<FixScan> {
   if (usesReadOnlyProjects(options)) throw new Error(inferredProjectFixGuidance);
   requireFixCoverage(options);
-  // Tells maint that a fix was requested, so it builds the edits only a fix pays for, scoped to the chosen ids.
-  const runs = await scanCheck(options, ['--fix-selection', fixSelection]);
+  // Tells the TypeScript maint that a fix was requested, so it builds the edits only a fix pays for, scoped to the
+  // chosen ids. The Go engine takes the ids from `check --runs` alone.
+  const runs = await scanCheck(options, goEngineSelected() ? [] : ['--fix-selection', fixSelection]);
   return { runs, hasProjectConfig: Boolean(projectConfig(options.directory)) };
 }
 
@@ -384,15 +326,6 @@ function checkCoverage(
   return 'complete';
 }
 
-// A second scan that also returns the findings hidden as contextual and ignores the baseline, because a comment
-// dismisses a finding in either state. A checker with no report is left out, so its rules are not judged.
-// A checker that exited 2 can still print a partial report, and a file it did not analyse would look like it had
-// no findings. Callers that delete or judge things from absence refuse such a scan, like scanForFixes does.
-function requireCompleteRun(run: CheckRun, title: string, action: string): void {
-  if (run && !run.notApplicable && ![0, thresholdMetCode].includes(run.code))
-    throw new Error(`The ${title} scan did not complete (exit code ${run.code}). ${action}`);
-}
-
 async function scanUnusedDismissals(options: CheckOptions): Promise<UnusedDismissal[]> {
   const { directory, selected, values } = options;
   const gap = sourceCoverageGap(options);
@@ -437,37 +370,6 @@ function printUnusedDismissals(unused: readonly UnusedDismissal[], write: (line:
 
 type ScanRuns = Awaited<ReturnType<typeof scanCheck>>;
 type ParsedReports = (CheckerReport | null)[];
-
-async function runWatchedCheck(args: readonly string[], options: CheckOptions): Promise<number> {
-  const { values, format, directory } = options;
-  const { watchCheck } = await import('./check-watch.js');
-  const endOfOptions = args.indexOf('--');
-  const scanArgs = args.filter(
-    (argument, index) => argument !== '--watch' || (endOfOptions !== -1 && index > endOfOptions),
-  );
-  const inputFiles = [
-    options.settings.filename ?? path.join(directory, configFileName),
-    options.baselineOptions.baseline && resolveBaselineFile(options.baselineOptions.baseline, directory),
-  ];
-  let validInheritedFiles: readonly string[] = [];
-  return watchCheck({
-    args: scanArgs,
-    directory,
-    format: format === 'json' || format === 'editor' ? format : 'text',
-    dependencyFiles: inputFiles.filter((item): item is string => typeof item === 'string'),
-    inheritedConfigFiles: () => {
-      const attempted: string[] = [];
-      try {
-        loadConfig({ directory, explicit: values.config, onParent: (filename) => attempted.push(filename) });
-        validInheritedFiles = attempted;
-        return attempted;
-      } catch {
-        // Preserve the last valid chain and keep watching new parents so their repair triggers a scan.
-        return [...validInheritedFiles, ...attempted];
-      }
-    },
-  });
-}
 
 function collectReports(
   options: CheckOptions,
@@ -552,10 +454,10 @@ async function runCheck(
     console.log(usage);
     return 0;
   }
-  if (values.watch) return runWatchedCheck(args, options);
+  if (values.watch) return (await import('./check-watch-command.js')).runWatchedCheck(args, options);
   if (format === 'text') printScanScope(options);
   const checkStartedAt = Date.now();
-  const runs = await scanCheck(options, [], skipsHiddenRules(options));
+  const runs = await scanCheck(options);
   const unreadable = new Set<number>();
   const parsedReports =
     format === 'text'
@@ -605,6 +507,5 @@ export {
   runCheck,
   scanCheck,
   scanForFixesWithNode,
-  skipsHiddenRules,
   sourceCoverageGap,
 };

@@ -2,6 +2,7 @@ package plan
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"runtime"
 	"strings"
@@ -62,16 +63,33 @@ func startMaint(options Options, check *lwconfig.CheckOptions, root string, tree
 	}
 	go func() {
 		defer close(run.done)
+		if run.scan != nil {
+			defer close(run.scan.done)
+		}
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				DebugDetails(getenv)
+				run.fail(fmt.Sprint(recovered))
+			}
+		}()
 		planned, err := run.plan(options, check, tree, getenv)
 		if err != nil {
 			run.err = err
 		}
 		if run.scan != nil {
-			defer close(run.scan.done)
 			run.answer(options, planned)
 		}
 	}()
 	return run
+}
+
+// fail ends the maintainability scan alone on a fault in Loadwise.
+func (run *maintRun) fail(message string) {
+	if run.scan != nil {
+		run.scan.Failure, run.scan.Unsupported = message, message
+		return
+	}
+	run.err = &Error{Message: message, ExitCode: invalidInputCode}
 }
 
 // finish waits for the request and adds it to child. With Options.Engine it hands child the background scan instead,

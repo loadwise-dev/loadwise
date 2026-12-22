@@ -12,39 +12,50 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/checkrun"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
-// unplannedExitCode ends a check the planner does not cover, so a launcher can fall back to the Node CLI.
-const unplannedExitCode = 3
-
-// checkUsage describes the check command.
-const checkUsage = `usage: loadwise-engine check [loadwise check flags]
-       loadwise-engine check --plan [--plan-requests] [--plan-out <dir>] [--plan-repeat <n>] [loadwise check flags]
-Runs ` + "`loadwise check`" + ` in this process and exits with its status, or exits 3 without output when the Node CLI
-must run it. With --plan, prints the engine requests it would send first, with the planner's timings.`
+// planUsage describes the plan command, which is for developing the engine.
+const planUsage = `usage: loadwise-engine plan [--plan-requests] [--plan-out <dir>] [--plan-repeat <n>] [loadwise check flags]
+Prints the engine requests ` + "`loadwise check`" + ` would send first, with the planner's timings.`
 
 // timingsVariable names a file each check appends its phase timings to: a line to read, then its work as JSON for
 // scripts/go-engine/cpu-gate.mjs.
 const timingsVariable = "LOADWISE_CHECK_TIMINGS"
 
-// runCheck runs `loadwise check <args>`, or plans it when a --plan flag is given.
+// runCheck runs `loadwise check <args>`.
 func runCheck(args []string) {
-	for _, arg := range args {
-		if arg == "--" {
-			break
-		}
-		if arg == "--plan" || arg == "--plan-requests" || arg == "--plan-out" || arg == "--plan-repeat" {
-			runCheckPlan(args)
-			return
-		}
+	runCheckArguments(append([]string{"check"}, args...))
+}
+
+// runCommandLine runs `loadwise <args>` when that is a check: `loadwise`, `loadwise <directory>` or a leading
+// --report-crashes before "check".
+func runCommandLine(args []string) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		failUnexpectedly(err, args)
 	}
+	argv, err := lwconfig.CheckArguments(args, cwd, os.Getenv)
+	var failure *lwconfig.Error
+	switch {
+	case errors.As(err, &failure):
+		os.Stderr.WriteString(failure.Stderr())
+		os.Exit(failure.ExitCode())
+	case err != nil:
+		failUnexpectedly(err, args)
+	}
+	runCheckArguments(argv)
+}
+
+// runCheckArguments runs the check of argv, which starts with "check", and exits with its status.
+func runCheckArguments(argv []string) {
 	avoidPowerThrottling()
 	tuneGC(checkEngines)
 	started := time.Now()
 	cwd, err := os.Getwd()
 	if err != nil {
-		fail(err)
+		failUnexpectedly(err, argv)
 	}
 	stdoutTTY := system.IsTerminal(os.Stdout)
 	var stdoutColumns int
@@ -53,7 +64,7 @@ func runCheck(args []string) {
 	}
 	options := checkrun.Options{
 		Cwd:           cwd,
-		Argv:          append([]string{"check"}, args...),
+		Argv:          argv,
 		PackageRoot:   packageRoot(),
 		StdoutTTY:     stdoutTTY,
 		StdoutColumns: stdoutColumns,
@@ -65,17 +76,11 @@ func runCheck(args []string) {
 	}
 	result, err := recovered(checkrun.Run, options)
 	var failure *plan.Error
-	var uncovered *checkrun.Unsupported
 	switch {
 	case errors.As(err, &failure):
 		os.Stderr.WriteString(failure.Stderr())
 		checkrun.LauncherRequest{CrashReport: failure.Crash}.Send(os.Getenv)
 		os.Exit(failure.ExitCode)
-	case errors.As(err, &uncovered):
-		if os.Getenv("LOADWISE_CHECK_DEBUG") == "1" {
-			fmt.Fprintln(os.Stderr, "loadwise-engine: "+err.Error())
-		}
-		os.Exit(unplannedExitCode)
 	case err != nil:
 		failUnexpectedly(err, options.Argv)
 	}
@@ -105,6 +110,7 @@ func failUnexpectedly(err error, argv []string) {
 func recovered(run func(checkrun.Options) (*checkrun.Result, error), options checkrun.Options) (result *checkrun.Result, err error) {
 	defer func() {
 		if panicked := recover(); panicked != nil {
+			plan.DebugDetails(os.Getenv)
 			err = fmt.Errorf("%v", panicked)
 		}
 	}()
@@ -127,12 +133,11 @@ func runCheckPlan(args []string) {
 	checkArgs := []string{"check"}
 	for index := 0; index < len(args); index++ {
 		switch args[index] {
-		case "--plan":
 		case "--plan-requests":
 			inline = true
 		case "--plan-out", "--plan-repeat":
 			if index+1 == len(args) {
-				fmt.Fprintln(os.Stderr, checkUsage)
+				fmt.Fprintln(os.Stderr, planUsage)
 				os.Exit(usageExitCode)
 			}
 			index++
@@ -142,7 +147,7 @@ func runCheckPlan(args []string) {
 			}
 			count, err := strconv.Atoi(args[index])
 			if err != nil || count < 1 {
-				fmt.Fprintln(os.Stderr, checkUsage)
+				fmt.Fprintln(os.Stderr, planUsage)
 				os.Exit(usageExitCode)
 			}
 			repeat = count
@@ -164,12 +169,8 @@ func runCheckPlan(args []string) {
 		}
 		timings = append(timings, built.Timings.String())
 	}
-	var unsupported *plan.UnsupportedError
 	var failure *plan.Error
 	switch {
-	case errors.As(err, &unsupported):
-		fmt.Fprintln(os.Stderr, "loadwise-engine: "+err.Error())
-		os.Exit(unplannedExitCode)
 	case errors.As(err, &failure):
 		fmt.Fprintln(os.Stderr, failure.Message)
 		os.Exit(failure.ExitCode)

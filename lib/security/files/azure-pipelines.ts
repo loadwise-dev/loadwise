@@ -2,11 +2,10 @@
 // branch names that a `$(...)` macro or `${{ }}` template expression pastes into script text.
 import type { YAMLMap } from 'yaml';
 import type { FileFinding } from '../types/file-finding.js';
-import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { listItemMaps, mapNode, parseCiDocuments, sortFindings, stringNode } from './ci-shared.js';
 import type { Report } from './ci-shared.js';
+import { isAzurePipelinesFile } from '../../shared/config-file-names.js';
 
-const azurePipelinesPath = /(?:^|\/)(?:azure-pipelines\.ya?ml|\.azure-pipelines\/[^/]+\.ya?ml)$/i;
 // Macros are replaced in the script text before the task starts, so the value becomes code.
 const untrustedMacro =
   /\$\((Build\.SourceVersion(?:Message|Author)|Build\.SourceBranch(?:Name)?|System\.PullRequest\.SourceBranch(?:Name)?)\)/gi;
@@ -25,10 +24,6 @@ const scriptTaskInputs: Record<string, string[]> = {
   powershell: ['script'],
   pythonscript: ['script'],
 };
-
-function isAzurePipelinesFile(file: string): boolean {
-  return azurePipelinesPath.test(normalizeSlashes(file));
-}
 
 function taskScripts(step: YAMLMap): unknown[] {
   const task = stringNode(step.get('task', true))?.value.split('@')[0].trim().toLowerCase();

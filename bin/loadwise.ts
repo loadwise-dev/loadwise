@@ -94,7 +94,7 @@ Scope and configuration
   --staged                          Check lines changed in the Git index
   --changed-since <git-ref>         Check lines changed since a Git ref
   --config <file>                   Use a different Loadwise configuration
-  --concurrency <n|auto|off>        Scan independent TypeScript programs on worker threads (default auto)
+  --concurrency <n|auto|off>        Scan independent TypeScript programs in parallel (default auto)
   --watch                           Refresh the selected checkers after saves and removals
   --online                          Query OSV with lockfile package names and versions
 

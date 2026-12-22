@@ -4,7 +4,7 @@
 import { checkConfiguredHeaders } from './http-headers.js';
 import type { ConfiguredHeader } from './http-headers.js';
 import { itemsOf, member, parseJsonValue, stringOf } from './json-nodes.js';
-import { isHostingConfigFile } from './config-file-names.js';
+import { isHostingConfigFile } from '../../shared/config-file-names.js';
 import type { FileFinding } from '../types/file-finding.js';
 
 const redirectRule = 'hosting-redirect-external-wildcard';

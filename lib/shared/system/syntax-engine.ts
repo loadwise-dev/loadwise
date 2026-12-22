@@ -89,6 +89,10 @@ interface SyntaxOperations {
       strings: { start: number; end: number }[];
     };
   };
+  tsconfig: {
+    input: { config: string };
+    output: { files: string[] | null; extendedFiles: string[]; hasReferences: boolean };
+  };
   anchors: {
     input: { locations: AnchorLocation[]; texts?: Record<string, string>; independent?: boolean };
     output: { anchors: Anchor[] };
@@ -126,7 +130,7 @@ interface Reply<Result> {
 
 // Asked once or twice by a command that then ends, so they get a process that has exited when they return: a session
 // left behind keeps the project folder in use for a moment after the command, which Windows will not delete.
-const oneShotOperations: ReadonlySet<string> = new Set(['anchors', 'importedCalls', 'reviewDirectives']);
+const oneShotOperations: ReadonlySet<string> = new Set(['anchors', 'importedCalls', 'reviewDirectives', 'tsconfig']);
 
 function requestAnswers<Result>(name: string, ops: readonly object[]): Answer<Result>[] {
   const request = (input: string) =>

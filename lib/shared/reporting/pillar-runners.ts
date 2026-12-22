@@ -10,13 +10,19 @@ import type { Finding } from '../types.js';
 import type { PillarName } from '../types/pillar-name.js';
 import type { ChildRun, PillarDefinition, PillarRunOptions } from '../types/checker-run.js';
 import { cachedRun, withSharedInputFingerprint } from '../analysis/scan-cache.js';
-import { runChecker } from './run-checker.js';
+import { goEngineSelected } from '../system/go-binary.js';
+import { cachedCheckerRun } from '../js-engine-fallback.js';
 import type { Pillar } from '../types.js';
 import { isRecord } from '../system/is-record.js';
 import { isFindingCount } from './automatic-fix-signal.js';
 import { titleList } from './checker-names.js';
 import { hasInfrastructureFiles } from '../../security/files/index.js';
 import { hasFrontendSourcesInWorkspaces, mayHavePerfMarkup } from '../frontend-detect.js';
+
+// Every child of one check shares the launch's inputs, so each replays its own stored report.
+function runChild(args: readonly string[], cwd = process.cwd()) {
+  return cachedCheckerRun(args, cwd);
+}
 
 /** The reports of the source checkers when one child ran them together. */
 interface SharedRun {
@@ -79,7 +85,7 @@ async function runSharedChecker(args: readonly string[], keys: readonly PillarNa
 // gate as migrations.
 function runContractChecks({ directory, contractFlags }: PillarRunOptions): Promise<ChildRun | undefined> {
   if (!contractFlags) return Promise.resolve(undefined);
-  return runChecker(['rel', 'contracts', ...contractFlags, '--report-root', process.cwd()], directory);
+  return runChild(['rel', 'contracts', ...contractFlags, '--report-root', process.cwd()], directory);
 }
 
 function mergeContractReport(
@@ -158,7 +164,7 @@ function runSourceChecker(
     coveringConfig(directory) ||
     (command === 'perf' && mayHavePerfMarkup(directory))
   ) {
-    return runChecker([command, '-p', directoryArgument(relative(directory)), ...workspaceFlags, ...flags]);
+    return runChild([command, '-p', directoryArgument(relative(directory)), ...workspaceFlags, ...flags]);
   }
   console.error(
     `Note: no tsconfig.json or jsconfig.json in ${directory}${missingSourcesDetail(directory)}; skipped the ${titleList([command])} checker.`,
@@ -184,26 +190,25 @@ function runAccessibilityChecker(
   }
   const { directory, flags, workspaces, relative } = options;
   const workspaceFlags = workspaceArguments(workspaces);
-  return runChecker(['a11y', '-p', directoryArgument(relative(directory)), ...workspaceFlags, ...flags]);
+  return runChild(['a11y', '-p', directoryArgument(relative(directory)), ...workspaceFlags, ...flags]);
 }
 
 function runSecurityDependencies({ directory, flags, relative }: PillarRunOptions): Promise<ChildRun> {
   // Lockfile findings cover the pinned versions, regardless of which source lines changed.
   const dependencyFlags: string[] = [];
   for (let index = 0; index < flags.length; index++) {
-    if (['--staged', '--skip-hidden-rules'].includes(flags[index]) || flags[index].startsWith('--changed-since='))
-      continue;
+    if (flags[index] === '--staged' || flags[index].startsWith('--changed-since=')) continue;
     if (flags[index] === '--changed-since') index++;
     else dependencyFlags.push(flags[index]);
   }
-  return runChecker(['sec', 'deps', '--online', directoryArgument(relative(directory)), ...dependencyFlags]);
+  return runChild(['sec', 'deps', '--online', directoryArgument(relative(directory)), ...dependencyFlags]);
 }
 
 function runFileSecurity(options: PillarRunOptions): Promise<ChildRun | undefined> | undefined {
   const { directory, relative, flags, online, workspaces } = options;
   if (hasInfrastructureFiles(directory)) {
     const workspaceFlags = workspaceArguments(workspaces);
-    return runChecker([
+    return runChild([
       'sec',
       '-p',
       directoryArgument(relative(directory)),
@@ -224,7 +229,7 @@ const runners: Record<Pillar, (options: PillarRunOptions) => Promise<ChildRun | 
     return mergeContractReport(source, contracts, options.contractFlags);
   },
   maint: ({ directory, flags, workspaces, relative }) =>
-    runChecker(['maint', directoryArgument(relative(directory)), ...workspaceArguments(workspaces), ...flags]),
+    runChild(['maint', directoryArgument(relative(directory)), ...workspaceArguments(workspaces), ...flags]),
   sec({ directory, flags, relative, workspaces, online }) {
     const onlineFlags = online ? ['--online'] : [];
     if (
@@ -236,7 +241,7 @@ const runners: Record<Pillar, (options: PillarRunOptions) => Promise<ChildRun | 
       coveringConfig(directory)
     ) {
       const workspaceFlags = workspaceArguments(workspaces);
-      return runChecker([
+      return runChild([
         'sec',
         '-p',
         directoryArgument(relative(directory)),
@@ -259,9 +264,9 @@ function runPillar(pillar: PillarDefinition, options: PillarRunOptions): Promise
   return runners[pillar.name](options);
 }
 
-// perf, rel and sec read the same project, so when two or more are selected one child type-checks it
+// perf, rel and sec read the same project, so when two or more are selected one TypeScript child type-checks it
 // once and prints every report as { performance: { code, stdout }, reliability: ..., security: ... }.
-// Resolves to one run per selected pillar.
+// Resolves to one run per selected pillar. The Go engine takes no `--with`, so each of its checkers is a child.
 async function runPillars(
   selected: readonly PillarDefinition[],
   options: (pillar: PillarDefinition) => PillarRunOptions,
@@ -270,10 +275,12 @@ async function runPillars(
     const sources = selected.filter((pillar) => sourcePillarNames.has(pillar.name));
     // A standalone checker performs its own probe. For a shared run, decide once, even on
     // backend-only projects where the probe must visit the entire source tree.
+    const sharesPrograms = !goEngineSelected();
+    const candidates = sharesPrograms ? sources : [];
     const shared =
-      sources.length < 2
-        ? sources
-        : sources.filter((pillar) => {
+      candidates.length < 2
+        ? candidates
+        : candidates.filter((pillar) => {
             if (pillar.name !== 'a11y') return true;
             const { directory, workspaces } = options(pillar);
             return hasFrontendSourcesInWorkspaces(directory, workspaces);
@@ -286,7 +293,7 @@ async function runPillars(
       return Promise.all(
         selected.map((pillar) => {
           if (sharedRun && shared.includes(pillar)) return sharedRun;
-          if (pillar.name === 'a11y' && !shared.includes(pillar))
+          if (sharesPrograms && pillar.name === 'a11y' && !shared.includes(pillar))
             return runAccessibilityChecker(options(pillar), false);
           return runPillar(pillar, options(pillar));
         }),

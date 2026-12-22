@@ -1,8 +1,10 @@
 package plan
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -18,15 +21,15 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
-// notReproduced stops the scan of a source child whose output this port does not reproduce; SourceScan.Unsupported
-// says why.
-type notReproduced struct{ reason string }
+// defectPanic ends the scan of a source child on a state only a fault in Loadwise can produce.
+type defectPanic struct{ message string }
 
-func stopUnsupported(format string, arguments ...any) {
-	panic(notReproduced{reason: fmt.Sprintf(format, arguments...)})
+func stopDefect(format string, arguments ...any) {
+	panic(defectPanic{message: fmt.Sprintf(format, arguments...)})
 }
 
 // nodePath is node:path on this platform.
@@ -209,7 +212,8 @@ func (run *sourceRun) finishOutcome(reply *protocol.Reply) *finishedOutcome {
 	for index, file := range outcome.Scanned {
 		finished.scanned[index] = run.resolvedKey(file)
 	}
-	finished.skippedFiles, finished.flowSkips, finished.stderr = run.recordSkippedFiles(outcome.SkippedFiles, reply.Notes)
+	finished.skippedFiles, finished.flowSkips, finished.stderr = run.recordSkippedFiles(outcome.SkippedFiles,
+		run.withoutPanicNotes(reply.Notes))
 	for pillar, skipped := range outcome.AnalyzerSkips {
 		relative := make([]model.SkippedFile, len(skipped))
 		for index, entry := range skipped {
@@ -219,10 +223,27 @@ func (run *sourceRun) finishOutcome(reply *protocol.Reply) *finishedOutcome {
 	}
 	if len(outcome.TaintTotals) > 0 {
 		if err := json.Unmarshal(outcome.TaintTotals, &finished.taintTotals); err != nil {
-			stopUnsupported("an engine outcome's taint totals (%v)", err)
+			stopDefect("an engine outcome's taint totals (%v)", err)
 		}
 	}
 	return finished
+}
+
+// analyzerPanicNote starts the note the engine writes, with the stack, when an analyzer panics on a file. The file is
+// listed as skipped beside it.
+const analyzerPanicNote = "loadwise-engine: panic in "
+
+// withoutPanicNotes keeps the stacks of panicked analyzers for the runs that ask for details.
+func (run *sourceRun) withoutPanicNotes(notes []protocol.Note) []protocol.Note {
+	return slices.DeleteFunc(slices.Clone(notes), func(note protocol.Note) bool {
+		if !strings.HasPrefix(note.Line, analyzerPanicNote) {
+			return false
+		}
+		DebugDetails(run.getenv, note.Line)
+		first, _, _ := strings.Cut(note.Line, "\n")
+		run.defect(strings.TrimPrefix(first, "loadwise-engine: "))
+		return true
+	})
 }
 
 // relativeLocations is the related-location rewrite of finishOutcome: absolute files become relative.
@@ -259,7 +280,7 @@ func (run *sourceRun) relativeLocations(related any) any {
 	if json.Unmarshal(encoded, &list) == nil {
 		for _, location := range list {
 			if file, isText := location["file"].(string); isText && nodePath().IsAbsolute(file) {
-				stopUnsupported("a finding's related location of type %T", related)
+				stopDefect("a finding's related location of type %T", related)
 			}
 		}
 	}
@@ -327,26 +348,31 @@ func joinParts(parts []*finishedOutcome) *finishedOutcome {
 func (run *sourceRun) executePending(jobs []*programJob) {
 	request, planned := run.programRequest(jobs)
 	replies, err := run.options.Engine([]byte(request))
-	if err != nil {
-		stopUnsupported("a program request the engine failed (%v)", err)
-	}
+	// A program without an outcome is left out of the report; why says why, by the program's index.
+	why := map[int]*protocol.Reply{}
 	byIndex := map[int]*protocol.Reply{}
 	for _, reply := range replies {
 		switch {
 		case reply.Kind == "outcome" && reply.Outcome != nil:
 			byIndex[reply.Outcome.Index] = reply
-		case reply.Kind == "error":
-			stopUnsupported("a program the engine failed on (%s)", reply.Message)
+		case reply.Kind == "error" && reply.Index != nil:
+			why[*reply.Index] = reply
+			DebugDetails(run.getenv, append([]string{reply.Message}, reply.Stderr...)...)
 		}
 	}
 	// Go replies in completion order; the notes' keys are consumed in the order the planned jobs are settled.
 	finished := map[int]*finishedOutcome{}
 	for _, job := range planned {
 		reply := byIndex[job.index]
-		if reply == nil {
-			stopUnsupported("a program the engine returned no result for")
+		if reply != nil {
+			finished[job.index] = run.finishOutcome(reply)
+			continue
 		}
-		finished[job.index] = run.finishOutcome(reply)
+		failure := cmp.Or(why[job.index], &protocol.Reply{Message: "the engine returned no result for the program"})
+		if err != nil {
+			failure = &protocol.Reply{Message: err.Error()}
+		}
+		finished[job.index] = run.failedProgram(job, failure)
 	}
 	results := map[int]*finishedOutcome{}
 	next := 0
@@ -374,6 +400,27 @@ func (run *sourceRun) executePending(jobs []*programJob) {
 		}
 		inserted += run.mergeOutcome(outcome, job, inserted)
 	}
+}
+
+// failedProgram is the outcome of a program that failed: it is named as skipped, by its config or its first file.
+func (run *sourceRun) failedProgram(job *programJob, failure *protocol.Reply) *finishedOutcome {
+	name := job.config
+	for _, files := range [][]string{job.roots, job.inputs} {
+		if name == "" && len(files) > 0 {
+			name = files[0]
+		}
+	}
+	file := run.relativeToWorkingDirectory(cmp.Or(name, run.cwd))
+	var entry model.SkippedFile
+	var note string
+	if failure.InvalidConfig {
+		entry = model.SkippedFile{File: file, Reason: tsconfig.BrokenConfig{File: filepath.FromSlash(name), Message: failure.Message}.Reason()}
+		note = system.TerminalSafe("Note: " + entry.Reason)
+	} else {
+		entry, note = run.defectEntry(file, failure.Message)
+	}
+	return &finishedOutcome{findings: []*rule.Finding{}, analyzerSkips: map[string][]model.SkippedFile{},
+		skippedFiles: []model.SkippedFile{entry}, stderr: []string{note}}
 }
 
 // mergeOutcome is mergeOutcome of program-merge.ts.
@@ -440,7 +487,7 @@ func emailRouteUses(routes []json.RawMessage) []perfanalysis.EmailRouteUse {
 	for _, encoded := range routes {
 		var pair [2]*string
 		if err := json.Unmarshal(encoded, &pair); err != nil || pair[0] == nil {
-			stopUnsupported("an engine outcome's email route %s", encoded)
+			stopDefect("an engine outcome's email route %s", encoded)
 		}
 		uses = append(uses, perfanalysis.EmailRouteUse{File: *pair[0], Route: pair[1]})
 	}

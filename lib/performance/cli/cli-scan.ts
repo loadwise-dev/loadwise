@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { rulesByPillar } from '../../shared/rule-registry.js';
 import { CliUsageError } from '../../shared/system/sentry.js';
-import { sourceCheckOptions, validateSourceOptions } from '../analysis/source-options.js';
+import { sourceCheckOptions, validateSourceOptions } from '../../shared/source-options.js';
 import { plannedScanEngine } from '../engine/go-engine.js';
 import { overlapWithEngine } from '../engine/engine-overlap.js';
 import { annotateImpact, filterMinImpact } from '../../shared/reporting/impact-levels.js';
@@ -53,7 +53,7 @@ import {
   watchScanSettings,
   watchSource,
   type WatchScan,
-} from './watch-rescan.js';
+} from '../../shared/source-watch.js';
 import {
   analyzeCliSources,
   performanceAnalyzers,
@@ -94,13 +94,8 @@ import {
   scanFilter,
   selectFindings,
 } from './cli-output.js';
-import {
-  noteConfiglessCoverage,
-  projectDirectory,
-  relativeToCwd,
-  sourcePolicy,
-  workspaceTarget,
-} from './cli-policy.js';
+import { noteConfiglessCoverage, projectDirectory, relativeToCwd, workspaceTarget } from './cli-policy.js';
+import { sourcePolicy } from '../../shared/source-policy.js';
 import { describePolicy, performanceRuleFilter } from '../parallel/worker-policy.js';
 import type {
   CheckWithPillarsInput,

@@ -489,15 +489,8 @@ func hasTypedRequestParameter(node *ast.Node) bool {
 	return typeName.Kind == ast.KindIdentifier && typedRequestParameters[typeName.Text()]
 }
 
-// frameworkHandlerKind is frameworkHandlerKind of framework-request-handlers.ts: which of Koa, SvelteKit, Remix, h3 and
-// AdonisJS registers `fn` as a request handler.
-// TODO(port): lib/performance/request/framework-request-handlers.ts#frameworkHandlerKind — the five framework
-// detectors (about 600 lines, with framework-handler-imports.ts and security/lexical-declaration.ts) are not ported, so
-// a handler only those frameworks register is not recognised and ranks as it would without a request entry.
-func frameworkHandlerKind(source *sourceCache, fn *ast.Node) string {
-	return ""
-}
-
+// isFrameworkHandler knows no Koa, SvelteKit, Remix, h3 or AdonisJS registration: a handler only those register ranks
+// as it would without a request entry.
 func isFrameworkHandler(source *sourceCache, node *ast.Node) bool {
 	return isNextRouteHandler(source, node) ||
 		isPagesAPIHandler(source, node) ||
@@ -505,8 +498,7 @@ func isFrameworkHandler(source *sourceCache, node *ast.Node) bool {
 		isHonoHandler(source, node) ||
 		isFastifyHandler(source, node) ||
 		isTrpcResolver(node) ||
-		hasTypedRequestParameter(node) ||
-		frameworkHandlerKind(source, node) != ""
+		hasTypedRequestParameter(node)
 }
 
 // computeIsRequestHandler is computeIsRequestHandler of request-handlers.ts.
@@ -522,7 +514,7 @@ func computeIsRequestHandler(source *sourceCache, node *ast.Node) bool {
 				}
 			}
 		}
-		return fastifyRouteOption(source, node) != "" || frameworkHandlerKind(source, node) != ""
+		return fastifyRouteOption(source, node) != ""
 	}
 	parameters := node.Parameters()
 	first, second := "", ""

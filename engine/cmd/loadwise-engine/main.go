@@ -1,6 +1,9 @@
 // Command loadwise-engine is Loadwise's scan engine. The Node CLI starts it, writes one scan request on stdin and
 // reads newline-delimited replies from stdout (internal/protocol).
 //
+//	loadwise-engine check    run `loadwise check`
+//	loadwise-engine cli      run a `loadwise` command line that is a check without saying so
+//	loadwise-engine plan     print the engine requests a check would send (for this engine's development)
 //	loadwise-engine scan     read a request from stdin, answer on stdout
 //	loadwise-engine serve    answer length-framed requests from stdin until it ends (engine.Serve)
 //	loadwise-engine hello    print the protocol version, the compiler version and the ported rules
@@ -51,6 +54,10 @@ func main() {
 		runChecker(os.Args[2:])
 	case "check":
 		runCheck(os.Args[2:])
+	case "cli":
+		runCommandLine(os.Args[2:])
+	case "plan":
+		runCheckPlan(os.Args[2:])
 	case "migrations":
 		runMigrations(os.Args[2:])
 	case "contracts":

@@ -7,7 +7,7 @@ import { scanEntries } from './analysis/source-inputs.js';
 import { isSourceInput } from '../shared/system/source-input.js';
 import { canonicalFileName, configDirectoryReader, maximumCachedCharacters } from './probe-caches.js';
 import { generatedConfigHint } from '../shared/workspaces.js';
-import { missingPackageBase } from '../shared/covering-config.js';
+import { missingPackageBase } from './missing-package-base.js';
 import * as components from '../shared/analysis/component-scripts.js';
 import { noteOnce } from '../shared/reporting/coverage-notes.js';
 import { resolveWorkspaceSources, type WorkspaceEntryFinder } from './workspace-sources.js';

@@ -4,11 +4,9 @@
 import { isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument, Scalar } from 'yaml';
 import type { Document, YAMLMap } from 'yaml';
 import type { FileFinding } from '../types/file-finding.js';
-import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import type { WorkflowRepository } from './workflow-repository.js';
+import { isGithubActionsFile } from '../../shared/config-file-names.js';
 
-const workflowPath = /(?:^|\/)\.github\/workflows\/[^/]+\.ya?ml$/i;
-const actionMetadataName = /(?:^|\/)action\.ya?ml$/i;
 // An index such as `[0]` or `[*]`. The bound keeps an unclosed `[` from scanning to the end of the
 // text from every `pages[` start, which made the search quadratic.
 const indexAccess = String.raw`\[[^\]\n]{0,64}\]`;
@@ -97,14 +95,6 @@ const sameOwnerReason = "The action is maintained by the repository's own owner.
 const unknownRepository: WorkflowRepository = { runsWorkflows: true, lockedRefs: new Set(), owner: undefined };
 // Parse errors that still leave a usable document tree.
 const tolerableErrors = new Set(['DUPLICATE_KEY', 'KEY_OVER_1024_CHARS', 'TAG_RESOLVE_FAILED']);
-
-function isWorkflowFile(file: string): boolean {
-  return workflowPath.test(normalizeSlashes(file));
-}
-
-function isGithubActionsFile(file: string): boolean {
-  return isWorkflowFile(file) || actionMetadataName.test(normalizeSlashes(file));
-}
 
 function triggersOf(on: unknown): string[] {
   if (isScalar(on) && typeof on.value === 'string') return [on.value];

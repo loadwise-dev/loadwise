@@ -1,7 +1,6 @@
 // Bitbucket Pipelines checks for `bitbucket-pipelines.yml`: branch names that a step script hands to
 // eval or inline code, and build images without a version tag.
 import type { FileFinding } from '../types/file-finding.js';
-import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import {
   listItemMaps,
   mapNode,
@@ -11,15 +10,11 @@ import {
   scriptStrings,
   sortFindings,
 } from './ci-shared.js';
+import { isBitbucketPipelinesFile } from '../../shared/config-file-names.js';
 
-const bitbucketPipelinesPath = /(?:^|\/)bitbucket-pipelines\.ya?ml$/i;
 // The branch name reaches the shell as an environment variable; only a second parse makes it code.
 const untrustedVariable = /\$\{?(BITBUCKET_BRANCH)(?!\w)/g;
 const scriptKeys = ['script', 'after-script'];
-
-function isBitbucketPipelinesFile(file: string): boolean {
-  return bitbucketPipelinesPath.test(normalizeSlashes(file));
-}
 
 function checkBitbucketPipelines(file: string, text: string): FileFinding[] {
   if (!isBitbucketPipelinesFile(file)) return [];

@@ -35,7 +35,8 @@ func listOption(name string) lwconfig.Option {
 // maintainability/cli.ts.
 func standaloneOptionTable(command string) []lwconfig.Option {
 	options := []lwconfig.Option{{Name: "help", Type: "boolean", Short: "h"}}
-	for _, name := range []string{"json", "include-contextual", "fix", "yes", "comments", "no-comments", "no-format", "staged"} {
+	for _, name := range []string{"json", "include-contextual", "fix", "yes", "comments", "no-comments", "no-format", "staged",
+		"native"} {
 		options = append(options, booleanOption(name))
 	}
 	for _, name := range []string{"format", "engine", "loadwise-config", "fail-on", "min-impact", "changed-since"} {
@@ -45,13 +46,12 @@ func standaloneOptionTable(command string) []lwconfig.Option {
 		options = append(options, listOption(name))
 	}
 	if command == maintCommand {
-		return append(options, stringOption("config"), stringOption("graph"), stringOption("fix-selection"))
+		return append(options, stringOption("config"), stringOption("graph"))
 	}
 	options = append(options, lwconfig.Option{Name: "project", Type: "string", Short: "p"}, stringOption("policy"),
-		booleanOption("native"), booleanOption("online"),
-		booleanOption("skip-hidden-rules"))
+		booleanOption("online"))
 	if command != secCommand {
-		options = append(options, stringOption("schema"), stringOption("with"), booleanOption("watch"))
+		options = append(options, stringOption("schema"), booleanOption("watch"))
 	}
 	return options
 }
@@ -222,15 +222,16 @@ func (args *standaloneArgs) failOnAccepted() bool {
 	return !given || value == "all" || value == "contract"
 }
 
-// checkEngine refuses the engines of the TypeScript CLI, and hands over the runs that need one of them or a mode
-// this port does not have.
+// checkEngine accepts the Go engine by either of its names and says what became of the other one.
 func (args *standaloneArgs) checkEngine() error {
 	engine, given := args.Strings["engine"]
 	switch {
-	case args.Booleans["native"] || given && (engine == "native" || engine == "js"):
-		return unsupported("an engine of the TypeScript CLI")
+	case args.Booleans["native"]:
+		return lwconfig.RemovedEngine("--native")
+	case given && (engine == "native" || engine == "js"):
+		return lwconfig.RemovedEngine("--engine " + engine)
 	case given && engine != "auto" && engine != "go":
-		return usage("--engine must be auto, native, js or go.")
+		return usage("--engine must be auto or go.")
 	}
 	return nil
 }
@@ -242,14 +243,18 @@ func (args *standaloneArgs) checkNamedProject() error {
 	return nil
 }
 
-func (args *standaloneArgs) handOver() error {
+// The loadwise command applies fixes and watches; the engine only scans for it.
+const (
+	fixNeedsLoadwise   = "--fix is applied by the loadwise command, not by its scan engine."
+	watchNeedsLoadwise = "--watch is run by the loadwise command, not by its scan engine."
+)
+
+func (args *standaloneArgs) checkLauncherModes() error {
 	switch {
 	case args.Booleans["fix"] && !args.fixScan:
-		return unsupported("--fix")
+		return usage(fixNeedsLoadwise)
 	case args.Booleans["watch"]:
-		return unsupported("--watch")
-	case args.Booleans["skip-hidden-rules"] || args.value("with") != nil:
-		return unsupported("an option only other commands pass")
+		return usage(watchNeedsLoadwise)
 	}
 	return nil
 }
@@ -308,7 +313,7 @@ func (args *standaloneArgs) checkSource() error {
 	case args.changed && (len(args.Positionals) > 0 || fixOrWatch):
 		return usage("--staged and --changed-since cannot be combined with explicit files, --watch or --fix.")
 	}
-	return args.handOver()
+	return args.checkLauncherModes()
 }
 
 // checkSecurity is parseSecurityArgs of security/cli.ts and what main checks before it scans.
@@ -334,17 +339,15 @@ func (args *standaloneArgs) checkSecurity() error {
 	case args.changed && (len(args.Positionals) > 0 || args.Booleans["fix"]):
 		return plain("--staged and --changed-since cannot be combined with explicit files or --fix.")
 	}
-	return args.handOver()
+	return args.checkLauncherModes()
 }
 
 // checkMaint is parseScanOptions of maintainability/cli.ts.
 func (args *standaloneArgs) checkMaint() error {
-	engine, given := args.Strings["engine"]
+	if err := args.checkEngine(); err != nil {
+		return err
+	}
 	switch {
-	case given && engine == "js":
-		return unsupported("an engine of the TypeScript CLI")
-	case given && engine != "auto" && engine != "go":
-		return plain("--engine must be auto, js or go.")
 	case len(args.Positionals) > 1 || !args.failOnAccepted():
 		return plain("Pass one directory and --fail-on contract or all.")
 	}
@@ -367,9 +370,6 @@ func (args *standaloneArgs) checkMaint() error {
 	if args.Booleans["yes"] && !fix {
 		return plain("--yes is only valid with --fix.")
 	}
-	if args.value("fix-selection") != nil && (fix || args.format != "json") {
-		return plain("--fix-selection is only valid with --json and without --fix.")
-	}
 	if err := args.checkFixOptions(plain); err != nil {
 		return err
 	}
@@ -379,9 +379,7 @@ func (args *standaloneArgs) checkMaint() error {
 	case args.baseline.WriteBaseline != nil && args.changed:
 		return plain(writeBaselineScoped)
 	case fix && !args.fixScan:
-		return unsupported("--fix")
-	case args.value("fix-selection") != nil:
-		return unsupported("--fix-selection")
+		return usage(fixNeedsLoadwise)
 	}
 	return nil
 }

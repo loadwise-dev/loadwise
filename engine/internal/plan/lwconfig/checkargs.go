@@ -199,6 +199,9 @@ func ParseCheckArgs(args []string, cwd string, getenv func(string) string) (*Che
 	if err := rejectFixFlag(args); err != nil {
 		return nil, err
 	}
+	if err := removedEngineOption(args); err != nil {
+		return nil, err
+	}
 	rest, baseline, err := extractBaselineFlags(args)
 	if err != nil {
 		return nil, err

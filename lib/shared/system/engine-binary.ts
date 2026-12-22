@@ -32,6 +32,8 @@ const stampFolder = 'engine-verified';
 const stampNameLength = 32;
 const stampMode = 0o600;
 const writableByOthers = 0o022;
+// The platforms a release publishes an engine package for.
+const releasePlatforms = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-arm64', 'win32-x64'];
 
 // The JavaScript engine still scans when no Go engine binary is found. Version 0.13 removes it: set this to false, and
 // a machine without a binary gets the error of missingEngineMessage instead of another engine.
@@ -205,12 +207,20 @@ function installedEngine(lookup: EngineLookup, platform: string, arch: string): 
   return installed.binary;
 }
 
-/** What a user without an engine binary reads: the platforms a binary exists for, and how to get theirs. */
+/**
+ * What a user without an engine binary reads. A source checkout has not built it; an install is on a platform no
+ * release serves, or has left the optional engine package out.
+ */
 function missingEngineMessage(packageRoot: string, platform: string, arch: string): string {
-  const supported = Object.keys(pinnedHashes(readManifest(path.join(packageRoot, 'package.json')))).sort();
-  if (supported.length === 0)
+  const pinned = Object.keys(pinnedHashes(readManifest(path.join(packageRoot, 'package.json')))).sort();
+  if (!pinned.length && fs.existsSync(path.join(packageRoot, 'engine', 'go.mod')))
     return `Loadwise needs the Go engine binary, and this checkout has not built it. Run npm run build:engine, or set ${binaryVariable} to a built binary.`;
-  return `Loadwise needs the Go engine binary for ${platform}-${arch}. It comes in the optional npm package ${enginePackageName(platform, arch)}, which is not installed. Supported platforms: ${supported.join(', ')}. On one of these, install loadwise again without --omit=optional (pnpm: --no-optional, Yarn: --ignore-optional). On any other, set ${binaryVariable} to an engine built from source.`;
+  // A package built without pins still serves the platforms a release does.
+  const supported = pinned.length ? pinned : releasePlatforms;
+  const fromSource = `set ${binaryVariable} to an engine built from source.`;
+  if (!supported.includes(`${platform}-${arch}`))
+    return `Loadwise has no Go engine binary for ${platform}-${arch}. Supported platforms: ${supported.join(', ')}. On ${platform}-${arch}, ${fromSource}`;
+  return `Loadwise needs the Go engine binary for ${platform}-${arch}. It comes in the optional npm package ${enginePackageName(platform, arch)}, which is not installed. Supported platforms: ${supported.join(', ')}. On one of these, install loadwise again without --omit=optional (pnpm: --no-optional, Yarn: --ignore-optional). On any other, ${fromSource}`;
 }
 
 /**

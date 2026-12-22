@@ -15,7 +15,7 @@ import {
 import { cliEntryPath } from './package-root.js';
 import { terminalSafe } from './system/terminal-safe.js';
 import { childEnvironment } from './system/child-environment.js';
-import { nextEnvAncestorDependencies } from './analysis/next-env-config.js';
+import { nextEnvAncestorDependencies } from './system/next-env-dependencies.js';
 import { editorScanEnd, editorScanReady, editorScanStart } from './formats/editor.js';
 
 interface WatchInput {

@@ -97,9 +97,15 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		if schemaScan == nil {
 			schemaScan = func() ([]*rule.Finding, error) { return c.prismaSchemaFindings(projects) }
 		}
-		schemaFindings, err := schemaScan()
-		if err != nil {
-			return nil, err
+		var schemaFindings []*rule.Finding
+		if err := c.guard(func() (err error) {
+			schemaFindings, err = schemaScan()
+			return err
+		}); err != nil {
+			skipped := model.SkippedFile{File: project, Reason: "Internal error: " + err.Error()}
+			appendSkippedFiles(result, skippedFileValues([]model.SkippedFile{skipped}))
+			stderr = append(stderr, text.TerminalSafe("Note: the Prisma schema checks of "+project+" failed ("+err.Error()+"). Skipped them."))
+			stderr = append(stderr, strings.TrimSuffix(c.contained(), "\n"))
 		}
 		if err := appendRuleFindings(result, schemaFindings); err != nil {
 			return nil, err
@@ -124,9 +130,15 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	var securityFiles secfiles.Result
 	var dependencies *dependencyScan
 	if withSecurity {
-		found, err := scan.SecurityFiles()
-		if err != nil {
-			return nil, internalFailure("sec", "%w", err)
+		var found secfiles.Result
+		if err := c.guard(func() (err error) {
+			found, err = scan.SecurityFiles()
+			return err
+		}); err != nil {
+			reason := "Internal error: " + err.Error()
+			found = secfiles.Result{SkippedFiles: []model.SkippedFile{{File: project, Reason: reason}}}
+			stderr = append(stderr, text.TerminalSafe("Note: the security checks of the project files failed ("+err.Error()+"). Skipped them."))
+			stderr = append(stderr, strings.TrimSuffix(c.contained(), "\n"))
 		}
 		securityFiles = found
 		if dependencies, stderr, err = c.addSecurityNotes(stderr, found.Stderr, scan.Source.Directory, values.online, securityAlone); err != nil {
@@ -134,12 +146,22 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		}
 	}
 
+	if len(scan.Defects) > 0 {
+		stderr = append(stderr, strings.TrimSuffix(c.contained(), "\n"))
+	}
+
 	reports := make([]*jsv.Object, len(commands))
 	reportNotes := make([][]string, len(commands))
+	// failed are the checkers whose report could not be made; the others are reported.
+	failed := make([]error, len(commands))
 	for index, command := range commands {
-		report, notes, err := c.pillarReport(scan, result, command, taintCoverage, securityFiles)
-		if err != nil {
-			return nil, err
+		var report *jsv.Object
+		var notes []string
+		if failed[index] = c.guard(func() (err error) {
+			report, notes, err = c.pillarReport(scan, result, command, taintCoverage, securityFiles)
+			return err
+		}); failed[index] != nil {
+			continue
 		}
 		if command == "sec" {
 			notes = append(notes, dependencies.addTo(report, securityAlone)...)
@@ -155,20 +177,29 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	outcomes := make([]finish.Outcome, len(commands))
 	var group sync.WaitGroup
 	for index, command := range commands {
+		if failed[index] != nil {
+			continue
+		}
 		if command == "sec" && dependencies.failed() {
 			outcomes[index] = finish.Outcome{Code: invalidInputExitCode}
 			continue
 		}
 		group.Go(func() {
-			fixCommand := ""
-			switch {
-			case readOnly:
-			case c.standalone != nil:
-				fixCommand = c.standalone.fixCommand(command, project)
-			default:
-				fixCommand = c.fixAllCommand(command, project, shared, values)
-			}
-			outcomes[index] = c.finishPillar(command, reports[index], project, scan, fixCommand, values)
+			failed[index] = c.guard(func() error {
+				if c.Options.finishing != nil {
+					c.Options.finishing(command)
+				}
+				fixCommand := ""
+				switch {
+				case readOnly:
+				case c.standalone != nil:
+					fixCommand = c.standalone.fixCommand(command, project)
+				default:
+					fixCommand = c.fixAllCommand(command, project, values)
+				}
+				outcomes[index] = c.finishPillar(command, reports[index], project, scan, fixCommand, values)
+				return nil
+			})
 		})
 	}
 	group.Wait()
@@ -182,20 +213,26 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	rethrown := ""
 	for index, command := range commands {
 		outcome := outcomes[index]
-		if len(outcome.Fallback) > 0 {
-			// Only migration and database rules lack a Go builder, and check reports neither.
-			return nil, fmt.Errorf("The %s checker failed: no fix builder for %s", reportNames[command],
-				strings.Join(outcome.Fallback, ", "))
-		}
 		for _, line := range reportNotes[index] {
 			childStderr.WriteString(line + "\n")
 		}
 		childStderr.WriteString(outcome.Stderr)
+		message, defect := "", failed[index]
+		// Only migration and database rules lack a Go builder, and check reports neither.
+		if defect == nil && len(outcome.Fallback) > 0 {
+			defect = fmt.Errorf("no fix builder for %s", strings.Join(outcome.Fallback, ", "))
+		}
+		if defect == nil && outcome.Failure != nil {
+			message, defect = baselineMessage(outcome.Failure)
+		}
+		if defect != nil {
+			// The checker has no report; the others keep theirs.
+			defectMessage := childFailureOf(defect).message
+			runs[command] = &text.ChildRun{Code: invalidInputExitCode}
+			failures.WriteString(text.TerminalSafe("The "+reportNames[command]+" checker failed: "+defectMessage) + "\n" + c.contained())
+			continue
+		}
 		if outcome.Failure != nil {
-			message, err := baselineMessage(outcome.Failure)
-			if err != nil {
-				return nil, err
-			}
 			if !shared {
 				failures.WriteString(failureLines(message))
 			} else {
@@ -749,10 +786,9 @@ func (c *Context) finishPillar(command string, report *jsv.Object, project strin
 	return c.Env.FinishSourcePillar(run)
 }
 
-// fixAllCommand is fixAllCommand of lib/shared/fix/fix-command.ts for a report of the source child: no named files,
-// and the child names no engine, so perf and rel add `--engine js` only beside --with. A changed-line scope is repeated by
-// the unified `fix` command, whose project is the folder the child was given.
-func (c *Context) fixAllCommand(command string, project string, shared bool, values sourceValues) string {
+// fixAllCommand is fixAllCommand of lib/shared/fix/fix-command.ts for a report of the source child: no named files.
+// A changed-line scope is repeated by the unified `fix` command, whose project is the folder the child was given.
+func (c *Context) fixAllCommand(command string, project string, values sourceValues) string {
 	if values.staged || values.changedSince != "" {
 		return c.changedFixCommand(command, project, values)
 	}
@@ -762,9 +798,6 @@ func (c *Context) fixAllCommand(command string, project string, shared bool, val
 	}
 	if values.loadwiseConfig != "" {
 		inputs = append(inputs, "--loadwise-config", values.loadwiseConfig)
-	}
-	if shared && (command == "perf" || command == "rel") {
-		inputs = append(inputs, "--engine", "js")
 	}
 	parts := []string{"npx loadwise " + command}
 	for _, input := range inputs {

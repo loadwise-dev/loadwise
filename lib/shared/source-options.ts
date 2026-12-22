@@ -1,11 +1,11 @@
 import type { ParseArgsConfig } from 'node:util';
-import { CliUsageError } from '../../shared/system/sentry.js';
-import { parseMinImpact } from '../../shared/reporting/impact-levels.js';
-import { resolveFormat } from '../../shared/formats/index.js';
-import type { BaselineFlagOptions } from '../../shared/types/baseline.js';
-import type { SourceCheckValues } from '../types/source-check-values.js';
-import type { SourceCommand } from '../types/source-command.js';
-import { selectGoEngine } from '../engine/go-engine.js';
+import { CliUsageError } from './system/sentry.js';
+import { parseMinImpact } from './reporting/impact-levels.js';
+import { resolveFormat } from './formats/index.js';
+import type { BaselineFlagOptions } from './types/baseline.js';
+import type { SourceCheckValues } from '../performance/types/source-check-values.js';
+import type { SourceCommand } from '../performance/types/source-command.js';
+import { selectGoEngine } from './system/go-binary.js';
 
 type BaselineSelection = BaselineFlagOptions;
 

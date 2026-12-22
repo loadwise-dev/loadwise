@@ -17,8 +17,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
-	"github.com/loadwise-dev/loadwise/engine/internal/nodeargs"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/migrations"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -127,35 +127,35 @@ func newFinishEnv(cwd string) *finish.Env {
 	}
 }
 
-var commandOptions = []nodeargs.Option{
-	{Name: "help", Short: "h", Boolean: true},
-	{Name: "changed-since"},
-	{Name: "baseline"},
-	{Name: "write-baseline", Boolean: true},
-	{Name: "dialect"},
-	{Name: "json", Boolean: true},
-	{Name: "include-contextual", Boolean: true},
-	{Name: "ignore"},
-	{Name: "min-impact"},
+var commandOptions = []lwconfig.Option{
+	{Name: "help", Type: "boolean", Short: "h"},
+	{Name: "changed-since", Type: "string"},
+	{Name: "baseline", Type: "string"},
+	{Name: "write-baseline", Type: "boolean"},
+	{Name: "dialect", Type: "string"},
+	{Name: "json", Type: "boolean"},
+	{Name: "include-contextual", Type: "boolean"},
+	{Name: "ignore", Type: "string", Multiple: true},
+	{Name: "min-impact", Type: "string"},
 }
 
 func parseOptions(argv []string) (parsedOptions, error) {
-	values, err := nodeargs.Parse(argv, commandOptions)
+	values, err := lwconfig.ParseArgs(argv, commandOptions)
 	if err != nil {
 		return parsedOptions{}, err
 	}
 	opts := parsedOptions{
-		help:              values.Bool("help"),
-		writeBaseline:     values.Bool("write-baseline"),
-		json:              values.Bool("json"),
-		includeContextual: values.Bool("include-contextual"),
-		ignore:            values.All("ignore"),
+		help:              values.Booleans["help"],
+		writeBaseline:     values.Booleans["write-baseline"],
+		json:              values.Booleans["json"],
+		includeContextual: values.Booleans["include-contextual"],
+		ignore:            values.Multiples["ignore"],
 		positionals:       values.Positionals,
 	}
-	opts.changedSince, opts.hasChangedSince = values.Last("changed-since")
-	opts.baseline, opts.hasBaseline = values.Last("baseline")
-	opts.dialect, opts.hasDialect = values.Last("dialect")
-	opts.minImpact, opts.hasMinImpact = values.Last("min-impact")
+	opts.changedSince, opts.hasChangedSince = values.Strings["changed-since"]
+	opts.baseline, opts.hasBaseline = values.Strings["baseline"]
+	opts.dialect, opts.hasDialect = values.Strings["dialect"]
+	opts.minImpact, opts.hasMinImpact = values.Strings["min-impact"]
 	if opts.hasDialect && !validDialects[opts.dialect] {
 		return opts, errors.New("--dialect must be postgres, mysql, sqlite, or sqlserver.")
 	}
@@ -369,7 +369,7 @@ func failCLI(stderr *strings.Builder, err error) Result {
 // Run executes `loadwise rel migrations <args>` in opts.Cwd.
 func Run(opts Options) Result {
 	var stderr strings.Builder
-	args, err := nodeargs.GlobalOptions(opts.Args, os.Getenv)
+	args, err := lwconfig.Preprocess(opts.Args, os.Getenv)
 	if err != nil {
 		return Result{Stderr: err.Error() + "\n", Code: 2}
 	}

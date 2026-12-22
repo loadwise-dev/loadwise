@@ -64,10 +64,6 @@ func TestCheckOutputMatchesRecordings(t *testing.T) {
 				t.Fatal(err)
 			}
 			result, err := checkOutputOf(&recorded)
-			var notCovered *Unsupported
-			if errors.As(err, &notCovered) {
-				t.Skip(err)
-			}
 			if err != nil {
 				t.Fatal(err)
 			}

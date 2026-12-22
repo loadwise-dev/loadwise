@@ -1,0 +1,197 @@
+package checkrun
+
+// A part of a check that fails inside Loadwise leaves the rest of the report: each test fails one part and looks for
+// the findings of the others, the name of what was not checked and exit code 2.
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
+)
+
+const awaitInLoop = "export async function load(ids: string[]) {\n  for (const id of ids) await fetch('/u/' + id);\n}\n"
+
+// twoPackages is a monorepo of two programs and a component of each, with a swallowed error for reliability.
+func twoPackages(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	files := map[string]string{
+		"package.json": `{"name":"root","private":true,"workspaces":["a","b"]}`,
+	}
+	for _, name := range []string{"a", "b"} {
+		files[name+"/package.json"] = `{"name":"` + name + `","version":"1.0.0"}`
+		files[name+"/tsconfig.json"] = `{"compilerOptions":{"strict":true},"include":["src"]}`
+		files[name+"/src/load.ts"] = awaitInLoop
+		files[name+"/src/"+strings.ToUpper(name)+".vue"] = "<template><img src=\"a.png\"></template>\n"
+	}
+	for name, content := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func containedRun(t *testing.T, root string, environment map[string]string, options Options, args ...string) *Result {
+	t.Helper()
+	packageRoot, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	getenv := modeEnvironment(t.TempDir())
+	options.Cwd, options.Argv, options.PackageRoot = root, append([]string{"check"}, args...), packageRoot
+	options.Getenv = func(name string) string {
+		if value, given := environment[name]; given {
+			return value
+		}
+		return getenv(name)
+	}
+	result, err := Run(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func wants(t *testing.T, result *Result, stdout, stderr []string) {
+	t.Helper()
+	if result.Code != invalidInputCode {
+		t.Errorf("exit code %d, want 2", result.Code)
+	}
+	for _, text := range stdout {
+		if !strings.Contains(result.Stdout, text) {
+			t.Errorf("stdout lacks %q:\n%s", text, result.Stdout)
+		}
+	}
+	for _, text := range stderr {
+		if !strings.Contains(result.Stderr, text) {
+			t.Errorf("stderr lacks %q:\n%s", text, result.Stderr)
+		}
+	}
+}
+
+// failOneProgram turns the outcome of the first program of each request into an error.
+func failOneProgram(request *protocol.Request, replies []*protocol.Reply) []*protocol.Reply {
+	for index, reply := range replies {
+		if reply.Kind == "outcome" && reply.Outcome != nil && reply.Outcome.Index == request.Jobs[0].Index {
+			failed := reply.Outcome.Index
+			replies[index] = &protocol.Reply{Kind: "error", Index: &failed, Message: "injected program failure"}
+		}
+	}
+	return replies
+}
+
+func TestAFailedProgramLeavesTheOthersReported(t *testing.T) {
+	root := twoPackages(t)
+	result := containedRun(t, root, nil, Options{answers: failOneProgram}, "--json", "--all-findings", "--only", "perf,rel")
+	wants(t, result, []string{`"skippedFiles"`, "injected program failure", "http-in-loop"}, []string{debugNote, unexpectedErrorNote})
+	if result.Launcher.CrashReport {
+		t.Error("a run that did not opt in asks for a crash report")
+	}
+
+	reporting := containedRun(t, root, map[string]string{"LOADWISE_CRASH_REPORTS": "1"}, Options{answers: failOneProgram}, "--only", "perf")
+	if !reporting.Launcher.CrashReport || strings.Contains(reporting.Stderr, unexpectedErrorNote) {
+		t.Errorf("an opted-in run: %+v %s", reporting.Launcher, reporting.Stderr)
+	}
+}
+
+// Options that exclude each other are the project's mistake, so nothing says that Loadwise failed.
+func TestAnInvalidCompilerOptionIsNoFaultOfLoadwise(t *testing.T) {
+	root := twoPackages(t)
+	config := `{"compilerOptions":{"module":"ESNext","moduleResolution":"NodeNext"},"include":["src"]}`
+	if err := os.WriteFile(filepath.Join(root, "a", "tsconfig.json"), []byte(config), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reporting := map[string]string{"LOADWISE_CRASH_REPORTS": "1"}
+	result := containedRun(t, root, reporting, Options{}, "--json", "--all-findings", "--only", "perf")
+	wants(t, result, []string{"a/tsconfig.json", "Invalid compiler configuration", "http-in-loop"}, []string{"Note: Invalid compiler configuration"})
+	if output := result.Stdout + result.Stderr; strings.Contains(output, "Internal error") || strings.Contains(output, debugNote) {
+		t.Errorf("a config mistake is reported as a fault:\n%s", output)
+	}
+	if result.Launcher.CrashReport {
+		t.Error("a config mistake asks for a crash report")
+	}
+}
+
+func TestAFailedScanWritesNoBaseline(t *testing.T) {
+	root := twoPackages(t)
+	result := containedRun(t, root, nil, Options{answers: failOneProgram}, "--write-baseline", "--only", "perf")
+	wants(t, result, nil, []string{"Cannot write the performance baseline"})
+	if _, err := os.Stat(filepath.Join(root, "loadwise-baseline.json")); !os.IsNotExist(err) {
+		t.Errorf("a baseline was written: %v", err)
+	}
+}
+
+func TestAFailedMarkupFileIsSkippedAlone(t *testing.T) {
+	root := twoPackages(t)
+	failComponent := func(request *protocol.Request, replies []*protocol.Reply) []*protocol.Reply {
+		if len(request.Scans) != 1 || request.Scans[0].Kind != "markup" {
+			return replies
+		}
+		var payload struct{ Files []string }
+		if err := json.Unmarshal(request.Scans[0].Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(payload.Files, func(file string) bool { return strings.HasSuffix(file, "A.vue") }) {
+			return []*protocol.Reply{{Kind: "error", Scan: "markup", Message: "injected markup failure"}}
+		}
+		return replies
+	}
+	result := containedRun(t, root, nil, Options{answers: failComponent}, "--json", "--all-findings", "--only", "a11y")
+	wants(t, result, []string{"a/src/A.vue", "injected markup failure", "b/src/B.vue", "a11y-img-missing-alt"}, []string{debugNote})
+}
+
+func TestAFailedStandaloneFileIsSkippedAlone(t *testing.T) {
+	root := twoPackages(t)
+	loose := filepath.Join(root, "a", "scripts", "loose.ts")
+	if err := os.MkdirAll(filepath.Dir(loose), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(loose, []byte(awaitInLoop), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	failed := false
+	failFile := func(_ *protocol.Request, replies []*protocol.Reply) []*protocol.Reply {
+		for _, reply := range replies {
+			if reply.Kind == "standalone" && len(reply.Standalone) > 0 {
+				reply.Standalone[0].Error, failed = "injected standalone failure", true
+			}
+		}
+		return replies
+	}
+	result := containedRun(t, root, nil, Options{answers: failFile}, "--json", "--all-findings", "--only", "rel,perf")
+	if !failed {
+		t.Fatal("the check swept no file")
+	}
+	wants(t, result, []string{"injected standalone failure", "http-in-loop"}, []string{debugNote})
+}
+
+func TestAFailedCheckerLeavesTheOthersReported(t *testing.T) {
+	root := twoPackages(t)
+	panicPerformance := func(checker string) {
+		if checker == "perf" {
+			panic("injected finishing failure")
+		}
+	}
+	result := containedRun(t, root, nil, Options{finishing: panicPerformance}, "--all-findings", "--only", "perf,rel,a11y")
+	wants(t, result, []string{"a11y-img-missing-alt"}, []string{"The performance checker failed: injected finishing failure", debugNote})
+
+	failMaint := func(request *protocol.Request, replies []*protocol.Reply) []*protocol.Reply {
+		if len(request.Scans) == 1 && request.Scans[0].Kind == "maint" {
+			return []*protocol.Reply{{Kind: "error", Scan: "maint", Message: "injected maint failure"}}
+		}
+		return replies
+	}
+	result = containedRun(t, root, nil, Options{answers: failMaint}, "--all-findings", "--only", "perf,maint")
+	wants(t, result, []string{"http-in-loop"}, []string{"The maintainability checker failed", "injected maint failure", debugNote})
+}

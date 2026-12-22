@@ -3,10 +3,10 @@ import { isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml';
 import { isDefaultPassword, isSecretKey, isPlaceholderValue, redactedValueNote } from './secret-values.js';
 import type { FileFinding } from '../types/file-finding.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import { isComposeFile } from '../../shared/config-file-names.js';
 
 const localCredentialsReason = 'Default credentials for a local service.';
 const localServiceReason = 'Credentials of a local datastore container.';
-const composeName = /^(?:docker-)?compose(?:[.-].+)?\.ya?ml$|\.compose\.ya?ml$/i;
 // Stock datastore and object-store images are started with throwaway credentials next to the code
 // that uses them.
 const datastoreImage =
@@ -82,10 +82,6 @@ function unquoteScalar(value: string): string {
   return match[2].replaceAll(/\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|(.))/g, (whole, hex2, hex4, simple) =>
     hex2 || hex4 ? String.fromCodePoint(Number.parseInt(hex2 || hex4, 16)) : (doubleQuoteEscapes[simple] ?? whole),
   );
-}
-
-function isComposeFile(file: string) {
-  return composeName.test(file.split('/').at(-1) ?? '');
 }
 
 function indentOf(line: string) {

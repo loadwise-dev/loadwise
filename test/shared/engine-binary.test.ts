@@ -116,26 +116,36 @@ test('every release platform resolves the package the release scripts write, aga
 
 test('a platform without an installed engine package falls back, and names the fix once the engine is required', (context) => {
   const { lookup } = install(context);
-  for (const [platform, arch] of [
-    ['darwin', 'arm64'],
-    ['freebsd', 'x64'],
-  ] as const) {
-    const missing = { ...lookup, platform, arch };
-    assert.equal(resolveEngineBinary(missing), undefined);
-    assert.throws(
-      () => resolveEngineBinary(missing, true),
-      (error: unknown) =>
-        error instanceof EngineInstallError &&
-        error.message.includes(`needs the Go engine binary for ${platform}-${arch}`) &&
-        error.message.includes(`@loadwise/engine-${platform}-${arch}, which is not installed`) &&
-        error.message.includes(`Supported platforms: ${supportedPlatforms}.`) &&
-        error.message.includes('without --omit=optional'),
-    );
-  }
-  const checkout = tempProject(context, { 'package.json': JSON.stringify({ name: 'loadwise', version }) });
+  const missing = { ...lookup, platform: 'darwin' as const, arch: 'arm64' };
+  assert.equal(resolveEngineBinary(missing), undefined);
+  assert.throws(
+    () => resolveEngineBinary(missing, true),
+    (error: unknown) =>
+      error instanceof EngineInstallError &&
+      error.message.includes('needs the Go engine binary for darwin-arm64') &&
+      error.message.includes('@loadwise/engine-darwin-arm64, which is not installed') &&
+      error.message.includes(`Supported platforms: ${supportedPlatforms}.`) &&
+      error.message.includes('without --omit=optional'),
+  );
+});
+
+test('a platform no release serves names the supported ones, not a package to install', (context) => {
+  const { lookup } = install(context);
+  assert.throws(() => resolveEngineBinary({ ...lookup, platform: 'freebsd', arch: 'x64' }, true), {
+    name: 'EngineInstallError',
+    message: `Loadwise has no Go engine binary for freebsd-x64. Supported platforms: ${supportedPlatforms}. On freebsd-x64, set LOADWISE_ENGINE_BINARY to an engine built from source.`,
+  });
+});
+
+test('a source checkout says to build the engine, and a package without pins says to install it', (context) => {
+  const manifest = JSON.stringify({ name: 'loadwise', version });
+  const checkout = tempProject(context, { 'package.json': manifest, 'engine/go.mod': 'module engine\n' });
   const unbuilt = { packageRoot: checkout, environment: {}, cwd: checkout };
   assert.equal(resolveEngineBinary(unbuilt), undefined);
   assert.throws(() => resolveEngineBinary(unbuilt, true), /this checkout has not built it\. Run npm run build:engine/);
+  const unpinned = tempProject(context, { 'package.json': manifest });
+  const lookup = { packageRoot: unpinned, environment: {}, cwd: unpinned, platform: 'linux' as const, arch: 'x64' };
+  assert.throws(() => resolveEngineBinary(lookup, true), /engine-linux-x64, which is not installed/);
 });
 
 test('an engine package of another version stops the run instead of falling back', (context) => {

@@ -9,7 +9,7 @@ async function main(args: readonly string[]): Promise<number> {
     case 'contracts':
       return (await import('../performance/contracts/cli.js')).run(args.slice(1));
     case 'polyglot':
-      return (await import('../performance/cli.js')).runPolyglot(args.slice(1), 'reliability');
+      return (await import('../performance/polyglot-command.js')).runPolyglot(args.slice(1), 'reliability');
   }
   const [{ extractBaselineFlags }, { checkCode }, { printResult }, { reliabilityCommand }] = await Promise.all([
     import('../shared/reporting/baseline.js'),

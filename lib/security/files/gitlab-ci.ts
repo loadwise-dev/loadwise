@@ -4,7 +4,6 @@
 import { isMap, isSeq } from 'yaml';
 import type { YAMLMap } from 'yaml';
 import type { FileFinding } from '../types/file-finding.js';
-import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import {
   mapNode,
   parseCiDocuments,
@@ -15,8 +14,8 @@ import {
   stringNode,
 } from './ci-shared.js';
 import type { Report } from './ci-shared.js';
+import { isGitlabCiFile } from '../../shared/config-file-names.js';
 
-const gitlabCiPath = /(?:^|\/)[^/]*\.gitlab-ci\.ya?ml$/i;
 // Predefined variables whose text the commit author, branch creator or merge request author picks.
 // GitLab passes them to the shell as environment variables, so only a second parse makes them code.
 const untrustedVariable =
@@ -28,10 +27,6 @@ const branchRefs = new Set(['main', 'master', 'head']);
 const floatingComponentVersions = new Set(['~latest', 'main', 'master', 'head']);
 const remoteUrl = /^https?:\/\//i;
 const commitInUrl = /\/[0-9a-f]{40}(?:\/|$)/i;
-
-function isGitlabCiFile(file: string): boolean {
-  return gitlabCiPath.test(normalizeSlashes(file));
-}
 
 // The root (global `before_script`, `image`), `default:` and every job, hidden `.template` jobs included.
 function jobLikeMaps(root: YAMLMap): YAMLMap[] {

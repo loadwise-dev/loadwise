@@ -198,6 +198,8 @@ type Reply struct {
 	// error
 	Index   *int   `json:"index,omitempty"`
 	Message string `json:"message,omitempty"`
+	// InvalidConfig says that the project's own compiler options stopped the program, not a fault of the engine.
+	InvalidConfig bool `json:"invalidConfig,omitempty"`
 
 	// outcome and done
 	Timings *Timings `json:"timings,omitempty"`

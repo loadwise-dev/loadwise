@@ -15,7 +15,7 @@ func TestUnexpectedFailureAsksForAReportOnlyWhenOptedIn(t *testing.T) {
 
 	stderr, request := UnexpectedFailure(errors.New("boom"), []string{"check"}, getenv)
 	request.Send(getenv)
-	if stderr != "boom\n"+unexpectedErrorNote+"\n" {
+	if stderr != "boom\n"+debugNote+"\n"+unexpectedErrorNote+"\n" {
 		t.Errorf("stderr = %q", stderr)
 	}
 	if _, err := os.Stat(file); !os.IsNotExist(err) {
@@ -25,7 +25,7 @@ func TestUnexpectedFailureAsksForAReportOnlyWhenOptedIn(t *testing.T) {
 	environment["LOADWISE_CRASH_REPORTS"] = "1"
 	stderr, request = UnexpectedFailure(errors.New("boom"), []string{"check"}, getenv)
 	request.Send(getenv)
-	if written, err := os.ReadFile(file); stderr != "boom\n" || err != nil || string(written) != `{"crashReport":true}` {
+	if written, err := os.ReadFile(file); stderr != "boom\n"+debugNote+"\n" || err != nil || string(written) != `{"crashReport":true}` {
 		t.Errorf("stderr = %q, request = %q, %v", stderr, written, err)
 	}
 }

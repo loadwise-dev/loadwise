@@ -1,4 +1,4 @@
-// The usage texts of the TypeScript checkers, copied word for word; TestStandaloneUsage keeps them the same.
+// The usage texts of the checkers.
 
 package checkrun
 
@@ -17,7 +17,7 @@ Specialist commands
 Run loadwise perf <command> --help for specialist command options.
 
 Source scan options
-  -p <project>  --workspace <name|path>  --engine <auto|native|js|go>  --concurrency <n|auto|off>
+  -p <project>  --workspace <name|path>  --engine <auto|go>  --concurrency <n|auto|off>
   --loadwise-config <file>  --policy <file>  --schema snapshot.json
   --staged | --changed-since <git-ref>  --ignore <rule-id>
   --json | --format <text|json|sarif|github>  --all-findings  (older name: --include-contextual)
@@ -38,9 +38,7 @@ The baseline file has one section per checker, shared with loadwise maint and lo
 agent init writes one block of instructions for AI coding agents, covering every checker, into AGENTS.md and imports it from CLAUDE.md. With loadwise installed in the project, it also registers the after-edit hook and the MCP server for each detected AI coding tool; --tools adds tools without a project folder, --global adds global-only configurations, --no-edit-hooks and --no-mcp skip them, --edit-hooks off and --mcp off remove them.
 agent init --hook installs one git pre-commit hook that runs ` + "`" + `loadwise check --staged` + "`" + `: block fails the commit on findings, warn only prints them, off removes the hook. --hook alone means warn.
 Source checks count lower-confidence findings without listing them. --all-findings (alias --include-contextual) lists them after the default findings, with their review reasons.
-Source checks use TypeScript 6 with --engine auto (the default) or --engine js.
---engine native requires TypeScript 7 (--native is an alias).
---engine go supports one-shot checks. Set LOADWISE_ENGINE_BINARY to use a custom Go binary.
+Set LOADWISE_ENGINE_BINARY to use a custom engine binary.
 --fail-on contract exits 1 only for contract rules; performance has none of its own.
 --min-impact reports only findings at that impact level or above; the rest do not count toward the exit code.
 --format sarif and github print the findings for GitHub code scanning and workflow annotations; --json is --format json.
@@ -59,7 +57,7 @@ Specialist commands
 Run loadwise rel <command> --help for specialist command options.
 
 Source scan options
-  -p <project>  --workspace <name|path>  --engine <auto|native|js>
+  -p <project>  --workspace <name|path>  --engine <auto|go>
   --loadwise-config <file>  --policy <file>  --schema <file>
   --staged | --changed-since <git-ref>  --ignore <rule-id>
   --json | --format <text|json|sarif|github>  --all-findings  (older name: --include-contextual)
@@ -68,8 +66,7 @@ Source scan options
   --fix [--yes | --only <ids>] [--no-comments] [--no-format]
 
 The reliability checker finds code that fails at runtime or under concurrency: unhandled rejections, swallowed errors, races, missing timeouts and idempotency, transactions that escape their client, and unsafe migrations and API changes.
-It shares the source check of loadwise perf: the same project discovery, policy, config, engines, baselines and fix flags apply, and ` + "`" + `loadwise check` + "`" + ` type-checks the project once for both.
-Source checks use TypeScript 6 with --engine auto (the default) or --engine js. --engine native requires TypeScript 7 (--native is an alias).
+It shares the source check of loadwise perf: the same project discovery, policy, config, baselines and fix flags apply, and ` + "`" + `loadwise check` + "`" + ` type-checks the project once for both.
 A loadwise.config.json "rules" and "overrides" entry for a reliability rule applies here; findings live in the "reliability" section of the baseline file.
 --fix --only id1,id2 applies exactly those findings' fixes without asking; with --json it prints { applied, alreadyApplied, failed }.
 --fail-on contract exits 1 only for pg-transaction-on-pool.
@@ -79,7 +76,7 @@ Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input or 
   loadwise a11y [-p <project> | <files...>] [options]
 
 Scan options
-  -p <project>  --workspace <name|path>  --engine <auto|native|js>
+  -p <project>  --workspace <name|path>  --engine <auto|go>
   --loadwise-config <file>  --ignore <rule-id>
   --staged | --changed-since <git-ref>
   --json | --format <text|json|sarif|github>  --all-findings  (older name: --include-contextual)
@@ -89,8 +86,7 @@ Scan options
 
 The accessibility checker finds markup that people using screen readers, keyboards or zoom cannot use: images without alt text, unlabelled form controls, click handlers on non-interactive elements, invalid ARIA, missing page language and similar.
 It reads JSX and inline Angular templates from the TypeScript program, and HTML (.html), Vue, Svelte, static Astro and Jinja HTML (.html.jinja, .html.jinja2, .html.j2 and their .htm forms) markup from project folders (ignored folders, build output and the config's "ignore" paths are left out). Name markup files on the command line to check just those.
-It shares the source check of loadwise perf: the same project discovery, config, engines, baselines and fix flags apply, and ` + "`" + `loadwise check` + "`" + ` type-checks the project once for all of them.
-Source checks use TypeScript 6 with --engine auto (the default) or --engine js. --engine native requires TypeScript 7 (--native is an alias).
+It shares the source check of loadwise perf: the same project discovery, config, baselines and fix flags apply, and ` + "`" + `loadwise check` + "`" + ` type-checks the project once for all of them.
 A project without frontend sources is skipped by ` + "`" + `loadwise check` + "`" + ` with a note; ` + "`" + `loadwise a11y` + "`" + ` on one reports 0 findings.
 A loadwise.config.json "rules" and "overrides" entry for an accessibility rule applies here; findings live in the "accessibility" section of the baseline file.
 --fix --only id1,id2 applies exactly those findings' fixes without asking; with --json it prints { applied, alreadyApplied, failed }.
@@ -105,7 +101,7 @@ Specialist commands
 Run loadwise sec <command> --help for specialist command options.
 
 Source scan options
-  -p <project>  --workspace <name|path>  --engine <auto|native|js>
+  -p <project>  --workspace <name|path>  --engine <auto|go>
   --loadwise-config <file>  --policy <file>  --online
   --staged | --changed-since <git-ref>  --ignore <rule-id>
   --json | --format <text|json|sarif|github>  --all-findings  (older name: --include-contextual)
@@ -116,8 +112,8 @@ Source scan options
 With no arguments, check tsconfig.json or jsconfig.json in the current directory. File checks can run without either.
 Security checks read the row-scope sections (prismaScopes, drizzleScopes, kyselyScopes, typeormScopes, sequelizeScopes, mongooseScopes, mongodbScopes, mikroOrmScopes and knexScopes) from the "performance" section of loadwise.config.json, or from the file named by --policy.
 The "security.trustedBindings" config adds review guidance for matched imports on supported findings.
-Source checks use TypeScript 6 (--engine auto and js). --engine native (alias --native) uses the TypeScript 7 native compiler, which can differ in coverage. Rules that need a package's types stay silent until it is installed; rules that recognise libraries by their imports work without node_modules.
-The js-yaml-unsafe-schema rule requires the JS engine; until js-yaml is installed it reports only an explicit v4 js-yaml-js-types schema.
+Rules that need a package's types stay silent until it is installed; rules that recognise libraries by their imports work without node_modules.
+The js-yaml-unsafe-schema rule goes by the installed js-yaml version; until js-yaml is installed it reports only an explicit v4 js-yaml-js-types schema.
 --fix shows each available code fix and asks before applying it; --fix --yes skips the ValidationPipe whitelist change.
 --fix --only id1,id2 applies exactly those findings' fixes without asking; with --json it prints { applied, alreadyApplied, failed }.
 --fix adds a "// Loadwise <rule-id>: <why>" comment above each fixed statement and formats the changed lines with the project's Prettier; --no-comments and --no-format turn these off.

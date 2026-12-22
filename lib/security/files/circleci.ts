@@ -4,7 +4,6 @@
 import { isSeq } from 'yaml';
 import type { Scalar, YAMLMap } from 'yaml';
 import type { FileFinding } from '../types/file-finding.js';
-import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import {
   mapNode,
   mapValues,
@@ -15,18 +14,14 @@ import {
   stringNode,
 } from './ci-shared.js';
 import type { Report } from './ci-shared.js';
+import { isCircleciFile } from '../../shared/config-file-names.js';
 
-const circleciPath = /(?:^|\/)\.circleci\/config\.ya?ml$/i;
 // Pipeline values are replaced in the config text before the job starts, so they become code.
 const untrustedPipelineValue =
   /<<\s*(pipeline\.(?:git\.(?:branch|commit\.(?:subject|body|author\.(?:name|email)))|trigger_parameters\.(?:github_app|gitlab)\.(?:branch|commit_message|commit_title|commit_author_name|commit_author_email)))\s*>>/g;
 // The branch name reaches the shell as an environment variable; only a second parse makes it code.
 const untrustedVariable = /\$\{?(CIRCLE_BRANCH)(?!\w)/g;
 const firstPartyNamespace = 'circleci';
-
-function isCircleciFile(file: string): boolean {
-  return circleciPath.test(normalizeSlashes(file));
-}
 
 // Run commands of every job and reusable command, including steps nested under `when:` or `unless:`.
 function runCommands(root: YAMLMap): Scalar<string>[] {

@@ -22,7 +22,7 @@ import { discoverWorkspaces } from '../../../lib/shared/workspaces.js';
 import { packagePath, packageRoot } from '../../../lib/shared/package-root.js';
 import { loadConfig } from '../../../lib/shared/config.js';
 import { rulePackFingerprint } from '../../../lib/shared/reporting/rule-pack-fingerprint.js';
-import { isOutsideSourceSignal, sourceWatchSpawn } from '../../../lib/shared/analysis/scan-cache-sources.js';
+import { isOutsideSourceSignal, sourceWatchSpawn } from '../../../lib/shared/system/source-observation.js';
 import {
   loadwisePackages,
   loadwisePackageVersions,

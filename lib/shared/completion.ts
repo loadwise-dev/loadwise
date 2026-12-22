@@ -1,6 +1,10 @@
 import { accessibilityUsage } from './usage/accessibility.js';
 import { performanceUsage } from './cli-arguments.js';
 import { reliabilityUsage } from './usage/reliability.js';
+import { maintainabilityUsage } from './usage/maintainability.js';
+import { securityUsage, specializedUsage } from './usage/security.js';
+import { contractsUsage } from './usage/contracts.js';
+import { migrationsUsage } from './usage/migrations.js';
 import { captureCommandOutput } from './command-help.js';
 import { pillars } from './reporting/pillars.js';
 import { bashCompletion, fishCompletion, powershellCompletion, zshCompletion } from './completion-shells.js';
@@ -15,10 +19,18 @@ const shellGenerators = new Map<string, (model: CompletionModel) => string>([
 const shells = [...shellGenerators.keys()];
 const usage = `Usage: loadwise completion <${shells.join('|')}>\nPrint a completion script for the current shell session.`;
 const helpFlags = ['--help', '-h'];
-const sourceCheckerHelp = new Map([
+const usageByCommand = new Map([
   ['a11y', accessibilityUsage],
   ['perf', performanceUsage],
   ['rel', reliabilityUsage],
+  ['maint', maintainabilityUsage],
+  ['sec', securityUsage],
+  // The Go engine answers these, so no checker is loaded for their text.
+  ['rel contracts', contractsUsage],
+  ['rel migrations', migrationsUsage],
+  ['sec dockerfile', specializedUsage('dockerfile')],
+  // `baseline` has no help text of its own here; asking for it would only load the Node check to print nothing.
+  ['baseline', ''],
 ]);
 const subcommandParents = new Set(['perf', 'rel', 'maint', 'sec', 'agent', 'editor']);
 // "[directory]" is always the project operand, never an option value, even right after a boolean option.
@@ -40,7 +52,7 @@ async function runCommand(args: readonly string[], checkUsage: string): Promise<
 async function readHelp(command: readonly string[], checkUsage: string): Promise<string> {
   if (command[0] === 'lsp') return 'Usage: loadwise lsp [--stdio]';
   // These usage modules are cheap to import and already provide the CLI text.
-  const known = command.length === 1 ? sourceCheckerHelp.get(command[0]) : undefined;
+  const known = usageByCommand.get(command.join(' '));
   if (known !== undefined) return known;
   return captureCommandOutput(() => runCommand([...command, '--help'], checkUsage));
 }

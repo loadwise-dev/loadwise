@@ -308,6 +308,8 @@ func prefetch(files []string, visit func(file string)) {
 	var group sync.WaitGroup
 	for range workers {
 		group.Go(func() {
+			// This only fills caches: the ordered pass reads what is missing itself, and reports what fails there.
+			defer func() { _ = recover() }()
 			for index := next.Add(1) - 1; index < int64(len(files)); index = next.Add(1) - 1 {
 				visit(files[index])
 			}

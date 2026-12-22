@@ -108,8 +108,12 @@ func (reader *configReader) prefetchProjects(configs []string) {
 		go func() {
 			defer group.Done()
 			for config := range work {
-				// A config that fails here fails again, in order, when its visit parses it.
-				caught(func() { reader.parseProjectConfig(config) })
+				// A config that fails here fails again, in order, when its visit parses it, where the failure is
+				// reported: a panic that left this goroutine would end the process.
+				func() {
+					defer func() { _ = recover() }()
+					reader.parseProjectConfig(config)
+				}()
 			}
 		}()
 	}

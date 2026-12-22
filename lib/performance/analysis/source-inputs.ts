@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileKey } from '../../shared/system/file-key.js';
 import { CliUsageError } from '../../shared/system/sentry.js';
 import type { Finding } from '../../shared/types.js';
-import { coveringConfig } from '../../shared/covering-config.js';
+import { resolveConfig } from '../../shared/covering-config.js';
 import { declarationFile } from '../../shared/system/source-input.js';
 import { isPathInsideOrEqual } from '../../shared/system/path-inside.js';
 
@@ -57,20 +57,6 @@ function sourceFileInputError(filename: string): CliUsageError {
     return new CliUsageError(`${filename} is a directory; pass it with -p ${filename} to scan a project.`);
   }
   return new CliUsageError('Expected an existing JS or TS source file: ' + filename);
-}
-
-function resolveConfig(input: string): string {
-  const absolute = path.resolve(input);
-  const info = fs.statSync(absolute, { throwIfNoEntry: false });
-  if (info?.isFile()) return absolute;
-  if (!info?.isDirectory()) throw new CliUsageError('Project config does not exist: ' + input);
-  for (const filename of ['tsconfig.json', 'jsconfig.json']) {
-    const candidate = path.join(absolute, filename);
-    if (fs.statSync(candidate, { throwIfNoEntry: false })?.isFile()) return candidate;
-  }
-  const ancestor = coveringConfig(absolute);
-  if (ancestor) return ancestor;
-  throw new CliUsageError('No tsconfig.json or jsconfig.json in ' + input + '. Pass source files explicitly.');
 }
 
 // The configs to scan for one `-p` input, each with the folder whose files it reports: the input

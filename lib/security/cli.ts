@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import type { ParseArgsOptionsConfig } from 'node:util';
 import { contractRules } from '../shared/rules/security/rule-ids.js';
 import { baselineForScan, extractBaselineFlags } from '../shared/reporting/baseline.js';
-import { loadSettings, loadSourceSettings } from '../shared/config.js';
+import { loadSourceSettings } from '../shared/config.js';
 import { resolveFormat } from '../shared/formats/index.js';
 import { parseMinImpact } from '../shared/reporting/impact-levels.js';
 import { fixPresentation } from '../shared/fix/fix-presentation.js';
@@ -22,9 +22,9 @@ import {
   noteConfiglessCoverage,
   projectDirectory,
   relativeToCwd,
-  sourcePolicy,
   workspaceTarget,
 } from '../performance/cli/cli-policy.js';
+import { sourcePolicy } from '../shared/source-policy.js';
 import {
   projectConfig,
   configlessCoverage,
@@ -36,6 +36,7 @@ import { coveringConfig, sourceSettingsDirectory } from '../shared/covering-conf
 import { listFiles } from '../shared/system/project-files.js';
 import { noteOnce } from '../shared/reporting/coverage-notes.js';
 import { enableCompileCache } from 'node:module';
+import { securityUsage } from '../shared/usage/security.js';
 import { noteOffline, main as mainCli } from './deps/cli.js';
 import { scanDependencies, incompleteDependencyCoverage } from './deps/scan.js';
 import { analyzeFile as analyzeSecurityFile } from './analyze.js';
@@ -52,38 +53,6 @@ import { sourceHistoryProject } from '../shared/fix/fix-history.js';
 import { applyChosenFixes, applyFixes } from '../performance/cli/fix-cli.js';
 import { refuseIncompleteSecurityFix, splitValidationReview } from '../shared/fix/checker-fix-source.js';
 import type * as Projects from '../performance/projects.js';
-
-const usage = `Usage:
-  loadwise sec [-p <project> | <files...>] [options]
-
-Specialist commands
-  loadwise sec deps --online [directory] [options]  Check lockfile advisories
-  loadwise sec dockerfile <paths...> [options]       Check only the named Dockerfiles
-  loadwise sec polyglot <paths...> [options]         Check non-JavaScript sources
-Run loadwise sec <command> --help for specialist command options.
-
-Source scan options
-  -p <project>  --workspace <name|path>  --engine <auto|native|js>
-  --loadwise-config <file>  --policy <file>  --online
-  --staged | --changed-since <git-ref>  --ignore <rule-id>
-  --json | --format <text|json|sarif|github>  --all-findings  (older name: --include-contextual)
-  --min-impact <low|medium|high|critical>  --fail-on <all|contract>
-  --baseline [file] | --write-baseline [file]
-  --fix [--yes | --only <ids>] [--no-comments] [--no-format]
-
-With no arguments, check tsconfig.json or jsconfig.json in the current directory. File checks can run without either.
-Security checks read the row-scope sections (prismaScopes, drizzleScopes, kyselyScopes, typeormScopes, sequelizeScopes, mongooseScopes, mongodbScopes, mikroOrmScopes and knexScopes) from the "performance" section of loadwise.config.json, or from the file named by --policy.
-The "security.trustedBindings" config adds review guidance for matched imports on supported findings.
-Source checks use TypeScript 6 (--engine auto and js). --engine native (alias --native) uses the TypeScript 7 native compiler, which can differ in coverage. Rules that need a package's types stay silent until it is installed; rules that recognise libraries by their imports work without node_modules.
-The js-yaml-unsafe-schema rule requires the JS engine; until js-yaml is installed it reports only an explicit v4 js-yaml-js-types schema.
---fix shows each available code fix and asks before applying it; --fix --yes skips the ValidationPipe whitelist change.
---fix --only id1,id2 applies exactly those findings' fixes without asking; with --json it prints { applied, alreadyApplied, failed }.
---fix adds a "// Loadwise <rule-id>: <why>" comment above each fixed statement and formats the changed lines with the project's Prettier; --no-comments and --no-format turn these off.
---staged and --changed-since report only findings on lines changed in the git index or since the point where the current branch left a ref, with a fix and a dismiss command per finding.
---online also checks the lockfile's packages against the OSV vulnerability database (only names and versions are sent; see loadwise sec deps -h); without it dependency checks are skipped with a note.
---all-findings (alias --include-contextual) lists lower-confidence findings (test sources, reviewed lines) after the default findings, with their reasons.
---ignore accepts any loadwise rule id. --fail-on contract exits 1 only for contract rules; no security rule is one yet.
-Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input, configuration or incomplete coverage.`;
 
 const options = {
   help: { type: 'boolean', short: 'h' },
@@ -345,7 +314,7 @@ async function scanProjectSources(
 }
 
 const nativeCoverageNote =
-  'Note: TypeScript 7 native engine coverage can differ from the JS engine (and js-yaml-unsafe-schema requires the JS engine). Rerun with --engine js to compare findings.';
+  'Note: TypeScript 7 native engine coverage can differ from the default engine (and js-yaml-unsafe-schema does not run on it). Run without --engine native or --native to compare findings.';
 
 // auto and js use TypeScript 6; native runs only when asked for. Loading the JS
 // engine binds the shared rules to TypeScript 6, so it is required only when native is not chosen.
@@ -442,65 +411,18 @@ function runFixMode(
   });
 }
 
-function specializedUsage(command: 'polyglot' | 'dockerfile'): string {
-  const description =
-    command === 'dockerfile'
-      ? 'Checks only the named Dockerfiles.'
-      : 'Checks non-JavaScript sources (Python, Go, Java, C#, Rust).';
-  return `Usage:
-  loadwise sec ${command} <paths...> [--format text|json|sarif|github] [--json] [--min-impact low|medium|high|critical] [--all-findings] [--loadwise-config <file>]
-
-${description}
-Exit codes: 0 passed, 1 findings, 2 invalid input or configuration.`;
-}
-
-async function runSpecializedFiles(command: 'polyglot' | 'dockerfile', args: readonly string[]): Promise<number> {
-  const { values, positionals } = parseArgs({
-    args,
-    allowPositionals: true,
-    options: {
-      help: { type: 'boolean', short: 'h' },
-      json: { type: 'boolean' },
-      format: { type: 'string' },
-      'min-impact': { type: 'string' },
-      'include-contextual': { type: 'boolean', default: false },
-      'loadwise-config': { type: 'string' },
-    },
-  });
-  if (values.help) {
-    console.log(specializedUsage(command));
-    return 0;
-  }
-  resolveFormat(values);
-  parseMinImpact(values['min-impact']);
-  if (!positionals.length)
-    throw new Error(
-      command === 'dockerfile' ? 'Pass at least one Dockerfile.' : 'Pass at least one file or directory to polyglot.',
-    );
-  const directory = process.cwd();
-  const settings = loadSettings({ directory, explicit: values['loadwise-config'] });
-  const result =
-    command === 'dockerfile'
-      ? scanDockerfiles(positionals, (file) => settings.isIgnored?.(directory, file) === true)
-      : await (
-          await import('./polyglot.js')
-        ).checkSecurityPolyglot(positionals, settings.isIgnored, settings.isRuleOffEverywhere);
-  const printable: SourceReportResult = {
-    scannedFiles: result.scannedFiles,
-    findings: result.findings,
-    ...(result.skippedFiles ? { skippedFiles: result.skippedFiles } : {}),
-  };
-  const code = await report.printResult(
-    printable,
-    { ...values, ignore: [], settings, projectDirectory: directory },
-    pillar,
+// `sec dockerfile` and `sec polyglot` check only the files they are given.
+async function runNamedFiles(command: 'polyglot' | 'dockerfile', args: readonly string[]): Promise<number> {
+  const { runSpecializedFiles, scanPolyglotFiles } = await import('./polyglot-command.js');
+  if (command === 'polyglot') return runSpecializedFiles(command, args, pillar, scanPolyglotFiles);
+  return runSpecializedFiles(command, args, pillar, async (positionals, settings, directory) =>
+    scanDockerfiles(positionals, (file) => settings.isIgnored?.(directory, file) === true),
   );
-  return exitCodeWithSkips(printable, code);
 }
 
 async function main(args: readonly string[], dependencyScanOptions?: VulnerabilityLookupOptions) {
   if (args[0] === 'deps') return mainCli(args.slice(1), dependencyScanOptions);
-  if (args[0] === 'polyglot' || args[0] === 'dockerfile') return runSpecializedFiles(args[0], args.slice(1));
+  if (args[0] === 'polyglot' || args[0] === 'dockerfile') return runNamedFiles(args[0], args.slice(1));
   const { args: sourceArgs, ...baselineFlags } = extractBaselineFlags(args);
   const { values, positionals } = parseSecurityArgs(sourceArgs);
   const baselineOptions = baselineForScan(
@@ -509,7 +431,7 @@ async function main(args: readonly string[], dependencyScanOptions?: Vulnerabili
     positionals.map((file) => path.resolve(file)),
   );
   if (values.help) {
-    console.log(usage);
+    console.log(securityUsage);
     return 0;
   }
   const scope = changedScope(values);
@@ -545,4 +467,4 @@ async function main(args: readonly string[], dependencyScanOptions?: Vulnerabili
   return exitCodeWithSkips(result, code);
 }
 
-export { main, analyzer, scanFiles, pillar, usage };
+export { main, analyzer, scanFiles, pillar, securityUsage as usage };

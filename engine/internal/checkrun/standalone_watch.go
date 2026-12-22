@@ -7,6 +7,7 @@ package checkrun
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"regexp"
 	"slices"
@@ -38,7 +39,7 @@ type watchScan struct {
 func readWatchScan(input io.Reader) (*watchScan, error) {
 	scan := &watchScan{}
 	if err := json.NewDecoder(input).Decode(scan); err != nil {
-		return nil, unsupported("a watch context that cannot be read (%v)", err)
+		return nil, fmt.Errorf("The watch context cannot be read: %w", err)
 	}
 	return scan, nil
 }

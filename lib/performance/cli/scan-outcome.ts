@@ -6,6 +6,7 @@ import type { PillarOutput } from './cli-types.js';
 import { errorMessage } from '../../shared/system/error-code.js';
 import { terminalSafe } from '../../shared/system/terminal-safe.js';
 import { isExpectedCliError } from '../../shared/system/sentry.js';
+import { exitCodeWithSkips } from '../../shared/reporting/exit-code-with-skips.js';
 
 interface SourceResultInput {
   result: ScanResult;
@@ -30,10 +31,6 @@ function noteEmptyIgnoredScan(result: ScanResult, values: SourceScanValues, scop
 }
 
 const invalidInputExitCode = 2;
-
-function exitCodeWithSkips(result: Pick<ScanResult, 'skippedFiles'>, code: number): number {
-  return result.skippedFiles?.length ? invalidInputExitCode : code;
-}
 
 function reportSourceResult({
   result,

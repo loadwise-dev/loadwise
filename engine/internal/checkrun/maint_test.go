@@ -2,6 +2,7 @@ package checkrun
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,7 +91,7 @@ func runMaintChild(repo, packageRoot string) (*text.ChildRun, []string, error) {
 		childRun, err := context.maintRun(child)
 		return childRun, child.Argv, err
 	}
-	return nil, nil, unsupported("no maint child in %s", strings.Join(options.Argv, " "))
+	return nil, nil, fmt.Errorf("no maint child in %s", strings.Join(options.Argv, " "))
 }
 
 func TestFilterMaintToWorkspaces(t *testing.T) {

@@ -5,30 +5,22 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { syncBuiltinESMExports } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { packageRoot } from '../package-root.js';
 import { realDirectory, realExistingPrefix } from '../project-root.js';
 import { loadwisePackages } from './scan-cache-loadwise-packages.js';
 import { forwardObservations, observeRepositoryInputs } from './scan-cache-observations.js';
 import { isPathInsideOrEqual } from '../system/path-inside.js';
 import {
+  keyedFilesVariable,
+  outsideSourceSignal,
   sourceObservationPaused,
   topLevelVariable,
   watchedRepository,
   withoutSourceObservation,
+  type SourceWatch,
 } from '../system/source-observation.js';
 
-/** What a cached run hands its child so the child can report sources read from outside the repository. */
-export interface SourceWatch {
-  topLevel: string;
-  /** Files outside the repository whose contents the cache key already holds, such as tsconfig bases. */
-  keyedFiles: readonly string[];
-  onOutsideSource(): void;
-  onMessage?(message: unknown): void;
-}
-
-const keyedFilesVariable = 'LOADWISE_INTERNAL_SCAN_CACHE_KEYED_FILES';
-const outsideSourceSignal = 'loadwise:outside-repository-source';
 // Program sources, the JSON modules they import (manifests and configs too), templates, Prisma schemas and migrations,
 // OpenAPI references and Protobuf imports can change findings. A read outside the repository counts unless the parent
 // keyed that exact file.
@@ -336,18 +328,6 @@ function noteFoldersListed(folders: readonly string[]): void {
   if (noteFolderListing) for (const folder of folders) noteFolderListing(folder);
 }
 
-function isOutsideSourceSignal(message: unknown): boolean {
-  return message === outsideSourceSignal;
-}
-
-/** The node arguments and environment that make a checker child watch its reads for `watch`. */
-function sourceWatchSpawn(watch: SourceWatch): { execArgv: string[]; env: Record<string, string> } {
-  return {
-    execArgv: ['--import', pathToFileURL(import.meta.filename).href],
-    env: { [topLevelVariable]: watch.topLevel, [keyedFilesVariable]: JSON.stringify(watch.keyedFiles) },
-  };
-}
-
 /** The watch an uncached nested run passes on, so a grandchild's outside read still reaches the caching parent. */
 function inheritedSourceWatch(): SourceWatch | undefined {
   const topLevel = watchedRepository();
@@ -368,11 +348,9 @@ if (watchedTopLevel && process.send) watchSourceReads(watchedTopLevel);
 
 export {
   inheritedSourceWatch,
-  isOutsideSourceSignal,
   noteFoldersListed,
   noteSourcesRead,
   reportOutsideSource,
-  sourceWatchSpawn,
   unwatchedFileSystem,
   unwatchedFs,
   watchesSourceReads,

@@ -5,10 +5,12 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { parseCheckArgs } from '../check-args.js';
+import { scanForFixesWithNode } from '../js-engine-fallback.js';
 import { packageRoot } from '../package-root.js';
 import { hasRequiredFindingFields } from '../reporting/scan-response.js';
 import { pillarOfRule } from '../rule-registry.js';
 import { childEnvironment } from '../system/child-environment.js';
+import { withLauncherRequest } from '../system/launcher-request.js';
 import { engineBinary, goEngineSelected } from '../system/go-binary.js';
 import { isRecord } from '../system/is-record.js';
 import { relativePosix } from '../system/posix-path.js';
@@ -66,10 +68,15 @@ function rulesCheckOptions(options: CheckOptions, ruleIds: ReadonlySet<string>):
   return { ...options, selected: options.selected.filter(({ jsonKey }) => owners.has(jsonKey)) };
 }
 
-function startEngine(
-  args: readonly string[],
-  variables: Record<string, string> = {},
-): Promise<{ code: number; stdout: string; stderr: string }> {
+type EngineOutput = { code: number; stdout: string; stderr: string };
+
+function startEngine(args: readonly string[], variables: NodeJS.ProcessEnv = {}): Promise<EngineOutput> {
+  // `checker` is the engine's own word, not one of the command line a crash report names.
+  const argv = args[0] === 'checker' ? args.slice(1) : args;
+  return withLauncherRequest(argv, variables, (env) => captureEngine(args, env));
+}
+
+function captureEngine(args: readonly string[], variables: NodeJS.ProcessEnv): Promise<EngineOutput> {
   return new Promise((resolve) => {
     const engine = spawn(engineBinary(), args, {
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -212,7 +219,7 @@ async function scanForFixes(
   const scan =
     (goEngineSelected()
       ? await scanWithEngine(options, scopeArgs, engineCheckers, fixSelection, repeated)
-      : undefined) ?? (await (await import('../check.js')).scanForFixesWithNode(options, fixSelection));
+      : undefined) ?? (await scanForFixesWithNode(options, fixSelection));
   if (!repeated) for (const run of scan.runs) process.stderr.write(terminalSafe(run?.stderr ?? ''));
   return options.selected.flatMap((pillar, index) => {
     const run = scan.runs[index];
@@ -228,5 +235,14 @@ async function scanForFixes(
   });
 }
 
-export { handedOverCode, inferredProjectFixGuidance, printScanScope, projectPath, scanForFixes, startEngine };
+export {
+  handedOverCode,
+  inferredProjectFixGuidance,
+  printEngineNotes,
+  printScanScope,
+  projectPath,
+  scanForFixes,
+  startEngine,
+};
+export type { EngineRuns };
 export type { FixScan };

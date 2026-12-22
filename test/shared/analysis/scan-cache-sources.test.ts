@@ -5,7 +5,7 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { createTempDirectory, removeTempDirectory } from '../temp-project.js';
 import { collectObservations } from '../../../lib/shared/analysis/scan-cache-observations.js';
-import { isOutsideSourceSignal, sourceWatchSpawn } from '../../../lib/shared/analysis/scan-cache-sources.js';
+import { isOutsideSourceSignal, sourceWatchSpawn } from '../../../lib/shared/system/source-observation.js';
 
 // The watcher resolves every watched read through realpath and remembers successful resolutions for the run.
 // These tests run the real wrappers in a child, then mutate links, names and folders mid-run to show the

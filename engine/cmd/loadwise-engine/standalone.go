@@ -1,9 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"os"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/checkrun"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 )
 
 // commandResult is what a standalone command prints, and its exit code.
@@ -13,6 +15,18 @@ type commandResult struct {
 	Code   int
 	// Threw marks a failure bin/loadwise.ts catches, after which it asks for no agent review.
 	Threw bool
+}
+
+// runWhole prints the result of a command the engine runs whole. A panic of it ends the command alone, as an
+// unexpected failure.
+func runWhole(name, args []string, command func() commandResult) {
+	defer func() {
+		if panicked := recover(); panicked != nil {
+			plan.DebugDetails(os.Getenv)
+			failUnexpectedly(fmt.Errorf("%v", panicked), append(name, args...))
+		}
+	}()
+	endCommand(name, args, command())
 }
 
 // endCommand prints the result of `loadwise <name...> <args>` and exits, adding the agent review prompt the Node CLI

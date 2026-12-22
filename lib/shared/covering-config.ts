@@ -1,26 +1,18 @@
-// Answers that need TypeScript's own reading of a tsconfig.json, kept apart from workspace discovery so that finding
-// packages does not load the compiler.
+// Which tsconfig.json a folder is checked with, kept apart from workspace discovery so that finding packages does not
+// read any config.
 import fs from 'node:fs';
 import path from 'node:path';
-import * as ts from 'typescript';
+import { readTsconfig } from './tsconfig-reading.js';
 import { isPathInsideOrEqual } from './system/path-inside.js';
-import { isFile, isGeneratedConfigPath, projectConfig, projectConfigs } from './workspaces.js';
-
-const missingFileCode = 6053;
-const unreadableFileCode = 5083;
+import { CliUsageError } from './system/sentry.js';
+import { isFile, projectConfig, projectConfigs } from './workspaces.js';
 
 function isPackageRoot(directory: string): boolean {
   return isFile(path.join(directory, 'package.json')) || fs.existsSync(path.join(directory, '.git'));
 }
 
 function includesSourceUnder(config: string, directory: string): boolean {
-  // An uninstalled base config still leaves the include list readable.
-  const parsed = ts.getParsedCommandLineOfConfigFile(
-    config,
-    {},
-    { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} },
-  );
-  return (parsed?.fileNames ?? []).some(
+  return (readTsconfig(config).files ?? []).some(
     (file) => /\.[cm]?[jt]sx?$/i.test(file) && !/\.d\.[cm]?ts$/i.test(file) && isPathInsideOrEqual(directory, file),
   );
 }
@@ -50,14 +42,19 @@ function sourceSettingsDirectory(project: string | undefined): string {
   return config ? path.dirname(config) : input;
 }
 
-// A missing non-relative tsconfig base (`"extends": "@org/tsconfig/base.json"`) is a package that
-// is not installed, and an unreadable base inside a generated folder is a project that was never prepared.
-function missingPackageBase(diagnostic: ts.Diagnostic): string | undefined {
-  const missing = /'([^']+)'/.exec(ts.flattenDiagnosticMessageText(diagnostic.messageText, ' '))?.[1];
-  if (missing === undefined) return undefined;
-  if (diagnostic.code === unreadableFileCode) return isGeneratedConfigPath(missing) ? missing : undefined;
-  if (diagnostic.code !== missingFileCode) return undefined;
-  return !/^(?:\.|\/|[a-z]:)/i.test(missing) ? missing : undefined;
+/** The config a `-p` input names: the file itself, the folder's own, or the ancestor's that covers the folder. */
+function resolveConfig(input: string): string {
+  const absolute = path.resolve(input);
+  const info = fs.statSync(absolute, { throwIfNoEntry: false });
+  if (info?.isFile()) return absolute;
+  if (!info?.isDirectory()) throw new CliUsageError('Project config does not exist: ' + input);
+  for (const filename of ['tsconfig.json', 'jsconfig.json']) {
+    const candidate = path.join(absolute, filename);
+    if (fs.statSync(candidate, { throwIfNoEntry: false })?.isFile()) return candidate;
+  }
+  const ancestor = coveringConfig(absolute);
+  if (ancestor) return ancestor;
+  throw new CliUsageError('No tsconfig.json or jsconfig.json in ' + input + '. Pass source files explicitly.');
 }
 
-export { coveringConfig, missingPackageBase, sourceSettingsDirectory };
+export { coveringConfig, resolveConfig, sourceSettingsDirectory };

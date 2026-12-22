@@ -9,7 +9,6 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/checkrun"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
-	"github.com/loadwise-dev/loadwise/engine/internal/nodeargs"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/contracts"
@@ -25,22 +24,22 @@ Reads files and git history only; never uses the network.
 Exit codes: 0 no breaking changes, 1 breaking changes found, 2 incomplete comparison or invalid input/configuration.
 `
 
-var contractsOptions = []nodeargs.Option{
-	{Name: "help", Short: "h", Boolean: true},
-	{Name: "changed-since"},
-	{Name: "json", Boolean: true},
-	{Name: "min-impact"},
-	{Name: "loadwise-config"},
-	{Name: "ignore"},
-	{Name: "workspace"},
+var contractsOptions = []lwconfig.Option{
+	{Name: "help", Type: "boolean", Short: "h"},
+	{Name: "changed-since", Type: "string"},
+	{Name: "json", Type: "boolean"},
+	{Name: "min-impact", Type: "string"},
+	{Name: "loadwise-config", Type: "string"},
+	{Name: "ignore", Type: "string", Multiple: true},
+	{Name: "workspace", Type: "string", Multiple: true},
 	// `check` runs this command in the scanned directory but reports paths from its own working directory.
-	{Name: "report-root"},
+	{Name: "report-root", Type: "string"},
 }
 
 var impactLevels = []string{"low", "medium", "high", "critical"}
 
 func runContracts(args []string) {
-	endCommand([]string{"rel", "contracts"}, args, contractsCommand(workingDirectory(), args))
+	runWhole([]string{"rel", "contracts"}, args, func() commandResult { return contractsCommand(workingDirectory(), args) })
 }
 
 // contractsCommand is run of lib/performance/contracts/cli.ts, which prints every failure itself.
@@ -56,21 +55,21 @@ func contractsCommand(cwd string, args []string) commandResult {
 }
 
 func compareContractsIn(cwd string, args []string, notes *[]string) (commandResult, error) {
-	args, err := nodeargs.GlobalOptions(args, os.Getenv)
+	args, err := lwconfig.Preprocess(args, os.Getenv)
 	if err != nil {
 		return commandResult{}, err
 	}
-	values, err := nodeargs.Parse(args, contractsOptions)
+	values, err := lwconfig.ParseArgs(args, contractsOptions)
 	if err != nil {
 		return commandResult{}, err
 	}
 	if len(values.Positionals) > 0 {
 		return commandResult{}, errors.New("contracts takes no paths; run it from the project folder.")
 	}
-	if values.Bool("help") {
+	if values.Booleans["help"] {
 		return commandResult{Stdout: contractsUsage}, nil
 	}
-	reportRoot, given := values.Last("report-root")
+	reportRoot, given := values.Strings["report-root"]
 	switch {
 	case !given:
 		reportRoot = cwd
@@ -78,27 +77,27 @@ func compareContractsIn(cwd string, args []string, notes *[]string) (commandResu
 		reportRoot = filepath.Join(cwd, reportRoot)
 	}
 	var explicit *string
-	if config, given := values.Last("loadwise-config"); given {
+	if config, given := values.Strings["loadwise-config"]; given {
 		explicit = &config
 	}
-	settings, err := lwconfig.LoadWith(lwconfig.LoadOptions{Directory: cwd, Explicit: explicit, Ignore: values.All("ignore"), Cwd: cwd})
+	settings, err := lwconfig.LoadWith(lwconfig.LoadOptions{Directory: cwd, Explicit: explicit, Ignore: values.Multiples["ignore"], Cwd: cwd})
 	if err != nil {
 		return commandResult{}, err
 	}
 	for _, note := range settings.Notes {
 		*notes = append(*notes, note+"\n")
 	}
-	minImpact, hasMinImpact := values.Last("min-impact")
+	minImpact, hasMinImpact := values.Strings["min-impact"]
 	if hasMinImpact && !slices.Contains(impactLevels, minImpact) {
 		return commandResult{}, errors.New("--min-impact must be one of " + strings.Join(impactLevels, ", ") + ".")
 	}
-	includes, err := plan.ContractScope(reportRoot, cwd, values.All("workspace"), func(file string) bool {
+	includes, err := plan.ContractScope(reportRoot, cwd, values.Multiples["workspace"], func(file string) bool {
 		return settings.IsIgnored(cwd, file, false)
 	})
 	if err != nil {
 		return commandResult{}, err
 	}
-	ref, given := values.Last("changed-since")
+	ref, given := values.Strings["changed-since"]
 	if !given {
 		ref = "HEAD"
 	}
@@ -108,7 +107,7 @@ func compareContractsIn(cwd string, args []string, notes *[]string) (commandResu
 	}
 	run, err := checkrun.ContractsReport(compared, checkrun.ContractsOptions{
 		Directory: cwd, ReportRoot: reportRoot, Ref: ref, Settings: settings,
-		JSON: values.Bool("json"), Ignore: values.All("ignore"), MinImpact: minImpact,
+		JSON: values.Booleans["json"], Ignore: values.Multiples["ignore"], MinImpact: minImpact,
 	})
 	if err != nil {
 		return commandResult{}, err

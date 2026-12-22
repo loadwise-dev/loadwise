@@ -10,6 +10,7 @@ import { parsedWorkingTree } from '../../shared/system/git-inventory.js';
 import { relativePosix } from '../../shared/system/posix-path.js';
 import type { GitResult } from '../../shared/system/git.js';
 import type { PathPredicate, ProjectFiles } from '../types/project-files.js';
+import { isEnvFileName } from '../../shared/config-file-names.js';
 
 const skippedDirectories = new Set(['.git', '.next', '.nuxt', '.turbo', '.venv', 'node_modules']);
 const gitListBuffer = 1 << 28;
@@ -63,10 +64,6 @@ function walk(root: string, directory: string, files: string[], isIgnored?: Path
     } else if (entry.isFile() && !isIgnored?.(absolute) && !isEnvFileName(entry.name)) files.push(absolute);
   }
   return files;
-}
-
-function isEnvFileName(name: string) {
-  return /^\.env(?:\..+)?$/i.test(name);
 }
 
 // The first skipped folder holding the file; the file's own name is not a folder.

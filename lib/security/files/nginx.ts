@@ -4,16 +4,13 @@
 import { checkConfiguredHeaders } from './http-headers.js';
 import type { ConfiguredHeader } from './http-headers.js';
 import type { FileFinding } from '../types/file-finding.js';
-import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import { isWebServerConfig } from '../../shared/config-file-names.js';
 
 const directoryListingRule = 'web-server-directory-listing';
 const versionRule = 'web-server-version-exposed';
 const legacyTlsRule = 'web-server-legacy-tls';
 const proxyHostRule = 'nginx-proxy-pass-request-host';
 
-const configName = /(?:^|\/)(?:(?:nginx|httpd|apache2?)(?:\.[\w-]+)*\.conf(?:\.template)?|\.htaccess)$/i;
-const configFolderFile =
-  /(?:^|\/)(?:nginx|conf\.d|sites-(?:available|enabled)|apache2?|httpd)\/(?:[^/]+\/)*[^/]+\.conf(?:\.template)?$/i;
 const legacyProtocols = new Set(['sslv2', 'sslv3', 'tlsv1', 'tlsv1.1']);
 // Nginx variables that hold request text: headers, query arguments, cookies, and the Host value
 // ($hostname, the machine's own name, is not one of them).
@@ -40,11 +37,6 @@ const hostWildcard = /(?<!\\)(?:\.|\[\^\/\])[*+](?!\\\.)/;
 const wildcardWithOnlyTld = /(?<!\\)(?:\.|\[\^\/\])[*+]\\\.[a-z0-9-]+(?=\$|:|\(:)/i;
 // Map entries that configure the map instead of matching a value.
 const mapParameters = new Set(['hostnames', 'volatile', 'include']);
-
-function isWebServerConfig(file: string): boolean {
-  const normalized = normalizeSlashes(file);
-  return configName.test(normalized) || configFolderFile.test(normalized);
-}
 
 interface Directive {
   name: string;

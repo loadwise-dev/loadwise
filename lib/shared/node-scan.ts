@@ -101,7 +101,7 @@ async function runScan(options: ScanOptions, root: string, signal?: AbortSignal)
   const notes = stderr.trim();
   if (!stdout.trim()) {
     // A checker can stop before emitting JSON. Only a failed CLI argument/config check establishes invalid input.
-    const { parseCheckArgs } = await import('./check.js');
+    const { parseCheckArgs } = await import('./check-args.js');
     try {
       parseCheckArgs(['--json', ...args, root]);
     } catch (error) {

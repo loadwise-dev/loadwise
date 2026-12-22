@@ -8,9 +8,9 @@ import type { BaselineDocument, MigrationPolicy, MigrationSource } from '../type
 import type { MigrationFinding } from '../types/migration-operations.js';
 import { toPosixPath } from '../../shared/system/posix-path.js';
 import { git, mergeBaseSince } from '../../shared/system/git-merge-base.js';
+import { DEFAULT_BASELINE_NAME } from '../../shared/usage/migrations.js';
 
 const BASELINE_VERSION = 1;
-const DEFAULT_BASELINE_NAME = 'loadwise.migrations-baseline.json';
 const SQL_DIRECTIVE =
   /^[\t ]*--[\t ]+loadwise-reviewed[\t ]+([a-z][a-z0-9-]*)[\t ]+--[\t ]+(\S(?:[^\r\n]*[^\r\n\t ])?)[\t ]*$/;
 const CODE_DIRECTIVE =

@@ -44,8 +44,7 @@ type standaloneRun struct {
 	fix *fixScan
 }
 
-// RunStandalone runs `loadwise perf|rel|maint|sec|a11y` as Options describe; Argv starts with the checker. A
-// *Unsupported error means the Node CLI must run it instead.
+// RunStandalone runs `loadwise perf|rel|maint|sec|a11y` as Options describe; Argv starts with the checker.
 func RunStandalone(options Options) (*Result, error) {
 	environment := options.Getenv
 	if environment == nil {
@@ -56,10 +55,6 @@ func RunStandalone(options Options) (*Result, error) {
 			return "go"
 		}
 		return environment(name)
-	}
-	// Template findings one checker's run leaves to the other's are not ported; the editor asks for them apart.
-	if getenv("LOADWISE_EDITOR_SCAN") == "1" && getenv("LOADWISE_EDITOR_SHARED_MARKUP") != "0" {
-		return nil, unsupported("an editor scan that shares template findings")
 	}
 	run := &standaloneRun{options: options, getenv: getenv}
 	if getenv(watchScanVariable) == "1" {
@@ -72,8 +67,9 @@ func RunStandalone(options Options) (*Result, error) {
 	if err != nil {
 		return run.failure(err)
 	}
+	// A format that cannot be rendered, such as one that cannot resolve the repository.
 	if run.renderFailure != nil {
-		return nil, unsupported("a report that throws (%v)", run.renderFailure)
+		return run.failure(commandError(run.renderFailure.Error()))
 	}
 	return result, nil
 }
@@ -84,7 +80,7 @@ func (s *standaloneRun) run() (*Result, error) {
 		return nil, err
 	}
 	if len(argv) == 0 || standaloneUsage[argv[0]] == "" {
-		return nil, unsupported("the command %v", s.options.Argv)
+		return nil, lwconfig.NewUsageError("The scan engine runs perf, rel, maint, sec and a11y.")
 	}
 	fixScanning := s.getenv(fixScanVariable) == "1"
 	args, err := parseStandalone(argv[0], argv[1:], fixScanning)
@@ -114,7 +110,9 @@ var usageFailures = []string{plan.NoSourceFiles, "Project config does not exist:
 // commandError is the failure a command throws with message.
 func commandError(message string) *lwconfig.Error {
 	starts := func(prefix string) bool { return strings.HasPrefix(message, prefix) }
-	if slices.ContainsFunc(usageFailures, starts) || strings.Contains(message, " is a directory; pass it with -p ") {
+	// A selection that names no package is the command line's mistake, not a fault of Loadwise.
+	if slices.ContainsFunc(usageFailures, starts) || strings.Contains(message, " is a directory; pass it with -p ") ||
+		strings.Contains(message, " matches no workspace package.") {
 		return lwconfig.NewUsageError(message)
 	}
 	return lwconfig.NewError(message)
@@ -215,8 +213,11 @@ func (s *standaloneRun) snapshot() ([]byte, error) {
 	if errors.Is(err, iofs.ErrNotExist) {
 		return nil, plain(fmt.Sprintf("ENOENT: no such file or directory, open '%s'", filename))
 	}
+	if info, statErr := observed.Stat(filename); err != nil && statErr == nil && info.IsDir() {
+		return nil, plain("EISDIR: illegal operation on a directory, read")
+	}
 	if err != nil {
-		return nil, unsupported("a schema snapshot that cannot be read (%v)", err)
+		return nil, plain(nodeMessage(err))
 	}
 	data = []byte(strings.TrimPrefix(system.DecodeUTF8(data), "\uFEFF"))
 	if _, err := schema.ValidateSnapshot(data); err != nil {

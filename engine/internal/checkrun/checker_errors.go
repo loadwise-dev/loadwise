@@ -22,7 +22,7 @@ var expectedErrorMessage = regexp.MustCompile(`^(?:Usage:|Unknown (?:option|.*ru
 	`Workspace packages are missing|Trace file contains invalid JSON|` +
 	`The Sublime package link at .* has a missing target.|Initialize local review history|` +
 	`The (?:Performance|Reliability|Maintainability|Security|Accessibility) scan did not complete|` +
-	`.*\.findings contains a finding)`)
+	`.*\.findings contains a finding|--workspace .* matches no workspace package\.)`)
 
 // unexpectedErrorNote follows an error Node did not expect.
 const unexpectedErrorNote = "Unexpected Loadwise error. Prefix the command with --report-crashes (or set LOADWISE_CRASH_REPORTS=1) " +
@@ -44,6 +44,14 @@ var cliUsageErrorPrefixes = []string{
 func isExpectedCheckerError(message string) bool {
 	return cliUsageErrors[message] || expectedErrorMessage.MatchString(strings.TrimSpace(message)) ||
 		slices.ContainsFunc(cliUsageErrorPrefixes, func(prefix string) bool { return strings.HasPrefix(message, prefix) })
+}
+
+// UnexpectedErrorNote is the hint a command run whole prints below an unexpected failure.
+const UnexpectedErrorNote = unexpectedErrorNote
+
+// ReportsCrashes is reportsCrashes, for the commands the engine runs whole.
+func ReportsCrashes(argv []string, getenv func(string) string) bool {
+	return reportsCrashes(argv, getenv)
 }
 
 // reportsCrashes is crashReportingRequested of bin/loadwise.ts.

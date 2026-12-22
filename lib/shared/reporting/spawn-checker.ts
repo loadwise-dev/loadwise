@@ -7,7 +7,7 @@ import { allowedHeapMegabytes, childHeapFlags, isHeapExhaustion } from '../syste
 import { childEnvironment } from '../system/child-environment.js';
 import { automaticFixSignal, collectFixSignals, findingCountSignal, isFindingCount } from './automatic-fix-signal.js';
 import { collectRulePackFingerprint, readRulePackFingerprint } from './rule-pack-fingerprint.js';
-import { isOutsideSourceSignal, sourceWatchSpawn, type SourceWatch } from '../analysis/scan-cache-sources.js';
+import { isOutsideSourceSignal, sourceWatchSpawn, type SourceWatch } from '../system/source-observation.js';
 import type { ChildRun } from '../types/checker-run.js';
 import { isRecord } from '../system/is-record.js';
 import { pillarNames, titleList } from './checker-names.js';

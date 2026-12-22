@@ -11,6 +11,7 @@ import { goCheck, runGoCheck } from '../../bin/go-check.js';
 import { platformPackages } from '../../lib/shared/system/ast-grep-binary.js';
 import { engineBinary, goEngineSelected, selectGoEngine } from '../../lib/shared/system/go-binary.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
+import { withLauncherRequest } from '../../lib/shared/system/launcher-request.js';
 import { CliUsageError } from '../../lib/shared/system/sentry.js';
 
 const root = path.resolve('/package');
@@ -94,12 +95,9 @@ test('the Node CLI keeps every other command line', () => {
   assert.equal(decide(['check'], { LOADWISE_ENGINE: 'native' }), undefined);
   assert.equal(decide(['check'], { ...goEnv, LOADWISE_GO_CHECK: '0' }), undefined);
   assert.equal(decide(['check'], { LOADWISE_GO_CHECK: '0' }), undefined);
-  assert.equal(decide([], goEnv), undefined);
-  assert.equal(decide(['--report-crashes', 'check'], goEnv), undefined);
-  for (const option of ['--engine', '--engine=js', '--engine=go', '--native', '--watch']) {
-    assert.equal(decide(['check', option], goEnv), undefined, option);
-    assert.equal(decide(['check', option], {}), undefined, option);
-  }
+  assert.equal(decide(['--help'], goEnv), undefined);
+  assert.equal(decide(['check', '--watch'], goEnv), undefined);
+  assert.equal(decide(['check', '--watch'], {}), undefined);
   assert.equal(decide(['check'], goEnv, existing()), undefined);
 });
 
@@ -264,3 +262,39 @@ test(
     assert.match(String(written.mock.calls[0]?.arguments[0]), /ran out of memory.*more memory/);
   },
 );
+
+test('a check that does not start with the word check goes to the engine whole', () => {
+  for (const argv of [[], ['.'], ['--json', 'apps/web'], ['--report-crashes', 'check'], ['--concurrency', '2', '.']])
+    assert.deepEqual(decide(argv, {})?.args, ['cli', ...argv], argv.join(' '));
+  for (const argv of [['--help'], ['-v'], ['.', '--help'], ['fix'], ['--report-crashes', 'perf'], ['--watch']])
+    assert.equal(decide(argv, {}), undefined, argv.join(' '));
+});
+
+test('an option that selected the TypeScript engine goes to the Go engine, unless LOADWISE_ENGINE is js', () => {
+  for (const argv of [
+    ['check', '--native'],
+    ['check', '--engine', 'js'],
+    ['check', '--watch', '--engine=native'],
+    ['perf', '--watch', '--engine', 'js'],
+    ['maint', '--fix', '--native'],
+  ]) {
+    assert.notEqual(decide(argv, {}), undefined, argv.join(' '));
+    assert.equal(decide(argv, { LOADWISE_ENGINE: 'js' }), undefined, argv.join(' '));
+  }
+});
+
+test('the engine is given a launcher request file only when crash reports are wanted or a terminal is there', async (context) => {
+  const previous = process.env.LOADWISE_CRASH_REPORTS;
+  context.after(() => {
+    if (previous === undefined) delete process.env.LOADWISE_CRASH_REPORTS;
+    else process.env.LOADWISE_CRASH_REPORTS = previous;
+  });
+  const requestFile = (argv: readonly string[]) =>
+    withLauncherRequest(argv, {}, async (variables) => variables.LOADWISE_LAUNCHER_REQUEST);
+  delete process.env.LOADWISE_CRASH_REPORTS;
+  if (!process.stdout.isTTY) assert.equal(await requestFile(['check', '--runs']), undefined);
+  process.env.LOADWISE_CRASH_REPORTS = '1';
+  const file = await requestFile(['check', '--runs']);
+  assert.ok(file);
+  assert.equal(fs.existsSync(path.dirname(file)), false, 'the request folder is removed after the run');
+});

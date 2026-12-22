@@ -30,6 +30,7 @@ var operations = map[string]func(json.RawMessage) (any, error){
 	"projectErrors":    operation(projectErrors),
 	"reviewDirectives": operation(reviewDirectives),
 	"scopes":           operation(scopes),
+	"tsconfig":         operation(tsconfig),
 	"types":            operation(types),
 }
 

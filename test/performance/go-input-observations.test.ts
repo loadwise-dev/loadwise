@@ -6,11 +6,8 @@ import path from 'node:path';
 import { mock, test } from 'node:test';
 import { checkStandaloneInGoEngine, runInGoEngine, runScanKind } from '../../lib/performance/engine/go-engine.js';
 import { collectObservations } from '../../lib/shared/analysis/scan-cache-observations.js';
-import {
-  isOutsideSourceSignal,
-  sourceWatchSpawn,
-  watchesSourceReads,
-} from '../../lib/shared/analysis/scan-cache-sources.js';
+import { watchesSourceReads } from '../../lib/shared/analysis/scan-cache-sources.js';
+import { isOutsideSourceSignal, sourceWatchSpawn } from '../../lib/shared/system/source-observation.js';
 
 const probeFlag = '--probe-go-inputs';
 const outsideSchema = path.join(os.tmpdir(), `go-observations-${process.pid}`, 'custom.schema');

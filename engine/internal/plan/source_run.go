@@ -1,7 +1,9 @@
 package plan
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -38,16 +40,14 @@ func (run *sourceRun) execute() (scan *SourceScan) {
 	defer func() {
 		switch recovered := recover().(type) {
 		case nil:
-		case notReproduced:
-			scan.Unsupported = recovered.reason
-			scan.Failure = &ChildFailure{Message: recovered.reason, Internal: true}
+		case defectPanic:
+			DebugDetails(run.getenv)
+			scan.Failure = &ChildFailure{Message: recovered.message, Internal: true}
 		case *Error:
-			scan.Unsupported = "a source checker that fails (" + recovered.Message + ")"
 			scan.Failure = &ChildFailure{Message: recovered.Message}
 		default:
-			message := fmt.Sprint(recovered)
-			scan.Unsupported = "a source checker that panicked (" + message + ")"
-			scan.Failure = &ChildFailure{Message: message, Internal: true}
+			DebugDetails(run.getenv)
+			scan.Failure = &ChildFailure{Message: fmt.Sprint(recovered), Internal: true}
 		}
 	}()
 	// The project listings of the sweeps run git, as the Node child does.
@@ -56,6 +56,12 @@ func (run *sourceRun) execute() (scan *SourceScan) {
 	// `loadwise sec` reads no schema files.
 	if start := run.options.StartSchemaScan; start != nil && !run.securityAlone() {
 		scan.SchemaFindings = start(run.argv, source)
+	}
+	shared := run.sharesEditorMarkup()
+	// An editor that shares template findings reads performance's in the accessibility report, so performance does not
+	// scan markup itself and reports a project without a source file.
+	if shared && slices.Equal(source.Commands, []string{"perf"}) {
+		source.Markup, run.allowNoSources = nil, true
 	}
 	if markup := source.Markup; markup != nil {
 		scan.PerformanceMarkup = run.runMarkup(markup)
@@ -99,6 +105,14 @@ func (run *sourceRun) execute() (scan *SourceScan) {
 	return scan
 }
 
+// sharesEditorMarkup is true for a standalone run of an editor that lists each template once, in the accessibility
+// report. An editor that does not say either way is an older one, which relies on it.
+func (run *sourceRun) sharesEditorMarkup() bool {
+	standalone := run.check.Standalone
+	return standalone != nil && !standalone.Fix && run.getenv("LOADWISE_EDITOR_SCAN") == "1" &&
+		cmp.Or(run.getenv("LOADWISE_EDITOR_SHARED_MARKUP"), "1") == "1"
+}
+
 // hasMarkupCoverage is hasMarkupCoverage of cli-markup.ts.
 func hasMarkupCoverage(markup *MarkupResult) bool {
 	var result struct {
@@ -115,33 +129,85 @@ func (run *sourceRun) accessibilityMarkup() *MarkupResult {
 	if markup == nil {
 		return &MarkupResult{Result: json.RawMessage(`{"scannedFiles":0,"findings":[]}`)}
 	}
+	if run.sharesEditorMarkup() && slices.Equal(run.source.Commands, []string{"a11y"}) {
+		both := *markup
+		both.Mode = "editor"
+		markup = &both
+	}
 	return run.runMarkup(markup)
 }
 
-// runMarkup is scanMarkupInGo of engine-markup.ts for a payload discovery planned.
+// runMarkup is scanMarkupInGo of engine-markup.ts for a payload discovery planned. A scan that fails is repeated file
+// by file, so that only the files it fails on are left out.
 func (run *sourceRun) runMarkup(markup *workspace.MarkupPayload) *MarkupResult {
 	if len(markup.Files) == 0 {
 		return withInventorySkips(&MarkupResult{Result: json.RawMessage(`{"scannedFiles":0,"findings":[]}`), Notes: markup.Notes}, markup.Skipped)
 	}
+	reply, err := run.markupReply(markup)
+	if err != nil {
+		return withInventorySkips(run.markupFileByFile(markup), markup.Skipped)
+	}
+	return withInventorySkips(&MarkupResult{Result: reply.Result, Notes: append(slices.Clone(markup.Notes), run.noteLines(reply.Notes, nil)...)}, markup.Skipped)
+}
+
+// markupReply is the engine's answer to the payload's markup scan.
+func (run *sourceRun) markupReply(markup *workspace.MarkupPayload) (*protocol.Reply, error) {
 	request, err := run.markupRequest(markup)
 	if err != nil {
-		stopUnsupported("a markup request (%v)", err)
+		return nil, fmt.Errorf("a markup request (%w)", err)
 	}
 	replies, err := run.options.Engine([]byte(request))
 	if err != nil {
-		stopUnsupported("a markup scan the engine failed (%v)", err)
+		return nil, err
 	}
 	for _, reply := range replies {
 		if reply.Scan != "markup" {
 			continue
 		}
 		if reply.Kind != "scan" || len(reply.Result) == 0 || string(reply.Result) == "null" {
-			stopUnsupported("a markup scan the engine failed (%s)", reply.Message)
+			return nil, errors.New(cmp.Or(reply.Message, "the markup scan failed"))
 		}
-		return withInventorySkips(&MarkupResult{Result: reply.Result, Notes: append(slices.Clone(markup.Notes), run.noteLines(reply.Notes, nil)...)}, markup.Skipped)
+		return reply, nil
 	}
-	stopUnsupported("a markup scan the engine returned no result for")
-	return nil
+	return nil, errors.New("the engine returned no markup result")
+}
+
+// markupScanResult is the result of a markup scan as the engine writes it.
+type markupScanResult struct {
+	ScannedFiles int               `json:"scannedFiles"`
+	Findings     []json.RawMessage `json:"findings"`
+	SkippedFiles []json.RawMessage `json:"skippedFiles,omitempty"`
+}
+
+// markupFileByFile is the markup scan of each file on its own, joined as one.
+func (run *sourceRun) markupFileByFile(markup *workspace.MarkupPayload) *MarkupResult {
+	joined := markupScanResult{Findings: []json.RawMessage{}}
+	notes := slices.Clone(markup.Notes)
+	for _, file := range markup.Files {
+		single := *markup
+		single.Files = []string{file}
+		part := markupScanResult{}
+		reply, err := run.markupReply(&single)
+		if err == nil {
+			err = json.Unmarshal(reply.Result, &part)
+		}
+		if err != nil {
+			DebugDetails(run.getenv, err.Error())
+			entry, note := run.defectEntry(run.relativeToWorkingDirectory(file), err.Error())
+			encoded, _ := json.Marshal(protocol.SkippedFile{File: entry.File, Reason: entry.Reason})
+			joined.SkippedFiles, notes = append(joined.SkippedFiles, encoded), append(notes, note)
+			continue
+		}
+		notes = append(notes, run.noteLines(reply.Notes, nil)...)
+		joined.ScannedFiles += part.ScannedFiles
+		joined.Findings = append(joined.Findings, part.Findings...)
+		joined.SkippedFiles = append(joined.SkippedFiles, part.SkippedFiles...)
+	}
+	result, err := json.Marshal(joined)
+	if err != nil {
+		stopDefect("a markup result that does not encode (%v)", err)
+	}
+	return &MarkupResult{Result: result, Notes: notes}
 }
 
 // withInventorySkips is `result.skippedFiles = [...inventorySkips, ...(result.skippedFiles ?? [])]`.
@@ -161,7 +227,7 @@ func withInventorySkips(markup *MarkupResult, skipped []workspace.SkippedFile) *
 		err = json.Unmarshal(existing, &scanned)
 	}
 	if err != nil {
-		stopUnsupported("a markup result that does not parse (%v)", err)
+		stopDefect("a markup result that does not parse (%v)", err)
 	}
 	result["skippedFiles"], _ = json.Marshal(append(entries, scanned...))
 	markup.Result, _ = json.Marshal(result)
@@ -337,37 +403,48 @@ func (run *sourceRun) checkStandalone(files []string) []protocol.StandaloneFile 
 	}
 	encoded, err := json.Marshal(request)
 	if err != nil {
-		stopUnsupported("a standalone request (%v)", err)
+		stopDefect("a standalone request (%v)", err)
 	}
 	replies, err := run.options.Engine(encoded)
+	message := "the engine returned no standalone reply"
 	if err != nil {
-		stopUnsupported("a standalone request the engine failed (%v)", err)
+		message = err.Error()
 	}
 	for _, reply := range replies {
-		if reply.Kind == "error" {
-			stopUnsupported("a standalone request the engine failed (%s)", reply.Message)
-		}
-		if reply.Kind != "standalone" {
-			continue
-		}
-		if len(reply.Standalone) != len(files) {
-			stopUnsupported("an invalid standalone reply")
-		}
-		for _, check := range reply.Standalone {
-			for _, line := range check.Stderr {
-				run.note(line)
+		switch {
+		case reply.Kind == "error":
+			message = reply.Message
+		case reply.Kind == "standalone" && len(reply.Standalone) == len(files):
+			for index := range reply.Standalone {
+				run.takeStandaloneFailure(&reply.Standalone[index])
 			}
-			if check.Error != "" {
-				stopUnsupported("a standalone file the engine failed on (%s)", check.Error)
-			}
-			if check.Deferred {
-				stopUnsupported("a standalone source the engine leaves to Node (%s)", check.File)
-			}
+			return reply.Standalone
 		}
-		return reply.Standalone
 	}
-	stopUnsupported("a standalone request the engine returned no reply for")
-	return nil
+	// Without a reply every file of the sweep is left out.
+	results := make([]protocol.StandaloneFile, len(files))
+	for index := range results {
+		results[index] = protocol.StandaloneFile{Skipped: internalReason(message)}
+	}
+	run.defect(message)
+	return results
+}
+
+// takeStandaloneFailure lists a file the engine failed on as skipped. The stack it sends with a panic is a detail.
+func (run *sourceRun) takeStandaloneFailure(check *protocol.StandaloneFile) {
+	message := check.Error
+	if message == "" && check.Deferred {
+		message = "the engine did not read the file"
+	}
+	if message == "" {
+		for _, line := range check.Stderr {
+			run.note(line)
+		}
+		return
+	}
+	DebugDetails(run.getenv, append([]string{message}, check.Stderr...)...)
+	run.defect(message)
+	check.Skipped = internalReason(message)
 }
 
 // engineFindings is engineFindings of standalone-sources.ts.

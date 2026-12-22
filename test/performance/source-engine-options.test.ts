@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { parseArgs } from 'node:util';
-import { sourceCheckOptions, validateSourceOptions } from '../../lib/performance/analysis/source-options.js';
+import { sourceCheckOptions, validateSourceOptions } from '../../lib/shared/source-options.js';
 import { plannedScanEngine } from '../../lib/performance/engine/go-engine.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import type { CheckerResult } from '../../types/scan.js';

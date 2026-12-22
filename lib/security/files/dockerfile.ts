@@ -5,15 +5,8 @@ import { dirname, join } from 'node:path';
 import { isSecretKey, isPlaceholderValue } from './secret-values.js';
 import { argumentDefaults, candidateBaseStages } from './dockerfile-dynamic-base.js';
 import type { FileFinding } from '../types/file-finding.js';
+import { isDockerfile, languageSuffix } from '../../shared/config-file-names.js';
 
-const dockerfileName = /^(?:.+\.)?Dockerfile(?:\..+)?$/i;
-const languageSuffix = '(?:[cm]?[jt]sx?|py|rb|go|rs|java|kt|php|sh|ps1)';
-// `Dockerfile.md` or `dockerfile.test.ts` is documentation or a test about a Dockerfile, and
-// `Dockerfile.dockerignore` is its ignore file.
-const nonDockerfileExtension = new RegExp(
-  `\\.(?:md|mdx|txt|rst|adoc|html?|css|json|ya?ml|toml|ini|xml|dockerignore|(?:test|spec)\\.${languageSuffix})$`,
-  'i',
-);
 // Multi-service repositories name per-language Dockerfiles `Dockerfile.go` or `Dockerfile.php`, while
 // `dockerfile.py` can also be a script, so for these suffixes the content decides.
 const languageExtension = new RegExp(`\\.${languageSuffix}$`, 'i');
@@ -67,11 +60,6 @@ function isInDevelopmentFolder(file: string) {
         .split(/[._-]+/)
         .some((word) => developmentFolderWords.has(word)),
     );
-}
-
-function isDockerfile(file: string) {
-  const baseName = baseNameOf(file);
-  return dockerfileName.test(baseName) && !nonDockerfileExtension.test(baseName);
 }
 
 // A `.pem` named as a public key holds nothing secret, unless another part of its name still says

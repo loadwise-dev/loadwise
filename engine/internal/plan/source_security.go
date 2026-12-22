@@ -75,7 +75,7 @@ func (run *sourceRun) startSecurityFiles() SecurityFiles {
 	root := nodePath().Resolve(cwd, project)
 	if info, err := observed.Stat(root); err != nil || !info.IsDir() {
 		if err != nil {
-			stopUnsupported("a project the security file scan cannot read (%v)", err)
+			return func() (secfiles.Result, error) { return secfiles.Result{}, err }
 		}
 		root = filepath.Dir(root)
 	}
@@ -127,6 +127,7 @@ func (run *sourceRun) startSecurityFiles() SecurityFiles {
 		defer scanservice.EnableGit()()
 		defer func() {
 			if recovered := recover(); recovered != nil {
+				DebugDetails(run.getenv)
 				failed = fmt.Errorf("%v", recovered)
 			}
 		}()

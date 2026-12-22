@@ -9,7 +9,7 @@ import {
   isOutsideSourceSignal,
   sourceWatchSpawn,
   type SourceWatch,
-} from '../../../lib/shared/analysis/scan-cache-sources.js';
+} from '../../../lib/shared/system/source-observation.js';
 import { forgetReviewOutcomes, saveReviewOutcomes } from '../../../lib/shared/fix/fix-history.js';
 import { agentOnlySuffix, reviewFile, storage } from '../../../lib/shared/fix/history-store.js';
 import type { ChildRun } from '../../../lib/shared/types/checker-run.js';

@@ -16,7 +16,7 @@ func modelWarnings(entries []json.RawMessage) []string {
 		recorded := secexposureunit.ModelUsageRoot{}
 		decode := func(data json.RawMessage, into any) {
 			if err := json.Unmarshal(data, into); err != nil {
-				stopUnsupported("an engine outcome's model usage (%v)", err)
+				stopDefect("an engine outcome's model usage (%v)", err)
 			}
 		}
 		decode(entry, &root)

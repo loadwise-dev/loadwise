@@ -12,10 +12,9 @@ import (
 // SourceScan is what the source child (perf -p ... --with ...) holds once scanSources and its markup scans are done,
 // before checkWithPillars of cli-scan.ts splits it into reports. Child.Notes hold its stderr up to that point.
 type SourceScan struct {
-	// Unsupported says why this port does not reproduce the child's output; "" when it does.
-	Unsupported string
-	// Failure is what ends the child before it prints a report; nil when it runs to its end. Unsupported is set
-	// beside it.
+	// Defects are what failed inside Loadwise in a part of the scan that is listed as skipped.
+	Defects []string
+	// Failure is what ends the child before it prints a report; nil when it runs to its end.
 	Failure *ChildFailure
 	// Source is the discovery the scan ran for.
 	Source *workspace.Source

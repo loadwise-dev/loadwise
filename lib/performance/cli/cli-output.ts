@@ -19,7 +19,7 @@ import { dropSkippedRules } from '../../shared/reporting/skipped-rules.js';
 import { assignFindingIds as assignFindingIdsFindingIds } from '../../shared/reporting/declared-finding-ids.js';
 import { keepChangedFindings, collectProjectChangedLines, fileKey } from '../../shared/reporting/changed-findings.js';
 import { attachExample } from '../../shared/reporting/finding-text.js';
-import { printChangedFindings, printFullReport } from '../analysis/source-text.js';
+import { printChangedFindings, printFullReport } from '../../shared/reporting/source-text.js';
 import { createTestWriteClassifier } from '../../shared/reporting/test-writes.js';
 import { withdrawConfirmation } from '../../shared/reporting/confidence.js';
 import { attachSiteFixes, loadBuilders } from '../site-fix.js';

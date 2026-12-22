@@ -248,7 +248,9 @@ func (r *scanRun) runJob(job *protocol.Job) (reply *protocol.Reply) {
 	rulesStart := time.Now()
 	outcome, plans, err := r.scanProgram(loaded)
 	if err != nil {
-		return r.withNotes(&protocol.Reply{Kind: "error", Index: &job.Index, Message: err.Error()}, loaded.program.TakeKeyedNotes())
+		_, invalidConfig := err.(invalidConfigError)
+		failure := &protocol.Reply{Kind: "error", Index: &job.Index, Message: err.Error(), InvalidConfig: invalidConfig}
+		return r.withNotes(failure, loaded.program.TakeKeyedNotes())
 	}
 	return r.withNotes(&protocol.Reply{
 		Kind:    "outcome",

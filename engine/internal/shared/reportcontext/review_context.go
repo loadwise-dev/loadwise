@@ -451,17 +451,7 @@ func RepeatedReviewContext(context *rule.Context, node *ast.Node, ruleID string)
 	if reason := specificReviewContext(context, node, ruleID); reason != "" {
 		return reason
 	}
-	if reason := sourceKindContext(context, node, ruleID); reason != "" {
-		return reason
-	}
-	return loopShapeContext(context, node, ruleID)
-}
-
-// loopShapeContext is loopShapeContext of review-context.ts.
-// TODO(port): lib/performance/query-loops/sequential-loops.ts#loopReviewReason — the one-at-a-time loop shapes (about
-// 680 lines) are not ported, so the per-item loop rules get no loop-shape reason. No rule that reaches it is ported yet.
-func loopShapeContext(context *rule.Context, node *ast.Node, ruleID string) string {
-	return ""
+	return sourceKindContext(context, node, ruleID)
 }
 
 // smallCatalogue is smallCatalogue of review-context.ts: a for-of over a literal list of at most eight objects.

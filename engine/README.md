@@ -47,9 +47,9 @@ From this directory, use the relevant package paths for focused work. The comman
 go mod tidy -diff
 go mod verify
 gofmt -s -l cmd internal
-go vet ./internal/engine/... ./internal/rule ./internal/shared/parallel
-go test -count=1 ./internal/engine/... ./internal/rule ./internal/shared/parallel
-go test -race -count=1 ./internal/engine/... ./internal/rule ./internal/shared/parallel
+go vet ./internal/engine/... ./internal/rule
+go test -count=1 ./internal/engine/... ./internal/rule
+go test -race -count=1 ./internal/engine/... ./internal/rule
 ```
 
 The [race detector](https://go.dev/doc/articles/race_detector) needs cgo and a supported C compiler. Release builds disable cgo. Keep a regression test for each observable behavior change and compare complete reports before accepting a speed improvement.

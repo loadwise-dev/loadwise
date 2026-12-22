@@ -1,12 +1,12 @@
 import { spawnChecker } from './spawn-checker.js';
-import { cachedRun } from '../analysis/scan-cache.js';
+import { goEngineSelected } from '../system/go-binary.js';
+import { cachedCheckerRun } from '../js-engine-fallback.js';
 import type { ChildRun } from '../types/checker-run.js';
 
-// An unchanged project replays the stored report; see scan-cache.ts for what invalidates it.
+// Runs a command of the CLI as a child. Only the TypeScript engine's reports are worth replaying from the scan cache.
 function runChecker(args: readonly string[], cwd = process.cwd()): Promise<ChildRun> {
-  return cachedRun(args, cwd, (receiveFingerprint, sourceWatch, workingTreeListing) =>
-    spawnChecker(args, cwd, receiveFingerprint, sourceWatch, undefined, workingTreeListing),
-  );
+  if (!goEngineSelected()) return cachedCheckerRun(args, cwd);
+  return spawnChecker(args, cwd);
 }
 
 export { runChecker };

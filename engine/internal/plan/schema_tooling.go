@@ -50,7 +50,7 @@ func (run *sourceRun) addSchemaTooling(outcome *finishedOutcome) {
 func decodePair(encoded json.RawMessage, first, second any) {
 	pair := []any{first, second}
 	if err := json.Unmarshal(encoded, &pair); err != nil {
-		stopUnsupported("an engine outcome record does not read: %v", err)
+		stopDefect("an engine outcome record does not read: %v", err)
 	}
 }
 

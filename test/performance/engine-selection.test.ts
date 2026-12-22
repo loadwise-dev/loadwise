@@ -58,7 +58,7 @@ test('native startup explains the Windows pipe timeout and preserves other failu
   const error = nativeRuntime.nativeStartupError(new Error('SyncRpcChannel: timed out connecting to named pipe'));
   assert.ok(error instanceof Error);
   assert.equal(isExpectedCliError(error), true);
-  assert.match(error.message, /named pipe.*--engine js/);
+  assert.match(error.message, /named pipe.*without --engine native or --native/);
 
   const unrelated = new Error('SyncRpcChannel: timed out reading from named pipe');
   assert.equal(nativeRuntime.nativeStartupError(unrelated), unrelated);

@@ -13,7 +13,8 @@ import type {
 } from 'typescript';
 import type { MissingBaseNote, ModuleResolver, UnscannedLocation } from '../types/module-resolver.js';
 import { generatedConfigHint } from '../../shared/workspaces.js';
-import { coveringConfig, missingPackageBase } from '../../shared/covering-config.js';
+import { coveringConfig } from '../../shared/covering-config.js';
+import { missingPackageBase } from '../../performance/missing-package-base.js';
 import { isPathInside } from '../../shared/system/path-inside.js';
 import { toPosixPath } from '../../shared/system/posix-path.js';
 

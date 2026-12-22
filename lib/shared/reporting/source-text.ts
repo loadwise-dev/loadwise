@@ -1,9 +1,8 @@
-import { baselineNoteLines } from '../../shared/reporting/baseline.js';
-import type { Finding, PackageScope, ScanResult } from '../../shared/types.js';
-import type { SourceCheckValues } from '../types/source-check-values.js';
-import { hiddenFindingsLine, printFindingSections } from '../../shared/reporting/needs-review.js';
-import { skippedRulesNote } from '../../shared/reporting/skipped-rules.js';
-import { printFindings, findingLabel } from '../../shared/reporting/finding-text.js';
+import { baselineNoteLines } from './baseline.js';
+import type { Finding, PackageScope, ScanResult } from '../types.js';
+import { hiddenFindingsLine, printFindingSections } from './needs-review.js';
+import { skippedRulesNote } from './skipped-rules.js';
+import { printFindings, findingLabel } from './finding-text.js';
 
 type PrintLine = (line: string) => void;
 
@@ -52,7 +51,7 @@ function findingGroups({ findings, packages }: SourceReport): [string | undefine
 
 function printFullReport(
   result: SourceReport,
-  values: Partial<Pick<SourceCheckValues, 'fixCommand' | 'fail-on' | 'include-contextual'>>,
+  values: { fixCommand?: string; 'fail-on'?: string; 'include-contextual'?: boolean },
   baseline: BaselineSummary | undefined,
   print: PrintLine,
 ): void {

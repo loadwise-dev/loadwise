@@ -354,19 +354,10 @@ func checkError(err error) error {
 	return &Error{Message: err.Error(), ExitCode: invalidInputCode}
 }
 
-// errUnsupported marks a check whose requests depend on Git history or named files, which this plan leaves out.
-var errUnsupported = errors.New("plan: unsupported check")
-
-// UnsupportedError is a check the plan does not cover.
-type UnsupportedError struct{ Reason string }
-
-func (e *UnsupportedError) Error() string { return "plan: " + e.Reason + " is not planned" }
-
-func (e *UnsupportedError) Unwrap() error { return errUnsupported }
-
+// supported refuses a watch: the loadwise command watches, and runs the engine once for each change.
 func supported(check *lwconfig.CheckOptions) error {
 	if check.Values.Watch {
-		return &UnsupportedError{Reason: "--watch"}
+		return &Error{Message: "--watch is run by the loadwise command, not by its scan engine.", ExitCode: invalidInputCode}
 	}
 	return nil
 }

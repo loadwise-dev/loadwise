@@ -39,23 +39,13 @@ import type { Finding } from '../../shared/types.js';
 import type { LoadedMigration, MigrationFile, MigrationPolicy } from '../types/migration-files.js';
 import type { MigrationDialect, MigrationFinding, MigrationUnit } from '../types/migration-operations.js';
 import type { PostgresRegistry } from '../types/postgres-registry.js';
+import { migrationsUsage } from '../../shared/usage/migrations.js';
 
 interface MigrationsResult {
   scannedFiles: number;
   findings: Finding[];
   contextualFindingCount?: number;
 }
-
-const usage = `Usage:
-  loadwise rel migrations [paths...] [--changed-since <git-ref>] [--baseline <file>] [--write-baseline] [--dialect postgres|mysql|sqlite|sqlserver] [--json] [--all-findings] [--ignore rule-id] [--min-impact low|medium|high|critical]
-
-With no paths, find Prisma, Drizzle, TypeORM, Knex and Sequelize migrations under the current directory.
-Only new migrations fail. --changed-since <ref> enforces files added or modified since the merge base of <ref> and HEAD, plus untracked files.
-Otherwise ${DEFAULT_BASELINE_NAME} in the current directory (or --baseline <file>) lists accepted migrations; --write-baseline writes it.
-Findings in other migrations are contextual: counted, listed with --all-findings (alias --include-contextual), never exit 1.
---min-impact reports only findings at that impact level or above; the rest do not count toward the exit code.
-Migration checks read files only and never connect to a database.
-Exit codes: 0 passed, 1 findings in enforced migrations, 2 invalid input or configuration.`;
 
 const DIALECTS = new Set(['postgres', 'mysql', 'sqlite', 'sqlserver']);
 const KNOWN_RULES = new Set(MIGRATION_RULES);
@@ -271,7 +261,7 @@ function printText(result: MigrationsResult, values: MigrationOptions) {
 async function runMigrations(argv: string[]): Promise<number> {
   const { values, positionals } = parseOptions(argv);
   if (values.help) {
-    console.log(usage);
+    console.log(migrationsUsage);
     return 0;
   }
   const cwd = process.cwd();

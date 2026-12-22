@@ -1,8 +1,6 @@
 package main
 
 import (
-	"errors"
-	"fmt"
 	"os"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/checkrun"
@@ -10,25 +8,18 @@ import (
 )
 
 // runChecker runs `loadwise perf|rel|maint|sec|a11y <args>`, args starting with the checker, and exits with its
-// status, or exits 3 without output when the Node CLI must run it.
+// status.
 func runChecker(args []string) {
 	avoidPowerThrottling()
 	tuneGC(checkEngines)
 	cwd, err := os.Getwd()
 	if err != nil {
-		fail(err)
+		failUnexpectedly(err, args)
 	}
 	options := checkrun.Options{Cwd: cwd, Argv: args, PackageRoot: packageRoot(),
 		StdoutTTY: system.IsTerminal(os.Stdout), StderrTTY: system.IsTerminal(os.Stderr)}
 	result, err := recovered(checkrun.RunStandalone, options)
-	var uncovered *checkrun.Unsupported
-	switch {
-	case errors.As(err, &uncovered):
-		if os.Getenv("LOADWISE_CHECK_DEBUG") == "1" {
-			fmt.Fprintln(os.Stderr, "loadwise-engine: "+err.Error())
-		}
-		os.Exit(unplannedExitCode)
-	case err != nil:
+	if err != nil {
 		failUnexpectedly(err, options.Argv)
 	}
 	os.Stdout.WriteString(result.Stdout)

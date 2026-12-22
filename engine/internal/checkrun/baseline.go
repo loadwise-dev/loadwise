@@ -99,6 +99,11 @@ func (c *Context) baselineFor(scan baselineScan) finish.ApplyBaseline {
 // writeBaseline publishes the pillar's section and returns the line its checker prints in place of a report. Only one
 // checker runs under --write-baseline at a time (sequence.go).
 func (c *Context) writeBaseline(file string, scan baselineScan, report *jsv.Object, findings []*jsv.Object) finish.BaselineResult {
+	// A part that was not checked would look free of findings.
+	if c.defective.Load() {
+		return finish.BaselineResult{Err: &baselineError{"Cannot write the " + scan.pillar +
+			" baseline because part of the scan failed inside Loadwise. Fix or report that failure and retry."}}
+	}
 	isOutsideScan, err := c.outsideScan(file, scan)
 	if err != nil {
 		return finish.BaselineResult{Err: err}

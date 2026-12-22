@@ -70,8 +70,8 @@ func prepareChangedLines(check *lwconfig.CheckOptions, hasEngine bool) (*Changed
 		scope.Ref = *values.ChangedSince
 	}
 	if !hasEngine {
-		// Plan-only callers without an engine still expect UnsupportedError for changed-lines.
-		return nil, false, &UnsupportedError{Reason: "a changed-lines check"}
+		// Only a plan that sends nothing has no engine, and a change cannot be planned without one.
+		return nil, false, &Error{Message: "A changed-lines check cannot be planned without the engine.", ExitCode: invalidInputCode}
 	}
 	noticed := make(map[string]bool)
 	hasMaint := slices.Contains(check.Selected, "maint")

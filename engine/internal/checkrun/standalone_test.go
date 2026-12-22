@@ -8,26 +8,13 @@ import (
 	"testing"
 )
 
-func TestStandaloneUsageMatchesTypeScript(t *testing.T) {
-	sources := map[string]struct{ file, opening string }{
-		perfCommand:  {"shared/cli-arguments.ts", "const usage = `"},
-		relCommand:   {"shared/usage/reliability.ts", "const reliabilityUsage = `"},
-		a11yCommand:  {"shared/usage/accessibility.ts", "const accessibilityUsage = `"},
-		secCommand:   {"security/cli.ts", "const usage = `"},
-		maintCommand: {"maintainability/cli.ts", "const help = `"},
-	}
-	for command, source := range sources {
-		data, err := os.ReadFile(filepath.Join("..", "..", "..", "lib", filepath.FromSlash(source.file)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, after, found := strings.Cut(strings.ReplaceAll(string(data), "\r\n", "\n"), source.opening)
-		written, _, ended := strings.Cut(strings.ReplaceAll(after, "\\`", "\x00"), "`")
-		if !found || !ended {
-			t.Fatalf("no usage in %s", source.file)
-		}
-		if difference := firstDifference(standaloneUsage[command], strings.ReplaceAll(written, "\x00", "`")); difference != "" {
-			t.Errorf("%s: %s", command, difference)
+// The TypeScript engine is gone, so no usage may offer it.
+func TestStandaloneUsageOffersOnlyTheGoEngine(t *testing.T) {
+	for command, usage := range standaloneUsage {
+		for _, gone := range []string{"TypeScript 6", "TypeScript 7", "--native", "auto|native", "JS engine", "--engine js"} {
+			if strings.Contains(usage, gone) {
+				t.Errorf("%s offers %q", command, gone)
+			}
 		}
 	}
 }

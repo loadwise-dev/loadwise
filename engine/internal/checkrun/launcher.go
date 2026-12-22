@@ -45,6 +45,7 @@ func UnexpectedFailure(failure error, argv []string, getenv func(string) string)
 	if isExpectedCheckerError(failure.Error()) {
 		return stderr, LauncherRequest{}
 	}
+	stderr += debugNote + "\n"
 	if reportsCrashes(argv, getenv) {
 		return stderr, LauncherRequest{CrashReport: true}
 	}

@@ -162,6 +162,23 @@ func (c *Context) addContracts(runs []*text.ChildRun) error {
 	return err
 }
 
+// addContractsContained is addContracts; a failure of it leaves the reliability checker incomplete, not the check.
+func (c *Context) addContractsContained(runs []*text.ChildRun) {
+	err := c.guard(func() error { return c.addContracts(runs) })
+	if err == nil {
+		return
+	}
+	reliability := slices.Index(c.Plan.Check.Selected, "rel")
+	failed := text.ChildRun{}
+	if source := runs[reliability]; source != nil {
+		failed = *source
+	}
+	failed.Code = invalidInputExitCode
+	failed.Stderr += text.TerminalSafe("The reliability checker did not compare the API contracts: "+err.Error()) +
+		"\n" + c.contained()
+	runs[reliability] = &failed
+}
+
 func (c *Context) comparedContracts(values sourceValues) (*text.ChildRun, error) {
 	scope := c.Plan.ChangedLines
 	if scope.ContractErr == nil {

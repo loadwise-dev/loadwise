@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { checkPolyglot } from '../../lib/performance/polyglot.js';
-import { runPolyglot } from '../../lib/performance/cli.js';
+import { runPolyglot } from '../../lib/performance/polyglot-command.js';
 import { polyglotRules } from '../../lib/shared/rules/reliability/rule-ids.js';
 import type { FileMap } from '../types/project-files.js';
 import { tempProject } from '../shared/temp-project.js';

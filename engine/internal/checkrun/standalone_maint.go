@@ -196,7 +196,7 @@ func (s *standaloneRun) graphScan(filename, directory, root string) (*plan.Maint
 	for _, finding := range found {
 		converted, err := finish.FromRule(finding)
 		if err != nil {
-			return nil, unsupported("a graph finding that does not convert (%v)", err)
+			return nil, internalFailure("maint", "a graph finding does not convert: %w", err)
 		}
 		items = append(items, converted)
 	}

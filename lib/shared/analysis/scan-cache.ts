@@ -45,7 +45,8 @@ import {
   unkeyedInstall,
 } from './scan-cache-project-inputs.js';
 import { loadwisePackageVersions } from './scan-cache-loadwise-packages.js';
-import { inheritedSourceWatch, reportOutsideSource, type SourceWatch } from './scan-cache-sources.js';
+import { inheritedSourceWatch, reportOutsideSource } from './scan-cache-sources.js';
+import type { SourceWatch } from '../system/source-observation.js';
 import { collectObservations, createObservedRunReader, extraInputs, fileSystemNow } from './scan-cache-observations.js';
 
 // Earlier builds can share a package version but lack engine and coverage evidence.

@@ -3,8 +3,8 @@
 // name, pull request title or build parameter becomes shell code, and a bound credential reaches the
 // process command line. A single-quoted script lets the shell read the variable at run time instead.
 import type { FileFinding } from '../types/file-finding.js';
+import { isJenkinsfile } from '../../shared/config-file-names.js';
 
-const jenkinsfileName = /^(?:Jenkinsfile(?:\..+)?|.+\.jenkinsfile)$/i;
 const shellSteps = new Set(['sh', 'bat', 'powershell', 'pwsh']);
 // Environment variables whose value the author of a branch, tag or pull request chooses.
 const untrustedEnvironment = new Set([
@@ -48,10 +48,6 @@ interface Token {
   text: string;
   offset: number;
   interpolations?: Interpolation[];
-}
-
-function isJenkinsfile(file: string): boolean {
-  return jenkinsfileName.test(file.split(/[\\/]/).at(-1) ?? '');
 }
 
 // Index after a single-quoted string that starts at start; it ends at a line break when unterminated.
