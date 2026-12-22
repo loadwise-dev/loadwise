@@ -245,7 +245,9 @@ func (run *sourceRun) prepare() {
 			run.packages[fileKey(filepath.Dir(program.Config))] = program.WorkspacePackages
 		}
 	}
-	run.onlyFiles = run.scanFilter()
+	if !run.programsOnly() {
+		run.onlyFiles = run.scanFilter()
+	}
 	run.analyzesSchemaTooling = slices.Contains(run.pillars, performancePillar)
 
 	started := time.Now()
@@ -391,6 +393,11 @@ func (run *sourceRun) scanSources() {
 	}
 	for _, entry := range source.Entries {
 		run.visitConfig(entry)
+	}
+	if run.programsOnly() {
+		run.scopesWithoutJs = jskit.NewMap[string, *perfanalysis.LeftOutScope]()
+		run.standaloneRoots = jskit.NewSet[string]()
+		run.unpreparedSources = nil
 	}
 	if len(source.NamedFiles) > 0 {
 		run.scanNamedFiles()

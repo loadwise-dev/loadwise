@@ -1,5 +1,5 @@
-// Runs for the language server, read as JSON: one `loadwise check` of a folder, or one checker CLI. The check
-// starts the Go engine directly, because a Node process per scan costs more than the scan itself.
+// Runs for the language server, read as JSON: one `loadwise check` of a folder, or one checker command. Both start
+// the Go engine directly, because a Node process per scan costs more than the scan itself.
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fallbackExitCode, goCheck } from '../../bin/go-check.js';
@@ -75,15 +75,12 @@ function requireScanExit({ code, exit, stderr }: Awaited<ReturnType<typeof runEd
   if (code !== 0 && code !== 1 && code !== 2) throw new Error(stderr || 'Checker exited with ' + exit);
 }
 
+/** One checker's command on the folder, such as `perf -p tsconfig.json`. */
 export async function readFindings(
-  script: string,
+  command: EditorCommand,
   args: readonly string[],
-  cwd: string,
-  signal: AbortSignal,
-  env: NodeJS.ProcessEnv,
 ): Promise<{ findings: Finding[]; coverageNote?: string }> {
-  const run = { command: process.execPath, args: [script, ...args, '--json'], cwd, signal, env };
-  const result = await runEditorProcess(run);
+  const result = await runCliProcess(command, [...args, '--json']);
   requireScanExit(result);
   const { code, stdout, stderr } = result;
   try {
@@ -104,18 +101,17 @@ export interface CheckerOutcome {
   incomplete: boolean;
 }
 
-interface FolderCheck {
+interface EditorCommand {
   cli: string;
   /** The server's own CLI. Only its engine is started directly; another install runs as its CLI. */
   defaultCli: string;
   root: string;
-  checkers: readonly Pillar[];
   signal: AbortSignal;
   env: NodeJS.ProcessEnv;
 }
 
 // An engine that cannot be resolved is reported by the CLI, which resolves it the same way.
-function directEngine({ cli, defaultCli, root }: FolderCheck, args: readonly string[]) {
+function directEngine({ cli, defaultCli, root }: EditorCommand, args: readonly string[]) {
   if (path.resolve(cli) !== path.resolve(defaultCli)) return;
   try {
     return goCheck(args, process.env, path.dirname(cli), root);
@@ -124,9 +120,9 @@ function directEngine({ cli, defaultCli, root }: FolderCheck, args: readonly str
   }
 }
 
-async function runCheckProcess(check: FolderCheck, args: readonly string[]) {
-  const { cli, root, signal, env } = check;
-  const engine = directEngine(check, args);
+async function runCliProcess(command: EditorCommand, args: readonly string[]) {
+  const { cli, root, signal, env } = command;
+  const engine = directEngine(command, args);
   if (engine) {
     try {
       const run = { command: engine.binary, args: engine.args, cwd: root, signal, env: { ...env, ...engine.env } };
@@ -153,9 +149,11 @@ function checkerOutcome(report: Record<string, unknown>, checker: Pillar): Check
 }
 
 /** One `loadwise check` of the folder for the chosen checkers. */
-export async function runFolderCheck(check: FolderCheck): Promise<{ outcomes: CheckerOutcome[]; notes: string }> {
+export async function runFolderCheck(
+  check: EditorCommand & { checkers: readonly Pillar[] },
+): Promise<{ outcomes: CheckerOutcome[]; notes: string }> {
   const args = ['check', '.', '--only', check.checkers.join(','), '--json'];
-  const result = await runCheckProcess(check, args);
+  const result = await runCliProcess(check, args);
   requireScanExit(result);
   const { stdout, stderr } = result;
   try {

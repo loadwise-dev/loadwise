@@ -2,7 +2,7 @@
 // TypeScript analysis.
 import fs from 'node:fs';
 import path from 'node:path';
-import { listProjectFiles, searchTrackedText, isEnvFileName } from './project-files.js';
+import { listProjectFiles, searchTrackedText } from './project-files.js';
 import { checkSecrets, tokenSearchPattern } from './secrets.js';
 import { checkDockerfile, hasLockfileBeside, isDockerfile } from './dockerfile.js';
 import { checkCompose, isComposeFile } from './compose.js';
@@ -10,9 +10,10 @@ import { checkComponentMarkup } from './component-markup.js';
 import { checkTemplateUrlBindings } from './template-url-bindings.js';
 import { isServerTemplateFile } from './server-template-markup.js';
 import { checkGithubActions, isGithubActionsFile } from './github-actions.js';
+import { isNamedConfigFile, reportPath, yamlFile } from './config-file-names.js';
 import { workflowRepositories } from './workflow-repository.js';
 import type { WorkflowRepositories } from './workflow-repository.js';
-import { checkCiPlatforms, isCiPlatformFile } from './ci-platforms.js';
+import { checkCiPlatforms } from './ci-platforms.js';
 import { checkKubernetes, isKubernetesCandidate, kubernetesRule } from './kubernetes.js';
 import { checkWebServerConfig, isWebServerConfig } from './nginx.js';
 import { checkHostingConfig, isHostingConfigFile } from './hosting-config.js';
@@ -28,7 +29,6 @@ import type { ScanResult, SkippedFile } from '../../shared/types.js';
 import type { FileFinding } from '../types/file-finding.js';
 import type { PathPredicate } from '../types/project-files.js';
 import type { LoadwiseSettings } from '../../shared/types/settings.js';
-import { relativePosix } from '../../shared/system/posix-path.js';
 
 const maxFileBytes = 1 << 20;
 const binarySniffBytes = 8000;
@@ -76,7 +76,6 @@ const exampleLanguages: Record<string, string> = {
 };
 const componentFile = /\.(vue|svelte)$/i;
 const isMarkupFile = (file: string) => componentFile.test(file) || isServerTemplateFile(file);
-const yamlFile = /\.ya?ml$/i;
 
 function kubernetesScanFilter(settings?: LoadwiseSettings, ignoredRules: readonly string[] = []): PathPredicate {
   const ignored = ignoredRules.includes(kubernetesRule);
@@ -109,22 +108,6 @@ function completeFinding(file: string, finding: FileFinding, reviewedReason: str
     ...(contextualReason && { contextualReason }),
     example: { language: exampleLanguages[finding.ruleId] ?? 'dockerfile', code, note },
   };
-}
-
-function isNamedConfigFile(absolute: string) {
-  const baseName = path.basename(absolute);
-  return (
-    isEnvFileName(baseName) ||
-    isDockerfile(baseName) ||
-    isComposeFile(baseName) ||
-    isGithubActionsFile(absolute) ||
-    isCiPlatformFile(absolute) ||
-    isTerraformFile(baseName) ||
-    isJenkinsfile(baseName) ||
-    // Relative, so folders above the project (a clone inside ~/nginx/) do not count.
-    isWebServerConfig(reportPath(absolute)) ||
-    isHostingConfigFile(baseName)
-  );
 }
 
 // package.json is read for its scripts but does not by itself make a folder a security scan target.
@@ -237,10 +220,6 @@ function filesToRead(
       )
     : files;
   return readable([...projectFiles, ...topLevelConfig]);
-}
-
-function reportPath(absolute: string): string {
-  return relativePosix(process.cwd(), absolute);
 }
 
 function recordFileSkip(skippedFiles: Map<string, SkippedFile>, file: string, reason: string): void {
@@ -368,4 +347,4 @@ function scanFiles(
   return { scannedFiles, findings, ...(skippedFiles.size && { skippedFiles: [...skippedFiles.values()] }) };
 }
 
-export { hasInfrastructureFiles, isNamedConfigFile, kubernetesScanFilter, scanDockerfiles, scanProjectFiles, yamlFile };
+export { hasInfrastructureFiles, kubernetesScanFilter, scanDockerfiles, scanProjectFiles };

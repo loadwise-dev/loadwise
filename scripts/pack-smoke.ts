@@ -1,6 +1,7 @@
 // Installs the packed tarball into a fresh project and runs the installed CLI, polyglot rules and edit hook, which the
 // tests, run from the checkout, cannot see.
-// Usage: npm run build && node dist/scripts/pack-smoke.js
+// Only a release tarball names the engine packages, and install-smoke.mjs covers those, so this uses the built engine.
+// Usage: npm run build && npm run build:engine && node dist/scripts/pack-smoke.js
 
 import { checkInstalledCommands } from './pack-commands.js';
 import { parseSmokeArguments, runEnvironmentChecks } from './pack-smoke-environments.js';
@@ -10,6 +11,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
 import { packageRoot } from '../lib/shared/package-root.js';
+import { resolveEngineBinary } from '../lib/shared/system/engine-binary.js';
 import { isRecord } from '../lib/shared/system/is-record.js';
 
 const COMMAND_TIMEOUT_MS = 5 * 60 * 1000;
@@ -469,6 +471,10 @@ async function main(argv: readonly string[]): Promise<number> {
         tarball = packTarball(root);
       });
     }
+    process.env.LOADWISE_ENGINE_BINARY = resolveEngineBinary(
+      { packageRoot, environment: process.env, cwd: process.cwd() },
+      true,
+    );
     step(`npm install ${path.basename(tarball)}`, () => createProject(project, tarball));
     const cli = path.join(project, 'node_modules', 'loadwise', 'dist', 'bin', 'loadwise.js');
     console.log('Installed bytes including optional dependencies:', installedBytes(path.join(project, 'node_modules')));

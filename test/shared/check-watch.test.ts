@@ -192,6 +192,50 @@ test('a change is checked by the engine itself, and by Node when the engine cann
   assert.equal(await stopped, 0);
 });
 
+test('a source checker watch starts the engine without --watch and hands it the watch context', async (context) => {
+  const root = tempProject(context, { 'loadwise-engine': '' });
+  const binary = path.join(root, 'loadwise-engine');
+  withEnvironment(context, {
+    LOADWISE_ENGINE: undefined,
+    LOADWISE_GO_CHECK: undefined,
+    LOADWISE_ENGINE_BINARY: binary,
+  });
+  // A started process: a child without a pid never started, and Node runs its scan instead. No process has this id.
+  const engine = Object.assign(new EventEmitter(), {
+    pid: 2 ** 30,
+    stdin: new PassThrough(),
+    stdout: new PassThrough(),
+  });
+  let environment: NodeJS.ProcessEnv = {};
+  const launch = context.mock.method(
+    childProcess,
+    'spawn',
+    (_command: string, _args: string[], { env }: { env: NodeJS.ProcessEnv }) => {
+      environment = env;
+      return engine;
+    },
+  );
+  syncBuiltinESMExports();
+  context.after(() => {
+    launch.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const existing = new Set(process.rawListeners('SIGTERM'));
+  const scanner = { command: 'rel', nodeArgs: [], env: { LOADWISE_MARKER: '1' }, input: () => 'context' };
+  const args = ['--watch', '-p', 'tsconfig.json'];
+  const stopped = watchCheck({ args, directory: root, format: 'text', dependencyFiles: [], scanner });
+  const close = process.rawListeners('SIGTERM').find((listener) => !existing.has(listener));
+  assert.ok(close);
+  await until(() => launch.mock.callCount() === 1, 'the engine scan');
+  assert.deepEqual(launch.mock.calls[0]?.arguments.slice(0, 2), [binary, ['checker', 'rel', '-p', 'tsconfig.json']]);
+  assert.equal(environment.LOADWISE_MARKER, '1');
+  assert.equal(String(engine.stdin.read()), 'context');
+  engine.emit('close', 0, null);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  close.call(process, 'SIGTERM');
+  assert.equal(await stopped, 0);
+});
+
 test(
   'editor watch refreshes on request and clears its finding after a saved fix',
   { timeout: 4 * scanBudgetMs },

@@ -48,7 +48,7 @@ func (options Options) BuildStandaloneSource(cwd string, command []string, check
 	if check.Values.Config != nil {
 		discovery.Flags.LoadwiseConfig = *check.Values.Config
 	}
-	source, err := workspace.DiscoverStandalone(cwd, discovery, request.Command, request.Markup)
+	source, err := discoverStandalone(cwd, discovery, check, request)
 	if err != nil {
 		// What discovery noted before it failed prints ahead of its message.
 		return &Plan{Notes: source.Notes}, &Error{Message: err.Error(), ExitCode: invalidInputCode}
@@ -75,6 +75,20 @@ func (options Options) BuildStandaloneSource(cwd string, command []string, check
 	run.plan(&child)
 	plan.Children = []Child{child}
 	return plan, nil
+}
+
+func discoverStandalone(cwd string, discovery workspace.Options, check *lwconfig.CheckOptions,
+	request StandaloneSource) (*workspace.Source, error) {
+	if check.Standalone.ProgramsOnly {
+		return workspace.DiscoverWatched(cwd, discovery, request.Command)
+	}
+	return workspace.DiscoverStandalone(cwd, discovery, request.Command, request.Markup)
+}
+
+// programsOnly is true for a watch refresh, which reports the files its programs hold and scans the ignored ones too,
+// dropping their findings from the report.
+func (run *sourceRun) programsOnly() bool {
+	return run.check.Standalone != nil && run.check.Standalone.ProgramsOnly
 }
 
 // BuildStandaloneMaint plans and scans `loadwise maint`: directory is its argument ("." without one) and root that

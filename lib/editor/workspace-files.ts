@@ -11,7 +11,7 @@ import {
 import { dismissalsPath } from './dismissals.js';
 import { samePathSpelling } from './workspace-paths.js';
 import { loadwiseConfigFileNames } from './project-policy.js';
-import { isNamedConfigFile, yamlFile } from '../security/files/index.js';
+import { isNamedConfigFile, yamlFile } from '../security/files/config-file-names.js';
 import { isPathInside } from '../shared/system/path-inside.js';
 import { toPosixPath } from '../shared/system/posix-path.js';
 

@@ -4,10 +4,10 @@
 import { checkConfiguredHeaders } from './http-headers.js';
 import type { ConfiguredHeader } from './http-headers.js';
 import { itemsOf, member, parseJsonValue, stringOf } from './json-nodes.js';
+import { isHostingConfigFile } from './config-file-names.js';
 import type { FileFinding } from '../types/file-finding.js';
 
 const redirectRule = 'hosting-redirect-external-wildcard';
-const hostingNames = new Set(['vercel.json', 'netlify.toml', '_headers', '_redirects']);
 const externalDestination = /^(?:https?:)?\/\/([^/?#]*)/i;
 // The last host label is a path parameter (`:name`, `:path*`, `:splat`), a `*` or a `$1` capture.
 const placeholderHost = /(?:^|\.)(?::[A-Za-z_]\w*\*?|\*|\$\d+)$/;
@@ -17,10 +17,6 @@ const tomlKey = /^\s*("(?:[^"\\]|\\.)*"|'[^']*'|[\w.-]+)\s*=(.*)$/;
 
 function baseName(file: string) {
   return file.split(/[\\/]/).at(-1) ?? '';
-}
-
-function isHostingConfigFile(file: string): boolean {
-  return hostingNames.has(baseName(file));
 }
 
 function hostFromRequest(destination: string): boolean {

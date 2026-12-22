@@ -130,9 +130,16 @@ function explicitProject(root: string, setting: string): string {
   return relative;
 }
 
-function projectTasks(project: string, inputs: FolderInputs, selected: readonly string[] | undefined): ScanTask[] {
+// Another CLI lists a template once by having accessibility report both checkers' findings. The server's own reports
+// each under its checker, which its engine can also do without Node.
+function projectTasks(
+  project: string,
+  inputs: FolderInputs,
+  selected: readonly string[] | undefined,
+  otherCli: boolean,
+): ScanTask[] {
   const sharedMarkup =
-    inputs.hasPerformanceMarkup && (!selected || (selected.includes('perf') && selected.includes('a11y')));
+    otherCli && inputs.hasPerformanceMarkup && (!selected || (selected.includes('perf') && selected.includes('a11y')));
   return [
     { id: perf, source: perf, args: ['perf', '-p', project], sharedMarkup },
     { ...checkReports.rel, args: ['rel', '-p', project] },
@@ -240,7 +247,8 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     const polyglot = task.args[1] === 'polyglot';
     if (polyglot && completedPolyglot.get(task.id) === script) return;
     const env = { ...scanEnv, [editorSharedMarkupVariable]: task.sharedMarkup ? '1' : '0' };
-    const { findings, coverageNote } = await readFindings(script, task.args, root, scanSignal, env);
+    const command = { cli: script, defaultCli: options.defaultCli, root, signal: scanSignal, env };
+    const { findings, coverageNote } = await readFindings(command, task.args);
     if (scanSignal.aborted || disposed.signal.aborted) return;
     if (coverageNote) logFailure(task.id, coverageNote, coverageNote);
     keep(task.id, task.source, findings, task.sharedMarkup);
@@ -444,9 +452,13 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
       await runCheckScan(files, selected, script, scanSignal);
       return runScanTasks(polyglotTasks(files), script, selected, scanSignal);
     }
-    const tasks = [...projectTasks(project, files, selected), ...polyglotTasks(files)];
+    const otherCli = path.resolve(script) !== path.resolve(options.defaultCli);
+    const tasks = projectTasks(project, files, selected, otherCli);
     if (!tasks.some((task) => task.sharedMarkup)) clear(performanceMarkup);
-    await runScanTasks(tasks, script, selected, scanSignal);
+    if (otherCli) return runScanTasks([...tasks, ...polyglotTasks(files)], script, selected, scanSignal);
+    // The server's own reports do not depend on each other, so its engine runs them at once.
+    await Promise.all(tasks.map((task) => runScanTasks([task], script, selected, scanSignal)));
+    await runScanTasks(polyglotTasks(files), script, selected, scanSignal);
   }
   async function runScan(): Promise<void> {
     const version = revision;

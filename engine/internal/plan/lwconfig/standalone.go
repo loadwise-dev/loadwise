@@ -22,6 +22,8 @@ type StandaloneOptions struct {
 	PolicyFile string
 	// NamedFiles is true when source or markup files were named, so the scan is not of the whole project.
 	NamedFiles bool
+	// ProgramsOnly is set for a refresh of a --watch command.
+	ProgramsOnly bool
 	// Snapshot is the --schema snapshot as written, validated; nil without one.
 	Snapshot json.RawMessage
 }

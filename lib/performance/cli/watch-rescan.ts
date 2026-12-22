@@ -1,6 +1,7 @@
 // `perf --watch`, `rel --watch` and `a11y --watch`: after every change the same command runs again in a child
 // process, with the watcher, settling and process cleanup of `check --watch`. The child is marked as one scan of
-// a watch, so it scans and reports once instead of watching.
+// a watch, so it scans and reports once instead of watching. It is the Go engine where that can run the command
+// (checkrun/standalone_watch.go), else Node.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

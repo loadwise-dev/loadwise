@@ -72,6 +72,10 @@ func (run *sourceRun) execute() (scan *SourceScan) {
 			run.note(line)
 		}
 		scan.AccessibilityMarkup.Notes = nil
+		// An editor reports a project's templates even without a source file.
+		if run.getenv("LOADWISE_EDITOR_SCAN") == "1" && hasMarkupCoverage(scan.AccessibilityMarkup) {
+			run.allowNoSources = true
+		}
 	}
 	if source.SkipProgram {
 		scan.Skipped = true

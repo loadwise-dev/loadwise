@@ -18,7 +18,7 @@ const keptEntries = [
   'lib/shared/node-scan',
   'lib/shared/report-fp',
   'lib/shared/workspaces',
-  'lib/editor/doctor',
+  ...modulesIn('lib/editor'),
   'lib/performance/db/cli',
   'lib/performance/evidence/commands',
   'lib/security/deps/cli',
@@ -51,8 +51,8 @@ const allowed: Record<string, true> = {
   'lib/shared/reporting/pillar-runners -> lib/shared/analysis/scan-cache': true,
   'lib/shared/reporting/run-checker -> lib/shared/analysis/scan-cache': true,
   'lib/shared/reporting/spawn-checker -> lib/shared/analysis/scan-cache-sources': true,
-  // WP7: the language server and editor setup
-  'lib/editor/workspace-files -> lib/security/files/index': true,
+  // The file name predicates still sit beside their checkers; none of them loads the compiler (second test).
+  'lib/editor/workspace-files -> lib/security/files/config-file-names': true,
 };
 
 function modulesIn(folder: string): string[] {
@@ -105,4 +105,18 @@ test('modules that stay in TypeScript do not import the scan engine or the compi
   assert.deepEqual(unexpected.sort(), [], 'move the needed constant, type or helper out of the engine');
   const removed = Object.keys(allowed).filter((edge) => !found.has(edge));
   assert.deepEqual(removed, [], 'these imports are gone: delete them from the allowed list');
+});
+
+test('no editor module loads the compiler, through the engine folders either', () => {
+  const trails = new Map(modulesIn('lib/editor').map((entry) => [entry, entry]));
+  const loaded: string[] = [];
+  for (const [moduleName, trail] of trails) {
+    for (const imported of importsOf(moduleName)) {
+      if (bannedPackages.test(imported)) loaded.push(`${trail} > ${imported}`);
+      else if (/^(bin|lib)\//.test(imported) && !imported.endsWith('.json') && !trails.has(imported)) {
+        trails.set(imported, `${trail} > ${imported}`);
+      }
+    }
+  }
+  assert.deepEqual(loaded, []);
 });

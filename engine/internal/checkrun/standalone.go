@@ -37,6 +37,8 @@ type standaloneRun struct {
 	stderr strings.Builder
 	// renderFailure is a structured format that could not be rendered.
 	renderFailure error
+	// watch is set for one refresh of a --watch command.
+	watch *watchScan
 }
 
 // RunStandalone runs `loadwise perf|rel|maint|sec|a11y` as Options describe; Argv starts with the checker. A
@@ -52,10 +54,17 @@ func RunStandalone(options Options) (*Result, error) {
 		}
 		return environment(name)
 	}
-	if getenv("LOADWISE_EDITOR_SCAN") == "1" {
-		return nil, unsupported("an editor scan")
+	// Template findings one checker's run leaves to the other's are not ported; the editor asks for them apart.
+	if getenv("LOADWISE_EDITOR_SCAN") == "1" && getenv("LOADWISE_EDITOR_SHARED_MARKUP") != "0" {
+		return nil, unsupported("an editor scan that shares template findings")
 	}
 	run := &standaloneRun{options: options, getenv: getenv}
+	if getenv(watchScanVariable) == "1" {
+		var err error
+		if run.watch, err = readWatchScan(os.Stdin); err != nil {
+			return nil, err
+		}
+	}
 	result, err := run.run()
 	if err != nil {
 		return run.failure(err)
@@ -108,7 +117,10 @@ func commandError(message string) *lwconfig.Error {
 func (s *standaloneRun) failure(err error) (*Result, error) {
 	var failure *lwconfig.Error
 	var planned *plan.Error
+	var refresh *watchFailure
 	switch {
+	case errors.As(err, &refresh):
+		failure = lwconfig.NewError(refresh.message)
 	case errors.As(err, &failure):
 	case errors.As(err, &planned):
 		failure = commandError(planned.Message)
@@ -116,6 +128,9 @@ func (s *standaloneRun) failure(err error) (*Result, error) {
 		return nil, err
 	}
 	printed := failure.Stderr()
+	if s.watch != nil {
+		printed = system.TerminalSafe(failure.Message) + "\n"
+	}
 	var request LauncherRequest
 	if strings.Count(printed, "\n") > 1 && reportsCrashes(s.options.Argv, s.getenv) {
 		// Node reports the crash in place of the hint about reporting it.
@@ -243,7 +258,7 @@ func (s *standaloneRun) source() (*Result, error) {
 	var discoveryNotes []string
 	configure := func(source *workspace.Source) error {
 		discovered, discoveryNotes = source, slices.Clone(source.Notes)
-		settings, err := lwconfig.LoadSourceSettings(s.resolve(source.Directory), check.Values.Config, check.Values.Ignore, s.getenv)
+		settings, err := s.sourceSettings(s.resolve(source.Directory))
 		if err != nil {
 			return err
 		}
@@ -254,8 +269,12 @@ func (s *standaloneRun) source() (*Result, error) {
 		}
 		check.Settings, check.Directory = settings, s.resolve(source.Directory)
 		source.Notes = append(source.Notes, settings.Notes...)
+		if s.watch != nil {
+			return s.requireWatchedConfig()
+		}
 		return nil
 	}
+	check.Standalone.ProgramsOnly = s.watch != nil
 	options := s.planOptions()
 	if len(named) > 0 {
 		options.StartSchemaScan = nil
@@ -287,6 +306,12 @@ func (s *standaloneRun) source() (*Result, error) {
 		s.note(child.Notes...)
 		return nil, failed
 	}
+	if s.watch != nil && child.Source != nil {
+		if err := s.requireParsedSources(child.Source); err != nil {
+			s.note(child.Notes...)
+			return nil, err
+		}
+	}
 	runs, err := c.childRun(child)
 	if err != nil {
 		return nil, err
@@ -295,7 +320,8 @@ func (s *standaloneRun) source() (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	if command != secCommand {
+	// A refresh does not ask editors to rescan.
+	if command != secCommand && s.watch == nil {
 		s.notifyEditor(project)
 	}
 	return result, nil
@@ -401,6 +427,11 @@ func (s *standaloneRun) adjustSource(run *finish.SourceRun) {
 	run.HasProject = run.Project != ""
 	run.Output.Format = s.args.format
 	run.Output.Render = s.render
+	// A watch report names no fix command and no engine.
+	if s.watch != nil {
+		run.Output.FixCommand = ""
+		run.Result.Delete("engine")
+	}
 }
 
 // namedPaths are the files the scan was limited to; nil for check and for a scan of a project.

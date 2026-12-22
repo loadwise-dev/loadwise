@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -51,6 +52,9 @@ func listFiles(fileSystem vfs.FS, directory string) []string {
 // is the workspace).
 func SourceSweepFiles(fileSystem vfs.FS, scopes *jskit.Map[string, *LeftOutScope], roots *jskit.Set[string]) func(directory string) []string {
 	rootList := roots.Values()
+	if len(rootList) >= sharedListingRoots {
+		return keptListing(sharedcore.WorkspacesWorkspaceFileInventory(fileSystem, commonFolder(rootList), true), scopes, roots)
+	}
 	if len(rootList) == 0 || rootList[0] == "" || scopes.Len() == 0 {
 		return func(directory string) []string { return listFiles(fileSystem, directory) }
 	}
@@ -64,7 +68,10 @@ func SourceSweepFiles(fileSystem vfs.FS, scopes *jskit.Map[string, *LeftOutScope
 			}
 		}
 	}
-	inventory := sharedcore.WorkspacesWorkspaceFileInventory(fileSystem, workspace, shareListing)
+	return keptListing(sharedcore.WorkspacesWorkspaceFileInventory(fileSystem, workspace, shareListing), scopes, roots)
+}
+
+func keptListing(inventory sharedcore.WorkspaceFileInventory, scopes *jskit.Map[string, *LeftOutScope], roots *jskit.Set[string]) func(directory string) []string {
 	listed := map[string][]string{}
 	return func(directory string) []string {
 		if previous, ok := listed[directory]; ok {
@@ -76,6 +83,25 @@ func SourceSweepFiles(fileSystem vfs.FS, scopes *jskit.Map[string, *LeftOutScope
 		}
 		return files
 	}
+}
+
+// A named config sweeps each folder that holds its sources, which can be hundreds, and listing a folder runs git
+// twice. From this many on, one listing of the folder above them all is cheaper.
+const sharedListingRoots = 8
+
+// commonFolder is the deepest folder that contains every one of the folders.
+func commonFolder(folders []string) string {
+	common := folders[0]
+	for _, folder := range folders[1:] {
+		for !system.IsPathInsideOrEqual(common, folder) {
+			parent := filepath.Dir(common)
+			if parent == common {
+				return common
+			}
+			common = parent
+		}
+	}
+	return common
 }
 
 var javaScript = jsre.MustCompile(`\.[cm]?jsx?$`, "i")

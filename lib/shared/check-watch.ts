@@ -43,11 +43,11 @@ const editorTimeoutMilliseconds = editorTimeoutMinutes * 60 * 1000;
 const maximumReportChars = 64 * 1024 * 1024;
 const stopSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
-// A check the Go engine can run starts it without a Node process. An engine that cannot be resolved is reported by
-// the Node check, which resolves it the same way.
-function directEngine(args: readonly string[]): GoCheck | undefined {
+// A command the Go engine can run starts it without a Node process. An engine that cannot be resolved is reported by
+// the Node command, which resolves it the same way.
+function directEngine(command: string, args: readonly string[]): GoCheck | undefined {
   try {
-    return goCheck(['check', ...args], process.env, path.dirname(cliEntryPath), process.cwd());
+    return goCheck([command, ...args], process.env, path.dirname(cliEntryPath), process.cwd());
   } catch {
     return undefined;
   }
@@ -120,8 +120,11 @@ function watchCheck({
       let stdout = '';
       let errorMessage: string | undefined;
       // `check` gets no childHeapFlags: it only orchestrates, and passes them to each checker it spawns.
-      const command = [...(scanner?.nodeArgs ?? []), cliEntryPath, scanner?.command ?? 'check', ...args];
-      const engine = scanner || useNode ? undefined : directEngine(args);
+      const scanned = scanner?.command ?? 'check';
+      const command = [...(scanner?.nodeArgs ?? []), cliEntryPath, scanned, ...args];
+      // The engine runs one scan of the watch, which the scanner's environment marks, so it gets no --watch.
+      const scanArgs = scanner ? args.filter((argument) => argument !== '--watch') : args;
+      const engine = useNode ? undefined : directEngine(scanned, scanArgs);
       const child = spawn(engine?.binary ?? process.execPath, engine?.args ?? command, {
         detached: process.platform !== 'win32',
         windowsHide: true,
