@@ -3,10 +3,12 @@
 package winrecording
 
 import (
+	"bytes"
 	"regexp"
 	"runtime"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/data"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 )
 
@@ -35,4 +37,16 @@ func slashed(recorded, separator string) string {
 	return placedPath.ReplaceAllStringFunc(recorded, func(path string) string {
 		return strings.ReplaceAll(path, separator, "/")
 	})
+}
+
+// Version fills in the version of this build where a recording says <version>, so that a release needs no new
+// recordings.
+func Version(recorded []byte) []byte {
+	var tables struct {
+		ToolVersion string `json:"toolVersion"`
+	}
+	if !data.Section("formats", &tables) || tables.ToolVersion == "" {
+		panic("winrecording: finish-data.json names no version; run scripts/go-engine/finish-data.mjs")
+	}
+	return bytes.ReplaceAll(recorded, []byte("<version>"), []byte(tables.ToolVersion))
 }

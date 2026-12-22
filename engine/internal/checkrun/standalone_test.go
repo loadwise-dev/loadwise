@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/winrecording"
 )
 
 // The TypeScript engine is gone, so no usage may offer it.
@@ -39,7 +41,7 @@ func TestStandaloneMatchesNode(t *testing.T) {
 			t.Fatal(err)
 		}
 		var recorded modeCase
-		if err := json.Unmarshal(data, &recorded); err != nil {
+		if err := json.Unmarshal(winrecording.Version(data), &recorded); err != nil {
 			t.Fatal(err)
 		}
 		t.Run(strings.TrimSuffix(filepath.Base(recording), ".json"), func(t *testing.T) {

@@ -13,13 +13,14 @@ import (
 // TestFixtureMatchesJavaScript writes testdata/fixture.json's small repository to a temporary directory and renders its
 // entries in every format: verified and rejected SARIF fixes (byte order marks, CRLF, surrogate pairs, conflicts,
 // review-only fixes, files outside the project or in .git), fallback files, a package scan and coverage notes. The
-// expected outputs come from the reference JavaScript, with <ROOT> for the directory and <PARENT> for its parent.
+// expected outputs come from the reference JavaScript, with <ROOT> for the directory and <PARENT> for its parent and
+// <version> for the version of the build.
 func TestFixtureMatchesJavaScript(t *testing.T) {
 	raw, err := os.ReadFile("testdata/fixture.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	value, err := jsv.Parse(string(raw))
+	value, err := jsv.Parse(string(winrecording.Version(raw)))
 	if err != nil {
 		t.Fatal(err)
 	}
