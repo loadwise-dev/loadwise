@@ -283,6 +283,10 @@ function writeProject(folder, context) {
   const dependencies = testCase.layout ? {} : { loadwise: version };
   writeJson(path.join(folder, 'package.json'), { name: 'smoke', version: '1.0.0', private: true, dependencies });
   fs.writeFileSync(path.join(folder, '.npmrc'), `registry=${registryUrl}\n`);
+  // pnpm 11 and later fail an install until the project decides on each dependency's build script. Declining
+  // ast-grep's also shows that loadwise works without it.
+  if (testCase.manager === 'pnpm')
+    fs.writeFileSync(path.join(folder, 'pnpm-workspace.yaml'), "allowBuilds:\n  '@ast-grep/cli': false\n");
   if (testCase.manager === 'yarn-berry') {
     // Without its own lockfile, Yarn takes a package.json above the project as the workspace root.
     fs.writeFileSync(path.join(folder, 'yarn.lock'), '');
@@ -342,6 +346,15 @@ function checkVerifiedEngine(cacheRoot, root) {
     throw new Error(`The engine ${realBinary} is not executable.`);
 }
 
+/**
+ * Yarn Plug'n'Play keeps packages in zip archives, from which a binary cannot start. It unpacks ast-grep's platform
+ * package by itself only for the .exe it holds on Windows. Elsewhere the engine says it skipped ast-grep, unless the
+ * check fell back to the Node CLI, which does not.
+ */
+function astGrepStaysZipped({ linker }, platform = process.platform) {
+  return linker === 'pnp' && platform !== 'win32';
+}
+
 function findingCount(stdout) {
   return stdout.split(`"${findingRule}"`).length - 1;
 }
@@ -358,7 +371,7 @@ async function checkWorkingInstall(command, folder, context) {
     const result = await run(scan, { cwd: folder, env: runEnv });
     if (result.status !== 1 || findingCount(result.stdout) === 0)
       throw new Error(`Expected exit 1 and ${findingRule}.\n` + describe(scan, result));
-    if (result.stderr.includes(astGrepSkipped))
+    if (result.stderr.includes(astGrepSkipped) && !astGrepStaysZipped(context.testCase))
       throw new Error(`The engine did not find the installed ast-grep.\n` + describe(scan, result));
   }
   checkVerifiedEngine(cacheRoot, root);
@@ -472,7 +485,7 @@ async function main(argv) {
     process.exitCode = 1;
 }
 
-export { cases, errorProblems, missingEngineProblems, packument, parseArguments, quote };
+export { astGrepStaysZipped, cases, errorProblems, missingEngineProblems, packument, parseArguments, quote };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main(process.argv.slice(2)).catch((error) => {

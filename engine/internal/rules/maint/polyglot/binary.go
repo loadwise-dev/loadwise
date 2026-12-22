@@ -6,6 +6,27 @@ import (
 	"runtime"
 )
 
+// binaryDirectoryVariable names the folder of the ast-grep binary. The launcher sets it under Yarn Plug'n'Play, where
+// there is no node_modules folder to walk and only Node can resolve the packages (bin/go-check.ts).
+const binaryDirectoryVariable = "LOADWISE_AST_GREP_DIR"
+
+// resolveAstGrepBinary is the installed ast-grep, else the one in the launcher's folder. A folder inside a zip archive
+// is not on disk, so it gives nothing.
+func resolveAstGrepBinary(packageRoot string) string {
+	if binary := installedAstGrepBinary(packageRoot); binary != "" {
+		return binary
+	}
+	directory := os.Getenv(binaryDirectoryVariable)
+	if !filepath.IsAbs(directory) {
+		return ""
+	}
+	binary := filepath.Join(directory, binaryFileName())
+	if info, err := os.Stat(binary); err != nil || info.IsDir() {
+		return ""
+	}
+	return binary
+}
+
 // binaryFileName is binaryName of @ast-grep/cli/postinstall.js.
 func binaryFileName() string {
 	if runtime.GOOS == "windows" {

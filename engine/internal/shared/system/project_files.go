@@ -34,7 +34,8 @@ var ignoredFolders = map[string]bool{
 
 // jsre rather than RE2: `i` folds case as JavaScript does, without Unicode's `ſ` for `s`.
 var (
-	minifiedOrMap  = jsre.MustCompile(`(?:\.min\.(?:[cm]?js|css)|\.map)$`, "i")
+	// Files a tool writes, which nobody edits: minified bundles, source maps and Yarn Plug'n'Play's loaders.
+	generatedFile  = jsre.MustCompile(`(?:\.min\.(?:[cm]?js|css)|\.map|(?:^|\/)\.pnp\.(?:cjs|js|loader\.mjs))$`, "i")
 	notARepository = jsre.MustCompile(`not a git repository`, "i")
 )
 
@@ -320,7 +321,7 @@ func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt
 		return permitted
 	}
 	ignoredPath := func(relative string, subtree bool) bool {
-		return exclusions[relative] || isIgnored(relative, subtree) || minifiedOrMap.Test(relative)
+		return exclusions[relative] || isIgnored(relative, subtree) || generatedFile.Test(relative)
 	}
 
 	var scan func(relative string, probeGit bool) (bool, error)

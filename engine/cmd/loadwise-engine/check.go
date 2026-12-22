@@ -23,7 +23,8 @@ const checkUsage = `usage: loadwise-engine check [loadwise check flags]
 Runs ` + "`loadwise check`" + ` in this process and exits with its status, or exits 3 without output when the Node CLI
 must run it. With --plan, prints the engine requests it would send first, with the planner's timings.`
 
-// timingsVariable names a file each check appends its phase timings to.
+// timingsVariable names a file each check appends its phase timings to: a line to read, then its work as JSON for
+// scripts/go-engine/cpu-gate.mjs.
 const timingsVariable = "LOADWISE_CHECK_TIMINGS"
 
 // runCheck runs `loadwise check <args>`, or plans it when a --plan flag is given.
@@ -73,6 +74,9 @@ func runCheck(args []string) {
 	os.Stderr.WriteString(result.Stderr)
 	if file := os.Getenv(timingsVariable); file != "" {
 		appendTimings(file, result.Timings.String()+fmt.Sprintf(", process %v", time.Since(started)))
+		if work, err := json.Marshal(result.Timings.Work); err == nil {
+			appendTimings(file, string(work))
+		}
 	}
 	os.Exit(result.Code)
 }

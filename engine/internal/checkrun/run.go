@@ -63,6 +63,8 @@ type Timings struct {
 	// Finishes are the checkers' finish times, concurrent within Finish, as "<pillars> <duration>".
 	Finishes []string
 	Total    time.Duration
+	// Work is the engine session's counters and program phases, which the CPU gate reads.
+	Work protocol.Timings
 }
 
 func (timings Timings) String() string {
@@ -192,6 +194,7 @@ func Run(options Options) (*Result, error) {
 		Programs: scanned.programTime,
 		Finish:   time.Since(scanned.finished),
 		Total:    time.Since(started),
+		Work:     context.Session.Work(),
 	}
 	for index, child := range built.Children {
 		if len(child.Argv) > 0 && child.NotApplicable == "" {

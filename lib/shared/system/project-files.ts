@@ -26,6 +26,9 @@ const ignoredFolders = new Set([
   '.pytest_cache',
 ]);
 
+// Files a tool writes, which nobody edits: minified bundles, source maps and Yarn Plug'n'Play's loaders.
+const generatedFile = /(?:\.min\.(?:[cm]?js|css)|\.map|(?:^|\/)\.pnp\.(?:cjs|js|loader\.mjs))$/i;
+
 // A child can vanish after its parent was listed. Unreadable subtrees must not hide readable siblings.
 export function readChildDirectory(directory: string, skippedFiles?: SkippedFile[]): fs.Dirent[] {
   try {
@@ -135,9 +138,7 @@ function visitFiles(
     return permitted;
   }
   function ignoredPath(relative: string, subtree = false): boolean {
-    return (
-      exclusions.has(relative) || isIgnored(relative, subtree) || /(?:\.min\.(?:[cm]?js|css)|\.map)$/i.test(relative)
-    );
+    return exclusions.has(relative) || isIgnored(relative, subtree) || generatedFile.test(relative);
   }
   function addGitEntries(relative: string, { entries, links }: GitEntries): boolean {
     // A directory read in a cache-observed child records its membership and

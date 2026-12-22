@@ -186,9 +186,10 @@ func normalizeExclusion(value string) string {
 	return strings.TrimSuffix(posixNormalize(strings.ReplaceAll(value, `\`, "/")), "/")
 }
 
-// minifiedOrMap is /(?:\.min\.(?:[cm]?js|css)|\.map)$/i: JavaScript's `i` without `u` folds ASCII letters only here.
-func minifiedOrMap(path string) bool {
-	lower := asciiLower(path[max(0, len(path)-8):])
+// generatedFile is generatedFile of lib/shared/system/project-files.ts, files a tool writes, which nobody edits:
+// JavaScript's `i` without `u` folds ASCII letters only here.
+func generatedFile(path string) bool {
+	lower := asciiLower(path[max(0, len(path)-len("/.pnp.loader.mjs")):])
 	if strings.HasSuffix(lower, ".map") {
 		return true
 	}
@@ -196,6 +197,10 @@ func minifiedOrMap(path string) bool {
 		if strings.HasSuffix(lower, suffix) {
 			return true
 		}
+	}
+	switch posixBasename(lower) {
+	case ".pnp.cjs", ".pnp.js", ".pnp.loader.mjs":
+		return true
 	}
 	return false
 }

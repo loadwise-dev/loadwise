@@ -726,9 +726,9 @@ func extname(file string) string {
 	return base[dot:]
 }
 
-// resolveAstGrepBinary is resolveAstGrepBinary of lib/performance/polyglot.ts: @ast-grep/cli resolved from the
+// installedAstGrepBinary is resolveAstGrepBinary of lib/performance/polyglot.ts: @ast-grep/cli resolved from the
 // package, then its platform package resolved from there.
-func resolveAstGrepBinary(packageRoot string) string {
+func installedAstGrepBinary(packageRoot string) string {
 	cli := findPackage(packageRoot, "@ast-grep/cli")
 	if cli == "" {
 		return ""

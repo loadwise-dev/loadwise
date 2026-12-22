@@ -4,6 +4,7 @@
 // here, so deciding loads no checker code.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { childEnvironment } from '../lib/shared/system/child-environment.js';
@@ -43,6 +44,18 @@ function dependencyHelper(binDirectory: string): string {
   return JSON.stringify([process.execPath, ...process.execArgv, script]);
 }
 
+// Yarn Plug'n'Play has no node_modules folder for the engine to walk, so @ast-grep/cli says where its binary is, as it
+// does for the Node CLI. A failure leaves the engine to report that ast-grep is not installed.
+function astGrepDirectory(packageRoot: string): string | undefined {
+  try {
+    const load = createRequire(path.join(packageRoot, 'package.json'));
+    const installer: { resolveBinaryDir(): string | null } = load('@ast-grep/cli/postinstall.js');
+    return installer.resolveBinaryDir() ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The Go command to start for the command line `argv` (process.argv without node and the script), or undefined when the
  * Node CLI runs it: another command, LOADWISE_ENGINE=js (or non-go value), LOADWISE_GO_CHECK=0, an explicit engine
@@ -60,6 +73,7 @@ function goCheck(
   cwd: string,
   platform: NodeJS.Platform = process.platform,
   exists: (file: string) => boolean = fs.existsSync,
+  plugAndPlay: boolean = process.versions.pnp !== undefined,
 ): GoCheck | undefined {
   const isCheck = argv[0] === 'check';
   const command = isCheck ? 'check' : standaloneCommands.get(argv.slice(0, 2).join(' '));
@@ -78,11 +92,13 @@ function goCheck(
   if (!packageRoot) return undefined;
   const binary = resolveEngineBinary({ packageRoot, environment: env, cwd, platform, exists });
   if (!binary) return undefined;
+  const astGrep = plugAndPlay ? astGrepDirectory(packageRoot) : undefined;
   return {
     binary,
     args: [command, ...args],
     env: {
       LOADWISE_PACKAGE_ROOT: packageRoot,
+      ...(astGrep && { LOADWISE_AST_GREP_DIR: astGrep }),
       ...(isCheck && options.includes('--online') && { LOADWISE_DEPENDENCY_HELPER: dependencyHelper(binDirectory) }),
     },
   };

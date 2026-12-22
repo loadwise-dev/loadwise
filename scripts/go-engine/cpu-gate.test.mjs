@@ -3,7 +3,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { evaluate, median, parseGcTrace, runGate, summarizeRun, updatedBudget } from './cpu-gate.mjs';
+import {
+  checkRecord,
+  evaluate,
+  median,
+  parseGcTrace,
+  parseWork,
+  runGate,
+  summarizeRun,
+  updatedBudget,
+} from './cpu-gate.mjs';
 
 const pinned = JSON.parse(
   fs.readFileSync(path.join(import.meta.dirname, '../../bench/corpus/manifest.json'), 'utf8'),
@@ -12,8 +21,8 @@ const pinned = JSON.parse(
 const gcLine = (cycle, cpu) =>
   `gc ${cycle} @0.5s 3%: 0.010+2.0+0.020 ms clock, ${cpu} ms cpu, 40->42->20 MB, 44 MB goal, 0 MB stacks, 0 MB globals, 4 P`;
 
-function record({ user = 2, system = 0.5, gcTrace = [], replies = [] } = {}) {
-  return { args: ['serve'], status: 0, userSeconds: user, systemSeconds: system, wallSeconds: 3, gcTrace, replies };
+function record({ args = ['check', '--json'], status = 0, user = 2, system = 0.5, gcTrace = [] } = {}) {
+  return { args, status, userSeconds: user, systemSeconds: system, gcTrace };
 }
 
 function summary(engineCpuSeconds, { parses = 100, fileLoads = 120 } = {}) {
@@ -24,8 +33,6 @@ function summary(engineCpuSeconds, { parses = 100, fileLoads = 120 } = {}) {
     gcCpuSeconds: engineCpuSeconds * 0.2,
     gcIdleSeconds: engineCpuSeconds * 0.05,
     gcCycles: 10,
-    processes: 2,
-    requests: 2,
     parses,
     fileLoads,
     phasesMs: { configMs: 10, buildMs: 200, bindMs: 50, rulesMs: 700 },
@@ -69,28 +76,26 @@ test('gc trace lines give the cycles and the collector CPU of every class, idle 
   assert.ok(Math.abs(trace.idleSeconds - (2 + 4) / 1000) < 1e-9);
 });
 
-test('a run sums CPU, GC and counters over engine processes and phases over outcomes', () => {
-  const run = summarizeRun([
-    record({
-      user: 3,
-      system: 1,
-      gcTrace: [gcLine(1, '0+500/500/0+0')],
-      replies: [
-        { kind: 'outcome', timings: { configMs: 1, buildMs: 20, bindMs: 5, rulesMs: 70, wallMs: 96 } },
-        { kind: 'outcome', timings: { buildMs: 10, rulesMs: 30 } },
-        { kind: 'done', timings: { wallMs: 150, parses: 40, fileLoads: 45 } },
-      ],
-    }),
-    record({ user: 1, system: 0.5, replies: [{ kind: 'done', timings: { wallMs: 20, parses: 2, fileLoads: 3 } }] }),
-  ]);
+test('a run takes CPU and GC from the engine process and counters and phases from its work line', () => {
+  const work = parseWork(
+    'scans 1s (maint 1ms), finish 2ms\n{"configMs":1,"buildMs":30,"rulesMs":100,"parses":42,"fileLoads":48}\n',
+  );
+  const run = summarizeRun(record({ user: 4, system: 1.5, gcTrace: [gcLine(1, '0+500/500/0+0')] }), work);
   assert.equal(run.engineCpuSeconds, 5.5);
   assert.equal(run.gcCpuSeconds, 1);
   assert.equal(run.gcCycles, 1);
-  assert.equal(run.processes, 2);
-  assert.equal(run.requests, 2);
   assert.equal(run.parses, 42);
   assert.equal(run.fileLoads, 48);
-  assert.deepEqual(run.phasesMs, { configMs: 1, buildMs: 30, bindMs: 5, rulesMs: 100 });
+  assert.deepEqual(run.phasesMs, { configMs: 1, buildMs: 30, bindMs: 0, rulesMs: 100 });
+  assert.throws(() => parseWork(''), /reported no work/);
+});
+
+test('a whole check may report findings, and every other exit or engine form fails', () => {
+  checkRecord(record({ status: 0 }));
+  checkRecord(record({ status: 1 }));
+  for (const status of [2, 3, -1])
+    assert.throws(() => checkRecord(record({ status })), new RegExp(`exited with ${status}`));
+  assert.throws(() => checkRecord(record({ args: ['serve'] })), /did not run the whole check/);
 });
 
 test('the median ignores an outlier run', () => {
@@ -210,12 +215,12 @@ test('update fills in a platform without a budget and says nothing about the mis
 
 test('a failed measurement run is retried once, and a second failure stops the gate', (context) => {
   const file = budgetFixture(context, baseBudget({ 'linux-x64': { engineCpuSeconds: 10 } }));
-  const lost = new Error('1 engine processes did not finish');
+  const lost = new Error('the check was lost');
   const retried = gate(['--budget', file, '--warmup', '0'], [summary(10), lost, summary(10), summary(10)]);
   assert.equal(retried.code, 0);
   assert.equal(retried.unused, 0);
-  assert.match(retried.output, /A measurement run failed and is retried once: 1 engine processes did not finish/);
-  assert.throws(() => gate(['--budget', file, '--warmup', '0'], [lost, lost]), /did not finish/);
+  assert.match(retried.output, /A measurement run failed and is retried once: the check was lost/);
+  assert.throws(() => gate(['--budget', file, '--warmup', '0'], [lost, lost]), /the check was lost/);
 });
 
 test('a re-baseline on a new pin drops the other platforms, which no longer apply', () => {

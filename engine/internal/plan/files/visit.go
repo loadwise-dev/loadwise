@@ -136,7 +136,7 @@ func (visitor *visitor) safeFolder(relative string) (bool, error) {
 }
 
 func (visitor *visitor) ignoredPath(relative string, subtree bool) bool {
-	return visitor.exclusions[relative] || visitor.isIgnored(relative, subtree) || minifiedOrMap(relative)
+	return visitor.exclusions[relative] || visitor.isIgnored(relative, subtree) || generatedFile(relative)
 }
 
 func (visitor *visitor) addGitEntries(relative string, known GitEntries) (bool, error) {

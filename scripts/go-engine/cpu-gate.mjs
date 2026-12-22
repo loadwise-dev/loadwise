@@ -10,8 +10,9 @@
 // Options: --engine <binary> (default engine/bin), --runs <n>, --warmup <n> (unmeasured runs, default 1),
 // --budget <file>, --measurement-out <file> (every run and the proposed budget entry, as JSON).
 //
-// Only the engine processes are measured: cpu-probe/main.go stands in for the engine binary, runs the real one and
-// records its user and system CPU, its GC trace and the timings of its replies. The settings that would otherwise follow
+// Only the engine process is measured: cpu-probe/main.go stands in for the engine binary, runs the real one and
+// records its user and system CPU and its GC trace. The engine runs the whole check in that one process and appends its
+// parses, file loads and program phases to the LOADWISE_CHECK_TIMINGS file. The settings that would otherwise follow
 // the runner's cores and memory (GC target, memory limit, parallelism) are fixed, so the number describes the engine's
 // work rather than the machine. Needs `npm run build` (dist/bin/loadwise.js) and Go (LOADWISE_GO or `go` on PATH).
 import { spawnSync } from 'node:child_process';
@@ -30,7 +31,6 @@ const projectName = 'rallly';
 const checkRuns = 3;
 const updateRuns = 5;
 const runTimeoutMs = 20 * 60 * 1000;
-const recordWaitMs = 60 * 1000;
 // Fixed so the runner's memory (tuneGC in engine/cmd/loadwise-engine/gc.go) and core count do not move the measurement.
 const measuredEnvironment = {
   LOADWISE_ENGINE: 'go',
@@ -62,40 +62,27 @@ function parseGcTrace(lines) {
   return { cycles, cpuSeconds: cpuMs / 1000, idleSeconds: idleMs / 1000 };
 }
 
-/** One check's engine processes, summed: CPU, GC, and the phases and counters of the engine's reply timings. */
-function summarizeRun(records) {
-  const summary = {
-    engineCpuSeconds: 0,
-    userSeconds: 0,
-    systemSeconds: 0,
-    gcCpuSeconds: 0,
-    gcIdleSeconds: 0,
-    gcCycles: 0,
-    processes: records.length,
-    requests: 0,
-    parses: 0,
-    fileLoads: 0,
-    phasesMs: Object.fromEntries(phaseNames.map((name) => [name, 0])),
+/** The work line the engine appends to its timings file after the line meant for reading. */
+function parseWork(timings) {
+  const line = timings.split('\n').findLast((candidate) => candidate.startsWith('{'));
+  if (!line) throw new Error('the engine reported no work, so it did not complete the whole check');
+  return JSON.parse(line);
+}
+
+/** One check: the CPU and GC of its engine process, and the phases and counters the engine reported. */
+function summarizeRun(record, work) {
+  const gc = parseGcTrace(record.gcTrace);
+  return {
+    engineCpuSeconds: record.userSeconds + record.systemSeconds,
+    userSeconds: record.userSeconds,
+    systemSeconds: record.systemSeconds,
+    gcCpuSeconds: gc.cpuSeconds,
+    gcIdleSeconds: gc.idleSeconds,
+    gcCycles: gc.cycles,
+    parses: work.parses ?? 0,
+    fileLoads: work.fileLoads ?? 0,
+    phasesMs: Object.fromEntries(phaseNames.map((name) => [name, work[name] ?? 0])),
   };
-  for (const record of records) {
-    summary.userSeconds += record.userSeconds;
-    summary.systemSeconds += record.systemSeconds;
-    const gc = parseGcTrace(record.gcTrace);
-    summary.gcCpuSeconds += gc.cpuSeconds;
-    summary.gcIdleSeconds += gc.idleSeconds;
-    summary.gcCycles += gc.cycles;
-    for (const { kind, timings } of record.replies) {
-      if (kind === 'done') {
-        summary.requests++;
-        summary.parses += timings.parses ?? 0;
-        summary.fileLoads += timings.fileLoads ?? 0;
-      } else {
-        for (const name of phaseNames) summary.phasesMs[name] += timings[name] ?? 0;
-      }
-    }
-  }
-  summary.engineCpuSeconds = summary.userSeconds + summary.systemSeconds;
-  return summary;
 }
 
 function median(values) {
@@ -177,13 +164,12 @@ function formatReport({ platform, projectCommit, runs, evaluation, updating = fa
   const seconds = (value) => `${value.toFixed(2)}s`.padStart(9);
   const lines = [
     `Go engine CPU for a cold check of ${projectName} ${projectCommit.slice(0, 12)} on ${platform}, ${runs.length} runs`,
-    '  run   engine CPU     user   system   GC CPU  GC cycles  processes  requests',
+    '  run   engine CPU     user   system   GC CPU  GC cycles',
   ];
   runs.forEach((runSummary, index) =>
     lines.push(
       `  ${String(index + 1).padStart(3)}  ${seconds(runSummary.engineCpuSeconds)}  ${seconds(runSummary.userSeconds)}` +
-        `${seconds(runSummary.systemSeconds)}${seconds(runSummary.gcCpuSeconds)}  ${String(runSummary.gcCycles).padStart(9)}` +
-        `  ${String(runSummary.processes).padStart(9)}  ${String(runSummary.requests).padStart(8)}`,
+        `${seconds(runSummary.systemSeconds)}${seconds(runSummary.gcCpuSeconds)}  ${String(runSummary.gcCycles).padStart(9)}`,
     ),
   );
   const { measured } = evaluation;
@@ -256,37 +242,19 @@ function buildProbe(go, folder) {
   return probe;
 }
 
-function sleep(milliseconds) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+/** Throws unless the engine ran the whole check and finished it; exit 1 means findings met the threshold. */
+function checkRecord(record) {
+  if (record.args[0] !== 'check')
+    throw new Error(`the engine did not run the whole check (it ran: ${record.args.join(' ')})`);
+  if (record.status !== 0 && record.status !== 1)
+    throw new Error(`the engine (${record.args.join(' ')}) exited with ${record.status}`);
 }
 
-/** The records of every engine process the check started; a session engine may outlive the CLI by a moment. */
-function collectRecords(folder) {
-  const deadline = Date.now() + recordWaitMs;
-  const ids = (names, extension) =>
-    names.filter((name) => name.endsWith(extension)).map((name) => name.slice(0, -extension.length));
-  for (;;) {
-    const names = fs.readdirSync(folder);
-    const failed = ids(names, '.error');
-    if (failed.length)
-      throw new Error(`the CPU probe failed: ${fs.readFileSync(path.join(folder, `${failed[0]}.error`), 'utf8')}`);
-    const started = ids(names, '.start');
-    const finished = new Set(ids(names, '.json'));
-    if (started.every((id) => finished.has(id))) return started.map((id) => readJson(path.join(folder, `${id}.json`)));
-    if (Date.now() > deadline) {
-      const waiting = started.filter((id) => !finished.has(id));
-      throw new Error(
-        `${waiting.length} engine processes (probe ${waiting.join(', ')}) did not finish within ${recordWaitMs / 1000}s` +
-          ` of the check; their records stay in ${folder}.`,
-      );
-    }
-    sleep(200);
-  }
-}
-
-/** One cold check through the probe; throws unless the check completed and an engine answered it. */
+/** One cold check through the probe. */
 function measureCheck({ project, engine, probe }) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-cpu-records-'));
+  const recordFile = path.join(folder, 'record.json');
+  const timingsFile = path.join(folder, 'timings.txt');
   const result = spawnSync(process.execPath, [cli, 'check', project, '--json'], {
     cwd: project,
     encoding: 'utf8',
@@ -298,18 +266,16 @@ function measureCheck({ project, engine, probe }) {
       ...measuredEnvironment,
       LOADWISE_ENGINE_BINARY: probe,
       LOADWISE_CPU_PROBE_ENGINE: engine,
-      LOADWISE_CPU_PROBE_RECORDS: folder,
+      LOADWISE_CPU_PROBE_RECORD: recordFile,
+      LOADWISE_CHECK_TIMINGS: timingsFile,
     },
   });
   if (result.error) throw result.error;
-  // 1 means findings met the threshold, which a real project's check reports.
   if (result.status !== 0 && result.status !== 1)
     throw new Error(`loadwise check exited with ${result.status}:\n${result.stderr.slice(-4000)}`);
-  const records = collectRecords(folder);
-  const failed = records.find((record) => record.status !== 0);
-  if (failed) throw new Error(`the engine (${failed.args.join(' ')}) exited with ${failed.status}`);
-  const summary = summarizeRun(records);
-  if (summary.requests === 0) throw new Error('no engine request completed, so the check did not use the Go engine');
+  const record = readJson(recordFile);
+  checkRecord(record);
+  const summary = summarizeRun(record, parseWork(fs.readFileSync(timingsFile, 'utf8')));
   // Kept after a failure, for its records.
   fs.rmSync(folder, { recursive: true, force: true });
   return summary;
@@ -379,7 +345,7 @@ function runGate(
       const probe = buildProbe(go, probeFolder);
       measure = () => measureCheck({ project, engine, probe });
     }
-    // A run that fails is tried once more, so one lost record does not fail the gate; a real failure fails twice.
+    // A run that fails is tried once more, so one lost run does not fail the gate; a real failure fails twice.
     const measureOnce = () => {
       try {
         return measure();
@@ -434,7 +400,18 @@ function runGate(
   return evaluation.status === 'fail' || evaluation.status === 'stale' ? 1 : 0;
 }
 
-export { evaluate, measuredEnvironment, median, parseGcTrace, proposedEntry, runGate, summarizeRun, updatedBudget };
+export {
+  checkRecord,
+  evaluate,
+  measuredEnvironment,
+  median,
+  parseGcTrace,
+  parseWork,
+  proposedEntry,
+  runGate,
+  summarizeRun,
+  updatedBudget,
+};
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {

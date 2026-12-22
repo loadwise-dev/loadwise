@@ -19,6 +19,9 @@ import (
 type Session struct {
 	fs     *scanFS
 	parses *sharedParses
+	// phases sums the program phases of every outcome, for Work.
+	phasesMutex sync.Mutex
+	phases      protocol.Timings
 }
 
 // NewSession starts a session over the disk.
@@ -41,7 +44,33 @@ func (s *Session) Run(request *protocol.Request) ([]*protocol.Reply, error) {
 		defer mutex.Unlock()
 		replies = append(replies, reply)
 	})
+	s.addPhases(replies)
 	return replies, err
+}
+
+func (s *Session) addPhases(replies []*protocol.Reply) {
+	s.phasesMutex.Lock()
+	defer s.phasesMutex.Unlock()
+	for _, reply := range replies {
+		if reply.Kind != "outcome" || reply.Timings == nil {
+			continue
+		}
+		s.phases.ConfigMs += reply.Timings.ConfigMs
+		s.phases.BuildMs += reply.Timings.BuildMs
+		s.phases.BindMs += reply.Timings.BindMs
+		s.phases.RulesMs += reply.Timings.RulesMs
+	}
+}
+
+// Work is what the session has done so far: the trees it parsed and was asked for, and the program phases summed over
+// its outcomes.
+func (s *Session) Work() protocol.Timings {
+	s.phasesMutex.Lock()
+	defer s.phasesMutex.Unlock()
+	work := s.phases
+	work.Parses = s.parses.parsed.Load()
+	work.FileLoads = s.parses.requests.Load()
+	return work
 }
 
 // ReadFile is the text of a file a request of the session read, read now when none has; false when it cannot be read.

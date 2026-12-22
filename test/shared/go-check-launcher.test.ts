@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { goCheck } from '../../bin/go-check.js';
 import { engineBinary, goEngineSelected, selectGoEngine } from '../../lib/shared/system/go-binary.js';
 import { CliUsageError } from '../../lib/shared/system/sentry.js';
@@ -130,4 +130,33 @@ test('goEngineSelected defaults to Go when LOADWISE_ENGINE is unset and the bina
   assert.throws(() => engineBinary(tempDir), CliUsageError);
   process.env.LOADWISE_ENGINE_BINARY = presentBinary;
   assert.equal(engineBinary(tempDir), presentBinary);
+});
+
+// A package folder whose @ast-grep/cli answers with `body`, standing in for the one Node resolves under Plug'n'Play.
+function packageWithAstGrep(context: TestContext, body?: string): string {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-pnp-'));
+  context.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(folder, 'package.json'), '{}');
+  if (body !== undefined) {
+    const cli = path.join(folder, 'node_modules', '@ast-grep', 'cli');
+    fs.mkdirSync(cli, { recursive: true });
+    fs.writeFileSync(path.join(cli, 'postinstall.js'), body);
+  }
+  return folder;
+}
+
+function astGrepFolder(packageRoot: string, plugAndPlay: boolean): string | undefined {
+  const exists = (file: string) => file === path.join(packageRoot, 'package.json') || file.endsWith('loadwise-engine');
+  const decision = goCheck(['check'], {}, path.join(packageRoot, 'dist', 'bin'), cwd, 'linux', exists, plugAndPlay);
+  assert.ok(decision);
+  return decision.env.LOADWISE_AST_GREP_DIR;
+}
+
+test("under Yarn Plug'n'Play the engine gets the folder of the ast-grep binary Node resolves", (context) => {
+  const installed = packageWithAstGrep(context, "exports.resolveBinaryDir = () => '/unplugged/ast-grep';");
+  assert.equal(astGrepFolder(installed, true), '/unplugged/ast-grep');
+  assert.equal(astGrepFolder(installed, false), undefined);
+  const unsupported = packageWithAstGrep(context, 'exports.resolveBinaryDir = () => null;');
+  assert.equal(astGrepFolder(unsupported, true), undefined);
+  assert.equal(astGrepFolder(packageWithAstGrep(context), true), undefined);
 });

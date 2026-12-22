@@ -475,8 +475,8 @@ func TestReadTextOrEmptyKeepsByteOrderMark(t *testing.T) {
 
 func TestIgnoredPathPatternFoldsAsJavaScript(t *testing.T) {
 	for file, want := range map[string]bool{"a.MIN.JS": true, "a.min.mjs": true, "a.Map": true, "a.min.jſ": false, "a.mapx": false} {
-		if got := minifiedOrMap.Test(file); got != want {
-			t.Errorf("minifiedOrMap(%q) = %v, want %v", file, got, want)
+		if got := generatedFile.Test(file); got != want {
+			t.Errorf("generatedFile(%q) = %v, want %v", file, got, want)
 		}
 	}
 }

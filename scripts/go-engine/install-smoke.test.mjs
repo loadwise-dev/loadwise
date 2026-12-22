@@ -3,7 +3,15 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { cases, errorProblems, missingEngineProblems, packument, parseArguments, quote } from './install-smoke.mjs';
+import {
+  astGrepStaysZipped,
+  cases,
+  errorProblems,
+  missingEngineProblems,
+  packument,
+  parseArguments,
+  quote,
+} from './install-smoke.mjs';
 
 const repositoryRoot = path.resolve(import.meta.dirname, '..', '..');
 const target = `${process.platform}-${process.arch}`;
@@ -62,4 +70,18 @@ test('paths with spaces or other special characters are quoted for the shell', (
 test('loadwise asks Yarn to unpack it, because the native engine reads its files', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'package.json'), 'utf8'));
   assert.equal(manifest.preferUnplugged, true);
+});
+
+test("only Plug'n'Play outside Windows keeps the ast-grep binary inside a zip archive", () => {
+  const pnp = cases.find(({ name }) => name === 'yarn-berry-pnp');
+  assert.equal(astGrepStaysZipped(pnp, 'linux'), true);
+  assert.equal(astGrepStaysZipped(pnp, 'darwin'), true);
+  assert.equal(astGrepStaysZipped(pnp, 'win32'), false);
+  assert.equal(
+    astGrepStaysZipped(
+      cases.find(({ name }) => name === 'yarn-berry-node-modules'),
+      'linux',
+    ),
+    false,
+  );
 });
