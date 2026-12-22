@@ -1,7 +1,7 @@
 name: go-engine-platforms
 
-# Runs the Go tests on macOS and Windows; go-engine.yml runs them on Linux. A weekly run catches changes of the runner
-# images.
+# Runs the Go tests on macOS and Windows, and the packages that work in parallel with the race detector; go-engine.yml
+# runs every test on Linux. A weekly run catches changes of the runner images.
 on:
   pull_request:
     paths:
@@ -62,3 +62,40 @@ jobs:
         run: |
           go vet ./...
           go test -vet=off -ldflags=-w ./...
+
+  race:
+    name: race detector
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: |
+            engine/go.sum
+            engine/typescript-go.pin.json
+            engine/patches/**
+            engine/_tsgo-additions/**
+      - name: Prepare the pinned PostgreSQL parser and compiler
+        run: |
+          npm ci --omit=dev --omit=optional --ignore-scripts
+          node --input-type=module -e "import { embedLibpgQuery } from './scripts/go-engine/common.mjs'; embedLibpgQuery()"
+          node scripts/go-engine/pin.mjs
+      - name: go test -race
+        working-directory: engine
+        env:
+          GOFLAGS: -mod=readonly
+          CGO_ENABLED: '1'
+        # The detector takes several times the memory, so two packages at a time.
+        run: >-
+          go test -race -p=2 -vet=off
+          ./internal/checkrun ./internal/engine ./internal/finish/sitefix/maint ./internal/observed ./internal/plan/...
+          ./internal/replay ./internal/rules/maint/analysismodule
