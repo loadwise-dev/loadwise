@@ -618,7 +618,7 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	var skippedRules []string
 	// The imports of a file left out are unknown, so a module or export only it uses would be called unused.
 	if len(defects.stacks) == 0 {
-		findings = append(findings, rootunused.CheckUnusedModules(rootunused.UnusedModulesInput{
+		findings = append(findings, checkUnusedModules(project, files, options, rootunused.UnusedModulesInput{
 			Files:                jsFiles,
 			Usages:               usages,
 			Declarations:         declarations,

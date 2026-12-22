@@ -11,6 +11,8 @@ var (
 	nuxtConvention   = jsre.MustCompile(`^(?:app\/)?(?:composables|utils|plugins|layouts|middleware)\/|^server\/(?:api|routes|middleware|plugins)\/`, "")
 	svelteConvention = jsre.MustCompile(`^src\/(?:hooks(?:\.(?:server|client))?|params(?:\/[\w-]+)?)\.[cm]?[jt]s$`, "")
 	astroConvention  = jsre.MustCompile(`^src\/(?:middleware(?:\/index)?|content\/config|content\.config)\.[cm]?[jt]s$`, "")
+	// expo-router makes a route of every file under app/.
+	expoRouterConvention = jsre.MustCompile(`^(?:src\/)?app\/`, "")
 )
 
 // frameworkConvention is `frameworkConventions[name]`, nil for a name that is not an own key.
@@ -22,6 +24,8 @@ func frameworkConvention(name string) *jsre.Regexp {
 		return svelteConvention
 	case "astro":
 		return astroConvention
+	case "expo-router":
+		return expoRouterConvention
 	}
 	return nil
 }

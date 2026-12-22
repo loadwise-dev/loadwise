@@ -3,6 +3,7 @@ package rootunused
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -74,6 +75,11 @@ type UnusedModulesInput struct {
 	IsPrivateApplication func(file string) bool
 	OperatorScripts      *OperatorScripts
 	SiblingUsages        []model.ModuleImport
+	// ImporterFiles use modules like Files do, but are not reported on; ImporterUsages matches them by position.
+	ImporterFiles  []string
+	ImporterUsages []model.ModuleUsage
+	// UnreadableImporter names a file whose imports are unknown; empty when every importer was read.
+	UnreadableImporter string
 }
 
 // importBatch is the interface ImportBatch.
@@ -416,7 +422,9 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 	files, usages, declarations := input.Files, input.Usages, input.Declarations
 	isEntryPoint, isToolingFile := input.IsEntryPoint, input.IsToolingFile
 	operatorScripts := input.OperatorScripts
-	index := createUsageIndex(files, usages)
+	importers := slices.Concat(files, input.ImporterFiles)
+	importerUsages := slices.Concat(usages, input.ImporterUsages)
+	index := createUsageIndex(importers, importerUsages)
 	fileSet := make(map[string]bool, len(files))
 	for _, file := range files {
 		fileSet[file] = true
@@ -428,7 +436,7 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 	}
 	// The pattern matching reads only the inputs and is often the slowest step, so it runs beside the marking pass.
 	fileMatches := inBackground(func() []model.ModuleImport {
-		return architecture.FileMatchImports(files, usages, packageDirectories)
+		return architecture.FileMatchImports(importers, importerUsages, packageDirectories)
 	})
 	referenced := map[string]bool{}
 	markImports := func(batch importBatch) {
@@ -450,8 +458,8 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 		_, resolved := workspace.ResolveSpecifier(specifier)
 		return resolved
 	}
-	for position, file := range files {
-		usage := usages[position]
+	for position, file := range importers {
+		usage := importerUsages[position]
 		if (operatorScripts != nil && operatorScripts.Commands.Has(file)) ||
 			(usage.ReportsCliFailure && operatorScripts != nil && operatorScripts.Mentions.Has(file)) {
 			referenced[file] = true
@@ -480,11 +488,11 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 		}
 	}
 	// A barrel is a consumer even if no local file imports the name from that barrel.
-	exposed := createUsageIndex(files, usages)
+	exposed := createUsageIndex(importers, importerUsages)
 	uncertainNames := map[wantedName]bool{}
 	missingRuntimeFiles := map[wantedName]bool{}
-	allUsages := make([]model.DeclarationUsage, 0, len(usages)+len(declarations))
-	for _, usage := range usages {
+	allUsages := make([]model.DeclarationUsage, 0, len(importerUsages)+len(declarations))
+	for _, usage := range importerUsages {
 		allUsages = append(allUsages, usage.DeclarationUsage)
 	}
 	allUsages = append(allUsages, declarations...)
@@ -509,11 +517,11 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 	}
 
 	dynamicSites := []dynamicSite{}
-	for position, file := range files {
+	for position, file := range importers {
 		if isToolingFile(file) {
 			continue
 		}
-		for _, site := range usages[position].DynamicUnresolved {
+		for _, site := range importerUsages[position].DynamicUnresolved {
 			if site.FileMatch == nil {
 				dynamicSites = append(dynamicSites, dynamicSite{file: file, site: site})
 			}
@@ -528,6 +536,9 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 	}
 
 	contextFor := func(file string) (string, bool) {
+		if input.UnreadableImporter != "" {
+			return "The imports of " + input.UnreadableImporter + " could not be read, so usage may be missing.", true
+		}
 		reaching := anywhereSite
 		if reaching == nil {
 			for position := range dynamicSites {

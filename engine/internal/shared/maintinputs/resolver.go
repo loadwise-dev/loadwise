@@ -53,6 +53,7 @@ type projectResolver struct {
 	containers map[tspath.Path]bool
 	folders    map[string]*resolutionSettings
 	referenced map[tspath.Path]*resolutionSettings
+	references []*resolutionSettings
 	// onBrokenConfig hears of every config with a syntax error, or that cannot be read; nil ignores them.
 	onBrokenConfig func(tsconfig.BrokenConfig)
 }
@@ -75,7 +76,7 @@ func CreateResolver(fileSystem vfs.FS, root string, files, declarations []string
 
 func (project *projectResolver) moduleResolver() model.ModuleResolver {
 	return model.ModuleResolver{Resolve: project.resolve, OptionsFor: func(filename string) *core.CompilerOptions {
-		if _, ok := project.indexed[project.key(filename)]; !ok {
+		if _, ok := project.indexed[project.key(filename)]; !ok && !project.isComponent(filename) {
 			return nil
 		}
 		return project.fileSettings(tspath.GetNormalizedAbsolutePath(filename, project.folder)).options
@@ -313,6 +314,7 @@ func (project *projectResolver) indexReferences(solution *tsoptions.ParsedComman
 			continue
 		}
 		settings := project.newSettings(tspath.GetDirectoryPath(config), parsed.CompilerOptions())
+		project.references = append(project.references, settings)
 		for _, name := range parsed.FileNames() {
 			key := project.key(name)
 			if _, included := project.indexed[key]; included && project.referenced[key] == nil {
@@ -517,7 +519,11 @@ func (project *projectResolver) resolve(specifier, filename string, usage *ast.N
 	if _, indexed := project.indexed[key]; !indexed && !project.containers[key] {
 		return "", false
 	}
-	return project.resolveWith(project.fileSettings(filename), specifier, filename, usage, onUnscanned)
+	resolved, ok := project.resolveWith(project.fileSettings(filename), specifier, filename, usage, onUnscanned)
+	if !ok && project.isComponent(filename) {
+		return project.resolveFromReferences(specifier, filename, usage)
+	}
+	return resolved, ok
 }
 
 func (project *projectResolver) resolveWith(settings *resolutionSettings, specifier, filename string, usage *ast.Node, onUnscanned func(model.UnscannedLocation)) (string, bool) {

@@ -488,7 +488,7 @@ func sourceFilesBelow(fileSystem vfs.FS, folder string) []string {
 			if strings.HasPrefix(name, ".") {
 				continue
 			}
-			if sourceFilePattern.Test(name) && !declarationFile.Test(name) {
+			if (sourceFilePattern.Test(name) && !declarationFile.Test(name)) || sharedmisc.IsImporterFile(name) {
 				files = append(files, platformJoin(current, name))
 			}
 		}
@@ -681,6 +681,11 @@ func recordFileSiblingImports(fileSystem vfs.FS, imports *jskit.Map[string, mode
 		return
 	}
 	source := createSourceFile(file, *text)
+	if sharedmisc.IsImporterFile(file) {
+		if source = parseComponent(fileSystem, file); source == nil {
+			return
+		}
+	}
 	unresolvedOnly := model.ModuleResolver{Resolve: func(string, string, *ast.Node, func(model.UnscannedLocation)) (string, bool) {
 		return "", false
 	}}
@@ -934,6 +939,11 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 		packageFrameworks[directory] = conventionFrameworks(dependencies)
 		for _, entry := range packageEntryPaths(manifest) {
 			addEntry(directory, entry)
+		}
+		if declaresDependency(manifest, "expo") {
+			for _, entry := range expoPluginEntries(fileSystem, root, directory) {
+				addEntry(directory, entry)
+			}
 		}
 		scripts := valuesOf(valueOf(manifest, "scripts"))
 		addDockerScriptEntries(directory, scripts)
