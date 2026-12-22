@@ -78,27 +78,47 @@ func isNameStart(character byte) bool {
 	return character == '_' || (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z')
 }
 
-// tokenLength is the length of the token at offset, and whether the token is ignored (white space, commas, or a comment
-// without a U+2028 or U+2029 in it).
-func tokenLength(text string, offset int) (int, bool) {
-	rest := text[offset:]
-	if strings.HasPrefix(rest, `"""`) {
-		for index := 3; index < len(rest); {
-			switch {
-			case strings.HasPrefix(rest[index:], `\"""`):
-				index += 4
-			case strings.HasPrefix(rest[index:], `"""`):
-				return index + 3, false
-			default:
-				_, size := utf8.DecodeRuneInString(rest[index:])
-				index += size
-			}
+// sdlLexer remembers a string that never closed: searching for its end again from each later quote takes quadratic
+// time.
+type sdlLexer struct {
+	text string
+	// Every quote before quoteFailedAt is escaped inside a string that already failed there.
+	quoteFailedAt int
+	noBlockEnd    bool
+}
+
+// blockStringLength matches """(?:\\"""|[\s\S])*?""" at the start of text.
+func blockStringLength(text string) (int, bool) {
+	for index := 3; index < len(text); {
+		switch {
+		case strings.HasPrefix(text[index:], `\"""`):
+			index += 4
+		case strings.HasPrefix(text[index:], `"""`):
+			return index + 3, true
+		default:
+			_, size := utf8.DecodeRuneInString(text[index:])
+			index += size
 		}
 	}
-	if rest[0] == '"' {
-		if length, ok := quotedLength(rest); ok {
+	return 0, false
+}
+
+// tokenLength is the length of the token at offset, and whether the token is ignored (white space, commas, or a comment
+// without a U+2028 or U+2029 in it).
+func (lexer *sdlLexer) tokenLength(offset int) (int, bool) {
+	rest := lexer.text[offset:]
+	if strings.HasPrefix(rest, `"""`) && !lexer.noBlockEnd {
+		if length, ok := blockStringLength(rest); ok {
 			return length, false
 		}
+		lexer.noBlockEnd = true
+	}
+	if rest[0] == '"' && offset >= lexer.quoteFailedAt {
+		length, ok := quotedLength(rest)
+		if ok {
+			return length, false
+		}
+		lexer.quoteFailedAt = offset + length
 	}
 	switch {
 	case rest[0] == '#':
@@ -142,18 +162,18 @@ func tokenLength(text string, offset int) (int, bool) {
 	return size, false
 }
 
-// quotedLength matches "(?:[^"\\\n]|\\.)*" at the start of text.
+// quotedLength matches "(?:[^"\\\n]|\\.)*" at the start of text; where it does not, the length is up to the failure.
 func quotedLength(text string) (int, bool) {
 	for index := 1; index < len(text); {
 		switch text[index] {
 		case '"':
 			return index + 1, true
 		case '\n':
-			return 0, false
+			return index, false
 		case '\\':
 			escaped, size := utf8.DecodeRuneInString(text[index+1:])
 			if size == 0 || escaped == '\n' || escaped == '\r' || escaped == 0x2028 || escaped == 0x2029 {
-				return 0, false
+				return index, false
 			}
 			index += 1 + size
 		default:
@@ -161,7 +181,7 @@ func quotedLength(text string) (int, bool) {
 			index += size
 		}
 	}
-	return 0, false
+	return len(text), false
 }
 
 func utf16Length(text string) int {
@@ -174,9 +194,10 @@ func utf16Length(text string) int {
 
 func tokenize(text string) []sdlToken {
 	var tokens []sdlToken
+	lexer := &sdlLexer{text: text}
 	line, lineStart, position := 1, 0, 0
 	for offset := 0; offset < len(text); {
-		length, ignored := tokenLength(text, offset)
+		length, ignored := lexer.tokenLength(offset)
 		value := text[offset : offset+length]
 		if !ignored {
 			// JavaScript matches one UTF-16 code unit of a character outside the BMP at a time.
@@ -186,14 +207,12 @@ func tokenize(text string) []sdlToken {
 				tokens = append(tokens, sdlToken{value: value, line: line, column: position - lineStart + 1})
 			}
 		}
-		for index := strings.IndexByte(value, '\n'); index >= 0; {
+		rest, passed := value, 0
+		for newline := strings.IndexByte(rest, '\n'); newline >= 0; newline = strings.IndexByte(rest, '\n') {
 			line++
-			lineStart = position + utf16Length(value[:index]) + 1
-			next := strings.IndexByte(value[index+1:], '\n')
-			if next < 0 {
-				break
-			}
-			index += next + 1
+			passed += utf16Length(rest[:newline]) + 1
+			lineStart = position + passed
+			rest = rest[newline+1:]
 		}
 		position += utf16Length(value)
 		offset += length

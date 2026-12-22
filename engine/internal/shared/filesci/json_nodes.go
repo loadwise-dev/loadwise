@@ -8,6 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -105,6 +106,26 @@ func blockCommentEnd(text string, start int) int {
 	return start + 2 + end + 1
 }
 
+// positionCursor gives the line and column of offsets asked in source order. Counting each column from the start
+// of its line takes quadratic time on a large file written on one line.
+type positionCursor struct {
+	source    *ast.SourceFile
+	line      int
+	offset    int
+	character int
+}
+
+func (cursor *positionCursor) at(offset int) (line int, character int) {
+	lineStarts := scanner.GetECMALineStarts(cursor.source)
+	line = scanner.ComputeLineOfPosition(lineStarts, offset)
+	if line != cursor.line || offset < cursor.offset {
+		cursor.line, cursor.offset, cursor.character = line, int(lineStarts[line]), 0
+	}
+	cursor.character += tsx.UTF16Len(cursor.source.Text()[cursor.offset:offset])
+	cursor.offset = offset
+	return line, cursor.character
+}
+
 // ParseJsonValue is parseJsonValue. It never returns nil.
 func ParseJsonValue(fileName string, text string) *JsonValue {
 	if nestingDepth(text) > maxDepth {
@@ -113,6 +134,7 @@ func ParseJsonValue(fileName string, text string) *JsonValue {
 	// The parser wants an absolute, normalized name; the name reaches no output.
 	parseName := tspath.GetNormalizedAbsolutePath(fileName, "/")
 	source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: parseName, Path: tspath.Path(parseName)}, text, core.ScriptKindJSON)
+	positions := positionCursor{source: source}
 	var convert func(node *ast.Node) *JsonValue
 	convert = func(node *ast.Node) *JsonValue {
 		if node == nil {
@@ -139,7 +161,7 @@ func ParseJsonValue(fileName string, text string) *JsonValue {
 			return &JsonValue{Kind: JsonArray, Items: items}
 		}
 		if ast.IsStringLiteral(node) {
-			line, character := tsx.ECMALineAndCharacter(source, tsx.Start(source, node))
+			line, character := positions.at(tsx.Start(source, node))
 			return &JsonValue{Kind: JsonString, Value: node.Text(), Line: line + 1, Column: character + 1}
 		}
 		return other

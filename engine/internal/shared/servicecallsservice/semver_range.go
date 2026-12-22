@@ -341,9 +341,16 @@ func isAnyComparator(comparator *semverComparatorValue) bool {
 	return comparator.value == ""
 }
 
+// maxSemverRangeLength is far above any real range. The patterns backtrack over a run of `v` or `=`, so a range of
+// hundreds of thousands of them takes hours.
+const maxSemverRangeLength = 10_000
+
 // newSemverRange is `new Range(text)`; false where it throws.
 func newSemverRange(text string) (*semverRange, bool) {
 	raw := semverWhitespaceRuns.Replace(jskit.Trim(text), func(*jsre.Match) string { return " " })
+	if len(raw) > maxSemverRangeLength {
+		return nil, false
+	}
 	var set [][]*semverComparatorValue
 	for _, segment := range strings.Split(raw, "||") {
 		comparators, ok := parseSemverRange(jskit.Trim(segment))

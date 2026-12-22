@@ -3,6 +3,8 @@ package servicecallsservice
 import (
 	"strings"
 	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre/jsretest"
 )
 
 // Expected values come from semver 7.8.6: validRange(version), subset(range, "2.x") and intersects(range, "2.x").
@@ -130,4 +132,12 @@ func TestDocumentedModelTag(t *testing.T) {
 			t.Errorf("%q should not be a documented model", line)
 		}
 	}
+}
+
+func TestOverlongSemverRangeIsInvalid(t *testing.T) {
+	jsretest.FinishesSoon(t, func() {
+		if _, ok := newSemverRange(jsretest.Hostile("v")); ok {
+			t.Error("accepted")
+		}
+	})
 }

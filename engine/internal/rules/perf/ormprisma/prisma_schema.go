@@ -248,21 +248,29 @@ func readPredicate(value string) string {
 func logicalLines(text string) []logicalLine {
 	var lines []logicalLine
 	var pending *logicalLine
+	// The continued text is built here: appending to a string line by line is quadratic on an unclosed bracket.
+	var continued strings.Builder
+	flush := func() {
+		pending.text = continued.String()
+		lines = append(lines, *pending)
+		pending = nil
+	}
 	for index, raw := range schemaLineBreak.Split(text) {
 		content := stripComment(raw)
 		if pending != nil {
-			pending.text += " " + jskit.Trim(content)
+			continued.WriteString(" " + jskit.Trim(content))
 			pending.depth += depthChange(content)
 		} else {
-			pending = &logicalLine{text: content, line: index + 1, raw: raw, depth: depthChange(content)}
+			continued.Reset()
+			continued.WriteString(content)
+			pending = &logicalLine{line: index + 1, raw: raw, depth: depthChange(content)}
 		}
 		if pending.depth <= 0 {
-			lines = append(lines, *pending)
-			pending = nil
+			flush()
 		}
 	}
 	if pending != nil {
-		lines = append(lines, *pending)
+		flush()
 	}
 	return lines
 }

@@ -409,11 +409,32 @@ func navigateTomlSection(root *rule.Object, sectionParts []string, isArrayTable 
 
 var tomlLineBreak = jsre.MustCompile(`\r?\n`, "")
 
+// maxTomlNesting is far above any real configuration. Each level reads all the text inside it again, so a value of
+// thousands of brackets takes quadratic time.
+const maxTomlNesting = 64
+
+func nestsTooDeep(value string) bool {
+	depth := 0
+	for index := range len(value) {
+		switch value[index] {
+		case '[', '{':
+			depth++
+		case ']', '}':
+			depth--
+		}
+		if depth > maxTomlNesting {
+			return true
+		}
+	}
+	return false
+}
+
 func parseSimpleToml(text string) *rule.Object {
 	root := nullProtoRecord()
 	currentTarget := root
 	var scanState tomlScanState
-	pendingLine := ""
+	// A builder, because appending to a string line by line is quadratic on an unclosed bracket.
+	var pendingLine strings.Builder
 	multiline := func() bool {
 		return scanState.multilineQuote != "" || scanState.bracketDepth > 0 || scanState.braceDepth > 0
 	}
@@ -421,15 +442,16 @@ func parseSimpleToml(text string) *rule.Object {
 		wasMultiline := multiline()
 		code := scanTomlLine(rawLine, &scanState)
 		if wasMultiline {
-			pendingLine += "\n" + code
+			pendingLine.WriteByte('\n')
 		} else {
-			pendingLine = code
+			pendingLine.Reset()
 		}
+		pendingLine.WriteString(code)
 		if multiline() {
 			continue
 		}
-		line := jskit.Trim(pendingLine)
-		pendingLine = ""
+		line := jskit.Trim(pendingLine.String())
+		pendingLine.Reset()
 		if line == "" {
 			continue
 		}
@@ -447,6 +469,9 @@ func parseSimpleToml(text string) *rule.Object {
 		}
 		eqIndex := findTomlEquals(line)
 		if eqIndex <= 0 {
+			continue
+		}
+		if nestsTooDeep(line[eqIndex+1:]) {
 			continue
 		}
 		value := parseTomlValue(line[eqIndex+1:])

@@ -2,7 +2,10 @@ package astrocompiler
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre/jsretest"
 )
 
 func TestParseDocument(t *testing.T) {
@@ -27,4 +30,13 @@ func TestParseDocument(t *testing.T) {
 	if doc.Diagnostics == nil {
 		t.Fatalf("diagnostics must be an array, not null")
 	}
+}
+
+// Joining the printed children to their parent one by one once used gigabytes on a page of many elements.
+func TestManyElementsPrintInTime(t *testing.T) {
+	jsretest.FinishesSoon(t, func() {
+		if _, err := ParseDocument("a.astro", strings.Repeat("<a>x</a>", 40_000)); err != nil {
+			t.Error(err)
+		}
+	})
 }

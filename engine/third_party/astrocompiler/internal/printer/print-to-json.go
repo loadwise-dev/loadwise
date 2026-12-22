@@ -2,7 +2,6 @@ package printer
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	. "github.com/loadwise-dev/loadwise/engine/third_party/astrocompiler/internal"
@@ -37,72 +36,70 @@ type ASTNode struct {
 	Raw  string `json:"raw,omitempty"`
 }
 
+var jsonEscaper = strings.NewReplacer(`\`, `\\`, "\n", `\n`, `"`, `\"`, "\r", `\r`, "\t", `\t`, "\f", `\f`)
+
 func escapeForJSON(value string) string {
-	backslash := regexp.MustCompile(`\\`)
-	value = backslash.ReplaceAllString(value, `\\`)
-	newlines := regexp.MustCompile(`\n`)
-	value = newlines.ReplaceAllString(value, `\n`)
-	doublequotes := regexp.MustCompile(`"`)
-	value = doublequotes.ReplaceAllString(value, `\"`)
-	r := regexp.MustCompile(`\r`)
-	value = r.ReplaceAllString(value, `\r`)
-	t := regexp.MustCompile(`\t`)
-	value = t.ReplaceAllString(value, `\t`)
-	f := regexp.MustCompile(`\f`)
-	value = f.ReplaceAllString(value, `\f`)
-	return value
+	return jsonEscaper.Replace(value)
 }
 
 func (n ASTNode) String() string {
-	str := fmt.Sprintf(`{"type":"%s"`, n.Type)
+	var out strings.Builder
+	n.writeTo(&out)
+	return out.String()
+}
+
+// One builder for the whole tree: joining the string of every child to its parent takes quadratic time and memory.
+func (n ASTNode) writeTo(out *strings.Builder) {
+	fmt.Fprintf(out, `{"type":"%s"`, n.Type)
+	n.writeText(out)
+	hasLists := n.Type == "element" || n.Type == "component" || n.Type == "custom-element" || n.Type == "fragment"
+	writeNodes(out, "attributes", n.Attributes, hasLists)
+	writeNodes(out, "children", n.Children, hasLists)
+	n.writePosition(out)
+	out.WriteString("}")
+}
+
+func (n ASTNode) writeText(out *strings.Builder) {
 	if n.Kind != "" {
-		str += fmt.Sprintf(`,"kind":"%s"`, n.Kind)
+		fmt.Fprintf(out, `,"kind":"%s"`, n.Kind)
 	}
 	if n.Name != "" {
-		str += fmt.Sprintf(`,"name":"%s"`, escapeForJSON(n.Name))
+		fmt.Fprintf(out, `,"name":"%s"`, escapeForJSON(n.Name))
 	} else if n.Type == "fragment" {
-		str += `,"name":""`
+		out.WriteString(`,"name":""`)
 	}
 	if n.Value != "" || n.Type == "attribute" {
-		str += fmt.Sprintf(`,"value":"%s"`, escapeForJSON(n.Value))
+		fmt.Fprintf(out, `,"value":"%s"`, escapeForJSON(n.Value))
 	}
 	if n.Raw != "" || n.Type == "attribute" {
-		str += fmt.Sprintf(`,"raw":"%s"`, escapeForJSON(n.Raw))
+		fmt.Fprintf(out, `,"raw":"%s"`, escapeForJSON(n.Raw))
 	}
-	if len(n.Attributes) > 0 {
-		str += `,"attributes":[`
-		for i, attr := range n.Attributes {
-			str += attr.String()
-			if i < len(n.Attributes)-1 {
-				str += ","
-			}
+}
+
+func writeNodes(out *strings.Builder, key string, nodes []ASTNode, writeEmpty bool) {
+	if len(nodes) == 0 && !writeEmpty {
+		return
+	}
+	fmt.Fprintf(out, `,"%s":[`, key)
+	for i, node := range nodes {
+		if i > 0 {
+			out.WriteString(",")
 		}
-		str += `]`
-	} else if n.Type == "element" || n.Type == "component" || n.Type == "custom-element" || n.Type == "fragment" {
-		str += `,"attributes":[]`
+		node.writeTo(out)
 	}
-	if len(n.Children) > 0 {
-		str += `,"children":[`
-		for i, node := range n.Children {
-			str += node.String()
-			if i < len(n.Children)-1 {
-				str += ","
-			}
-		}
-		str += `]`
-	} else if n.Type == "element" || n.Type == "component" || n.Type == "custom-element" || n.Type == "fragment" {
-		str += `,"children":[]`
+	out.WriteString("]")
+}
+
+func (n ASTNode) writePosition(out *strings.Builder) {
+	start, end := n.Position.Start, n.Position.End
+	if start.Line == 0 {
+		return
 	}
-	if n.Position.Start.Line != 0 {
-		str += `,"position":{`
-		str += fmt.Sprintf(`"start":{"line":%d,"column":%d,"offset":%d}`, n.Position.Start.Line, n.Position.Start.Column, n.Position.Start.Offset)
-		if n.Position.End.Line != 0 {
-			str += fmt.Sprintf(`,"end":{"line":%d,"column":%d,"offset":%d}`, n.Position.End.Line, n.Position.End.Column, n.Position.End.Offset)
-		}
-		str += "}"
+	fmt.Fprintf(out, `,"position":{"start":{"line":%d,"column":%d,"offset":%d}`, start.Line, start.Column, start.Offset)
+	if end.Line != 0 {
+		fmt.Fprintf(out, `,"end":{"line":%d,"column":%d,"offset":%d}`, end.Line, end.Column, end.Offset)
 	}
-	str += "}"
-	return str
+	out.WriteString("}")
 }
 
 func PrintToJSON(sourcetext string, n *Node, opts t.ParseOptions) PrintResult {

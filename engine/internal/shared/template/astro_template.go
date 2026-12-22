@@ -104,6 +104,22 @@ func parseTemplate(fileSystem vfs.FS, file string) *astroParseResult {
 	return parsed
 }
 
+// columnCursor finds the byte offset of a column by going on from the previous one of the same line. Counting every
+// column from the start of the line takes quadratic time on a large file written on one line.
+type columnCursor struct {
+	text                 string
+	line, column, offset int
+}
+
+func (cursor *columnCursor) byteOffset(lineStart, line, column int) int {
+	if line != cursor.line || column < cursor.column {
+		cursor.line, cursor.column, cursor.offset = line, 0, lineStart
+	}
+	cursor.offset += tsx.ByteOffset(cursor.text[cursor.offset:], column-cursor.column)
+	cursor.column = column
+	return cursor.offset
+}
+
 // AstroDocument is astroDocument; nil where the TS returns undefined.
 func AstroDocument(fileSystem vfs.FS, file string, text string) *MarkupDocument {
 	parsed := parseTemplate(fileSystem, file)
@@ -117,6 +133,8 @@ func AstroDocument(fileSystem vfs.FS, file string, text string) *MarkupDocument 
 	}
 	lineStarts := LineStartOffsets(text)
 
+	columns := columnCursor{text: text}
+
 	// The parser can add implicit HTML nodes. Use only locations that correspond to an actual token in the file.
 	location := func(point *astroPoint, token string) (LineColumn, bool) {
 		if point == nil || point.Line < 1 || point.Column < 1 {
@@ -126,7 +144,7 @@ func AstroDocument(fileSystem vfs.FS, file string, text string) *MarkupDocument 
 			return LineColumn{}, false
 		}
 		start := lineStarts[point.Line-1]
-		if !hasPrefixAt(text, token, start+tsx.ByteOffset(text[start:], point.Column-1)) {
+		if !hasPrefixAt(text, token, columns.byteOffset(start, point.Line, point.Column-1)) {
 			return LineColumn{}, false
 		}
 		return LineColumn{Line: point.Line, Column: point.Column}, true

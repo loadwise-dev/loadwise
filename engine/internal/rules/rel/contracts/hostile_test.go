@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre/jsretest"
 )
 
 // Each input once ended the process or took quadratic time in a naive port; none may now.
@@ -62,4 +64,13 @@ func doublingRouters(count int) []string {
 		declarations = append(declarations, "const a"+strconv.Itoa(index)+" = t.router({ x: "+next+", y: "+next+" });")
 	}
 	return append(declarations, "const a"+strconv.Itoa(count)+" = t.router({});")
+}
+
+func TestHostileGraphqlTokensEndQuickly(t *testing.T) {
+	const size = 1 << 20
+	for name, piece := range map[string]string{"blank lines": "\n", "unclosed strings": `"\`, "unclosed blocks": `\"""`} {
+		t.Run(name, func(t *testing.T) {
+			jsretest.FinishesSoon(t, func() { tokenize(strings.Repeat(piece, size/len(piece))) })
+		})
+	}
 }
