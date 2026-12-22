@@ -75,7 +75,7 @@ jobs:
         run: node --test scripts/go-engine/cpu-gate.test.mjs
       - name: Build the CLI and the engine
         run: |
-          npx tsc -p tsconfig.json
+          node node_modules/typescript/bin/tsc -p tsconfig.json
           node scripts/go-engine/build.mjs --require
       - name: Measure the engine CPU of a cold Rallly check
         env:

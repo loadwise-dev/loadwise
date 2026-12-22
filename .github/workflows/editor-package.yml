@@ -7,6 +7,10 @@ on:
         description: Compiled JavaScript from this check run. Releases always build from their checkout.
         type: string
         default: ''
+      engine-artifacts:
+        description: Name pattern of this check run's engine binaries. Releases always build from their checkout.
+        type: string
+        default: ''
       macos:
         description: Build the macOS targets. Hosted macOS runners are scarce, so pull requests leave them to main.
         type: boolean
@@ -25,7 +29,7 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
-  # One cross build for every target: each VSIX job takes its engine package from here and needs no Go.
+  # One job packages every target: each VSIX job takes its engine package from here and needs no Go.
   engine:
     name: VSIX engine packages
     runs-on: ubuntu-latest
@@ -38,6 +42,7 @@ jobs:
         with:
           node-version: 24
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: inputs.engine-artifacts == ''
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: |
@@ -45,11 +50,16 @@ jobs:
             engine/typescript-go.pin.json
             engine/patches/**
             engine/_tsgo-additions/**
-      - name: Build and package the six engines
-        run: |
-          npm ci --omit=dev --omit=optional --ignore-scripts
-          node scripts/go-engine/build.mjs --require --all
-          node scripts/go-engine/package-platforms.mjs
+      - run: npm ci --omit=dev --omit=optional --ignore-scripts
+      - name: Build the six engines
+        if: inputs.engine-artifacts == ''
+        run: node scripts/go-engine/build.mjs --require --all
+      - uses: ./.github/actions/prepare-engine-packaging
+        if: inputs.engine-artifacts != ''
+        with:
+          artifacts: ${{ inputs.engine-artifacts }}
+      - name: Package the six engines
+        run: node scripts/go-engine/package-platforms.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: editor-engine-packages

@@ -105,7 +105,6 @@ function packument(manifest, tarball, tarballUrl) {
   const dist = {
     tarball: tarballUrl,
     integrity: 'sha512-' + createHash('sha512').update(tarball).digest('base64'),
-    shasum: createHash('sha1').update(tarball).digest('hex'),
   };
   return {
     name,
@@ -124,12 +123,18 @@ function missingEngineProblems({ status, output }, manager) {
   ]);
 }
 
+/** An indented `at <place>:<line>:<column>`, tested in parts so that no pattern backtracks over the output. */
+function isStackFrame(line) {
+  const frame = line.trimStart();
+  return frame !== line && frame.startsWith('at ') && /:\d+:\d+\)?$/.test(frame);
+}
+
 /** An install error must exit 2 with its message and no stack trace. */
 function errorProblems({ status, output }, expectedTexts) {
   const problems = [];
   if (status !== 2) problems.push(`exit code ${status}, expected 2`);
   for (const text of expectedTexts) if (!output.includes(text)) problems.push(`the output lacks "${text}"`);
-  if (/^\s+at .+:\d+:\d+\)?$/m.test(output)) problems.push('the output has a stack trace');
+  if (output.split(/\r?\n/).some(isStackFrame)) problems.push('the output has a stack trace');
   return problems;
 }
 

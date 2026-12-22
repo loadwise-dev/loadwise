@@ -171,6 +171,7 @@ jobs:
           if [[ "$HAS_FULL_CI_LABEL" == "true" ]] || ! git diff --quiet --no-renames "$base" HEAD -- \
             editor/ lib/editor/ package.json package-lock.json npm-shrinkwrap.json ':(top,glob)tsconfig*.json' \
             .github/workflows/editor-package.yml .github/scripts/smoke-editor-package.mjs \
+            .github/actions/prepare-engine-packaging/ \
             bin/ lib/shared/ polyglot/ README.md LICENSE; then
             echo "build-vsix=true" >> "$GITHUB_OUTPUT"
           else
@@ -228,13 +229,18 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # Builds the scan engine once for every platform; the test jobs take their binary from here and need no Go.
+  # Builds the scan engine once per platform, all at the same time; the test jobs and the VSIX packaging take their
+  # binaries from here.
   engine:
-    name: scan engine
+    name: scan engine (${{ matrix.target }})
     needs: scope
     if: needs.scope.outputs.docs-only != 'true' || needs.scope.outputs.package-smoke == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [win32-x64, win32-arm64, linux-x64, linux-arm64, darwin-x64, darwin-arm64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -246,10 +252,11 @@ jobs:
       - run: npm ci --omit=dev --omit=optional --ignore-scripts
       - uses: ./.github/actions/build-scan-engine
         with:
-          options: --all
+          options: --target ${{ matrix.target }}
+          cache: false
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: engine
+          name: engine-${{ matrix.target }}
           path: engine/bin
           retention-days: 3
           if-no-files-found: error
@@ -553,11 +560,12 @@ jobs:
           PERF_CHECK_TEST_NATIVE: '1'
 
   editor-package:
-    needs: [scope, build]
+    needs: [scope, build, engine]
     if: needs.scope.outputs.build-vsix != 'false'
     uses: ./.github/workflows/editor-package.yml
     with:
       dist-artifact: dist
+      engine-artifacts: engine-*
       macos: ${{ needs.scope.outputs.macos != 'false' }}
       arm64: ${{ needs.scope.outputs.full-matrix != 'false' }}
 

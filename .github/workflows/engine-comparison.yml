@@ -61,7 +61,7 @@ jobs:
         run: node --test scripts/go-engine/compare-engines.test.mjs
       - name: Build the CLI and the engine
         run: |
-          npx tsc -p tsconfig.json
+          node node_modules/typescript/bin/tsc -p tsconfig.json
           node scripts/go-engine/build.mjs --require
       - name: Compare the engines
         env:

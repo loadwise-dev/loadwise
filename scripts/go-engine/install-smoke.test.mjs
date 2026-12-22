@@ -25,7 +25,6 @@ test('the packument points at the tarball with the hashes npm checks', () => {
   const published = document.versions['1.2.3'];
   assert.deepEqual(published.optionalDependencies, manifest.optionalDependencies);
   assert.equal(published.dist.integrity, 'sha512-' + createHash('sha512').update(tarball).digest('base64'));
-  assert.equal(published.dist.shasum, createHash('sha1').update(tarball).digest('hex'));
   assert.ok(Date.parse(document.time['1.2.3']) < Date.parse('2021-01-01'));
 });
 
@@ -58,6 +57,7 @@ test('an install error with another exit code or a stack trace fails', () => {
     'exit code 1, expected 2',
     'the output has a stack trace',
   ]);
+  assert.deepEqual(errorProblems({ status: 2, output: 'Look at line 1:2\r\n    at the end\r\n' }, []), []);
 });
 
 test('paths with spaces or other special characters are quoted for the shell', () => {

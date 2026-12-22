@@ -12,6 +12,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/go-engine.yml'
+      - '.github/actions/prepare-engine-packaging/**'
   push:
     branches: [main]
     paths:
@@ -21,6 +22,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/go-engine.yml'
+      - '.github/actions/prepare-engine-packaging/**'
   workflow_call:
   workflow_dispatch:
 
@@ -92,12 +94,17 @@ jobs:
 
   # The rule-parity checks (scripts/go-engine/fixtures.mjs and quick-parity.mjs) are not run here: they read the JavaScript
   # engine's recorded goldens and corpus repositories that live outside the repository.
-  reproducible-build:
-    name: cross-build and compare
+  # One job per release target, so the six double builds run at the same time.
+  build:
+    name: build twice and compare (${{ matrix.target }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [win32-x64, win32-arm64, linux-x64, linux-arm64, darwin-x64, darwin-arm64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -111,15 +118,50 @@ jobs:
           cache: false
       - name: Install the pinned PostgreSQL parser
         run: npm ci --omit=dev --omit=optional --ignore-scripts
-      - name: Build all six targets (first pass)
+      - name: Build (first pass)
         env:
           GOCACHE: ${{ runner.temp }}/gocache-first
+          TARGET: ${{ matrix.target }}
         run: |
-          node scripts/go-engine/build.mjs --require --all
-          (cd engine/bin && sha256sum win32-x64/loadwise-engine.exe win32-arm64/loadwise-engine.exe \
-            linux-x64/loadwise-engine linux-arm64/loadwise-engine darwin-x64/loadwise-engine darwin-arm64/loadwise-engine) \
-            | tee "$RUNNER_TEMP/first.sha256"
-          test "$(wc -l < "$RUNNER_TEMP/first.sha256")" -eq 6
+          node scripts/go-engine/build.mjs --require --target "$TARGET"
+          (cd engine/bin && sha256sum "$TARGET"/loadwise-engine*) | tee "$RUNNER_TEMP/first.sha256"
+          test "$(wc -l < "$RUNNER_TEMP/first.sha256")" -eq 1
+      - name: Upload the verified binary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-engine-binary-${{ matrix.target }}
+          path: engine/bin
+          if-no-files-found: error
+          overwrite: true
+      - name: Rebuild from an empty cache and compare
+        env:
+          GOCACHE: ${{ runner.temp }}/gocache-second
+          TARGET: ${{ matrix.target }}
+        run: |
+          rm -rf engine/bin
+          node scripts/go-engine/build.mjs --require --target "$TARGET"
+          (cd engine/bin && sha256sum "$TARGET"/loadwise-engine*) > "$RUNNER_TEMP/second.sha256"
+          diff "$RUNNER_TEMP/first.sha256" "$RUNNER_TEMP/second.sha256"
+
+  reproducible-build:
+    name: cross-build and compare
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install the pinned PostgreSQL parser
+        run: npm ci --omit=dev --omit=optional --ignore-scripts
+      - uses: ./.github/actions/prepare-engine-packaging
+        with:
+          artifacts: go-engine-binary-*
       - name: Upload the verified binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -133,16 +175,6 @@ jobs:
             engine/bin/darwin-arm64/loadwise-engine
           if-no-files-found: error
           overwrite: true
-      - name: Rebuild from empty caches and compare
-        env:
-          GOCACHE: ${{ runner.temp }}/gocache-second
-        run: |
-          rm -rf engine/bin
-          node scripts/go-engine/build.mjs --require --all
-          (cd engine/bin && sha256sum win32-x64/loadwise-engine.exe win32-arm64/loadwise-engine.exe \
-            linux-x64/loadwise-engine linux-arm64/loadwise-engine darwin-x64/loadwise-engine darwin-arm64/loadwise-engine) \
-            > "$RUNNER_TEMP/second.sha256"
-          diff "$RUNNER_TEMP/first.sha256" "$RUNNER_TEMP/second.sha256"
       # Packed here, on Linux, so each binary keeps mode 0755 in its tarball. engine-pins.mjs --check verifies that, and
       # the pinned hashes, before release.yml publishes anything.
       - name: Package the six npm child packages from the verified binaries
