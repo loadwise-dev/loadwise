@@ -270,7 +270,3 @@ func kyselyPolicyCheck(call *ast.Node, context *model.SecurityRuleContext) {
 	}
 	context.Report(access.Name(), kyselyPolicyRuleId, message, reason, nil)
 }
-
-// KyselyPolicyNamespace is the `import * as` namespace of kysely-policy.ts. The brief names it Namespace for eight files; one
-// package cannot hold eight, so the file prefix is added.
-var KyselyPolicyNamespace = model.SecurityCheckModule{Checks: callExpressionChecks(kyselyPolicyCheck)}

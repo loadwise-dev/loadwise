@@ -19,8 +19,6 @@ func tokenPos(token *Token) [2]int {
 	return [2]int{token.Offset, token.Offset + UTF16Length(token.Source)}
 }
 
-func tokenEnd(token *Token) int { return token.Offset + UTF16Length(token.Source) }
-
 // props is the result of resolveProps.
 type props struct {
 	comma            *Token

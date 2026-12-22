@@ -1,6 +1,7 @@
 package corerules
 
 import (
+	"context"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -58,7 +59,9 @@ func TestFrameSpreadMultilineJSX(t *testing.T) {
 				Config: config, Host: compiler.NewCompilerHost("/", fileSystem, "/", nil, nil), SingleThreaded: core.TSTrue,
 			})
 			program.BindSourceFiles()
-			findings := FrameSpreadFindings(fileSystem, program, program.GetSourceFile("/Frame.tsx"))
+			typeChecker, releaseChecker := program.GetTypeChecker(context.Background())
+			defer releaseChecker()
+			findings := FrameSpreadFindingsWithChecker(fileSystem, program, typeChecker, program.GetSourceFile("/Frame.tsx"))
 			if example.blocksFrame {
 				if len(findings) != 0 {
 					t.Fatalf("unexpected finding without a proven route: %v", findings)

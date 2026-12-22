@@ -135,14 +135,3 @@ func BindingElementKey(step *ast.Node) (string, bool) {
 	}
 	return strconv.Itoa(position), true
 }
-
-// ancestor is the node itself or its nearest ancestor that matches. It reads no syntax kinds, so it also serves trees
-// parsed with bundled TypeScript.
-func ancestor(node *ast.Node, predicate func(candidate *ast.Node) bool) *ast.Node {
-	for current := node; current != nil; current = tsx.Parent(current) {
-		if predicate(current) {
-			return current
-		}
-	}
-	return nil
-}

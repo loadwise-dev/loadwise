@@ -12,20 +12,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// SchemaCache: watch rebuilds can reuse a declaration while changing its imported types. The returned function maps a
-// checker to its declaration table (a nil table value is a cached `undefined`).
-func SchemaCache() func(typeChecker *checker.Checker) map[*ast.Node]*model.SchemaTable {
-	programs := map[*checker.Checker]map[*ast.Node]*model.SchemaTable{}
-	return func(typeChecker *checker.Checker) map[*ast.Node]*model.SchemaTable {
-		tables, ok := programs[typeChecker]
-		if !ok {
-			tables = map[*ast.Node]*model.SchemaTable{}
-			programs[typeChecker] = tables
-		}
-		return tables
-	}
-}
-
 // Following `const a = b` chains further than this means the value is not a plain declaration.
 const maxAliasHops = 4
 

@@ -4,7 +4,6 @@ import (
 	"math/big"
 	"testing"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
@@ -103,18 +102,4 @@ func TestScanPhraseAndCaveat(t *testing.T) {
 	if SizeCaveat(info) != "" {
 		t.Error("a known size has no caveat")
 	}
-}
-
-func TestRuleIDs(t *testing.T) {
-	ids := RuleIDs()
-	if ids.KnownRules.Len() != len(ids.SourceRules)+len(ids.IndexRules)+len(ids.DatabaseRules) {
-		t.Error("known rules must be the union of the three lists")
-	}
-	if ids.ImpactByRule.Len() != 166 || ids.DescriptionByRule.Len() != 166 {
-		t.Errorf("impact %d, description %d", ids.ImpactByRule.Len(), ids.DescriptionByRule.Len())
-	}
-	if level, _ := ids.ImpactByRule.Get("angular-default-change-detection"); level != model.ImpactLevelLow {
-		t.Errorf("impact = %q", level)
-	}
-	_ = jskit.NewSet[string]
 }

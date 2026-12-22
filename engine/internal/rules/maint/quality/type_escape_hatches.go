@@ -627,15 +627,6 @@ func hasEscapeHint(text string) bool {
 	return false
 }
 
-// CheckTypeEscapeHatches reports explicit any and unsafe wide types. It reads the file system (test-path probes), so it
-// takes the leading fileSystem parameter.
-func CheckTypeEscapeHatches(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string) []*rule.Finding {
-	if !hasEscapeHint(sourceFile.Text()) {
-		return []*rule.Finding{}
-	}
-	return checkEscapeCandidates(fileSystem, sourceFile, file)
-}
-
 func checkEscapeCandidates(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string) []*rule.Finding {
 	if !typescriptFile.Test(file) || storyFile.Test(file) {
 		return []*rule.Finding{}

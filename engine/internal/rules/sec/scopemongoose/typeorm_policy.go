@@ -329,7 +329,3 @@ func typeormPolicyCheck(call *ast.Node, context *model.SecurityRuleContext) {
 		context.Report(name, typeormPolicyRuleId, secmisc.ScopeMessage(modelName, detail), "", nil)
 	}
 }
-
-// TypeormPolicyNamespace is the `import * as` namespace of typeorm-policy.ts (its `checks` export). The brief names it Namespace for all four
-// policy files; one package cannot hold four, so the file prefix is added.
-var TypeormPolicyNamespace = model.SecurityCheckModule{Checks: callExpressionChecks(typeormPolicyCheck)}

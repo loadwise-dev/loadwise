@@ -565,7 +565,7 @@ func isSupportedRoot(fileSystem vfs.FS, query *model.DrizzleQuery, method string
 	// can be taken.
 	if origin == nil && typeChecker.GetSymbolAtLocation(query.Root) == nil {
 		if fileSystem == nil {
-			// ExecutedQuery has no context: the program the checker belongs to holds the recording file system.
+			// A caller without a context: the program the checker belongs to holds the recording file system.
 			fileSystem = rule.ProgramOfChecker(typeChecker).FS
 		}
 		fallback := perfanalysis.ModelFallback(fileSystem, tsx.Parent(query.Root), typeChecker)
@@ -584,14 +584,9 @@ func isSupportedRoot(fileSystem vfs.FS, query *model.DrizzleQuery, method string
 	return !explicit || method == "execute" || origin.module == "sqlite-core"
 }
 
-// ExecutedQuery is executedQuery: the executed Drizzle chain at `call`, including set operations, for checks that
-// inspect the tables it reads. The result is nil where TypeScript returns undefined.
-func ExecutedQuery(call *ast.Node, typeChecker *checker.Checker) *model.DrizzleQuery {
-	return ExecutedQueryIn(nil, call, typeChecker)
-}
-
-// ExecutedQueryIn is ExecutedQuery with the file system the model fallback reads (`context.FS()`). A nil file system
-// is resolved through the checker's program.
+// ExecutedQueryIn is executedQuery: the executed Drizzle chain at `call`, including set operations, for checks that
+// inspect the tables it reads; nil where TypeScript returns undefined. The model fallback reads fileSystem
+// (`context.FS()`), and a nil one is resolved through the checker's program.
 func ExecutedQueryIn(fileSystem vfs.FS, call *ast.Node, typeChecker *checker.Checker) *model.DrizzleQuery {
 	chain := chainCall(call, true)
 	if chain == nil || chain.query == nil {

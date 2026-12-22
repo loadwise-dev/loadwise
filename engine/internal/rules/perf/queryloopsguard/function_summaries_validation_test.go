@@ -88,17 +88,3 @@ function unresolved(input: string) { return isValidObjectId(other); }`)
 		}
 	}
 }
-
-func TestSummariesFollowReturnedRequestData(t *testing.T) {
-	reader, named := internalSummaries(t, `function readNext(req: any) { return req.query.next; }
-function aliased(request: any) { const value = request.body.url; return value; }
-function forwarded(req: any) { return readNext(req); }
-function serverData(req: any) { return req.user.id; }
-function notRequest(options: any) { return options.query.next; }`)
-	for name, path := range map[string]string{"readNext": "query.next", "aliased": "body.url", "forwarded": "query.next", "serverData": "", "notRequest": ""} {
-		data := reader.requestReader.requestReturnOf(named(name))
-		if path == "" && data != nil || path != "" && (data == nil || *data != model.RequestData{ParameterIndex: 0, Path: path}) {
-			t.Errorf("%s: %+v", name, data)
-		}
-	}
-}

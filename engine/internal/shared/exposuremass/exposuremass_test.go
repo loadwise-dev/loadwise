@@ -3,8 +3,6 @@ package exposuremass
 import (
 	"slices"
 	"testing"
-
-	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
 func TestSignatureProvider(t *testing.T) {
@@ -67,32 +65,5 @@ func TestObjectPlaceholderPositions(t *testing.T) {
 		if !slices.Equal(got, expected) && !(len(got) == 0 && len(expected) == 0) {
 			t.Errorf("objectPlaceholderPositions(%q) = %v, want %v", text, got, expected)
 		}
-	}
-}
-
-func TestDefaultHidingReasonUnregisteredRuleShows(t *testing.T) {
-	finding := rule.NewFinding("a.ts", 1, 1, "not-a-registered-rule", "message")
-	if reason, ok := DefaultHidingReason(finding); ok {
-		t.Fatalf("unregistered rule hidden: %q", reason)
-	}
-}
-
-func TestDefaultHidingReasonAdmittedAndHidden(t *testing.T) {
-	admitted := rule.NewFinding("a.ts", 1, 1, "unreachable-code", "message")
-	if _, ok := DefaultHidingReason(admitted); ok {
-		t.Fatal("admitted rule hidden")
-	}
-	reviewFirst := rule.NewFinding("a.ts", 1, 1, "node-callback-api", "message")
-	if reason, ok := DefaultHidingReason(reviewFirst); !ok || reason != reviewFirstReason {
-		t.Fatalf("review-first rule: %q %v", reason, ok)
-	}
-	secret := rule.NewFinding("a.ts", 1, 1, "hardcoded-secret", "message").
-		Set("confidence", "confirmed").Set("confidenceReason", ProviderTokenEvidence)
-	if _, ok := DefaultHidingReason(secret); ok {
-		t.Fatal("factual confirmation hidden")
-	}
-	unconfirmed := rule.NewFinding("a.ts", 1, 1, "hardcoded-secret", "message")
-	if reason, ok := DefaultHidingReason(unconfirmed); !ok || reason != UnprovenRuleReason {
-		t.Fatalf("unproven rule: %q %v", reason, ok)
 	}
 }

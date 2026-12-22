@@ -1,34 +1,11 @@
 package secmisc
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
-
-func TestPackageKey(t *testing.T) {
-	cases := []struct {
-		entry model.PackageVersion
-		want  string
-	}{
-		{model.PackageVersion{Name: "left-pad", Version: "1.3.0"}, "left-pad@1.3.0"},
-		{model.PackageVersion{Name: "left-pad", Version: "1.3.0", Ecosystem: model.OsvEcosystemNpm}, "left-pad@1.3.0"},
-		{model.PackageVersion{Name: "serde", Version: "1.0.0", Ecosystem: model.OsvEcosystemCratesIo}, "crates.io:serde@1.0.0"},
-	}
-	for _, testCase := range cases {
-		if got := PackageKey(testCase.entry); got != testCase.want {
-			t.Errorf("PackageKey(%v) = %q, want %q", testCase.entry, got, testCase.want)
-		}
-	}
-}
-
-func TestDefaultCacheDirectoryEndsInLoadwise(t *testing.T) {
-	if got := DefaultCacheDirectory(); filepath.Base(got) != "loadwise" {
-		t.Errorf("DefaultCacheDirectory() = %q, want a path ending in loadwise", got)
-	}
-}
 
 func TestSamePathComparesNamesOneByOne(t *testing.T) {
 	if !SamePath([]string{"query", "a.b"}, []string{"query", "a.b"}) {

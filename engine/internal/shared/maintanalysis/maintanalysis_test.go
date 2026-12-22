@@ -21,14 +21,6 @@ func TestIdentifierIndexOfKeepsDistinctRunsInOrder(t *testing.T) {
 	}
 }
 
-func TestCanUseIndex(t *testing.T) {
-	for name, want := range map[string]bool{"abc": true, "a-b": false, "": false, "$a": true, "a.b": false} {
-		if canUseIndex(name) != want {
-			t.Fatalf("canUseIndex(%q) != %v", name, want)
-		}
-	}
-}
-
 // fileReaders is the pattern of lib/maintainability that hasFileReader answers.
 var fileReaders = jsre.MustCompile(`\b(?:readFile(?:Sync)?|readdir(?:Sync)?|existsSync|createReadStream|sendFile|static)\b`, "")
 

@@ -50,11 +50,6 @@ var knownRuleSet = func() map[string]bool {
 	return set
 }()
 
-// KnownRules returns a copy of MIGRATION_RULES.
-func KnownRules() []string {
-	return append([]string(nil), migrationRules...)
-}
-
 // IsKnownRule reports whether id is a known migration rule id.
 func IsKnownRule(id string) bool {
 	return knownRuleSet[id]

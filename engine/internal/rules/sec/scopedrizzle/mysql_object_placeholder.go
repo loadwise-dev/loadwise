@@ -435,7 +435,3 @@ func mysqlObjectPlaceholderCheck(call *ast.Node, context *model.SecurityRuleCont
 		}
 	}
 }
-
-// MysqlObjectPlaceholderNamespace is the `import * as` namespace of mysql-object-placeholder.ts. The brief names it
-// Namespace for eight files; one package cannot hold eight, so the file prefix is added.
-var MysqlObjectPlaceholderNamespace = model.SecurityCheckModule{Checks: callExpressionChecks(mysqlObjectPlaceholderCheck)}

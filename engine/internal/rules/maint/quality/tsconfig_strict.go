@@ -97,15 +97,6 @@ var strictFamilyEffects = []struct{ name, effect string }{
 	{"strictBuiltinIteratorReturn", "results of built-in iterators are typed `any` instead of `undefined`"},
 }
 
-func strictFamilyEffect(name string) string {
-	for _, entry := range strictFamilyEffects {
-		if entry.name == name {
-			return entry.effect
-		}
-	}
-	return ""
-}
-
 // TypeScript 6.0 turned `strict` on by default.
 const strictByDefaultMajor = 6
 const maxExtendsDepth = 16

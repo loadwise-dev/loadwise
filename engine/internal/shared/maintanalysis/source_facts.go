@@ -47,19 +47,6 @@ func IdentifierIndexOf(text string) string {
 	return strings.Join(runs.Values(), "\n")
 }
 
-// canUseIndex: an index is only exact for plain names; anything else is searched in the full text.
-func canUseIndex(name string) bool {
-	if name == "" {
-		return false
-	}
-	for _, character := range name {
-		if !isIdentifierCharacter(character) {
-			return false
-		}
-	}
-	return true
-}
-
 type DiskFacts struct {
 	Size  int
 	Utf16 bool

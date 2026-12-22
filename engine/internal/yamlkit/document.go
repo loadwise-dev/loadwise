@@ -87,14 +87,6 @@ func newComposedDocument(options *Options, directives *Directives) *Document {
 	return doc
 }
 
-// NewDocument is `new Document(undefined, options)`: an empty document.
-func NewDocument(options *Options) *Document {
-	if options == nil {
-		options = NewOptions()
-	}
-	return newComposedDocument(options, nil)
-}
-
 func (doc *Document) setSchema(version string) {
 	doc.Directives.Yaml.Version = version
 	if version == "1.1" {

@@ -179,23 +179,6 @@ func (directives *Directives) tagName(source string, onError func(message string
 	return "", false
 }
 
-// tagString is the printable form of a fully resolved tag, taking into account current tag prefixes and defaults.
-func (directives *Directives) tagString(tag string) string {
-	for _, entry := range directives.tags {
-		if strings.HasPrefix(tag, entry.prefix) {
-			return entry.handle + escapeTagName(tag[len(entry.prefix):])
-		}
-	}
-	if tag != "" && tag[0] == '!' {
-		return tag
-	}
-	return "!<" + tag + ">"
-}
-
-var tagNameEscapes = strings.NewReplacer("!", "%21", ",", "%2C", "[", "%5B", "]", "%5D", "{", "%7B", "}", "%7D")
-
-func escapeTagName(name string) string { return tagNameEscapes.Replace(name) }
-
 var errMalformedURI = errors.New("URI malformed")
 
 // decodeURIComponent is the JavaScript function: percent escapes must form valid UTF-8.

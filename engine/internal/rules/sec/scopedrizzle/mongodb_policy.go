@@ -73,7 +73,3 @@ func mongodbPolicyCheck(call *ast.Node, context *model.SecurityRuleContext) {
 		context.Report(site, mongodbPolicyRuleId, secmisc.ScopeMessage(collection, evidence.Detail), evidence.ContextualReason, nil)
 	}
 }
-
-// MongodbPolicyNamespace is the `import * as` namespace of mongodb-policy.ts. The brief names it Namespace for eight files; one
-// package cannot hold eight, so the file prefix is added.
-var MongodbPolicyNamespace = model.SecurityCheckModule{Checks: callExpressionChecks(mongodbPolicyCheck)}

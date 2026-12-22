@@ -248,16 +248,6 @@ func resolveAliasImport(fromFile string, specifier string, knownFiles map[string
 	return "", false
 }
 
-func isCliEntrypointSource(fileSystem vfs.FS, filePath string, relativePath string, text string) bool {
-	if cliPathPattern.Test(relativePath) {
-		return true
-	}
-	if strings.HasPrefix(text, "#!") || processArgvPattern.Test(text) {
-		return true
-	}
-	return sharedmisc.IsPackageToolingEntry(fileSystem, filePath)
-}
-
 func addImporterEdge(importersByTarget map[string][]string, targetKey string, importerKey string) {
 	importers, found := importersByTarget[targetKey]
 	if !found {

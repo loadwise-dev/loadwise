@@ -33,12 +33,6 @@ type NameCount struct {
 	Count int
 }
 
-// SchemaToolingPlan is the `{ recordsFiles, enables }` object of the tracker's plan.
-type SchemaToolingPlan struct {
-	RecordsFiles bool
-	Enables      bool
-}
-
 // SchemaToolingTrackerState is the object schemaToolingTracker returns.
 type SchemaToolingTrackerState struct {
 	programsForFile ProgramUses
@@ -556,13 +550,6 @@ func namesUsedPerFile(
 	return used
 }
 
-// AnalyzesSchemaTooling: whether a scan can mark schema-tooling findings: only the performance analyzer reports them,
-// so other checkers skip the per-program import inventory. `analyzers` is `readonly { pillar: string }[] |
-// undefined`; the pillars are listed, a nil slice is `undefined` and an empty non-nil slice is `[]`.
-func AnalyzesSchemaTooling(pillars []string) bool {
-	return pillars == nil || containsString(pillars, "performance")
-}
-
 // SchemaToolingTracker is for programs created one by one while configs are visited: it records each program's
 // imports and enables schema tooling while no project reference has been seen, then clears the reason from shared
 // files.
@@ -571,31 +558,6 @@ func SchemaToolingTracker(tracks bool, resolveKey func(file string) string) *Sch
 		programsForFile: jskit.NewMap[string, *jskit.Map[string, int]](),
 		tracks:          tracks,
 		resolveKey:      resolveKey,
-	}
-}
-
-// Plan is decided in scan order, so a program scanned on a worker thread is recorded as the serial scan would record
-// it.
-func (tracker *SchemaToolingTrackerState) Plan(usesReferences bool) SchemaToolingPlan {
-	if !tracker.tracks {
-		return SchemaToolingPlan{RecordsFiles: false, Enables: false}
-	}
-	// References never turn off again, so once they arrive with no program enabled, none will be.
-	recordsFiles := !usesReferences || tracker.enabled
-	if !usesReferences {
-		tracker.enabled = true
-	}
-	return SchemaToolingPlan{RecordsFiles: recordsFiles, Enables: !usesReferences}
-}
-
-// Record is `record(program, usesReferences)`.
-func (tracker *SchemaToolingTrackerState) Record(program *rule.Program, usesReferences bool) {
-	plan := tracker.Plan(usesReferences)
-	if plan.RecordsFiles {
-		RecordProgramFiles(program, tracker.programsForFile, tracker.resolveKey)
-	}
-	if plan.Enables {
-		EnableSchemaTooling(program)
 	}
 }
 

@@ -2,7 +2,6 @@
 package sharedmisc
 
 import (
-	"bytes"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -19,17 +18,6 @@ var (
 	// The suffix names no file a project imports, so module resolution never reaches a virtual script.
 	virtualScript = jsre.MustCompile(`\.(?:vue|svelte)\.loadwise-script\.tsx?$`, "i")
 )
-
-// The packages whose projects write Vue or Svelte components.
-var componentFrameworks = []string{"vue", "nuxt", "svelte", "@sveltejs/kit"}
-
-var dependencyFields = []string{"dependencies", "devDependencies", "peerDependencies", "optionalDependencies"}
-
-// A manifest is a small regular file; a larger one, or a link to a device, decides nothing.
-const maxManifestBytes = 1 << 20
-
-// byteOrderMark is the UTF-8 encoding of U+FEFF.
-var byteOrderMark = []byte{0xEF, 0xBB, 0xBF}
 
 const scriptSuffix = ".loadwise-script"
 
@@ -374,46 +362,6 @@ func IsInComponentScript(filename string, text string, offset int) bool {
 	for _, block := range blocks {
 		if offset >= block.start && offset <= block.end {
 			return true
-		}
-	}
-	return false
-}
-
-// UsesComponentFramework reports whether a `package.json` in `directory` or a folder above it depends on Vue, Nuxt or
-// Svelte. The native engine lists components with a second config parse, which projects without these frameworks skip.
-// `seen` is the TS default parameter: nil starts an empty cache.
-func UsesComponentFramework(fileSystem vfs.FS, directory string, seen map[string]bool) bool {
-	if seen == nil {
-		seen = map[string]bool{}
-	}
-	if known, ok := seen[directory]; ok {
-		return known
-	}
-	declares := false
-	manifestFile := joinPath(directory, "package.json")
-	if fileSystem.FileExists(manifestFile) {
-		// A folder without a readable manifest decides nothing; its parent may. `JSON.parse` rejects a byte order mark,
-		// which the file system's own reader drops, so the manifest is read as it is on disk.
-		if raw, ok := rule.ReadFileBytes(fileSystem, manifestFile); ok && len(raw) <= maxManifestBytes &&
-			!bytes.HasPrefix(raw, byteOrderMark) {
-			if manifest, isObject := manifestObject(string(raw)); isObject {
-				declares = declaresComponentFramework(manifest)
-			}
-		}
-	}
-	parent := parentDirectory(directory)
-	result := declares || (parent != directory && UsesComponentFramework(fileSystem, parent, seen))
-	seen[directory] = result
-	return result
-}
-
-func declaresComponentFramework(manifest map[string]jsonRaw) bool {
-	for _, field := range dependencyFields {
-		dependencies := jsonObjectEntries(manifest[field])
-		for _, name := range componentFrameworks {
-			if dependencies.Has(name) {
-				return true
-			}
 		}
 	}
 	return false

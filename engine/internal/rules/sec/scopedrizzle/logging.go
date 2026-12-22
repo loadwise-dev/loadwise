@@ -586,8 +586,3 @@ func loggingCheck(call *ast.Node, context *model.SecurityRuleContext) {
 func messageFor(name string) string {
 	return "`" + name + "` is written to the log, where it outlives the request and is readable by anyone with log access. Log an identifier or a redacted value instead."
 }
-
-// LoggingNamespace is the `import * as` namespace of logging.ts. The brief names it Namespace for eight files; one
-// package cannot hold eight, so the file prefix is added. logging.ts exports `check` under the `exposure/logging#check`
-// name; the module registers it for `CallExpression`.
-var LoggingNamespace = model.SecurityCheckModule{Checks: callExpressionChecks(loggingCheck)}

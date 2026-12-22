@@ -10,8 +10,6 @@ import (
 	"math"
 	"strings"
 	"testing"
-
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
 // The expected values below were produced by running the TypeScript (dist/lib/security/*.js) on the same inputs.
@@ -248,25 +246,6 @@ func TestCredentialPatterns(t *testing.T) {
 	}
 	if !SessionIdentityPattern.Test("userId") || SessionIdentityPattern.Test("userName") {
 		t.Errorf("SessionIdentityPattern mismatch")
-	}
-}
-
-func TestRuleIDs(t *testing.T) {
-	namespace := RuleIDs()
-	if namespace.ImpactByRule.Len() != 146 || len(namespace.PolyglotRules) != 18 {
-		t.Errorf("impact table has %d entries and %d polyglot rules, want 146 and 18", namespace.ImpactByRule.Len(), len(namespace.PolyglotRules))
-	}
-	if impact, ok := ImpactByRule().Get("vm-sandbox-escape"); !ok || impact != model.ImpactLevelCritical {
-		t.Errorf("vm-sandbox-escape impact = %v", impact)
-	}
-	if len(MovedRules()) != 3 || MovedRules()[0] != "drizzle-scope-unverified" {
-		t.Errorf("MovedRules = %v", MovedRules())
-	}
-	if len(namespace.SecurityRules) != namespace.RuleInfo.Len() {
-		t.Errorf("SecurityRules and RuleInfo disagree")
-	}
-	if info, _ := namespace.RuleInfo.Get("pg-dynamic-query-text"); info.Group != "moved" {
-		t.Errorf("a moved rule must keep the moved group, got %q", info.Group)
 	}
 }
 

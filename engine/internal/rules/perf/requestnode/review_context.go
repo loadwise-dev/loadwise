@@ -37,8 +37,6 @@ var protectedRules = jskit.SetOf(
 	"prisma-read-modify-write",
 )
 
-var testWriteRules = jskit.SetOf("prisma-dependent-writes", "drizzle-unfiltered-write", "orm-unfiltered-write")
-
 func ReviewedReason(source *ast.SourceFile, line int, ruleID string) string {
 	if line == 0 || protectedRules[ruleID] {
 		return ""
@@ -70,16 +68,6 @@ func ReviewedReason(source *ast.SourceFile, line int, ruleID string) string {
 			reason, _ := match.Group(2)
 			return "Reviewed in source: " + reason
 		}
-	}
-	return ""
-}
-
-func testWriteContext(fileSystem vfs.FS, file, ruleID string) string {
-	if !testWriteRules[ruleID] {
-		return ""
-	}
-	if sharedmisc.TestPathKindInProject(fileSystem, file, func(name string) string { return requesthelpers.RootRelativePath(fileSystem, name) }) != sharedmisc.TestPathNone {
-		return "Write in a test source. Verify fixture setup or cleanup semantics."
 	}
 	return ""
 }
@@ -316,9 +304,6 @@ func reviewPaths(context *rule.Context) projectRelativizer {
 	}
 	return reviewPathsKey.InFile(context, create)
 }
-
-// Program state scopes path caching, including nested scans.
-func WithReviewPaths[Result any](scan func() Result) Result { return scan() }
 
 // reviewWorkingDirectory is process.cwd(); "" for a file system the engine did not hand out.
 func reviewWorkingDirectory(fileSystem vfs.FS) (directory string) {
@@ -705,14 +690,4 @@ func benchmarkContext(context *rule.Context, node *ast.Node, source *ast.SourceF
 		}
 	}
 	return ""
-}
-
-func createTestWriteClassifier(fileSystem vfs.FS) func(file, ruleID string) string {
-	relativize := createProjectRelativizer(fileSystem, reviewWorkingDirectory(fileSystem))
-	return func(file, ruleID string) string {
-		if !testWriteRules[ruleID] {
-			return ""
-		}
-		return testWriteContext(fileSystem, relativize(file, false), ruleID)
-	}
 }

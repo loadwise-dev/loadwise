@@ -33,15 +33,6 @@ type inventory struct {
 	dependencies *jskit.Set[string]
 }
 
-// WithNextEnvInventory runs scan with a shared inventory. The TS keeps the inventory in a module-level
-// variable that is only a cache and a dependency recorder for Node's watcher, and only the performance scan
-// opens it while only the reliability rule reads it, so no answer depends on it. Go has no package-level
-// state, so scan runs without an inventory: every lookup recomputes the same answer, and the job file
-// system records what each job read.
-func WithNextEnvInventory[Result any](scan func() Result, dependencies *jskit.Set[string]) Result {
-	return scan()
-}
-
 // lstatEntry is `fs.lstatSync(path, { throwIfNoEntry: false })` read as (exists, isFile). vfs only has Stat, which
 // follows a symbolic link, so a link is told apart by the listing of its directory (a broken link is not listed
 // and counts as missing).
@@ -384,21 +375,4 @@ func nextPublishedEnvKeys(fileSystem vfs.FS, filename string, state *inventory) 
 // NextPublishedEnvKeys reads next.config files through fileSystem. The returned set is never nil.
 func NextPublishedEnvKeys(fileSystem vfs.FS, filename string) *jskit.Set[string] {
 	return nextPublishedEnvKeys(fileSystem, filename, nil)
-}
-
-// nextEnvAncestorDependencies is nextEnvAncestorDependencies of the TS, which Node's watcher uses. The
-// directory is taken as already absolute (path.resolve has no working directory here).
-func nextEnvAncestorDependencies(fileSystem vfs.FS, directory string) []string {
-	dependencies := jskit.NewSet[string]()
-	owner, found := owningDirectory(fileSystem, directory, &inventory{
-		owners:       map[string]string{},
-		keys:         map[string]*jskit.Set[string]{},
-		dependencies: dependencies,
-	})
-	if found {
-		for _, name := range nextConfigNames() {
-			dependencies.Add(tspath.CombinePaths(owner, name))
-		}
-	}
-	return dependencies.Values()
 }

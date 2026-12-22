@@ -1,77 +1,11 @@
 package perfcore
 
 import (
-	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
-	"github.com/loadwise-dev/loadwise/engine/internal/rule"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 )
-
-func TestRelativeRelatedUsesProgramDirectory(t *testing.T) {
-	const location = "/work/shared/handler.ts"
-	original := rule.NewObject().Set("file", location)
-	relative := rule.NewObject().Set("file", "local.ts")
-	got := relativeRelated("/work/project", []*rule.Object{original, relative}).([]*rule.Object)
-	if got[0].String("file") != "../shared/handler.ts" || original.String("file") != location || got[1] != relative {
-		t.Fatalf("related = %v, original = %v", got, original)
-	}
-}
-
-func TestCachePathTestProbesOnce(t *testing.T) {
-	calls := 0
-	cached := CachePathTest(func(filename string) bool {
-		calls++
-		return filename == "a"
-	})
-	for range 2 {
-		if !cached("a") || cached("b") {
-			t.Fatal("cached results differ from the probe")
-		}
-	}
-	if calls != 2 {
-		t.Fatalf("probe ran %d times, want 2", calls)
-	}
-}
-
-func TestCacheFileTextCachesMissesAndUsesPreRead(t *testing.T) {
-	reads := 0
-	read := func(filename string) (string, bool) {
-		reads++
-		return "text of " + filename, filename != "missing"
-	}
-	preReadText := "pre-read"
-	cached := CacheFileText(read, map[string]*string{CanonicalFileName(absolute(t, "pre.ts")): &preReadText})
-	if text, ok := cached("x"); !ok || text != "text of x" {
-		t.Fatalf("got %q %v", text, ok)
-	}
-	cached("x")
-	if _, ok := cached("missing"); ok {
-		t.Fatal("a missing file reads as present")
-	}
-	cached("missing")
-	if reads != 2 {
-		t.Fatalf("read %d times, want 2", reads)
-	}
-	if text, ok := cached("pre.ts"); !ok || text != "pre-read" {
-		t.Fatalf("pre-read text not used: %q %v", text, ok)
-	}
-	if reads != 2 {
-		t.Fatal("a pre-read file was read again")
-	}
-}
-
-func absolute(t *testing.T, file string) string {
-	t.Helper()
-	resolved, err := filepath.Abs(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return resolved
-}
 
 func TestPlanBatchesKeepsPackagesTogetherAndSorted(t *testing.T) {
 	sizes := map[string]int{"b/1": 10, "b/2": 10, "a/1": 10, "a/2": 10, "c/1": 40}
@@ -132,40 +66,5 @@ func TestBatchRootsKeepsOutOfScopeRootsFactsAndTheBatch(t *testing.T) {
 	}
 	if got := BatchRoots(roots, jskit.NewSet("a.ts"), jskit.NewSet[string](), nil); !reflect.DeepEqual(got, []string{"types.d.ts", "b.ts", "c.ts"}) {
 		t.Fatalf("got %v", got)
-	}
-}
-
-func TestSharedLibsParsesOncePerBucketAndEvictsTheOldest(t *testing.T) {
-	sharedLibs := CreateSharedLibs(DocMode)
-	options := ast.SourceFileParseOptions{FileName: "/lib.d.ts", Path: "/lib.d.ts"}
-	oldOptions := ast.SourceFileParseOptions{FileName: "/old.d.ts", Path: "/old.d.ts"}
-	sharedLibs.Snapshots["/old.d.ts"] = "declare const b: 1"
-	sharedLibs.Snapshots["/lib.d.ts"] = "declare const a: 1"
-	sharedLibs.Acquire("/old.d.ts", &core.CompilerOptions{Target: core.ScriptTargetES2020}, "declare const b: 1", oldOptions)
-	first := sharedLibs.Acquire("/lib.d.ts", &core.CompilerOptions{Target: core.ScriptTargetES2021}, "declare const a: 1", options)
-	again := sharedLibs.Acquire("/lib.d.ts", &core.CompilerOptions{Target: core.ScriptTargetES2021}, "declare const a: 1", options)
-	if first != again {
-		t.Fatal("the same bucket parses a document twice")
-	}
-	other := sharedLibs.Acquire("/lib.d.ts", &core.CompilerOptions{Target: core.ScriptTargetES2022}, "declare const a: 1", options)
-	if other == first {
-		t.Fatal("different settings share a parse")
-	}
-	if sharedLibs.liveBuckets.Len() != maxLiveRegistryKeys {
-		t.Fatalf("%d live buckets", sharedLibs.liveBuckets.Len())
-	}
-	if _, kept := sharedLibs.Snapshots["/old.d.ts"]; kept {
-		t.Fatal("the snapshot of an evicted bucket stays")
-	}
-	if _, kept := sharedLibs.Snapshots["/lib.d.ts"]; !kept {
-		t.Fatal("the snapshot of a live bucket was dropped")
-	}
-}
-
-func TestAnalysisOptionsReturnsAFreshCopy(t *testing.T) {
-	first, second := AnalysisOptions(), AnalysisOptions()
-	first.IgnoreDeprecations = "changed"
-	if second.IgnoreDeprecations != "6.0" || second.NoEmit != core.TSTrue {
-		t.Fatalf("%+v", second)
 	}
 }

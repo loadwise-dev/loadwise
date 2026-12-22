@@ -119,20 +119,6 @@ func TestToComponentFinding(t *testing.T) {
 	}
 }
 
-func TestUsesComponentFramework(t *testing.T) {
-	fileSystem := vfstest.FromMap(map[string]string{
-		"/repo/package.json":          `{"devDependencies": {"nuxt": "3"}}`,
-		"/repo/apps/web/package.json": `{"dependencies": {"react": "1"}}`,
-		"/other/package.json":         `[]`,
-	}, true)
-	if !UsesComponentFramework(fileSystem, "/repo/apps/web", nil) {
-		t.Error("the parent manifest declares nuxt")
-	}
-	if UsesComponentFramework(fileSystem, "/other", nil) {
-		t.Error("an array manifest declares nothing")
-	}
-}
-
 func TestPackageManifestFields(t *testing.T) {
 	fileSystem := vfstest.FromMap(map[string]string{
 		"/repo/package.json": `{"private": true, "main": "server.js", "bin": {"cli": "bin/cli.js"},

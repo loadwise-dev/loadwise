@@ -11,7 +11,7 @@ import (
 
 func missingLangFinding(file string, source string) *rule.Finding {
 	document := template.TemplateDocument(file, source, template.DialectHTML, nil)
-	for _, finding := range CheckMarkup(document) {
+	for _, finding := range CheckMarkupInFileSystem(nil, document) {
 		if finding.RuleID() == "a11y-html-missing-lang" {
 			return finding
 		}
@@ -114,7 +114,7 @@ func TestInlineScriptLangPreservesFixtureContextAndOtherLangRules(t *testing.T) 
 
 	invalid := template.TemplateDocument("page.html", `<html lang="en_US"><head><script>document.documentElement.lang = 'en';</script></head><body>Hi</body></html>`, template.DialectHTML, nil)
 	var sawInvalid bool
-	for _, finding := range CheckMarkup(invalid) {
+	for _, finding := range CheckMarkupInFileSystem(nil, invalid) {
 		if finding.RuleID() == "a11y-html-missing-lang" {
 			t.Fatal("an invalid explicit lang must stay on a11y-html-invalid-lang")
 		}

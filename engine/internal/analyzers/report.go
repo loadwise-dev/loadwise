@@ -1,12 +1,16 @@
 package analyzers
 
-import "github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontext"
+import (
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+)
 
-// Single-unit builds can omit the request rules. The registry links their full implementations when present.
+// rules/perf/requestnode implements these and sets them at start-up, which keeps this package free of an import
+// cycle.
 var (
-	RelativeToProject     = reportcontext.RelativeToProject
-	IsTestSourceIn        = reportcontext.IsTestSourceIn
-	ReviewedReason        = reportcontext.ReviewedReason
-	RepeatedReviewContext = reportcontext.RepeatedReviewContext
-	HotPathOf             = reportcontext.HotPathOf
+	RelativeToProject     func(context *rule.Context) string
+	IsTestSourceIn        func(context *rule.Context, fileName string) bool
+	ReviewedReason        func(context *rule.Context, line int, ruleID string) string
+	RepeatedReviewContext func(context *rule.Context, node *ast.Node, ruleID string) string
+	HotPathOf             func(context *rule.Context, node *ast.Node) any
 )

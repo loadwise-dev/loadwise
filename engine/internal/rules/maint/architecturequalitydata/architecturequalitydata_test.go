@@ -151,13 +151,18 @@ func TestModernSyntaxPrefilterMatchesFullWalk(test *testing.T) {
 	}
 }
 
+// checkModernSyntax checks a standalone file without probing project metadata.
+func checkModernSyntax(source *ast.SourceFile, file string, resolve model.SpecifierResolver) []*rule.Finding {
+	return CheckModernSyntaxWith(nil, IsolatedChecker(nil, source), source, file, resolve)
+}
+
 func TestCheckModernSyntax(t *testing.T) {
 	expected := expectedFindings(t, "expected.json")
-	assertFindings(t, "modern", expected["modern"], CheckModernSyntax(parseSource(t, "modern", "/p/src/a.ts"), "src/a.ts", nil))
+	assertFindings(t, "modern", expected["modern"], checkModernSyntax(parseSource(t, "modern", "/p/src/a.ts"), "src/a.ts", nil))
 	assertFindings(t, "modernScript", expected["modernScript"],
-		CheckModernSyntax(parseSource(t, "modernScript", "/p/src/a.js"), "src/a.js", nil))
+		checkModernSyntax(parseSource(t, "modernScript", "/p/src/a.js"), "src/a.js", nil))
 	assertFindings(t, "modernTest", expected["modernTest"],
-		CheckModernSyntax(parseSource(t, "modern", "/p/src/a.test.ts"), "src/a.test.ts", nil))
+		checkModernSyntax(parseSource(t, "modern", "/p/src/a.test.ts"), "src/a.test.ts", nil))
 }
 
 func TestCheckDataAccess(t *testing.T) {
@@ -237,22 +242,6 @@ func TestSnapshotContext(t *testing.T) {
 	}
 }
 
-func TestPillarOfRule(t *testing.T) {
-	pillar, found := PillarOfRule("var-declaration")
-	if !found || pillar != model.PillarNameMaintainability {
-		t.Errorf("var-declaration: got %q %v", pillar, found)
-	}
-	if _, found := PillarOfRule("no-such-rule"); found {
-		t.Error("an unknown rule has no pillar")
-	}
-	if got := SourcePillarOf("swallowed-error", model.PillarNamePerformance); got != model.PillarNameReliability {
-		t.Errorf("a reliability rule found by the performance analyzer belongs to reliability, got %q", got)
-	}
-	if got := SourcePillarOf("var-declaration", model.PillarNameMaintainability); got != model.PillarNameMaintainability {
-		t.Errorf("got %q", got)
-	}
-}
-
 func TestSourceContextReadsVendorAttribution(t *testing.T) {
 	var expected struct {
 		Files map[string]string  `json:"files"`
@@ -297,17 +286,17 @@ func TestNonAsciiAndScriptKinds(t *testing.T) {
 	assertFindings(t, "flipJs", expected["flipJs"], AnalyzeFunctions(parseSourceAs(t, "extraFlip", "/p/src/a.js", core.ScriptKindJS), "src/a.js", nil))
 	assertFindings(t, "flipTsx", expected["flipTsx"], AnalyzeFunctions(parseSourceAs(t, "extraFlip", "/p/src/a.tsx", core.ScriptKindTSX), "src/a.tsx", nil))
 	assertFindings(t, "flipLimits", expected["flipLimits"], AnalyzeFunctions(parseSourceAs(t, "extraFlip", "/p/src/a.ts", core.ScriptKindTS), "src/a.ts", limits))
-	assertFindings(t, "modernTs", expected["modernTs"], CheckModernSyntax(parseSourceAs(t, "extraModern", "/p/src/a.ts", core.ScriptKindTS), "src/a.ts", nil))
-	assertFindings(t, "modernMts", expected["modernMts"], CheckModernSyntax(parseSourceAs(t, "extraModern", "/p/src/a.mts", core.ScriptKindTS), "src/a.mts", nil))
-	assertFindings(t, "modernJs", expected["modernJs"], CheckModernSyntax(parseSourceAs(t, "extraModern", "/p/src/a.js", core.ScriptKindJS), "src/a.js", nil))
+	assertFindings(t, "modernTs", expected["modernTs"], checkModernSyntax(parseSourceAs(t, "extraModern", "/p/src/a.ts", core.ScriptKindTS), "src/a.ts", nil))
+	assertFindings(t, "modernMts", expected["modernMts"], checkModernSyntax(parseSourceAs(t, "extraModern", "/p/src/a.mts", core.ScriptKindTS), "src/a.mts", nil))
+	assertFindings(t, "modernJs", expected["modernJs"], checkModernSyntax(parseSourceAs(t, "extraModern", "/p/src/a.js", core.ScriptKindJS), "src/a.js", nil))
 	resolve := func(specifier string, _ string, _ *ast.Node, _ func(model.UnscannedLocation)) (string, bool) {
 		if specifier == "./a.ts" {
 			return "src/a.ts", true
 		}
 		return "", false
 	}
-	assertFindings(t, "emitted", expected["emitted"], CheckModernSyntax(parseSourceAs(t, "extraEmitted", "/p/src/a.mjs", core.ScriptKindJS), "src/a.mjs", resolve))
-	assertFindings(t, "emittedNoResolve", expected["emittedNoResolve"], CheckModernSyntax(parseSourceAs(t, "extraEmitted", "/p/src/a.mjs", core.ScriptKindJS), "src/a.mjs", nil))
+	assertFindings(t, "emitted", expected["emitted"], checkModernSyntax(parseSourceAs(t, "extraEmitted", "/p/src/a.mjs", core.ScriptKindJS), "src/a.mjs", resolve))
+	assertFindings(t, "emittedNoResolve", expected["emittedNoResolve"], checkModernSyntax(parseSourceAs(t, "extraEmitted", "/p/src/a.mjs", core.ScriptKindJS), "src/a.mjs", nil))
 	assertFindings(t, "deprecatedTs", expected["deprecatedTs"], CheckDeprecatedApis(parseSourceAs(t, "extraDeprecated", "/p/src/a.ts", core.ScriptKindTS), "src/a.ts"))
 	assertFindings(t, "deprecatedJs", expected["deprecatedJs"], CheckDeprecatedApis(parseSourceAs(t, "extraDeprecated", "/p/src/a.js", core.ScriptKindJS), "src/a.js"))
 	resolveLocal := func(specifier string, _ string, _ *ast.Node, _ func(model.UnscannedLocation)) (string, bool) {

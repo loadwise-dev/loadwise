@@ -655,13 +655,7 @@ type duplicateIndex struct {
 	references map[string]bool
 }
 
-// CreateDuplicateIndex returns an empty index of implementations.
-// Each body is retained just once as a compact key: SourceFiles and syntax nodes can be collected after Add().
-func CreateDuplicateIndex() model.ImplementationIndex {
-	return CreateDuplicateIndexOn(nil)
-}
-
-// CreateDuplicateIndexOn is CreateDuplicateIndex for an index whose Add reads the project through fileSystem, as the
+// CreateDuplicateIndexOn is createDuplicateIndex for an index whose Add reads the project through fileSystem, as the
 // leading fileSystem parameter rule of the playbook asks of ExtractImplementations (model.ImplementationIndex.Add has
 // none).
 func CreateDuplicateIndexOn(fileSystem vfs.FS) model.ImplementationIndex {

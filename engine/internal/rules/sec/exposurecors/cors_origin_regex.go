@@ -17,7 +17,6 @@ import (
 const corsOriginRegexRuleId = "cors-origin-regex-unanchored"
 const corsOriginRegexMessage = "This CORS origin regex is not tied to the whole host, so a look-alike origin such as evilexample.com or example.com.evil.com also passes. Anchor the pattern and escape its dots, or compare against an exact list of origins."
 const withoutCredentialsReason = "Credentials are not allowed, so a matching foreign origin only reads what it could fetch without cookies."
-const fixNote = "Anchors the host so only the listed domain and its subdomains match, and escapes its dots. Check that every origin you serve still matches, including ports."
 
 // Start at the first host label to avoid retrying every suffix of a long host.
 var hostPattern = jsre.MustCompile(`(?<![a-z0-9-])(?<![a-z0-9-](?:\\\.|\[\.\]|\.))(?:[a-z0-9-]+(?:\\\.|\[\.\]|\.(?![*+?{])))+[a-z][a-z0-9-]*`, "gi")
@@ -117,58 +116,6 @@ func isFlawedRegexLiteral(node *ast.Node) bool {
 	}
 	source, _ := regexParts(node.Text())
 	return patternFlaws(source) != nil
-}
-
-var replaceDotPattern = jsre.MustCompile(`(^|[^\\])\.(?![*+?{])`, "g")
-
-// The fixed literal when every flaw has one reading, or an empty string otherwise.
-func fixedRegexLiteral(literalText string) string {
-	source, flags := regexParts(literalText)
-	branches := topLevelBranches(source)
-	if len(branches) != 1 {
-		return ""
-	}
-	flaws := branchFlaws(branches[0])
-	if flaws == nil || flaws.start || flaws.end && !flaws.endFixable {
-		return ""
-	}
-	escaped := hostPattern.Replace(source, func(match *jsre.Match) string {
-		host := match.Groups[0]
-		if match.Index > 0 && source[match.Index-1] == '\\' {
-			return host
-		}
-		return replaceDotPattern.Replace(host, func(dot *jsre.Match) string { return dot.Groups[1] + `\.` })
-	})
-	if flaws.end {
-		escaped += "$"
-	}
-	if escaped == source {
-		return ""
-	}
-	return "/" + escaped + "/" + flags
-}
-
-// Site-fix builder: rewrites the flagged regex literal.
-func buildFix(input model.SiteFixInput) *model.FixResult {
-	node, file := input.Node, input.SourceFile
-	if node == nil {
-		return nil
-	}
-	if file == nil {
-		file = ast.GetSourceFileOfNode(node)
-	}
-	text := tsx.Text(file, node)
-	if !strings.HasPrefix(text, "/") {
-		return nil
-	}
-	fixed := fixedRegexLiteral(text)
-	if fixed == "" {
-		return nil
-	}
-	return &model.FixResult{
-		Edits: []model.TextEdit{{Start: tsx.UTF16Offset(file.Text(), tsx.Start(file, node)), End: tsx.UTF16Offset(file.Text(), node.End()), Text: fixed}},
-		Note:  fixNote, RequiresReview: true,
-	}
 }
 
 // The initializer of a const the identifier names, in this file.

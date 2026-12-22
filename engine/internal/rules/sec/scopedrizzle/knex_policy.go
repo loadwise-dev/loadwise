@@ -425,7 +425,3 @@ func reportJoinedTarget(query *knexQuery, target tableTarget, state joinedTarget
 		)
 	}
 }
-
-// KnexPolicyNamespace is the `import * as` namespace of knex-policy.ts. The brief names it Namespace for eight files; one
-// package cannot hold eight, so the file prefix is added.
-var KnexPolicyNamespace = model.SecurityCheckModule{Checks: callExpressionChecks(knexPolicyCheck)}

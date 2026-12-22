@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	_ "github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"

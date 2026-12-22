@@ -120,32 +120,6 @@ func TestTerminalSafe(t *testing.T) {
 	}
 }
 
-func TestTerminalStyle(t *testing.T) {
-	if got := StyleSectionHeader("Performance", false); got != "== Performance ==" {
-		t.Errorf("plain header: %q", got)
-	}
-	if got := StyleTerminalLine("  + added", false); got != "  + added" {
-		t.Errorf("disabled style changed the line: %q", got)
-	}
-	if got := StyleTerminalLine("  + added", true); got != "\x1b[32m  + added\x1b[0m" {
-		t.Errorf("added diff line: %q", got)
-	}
-	single := StyleTerminalLine("src/a.ts:3:4 [rule #ab12] high: Something wrong", true)
-	want := "\x1b[36msrc/a.ts:3:4\x1b[0m \x1b[1;37m[rule #ab12]\x1b[0m \x1b[31m\x1b[1mhigh\x1b[0m\x1b[2m:\x1b[0m Something wrong"
-	if single != want {
-		t.Errorf("single header: %q, want %q", single, want)
-	}
-	if got := StyleTerminalLine("5 files, 0 findings", true); got != "\x1b[1;32m✓ 5 files, 0 findings\x1b[0m" {
-		t.Errorf("clean summary: %q", got)
-	}
-	if got := StyleTerminalText("  - gone\nplain\n", true); got != "\x1b[31m  - gone\x1b[0m\nplain\n" {
-		t.Errorf("text block: %q", got)
-	}
-	if got := StylePatchLine("@@ -1 +1 @@", true); got != "\x1b[36m@@ -1 +1 @@\x1b[0m" {
-		t.Errorf("hunk header: %q", got)
-	}
-}
-
 func TestTextHelpers(t *testing.T) {
 	if got := PackageNameOf("@scope/name/sub"); got != "@scope/name" {
 		t.Errorf("scoped: %q", got)
@@ -173,9 +147,6 @@ func TestTextHelpers(t *testing.T) {
 	}
 	if SkipLineComment("ab\ncd", 0) != 2 || SkipLineComment("abc", 0) != 3 || SkipLineComment("abc", 9) != 3 {
 		t.Error("SkipLineComment")
-	}
-	if CompareText("a", "b") != -1 || CompareText("b", "a") != 1 || CompareText("a", "a") != 0 || CompareText("😀", "\uFFFF") != -1 {
-		t.Error("CompareText follows UTF-16 code unit order")
 	}
 }
 
@@ -459,17 +430,6 @@ func TestParseJsonFileOrdered(t *testing.T) {
 	}
 	if _, err := ParseJsonFile(fileSystem, testRoot+"/p/missing.json"); ErrorCode(err) != "ENOENT" {
 		t.Errorf("missing: %v", err)
-	}
-}
-
-func TestReadTextOrEmptyKeepsByteOrderMark(t *testing.T) {
-	fileSystem := rawTestFS{FS: vfstest.FromMap(map[string]any{testRoot + "/t/a.txt": &fstest.MapFile{Data: []byte("x")}}, true),
-		raw: map[string][]byte{testRoot + "/t/a.txt": []byte("\xEF\xBB\xBFx\xff")}}
-	if got := ReadTextOrEmpty(fileSystem, testRoot+"/t/a.txt"); got != "\uFEFFx\uFFFD" {
-		t.Errorf("ReadTextOrEmpty = %q", got)
-	}
-	if got := ReadTextOrEmpty(fileSystem, testRoot+"/t/none.txt"); got != "" {
-		t.Errorf("a missing file reads as empty, got %q", got)
 	}
 }
 

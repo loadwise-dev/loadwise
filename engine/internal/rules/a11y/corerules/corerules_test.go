@@ -222,7 +222,7 @@ func TestMarkupRulesMatchNode(t *testing.T) {
 		}
 		name := filepath.Base(file)
 		document := template.TemplateDocument(name, string(source), template.DialectHTML, nil)
-		for _, finding := range CheckMarkup(document) {
+		for _, finding := range CheckMarkupInFileSystem(nil, document) {
 			if !ownedRules[finding.RuleID()] {
 				continue
 			}

@@ -24,43 +24,6 @@ func nodesOfKind(file *ast.SourceFile, kind ast.Kind) []*ast.Node {
 	return found
 }
 
-func TestEditDistanceCountsUTF16Units(t *testing.T) {
-	cases := []struct {
-		first, second string
-		want          int
-	}{
-		{"", "abc", 3},
-		{"abc", "abc", 0},
-		{"strng", "string", 1},
-		{"kitten", "sitting", 3},
-		// An astral character is two UTF-16 units in the TypeScript, so it costs two edits.
-		{"\U0001F600", "a", 2},
-		{"\u00e9", "e", 1},
-	}
-	for _, testCase := range cases {
-		if got := editDistance(testCase.first, testCase.second); got != testCase.want {
-			t.Errorf("editDistance(%q, %q) = %d, want %d", testCase.first, testCase.second, got, testCase.want)
-		}
-	}
-}
-
-func TestClosestTypeofNameNeedsOneClearAnswer(t *testing.T) {
-	cases := map[string]string{
-		"strng":     "string",
-		"Function":  "function",
-		"numbr":     "number",
-		"boolen":    "boolean",
-		"undefined": "undefined",
-		// Too far from every valid result.
-		"completely-different": "",
-	}
-	for literal, want := range cases {
-		if got := closestTypeofName(literal); got != want {
-			t.Errorf("closestTypeofName(%q) = %q, want %q", literal, got, want)
-		}
-	}
-}
-
 func TestBundlePatternsMatchLikeJavaScript(t *testing.T) {
 	cases := []struct {
 		name    string

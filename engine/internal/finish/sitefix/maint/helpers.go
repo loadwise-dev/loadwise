@@ -331,10 +331,6 @@ func blockBody(block *ast.Node, outerIndentation string) (blockBodyLines, bool) 
 
 func operatorKind(node *ast.Node) ast.Kind { return node.AsBinaryExpression().OperatorToken.Kind }
 
-func isBinary(node *ast.Node, kind ast.Kind) bool {
-	return node.Kind == ast.KindBinaryExpression && operatorKind(node) == kind
-}
-
 // logicalOperand: the expression as an operand of `&&` or `||`, parenthesized when it binds more loosely or cannot
 // mix with them.
 func logicalOperand(expression *ast.Node) string {

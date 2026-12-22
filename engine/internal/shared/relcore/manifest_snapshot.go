@@ -11,14 +11,6 @@ import (
 
 const maxManifestBytes = 1 << 20
 
-// WithManifestInventory: each synchronous scan gets its own view, including watch refreshes that reuse a compiler program.
-// The inventory only memoizes reads of files that do not change during a scan, so the Go port keeps no scan-wide
-// state: every reader has its own view and the scan runs as it is.
-// TODO(F-scan-program): a scan-scoped home (rule.Key InScan) would let readers and scan caches share one inventory.
-func WithManifestInventory[Result any](scan func() Result) Result {
-	return scan()
-}
-
 // baseName is path.basename: the last segment, without trailing separators. Node on Windows also splits at a backslash.
 func baseName(filename string) string {
 	separators := "/"
@@ -56,15 +48,5 @@ func CreateManifestReader(fileSystem vfs.FS) func(filename string) any {
 		manifest := readManifest(fileSystem, filename)
 		manifests[filename] = manifest
 		return manifest
-	}
-}
-
-// CreateScanCache remembers a value per key for the rest of the current scan.
-// Outside a scan each call computes afresh, so the editor never serves a config the user has since changed; the Go port
-// keeps no scan-wide state (see WithManifestInventory), so it is always outside a scan.
-// TODO(F-scan-program): cache per key once a scan handle is available here.
-func CreateScanCache[Value any]() func(key string, compute func() Value) Value {
-	return func(key string, compute func() Value) Value {
-		return compute()
 	}
 }

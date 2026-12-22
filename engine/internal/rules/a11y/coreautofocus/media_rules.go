@@ -91,10 +91,6 @@ func isSwitchedOn(element *template.MarkupElement, name string) bool {
 
 const controlledAutoplayReview = "Playback controls are present. Review whether the media should start by itself."
 
-func isControlledAutoplayReview(finding *rule.Finding) bool {
-	return finding.RuleID() == "a11y-media-autoplay" && finding.String("contextualReason") == controlledAutoplayReview
-}
-
 func uncertainMediaMarkup(element *template.MarkupElement) bool {
 	if element.TagName == "noscript" || template.IsPossiblyHidden(element) || template.MayPreventTabFocus(element, nil) || element.IsConditional {
 		return true

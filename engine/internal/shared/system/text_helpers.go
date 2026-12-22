@@ -6,18 +6,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
-	"github.com/loadwise-dev/loadwise/engine/internal/rule"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
-
-// ReadTextOrEmpty is the file's UTF-8 text, or an empty string when it cannot be read.
-func ReadTextOrEmpty(fileSystem vfs.FS, file string) string {
-	bytes, ok := rule.ReadFileBytes(fileSystem, file)
-	if !ok {
-		return ""
-	}
-	return decodeUTF8Lossy(bytes)
-}
 
 // PackageNameOf is the npm package an import specifier names: `@scope/name` or `name`, without any subpath.
 func PackageNameOf(specifier string) string {

@@ -6,29 +6,9 @@ package secexposureunit
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/sec"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/authcryptoplaintext"
-	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/injectionmysql"
-	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/injectionrequestforgery"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/requestforgeryrootcookie"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestforgeryupload"
 )
-
-// requestForgeryModule is `import * as requestForgery` of analyze.ts: the `checks` table of request-forgery/index.ts.
-func requestForgeryModule() model.SecurityCheckModule {
-	table := newCheckTable()
-	table.add("CallExpression",
-		requestforgeryrootcookie.CheckRequestUrl,
-		injectionrequestforgery.CheckFilePath,
-		requestforgeryrootcookie.CheckArchiveWrite,
-		requestforgeryrootcookie.CheckTarExtract,
-		injectionmysql.CheckRedirectCall,
-		authcryptoplaintext.CheckDiskStorage,
-		requestforgeryupload.CheckUploadWrite,
-	)
-	table.add("NewExpression", requestforgeryrootcookie.CheckTarUnpack, requestforgeryupload.CheckFormidableRename)
-	table.add("ReturnStatement", injectionmysql.CheckNestRedirect)
-	return table.module()
-}
 
 // The checks of request-forgery/{ssrf,zip-slip,tar-preserve-paths,upload-client-names}.ts and
 // auth-crypto/file-route-rate-limits.ts have no unit of their own; they run through the entries below.

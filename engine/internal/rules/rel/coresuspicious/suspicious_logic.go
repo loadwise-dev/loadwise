@@ -3,9 +3,7 @@ package coresuspicious
 
 import (
 	"strings"
-	"unicode/utf16"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	sharedcoreresource "github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
@@ -25,8 +23,6 @@ var (
 )
 
 var typeofNames = []string{"undefined", "object", "boolean", "number", "bigint", "string", "symbol", "function"}
-
-const maxTypoDistance = 2
 
 // hit is `Hit`.
 type hit struct {
@@ -174,18 +170,6 @@ func nanSides(context *rule.Context, binary *ast.Node) (leftIsNan bool, rightIsN
 	return leftIsNan, rightIsNan, leftIsNan || rightIsNan
 }
 
-// nanComparedOperand is the operand compared against NaN, or nil when neither side is NaN or both are.
-func nanComparedOperand(context *rule.Context, binary *ast.Node) *ast.Node {
-	leftIsNan, rightIsNan, ok := nanSides(context, binary)
-	if !ok || leftIsNan == rightIsNan {
-		return nil
-	}
-	if leftIsNan {
-		return binaryRight(binary)
-	}
-	return binaryLeft(binary)
-}
-
 func nanComparison(context *rule.Context, node *ast.Node) *hit {
 	if node.Kind != ast.KindBinaryExpression {
 		return nil
@@ -205,45 +189,6 @@ func nanComparison(context *rule.Context, node *ast.Node) *hit {
 }
 
 // --- invalid-typeof-comparison ---
-
-// editDistance works on UTF-16 code units like the string indexing of the TypeScript.
-func editDistance(first string, second string) int {
-	firstUnits := utf16.Encode([]rune(first))
-	secondUnits := utf16.Encode([]rune(second))
-	previousRow := make([]int, len(secondUnits)+1)
-	for index := range previousRow {
-		previousRow[index] = index
-	}
-	for row := 1; row <= len(firstUnits); row++ {
-		currentRow := []int{row}
-		for column := 1; column <= len(secondUnits); column++ {
-			cost := 1
-			if firstUnits[row-1] == secondUnits[column-1] {
-				cost = 0
-			}
-			substitution := previousRow[column-1] + cost
-			currentRow = append(currentRow, min(substitution, previousRow[column]+1, currentRow[column-1]+1))
-		}
-		previousRow = currentRow
-	}
-	return previousRow[len(secondUnits)]
-}
-
-// closestTypeofName is the single valid typeof result the literal is a typo of; ties and distant strings have no clear
-// answer ("" where TypeScript returns undefined).
-func closestTypeofName(literal string) string {
-	lowered := jskit.ToLowerCase(literal)
-	var near []string
-	for _, name := range typeofNames {
-		if editDistance(lowered, name) <= maxTypoDistance {
-			near = append(near, name)
-		}
-	}
-	if len(near) == 1 {
-		return near[0]
-	}
-	return ""
-}
 
 // literalComparedToTypeof returns nil where TypeScript returns undefined.
 func literalComparedToTypeof(typeofSide *ast.Node, literalSide *ast.Node) *ast.Node {

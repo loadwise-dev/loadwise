@@ -11,6 +11,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
+var requestParameterNames = map[string]bool{"req": true, "request": true, "ctx": true}
+
 // Validators are short; a longer function is rarely a pure check and costs more to judge.
 const maxValidatorStatements = 20
 

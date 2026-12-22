@@ -433,13 +433,6 @@ const (
 	evidenceTrue
 )
 
-func evidenceOf(value bool) escapeEvidence {
-	if value {
-		return evidenceTrue
-	}
-	return evidenceFalse
-}
-
 type chainWalk struct {
 	context *model.SecurityRuleContext
 	seen    map[*ast.Node]bool

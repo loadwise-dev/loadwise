@@ -2,7 +2,6 @@
 package corerules
 
 import (
-	"context"
 	"iter"
 	"strings"
 
@@ -769,15 +768,6 @@ func witness(search *witnessSearch, target parameterPath, earlierGuards []frameG
 // locationObject is the `{ file, line, column }` object `location` of ts-helpers.ts returns.
 func locationObject(location model.FileLocation) *rule.Object {
 	return rule.NewObject().Set("file", location.File).Set("line", location.Line).Set("column", location.Column)
-}
-
-// FrameSpreadFindings reads package manifests through knownProvider/isNextAppRoute (frame-child-packages.ts), so it
-// takes the file system first. It takes a checker from the program's pool; a rule that runs in a scan job calls
-// FrameSpreadFindingsWithChecker with the checker the job holds.
-func FrameSpreadFindings(fileSystem vfs.FS, program *compiler.Program, file *ast.SourceFile) []*rule.Finding {
-	typeChecker, releaseChecker := program.GetTypeChecker(context.Background())
-	defer releaseChecker()
-	return FrameSpreadFindingsWithChecker(fileSystem, program, typeChecker, file)
 }
 
 // FrameSpreadFindingsWithChecker is frameSpreadFindings of frame-spread-analysis.ts for the checker the scan job holds

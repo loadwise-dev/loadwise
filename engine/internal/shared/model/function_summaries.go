@@ -31,13 +31,6 @@ type Validation struct {
 	Mode           ValidationMode
 }
 
-// RequestData is a return value that reads request input from a parameter; `Path` such as 'query.next', empty for a
-// whole body.
-type RequestData struct {
-	ParameterIndex int
-	Path           string
-}
-
 type EffectSite struct {
 	File   string
 	Line   int
@@ -73,8 +66,6 @@ type FunctionSummary struct {
 	// Complete is false when the call depth bound left project functions that do work unvisited.
 	Complete  bool
 	Validates []Validation
-	// ReturnsRequestData is nil when undefined.
-	ReturnsRequestData *RequestData
 	// MemberOnlyParameters are indexes of parameters for which the function returns a value other than null or
 	// undefined only when the argument is a key of a collection built from data the caller does not supply.
 	MemberOnlyParameters []int

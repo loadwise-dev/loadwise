@@ -218,13 +218,6 @@ func (doc *Document) ToJS(options *ToJSOptions) (result any, err error) {
 	return ctx.toJS(contents, ""), nil
 }
 
-// NodeToJS is `node.toJS(doc, options)`.
-func NodeToJS(node Node, doc *Document, options *ToJSOptions) (result any, err error) {
-	defer recoverJSError(&err)
-	ctx := newToJSContext(doc, options)
-	return ctx.toJS(node, ""), nil
-}
-
 func (ctx *toJSContext) toJS(item Item, arg any) any {
 	if item == nil || isNilItem(item) {
 		return nil

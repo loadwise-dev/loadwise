@@ -399,7 +399,3 @@ func check(node *ast.Node, context *model.SecurityRuleContext) {
 	}
 	inspectModelQuery(node, target, context)
 }
-
-// MongoosePolicyNamespace is the `import * as` namespace of mongoose-policy.ts (its `checks` export). The brief names it Namespace for all four
-// policy files; one package cannot hold four, so the file prefix is added.
-var MongoosePolicyNamespace = model.SecurityCheckModule{Checks: callExpressionChecks(check)}

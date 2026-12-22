@@ -30,9 +30,6 @@ func TestPositionsUseUtf16Columns(t *testing.T) {
 	if got := index.fromByteOffset(1000); got != (model.SourcePosition{Line: 3, Column: 2}) {
 		t.Errorf("got %+v", got)
 	}
-	if got := positionInTemplate(model.SourcePosition{Line: 3, Column: 10}, "ab\ncd", 4); got != (model.SourcePosition{Line: 4, Column: 2}) {
-		t.Errorf("got %+v", got)
-	}
 }
 
 func TestMysqlStatements(t *testing.T) {
@@ -130,21 +127,13 @@ func TestSqliteQuoteBacktracking(t *testing.T) {
 	}
 }
 
-func TestIsSqliteSelect(t *testing.T) {
-	for sql, want := range map[string]bool{"SELECT 1": true, "WITH a AS (SELECT 1) INSERT INTO t SELECT 1": false, "WITH a AS (SELECT 1) SELECT 1": true, ")": false} {
-		if got := isSqliteSelect(sql); got != want {
-			t.Errorf("%q = %v", sql, got)
-		}
-	}
-}
-
 func TestParseStatementsForEnabledScan(t *testing.T) {
 	if _, err := os.Stat("../../pgquery/wasm/libpg-query.wasm"); os.IsNotExist(err) {
 		t.Skip("run node scripts/go-engine/build.mjs to embed libpg-query.wasm")
 	}
 	statements := ParseStatementsFor(true, "select 1; select from;")
-	if !IsLoaded() || len(statements) != 2 {
-		t.Fatalf("loaded = %t, got %d statements", IsLoaded(), len(statements))
+	if len(statements) != 2 {
+		t.Fatalf("got %d statements", len(statements))
 	}
 	if first := statements[0]; first.Error != nil || first.Kind == nil || *first.Kind != "SelectStmt" {
 		t.Errorf("expected a SELECT, got %+v", first)

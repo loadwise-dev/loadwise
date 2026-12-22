@@ -210,11 +210,6 @@ func cookieStoreDefaults(receiver *ast.Node, context *rule.Context) *CookieDefau
 	return nil
 }
 
-// CookieStoreDefaults is cookieStoreDefaults of cookie-frameworks.ts (nil is undefined).
-func CookieStoreDefaults(receiver *ast.Node, context *rule.Context) *CookieDefaults {
-	return cookieStoreDefaults(receiver, context)
-}
-
 // Next's `cookies.set({ name, value, httpOnly, ... })` states the cookie in one object.
 func objectFormWrite(call *ast.Node, context *rule.Context) *CookieWrite {
 	callee := sharedmisc.UnwrapExpression(call.Expression())

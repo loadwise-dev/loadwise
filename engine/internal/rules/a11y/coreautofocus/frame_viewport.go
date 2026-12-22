@@ -2,7 +2,6 @@
 package coreautofocus
 
 import (
-	"context"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -238,21 +237,8 @@ func headSource(value *ast.Node, typeChecker *checker.Checker, sourceFile *ast.S
 	return nil
 }
 
-// ContextualizeFrameViewports acquires the program's checker itself. The program's checker pool locks that checker,
-// so a caller that already holds it (the scan holds one per program job) must call
-// ContextualizeFrameViewportsWithChecker with the context's checker instead.
-func ContextualizeFrameViewports(findings []*rule.Finding, sourceFile *ast.SourceFile, program *compiler.Program) {
-	viewports := viewportFindings(findings)
-	if len(viewports) == 0 || !strings.Contains(sourceFile.Text(), "head") {
-		return
-	}
-	typeChecker, release := program.GetTypeChecker(context.Background())
-	defer release()
-	contextualizeFrameViewports(viewports, sourceFile, program, typeChecker)
-}
-
-// ContextualizeFrameViewportsWithChecker is ContextualizeFrameViewports for a caller that holds the checker
-// (`context.Checker`); TS gets it from `program.getTypeChecker()`, which has no lock.
+// ContextualizeFrameViewportsWithChecker is contextualizeFrameViewports with the checker the caller holds
+// (`context.Checker`): the program's checker pool locks it, where TS `program.getTypeChecker()` has no lock.
 func ContextualizeFrameViewportsWithChecker(findings []*rule.Finding, sourceFile *ast.SourceFile, program *compiler.Program, typeChecker *checker.Checker) {
 	viewports := viewportFindings(findings)
 	if len(viewports) == 0 || !strings.Contains(sourceFile.Text(), "head") {

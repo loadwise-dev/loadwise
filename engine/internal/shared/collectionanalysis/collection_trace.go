@@ -188,11 +188,6 @@ func SmallLiteralValue(node *ast.Node) (size float64, ok bool) {
 	return 0, false
 }
 
-func SmallLiteral(node *ast.Node) bool {
-	_, ok := SmallLiteralValue(node)
-	return ok
-}
-
 func StripExpression(expression *ast.Node) *ast.Node {
 	current := expression
 	for {

@@ -7,17 +7,11 @@ import (
 
 const (
 	uriUnreserved = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()"
-	uriReserved   = ";/?:@&=+$,#"
 )
 
 // EncodeURIComponent is encodeURIComponent(text).
 func EncodeURIComponent(text string) string {
 	return percentEncode(text, uriUnreserved)
-}
-
-// EncodeURI is encodeURI(text).
-func EncodeURI(text string) string {
-	return percentEncode(text, uriUnreserved+uriReserved)
 }
 
 func percentEncode(text string, keep string) string {
@@ -39,11 +33,6 @@ func percentEncode(text string, keep string) string {
 // DecodeURIComponent is decodeURIComponent(text); ok is false where JavaScript throws a URIError.
 func DecodeURIComponent(text string) (string, bool) {
 	return percentDecode(text, "")
-}
-
-// DecodeURI is decodeURI(text); escapes of reserved characters stay escaped. ok is false where JavaScript throws.
-func DecodeURI(text string) (string, bool) {
-	return percentDecode(text, uriReserved)
 }
 
 func percentDecode(text string, preserve string) (string, bool) {

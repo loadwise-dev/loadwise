@@ -17,13 +17,6 @@ type RuleOptionValue struct {
 
 type RuleOptionKind string
 
-const (
-	RuleOptionKindNumber  RuleOptionKind = "number"
-	RuleOptionKindBoolean RuleOptionKind = "boolean"
-	RuleOptionKindString  RuleOptionKind = "string"
-	RuleOptionKindStrings RuleOptionKind = "strings"
-)
-
 type RuleOptions = *jskit.Map[string, RuleOptionValue]
 
 // RuleSetting is a rule's level in loadwise.config.json: the level alone or an object holding it and optional
@@ -147,42 +140,4 @@ type LoadedConfig struct {
 	Parent    *LoadedConfig
 	// DeclarativeRules is nil when undefined.
 	DeclarativeRules []DeclarativeImportRule
-}
-
-// LoadwiseSettings is what a checker needs from the config: its policy section, plus the filters that apply to its
-// findings. Filename and Directory are nil when undefined.
-type LoadwiseSettings struct {
-	Filename *string
-	// Directory is the folder of the loaded config, the base its override globs match against.
-	Directory *string
-	// IsIgnored is nil when undefined. When subtree is true, it tests whether the entire directory can be skipped.
-	IsIgnored       func(fileBase string, file string, subtree bool) bool
-	Performance     *rule.Policy
-	Maintainability *rule.Policy
-	Security        *SecurityPolicy
-	Accessibility   *AccessibilityPolicy
-	// Checkers is nil when undefined.
-	Checkers         []string
-	DeclarativeRules []DeclarativeImportRule
-	// RuleOptions returns the effective per-rule options for a rule and optional relative file path, or nil.
-	RuleOptions func(ruleID string, relativeFile string) RuleOptions
-	// MayEnableRule is true when the global rule or any file override could enable this rule.
-	MayEnableRule func(ruleID string) bool
-	// IsRuleEnabled returns whether the rule runs for this source file, using the config's override precedence. The
-	// two-argument TypeScript overload is IsRuleEnabled(ruleID, filename); the three-argument one is
-	// IsRuleEnabledByBase(ruleID, fileBase, file).
-	IsRuleEnabled       func(ruleID string, filename string) bool
-	IsRuleEnabledByBase func(ruleID string, fileBase string, file string) bool
-	// IsRuleOffEverywhere is true when neither the global setting nor any path override can enable a rule.
-	IsRuleOffEverywhere func(ruleID string) bool
-	// Apply drops ignored paths and "off" rules and tags the rest with their "warn" or "error" level.
-	Apply func(findings []*rule.Finding, fileBase string) []*rule.Finding
-	// ExitCount: contextual findings never count unless isShownWithoutContextual keeps them; of the rest, "warn" never
-	// counts, "error" always counts, and others count when isContract allows them. The callbacks may be nil.
-	ExitCount func(
-		findings []*rule.Finding,
-		isContract func(finding *rule.Finding) bool,
-		isShownWithoutContextual func(finding *rule.Finding) bool,
-	) int
-	WarningNote func(findings []*rule.Finding) string
 }

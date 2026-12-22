@@ -2,10 +2,7 @@
 package template
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
-	"io/fs"
 	"strconv"
 	"strings"
 
@@ -16,7 +13,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -27,16 +23,6 @@ var commentsAndStrings = jsre.MustCompile(jsonStringToken+`|//[^\r\n]*|/\*[\s\S]
 var trailingCommasAndStrings = jsre.MustCompile(jsonStringToken+`|,\s*([}\]])`, "g")
 var syntaxErrorPosition = jsre.MustCompile(` at position (\d+)(?: \(line \d+ column \d+\))?$`, "")
 var lineBreaks = jsre.MustCompile(`\r\n|\r|\n`, "")
-
-// JSONSyntaxError is the SyntaxError `JSON.parse` throws. Message is the text V8 would give; the Go decoder has no
-// position in V8's wording, so a message from here never carries ` at position N`.
-type JSONSyntaxError struct {
-	Message string
-}
-
-func (e *JSONSyntaxError) Error() string {
-	return e.Message
-}
 
 // jsoncError is jsoncError: offset is a byte offset into source, or nil where the TS passes undefined.
 func jsoncError(format string, filename string, source string, offset *int, detail string) error {
@@ -111,63 +97,4 @@ func JsoncSyntaxError(filename string, source string, message string, format str
 		}
 	}
 	return jsoncError(format, filename, source, nil, "Invalid JSON syntax")
-}
-
-// parseJSON is `JSON.parse`: the decoded value (`map[string]any`, `[]any`, `string`, `float64`, `bool`, nil). Object
-// key order is not kept.
-func parseJSON(text string) (any, error) {
-	var parsed any
-	decoder := json.NewDecoder(strings.NewReader(text))
-	if err := decoder.Decode(&parsed); err != nil {
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			return nil, &JSONSyntaxError{Message: "Unexpected end of JSON input"}
-		}
-		return nil, &JSONSyntaxError{Message: err.Error()}
-	}
-	// JSON.parse rejects anything after the value, but allows whitespace.
-	if decoder.More() {
-		return nil, &JSONSyntaxError{Message: "Unexpected non-whitespace character after JSON"}
-	}
-	return parsed, nil
-}
-
-// pathExtension is `path.extname(filename)` for the separators of either platform.
-func pathExtension(filename string) string {
-	base := filename
-	if index := strings.LastIndexAny(base, "/\\"); index != -1 {
-		base = base[index+1:]
-	}
-	dot := strings.LastIndex(base, ".")
-	if dot <= 0 {
-		return ""
-	}
-	return base[dot:]
-}
-
-// ReadPolicyJsonFile reads a user-authored policy file. Like loadwise.config, a file named `*.jsonc` may hold comments
-// and its syntax errors carry a line and column; a strict JSON file's syntax error stays a *JSONSyntaxError so each
-// caller keeps its own message. contents is the comment-masked text, with the original offsets.
-func ReadPolicyJsonFile(fileSystem vfs.FS, filename string) (value any, contents string, err error) {
-	text, found := fileSystem.ReadFile(filename)
-	if !found {
-		return nil, "", &fs.PathError{Op: "open", Path: filename, Err: fs.ErrNotExist}
-	}
-	text = strings.TrimPrefix(text, "\uFEFF")
-	jsonc := jskit.ToLowerCase(pathExtension(filename)) == ".jsonc"
-	contents = text
-	if jsonc {
-		contents, err = MaskJsonComments(filename, text)
-		if err != nil {
-			return nil, "", err
-		}
-	}
-	value, err = parseJSON(contents)
-	if err != nil {
-		var syntaxError *JSONSyntaxError
-		if jsonc && errors.As(err, &syntaxError) {
-			return nil, "", JsoncSyntaxError(filename, contents, syntaxError.Message, "JSONC")
-		}
-		return nil, "", err
-	}
-	return value, contents, nil
 }

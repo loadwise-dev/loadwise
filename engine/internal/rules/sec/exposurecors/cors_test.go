@@ -28,7 +28,7 @@ func exposureContext(test *testing.T, source string) *model.SecurityRuleContext 
 	return &model.SecurityRuleContext{Context: &rule.Context{File: file, Text: source, Checker: typeChecker}}
 }
 
-func TestRegexBranchesAndFixes(test *testing.T) {
+func TestRegexBranchesAndFlaws(test *testing.T) {
 	branches := topLevelBranches(`🌷(a|b)|[a|b]|c\|d|`)
 	if !slices.Equal(branches, []string{"🌷(a|b)", "[a|b]", `c\|d`, ""}) {
 		test.Fatalf("branches = %q", branches)
@@ -36,35 +36,21 @@ func TestRegexBranchesAndFixes(test *testing.T) {
 	for _, example := range []struct {
 		literal string
 		flawed  bool
-		fixed   string
 	}{
-		{`/^example.com/i`, true, `/^example\.com$/i`},
-		{`/^example\.com$/`, false, ""},
-		{`/example.com/`, true, ""},
-		{`/^example\.com(:\d+)?/`, true, `/^example\.com(:\d+)?$/`},
-		{`/^example.com.*$/`, true, ""},
-		{`/^example.com|other.com$/`, true, ""},
-		{`/^(www\.)?example\.com$/`, false, ""},
-		{`/https:\/\/example.com/i`, true, `/https:\/\/example\.com$/i`},
-		{`/abc/`, false, ""},
+		{`/^example.com/i`, true},
+		{`/^example\.com$/`, false},
+		{`/example.com/`, true},
+		{`/^example\.com(:\d+)?/`, true},
+		{`/^example.com.*$/`, true},
+		{`/^example.com|other.com$/`, true},
+		{`/^(www\.)?example\.com$/`, false},
+		{`/https:\/\/example.com/i`, true},
+		{`/abc/`, false},
 	} {
 		source, _ := regexParts(example.literal)
 		if flawed := patternFlaws(source) != nil; flawed != example.flawed {
 			test.Errorf("patternFlaws(%q) present = %v", source, flawed)
 		}
-		if fixed := fixedRegexLiteral(example.literal); fixed != example.fixed {
-			test.Errorf("fixedRegexLiteral(%q) = %q, want %q", example.literal, fixed, example.fixed)
-		}
-	}
-}
-
-func TestRegexFixUTF16(test *testing.T) {
-	context := exposureContext(test, `"🌷"; /^example.com/i;`)
-	literal := context.File.Statements.Nodes[1].Expression()
-	result := buildFix(model.SiteFixInput{Node: literal, SourceFile: context.File})
-	want := model.TextEdit{Start: 6, End: 21, Text: `/^example\.com$/i`}
-	if result == nil || !result.RequiresReview || result.Note != fixNote || !slices.Equal(result.Edits, []model.TextEdit{want}) {
-		test.Fatalf("fix = %+v, want %+v", result, want)
 	}
 }
 

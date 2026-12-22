@@ -24,11 +24,6 @@ func Text(file *ast.SourceFile, node *ast.Node) string {
 	return file.Text()[Start(file, node):node.End()]
 }
 
-// FullText is node.getFullText(sourceFile): the text with its leading trivia.
-func FullText(file *ast.SourceFile, node *ast.Node) string {
-	return file.Text()[node.Pos():node.End()]
-}
-
 // NewlineStarts returns the offset of every line start, counting only \n as a line break
 // (lib/shared/fix/fix-hunks.ts lineStartsOf).
 func NewlineStarts(text string) []int {

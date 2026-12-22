@@ -50,10 +50,3 @@ func hasField(object map[string]any, field string) bool {
 	_, found := object[field]
 	return found
 }
-
-func hasWorkspaceDeclaration(fileSystem vfs.FS, root string) bool {
-	packageFile := nodeJoin(root, "package.json")
-	return hasField(readJson(fileSystem, &packageFile), "workspaces") ||
-		safeExists(fileSystem, nodeJoin(root, "pnpm-workspace.yaml")) ||
-		safeExists(fileSystem, nodeJoin(root, "lerna.json"))
-}

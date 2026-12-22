@@ -229,7 +229,3 @@ func sequelizePolicyCheck(call *ast.Node, context *model.SecurityRuleContext) {
 		context.Report(name, sequelizePolicyRuleId, secmisc.ScopeMessage(target.name, detail), "", nil)
 	}
 }
-
-// SequelizePolicyNamespace is the `import * as` namespace of sequelize-policy.ts (its `checks` export). The brief names it Namespace for all four
-// policy files; one package cannot hold four, so the file prefix is added.
-var SequelizePolicyNamespace = model.SecurityCheckModule{Checks: callExpressionChecks(sequelizePolicyCheck)}

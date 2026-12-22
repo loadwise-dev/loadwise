@@ -48,24 +48,10 @@ func TestReviewPaths(t *testing.T) {
 	if !IsPredefinedMigrationSource(files, "/seeds/root/src/predefined_migrations/v10-v22/a.ts") {
 		t.Error("missed versioned migration")
 	}
-	if got := WithReviewPaths(func() string { return WithReviewPaths(func() string { return "nested" }) }); got != "nested" {
-		t.Errorf("nested scan got %q", got)
-	}
 	relativize := createProjectRelativizer(files, "/unmarked")
 	const file = "/unmarked/src/a.ts"
 	if relativize(file, false) != "a.ts" || relativize(file, true) != "src/a.ts" || relativize("/unmarked-other/src/a.ts", true) != "a.ts" {
 		t.Error("markerless cwd fallback crossed a boundary or reused an incompatible cache entry")
-	}
-}
-
-func TestReviewTestWrites(t *testing.T) {
-	files := vfstest.FromMap(map[string]string{"/tests/app/package.json": "{}"}, true)
-	classify := createTestWriteClassifier(files)
-	const expected = "Write in a test source. Verify fixture setup or cleanup semantics."
-	if classify("/tests/app/src/write.spec.ts", "prisma-dependent-writes") != expected ||
-		classify("/tests/app/src/write.ts", "prisma-dependent-writes") != "" ||
-		classify("/tests/app/src/write.spec.ts", "other-rule") != "" {
-		t.Error("test writes must match both the project-relative source and the rule")
 	}
 }
 

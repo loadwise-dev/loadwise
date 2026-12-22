@@ -52,26 +52,6 @@ func TestNamesPaging(t *testing.T) {
 	}
 }
 
-func TestUtf8Text(t *testing.T) {
-	cases := []struct {
-		contents []byte
-		expected string
-	}{
-		{[]byte("plain"), "plain"},
-		// A truncated three-byte sequence is one maximal invalid subsequence.
-		{[]byte{'a', 0xE2, 0x82, 'b'}, "a\uFFFDb"},
-		{[]byte{0xFF, 0xFE}, "\uFFFD\uFFFD"},
-		{[]byte{0xED, 0xA0, 0x80}, "\uFFFD\uFFFD\uFFFD"},
-		{[]byte{0xF0, 0x9F, 0x98}, "\uFFFD"},
-		{[]byte{0xEF, 0xBB, 0xBF, 'x'}, "\uFEFFx"},
-	}
-	for _, testCase := range cases {
-		if actual := utf8Text(testCase.contents); actual != testCase.expected {
-			t.Errorf("utf8Text(%v) = %q, want %q", testCase.contents, actual, testCase.expected)
-		}
-	}
-}
-
 func TestCountsWithStandalone(t *testing.T) {
 	scanned, coverage := CountsWithStandalone(5, &model.StandaloneCoverage{})
 	if scanned != 5 || coverage != nil {

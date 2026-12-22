@@ -300,17 +300,7 @@ func convertRuleNeeds[Entry any](entries []Entry, convert func(entry Entry) rule
 	return converted
 }
 
-// RuleIDs returns the namespace of the module.
-func RuleIDs() Namespace {
-	return ruleIDNamespace
-}
-
 // ImpactByRule is impactByRule: a function because Go has no constant map.
 func ImpactByRule() *jskit.Map[string, model.ImpactLevel] {
 	return ruleIDNamespace.ImpactByRule
-}
-
-// MovedRules is movedRules: a function because Go has no constant slice.
-func MovedRules() []string {
-	return ruleIDNamespace.MovedRules
 }

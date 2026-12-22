@@ -10,9 +10,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
@@ -38,20 +35,6 @@ var typeResolvedPackages = map[string]bool{
 
 func isTypeResolvedPackage(packageName string) bool {
 	return typeResolvedPackages[packageName] || strings.HasPrefix(packageName, "@mikro-orm/")
-}
-
-// CollectUnresolvedPackages adds the supported packages that `source` imports but the program could not resolve.
-func CollectUnresolvedPackages(program *compiler.Program, source *ast.SourceFile, unresolved *jskit.Set[string]) {
-	for _, importNode := range source.Imports() {
-		packageName := system.PackageNameOf(importNode.Text())
-		if !isTypeResolvedPackage(packageName) || unresolved.Has(packageName) {
-			continue
-		}
-		mode := program.GetModeForUsageLocation(source, importNode)
-		if !program.GetResolvedModule(source, importNode.Text(), mode).IsResolved() {
-			unresolved.Add(packageName)
-		}
-	}
 }
 
 // dirname is path.dirname: a drive or filesystem root is its own parent.
@@ -231,29 +214,6 @@ func MissingPackageNotes(
 		}
 	}
 	return notes
-}
-
-// OptionsWithFallbackJsx: without the inherited JSX setting, TypeScript can parse JSX roots but drops their JSX
-// imports. `fileNames` and `options` are the fields of the parsed command line the TS reads.
-func OptionsWithFallbackJsx(fileNames []string, options *core.CompilerOptions, missingBase bool) *core.CompilerOptions {
-	// A zero Jsx is the unset `jsx` (JSON has no spelling for JsxEmit.None).
-	if !missingBase || options.Jsx != core.JsxEmitNone || !anyJsxFile(fileNames) {
-		return options
-	}
-	withJsx := options.Clone()
-	withJsx.Jsx = core.JsxEmitPreserve
-	return withJsx
-}
-
-// anyJsxFile is `fileNames.some((file) => /\.[jt]sx$/i.test(file))`.
-func anyJsxFile(fileNames []string) bool {
-	for _, file := range fileNames {
-		lower := strings.ToLower(file)
-		if strings.HasSuffix(lower, ".jsx") || strings.HasSuffix(lower, ".tsx") {
-			return true
-		}
-	}
-	return false
 }
 
 // scanEntryScope is `scope ?? path.dirname(config)` of a scan entry.

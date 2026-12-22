@@ -145,23 +145,6 @@ func TestMemberAliasMatcherStopsAtTheNextSemicolon(test *testing.T) {
 	}
 }
 
-func TestNewlineLineAndCharacter(test *testing.T) {
-	file := parse("a\rb\n\u00e9\u2028c\nd")
-	cases := []struct {
-		position, line, character int
-	}{{0, 0, 0}, {2, 0, 2}, {4, 1, 0}, {9, 1, 2}, {10, 1, 3}, {11, 2, 0}}
-	for _, scenario := range cases {
-		actual := NewlineLineAndCharacter(file, scenario.position)
-		if actual.Line != scenario.line || actual.Character != scenario.character {
-			test.Errorf("position %d = %+v, want %d:%d", scenario.position, actual, scenario.line, scenario.character)
-		}
-	}
-	plain := parse("a\nb")
-	if actual := NewlineLineAndCharacter(plain, 2); actual.Line != 1 || actual.Character != 0 {
-		test.Errorf("plain = %+v", actual)
-	}
-}
-
 func TestCompareAndMergeFindings(test *testing.T) {
 	first := rule.NewFinding("a.ts", 2, 1, "r", "m")
 	second := rule.NewFinding("a.ts", 10, 1, "r", "m")
@@ -198,10 +181,6 @@ func TestSourceInputs(test *testing.T) {
 		if IsSourceInput(filename) != expected {
 			test.Errorf("IsSourceInput(%q) != %v", filename, expected)
 		}
-	}
-	roots := ScopedProjectRoots([]string{"a.ts", "b.d.ts", "c.ts"}, func(filename string) bool { return filename == "c.ts" })
-	if len(roots) != 2 || roots[0] != "b.d.ts" || roots[1] != "c.ts" {
-		test.Errorf("roots = %v", roots)
 	}
 }
 

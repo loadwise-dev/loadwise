@@ -3,7 +3,6 @@
 package perfanalysis
 
 import (
-	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -19,13 +18,6 @@ type ConfigFolder struct {
 	ExcludedRoots map[string]bool
 }
 
-// JavaScriptBoundary is the third parameter of recordJavaScriptBoundary.
-type JavaScriptBoundary struct {
-	Companion    bool
-	AllowsJs     bool
-	ChecksFolder bool
-}
-
 // UnpreparedFolderSources lists the sources of an unprepared folder that the scan may check with standalone defaults.
 func UnpreparedFolderSources(fileSystem vfs.FS, folder ConfigFolder, isComponentFile func(file string) bool) []string {
 	scope := ""
@@ -39,28 +31,4 @@ func UnpreparedFolderSources(fileSystem vfs.FS, folder ConfigFolder, isComponent
 		}
 	}
 	return sources
-}
-
-// RecordJavaScriptBoundary: the companion jsconfig names the JavaScript the project checks, so its folder needs no
-// fallback. The standalone defaults of an unprepared folder already allow JavaScript.
-func RecordJavaScriptBoundary(scopesWithoutJs *jskit.Map[string, *LeftOutScope], folder ConfigFolder, boundary JavaScriptBoundary) {
-	var jsScope string
-	if folder.Scope != nil {
-		jsScope = *folder.Scope
-	} else {
-		jsScope = dirname(system.NormalizeSlashes(folder.Config))
-	}
-	if boundary.Companion {
-		scopesWithoutJs.Delete(jsScope)
-		return
-	}
-	if boundary.AllowsJs || boundary.ChecksFolder {
-		return
-	}
-	leftOut, ok := scopesWithoutJs.Get(jsScope)
-	if !ok {
-		leftOut = &LeftOutScope{Configs: []string{}, ChecksLeftOut: !folder.Explicit}
-	}
-	leftOut.Configs = append(leftOut.Configs, folder.Config)
-	scopesWithoutJs.Set(jsScope, leftOut)
 }

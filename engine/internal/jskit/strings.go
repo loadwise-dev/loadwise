@@ -136,11 +136,6 @@ func Substring(text string, start int, end int) string {
 	return Slice(text, from, to)
 }
 
-// SubstringFrom is text.substring(start).
-func SubstringFrom(text string, start int) string {
-	return Substring(text, start, Length(text))
-}
-
 // CharAt is text.charAt(index): the one UTF-16 unit at the index, or "" when out of range. A unit that is half of a
 // surrogate pair cannot be a Go string and comes back as U+FFFD.
 func CharAt(text string, index int) string {
@@ -187,11 +182,6 @@ func PadStart(text string, targetLength int, pad string) string {
 	return padding(text, targetLength, pad) + text
 }
 
-// PadEnd is text.padEnd(targetLength, pad).
-func PadEnd(text string, targetLength int, pad string) string {
-	return text + padding(text, targetLength, pad)
-}
-
 func padding(text string, targetLength int, pad string) string {
 	missing := targetLength - Length(text)
 	padLength := Length(pad)
@@ -200,9 +190,4 @@ func padding(text string, targetLength int, pad string) string {
 	}
 	filler := strings.Repeat(pad, missing/padLength)
 	return filler + Slice(pad, 0, missing%padLength)
-}
-
-// Repeat is text.repeat(count); a negative count panics where JavaScript throws a RangeError.
-func Repeat(text string, count int) string {
-	return strings.Repeat(text, count)
 }

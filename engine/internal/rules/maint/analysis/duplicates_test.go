@@ -177,25 +177,6 @@ func TestGeneratedComment(t *testing.T) {
 	}
 }
 
-func TestDuplicateIndexGroupsInInsertionOrder(t *testing.T) {
-	index := CreateDuplicateIndex()
-	index.AddExtracted("b.ts", &model.ExtractedImplementations{Implementations: []model.Implementation{{Key: "k1", Line: 3, Column: 1}, {Key: "k2", Line: 9, Column: 1}}})
-	index.AddExtracted("a.ts", &model.ExtractedImplementations{Implementations: []model.Implementation{{Key: "k2", Line: 1, Column: 2}, {Key: "k1", Line: 5, Column: 5}}})
-	index.AddExtracted("a.ts", &model.ExtractedImplementations{Implementations: []model.Implementation{{Key: "k1", Line: 7, Column: 7}}})
-	index.AddExtracted("c.ts", nil)
-	findings := index.Findings()
-	if len(findings) != 2 {
-		t.Fatalf("got %d findings", len(findings))
-	}
-	if findings[0].File() != "a.ts" || findings[0].Line() != 1 || findings[1].File() != "a.ts" || findings[1].Line() != 5 {
-		t.Errorf("order: %s:%d then %s:%d", findings[0].File(), findings[0].Line(), findings[1].File(), findings[1].Line())
-	}
-	encoded, _ := findings[0].MarshalJSON()
-	if !strings.Contains(string(encoded), `"related":[{"file":"b.ts","line":9,"column":1}]`) || !strings.Contains(string(encoded), "These 2 functions") {
-		t.Errorf("finding: %s", encoded)
-	}
-}
-
 func TestDeclarativeImports(t *testing.T) {
 	file := parseSource("import a from 'banned';\nimport b from 'ok';\n  import c from 'banned';")
 	findings := CheckDeclarativeImports(file, "x.ts", []model.DeclarativeImportRule{{RuleID: "no-banned", Module: "banned", Message: "No.", Level: "warn"}})

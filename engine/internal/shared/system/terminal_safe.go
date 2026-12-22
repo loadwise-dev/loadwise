@@ -45,10 +45,5 @@ func TerminalSafe(text string) string {
 	return safe.String()
 }
 
-// TerminalPrinter wraps `print` so every line is made safe and then styled.
-func TerminalPrinter(print func(line string)) func(line string) {
-	return func(line string) { print(StyleTerminalLine(TerminalSafe(line))) }
-}
-
 // printTerminalLine (`console.log` of a styled line) is not ported: a Go engine process keeps stdout for its own
 // protocol, so text output stays with Node.

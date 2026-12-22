@@ -436,23 +436,6 @@ func TestCasing(t *testing.T) {
 	}
 }
 
-func TestSlicing(t *testing.T) {
-	for _, testCase := range expected.Slices {
-		if got := Slice(testCase.Text, testCase.Start, testCase.End); got != testCase.Slice {
-			t.Errorf("Slice(%q, %d, %d) = %q, want %q", testCase.Text, testCase.Start, testCase.End, got, testCase.Slice)
-		}
-		if got := Substring(testCase.Text, testCase.Start, testCase.End); got != testCase.Substring {
-			t.Errorf("Substring(%q, %d, %d) = %q, want %q", testCase.Text, testCase.Start, testCase.End, got, testCase.Substring)
-		}
-		if got := SliceFrom(testCase.Text, testCase.Start); got != testCase.From {
-			t.Errorf("SliceFrom(%q, %d) = %q, want %q", testCase.Text, testCase.Start, got, testCase.From)
-		}
-		if got := SubstringFrom(testCase.Text, testCase.Start); got != testCase.SubstringFrom {
-			t.Errorf("SubstringFrom(%q, %d) = %q, want %q", testCase.Text, testCase.Start, got, testCase.SubstringFrom)
-		}
-	}
-}
-
 func TestCharAt(t *testing.T) {
 	for _, testCase := range expected.CharAt {
 		want := testCase.Result
@@ -472,22 +455,6 @@ func TestIndexOf(t *testing.T) {
 		}
 		if got := LastIndexOf(testCase.Text, testCase.Search); got != testCase.LastIndexOf {
 			t.Errorf("LastIndexOf(%q, %q) = %d, want %d", testCase.Text, testCase.Search, got, testCase.LastIndexOf)
-		}
-	}
-}
-
-func TestPadAndRepeat(t *testing.T) {
-	for _, testCase := range expected.Pads {
-		if got := PadStart(testCase.Text, testCase.Length, testCase.Pad); got != testCase.PadStart {
-			t.Errorf("PadStart(%q, %d, %q) = %q, want %q", testCase.Text, testCase.Length, testCase.Pad, got, testCase.PadStart)
-		}
-		if got := PadEnd(testCase.Text, testCase.Length, testCase.Pad); got != testCase.PadEnd {
-			t.Errorf("PadEnd(%q, %d, %q) = %q, want %q", testCase.Text, testCase.Length, testCase.Pad, got, testCase.PadEnd)
-		}
-	}
-	for _, testCase := range expected.Repeats {
-		if got := Repeat(testCase.Text, testCase.Count); got != testCase.Result {
-			t.Errorf("Repeat(%q, %d) = %q, want %q", testCase.Text, testCase.Count, got, testCase.Result)
 		}
 	}
 }
@@ -520,27 +487,6 @@ func TestNormalize(t *testing.T) {
 	for _, testCase := range expected.Normalize {
 		if got := Normalize(testCase.Text, testCase.Form); got != testCase.Result {
 			t.Errorf("Normalize(%q, %s) = %q, want %q", testCase.Text, testCase.Form, got, testCase.Result)
-		}
-	}
-}
-
-func TestURIEncoding(t *testing.T) {
-	for _, testCase := range expected.Encode {
-		if got := EncodeURIComponent(testCase.Text); got != testCase.Component {
-			t.Errorf("EncodeURIComponent(%q) = %q, want %q", testCase.Text, got, testCase.Component)
-		}
-		if got := EncodeURI(testCase.Text); got != testCase.URI {
-			t.Errorf("EncodeURI(%q) = %q, want %q", testCase.Text, got, testCase.URI)
-		}
-	}
-	for _, testCase := range expected.Decode {
-		got, ok := DecodeURIComponent(testCase.Text)
-		if ok != testCase.Component.OK || (ok && got != testCase.Component.Result) {
-			t.Errorf("DecodeURIComponent(%q) = %q,%v, want %+v", testCase.Text, got, ok, testCase.Component)
-		}
-		got, ok = DecodeURI(testCase.Text)
-		if ok != testCase.URI.OK || (ok && got != testCase.URI.Result) {
-			t.Errorf("DecodeURI(%q) = %q,%v, want %+v", testCase.Text, got, ok, testCase.URI)
 		}
 	}
 }

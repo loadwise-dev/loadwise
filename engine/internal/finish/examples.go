@@ -150,16 +150,3 @@ func (e *Env) AttachExample(finding *jsv.Object) {
 	}
 	finding.Set("example", attached)
 }
-
-// AddMaintExample is maintainability/cli addExample: the rule's example, fields in their recorded order.
-func AddMaintExample(finding *jsv.Object) {
-	raw, ok := data.Get().Examples.Maintainability[finding.Str("ruleId")]
-	if !ok {
-		return
-	}
-	example, err := jsv.Parse(string(raw))
-	if err != nil {
-		return
-	}
-	finding.Set("example", example)
-}

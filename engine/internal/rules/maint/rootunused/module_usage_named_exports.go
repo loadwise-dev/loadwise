@@ -8,7 +8,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
-	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -249,22 +248,6 @@ func RecordLocalNamedExportFixes(sourceFile *ast.SourceFile, file string, namedE
 			}
 		}
 	}
-}
-
-// IsExplicitExportRemoval is isExplicitExportRemoval.
-func IsExplicitExportRemoval(finding *rule.Finding) bool {
-	if finding.RuleID() != "unused-export" {
-		return false
-	}
-	fix, _ := finding.Get("fix")
-	switch plan := fix.(type) {
-	case *MakePrivateFix:
-		return plan.RequiresExplicitSelection
-	case *rule.Object:
-		selection, _ := plan.Get("requiresExplicitSelection")
-		return selection == true
-	}
-	return false
 }
 
 // combineApprovedBindings is exported by the TS file but is async and runs after the scan, on the Node side with the

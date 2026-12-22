@@ -502,11 +502,6 @@ func emittedArrowContext(node *ast.Node, source *ast.SourceFile, file string, re
 	return ""
 }
 
-// CheckModernSyntax checks a standalone file without probing project metadata.
-func CheckModernSyntax(sourceFile *ast.SourceFile, file string, resolve model.SpecifierResolver) []*rule.Finding {
-	return CheckModernSyntaxWith(nil, IsolatedChecker(nil, sourceFile), sourceFile, file, resolve)
-}
-
 // Every check below requires one of these spellings. Walk escaped identifiers
 // and recovered syntax unconditionally because the tree may normalize them.
 func mayUseModernSyntaxRules(source *ast.SourceFile) bool {

@@ -48,9 +48,7 @@ type DirEntry struct {
 	isSymbolicLink bool
 }
 
-func (entry DirEntry) IsFile() bool         { return entry.isFile }
-func (entry DirEntry) IsDirectory() bool    { return entry.isDirectory }
-func (entry DirEntry) IsSymbolicLink() bool { return entry.isSymbolicLink }
+func (entry DirEntry) IsDirectory() bool { return entry.isDirectory }
 
 // direntsOf lists a directory like `fs.readdirSync(directory, { withFileTypes: true })`, ordered by name. The
 // virtual file system lists a link under the kind of its target and names the links separately.
@@ -222,17 +220,6 @@ func listInventory(fileSystem vfs.FS, root string, options InventoryOptions) ([]
 	}
 	jskit.SortStrings(files)
 	return files, nil
-}
-
-// SomeProjectFile uses the same Git, ignore and link checks for a presence probe, stopping at the first match.
-func SomeProjectFile(
-	fileSystem vfs.FS,
-	root string,
-	matches func(file string) bool,
-	isIgnored func(file string, subtree bool) bool,
-	coverage *InventoryCoverage,
-) (bool, error) {
-	return visitFiles(fileSystem, root, InventoryOptions{IsIgnored: isIgnored, Coverage: coverage}, matches)
 }
 
 // The TS lists a group of up to 256 siblings at once on Windows (`regularSiblings`) because that can be faster than an

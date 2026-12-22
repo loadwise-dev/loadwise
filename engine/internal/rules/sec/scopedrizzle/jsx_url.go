@@ -569,13 +569,3 @@ func checkJsxUrlAttribute(attribute *ast.Node, context *model.SecurityRuleContex
 		nil,
 	)
 }
-
-// JsxUrlNamespace is the namespace import of jsx-url.ts (`import * as jsxUrl`). It exports `checkJsxUrlAttribute` for
-// the `JsxAttribute` list of exposure/index.ts; the checks table holds it the way the other modules' tables do.
-var JsxUrlNamespace = model.SecurityCheckModule{Checks: jsxAttributeChecks(checkJsxUrlAttribute)}
-
-func jsxAttributeChecks(check model.SecurityCheck) *jskit.Map[string, []model.SecurityCheck] {
-	checks := jskit.NewMap[string, []model.SecurityCheck]()
-	checks.Set("JsxAttribute", []model.SecurityCheck{check})
-	return checks
-}

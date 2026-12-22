@@ -59,7 +59,7 @@ func TestMarkupRulesMatchNode(t *testing.T) {
 			t.Fatal(err)
 		}
 		document := template.TemplateDocument("index.html", string(source), template.DialectHTML, nil)
-		findings := append(corerules.CheckMarkup(document), coreautofocus.CompetingAutofocusFindings(document)...)
+		findings := append(corerules.CheckMarkupInFileSystem(nil, document), coreautofocus.CompetingAutofocusFindings(document)...)
 		actual := []string{}
 		for _, finding := range findings {
 			if ownedRules[finding.RuleID()] {
@@ -78,7 +78,7 @@ func TestVueCaptureClickWrappersStayContextual(t *testing.T) {
 	vueClickable := func(markup string) []*rule.Finding {
 		document := template.TemplateDocument("Panel.vue", markup, template.DialectVue, nil)
 		findings := []*rule.Finding{}
-		for _, finding := range corerules.CheckMarkup(document) {
+		for _, finding := range corerules.CheckMarkupInFileSystem(nil, document) {
 			if finding.RuleID() == "a11y-clickable-non-interactive" {
 				findings = append(findings, finding)
 			}
@@ -125,7 +125,7 @@ func TestVueCaptureClickWrappersStayContextual(t *testing.T) {
 	missingType := func(markup string) int {
 		document := template.TemplateDocument("Rows.vue", markup, template.DialectVue, nil)
 		count := 0
-		for _, finding := range corerules.CheckMarkup(document) {
+		for _, finding := range corerules.CheckMarkupInFileSystem(nil, document) {
 			if finding.RuleID() == "a11y-button-missing-type" {
 				count++
 			}

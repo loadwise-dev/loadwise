@@ -28,12 +28,6 @@ func TestUnportedFixRules(t *testing.T) {
 	if UnportedFixRules([]*jsv.Object{finding("a", false)}, nil) != nil {
 		t.Error("a nil predicate needs no JavaScript")
 	}
-	if reasons := RequestFallbacks(Request{Format: "json"}); len(reasons) != 0 {
-		t.Errorf("plain json falls back: %v", reasons)
-	}
-	if reasons := RequestFallbacks(Request{Baseline: true, Format: "sarif"}); strings.Join(reasons, ",") != "baseline,format sarif" {
-		t.Errorf("RequestFallbacks = %v", reasons)
-	}
 }
 
 // TestDefaultModeBuilders lists every rule with a JavaScript fix builder that a default check shows (not hidden by

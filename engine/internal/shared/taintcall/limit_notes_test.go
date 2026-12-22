@@ -1,7 +1,6 @@
 package taintcall_test
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -42,11 +41,13 @@ func traceSink(t *testing.T, target *testprogram.Project, name string) *model.Tr
 	return (*taintcall.CreateTaint(target.Program)).Trace(argument, model.SinkKindSQL, nil)
 }
 
-func limitNote(target *testprogram.Project) string {
-	if note := taintpath.TakeTaintLimitNote(target.Engine.Scan); note != nil {
-		return note.Message
+func limitTotals(targets ...*testprogram.Project) taintpath.TaintLimitTotals {
+	shards := []taintpath.TaintLimitHits{}
+	for _, target := range targets {
+		shards = append(shards, taintpath.ProgramTaintHits(target.Engine))
 	}
-	return ""
+	totals, _ := taintpath.ShardTaintTotals(shards...)
+	return totals
 }
 
 func levels(deepest int) string {
@@ -58,7 +59,7 @@ func levels(deepest int) string {
 }
 
 // Cases of the TypeScript taint limit tests.
-func TestTaintLimitNotes(t *testing.T) {
+func TestTaintLimitTotals(t *testing.T) {
 	unrelated := strings.Repeat("get('constant');\n", 2100)
 	moderate := strings.Repeat("get('constant');\n", 50)
 	long := "function long(value: string) { let counter = 0; " + strings.Repeat("counter++; ", 41) + "return value; }"
@@ -69,15 +70,15 @@ func TestTaintLimitNotes(t *testing.T) {
 	for _, test := range []struct {
 		name, helpers, body string
 		label               string
-		note                string
+		totals              taintpath.TaintLimitTotals
 	}{
-		{"deep helper chain", levels(4), "sink(level1(req.query.x));", "", `^Note: taint analysis stopped at the call-chain depth limit 1 time;`},
-		{"deep caller chain", callers, "six(req.query.x);", "", `call-chain depth limit \d+ times?;`},
-		{"long helper", long, "sink(long(req.query.x)); sink(long(req.query.x));", "", `skipped 1 helper function too long to summarize`},
-		{"within limits", "const clean = (value: string) => value;", "sink(clean(req.query.x));", "req.query.x", `^$`},
+		{"deep helper chain", levels(4), "sink(level1(req.query.x));", "", taintpath.TaintLimitTotals{CallDepth: 1}},
+		{"deep caller chain", callers, "six(req.query.x);", "", taintpath.TaintLimitTotals{CallDepth: 1}},
+		{"long helper", long, "sink(long(req.query.x)); sink(long(req.query.x));", "", taintpath.TaintLimitTotals{HelperSize: 1}},
+		{"within limits", "const clean = (value: string) => value;", "sink(clean(req.query.x));", "req.query.x", taintpath.TaintLimitTotals{}},
 		{"thousands of same-named calls", "function get(value: string) { sink(value); }\n" + unrelated, "get(req.query.x);", "",
-			`capped the call sites examined for 1 function;`},
-		{"moderate number of calls", "function get(value: string) { sink(value); }\n" + moderate, "get(req.query.x);", "req.query.x", `^$`},
+			taintpath.TaintLimitTotals{CallSiteCap: 1}},
+		{"moderate number of calls", "function get(value: string) { sink(value); }\n" + moderate, "get(req.query.x);", "req.query.x", taintpath.TaintLimitTotals{}},
 	} {
 		target := project(t, test.helpers, test.body)
 		label := ""
@@ -85,36 +86,33 @@ func TestTaintLimitNotes(t *testing.T) {
 			label = trace.Label
 		}
 		traceSink(t, target, "sink")
-		if note := limitNote(target); label != test.label || !regexp.MustCompile(test.note).MatchString(note) {
-			t.Errorf("%s: label %q, note %q", test.name, label, note)
-		}
-		if note := limitNote(target); note != "" {
-			t.Errorf("%s: the note is reported twice: %q", test.name, note)
+		if totals := limitTotals(target); label != test.label || totals != test.totals {
+			t.Errorf("%s: label %q, totals %+v", test.name, label, totals)
 		}
 	}
 }
 
-func TestCappedCallSiteNoteCountsEveryFunctionOfTheName(t *testing.T) {
+func TestCappedCallSiteTotalCountsEveryFunctionOfTheName(t *testing.T) {
 	target := project(t, "function get(value: string) { sink(value); }\nconst store = { get(value: string) { other(value); } };\n"+
 		strings.Repeat("get('constant');\n", 2100), "get(req.query.x); store.get(req.query.y);")
 	api := *taintcall.CreateTaint(target.Program)
 	for _, name := range []string{"sink", "other"} {
 		api.Trace(testprogram.SinkArgument(t, target.File(t, "main.ts"), name), model.SinkKindSQL, nil)
 	}
-	if note := limitNote(target); !strings.Contains(note, "capped the call sites examined for 2 functions;") {
-		t.Errorf("note %q", note)
+	if totals := limitTotals(target); totals.CallSiteCap != 2 {
+		t.Errorf("totals %+v", totals)
 	}
 }
 
-func TestLimitsOfSeveralProgramsAreTotalledInOneNote(t *testing.T) {
-	first := project(t, levels(4), "sink(level1(req.query.x));")
-	targets := []*testprogram.Project{first, project(t, levels(4), "sink(level1(req.query.x));"), project(t, levels(4), "sink(level1(req.query.x));")}
-	for _, target := range targets {
-		target.Engine.Scan = first.Engine.Scan
+func TestLimitsOfSeveralProgramsAreTotalled(t *testing.T) {
+	targets := []*testprogram.Project{}
+	for range 3 {
+		target := project(t, levels(4), "sink(level1(req.query.x));")
 		traceSink(t, target, "sink")
+		targets = append(targets, target)
 	}
-	if note := limitNote(first); !strings.Contains(note, "call-chain depth limit 3 times;") {
-		t.Errorf("note %q", note)
+	if totals := limitTotals(targets...); totals.CallDepth != 3 {
+		t.Errorf("totals %+v", totals)
 	}
 }
 

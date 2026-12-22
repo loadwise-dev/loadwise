@@ -17,22 +17,6 @@ func parseAggregateOptions(source string) *ast.Node {
 	return file.Statements.Nodes[0].AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes[0].Initializer()
 }
 
-func TestSplitTopLevel(t *testing.T) {
-	for _, test := range []struct {
-		input string
-		want  []string
-	}{
-		{"", []string{""}},
-		{"a,,", []string{"a", "", ""}},
-		{"名💡(length: 10, sort: nested(x,y)), a, b", []string{"名💡(length: 10, sort: nested(x,y))", " a", " b"}},
-		{"a),b(,c", []string{"a),b(", "c"}},
-	} {
-		if got := splitTopLevel(test.input); !slices.Equal(got, test.want) {
-			t.Errorf("splitTopLevel(%q) = %q, want %q", test.input, got, test.want)
-		}
-	}
-}
-
 func TestDistinctFields(t *testing.T) {
 	for _, test := range []struct {
 		source string

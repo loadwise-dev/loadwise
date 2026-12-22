@@ -16,32 +16,6 @@ func parseClientSource(source string) *ast.SourceFile {
 	return parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: name, Path: name}, source, core.ScriptKindTS)
 }
 
-func TestClientBindingSyntax(t *testing.T) {
-	for _, test := range []struct {
-		source, module, exported string
-	}{
-		{"const {request: send} = require('node:https'); send(url)", "https", "request"},
-		{"const send = require('got'); send(url)", "got", "*"},
-		{"import {fetch as send} from 'undici'; send(url)", "undici", "fetch"},
-		{"import send from 'node-fetch'; send(url)", "node-fetch", "default"},
-		{"import * as send from 'got'; send(url)", "got", "*"},
-		{"const send = require('got', opts); send(url)", "", ""},
-		{"const {'request': send} = require('undici'); send(url)", "", ""},
-	} {
-		identifier := parseClientSource(test.source).Statements.Nodes[1].Expression().Expression()
-		binding := importedBindingInFile(identifier)
-		if test.module == "" {
-			if binding != nil {
-				t.Errorf("unexpected binding for %s", test.source)
-			}
-			continue
-		}
-		if binding == nil || binding.Module != test.module || binding.Exported == nil || *binding.Exported != test.exported {
-			t.Errorf("%s: got %+v", test.source, binding)
-		}
-	}
-}
-
 func TestClientDispatcherSyntax(t *testing.T) {
 	for _, test := range []struct {
 		source string

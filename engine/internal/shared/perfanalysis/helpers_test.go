@@ -6,9 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
@@ -120,52 +118,6 @@ func TestMissingPackageNoteText(t *testing.T) {
 	}
 }
 
-func TestOptionsWithFallbackJsx(t *testing.T) {
-	options := &core.CompilerOptions{}
-	if got := OptionsWithFallbackJsx([]string{"a.ts"}, options, true); got != options {
-		t.Errorf("no JSX root should keep the options")
-	}
-	if got := OptionsWithFallbackJsx([]string{"a.TSX"}, options, false); got != options {
-		t.Errorf("an inherited base should keep the options")
-	}
-	got := OptionsWithFallbackJsx([]string{"a.ts", "b.TSX"}, options, true)
-	if got == options || got.Jsx != core.JsxEmitPreserve {
-		t.Errorf("missing base with a JSX root should copy the options with jsx preserve, got %+v", got.Jsx)
-	}
-	if options.Jsx != core.JsxEmitNone {
-		t.Errorf("the original options must stay unchanged")
-	}
-}
-
-func TestAnalyzesSchemaTooling(t *testing.T) {
-	if !AnalyzesSchemaTooling(nil) {
-		t.Errorf("undefined analyzers analyze schema tooling")
-	}
-	if AnalyzesSchemaTooling([]string{}) {
-		t.Errorf("an empty analyzer list does not")
-	}
-	if !AnalyzesSchemaTooling([]string{"security", "performance"}) || AnalyzesSchemaTooling([]string{"security"}) {
-		t.Errorf("only the performance pillar analyzes schema tooling")
-	}
-}
-
-func TestSchemaToolingTrackerPlan(t *testing.T) {
-	untracked := SchemaToolingTracker(false, func(file string) string { return file })
-	if plan := untracked.Plan(false); plan != (SchemaToolingPlan{}) {
-		t.Errorf("an untracked tracker plans nothing, got %+v", plan)
-	}
-	tracker := SchemaToolingTracker(true, func(file string) string { return file })
-	if plan := tracker.Plan(true); plan.RecordsFiles || plan.Enables {
-		t.Errorf("references before any enabled program record nothing, got %+v", plan)
-	}
-	if plan := tracker.Plan(false); !plan.RecordsFiles || !plan.Enables {
-		t.Errorf("a program without references records and enables, got %+v", plan)
-	}
-	if plan := tracker.Plan(true); !plan.RecordsFiles || plan.Enables {
-		t.Errorf("references after an enabled program still record, got %+v", plan)
-	}
-}
-
 func TestSchemaToolingTrackerAddUsesSumsCounts(t *testing.T) {
 	tracker := SchemaToolingTracker(true, func(file string) string { return file })
 	tracker.AddUses([]ProgramFileUses{{File: "a", Names: []NameCount{{"x", 1}, {"y", 2}}}})
@@ -190,28 +142,4 @@ func TestEmailProgramRoutesGoUndefinedOnConflict(t *testing.T) {
 	if route, _ := set.routes.Get(system.FileKey("/y.tsx")); route != nil {
 		t.Errorf("a conflicting route becomes undefined, got %v", *route)
 	}
-}
-
-func TestUnpreparedFolderAndJsBoundary(t *testing.T) {
-	scopes := newLeftOutScopes()
-	scope := "/app"
-	folder := ConfigFolder{Config: "/app/tsconfig.json", Scope: &scope}
-	RecordJavaScriptBoundary(scopes, folder, JavaScriptBoundary{})
-	RecordJavaScriptBoundary(scopes, ConfigFolder{Config: "/app/tsconfig.build.json", Scope: &scope, Explicit: true}, JavaScriptBoundary{})
-	leftOut, _ := scopes.Get("/app")
-	if !leftOut.ChecksLeftOut || !reflect.DeepEqual(leftOut.Configs, []string{"/app/tsconfig.json", "/app/tsconfig.build.json"}) {
-		t.Errorf("left out scope = %+v", leftOut)
-	}
-	RecordJavaScriptBoundary(scopes, folder, JavaScriptBoundary{AllowsJs: true})
-	if scopes.Len() != 1 {
-		t.Errorf("allowJs must not change the scopes")
-	}
-	RecordJavaScriptBoundary(scopes, folder, JavaScriptBoundary{Companion: true})
-	if scopes.Len() != 0 {
-		t.Errorf("a companion jsconfig removes the scope")
-	}
-}
-
-func newLeftOutScopes() *jskit.Map[string, *LeftOutScope] {
-	return jskit.NewMap[string, *LeftOutScope]()
 }

@@ -582,8 +582,3 @@ func RateLimitsCheckCall(call *ast.Node, context *model.SecurityRuleContext) {
 		checkRoute(call, context)
 	}
 }
-
-// RateLimitsIsLimiter is isLimiter of rate-limits.ts (Namespace.isLimiter, re-exported from rate-limit-coverage.ts).
-func RateLimitsIsLimiter(expression *ast.Node, context injection.CheckerHolder, depth int) bool {
-	return injection.IsLimiter(expression, context, depth)
-}

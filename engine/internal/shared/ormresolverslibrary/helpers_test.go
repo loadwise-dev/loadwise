@@ -27,17 +27,6 @@ func TestIsSafeInteger(t *testing.T) {
 	}
 }
 
-func TestCacheWithinReusesScopeCache(t *testing.T) {
-	caches := map[string]map[int]string{}
-	CacheWithin(caches, "program")[1] = "one"
-	if got := CacheWithin(caches, "program")[1]; got != "one" {
-		t.Fatalf("cache not reused: %q", got)
-	}
-	if len(CacheWithin(caches, "other")) != 0 {
-		t.Fatal("scopes share a cache")
-	}
-}
-
 func TestFilterGroupsSplitsAtOr(t *testing.T) {
 	terms := []model.FilterTerm{
 		{Kind: model.FilterTermKindColumn, Name: "a"},

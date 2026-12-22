@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/sec"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
@@ -17,11 +16,5 @@ func TestSecurityOrderHasNoGaps(t *testing.T) {
 		if strings.HasPrefix(string(gap.Hook), "sec.") {
 			t.Errorf("%s has no registered entry for %s", gap.Hook, gap.Name)
 		}
-	}
-}
-
-func TestSecurityAnalyzerIsLinked(t *testing.T) {
-	if !sec.Linked() {
-		t.Error("the security analyzer lacks the file context of H-sec-core or the security context of O-sec-exposure")
 	}
 }

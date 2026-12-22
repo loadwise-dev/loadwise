@@ -3,8 +3,6 @@ package yamlkit
 
 import (
 	"unicode/utf8"
-
-	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
 // TokenType is the `type` of a CST token or of a lexer lexeme.
@@ -95,45 +93,6 @@ type CollectionItem struct {
 	// Sep is nil when the JS object has no `sep` property.
 	Sep   []*Token
 	Value *Token
-}
-
-// IsCstCollection reports whether token is a flow or block collection (`'items' in token`).
-func IsCstCollection(token *Token) bool {
-	if token == nil {
-		return false
-	}
-	switch token.Type {
-	case TypeBlockMap, TypeBlockSeq, TypeFlowCollection:
-		return true
-	}
-	return false
-}
-
-// IsCstScalar reports whether token is a flow or block scalar; not an alias.
-func IsCstScalar(token *Token) bool {
-	if token == nil {
-		return false
-	}
-	switch token.Type {
-	case TypeScalar, TypeSingleQuoted, TypeDoubleQuoted, TypeBlockScalar:
-		return true
-	}
-	return false
-}
-
-// PrettyToken returns a printable representation of a lexer token.
-func PrettyToken(token string) string {
-	switch token {
-	case BOM:
-		return "<BOM>"
-	case DOCUMENT:
-		return "<DOC>"
-	case FLOWEND:
-		return "<FLOW_END>"
-	case SCALAR:
-		return "<SCALAR>"
-	}
-	return jskit.JSONStringify(token)
 }
 
 // TokenTypeOf identifies the type of a lexer token ("" for unknown tokens, the JS `null`).

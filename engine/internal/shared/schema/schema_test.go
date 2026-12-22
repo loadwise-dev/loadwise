@@ -252,10 +252,6 @@ func TestCurrentSnapshotParsesTheRequestSnapshotOnce(t *testing.T) {
 	if CurrentSnapshot(&rule.Scan{}) != nil {
 		t.Error("a scan without a snapshot has none")
 	}
-	UseSnapshot(scan, nil)
-	if CurrentSnapshot(scan) != nil {
-		t.Error("UseSnapshot(nil) clears the snapshot")
-	}
 }
 
 func TestSchemaInventoryBelongsToTheProgram(t *testing.T) {

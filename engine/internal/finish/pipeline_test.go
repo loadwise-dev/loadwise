@@ -277,3 +277,40 @@ func prefixed(prefix string, values []string) []string {
 	}
 	return out
 }
+
+// Request is what a recorded `loadwise check` call asked for, as far as these tests' coverage depends on it.
+type Request struct {
+	// Baseline and WriteBaseline are --baseline and --write-baseline.
+	Baseline, WriteBaseline bool
+	// ChangedLines is --staged, --uncommitted or --changed-since.
+	ChangedLines bool
+	// Workspace is --workspace, which limits the maintainability findings to workspace folders.
+	Workspace bool
+	// Fix is --fix, --only, --fix-selection or --yes: applying fixes is JavaScript's.
+	Fix bool
+	// Watch is the editor's watch mode.
+	Watch bool
+	// UnreadVerdicts is a remembered-verdicts store the host could not hand to Env.Remembered.
+	UnreadVerdicts bool
+	// Format is the resolved output format; Rendered reports whether Env's caller renders it in Go.
+	Format   string
+	Rendered bool
+}
+
+// RequestFallbacks lists why a recorded call is skipped, empty when the Go finisher covers it.
+func RequestFallbacks(request Request) []string {
+	var reasons []string
+	add := func(when bool, reason string) {
+		if when {
+			reasons = append(reasons, reason)
+		}
+	}
+	add(request.Baseline || request.WriteBaseline, "baseline")
+	add(request.ChangedLines, "changed-lines")
+	add(request.Workspace, "workspace")
+	add(request.Fix, "fix")
+	add(request.Watch, "watch")
+	add(request.UnreadVerdicts, "remembered-verdicts")
+	add(request.Format != "text" && request.Format != "json" && !request.Rendered, "format "+request.Format)
+	return reasons
+}

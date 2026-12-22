@@ -7,11 +7,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
-// WithCallNameInventory mirrors the TypeScript wrapper. The Go caller graph keeps its inventory on the scan.
-func WithCallNameInventory[Result any](scan func() Result) Result {
-	return scan()
-}
-
 // isIdentifierCharacter is `[\w$]`.
 func isIdentifierCharacter(character byte) bool {
 	return character == '_' || character == '$' || character >= '0' && character <= '9' ||

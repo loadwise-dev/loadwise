@@ -13,27 +13,10 @@ import (
 
 var dependencyFields = []string{"dependencies", "devDependencies", "peerDependencies", "optionalDependencies"}
 
-// ScanMemo is the TS type ScanMemo<Value>: values a rule derives from project files, kept per scan.
-// The TS keeps one module-level inventory per scan. A package-level Go table would outlive the scan and serve stale
-// answers, so nothing is kept: every call reads the project files again, which gives the answers a fresh inventory
-// would (the TS inventory only saves repeated reads inside one scan).
-type ScanMemo[Value any] struct{}
-
-// WithSeoPackageInventory ports withSeoPackageInventory. Each scan gets one snapshot, including synchronous re-scans
-// that use a changed package manifest: without a stored inventory every read is already fresh.
-func WithSeoPackageInventory[Result any](scan func() Result) Result {
-	return scan()
-}
-
 // WithSeoFileInventory ports withSeoFileInventory. The project analyzer already owns an inventory. A standalone file
 // shares one just for its rules.
 func WithSeoFileInventory[Result any](scan func() Result) Result {
 	return scan()
-}
-
-// MemoizeForScan is the value computed once for `key` in the current scan; outside a scan it is computed on every call.
-func MemoizeForScan[Value any](memo *ScanMemo[Value], key string, compute func() Value) Value {
-	return compute()
 }
 
 // resolvePath is `path.resolve(fileName)` on the slash-separated names the compiler uses.

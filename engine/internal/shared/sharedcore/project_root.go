@@ -67,11 +67,6 @@ func SafeExists(fileSystem vfs.FS, target string) bool {
 	return fileSystem.FileExists(target) || fileSystem.DirectoryExists(target)
 }
 
-// safeExists is SafeExists for the callers inside this package.
-func safeExists(fileSystem vfs.FS, target string) bool {
-	return SafeExists(fileSystem, target)
-}
-
 // IsTempRoot returns true when `directory` resolves to the OS temporary root, stopping upward project walks
 // so a manifest above `os.tmpdir()` never claims throwaway temp projects.
 func IsTempRoot(fileSystem vfs.FS, directory string) bool {

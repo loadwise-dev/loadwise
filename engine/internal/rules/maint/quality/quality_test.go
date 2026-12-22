@@ -247,7 +247,7 @@ func TestTypeEscapeHatches(t *testing.T) {
 	}, "\n")
 	file := parseTypeScript(source, "/project/src/hatches.ts")
 	fileSystem := vfstest.FromMap(map[string]any{"/project/package.json": "{}"}, true)
-	findings := CheckTypeEscapeHatches(fileSystem, file, "src/hatches.ts")
+	findings := checkEscapeCandidates(fileSystem, file, "src/hatches.ts")
 	type summary struct {
 		rule   string
 		line   int
@@ -306,25 +306,5 @@ function local(run: Function) {
 	findings := CheckTypeSafetyHygiene(fileSystem, file, "src/example.test.ts")
 	if len(findings) != 1 || findings[0].RuleID() != "focused-test-committed" || findings[0].Line() != 2 {
 		t.Fatalf("expected only the imported runner call on line 2 to be focused, got %v", findings)
-	}
-}
-
-func TestConfiguredLimitsFallsBackToLegacy(t *testing.T) {
-	filename := "/project/loadwise.config.json"
-	settings := &model.LoadwiseSettings{
-		Filename: &filename,
-		RuleOptions: func(ruleID string, relativeFile string) model.RuleOptions {
-			if ruleID != "large-module" {
-				return nil
-			}
-			options := jskit.NewMap[string, model.RuleOptionValue]()
-			options.Set("maxLines", model.RuleOptionValue{Kind: model.RuleOptionKindNumber, Number: 900})
-			return options
-		},
-	}
-	legacy := model.SizeLimits{LargeModuleLines: 600, LargeClassMembers: 30, LongParameterCount: 5}
-	limits := ConfiguredLimits(settings, "/project", legacy)("src/a.ts")
-	if limits.LargeModuleLines != 900 || limits.LargeClassMembers != 30 || limits.LongParameterCount != 5 || limits.MaxClassLines != nil {
-		t.Errorf("unexpected limits %+v", limits)
 	}
 }

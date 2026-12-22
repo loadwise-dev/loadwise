@@ -2,17 +2,8 @@
 package sharedcore
 
 import (
-	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
-	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
-)
-
-const workspaceBoundaryError = "Workspace packages must stay within the configured project."
-
-var (
-	pathSeparator = jsre.MustCompile(`[\\/]`, "")
-	scopedPackage = jsre.MustCompile(`^@[^\\/]+\/[^\\/]+$`, "")
 )
 
 func workspaceBoundary(fileSystem vfs.FS, root string) func(filename string) bool {
@@ -30,110 +21,6 @@ func workspaceBoundary(fileSystem vfs.FS, root string) func(filename string) boo
 		results[filename] = contained
 		return contained
 	}
-}
-
-func isExplicitPath(selector string) bool {
-	if nodeIsAbsolute(selector) || selector == "." || selector == ".." {
-		return true
-	}
-	return pathSeparator.Test(selector) && !scopedPackage.Test(selector)
-}
-
-type scopedWorkspaceOptions struct {
-	caller         string
-	candidates     []string
-	withinBoundary func(filename string) bool
-	readWorkspace  func(directory string) WorkspaceDirectory
-}
-
-func uniqueStrings(values ...string) []string {
-	unique := jskit.NewSet(values...)
-	return unique.Values()
-}
-
-func scopedWorkspaceDirectories(
-	fileSystem vfs.FS,
-	root string,
-	selectors []string,
-	options scopedWorkspaceOptions,
-) []WorkspaceDirectory {
-	caller, candidates, withinBoundary, readWorkspace := options.caller, options.candidates, options.withinBoundary, options.readWorkspace
-	canonicalRoot := realTarget(fileSystem, root)
-	selected := map[string]WorkspaceDirectory{}
-	var names []WorkspaceDirectory
-	namesLoaded := false
-	namedWorkspaces := func() []WorkspaceDirectory {
-		if !namesLoaded {
-			names = []WorkspaceDirectory{}
-			for _, candidate := range candidates {
-				// Unreadable or malformed manifests cannot identify a workspace by name.
-				caught(func() { names = append(names, readWorkspace(candidate)) })
-			}
-			namesLoaded = true
-		}
-		return names
-	}
-	for _, selector := range selectors {
-		paths := uniqueStrings(nodeResolve(caller, selector), nodeResolve(root, selector))
-		localPaths := []string{}
-		for _, candidate := range paths {
-			if system.IsPathInsideOrEqual(root, candidate) || system.IsPathInsideOrEqual(canonicalRoot, candidate) {
-				localPaths = append(localPaths, candidate)
-			}
-		}
-		containedPaths := []string{}
-		for _, candidate := range localPaths {
-			if withinBoundary(candidate) {
-				containedPaths = append(containedPaths, candidate)
-			}
-		}
-		leavesProject := len(localPaths) == 0 || len(containedPaths) != len(localPaths)
-		explicitPath := isExplicitPath(selector)
-		if explicitPath && leavesProject {
-			throwError(workspaceBoundaryError)
-		}
-		requested := jskit.NewSet[string]()
-		for _, candidate := range containedPaths {
-			requested.Add(realTarget(fileSystem, candidate))
-		}
-		matches := []WorkspaceDirectory{}
-		// The filter resolves every candidate before the map reads the first manifest.
-		requestedCandidates := []string{}
-		for _, candidate := range candidates {
-			if requested.Has(realTarget(fileSystem, candidate)) {
-				requestedCandidates = append(requestedCandidates, candidate)
-			}
-		}
-		for _, candidate := range requestedCandidates {
-			matches = append(matches, readWorkspace(candidate))
-		}
-		if !explicitPath {
-			for _, workspace := range namedWorkspaces() {
-				if workspace.Name == selector {
-					matches = append(matches, workspace)
-				}
-			}
-			if len(matches) == 0 {
-				matches = append(matches, matchUnscopedName(namedWorkspaces(), selector)...)
-			}
-		}
-		if len(matches) == 0 {
-			if leavesProject {
-				throwError(workspaceBoundaryError)
-			}
-			throwError(unmatchedWorkspaceMessage(selector, namedWorkspaces()))
-		}
-		for _, workspace := range matches {
-			selected[workspace.Directory] = workspace
-		}
-	}
-	result := []WorkspaceDirectory{}
-	for _, candidate := range candidates {
-		if workspace, found := selected[candidate]; found {
-			result = append(result, workspace)
-		}
-	}
-	return result
 }
 
 // realTarget is realTarget of lib/shared/system/real-target.ts on the scan's file system, so a job records every path

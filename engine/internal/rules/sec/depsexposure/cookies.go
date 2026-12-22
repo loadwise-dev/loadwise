@@ -217,11 +217,6 @@ func joinList(items []string) string {
 	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }
 
-// IsScriptReadableCookieName is isScriptReadableCookieName of cookies.ts.
-func IsScriptReadableCookieName(expression *ast.Node) bool {
-	return scriptReadableNamePattern.Test(astkit.StaticName(expression))
-}
-
 func isNullishLiteral(expression *ast.Node) bool {
 	node := sharedmisc.UnwrapExpression(expression)
 	return node.Kind == ast.KindNullKeyword || (ast.IsIdentifier(node) && node.Text() == "undefined")

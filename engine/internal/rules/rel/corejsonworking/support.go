@@ -3,7 +3,6 @@ package corejsonworking
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -44,11 +43,6 @@ func isConstList(list *ast.Node) bool {
 	return list.Flags&ast.NodeFlagsBlockScoped == ast.NodeFlagsConst
 }
 
-// isCheckerSymbolOf is `checker.getSymbolAtLocation(node)`.
-func symbolAt(typeChecker *checker.Checker, node *ast.Node) *ast.Symbol {
-	return typeChecker.GetSymbolAtLocation(node)
-}
-
 // indexOfNode is `list.indexOf(node)`.
 func indexOfNode(list []*ast.Node, node *ast.Node) int {
 	for index, member := range list {
@@ -63,11 +57,6 @@ func indexOfNode(list []*ast.Node, node *ast.Node) int {
 func hasModifiers(node *ast.Node) bool {
 	modifiers := node.Modifiers()
 	return modifiers != nil && len(modifiers.Nodes) > 0
-}
-
-// isFunctionLikeNode is ts.isFunctionLike.
-func isFunctionLikeNode(node *ast.Node) bool {
-	return ast.IsFunctionLike(node)
 }
 
 // startOf is node.getStart(): the position of the node's first token, in the node's own source file.

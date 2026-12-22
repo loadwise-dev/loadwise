@@ -379,37 +379,6 @@ func TestWithAliasTargets(t *testing.T) {
 	}
 }
 
-func TestRuleIdTables(t *testing.T) {
-	known := KnownRules()
-	if len(known) != 31 {
-		t.Errorf("knownRules has %d entries", len(known))
-	}
-	for index := 1; index < len(known); index++ {
-		if known[index-1] >= known[index] {
-			t.Errorf("knownRules is sorted by rule id: %q before %q", known[index-1], known[index])
-		}
-	}
-	impact, description := ImpactByRule(), DescriptionByRule()
-	if len(impact) != 32 || len(description) != 32 {
-		t.Errorf("impact %d, description %d", len(impact), len(description))
-	}
-	for _, rule := range known {
-		if _, found := impact[rule]; !found {
-			t.Errorf("no impact for %s", rule)
-		}
-		if _, found := description[rule]; !found {
-			t.Errorf("no description for %s", rule)
-		}
-	}
-	if impact["dependency-cycle"] != model.ImpactLevelHigh || impact["syntax-error"] != model.ImpactLevelMedium {
-		t.Error("impact levels")
-	}
-	if !reflect.DeepEqual(CrossFileRules(), []string{"duplicate-implementation", "unreferenced-file", "unused-dependency", "unused-export"}) ||
-		!reflect.DeepEqual(PartiallyCheckedRules(), []string{"dependency-cycle"}) {
-		t.Error("rule groups")
-	}
-}
-
 func TestTraversalLeaf(t *testing.T) {
 	cases := []struct {
 		source string

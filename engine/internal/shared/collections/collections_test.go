@@ -94,25 +94,6 @@ func TestClosingBracketCountsUTF16Units(t *testing.T) {
 	}
 }
 
-func TestClosingQuote(t *testing.T) {
-	cases := []struct {
-		text string
-		open int
-		want int
-	}{
-		{"'abc'", 0, 5},
-		{"'a\\'b'", 0, 6},
-		{"\"abc", 0, -1},
-		{"`a`b", 0, 3},
-		{"x'😀'", 1, 5},
-	}
-	for _, test := range cases {
-		if got := ClosingQuote(test.text, test.open); got != test.want {
-			t.Errorf("ClosingQuote(%q, %d) = %d; want %d", test.text, test.open, got, test.want)
-		}
-	}
-}
-
 func TestIsUnusedAliasAndFormControl(t *testing.T) {
 	if !IsUnusedAlias("_") || !IsUnusedAlias("_row") || IsUnusedAlias("row_") || IsUnusedAlias("") {
 		t.Error("IsUnusedAlias does not follow startsWith('_')")

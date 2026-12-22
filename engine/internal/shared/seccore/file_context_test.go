@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontext"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/seccore"
 	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -78,7 +78,7 @@ func TestReviewCommentCannotDismissAProtectedScopeRule(t *testing.T) {
 		"prisma-scope-unverified": "",
 	} {
 		context, _ := contextOf(t, "main.ts", "// loadwise-reviewed "+ruleID+" -- the input is a fixed list\nprobe();")
-		if got := reportcontext.ReviewedReason(context, 1, ruleID); got != want {
+		if got := requestnode.ReviewedReason(context.File, 1, ruleID); got != want {
 			t.Errorf("%s: reason %q", ruleID, got)
 		}
 	}

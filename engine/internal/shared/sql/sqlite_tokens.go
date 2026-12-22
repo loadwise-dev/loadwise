@@ -391,22 +391,6 @@ func isSingleRowSelect(groups sqliteGroup, outer []string) bool {
 	return false
 }
 
-func isSqliteSelect(sql string) bool {
-	first, ok := sqliteGroups(sql)
-	if !ok || len(first) == 0 {
-		return false
-	}
-	if !first[0].is("WITH") {
-		return first[0].is("SELECT")
-	}
-	for _, token := range first {
-		if !token.isGroup && sqliteResultCommand[token.text] {
-			return token.text == "SELECT"
-		}
-	}
-	return false
-}
-
 // SqliteSelectMayReadMultipleRows is sqliteSelectMayReadMultipleRows.
 func SqliteSelectMayReadMultipleRows(sql string) bool {
 	tokens, ok := sqliteGroups(sql)

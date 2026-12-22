@@ -40,11 +40,6 @@ type siblingRecordKey struct {
 
 var siblingRecords = rule.NewKey[*rule.Memo[siblingRecordKey, *siblingFileRecord]](unitID + ".siblingRecords")
 
-// The engine supplies the scan scope explicitly through rule.Context, including during nested scans.
-func WithSiblingConfigInventory[Result any](scan func() Result) Result {
-	return scan()
-}
-
 var siblingProgramsCache = rule.NewKey[map[string]*compiler.Program](unitID + ".siblingPrograms")
 
 func configSkipDir(name string) bool {

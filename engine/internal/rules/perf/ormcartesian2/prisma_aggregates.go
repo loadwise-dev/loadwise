@@ -65,27 +65,6 @@ func distinctFields(property *ast.Node) []string {
 	return literals
 }
 
-// Commas inside `field(length: 10, sort: Desc)` arguments do not separate fields.
-func splitTopLevel(list string) []string {
-	var parts []string
-	depth, start := 0, 0
-	// The delimiters are ASCII and the offsets are used only to slice the same string.
-	for index, character := range list {
-		switch character {
-		case '(':
-			depth++
-		case ')':
-			depth--
-		case ',':
-			if depth == 0 {
-				parts = append(parts, list[start:index])
-				start = index + 1
-			}
-		}
-	}
-	return append(parts, list[start:])
-}
-
 func primaryKeyOf(prismaSchema *model.PrismaSchema, modelName string) []string {
 	if prismaSchema == nil {
 		return nil

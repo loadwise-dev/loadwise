@@ -217,7 +217,3 @@ func mikroOrmPolicyCheck(call *ast.Node, context *model.SecurityRuleContext) {
 		context.Report(site, mikroOrmPolicyRuleId, secmisc.ScopeMessage(entityModel, detail), "", nil)
 	}
 }
-
-// MikroOrmPolicyNamespace is the `import * as` namespace of mikro-orm-policy.ts. The brief names it Namespace for eight files; one
-// package cannot hold eight, so the file prefix is added.
-var MikroOrmPolicyNamespace = model.SecurityCheckModule{Checks: callExpressionChecks(mikroOrmPolicyCheck)}

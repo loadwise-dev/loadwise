@@ -539,12 +539,7 @@ func shellInjectionMessage(inj shellInjection) string {
 	return fmt.Sprintf("`$%s` holds text the commit or branch author controls, and `%s` parses it as code, so the author can inject commands. Pass it as a separate argument or read it from the environment inside the script.", inj.variable, inj.sink)
 }
 
-// ReportShellInjections reports each untrusted variable that a script line hands to eval or inline code.
-func ReportShellInjections(scripts []*yamlkit.Scalar, text string, untrustedVariable *jsre.Regexp, ruleID string, report Report) {
-	ReportShellInjectionsIn(scripts, NewUnitText(text), untrustedVariable, ruleID, report)
-}
-
-// ReportShellInjectionsIn is ReportShellInjections for a caller that has read the text's positions.
+// ReportShellInjectionsIn reports each untrusted variable that a script line hands to eval or inline code.
 func ReportShellInjectionsIn(scripts []*yamlkit.Scalar, source *UnitText, untrustedVariable *jsre.Regexp, ruleID string, report Report) {
 	for _, script := range scripts {
 		for _, sl := range scriptLines(script, source) {

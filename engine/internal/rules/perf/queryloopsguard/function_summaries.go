@@ -78,7 +78,6 @@ type functionSummaries struct {
 	localFacts    map[model.FunctionWithBody]*ownFacts
 	validations   map[model.FunctionWithBody][]model.Validation
 	libraryCalls  map[*ast.Node]*model.LibraryCall
-	requestReader *requestReturnReader
 	bodySummaries map[*ast.Node]*bodySummary
 }
 
@@ -106,7 +105,6 @@ func functionSummariesCreateSummaries(program *rule.Program) *functionSummaries 
 			return make(map[*ast.Node]*bodySummary)
 		}),
 	}
-	reader.requestReader = createRequestReturnReader(program.Checker, reader.CalleeOf)
 	return reader
 }
 
@@ -196,10 +194,8 @@ func (reader *functionSummaries) SummaryOf(declaration *ast.Node) *model.Functio
 	return summary
 }
 
-// The Go model stores the summary's fields as values, so they are computed together on first lookup. The fields
-// TypeScript reads lazily and that only the security side reads stay with the functions that compute them:
-// `validates` is validationsOf (read through ArgumentValidations) and `returnsRequestData` is
-// requestReader.requestReturnOf; nothing outside this package reads them from the model summary.
+// The Go model stores the summary's fields as values, so they are computed together on first lookup. `validates`, which
+// TypeScript reads lazily and only the security side reads, stays with validationsOf (ArgumentValidations).
 func (reader *functionSummaries) createSummary(declaration model.FunctionWithBody) *model.FunctionSummary {
 	summary := reader.effectsSummary(declaration)
 	summary.MemberOnlyParameters = memberOnlyParametersOf(declaration, reader.program.Checker)

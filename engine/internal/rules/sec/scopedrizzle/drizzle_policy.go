@@ -359,7 +359,3 @@ func checkDrizzleScope(call *ast.Node, context *model.SecurityRuleContext) {
 		checkDrizzlePolicy(query, context, scopes)
 	}
 }
-
-// DrizzlePolicyNamespace is the `import * as` namespace of drizzle-policy.ts. The brief names it Namespace for eight files; one
-// package cannot hold eight, so the file prefix is added.
-var DrizzlePolicyNamespace = model.SecurityCheckModule{Checks: callExpressionChecks(checkDrizzleScope)}

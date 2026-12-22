@@ -15,7 +15,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -164,89 +163,6 @@ func DescribeTimeoutCall(call *ast.Node, resolve BindingResolver) *model.HttpCal
 	}
 	if binding := resolve(receiver); binding != nil {
 		return describeMethod(call, receiver, binding, method)
-	}
-	return nil
-}
-
-// The module of a top-level require('module') initializer.
-func requiredModule(initializer *ast.Node) string {
-	value := sharedmisc.UnwrapExpression(initializer)
-	if value == nil || !ast.IsCallExpression(value) {
-		return ""
-	}
-	callee := tsx.Unreparse(value.Expression())
-	if !ast.IsIdentifier(callee) || callee.Text() != "require" || len(tsx.Arguments(value)) != 1 {
-		return ""
-	}
-	specifier := astkit.Argument(value, 0)
-	if !ast.IsStringLiteralLike(specifier) {
-		return ""
-	}
-	return securitybindings.ModuleName(specifier.Text())
-}
-
-// const http = require('http') or const { request } = require('undici').
-func requiredBinding(statement *ast.Node, name string) *model.ModuleBinding {
-	if !ast.IsVariableStatement(statement) {
-		return nil
-	}
-	for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
-		module := requiredModule(tsx.Unreparse(declaration.Initializer()))
-		if module == "" {
-			continue
-		}
-		if ast.IsIdentifier(declaration.Name()) && declaration.Name().Text() == name {
-			return &model.ModuleBinding{Module: module, Exported: new("*")}
-		}
-		if !ast.IsObjectBindingPattern(declaration.Name()) {
-			continue
-		}
-		for _, element := range declaration.Name().Elements() {
-			if !ast.IsIdentifier(element.Name()) || element.Name().Text() != name {
-				continue
-			}
-			if exported := element.PropertyNameOrName(); ast.IsIdentifier(exported) {
-				return &model.ModuleBinding{Module: module, Exported: new(exported.Text())}
-			}
-			break
-		}
-	}
-	return nil
-}
-
-// The import or require an identifier names in its own file, read from syntax for fix builders that
-// have no checker. The checker has already resolved the binding for the finding.
-func importedBindingInFile(identifier *ast.Node) *model.ModuleBinding {
-	for _, statement := range tsx.Statements(ast.GetSourceFileOfNode(identifier).AsNode()) {
-		if required := requiredBinding(statement, identifier.Text()); required != nil {
-			return required
-		}
-		if !ast.IsImportDeclaration(statement) || !ast.IsStringLiteral(statement.ModuleSpecifier()) {
-			continue
-		}
-		module := securitybindings.ModuleName(statement.ModuleSpecifier().Text())
-		clause := statement.ImportClause()
-		if clause == nil {
-			continue
-		}
-		if clause.Name() != nil && clause.Name().Text() == identifier.Text() {
-			return &model.ModuleBinding{Module: module, Exported: new("default")}
-		}
-		bindings := clause.AsImportClause().NamedBindings
-		if bindings == nil {
-			continue
-		}
-		if ast.IsNamespaceImport(bindings) && bindings.Name().Text() == identifier.Text() {
-			return &model.ModuleBinding{Module: module, Exported: new("*")}
-		}
-		if !ast.IsNamedImports(bindings) {
-			continue
-		}
-		for _, element := range bindings.AsNamedImports().Elements.Nodes {
-			if element.Name().Text() == identifier.Text() {
-				return &model.ModuleBinding{Module: module, Exported: new(element.PropertyNameOrName().Text())}
-			}
-		}
 	}
 	return nil
 }

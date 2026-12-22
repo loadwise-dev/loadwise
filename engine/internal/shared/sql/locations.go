@@ -3,10 +3,8 @@ package sql
 
 import (
 	"sort"
-	"strings"
 	"unicode/utf8"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
@@ -73,19 +71,6 @@ func FindLineIndex(lineStarts []int, offset int) int {
 	return low
 }
 
-func utf8Length(codePoint rune) int {
-	if codePoint < 0x80 {
-		return 1
-	}
-	if codePoint < 0x800 {
-		return 2
-	}
-	if codePoint < 0x10000 {
-		return 3
-	}
-	return 4
-}
-
 // Precomputed once per file so each lookup is a binary search plus a walk within one line.
 func createPositionIndex(text string) *positionIndex {
 	starts := collectLineStarts(text)
@@ -126,24 +111,6 @@ func (index *positionIndex) byteToCharOffset(byteOffset int) int {
 
 func (index *positionIndex) fromByteOffset(byteOffset int) model.SourcePosition {
 	return index.fromCharOffset(index.byteToCharOffset(byteOffset))
-}
-
-// byteOffsetToPosition of locations.ts. The TypeScript caches the last indexed text in module state; the Go port has
-// no package-level mutable state, so the index is built per call.
-func byteOffsetToPosition(text string, byteOffset int) model.SourcePosition {
-	return createPositionIndex(text).fromByteOffset(byteOffset)
-}
-
-// literalStart is the position of the first character of the raw template text (after the
-// backtick).
-func positionInTemplate(literalStart model.SourcePosition, rawText string, charOffset int) model.SourcePosition {
-	before := jskit.Slice(rawText, 0, max(0, charOffset))
-	lastNewline := jskit.LastIndexOf(before, "\n")
-	if lastNewline == -1 {
-		return model.SourcePosition{Line: literalStart.Line, Column: literalStart.Column + jskit.Length(before)}
-	}
-	lineBreaks := strings.Count(before, "\n")
-	return model.SourcePosition{Line: literalStart.Line + lineBreaks, Column: jskit.Length(before) - lastNewline}
 }
 
 // utf16Width is the number of UTF-16 code units of a code point.

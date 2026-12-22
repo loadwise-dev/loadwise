@@ -11,7 +11,7 @@ import (
 const defaultPostgresSchema = "public"
 
 // qualifiedNamesOfTables is the memo behind byTables. The TypeScript caches only frozen table directories, which is
-// what useSnapshot installs; every table directory the Go engine reads through here comes from UseSnapshot too.
+// what useSnapshot installs; every table directory the Go engine reads through here belongs to the scan's snapshot too.
 var qualifiedNamesOfTables rule.Memo[model.SnapshotTables, map[string]*model.SnapshotTable]
 
 // Only the first dot separates the qualifier. A MongoDB collection can itself contain dots.

@@ -48,13 +48,6 @@ func (c Change) Object() *jsv.Object {
 	return object
 }
 
-// ChangeOf reads a change object back.
-func ChangeOf(object *jsv.Object) Change {
-	line, _ := object.Int("line")
-	create, _ := object.Bool("create")
-	return Change{File: object.Str("file"), Line: line, Before: object.Str("before"), After: object.Str("after"), Create: create}
-}
-
 // ApplyEdits is fix-hunks applyEdits: the old span is replaced before inserting at its start, and insertions at one
 // position keep their input order.
 func ApplyEdits(text string, edits []Edit) string {

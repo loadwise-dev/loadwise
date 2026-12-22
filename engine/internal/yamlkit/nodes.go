@@ -149,7 +149,6 @@ const (
 )
 
 func IsAlias(item any) bool      { return AsAlias(item) != nil }
-func IsDocument(item any) bool   { typed, _ := item.(*Document); return typed != nil }
 func IsMap(item any) bool        { return AsMap(item) != nil }
 func IsPair(item any) bool       { return AsPair(item) != nil }
 func IsScalar(item any) bool     { return AsScalar(item) != nil }

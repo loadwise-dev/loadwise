@@ -16,26 +16,6 @@ import (
 // The TypeScript parses each statement with libpg-query (WASM); package pgquery runs the same WASM, loaded on the
 // first parse instead of by an awaited ensureLoaded. Offsets are UTF-8 byte offsets.
 
-// Namespace is `import * as parser from '../sql/pg-parser.js'`: the module's functions as one value.
-type Namespace struct {
-	EnsureLoaded          func() error
-	IsLoaded              func() bool
-	ParseStatements       func(rawText string) []model.PgStatement
-	ParseExplainCandidate func(sql string) model.ExplainCandidate
-	SplitStatements       func(text string) []model.StatementRange
-}
-
-// NewNamespace returns the functions of pg-parser.ts.
-func NewNamespace() Namespace {
-	return Namespace{
-		EnsureLoaded:          ensureLoaded,
-		IsLoaded:              IsLoaded,
-		ParseStatements:       ParseStatements,
-		ParseExplainCandidate: parseExplainCandidate,
-		SplitStatements:       splitStatements,
-	}
-}
-
 type blockTracker struct {
 	word        func(word string)
 	insideBlock func() bool
@@ -59,11 +39,6 @@ type statementParts struct {
 type cursorPositionError interface {
 	error
 	CursorPosition() (int, bool)
-}
-
-// Worker threads load the parser only when the thread that started them had it, so both parse alike.
-func IsLoaded() bool {
-	return pgquery.IsLoaded()
 }
 
 func ensureLoaded() error {
@@ -449,125 +424,4 @@ func ParseStatements(rawText string) []model.PgStatement {
 		}))
 	}
 	return statements
-}
-
-func collectNodes(value any, predicate func(key string) bool, found []any) []any {
-	switch typed := value.(type) {
-	case []any:
-		for _, item := range typed {
-			found = collectNodes(item, predicate, found)
-		}
-	case map[string]any:
-		// Object.entries order is insertion order; a Go map has none, so the keys are sorted.
-		keys := make([]string, 0, len(typed))
-		for key := range typed {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		for _, key := range keys {
-			if predicate(key) {
-				found = append(found, typed[key])
-			}
-			found = collectNodes(typed[key], predicate, found)
-		}
-	}
-	return found
-}
-
-// Select bodies reachable without entering a subquery: the select itself plus UNION/INTERSECT arms.
-// The values collectNodes returns sit under a node-kind key, so a non-null object there is that
-// kind's body.
-func isSelectStmt(value any) (map[string]any, bool) {
-	body, ok := value.(map[string]any)
-	return body, ok && body != nil
-}
-
-func isCommonTableExpr(value any) (map[string]any, bool) {
-	expression, ok := value.(map[string]any)
-	return expression, ok && expression != nil
-}
-
-// truthyValue is the JavaScript truthiness of a parsed JSON value.
-func truthyValue(value any) bool {
-	switch typed := value.(type) {
-	case nil:
-		return false
-	case bool:
-		return typed
-	case string:
-		return typed != ""
-	case float64:
-		return typed != 0
-	case int:
-		return typed != 0
-	}
-	return true
-}
-
-func describeSelectNode(selectStatement map[string]any) (hasInto bool, hasLockingClause bool) {
-	nestedSelects := []map[string]any{}
-	for _, node := range collectNodes(selectStatement, func(key string) bool { return key == "SelectStmt" || key == "larg" || key == "rarg" }, nil) {
-		if body, ok := isSelectStmt(node); ok {
-			nestedSelects = append(nestedSelects, body)
-		}
-	}
-	allSelects := append([]map[string]any{selectStatement}, nestedSelects...)
-	lockingClauses := collectNodes(selectStatement, func(key string) bool { return key == "LockingClause" }, nil)
-	for _, body := range allSelects {
-		if truthyValue(body["intoClause"]) {
-			hasInto = true
-			break
-		}
-	}
-	hasLockingClause = len(lockingClauses) > 0
-	for _, body := range allSelects {
-		if lockingClause, ok := body["lockingClause"].([]any); ok && len(lockingClause) > 0 {
-			hasLockingClause = true
-		}
-	}
-	return hasInto, hasLockingClause
-}
-
-func hasDataModifyingCte(node model.PgStatementNode) bool {
-	expressions := collectNodes(node, func(key string) bool { return key == "CommonTableExpr" }, nil)
-	for _, expression := range expressions {
-		queryKind := ""
-		hasQueryKind := false
-		if commonTableExpr, ok := isCommonTableExpr(expression); ok {
-			if query, ok := commonTableExpr["ctequery"].(map[string]any); ok && len(query) > 0 {
-				keys := make([]string, 0, len(query))
-				for key := range query {
-					keys = append(keys, key)
-				}
-				sort.Strings(keys)
-				queryKind, hasQueryKind = keys[0], true
-			}
-		}
-		if hasQueryKind && queryKind != "SelectStmt" {
-			return true
-		}
-	}
-	return false
-}
-
-// Used to validate text a user wants to EXPLAIN: exactly one statement, and what kind of statement.
-func parseExplainCandidate(sql string) model.ExplainCandidate {
-	parsed := ParseStatements(sql)
-	if len(parsed) != 1 {
-		return model.ExplainCandidate{Error: &model.ParseErrorInfo{
-			Message: "Expected one statement, found " + jskit.NumberToString(float64(len(parsed))) + ".", Line: 1, Column: 1,
-		}}
-	}
-	statement := parsed[0]
-	if statement.Error != nil {
-		return model.ExplainCandidate{Error: statement.Error}
-	}
-	candidate := model.ExplainCandidate{Kind: statement.Kind}
-	if selectStatement, ok := statement.Node["SelectStmt"].(map[string]any); ok && truthyValue(selectStatement) {
-		candidate.HasInto, candidate.HasLockingClause = describeSelectNode(selectStatement)
-	}
-	if statement.Node != nil {
-		candidate.HasDataModifyingCte = hasDataModifyingCte(statement.Node)
-	}
-	return candidate
 }

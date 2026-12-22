@@ -513,24 +513,6 @@ func scanVueTracking(file string, text string) vueTracking {
 	return vueTracking{findings: coreautofocustemplate.WithReviewedReasons(text, findings), document: document}
 }
 
-// vueTrackingPreview returns nil where the TS returns undefined; end of the preview is a UTF-16 offset.
-func vueTrackingPreview(file string, text string, line int, column int) *loopPreview {
-	document := coreautofocustemplate.ReadVueTemplate(file, text, nil)
-	if document == nil {
-		return nil
-	}
-	starts := lineStarts(text)
-	for _, candidate := range vueLoops(text, document.Roots, attributeReader(document, starts), starts) {
-		if candidate.line == line && candidate.column == column {
-			if candidate.preview == nil {
-				return nil
-			}
-			return &loopPreview{binding: candidate.preview.binding, end: tsx.UTF16Offset(text, candidate.preview.end)}
-		}
-	}
-	return nil
-}
-
 var angularDeclarations = jsre.MustCompile(`(?:\b(?:as|let)\s+|(?:^|\s)(?:#|ref-|let-)|@for\s*\(\s*)([$A-Z_a-z][$\w]*)`, "g")
 
 func AngularLocalNames(templateText string) map[string]bool {

@@ -26,8 +26,7 @@ const supportedVersion = 1
 var dialects = jskit.NewSet("postgres", "mysql", "mongo")
 
 // The TypeScript keeps the snapshot in a module-level variable that both engines read inside analyzeFile. The Go
-// engine keeps it on the scan: parsed once from the request's snapshot, or set by UseSnapshot, and read by
-// CurrentSnapshot.
+// engine keeps it on the scan: parsed once from the request's snapshot and read by CurrentSnapshot.
 type snapshotHolder struct {
 	active atomic.Pointer[model.SchemaSnapshot]
 }
@@ -415,27 +414,6 @@ func ValidateSnapshot(data []byte) (*model.SchemaSnapshot, error) {
 	return snapshot, nil
 }
 
-// LoadSnapshot is loadSnapshot. An unreadable file is an error here where the TypeScript throws what readFileSync
-// throws.
-func LoadSnapshot(fileSystem vfs.FS, filename string) (*model.SchemaSnapshot, error) {
-	raw, readable := system.ReadRawText(fileSystem, filename)
-	if !readable {
-		return nil, errors.New("Cannot read schema snapshot " + jskit.JSONStringify(filename) + ".")
-	}
-	return ValidateSnapshot([]byte(strings.TrimPrefix(raw, "\uFEFF")))
-}
-
-// UseSnapshot is useSnapshot. The TypeScript also resets its project-root cache; the Go engine keeps none.
-func UseSnapshot(scan *rule.Scan, snapshot *model.SchemaSnapshot) {
-	if snapshot == nil {
-		snapshotHolderOf(scan).active.Store(nil)
-		return
-	}
-	// A fresh table directory per scan keeps both table descriptions and qualified-name lookups
-	// isolated when the caller reuses a snapshot and adds or removes tables between scans.
-	snapshotHolderOf(scan).active.Store(freshTables(snapshot))
-}
-
 func freshTables(snapshot *model.SchemaSnapshot) *model.SchemaSnapshot {
 	tables := jskit.NewMap[string, *model.SnapshotTable]()
 	for _, key := range snapshot.Tables.Keys() {
@@ -483,7 +461,7 @@ var inventoryKey = rule.NewKey[*inventoryHolder]("schema.inventory")
 
 // SchemaInventory is schemaInventory: nil for a standalone file (nil program). The TypeScript scan wraps each program
 // job in withSourceScanInventories, so the inventory lives as long as the job; here the program owns it and creates it
-// on first use, which makes the WithSchemaInventory wrap unnecessary for the engine.
+// on first use.
 func SchemaInventory(program *rule.Program) *SchemaInventoryData {
 	if program == nil {
 		return nil
@@ -495,22 +473,7 @@ func SchemaInventory(program *rule.Program) *SchemaInventoryData {
 	return holder.inventory
 }
 
-// WithSchemaInventory is withSchemaInventory: share filesystem reads within one synchronous scan. Each watch refresh
-// starts over, including when a previously missing file appears or a config's inherited options change.
-func WithSchemaInventory[Result any](program *rule.Program, scan func() Result) Result {
-	if program == nil {
-		return scan()
-	}
-	holder := inventoryKey.InProgram(program, func() *inventoryHolder { return &inventoryHolder{} })
-	if holder.inventory != nil {
-		return scan()
-	}
-	holder.inventory = newSchemaInventoryData()
-	defer func() { holder.inventory = nil }()
-	return scan()
-}
-
-// The TypeScript shares the answers of findProjectRoot for the length of one scan in a map that WithSchemaInventory
+// The TypeScript shares the answers of findProjectRoot for the length of one scan in a map that withSchemaInventory
 // and useSnapshot reset. The answers are a pure function of the file system, so the Go port recomputes them.
 
 func realHomeDirectory(fileSystem vfs.FS) string {

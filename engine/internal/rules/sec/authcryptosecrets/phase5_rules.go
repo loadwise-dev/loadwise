@@ -888,15 +888,3 @@ func checkPhase5New(node *ast.Node, context *model.SecurityRuleContext) {
 	checkPassportJwtSecret(node, context)
 	checkGraphqlBatching(node, context)
 }
-
-// Namespace is the `import * as` namespace of phase5-rules.ts (its `checks` export: SourceFile, CallExpression and
-// NewExpression).
-var Namespace = model.SecurityCheckModule{Checks: phase5Checks()}
-
-func phase5Checks() *jskit.Map[string, []model.SecurityCheck] {
-	checks := jskit.NewMap[string, []model.SecurityCheck]()
-	checks.Set("SourceFile", []model.SecurityCheck{checkPhase5SourceFile})
-	checks.Set("CallExpression", []model.SecurityCheck{checkPhase5Call})
-	checks.Set("NewExpression", []model.SecurityCheck{checkPhase5New})
-	return checks
-}

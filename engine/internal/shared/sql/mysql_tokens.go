@@ -555,23 +555,6 @@ func tokensFrom(tokens []model.MysqlToken, start int) []model.MysqlToken {
 	return tokens[start:]
 }
 
-func mysqlOptionTokens(tokens []model.MysqlToken) []model.MysqlToken {
-	if upperAt(tokens, 0) != "ALTER" {
-		return topLevelTokens(tokens)
-	}
-	name := alterTableName(tokens)
-	if name == nil {
-		return []model.MysqlToken{}
-	}
-	options := []model.MysqlToken{}
-	for _, group := range splitTopLevelCommas(tokensFrom(tokens, name.next)) {
-		if isStatementOption(group) {
-			options = append(options, group...)
-		}
-	}
-	return options
-}
-
 func recognizeAlterTable(tokens []model.MysqlToken) (model.RecognizedStatement, bool) {
 	name := alterTableName(tokens)
 	if name == nil {

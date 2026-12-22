@@ -98,18 +98,6 @@ func TestRegisterDirect(t *testing.T) {
 	RegisterDirect(Direct{Entry: "checkTestOnly", Checker: "sec", Unit: "T-test", Run: found.Run})
 }
 
-func TestAnalyzerContextSlot(t *testing.T) {
-	context := &Context{}
-	if AnalyzerContextOf[*Program](context) != nil {
-		t.Fatalf("an empty slot gives the zero value")
-	}
-	program := &Program{Index: 7}
-	context.SetAnalyzerContext(program)
-	if AnalyzerContextOf[*Program](context) != program || AnalyzerContextOf[*Scan](context) != nil {
-		t.Fatalf("the slot gives the stored value for its own type only")
-	}
-}
-
 func TestGapsListTableNamesWithoutAnEntry(t *testing.T) {
 	RegisterAnalyzer(Analyzer{Pillar: "test-gaps", Order: map[Hook][]string{"test-gaps.file": {"a#one", "a#two"}}})
 	Register(fileEntry("test-gaps.file", "a#one", "R-owner"))

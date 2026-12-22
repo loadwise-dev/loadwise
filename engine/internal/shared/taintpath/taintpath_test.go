@@ -202,45 +202,28 @@ func TestMatchesNoDotSegment(test *testing.T) {
 	}
 }
 
-func TestTaintLimitsAreScanState(test *testing.T) {
-	firstScan, secondScan := &rule.Scan{}, &rule.Scan{}
+func TestTaintLimitsCountEachNodeOnce(test *testing.T) {
 	node := &ast.Node{}
 	otherNode := &ast.Node{}
-	firstProgram := &rule.Program{Scan: firstScan}
-	secondProgram := &rule.Program{Scan: secondScan}
+	first := &rule.Program{Scan: &rule.Scan{}}
+	second := &rule.Program{Scan: &rule.Scan{}}
 	// Both programs carry a nil compiler program, which the lookup tables cannot tell apart, so track one at a time.
-	untrack := firstProgram.Track()
+	untrack := first.Track()
 	RecordTaintLimit(nil, TaintLimitCallDepth, node)
 	RecordTaintLimit(nil, TaintLimitCallDepth, node)
 	RecordTaintLimit(nil, TaintLimitHelperSize, node)
 	RecordTaintLimit(nil, TaintLimitCallSiteCap, otherNode)
 	RecordTaintLimit(nil, TaintLimitCallSiteCap, node)
 	untrack()
-	untrack = secondProgram.Track()
+	untrack = second.Track()
 	RecordTaintLimit(nil, TaintLimitCallDepth, node)
 	untrack()
 
-	note := TakeTaintLimitNote(firstScan)
-	if note == nil {
-		test.Fatal("TakeTaintLimitNote returned nil after limits were recorded")
+	want := TaintLimitTotals{CallDepth: 1, HelperSize: 1, CallSiteCap: 2}
+	if totals, reached := ShardTaintTotals(ProgramTaintHits(first)); !reached || totals != want {
+		test.Errorf("totals = %+v, want %+v", totals, want)
 	}
-	wantMessage := "Note: taint analysis stopped at the call-chain depth limit 1 time, skipped 1 helper function too long to summarize, capped the call sites examined for 2 functions; findings through deeper call chains or larger helpers may be missing."
-	if note.Message != wantMessage {
-		test.Errorf("note message = %q, want %q", note.Message, wantMessage)
-	}
-	wantTotals := TaintLimitTotals{CallDepth: 1, HelperSize: 1, CallSiteCap: 2}
-	if note.Coverage.Status != "incomplete" || note.Coverage.TaintLimitTotals != wantTotals {
-		test.Errorf("coverage = %+v, want incomplete %+v", note.Coverage, wantTotals)
-	}
-	if again := TakeTaintLimitNote(firstScan); again != nil {
-		test.Errorf("counts were not reset: %+v", again)
-	}
-	other := TakeTaintLimitNote(secondScan)
-	if other == nil || other.Coverage.CallDepth != 1 {
-		test.Errorf("second scan note = %+v, want one call-depth stop", other)
-	}
-	AddTaintLimitTotals(secondScan, TaintLimitTotals{HelperSize: 3})
-	if added := TakeTaintLimitNote(secondScan); added == nil || added.Coverage.HelperSize != 3 {
-		test.Errorf("added totals note = %+v, want three helper stops", added)
+	if totals, _ := ShardTaintTotals(ProgramTaintHits(first), ProgramTaintHits(second)); totals != want {
+		test.Errorf("totals of two shards = %+v, want %+v", totals, want)
 	}
 }

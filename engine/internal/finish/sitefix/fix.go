@@ -45,9 +45,3 @@ func ApplySafetyTier(ruleID string, fix *jsv.Object) {
 		fix.Set("safetyReason", classified)
 	}
 }
-
-// UnsafeFixReason is the safety tier's reason for a rule classified as behaviour-changing.
-func UnsafeFixReason(ruleID string) (string, bool) {
-	reason, ok := tables().UnsafeFixReasons[ruleID]
-	return reason, ok
-}

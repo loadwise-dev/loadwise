@@ -3,8 +3,6 @@ package coreresource2
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -33,25 +31,6 @@ func firstOfKind(file *ast.SourceFile, kind ast.Kind) *ast.Node {
 	}
 	visit(file.AsNode())
 	return found
-}
-
-func TestRuleIDsKeepTheTypeScriptTables(test *testing.T) {
-	ids := RuleIDs()
-	if len(ids.SourceRules) != 79 || len(ids.MigrationRules) != 17 || len(ids.ContractRules) != 5 || len(ids.PolyglotRules) != 20 {
-		test.Fatalf("list sizes %d %d %d %d", len(ids.SourceRules), len(ids.MigrationRules), len(ids.ContractRules), len(ids.PolyglotRules))
-	}
-	if ids.KnownRules.Len() != 121 || ids.ImpactByRule.Len() != 121 || ids.DescriptionByRule.Len() != 121 {
-		test.Fatalf("table sizes %d %d %d", ids.KnownRules.Len(), ids.ImpactByRule.Len(), ids.DescriptionByRule.Len())
-	}
-	if known := ids.KnownRules.Values(); known[0] != "angular-async-effect-callback" || known[79] != "migration-breaking-drop" {
-		test.Errorf("known rules do not follow the spread order: %q %q", known[0], known[79])
-	}
-	if impact, _ := ids.ImpactByRule.Get("api-removed-operation"); impact != "critical" {
-		test.Errorf("impact of api-removed-operation = %q", impact)
-	}
-	if description, _ := ids.DescriptionByRule.Get("next-server-env-in-client"); description[:14] != "A 'use client'" {
-		test.Errorf("description = %q", description)
-	}
 }
 
 func TestNameWordsSplitCamelCaseAndSeparators(test *testing.T) {
@@ -268,59 +247,4 @@ func escapeBackslashes(text string) string {
 func sha256Of(text string) string {
 	digest := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(digest[:])
-}
-
-// testdata/rule_ids.json is the dist build of lib/reliability/rule-ids.ts: every list, and both records in key order.
-func TestRuleIDsMatchTheTypeScriptModule(test *testing.T) {
-	contents, err := os.ReadFile("testdata/rule_ids.json")
-	if err != nil {
-		test.Fatal(err)
-	}
-	var golden struct {
-		SourceRules       []string
-		MigrationRules    []string
-		ContractRules     []string
-		PolyglotRules     []string
-		KnownRules        []string
-		ImpactByRule      [][2]string
-		DescriptionByRule [][2]string
-	}
-	if err := json.Unmarshal(contents, &golden); err != nil {
-		test.Fatal(err)
-	}
-	ids := RuleIDs()
-	for name, pair := range map[string][2][]string{
-		"sourceRules":    {ids.SourceRules, golden.SourceRules},
-		"migrationRules": {ids.MigrationRules, golden.MigrationRules},
-		"contractRules":  {ids.ContractRules, golden.ContractRules},
-		"polyglotRules":  {ids.PolyglotRules, golden.PolyglotRules},
-		"knownRules":     {ids.KnownRules.Values(), golden.KnownRules},
-	} {
-		if !slices.Equal(pair[0], pair[1]) {
-			test.Errorf("%s differs from the TypeScript module", name)
-		}
-	}
-	impactKeys, impactValues := ids.ImpactByRule.Keys(), []string{}
-	for _, key := range impactKeys {
-		value, _ := ids.ImpactByRule.Get(key)
-		impactValues = append(impactValues, string(value))
-	}
-	descriptionKeys, descriptionValues := ids.DescriptionByRule.Keys(), []string{}
-	for _, key := range descriptionKeys {
-		value, _ := ids.DescriptionByRule.Get(key)
-		descriptionValues = append(descriptionValues, value)
-	}
-	for index, entry := range golden.ImpactByRule {
-		if index >= len(impactKeys) || impactKeys[index] != entry[0] || impactValues[index] != entry[1] {
-			test.Fatalf("impactByRule entry %d differs from %q", index, entry[0])
-		}
-	}
-	for index, entry := range golden.DescriptionByRule {
-		if index >= len(descriptionKeys) || descriptionKeys[index] != entry[0] || descriptionValues[index] != entry[1] {
-			test.Fatalf("descriptionByRule entry %d differs from %q", index, entry[0])
-		}
-	}
-	if len(impactKeys) != len(golden.ImpactByRule) || len(descriptionKeys) != len(golden.DescriptionByRule) {
-		test.Errorf("record sizes %d %d", len(impactKeys), len(descriptionKeys))
-	}
 }

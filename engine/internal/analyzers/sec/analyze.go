@@ -93,12 +93,6 @@ func LinkFileTestSourceReason(reason func(context *rule.Context) string) {
 
 var linkedTestSourceReason bool
 
-// Linked reports whether the build linked both H-sec-core and O-sec-exposure, so that no file of a security scan can
-// stop on a NotPorted panic of the analyzer itself.
-func Linked() bool {
-	return linkedTestSourceReason && securityContextOf != nil
-}
-
 // securityContextOf is the `context` analyzeFile builds for a file and hands every check: fileContext, libraryCall,
 // the file's taint (observed when `security.models` is declared) and the project models. O-sec-exposure builds it;
 // until LinkSecurityContext is called it is nil.

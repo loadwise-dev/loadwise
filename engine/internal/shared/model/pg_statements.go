@@ -31,13 +31,3 @@ type PgStatement struct {
 	Locate func(nodeLocation int) SourcePosition
 	Error  *ParseErrorInfo
 }
-
-// ExplainCandidate is `{ error } | { kind, hasInto, hasLockingClause, hasDataModifyingCte }`: Error is set for the
-// first variant.
-type ExplainCandidate struct {
-	Error               *ParseErrorInfo
-	Kind                *string
-	HasInto             bool
-	HasLockingClause    bool
-	HasDataModifyingCte bool
-}

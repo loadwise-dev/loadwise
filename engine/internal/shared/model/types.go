@@ -63,23 +63,6 @@ type FixSourceSnapshot struct {
 	Membership *FixSourceMembership `json:"membership,omitempty"`
 }
 
-// FindingFix is `finding.fix` in JSON output.
-type FindingFix struct {
-	Changes []FixChange `json:"changes"`
-	// SourceSnapshot is nil when undefined.
-	SourceSnapshot *FixSourceSnapshot `json:"sourceSnapshot,omitempty"`
-	Note           string             `json:"note,omitempty"`
-	RequiresReview bool               `json:"requiresReview,omitempty"`
-	// Safety is 'unsafe' for fixes that may change behaviour; `--apply` skips them and `--unsafe-fixes` opts in.
-	// Always set with RequiresReview. "" when undefined.
-	Safety FixSafety `json:"safety,omitempty"`
-	// SafetyReason is why an unsafe fix needs review, when the rule is classified in fix-safety-tiers.ts.
-	SafetyReason string `json:"safetyReason,omitempty"`
-	// RequiresExplicitSelection: the bulk fix command leaves this edit pending until the finding is selected by ID.
-	RequiresExplicitSelection bool   `json:"requiresExplicitSelection,omitempty"`
-	Comment                   string `json:"comment,omitempty"`
-}
-
 // LoopImpactKind is 'estimated' or 'measured'.
 type LoopImpactKind string
 
@@ -429,31 +412,9 @@ type SkippedFile struct {
 	Reason string
 }
 
-// BatchedConfig is a config too large for one program, analysed in several; findings across batches may be missing.
-type BatchedConfig struct {
-	Config  string
-	Batches int
-}
-
-// PackageScope is a monorepo package whose files are reported together.
-type PackageScope struct {
-	Name      string
-	Directory string
-}
-
 // StandaloneCoverage is the syntax-only reliability sweep. Checked files are included in ScannedFiles.
 type StandaloneCoverage struct {
 	Checked  int
 	Skipped  int
 	Excluded int
-}
-
-type ScanResult struct {
-	ScannedFiles int
-	Findings     []*rule.Finding
-	SkippedFiles []SkippedFile
-	// StandaloneCoverage is nil when undefined.
-	StandaloneCoverage *StandaloneCoverage
-	BatchedConfigs     []BatchedConfig
-	Packages           []PackageScope
 }

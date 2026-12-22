@@ -3,7 +3,6 @@ package rule
 import (
 	"encoding/json"
 	"fmt"
-	"sort"
 	"sync"
 )
 
@@ -101,16 +100,4 @@ func DirectFor(checker string, entry string) *Direct {
 	directMutex.Lock()
 	defer directMutex.Unlock()
 	return directs[directKey{checker: checker, entry: entry}]
-}
-
-// DirectEntries lists the registered names as `checker/entry`, sorted, for the harness's coverage report.
-func DirectEntries() []string {
-	directMutex.Lock()
-	defer directMutex.Unlock()
-	names := make([]string, 0, len(directs))
-	for key := range directs {
-		names = append(names, key.checker+"/"+key.entry)
-	}
-	sort.Strings(names)
-	return names
 }

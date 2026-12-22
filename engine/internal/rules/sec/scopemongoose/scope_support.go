@@ -9,7 +9,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -201,11 +200,4 @@ func everyOf[Item any](items []Item, test func(item Item) bool) bool {
 func hasEffectiveProperty(object *ast.Node, key string) bool {
 	property, unknown := effectiveProperty(object, key)
 	return property != nil || unknown
-}
-
-// callExpressionChecks is `{ CallExpression: [check] }`.
-func callExpressionChecks(check model.SecurityCheck) *jskit.Map[string, []model.SecurityCheck] {
-	checks := jskit.NewMap[string, []model.SecurityCheck]()
-	checks.Set("CallExpression", []model.SecurityCheck{check})
-	return checks
 }

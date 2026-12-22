@@ -492,7 +492,7 @@ func isAbsolutePath(file string) bool {
 }
 
 // markHtmlFixture reads the workspace through fileSystem (workspaceScopedPath of execution-context.ts); a nil
-// fileSystem, as CheckMarkup passes, scopes the file name by its slashes alone.
+// fileSystem scopes the file name by its slashes alone.
 func markHtmlFixture(fileSystem vfs.FS, document *template.MarkupDocument, result *rule.Finding) {
 	if !plainHtmlFile.Test(document.File) {
 		return
@@ -994,11 +994,6 @@ func includesOtherTemplates(document *template.MarkupDocument) bool {
 	return document.StandaloneHtml &&
 		(plainHtmlFile.Test(document.File) || template.JinjaHtmlFile.Test(document.File)) &&
 		template.ServerTemplateMarker.Test(document.Text)
-}
-
-// CheckMarkup reads no file system: an HTML fixture's workspace is not looked up (see CheckMarkupInFileSystem).
-func CheckMarkup(document *template.MarkupDocument) []*rule.Finding {
-	return CheckMarkupInFileSystem(nil, document)
 }
 
 // CheckMarkupInFileSystem is checkMarkup of rules.ts; the TypeScript reads the workspace of an absolute HTML file by

@@ -5,7 +5,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
-	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormtypeorm"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/ormresolverslibrary"
@@ -730,14 +729,6 @@ func reportRowReads(call, result *ast.Node, context *rule.Context) {
 	if clientSide != nil && !sqlite {
 		reportClientSide(*source, call, result, clientSide, context)
 	}
-}
-
-// CheckRowReads is checkRowReads of row-materialization.ts. The order table lists its first statement,
-// checkCountForExistence, as its own entry (orm/row-materialization#checkRowReads:count-for-existence, owned by
-// R-perf-orm-prisma), so the registered entry runs only the rest and the count is not reported twice.
-func CheckRowReads(context *rule.Context, call *ast.Node) {
-	ormprisma.CheckCountForExistence(call, context)
-	checkRowReadsAfterExistence(context, call)
 }
 
 func checkRowReadsAfterExistence(context *rule.Context, call *ast.Node) {

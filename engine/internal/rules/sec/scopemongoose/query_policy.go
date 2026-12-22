@@ -236,7 +236,3 @@ func checkQueryPolicy(call *ast.Node, context *model.SecurityRuleContext) {
 		)
 	}
 }
-
-// QueryPolicyNamespace is the `import * as` namespace of query-policy.ts (its `checks` export). The brief names it Namespace for all four
-// policy files; one package cannot hold four, so the file prefix is added.
-var QueryPolicyNamespace = model.SecurityCheckModule{Checks: callExpressionChecks(checkQueryPolicy)}

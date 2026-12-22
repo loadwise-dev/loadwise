@@ -84,10 +84,6 @@ func newDelegateInventory() prismaDelegateInventory {
 	return prismaDelegateInventory{make(map[string]*jskit.Map[string, string]), make(map[string]*jskit.Map[string, string])}
 }
 
-// The inventory lives with the enclosing program instead of a module variable,
-// so nested analyses already share it without affecting other goroutines.
-func WithPrismaPackageInventory[Result any](scan func() Result) Result { return scan() }
-
 func prismaResolvedPath(fileSystem vfs.FS, filename string) string {
 	if inventory := inventoryOf(fileSystem); inventory != nil {
 		return tspath.GetNormalizedAbsolutePath(filename, inventory.currentDirectory)

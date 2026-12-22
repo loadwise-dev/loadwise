@@ -123,10 +123,6 @@ func SplitTopLevel(text string, separator string) []string {
 	return parts
 }
 
-func ClosingQuote(text string, open int) int {
-	return closingQuoteOfUnits(utf16.Encode([]rune(text)), open)
-}
-
 func closingQuoteOfUnits(text []uint16, open int) int {
 	for index := open + 1; index < len(text); index++ {
 		if text[index] == '\\' {

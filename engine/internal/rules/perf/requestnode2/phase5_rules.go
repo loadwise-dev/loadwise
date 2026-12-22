@@ -7,7 +7,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormormloop"
-	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/ormdrizzle"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
@@ -379,17 +378,4 @@ func CheckPhase5PerfNode(node *ast.Node, sourceFile *ast.SourceFile, context *ru
 	case ast.KindJsxOpeningElement, ast.KindJsxSelfClosingElement:
 		checkReactContextValueRecreated(node, context)
 	}
-}
-
-func collectPhase5PerfFindings(sourceFile *ast.SourceFile, context *rule.Context) {
-	if requestnode.IsTestSource(context.FS(), sourceFile.FileName()) {
-		return
-	}
-	cliReason := Phase5CliReason(sourceFile, context)
-	var visit func(*ast.Node)
-	visit = func(node *ast.Node) {
-		CheckPhase5PerfNode(node, sourceFile, context, cliReason)
-		tsx.ForEachChild(node, visit)
-	}
-	visit(sourceFile.AsNode())
 }
