@@ -2,11 +2,14 @@
 package system
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
@@ -66,6 +69,13 @@ func workingTreeEntries(stdout string) (entries []string, links []string) {
 		}
 	}
 	return entries, links
+}
+
+// IsClosedDirectory says whether the system refuses to look at a folder Git lists files in. Such a folder is not missing:
+// its files are skipped, and the report has to say so.
+func IsClosedDirectory(directory string) bool {
+	_, err := observed.Stat(directory)
+	return errors.Is(err, fs.ErrPermission)
 }
 
 // canonicalDirectory is the on-disk spelling of a directory, or ok false (`undefined`) when it resolves elsewhere

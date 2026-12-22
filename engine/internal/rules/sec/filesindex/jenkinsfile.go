@@ -764,19 +764,33 @@ func boundCredential(expression string, isVisible func(name string) bool) string
 	return ""
 }
 
-// jenkinsPositionOf is positionOf of jenkinsfile.ts with the column in UTF-16 units.
-func jenkinsPositionOf(text string, lineStarts []int, offset int) (line int, column int) {
+// jenkinsPositions turns offsets into lines and columns, with the column in UTF-16 units. It counts on from the last
+// offset it was asked about, so a long line full of references is measured once.
+type jenkinsPositions struct {
+	text       string
+	lineStarts []int
+	line       int
+	offset     int
+	column     int
+}
+
+func (positions *jenkinsPositions) at(offset int) (line int, column int) {
 	low := 0
-	high := len(lineStarts) - 1
+	high := len(positions.lineStarts) - 1
 	for low < high {
 		middle := (low + high + 1) >> 1
-		if lineStarts[middle] <= offset {
+		if positions.lineStarts[middle] <= offset {
 			low = middle
 		} else {
 			high = middle - 1
 		}
 	}
-	return low + 1, tsx.UTF16Len(text[lineStarts[low]:offset]) + 1
+	if low+1 != positions.line || offset < positions.offset {
+		positions.line, positions.offset, positions.column = low+1, positions.lineStarts[low], 1
+	}
+	positions.column += tsx.UTF16Len(positions.text[positions.offset:offset])
+	positions.offset = offset
+	return positions.line, positions.column
 }
 
 func init() {
@@ -809,6 +823,7 @@ func CheckJenkinsfile(text string) []model.FileFinding {
 		}
 		index += 1 + next
 	}
+	positions := jenkinsPositions{text: text, lineStarts: lineStarts}
 	findings := []model.FileFinding{}
 	for index, token := range tokens {
 		if !isShellStep(tokens, index) {
@@ -817,7 +832,7 @@ func CheckJenkinsfile(text string) []model.FileFinding {
 		isVisible := credentialVisibility(index, scopes, structure)
 		for _, script := range scriptStrings(tokens, index, structure.closing) {
 			for _, interpolation := range script.interpolations {
-				line, column := jenkinsPositionOf(text, lineStarts, interpolation.offset)
+				line, column := positions.at(interpolation.offset)
 				results := resultExpressions(interpolation.expression)
 				// A derived value such as ${TOKEN.length()} interpolates a number, not the secret.
 				secret := ""

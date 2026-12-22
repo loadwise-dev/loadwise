@@ -216,6 +216,9 @@ func ListProjectFiles(fileSystem vfs.FS, root string, isIgnored model.PathPredic
 		}
 		canonical, found := canonicalDirectory(fileSystem, parent)
 		if !found {
+			if system.IsClosedDirectory(parent) {
+				return unverified
+			}
 			return model.TrackedDirectory{Missing: true}
 		}
 		if !containsDirectory(fileSystem, canonicalRoot, canonical) {
