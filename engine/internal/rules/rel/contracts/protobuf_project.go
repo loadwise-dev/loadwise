@@ -115,7 +115,9 @@ func (f *formatRun) protobufFindings() []*rule.Finding {
 			return f.read(side, dependency)
 		}
 		var compared protoResult
-		if err := contractPanic(func() { compared = compareProtobuf(oldText, newText, file, read, moved[file], f.exists) }); err != nil {
+		if err := contractPanic(func() {
+			compared = compareProtobuf(protoRevision{oldText, newText, file}, read, moved[file], f.exists)
+		}); err != nil {
 			if affected {
 				unavailable(file, err.Error())
 			}

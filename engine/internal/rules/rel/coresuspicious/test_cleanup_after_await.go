@@ -605,23 +605,7 @@ func cleanupAfterAwait(context *rule.Context, declaration *ast.Node, method clea
 		}
 	}
 	for _, awaited := range waitsAfterCreation {
-		hasProtectedCleanup := false
-		for _, release := range releases {
-			if !release.catchOnly && release.action.End() <= awaited.End() {
-				hasProtectedCleanup = true
-				break
-			}
-			for _, region := range release.waitRegions {
-				if contains(region, awaited) {
-					hasProtectedCleanup = true
-					break
-				}
-			}
-			if hasProtectedCleanup {
-				break
-			}
-		}
-		if hasProtectedCleanup {
+		if cleanupProtects(releases, awaited) {
 			continue
 		}
 		for _, release := range releases {
@@ -631,6 +615,21 @@ func cleanupAfterAwait(context *rule.Context, declaration *ast.Node, method clea
 		}
 	}
 	return nil
+}
+
+// cleanupProtects reports whether some release still runs when the awaited operation fails.
+func cleanupProtects(releases []*cleanupExecution, awaited *ast.Node) bool {
+	for _, release := range releases {
+		if !release.catchOnly && release.action.End() <= awaited.End() {
+			return true
+		}
+		for _, region := range release.waitRegions {
+			if contains(region, awaited) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // CheckTestCleanupAfterAwait is checkTestCleanupAfterAwait; sourceFile and the checker come from context.

@@ -116,14 +116,32 @@ func resolveProjectDialectCLI(fileSystem vfs.FS, root string, groups []migration
 	return dialectSelection{}, &CLIError{Message: "Cannot tell the database dialect of these migrations. Pass --dialect postgres, mysql, sqlite, or sqlserver."}
 }
 
-func groupFilesCLI(
-	fileSystem vfs.FS,
-	root string,
-	groups []migrationGroup,
-	explicitDialect string,
-	notes *[]string,
-	hintGroups []migrationGroup,
-) ([]MigrationFile, error) {
+// projectDialectSource resolves the project's dialect the first time a file needs it.
+type projectDialectSource struct {
+	fileSystem vfs.FS
+	root       string
+	hintGroups []migrationGroup
+	notes      *[]string
+	resolved   *dialectSelection
+}
+
+// selection is the known dialect, or the project's when the file has none of its own.
+func (source *projectDialectSource) selection(knownDialect string) (dialectSelection, error) {
+	if knownDialect != "" {
+		return dialectSelection{dialect: knownDialect}, nil
+	}
+	if source.resolved == nil {
+		resolved, err := resolveProjectDialectCLI(source.fileSystem, source.root, source.hintGroups, source.notes)
+		if err != nil {
+			return dialectSelection{}, err
+		}
+		source.resolved = &resolved
+	}
+	return *source.resolved, nil
+}
+
+func groupFilesCLI(project projectDialectSource, groups []migrationGroup, explicitDialect string) ([]MigrationFile, error) {
+	fileSystem := project.fileSystem
 	drizzleDirectories := map[string]bool{}
 	for _, group := range groups {
 		if group.framework == "drizzle" {
@@ -148,7 +166,6 @@ func groupFilesCLI(
 		}
 		return provider
 	}
-	var projectDialect *dialectSelection
 	files := []MigrationFile{}
 	seen := map[string]bool{}
 	for _, group := range groups {
@@ -163,23 +180,14 @@ func groupFilesCLI(
 			}
 			knownDialect := explicitDialect
 			if knownDialect == "" && framework == "prisma" {
-				if dialect := normalizeDialect(providerOf(path.Dir(path.Dir(file)))); dialect != "" {
-					knownDialect = dialect
-				}
+				knownDialect = normalizeDialect(providerOf(path.Dir(path.Dir(file))))
 			}
 			if knownDialect == "" {
 				knownDialect = group.dialect
 			}
-			selection := dialectSelection{dialect: knownDialect}
-			if knownDialect == "" {
-				if projectDialect == nil {
-					resolved, err := resolveProjectDialectCLI(fileSystem, root, hintGroups, notes)
-					if err != nil {
-						return nil, err
-					}
-					projectDialect = &resolved
-				}
-				selection = *projectDialect
+			selection, err := project.selection(knownDialect)
+			if err != nil {
+				return nil, err
 			}
 			files = append(files, MigrationFile{
 				Path:                 file,
@@ -218,11 +226,30 @@ func Discover(fileSystem vfs.FS, root string, explicitDialect string) (Discovery
 		}
 	}
 	notes := []string{}
-	files, err := groupFilesCLI(fileSystem, root, supported, explicitDialect, &notes, allGroups)
+	project := projectDialectSource{fileSystem: fileSystem, root: root, hintGroups: allGroups, notes: &notes}
+	files, err := groupFilesCLI(project, supported, explicitDialect)
 	if err != nil {
 		return Discovery{}, err
 	}
 	return Discovery{Files: files, Skipped: skipped, Notes: notes}, nil
+}
+
+// groupLooseFiles treats files that belong to no framework layout as one group.
+func groupLooseFiles(fileSystem vfs.FS, directory string, files []string, explicitDialect string, notes *[]string) ([]MigrationFile, error) {
+	groups := []migrationGroup{{framework: "directory", directory: directory, files: files}}
+	project := projectDialectSource{fileSystem: fileSystem, root: directory, hintGroups: groups, notes: notes}
+	return groupFilesCLI(project, groups, explicitDialect)
+}
+
+// discoverDirectory discovers the migrations under a named directory, falling back to the files in it.
+func discoverDirectory(fileSystem vfs.FS, directory string, explicitDialect string) (Discovery, error) {
+	discovered, err := Discover(fileSystem, directory, explicitDialect)
+	if err != nil || len(discovered.Files) > 0 {
+		return discovered, err
+	}
+	files := listMigrationFiles(fileSystem, directory)
+	discovered.Files, err = groupLooseFiles(fileSystem, directory, files, explicitDialect, &discovered.Notes)
+	return discovered, err
 }
 
 // inputs must be the raw CLI positional arguments (for error messages); resolved maps each input to its normalized absolute path.
@@ -235,40 +262,21 @@ func CollectPaths(fileSystem vfs.FS, inputs []string, resolved []string, explici
 		if !pathExists(fileSystem, target) {
 			return Discovery{}, &CLIError{Message: "Migration path does not exist: " + input}
 		}
-		if fileSystem.DirectoryExists(target) {
-			discovered, err := Discover(fileSystem, target, explicitDialect)
-			if err != nil {
-				return Discovery{}, err
-			}
-			skipped = append(skipped, discovered.Skipped...)
-			notes = append(notes, discovered.Notes...)
-			if len(discovered.Files) > 0 {
-				files = append(files, discovered.Files...)
-			} else {
-				group := migrationGroup{
-					framework: "directory",
-					directory: target,
-					files:     listMigrationFiles(fileSystem, target),
-				}
-				grouped, err := groupFilesCLI(fileSystem, target, []migrationGroup{group}, explicitDialect, &notes, []migrationGroup{group})
-				if err != nil {
-					return Discovery{}, err
-				}
-				files = append(files, grouped...)
-			}
-		} else {
-			dir := path.Dir(target)
-			group := migrationGroup{
-				framework: "directory",
-				directory: dir,
-				files:     []string{target},
-			}
-			grouped, err := groupFilesCLI(fileSystem, dir, []migrationGroup{group}, explicitDialect, &notes, []migrationGroup{group})
+		if !fileSystem.DirectoryExists(target) {
+			grouped, err := groupLooseFiles(fileSystem, path.Dir(target), []string{target}, explicitDialect, &notes)
 			if err != nil {
 				return Discovery{}, err
 			}
 			files = append(files, grouped...)
+			continue
 		}
+		discovered, err := discoverDirectory(fileSystem, target, explicitDialect)
+		if err != nil {
+			return Discovery{}, err
+		}
+		skipped = append(skipped, discovered.Skipped...)
+		notes = append(notes, discovered.Notes...)
+		files = append(files, discovered.Files...)
 	}
 	unique := make([]MigrationFile, 0, len(files))
 	indexByPath := map[string]int{}
@@ -478,33 +486,7 @@ func CheckMigrations(
 				operations: ex.sqlExtraction.operations,
 			}, registry)
 		} else {
-			extraction := ex.codeExtraction
-			if extraction.helpersTruncated {
-				notes = append(notes, fmt.Sprintf(
-					"Skipped some helper calls in %s: its helpers expand to more than %d migration operations, so operations in the remaining helper calls were not checked.",
-					migration.DisplayPath, maxHelperWork,
-				))
-			}
-			framework := extraction.framework
-			if framework == "unknown" {
-				framework = "sql"
-			}
-			fileFindings = []*rule.Finding{}
-			for _, extractedUnit := range extraction.units {
-				for position, operation := range extractedUnit.operations {
-					operation.position = position
-				}
-				annotateUnit(extractedUnit.operations, extractedUnit.inTransaction, migration.Dialect)
-				found, checkErr := checkMigrationUnit(&unit{
-					framework:  framework,
-					dialect:    migration.Dialect,
-					operations: extractedUnit.operations,
-				}, registry)
-				if checkErr != nil {
-					return nil, nil, checkErr
-				}
-				fileFindings = append(fileFindings, found...)
-			}
+			fileFindings, err = checkExtractedCode(migration, ex.codeExtraction, registry, &notes)
 		}
 		if err != nil {
 			return nil, nil, err
@@ -537,14 +519,50 @@ func CheckMigrations(
 		}
 		if contextualReason != nil {
 			if reason, applies := contextualReason(migration); applies && reason != "" {
-				for _, finding := range fileFindings {
-					if !isContextual(finding) {
-						finding.Set("contextualReason", reason)
-					}
-				}
+				addContextualReason(fileFindings, reason)
 			}
 		}
 		findings = append(findings, fileFindings...)
 	}
 	return findings, notes, nil
+}
+
+// checkExtractedCode checks every unit of a code migration, noting helper calls that were left out.
+func checkExtractedCode(migration LoadedMigration, extraction *codeExtraction, registry *postgresRegistry, notes *[]string) ([]*rule.Finding, error) {
+	if extraction.helpersTruncated {
+		*notes = append(*notes, fmt.Sprintf(
+			"Skipped some helper calls in %s: its helpers expand to more than %d migration operations, so operations in the remaining helper calls were not checked.",
+			migration.DisplayPath, maxHelperWork,
+		))
+	}
+	framework := extraction.framework
+	if framework == "unknown" {
+		framework = "sql"
+	}
+	fileFindings := []*rule.Finding{}
+	for _, extractedUnit := range extraction.units {
+		for position, operation := range extractedUnit.operations {
+			operation.position = position
+		}
+		annotateUnit(extractedUnit.operations, extractedUnit.inTransaction, migration.Dialect)
+		found, err := checkMigrationUnit(&unit{
+			framework:  framework,
+			dialect:    migration.Dialect,
+			operations: extractedUnit.operations,
+		}, registry)
+		if err != nil {
+			return nil, err
+		}
+		fileFindings = append(fileFindings, found...)
+	}
+	return fileFindings, nil
+}
+
+// addContextualReason gives the migration's reason to the findings that have none of their own.
+func addContextualReason(findings []*rule.Finding, reason string) {
+	for _, finding := range findings {
+		if !isContextual(finding) {
+			finding.Set("contextualReason", reason)
+		}
+	}
 }

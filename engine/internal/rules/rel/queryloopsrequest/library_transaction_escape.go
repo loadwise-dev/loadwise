@@ -179,20 +179,28 @@ func hasOptionsBinding(call *ast.Node, optionsIndex int, typeChecker *checker.Ch
 			}
 			continue
 		}
-		// A dynamic key or opaque spread can still supply the binding. An empty value cannot.
-		for _, candidate := range literal.Properties() {
-			if ast.IsSpreadAssignment(candidate) {
-				return true
-			}
-			if ast.IsPropertyAssignment(candidate) && isEmptyValue(candidate.Initializer(), typeChecker) {
-				continue
-			}
-			if candidate.Name() != nil {
-				candidateName, known := queryloopstransaction.PropertyKey(candidate.Name())
-				if !known || candidateName == key {
-					return true
-				}
-			}
+		if maySupplyKey(literal, key, typeChecker) {
+			return true
+		}
+	}
+	return false
+}
+
+// A dynamic key or opaque spread can still supply the binding. An empty value cannot.
+func maySupplyKey(literal *ast.Node, key string, typeChecker *checker.Checker) bool {
+	for _, candidate := range literal.Properties() {
+		if ast.IsSpreadAssignment(candidate) {
+			return true
+		}
+		if ast.IsPropertyAssignment(candidate) && isEmptyValue(candidate.Initializer(), typeChecker) {
+			continue
+		}
+		if candidate.Name() == nil {
+			continue
+		}
+		candidateName, known := queryloopstransaction.PropertyKey(candidate.Name())
+		if !known || candidateName == key {
+			return true
 		}
 	}
 	return false
@@ -340,13 +348,7 @@ func transactionBindings(chain []enclosingTransaction, typeChecker *checker.Chec
 			bindings[transaction.ClientBinding] = true
 		}
 		if transaction.Callback != nil {
-			for _, parameter := range tsx.Parameters(transaction.Callback) {
-				if ast.IsIdentifier(parameter.Name()) {
-					if binding := sharedmisc.SymbolOf(parameter.Name(), typeChecker); binding != nil {
-						bindings[binding] = true
-					}
-				}
-			}
+			addParameterBindings(bindings, transaction.Callback, typeChecker)
 		}
 		opener := transaction.Opener
 		callee := transactionUnwrap(opener.Expression())
@@ -362,6 +364,17 @@ func transactionBindings(chain []enclosingTransaction, typeChecker *checker.Chec
 		}
 	}
 	return bindings
+}
+
+func addParameterBindings(bindings map[*ast.Symbol]bool, callback *ast.Node, typeChecker *checker.Checker) {
+	for _, parameter := range tsx.Parameters(callback) {
+		if !ast.IsIdentifier(parameter.Name()) {
+			continue
+		}
+		if binding := sharedmisc.SymbolOf(parameter.Name(), typeChecker); binding != nil {
+			bindings[binding] = true
+		}
+	}
 }
 
 func libraryTransactionEscapeMessage(write *libraryWrite, transactionLibrary *queryloopstransaction.TransactionLibrary, client *string) string {

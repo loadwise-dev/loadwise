@@ -543,7 +543,11 @@ type protoResult struct {
 	unavailable []string
 }
 
-func compareProtobuf(oldText, newText, file string, read protoReader, movedRPCs map[string]bool, exists func(side, file string) bool) protoResult {
+// protoRevision is one .proto file before and after the change.
+type protoRevision struct{ oldText, newText, file string }
+
+func compareProtobuf(revision protoRevision, read protoReader, movedRPCs map[string]bool, exists func(side, file string) bool) protoResult {
+	oldText, newText, file := revision.oldText, revision.newText, revision.file
 	before := snapshotProto("old", file, oldText, read, exists)
 	after := snapshotProto("new", file, newText, read, exists)
 	nextMessages := map[string]*protoMessage{}

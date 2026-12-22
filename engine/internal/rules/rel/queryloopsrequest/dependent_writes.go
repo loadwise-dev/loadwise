@@ -1,6 +1,7 @@
 package queryloopsrequest
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -186,13 +187,7 @@ func isGeneratedRelation(method *ast.Node, model, field string, context *rule.Co
 		if input == nil {
 			continue
 		}
-		var memberType *ast.Node
-		for _, property := range input.Members() {
-			if ast.IsPropertySignatureDeclaration(property) && hasPropertyName(property, field) {
-				memberType = tsx.DeclaredType(property)
-				break
-			}
-		}
+		memberType := signatureType(input, field)
 		if memberType == nil {
 			continue
 		}
@@ -200,19 +195,30 @@ func isGeneratedRelation(method *ast.Node, model, field string, context *rule.Co
 		if relation == nil {
 			continue
 		}
-		for _, declaration := range relation.Declarations {
-			if !ormprisma.IsGeneratedPrismaFile(ast.GetSourceFileOfNode(declaration)) ||
-				!(ast.IsInterfaceDeclaration(declaration) || ast.IsTypeLiteralNode(declaration) || ast.IsClassLike(declaration)) {
-				continue
-			}
-			for _, member := range declaration.Members() {
-				if isConnectSelector(member) {
-					return true
-				}
-			}
+		if slices.ContainsFunc(relation.Declarations, declaresConnectSelector) {
+			return true
 		}
 	}
 	return false
+}
+
+// signatureType is the declared type of the first property signature called name.
+func signatureType(declaration *ast.Node, name string) *ast.Node {
+	for _, property := range declaration.Members() {
+		if ast.IsPropertySignatureDeclaration(property) && hasPropertyName(property, name) {
+			return tsx.DeclaredType(property)
+		}
+	}
+	return nil
+}
+
+// declaresConnectSelector reports whether a generated Prisma type can connect an existing record.
+func declaresConnectSelector(declaration *ast.Node) bool {
+	if !ormprisma.IsGeneratedPrismaFile(ast.GetSourceFileOfNode(declaration)) ||
+		!(ast.IsInterfaceDeclaration(declaration) || ast.IsTypeLiteralNode(declaration) || ast.IsClassLike(declaration)) {
+		return false
+	}
+	return slices.ContainsFunc(declaration.Members(), isConnectSelector)
 }
 
 // Follow immutable identifier aliases. A property getter or an arbitrary factory

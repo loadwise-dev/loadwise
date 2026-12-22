@@ -555,32 +555,38 @@ func uncastOperands(value *ast.Node, context *rule.Context) []uncastOperand {
 		if operand == nil {
 			continue
 		}
-		if operator == "$eq" || operator == "$ne" {
-			if isStringVariable(operand, context) {
-				exclusion := ""
-				if operator == "$ne" {
-					exclusion = operator
-				}
-				operands = append(operands, uncastOperand{value: operand, exclusion: exclusion})
+		operands = appendOperatorOperands(operands, operator, operand, context)
+	}
+	return operands
+}
+
+// appendOperatorOperands adds the string operands of one comparison operator.
+func appendOperatorOperands(operands []uncastOperand, operator string, operand *ast.Node, context *rule.Context) []uncastOperand {
+	if operator == "$eq" || operator == "$ne" {
+		if isStringVariable(operand, context) {
+			exclusion := ""
+			if operator == "$ne" {
+				exclusion = operator
 			}
-			continue
+			operands = append(operands, uncastOperand{value: operand, exclusion: exclusion})
 		}
-		exclusion := ""
-		if operator == "$nin" {
-			exclusion = operator
-		}
-		list := skipOuterExpressions(operand)
-		if ast.IsArrayLiteralExpression(list) {
-			for _, element := range expandedElements(list, context) {
-				if isStringVariable(element, context) {
-					operands = append(operands, uncastOperand{value: element, exclusion: exclusion})
-				}
+		return operands
+	}
+	exclusion := ""
+	if operator == "$nin" {
+		exclusion = operator
+	}
+	list := skipOuterExpressions(operand)
+	if ast.IsArrayLiteralExpression(list) {
+		for _, element := range expandedElements(list, context) {
+			if isStringVariable(element, context) {
+				operands = append(operands, uncastOperand{value: element, exclusion: exclusion})
 			}
-			continue
 		}
-		if isStringArrayVariable(operand, context) {
-			operands = append(operands, uncastOperand{value: operand, exclusion: exclusion, array: true})
-		}
+		return operands
+	}
+	if isStringArrayVariable(operand, context) {
+		operands = append(operands, uncastOperand{value: operand, exclusion: exclusion, array: true})
 	}
 	return operands
 }

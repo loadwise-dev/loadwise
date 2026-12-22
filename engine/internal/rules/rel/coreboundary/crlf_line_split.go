@@ -200,13 +200,8 @@ func readEncoding(call *ast.Node, typeChecker *checker.Checker) string {
 		}
 		encoding = nil
 		if property == nil {
-			for _, member := range options.Properties() {
-				if ast.IsSpreadAssignment(member) {
-					continue
-				}
-				if name, _ := coresyntaxast.StaticPropertyName(member.Name(), nil); name == "__proto__" {
-					return ""
-				}
+			if namesPrototype(options) {
+				return ""
 			}
 		} else if ast.IsPropertyAssignment(property) {
 			encoding = tsx.Unreparse(property.Initializer())
@@ -224,6 +219,19 @@ func readEncoding(call *ast.Node, typeChecker *checker.Checker) string {
 		return "buffer"
 	}
 	return ""
+}
+
+// namesPrototype reports whether an object literal sets `__proto__`, which can supply an encoding of its own.
+func namesPrototype(object *ast.Node) bool {
+	for _, member := range object.Properties() {
+		if ast.IsSpreadAssignment(member) {
+			continue
+		}
+		if name, _ := coresyntaxast.StaticPropertyName(member.Name(), nil); name == "__proto__" {
+			return true
+		}
+	}
+	return false
 }
 
 // The call of method on receiver: receiver.method(...) or receiver['method'](...).

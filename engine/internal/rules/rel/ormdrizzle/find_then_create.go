@@ -1,6 +1,7 @@
 package ormdrizzle
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -621,17 +622,7 @@ func migrationEnforcesUnique(table *model.SchemaTable, fieldNames []string, cont
 		}
 		matches := true
 		for _, key := range index.Keys {
-			keyMatches := hasColumn(key.Column)
-			if !keyMatches && len(key.Columns) > 0 {
-				keyMatches = true
-				for _, column := range key.Columns {
-					if !hasColumn(column) {
-						keyMatches = false
-						break
-					}
-				}
-			}
-			if !keyMatches {
+			if !hasColumn(key.Column) && !allColumns(key.Columns, hasColumn) {
 				matches = false
 				break
 			}
@@ -641,6 +632,11 @@ func migrationEnforcesUnique(table *model.SchemaTable, fieldNames []string, cont
 		}
 	}
 	return false
+}
+
+// allColumns reports whether an expression key names columns and the lookup has every one of them.
+func allColumns(columns []string, hasColumn func(column string) bool) bool {
+	return len(columns) > 0 && !slices.ContainsFunc(columns, func(column string) bool { return !hasColumn(column) })
 }
 
 // dbNameOf is `table.columns.get(field)?.dbName` with "" for undefined.

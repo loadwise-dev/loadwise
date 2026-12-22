@@ -499,24 +499,28 @@ func throwsSynchronously(call *ast.Node, context *rule.Context) bool {
 	var implementation *ast.Node
 	if isArrowOrFunctionExpression(target) {
 		implementation = target
-	} else {
-		implementation = calleeImplementation(call, context)
-		if implementation == nil {
-			if symbol := context.Checker.GetSymbolAtLocation(target); symbol != nil {
-				for _, declaration := range symbol.Declarations {
-					if (declaration.Kind == ast.KindFunctionDeclaration || declaration.Kind == ast.KindMethodDeclaration) &&
-						declaration.Body() != nil {
-						implementation = declaration
-						break
-					}
-				}
-			}
-		}
+	} else if implementation = calleeImplementation(call, context); implementation == nil {
+		implementation = declaredImplementation(target, context)
 	}
 	return implementation != nil &&
 		!hasAsteriskToken(implementation) &&
 		!coresyntaxast.IsAsyncFunction(implementation) &&
 		throwsOutsideNestedFunctions(implementation)
+}
+
+// declaredImplementation is the first function or method declaration with a body that the target names.
+func declaredImplementation(target *ast.Node, context *rule.Context) *ast.Node {
+	symbol := context.Checker.GetSymbolAtLocation(target)
+	if symbol == nil {
+		return nil
+	}
+	for _, declaration := range symbol.Declarations {
+		if (declaration.Kind == ast.KindFunctionDeclaration || declaration.Kind == ast.KindMethodDeclaration) &&
+			declaration.Body() != nil {
+			return declaration
+		}
+	}
+	return nil
 }
 
 // A logger acquired before the guard may still throw synchronously. Only credit a

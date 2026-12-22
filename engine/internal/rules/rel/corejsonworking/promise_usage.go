@@ -1,6 +1,8 @@
 package corejsonworking
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
@@ -425,10 +427,8 @@ func forwardsEveryFailure(body *ast.Node, scan *failureScan) bool {
 			if !known {
 				return false
 			}
-			for _, expression := range evaluated {
-				if !safe(expression) {
-					return false
-				}
+			if slices.ContainsFunc(evaluated, func(expression *ast.Node) bool { return !safe(expression) }) {
+				return false
 			}
 			if node.AsTryStatement().FinallyBlock != nil {
 				pending = append(pending, node.AsTryStatement().FinallyBlock)

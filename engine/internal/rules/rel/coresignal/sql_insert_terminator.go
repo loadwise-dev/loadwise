@@ -100,23 +100,30 @@ func consumesCapture(body *ast.Node, match string, index int) bool {
 			if !ast.IsIdentifier(declaration.Name()) || declaration.Name().Text() == match {
 				return false
 			}
-			if declaration.Initializer() == nil {
-				continue
-			}
-			value := ast.SkipOuterExpressions(declaration.Initializer(), ast.OEKAll)
-			if !ast.IsElementAccessExpression(value) {
-				continue
-			}
-			receiver := tsx.Unreparse(value.Expression())
-			argument := tsx.Unreparse(value.AsElementAccessExpression().ArgumentExpression)
-			if ast.IsIdentifier(receiver) && receiver.Text() == match && ast.IsNumericLiteral(argument) {
-				if number, ok := jskit.ToNumber(argument.Text()); ok && number == float64(index) {
-					return true
-				}
+			if readsElement(declaration.Initializer(), match, index) {
+				return true
 			}
 		}
 	}
 	return false
+}
+
+// readsElement reports whether initializer is `match[index]`; a nil initializer is not.
+func readsElement(initializer *ast.Node, match string, index int) bool {
+	if initializer == nil {
+		return false
+	}
+	value := ast.SkipOuterExpressions(initializer, ast.OEKAll)
+	if !ast.IsElementAccessExpression(value) {
+		return false
+	}
+	receiver := tsx.Unreparse(value.Expression())
+	argument := tsx.Unreparse(value.AsElementAccessExpression().ArgumentExpression)
+	if !ast.IsIdentifier(receiver) || receiver.Text() != match || !ast.IsNumericLiteral(argument) {
+		return false
+	}
+	number, ok := jskit.ToNumber(argument.Text())
+	return ok && number == float64(index)
 }
 
 func CheckInsertTerminators(source *ast.SourceFile, file string) []*rule.Finding {

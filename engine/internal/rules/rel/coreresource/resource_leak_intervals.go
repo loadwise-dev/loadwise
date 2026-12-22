@@ -355,17 +355,7 @@ func collectHandledNames(context *rule.Context) handledNames {
 		if calledName == "clearInterval" || calledName == "clearTimeout" {
 			arguments := tsx.Arguments(node)
 			if len(arguments) > 0 {
-				if key, ok := handleKey(arguments[0], context.Checker); ok {
-					handled.cleared[key] = true
-				}
-				if owner, property := propertyCleanup(arguments[0], context.Checker); owner != nil {
-					owners := handled.cleanupOwners[property]
-					if owners == nil {
-						owners = map[*ast.Node]bool{}
-					}
-					owners[owner] = true
-					handled.cleanupOwners[property] = owners
-				}
+				recordCleared(handled, arguments[0], context.Checker)
 			}
 		} else if calledName == "unref" && ast.IsPropertyAccessExpression(callee) {
 			if key, ok := handleKey(callee.Expression(), context.Checker); ok {
@@ -375,6 +365,23 @@ func collectHandledNames(context *rule.Context) handledNames {
 		return false
 	}, nil)
 	return handled
+}
+
+// recordCleared notes the timer handle that a clearInterval or clearTimeout call releases.
+func recordCleared(handled handledNames, handle *ast.Node, typeChecker *checker.Checker) {
+	if key, ok := handleKey(handle, typeChecker); ok {
+		handled.cleared[key] = true
+	}
+	owner, property := propertyCleanup(handle, typeChecker)
+	if owner == nil {
+		return
+	}
+	owners := handled.cleanupOwners[property]
+	if owners == nil {
+		owners = map[*ast.Node]bool{}
+	}
+	owners[owner] = true
+	handled.cleanupOwners[property] = owners
 }
 
 var timerGlobals = map[string]bool{"window": true, "globalThis": true, "global": true, "self": true}

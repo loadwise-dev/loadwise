@@ -221,17 +221,7 @@ func getterRead(access *ast.Node, typeChecker *checker.Checker) (isGetter bool, 
 		member = typeChecker.GetPropertyOfType(receiver, name)
 		// An indexed element need not have its own property symbol. Named accessors take priority over the index.
 		if (member == nil || len(member.Declarations) == 0) && !(isArrayIndexKey(name) && typeChecker.IsArrayType(receiver)) {
-			parsed, parsedOK := jskit.ToNumber(name)
-			numeric := (parsedOK && jskit.NumberToString(parsed) == name) || (!parsedOK && name == "NaN")
-			matchingIndex := false
-			for _, info := range typeChecker.GetIndexInfosOfType(receiver) {
-				flags := info.KeyType().Flags()
-				if flags&checker.TypeFlagsString != 0 || (numeric && flags&checker.TypeFlagsNumber != 0) {
-					matchingIndex = true
-					break
-				}
-			}
-			if !matchingIndex {
+			if !hasMatchingIndex(receiver, name, typeChecker) {
 				return false, false
 			}
 		}
@@ -246,6 +236,19 @@ func getterRead(access *ast.Node, typeChecker *checker.Checker) (isGetter bool, 
 		}
 	}
 	return false, true
+}
+
+// hasMatchingIndex reports whether an index signature of receiver covers the property name.
+func hasMatchingIndex(receiver *checker.Type, name string, typeChecker *checker.Checker) bool {
+	parsed, parsedOK := jskit.ToNumber(name)
+	numeric := (parsedOK && jskit.NumberToString(parsed) == name) || (!parsedOK && name == "NaN")
+	for _, info := range typeChecker.GetIndexInfosOfType(receiver) {
+		flags := info.KeyType().Flags()
+		if flags&checker.TypeFlagsString != 0 || (numeric && flags&checker.TypeFlagsNumber != 0) {
+			return true
+		}
+	}
+	return false
 }
 
 func readsGetter(access *ast.Node, typeChecker *checker.Checker) bool {

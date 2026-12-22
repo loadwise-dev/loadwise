@@ -445,11 +445,7 @@ func (w *routerWalk) walk(value namedExpression, prefix string, depth int) bool 
 	if maker == "router" || maker == "mergeRouters" {
 		w.active[expression] = true
 		if maker == "mergeRouters" {
-			for _, argument := range tsx.Arguments(expression) {
-				if !w.walk(namedExpression{scope: resolved.scope, expression: argument}, prefix, depth+1) {
-					w.unknown(prefix)
-				}
-			}
+			w.merged(resolved, prefix, depth)
 		} else {
 			w.members(resolved, tsx.Arguments(expression), prefix, depth)
 		}
@@ -468,6 +464,15 @@ func (w *routerWalk) walk(value namedExpression, prefix string, depth int) bool 
 	}
 	w.found.procedures.Set(prefix, leaf)
 	return true
+}
+
+// merged walks every router that a mergeRouters call combines.
+func (w *routerWalk) merged(resolved namedExpression, prefix string, depth int) {
+	for _, argument := range tsx.Arguments(resolved.expression) {
+		if !w.walk(namedExpression{scope: resolved.scope, expression: argument}, prefix, depth+1) {
+			w.unknown(prefix)
+		}
+	}
 }
 
 // inventory is nil where root is not a router.

@@ -69,11 +69,14 @@ func tableSchemaForOperation(kind string, table text, schema text, dialect strin
 	return someText("main")
 }
 
-func annotateSqliteTableKeys(operation *migrationOperation, dialect string, key text, schema text, renamedKey text, state *tableTracking) {
-	if dialect != "sqlite" || schema.kind == undefinedText || !key.truthy() {
+// operationTable is the table one operation names, as its keys and the schema they were built with.
+type operationTable struct{ key, schema, renamedKey text }
+
+func annotateSqliteTableKeys(operation *migrationOperation, dialect string, table operationTable, state *tableTracking) {
+	if dialect != "sqlite" || table.schema.kind == undefinedText || !table.key.truthy() {
 		return
 	}
-	keys := &sqliteTableKeys{table: key, renamedTo: renamedKey}
+	keys := &sqliteTableKeys{table: table.key, renamedTo: table.renamedKey}
 	if copy := operation.SqliteCopyFrom; copy != nil {
 		if copySchema := tableSchemaForOperation("data", copy.Table, copy.TableSchema, "sqlite", state); copySchema.kind != undefinedText {
 			keys.copyFrom = tableKey(copy.Table, "sqlite", copySchema)
@@ -204,7 +207,7 @@ func annotateUnit(operations []*migrationOperation, inTransaction bool, dialect 
 		if operation.Kind == "rename-table" {
 			renamedKey = tableKey(operation.NewName, dialect, schema)
 		}
-		annotateSqliteTableKeys(operation, dialect, key, schema, renamedKey, tracking)
+		annotateSqliteTableKeys(operation, dialect, operationTable{key, schema, renamedKey}, tracking)
 		if operation.Kind == "create-table" && key.truthy() && !operation.CreateIfAbsent && !tracking.droppedExistingTables[key] {
 			createdTables[key] = true
 		}

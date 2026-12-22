@@ -274,13 +274,23 @@ func returnsLocalFallback(node *ast.Node, typeChecker *checker.Checker, fallback
 	return false
 }
 
-func checkThrowNonError(node *ast.Node, context *rule.Context, file string, withProgram bool, fallbackByCatch map[*ast.Node]bool, findings *[]*rule.Finding) {
+// throwCheck is what every throw statement of one file is checked with.
+type throwCheck struct {
+	context         *rule.Context
+	file            string
+	withProgram     bool
+	fallbackByCatch map[*ast.Node]bool
+	findings        *[]*rule.Finding
+}
+
+func checkThrowNonError(node *ast.Node, check throwCheck) {
+	context, file, findings := check.context, check.file, check.findings
 	expression := sharedmisc.UnwrapExpression(node.Expression())
 	if expression == nil {
 		return
 	}
 	kind := nonErrorValueKind(expression, context.Checker)
-	if kind == "" || returnsLocalFallback(node, context.Checker, fallbackByCatch) {
+	if kind == "" || returnsLocalFallback(node, context.Checker, check.fallbackByCatch) {
 		return
 	}
 	uncertain := context.Checker != nil && ast.IsObjectLiteralExpression(expression) && boundary.CopiesUnresolvedError(expression, context.Checker)
@@ -292,7 +302,7 @@ func checkThrowNonError(node *ast.Node, context *rule.Context, file string, with
 	if uncertain {
 		finding.Set("contextualReason", "The guarded error is typed as any. Check whether the source provides a stack and whether callers need an Error instance.")
 	}
-	if context.Checker != nil && context.Program != nil && withProgram && ast.IsStringLiteralLike(expression) {
+	if context.Checker != nil && context.Program != nil && check.withProgram && ast.IsStringLiteralLike(expression) {
 		if plan := coreresource2.PlanThrownString(context.FS(), expression, context.Checker, context.Program.TS); plan != nil {
 			finding.SetPlan(coreresource2.ThrowStringPlan, throwStringPlanObject(plan))
 		}
@@ -832,7 +842,7 @@ func CheckErrorValues(context *rule.Context, file string, supportsErrorOptions b
 			checkLoggedWithoutStack(node, context, file, &findings)
 			checkPinoArgumentOrder(node, context, file, &findings)
 		} else if ast.IsThrowStatement(node) {
-			checkThrowNonError(node, context, file, withProgram, fallbackByCatch, &findings)
+			checkThrowNonError(node, throwCheck{context, file, withProgram, fallbackByCatch, &findings})
 		}
 		return false
 	}, nil)

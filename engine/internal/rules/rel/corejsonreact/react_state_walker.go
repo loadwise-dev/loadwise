@@ -362,20 +362,14 @@ func walkRunningCode(
 			}
 			if valuesPast == nil {
 				valuesPast = jskit.NewSet[corejsonworking.CaseValue]()
-				if completing != nil {
-					for _, group := range completing.Values() {
-						addAll(valuesPast, group)
-					}
-				}
+				addGroups(valuesPast, completing)
 				if ranOffEnd != nil {
 					addAll(valuesPast, ranOffEnd.Entries)
 				}
 			}
 			leaving, _ := boundary.ValuesLeaving.Get(loop)
 			values := jskit.NewSet[corejsonworking.CaseValue]()
-			for _, group := range leaving.Values() {
-				addAll(values, group)
-			}
+			addGroups(values, leaving)
 			if slices.ContainsFunc(values.Values(), valuesPast.Has) {
 				continue
 			}
@@ -873,12 +867,7 @@ func walkRunningCode(
 			corejsonworking.ForwardExits(leaving, exits, func(original *path) *path { return withAdded(original, added) })
 			normalAdded := added
 			if normal != nil {
-				normalAdded = nil
-				for _, symbol := range added {
-					if !written.Has(symbol) || normal.writes.Has(symbol) {
-						normalAdded = append(normalAdded, symbol)
-					}
-				}
+				normalAdded = additionsAfterNormal(added, written, normal.writes)
 			}
 			if completed != nil {
 				completed = withAdded(completed, normalAdded)
@@ -924,6 +913,27 @@ func addAll[Value comparable](target, source *jskit.Set[Value]) {
 	for _, value := range source.Values() {
 		target.Add(value)
 	}
+}
+
+// addGroups adds the values of every group to target.
+func addGroups(target *caseValues, groups *jskit.Set[*caseValues]) {
+	if groups == nil {
+		return
+	}
+	for _, group := range groups.Values() {
+		addAll(target, group)
+	}
+}
+
+// additionsAfterNormal drops what a finally block wrote, unless the normal completion it follows wrote it too.
+func additionsAfterNormal(added []any, written corejsonworking.CaseWrites, normalWrites *facts) []any {
+	var kept []any
+	for _, symbol := range added {
+		if !written.Has(symbol) || normalWrites.Has(symbol) {
+			kept = append(kept, symbol)
+		}
+	}
+	return kept
 }
 
 func excluding(source, excluded *facts) *facts {

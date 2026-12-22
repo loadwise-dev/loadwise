@@ -34,22 +34,28 @@ func readConfigStrings(fileSystem vfs.FS, file string, propertyNames ...string) 
 	var visit func(node *ast.Node)
 	visit = func(node *ast.Node) {
 		if node.Kind == ast.KindPropertyAssignment {
-			name := node.Name()
-			if name.Kind == ast.KindIdentifier || name.Kind == ast.KindStringLiteral {
-				for _, wanted := range propertyNames {
-					if name.Text() != wanted {
-						continue
-					}
-					if parts := collectConfigStrings(node.Initializer()); len(parts) > 0 {
-						values[wanted] = append(values[wanted], strings.Join(parts, "/"))
-					}
-				}
-			}
+			recordConfigProperty(values, node, propertyNames)
 		}
 		forEachChild(node, visit)
 	}
 	visit(parseModule(file, text, scriptKind).AsNode())
 	return values
+}
+
+// recordConfigProperty adds the property's strings to values when it is one of the wanted names.
+func recordConfigProperty(values map[string][]string, property *ast.Node, propertyNames []string) {
+	name := property.Name()
+	if name.Kind != ast.KindIdentifier && name.Kind != ast.KindStringLiteral {
+		return
+	}
+	for _, wanted := range propertyNames {
+		if name.Text() != wanted {
+			continue
+		}
+		if parts := collectConfigStrings(property.Initializer()); len(parts) > 0 {
+			values[wanted] = append(values[wanted], strings.Join(parts, "/"))
+		}
+	}
 }
 
 // collectConfigStrings reads `'dir'` or `path.resolve(import.meta.dirname, 'db', 'migrations')`: the literal parts in

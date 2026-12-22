@@ -243,16 +243,8 @@ func describeCall(value any) functionCall {
 	if names, ok := fields.Get("funcname"); ok {
 		parts, _ := names.([]any)
 		for _, part := range parts {
-			if node, ok := part.(*jskit.Map[string, any]); ok {
-				if inner, ok := node.Get("String"); ok {
-					if innerFields, ok := inner.(*jskit.Map[string, any]); ok {
-						if name, ok := innerFields.Get("sval"); ok {
-							if name, ok := name.(string); ok && name != "" {
-								call.name = jskit.ToLowerCase(name)
-							}
-						}
-					}
-				}
+			if name := stringNodeValue(part); name != "" {
+				call.name = jskit.ToLowerCase(name)
 			}
 		}
 	}
@@ -262,6 +254,28 @@ func describeCall(value any) functionCall {
 		}
 	}
 	return call
+}
+
+// stringNodeValue reads `node.String.sval` of a parsed name part, "" when the node is not one.
+func stringNodeValue(value any) string {
+	node, ok := value.(*jskit.Map[string, any])
+	if !ok {
+		return ""
+	}
+	inner, ok := node.Get("String")
+	if !ok {
+		return ""
+	}
+	fields, ok := inner.(*jskit.Map[string, any])
+	if !ok {
+		return ""
+	}
+	name, ok := fields.Get("sval")
+	if !ok {
+		return ""
+	}
+	text, _ := name.(string)
+	return text
 }
 
 // unit is MigrationUnit.

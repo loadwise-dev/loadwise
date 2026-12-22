@@ -652,17 +652,22 @@ func extractPostgres(sqlText string, file string, mapOffset offsetMapper) (sqlEx
 		for _, entry := range fields {
 			entry.operation.place(mapOffset(commandOffset(entry.location, entry.operation)))
 			if failure := entry.operation.ParseError; failure != nil {
-				lineStart := 0
-				if line := int(failure.Line) - 1; line >= 0 && line < len(source.lineStarts) {
-					lineStart = source.lineStarts[line]
-				}
-				mapped := mapOffset(lineStart + int(failure.Column) - 1)
-				failure.Line, failure.Column = mapped.line, mapped.column
+				relocateParseError(failure, source.lineStarts, mapOffset)
 			}
 			operations = append(operations, entry.operation)
 		}
 	}
 	return sqlExtraction{operations: operations, statementCount: len(statements)}, nil
+}
+
+// relocateParseError moves a parse error from a position in the statements' text to the same one in the file.
+func relocateParseError(failure *parseError, lineStarts []int, mapOffset offsetMapper) {
+	lineStart := 0
+	if line := int(failure.Line) - 1; line >= 0 && line < len(lineStarts) {
+		lineStart = lineStarts[line]
+	}
+	mapped := mapOffset(lineStart + int(failure.Column) - 1)
+	failure.Line, failure.Column = mapped.line, mapped.column
 }
 
 var (

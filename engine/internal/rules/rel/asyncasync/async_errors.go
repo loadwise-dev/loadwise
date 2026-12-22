@@ -718,7 +718,6 @@ func localHelperContainment(expression *ast.Node, context *rule.Context) helperC
 
 // Awaits of `fn` itself (nested functions handle their own) that a try/catch does not cover.
 func callbackAwaitContainment(fn *ast.Node, context *rule.Context, route bool) helperContainment {
-	typeChecker := context.Checker
 	found := containmentContained
 	sawHelper := false
 	var exits []*ast.Node
@@ -747,29 +746,36 @@ func callbackAwaitContainment(fn *ast.Node, context *rule.Context, route bool) h
 	}
 	visit(fn.Body())
 	// A handled await cannot cover a separate throw or a returned promise that the caller ignores.
-	if !route && sawHelper {
-		for _, exit := range exits {
-			if exit.Kind == ast.KindThrowStatement {
-				if !isCaught(exit, fn, context, false) {
-					return containmentUnproven
-				}
-				continue
-			}
-			if exit.Kind != ast.KindReturnStatement || exit.Expression() == nil {
-				continue
-			}
-			value := skipOuterExpressions(exit.Expression())
-			if value.Kind == ast.KindAwaitExpression {
-				continue
-			}
-			typ := typeChecker.GetTypeAtLocation(value)
-			if !primitiveReturn(typ) &&
-				(returnedValueMayAdoptRejection(value, typ, context) || !inertReturnExpression(value, context)) {
-				return containmentUnproven
-			}
-		}
+	if !route && sawHelper && !exitsStayContained(exits, fn, context) {
+		return containmentUnproven
 	}
 	return found
+}
+
+// exitsStayContained reports whether no throw or return of `fn` can reject past the handled awaits.
+func exitsStayContained(exits []*ast.Node, fn *ast.Node, context *rule.Context) bool {
+	typeChecker := context.Checker
+	for _, exit := range exits {
+		if exit.Kind == ast.KindThrowStatement {
+			if !isCaught(exit, fn, context, false) {
+				return false
+			}
+			continue
+		}
+		if exit.Kind != ast.KindReturnStatement || exit.Expression() == nil {
+			continue
+		}
+		value := skipOuterExpressions(exit.Expression())
+		if value.Kind == ast.KindAwaitExpression {
+			continue
+		}
+		typ := typeChecker.GetTypeAtLocation(value)
+		if !primitiveReturn(typ) &&
+			(returnedValueMayAdoptRejection(value, typ, context) || !inertReturnExpression(value, context)) {
+			return false
+		}
+	}
+	return true
 }
 
 // parameterName is the name of an identifier parameter; false where TypeScript has undefined.

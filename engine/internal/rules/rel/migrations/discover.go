@@ -297,46 +297,60 @@ func prismaGroups(fileSystem vfs.FS, root string) []migrationGroup {
 		}
 		provider := prismaProvider(fileSystem, migrations)
 		entries := migrationEntries(fileSystem, migrations)
-		files := []string{}
-		if isOSFS(fileSystem) && len(entries) > 16 {
-			present := make([]string, len(entries))
-			workers := min(max(runtime.GOMAXPROCS(0), 1), 8)
-			var wg sync.WaitGroup
-			chunk := (len(entries) + workers - 1) / workers
-			for start := 0; start < len(entries); start += chunk {
-				end := min(start+chunk, len(entries))
-				wg.Add(1)
-				go func(lo, hi int) {
-					defer wg.Done()
-					for i := lo; i < hi; i++ {
-						entry := entries[i]
-						if !entry.isDir {
-							continue
-						}
-						file := path.Join(migrations, entry.name, "migration.sql")
-						if _, err := observed.Stat(file); err == nil {
-							present[i] = file
-						}
-					}
-				}(start, end)
-			}
-			wg.Wait()
-			for _, file := range present {
-				if file != "" {
-					files = append(files, file)
-				}
-			}
-		} else {
-			for _, entry := range entries {
-				file := path.Join(migrations, entry.name, "migration.sql")
-				if entry.isDir && pathExists(fileSystem, file) {
-					files = append(files, file)
-				}
-			}
-		}
+		files := prismaMigrationFiles(fileSystem, migrations, entries)
 		return []migrationGroup{{framework: "prisma", directory: migrations, provider: provider, dialect: normalizeDialect(provider), files: files}}
 	}
 	return nil
+}
+
+// prismaMigrationFiles are the migration.sql files of the entries that have one.
+func prismaMigrationFiles(fileSystem vfs.FS, migrations string, entries []migrationEntry) []string {
+	files := []string{}
+	if isOSFS(fileSystem) && len(entries) > 16 {
+		for _, file := range statMigrationFiles(migrations, entries) {
+			if file != "" {
+				files = append(files, file)
+			}
+		}
+		return files
+	}
+	for _, entry := range entries {
+		file := path.Join(migrations, entry.name, "migration.sql")
+		if entry.isDir && pathExists(fileSystem, file) {
+			files = append(files, file)
+		}
+	}
+	return files
+}
+
+// statMigrationFiles stats each entry's migration.sql in parallel; the result is "" where there is none.
+func statMigrationFiles(migrations string, entries []migrationEntry) []string {
+	present := make([]string, len(entries))
+	workers := min(max(runtime.GOMAXPROCS(0), 1), 8)
+	var wg sync.WaitGroup
+	chunk := (len(entries) + workers - 1) / workers
+	for start := 0; start < len(entries); start += chunk {
+		end := min(start+chunk, len(entries))
+		wg.Add(1)
+		go func(lo, hi int) {
+			defer wg.Done()
+			statMigrationChunk(migrations, entries[lo:hi], present[lo:hi])
+		}(start, end)
+	}
+	wg.Wait()
+	return present
+}
+
+func statMigrationChunk(migrations string, entries []migrationEntry, present []string) {
+	for i, entry := range entries {
+		if !entry.isDir {
+			continue
+		}
+		file := path.Join(migrations, entry.name, "migration.sql")
+		if _, err := observed.Stat(file); err == nil {
+			present[i] = file
+		}
+	}
 }
 
 func hasAnyPackage(dependencies map[string]any, names []string) bool {

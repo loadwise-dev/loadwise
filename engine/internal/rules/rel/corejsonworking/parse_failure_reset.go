@@ -717,39 +717,50 @@ func resetsPreferences(site *model.Site, typeChecker *checker.Checker) bool {
 
 // win32RootLength is `win32.parse(path).root.length` for a path that win32.isAbsolute accepts.
 func win32RootLength(path string) int {
-	isSeparator := func(index int) bool { return index < len(path) && (path[index] == '/' || path[index] == '\\') }
-	length := len(path)
-	if isSeparator(0) {
-		rootEnd := 1
-		if length > 1 && isSeparator(1) {
-			// Matched double path separator at beginning
-			cursor := 2
-			last := cursor
-			for cursor < length && !isSeparator(cursor) {
-				cursor++
-			}
-			if cursor < length && cursor != last {
-				last = cursor
-				for cursor < length && isSeparator(cursor) {
-					cursor++
-				}
-				if cursor < length && cursor != last {
-					last = cursor
-					for cursor < length && !isSeparator(cursor) {
-						cursor++
-					}
-					if cursor == length {
-						rootEnd = cursor
-					} else if cursor != last {
-						rootEnd = cursor + 1
-					}
-				}
-			}
-		}
-		return rootEnd
+	if !isWin32Separator(path, 0) {
+		// A drive letter and a separator: `C:\` or `C:/`.
+		return 3
 	}
-	// A drive letter and a separator: `C:\` or `C:/`.
-	return 3
+	if len(path) > 1 && isWin32Separator(path, 1) {
+		return uncRootLength(path)
+	}
+	return 1
+}
+
+func isWin32Separator(path string, index int) bool {
+	return index < len(path) && (path[index] == '/' || path[index] == '\\')
+}
+
+// uncRootLength is the root length of a path that starts with two separators.
+func uncRootLength(path string) int {
+	length := len(path)
+	// Matched double path separator at beginning
+	cursor := 2
+	last := cursor
+	for cursor < length && !isWin32Separator(path, cursor) {
+		cursor++
+	}
+	if cursor >= length || cursor == last {
+		return 1
+	}
+	last = cursor
+	for cursor < length && isWin32Separator(path, cursor) {
+		cursor++
+	}
+	if cursor >= length || cursor == last {
+		return 1
+	}
+	last = cursor
+	for cursor < length && !isWin32Separator(path, cursor) {
+		cursor++
+	}
+	if cursor == length {
+		return cursor
+	}
+	if cursor != last {
+		return cursor + 1
+	}
+	return 1
 }
 
 func isWin32Absolute(path string) bool {
@@ -770,6 +781,42 @@ func absolutePathKey(key string) bool {
 	}
 	path := key[2:]
 	return strings.HasPrefix(path, "/") || (isWin32Absolute(path) && win32RootLength(path) > 1)
+}
+
+// overwritingWrite is the first write that can follow the site's failure on the path it read.
+func overwritingWrite(site *model.Site, writes []*model.Write, directoryChanges []*ast.Node, scan *model.Scan) *model.Write {
+	readKeys := jskit.NewSet(coreboundary.PathKeys(site.Path, scan, true, 0)...)
+	for _, candidate := range writes {
+		matchingKeys := []string{}
+		for _, key := range candidate.Keys.Values() {
+			if readKeys.Has(key) {
+				matchingKeys = append(matchingKeys, key)
+			}
+		}
+		if len(matchingKeys) == 0 {
+			continue
+		}
+		hasAbsoluteKey := false
+		for _, key := range matchingKeys {
+			if absolutePathKey(key) {
+				hasAbsoluteKey = true
+				break
+			}
+		}
+		var follows bool
+		if len(directoryChanges) == 0 || hasAbsoluteKey {
+			follows = followsFailure(site, candidate, scan, nil)
+		} else {
+			stableTo := func(call *ast.Node, readCall *ast.Node) bool {
+				return stableDirectoryBetween(site.Path, call, directoryChanges, readCall)
+			}
+			follows = followsFailure(site, candidate, scan, stableTo)
+		}
+		if follows {
+			return candidate
+		}
+	}
+	return nil
 }
 
 func CheckParseFailureReset(context *rule.Context, file string) []*rule.Finding {
@@ -811,39 +858,7 @@ func CheckParseFailureReset(context *rule.Context, file string) []*rule.Finding 
 	}
 	findings := []*rule.Finding{}
 	for _, site := range sites {
-		readKeys := jskit.NewSet(coreboundary.PathKeys(site.Path, scan, true, 0)...)
-		var found *model.Write
-		for _, candidate := range writes {
-			matchingKeys := []string{}
-			for _, key := range candidate.Keys.Values() {
-				if readKeys.Has(key) {
-					matchingKeys = append(matchingKeys, key)
-				}
-			}
-			if len(matchingKeys) == 0 {
-				continue
-			}
-			hasAbsoluteKey := false
-			for _, key := range matchingKeys {
-				if absolutePathKey(key) {
-					hasAbsoluteKey = true
-					break
-				}
-			}
-			var follows bool
-			if len(directoryChanges) == 0 || hasAbsoluteKey {
-				follows = followsFailure(site, candidate, scan, nil)
-			} else {
-				stableTo := func(call *ast.Node, readCall *ast.Node) bool {
-					return stableDirectoryBetween(site.Path, call, directoryChanges, readCall)
-				}
-				follows = followsFailure(site, candidate, scan, stableTo)
-			}
-			if follows {
-				found = candidate
-				break
-			}
-		}
+		found := overwritingWrite(site, writes, directoryChanges, scan)
 		if found == nil {
 			continue
 		}

@@ -279,23 +279,27 @@ func isEventHandlerFactory(callee *ast.Node, typeChecker *checker.Checker) bool 
 	eventHandlerFactories := map[string]bool{"defineEventHandler": true, "eventHandler": true}
 	binding := securitybindings.ImportedFrom(callee, typeChecker)
 	if binding == nil {
-		if !eventHandlerFactories[callee.Text()] {
-			return false
-		}
-		if symbol := typeChecker.GetSymbolAtLocation(callee); symbol != nil {
-			for _, declaration := range symbol.Declarations {
-				if !ast.GetSourceFileOfNode(declaration).IsDeclarationFile && !(ast.IsFunctionDeclaration(declaration) && declaration.Body() == nil) {
-					return false
-				}
-			}
-		}
-		return true
+		return eventHandlerFactories[callee.Text()] && isOnlyAmbient(callee, typeChecker)
 	}
 	switch binding.Module {
 	case "h3", "nitropack", "nitropack/runtime", "#imports":
 		return binding.Exported != nil && eventHandlerFactories[*binding.Exported]
 	}
 	return false
+}
+
+// isOnlyAmbient reports whether the project itself gives the name no implementation.
+func isOnlyAmbient(name *ast.Node, typeChecker *checker.Checker) bool {
+	symbol := typeChecker.GetSymbolAtLocation(name)
+	if symbol == nil {
+		return true
+	}
+	for _, declaration := range symbol.Declarations {
+		if !ast.GetSourceFileOfNode(declaration).IsDeclarationFile && !(ast.IsFunctionDeclaration(declaration) && declaration.Body() == nil) {
+			return false
+		}
+	}
+	return true
 }
 
 func isMutatedHandlerObject(declaration *ast.Node, typeChecker *checker.Checker) bool {
@@ -316,31 +320,35 @@ func isMutatedHandlerObject(declaration *ast.Node, typeChecker *checker.Checker)
 		if mutated {
 			return
 		}
-		if ast.IsIdentifier(node) && typeChecker.GetSymbolAtLocation(node) == symbol {
-			parent := tsx.Parent(node)
-			if (ast.IsPropertyAccessExpression(parent) || ast.IsElementAccessExpression(parent)) && tsx.Unreparse(parent.Expression()) == node {
-				if name, _ := coresyntaxast.StaticMemberName(parent); name == "handler" {
-					outer := tsx.Parent(parent)
-					if (isAssignmentExpression(outer) && tsx.Unreparse(outer.AsBinaryExpression().Left) == parent) || ast.IsDeleteExpression(outer) {
-						mutated = true
-						return
-					}
-				}
-			} else if ast.IsCallExpression(parent) && astkit.Argument(parent, 0) == node {
-				callee := ast.SkipOuterExpressions(tsx.Unreparse(parent.Expression()), ast.OEKAll)
-				if ast.IsPropertyAccessExpression(callee) {
-					receiver := tsx.Unreparse(callee.Expression())
-					if ast.IsIdentifier(receiver) && receiver.Text() == "Object" && callee.Name().Text() == "assign" {
-						mutated = true
-						return
-					}
-				}
-			}
+		if ast.IsIdentifier(node) && typeChecker.GetSymbolAtLocation(node) == symbol && replacesHandlerThrough(node) {
+			mutated = true
+			return
 		}
 		tsx.ForEachChild(node, visit)
 	}
 	visit(ast.GetSourceFileOfNode(declaration).AsNode())
 	return mutated
+}
+
+// replacesHandlerThrough reports whether this use of an object writes its `handler`, or may through Object.assign.
+func replacesHandlerThrough(reference *ast.Node) bool {
+	parent := tsx.Parent(reference)
+	if (ast.IsPropertyAccessExpression(parent) || ast.IsElementAccessExpression(parent)) && tsx.Unreparse(parent.Expression()) == reference {
+		if name, _ := coresyntaxast.StaticMemberName(parent); name != "handler" {
+			return false
+		}
+		outer := tsx.Parent(parent)
+		return (isAssignmentExpression(outer) && tsx.Unreparse(outer.AsBinaryExpression().Left) == parent) || ast.IsDeleteExpression(outer)
+	}
+	if !ast.IsCallExpression(parent) || astkit.Argument(parent, 0) != reference {
+		return false
+	}
+	callee := ast.SkipOuterExpressions(tsx.Unreparse(parent.Expression()), ast.OEKAll)
+	if !ast.IsPropertyAccessExpression(callee) {
+		return false
+	}
+	receiver := tsx.Unreparse(callee.Expression())
+	return ast.IsIdentifier(receiver) && receiver.Text() == "Object" && callee.Name().Text() == "assign"
 }
 
 func handlerTarget(node *ast.Node, typeChecker *checker.Checker) *ast.Node {

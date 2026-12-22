@@ -804,6 +804,15 @@ func isGuardedForServer(node *ast.Node, typeChecker *checker.Checker) bool {
 	return false
 }
 
+// isPlainNestedAccess reports whether node is `a.b.c` shaped, with no `?.` in its last two steps.
+func isPlainNestedAccess(node *ast.Node) bool {
+	if !ast.IsPropertyAccessExpression(node) || node.AsPropertyAccessExpression().QuestionDotToken != nil {
+		return false
+	}
+	receiver := tsx.Unreparse(node.Expression())
+	return ast.IsPropertyAccessExpression(receiver) && receiver.AsPropertyAccessExpression().QuestionDotToken == nil
+}
+
 func checkClientEnvironment(context *rule.Context, file string, findings *[]*rule.Finding) {
 	if !isClientComponent(context.File) || !strings.Contains(context.Text, "process") {
 		return
@@ -817,15 +826,12 @@ func checkClientEnvironment(context *rule.Context, file string, findings *[]*rul
 			if isGuardedForServer(read.at, context.Checker) {
 				continue
 			}
-			if read.name != nil && ast.IsPropertyAccessExpression(read.at) && read.at.AsPropertyAccessExpression().QuestionDotToken == nil {
-				receiver := tsx.Unreparse(read.at.Expression())
-				if ast.IsPropertyAccessExpression(receiver) && receiver.AsPropertyAccessExpression().QuestionDotToken == nil {
-					if published == nil {
-						published = loggerconfig.NextPublishedEnvKeys(context.FS(), context.FileName())
-					}
-					if published.Has(*read.name) {
-						continue
-					}
+			if read.name != nil && isPlainNestedAccess(read.at) {
+				if published == nil {
+					published = loggerconfig.NextPublishedEnvKeys(context.FS(), context.FileName())
+				}
+				if published.Has(*read.name) {
+					continue
 				}
 			}
 			message := "`process.env` is read with a computed key in a 'use client' file, and Next.js inlines only literal NEXT_PUBLIC_ names into the browser bundle, so the value is unavailable there by default. Read it on the server and pass only a non-sensitive derived value to the Client Component, never the raw value."

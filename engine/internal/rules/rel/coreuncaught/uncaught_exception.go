@@ -121,19 +121,9 @@ func isShutdownCall(call *ast.Node, context *rule.Context) bool {
 	}
 	// Cancelling an individual operation does not initiate process shutdown.
 	callee := sharedmisc.UnwrapExpression(call.Expression())
-	if name == "abort" && (ast.IsPropertyAccessExpression(callee) || ast.IsElementAccessExpression(callee)) {
-		receiver := sharedmisc.UnwrapExpression(callee.Expression())
-		if ast.IsNewExpression(receiver) && coresyntaxast.IsUnshadowedGlobal(tsx.Unreparse(receiver.Expression()), "AbortController", context.Checker) {
-			return false
-		}
-		symbol := context.Checker.GetTypeAtLocation(receiver).Symbol()
-		if symbol != nil && symbol.Name == "AbortController" {
-			for _, declaration := range symbol.Declarations {
-				if reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(declaration)) {
-					return false
-				}
-			}
-		}
+	if name == "abort" && (ast.IsPropertyAccessExpression(callee) || ast.IsElementAccessExpression(callee)) &&
+		isAbortController(sharedmisc.UnwrapExpression(callee.Expression()), context) {
+		return false
 	}
 	if jskit.ToLowerCase(name) == "crash" {
 		return true
@@ -142,6 +132,23 @@ func isShutdownCall(call *ast.Node, context *rule.Context) bool {
 	for _, word := range nameWords(name) {
 		switch word {
 		case "exit", "shutdown", "terminate", "abort", "kill", "stop", "close", "destroy":
+			return true
+		}
+	}
+	return false
+}
+
+// isAbortController reports whether receiver is the platform's AbortController.
+func isAbortController(receiver *ast.Node, context *rule.Context) bool {
+	if ast.IsNewExpression(receiver) && coresyntaxast.IsUnshadowedGlobal(tsx.Unreparse(receiver.Expression()), "AbortController", context.Checker) {
+		return true
+	}
+	symbol := context.Checker.GetTypeAtLocation(receiver).Symbol()
+	if symbol == nil || symbol.Name != "AbortController" {
+		return false
+	}
+	for _, declaration := range symbol.Declarations {
+		if reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(declaration)) {
 			return true
 		}
 	}

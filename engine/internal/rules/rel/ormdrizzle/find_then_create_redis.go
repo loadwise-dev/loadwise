@@ -57,21 +57,29 @@ func writesOnlyIfMissing(options []*ast.Node) bool {
 		if !ast.IsObjectLiteralExpression(expression) {
 			continue
 		}
-		for _, property := range expression.Properties() {
-			if !ast.IsPropertyAssignment(property) {
-				continue
-			}
-			value := skipOuterExpressions(property.Initializer())
-			name, _ := perfanalysis.PropertyName(property)
-			if name == onlyIfMissing {
-				if value.Kind != ast.KindFalseKeyword {
-					return true
-				}
-				continue
-			}
-			if text, ok := perfanalysis.StringValue(value); name == "condition" && ok && text == onlyIfMissing {
+		if objectWritesOnlyIfMissing(expression) {
+			return true
+		}
+	}
+	return false
+}
+
+// objectWritesOnlyIfMissing is writesOnlyIfMissing for one options object.
+func objectWritesOnlyIfMissing(object *ast.Node) bool {
+	for _, property := range object.Properties() {
+		if !ast.IsPropertyAssignment(property) {
+			continue
+		}
+		value := skipOuterExpressions(property.Initializer())
+		name, _ := perfanalysis.PropertyName(property)
+		if name == onlyIfMissing {
+			if value.Kind != ast.KindFalseKeyword {
 				return true
 			}
+			continue
+		}
+		if text, ok := perfanalysis.StringValue(value); name == "condition" && ok && text == onlyIfMissing {
+			return true
 		}
 	}
 	return false

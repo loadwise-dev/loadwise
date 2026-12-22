@@ -220,7 +220,7 @@ func replayCompareProtobuf(call *rule.DirectCall) ([]*rule.Finding, error) {
 	}
 	var findings []*rule.Finding
 	err = contractPanic(func() {
-		findings = compareProtobuf(oldText, newText, file, read, moves.MovedRPCs.members(), nil).findings
+		findings = compareProtobuf(protoRevision{oldText, newText, file}, read, moves.MovedRPCs.members(), nil).findings
 	})
 	return findings, err
 }

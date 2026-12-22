@@ -41,29 +41,43 @@ func declaresPromiseParameter(node *ast.Node, name string) bool {
 func isPromiseTypedName(name string, scopeNode *ast.Node) bool {
 	for current := scopeNode; current != nil; current = tsx.Parent(current) {
 		if ast.IsFunctionLike(current) {
-			for _, parameter := range tsx.Parameters(current) {
-				if isIdentifierNamed(parameter.Name(), name) {
-					return isPromiseTypeNode(tsx.DeclaredType(parameter))
-				}
+			if parameter := parameterNamed(current, name); parameter != nil {
+				return isPromiseTypeNode(tsx.DeclaredType(parameter))
 			}
 		}
 		if !isBlockOrSourceFile(current) {
 			continue
 		}
-		for _, statement := range tsx.Statements(current) {
-			if statement.Kind != ast.KindVariableStatement {
-				continue
-			}
-			for _, declaration := range declarationsOf(statement) {
-				if !isIdentifierNamed(declaration.Name(), name) {
-					continue
-				}
-				initializer := tsx.Unreparse(declaration.Initializer())
-				return isPromiseTypeNode(tsx.DeclaredType(declaration)) || (initializer != nil && isPromiseReceiver(initializer, false))
-			}
+		if declaration := variableNamed(current, name); declaration != nil {
+			initializer := tsx.Unreparse(declaration.Initializer())
+			return isPromiseTypeNode(tsx.DeclaredType(declaration)) || (initializer != nil && isPromiseReceiver(initializer, false))
 		}
 	}
 	return false
+}
+
+func parameterNamed(function *ast.Node, name string) *ast.Node {
+	for _, parameter := range tsx.Parameters(function) {
+		if isIdentifierNamed(parameter.Name(), name) {
+			return parameter
+		}
+	}
+	return nil
+}
+
+// variableNamed is the first variable that the block's own statements declare under name.
+func variableNamed(block *ast.Node, name string) *ast.Node {
+	for _, statement := range tsx.Statements(block) {
+		if statement.Kind != ast.KindVariableStatement {
+			continue
+		}
+		for _, declaration := range declarationsOf(statement) {
+			if isIdentifierNamed(declaration.Name(), name) {
+				return declaration
+			}
+		}
+	}
+	return nil
 }
 
 func isRejectionHandler(context *rule.Context, receiver *ast.Node) bool {

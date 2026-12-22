@@ -291,11 +291,7 @@ func LeaveClause(previous *Fallthrough, facts *jskit.Set[any], surviving *jskit.
 			}
 		}
 		if hasWrites {
-			for _, reaching := range writes.Values() {
-				for _, value := range reaching.Values() {
-					holding.Add(value)
-				}
-			}
+			addReaching(holding, writes)
 		}
 		if isNarrowed {
 			removeStopped(holding, next.Values)
@@ -305,4 +301,13 @@ func LeaveClause(previous *Fallthrough, facts *jskit.Set[any], surviving *jskit.
 		}
 	}
 	return next
+}
+
+// addReaching adds the values that could reach any of a fact's writes.
+func addReaching(holding *jskit.Set[CaseValue], writes *jskit.Set[*jskit.Set[CaseValue]]) {
+	for _, reaching := range writes.Values() {
+		for _, value := range reaching.Values() {
+			holding.Add(value)
+		}
+	}
 }

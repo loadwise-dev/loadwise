@@ -189,48 +189,52 @@ func parameterMap(source operationSource, pathPositions *jskit.Map[string, int])
 	}{{source.item.member("parameters"), source.pathSegments}, {memberOf(source.operation, "parameters"), source.operationSegments}}
 	for _, owner := range owners {
 		for index, raw := range parameterList(owner.parameters, "forEach") {
-			segments := appendSegments(owner.segments, "parameters", strconv.Itoa(index))
-			resolved := resolveNode(source.document, raw, segments)
-			parameter := resolved.schema
-			location := memberOf(parameter, "in")
-			if parameter == nil || location == "body" {
-				continue
-			}
-			schema := resolved
-			if inner, has := parameter.Get("schema"); has {
-				schema = resolveSchema(source.document, inner, appendSegments(resolved.segments, "schema"))
-			}
-			name := memberOf(parameter, "name")
-			key := jsString(location) + ":" + jsString(name)
-			if text, isText := name.(string); isText && location == "path" {
-				if position, ok := pathPositions.Get(text); ok {
-					key = "path:" + strconv.Itoa(position)
-				}
-			}
-			enumValues, hasEnum := schema.schema, false
-			var values any
-			if enumValues != nil {
-				values, hasEnum = enumValues.Get("enum")
-			}
-			if nullish(values) {
-				values = memberOf(parameter, "enum")
-			}
-			enumSegments := resolved.segments
-			if hasEnum {
-				enumSegments = schema.segments
-			}
-			parameters.Set(key, parameterPart{
-				label:        jsString(location) + ` parameter "` + jsString(name) + `"`,
-				required:     memberOf(parameter, "required") == true || location == "path",
-				paramType:    resolveSchemaType(source.document, schema.schema, schema.segments, map[record]bool{}),
-				enumValues:   values,
-				segments:     resolved.segments,
-				typeSegments: appendSegments(schema.segments, "type"),
-				enumSegments: appendSegments(enumSegments, "enum"),
-			})
+			addParameter(parameters, source.document, raw, appendSegments(owner.segments, "parameters", strconv.Itoa(index)), pathPositions)
 		}
 	}
 	return parameters
+}
+
+// addParameter records one declared parameter under the key that matches it between the two documents.
+func addParameter(parameters *jskit.Map[string, parameterPart], document *openAPISources, raw any, segments []string, pathPositions *jskit.Map[string, int]) {
+	resolved := resolveNode(document, raw, segments)
+	parameter := resolved.schema
+	location := memberOf(parameter, "in")
+	if parameter == nil || location == "body" {
+		return
+	}
+	schema := resolved
+	if inner, has := parameter.Get("schema"); has {
+		schema = resolveSchema(document, inner, appendSegments(resolved.segments, "schema"))
+	}
+	name := memberOf(parameter, "name")
+	key := jsString(location) + ":" + jsString(name)
+	if text, isText := name.(string); isText && location == "path" {
+		if position, ok := pathPositions.Get(text); ok {
+			key = "path:" + strconv.Itoa(position)
+		}
+	}
+	enumValues, hasEnum := schema.schema, false
+	var values any
+	if enumValues != nil {
+		values, hasEnum = enumValues.Get("enum")
+	}
+	if nullish(values) {
+		values = memberOf(parameter, "enum")
+	}
+	enumSegments := resolved.segments
+	if hasEnum {
+		enumSegments = schema.segments
+	}
+	parameters.Set(key, parameterPart{
+		label:        jsString(location) + ` parameter "` + jsString(name) + `"`,
+		required:     memberOf(parameter, "required") == true || location == "path",
+		paramType:    resolveSchemaType(document, schema.schema, schema.segments, map[record]bool{}),
+		enumValues:   values,
+		segments:     resolved.segments,
+		typeSegments: appendSegments(schema.segments, "type"),
+		enumSegments: appendSegments(enumSegments, "enum"),
+	})
 }
 
 func removedValues(oldValues any, newValues any) []any {
@@ -569,52 +573,69 @@ func comparePaths(oldDocument *openAPISources, newDocument *openAPISources, repo
 		if truthy(rawNewItem) && newPath == nil {
 			continue
 		}
-		for _, method := range httpMethods {
-			oldOperation := oldPath.member(method)
-			if !truthy(oldOperation) {
-				continue
-			}
-			prefix := ""
-			if webhook {
-				prefix = "Webhook "
-			}
-			label := prefix + strings.ToUpper(method) + " " + pathName
-			operationSegments := appendSegments(oldPath.segmentsFor(method), method)
-			var newOperation any
-			if newPath != nil {
-				newOperation = newPath.member(method)
-			}
-			if newPath == nil || !truthy(newOperation) {
-				message := "Operation " + label + " was removed. Clients that call it get 404 or 405."
-				if webhook {
-					message = label + " was removed. Clients that rely on it stop receiving events."
-				}
-				reporter.report("api-removed-operation", "old", operationSegments, message)
-				continue
-			}
-			context := comparison{reporter: reporter, label: label}
-			oldPart := operationParts(operationSource{
-				document:          oldDocument,
-				item:              oldPath,
-				operation:         oldOperation,
-				pathSegments:      oldPath.segmentsFor("parameters"),
-				operationSegments: operationSegments,
-			}, pathName)
-			newPart := operationParts(operationSource{
-				document:          newDocument,
-				item:              newPath,
-				operation:         newOperation,
-				pathSegments:      newPath.segmentsFor("parameters"),
-				operationSegments: appendSegments(newPath.segmentsFor(method), method),
-			}, matchedPathName)
-			if err := compareResponses(context, oldPart, newPart); err != nil {
-				return err
-			}
-			if err := compareRequestBody(context, oldPart, newPart); err != nil {
-				return err
-			}
-			compareParameters(context, oldPart, newPart)
+		matched := matchedPath{webhook: webhook, oldName: pathName, newName: matchedPathName, oldItem: oldPath, newItem: newPath}
+		if err := compareOperations(oldDocument, newDocument, reporter, matched); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// matchedPath is one Path Item of the old document and what it corresponds to in the new one.
+type matchedPath struct {
+	webhook          bool
+	oldName, newName string
+	oldItem, newItem *pathItem
+}
+
+func compareOperations(oldDocument *openAPISources, newDocument *openAPISources, reporter *openAPIReporter, path matchedPath) error {
+	webhook, pathName, matchedPathName := path.webhook, path.oldName, path.newName
+	oldPath, newPath := path.oldItem, path.newItem
+	for _, method := range httpMethods {
+		oldOperation := oldPath.member(method)
+		if !truthy(oldOperation) {
+			continue
+		}
+		prefix := ""
+		if webhook {
+			prefix = "Webhook "
+		}
+		label := prefix + strings.ToUpper(method) + " " + pathName
+		operationSegments := appendSegments(oldPath.segmentsFor(method), method)
+		var newOperation any
+		if newPath != nil {
+			newOperation = newPath.member(method)
+		}
+		if newPath == nil || !truthy(newOperation) {
+			message := "Operation " + label + " was removed. Clients that call it get 404 or 405."
+			if webhook {
+				message = label + " was removed. Clients that rely on it stop receiving events."
+			}
+			reporter.report("api-removed-operation", "old", operationSegments, message)
+			continue
+		}
+		context := comparison{reporter: reporter, label: label}
+		oldPart := operationParts(operationSource{
+			document:          oldDocument,
+			item:              oldPath,
+			operation:         oldOperation,
+			pathSegments:      oldPath.segmentsFor("parameters"),
+			operationSegments: operationSegments,
+		}, pathName)
+		newPart := operationParts(operationSource{
+			document:          newDocument,
+			item:              newPath,
+			operation:         newOperation,
+			pathSegments:      newPath.segmentsFor("parameters"),
+			operationSegments: appendSegments(newPath.segmentsFor(method), method),
+		}, matchedPathName)
+		if err := compareResponses(context, oldPart, newPart); err != nil {
+			return err
+		}
+		if err := compareRequestBody(context, oldPart, newPart); err != nil {
+			return err
+		}
+		compareParameters(context, oldPart, newPart)
 	}
 	return nil
 }

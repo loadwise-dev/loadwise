@@ -283,6 +283,17 @@ func writesDuringFallback(site *model.Site, call *ast.Node, scan *model.Scan, ca
 	return false
 }
 
+// awaitedCalls keeps the calls whose result is awaited.
+func awaitedCalls(calls []*ast.Node) []*ast.Node {
+	awaited := []*ast.Node{}
+	for _, call := range calls {
+		if ast.IsAwaitExpression(tsx.Parent(coreboundary.Outermost(call))) {
+			awaited = append(awaited, call)
+		}
+	}
+	return awaited
+}
+
 // canUse is the optional fourth argument; nil stands for `() => true`.
 func followsFailure(site *model.Site, write *model.Write, scan *model.Scan, canUse canUseCall) bool {
 	if canUse == nil {
@@ -317,12 +328,7 @@ func followsFailure(site *model.Site, write *model.Write, scan *model.Scan, canU
 	if len(reads) > 0 {
 		completedReads := reads
 		if site.AsyncFallback {
-			completedReads = []*ast.Node{}
-			for _, read := range reads {
-				if ast.IsAwaitExpression(tsx.Parent(coreboundary.Outermost(read))) {
-					completedReads = append(completedReads, read)
-				}
-			}
+			completedReads = awaitedCalls(reads)
 		}
 		return feeds(call, completedReads, scan, canUse, 0)
 	}

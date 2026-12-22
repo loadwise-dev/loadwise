@@ -610,18 +610,23 @@ func guardHistory(target *ast.Node) []*ast.Node {
 			break
 		}
 		if ast.IsBlock(parent) {
-			var group []*ast.Node
-			for _, statement := range tsx.Statements(parent) {
-				if statement.End() <= node.Pos() {
-					group = append(group, statement)
-				}
-			}
-			groups = append(groups, group)
+			groups = append(groups, statementsBefore(parent, node))
 		}
 		node = parent
 	}
 	slices.Reverse(groups)
 	return slices.Concat(groups...)
+}
+
+// statementsBefore are the block's statements that end before node starts.
+func statementsBefore(block, node *ast.Node) []*ast.Node {
+	var earlier []*ast.Node
+	for _, statement := range tsx.Statements(block) {
+		if statement.End() <= node.Pos() {
+			earlier = append(earlier, statement)
+		}
+	}
+	return earlier
 }
 
 func mutableAliasSource(alias *ast.Node, typeChecker *checker.Checker) *ast.Node {

@@ -204,67 +204,8 @@ func mayWritePropertyBefore(
 		}
 		parent := tsx.Parent(value)
 		if isMemberAccessOf(parent, value) {
-			access := parent
-			depth := 0
-			for {
-				target := sharedmisc.OutermostExpression(access)
-				nextParent := tsx.Parent(target)
-				if isCallOf(nextParent, target) {
-					if runsBefore(nextParent) {
-						return true
-					}
-					break
-				}
-				key, hasKey := coresyntaxast.StaticMemberName(access)
-				keyPointer := optionalKey(key, hasKey)
-				matchesKey := matchesSelectedKey(literal, selectedPath[depth], keyPointer, depth)
-				// Reading a declared getter or writing a declared setter for another key runs that body, which
-				// can rewrite the selected property.
-				if dynamicGetterRead(access, keyPointer, target, literal, runsBefore) {
-					return true
-				}
-				if !matchesKey {
-					setterWrite := coresyntaxast.DeclaresSetter(literal, keyPointer) && ast.IsAssignmentTarget(target)
-					if (coresyntaxast.DeclaresGetter(literal, keyPointer) || setterWrite) && runsBefore(access) {
-						return true
-					}
-					break
-				}
-				if isAssignmentOrDelete(target, nextParent) {
-					if runsBefore(access) {
-						return true
-					}
-					break
-				}
-				if depth+1 >= len(selectedPath) {
-					break
-				}
-				if isMemberAccessOf(nextParent, target) {
-					access = nextParent
-					depth++
-					continue
-				}
-				if isCallArgumentOf(nextParent, target) {
-					if !preservesProperty(nextParent, target, selectedPath[depth+1], typeChecker, literal) && runsBefore(nextParent) {
-						return true
-					}
-					break
-				}
-				if isBindingOf(nextParent, target) {
-					if mayWriteBindingNameBefore(
-						nextParent.Name(),
-						propertyWatch{literal: literal, selectedPath: selectedPath[depth+1:], readSite: readSite},
-						typeChecker,
-						visited,
-					) {
-						return true
-					}
-					break
-				}
-				if isAggregateEscape(nextParent, target, literal) && runsBefore(nextParent) {
-					return true
-				}
-				break
+			if memberChainMayWrite(parent, watch, runsBefore, typeChecker, visited) {
+				return true
 			}
 			continue
 		}
@@ -280,6 +221,54 @@ func mayWritePropertyBefore(
 		}
 	}
 	return false
+}
+
+// memberChainMayWrite follows `binding.key.key` along the selected path and reports a write before the read.
+func memberChainMayWrite(access *ast.Node, watch propertyWatch, runsBefore func(write *ast.Node) bool, typeChecker *checker.Checker, visited map[*ast.Node]bool) bool {
+	literal, selectedPath, readSite := watch.literal, watch.selectedPath, watch.readSite
+	depth := 0
+	for {
+		target := sharedmisc.OutermostExpression(access)
+		nextParent := tsx.Parent(target)
+		if isCallOf(nextParent, target) {
+			return runsBefore(nextParent)
+		}
+		key, hasKey := coresyntaxast.StaticMemberName(access)
+		keyPointer := optionalKey(key, hasKey)
+		matchesKey := matchesSelectedKey(literal, selectedPath[depth], keyPointer, depth)
+		// Reading a declared getter or writing a declared setter for another key runs that body, which
+		// can rewrite the selected property.
+		if dynamicGetterRead(access, keyPointer, target, literal, runsBefore) {
+			return true
+		}
+		if !matchesKey {
+			setterWrite := coresyntaxast.DeclaresSetter(literal, keyPointer) && ast.IsAssignmentTarget(target)
+			return (coresyntaxast.DeclaresGetter(literal, keyPointer) || setterWrite) && runsBefore(access)
+		}
+		if isAssignmentOrDelete(target, nextParent) {
+			return runsBefore(access)
+		}
+		if depth+1 >= len(selectedPath) {
+			return false
+		}
+		if isMemberAccessOf(nextParent, target) {
+			access = nextParent
+			depth++
+			continue
+		}
+		if isCallArgumentOf(nextParent, target) {
+			return !preservesProperty(nextParent, target, selectedPath[depth+1], typeChecker, literal) && runsBefore(nextParent)
+		}
+		if isBindingOf(nextParent, target) {
+			return mayWriteBindingNameBefore(
+				nextParent.Name(),
+				propertyWatch{literal: literal, selectedPath: selectedPath[depth+1:], readSite: readSite},
+				typeChecker,
+				visited,
+			)
+		}
+		return isAggregateEscape(nextParent, target, literal) && runsBefore(nextParent)
+	}
 }
 
 func stepIntoBindingElement(step *ast.Node, value *ast.Node, key string) *ast.Node {
