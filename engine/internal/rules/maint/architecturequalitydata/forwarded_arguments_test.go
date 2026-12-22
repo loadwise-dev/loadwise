@@ -22,7 +22,7 @@ func TestArgumentsOnlyForwardedThroughApplyIsNotReported(t *testing.T) {
 		text := "export function memoized() { " + testCase.body + " }"
 		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/p/a.ts", Path: tspath.Path("/p/a.ts")}, text, core.ScriptKindTS)
 		got := 0
-		for _, finding := range CheckModernSyntax(source, "a.ts", nil) {
+		for _, finding := range checkModernSyntax(source, "a.ts", nil) {
 			if finding.RuleID() == "arguments-object" {
 				got++
 			}
