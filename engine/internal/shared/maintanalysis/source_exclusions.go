@@ -136,10 +136,8 @@ func CommentRangesOf(sourceFile *ast.SourceFile) []ast.CommentRange {
 	}
 	WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
 		collectAt(node.Pos())
-		// A block's closing brace has no child node whose position would expose the last statement's trivia.
-		if ast.IsStatement(node) {
-			collectAt(node.End())
-		}
+		// A comment before a token that is no node (`}`, `|`, `)`) only shows from the end of the node ahead of it.
+		collectAt(node.End())
 	})
 	positions := make([]int, 0, len(ranges))
 	for position := range ranges {

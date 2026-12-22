@@ -171,6 +171,22 @@ func TestCommentRangesOf(t *testing.T) {
 	}
 }
 
+func TestCommentRangesOfSeesCommentsAheadOfPunctuation(t *testing.T) {
+	for source, want := range map[string][]string{
+		"type A =\n  | B\n  // before the bar\n  | C;":        {"// before the bar"},
+		"call(\n  a\n  // before the bracket\n);":             {"// before the bracket"},
+		"const link = 'https://a.example' + `//${b}// text`;": {},
+	} {
+		got := []string{}
+		for _, comment := range CommentRangesOf(parseSource(source, "a.ts")) {
+			got = append(got, source[comment.Pos():comment.End()])
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: comments %q, want %q", source, got, want)
+		}
+	}
+}
+
 func TestIsAttributedBundleAndBundledLibrary(t *testing.T) {
 	pad := strings.Repeat("\nvar a = 1;", 6000)
 	cases := []struct {

@@ -704,6 +704,8 @@ func (index *duplicateIndex) Findings() []model.LocatedFinding {
 		}
 		if unreferenced == 1 {
 			finding.Set("contextualReason", "The other implementations belong to tests that explicitly document an independent comparison copy.")
+		} else if areVersionedCopies(sorted) {
+			finding.Set("contextualReason", "Each copy belongs to its own released version, which usually stays as it was released.")
 		}
 		findings = append(findings, finding)
 	})

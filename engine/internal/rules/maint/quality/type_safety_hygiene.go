@@ -930,12 +930,16 @@ func hasWatchedDirective(text string) bool {
 
 func checkSuppressionReasons(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string) []*rule.Finding {
 	findings := []*rule.Finding{}
-	for _, commentRange := range maintanalysis.CommentRangesOf(sourceFile) {
+	comments := maintanalysis.CommentRangesOf(sourceFile)
+	for index, commentRange := range comments {
 		directive, hasReason, ok := suppressionReason(sourceFile.Text()[commentRange.Pos():commentRange.End()])
 		if !ok || hasReason {
 			continue
 		}
 		if directive == "expect-error" && hasInvalidTestCaseReason(fileSystem, sourceFile, file, commentRange.Pos()) {
+			continue
+		}
+		if hasTypeReasonAbove(sourceFile, comments, index) {
 			continue
 		}
 		findings = append(findings, findingAt(sourceFile, file, commentRange.Pos(), "ts-suppression-without-reason",
@@ -999,6 +1003,12 @@ func checkDoubleTypeAssertions(fileSystem vfs.FS, typeChecker func() *checker.Ch
 			isolatedTypeChecker = typeChecker()
 		}
 		if architecture.TargetsEnclosingTypeParameter(isolatedTypeChecker, node) {
+			return
+		}
+		if castsGlobalObject(sourceFile, node) {
+			return
+		}
+		if writesPrismaJson(typeChecker, sourceFile, node) {
 			return
 		}
 		findings = append(findings, findingAt(sourceFile, file, tsx.Start(sourceFile, node), "double-type-assertion",
