@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"runtime"
+	"runtime/debug"
+	"testing"
+	"time"
+)
 
 func TestScanGCSettings(t *testing.T) {
 	const gib = 1 << 30
@@ -12,9 +17,9 @@ func TestScanGCSettings(t *testing.T) {
 	}{
 		{0, concurrentEngines, scanGCPercent, 0},
 		{64 * gib, concurrentEngines, scanGCPercent, 16 * gib},
-		{64 * gib, checkEngines, singleCheckGCPercent, 32 * gib},
+		{64 * gib, checkEngines, singleCheckGCPercent, 12 * gib},
 		{32 * gib, concurrentEngines, scanGCPercent, 8 * gib},
-		{32 * gib, checkEngines, singleCheckGCPercent, 16 * gib},
+		{32 * gib, checkEngines, singleCheckGCPercent, 12 * gib},
 		{30 * gib, concurrentEngines, scanGCPercent, 7.5 * gib},
 		{16 * gib, concurrentEngines, defaultGCPercent, 10.5 * gib},
 		{16 * gib, checkEngines, defaultGCPercent, 14 * gib},
@@ -34,4 +39,38 @@ func TestScanGCSettings(t *testing.T) {
 			t.Errorf("scanGCSettings(%v GiB, %d engines) = %d, %d; want %d, %d", float64(c.total)/gib, c.engines, percent, limit, c.wantPercent, c.wantLimit)
 		}
 	}
+}
+
+func TestLimitForLiveHeap(t *testing.T) {
+	const gib = 1 << 30
+	cases := []struct{ live, limit, ceiling, want int64 }{
+		{3 * gib, 12 * gib, 32 * gib, 12 * gib},
+		{9 * gib, 12 * gib, 32 * gib, 18 * gib},
+		{6 * gib, 20 * gib, 32 * gib, 20 * gib},
+		{17 * gib, 12 * gib, 32 * gib, 32 * gib},
+	}
+	for _, c := range cases {
+		if got := limitForLiveHeap(c.live, c.limit, c.ceiling); got != c.want {
+			t.Errorf("limitForLiveHeap(%d, %d, %d) = %d; want %d", c.live, c.limit, c.ceiling, got, c.want)
+		}
+	}
+}
+
+func TestFollowLiveHeapRaisesTheLimitAfterACollection(t *testing.T) {
+	const mib = 1 << 20
+	previous := debug.SetMemoryLimit(64 * mib)
+	defer debug.SetMemoryLimit(previous)
+	followLiveHeap(64*mib, 1<<30)
+	held := make([]byte, 100*mib)
+	for range 100 {
+		runtime.GC()
+		if debug.SetMemoryLimit(-1) >= 200*mib {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := debug.SetMemoryLimit(-1); got < 200*mib {
+		t.Errorf("limit = %d MiB with 100 MiB live; want at least 200", got/mib)
+	}
+	runtime.KeepAlive(held)
 }

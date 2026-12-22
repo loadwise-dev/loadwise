@@ -2,7 +2,9 @@ package main
 
 import (
 	"os"
+	"runtime"
 	"runtime/debug"
+	"runtime/metrics"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/machine"
 )
@@ -14,7 +16,13 @@ const (
 	// singleCheckGCPercent is used for one-shot `loadwise-engine check` runs on large-memory hosts, bounded by GOMEMLIMIT.
 	singleCheckGCPercent = 1000
 	// defaultGCPercent is Go's own default, for machines too small for scanGCPercent's heap growth.
-	defaultGCPercent   = 100
+	defaultGCPercent = 100
+	// singleCheckLimit is where a one-shot check on a large machine stops growing its heap. The largest repositories
+	// measured hold under 6 GB of live data, so more room only delays collections: a run that filled 32 GB took no less
+	// time than one kept to 8 GB.
+	singleCheckLimit = 12 << 30
+	// liveHeapRoom is how many times the live heap the limit must hold. Below it the collector runs back to back.
+	liveHeapRoom       = 2
 	minimumMemoryLimit = 1 << 30
 	// memoryReserve is left to the system and to Node.
 	memoryReserve = 2 << 30
@@ -33,7 +41,8 @@ const (
 // tuneGC sets the collector for a one-shot scan, unless GOGC or GOMEMLIMIT already choose (GOGC=off is the opt-in for
 // no collection at all).
 func tuneGC(engines int) {
-	percent, limit := scanGCSettings(machine.TotalMemory(), engines)
+	total := machine.TotalMemory()
+	percent, limit := scanGCSettings(total, engines)
 	if _, set := os.LookupEnv("GOGC"); !set {
 		debug.SetGCPercent(percent)
 	}
@@ -43,6 +52,30 @@ func tuneGC(engines int) {
 	if limit > 0 {
 		debug.SetMemoryLimit(limit)
 	}
+	if limit == singleCheckLimit {
+		followLiveHeap(limit, int64(total/2))
+	}
+}
+
+// followLiveHeap raises the limit, up to ceiling, when a project holds more live data than the limit has room for.
+// The runtime calls the finalizer of an unreachable object after each collection, which is when the live heap is known.
+func followLiveHeap(limit int64, ceiling int64) {
+	type collection struct{ _ *byte }
+	runtime.SetFinalizer(&collection{}, func(*collection) {
+		sample := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
+		metrics.Read(sample)
+		raised := limitForLiveHeap(int64(sample[0].Value.Uint64()), limit, ceiling)
+		if raised > limit {
+			debug.SetMemoryLimit(raised)
+		}
+		if raised < ceiling {
+			followLiveHeap(raised, ceiling)
+		}
+	})
+}
+
+func limitForLiveHeap(live int64, limit int64, ceiling int64) int64 {
+	return min(max(limit, live*liveHeapRoom), ceiling)
 }
 
 // scanGCSettings is the GOGC and the memory limit of one engine process among engines; the limit is 0 when the total is unknown.
@@ -58,11 +91,10 @@ func scanGCSettings(total uint64, engines int) (percent int, limit int64) {
 		return scanGCPercent, 0
 	}
 	if total >= largeMemory {
-		percent = scanGCPercent
 		if engines == checkEngines {
-			percent = singleCheckGCPercent
+			return singleCheckGCPercent, singleCheckLimit
 		}
-		return percent, int64(min(total/2, total-memoryReserve) / uint64(engines))
+		return scanGCPercent, int64(min(total/2, total-memoryReserve) / uint64(engines))
 	}
 	if engines == checkEngines {
 		reserve := max(singleCheckReserve, total/8)

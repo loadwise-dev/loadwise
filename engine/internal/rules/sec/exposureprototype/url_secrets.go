@@ -79,9 +79,11 @@ func koaQueryRequest() *model.TaintField {
 	return &model.TaintField{TaintContainer: model.TaintContainer{Fields: fields}}
 }
 
+// nameSeparators is built once: normalize runs for every property access, and each new replacer allocates a 6 KB table.
+var nameSeparators = strings.NewReplacer("_", "", "-", "")
+
 func normalize(name string) string {
-	lowered := jskit.ToLowerCase(name)
-	return strings.NewReplacer("_", "", "-", "").Replace(lowered)
+	return nameSeparators.Replace(jskit.ToLowerCase(name))
 }
 
 func isCredentialName(name string) bool {
