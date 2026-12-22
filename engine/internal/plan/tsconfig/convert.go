@@ -191,7 +191,12 @@ func (converter *configConverter) onPropertySet(keyText string, value any, prope
 				converter.watchOptions.Set(option.Name, value)
 			}
 		} else if keyText != "" && parentOption.unknownKeys != nil {
-			converter.addError(createUnknownOptionError(keyText, parentOption.unknownKeys, property.name, converter.file))
+			diagnostic := createUnknownOptionError(keyText, parentOption.unknownKeys, property.name, converter.file)
+			if diagnostic.Code == diagnosticUnknownCompilerOption.code || diagnostic.Code == diagnosticUnknownCompilerOptionDidYou.code {
+				converter.parse.ignoreOption(diagnostic)
+			} else {
+				converter.addError(diagnostic)
+			}
 		}
 		return
 	}
@@ -273,6 +278,7 @@ func (parse *parser) convertJSONOption(option *optionDeclaration, value any, bas
 
 func (parse *parser) convertListOption(option *optionDeclaration, values []any, basePath string, property *jsonProperty, valueNode *jsonNode, file *sourceFile) any {
 	result := make([]any, 0, len(values))
+	ignoredBefore := len(parse.ignored)
 	for index, element := range values {
 		var elementNode *jsonNode
 		if valueNode != nil && valueNode.kind == kindArray && index < len(valueNode.elements) {
@@ -282,6 +288,10 @@ func (parse *parser) convertListOption(option *optionDeclaration, values []any, 
 		if option.ListPreserveFalsyValues || jsTruthy(converted) {
 			result = append(result, converted)
 		}
+	}
+	// An empty lib would load no libraries at all, so one that lost every entry is left unset.
+	if len(result) == 0 && len(parse.ignored) > ignoredBefore {
+		return Undefined
 	}
 	return result
 }
@@ -293,6 +303,9 @@ func (parse *parser) convertEnumOption(option *optionDeclaration, value any, val
 	}
 	if converted, found := option.enum[strings.ToLower(text)]; found {
 		return converted
+	}
+	if isCompilerOption(option.Name) {
+		return parse.substituteValue(option, text, valueNode, file)
 	}
 	deprecated := map[string]bool{}
 	for _, key := range option.DeprecatedKeys {

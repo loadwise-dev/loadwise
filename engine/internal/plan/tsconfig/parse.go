@@ -67,6 +67,8 @@ type Parsed struct {
 	// ProjectReferences is nil when the config has no references array.
 	ProjectReferences []Reference
 	Errors            []*Diagnostic
+	// Ignored are the unknown compiler options and values, which stop nothing (see tolerated.go).
+	Ignored []*Diagnostic
 	// Raw is the config's JSON after extends filled in its files, include and exclude.
 	Raw *Object
 	// ownError is set when the config itself is broken; TypeScript keeps a base's parse errors in Errors, not its own.
@@ -135,6 +137,7 @@ type parser struct {
 	host          Host
 	caseSensitive bool
 	errors        []*Diagnostic
+	ignored       []*Diagnostic
 }
 
 // configFileSpecs are the validated files, include and exclude specs of a config.
@@ -169,6 +172,7 @@ func (parse *parser) parseContent(file *sourceFile, basePath, configFileName str
 		FileNames:         fileNames,
 		ProjectReferences: projectReferences(raw, basePathForFileNames),
 		Errors:            parse.errors,
+		Ignored:           parse.ignored,
 		Raw:               raw,
 	}
 }

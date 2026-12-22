@@ -9,6 +9,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	planfiles "github.com/loadwise-dev/loadwise/engine/internal/plan/files"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -158,6 +159,7 @@ func (reader *configReader) parse(filename string, extensions []tsoptions.FileEx
 		extensions,
 		nil,
 	)
+	tsconfig.Tolerate(parsed, configFileName, reader.host.fileSystem, reader.host.currentDirectory)
 	return summarize(parsed), true
 }
 

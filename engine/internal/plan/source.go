@@ -518,6 +518,7 @@ func (run *sourceRun) visitConfig(entry workspace.ScanEntry) {
 		throw(strings.Join(texts, "\n"))
 	}
 	run.noteMissingBases(missingBases, parsed, compilerOptions)
+	run.noteIgnoredOptions(parsed.Ignored)
 
 	var followed, unprepared []string
 	for _, reference := range parsed.ProjectReferences {
@@ -658,6 +659,13 @@ func (run *sourceRun) noteMissingBases(missingBases []*tsconfig.Diagnostic, pars
 		}
 		run.note(strings.TrimRight("Note: "+tsconfig.DiagnosticText(diagnostic)+" Checked with this config's own settings"+
 			jsx+" until it is installed. "+sharedcore.GeneratedConfigHint(base, true), " \t\n\r\v\f\u00a0\u2028\u2029\ufeff"))
+	}
+}
+
+// noteIgnoredOptions names each unknown compiler option or value once, however many configs inherit it.
+func (run *sourceRun) noteIgnoredOptions(ignored []*tsconfig.Diagnostic) {
+	for _, diagnostic := range ignored {
+		run.noteOnce(tsconfig.IgnoredNote(diagnostic))
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -235,6 +236,7 @@ func siblingConfigListings(context *rule.Context, repoRoot string) []siblingConf
 		}
 		// The file name applies jsconfig.json defaults, such as including JavaScript without allowJs.
 		parsed := tsoptions.ParseJsonConfigFileContent(config, host, tspath.GetDirectoryPath(configPath), nil, configPath, nil, nil, nil)
+		tsconfig.Tolerate(parsed, configPath, context.FS(), context.Scan.CurrentDirectory)
 		var candidates []string
 		for _, fileName := range parsed.FileNames() {
 			if !siblingDeclarationPattern.Test(fileName) && !siblingDependencyPattern.Test(fileName) && !IsTestSource(context.FS(), fileName) {

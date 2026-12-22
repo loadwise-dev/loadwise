@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
@@ -145,6 +146,7 @@ func parseProgramConfig(host *programHost, job *protocol.Job) (*tsoptions.Parsed
 	if parsed == nil {
 		return nil, fmt.Errorf("Unable to read project: %s (%d errors)", job.Config, len(unrecoverable))
 	}
+	tsconfig.Tolerate(parsed, job.Config, host.fs, host.currentDirectory)
 	parsed.ParsedConfig.FileNames = job.Roots
 	parsed.ParsedConfig.ProjectReferences = nil
 	host.applyPlannedSettings(job, parsed.ParsedConfig.CompilerOptions)

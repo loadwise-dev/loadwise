@@ -7,6 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
@@ -250,6 +251,7 @@ func compilerRoots(fileSystem vfs.FS, root string, inventory []string) (*jskit.S
 	}
 	for _, config := range known {
 		parsed, _ := tsoptions.GetParsedCommandLineOfConfigFile(config, &core.CompilerOptions{}, nil, host, nil)
+		tsconfig.Tolerate(parsed, config, host.FS(), host.GetCurrentDirectory())
 		if !complete || parsed == nil {
 			return nil, false
 		}

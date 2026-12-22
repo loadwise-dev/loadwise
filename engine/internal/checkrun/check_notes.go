@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 )
 
 // missingBaseNoteBody is check.ts's missingBaseNote up to its line end, anchored where a line starts.
@@ -142,6 +143,35 @@ func dedupeMissingBaseNotes(runs []*text.ChildRun) []*text.ChildRun {
 		}
 		stderr.WriteString(run.Stderr[last:])
 		if stderr.String() != run.Stderr {
+			copied := *run
+			copied.Stderr = stderr.String()
+			deduped[index] = &copied
+		}
+	}
+	return deduped
+}
+
+// dedupeIgnoredOptionNotes keeps one note about each ignored compiler option, which every planner that reads the
+// config writes.
+func dedupeIgnoredOptionNotes(runs []*text.ChildRun) []*text.ChildRun {
+	reported := map[string]bool{}
+	deduped := make([]*text.ChildRun, len(runs))
+	for index, run := range runs {
+		deduped[index] = run
+		if run == nil || run.Stderr == "" {
+			continue
+		}
+		var stderr strings.Builder
+		for line := range strings.SplitAfterSeq(run.Stderr, "\n") {
+			if note := strings.TrimSuffix(line, "\n"); tsconfig.IsIgnoredNote(note) {
+				if reported[note] {
+					continue
+				}
+				reported[note] = true
+			}
+			stderr.WriteString(line)
+		}
+		if stderr.Len() != len(run.Stderr) {
 			copied := *run
 			copied.Stderr = stderr.String()
 			deduped[index] = &copied

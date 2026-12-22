@@ -221,6 +221,16 @@ func (project *projectResolver) reportBroken(config string, parsed *tsoptions.Pa
 	return ownBroken, lost
 }
 
+// noteIgnoredOptions says what a standalone maintainability scan ignores; a check's planner has the same notes.
+func (project *projectResolver) noteIgnoredOptions(config string, configDiagnostics []*ast.Diagnostic) {
+	if project.program == nil || !slices.ContainsFunc(configDiagnostics, tsconfig.Tolerated) {
+		return
+	}
+	for _, diagnostic := range tsconfig.IgnoredBy(config, project.fs, project.folder) {
+		project.program.NoteOnce(tsconfig.IgnoredNote(diagnostic))
+	}
+}
+
 func diagnosticMessage(diagnostic *ast.Diagnostic) string {
 	return diagnosticwriter.FlattenDiagnosticMessage(diagnosticwriter.WrapASTDiagnostic(diagnostic), " ", locale.Default)
 }
@@ -404,11 +414,12 @@ func (project *projectResolver) readOptions(config string) *core.CompilerOptions
 	}
 	const emptyFileList, noInputs = 18002, 18003
 	ownBroken, lost := project.reportBroken(config, parsed, configDiagnostics)
+	project.noteIgnoredOptions(config, configDiagnostics)
 	// Every missing base is noted before the first error stops the scan.
 	var invalid *ConfigError
 	for _, reported := range configDiagnostics {
 		diagnostic := validateRemovedOption(reported)
-		if diagnostic == nil || lost[reported] || diagnostic.Code() == emptyFileList || diagnostic.Code() == noInputs {
+		if diagnostic == nil || lost[reported] || tsconfig.Tolerated(diagnostic) || diagnostic.Code() == emptyFileList || diagnostic.Code() == noInputs {
 			continue
 		}
 		if base, missing := sharedcore.MissingPackageBase(diagnostic); missing {

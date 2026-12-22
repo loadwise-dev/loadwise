@@ -10,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	loadwiseconfig "github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/bundled"
@@ -240,6 +241,7 @@ func typecheckConfig(file string, text string, inputs *previewInputs) ([]*ast.Di
 	edited := editedConfig{previewInputs: inputs, file: file, text: text}
 	parsed, _ := tsoptions.GetParsedCommandLineOfConfigFile(file, &core.CompilerOptions{}, nil,
 		configHost{fs: edited, directory: directory}, nil)
+	loadwiseconfig.Tolerate(parsed, file, edited, directory)
 	if !inputs.complete || parsed == nil || len(parsed.Errors) > 0 || parsed.CompilerOptions().NoCheck.IsTrue() ||
 		len(parsed.ProjectReferences()) > 0 || readsDefaultES5Library(parsed.CompilerOptions()) || len(parsed.FileNames()) > maxPreviewFiles ||
 		!slices.ContainsFunc(parsed.FileNames(), typescriptSource.Test) {

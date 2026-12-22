@@ -41,7 +41,7 @@ func (c *Context) notApplicableRun(pillar, reason string) (*text.ChildRun, error
 // with the agent review prompt bin/loadwise.ts adds after it.
 func (c *Context) checkOutput(runs []*text.ChildRun, dismissals *dismissalReport) (*Result, error) {
 	check := c.Plan.Check
-	runs = dedupeBrokenConfigNotes(dedupeMissingBaseNotes(runs))
+	runs = dedupeIgnoredOptionNotes(dedupeBrokenConfigNotes(dedupeMissingBaseNotes(runs)))
 	selected := checkers(check.Selected)
 	var notes strings.Builder
 	writeNotes(&notes, c.Plan.Notes, runs)

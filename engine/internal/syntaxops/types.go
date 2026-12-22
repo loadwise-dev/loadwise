@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine"
+	loadwiseconfig "github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
@@ -140,6 +141,7 @@ func (run *fixRun) config(path string) *tsoptions.ParsedCommandLine {
 		if _, errors := tsoptions.ParseConfigFileTextToJson(fileName, run.key(path), text); len(errors) == 0 {
 			configHost := newHost(newOverlayFS(run.disk, nil), tspath.GetDirectoryPath(fileName), &run.sources)
 			parsed, _ = tsoptions.GetParsedCommandLineOfConfigFile(fileName, &core.CompilerOptions{}, nil, configHost, nil)
+			loadwiseconfig.Tolerate(parsed, fileName, configHost.FS(), tspath.GetDirectoryPath(fileName))
 		}
 	}
 	run.configs[path] = parsed

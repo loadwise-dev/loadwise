@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -120,6 +121,7 @@ func ConfigInputs(fileSystem vfs.FS, config string, directories *jskit.Map[strin
 		}
 	}()
 	parsed, _ := tsoptions.GetParsedCommandLineOfConfigFile(config, &core.CompilerOptions{}, nil, host, nil)
+	tsconfig.Tolerate(parsed, config, host.FS(), host.GetCurrentDirectory())
 	// A nil result is the unrecoverable diagnostic (`failed`) or no result at all.
 	if parsed == nil || len(parsed.ProjectReferences()) > 0 {
 		return nil

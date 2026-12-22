@@ -25,7 +25,7 @@ func TestPlannedConfigTraversal(t *testing.T) {
 		shortens    bool
 		diagnostics bool
 	}{
-		{"extends", `{"extends":"./base.json","compilerOptions":{"unknownOption":true}}`, []string{first}, true, true},
+		{"extends", `{"extends":"./base.json","compilerOptions":{"strict":"yes"}}`, []string{first}, true, true},
 		{"explicit files", `{"files":["src/first.ts"],"include":["src/**/*.ts"],"references":[{"path":"./lib"}]}`, []string{first}, true, false},
 		{"excluded first root", `{"include":["src/**/*.ts"],"exclude":["src/first.ts"]}`, []string{first}, false, false},
 		{"no matches", `{"include":["src/**/*.tsx"]}`, []string{first}, false, true},

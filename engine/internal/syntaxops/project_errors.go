@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine"
+	loadwiseconfig "github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/quality"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
@@ -61,6 +62,7 @@ func (run *fixRun) applicationConfig(fileName string) *tsoptions.ParsedCommandLi
 	overridden := &core.CompilerOptions{NoEmit: core.TSTrue, NoCheck: core.TSFalse, Declaration: core.TSTrue}
 	configHost := newHost(newOverlayFS(run.disk, nil), directory, &run.sources)
 	parsed, _ := tsoptions.GetParsedCommandLineOfConfigFile(fileName, overridden, nil, configHost, nil)
+	loadwiseconfig.Tolerate(parsed, fileName, configHost.FS(), directory)
 	if parsed == nil || len(parsed.Errors) > 0 || len(parsed.ProjectReferences()) > 0 {
 		return nil
 	}

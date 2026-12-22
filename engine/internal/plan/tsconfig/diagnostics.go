@@ -61,6 +61,7 @@ var (
 	diagnosticArgumentMustBe               = &message{6046, categoryError, "Argument for '{0}' option must be: {1}."}
 	diagnosticUnknownCompilerOption        = &message{5023, categoryError, "Unknown compiler option '{0}'."}
 	diagnosticUnknownCompilerOptionDidYou  = &message{5025, categoryError, "Unknown compiler option '{0}'. Did you mean '{1}'?"}
+	diagnosticUnknownValue                 = &message{6046, categoryError, "Unknown value '{0}' for compiler option '{1}'. {2}"}
 	diagnosticUnknownWatchOption           = &message{5078, categoryError, "Unknown watch option '{0}'."}
 	diagnosticUnknownWatchOptionDidYou     = &message{5079, categoryError, "Unknown watch option '{0}'. Did you mean '{1}'?"}
 	diagnosticUnknownTypeAcquisition       = &message{17010, categoryError, "Unknown type acquisition option '{0}'."}

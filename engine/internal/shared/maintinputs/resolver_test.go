@@ -114,7 +114,7 @@ func TestResolverKeepsDefaultsWhenGeneratedConfigDisappears(test *testing.T) {
 }
 
 func TestResolverRejectsInvalidConfig(t *testing.T) {
-	files := map[string]string{"/repo/main.ts": "", "/repo/tsconfig.json": `{"compilerOptions":{"unknownOption":true}}`}
+	files := map[string]string{"/repo/main.ts": "", "/repo/tsconfig.json": `{"compilerOptions":{"strict":"yes"}}`}
 	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"main.ts"}, nil, nil)
 	defer func() {
 		failure, ok := recover().(error)
@@ -137,12 +137,12 @@ func (fileSystem programFS) LoadwiseProgram() *rule.Program { return fileSystem.
 func TestResolverNotesMissingBaseBeforeAnError(t *testing.T) {
 	files := map[string]string{
 		"/repo/main.ts":       "",
-		"/repo/tsconfig.json": `{"compilerOptions":{"unknownOption":true},"extends":"not-installed/tsconfig.json"}`,
+		"/repo/tsconfig.json": `{"compilerOptions":{"strict":"yes"},"extends":"not-installed/tsconfig.json"}`,
 	}
 	program := &rule.Program{}
 	resolver := CreateResolver(programFS{vfstest.FromMap(files, true), program}, "/repo", []string{"main.ts"}, nil, nil)
 	defer func() {
-		if failure, ok := recover().(ConfigError); !ok || failure.Message != "Unknown compiler option 'unknownOption'." {
+		if failure, ok := recover().(ConfigError); !ok || failure.Message != "Compiler option 'strict' requires a value of type boolean." {
 			t.Errorf("unexpected failure %v", failure)
 		}
 		if program.NoteCount() != 1 {
@@ -150,6 +150,17 @@ func TestResolverNotesMissingBaseBeforeAnError(t *testing.T) {
 		}
 	}()
 	resolver.OptionsFor("/repo/main.ts")
+}
+
+// An option a newer TypeScript knows is noted, and stops nothing.
+func TestResolverIgnoresAnUnknownOption(t *testing.T) {
+	files := map[string]string{"/repo/main.ts": "", "/repo/tsconfig.json": `{"compilerOptions":{"newerOption":true}}`}
+	program := &rule.Program{}
+	resolver := CreateResolver(programFS{vfstest.FromMap(files, true), program}, "/repo", []string{"main.ts"}, nil, nil)
+	resolver.OptionsFor("/repo/main.ts")
+	if program.NoteCount() != 1 {
+		t.Errorf("got %d notes", program.NoteCount())
+	}
 }
 
 func TestResolverRemovedOptions(test *testing.T) {
@@ -171,8 +182,8 @@ func TestResolverRemovedOptions(test *testing.T) {
 		{"string", `"charset":"utf8","out":"bundle.js"`, false, ""},
 		{"other case", `"NoStrictGenericChecks":true`, false, ""},
 		{"boolean of wrong type", `"suppressExcessPropertyErrors":"yes"`, false, "Compiler option 'suppressExcessPropertyErrors' requires a value of type boolean."},
-		{"typo", `"importsNotUsedAsValue":"error"`, false, "Unknown compiler option 'importsNotUsedAsValue'."},
-		{"unrelated error", `"importsNotUsedAsValues":"error","unknownOption":true`, false, "Unknown compiler option 'unknownOption'."},
+		{"typo", `"importsNotUsedAsValue":"error"`, false, ""},
+		{"unrelated error", `"importsNotUsedAsValues":"error","unknownOption":true`, false, ""},
 	} {
 		test.Run(scenario.name, func(test *testing.T) {
 			const config = "/repo/jsconfig.json"
