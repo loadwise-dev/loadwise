@@ -32,7 +32,7 @@ func runCheck(args []string) {
 // runCommandLine runs `loadwise <args>` when that is a check: `loadwise`, `loadwise <directory>` or a leading
 // --report-crashes before "check".
 func runCommandLine(args []string) {
-	cwd, err := os.Getwd()
+	cwd, err := currentDirectory()
 	if err != nil {
 		failUnexpectedly(err, args)
 	}
@@ -53,7 +53,7 @@ func runCheckArguments(argv []string) {
 	avoidPowerThrottling()
 	tuneGC(checkEngines)
 	started := time.Now()
-	cwd, err := os.Getwd()
+	cwd, err := currentDirectory()
 	if err != nil {
 		failUnexpectedly(err, argv)
 	}
@@ -155,7 +155,7 @@ func runCheckPlan(args []string) {
 			checkArgs = append(checkArgs, args[index])
 		}
 	}
-	cwd, err := os.Getwd()
+	cwd, err := currentDirectory()
 	if err != nil {
 		fail(err)
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/engine"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 
 	// Every analyzer and every ported unit registers itself when its package is linked in.
 	_ "github.com/loadwise-dev/loadwise/engine/internal/registry"
@@ -25,6 +26,7 @@ import (
 const usageExitCode = 2
 
 func main() {
+	copy(os.Args[1:], system.EnteredArguments(os.Args[1:]))
 	command := ""
 	if len(os.Args) > 1 {
 		command = os.Args[1]

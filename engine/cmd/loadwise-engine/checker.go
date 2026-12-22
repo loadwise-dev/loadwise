@@ -12,7 +12,7 @@ import (
 func runChecker(args []string) {
 	avoidPowerThrottling()
 	tuneGC(checkEngines)
-	cwd, err := os.Getwd()
+	cwd, err := currentDirectory()
 	if err != nil {
 		failUnexpectedly(err, args)
 	}

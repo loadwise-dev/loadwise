@@ -43,7 +43,7 @@ func endCommand(name []string, args []string, result commandResult) {
 }
 
 func workingDirectory() string {
-	cwd, err := os.Getwd()
+	cwd, err := currentDirectory()
 	if err != nil {
 		fail(err)
 	}
