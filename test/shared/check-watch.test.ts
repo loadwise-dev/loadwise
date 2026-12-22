@@ -30,6 +30,15 @@ const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 // check took longer than 20 s on macOS, so a test's deadline grows with the number of reports it waits for.
 const scanBudgetMs = 30_000;
 
+/** Skips a report equal to the one before it: Windows can announce one save twice, and each announcement is scanned. */
+async function* withoutRepeats(lines: AsyncIterable<string>): AsyncGenerator<string, void> {
+  let previous: string | undefined;
+  for await (const line of lines) {
+    if (line !== previous) yield line;
+    previous = line;
+  }
+}
+
 /** Sets environment variables for one test; undefined unsets one. */
 function withEnvironment(context: TestContext, variables: Record<string, string | undefined>): void {
   const set = (name: string, value: string | undefined) => {
@@ -332,7 +341,7 @@ test(
       stderr += text;
     });
     const lines = readline.createInterface({ input: child.stdout });
-    const stream = lines[Symbol.asyncIterator]();
+    const stream = withoutRepeats(lines);
     async function report() {
       const line = await stream.next();
       assert.equal(line.done, false, stderr);
@@ -401,7 +410,7 @@ test(
       stderr += text;
     });
     const lines = readline.createInterface({ input: child.stdout });
-    const snapshots = lines[Symbol.asyncIterator]();
+    const snapshots = withoutRepeats(lines);
     async function report() {
       const line = await snapshots.next();
       assert.equal(line.done, false, stderr);
@@ -1152,7 +1161,7 @@ test(
       await exited;
       for (const cleanup of cleanups) cleanup();
     });
-    const snapshots = lines[Symbol.asyncIterator]();
+    const snapshots = withoutRepeats(lines);
     async function report() {
       const deadline = new AbortController();
       try {
