@@ -78,12 +78,11 @@ func (analysisOptions scanAnalysisOptions) forFile(file string) model.AnalysisOp
 	return options
 }
 
-// Limit the number of files analysed at once, even on hosts with many cores.
-const maxPreparedSources = 8
-
-// Each worker keeps up to three more parsed sources waiting, which bounds live syntax trees while the workers run
-// ahead of the in-order owner when it waits on one slow file.
-const preparedSourcesPerWorker = 4
+// Each worker keeps up to seven more parsed sources waiting, which bounds live syntax trees while the workers run
+// ahead of the in-order owner when it waits on one slow file. With fewer, the workers run out of files to prepare
+// behind a large one: on 20 cores one more each cost the check of n8n 1.2 s of 7.4 and three more 0.3 s, while fifteen
+// more were no faster than seven.
+const preparedSourcesPerWorker = 8
 
 func analyzeFiles(fileSystem vfs.FS, host ScanHost, root string, jsFiles []string, analysisOptions scanAnalysisOptions) []model.SourceAnalysis {
 	analysisOptions.ParseFile = host.ParseFile
@@ -114,11 +113,7 @@ func analyzeFiles(fileSystem vfs.FS, host ScanHost, root string, jsFiles []strin
 
 	// Only the owner consults policy callbacks and the mutable project resolver.
 	running := make(chan struct{}, count)
-	perWorker := preparedSourcesPerWorker
-	if count > maxPreparedSources {
-		perWorker = 2
-	}
-	count *= perWorker
+	count *= preparedSourcesPerWorker
 	slots := make([]sourceSlot, count)
 	// The goroutines are kept from file to file: walking a syntax tree grows a stack many times over, and a goroutine
 	// of its own for each file would grow it again.

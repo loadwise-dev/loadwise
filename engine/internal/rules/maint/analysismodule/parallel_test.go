@@ -76,7 +76,7 @@ func TestParallelFileAnalysisPreservesResultsAndResolverOrder(test *testing.T) {
 		if !slices.Equal(policyFiles, files) {
 			test.Fatalf("limits looked up for %v, want %v", policyFiles, files)
 		}
-		expected := min(limit, maxPreparedSources, runtime.GOMAXPROCS(0), len(files))
+		expected := min(limit, runtime.GOMAXPROCS(0), len(files))
 		if expected < 2 {
 			expected = 0
 		}
@@ -90,7 +90,7 @@ func TestParallelFileAnalysisPreservesResultsAndResolverOrder(test *testing.T) {
 	if len(order) == 0 || serial[2].Unparsable == nil || len(serial[3].Analyzed.Findings) == 0 || len(serial[3].Analyzed.Edges) == 0 {
 		test.Fatal("fixture must exercise resolution, syntax failure, policy findings and dependency edges")
 	}
-	for _, limit := range []int{1, 2, maxPreparedSources + 1} {
+	for _, limit := range []int{1, 2, 9} {
 		results, resolved := run(limit)
 		if !slices.Equal(order, resolved) {
 			test.Errorf("resolver order for limit %d = %v, want %v", limit, resolved, order)
@@ -151,6 +151,39 @@ func TestParallelPreparationJoinsWorkersAndRethrowsInOrder(test *testing.T) {
 		}
 	}()
 	analyzeFiles(owner, host, "/repo", files, options)
+}
+
+// Every worker keeps its look-ahead however many workers there are: with fewer prepared sources each, most of twenty
+// workers waited behind one large file.
+func TestManyWorkersKeepTheirLookAhead(test *testing.T) {
+	const workers = 12
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(workers))
+	var files []string
+	sources := map[string]string{}
+	for index := range workers*preparedSourcesPerWorker + 1 {
+		file := fmt.Sprintf("file%d.ts", index)
+		files = append(files, file)
+		sources["/repo/"+file] = fmt.Sprintf("export const value%d = %d", index, index)
+	}
+	owner := vfstest.FromMap(sources, true)
+	created := 0
+	host := ScanHost{
+		WorkerLimit:    workers,
+		CreateResolver: func(string, []string, []string) model.ModuleResolver { return model.ModuleResolver{} },
+		NewWorkerFS: func() vfs.FS {
+			created++
+			return owner
+		},
+	}
+	results := analyzeFiles(owner, host, "/repo", files, scanAnalysisOptions{})
+	if created != workers*preparedSourcesPerWorker {
+		test.Errorf("prepared sources for %d files at once, want %d", created, workers*preparedSourcesPerWorker)
+	}
+	for index, result := range results {
+		if result.Failed != nil || result.Unparsable != nil {
+			test.Fatalf("%s was not analysed: %+v", files[index], result)
+		}
+	}
 }
 
 func TestParallelReadsPreserveEncodingAndIndex(test *testing.T) {
@@ -281,7 +314,7 @@ func TestBoundFileAnalysisMatchesSerialResolution(test *testing.T) {
 	if len(serial[1].Analyzed.Edges) == 0 || serial[2].Unparsable == nil || len(notes) == 0 {
 		test.Fatal("fixture must exercise alias resolution, a parse failure and a missing base note")
 	}
-	for _, limit := range []int{2, maxPreparedSources} {
+	for _, limit := range []int{2, 8} {
 		parallel, parallelNotes := run(limit)
 		if !reflect.DeepEqual(notes, parallelNotes) {
 			test.Fatalf("notes changed from %v to %v", notes, parallelNotes)
