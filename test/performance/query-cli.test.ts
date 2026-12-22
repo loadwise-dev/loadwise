@@ -147,8 +147,9 @@ test('the native CLI agrees with the default engine on opted-in scope findings',
 
 // The first snapshot includes spawning the CLI and building the TypeScript program.
 const watchStartupTimeout = 30_000;
-const watchTransitionTimeout = 10_000;
-const watchTestTimeout = 90_000;
+// Each refresh is a full scan, which takes the js engine several seconds while coverage is measured.
+const watchTransitionTimeout = 30_000;
+const watchTestTimeout = 240_000;
 
 async function exerciseWatch(context: TestContext, explicit: boolean) {
   const { root, write } = project(context);
