@@ -86,7 +86,12 @@ func TestANewFolderAndWhatIsMadeInItAreClosedToOtherAccounts(t *testing.T) {
 	if strings.HasPrefix(folder.Path, `\\?\`) {
 		t.Errorf("the path %s cannot be joined with a slash", folder.Path)
 	}
-	want := "D:P(A;OICI;FA;;;" + userAccount(t) + ")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+	// Windows writes some accounts by an alias, such as LA for the built-in administrator; both sides go through it.
+	closed, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;" + userAccount(t) + ")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := closed.String()
 	if rights := rightsOf(t, directory); !strings.HasSuffix(rights, want) {
 		t.Errorf("the folder's rights are %s, want %s", rights, want)
 	}
