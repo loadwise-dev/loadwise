@@ -6,11 +6,12 @@ import (
 	"encoding/json"
 	"io"
 	"math"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"time"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 // This file is retryLargeGo of lib/maintainability/polyglot-large-go.ts: a Go file over the parser's path size limit is
@@ -56,11 +57,11 @@ type sarifResult struct {
 // then stays listed as over the parser's size limit.
 func (s *scan) retryLargeGo(rules string, filename string) []*match {
 	s.largeGoOnce.Do(func() { s.largeGoDeadline = time.Now().Add(largeGoRetryBudget) })
-	info, err := os.Stat(filename)
+	info, err := observed.Stat(filename)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > largeGoMaxInputBytes || info.Size() == 0 {
 		return nil
 	}
-	source, err := os.ReadFile(filename)
+	source, err := observed.ReadFile(filename)
 	if err != nil || int64(len(source)) != info.Size() {
 		return nil
 	}
@@ -78,14 +79,15 @@ func (s *scan) retryLargeGo(rules string, filename string) []*match {
 	if err != nil {
 		return nil
 	}
-	if err := command.Start(); err != nil {
+	if err := s.start(command); err != nil {
 		return nil
 	}
 	output, readErr := io.ReadAll(io.LimitReader(stdout, largeGoMaxOutputBytes+1))
 	if len(output) > largeGoMaxOutputBytes {
 		_ = command.Process.Kill()
 	}
-	waitErr := command.Wait()
+	waitErr := finish(command)
+	observeDeadline(ctx)
 	if readErr != nil || waitErr != nil || len(output) > largeGoMaxOutputBytes {
 		return nil
 	}
@@ -179,11 +181,11 @@ func (s *scan) startEarlyLargeGo(rules string, files []string) {
 	slots := make(chan struct{}, max(1, min(runtime.GOMAXPROCS(0), 6)))
 	for _, file := range files {
 		filename := filepath.Join(s.request.Root, file)
-		info, err := os.Stat(filename)
+		info, err := observed.Stat(filename)
 		if err != nil || !info.Mode().IsRegular() || info.Size() <= largeGoEarlyBytes || info.Size() > largeGoMaxInputBytes {
 			continue
 		}
-		content, err := os.ReadFile(filename)
+		content, err := observed.ReadFile(filename)
 		if err != nil || bytes.Count(content, []byte{'\n'}) < largeGoEarlyLines {
 			continue
 		}

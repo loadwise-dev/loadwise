@@ -8,12 +8,12 @@ import (
 	"encoding/hex"
 	"io"
 	"io/fs"
-	"os"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/bundled"
@@ -22,7 +22,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/cachedvfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/iovfs"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
 // The scan assumes the tree does not change while it runs, as the TypeScript engine's per-run probe caches do.
@@ -39,6 +38,10 @@ type scanFS struct {
 	onDisk bool
 	// omitInputs is set before the scan starts when the caller will not cache job outcomes.
 	omitInputs bool
+	// listed reads the directory listings that answer existence probes. On disk it does not record what it reads
+	// (internal/observed): each probe answered from a listing is recorded by itself, so that a check depends on the
+	// names it asked about and not on everything else in the folder.
+	listed vfs.FS
 }
 
 // LoadwiseScan lets rule.ScanOf find the scan from the file system a rule reads through.
@@ -85,18 +88,20 @@ type scanCaches struct {
 }
 
 func newScanFS(inner vfs.FS) *scanFS {
-	return &scanFS{observedFS: observedFS{FS: inner}, scanCaches: &scanCaches{migrations: schema.NewMigrationCache()}}
+	return &scanFS{observedFS: observedFS{FS: inner}, scanCaches: &scanCaches{migrations: schema.NewMigrationCache()}, listed: inner}
 }
 
 // sibling is a file system over the same files and caches that serves another scan.
 func (fileSystem *scanFS) sibling() *scanFS {
-	return &scanFS{observedFS: observedFS{FS: fileSystem.FS}, scanCaches: fileSystem.scanCaches, onDisk: fileSystem.onDisk, omitInputs: fileSystem.omitInputs}
+	return &scanFS{observedFS: observedFS{FS: fileSystem.FS}, scanCaches: fileSystem.scanCaches, onDisk: fileSystem.onDisk, omitInputs: fileSystem.omitInputs,
+		listed: fileSystem.listed}
 }
 
 // newDiskScanFS is the file system of a real scan.
 func newDiskScanFS() *scanFS {
-	fileSystem := newScanFS(bundled.WrapFS(cachedvfs.From(osvfs.FS())))
+	fileSystem := newScanFS(bundled.WrapFS(cachedvfs.From(observed.FS())))
 	fileSystem.onDisk = true
+	fileSystem.listed = bundled.WrapFS(cachedvfs.From(observed.UnrecordedFS()))
 	return fileSystem
 }
 
@@ -202,8 +207,9 @@ func (content *fileContent) readDisk(path string) {
 	if rootLength == 0 {
 		panic("vfs: path is not absolute: " + path)
 	}
-	read := &diskRead{FS: os.DirFS(normalized[:rootLength])}
+	read := &diskRead{FS: observed.DirFS(normalized[:rootLength])}
 	content.text, content.ok = iovfs.From(read, true).ReadFile("/" + normalized[rootLength:])
+	observed.Opened(normalized, read.err)
 	if !content.ok {
 		content.failure = rule.FailureCode(read.err)
 		return
@@ -257,11 +263,11 @@ func (fileSystem *scanFS) listingOf(directory string) *directoryListing {
 	}
 	listing := loaded.(*directoryListing)
 	listing.once.Do(func() {
-		if !fileSystem.FS.DirectoryExists(directory) {
+		if !fileSystem.listed.DirectoryExists(directory) {
 			return
 		}
 		listing.exists = true
-		listing.entries = fileSystem.FS.GetAccessibleEntries(directory)
+		listing.entries = fileSystem.listed.GetAccessibleEntries(directory)
 		listing.files = make(map[string]struct{}, len(listing.entries.Files))
 		listing.nonSymlinkNames = make(map[string]string, len(listing.entries.Files)+len(listing.entries.Directories))
 		for _, name := range listing.entries.Files {
@@ -284,8 +290,20 @@ func (fileSystem *scanFS) listingOf(directory string) *directoryListing {
 }
 
 // listingDigest follows listingDigest of lib/shared/analysis/scan-cache-job-inputs.ts.
-func (fileSystem *scanFS) listingDigest(directory string) string {
+// observedListing is listingOf for a caller that uses the whole listing: the check's record is told of that, or
+// that no directory was there.
+func (fileSystem *scanFS) observedListing(directory string) *directoryListing {
 	listing := fileSystem.listingOf(directory)
+	if listing.exists {
+		observed.Read(directory)
+	} else {
+		observed.Directory(directory, false)
+	}
+	return listing
+}
+
+func (fileSystem *scanFS) listingDigest(directory string) string {
+	listing := fileSystem.observedListing(directory)
 	listing.digestOnce.Do(func() {
 		if !listing.exists {
 			listing.digest = "missing"
@@ -331,6 +349,7 @@ func (fileSystem *scanFS) FileExists(path string) bool {
 	listing := fileSystem.listingOf(directory)
 	key := fileSystem.entryName(name)
 	_, found := listing.files[key]
+	observed.File(path, found)
 	if fileSystem.watch != nil {
 		// Existence checks try both kinds, including on ancestor and temporary directories.
 		// Only a confirmed directory is a probe. A missing file can have any extension.
@@ -350,6 +369,7 @@ func (fileSystem *scanFS) DirectoryExists(path string) bool {
 		return fileSystem.FS.DirectoryExists(path)
 	}
 	_, found := fileSystem.listingOf(directory).directories[fileSystem.entryName(name)]
+	observed.Directory(path, found)
 	return found
 }
 
@@ -358,7 +378,7 @@ func (fileSystem *scanFS) GetAccessibleEntries(path string) vfs.Entries {
 	if bundled.IsBundled(path) {
 		return fileSystem.FS.GetAccessibleEntries(path)
 	}
-	return fileSystem.listingOf(tspath.RemoveTrailingDirectorySeparator(path)).entries
+	return fileSystem.observedListing(tspath.RemoveTrailingDirectorySeparator(path)).entries
 }
 
 // resolvedPath is one realpath answer. Goroutines that ask for the same path together wait for one resolution: the
@@ -384,6 +404,7 @@ func (fileSystem *scanFS) Realpath(path string) string {
 						listing := fileSystem.listingOf(directory)
 						if listing.exists {
 							if exactName, nonLink := listing.nonSymlinkNames[fileSystem.entryName(name)]; nonLink {
+								observed.Found(path, true)
 								parentReal := fileSystem.Realpath(directory)
 								entry.resolved = tspath.CombinePaths(parentReal, exactName)
 								entry.done = true

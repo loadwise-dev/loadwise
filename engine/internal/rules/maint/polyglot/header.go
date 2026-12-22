@@ -2,12 +2,12 @@ package polyglot
 
 import (
 	"io"
-	"os"
 	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
@@ -157,7 +157,7 @@ func scanGeneratedHeader(source string, nested bool) headerScan {
 
 // hasGeneratedHeader reads a growing prefix of the file until the header scan can decide.
 func hasGeneratedHeader(file string, nested bool) (bool, error) {
-	source, err := os.Open(file)
+	source, err := observed.Open(file)
 	if err != nil {
 		return false, err
 	}

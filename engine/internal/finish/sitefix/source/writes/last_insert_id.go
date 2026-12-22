@@ -1,7 +1,6 @@
 package writes
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
@@ -214,10 +214,10 @@ func databaseDirectory(absFileName string) string {
 	dir := filepath.Dir(absFileName)
 	for {
 		candidate := filepath.Join(dir, databaseDirName)
-		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+		if info, err := observed.Stat(candidate); err == nil && info.IsDir() {
 			return candidate
 		}
-		if _, err := os.Stat(filepath.Join(dir, "package.json")); err == nil {
+		if _, err := observed.Stat(filepath.Join(dir, "package.json")); err == nil {
 			return ""
 		}
 		parent := filepath.Dir(dir)
@@ -261,7 +261,7 @@ func resolvesLikeNode(absFileName string, load sitefix.Loader) bool {
 		if config := load.Load(configFile); config != nil {
 			return compilerOptionsNeedExtensions(configFile, config.Text)
 		}
-		if _, err := os.Stat(filepath.Join(dir, "package.json")); err == nil {
+		if _, err := observed.Stat(filepath.Join(dir, "package.json")); err == nil {
 			return false
 		}
 		parent := filepath.Dir(dir)

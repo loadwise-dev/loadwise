@@ -2,7 +2,6 @@ package plan
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/rootowners"
@@ -26,10 +26,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/cachedvfs"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
 // programJob is a ProgramJob of lib/performance/parallel/program-job.ts.
@@ -227,7 +225,7 @@ func (run *sourceRun) prepare() {
 	source.Entries = withNativeExclusions(source.Entries)
 	baseFS := run.options.FS
 	if baseFS == nil {
-		baseFS = osvfs.FS()
+		baseFS = observed.FS()
 	}
 	run.host = tsconfig.OSHostSharingFS(run.cwd, run.directories, run.options.FS)
 	run.fileSystem = cachedvfs.From(files.EntriesFS(baseFS, run.directories))
@@ -476,7 +474,7 @@ func (run *sourceRun) standaloneOptions() *tsconfig.Object {
 
 // nativeRealpath identifies a config reached through a link or a Windows junction, which filepath.EvalSymlinks
 // leaves in place.
-var nativeRealpath = nativepath.Realpath
+var nativeRealpath = observed.Realpath
 
 func (run *sourceRun) visitConfig(entry workspace.ScanEntry) {
 	filename := entry.Config
@@ -518,7 +516,7 @@ func (run *sourceRun) visitConfig(entry workspace.ScanEntry) {
 	var followed, unprepared []string
 	for _, reference := range parsed.ProjectReferences {
 		path := tsconfig.ResolveProjectReferencePath(reference)
-		_, err := os.Stat(path)
+		_, err := observed.Stat(path)
 		switch {
 		case err != nil && generatedConfig.MatchString(path):
 			unprepared = append(unprepared, path)
@@ -657,7 +655,7 @@ func (run *sourceRun) noteMissingBases(missingBases []*tsconfig.Diagnostic, pars
 // resolveConfig is resolveConfig of source-inputs.ts for a project reference.
 func (run *sourceRun) resolveConfig(reference string) string {
 	absolute := resolveNative(reference)
-	info, err := os.Stat(absolute)
+	info, err := observed.Stat(absolute)
 	if err == nil && info.Mode().IsRegular() {
 		return absolute
 	}
@@ -666,7 +664,7 @@ func (run *sourceRun) resolveConfig(reference string) string {
 	}
 	for _, name := range []string{"tsconfig.json", "jsconfig.json"} {
 		candidate := filepath.Join(absolute, name)
-		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+		if info, err := observed.Stat(candidate); err == nil && info.Mode().IsRegular() {
 			return candidate
 		}
 	}

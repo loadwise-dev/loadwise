@@ -20,6 +20,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system/fixwrite"
 )
 
@@ -132,7 +133,7 @@ func acquireClaim(claim string) (string, error) {
 
 // currentOwner is the owner a claim file names; false without one.
 func currentOwner(claim string) (string, bool, error) {
-	info, err := os.Lstat(claim)
+	info, err := observed.Lstat(claim)
 	if errors.Is(err, iofs.ErrNotExist) {
 		return "", false, nil
 	}
@@ -145,7 +146,7 @@ func currentOwner(claim string) (string, bool, error) {
 	if links, err := linkCount(claim); err != nil || links != 1 {
 		return "", false, &claimBusy{claim}
 	}
-	contents, err := os.ReadFile(claim)
+	contents, err := observed.ReadFile(claim)
 	if err != nil {
 		return "", false, err
 	}

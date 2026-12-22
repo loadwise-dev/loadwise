@@ -9,13 +9,13 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/changes"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
 // scanCarrier is a file system that carries the scan the schema checks read process.cwd() and their caches from.
@@ -83,7 +83,7 @@ func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, erro
 	if redundant == nil || schemaFile == nil {
 		return nil, errors.New("The Prisma schema checks failed: this engine does not register them.")
 	}
-	baseFS := vfs.FS(osvfs.FS())
+	baseFS := vfs.FS(observed.FS())
 	if c.Session != nil {
 		baseFS = c.Session.FS()
 	}

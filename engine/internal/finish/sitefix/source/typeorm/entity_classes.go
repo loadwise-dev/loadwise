@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintinputs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -11,7 +12,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/wrapvfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -57,7 +57,7 @@ func findConfigFile(fileSystem vfs.FS, folder string) string {
 }
 
 func (classes *entityClasses) resolverFor(fileName string) *module.Resolver {
-	fileSystem := osvfs.FS()
+	fileSystem := observed.FS()
 	folder := tspath.GetDirectoryPath(fileName)
 	config := findConfigFile(fileSystem, folder)
 	if known := classes.resolvers[config]; known != nil {

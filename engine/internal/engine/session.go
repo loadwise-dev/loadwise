@@ -3,6 +3,7 @@ package engine
 import (
 	"sync"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -138,9 +139,11 @@ func (s *Session) Realpath(path string) (resolved string, exists bool, handled b
 	}
 	listing := fs.listingOf(directory)
 	if !listing.exists {
+		observed.Found(trimmed, false)
 		return "", false, true
 	}
 	if _, nonLink := listing.nonSymlinkNames[fs.entryName(name)]; nonLink {
+		observed.Found(trimmed, true)
 		return fs.Realpath(trimmed), true, true
 	}
 	return "", false, false

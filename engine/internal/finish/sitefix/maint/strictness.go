@@ -1,9 +1,8 @@
 package maint
 
 import (
-	"os"
-
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/quality"
 )
 
@@ -16,7 +15,7 @@ func (r *run) strictTypeChecking(input sitefix.Input) *sitefix.Result {
 	}
 	// The file may be gone or be a link since the scan; that leaves no fix.
 	root := r.options.Project.Root()
-	if info, err := os.Lstat(r.paths().Resolve(root, root, input.File.Name)); err != nil || !info.Mode().IsRegular() {
+	if info, err := observed.Lstat(r.paths().Resolve(root, root, input.File.Name)); err != nil || !info.Mode().IsRegular() {
 		return nil
 	}
 	line, _ := input.Finding.Number("line")

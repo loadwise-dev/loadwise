@@ -3,13 +3,13 @@ package plan
 import (
 	"encoding/json"
 	"math"
-	"os"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
@@ -117,7 +117,7 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		run.skipped = true
 		return nil, nil
 	}
-	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+	if info, err := observed.Stat(root); err != nil || !info.IsDir() {
 		return nil, &Error{Message: "Expected a project directory.", ExitCode: invalidInputCode}
 	}
 	ignore := lwconfig.IgnoredRules(check, "maint")

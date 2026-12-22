@@ -2,12 +2,12 @@ package plan
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/changes"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/contracts"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -53,7 +53,7 @@ func looksUpDependencies(check *lwconfig.CheckOptions, commands []string) bool {
 
 func hasProjectConfig(directory string) bool {
 	return slices.ContainsFunc([]string{"tsconfig.json", "jsconfig.json"}, func(name string) bool {
-		info, err := os.Stat(filepath.Join(directory, name))
+		info, err := observed.Stat(filepath.Join(directory, name))
 		return err == nil && !info.IsDir()
 	})
 }

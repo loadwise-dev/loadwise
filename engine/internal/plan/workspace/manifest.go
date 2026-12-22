@@ -4,16 +4,16 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
-	"os"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 // readText is lib/shared/workspace-manifest.ts readText: false for a missing file, a throw for an unreadable one.
 func readText(filename string) (string, bool) {
-	data, err := os.ReadFile(filename)
+	data, err := observed.ReadFile(filename)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return "", false

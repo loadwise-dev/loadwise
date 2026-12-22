@@ -26,6 +26,7 @@ const (
 	BinaryPackage = "./cmd/loadwise-engine"
 
 	rulePackageSuffix = "/internal/rule"
+	observedPackage   = ModulePath + "/internal/observed"
 	listTimeout       = 300 * time.Second
 )
 
@@ -65,6 +66,14 @@ var forbiddenCalls = map[string]string{
 	"path/filepath.WalkDir":      "list through Context.FS()",
 	"path/filepath.Glob":         "list through Context.FS()",
 	"path/filepath.EvalSymlinks": "use FileSystem.Realpath",
+	// internal/observed has the same functions for the packages that may read the disk; they read it all the same.
+	observedPackage + ".ReadFile":     "read through Context.FS()",
+	observedPackage + ".Open":         "read through Context.FS()",
+	observedPackage + ".ReadDir":      "list through Context.FS()",
+	observedPackage + ".Stat":         "probe through Context.FS()",
+	observedPackage + ".Lstat":        "probe through Context.FS()",
+	observedPackage + ".Glob":         "list through Context.FS()",
+	observedPackage + ".EvalSymlinks": "use FileSystem.Realpath",
 }
 
 // notPortedCall is the call a skeleton function panics with.
@@ -80,7 +89,9 @@ var directDiskPackages = []string{
 	"/internal/engine",
 	"/internal/finish",
 	"/internal/migrationscli",
+	"/internal/observed",
 	"/internal/plan",
+	"/internal/replay",
 	"/internal/rules/maint/polyglot",
 	"/internal/rules/rel/contracts",
 	"/internal/rules/rel/migrations",

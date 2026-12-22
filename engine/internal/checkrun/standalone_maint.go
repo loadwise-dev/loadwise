@@ -7,7 +7,6 @@ import (
 	"fmt"
 	iofs "io/fs"
 	"math"
-	"os"
 	"slices"
 	"strings"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
@@ -30,7 +30,7 @@ func (s *standaloneRun) maint() (*Result, error) {
 		directory = args.Positionals[0]
 	}
 	root := s.resolve(directory)
-	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+	if info, err := observed.Stat(root); err != nil || !info.IsDir() {
 		return nil, plain("Expected a project directory.")
 	}
 	if _, err := workspace.SelectedDirectories(root, args.Multiples["workspace"]); err != nil {
@@ -171,7 +171,7 @@ func (s *standaloneRun) graphScan(filename, directory, root string) (*plan.Maint
 		return nil, commandError(err.Error())
 	}
 	// Node opens the file by its full path, which a missing one's message names; other messages keep it as given.
-	if _, err := os.Stat(s.resolve(filename)); errors.Is(err, iofs.ErrNotExist) {
+	if _, err := observed.Stat(s.resolve(filename)); errors.Is(err, iofs.ErrNotExist) {
 		return nil, plain(fmt.Sprintf("ENOENT: no such file or directory, open '%s'", s.resolve(filename)))
 	}
 	value, err := lwconfig.ReadPolicyFile(filename)

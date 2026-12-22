@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 // listingOverrides are the environment variables that change where Git finds the repository, its index or how it
@@ -170,7 +172,7 @@ func excludeFiles(settings coreSettings, commonDirectory string) ([]*ignoreList,
 		if file == "" {
 			continue
 		}
-		text, err := os.ReadFile(file)
+		text, err := observed.ReadFile(file)
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
@@ -189,7 +191,7 @@ func gitHome() string {
 	}
 	if runtime.GOOS == "windows" {
 		if drive, path := os.Getenv("HOMEDRIVE"), os.Getenv("HOMEPATH"); drive != "" && path != "" {
-			if _, err := os.Stat(drive + path); err == nil {
+			if _, err := observed.Stat(drive + path); err == nil {
 				return drive + path
 			}
 		}
@@ -285,7 +287,7 @@ func (walk *othersWalk) readIgnore(directory, base string) (*ignoreList, bool) {
 	case kindMissing:
 		return nil, true
 	case kindFile:
-		text, err := os.ReadFile(path)
+		text, err := observed.ReadFile(path)
 		if err != nil {
 			return nil, false
 		}
@@ -348,7 +350,7 @@ func (walk *othersWalk) folder(relative string, stack *ignoreStack) {
 					walk.unsupported.Store(true)
 					return
 				}
-				if linked, err := os.Lstat(filepath.Join(absolute, entry.name)); err != nil || linked.Mode()&os.ModeSymlink == 0 {
+				if linked, err := observed.Lstat(filepath.Join(absolute, entry.name)); err != nil || linked.Mode()&os.ModeSymlink == 0 {
 					walk.unsupported.Store(true)
 					return
 				}

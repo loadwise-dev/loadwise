@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/orm"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -196,14 +197,14 @@ func ParseConfigFile(filename, source string) (*Loaded, error) {
 
 // readConfigFile is fs.readFileSync(filename, 'utf8') with Node's error text.
 func readConfigFile(filename string) (string, error) {
-	contents, err := os.ReadFile(filename)
+	contents, err := observed.ReadFile(filename)
 	if err == nil {
 		return string(contents), nil
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", newError("Cannot find config file " + filename)
 	}
-	if info, statErr := os.Stat(filename); statErr == nil && info.IsDir() {
+	if info, statErr := observed.Stat(filename); statErr == nil && info.IsDir() {
 		return "", newError("EISDIR: illegal operation on a directory, read")
 	}
 	return "", newError(err.Error())
@@ -237,7 +238,7 @@ func resolveLinks(filename string, depth int) (string, error) {
 			continue
 		}
 		next := filepath.Join(current, part)
-		info, err := os.Lstat(next)
+		info, err := observed.Lstat(next)
 		if err != nil {
 			return "", err
 		}
@@ -245,7 +246,7 @@ func resolveLinks(filename string, depth int) (string, error) {
 			current = next
 			continue
 		}
-		target, err := os.Readlink(next)
+		target, err := observed.Readlink(next)
 		if err != nil {
 			current = next
 			continue
@@ -283,7 +284,7 @@ func (s *chainState) load(filename string) (*Loaded, error) {
 	identity := ""
 	var source string
 	if len(s.visited) > 0 && s.editorRoot != nil {
-		if _, err := os.Stat(filename); err != nil {
+		if _, err := observed.Stat(filename); err != nil {
 			return nil, newError("Cannot find config file " + filename)
 		}
 		identity = realpath(filename)
@@ -324,7 +325,7 @@ func (s *chainState) load(filename string) (*Loaded, error) {
 }
 
 func readInheritedEditorConfig(identity string) (string, error) {
-	info, err := os.Lstat(identity)
+	info, err := observed.Lstat(identity)
 	if err != nil || !info.Mode().IsRegular() {
 		return "", newError("Cannot read inherited config file " + identity)
 	}
@@ -332,7 +333,7 @@ func readInheritedEditorConfig(identity string) (string, error) {
 	if info.Size() > maxEditorPolicyBytes {
 		return "", tooLarge
 	}
-	contents, err := os.ReadFile(identity)
+	contents, err := observed.ReadFile(identity)
 	if err != nil {
 		return "", newError(err.Error())
 	}
@@ -346,7 +347,7 @@ func readInheritedEditorConfig(identity string) (string, error) {
 func editorPolicyRoot(directory string) string {
 	root := realpath(directory)
 	for candidate := root; ; candidate = filepath.Dir(candidate) {
-		if _, err := os.Lstat(filepath.Join(candidate, ".git")); err == nil {
+		if _, err := observed.Lstat(filepath.Join(candidate, ".git")); err == nil {
 			return candidate
 		}
 		if candidate == filepath.Dir(candidate) {
@@ -356,7 +357,7 @@ func editorPolicyRoot(directory string) string {
 }
 
 func isFile(filename string) bool {
-	info, err := os.Stat(filename)
+	info, err := observed.Stat(filename)
 	return err == nil && info.Mode().IsRegular()
 }
 

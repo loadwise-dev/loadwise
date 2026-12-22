@@ -2,6 +2,7 @@ package checkrun
 
 import (
 	"errors"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"os"
 	"path/filepath"
 	"testing"
@@ -26,5 +27,29 @@ func TestUnexpectedFailureAsksForAReportOnlyWhenOptedIn(t *testing.T) {
 	request.Send(getenv)
 	if written, err := os.ReadFile(file); stderr != "boom\n" || err != nil || string(written) != `{"crashReport":true}` {
 		t.Errorf("stderr = %q, request = %q, %v", stderr, written, err)
+	}
+}
+
+func TestARecordedLauncherRequestIsAskedAgain(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "request.json")
+	getenv := func(string) string { return file }
+	observed.Start()
+	RecordLauncher(LauncherRequest{EditorHint: &EditorHint{Directory: "project", ShowSetup: true}})
+	record := observed.Stop()
+	if len(record.Effects) != 1 || record.Effects[0].Name != LauncherEffect || record.Taint != "" {
+		t.Fatalf("recorded %+v, taint %q", record.Effects, record.Taint)
+	}
+	SendLauncher(record.Effects[0].Argument, getenv)
+	written, err := os.ReadFile(file)
+	if err != nil || string(written) != `{"editorHint":{"directory":"project","showSetup":true}}` {
+		t.Errorf("request = %q, %v", written, err)
+	}
+}
+
+func TestACheckWithACrashedCheckerIsNotStored(t *testing.T) {
+	observed.Start()
+	RecordLauncher(LauncherRequest{CrashReport: true})
+	if record := observed.Stop(); record.Taint == "" {
+		t.Error("the record of a check with a crash is not tainted")
 	}
 }

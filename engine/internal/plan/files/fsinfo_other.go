@@ -5,11 +5,11 @@ package files
 import (
 	"errors"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 func direntKind(entry fs.DirEntry) kind {
@@ -22,7 +22,7 @@ func sortListing(listing []dirent) {
 }
 
 func lstatKind(path string) (kind, error) {
-	info, err := os.Lstat(path)
+	info, err := observed.Lstat(path)
 	if err != nil {
 		if missing(err) {
 			return kindMissing, nil
@@ -60,11 +60,11 @@ func errorCode(err error) string {
 }
 
 func realpathNative(path string) (string, error) {
-	return filepath.EvalSymlinks(path)
+	return observed.EvalSymlinks(path)
 }
 
 func deviceOf(path string) (uint64, error) {
-	info, err := os.Stat(path)
+	info, err := observed.Stat(path)
 	if err != nil {
 		return 0, err
 	}

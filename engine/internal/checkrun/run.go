@@ -23,11 +23,11 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 	"github.com/loadwise-dev/loadwise/engine/third_party/astrocompiler"
 )
 
@@ -482,7 +482,7 @@ func newEnv(cwd string, session *engine.Session) *finish.Env {
 	if runtime.GOOS == "windows" {
 		flavor = nodepath.Win32
 	}
-	var fs vfs.FS = osvfs.FS()
+	var fs vfs.FS = observed.FS()
 	if session != nil {
 		fs = session.FS()
 	}

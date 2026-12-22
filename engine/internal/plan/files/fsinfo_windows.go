@@ -3,10 +3,11 @@ package files
 import (
 	"errors"
 	"io/fs"
-	"os"
 	"strings"
 	"syscall"
 	"unsafe"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 const fileAttributeDevice = 0x40
@@ -46,7 +47,7 @@ func sortListing([]dirent) {}
 // lstatKind is fs.lstatSync(path, { throwIfNoEntry: false }) as libuv answers it: a reparse point it can read as a
 // link (a symbolic link or junction) is a link; any other one is stat'ed through.
 func lstatKind(path string) (kind, error) {
-	info, err := os.Lstat(path)
+	info, err := observed.Lstat(path)
 	if err != nil {
 		if missing(err) {
 			return kindMissing, nil
@@ -58,10 +59,10 @@ func lstatKind(path string) (kind, error) {
 		return modeKind(info.Mode()), nil
 	}
 	if attributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-		if _, err := os.Readlink(path); err == nil {
+		if _, err := observed.Readlink(path); err == nil {
 			return kindLink, nil
 		}
-		if info, err = os.Stat(path); err != nil {
+		if info, err = observed.Stat(path); err != nil {
 			if missing(err) {
 				return kindMissing, nil
 			}
@@ -117,8 +118,10 @@ func openForQuery(path string) (syscall.Handle, error) {
 	if err != nil {
 		return syscall.InvalidHandle, err
 	}
-	return syscall.CreateFile(name, 0, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE,
+	handle, err := syscall.CreateFile(name, 0, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE,
 		nil, syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	observed.Looked(path, err)
+	return handle, err
 }
 
 // realpathNative is fs.realpathSync.native: the final path name, on-disk case included, without the `\\?\` prefix.

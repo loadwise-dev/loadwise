@@ -9,6 +9,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/bundled"
@@ -19,7 +20,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -46,7 +46,7 @@ type Preview struct {
 // StrictnessPreview typechecks the project of the tsconfig file (its text without a byte order mark) as it is and
 // with `strict` on, for the finding at line and column. False when nothing can be proposed.
 func StrictnessPreview(root string, file string, text string, line float64, column float64) (Preview, bool) {
-	disk := bundled.WrapFS(osvfs.FS())
+	disk := bundled.WrapFS(observed.FS())
 	absolute := virtualPath(file)
 	root = virtualPath(root)
 	header := jskit.Slice(text, 0, min(configHeaderLength, jskit.Length(text)))
@@ -96,7 +96,7 @@ func StrictnessPreview(root string, file string, text string, line float64, colu
 // relativeTo is path.relative for a file below root.
 func relativeTo(root string, file string) string {
 	return tspath.GetRelativePathFromDirectory(root, file, tspath.ComparePathsOptions{CurrentDirectory: root,
-		UseCaseSensitiveFileNames: osvfs.FS().UseCaseSensitiveFileNames()})
+		UseCaseSensitiveFileNames: observed.FS().UseCaseSensitiveFileNames()})
 }
 
 func samePath(fileSystem vfs.FS, left string, right string) bool {

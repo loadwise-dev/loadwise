@@ -7,8 +7,6 @@ package secexposureunit
 
 import (
 	"encoding/json"
-	"fmt"
-	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -16,6 +14,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/authcryptoplaintext"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreproject"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -289,7 +288,7 @@ func AddModelUsage(usage ModelUsage) {
 // write is the TS default, console.error.
 func FlushModelWarnings(write func(line string)) {
 	if write == nil {
-		write = func(line string) { fmt.Fprintln(os.Stderr, line) }
+		write = observed.Stderr
 	}
 	recordedUsage.Lock()
 	defer recordedUsage.Unlock()

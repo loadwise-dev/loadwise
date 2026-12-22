@@ -3,7 +3,6 @@ package checkrun
 // normalizedBaselineLines of lib/shared/reporting/baseline-lines.ts and the context fingerprints a baseline records.
 
 import (
-	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -35,7 +35,7 @@ func parsedScript(file string) *ast.SourceFile {
 	if !contextScriptFile.MatchString(file) {
 		return nil
 	}
-	raw, err := os.ReadFile(file)
+	raw, err := observed.ReadFile(file)
 	if err != nil {
 		return nil
 	}

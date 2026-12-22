@@ -2,7 +2,6 @@ package checkrun
 
 import (
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/maint"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/rootunused"
@@ -23,7 +23,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
 // maintFixes is prepareScanFixes of the maintainability CLI: attachSiteFixes with the scan's preview inputs and
@@ -221,7 +220,7 @@ func (l *maintLoader) read(name string) *sitefix.File {
 		}
 	} else {
 		var err error
-		raw, err = os.ReadFile(absolute)
+		raw, err = observed.ReadFile(absolute)
 		if err != nil {
 			return nil
 		}
@@ -276,7 +275,7 @@ func (p maintProject) ReadFile(file string) (string, bool) {
 
 // ReadDir is fs.readdirSync: the entry names in the order the file system lists them.
 func (p maintProject) ReadDir(dir string) ([]string, bool) {
-	directory, err := os.Open(filepath.Join(p.root, dir))
+	directory, err := observed.Open(filepath.Join(p.root, dir))
 	if err != nil {
 		return nil, false
 	}
@@ -300,7 +299,7 @@ func (p maintProject) CompilerOptions(absolute string) *core.CompilerOptions {
 	entry.once.Do(func() {
 		baseFS := p.fs
 		if baseFS == nil {
-			baseFS = osvfs.FS()
+			baseFS = observed.FS()
 		}
 		program := &rule.Program{}
 		resolver := maintinputs.CreateResolver(noteCarrier{FS: baseFS, program: program}, tspath.NormalizePath(p.root),

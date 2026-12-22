@@ -59,6 +59,10 @@ func runCheck(args []string) {
 		StdoutColumns: stdoutColumns,
 		StderrTTY:     system.IsTerminal(os.Stderr),
 	}
+	attempt := beginReplay(options)
+	if stored := attempt.Stored(); stored != nil {
+		printStored(options, stored, started)
+	}
 	result, err := recovered(checkrun.Run, options)
 	var failure *plan.Error
 	var uncovered *checkrun.Unsupported
@@ -78,6 +82,7 @@ func runCheck(args []string) {
 	os.Stdout.WriteString(result.Stdout)
 	os.Stderr.WriteString(result.Stderr)
 	result.Launcher.Send(os.Getenv)
+	storeReplay(attempt, result)
 	if file := os.Getenv(timingsVariable); file != "" {
 		appendTimings(file, result.Timings.String()+fmt.Sprintf(", process %v", time.Since(started)))
 		if work, err := json.Marshal(result.Timings.Work); err == nil {

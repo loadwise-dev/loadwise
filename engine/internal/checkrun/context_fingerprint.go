@@ -1,7 +1,6 @@
 package checkrun
 
 import (
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -9,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -31,7 +31,7 @@ func contextHashOf(realFile string, line int, column int, hasColumn bool) string
 	if !contextScriptFile.MatchString(realFile) {
 		return ""
 	}
-	raw, err := os.ReadFile(realFile)
+	raw, err := observed.ReadFile(realFile)
 	if err != nil {
 		return ""
 	}

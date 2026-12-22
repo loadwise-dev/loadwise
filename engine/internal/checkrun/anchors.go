@@ -5,12 +5,12 @@ package checkrun
 // lib/shared/reporting/baseline-lines.ts. They are the readers a baseline uses, so both sides agree.
 
 import (
-	"os"
 	"slices"
 	"sort"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -78,7 +78,7 @@ func anchorsOfFile(file string, requested map[float64]bool, texts map[string]str
 	}
 	text, ok := texts[file]
 	if !ok {
-		raw, err := os.ReadFile(file)
+		raw, err := observed.ReadFile(file)
 		if err != nil {
 			return found
 		}

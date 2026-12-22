@@ -10,10 +10,10 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
 // discoverMigrations of lib/performance/migrations/discover.ts: the migration files of the Prisma and Drizzle
@@ -66,7 +66,7 @@ type migrationEntry struct {
 }
 
 func isOSFS(fileSystem vfs.FS) bool {
-	return fileSystem == osvfs.FS()
+	return fileSystem == observed.FS()
 }
 
 // rawOSFS reads the bytes on disk: osvfs drops a byte order mark and decodes UTF-16, where the TypeScript reads every
@@ -74,7 +74,7 @@ func isOSFS(fileSystem vfs.FS) bool {
 type rawOSFS struct{ vfs.FS }
 
 func (rawOSFS) ReadFileBytes(file string) ([]byte, bool) {
-	content, err := os.ReadFile(file)
+	content, err := observed.ReadFile(file)
 	return content, err == nil
 }
 
@@ -94,7 +94,7 @@ func readText(fileSystem vfs.FS, file string) (string, bool) {
 // a file nor a directory. An unreadable folder has no entries.
 func migrationEntries(fileSystem vfs.FS, directory string) []migrationEntry {
 	if isOSFS(fileSystem) {
-		dirEntries, err := os.ReadDir(directory)
+		dirEntries, err := observed.ReadDir(directory)
 		if err != nil {
 			return []migrationEntry{}
 		}
@@ -185,7 +185,7 @@ func findMigrationDirectories(fileSystem vfs.FS, root string) []string {
 	walk = func(item dirItem) {
 		defer wg.Done()
 		var subdirs []dirItem
-		dirEntries, err := os.ReadDir(item.directory)
+		dirEntries, err := observed.ReadDir(item.directory)
 		if err != nil {
 			return
 		}
@@ -234,7 +234,7 @@ func normalizeDialect(name string) string {
 
 func pathExists(fileSystem vfs.FS, target string) bool {
 	if isOSFS(fileSystem) {
-		_, err := os.Stat(target)
+		_, err := observed.Stat(target)
 		return err == nil
 	}
 	return fileSystem.FileExists(target) || fileSystem.DirectoryExists(target)
@@ -314,7 +314,7 @@ func prismaGroups(fileSystem vfs.FS, root string) []migrationGroup {
 							continue
 						}
 						file := path.Join(migrations, entry.name, "migration.sql")
-						if _, err := os.Stat(file); err == nil {
+						if _, err := observed.Stat(file); err == nil {
 							present[i] = file
 						}
 					}

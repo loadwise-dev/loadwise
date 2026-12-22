@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -143,7 +143,7 @@ func readFailure(fileSystem vfs.FS, file string) error {
 		return &fileError{code: "EISDIR", message: "EISDIR: illegal operation on a directory, read"}
 	}
 	native := filepath.FromSlash(file)
-	_, err := os.ReadFile(native)
+	_, err := observed.ReadFile(native)
 	code := system.ErrorCode(err)
 	description, known := readFailureDescriptions[code]
 	if !known {

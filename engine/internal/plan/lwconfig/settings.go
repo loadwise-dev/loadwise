@@ -7,11 +7,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
 const (
@@ -235,7 +235,7 @@ func (l *Layer) overrideRules(index int) *rule.Object {
 }
 
 func (s *Settings) relativeTo(base, file string) string {
-	return sharedcore.RelativeToBase(osvfs.FS(), base, file)
+	return sharedcore.RelativeToBase(observed.FS(), base, file)
 }
 
 // levelFor is the level a file's findings of the rule get: "" when no config names it.

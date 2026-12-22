@@ -14,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
@@ -65,6 +66,8 @@ func (c *Context) startDependencyLookup(directory string) dependencyLookup {
 	if err := json.Unmarshal([]byte(c.Getenv(dependencyHelperVariable)), &command); err != nil || len(command) == 0 {
 		return failed(errors.New("the launcher named no lookup command in " + dependencyHelperVariable))
 	}
+	// The helper asks the network, so this check's result is never stored for replay (internal/replay).
+	observed.Taint("the dependency helper ran")
 	helper := exec.Command(command[0], append(command[1:], directory)...)
 	helper.Dir = c.Options.Cwd
 	system.HideWindow(helper)

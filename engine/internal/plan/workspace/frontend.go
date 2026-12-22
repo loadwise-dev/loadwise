@@ -2,16 +2,15 @@ package workspace
 
 import (
 	"encoding/json"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
 var (
@@ -72,7 +71,7 @@ func isGeneratedPath(relativePath string, subtree bool) bool {
 }
 
 func mayDependOnFrontendPackage(manifestFile string) bool {
-	data, err := os.ReadFile(manifestFile)
+	data, err := observed.ReadFile(manifestFile)
 	if err != nil {
 		// Unreadable dependencies cannot establish that accessibility is inapplicable.
 		return true
@@ -271,7 +270,7 @@ func (p *planner) markupPayload(mode string, workspace *Workspace, accepts func(
 		if strings.ToLower(nodeExtension(file)) != ".astro" {
 			continue
 		}
-		text, err := system.ReadComponentSource(osvfs.FS(), absolute, "Astro")
+		text, err := system.ReadComponentSource(observed.FS(), absolute, "Astro")
 		if err != nil {
 			payload.AstroErrors[file] = err.Error()
 			continue

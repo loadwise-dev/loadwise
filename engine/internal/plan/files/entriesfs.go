@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
@@ -25,15 +25,24 @@ func EntriesFS(inner vfs.FS, directories *Directories) vfs.FS {
 	return &entriesFS{FS: inner, directories: directories}
 }
 
-// sortedVFS is Sorted for a vfs path, false where osvfs would not read the directory as the shared reads do.
-func (directories *Directories) sortedVFS(path string) ([]fs.DirEntry, bool) {
+// vfsDirectory is a vfs path as the shared reads name the directory, false where osvfs would not read it as they do.
+func vfsDirectory(path string) (string, bool) {
 	normalized := tspath.NormalizePath(path)
 	root := tspath.GetRootLength(normalized)
 	// os.DirFS refuses these names, and the vfs then lists nothing.
 	if root == 0 || strings.ContainsAny(normalized[root:], `\:`) {
+		return "", false
+	}
+	return filepath.FromSlash(normalized), true
+}
+
+// sortedVFS is Sorted for a vfs path.
+func (directories *Directories) sortedVFS(path string) ([]fs.DirEntry, bool) {
+	directory, ok := vfsDirectory(path)
+	if !ok {
 		return nil, false
 	}
-	return directories.Sorted(filepath.FromSlash(normalized))
+	return directories.Sorted(directory)
 }
 
 // PlainEntry reports whether GetAccessibleEntries of the vfs directory path lists name as a directory or file that
@@ -42,18 +51,41 @@ func (directories *Directories) PlainEntry(path, name string) (plain, known bool
 	if directories == nil {
 		return false, false
 	}
-	entries, ok := directories.sortedVFS(path)
+	directory, ok := vfsDirectory(path)
+	if !ok {
+		return false, false
+	}
+	entries, ok := directories.sorted(directory)
 	if !ok {
 		return false, false
 	}
 	index, found := slices.BinarySearchFunc(entries, name, func(entry fs.DirEntry, name string) int {
 		return strings.Compare(entry.Name(), name)
 	})
+	// The answer depends on this one entry, not on what else the directory holds: a walk up from the project asks
+	// about each folder above it, the user's home included.
+	entry := filepath.Join(directory, name)
 	if !found {
+		// Only a name that leads to no entry under another spelling, such as another case or a Windows short name,
+		// is known to be missing.
+		respelled := slices.ContainsFunc(entries, func(other fs.DirEntry) bool { return strings.EqualFold(other.Name(), name) })
+		if respelled || !plainName(name) {
+			observed.Path(entry)
+		} else {
+			observed.Found(entry, false)
+		}
 		return false, true
 	}
-	mode := entries[index].Type()
-	return mode.IsDir() || mode.IsRegular(), true
+	switch mode := entries[index].Type(); {
+	case mode.IsDir():
+		observed.Directory(entry, true)
+	case mode.IsRegular():
+		observed.File(entry, true)
+	default:
+		observed.Path(entry)
+		return false, true
+	}
+	return true, true
 }
 
 func (fileSystem *entriesFS) GetAccessibleEntries(path string) vfs.Entries {
@@ -85,7 +117,7 @@ func (fileSystem *entriesFS) GetAccessibleEntries(path string) vfs.Entries {
 		target := path + "/" + entry.Name()
 		switch {
 		case mode&fs.ModeSymlink != 0:
-		case mode&fs.ModeIrregular != 0 && nativepath.IsSymlinkOrReparsePoint(filepath.FromSlash(target)):
+		case mode&fs.ModeIrregular != 0 && observed.IsSymlinkOrReparsePoint(filepath.FromSlash(target)):
 		default:
 			continue
 		}

@@ -4,7 +4,6 @@ package contracts
 import (
 	"errors"
 	"io/fs"
-	"os"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -15,9 +14,9 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 )
 
 // Report is the ContractsResult before ids, settings and report-relative paths, which the finish applies.
@@ -169,7 +168,7 @@ func (run *comparisonRun) typescriptSources(projectFiles []string) (sources []st
 		if !strings.HasSuffix(file, ".ts") || !run.inScope(file) {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(run.directory, filepath.FromSlash(file))); err != nil {
+		if _, err := observed.Stat(filepath.Join(run.directory, filepath.FromSlash(file))); err != nil {
 			continue
 		}
 		sources = append(sources, file)
@@ -284,11 +283,11 @@ func (run *comparisonRun) readProjectFile(file string) (string, bool) {
 	if excludedContractPath(file) {
 		return "", false
 	}
-	absolute, err := nativepath.Realpath(filepath.Join(run.directory, filepath.FromSlash(file)))
+	absolute, err := observed.Realpath(filepath.Join(run.directory, filepath.FromSlash(file)))
 	if err != nil {
 		return "", false
 	}
-	root, err := nativepath.Realpath(run.directory)
+	root, err := observed.Realpath(run.directory)
 	if err != nil {
 		return "", false
 	}
@@ -296,11 +295,11 @@ func (run *comparisonRun) readProjectFile(file string) (string, bool) {
 	if err != nil || relative == "." || excludedContractPath(filepath.ToSlash(relative)) {
 		return "", false
 	}
-	info, err := os.Stat(absolute)
+	info, err := observed.Stat(absolute)
 	if err != nil || !info.Mode().IsRegular() {
 		return "", false
 	}
-	content, err := os.ReadFile(absolute)
+	content, err := observed.ReadFile(absolute)
 	if err != nil {
 		return "", false
 	}
@@ -407,14 +406,14 @@ func sameNativePath(left string, right string) bool {
 // readProjectDocument is readProjectDocument of contract-reads.ts; found is false for null.
 func readProjectDocument(root string, file string) (text string, found bool, err error) {
 	requested := filepath.Join(root, filepath.FromSlash(file))
-	entry, err := os.Lstat(requested)
+	entry, err := observed.Lstat(requested)
 	if err != nil {
 		return "", false, nodeFileError(err, "lstat", requested)
 	}
 	if entry.Mode()&fs.ModeSymlink != 0 {
 		return "", false, symlinkError{file: file}
 	}
-	actual, err := nativepath.Realpath(requested)
+	actual, err := observed.Realpath(requested)
 	if err != nil {
 		return "", false, nodeFileError(err, "realpath", requested)
 	}
@@ -424,7 +423,7 @@ func readProjectDocument(root string, file string) (text string, found bool, err
 	if !entry.Mode().IsRegular() {
 		return "", false, nil
 	}
-	content, err := os.ReadFile(actual)
+	content, err := observed.ReadFile(actual)
 	if err != nil {
 		return "", false, nodeFileError(err, "open", requested)
 	}
@@ -432,7 +431,7 @@ func readProjectDocument(root string, file string) (text string, found bool, err
 }
 
 func (run *comparisonRun) compareOpenAPI(projectFiles []string) (compared int, err error) {
-	root, err := nativepath.Realpath(run.directory)
+	root, err := observed.Realpath(run.directory)
 	if err != nil {
 		return 0, rule.Unsupported("contract checks of a folder that cannot be resolved")
 	}

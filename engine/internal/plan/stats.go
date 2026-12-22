@@ -2,10 +2,10 @@ package plan
 
 import (
 	"io/fs"
-	"os"
 	"path/filepath"
 	"sync"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 )
 
@@ -39,7 +39,7 @@ func (cache *statCache) stat(file string) fileStat {
 	var result fileStat
 	if regular, size, listed := cache.directories.RegularFile(key); listed {
 		result = fileStat{regular: regular, size: int(size)}
-	} else if info, err := os.Stat(key); err == nil && info.Mode().IsRegular() {
+	} else if info, err := observed.Stat(key); err == nil && info.Mode().IsRegular() {
 		result = fileStat{regular: true, size: int(info.Size())}
 	}
 	cache.mutex.Lock()
@@ -59,7 +59,7 @@ func (cache *statCache) list(folder string) {
 	}
 	entries, ok := cache.directories.Read(folder)
 	if !ok {
-		read, err := os.ReadDir(folder)
+		read, err := observed.ReadDir(folder)
 		if err != nil {
 			return
 		}

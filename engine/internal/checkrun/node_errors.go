@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
@@ -41,11 +42,11 @@ func makeDirectories(directory string, mode os.FileMode) error {
 	if err == nil {
 		return nil
 	}
-	if info, statErr := os.Stat(directory); statErr == nil && !info.IsDir() {
+	if info, statErr := observed.Stat(directory); statErr == nil && !info.IsDir() {
 		return errors.New("EEXIST: file already exists, mkdir '" + directory + "'")
 	}
 	for parent := filepath.Dir(directory); parent != filepath.Dir(parent); parent = filepath.Dir(parent) {
-		if info, statErr := os.Stat(parent); statErr == nil && !info.IsDir() {
+		if info, statErr := observed.Stat(parent); statErr == nil && !info.IsDir() {
 			return errors.New("ENOTDIR: not a directory, mkdir '" + directory + "'")
 		}
 	}

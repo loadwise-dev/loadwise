@@ -8,6 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/formats"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 )
 
@@ -36,12 +37,12 @@ func (c *Context) renderReport(check *lwconfig.CheckOptions, selected []text.Che
 type osFS struct{}
 
 func (osFS) Exists(path string) bool {
-	_, err := os.Stat(path)
+	_, err := observed.Stat(path)
 	return err == nil
 }
 
 func (osFS) IsFile(path string) bool {
-	info, err := os.Stat(path)
+	info, err := observed.Stat(path)
 	return err == nil && info.Mode().IsRegular()
 }
 
@@ -50,7 +51,7 @@ func (osFS) Realpath(path string) (string, error) {
 }
 
 func (osFS) Readlink(path string) (string, bool, error) {
-	info, err := os.Lstat(path)
+	info, err := observed.Lstat(path)
 	if errors.Is(err, iofs.ErrNotExist) {
 		return "", false, nil
 	}
@@ -61,7 +62,7 @@ func (osFS) Readlink(path string) (string, bool, error) {
 	if info.Mode()&(os.ModeSymlink|os.ModeIrregular) == 0 {
 		return "", false, nil
 	}
-	target, err := os.Readlink(path)
+	target, err := observed.Readlink(path)
 	if err != nil && info.Mode()&os.ModeSymlink == 0 {
 		return "", false, nil
 	}
@@ -69,7 +70,7 @@ func (osFS) Readlink(path string) (string, bool, error) {
 }
 
 func (fileSystem osFS) ReadSource(path string, maxSize int64) ([]byte, bool, error) {
-	info, err := os.Lstat(path)
+	info, err := observed.Lstat(path)
 	if err != nil {
 		return nil, false, err
 	}
@@ -82,7 +83,7 @@ func (fileSystem osFS) ReadSource(path string, maxSize int64) ([]byte, bool, err
 	if real, err := fileSystem.Realpath(path); err != nil || real != path {
 		return nil, false, err
 	}
-	data, err := os.ReadFile(path)
+	data, err := observed.ReadFile(path)
 	if err != nil {
 		return nil, false, err
 	}

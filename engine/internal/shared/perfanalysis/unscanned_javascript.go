@@ -7,13 +7,13 @@ package perfanalysis
 
 import (
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -284,5 +284,5 @@ func emitNote(fileSystem vfs.FS, line string) {
 		program.Note(line)
 		return
 	}
-	fmt.Fprintln(os.Stderr, line)
+	observed.Stderr(line)
 }

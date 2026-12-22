@@ -3,10 +3,10 @@ package sharedcoreunit
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
@@ -49,7 +49,7 @@ func ExistingRootFiles(config string, fileNames []string, fileExists func(filena
 		if !noted.Has(filename) {
 			noted.Add(filename)
 			note := "Note: " + filename + ", listed in the \"files\" of " + nodeResolve(config) + ", does not exist; checked the project without it."
-			fmt.Fprintln(os.Stderr, system.TerminalSafe(escapeLineBreaks(note)))
+			observed.Stderr(system.TerminalSafe(escapeLineBreaks(note)))
 		}
 	}
 	return existing

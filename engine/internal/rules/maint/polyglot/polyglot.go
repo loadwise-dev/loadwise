@@ -413,6 +413,7 @@ func (s *scan) runBatch(language *language, args []string, files []string) (*bat
 		unverified: map[string]string{}}
 	command := exec.CommandContext(s.ctx, s.binary, append(append([]string{}, args...), files...)...)
 	command.Dir = s.request.Root
+	s.observeFiles(files)
 	stdout, err := command.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -421,7 +422,7 @@ func (s *scan) runBatch(language *language, args []string, files []string) (*bat
 	if err != nil {
 		return nil, err
 	}
-	if err := command.Start(); err != nil {
+	if err := s.start(command); err != nil {
 		return nil, newStartError(s.binary, err)
 	}
 	var matchErr error
@@ -468,7 +469,7 @@ func (s *scan) runBatch(language *language, args []string, files []string) (*bat
 		}
 	}
 	wait.Wait()
-	waitErr := command.Wait()
+	waitErr := finish(command)
 	switch {
 	case matchErr != nil:
 		return nil, matchErr

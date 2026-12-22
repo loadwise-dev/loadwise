@@ -3,6 +3,7 @@ package syntaxops
 import (
 	"sync"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/bundled"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
@@ -13,7 +14,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/cachedvfs"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
 // Programs over the disk with some files replaced or removed, sharing parsed files between them.
@@ -25,7 +25,7 @@ type diskFS struct {
 }
 
 func newDiskFS() *diskFS {
-	return &diskFS{FS: bundled.WrapFS(cachedvfs.From(osvfs.FS()))}
+	return &diskFS{FS: bundled.WrapFS(cachedvfs.From(observed.FS()))}
 }
 
 func (disk *diskFS) ReadFile(path string) (string, bool) {

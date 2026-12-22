@@ -1,11 +1,11 @@
 package workspace
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	planfiles "github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 )
 
@@ -65,7 +65,7 @@ func (p *planner) namedMarkup(mode string, named []string) *MarkupPayload {
 		if strings.ToLower(nodeExtension(file)) != ".astro" {
 			continue
 		}
-		if text, err := os.ReadFile(absolute); err != nil {
+		if text, err := observed.ReadFile(absolute); err != nil {
 			payload.AstroErrors[file] = err.Error()
 		} else {
 			payload.AstroSources[file] = string(text)

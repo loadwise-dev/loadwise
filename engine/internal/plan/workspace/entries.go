@@ -1,10 +1,11 @@
 package workspace
 
 import (
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 // ScanEntry is one config to scan (source-inputs.ts ScanEntry): Scope is the folder whose files it reports, "" for
@@ -109,7 +110,7 @@ var (
 
 // hasComponentScript approximates ComponentScripts.add: whether a component has a non-empty script block of its own.
 func hasComponentScript(filename string) bool {
-	data, err := os.ReadFile(filename)
+	data, err := observed.ReadFile(filename)
 	if err != nil {
 		return false
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
@@ -127,7 +128,7 @@ func newVerdictGuard(getenv func(string) string, flavor nodepath.Flavor) *verdic
 	if realBase, ok := guard.realpathFn(historyBase); ok {
 		guard.historyBase = realBase
 	}
-	entries, err := os.ReadDir(guard.historyBase)
+	entries, err := observed.ReadDir(guard.historyBase)
 	if err != nil || len(entries) == 0 {
 		guard.noStore = true
 		return guard
@@ -295,7 +296,7 @@ func (g *verdictGuard) remembered(fileBase string) func(finding *jsv.Object) str
 				return nil
 			}
 		} else {
-			raw, err := os.ReadFile(real)
+			raw, err := observed.ReadFile(real)
 			if err != nil {
 				filesByPath[abs] = nil
 				return nil
@@ -513,7 +514,7 @@ func (g *verdictGuard) storageAt(root, suffix string) (storage historyStorage, e
 	if g.storeDirs != nil && !g.storeDirs[name] {
 		return historyStorage{}, false, false
 	}
-	info, err := os.Lstat(directory)
+	info, err := observed.Lstat(directory)
 	if err != nil {
 		return historyStorage{}, false, !errors.Is(err, os.ErrNotExist)
 	}
@@ -667,7 +668,7 @@ func (g *verdictGuard) pathExists(p string) bool {
 }
 
 func pathExists(p string) bool {
-	_, err := os.Stat(p)
+	_, err := observed.Stat(p)
 	return err == nil
 }
 

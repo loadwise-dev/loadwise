@@ -3,13 +3,13 @@ package engine
 import (
 	"bytes"
 	"fmt"
-	"os"
 	"runtime/debug"
 	"strconv"
 	"sync"
 	"sync/atomic"
 	"unicode/utf8"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
@@ -35,11 +35,11 @@ const maxStandaloneSourceBytes = 1 << 20
 // still shorten, bytes Node replaces while decoding) it reports false and Node checks the file itself, which reports
 // the failure in its own words.
 func readStandaloneSource(path string) (string, bool) {
-	info, err := os.Stat(path)
+	info, err := observed.Stat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxStandaloneSourceBytes {
 		return "", false
 	}
-	bytes, err := os.ReadFile(path)
+	bytes, err := observed.ReadFile(path)
 	if err != nil || int64(len(bytes)) != info.Size() || !utf8.Valid(bytes) {
 		return "", false
 	}

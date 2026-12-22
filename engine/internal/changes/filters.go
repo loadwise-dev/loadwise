@@ -1,13 +1,13 @@
 package changes
 
 import (
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
@@ -108,7 +108,7 @@ func CollectProjectChangedLines(opts SourceChangeOptions, project string, cwd st
 	}
 	target = filepath.Clean(target)
 	directory := filepath.Dir(target)
-	if info, err := os.Stat(target); err == nil && info.IsDir() {
+	if info, err := observed.Stat(target); err == nil && info.IsDir() {
 		directory = target
 	}
 	var repository string

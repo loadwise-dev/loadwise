@@ -3,7 +3,8 @@ package files
 import (
 	"errors"
 	"io/fs"
-	"os"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 // kind is what fs.Dirent or fs.Stats tells about a path: libuv reports any Windows reparse point in a directory
@@ -64,7 +65,7 @@ func codeOf(err error) string {
 
 // readDir is fs.readdirSync(directory, { withFileTypes: true }) in Node's order.
 func readDir(directory string) ([]dirent, error) {
-	handle, err := os.Open(directory)
+	handle, err := observed.Open(directory)
 	if err != nil {
 		return nil, newNodeError(err, "scandir", directory)
 	}
@@ -83,7 +84,7 @@ func readDir(directory string) ([]dirent, error) {
 
 // exists is fs.existsSync, which follows links.
 func exists(path string) bool {
-	_, err := os.Stat(path)
+	_, err := observed.Stat(path)
 	return err == nil
 }
 

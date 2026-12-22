@@ -6,13 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -93,7 +93,7 @@ func AccessibilityAnalyzer() model.SourceAnalyzer {
 // TODO(F-scan-program): Node prints each distinct note once and in job order; the Go engine returns notes in the
 // outcome (`rule.Program.Note`). Without a program to hold them they go to stderr directly.
 func writeNote(line string) {
-	fmt.Fprintln(os.Stderr, line)
+	observed.Stderr(line)
 }
 
 // noteOnce prints a coverage note. TODO(F-scan-program): Node keeps coverage-notes.ts (`noteOnce` dedupes by key, per

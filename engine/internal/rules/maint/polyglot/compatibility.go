@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 // This file is retryCompatibility of lib/shared/analysis/polyglot-compatibility.ts: a file a bundled parser rejects is
@@ -106,7 +107,7 @@ func fill(input []byte, value byte, start int, end int) {
 
 // readRetrySource is readBoundedSourceBytes: nil for a file over the size limit, which keeps its parse error.
 func readRetrySource(filename string, language string) ([]byte, error) {
-	info, err := os.Stat(filename)
+	info, err := observed.Stat(filename)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +117,7 @@ func readRetrySource(filename string, language string) ([]byte, error) {
 	if info.Size() > maxComponentSourceBytes {
 		return nil, nil
 	}
-	source, err := os.ReadFile(filename)
+	source, err := observed.ReadFile(filename)
 	if err != nil {
 		return nil, err
 	}
@@ -574,7 +575,7 @@ func (s *scan) scanInput(inlineRules string, input []byte) ([]*match, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := command.Start(); err != nil {
+	if err := s.start(command); err != nil {
 		return nil, newStartError(s.binary, err)
 	}
 	matches := []*match{}
@@ -582,7 +583,7 @@ func (s *scan) scanInput(inlineRules string, input []byte) ([]*match, error) {
 		matches = append(matches, parsed)
 		return nil
 	})
-	waitErr := command.Wait()
+	waitErr := finish(command)
 	if parseErr != nil {
 		return nil, parseErr
 	}
@@ -654,7 +655,7 @@ func (s *scan) scanBatchTemp(inlineRules string, keys []string, inputs map[strin
 		if err != nil {
 			return nil
 		}
-		if err := command.Start(); err != nil {
+		if err := s.start(command); err != nil {
 			return nil
 		}
 		parseErr := readMatches(stdout, func(parsed *match) error {
@@ -663,7 +664,7 @@ func (s *scan) scanBatchTemp(inlineRules string, keys []string, inputs map[strin
 			}
 			return nil
 		})
-		waitErr := command.Wait()
+		waitErr := finish(command)
 		if parseErr != nil || waitErr != nil {
 			return nil
 		}

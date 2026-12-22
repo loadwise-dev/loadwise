@@ -3,11 +3,11 @@ package changes
 import (
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
@@ -37,7 +37,7 @@ type ReadOptions struct {
 
 func failureReason(directory string, result system.GitResult) string {
 	if result.NotFound {
-		if _, err := os.Stat(directory); err == nil {
+		if _, err := observed.Stat(directory); err == nil {
 			return "git must be on PATH."
 		}
 		return "directory not found: " + directory

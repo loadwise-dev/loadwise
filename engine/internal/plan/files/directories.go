@@ -7,12 +7,17 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 // Directories reads each directory once for one check and shares its entries between the file inventory, workspace
 // discovery and the config parsers. Only successful reads are kept: a caller answers a failed read with its own read,
 // so failures keep each caller's own errors. A later check, or a rescan after edits, needs new Directories. It is safe
 // for concurrent use, and a nil *Directories reads nothing.
+//
+// A directory is read without telling the check's record (internal/observed), because its users depend on it to
+// different degrees: each method records what it hands out, a whole listing or one entry.
 type Directories struct {
 	mu    sync.Mutex
 	reads map[string]*directoryRead
@@ -52,11 +57,21 @@ func (directories *Directories) Read(directory string) ([]fs.DirEntry, bool) {
 	if read == nil {
 		return nil, false
 	}
+	observed.Read(directory)
 	return read.entries, true
 }
 
 // Sorted is Read in name order, as os.ReadDir returns the entries.
 func (directories *Directories) Sorted(directory string) ([]fs.DirEntry, bool) {
+	sorted, ok := directories.sorted(directory)
+	if ok {
+		observed.Read(directory)
+	}
+	return sorted, ok
+}
+
+// sorted is Sorted for a caller that records the entries it uses itself.
+func (directories *Directories) sorted(directory string) ([]fs.DirEntry, bool) {
 	read := directories.read(directory)
 	if read == nil {
 		return nil, false
@@ -87,6 +102,9 @@ func (directories *Directories) Known(directory string) ([]fs.DirEntry, bool) {
 	case <-read.done:
 	default:
 		return nil, false
+	}
+	if read.ok {
+		observed.Read(directory)
 	}
 	return read.entries, read.ok
 }
@@ -131,6 +149,7 @@ func (directories *Directories) read(directory string) *directoryRead {
 func readEntries(directory string) ([]fs.DirEntry, bool) {
 	handle, err := os.Open(directory)
 	if err != nil {
+		observed.Opened(directory, err)
 		return nil, false
 	}
 	defer handle.Close()
@@ -162,6 +181,8 @@ func (directories *Directories) RegularFile(file string) (regular bool, size int
 				if err != nil || !info.Mode().IsRegular() {
 					return false, 0, false
 				}
+				// The size is the file's own, which a record of the listing does not cover.
+				observed.Path(file)
 				return true, info.Size(), true
 			}
 			return false, 0, false

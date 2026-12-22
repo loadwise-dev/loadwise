@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 // The lookup is findAstGrepBinary of lib/shared/system/ast-grep-binary.ts: both sides must name the same packages and
@@ -32,7 +32,7 @@ func binaryIn(directory string) string {
 		return ""
 	}
 	binary := filepath.Join(directory, binaryFileName())
-	if info, err := os.Stat(binary); err != nil || info.IsDir() {
+	if info, err := observed.Stat(binary); err != nil || info.IsDir() {
 		return ""
 	}
 	return binary
@@ -70,10 +70,10 @@ func platformPackages() []string {
 
 // isMusl is whether this system carries the musl loader or is Alpine.
 func isMusl() bool {
-	if matches, _ := filepath.Glob("/lib/ld-musl-*.so.1"); len(matches) > 0 {
+	if matches, _ := observed.Glob("/lib/ld-musl-*.so.1"); len(matches) > 0 {
 		return true
 	}
-	_, err := os.Stat("/etc/alpine-release")
+	_, err := observed.Stat("/etc/alpine-release")
 	return err == nil
 }
 
@@ -83,8 +83,8 @@ func findPackage(from string, name string) string {
 	for {
 		if filepath.Base(directory) != "node_modules" {
 			candidate := filepath.Join(directory, "node_modules", filepath.FromSlash(name))
-			if info, err := os.Stat(filepath.Join(candidate, "package.json")); err == nil && !info.IsDir() {
-				if real, err := nativepath.Realpath(candidate); err == nil {
+			if info, err := observed.Stat(filepath.Join(candidate, "package.json")); err == nil && !info.IsDir() {
+				if real, err := observed.Realpath(candidate); err == nil {
 					return real
 				}
 				return candidate

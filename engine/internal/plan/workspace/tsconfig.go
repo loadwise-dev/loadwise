@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	planfiles "github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -15,7 +16,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/cachedvfs"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
 // parsedConfig is the part of a ParsedCommandLine discovery reads. File and reference names are compiler paths, with
@@ -89,7 +89,7 @@ type configReader struct {
 }
 
 func newConfigReader(cwd string, directories *planfiles.Directories) *configReader {
-	fileSystem := &linkAwareFS{FS: cachedvfs.From(planfiles.EntriesFS(osvfs.FS(), directories)), directories: directories,
+	fileSystem := &linkAwareFS{FS: cachedvfs.From(planfiles.EntriesFS(observed.FS(), directories)), directories: directories,
 		reals: map[string]string{}}
 	return &configReader{
 		host:        &configHost{fileSystem: fileSystem, currentDirectory: filepath.ToSlash(cwd)},

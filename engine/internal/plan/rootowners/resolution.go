@@ -3,6 +3,7 @@ package rootowners
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -10,7 +11,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/cachedvfs"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
 // resolutionHost is ts.sys for the resolvers: the real file system, cached for one planning pass, and process.cwd().
@@ -20,7 +20,7 @@ type resolutionHost struct {
 }
 
 func newResolutionHost() *resolutionHost {
-	return &resolutionHost{fs: cachedvfs.From(osvfs.FS()), currentDirectory: workingDirectory()}
+	return &resolutionHost{fs: cachedvfs.From(observed.FS()), currentDirectory: workingDirectory()}
 }
 
 func (host *resolutionHost) FS() vfs.FS                  { return host.fs }

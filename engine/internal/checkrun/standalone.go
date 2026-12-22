@@ -18,6 +18,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/formats"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
@@ -210,7 +211,7 @@ func (s *standaloneRun) snapshot() ([]byte, error) {
 		return nil, nil
 	}
 	filename := s.resolve(*name)
-	data, err := os.ReadFile(filename)
+	data, err := observed.ReadFile(filename)
 	if errors.Is(err, iofs.ErrNotExist) {
 		return nil, plain(fmt.Sprintf("ENOENT: no such file or directory, open '%s'", filename))
 	}
@@ -237,7 +238,7 @@ func (s *standaloneRun) source() (*Result, error) {
 		return nil, plain(writeBaselineScoped)
 	}
 	input := s.resolve(project)
-	if info, err := os.Stat(input); err == nil && !info.IsDir() {
+	if info, err := observed.Stat(input); err == nil && !info.IsDir() {
 		input = filepath.Dir(input)
 	}
 	check := s.checkOptions(input)
@@ -508,7 +509,7 @@ func (s *standaloneRun) changedFixCommand(command, project string) string {
 	}
 	directory := project
 	if project != "" {
-		if info, err := os.Stat(s.resolve(project)); err != nil || !info.IsDir() {
+		if info, err := observed.Stat(s.resolve(project)); err != nil || !info.IsDir() {
 			name := filepath.Base(project)
 			if name != "tsconfig.json" && name != "jsconfig.json" {
 				return ""
@@ -519,7 +520,7 @@ func (s *standaloneRun) changedFixCommand(command, project string) string {
 				companion = "tsconfig.json"
 			}
 			folder := s.resolve(directory)
-			if _, err := os.Stat(filepath.Join(folder, companion)); err == nil || workspace.HasWorkspaceDeclaration(folder) {
+			if _, err := observed.Stat(filepath.Join(folder, companion)); err == nil || workspace.HasWorkspaceDeclaration(folder) {
 				return ""
 			}
 		}

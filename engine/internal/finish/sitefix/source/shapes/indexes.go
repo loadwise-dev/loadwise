@@ -12,11 +12,11 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -899,7 +899,7 @@ func redundantDrizzleIndexes(elements []*ast.Node, keys []string) []string {
 }
 
 func fileExists(p string) bool {
-	_, err := os.Stat(p)
+	_, err := observed.Stat(p)
 	return err == nil
 }
 
@@ -917,7 +917,7 @@ func resolveFrom(folder string, target string) string {
 func drizzleKitMigrations(dir string) bool {
 	for current := dir; ; {
 		for _, name := range drizzleConfigNames {
-			data, err := os.ReadFile(filepath.Join(current, name))
+			data, err := observed.ReadFile(filepath.Join(current, name))
 			if err != nil {
 				continue
 			}
@@ -949,7 +949,7 @@ func packageRootOf(dir string) string {
 		}
 		parent := filepath.Dir(current)
 		// A manifest above the temporary folder never claims the throwaway projects in it.
-		if parent == current || sharedcore.IsTempRoot(osvfs.FS(), current) {
+		if parent == current || sharedcore.IsTempRoot(observed.FS(), current) {
 			return dir
 		}
 		current = parent
@@ -959,9 +959,9 @@ func packageRootOf(dir string) string {
 // folderEntries is readdirSync: Windows lists a folder in the order of its file system, other systems by name.
 func folderEntries(folder string) ([]os.DirEntry, error) {
 	if runtime.GOOS != "windows" {
-		return os.ReadDir(folder)
+		return observed.ReadDir(folder)
 	}
-	handle, err := os.Open(folder)
+	handle, err := observed.Open(folder)
 	if err != nil {
 		return nil, err
 	}

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
@@ -30,9 +31,9 @@ const (
 // listingArguments is listWorkingTree's query: `-s -v` gives each tracked entry its mode and tags untracked ones `? `.
 var listingArguments = []string{"ls-files", "-s", "-v", "--cached", "--others", "--exclude-standard", "-z", "--", "."}
 
-// runGit is runGit of git.ts for the read-only inventory queries. The repository config probe is left out: it only
-// adds filter and lazy-fetch overrides, which neither `ls-files` nor `rev-parse` uses.
-func runGit(directory string, args []string, limit int) gitResult {
+// spawnGit is runGit of git.ts for the read-only inventory queries; runGit records its answer. The repository config
+// probe is left out: it only adds filter and lazy-fetch overrides, which neither `ls-files` nor `rev-parse` uses.
+func spawnGit(directory string, args []string, limit int) gitResult {
 	executable := gitExecutable(directory)
 	if executable == "" {
 		return gitResult{status: -1, err: &nodeError{code: "ENOENT", syscall: "spawn", path: "git"}, notFound: true}
@@ -68,6 +69,8 @@ func explainFailure(directory string, result gitResult) gitResult {
 	if result.status == 0 || result.notFound || result.err != nil || notARepository(result.stderr) {
 		return result
 	}
+	// This second question is not recorded, so the failed check is not stored for replay (internal/replay).
+	observed.Taint("a failed git listing was explained")
 	executable := gitExecutable(directory)
 	command := exec.Command(executable, "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath="+hooksPath(),
 		"-C", directory, "config", "--local", "--includes", "-z", "--list")
@@ -182,7 +185,7 @@ func findGit(directory, cwd, searchPath string) string {
 			continue
 		}
 		resolvedKey := fileKey(resolved)
-		info, err := os.Stat(resolved)
+		info, err := observed.Stat(resolved)
 		if packageFolder(resolvedKey) || err != nil || !info.Mode().IsRegular() {
 			continue
 		}

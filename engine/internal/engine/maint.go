@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysismodule"
@@ -20,7 +21,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
 func init() {
@@ -200,7 +200,7 @@ func (fileSystem *scanFS) UncachedFS() vfs.FS {
 	direct := fileSystem.FS
 	if fileSystem.onDisk {
 		// The exercise stability check needs fresh metadata and listings, even below scanFS.
-		direct = bundled.WrapFS(osvfs.FS())
+		direct = bundled.WrapFS(observed.FS())
 	}
 	if fileSystem.watch != nil {
 		return &observedFS{FS: direct, watch: fileSystem.watch}

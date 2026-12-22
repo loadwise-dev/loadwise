@@ -2,7 +2,6 @@ package polyglot
 
 import (
 	"math"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -10,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontext"
 )
 
@@ -219,7 +219,7 @@ func (s *scan) recordParameterLists(file string, matches []*match) error {
 	// A decorator (`@router.get`, `@click.command`, `@pytest.fixture`) registers the function with a framework that
 	// supplies its arguments.
 	if extension == ".py" {
-		source, err := os.ReadFile(absolute)
+		source, err := observed.ReadFile(absolute)
 		if err != nil {
 			return err
 		}

@@ -1,7 +1,6 @@
 package writes
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,12 +9,12 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -371,15 +370,15 @@ func parseRelationAttr(rest string) *relationAttribute {
 func schemaTextOf(root string) string {
 	var texts []string
 	for _, loc := range schemaFiles {
-		if data, err := os.ReadFile(filepath.Join(root, loc)); err == nil {
+		if data, err := observed.ReadFile(filepath.Join(root, loc)); err == nil {
 			texts = append(texts, string(data))
 			break
 		}
 	}
-	if entries, err := os.ReadDir(filepath.Join(root, schemaFolder)); err == nil {
+	if entries, err := observed.ReadDir(filepath.Join(root, schemaFolder)); err == nil {
 		for _, entry := range entries {
 			if strings.HasSuffix(entry.Name(), ".prisma") {
-				data, err := os.ReadFile(filepath.Join(root, schemaFolder, entry.Name()))
+				data, err := observed.ReadFile(filepath.Join(root, schemaFolder, entry.Name()))
 				if err != nil {
 					break
 				}
@@ -396,7 +395,7 @@ type projectSchemas struct {
 }
 
 func (schemas *projectSchemas) modelsFor(absFileName string) map[string][]modelField {
-	root := schema.FindProjectRoot(osvfs.FS(), filepath.Dir(absFileName))
+	root := schema.FindProjectRoot(observed.FS(), filepath.Dir(absFileName))
 	return schemas.models.Get(root, func() map[string][]modelField { return parsePrismaModels(schemaTextOf(root)) })
 }
 

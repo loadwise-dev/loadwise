@@ -2,10 +2,10 @@
 package sharedcoreunit
 
 import (
-	"fmt"
 	"os"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
@@ -37,6 +37,6 @@ func noteIgnoredJsoncConfig(fileSystem vfs.FS, notedDirectories *jskit.Set[strin
 		return
 	}
 	notedDirectories.Add(directory)
-	fmt.Fprintln(os.Stderr, "Note: "+jsoncFileName+" is ignored because "+jsonFileName+" in the same folder takes precedence. "+
-		"Remove one of them, or select "+jsoncFileName+" with "+configFlag+" "+jsoncFileName+".")
+	observed.Stderr("Note: " + jsoncFileName + " is ignored because " + jsonFileName + " in the same folder takes precedence. " +
+		"Remove one of them, or select " + jsoncFileName + " with " + configFlag + " " + jsoncFileName + ".")
 }

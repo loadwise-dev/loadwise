@@ -2,7 +2,6 @@ package plan
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,11 +9,11 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/filesindex"
 	"github.com/loadwise-dev/loadwise/engine/internal/secfiles"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
 const (
@@ -31,7 +30,7 @@ type SecurityFiles func() (secfiles.Result, error)
 // infrastructureProbe is hasInfrastructureFiles of lib/security/files for a check run in cwd.
 func infrastructureProbe(fileSystem vfs.FS, cwd string) func(directory string) bool {
 	if fileSystem == nil {
-		fileSystem = osvfs.FS()
+		fileSystem = observed.FS()
 	}
 	options := secfiles.Options{FS: fileSystem, CurrentDirectory: system.NormalizeSlashes(cwd)}
 	return func(directory string) bool {
@@ -74,7 +73,7 @@ func (run *sourceRun) startSecurityFiles() SecurityFiles {
 		project = "."
 	}
 	root := nodePath().Resolve(cwd, project)
-	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+	if info, err := observed.Stat(root); err != nil || !info.IsDir() {
 		if err != nil {
 			stopUnsupported("a project the security file scan cannot read (%v)", err)
 		}
@@ -99,7 +98,7 @@ func (run *sourceRun) startSecurityFiles() SecurityFiles {
 	kubernetes := ruleEnabled(filesindex.KubernetesRule)
 	fileSystem := run.fileSystem
 	if fileSystem == nil {
-		fileSystem = osvfs.FS()
+		fileSystem = observed.FS()
 	}
 	options := secfiles.Options{
 		FS:                     fileSystem,

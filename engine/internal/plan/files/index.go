@@ -7,6 +7,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 // indexEntry is one entry of the Git index, as `git ls-files -s` prints it.
@@ -19,10 +21,10 @@ type indexEntry struct {
 	assumeValid  bool
 }
 
-// readIndex parses a version 2, 3 or 4 index file. It reports false for a split or sparse index and for anything it
-// cannot parse, which `git ls-files` must then read. A missing index has no entries.
-func readIndex(path string, hashSize int) ([]indexEntry, bool) {
-	data, err := os.ReadFile(path)
+// parseIndex parses a version 2, 3 or 4 index file; readIndex records the read. It reports false for a split or sparse
+// index and for anything it cannot parse, which `git ls-files` must then read. A missing index has no entries.
+func parseIndex(path string, hashSize int) ([]indexEntry, bool) {
+	data, err := observed.ReadFile(path)
 	if err != nil {
 		return nil, os.IsNotExist(err)
 	}

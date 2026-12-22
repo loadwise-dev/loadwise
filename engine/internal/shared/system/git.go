@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 // GitRunOptions is GitRunOptions of git.ts. Pointer fields are `undefined` when nil.
@@ -48,7 +48,7 @@ const gitPipeGrace = time.Second
 
 // realpath is fs.realpathSync.native. filepath.EvalSymlinks does not follow Windows junctions, so it would trust an
 // executable that a junction places inside the project. Tests stand in for links they cannot create.
-var realpath = nativepath.Realpath
+var realpath = observed.Realpath
 
 // Never use the child working directory or package binaries for executable lookup.
 func gitExecutable(directory string) string {
@@ -103,12 +103,12 @@ func gitExecutable(directory string) string {
 		if packageBinary(key) || packageBinary(resolved) {
 			continue
 		}
-		info, err := os.Stat(real)
+		info, err := observed.Stat(real)
 		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
 		if runtime.GOOS != "windows" {
-			if _, err := exec.LookPath(real); err != nil {
+			if _, err := observed.LookPath(real); err != nil {
 				continue
 			}
 		}
@@ -205,8 +205,8 @@ func spawnGit(executable, directory string, args []string, options GitRunOptions
 	return result
 }
 
-// RunGit handles the read-only inventory queries of the files and maint scans.
-func RunGit(directory string, args []string, options ...GitRunOptions) GitResult {
+// runGit handles the read-only inventory queries of the files and maint scans; RunGit records its answer.
+func runGit(directory string, args []string, options ...GitRunOptions) GitResult {
 	scanservice.RequireGit()
 	var settings GitRunOptions
 	if len(options) > 0 {
@@ -225,7 +225,7 @@ func RunGit(directory string, args []string, options ...GitRunOptions) GitResult
 		overrides, err = probeGit(executable, directory, hooksPath, settings.TimeoutMs)
 		if err != nil {
 			if settings.UseCwd {
-				if _, statErr := os.Stat(directory); errors.Is(statErr, os.ErrNotExist) {
+				if _, statErr := observed.Stat(directory); errors.Is(statErr, os.ErrNotExist) {
 					return missingGit()
 				}
 			}

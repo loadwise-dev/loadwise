@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 const (
@@ -136,6 +138,6 @@ func missingWorktreeConfig(directory string, options GitRunOptions) bool {
 	if !result.OK {
 		return false
 	}
-	_, err := os.Lstat(filepath.Join(trimLineEnding(result.Stdout), "config.worktree"))
+	_, err := observed.Lstat(filepath.Join(trimLineEnding(result.Stdout), "config.worktree"))
 	return errors.Is(err, os.ErrNotExist)
 }

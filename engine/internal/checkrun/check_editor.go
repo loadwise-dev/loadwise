@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 var watchSignal = regexp.MustCompile(`^watch-[0-9a-f]{32}$`)
@@ -19,6 +20,7 @@ var watchSignal = regexp.MustCompile(`^watch-[0-9a-f]{32}$`)
 // the checked folder after printing its report: it asks a listening editor watch to refresh by deleting its
 // registered signal files. Failures are ignored, as there.
 func (c *Context) notifyEditor(input string) {
+	observed.Did(EditorRefresh, input)
 	if c.Getenv("LOADWISE_EDITOR_SCAN") == "1" || c.Getenv("LOADWISE_SKIP_EDITOR_REFRESH") == "1" {
 		return
 	}

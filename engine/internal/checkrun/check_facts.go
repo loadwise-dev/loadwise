@@ -2,10 +2,10 @@ package checkrun
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 )
@@ -15,7 +15,7 @@ import (
 func projectConfig(directory string) string {
 	for _, name := range []string{"tsconfig.json", "jsconfig.json"} {
 		candidate := filepath.Join(directory, name)
-		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+		if info, err := observed.Stat(candidate); err == nil && info.Mode().IsRegular() {
 			return candidate
 		}
 	}

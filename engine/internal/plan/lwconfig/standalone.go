@@ -8,9 +8,9 @@ import (
 	"errors"
 	"fmt"
 	iofs "io/fs"
-	"os"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/orm"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
@@ -36,7 +36,7 @@ var errInvalidPolicyJSON = errors.New("invalid JSON")
 // readPolicyJSON is readPolicyJsonFile of lib/shared/system/jsonc-config.ts: the value and the comment-masked text. A
 // syntax error of a .json file is errInvalidPolicyJSON.
 func readPolicyJSON(filename string) (any, string, error) {
-	raw, err := os.ReadFile(filename)
+	raw, err := observed.ReadFile(filename)
 	if errors.Is(err, iofs.ErrNotExist) {
 		return nil, "", fmt.Errorf("ENOENT: no such file or directory, open '%s'", filename)
 	}

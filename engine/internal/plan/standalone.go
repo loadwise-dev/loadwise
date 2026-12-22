@@ -4,9 +4,9 @@ package plan
 // `loadwise check` it is, run on the command line it was given.
 
 import (
-	"os"
 	"path/filepath"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
@@ -138,7 +138,7 @@ func (run *sourceRun) scanNamedFiles() {
 
 // sourceFileError is sourceFileInputError of source-inputs.ts.
 func sourceFileError(file, absolute string) string {
-	if info, err := os.Stat(absolute); err == nil && info.IsDir() {
+	if info, err := observed.Stat(absolute); err == nil && info.IsDir() {
 		return file + " is a directory; pass it with -p " + file + " to scan a project."
 	}
 	return SourceFileErrorPrefix + file

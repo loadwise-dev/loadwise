@@ -1,14 +1,13 @@
 package checkrun
 
 import (
-	"os"
 	"path/filepath"
 	"runtime"
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 )
 
 // sessionSources hands the finisher the texts and syntax trees the scans already read.
@@ -19,7 +18,7 @@ func (sources sessionSources) Read(absolute string) (string, bool) {
 	if sources.session != nil {
 		return sources.session.ReadRawUTF8(absolute)
 	}
-	raw, err := os.ReadFile(absolute)
+	raw, err := observed.ReadFile(absolute)
 	if err != nil {
 		return "", false
 	}
@@ -62,7 +61,7 @@ func sessionRealpath(session *engine.Session) func(string) (string, bool) {
 }
 
 // nativeRealpath is fs.realpathSync.native. filepath.EvalSymlinks does not follow a Windows junction.
-var nativeRealpath = nativepath.Realpath
+var nativeRealpath = observed.Realpath
 
 func realpath(path string) (string, bool) {
 	real, err := nativeRealpath(path)

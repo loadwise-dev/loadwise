@@ -18,12 +18,11 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/nodeargs"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/migrations"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
 const (
@@ -82,7 +81,7 @@ type parsedOptions struct {
 type finishSourcesAdapter struct{}
 
 func (finishSourcesAdapter) Read(absolute string) (string, bool) {
-	raw, err := os.ReadFile(absolute)
+	raw, err := observed.ReadFile(absolute)
 	if err != nil {
 		return "", false
 	}
@@ -100,7 +99,7 @@ func pathFlavor() nodepath.Flavor {
 
 func realpathNative(p string) (string, bool) {
 	// Unlike filepath.EvalSymlinks, this follows Windows junctions as Node's realpath does.
-	resolved, err := nativepath.Realpath(p)
+	resolved, err := observed.Realpath(p)
 	if err != nil {
 		return "", false
 	}
@@ -121,7 +120,7 @@ func newFinishEnv(cwd string) *finish.Env {
 		Path:     pathFlavor(),
 		Sources:  finishSourcesAdapter{},
 		Realpath: realpathNative,
-		FS:       osvfs.FS(),
+		FS:       observed.FS(),
 		TempDir:  tempDir,
 		TempRoot: tempRoot,
 		HomeRoot: homeRoot,
@@ -189,7 +188,7 @@ func canonicalPath(target string) string {
 		resolved = target
 	}
 	// Not filepath.EvalSymlinks: it leaves a Windows junction unresolved, while git reports the real path.
-	resolved = filepath.FromSlash(osvfs.FS().Realpath(tspath.NormalizePath(resolved)))
+	resolved = filepath.FromSlash(observed.FS().Realpath(tspath.NormalizePath(resolved)))
 	if runtime.GOOS == "windows" {
 		return strings.ToLower(resolved)
 	}
@@ -315,7 +314,7 @@ func writeBaselineFile(baselineFile string, loaded []migrations.LoadedMigration)
 // writeFailure words a failed fs.writeFileSync as Node does.
 func writeFailure(file string, err error) error {
 	code := system.ErrorCode(err)
-	if info, statErr := os.Stat(file); statErr == nil && info.IsDir() {
+	if info, statErr := observed.Stat(file); statErr == nil && info.IsDir() {
 		code = "EISDIR"
 	}
 	description, known := writeFailureDescriptions[code]
@@ -382,7 +381,7 @@ func Run(opts Options) Result {
 		return Result{Stdout: usageText + "\n", Code: 0}
 	}
 
-	fs := osvfs.FS()
+	fs := observed.FS()
 	rootNorm := tspath.NormalizePath(opts.Cwd)
 	flavor := pathFlavor()
 

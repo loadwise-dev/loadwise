@@ -2,15 +2,14 @@ package tsconfig
 
 import (
 	"io/fs"
-	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
 	"unicode/utf16"
 	"unsafe"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
@@ -123,14 +122,14 @@ func cached[Value any](host *osHost, values map[string]Value, key string, comput
 
 func (host *osHost) FileExists(path string) bool {
 	return cached(host, host.files, path, func() bool {
-		info, err := os.Stat(path)
+		info, err := observed.Stat(path)
 		return err == nil && info.Mode().IsRegular()
 	})
 }
 
 func (host *osHost) DirectoryExists(path string) bool {
 	return cached(host, host.directories, path, func() bool {
-		info, err := os.Stat(path)
+		info, err := observed.Stat(path)
 		return err == nil && info.IsDir()
 	})
 }
@@ -144,7 +143,7 @@ func (host *osHost) ReadFile(path string) (string, bool) {
 			}
 			return textResult{text: text, ok: true}
 		}
-		buffer, err := os.ReadFile(path)
+		buffer, err := observed.ReadFile(path)
 		if err != nil {
 			return textResult{}
 		}
@@ -160,7 +159,7 @@ func (host *osHost) Realpath(path string) string {
 				return real
 			}
 		}
-		real, err := nativepath.Realpath(filepath.FromSlash(path))
+		real, err := observed.Realpath(filepath.FromSlash(path))
 		if err != nil {
 			return path
 		}
@@ -213,7 +212,7 @@ func (listing *listingResult) read(path string, directories *files.Directories) 
 	children, ok := directories.Sorted(path)
 	if !ok {
 		var err error
-		if children, err = os.ReadDir(path); err != nil {
+		if children, err = observed.ReadDir(path); err != nil {
 			listing.err = err
 			return
 		}

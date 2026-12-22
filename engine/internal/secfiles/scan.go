@@ -16,6 +16,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/filesindex"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/filesinjection"
@@ -364,7 +365,7 @@ func readScannedFile(absolute string, noteSkip func(string), templateCheck strin
 		return "", false
 	}
 	native := filepath.FromSlash(absolute)
-	stat, err := os.Lstat(native)
+	stat, err := observed.Lstat(native)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", false
@@ -380,7 +381,7 @@ func readScannedFile(absolute string, noteSkip func(string), templateCheck strin
 		}
 		return "", false
 	}
-	buffer, err := os.ReadFile(native)
+	buffer, err := observed.ReadFile(native)
 	if err != nil {
 		return unreadable()
 	}
@@ -555,7 +556,7 @@ func ScanDockerfiles(options Options, paths []string) (Result, error) {
 	for _, path := range paths {
 		file := tspath.GetNormalizedAbsolutePath(tspath.NormalizeSlashes(path), options.CurrentDirectory)
 		native := filepath.FromSlash(file)
-		info, err := os.Lstat(native)
+		info, err := observed.Lstat(native)
 		if !filesindex.IsDockerfile(tspath.GetBaseFileName(file)) || err != nil || !info.Mode().IsRegular() {
 			return Result{}, errors.New("Expected an existing Dockerfile: " + native)
 		}

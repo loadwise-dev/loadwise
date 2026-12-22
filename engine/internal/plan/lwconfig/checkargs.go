@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
@@ -139,7 +140,7 @@ func rejectMissingFirstArgument(argument, cwd string) error {
 	if argument == "" || strings.HasPrefix(argument, "-") || slices.Contains(recognizedCommands, argument) {
 		return nil
 	}
-	if _, err := os.Stat(resolvePath(cwd, argument)); err == nil {
+	if _, err := observed.Stat(resolvePath(cwd, argument)); err == nil {
 		return nil
 	}
 	var names []string
@@ -392,7 +393,7 @@ func resolveProjectDirectory(positional *string, cwd string) (string, error) {
 		given = *positional
 	}
 	directory := resolvePath(cwd, given)
-	info, err := os.Stat(directory)
+	info, err := observed.Stat(directory)
 	if err != nil {
 		if positional != nil {
 			return "", newError("No such project directory: " + *positional)
@@ -410,7 +411,8 @@ type gitResult struct {
 	stdout, stderr string
 }
 
-func runGit(directory string, args ...string) (gitResult, error) {
+// spawnGit runs git; runGit records its answer.
+func spawnGit(directory string, args ...string) (gitResult, error) {
 	command := exec.Command("git", args...)
 	command.Dir = directory
 	var stdout, stderr strings.Builder

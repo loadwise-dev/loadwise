@@ -1,10 +1,11 @@
 package polyglot
 
 import (
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 var pythonDebuggerExempt = regexp.MustCompile(`(?i)(?:^|/)(?:tests?|testing|scripts?|tools?|debug|dev|examples|fixtures)/|_test\.py$|(?:^|/)(?:test_[^/]*|__main__|conftest|debug)\.py$`)
@@ -24,7 +25,7 @@ func hasLocalPdb(root string, file string) bool {
 			return true
 		}
 		for _, name := range []string{"pdb.py", "pdb.pyc", "pdb/__init__.py", "pdb/__init__.pyc"} {
-			if _, err := os.Stat(filepath.Join(directory, filepath.FromSlash(name))); err == nil {
+			if _, err := observed.Stat(filepath.Join(directory, filepath.FromSlash(name))); err == nil {
 				return true
 			}
 		}

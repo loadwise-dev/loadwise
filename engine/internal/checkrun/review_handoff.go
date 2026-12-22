@@ -18,6 +18,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
@@ -168,7 +169,7 @@ func privateStore(base, root, suffix string, create bool) (string, bool, error) 
 
 // lstatFound is lstatSync with throwIfNoEntry false.
 func lstatFound(path string) (os.FileInfo, bool, error) {
-	info, err := os.Lstat(path)
+	info, err := observed.Lstat(path)
 	switch code := system.ErrorCode(err); {
 	case err == nil:
 		return info, true, nil
@@ -201,7 +202,7 @@ func (c *Context) reportBase(project string) (string, error) {
 	if !filepath.IsAbs(base) {
 		return "", errors.New("Expected an absolute user storage directory.")
 	}
-	info, err := os.Lstat(base)
+	info, err := observed.Lstat(base)
 	if code := system.ErrorCode(err); err != nil {
 		return "", errors.New(code + ": " + nodeDescriptions[code] + ", lstat '" + filepath.Clean(base) + "'")
 	}

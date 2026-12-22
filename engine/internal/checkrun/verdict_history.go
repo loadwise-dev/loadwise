@@ -3,6 +3,7 @@ package checkrun
 import (
 	"encoding/json"
 	"errors"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,14 +16,14 @@ import (
 // trustedHistoryFolders is storageAt's check of the state base, and privateEntry of the two Loadwise folders in it.
 // A missing folder means there is no history.
 func trustedHistoryFolders(base string) bool {
-	info, err := os.Lstat(base)
+	info, err := observed.Lstat(base)
 	if err != nil || !info.IsDir() || !userStateDirectory(info) {
 		return false
 	}
 	folder := base
 	for _, part := range []string{"loadwise", "review-history"} {
 		folder = filepath.Join(folder, part)
-		info, err := os.Lstat(folder)
+		info, err := observed.Lstat(folder)
 		if err != nil || !info.IsDir() || !privateEntry(info) {
 			return false
 		}
@@ -75,7 +76,7 @@ func readReviewRecords(histories []historyStorage) []reviewRecord {
 var errDamagedHistory = errors.New("damaged review history")
 
 func readHistoryRecords(directory string) ([]reviewRecord, error) {
-	entries, err := os.ReadDir(directory)
+	entries, err := observed.ReadDir(directory)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +96,7 @@ func readHistoryRecords(directory string) ([]reviewRecord, error) {
 
 // readReceipt is readReceipt of history-store.ts: a private, regular file with one name, holding a JSON object.
 func readReceipt(file string) ([]byte, error) {
-	info, err := os.Lstat(file)
+	info, err := observed.Lstat(file)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +106,7 @@ func readReceipt(file string) ([]byte, error) {
 	if links, err := linkCount(file); err != nil || links != 1 {
 		return nil, errDamagedHistory
 	}
-	raw, err := os.ReadFile(file)
+	raw, err := observed.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}

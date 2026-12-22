@@ -8,7 +8,6 @@ import (
 	"fmt"
 	iofs "io/fs"
 	"math"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -130,12 +130,12 @@ func (c *Context) writeBaseline(file string, scan baselineScan, report *jsv.Obje
 
 // readBaseline is readDocument: nil for a missing file. file is the name messages give the baseline.
 func readBaseline(file, target string) (*jsv.Object, error) {
-	raw, err := os.ReadFile(target)
+	raw, err := observed.ReadFile(target)
 	if errors.Is(err, iofs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
-		if info, statErr := os.Stat(target); statErr == nil && info.IsDir() {
+		if info, statErr := observed.Stat(target); statErr == nil && info.IsDir() {
 			return nil, &baselineError{"EISDIR: illegal operation on a directory, read"}
 		}
 		return nil, &baselineError{nodeMessage(err)}

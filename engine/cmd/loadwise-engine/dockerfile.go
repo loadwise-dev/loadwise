@@ -14,11 +14,11 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/nodeargs"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/secfiles"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
 const dockerfileUsage = `Usage:
@@ -129,7 +129,7 @@ func checkDockerfiles(cwd string, args []string, notes *[]string) (commandResult
 		*notes = append(*notes, note+"\n")
 	}
 	scan, err := secfiles.ScanDockerfiles(secfiles.Options{
-		FS:               osvfs.FS(),
+		FS:               observed.FS(),
 		CurrentDirectory: tspath.NormalizeSlashes(cwd),
 		IsIgnored:        func(file string, subtree bool) bool { return settings.IsIgnored(cwd, file, subtree) },
 	}, values.Positionals)

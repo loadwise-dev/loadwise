@@ -10,9 +10,9 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	planfiles "github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 )
 
 // Paths keep Node's native spelling: backslashes on Windows, as path.join and path.resolve return them there.
@@ -131,7 +131,7 @@ func (cache *files) stat(filename string) (fs.FileInfo, error) {
 	if known, ok := cache.stats[filename]; ok {
 		return known.info, known.err
 	}
-	info, err := os.Stat(filename)
+	info, err := observed.Stat(filename)
 	cache.stats[filename] = statResult{info, err}
 	return info, err
 }
@@ -140,7 +140,7 @@ func (cache *files) lstat(filename string) (fs.FileInfo, error) {
 	if known, ok := cache.lstats[filename]; ok {
 		return known.info, known.err
 	}
-	info, err := os.Lstat(filename)
+	info, err := observed.Lstat(filename)
 	cache.lstats[filename] = statResult{info, err}
 	return info, err
 }
@@ -193,7 +193,7 @@ func (cache *files) readDirectory(directory string) []os.DirEntry {
 		cache.entries[directory] = entries
 		return entries
 	}
-	entries, err := os.ReadDir(directory)
+	entries, err := observed.ReadDir(directory)
 	if err != nil {
 		throw(err.Error())
 	}
@@ -222,7 +222,7 @@ func isWindowsNotDirectory(err error) bool {
 }
 
 // nativeRealpath follows Windows junctions, which filepath.EvalSymlinks leaves in place.
-var nativeRealpath = nativepath.Realpath
+var nativeRealpath = observed.Realpath
 
 // realpath is fs.realpathSync.native.
 func (cache *files) realpath(filename string) (string, error) {
@@ -303,8 +303,8 @@ func (cache *files) realTarget(filename string, depth int) string {
 	}
 	parent := cache.realTarget(filepath.Dir(filename), depth)
 	// Go reports a junction as irregular; lstat in Node reports it as a link.
-	if info, lstatErr := os.Lstat(filename); lstatErr == nil && info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
-		target, readErr := os.Readlink(filename)
+	if info, lstatErr := observed.Lstat(filename); lstatErr == nil && info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+		target, readErr := observed.Readlink(filename)
 		if readErr == nil {
 			return cache.realTarget(resolveFrom(parent, target), depth+1)
 		}

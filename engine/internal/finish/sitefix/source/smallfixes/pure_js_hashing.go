@@ -1,7 +1,6 @@
 package smallfixes
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -69,7 +69,7 @@ func declaresNativeBcrypt(fileName string) bool {
 
 // readManifest is nil for a file that is missing or does not parse.
 func readManifest(file string) any {
-	data, err := os.ReadFile(file)
+	data, err := observed.ReadFile(file)
 	if err != nil {
 		return nil
 	}
@@ -84,7 +84,7 @@ func readManifest(file string) any {
 func resolvesNativeBcrypt(fileName string) bool {
 	for dir := filepath.Dir(fileName); ; dir = filepath.Dir(dir) {
 		if filepath.Base(dir) != "node_modules" {
-			installed, err := os.Stat(filepath.Join(dir, "node_modules", "bcrypt", "package.json"))
+			installed, err := observed.Stat(filepath.Join(dir, "node_modules", "bcrypt", "package.json"))
 			if err == nil && !installed.IsDir() {
 				return true
 			}
