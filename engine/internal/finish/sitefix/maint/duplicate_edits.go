@@ -151,7 +151,7 @@ func (r *run) testPath(file string, relative string) bool {
 	if relative != "" {
 		relativeToScan = func(string) string { return relative }
 	}
-	return sharedmisc.TestPathKindInProject(r.options.FS, file, relativeToScan) != sharedmisc.TestPathNone
+	return sharedmisc.TestPathKindInProject(r.probes, file, relativeToScan) != sharedmisc.TestPathNone
 }
 
 func simpleParameters(fn *ast.Node) bool {

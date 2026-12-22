@@ -52,11 +52,19 @@ func (run *sourceRun) resolvedKey(file string) string {
 
 // noteOnce is noteOnce of coverage-notes.ts over the child's stderr: each key prints once in the child.
 func (run *sourceRun) noteOnce(key, line string) {
+	if run.takeNoteKey(key) {
+		run.note(line)
+	}
+}
+
+// takeNoteKey reports whether the key has not printed yet, and marks it. A markup scan still running prints first.
+func (run *sourceRun) takeNoteKey(key string) bool {
+	run.settleMarkup()
 	if run.noteKeys[key] {
-		return
+		return false
 	}
 	run.noteKeys[key] = true
-	run.note(line)
+	return true
 }
 
 // childSink prints through the child's stderr with its noteOnce keys.
@@ -73,11 +81,9 @@ type capturedSink struct {
 
 func (sink *capturedSink) Note(line string) { sink.lines = append(sink.lines, line) }
 func (sink *capturedSink) NoteOnce(key, line string) {
-	if sink.run.noteKeys[key] {
-		return
+	if sink.run.takeNoteKey(key) {
+		sink.lines = append(sink.lines, line)
 	}
-	sink.run.noteKeys[key] = true
-	sink.lines = append(sink.lines, line)
 }
 
 // scanCarrier is the scan's own file system as the engine's helpers expect one: it names the scan, for process.cwd(),
@@ -124,10 +130,7 @@ func (run *sourceRun) noteLines(notes []protocol.Note, inserted map[int][]string
 			break
 		}
 		note := notes[index]
-		if note.Key == "" {
-			lines = append(lines, note.Line)
-		} else if !run.noteKeys[note.Key] {
-			run.noteKeys[note.Key] = true
+		if note.Key == "" || run.takeNoteKey(note.Key) {
 			lines = append(lines, note.Line)
 		}
 	}

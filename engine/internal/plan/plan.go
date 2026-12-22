@@ -296,7 +296,7 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 				concurrency: concurrency,
 				resources:   resources.share(programBuilders(check.Selected, childSource)),
 				timings:     timings,
-				directories: tree.Directories(),
+				tree:        tree,
 			}
 			source.plan(&planned)
 		}

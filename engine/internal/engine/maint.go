@@ -286,6 +286,7 @@ func scanMaintWithPolicyAndParses(program *rule.Program, request protocol.MaintR
 			worker.program.FS = worker
 			return worker
 		}
+		host.ReadAhead = func(filename string) { shared.content(filename) }
 	}
 	if parses != nil {
 		caseSensitive := fileSystem.UseCaseSensitiveFileNames()

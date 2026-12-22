@@ -357,12 +357,13 @@ func nestedConfigLookup(fileSystem vfs.FS, directory string) func(file string) (
 
 type WorkspaceFileInventory func(directory string, exclude []string) []string
 
-// WorkspacesWorkspaceFileInventory is workspaceFileInventory.
-func WorkspacesWorkspaceFileInventory(fileSystem vfs.FS, root string, shareRepositoryListings bool) WorkspaceFileInventory {
-	if !shareRepositoryListings {
-		return listFilesInventory(fileSystem)
+// WorkspacesWorkspaceFileInventory is workspaceFileInventory. `known`, which may be nil, has the Git listings the
+// check already made.
+func WorkspacesWorkspaceFileInventory(fileSystem vfs.FS, root string, shareRepositoryListings bool, known model.GitEntrySource) WorkspaceFileInventory {
+	gitEntries := known
+	if shareRepositoryListings {
+		gitEntries = system.WorkspaceGitEntries(fileSystem, root, known)
 	}
-	gitEntries := system.WorkspaceGitEntries(fileSystem, root)
 	return func(directory string, exclude []string) []string {
 		return listFiles(fileSystem, directory, exclude, gitEntries)
 	}

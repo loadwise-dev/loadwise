@@ -15,6 +15,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -38,8 +39,8 @@ type UnscannedJavaScriptResult struct {
 }
 
 // listFiles is `listFiles` of lib/shared/system/project-files.ts with its defaults; the error is what the TS throws.
-func listFiles(fileSystem vfs.FS, directory string) []string {
-	files, err := system.ListFiles(fileSystem, directory, nil, nil, nil, nil)
+func listFiles(fileSystem vfs.FS, directory string, known model.GitEntrySource) []string {
+	files, err := system.ListFiles(fileSystem, directory, nil, nil, known, nil)
 	if err != nil {
 		panic(err)
 	}
@@ -49,14 +50,16 @@ func listFiles(fileSystem vfs.FS, directory string) []string {
 // SourceSweepFiles: the JS fallback and the standalone reliability sweep use the same file selection. Keep complete
 // lists only for folders visited by both sweeps. Package-specific lists still apply their own directory and symlink
 // checks, but can share the raw Git listing of a whole-workspace sweep. `roots` is insertion ordered (the first one
-// is the workspace).
-func SourceSweepFiles(fileSystem vfs.FS, scopes *jskit.Map[string, *LeftOutScope], roots *jskit.Set[string]) func(directory string) []string {
+// is the workspace). `known`, which may be nil, has the Git listings the check already made.
+func SourceSweepFiles(fileSystem vfs.FS, scopes *jskit.Map[string, *LeftOutScope], roots *jskit.Set[string], known model.GitEntrySource) func(directory string) []string {
 	rootList := roots.Values()
 	if len(rootList) >= sharedListingRoots {
-		return keptListing(sharedcore.WorkspacesWorkspaceFileInventory(fileSystem, commonFolder(rootList), true), scopes, roots)
+		return keptListing(sharedcore.WorkspacesWorkspaceFileInventory(fileSystem, commonFolder(rootList), true, known), scopes, roots)
 	}
 	if len(rootList) == 0 || rootList[0] == "" || scopes.Len() == 0 {
-		return func(directory string) []string { return listFiles(fileSystem, directory) }
+		return func(directory string) []string {
+			return listFiles(fileSystem, directory, known)
+		}
 	}
 	workspace := rootList[0]
 	shareListing := roots.Len() == 1 && scopes.Len() > 1
@@ -68,7 +71,7 @@ func SourceSweepFiles(fileSystem vfs.FS, scopes *jskit.Map[string, *LeftOutScope
 			}
 		}
 	}
-	return keptListing(sharedcore.WorkspacesWorkspaceFileInventory(fileSystem, workspace, shareListing), scopes, roots)
+	return keptListing(sharedcore.WorkspacesWorkspaceFileInventory(fileSystem, workspace, shareListing, known), scopes, roots)
 }
 
 func keptListing(inventory sharedcore.WorkspaceFileInventory, scopes *jskit.Map[string, *LeftOutScope], roots *jskit.Set[string]) func(directory string) []string {
@@ -191,7 +194,7 @@ func UnscannedJavaScript(
 	filesIn func(directory string) []string,
 ) UnscannedJavaScriptResult {
 	if filesIn == nil {
-		filesIn = func(directory string) []string { return listFiles(fileSystem, directory) }
+		filesIn = func(directory string) []string { return listFiles(fileSystem, directory, nil) }
 	}
 	toCheck := jskit.NewSet[string]()
 	notes := []func(){}

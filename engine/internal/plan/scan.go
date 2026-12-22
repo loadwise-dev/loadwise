@@ -207,7 +207,7 @@ func (run *sourceRun) workspaceFor(directory string) [][2]string {
 		return packages
 	}
 	if run.packagesAround == nil {
-		run.packagesAround = workspace.PackagesAround(run.directories)
+		run.packagesAround = workspace.PackagesAround(run.tree.Directories())
 	}
 	packages, err := run.packagesAround(directory)
 	if err != nil {

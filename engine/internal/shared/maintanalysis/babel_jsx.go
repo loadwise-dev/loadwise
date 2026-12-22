@@ -90,18 +90,26 @@ func (babel *BabelJsx) RequiresReactInScope(fileSystem vfs.FS, fileName string) 
 
 func readBabelDirectory(fileSystem vfs.FS, directory string) babelDirectory {
 	at := func(name string) string { return tspath.CombinePaths(directory, name) }
+	// Nearly every folder has none of these files. The existence check answers from one listing of the folder, where
+	// each failed open costs as much as a read.
+	read := func(name string) (string, bool) {
+		if !fileSystem.FileExists(at(name)) {
+			return "", false
+		}
+		return fileSystem.ReadFile(at(name))
+	}
 	found := babelDirectory{repositoryRoot: fileSystem.DirectoryExists(at(".git")) || fileSystem.FileExists(at(".git"))}
 	for _, name := range projectWideBabelConfigs {
-		if text, ok := fileSystem.ReadFile(at(name)); ok {
+		if text, ok := read(name); ok {
 			found.projectWide = max(found.projectWide, configRuntime(fileSystem, directory, name, text))
 		}
 	}
 	for _, name := range packageBabelConfigs {
-		if text, ok := fileSystem.ReadFile(at(name)); ok {
+		if text, ok := read(name); ok {
 			found.packageOnly = max(found.packageOnly, configRuntime(fileSystem, directory, name, text))
 		}
 	}
-	if text, ok := fileSystem.ReadFile(at("package.json")); ok {
+	if text, ok := read("package.json"); ok {
 		found.hasPackage = true
 		manifest := objectOfJSON(text)
 		if babel := propertyValue(manifest, "babel"); babel != nil {
@@ -110,7 +118,7 @@ func readBabelDirectory(fileSystem vfs.FS, directory string) babelDirectory {
 		found.runsBabel = slices.ContainsFunc(babelRunners, func(name string) bool { return declaredRange(manifest, name) != "" })
 	}
 	for _, name := range otherBuilderConfigs {
-		text, ok := fileSystem.ReadFile(at(name))
+		text, ok := read(name)
 		if ok && !slices.ContainsFunc(babelInOtherBuilder, func(marker string) bool { return strings.Contains(text, marker) }) {
 			found.hasOtherTool = true
 		}

@@ -3,6 +3,7 @@ package maintanalysis
 import (
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
@@ -49,5 +50,29 @@ func TestBabelJsxRequiresReactInScope(t *testing.T) {
 		if got != testCase.want {
 			t.Errorf("%s: got %t, want %t", testCase.name, got, testCase.want)
 		}
+	}
+}
+
+type readCounter struct {
+	vfs.FS
+	failed []string
+}
+
+func (counter *readCounter) ReadFile(path string) (string, bool) {
+	text, ok := counter.FS.ReadFile(path)
+	if !ok {
+		counter.failed = append(counter.failed, path)
+	}
+	return text, ok
+}
+
+// A project has far more folders than Babel configs, and each failed open costs as much as a read.
+func TestBabelConfigsThatDoNotExistAreNotOpened(t *testing.T) {
+	files := &readCounter{FS: vfstest.FromMap(map[string]string{"/r/package.json": `{}`, "/r/app/deep/a.jsx": ""}, true)}
+	if (&BabelJsx{}).RequiresReactInScope(files, "/r/app/deep/a.jsx") {
+		t.Fatal("no config asks for React in scope")
+	}
+	if len(files.failed) != 0 {
+		t.Fatalf("opened missing files: %v", files.failed)
 	}
 }

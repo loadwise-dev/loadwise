@@ -1,0 +1,77 @@
+Load a program with a bounded number of goroutines instead of one per file and import.
+
+diff --git a/internal/core/workgroup.go b/internal/core/workgroup.go
+--- a/internal/core/workgroup.go
++++ b/internal/core/workgroup.go
+@@ -2,6 +2,7 @@ package core
+ 
+ import (
+ 	"context"
++	"runtime"
+ 	"sync"
+ 	"sync/atomic"
+ 
+@@ -24,11 +25,20 @@ func NewWorkGroup(singleThreaded bool) WorkGroup {
+ 	return &parallelWorkGroup{}
+ }
+ 
++// Loadwise: a bounded number of goroutines take the queued functions, the newest first as singleThreadedWorkGroup does.
++// One goroutine per function made thousands of them wait for the same locks when a program loads, and each grew a stack
++// of its own to walk one syntax tree.
+ type parallelWorkGroup struct {
+-	done atomic.Bool
+-	wg   sync.WaitGroup
++	done    atomic.Bool
++	wg      sync.WaitGroup
++	fnsMu   sync.Mutex
++	fns     []func()
++	workers int
+ }
+ 
++// workersPerProcessor leaves processors busy while some functions wait for a file or a lock.
++const workersPerProcessor = 2
++
+ var _ WorkGroup = (*parallelWorkGroup)(nil)
+ 
+ func (w *parallelWorkGroup) Queue(fn func()) {
+@@ -36,9 +46,38 @@ func (w *parallelWorkGroup) Queue(fn func()) {
+ 		panic("Queue called after RunAndWait returned")
+ 	}
+ 
+-	w.wg.Go(func() {
++	w.wg.Add(1)
++	w.fnsMu.Lock()
++	w.fns = append(w.fns, fn)
++	startsWorker := w.workers < workersPerProcessor*runtime.GOMAXPROCS(0)
++	if startsWorker {
++		w.workers++
++	}
++	w.fnsMu.Unlock()
++	if startsWorker {
++		go w.work()
++	}
++}
++
++func (w *parallelWorkGroup) work() {
++	for fn := w.pop(); fn != nil; fn = w.pop() {
+ 		fn()
+-	})
++		w.wg.Done()
++	}
++}
++
++func (w *parallelWorkGroup) pop() func() {
++	w.fnsMu.Lock()
++	defer w.fnsMu.Unlock()
++	if len(w.fns) == 0 {
++		w.workers--
++		return nil
++	}
++	end := len(w.fns) - 1
++	fn := w.fns[end]
++	w.fns[end] = nil // Allow GC
++	w.fns = w.fns[:end]
++	return fn
+ }
+ 
+ func (w *parallelWorkGroup) RunAndWait() {

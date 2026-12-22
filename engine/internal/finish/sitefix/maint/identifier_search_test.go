@@ -2,18 +2,26 @@ package maint
 
 import (
 	"math/rand/v2"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // searchedProject answers reads from a map; a file without an entry cannot be read.
 type searchedProject struct {
 	texts map[string]string
+	mutex sync.Mutex
 	read  []string
 }
 
 func (project *searchedProject) text(entry applicationFile) (string, bool) {
+	project.mutex.Lock()
+	defer project.mutex.Unlock()
 	project.read = append(project.read, entry.file)
 	text, ok := project.texts[entry.file]
 	return text, ok
@@ -123,5 +131,31 @@ func TestIdentifierSearchMatchesSearchingEveryFile(t *testing.T) {
 				t.Fatalf("name %q current %s texts %q: used %v failed %v, want %v %v", name, current, texts, used, failed, wantUsed, wantFailed)
 			}
 		}
+	}
+}
+
+// The names no file holds are what the search costs: every file is read for them, which must not happen one by one.
+func TestIdentifierSearchReadsLaterFilesTogether(t *testing.T) {
+	previous := runtime.GOMAXPROCS(4)
+	defer runtime.GOMAXPROCS(previous)
+	names := make([]string, 64)
+	for index := range names {
+		names[index] = "f" + strconv.Itoa(index)
+	}
+	var reading, most atomic.Int64
+	search := &identifierSearch{}
+	used, failed := search.find(searchedFiles(names...), "/f0", "absent", func(applicationFile) (string, bool) {
+		for now := reading.Add(1); ; {
+			seen := most.Load()
+			if now <= seen || most.CompareAndSwap(seen, now) {
+				break
+			}
+		}
+		time.Sleep(time.Millisecond)
+		reading.Add(-1)
+		return "other", true
+	})
+	if used || failed || most.Load() < 2 {
+		t.Fatalf("used %v failed %v, %d files read together", used, failed, most.Load())
 	}
 }

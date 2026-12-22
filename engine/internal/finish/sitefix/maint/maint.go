@@ -17,7 +17,9 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -79,6 +81,8 @@ type run struct {
 	load     sitefix.Loader
 	options  Options
 	comments *sitefix.Comments
+	// probes is options.FS for test-path classification.
+	probes vfs.FS
 	// reportedUnusedImports is load.reportedUnusedImports: nil when no selection is set.
 	reportedUnusedImports map[string]bool
 	files                 sync.Map // file name -> *fileState
@@ -109,7 +113,25 @@ func AllJavaScriptRules() []string {
 }
 
 func newRun(load sitefix.Loader, options Options) *run {
-	return &run{load: load, options: options, comments: sitefix.NewComments()}
+	r := &run{load: load, options: options, comments: sitefix.NewComments()}
+	if options.FS != nil {
+		scan := &rule.Scan{CurrentDirectory: system.CurrentDirectory(options.FS), SharesDiskAnswers: true}
+		r.probes = probeFS{FS: options.FS, scan: scan}
+	}
+	return r
+}
+
+// probeFS names a scan of this run, so that what a classification works out from the disk, such as the folders the
+// workspace patterns name, answers for every file.
+type probeFS struct {
+	vfs.FS
+	scan *rule.Scan
+}
+
+func (probes probeFS) LoadwiseScan() *rule.Scan { return probes.scan }
+
+func (probes probeFS) ReadFileBytes(path string) ([]byte, bool) {
+	return rule.ReadFileBytes(probes.FS, path)
 }
 
 func (r *run) paths() nodepath.Flavor {

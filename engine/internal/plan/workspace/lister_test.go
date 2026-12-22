@@ -19,7 +19,7 @@ type systemLister struct {
 
 func newSystemLister(root string) *systemLister {
 	fileSystem := cachedvfs.From(osvfs.FS())
-	return &systemLister{fileSystem: fileSystem, gitEntries: system.WorkspaceGitEntries(fileSystem, filepath.ToSlash(root))}
+	return &systemLister{fileSystem: fileSystem, gitEntries: system.WorkspaceGitEntries(fileSystem, filepath.ToSlash(root), nil)}
 }
 
 func (lister *systemLister) List(request ListRequest) (Listing, error) {

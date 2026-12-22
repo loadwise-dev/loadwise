@@ -159,20 +159,29 @@ func lastIndexByteBefore(text string, character byte, from int) int {
 	return strings.LastIndexByte(text[:min(from+1, len(text))], character)
 }
 
-func repositoryEntries(root string, scope string) *repositoryInventory {
+func repositoryEntries(root string, scope string, known model.GitEntrySource) *repositoryInventory {
 	top := RunGit(scope, []string{"rev-parse", "--show-toplevel"})
 	if top.Status == nil || *top.Status != 0 || nativeNormalize(trimLineEnding(top.Stdout)) != root {
 		return nil
 	}
+	if known != nil {
+		if listing := known(scope); listing != nil {
+			return inventoryOf(listing.Entries, listing.Links.Values())
+		}
+	}
 	result := ListWorkingTree(scope)
 	// A warning can mean one directory was unreadable. Keep the original per-directory behavior.
 	if result.Status != nil && *result.Status == 0 && result.Stderr == "" && (result.Stdout == "" || strings.HasSuffix(result.Stdout, "\x00")) {
-		entries, links := workingTreeEntries(result.Stdout)
-		jskit.SortStrings(entries)
-		jskit.SortStrings(links)
-		return &repositoryInventory{entries: entries, links: links, directoryCases: directoryCases(entries)}
+		return inventoryOf(workingTreeEntries(result.Stdout))
 	}
 	return nil
+}
+
+// inventoryOf sorts entries and links in place.
+func inventoryOf(entries []string, links []string) *repositoryInventory {
+	jskit.SortStrings(entries)
+	jskit.SortStrings(links)
+	return &repositoryInventory{entries: entries, links: links, directoryCases: directoryCases(entries)}
 }
 
 func entriesUnder(entries []string, prefix string) []string {
@@ -195,8 +204,9 @@ func entriesUnder(entries []string, prefix string) []string {
 }
 
 // WorkspaceGitEntries: the raw Git listing is shared only during one discovery. Package-specific excludes, symlink
-// checks and nested repository handling still happen after each package's entries are selected.
-func WorkspaceGitEntries(fileSystem vfs.FS, workspace string) model.GitEntrySource {
+// checks and nested repository handling still happen after each package's entries are selected. A listing that `known`,
+// which may be nil, already has is not made again.
+func WorkspaceGitEntries(fileSystem vfs.FS, workspace string, known model.GitEntrySource) model.GitEntrySource {
 	scope := nativeResolve(workspace)
 	repositories := map[string]*repositoryInventory{}
 	return func(absolute string) *model.GitEntries {
@@ -223,9 +233,9 @@ func WorkspaceGitEntries(fileSystem vfs.FS, workspace string) model.GitEntrySour
 		if nativeIsAbsolute(underListingRoot) || underListingRoot == ".." || strings.HasPrefix(underListingRoot, ".."+string(os.PathSeparator)) {
 			return nil
 		}
-		inventory, known := repositories[root]
-		if !known {
-			inventory = repositoryEntries(root, listingRoot)
+		inventory, listed := repositories[root]
+		if !listed {
+			inventory = repositoryEntries(root, listingRoot, known)
 			repositories[root] = inventory
 		}
 		if inventory == nil {

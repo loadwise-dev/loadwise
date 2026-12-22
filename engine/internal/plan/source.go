@@ -59,8 +59,8 @@ type sourceRun struct {
 	concurrency concurrency
 	resources   Resources
 	timings     *PlanTimings
-	// directories are the check's shared directory reads.
-	directories *files.Directories
+	// tree is the check's shared view of the working tree.
+	tree *files.WorkingTree
 
 	pillars       []string
 	sharedPillars bool
@@ -96,8 +96,12 @@ type sourceRun struct {
 	request                  string
 
 	// The fields below are the scan's state once Options.Engine runs its requests (source_engine.go).
-	argv               []string
-	noteKeys           map[string]bool
+	argv     []string
+	noteKeys map[string]bool
+	// pendingMarkup finishes the performance markup scan, which runs beside the first steps of the source scan; nil once
+	// it is settled (settleMarkup).
+	pendingMarkup      func()
+	markupScans        sync.WaitGroup
 	carrier            *scanCarrier
 	skipped            *coveragenotes.SkippedFiles
 	merged             *mergedScan
@@ -227,15 +231,15 @@ func (run *sourceRun) prepare() {
 	if baseFS == nil {
 		baseFS = observed.FS()
 	}
-	run.host = tsconfig.OSHostSharingFS(run.cwd, run.directories, run.options.FS)
-	run.fileSystem = cachedvfs.From(files.EntriesFS(baseFS, run.directories))
+	run.host = tsconfig.OSHostSharingFS(run.cwd, run.tree.Directories(), run.options.FS)
+	run.fileSystem = cachedvfs.From(files.EntriesFS(baseFS, run.tree.Directories()))
 	run.skipped = &coveragenotes.SkippedFiles{Entries: []model.SkippedFile{}}
 	// The components name their skipped files relative to the working directory, which only the carrier knows.
 	run.components = sharedmisc.NewComponentScripts(componentFiles{run.newCarrier()}, &run.skipped.Entries, func(file string) string {
 		return canonicalFileName(filepath.ToSlash(file))
 	})
 	run.parsed = map[string]parsedConfig{}
-	run.stats = newStatCache(run.directories)
+	run.stats = newStatCache(run.tree.Directories())
 	run.packageOf = perfcore.PackageDirectoryFinder(run.fileExists)
 	run.packages = map[string][][2]string{}
 	for _, program := range source.Programs {
@@ -435,7 +439,7 @@ func (run *sourceRun) sweep() perfanalysis.UnscannedJavaScriptResult {
 	if run.options.Engine != nil {
 		fileSystem = run.carrier
 		filesIn = preferListed(run.sweepListing,
-			perfanalysis.SourceSweepFiles(run.carrier, run.scopesWithoutJs, run.standaloneRoots))
+			perfanalysis.SourceSweepFiles(run.carrier, run.scopesWithoutJs, run.standaloneRoots, run.knownListings))
 		run.sweepFiles = filesIn
 	}
 	leftOut := perfanalysis.UnscannedJavaScript(fileSystem, run.scopesWithoutJs, run.isScanned, run.onlyFiles, filesIn)
@@ -609,6 +613,9 @@ const (
 
 // blockingConfigErrors is blockingConfigErrors of project-host.ts.
 func (run *sourceRun) blockingConfigErrors(parsed *tsconfig.Parsed, missingBases []*tsconfig.Diagnostic, allowsJs, explicit bool) []*tsconfig.Diagnostic {
+	if len(parsed.Errors) > len(missingBases) {
+		run.settleMarkup()
+	}
 	toleratesNoInputs := run.allowNoSources || (!allowsJs && !explicit)
 	var blocking []*tsconfig.Diagnostic
 	for _, diagnostic := range parsed.Errors {

@@ -137,7 +137,8 @@ func (host *osHost) DirectoryExists(path string) bool {
 func (host *osHost) ReadFile(path string) (string, bool) {
 	result := cached(host, host.texts, path, func() textResult {
 		if host.sharedFS != nil {
-			text, ok := host.sharedFS.ReadFile(path)
+			// The shared file system keeps files by their `/` spelling, which the engine's requests use.
+			text, ok := host.sharedFS.ReadFile(filepath.ToSlash(path))
 			if !ok {
 				return textResult{}
 			}

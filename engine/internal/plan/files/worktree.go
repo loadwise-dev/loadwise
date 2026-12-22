@@ -119,6 +119,16 @@ func (tree *WorkingTree) GitEntries(directory string) (GitEntries, bool) {
 	return GitEntries{Entries: entries, Links: links}, complete
 }
 
+// CleanListing lists an absolute directory as Git does, or answers false when that fails or warns.
+func (tree *WorkingTree) CleanListing(directory string) (GitEntries, bool) {
+	result := tree.listWorkingTree(directory)
+	if result.status != 0 || result.stderr != "" {
+		return GitEntries{}, false
+	}
+	entries, links, complete := workingTreeEntries(result.stdout)
+	return GitEntries{Entries: entries, Links: links}, complete
+}
+
 // workingTreeEntries parses a listing: untracked records are `? <path>`, tracked ones `<tag> <mode> <object>
 // <stage>\t<path>`, and mode 120000 marks a link.
 func workingTreeEntries(stdout string) (entries []string, links map[string]bool, complete bool) {

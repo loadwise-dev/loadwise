@@ -63,17 +63,20 @@ func (run *sourceRun) execute() (scan *SourceScan) {
 	if shared && slices.Equal(source.Commands, []string{"perf"}) {
 		source.Markup, run.allowNoSources = nil, true
 	}
+	// A source scan that fails still prints the markup's notes, and leaves no scan running.
+	defer run.markupScans.Wait()
+	defer run.settleMarkup()
 	if markup := source.Markup; markup != nil {
-		scan.PerformanceMarkup = run.runMarkup(markup)
-		for _, line := range scan.PerformanceMarkup.Notes {
-			run.note(line)
-		}
-		run.allowNoSources = hasMarkupCoverage(scan.PerformanceMarkup)
+		run.startPerformanceMarkup(markup)
 	}
 	// `loadwise a11y` reads its markup, and prints its notes, before it scans the programs.
 	alone := slices.Equal(source.Commands, []string{"a11y"})
+	accessibilityMarkup := func() *MarkupResult { return nil }
+	if slices.Contains(source.Commands, "a11y") {
+		accessibilityMarkup = run.startAccessibilityMarkup()
+	}
 	if alone {
-		scan.AccessibilityMarkup = run.accessibilityMarkup()
+		scan.AccessibilityMarkup = accessibilityMarkup()
 		for _, line := range scan.AccessibilityMarkup.Notes {
 			run.note(line)
 		}
@@ -99,10 +102,32 @@ func (run *sourceRun) execute() (scan *SourceScan) {
 		run.carrier = run.newCarrier()
 		run.scanSources()
 	}
-	if !alone && slices.Contains(source.Commands, "a11y") {
-		scan.AccessibilityMarkup = run.accessibilityMarkup()
+	run.settleMarkup()
+	if !alone {
+		scan.AccessibilityMarkup = accessibilityMarkup()
 	}
 	return scan
+}
+
+// startPerformanceMarkup starts the markup scan of the performance report beside the source scan. Whatever depends on
+// its result settles it first, so that the scan reports what it would with the markup scanned ahead of it.
+func (run *sourceRun) startPerformanceMarkup(markup *workspace.MarkupPayload) {
+	finish := run.startMarkup(markup)
+	position := len(*run.notes)
+	run.pendingMarkup = func() {
+		result := finish()
+		run.result.PerformanceMarkup = result
+		*run.notes = slices.Insert(*run.notes, position, result.Notes...)
+		run.allowNoSources = hasMarkupCoverage(result)
+	}
+}
+
+// settleMarkup waits for the performance markup scan and takes its notes and coverage.
+func (run *sourceRun) settleMarkup() {
+	if finish := run.pendingMarkup; finish != nil {
+		run.pendingMarkup = nil
+		finish()
+	}
 }
 
 // sharesEditorMarkup is true for a standalone run of an editor that lists each template once, in the accessibility
@@ -123,39 +148,58 @@ func hasMarkupCoverage(markup *MarkupResult) bool {
 	return result.ScannedFiles > 0 || len(result.SkippedFiles) > 0
 }
 
-// accessibilityMarkup is markupScan(markupInput, 'a11y') of reportPillar: its notes print when that report is made.
-func (run *sourceRun) accessibilityMarkup() *MarkupResult {
+// startAccessibilityMarkup is markupScan(markupInput, 'a11y') of reportPillar: its notes print when that report is made.
+func (run *sourceRun) startAccessibilityMarkup() func() *MarkupResult {
 	markup := run.source.AccessibilityMarkup
 	if markup == nil {
-		return &MarkupResult{Result: json.RawMessage(`{"scannedFiles":0,"findings":[]}`)}
+		return func() *MarkupResult {
+			return &MarkupResult{Result: json.RawMessage(`{"scannedFiles":0,"findings":[]}`)}
+		}
 	}
 	if run.sharesEditorMarkup() && slices.Equal(run.source.Commands, []string{"a11y"}) {
 		both := *markup
 		both.Mode = "editor"
 		markup = &both
 	}
-	return run.runMarkup(markup)
+	return run.startMarkup(markup)
 }
 
-// runMarkup is scanMarkupInGo of engine-markup.ts for a payload discovery planned. A scan that fails is repeated file
-// by file, so that only the files it fails on are left out.
-func (run *sourceRun) runMarkup(markup *workspace.MarkupPayload) *MarkupResult {
+// startMarkup is scanMarkupInGo of engine-markup.ts for a payload discovery planned. A scan that fails is repeated file
+// by file, so that only the files it fails on are left out. The engine scans on a goroutine of its own; the result is
+// made, and its notes claim their keys, in the call of the returned function.
+func (run *sourceRun) startMarkup(markup *workspace.MarkupPayload) func() *MarkupResult {
 	if len(markup.Files) == 0 {
-		return withInventorySkips(&MarkupResult{Result: json.RawMessage(`{"scannedFiles":0,"findings":[]}`), Notes: markup.Notes}, markup.Skipped)
+		return func() *MarkupResult {
+			return withInventorySkips(&MarkupResult{Result: json.RawMessage(`{"scannedFiles":0,"findings":[]}`), Notes: markup.Notes}, markup.Skipped)
+		}
 	}
-	reply, err := run.markupReply(markup)
-	if err != nil {
-		return withInventorySkips(run.markupFileByFile(markup), markup.Skipped)
-	}
-	return withInventorySkips(&MarkupResult{Result: reply.Result, Notes: append(slices.Clone(markup.Notes), run.noteLines(reply.Notes, nil)...)}, markup.Skipped)
-}
-
-// markupReply is the engine's answer to the payload's markup scan.
-func (run *sourceRun) markupReply(markup *workspace.MarkupPayload) (*protocol.Reply, error) {
+	scanned := make(chan struct{})
+	var reply *protocol.Reply
 	request, err := run.markupRequest(markup)
 	if err != nil {
-		return nil, fmt.Errorf("a markup request (%w)", err)
+		close(scanned)
+	} else {
+		run.markupScans.Go(func() {
+			defer close(scanned)
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					err = fmt.Errorf("the markup scan failed (%v)", recovered)
+				}
+			}()
+			reply, err = run.markupReply(request)
+		})
 	}
+	return func() *MarkupResult {
+		<-scanned
+		if err != nil {
+			return withInventorySkips(run.markupFileByFile(markup), markup.Skipped)
+		}
+		return withInventorySkips(&MarkupResult{Result: reply.Result, Notes: append(slices.Clone(markup.Notes), run.noteLines(reply.Notes, nil)...)}, markup.Skipped)
+	}
+}
+
+// markupReply is the engine's answer to a markup request.
+func (run *sourceRun) markupReply(request string) (*protocol.Reply, error) {
 	replies, err := run.options.Engine([]byte(request))
 	if err != nil {
 		return nil, err
@@ -187,7 +231,13 @@ func (run *sourceRun) markupFileByFile(markup *workspace.MarkupPayload) *MarkupR
 		single := *markup
 		single.Files = []string{file}
 		part := markupScanResult{}
-		reply, err := run.markupReply(&single)
+		var reply *protocol.Reply
+		request, err := run.markupRequest(&single)
+		if err != nil {
+			err = fmt.Errorf("a markup request (%w)", err)
+		} else {
+			reply, err = run.markupReply(request)
+		}
 		if err == nil {
 			err = json.Unmarshal(reply.Result, &part)
 		}
@@ -237,6 +287,7 @@ func withInventorySkips(markup *MarkupResult, skipped []workspace.SkippedFile) *
 // finishScan is the end of scanSources (projects.ts) once every program ran: the package notes, the merged and
 // standalone findings, the coverage counts and the ScanResult.
 func (run *sourceRun) finishScan() {
+	run.settleMarkup()
 	merged := run.merged
 	entries := make([]model.ScanEntry, len(run.source.Entries))
 	for index, entry := range run.source.Entries {

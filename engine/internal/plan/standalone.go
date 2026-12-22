@@ -71,7 +71,7 @@ func (options Options) BuildStandaloneSource(cwd string, command []string, check
 		concurrency: concurrency,
 		resources:   options.machineResources().share(1),
 		timings:     &plan.Timings,
-		directories: tree.Directories(),
+		tree:        tree,
 	}
 	run.plan(&child)
 	plan.Children = []Child{child}

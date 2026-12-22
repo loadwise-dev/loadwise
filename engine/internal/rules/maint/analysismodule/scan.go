@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -24,8 +25,10 @@ import (
 
 // ScanHost supplies the services and language analysis of one scan.
 type ScanHost struct {
-	WorkerLimit    int
-	NewWorkerFS    func() vfs.FS
+	WorkerLimit int
+	NewWorkerFS func() vfs.FS
+	// ReadAhead reads a file into the cache the scan's file systems share; nil when they share none.
+	ReadAhead      func(filename string)
 	ParseFile      func(fileName string, text string) *ast.SourceFile
 	ChangedFiles   []string
 	NoteOnce       func(string, string)
@@ -115,10 +118,23 @@ func analyzeFiles(fileSystem vfs.FS, host ScanHost, root string, jsFiles []strin
 	}
 	count *= perWorker
 	slots := make([]sourceSlot, count)
+	// The goroutines are kept from file to file: walking a syntax tree grows a stack many times over, and a goroutine
+	// of its own for each file would grow it again.
+	tasks := make(chan func(), count)
+	defer close(tasks)
+	for range count {
+		go func() {
+			for task := range tasks {
+				task()
+			}
+		}()
+	}
 	for index := range slots {
+		slots[index].tasks = tasks
 		slots[index].running = running
 		slots[index].testPaths = analysisOptions.testPaths
 	}
+	defer readAhead(host, root, jsFiles)()
 	started := 0
 	defer func() {
 		// A previous file may still be finishing when a later read or
@@ -191,7 +207,29 @@ func analyzeFiles(fileSystem vfs.FS, host ScanHost, root string, jsFiles []strin
 	return results
 }
 
+// readersPerWorker: opening a file takes about as long as analysing a small one, and a reader mostly waits.
+const readersPerWorker = 4
+
+// readAhead reads the files in the order the workers want them, faster than they get to them. The scan keeps every
+// source it read until it ends, so this only reads them earlier. The returned function waits for the readers.
+func readAhead(host ScanHost, root string, files []string) func() {
+	var readers sync.WaitGroup
+	if host.ReadAhead == nil {
+		return readers.Wait
+	}
+	var next atomic.Int64
+	for range min(readersPerWorker*host.WorkerLimit, len(files)) {
+		readers.Go(func() {
+			for index := next.Add(1) - 1; index < int64(len(files)); index = next.Add(1) - 1 {
+				host.ReadAhead(platformJoin(root, files[index]))
+			}
+		})
+	}
+	return readers.Wait
+}
+
 type sourceSlot struct {
+	tasks      chan<- func()
 	fileSystem vfs.FS
 	done       sync.WaitGroup
 	fileIndex  int
@@ -203,7 +241,9 @@ type sourceSlot struct {
 }
 
 func (slot *sourceSlot) start(root string, files []string, index int, options model.AnalysisOptions, finish func()) {
-	slot.done.Go(func() {
+	slot.done.Add(1)
+	slot.tasks <- func() {
+		defer slot.done.Done()
 		// Preserve the engine's error handling and report the first failure in
 		// file order even if another worker fails sooner.
 		defer func() { slot.failure = recover() }()
@@ -239,7 +279,7 @@ func (slot *sourceSlot) start(root string, files []string, index int, options mo
 			parsed.precomputed = &facts
 		}
 		slot.parsed = parsed
-	})
+	}
 }
 
 // parseError reads "file:line:column message"; the skipped file is listed once so the run can no
