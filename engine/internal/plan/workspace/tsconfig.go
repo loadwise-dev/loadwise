@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"encoding/json"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	planfiles "github.com/loadwise-dev/loadwise/engine/internal/plan/files"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
@@ -85,7 +85,7 @@ type configReader struct {
 	mutex       sync.Mutex
 	sourceLists map[string]*parsedConfig
 	projects    map[string]*parsedConfig
-	leftOut     map[string]map[string]bool
+	leftOut     map[string]func(filename string) bool
 }
 
 func newConfigReader(cwd string, directories *planfiles.Directories) *configReader {
@@ -95,7 +95,7 @@ func newConfigReader(cwd string, directories *planfiles.Directories) *configRead
 		host:        &configHost{fileSystem: fileSystem, currentDirectory: filepath.ToSlash(cwd)},
 		sourceLists: map[string]*parsedConfig{},
 		projects:    map[string]*parsedConfig{},
-		leftOut:     map[string]map[string]bool{},
+		leftOut:     map[string]func(filename string) bool{},
 	}
 }
 
@@ -216,44 +216,12 @@ func (reader *configReader) parseProjectConfig(config string) *parsedConfig {
 	return parsed
 }
 
-var javaScriptExtensions = []string{".js", ".jsx", ".cjs", ".mjs"}
-
-// excludedBy is lib/performance/analysis/unscanned-javascript.ts excludedBy: the JavaScript under the config's folder
-// that its own `exclude` leaves out.
+// excludedBy is perfanalysis.ExcludedBy, resolved once for each config.
 func (reader *configReader) excludedBy(config string) func(filename string) bool {
-	folder := filepath.Dir(config)
-	kept, ok := reader.leftOut[config]
+	isExcluded, ok := reader.leftOut[config]
 	if !ok {
-		kept = map[string]bool{}
-		include := make([]string, len(javaScriptExtensions))
-		for index, extension := range javaScriptExtensions {
-			include[index] = "**/*" + extension
-		}
-		text, _ := json.Marshal(map[string]any{
-			"extends":         "./" + filepath.Base(config),
-			"files":           []string{},
-			"include":         include,
-			"compilerOptions": map[string]any{"allowJs": true},
-		})
-		configFileName := filepath.ToSlash(joinPath(folder, "loadwise-left-out.json"))
-		configPath := tspath.ToPath(configFileName, reader.host.currentDirectory, reader.host.fileSystem.UseCaseSensitiveFileNames())
-		parsed := tsoptions.ParseJsonSourceFileConfigFileContent(
-			tsoptions.NewTsconfigSourceFileFromFilePath(configFileName, configPath, string(text)),
-			reader.host,
-			filepath.ToSlash(folder),
-			nil,
-			nil,
-			configFileName,
-			nil,
-			nil,
-			nil,
-		)
-		for _, file := range parsed.FileNames() {
-			kept[fileKey(filepath.Clean(file))] = true
-		}
-		reader.leftOut[config] = kept
+		isExcluded = perfanalysis.ExcludedBy(reader.host.fileSystem, config)
+		reader.leftOut[config] = isExcluded
 	}
-	return func(filename string) bool {
-		return insideOrEqual(folder, filename) && !kept[fileKey(filepath.Clean(filename))]
-	}
+	return isExcluded
 }

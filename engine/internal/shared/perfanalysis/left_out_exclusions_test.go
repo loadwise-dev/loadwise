@@ -17,7 +17,7 @@ func TestLeftOutJavaScriptUsesTheInheritedExclusions(t *testing.T) {
 		"/project/app/src/action.mjs":      "",
 		"/project/app/generated/ignore.js": "",
 	}, true)
-	excluded := excludedBy(fileSystem, "/project/app/tsconfig.json")
+	excluded := ExcludedBy(fileSystem, "/project/app/tsconfig.json")
 	for file, want := range map[string]bool{
 		"/project/app/src/view.js": false, "/project/app/src/action.mjs": false, "/project/app/generated/ignore.js": true,
 	} {

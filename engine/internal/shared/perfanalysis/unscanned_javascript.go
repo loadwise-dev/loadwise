@@ -105,7 +105,6 @@ func commonFolder(folders []string) string {
 }
 
 var javaScript = jsre.MustCompile(`\.[cm]?jsx?$`, "i")
-var javaScriptExtensions = []string{".js", ".jsx", ".cjs", ".mjs"}
 
 // Tool configs such as eslint.config.js or .prettierrc.cjs are rarely in a tsconfig and hold no application code.
 var toolConfig = jsre.MustCompile(`(?:^|/)(?:[^/]*\.config|\.[^/]*rc)\.[cm]?js$`, "i")
@@ -130,9 +129,13 @@ func resolvePath(base string, file string) string {
 	return path.Join(system.NormalizeSlashes(base), file)
 }
 
-// excludedBy: a config's include often names only its TypeScript. Resolve the author's excludes through an extending
-// config, then collect raw JavaScript matches before TypeScript drops same-stem siblings.
-func excludedBy(fileSystem vfs.FS, config string) func(filename string) bool {
+// sameStemGroups are the JavaScript extensions, split so that no group holds two TypeScript chooses between: next to
+// report.js it leaves report.jsx out of a file list, which is no `exclude` of the author.
+var sameStemGroups = [][]string{{".js", ".cjs", ".mjs"}, {".jsx"}}
+
+// ExcludedBy tells which JavaScript below the config's folder the author's own `exclude` leaves out. An `include`
+// often names only TypeScript, so the excludes are resolved through a config that extends it.
+func ExcludedBy(fileSystem vfs.FS, config string) func(filename string) bool {
 	folder := dirname(system.NormalizeSlashes(config))
 	canonical := func(filename string) string {
 		resolved := resolvePath(folder, filename)
@@ -141,8 +144,21 @@ func excludedBy(fileSystem vfs.FS, config string) func(filename string) bool {
 		}
 		return jskit.ToLowerCase(resolved)
 	}
-	include := make([]any, 0, len(javaScriptExtensions))
-	for _, extension := range javaScriptExtensions {
+	kept := map[string]bool{}
+	for _, extensions := range sameStemGroups {
+		for _, file := range filesOfExtending(fileSystem, config, folder, extensions) {
+			kept[canonical(file)] = true
+		}
+	}
+	return func(filename string) bool {
+		return system.IsPathInsideOrEqual(folder, filename) && !kept[canonical(filename)]
+	}
+}
+
+// filesOfExtending are the files with these extensions that a config extending this one would include.
+func filesOfExtending(fileSystem vfs.FS, config, folder string, extensions []string) []string {
+	include := make([]any, 0, len(extensions))
+	for _, extension := range extensions {
 		include = append(include, "**/*"+extension)
 	}
 	compilerOptions := collections.NewOrderedMapWithSizeHint[string, any](1)
@@ -152,9 +168,7 @@ func excludedBy(fileSystem vfs.FS, config string) func(filename string) bool {
 	json.Set("files", []any{})
 	json.Set("include", include)
 	json.Set("compilerOptions", compilerOptions)
-	// The TypeScript wraps readDirectory to record the JavaScript files it lists; the parsed file list is the same set
-	// because the include patterns name only JavaScript extensions.
-	parsed := tsoptions.ParseJsonConfigFileContent(
+	return tsoptions.ParseJsonConfigFileContent(
 		json,
 		parseConfigHost{fileSystem: fileSystem, currentDirectory: folder},
 		folder,
@@ -163,14 +177,7 @@ func excludedBy(fileSystem vfs.FS, config string) func(filename string) bool {
 		nil,
 		nil,
 		nil,
-	)
-	kept := map[string]bool{}
-	for _, file := range parsed.FileNames() {
-		kept[canonical(file)] = true
-	}
-	return func(filename string) bool {
-		return system.IsPathInsideOrEqual(folder, filename) && !kept[canonical(filename)]
-	}
+	).FileNames()
 }
 
 // UnscannedJavaScript: `isScanned` takes an absolute file name; `onlyFiles` (nil when undefined) limits the scan to
@@ -209,7 +216,7 @@ func UnscannedJavaScript(
 		}
 		exclusions := make([]func(filename string) bool, 0, len(leftOutScope.Configs))
 		for _, config := range leftOutScope.Configs {
-			exclusions = append(exclusions, excludedBy(fileSystem, config))
+			exclusions = append(exclusions, ExcludedBy(fileSystem, config))
 		}
 		leftOut := []string{}
 		for _, filename := range candidates {
