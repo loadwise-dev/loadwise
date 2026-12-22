@@ -57,6 +57,32 @@ func withoutOuterBrackets(value string) string {
 	return value[start:end]
 }
 
+// appendMochaPaths adds the spec arguments of one mocha command and the files its options load.
+func appendMochaPaths(paths []string, rest []string) []string {
+	for index := 0; index < len(rest); index++ {
+		word := rest[index]
+		if !strings.HasPrefix(word, "-") {
+			paths = append(paths, word)
+			continue
+		}
+		parts := strings.Split(word, "=")
+		flag := parts[0]
+		value, hasValue := "", false
+		if len(parts) > 1 {
+			value, hasValue = parts[1], true
+		} else if mochaValueFlags[flag] {
+			index++
+			if index < len(rest) {
+				value, hasValue = rest[index], true
+			}
+		}
+		if hasValue && value != "" && mochaLoadFlags[flag] {
+			paths = append(paths, value)
+		}
+	}
+	return paths
+}
+
 // Specs and loaded files that `mocha ...` names in one shell script, such as `mocha --recursive
 // "spec/**/*.js"`.
 func mochaScriptPaths(script string) []string {
@@ -82,27 +108,7 @@ func mochaScriptPaths(script string) []string {
 		for _, word := range words[mochaIndex+1:] {
 			rest = append(rest, withoutOuterQuotes(word))
 		}
-		for index := 0; index < len(rest); index++ {
-			word := rest[index]
-			if !strings.HasPrefix(word, "-") {
-				paths = append(paths, word)
-				continue
-			}
-			parts := strings.Split(word, "=")
-			flag := parts[0]
-			value, hasValue := "", false
-			if len(parts) > 1 {
-				value, hasValue = parts[1], true
-			} else if mochaValueFlags[flag] {
-				index++
-				if index < len(rest) {
-					value, hasValue = rest[index], true
-				}
-			}
-			if hasValue && value != "" && mochaLoadFlags[flag] {
-				paths = append(paths, value)
-			}
-		}
+		paths = appendMochaPaths(paths, rest)
 	}
 	return paths
 }

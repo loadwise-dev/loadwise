@@ -6,18 +6,10 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
-// sources is what SourceContext knows about the project besides the finding.
-type sources struct {
-	files                        vfs.FS
-	root                         string
-	archived, generated, bundles *jskit.Set[string]
-}
-
-func knownReason(known sources, file, ruleID string, related ...string) (string, bool) {
+func knownReason(known ProjectSources, file, ruleID string, related ...string) (string, bool) {
 	finding := rule.NewFinding(file, 1, 1, ruleID, "message")
 	if len(related) > 0 {
 		sites := []any{}
@@ -26,7 +18,7 @@ func knownReason(known sources, file, ruleID string, related ...string) (string,
 		}
 		finding.Set("related", sites)
 	}
-	return SourceContext(known.files, finding, known.archived, known.generated, known.root, known.bundles)
+	return SourceContext(known, finding)
 }
 
 func TestDuplicatesStayContextualOnlyBesideFewerThanTwoLiveCopies(t *testing.T) {
@@ -37,19 +29,19 @@ func TestDuplicatesStayContextualOnlyBesideFewerThanTwoLiveCopies(t *testing.T) 
 	if got := strings.Join(archived.Values(), ","); got != archive {
 		t.Fatalf("archived copies = %s", got)
 	}
-	known := sources{archived: archived, generated: jskit.NewSet[string]()}
+	known := ProjectSources{Archived: archived, Generated: jskit.NewSet[string]()}
 	if _, found := knownReason(known, archive, "duplicate-implementation", live); !found {
 		t.Error("an archived copy of one live file is knownual")
 	}
 	if reason, found := knownReason(known, archive, "duplicate-implementation", live, ordinary); found {
 		t.Errorf("an archive hid a live pair: %s", reason)
 	}
-	known.generated = jskit.NewSet(archive)
+	known.Generated = jskit.NewSet(archive)
 	if reason, found := knownReason(known, archive, "query-mutates-state"); found {
 		t.Errorf("a generated archive excuses a mutating query: %q", reason)
 	}
 
-	known = sources{archived: jskit.NewSet[string](), generated: jskit.NewSet[string](), bundles: jskit.NewSet("assets/widget.js")}
+	known = ProjectSources{Archived: jskit.NewSet[string](), Generated: jskit.NewSet[string](), Bundles: jskit.NewSet("assets/widget.js")}
 	if reason, _ := knownReason(known, "src/first.js", "duplicate-implementation", "assets/widget.js"); !strings.Contains(reason, "bundles") {
 		t.Errorf("one authored copy beside a bundle: %q", reason)
 	}
@@ -59,7 +51,7 @@ func TestDuplicatesStayContextualOnlyBesideFewerThanTwoLiveCopies(t *testing.T) 
 }
 
 func TestTestSeedAndScriptSourcesAreContextualForFunctionRules(t *testing.T) {
-	known := sources{archived: jskit.NewSet[string](), generated: jskit.NewSet[string]()}
+	known := ProjectSources{Archived: jskit.NewSet[string](), Generated: jskit.NewSet[string]()}
 	for _, file := range []string{"test/helper.cjs", "src/users.spec.ts", "prisma/seed.ts", "seeds/bootstrap.ts", "scripts/run.ts", "db/users.seed.ts"} {
 		for _, ruleID := range []string{"high-branch-complexity", "query-mutates-state"} {
 			if _, found := knownReason(known, file, ruleID); !found {
@@ -91,7 +83,7 @@ func TestVendoredFlowContextNeedsLocalAttributionOrAMinifiedName(t *testing.T) {
 		files["/p/src/"+folder+"/interactive-dither/LICENSE.txt"] = attribution
 		knownual = append(knownual, "src/"+folder+"/interactive-dither/effect.js")
 	}
-	known := sources{files: vfstest.FromMap(files, true), root: "/p", archived: jskit.NewSet[string](), generated: jskit.NewSet[string]()}
+	known := ProjectSources{Files: vfstest.FromMap(files, true), Root: "/p", Archived: jskit.NewSet[string](), Generated: jskit.NewSet[string]()}
 	maintained := []string{
 		"src/vendors/GoogleGemini/actions/text/message.operation.ts", "src/vendor/owned-adapter/effect.js",
 		"src/vendors/collection-entry.ts", "src/vendors/PublishedAdapter/index.ts", "src/vendors/Unknown/index.ts",

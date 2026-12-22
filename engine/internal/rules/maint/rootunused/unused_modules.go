@@ -364,6 +364,50 @@ type dynamicSite struct {
 	site model.DynamicLoadSite
 }
 
+// addFirstPerDirectory keeps the first unresolved path seen for each directory.
+func addFirstPerDirectory(unresolvedPaths *jskit.Map[string, architecture.UnresolvedProjectPath], missingPaths []architecture.UnresolvedProjectPath) {
+	for _, missing := range missingPaths {
+		if !unresolvedPaths.Has(missing.Directory) {
+			unresolvedPaths.Set(missing.Directory, missing)
+		}
+	}
+}
+
+// reexportedNames is what a re-export takes from its source module.
+func reexportedNames(item model.ModuleReexport) model.ImportedNames {
+	if item.Pairs == nil {
+		return model.ImportedNames{All: true}
+	}
+	locals := make([]string, len(item.Pairs))
+	for position, pair := range item.Pairs {
+		locals[position] = pair.Local
+	}
+	return model.ImportedNames{Names: locals}
+}
+
+func makePrivateFix(exported *model.ExportedName) *MakePrivateFix {
+	note := "This declaration has local callers. Check external TypeScript consumers, runtime module lookups and test mocks before removing its export."
+	if exported.ForwardsImportedType {
+		note = "Removes the re-export and the type-only import that only it used. Check external TypeScript consumers before removing it."
+	}
+	return &MakePrivateFix{
+		Changes:                   []model.FixChange{*exported.MakePrivate},
+		RequiresReview:            true,
+		Safety:                    model.FixSafetyUnsafe,
+		RequiresExplicitSelection: exported.Runtime,
+		Note:                      note,
+	}
+}
+
+// attachFix offers the edit directly, or the recipe that lets the compiler verify it first.
+func attachFix(finding *rule.Finding, fix *MakePrivateFix, needsCompiler bool) {
+	if needsCompiler {
+		finding.Set("suggestedRecipe", "verified-private-types")
+		return
+	}
+	finding.Set("fix", fix)
+}
+
 // CheckUnusedModules is checkUnusedModules.
 //
 // Cross-file rules: an export nothing imports, and a source file nothing imports that is not an
@@ -417,11 +461,7 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 		}
 		markImports(importBatch{imports: usage.Imports, unresolved: usage.Unresolved})
 		if !isToolingFile(file) {
-			for _, missing := range architecture.UnresolvedProjectPaths(file, usage.Unresolved, isWorkspacePackage) {
-				if !unresolvedPaths.Has(missing.Directory) {
-					unresolvedPaths.Set(missing.Directory, missing)
-				}
-			}
+			addFirstPerDirectory(unresolvedPaths, architecture.UnresolvedProjectPaths(file, usage.Unresolved, isWorkspacePackage))
 		}
 		for _, reexport := range usage.Reexports {
 			referenced[reexport.To] = true
@@ -463,15 +503,7 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 			}
 		}
 		for _, item := range usage.Reexports {
-			names := model.ImportedNames{All: true}
-			if item.Pairs != nil {
-				locals := make([]string, len(item.Pairs))
-				for position, pair := range item.Pairs {
-					locals[position] = pair.Local
-				}
-				names = model.ImportedNames{Names: locals}
-			}
-			exposed.markImport(model.ModuleImport{To: item.To, Names: names})
+			exposed.markImport(model.ModuleImport{To: item.To, Names: reexportedNames(item)})
 		}
 		markPotentialTypeConsumers(usage, workspace, exposed, uncertainNames)
 	}
@@ -584,17 +616,7 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 				!exposed.isUsed(file, exported.Name) &&
 				!uncertainNames[everything] &&
 				!uncertainNames[named(exported.Name)] {
-				note := "This declaration has local callers. Check external TypeScript consumers, runtime module lookups and test mocks before removing its export."
-				if exported.ForwardsImportedType {
-					note = "Removes the re-export and the type-only import that only it used. Check external TypeScript consumers before removing it."
-				}
-				fix = &MakePrivateFix{
-					Changes:                   []model.FixChange{*exported.MakePrivate},
-					RequiresReview:            true,
-					Safety:                    model.FixSafetyUnsafe,
-					RequiresExplicitSelection: exported.Runtime,
-					Note:                      note,
-				}
+				fix = makePrivateFix(exported)
 			}
 			// A signature type stays reported only where the compiler can prove that making it private is
 			// safe.
@@ -612,11 +634,7 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 			finding := rule.NewFinding(file, exported.Line, exported.Column, "unused-export", message)
 			finding.Set("exportName", exported.Name)
 			if fix != nil {
-				if exported.NeedsCompiler {
-					finding.Set("suggestedRecipe", "verified-private-types")
-				} else {
-					finding.Set("fix", fix)
-				}
+				attachFix(finding, fix, exported.NeedsCompiler)
 			}
 			finding.SetIf(hasContext, "contextualReason", contextualReason)
 			finding.SetIf(keywordOnly, "contextualReason", "This module uses the declaration, so only its export keyword is unused.")

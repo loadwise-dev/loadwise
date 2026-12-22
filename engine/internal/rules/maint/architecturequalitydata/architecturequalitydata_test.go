@@ -234,7 +234,7 @@ func TestSnapshotContext(t *testing.T) {
 			bundles *jskit.Set[string]
 			want    *string
 		}{{bundles, expected.Contexts[index]}, {nil, expected.ContextsNoBundles[index]}} {
-			got, found := SourceContext(nil, finding, snapshots, generated, "", variant.bundles)
+			got, found := SourceContext(ProjectSources{Archived: snapshots, Generated: generated, Bundles: variant.bundles}, finding)
 			if (variant.want == nil) == found || (found && got != *variant.want) {
 				t.Errorf("SourceContext case %d (%s %s): want %v, got %q (%v)", index, testCase.RuleId, testCase.File, variant.want, got, found)
 			}
@@ -260,7 +260,7 @@ func TestSourceContextReadsVendorAttribution(t *testing.T) {
 			continue
 		}
 		finding := rule.NewFinding(name, 1, 1, "deep-control-flow", "message")
-		got, found := SourceContext(fileSystem, finding, jskit.NewSet[string](), jskit.NewSet[string](), "/p", nil)
+		got, found := SourceContext(ProjectSources{Files: fileSystem, Root: "/p", Archived: jskit.NewSet[string](), Generated: jskit.NewSet[string]()}, finding)
 		if (want == nil) == found || (found && got != *want) {
 			t.Errorf("SourceContext(%s) = %q (%v), want %v", name, got, found, want)
 		}

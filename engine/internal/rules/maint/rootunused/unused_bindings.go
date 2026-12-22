@@ -221,6 +221,17 @@ func hoistedVarNames(facts *fileFacts, body *ast.Node) map[string]bool {
 	return names
 }
 
+func clausesDeclare(caseBlock *ast.Node, text string) bool {
+	for _, clause := range caseBlock.AsCaseBlock().Clauses.Nodes {
+		for _, statement := range clause.Statements() {
+			if statementDeclares(statement, text) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // scopeDeclares: whether this node, below the module scope, declares `text` for the code it contains. Unknown
 // scopes answer no, which keeps the import counted as used. Parameter initializers run before the
 // body, so a body `var` hides the import only from the body.
@@ -276,14 +287,7 @@ func scopeDeclares(facts *fileFacts, scope *ast.Node, text string, via *ast.Node
 		return false
 	}
 	if ast.IsCaseBlock(scope) {
-		for _, clause := range scope.AsCaseBlock().Clauses.Nodes {
-			for _, statement := range clause.Statements() {
-				if statementDeclares(statement, text) {
-					return true
-				}
-			}
-		}
-		return false
+		return clausesDeclare(scope, text)
 	}
 	return false
 }

@@ -129,6 +129,19 @@ type signatureOwner struct {
 	parts []*ast.Node
 }
 
+// initializerSignature is the signature of the function a variable is initialized with, if it is one.
+func initializerSignature(declaration *ast.Node) []*ast.Node {
+	initializer := declaration.Initializer()
+	if initializer == nil {
+		return nil
+	}
+	initializer = outerExpression(initializer)
+	if !ast.IsFunctionLike(initializer) {
+		return nil
+	}
+	return functionSignature(initializer)
+}
+
 func declarationSignatures(statement *ast.Node, exportsByLocal map[string][]string) []signatureOwner {
 	if ast.IsVariableStatement(statement) {
 		signatures := []signatureOwner{}
@@ -140,13 +153,7 @@ func declarationSignatures(statement *ast.Node, exportsByLocal map[string][]stri
 			if len(owners) == 0 {
 				continue
 			}
-			var functionParts []*ast.Node
-			if initializer := declaration.Initializer(); initializer != nil {
-				initializer = outerExpression(initializer)
-				if ast.IsFunctionLike(initializer) {
-					functionParts = functionSignature(initializer)
-				}
-			}
+			functionParts := initializerSignature(declaration)
 			parts := []*ast.Node{}
 			if declared := tsx.DeclaredType(declaration); declared != nil {
 				parts = append(parts, declared)

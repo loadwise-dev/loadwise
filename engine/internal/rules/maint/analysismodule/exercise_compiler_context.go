@@ -67,20 +67,23 @@ func compilerDirectories(root string, inventory []string) map[string]*directoryE
 	return directories
 }
 
+// capturedSelector is the project path of one `-p` or `--project` match, whichever way it was quoted.
+func capturedSelector(selector *jsre.Match) string {
+	for _, group := range []int{1, 2, 3} {
+		if captured, matched := selector.Group(group); matched {
+			return captured
+		}
+	}
+	return ""
+}
+
 // compilerProjectSelectors: an unquoted or quoted selector, or "" for a `-p` with no value.
 func compilerProjectSelectors(command string) []string {
 	selectors := []string{}
 	for _, invocation := range compilerCommand.All(command) {
 		arguments, _ := invocation.Group(1)
 		for _, selector := range projectSelector.All(arguments) {
-			value := ""
-			for _, group := range []int{1, 2, 3} {
-				if captured, matched := selector.Group(group); matched {
-					value = captured
-					break
-				}
-			}
-			selectors = append(selectors, value)
+			selectors = append(selectors, capturedSelector(selector))
 		}
 	}
 	return selectors

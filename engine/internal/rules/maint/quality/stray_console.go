@@ -166,6 +166,35 @@ func declaresHoistedBinding(hoisted hoistedBindingCache, scope *ast.Node, target
 	return declares
 }
 
+func clauseDeclaresName(caseBlock *ast.Node, target string) bool {
+	for _, clause := range caseBlock.AsCaseBlock().Clauses.Nodes {
+		for _, statement := range clause.Statements() {
+			if statementDeclaresName(statement, target) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasParameterNamed(function *ast.Node, target string) bool {
+	for _, parameter := range tsx.Parameters(function) {
+		if bindingHasName(parameter.Name(), target) {
+			return true
+		}
+	}
+	return false
+}
+
+func declarationListHasName(list *ast.Node, target string) bool {
+	for _, declaration := range list.AsVariableDeclarationList().Declarations.Nodes {
+		if bindingHasName(declaration.Name(), target) {
+			return true
+		}
+	}
+	return false
+}
+
 // stopAt is nil for the TS default of undefined.
 func hasLocalBinding(hoisted hoistedBindingCache, node *ast.Node, target string, stopAt *ast.Node) bool {
 	declares := func(statement *ast.Node) bool { return statementDeclaresName(statement, target) }
@@ -180,19 +209,11 @@ func hasLocalBinding(hoisted hoistedBindingCache, node *ast.Node, target string,
 		if (ast.IsBlock(current) || ast.IsModuleBlock(current) || ast.IsSourceFile(current)) && slices.ContainsFunc(tsx.Statements(current), declares) {
 			return true
 		}
-		if ast.IsCaseBlock(current) {
-			for _, clause := range current.AsCaseBlock().Clauses.Nodes {
-				if slices.ContainsFunc(clause.Statements(), declares) {
-					return true
-				}
-			}
+		if ast.IsCaseBlock(current) && clauseDeclaresName(current, target) {
+			return true
 		}
-		if ast.IsFunctionLike(current) {
-			for _, parameter := range tsx.Parameters(current) {
-				if bindingHasName(parameter.Name(), target) {
-					return true
-				}
-			}
+		if ast.IsFunctionLike(current) && hasParameterNamed(current, target) {
+			return true
 		}
 		if ast.IsCatchClause(current) {
 			variableDeclaration := current.AsCatchClause().VariableDeclaration
@@ -202,12 +223,8 @@ func hasLocalBinding(hoisted hoistedBindingCache, node *ast.Node, target string,
 		}
 		if ast.IsForStatement(current) || ast.IsForOfStatement(current) || ast.IsForInStatement(current) {
 			initializer := current.Initializer()
-			if initializer != nil && ast.IsVariableDeclarationList(initializer) {
-				for _, declaration := range initializer.AsVariableDeclarationList().Declarations.Nodes {
-					if bindingHasName(declaration.Name(), target) {
-						return true
-					}
-				}
+			if initializer != nil && ast.IsVariableDeclarationList(initializer) && declarationListHasName(initializer, target) {
+				return true
 			}
 		}
 	}

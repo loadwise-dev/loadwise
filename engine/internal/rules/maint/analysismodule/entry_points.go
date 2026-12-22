@@ -547,6 +547,16 @@ type memberRule struct {
 	pattern *system.GlobPattern
 }
 
+// includedByLastMatch applies the globs in order: the last one matching a folder decides.
+func includedByLastMatch(rules []memberRule, child string) bool {
+	for index := len(rules) - 1; index >= 0; index-- {
+		if rules[index].pattern.Test(child) {
+			return rules[index].include
+		}
+	}
+	return false
+}
+
 // Member globs are shallow (apps/*, packages/**), so a bounded walk of folders is enough.
 func matchingMemberFolders(fileSystem vfs.FS, folder string, globs []string) []string {
 	rules := make([]memberRule, len(globs))
@@ -572,13 +582,8 @@ func matchingMemberFolders(fileSystem vfs.FS, folder string, globs []string) []s
 			if relative != "" {
 				child = relative + "/" + name
 			}
-			for index := len(rules) - 1; index >= 0; index-- {
-				if rules[index].pattern.Test(child) {
-					if rules[index].include {
-						members = append(members, platformJoin(folder, child))
-					}
-					break
-				}
+			if includedByLastMatch(rules, child) {
+				members = append(members, platformJoin(folder, child))
 			}
 			pending = append(pending, child)
 		}
@@ -619,17 +624,24 @@ func siblingWorkspaces(fileSystem vfs.FS, packageFolder string) []string {
 	return []string{}
 }
 
+// recordedRuntimeFolders is what the analysis already read from a file; false when it has to be read here.
+func recordedRuntimeFolders(fileFacts *jskit.Map[string, model.SourceFacts], file string) ([]string, bool) {
+	if fileFacts == nil {
+		return nil, false
+	}
+	facts, hasFacts := fileFacts.Get(file)
+	return facts.RuntimeFolders, hasFacts
+}
+
 // Folders that source code reads from by a computed file name or serves statically.
 func collectRuntimeFolders(fileSystem vfs.FS, known *jskit.Set[string], root string, fileFacts *jskit.Map[string, model.SourceFacts]) *jskit.Set[string] {
 	runtimeFolders := jskit.NewSet[string]()
 	for _, file := range known.Values() {
-		if fileFacts != nil {
-			if facts, hasFacts := fileFacts.Get(file); hasFacts {
-				for _, folder := range facts.RuntimeFolders {
-					runtimeFolders.Add(folder)
-				}
-				continue
+		if folders, hasFacts := recordedRuntimeFolders(fileFacts, file); hasFacts {
+			for _, folder := range folders {
+				runtimeFolders.Add(folder)
 			}
+			continue
 		}
 		size, _ := fileSizeOf(fileSystem, platformJoin(root, file))
 		if size == 0 || size > maintanalysis.MaxConsumerBytes {
@@ -714,12 +726,87 @@ func entryBelowScanRoot(entry string, ancestorFolder string, root string) (strin
 // A private package that declares none of these is an application rather than a library.
 var packageEntryKeys = []string{"main", "module", "browser", "bin", "exports", "types", "typings", "typesVersions"}
 
+// exportTarget is what a package publishes under one subpath of its name.
+type exportTarget struct {
+	subpath string
+	value   any
+}
+
+// exportTargets reads the `exports` subpaths of a manifest, or the single entry `main` or `module` names.
+func exportTargets(manifest jsonObject) []exportTarget {
+	exportsObject, exportsIsRecord := asJSONObject(valueOf(manifest, "exports"))
+	if exportsIsRecord && hasSubpathKey(exportsObject) {
+		targets := []exportTarget{}
+		for _, key := range objectKeys(exportsObject) {
+			targets = append(targets, exportTarget{key, valueOf(exportsObject, key)})
+		}
+		return targets
+	}
+	value := valueOf(manifest, "exports")
+	for _, fallback := range []string{"main", "module"} {
+		if !nullish(value) {
+			break
+		}
+		value = valueOf(manifest, fallback)
+	}
+	return []exportTarget{{".", value}}
+}
+
+func hasSubpathKey(exportsObject jsonObject) bool {
+	for _, key := range objectKeys(exportsObject) {
+		if strings.HasPrefix(key, ".") {
+			return true
+		}
+	}
+	return false
+}
+
+func addFilesBelow(matches *jskit.Set[string], files []string, prefix string) {
+	for _, file := range files {
+		if strings.HasPrefix(file, prefix) {
+			matches.Add(file)
+		}
+	}
+}
+
+// directStrings keeps the string elements of a JSON list, without looking into nested values.
+func directStrings(values []any) []string {
+	texts := []string{}
+	for _, value := range values {
+		if text, isText := value.(string); isText {
+			texts = append(texts, text)
+		}
+	}
+	return texts
+}
+
+func insideAny(file string, folders []string) bool {
+	for _, folder := range folders {
+		if maintanalysis.IsInside(file, folder) {
+			return true
+		}
+	}
+	return false
+}
+
+// entryPointInput is the project createEntryPoints reads.
+type entryPointInput struct {
+	fileSystem  vfs.FS
+	root        string
+	inventory   []string
+	sourceFiles []string
+	fileFacts   *jskit.Map[string, model.SourceFacts]
+	testPaths   *analysis.TestPaths
+}
+
 // createEntryPoints: `inventory` is every project-relative file; `sourceFiles` the analysed ones. Configuration files
 // are read from disk.
 // `fileFacts` holds what the scan already learned from each analysed file, so those files are not
 // read again; it is nil when the TS passes undefined.
 // OperatorScripts stays empty: the caller reads the documents beside the source analysis.
-func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourceFiles []string, fileFacts *jskit.Map[string, model.SourceFacts], testPaths *analysis.TestPaths) model.EntryPoints {
+func createEntryPoints(input entryPointInput) model.EntryPoints {
+	fileSystem, root, inventory, sourceFiles := input.fileSystem, input.root, input.inventory, input.sourceFiles
+	fileFacts, testPaths := input.fileFacts, input.testPaths
 	known := jskit.NewSet(sourceFiles...)
 	explicit := map[string]bool{}
 	runtimeEntries := map[string]bool{}
@@ -823,46 +910,13 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 		dependencies := objectKeys(&dependencyNames)
 		if name, isText := valueOf(manifest, "name").(string); isText && directory != "." {
 			workspacePackages.Set(name, directory)
-			type exportTarget struct {
-				subpath string
-				value   any
-			}
-			targets := []exportTarget{}
-			exportsObject, exportsIsRecord := asJSONObject(valueOf(manifest, "exports"))
-			hasSubpaths := false
-			if exportsIsRecord {
-				for _, key := range objectKeys(exportsObject) {
-					if strings.HasPrefix(key, ".") {
-						hasSubpaths = true
-						break
-					}
-				}
-			}
-			if hasSubpaths {
-				for _, key := range objectKeys(exportsObject) {
-					targets = append(targets, exportTarget{key, valueOf(exportsObject, key)})
-				}
-			} else {
-				value := valueOf(manifest, "exports")
-				for _, fallback := range []string{"main", "module"} {
-					if !nullish(value) {
-						break
-					}
-					value = valueOf(manifest, fallback)
-				}
-				targets = append(targets, exportTarget{".", value})
-			}
-			for _, target := range targets {
+			for _, target := range exportTargets(manifest) {
 				if target.subpath != "." && !strings.HasPrefix(target.subpath, "./") {
 					continue
 				}
 				matches := jskit.NewSet[string]()
 				for _, entry := range stringValues(target.value) {
-					for _, file := range entryFiles(directory, entry) {
-						if strings.HasPrefix(file, directory+"/") {
-							matches.Add(file)
-						}
-					}
+					addFilesBelow(matches, entryFiles(directory, entry), directory+"/")
 				}
 				if matches.Len() == 1 {
 					workspaceEntries.Set(name+target.subpath[1:], matches.Values()[0])
@@ -1042,13 +1096,7 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 			options := readConfig(fileSystem, root, config)
 			directory := nodepath.Posix.Dirname(config)
 			if files, isList := valueOf(options, "files").([]any); isList {
-				names := []string{}
-				for _, name := range files {
-					if text, isText := name.(string); isText {
-						names = append(names, text)
-					}
-				}
-				addEntries(directory, names)
+				addEntries(directory, directStrings(files))
 				return
 			}
 			parents := []any{valueOf(options, "extends")}
@@ -1136,11 +1184,8 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 	runtimeFolders := collectRuntimeFolders(fileSystem, known, root, fileFacts).Values()
 	if len(runtimeFolders) > 0 {
 		for _, file := range known.Values() {
-			for _, folder := range runtimeFolders {
-				if maintanalysis.IsInside(file, folder) {
-					runtimeEntries[file] = true
-					break
-				}
+			if insideAny(file, runtimeFolders) {
+				runtimeEntries[file] = true
 			}
 		}
 	}

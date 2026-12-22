@@ -180,6 +180,15 @@ func LabelledByMaySupplyName(element *template.MarkupElement, documentIds Docume
 	return false
 }
 
+// relatedTargets lists where the elements sharing one ID sit.
+func relatedTargets(file string, targets []*template.MarkupElement) []*rule.Object {
+	related := make([]*rule.Object, 0, len(targets))
+	for _, target := range targets {
+		related = append(related, rule.NewObject().Set("file", file).Set("line", target.Line).Set("column", target.Column))
+	}
+	return related
+}
+
 func InvalidIdReference(element *template.MarkupElement, context *DocumentReferenceContext) []*rule.Finding {
 	document, documentIds := context.Document, context.DocumentIds
 	findings := []*rule.Finding{}
@@ -217,11 +226,7 @@ func InvalidIdReference(element *template.MarkupElement, context *DocumentRefere
 				name+" refers to \""+token+"\", which "+description+" in this document.",
 			)
 			if len(targets) > 0 {
-				related := make([]*rule.Object, 0, len(targets))
-				for _, target := range targets {
-					related = append(related, rule.NewObject().Set("file", document.File).Set("line", target.Line).Set("column", target.Column))
-				}
-				invalid.Set("related", related)
+				invalid.Set("related", relatedTargets(document.File, targets))
 			}
 			findings = append(findings, invalid)
 		}

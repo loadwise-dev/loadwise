@@ -65,6 +65,21 @@ func localScript(target string, directory string, known *jskit.Set[string]) (str
 	return "", false
 }
 
+// spanTarget is the script a code span names and whether it is run with node. A fenced line that runs nothing with
+// node is not considered.
+func spanTarget(span string, fenced bool) (target string, invoked bool, considered bool) {
+	command := nodeInvocation.Exec(span)
+	if command == nil {
+		return span, false, !fenced
+	}
+	for group := 1; group < len(command.Groups); group++ {
+		if captured, _ := command.Group(group); captured != "" {
+			return captured, true, true
+		}
+	}
+	return "", true, true
+}
+
 func collectMarkdown(text string, directory string, known *jskit.Set[string], commands *jskit.Set[string], mentions *jskit.Set[string]) {
 	fence := ""
 	shell := false
@@ -95,26 +110,18 @@ func collectMarkdown(text string, directory string, known *jskit.Set[string], co
 			spans = append(spans, line)
 		}
 		for _, span := range spans {
-			command := nodeInvocation.Exec(span)
-			if command == nil && fence != "" {
+			target, invoked, considered := spanTarget(span, fence != "")
+			if !considered {
 				continue
 			}
-			target := span
-			if command != nil {
-				target = ""
-				for group := 1; group < len(command.Groups); group++ {
-					if captured, _ := command.Group(group); captured != "" {
-						target = captured
-						break
-					}
-				}
+			file, found := localScript(target, directory, known)
+			if !found {
+				continue
 			}
-			if file, found := localScript(target, directory, known); found {
-				if command != nil {
-					commands.Add(file)
-				} else {
-					mentions.Add(file)
-				}
+			if invoked {
+				commands.Add(file)
+			} else {
+				mentions.Add(file)
 			}
 		}
 	}

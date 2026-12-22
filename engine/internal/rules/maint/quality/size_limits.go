@@ -430,16 +430,16 @@ func statelessRepositoryContext(classNode *ast.Node) string {
 // isGenerated is nil when the caller has not decided. It reads the file system (test-path probes), so it takes the
 // leading fileSystem parameter.
 func CheckSizeLimits(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string, limits *model.AnalysisLimits, isGenerated *bool) []model.LocatedFinding {
-	return CheckSizeLimitsIn(nil, fileSystem, sourceFile, file, limits, isGenerated)
+	return CheckSizeLimitsIn(analysis.TestProbe{FileSystem: fileSystem}, sourceFile, file, limits, isGenerated)
 }
 
-// CheckSizeLimitsIn is CheckSizeLimits that answers its test-path probe through paths.
-func CheckSizeLimitsIn(paths *analysis.TestPaths, fileSystem vfs.FS, sourceFile *ast.SourceFile, file string, limits *model.AnalysisLimits, isGenerated *bool) []model.LocatedFinding {
+// CheckSizeLimitsIn is CheckSizeLimits that answers its test-path probe through probe.
+func CheckSizeLimitsIn(probe analysis.TestProbe, sourceFile *ast.SourceFile, file string, limits *model.AnalysisLimits, isGenerated *bool) []model.LocatedFinding {
 	limitValues := model.AnalysisLimits{SizeLimits: DefaultLimits}
 	if limits != nil {
 		limitValues = *limits
 	}
-	if paths.Kind(fileSystem, sourceFile.FileName(), file) != sharedmisc.TestPathNone {
+	if probe.Paths.Kind(probe.FileSystem, sourceFile.FileName(), file) != sharedmisc.TestPathNone {
 		return []model.LocatedFinding{}
 	}
 	generated := false

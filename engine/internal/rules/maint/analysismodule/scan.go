@@ -286,7 +286,7 @@ func (slot *sourceSlot) start(root string, files []string, index int, options mo
 		slot.options = options
 		parsed := parseSource(slot.fileSystem, root, file, entry.Text, options)
 		if len(parsed.parseErrors) == 0 {
-			facts := computeFileFacts(slot.fileSystem, slot.testPaths, parsed.isolatedChecker, parsed.source, file, parsed.source.Text(), parsed.disk, options)
+			facts := computeFileFacts(analysis.TestProbe{FileSystem: slot.fileSystem, Paths: slot.testPaths}, &parsed, file, options)
 			facts.SourceFacts = withIdentifierIndex(facts.SourceFacts, parsed.source.Text(), parsed.disk, options.IndexIdentifiers)
 			parsed.precomputed = &facts
 		}
@@ -370,8 +370,25 @@ func filterFiles(files []string, keep func(file string) bool) []string {
 	return kept
 }
 
+// scannedProject is the project one scan reads and the policy it applies.
+type scannedProject struct {
+	fileSystem vfs.FS
+	host       ScanHost
+	root       string
+	policy     model.MaintainabilityPolicy
+}
+
+// projectFiles is every project-relative file and the two kinds the scan analyses.
+type projectFiles struct {
+	inventory    []string
+	jsFiles      []string
+	otherSources []string
+}
+
 // Declaration files are not analysed or reported, but what they import is still used.
-func declarationUsages(fileSystem vfs.FS, host ScanHost, root string, inventory []string, jsFiles []string, identifierIndex *jskit.Map[string, string], defects *fileDefects) []model.ModuleUsage {
+func declarationUsages(project scannedProject, files projectFiles, identifierIndex *jskit.Map[string, string], defects *fileDefects) []model.ModuleUsage {
+	fileSystem, host, root := project.fileSystem, project.host, project.root
+	inventory, jsFiles := files.inventory, files.jsFiles
 	declarations := []string{}
 	for _, file := range inventory {
 		if declarationSourcePattern.Test(file) {
@@ -402,11 +419,11 @@ func declarationUsages(fileSystem vfs.FS, host ScanHost, root string, inventory 
 	return usages
 }
 
-func attachContextualReasons(fileSystem vfs.FS, root string, findings []*rule.Finding, snapshots *jskit.Set[string], generated *jskit.Set[string], bundles *jskit.Set[string]) {
+func attachContextualReasons(findings []*rule.Finding, known architecturequalitydata.ProjectSources) {
 	for _, finding := range findings {
 		reason := finding.String("contextualReason")
 		if reason == "" {
-			reason, _ = architecturequalitydata.SourceContext(fileSystem, finding, snapshots, generated, root, bundles)
+			reason, _ = architecturequalitydata.SourceContext(known, finding)
 		}
 		if reason != "" {
 			finding.Set("contextualReason", reason)
@@ -429,7 +446,8 @@ func reportUnparsablePolyglot(host ScanHost, root string, skippedFiles *[]model.
 	}
 }
 
-func detectIgnoredAllSources(fileSystem vfs.FS, root string, policy model.MaintainabilityPolicy, host ScanHost, jsFiles []string, otherSources []string) (bool, error) {
+func detectIgnoredAllSources(project scannedProject, jsFiles []string, otherSources []string) (bool, error) {
+	fileSystem, root, policy, host := project.fileSystem, project.root, project.policy, project.host
 	if len(jsFiles) > 0 || len(otherSources) > 0 || len(policy.Placement) > 0 {
 		return false, nil
 	}
@@ -497,11 +515,13 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 
 	jsFiles := filterFiles(inventory, isAnalyzableSource)
 	otherSources := filterFiles(inventory, func(file string) bool { return isOtherSource(host, file) })
+	project := scannedProject{fileSystem: fileSystem, host: host, root: root, policy: policy}
+	files := projectFiles{inventory: inventory, jsFiles: jsFiles, otherSources: otherSources}
 	if host.ChangedFiles != nil {
-		return scanChanged(fileSystem, host, root, policy, options, inventory, jsFiles, otherSources, skippedFiles, completeScope)
+		return scanChanged(project, options, files, skippedFiles, completeScope)
 	}
 	snapshotIsCurrent := host.exerciseSnapshot(fileSystem, root, inventory, completeScope)
-	ignoredAllSources, err := detectIgnoredAllSources(fileSystem, root, policy, host, jsFiles, otherSources)
+	ignoredAllSources, err := detectIgnoredAllSources(project, jsFiles, otherSources)
 	if err != nil {
 		return model.SourceScan{}, err
 	}
@@ -577,9 +597,12 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	host.NoteFlowSkips(skippedFiles)
 	findings = append(findings, duplicates.Findings()...)
 	findings = append(findings, analysis.CheckGraph(analysis.GraphInput{Files: jsFiles, Edges: edges, Boundaries: policy.Boundaries, ConstEnums: constEnums})...)
-	entryPoints := createEntryPoints(fileSystem, root, inventory, jsFiles, fileFacts, analysisOptions.testPaths)
+	entryPoints := createEntryPoints(entryPointInput{
+		fileSystem: fileSystem, root: root, inventory: inventory, sourceFiles: jsFiles,
+		fileFacts: fileFacts, testPaths: analysisOptions.testPaths,
+	})
 	entryPoints.OperatorScripts = operatorScripts()
-	declarationUsage := declarationUsages(fileSystem, host, root, inventory, jsFiles, identifierIndex, defects)
+	declarationUsage := declarationUsages(project, files, identifierIndex, defects)
 	declarations := make([]model.DeclarationUsage, len(declarationUsage))
 	for index, usage := range declarationUsage {
 		declarations[index] = usage.DeclarationUsage
@@ -616,7 +639,9 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 		skippedRules = enabledRules(options, "unreferenced-file", "unused-dependency", "unused-export")
 	}
 	snapshots := architecturequalitydata.ArchivedCopies(append(append([]string{}, jsFiles...), otherSources...))
-	attachContextualReasons(fileSystem, root, findings, snapshots, groups.Generated, groups.Bundles)
+	attachContextualReasons(findings, architecturequalitydata.ProjectSources{
+		Files: fileSystem, Root: root, Archived: snapshots, Generated: groups.Generated, Bundles: groups.Bundles,
+	})
 	result := model.SourceScan{
 		SourceCoverage: sourceCoverage(host, model.SourceCoverageInput{
 			Inventory:          inventory,
@@ -676,7 +701,9 @@ func (host ScanHost) scanInventory(fileSystem vfs.FS, root string, policy model.
 }
 
 // A changed-lines scan resolves against the whole project, but reads only changed sources.
-func scanChanged(fileSystem vfs.FS, host ScanHost, root string, policy model.MaintainabilityPolicy, options model.ScanOptions, inventory, sourceFiles, otherSources []string, skipped []model.SkippedFile, completeScope bool) (model.SourceScan, error) {
+func scanChanged(project scannedProject, options model.ScanOptions, files projectFiles, skipped []model.SkippedFile, completeScope bool) (model.SourceScan, error) {
+	fileSystem, host, root, policy := project.fileSystem, project.host, project.root, project.policy
+	inventory, sourceFiles, otherSources := files.inventory, files.jsFiles, files.otherSources
 	changed := jskit.NewSet(host.ChangedFiles...)
 	targets := filterFiles(sourceFiles, changed.Has)
 	jskit.SortStrings(targets)
@@ -728,7 +755,10 @@ func scanChanged(fileSystem vfs.FS, host ScanHost, root string, policy model.Mai
 	wholeGraph := constEnums.Len() == len(sourceFiles)
 	skippedRules, partialRules := changedCoverage(host, options, dependenciesChecked, wholeGraph)
 	findings = append(findings, analysis.CheckGraph(analysis.GraphInput{Files: sourceFiles, Edges: edges, Boundaries: policy.Boundaries, ConstEnums: constEnums})...)
-	attachContextualReasons(fileSystem, root, findings, architecturequalitydata.ArchivedCopies(inventory), groups.Generated, groups.Bundles)
+	attachContextualReasons(findings, architecturequalitydata.ProjectSources{
+		Files: fileSystem, Root: root, Archived: architecturequalitydata.ArchivedCopies(inventory),
+		Generated: groups.Generated, Bundles: groups.Bundles,
+	})
 	return model.SourceScan{
 		SourceCoverage: sourceCoverage(host, model.SourceCoverageInput{
 			Inventory: inventory, JsFiles: targets, OtherSources: polyglotTargets,

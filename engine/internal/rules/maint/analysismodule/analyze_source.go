@@ -171,7 +171,7 @@ func (parsed *parsedSource) finish(fileSystem vfs.FS, file string, resolve model
 	} else if parsed.precomputed != nil {
 		facts = *parsed.precomputed
 	} else {
-		facts = computeFileFacts(fileSystem, nil, isolatedChecker, source, file, sourceText, disk, options)
+		facts = computeFileFacts(analysis.TestProbe{FileSystem: fileSystem}, parsed, file, options)
 	}
 	usage := collectModuleUsage(source, file, resolve)
 	// Bundled output loads files by computed paths that say nothing about the project's own code.
@@ -253,7 +253,8 @@ func withIdentifierIndex(facts model.SourceFacts, text string, disk model.DiskFa
 // Everything here depends only on the file's own text, its disk facts and the policy, never on how
 // imports resolve, so it can be replayed from the facts cache. The order of the finding groups
 // matches the report order of the uncached scan.
-func computeFileFacts(fileSystem vfs.FS, testPaths *analysis.TestPaths, isolatedChecker func() *checker.Checker, source *ast.SourceFile, file string, text string, disk model.DiskFacts, options model.AnalysisOptions) model.FileFacts {
+func computeFileFacts(probe analysis.TestProbe, parsed *parsedSource, file string, options model.AnalysisOptions) model.FileFacts {
+	source, isolatedChecker := parsed.source, parsed.isolatedChecker
 	limits := options.Limits
 	generated := analysis.GeneratedSource(source, file)
 	var minimumBodyNodes *int
@@ -263,14 +264,14 @@ func computeFileFacts(fileSystem vfs.FS, testPaths *analysis.TestPaths, isolated
 		functionLimits = &architecturequalitydata.FunctionLimits{MaxDepth: limits.MaxDepth, MaxComplexity: limits.MaxComplexity}
 	}
 	bundled := maintanalysis.IsAttributedBundle(source, file)
-	duplicates := analysis.ExtractImplementationsIn(testPaths, fileSystem, source, file, &generated, minimumBodyNodes)
+	duplicates := analysis.ExtractImplementationsIn(probe, source, file, &generated, minimumBodyNodes)
 	functionFindings := architecturequalitydata.AnalyzeFunctions(source, file, functionLimits)
 	sizeFindings := []*rule.Finding{}
 	sizeFindings = append(sizeFindings, analysis.CheckDeclarativeImports(source, file, options.DeclarativeRules)...)
-	sizeFindings = append(sizeFindings, quality.CheckSizeLimitsIn(testPaths, fileSystem, source, file, limits, &generated)...)
+	sizeFindings = append(sizeFindings, quality.CheckSizeLimitsIn(probe, source, file, limits, &generated)...)
 	hygieneFindings := []*rule.Finding{}
 	hygieneFindings = append(hygieneFindings, architecturequalitydata.CheckDeprecatedApis(source, file)...)
-	hygieneFindings = append(hygieneFindings, quality.CheckTypeSafetyHygieneWithChecker(fileSystem, source, file, isolatedChecker)...)
+	hygieneFindings = append(hygieneFindings, quality.CheckTypeSafetyHygieneWithChecker(probe.FileSystem, source, file, isolatedChecker)...)
 	return model.FileFacts{
 		Generated:        generated,
 		Bundled:          bundled,
@@ -279,6 +280,6 @@ func computeFileFacts(fileSystem vfs.FS, testPaths *analysis.TestPaths, isolated
 		SizeFindings:     sizeFindings,
 		HygieneFindings:  hygieneFindings,
 		ConstEnums:       architecture.ExportedConstEnums(source),
-		SourceFacts:      factsOfSource(source, text, disk, false),
+		SourceFacts:      factsOfSource(source, source.Text(), parsed.disk, false),
 	}
 }

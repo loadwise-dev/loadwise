@@ -152,7 +152,7 @@ func TestEntryPointClassificationsMatchOriginalPaths(test *testing.T) {
 		sources["/proj/"+file] = "export const value = 1;"
 	}
 	fileSystem := vfstest.FromMap(sources, true)
-	entries := createEntryPoints(fileSystem, "/proj", append(slices.Clone(files), "package.json"), files, nil, nil)
+	entries := createEntryPoints(entryPointInput{fileSystem: fileSystem, root: "/proj", inventory: append(slices.Clone(files), "package.json"), sourceFiles: files})
 	for pass := 0; pass < 2; pass++ {
 		for _, file := range files {
 			if hasConventionalName(file) != conventionalName.Test(file) {
@@ -180,7 +180,7 @@ func TestCreateEntryPoints(test *testing.T) {
 		"/proj/src/empty.ts":      &fstest.MapFile{Data: []byte("// kept on purpose\n")},
 	}, true)
 	files := []string{"package.json", "server/run.ts", "src/empty.ts", "src/index.ts", "src/lib/helper.ts"}
-	entryPoints := createEntryPoints(fileSystem, "/proj", files, []string{"server/run.ts", "src/empty.ts", "src/index.ts", "src/lib/helper.ts"}, nil, nil)
+	entryPoints := createEntryPoints(entryPointInput{fileSystem: fileSystem, root: "/proj", inventory: files, sourceFiles: []string{"server/run.ts", "src/empty.ts", "src/index.ts", "src/lib/helper.ts"}})
 	for file, want := range map[string]bool{
 		"src/index.ts":      true,
 		"server/run.ts":     true,

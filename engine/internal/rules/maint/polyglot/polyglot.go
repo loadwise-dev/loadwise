@@ -408,6 +408,39 @@ func (s *scan) relative(file string) string {
 	return filepath.ToSlash(relative)
 }
 
+// batchStatus is what the parser's status lines on stderr say about one batch.
+type batchStatus struct {
+	parser      string
+	lowerParser string
+	expected    map[string]bool
+	output      *batchOutput
+	scanned     map[string]bool
+	summary     bool
+	failure     string
+}
+
+func (status *batchStatus) readLine(s *scan, line string) {
+	if event := statusLine.FindStringSubmatch(line); event != nil {
+		file := s.relative(event[1])
+		count, _ := strconv.Atoi(event[3])
+		switch {
+		case status.expected[file] && ((strings.ToLower(event[2]) == status.lowerParser && count > 0) || event[4] == "emptyFile"):
+			status.scanned[file] = true
+		case status.expected[file]:
+			if _, found := status.output.unverified[file]; !found {
+				status.output.unverifiedOrder = append(status.output.unverifiedOrder, file)
+			}
+			status.output.unverified[file] = event[4]
+		case status.failure == "":
+			status.failure = "Could not verify " + file + " with the " + status.parser + " parser."
+		}
+	} else if strings.HasPrefix(line, "sg: summary|file: scannedFileCount=") {
+		status.summary = true
+	} else if jskit.Trim(line) != "" && !strings.HasPrefix(line, "sg: ") && status.failure == "" {
+		status.failure = jskit.Trim(line)
+	}
+}
+
 // runBatch is the process half of scanBatch: it starts ast-grep over the files and checks that it verified each one.
 func (s *scan) runBatch(language *language, args []string, files []string) (*batchOutput, error) {
 	expected := map[string]bool{}
@@ -437,38 +470,18 @@ func (s *scan) runBatch(language *language, args []string, files []string) (*bat
 		defer wait.Done()
 		matchErr = readMatches(stdout, func(parsed *match) error { return output.addMatch(s, expected, parsed) })
 	}()
-	var failure string
-	summary := false
-	scanned := map[string]bool{}
-	parser := strings.ToLower(language.Parser)
+	status := batchStatus{parser: language.Parser, lowerParser: strings.ToLower(language.Parser), expected: expected,
+		output: output, scanned: map[string]bool{}}
 	reader := bufio.NewReaderSize(stderr, 1<<16)
 	for {
 		line, readErr := reader.ReadString('\n')
 		line = strings.TrimRight(line, "\r\n")
 		if line != "" {
-			if event := statusLine.FindStringSubmatch(line); event != nil {
-				file := s.relative(event[1])
-				count, _ := strconv.Atoi(event[3])
-				switch {
-				case expected[file] && ((strings.ToLower(event[2]) == parser && count > 0) || event[4] == "emptyFile"):
-					scanned[file] = true
-				case expected[file]:
-					if _, found := output.unverified[file]; !found {
-						output.unverifiedOrder = append(output.unverifiedOrder, file)
-					}
-					output.unverified[file] = event[4]
-				case failure == "":
-					failure = "Could not verify " + file + " with the " + language.Parser + " parser."
-				}
-			} else if strings.HasPrefix(line, "sg: summary|file: scannedFileCount=") {
-				summary = true
-			} else if jskit.Trim(line) != "" && !strings.HasPrefix(line, "sg: ") && failure == "" {
-				failure = jskit.Trim(line)
-			}
+			status.readLine(s, line)
 		}
 		if readErr != nil {
 			if readErr != io.EOF {
-				failure = readErr.Error()
+				status.failure = readErr.Error()
 			}
 			break
 		}
@@ -478,15 +491,15 @@ func (s *scan) runBatch(language *language, args []string, files []string) (*bat
 	switch {
 	case matchErr != nil:
 		return nil, matchErr
-	case failure != "":
-		return nil, errors.New(failure)
+	case status.failure != "":
+		return nil, errors.New(status.failure)
 	case waitErr != nil:
 		return nil, errors.New("Parser failed: " + strings.TrimPrefix(waitErr.Error(), "exit status "))
-	case !summary:
+	case !status.summary:
 		return nil, errors.New("Parser omitted its scan summary.")
 	}
 	for _, file := range files {
-		if _, found := output.unverified[file]; !scanned[file] && !found {
+		if _, found := output.unverified[file]; !status.scanned[file] && !found {
 			return nil, errors.New("No parser result for " + file)
 		}
 	}
@@ -616,13 +629,11 @@ func (s *scan) recordBatch(language *language, output *batchOutput) error {
 	s.prepareBatchRetries(language, output)
 	for _, file := range output.unverifiedOrder {
 		skipped := output.unverified[file]
-		if skipped == "fileTooLarge" && language.Name == "Go" {
-			if matches := output.largeGoByFile[file]; matches != nil {
-				if err := s.recordFileMatches(language, file, matches, true); err != nil {
-					return err
-				}
-				continue
+		if skipped == "fileTooLarge" && language.Name == "Go" && output.largeGoByFile[file] != nil {
+			if err := s.recordFileMatches(language, file, output.largeGoByFile[file], true); err != nil {
+				return err
 			}
+			continue
 		}
 		reason := "Could not verify this file with the " + language.Parser + " parser."
 		if skipped == "fileTooLarge" {
@@ -643,7 +654,7 @@ func (s *scan) recordBatch(language *language, output *batchOutput) error {
 			if res.err != nil {
 				return res.err
 			}
-			if err := s.recordFileMatchesWithRetry(language, file, output.matchesByFile[file], complete, true, res.matches); err != nil {
+			if err := s.recordFileMatchesWithRetry(language, file, output.matchesByFile[file], complete, &res); err != nil {
 				return err
 			}
 			continue
@@ -668,27 +679,32 @@ func isCompatibilityMatch(parsed *match) bool {
 }
 
 func (s *scan) recordFileMatches(language *language, file string, matches []*match, debuggerEvidenceComplete bool) error {
-	return s.recordFileMatchesWithRetry(language, file, matches, debuggerEvidenceComplete, false, nil)
+	return s.recordFileMatchesWithRetry(language, file, matches, debuggerEvidenceComplete, nil)
 }
 
-func (s *scan) recordFileMatchesWithRetry(language *language, file string, matches []*match, debuggerEvidenceComplete bool, hasRetried bool, preRetried []*match) error {
+// retryFromMatches retries a file with a syntax error, using the compatibility matches found in it.
+func (s *scan) retryFromMatches(language *language, file string, matches []*match) ([]*match, error) {
+	var evidence []*match
+	for _, candidate := range matches {
+		if isCompatibilityMatch(candidate) {
+			evidence = append(evidence, candidate)
+		}
+	}
+	return s.retryCompatibility(language.Rules, filepath.Join(s.request.Root, file), evidence)
+}
+
+func (s *scan) recordFileMatchesWithRetry(language *language, file string, matches []*match, debuggerEvidenceComplete bool, preRetried *retryResult) error {
 	var bodies []*match
 	for _, parsed := range matches {
 		if !isSyntaxError(parsed) {
 			continue
 		}
 		var retried []*match
-		if hasRetried {
-			retried = preRetried
+		if preRetried != nil {
+			retried = preRetried.matches
 		} else {
-			var evidence []*match
-			for _, candidate := range matches {
-				if isCompatibilityMatch(candidate) {
-					evidence = append(evidence, candidate)
-				}
-			}
 			var err error
-			retried, err = s.retryCompatibility(language.Rules, filepath.Join(s.request.Root, file), evidence)
+			retried, err = s.retryFromMatches(language, file, matches)
 			if err != nil {
 				return err
 			}

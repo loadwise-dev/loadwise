@@ -672,18 +672,92 @@ func (s *scan) scanBatchTemp(inlineRules string, keys []string, inputs map[strin
 	return results
 }
 
+// compatState is one file on its way through the batched retry rounds.
+type compatState struct {
+	job      compatRetryJob
+	language string
+	original []byte
+	source   []byte
+	pending  []*match
+}
+
+// probePlan says whether a file needs the grammar-gap probe first. keep is false when no candidate can be in it, so
+// there is nothing left to retry.
+func probePlan(language string, evidence []*match, original []byte) (probe bool, keep bool) {
+	if grammarGapCandidates[language] == nil || containsMatch(evidence, isCandidate) {
+		return false, true
+	}
+	skipProbe := false
+	switch language {
+	case "Go":
+		skipProbe = !hasGoNewCallCandidate(original)
+	case "Kotlin":
+		skipProbe = !bytes.Contains(original, []byte("@"))
+	case "C":
+		skipProbe = !bytes.Contains(original, []byte("typeof"))
+	}
+	if !skipProbe {
+		return true, true
+	}
+	return false, language == "Go" && goGenericMethodCandidate.Match(original)
+}
+
+func recordPhpRetries(states []*compatState, batched map[string][]*match, out map[string]retryResult) {
+	for _, st := range states {
+		matches := batched[st.job.file]
+		if matches == nil || containsMatch(matches, isSyntaxError) {
+			out[st.job.file] = retryResult{}
+			continue
+		}
+		out[st.job.file] = retryResult{matches: withOriginalText(matches, st.original)}
+	}
+}
+
+// mergeProbeMatches adds what the probe found to each probed file and drops the files where it found nothing.
+func mergeProbeMatches(states []*compatState, probeInputs map[string][]byte, probed map[string][]*match, out map[string]retryResult) []*compatState {
+	active := states[:0]
+	for _, st := range states {
+		if _, wasProbed := probeInputs[st.job.file]; wasProbed {
+			p := probed[st.job.file]
+			if p == nil || (len(p) == 0 && st.language != "Go") {
+				out[st.job.file] = retryResult{}
+				continue
+			}
+			st.pending = append(append([]*match{}, st.pending...), p...)
+		}
+		active = append(active, st)
+	}
+	return active
+}
+
+// settleRound records the files one rewrite round finished and appends to unsettled those that need another.
+func settleRound(unsettled []*compatState, round []*compatState, batched map[string][]*match, out map[string]retryResult) []*compatState {
+	for _, st := range round {
+		matches := batched[st.job.file]
+		if matches == nil {
+			out[st.job.file] = retryResult{}
+			continue
+		}
+		if !containsMatch(matches, isSyntaxError) {
+			out[st.job.file] = retryResult{matches: withOriginalText(matches, st.original)}
+			continue
+		}
+		st.pending = st.pending[:0:0]
+		for _, parsed := range matches {
+			if isCompatibilityMatch(parsed) {
+				st.pending = append(st.pending, parsed)
+			}
+		}
+		unsettled = append(unsettled, st)
+	}
+	return unsettled
+}
+
 // retryCompatibilityBatch runs compatibility retries for a group of files in one language using
 // batched ast-grep invocations per phase/round, matching retryCompatibility semantics.
 func (s *scan) retryCompatibilityBatch(rules string, jobs []compatRetryJob) map[string]retryResult {
 	out := make(map[string]retryResult, len(jobs))
-	type state struct {
-		job      compatRetryJob
-		language string
-		original []byte
-		source   []byte
-		pending  []*match
-	}
-	var states []*state
+	var states []*compatState
 	var phpKeys []string
 	phpInputs := map[string][]byte{}
 	var probeKeys []string
@@ -721,37 +795,27 @@ func (s *scan) retryCompatibilityBatch(rules string, jobs []compatRetryJob) map[
 				out[job.file] = retryResult{}
 				continue
 			}
-			states = append(states, &state{job: job, language: language, original: original})
+			states = append(states, &compatState{job: job, language: language, original: original})
 			phpKeys = append(phpKeys, job.file)
 			phpInputs[job.file] = input
 			continue
 		}
-		st := &state{job: job, language: language, original: original, source: original, pending: job.evidence}
-		if candidate := grammarGapCandidates[language]; candidate != nil && !containsMatch(job.evidence, isCandidate) {
-			skipProbe := false
-			switch language {
-			case "Go":
-				skipProbe = !hasGoNewCallCandidate(original)
-			case "Kotlin":
-				skipProbe = !bytes.Contains(original, []byte("@"))
-			case "C":
-				skipProbe = !bytes.Contains(original, []byte("typeof"))
-			}
-			if skipProbe {
-				if language != "Go" || !goGenericMethodCandidate.Match(original) {
-					out[job.file] = retryResult{}
-					continue
-				}
-			} else {
-				if probeRule == "" {
-					probeBytes, _ := json.Marshal(map[string]any{"id": candidate["id"], "rule": candidate["rule"], "language": language,
-						"severity": "hint", "message": candidateMessage})
-					probeRule = string(probeBytes)
-				}
-				probeKeys = append(probeKeys, job.file)
-				probeInputs[job.file] = original
-			}
+		probe, keep := probePlan(language, job.evidence, original)
+		if !keep {
+			out[job.file] = retryResult{}
+			continue
 		}
+		if probe {
+			if probeRule == "" {
+				candidate := grammarGapCandidates[language]
+				probeBytes, _ := json.Marshal(map[string]any{"id": candidate["id"], "rule": candidate["rule"], "language": language,
+					"severity": "hint", "message": candidateMessage})
+				probeRule = string(probeBytes)
+			}
+			probeKeys = append(probeKeys, job.file)
+			probeInputs[job.file] = original
+		}
+		st := &compatState{job: job, language: language, original: original, source: original, pending: job.evidence}
 		states = append(states, st)
 	}
 
@@ -763,14 +827,7 @@ func (s *scan) retryCompatibilityBatch(rules string, jobs []compatRetryJob) map[
 				out[st.job.file] = retryResult{matches: m, err: e}
 			}
 		} else {
-			for _, st := range states {
-				matches := batched[st.job.file]
-				if matches == nil || containsMatch(matches, isSyntaxError) {
-					out[st.job.file] = retryResult{}
-					continue
-				}
-				out[st.job.file] = retryResult{matches: withOriginalText(matches, st.original)}
-			}
+			recordPhpRetries(states, batched, out)
 		}
 		for _, job := range fallback {
 			m, e := s.retryCompatibility(rules, job.filename, job.evidence)
@@ -792,19 +849,7 @@ func (s *scan) retryCompatibilityBatch(rules string, jobs []compatRetryJob) map[
 			}
 			return out
 		}
-		active := states[:0]
-		for _, st := range states {
-			if _, wasProbed := probeInputs[st.job.file]; wasProbed {
-				p := probed[st.job.file]
-				if p == nil || (len(p) == 0 && st.language != "Go") {
-					out[st.job.file] = retryResult{}
-					continue
-				}
-				st.pending = append(append([]*match{}, st.pending...), p...)
-			}
-			active = append(active, st)
-		}
-		states = active
+		states = mergeProbeMatches(states, probeInputs, probed, out)
 	}
 
 	inlineRules := rules
@@ -817,7 +862,7 @@ func (s *scan) retryCompatibilityBatch(rules string, jobs []compatRetryJob) map[
 		}
 		var roundKeys []string
 		roundInputs := map[string][]byte{}
-		var nextStates []*state
+		var nextStates []*compatState
 		for _, st := range states {
 			input := applyRewrites(st.language, st.pending, st.source)
 			if input == nil {
@@ -841,25 +886,7 @@ func (s *scan) retryCompatibilityBatch(rules string, jobs []compatRetryJob) map[
 			}
 			break
 		}
-		states = states[:0]
-		for _, st := range nextStates {
-			matches := batched[st.job.file]
-			if matches == nil {
-				out[st.job.file] = retryResult{}
-				continue
-			}
-			if !containsMatch(matches, isSyntaxError) {
-				out[st.job.file] = retryResult{matches: withOriginalText(matches, st.original)}
-				continue
-			}
-			st.pending = st.pending[:0:0]
-			for _, parsed := range matches {
-				if isCompatibilityMatch(parsed) {
-					st.pending = append(st.pending, parsed)
-				}
-			}
-			states = append(states, st)
-		}
+		states = settleRound(states[:0], nextStates, batched, out)
 	}
 	for _, st := range states {
 		if _, done := out[st.job.file]; !done {

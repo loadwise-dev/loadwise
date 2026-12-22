@@ -28,3 +28,9 @@ func (paths *TestPaths) Kind(fileSystem vfs.FS, file string, relative string) sh
 	}
 	return paths.kinds.Get(testPathQuery{file: file, relative: relative}, compute)
 }
+
+// TestProbe is where a per-file check asks whether a file is test code. A nil Paths asks the file system every time.
+type TestProbe struct {
+	FileSystem vfs.FS
+	Paths      *TestPaths
+}

@@ -1,6 +1,7 @@
 package analysismodule
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
@@ -89,6 +90,16 @@ func destructuredImportNames(call *ast.Node) model.ImportedNames {
 	return model.ImportedNames{Names: names}
 }
 
+// declaredInitializer is the initializer of the variable named local, when this statement declares one with it.
+func declaredInitializer(statement *ast.Node, local string) *ast.Node {
+	for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
+		if ast.IsIdentifier(declaration.Name()) && declaration.Name().Text() == local {
+			return declaration.Initializer()
+		}
+	}
+	return nil
+}
+
 // exportedThen: the local function behind an exported `then`: `export function then`, `export const then = function`
 // or `export { run as then }`. Returns nil when the TS returns undefined.
 func exportedThen(statements []*ast.Node) *ast.Node {
@@ -116,13 +127,8 @@ func exportedThen(statements []*ast.Node) *ast.Node {
 		if !ast.IsVariableStatement(statement) {
 			continue
 		}
-		for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
-			if ast.IsIdentifier(declaration.Name()) && declaration.Name().Text() == local {
-				if initializer := declaration.Initializer(); initializer != nil {
-					return initializer
-				}
-				break
-			}
+		if initializer := declaredInitializer(statement, local); initializer != nil {
+			return initializer
 		}
 	}
 	return nil
@@ -445,12 +451,8 @@ func privateTypeUse(identifier *ast.Node) bool {
 		if function.Body() == node {
 			return true
 		}
-		if ast.IsMethodDeclaration(function) && tsx.HasModifier(function, ast.KindPrivateKeyword) {
-			for _, parameter := range tsx.Parameters(function) {
-				if parameter == node {
-					return true
-				}
-			}
+		if ast.IsMethodDeclaration(function) && tsx.HasModifier(function, ast.KindPrivateKeyword) && slices.Contains(tsx.Parameters(function), node) {
+			return true
 		}
 	}
 	return false

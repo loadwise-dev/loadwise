@@ -503,21 +503,26 @@ func newChildForwardingProof(typeChecker *checker.Checker, provider providerCont
 	return &childForwardingProof{remaining: nodeBudget, typeChecker: typeChecker, provider: provider}
 }
 
+// addVisibleSpread copies a spread into the props, unless one of its names could hide the element.
+func (result *props) addVisibleSpread(spread *props) bool {
+	for name := range spread.values {
+		if potentialVisibilityAttributes[name] {
+			return false
+		}
+	}
+	for name, entry := range spread.values {
+		result.values[name] = entry
+	}
+	return true
+}
+
 func (proof *childForwardingProof) openingProps(opening *ast.Node, env *environment, carriesChild bool) *props {
 	result := newProps()
 	for _, attribute := range opening.Attributes().Properties() {
 		if ast.IsJsxSpreadAttribute(attribute) {
 			spread, isMap := valueOf(attribute.Expression(), env, proof.typeChecker).(*props)
-			if !isMap {
+			if !isMap || !result.addVisibleSpread(spread) {
 				return nil
-			}
-			for name := range spread.values {
-				if potentialVisibilityAttributes[name] {
-					return nil
-				}
-			}
-			for name, entry := range spread.values {
-				result.values[name] = entry
 			}
 			continue
 		}

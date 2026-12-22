@@ -740,6 +740,16 @@ func disabledProblem(context *scanContext, configFile string, node *ast.Node) *s
 	}
 }
 
+// inheritsUnreportedOptOut reports whether a check is off through `extends` and no parent config reports it.
+func inheritsUnreportedOptOut(context *scanContext, configFile string, config *configSource) bool {
+	for _, name := range append([]string{"strict"}, loosenedChecks...) {
+		if resolvedOption(context, configFile, name, 0) == optionFalse && !parentReportsOptOut(context, configFile, config, name) {
+			return true
+		}
+	}
+	return false
+}
+
 func strictnessProblemOf(context *scanContext, configFile string) *strictnessProblem {
 	config := readConfig(context, configFile)
 	if config == nil || selectsNoFiles(config) {
@@ -762,15 +772,11 @@ func strictnessProblemOf(context *scanContext, configFile string) *strictnessPro
 		}
 	}
 	inherited := objectProperty(config.root, "extends")
-	if inherited != nil {
-		for _, name := range append([]string{"strict"}, loosenedChecks...) {
-			if resolvedOption(context, configFile, name, 0) == optionFalse && !parentReportsOptOut(context, configFile, config, name) {
-				if inheritsReportedSolutionOptOut(context, configFile, config, 0) {
-					return nil
-				}
-				return disabledProblem(context, configFile, inherited)
-			}
+	if inherited != nil && inheritsUnreportedOptOut(context, configFile, config) {
+		if inheritsReportedSolutionOptOut(context, configFile, config, 0) {
+			return nil
 		}
+		return disabledProblem(context, configFile, inherited)
 	}
 	if problem := strictFamilyProblem(context, configFile, config); problem != nil {
 		return problem

@@ -27,6 +27,23 @@ func isLineTerminator(character rune) bool {
 	return character == '\n' || character == '\r' || character == 0x2028 || character == 0x2029
 }
 
+// decorationEnd skips the indentation and the run of `*` or `!` that open a comment line; false without such a run.
+func decorationEnd(raw string, index int) (int, bool) {
+	cursor := index
+	for cursor < len(raw) {
+		character, size := utf8.DecodeRuneInString(raw[cursor:])
+		if !jskit.IsWhitespace(character) || isLineTerminator(character) {
+			break
+		}
+		cursor += size
+	}
+	stars := cursor
+	for stars < len(raw) && (raw[stars] == '*' || raw[stars] == '!') {
+		stars++
+	}
+	return stars, stars > cursor
+}
+
 // stripBlockDecorations removes /^[^\S\r\n\u2028\u2029]*[*!]+/gm from raw: the leading stars of each line.
 func stripBlockDecorations(raw string) string {
 	var out strings.Builder
@@ -34,20 +51,8 @@ func stripBlockDecorations(raw string) string {
 	for index := 0; index < len(raw); {
 		if lineStart {
 			lineStart = false
-			cursor := index
-			for cursor < len(raw) {
-				character, size := utf8.DecodeRuneInString(raw[cursor:])
-				if !jskit.IsWhitespace(character) || isLineTerminator(character) {
-					break
-				}
-				cursor += size
-			}
-			stars := cursor
-			for stars < len(raw) && (raw[stars] == '*' || raw[stars] == '!') {
-				stars++
-			}
-			if stars > cursor {
-				index = stars
+			if end, decorated := decorationEnd(raw, index); decorated {
+				index = end
 				continue
 			}
 		}

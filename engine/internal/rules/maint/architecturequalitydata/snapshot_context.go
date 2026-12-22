@@ -206,16 +206,20 @@ func siteFile(site any) string {
 	return ""
 }
 
-// SourceContext returns the reason text, or ok=false for undefined. root is "" when the TS passes undefined; bundles
-// is nil when undefined.
-func SourceContext(
-	fileSystem vfs.FS,
-	finding *rule.Finding,
-	snapshots *jskit.Set[string],
-	generated *jskit.Set[string],
-	root string,
-	bundles *jskit.Set[string],
-) (string, bool) {
+// ProjectSources is what SourceContext knows about the project besides the finding. Root is "" when the TS passes
+// undefined; Bundles is nil when undefined.
+type ProjectSources struct {
+	Files     vfs.FS
+	Root      string
+	Archived  *jskit.Set[string]
+	Generated *jskit.Set[string]
+	Bundles   *jskit.Set[string]
+}
+
+// SourceContext returns the reason text, or ok=false for undefined.
+func SourceContext(known ProjectSources, finding *rule.Finding) (string, bool) {
+	fileSystem, root := known.Files, known.Root
+	snapshots, generated, bundles := known.Archived, known.Generated, known.Bundles
 	ruleId := finding.RuleID()
 	file := finding.File()
 	if setupSourceRules.Has(ruleId) {

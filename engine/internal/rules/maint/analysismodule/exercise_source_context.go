@@ -423,6 +423,22 @@ func readsDirectoryAsText(source *ast.SourceFile, directory string, imported *js
 	return allPrefixes
 }
 
+// namesImportedFrom lists what other modules import from file by name.
+func namesImportedFrom(usages []model.ModuleUsage, file string) *jskit.Set[string] {
+	imported := jskit.NewSet[string]()
+	for _, usage := range usages {
+		for _, moduleImport := range usage.Imports {
+			if moduleImport.To != file || moduleImport.Names.All {
+				continue
+			}
+			for _, name := range moduleImport.Names.Names {
+				imported.Add(name)
+			}
+		}
+	}
+	return imported
+}
+
 func textReaderPrefixes(
 	fileSystem vfs.FS,
 	root string,
@@ -441,16 +457,7 @@ func textReaderPrefixes(
 		if !known {
 			return
 		}
-		imported := jskit.NewSet[string]()
-		for _, usage := range usages {
-			for _, moduleImport := range usage.Imports {
-				if moduleImport.To == file && !moduleImport.Names.All {
-					for _, name := range moduleImport.Names.Names {
-						imported.Add(name)
-					}
-				}
-			}
-		}
+		imported := namesImportedFrom(usages, file)
 		if imported.Len() == 0 {
 			return
 		}
@@ -644,6 +651,20 @@ type exerciseLesson struct {
 	lessonSize int
 }
 
+// alignedManifestIds reads the IDs of a manifest whose quoted explanations only parse once realigned.
+func alignedManifestIds(fileSystem vfs.FS, root string, filename string) map[int]bool {
+	text, readable := readInside(fileSystem, root, filename, "Exercise metadata")
+	if !readable {
+		return nil
+	}
+	aligned := alignedExplanations(text)
+	if aligned == text {
+		return nil
+	}
+	ids, _ := manifestIds(aligned)
+	return ids
+}
+
 // exerciseManifestLookup returns a function that gives the lesson of a variant file, or nil (undefined).
 func exerciseManifestLookup(fileSystem vfs.FS, root string, inventory []string) func(file string, allowQuotedContinuation bool) *exerciseLesson {
 	known := jskit.NewSet(inventory...)
@@ -666,13 +687,7 @@ func exerciseManifestLookup(fileSystem vfs.FS, root string, inventory []string) 
 		ids := strict[filename]
 		if ids == nil && allowQuotedContinuation {
 			if _, cached := compatible[filename]; !cached {
-				var compatibleIds map[int]bool
-				if text, readable := readInside(fileSystem, root, filename, "Exercise metadata"); readable {
-					if aligned := alignedExplanations(text); aligned != text {
-						compatibleIds, _ = manifestIds(aligned)
-					}
-				}
-				compatible[filename] = compatibleIds
+				compatible[filename] = alignedManifestIds(fileSystem, root, filename)
 			}
 			ids = compatible[filename]
 		}

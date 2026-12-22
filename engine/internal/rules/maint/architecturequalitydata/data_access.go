@@ -62,15 +62,14 @@ func runtimeLoaders(sourceFile *ast.SourceFile) func(callee *ast.Node) bool {
 	for len(pending) > 0 {
 		node := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
-		if ast.IsIdentifier(node) && (node.Text() == "module" || loaders.Has(node.Text())) && architecture.IntroducesBinding(node) {
-			if !maintanalysis.IsFileRequireBinding(node) {
-				scopes, found := shadows.Get(node.Text())
-				if !found {
-					scopes = jskit.NewSet[*ast.Node]()
-				}
-				scopes.Add(architecture.BindingScope(node))
-				shadows.Set(node.Text(), scopes)
+		if ast.IsIdentifier(node) && (node.Text() == "module" || loaders.Has(node.Text())) && architecture.IntroducesBinding(node) &&
+			!maintanalysis.IsFileRequireBinding(node) {
+			scopes, found := shadows.Get(node.Text())
+			if !found {
+				scopes = jskit.NewSet[*ast.Node]()
 			}
+			scopes.Add(architecture.BindingScope(node))
+			shadows.Set(node.Text(), scopes)
 		}
 		tsx.ForEachChild(node, func(child *ast.Node) {
 			pending = append(pending, child)
@@ -114,6 +113,15 @@ func erasesNamedItems(items []*ast.Node, preserveImports bool) bool {
 	return true
 }
 
+// erasesImportClause reports whether an import with only named bindings disappears from the output.
+func erasesImportClause(clause *ast.Node, preserveImports bool) bool {
+	if clause == nil || clause.Name() != nil {
+		return false
+	}
+	bindings := clause.AsImportClause().NamedBindings
+	return bindings != nil && ast.IsNamedImports(bindings) && erasesNamedItems(bindings.Elements(), preserveImports)
+}
+
 // Returns the module-name literals a runtime import, re-export, dynamic import or require call
 // loads.
 func runtimeLiterals(sourceFile *ast.SourceFile, preserveImports bool) []*ast.Node {
@@ -136,13 +144,7 @@ func runtimeLiterals(sourceFile *ast.SourceFile, preserveImports bool) []*ast.No
 		if ast.IsImportDeclaration(node) {
 			declaration := node.AsImportDeclaration()
 			clause := declaration.ImportClause
-			erased := false
-			if clause != nil && clause.Name() == nil {
-				bindings := clause.AsImportClause().NamedBindings
-				if bindings != nil && ast.IsNamedImports(bindings) {
-					erased = erasesNamedItems(bindings.Elements(), preserveImports)
-				}
-			}
+			erased := erasesImportClause(clause, preserveImports)
 			if !(clause != nil && clause.IsTypeOnly()) && !erased {
 				literals = append(literals, declaration.ModuleSpecifier)
 			}
@@ -200,6 +202,15 @@ func resolvedLocalTarget(
 	return nodepath.Posix.Normalize(nodepath.Posix.Join(nodepath.Posix.Dirname(file), literal.Text())), true
 }
 
+func isWithinAny(paths []string, target string) bool {
+	for _, local := range paths {
+		if contains(local, target) {
+			return true
+		}
+	}
+	return false
+}
+
 // CheckDataAccess takes compilerOptions nil for the TS default `{}`.
 func CheckDataAccess(
 	sourceFile *ast.SourceFile,
@@ -226,14 +237,7 @@ func CheckDataAccess(
 		restricted := isRestrictedName(policy.Modules, literal.Text())
 		if !restricted && len(policy.LocalPaths) > 0 {
 			target, found := resolvedLocalTarget(literal, file, resolve, sourceFile)
-			if found {
-				for _, local := range policy.LocalPaths {
-					if contains(local, target) {
-						restricted = true
-						break
-					}
-				}
-			}
+			restricted = found && isWithinAny(policy.LocalPaths, target)
 		}
 		if !restricted {
 			continue

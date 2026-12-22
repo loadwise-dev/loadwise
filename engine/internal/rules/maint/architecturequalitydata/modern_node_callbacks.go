@@ -145,14 +145,19 @@ func callsWithFirstArgument(node *ast.Node, callees *jskit.Set[string], firstArg
 	})
 }
 
+// addBindingNames adds every name a declaration name or destructuring pattern binds.
+func addBindingNames(names *jskit.Set[string], pattern *ast.Node) {
+	for _, binding := range architecture.BindingNames(pattern) {
+		names.Add(binding.Text())
+	}
+}
+
 // The parameters of a function and the variables its body declares at the top, such as
 // `const callback = typeof options === 'function' ? options : maybeCallback`.
 func outerNames(outer *ast.Node) *jskit.Set[string] {
 	names := jskit.NewSet[string]()
 	for _, parameter := range tsx.Parameters(outer) {
-		for _, binding := range architecture.BindingNames(parameter.Name()) {
-			names.Add(binding.Text())
-		}
+		addBindingNames(names, parameter.Name())
 	}
 	body := outer.Body()
 	if body != nil && ast.IsBlock(body) {
@@ -161,9 +166,7 @@ func outerNames(outer *ast.Node) *jskit.Set[string] {
 				continue
 			}
 			for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
-				for _, binding := range architecture.BindingNames(declaration.Name()) {
-					names.Add(binding.Text())
-				}
+				addBindingNames(names, declaration.Name())
 			}
 		}
 	}

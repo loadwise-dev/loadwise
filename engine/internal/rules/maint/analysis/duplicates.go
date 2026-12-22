@@ -570,11 +570,11 @@ func (encoder *keyEncoder) canonicalKey(function *ast.Node) (string, bool) {
 // TypeScript) for files that are never compared. isGenerated is nil when the caller has not decided;
 // minimumBodyNodes is nil for the default (30).
 func ExtractImplementations(fileSystem vfs.FS, file *ast.SourceFile, relativePath string, isGenerated *bool, minimumBodyNodes *int) *model.ExtractedImplementations {
-	return ExtractImplementationsIn(nil, fileSystem, file, relativePath, isGenerated, minimumBodyNodes)
+	return ExtractImplementationsIn(TestProbe{FileSystem: fileSystem}, file, relativePath, isGenerated, minimumBodyNodes)
 }
 
-// ExtractImplementationsIn is ExtractImplementations that answers its test-path probe through paths.
-func ExtractImplementationsIn(paths *TestPaths, fileSystem vfs.FS, file *ast.SourceFile, relativePath string, isGenerated *bool, minimumBodyNodes *int) *model.ExtractedImplementations {
+// ExtractImplementationsIn is ExtractImplementations that answers its test-path probe through probe.
+func ExtractImplementationsIn(probe TestProbe, file *ast.SourceFile, relativePath string, isGenerated *bool, minimumBodyNodes *int) *model.ExtractedImplementations {
 	minimum := defaultMinimumBodyNodes
 	if minimumBodyNodes != nil {
 		minimum = *minimumBodyNodes
@@ -593,7 +593,7 @@ func ExtractImplementationsIn(paths *TestPaths, fileSystem vfs.FS, file *ast.Sou
 	}
 	implementations := []model.Implementation{}
 	var encoder *keyEncoder
-	testSource := paths.Kind(fileSystem, file.FileName(), relativePath) != sharedmisc.TestPathNone
+	testSource := probe.Paths.Kind(probe.FileSystem, file.FileName(), relativePath) != sharedmisc.TestPathNone
 	// Long operator chains can nest thousands deep.
 	pending := []*ast.Node{file.AsNode()}
 	for len(pending) > 0 {

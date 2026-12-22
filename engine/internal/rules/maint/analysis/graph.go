@@ -248,6 +248,23 @@ func inlinedConstEnumImport(edge model.ModuleEdge, constEnumSets map[string]map[
 	return true
 }
 
+// restrictedFolders lists, per file, the folders the boundary rules forbid it to import from.
+// The restricted folders of a file are only ever tested for membership, so the duplicates the TS set drops stay.
+func restrictedFolders(names []string, rules []boundaryRule) [][]string {
+	if len(rules) == 0 {
+		return [][]string{}
+	}
+	restrictions := make([][]string, len(names))
+	for index, name := range names {
+		for _, boundary := range rules {
+			if within(name, boundary.from) {
+				restrictions[index] = append(restrictions[index], boundary.disallow...)
+			}
+		}
+	}
+	return restrictions
+}
+
 // CheckGraph reports dependency cycles and folder-boundary violations.
 func CheckGraph(input GraphInput) []model.LocatedFinding {
 	names := jskit.NewSet(input.Files...).Values()
@@ -278,18 +295,7 @@ func CheckGraph(input GraphInput) []model.LocatedFinding {
 		}
 		rules[index] = boundaryRule{from: directory(boundary.From), disallow: disallow}
 	}
-	// The restricted folders of a file are only ever tested for membership, so the duplicates the TS set drops stay.
-	restrictions := [][]string{}
-	if len(rules) > 0 {
-		restrictions = make([][]string, len(names))
-		for index, name := range names {
-			for _, boundary := range rules {
-				if within(name, boundary.from) {
-					restrictions[index] = append(restrictions[index], boundary.disallow...)
-				}
-			}
-		}
-	}
+	restrictions := restrictedFolders(names, rules)
 	findings := []model.LocatedFinding{}
 	for _, edge := range input.Edges {
 		from, hasFrom := ids[edge.From]

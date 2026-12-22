@@ -218,6 +218,16 @@ func removeEntry(sourceFile *ast.SourceFile, elements []*ast.Node, index int) (l
 	}, true
 }
 
+// exportNamed points at the first export with that name, so that it can be changed in place.
+func exportNamed(exports []model.ExportedName, name string) *model.ExportedName {
+	for position := range exports {
+		if exports[position].Name == name {
+			return &exports[position]
+		}
+	}
+	return nil
+}
+
 // RecordLocalNamedExportFixes is recordLocalNamedExportFixes; it mutates the entries of exports in place.
 func RecordLocalNamedExportFixes(sourceFile *ast.SourceFile, file string, namedExports NamedExports, usedInModule *jskit.Set[string], exports []model.ExportedName) {
 	// Removing names leaves the export declaration in place as a module marker.
@@ -229,13 +239,7 @@ func RecordLocalNamedExportFixes(sourceFile *ast.SourceFile, file string, namedE
 				continue
 			}
 			edit, removable := removeEntry(sourceFile, elements, index)
-			var exported *model.ExportedName
-			for position := range exports {
-				if exports[position].Name == entryName {
-					exported = &exports[position]
-					break
-				}
-			}
+			exported := exportNamed(exports, entryName)
 			if !removable || exported == nil {
 				continue
 			}

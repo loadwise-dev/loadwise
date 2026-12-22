@@ -148,6 +148,20 @@ func recordAt(record map[string]any, key string) (map[string]any, bool) {
 	return nested, isRecord
 }
 
+// resolvesKbar reports whether the root manifest overrides which kbar gets installed.
+func resolvesKbar(root map[string]any) bool {
+	resolutions, hasResolutions := recordAt(root, "resolutions")
+	if !hasResolutions {
+		return false
+	}
+	for resolution := range resolutions {
+		if strings.Contains(resolution, "kbar") {
+			return true
+		}
+	}
+	return false
+}
+
 func hasUnpatchedPin(fileSystem vfs.FS, manifestPath string) bool {
 	manifest := readManifest(fileSystem, manifestPath)
 	dependencies, hasDependencies := recordAt(manifest, "dependencies")
@@ -161,12 +175,8 @@ func hasUnpatchedPin(fileSystem vfs.FS, manifestPath string) bool {
 			if root == nil {
 				return false
 			}
-			if resolutions, hasResolutions := recordAt(root, "resolutions"); hasResolutions {
-				for resolution := range resolutions {
-					if strings.Contains(resolution, "kbar") {
-						return false
-					}
-				}
+			if resolvesKbar(root) {
+				return false
 			}
 			lock, read := readPackageText(fileSystem, lockfile, lockfileBytes)
 			if !read || lock == "" {

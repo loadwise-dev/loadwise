@@ -119,56 +119,71 @@ func stickyElement(input *jsre.Input, start int) *jsre.Match {
 	return match
 }
 
+// htmlPage is what the tags read so far say about a document's scripts.
+type htmlPage struct {
+	entries []string
+	inert   []string
+}
+
+// readTag records one tag and returns where the markup resumes; false ends the reading.
+func (page *htmlPage) readTag(input *jsre.Input, text string, tag *jsre.Match) (int, bool) {
+	next := tag.End()
+	closing, _ := tag.Group(1)
+	tagName, hasTagName := tag.Group(2)
+	attributes, _ := tag.Group(3)
+	if !hasTagName || tagName == "" {
+		return next, true
+	}
+	name := jskit.ToLowerCase(tagName)
+	if closing != "" {
+		if len(page.inert) > 0 && page.inert[len(page.inert)-1] == name {
+			page.inert = page.inert[:len(page.inert)-1]
+		}
+		return next, true
+	}
+	isSelfClosingForeign := foreignSelfClosingTags[name] && selfClosingDelimiter.Test(jskit.TrimEnd(attributes))
+	if inertTags[name] && !isSelfClosingForeign {
+		page.inert = append(page.inert, name)
+	}
+	if name == "plaintext" {
+		return next, false
+	}
+	if len(page.inert) == 0 && (name == "base" || name == "script") {
+		values := parseAttributes(attributes)
+		if _, hasHref := values["href"]; name == "base" && hasHref {
+			// A base address moves every relative script, so none of them can be resolved.
+			page.entries = []string{}
+			return next, false
+		}
+		src := jskit.Trim(values["src"])
+		scriptType := jskit.ToLowerCase(jskit.Trim(values["type"]))
+		if name == "script" && src != "" && scriptTypes[scriptType] && localSource.Test(src) {
+			page.entries = append(page.entries, src)
+		}
+	}
+	return skipRawText(input, text, name, next), true
+}
+
 // htmlScriptEntries takes the TS default `text = ”`.
 func htmlScriptEntries(text string) []string {
-	entries := []string{}
-	inert := []string{}
+	page := htmlPage{entries: []string{}, inert: []string{}}
 	// Every tag is matched against the same text, so it is decoded once.
 	input := jsre.NewInput(text)
 	for start := nextMarkup(text, 0); start != -1; start = nextMarkup(text, start+1) {
-		var next int
-		if sectionEnd, isSection := xmlSectionEnd(text, start); isSection {
-			next = sectionEnd
-		} else {
+		next, isSection := xmlSectionEnd(text, start)
+		if !isSection {
 			tag := stickyElement(input, start)
 			if tag == nil {
 				return []string{}
 			}
-			next = tag.End()
-			closing, _ := tag.Group(1)
-			tagName, hasTagName := tag.Group(2)
-			attributes, _ := tag.Group(3)
-			if hasTagName && tagName != "" {
-				name := jskit.ToLowerCase(tagName)
-				if closing != "" {
-					if len(inert) > 0 && inert[len(inert)-1] == name {
-						inert = inert[:len(inert)-1]
-					}
-				} else {
-					isSelfClosingForeign := foreignSelfClosingTags[name] && selfClosingDelimiter.Test(jskit.TrimEnd(attributes))
-					if inertTags[name] && !isSelfClosingForeign {
-						inert = append(inert, name)
-					}
-					if name == "plaintext" {
-						break
-					}
-					if len(inert) == 0 && (name == "base" || name == "script") {
-						values := parseAttributes(attributes)
-						if _, hasHref := values["href"]; name == "base" && hasHref {
-							return []string{}
-						}
-						src := jskit.Trim(values["src"])
-						scriptType := jskit.ToLowerCase(jskit.Trim(values["type"]))
-						if name == "script" && src != "" && scriptTypes[scriptType] && localSource.Test(src) {
-							entries = append(entries, src)
-						}
-					}
-					next = skipRawText(input, text, name, next)
-				}
+			var more bool
+			next, more = page.readTag(input, text, tag)
+			if !more {
+				break
 			}
 		}
 		// The markup regular expression resumes at lastIndex, so the next search starts there.
 		start = next - 1
 	}
-	return entries
+	return page.entries
 }

@@ -78,11 +78,12 @@ func inlineScriptSetsDocumentLanguage(document *template.MarkupDocument, html *t
 func earlyClassicInlineScripts(document *template.MarkupDocument, html *template.MarkupElement) []string {
 	var scripts []string
 	for _, child := range html.Children {
-		if child.TagName == "head" && !child.IsConditional {
-			for _, headChild := range child.Children {
-				if scriptSource, ok := classicInlineScriptSource(document, headChild); ok {
-					scripts = append(scripts, scriptSource)
-				}
+		if child.TagName != "head" || child.IsConditional {
+			continue
+		}
+		for _, headChild := range child.Children {
+			if scriptSource, ok := classicInlineScriptSource(document, headChild); ok {
+				scripts = append(scripts, scriptSource)
 			}
 		}
 	}
@@ -276,6 +277,18 @@ func isDocumentSetAttributeLang(node *ast.Node, known map[string]bool) bool {
 	return jskit.ToLowerCase(attrName.Text()) == "lang" && provenLanguage(args[1], known)
 }
 
+// isLocationObject reports whether an expression is `location` or `window.location`.
+func isLocationObject(obj *ast.Node) bool {
+	if ast.IsIdentifier(obj) && obj.Text() == "location" {
+		return true
+	}
+	if !ast.IsPropertyAccessExpression(obj) || obj.Name().Text() != "location" {
+		return false
+	}
+	root := tsx.SkipParentheses(obj.Expression())
+	return ast.IsIdentifier(root) && root.Text() == "window"
+}
+
 func isLocationRedirect(statement *ast.Node) bool {
 	if !ast.IsExpressionStatement(statement) {
 		return false
@@ -291,16 +304,8 @@ func isLocationRedirect(statement *ast.Node) bool {
 		}
 		if ast.IsPropertyAccessExpression(left) {
 			obj := tsx.SkipParentheses(left.Expression())
-			if left.Name().Text() == "href" {
-				if ast.IsIdentifier(obj) && obj.Text() == "location" {
-					return true
-				}
-				if ast.IsPropertyAccessExpression(obj) && obj.Name().Text() == "location" {
-					root := tsx.SkipParentheses(obj.Expression())
-					if ast.IsIdentifier(root) && root.Text() == "window" {
-						return true
-					}
-				}
+			if left.Name().Text() == "href" && isLocationObject(obj) {
+				return true
 			}
 			if left.Name().Text() == "location" && ast.IsIdentifier(obj) && obj.Text() == "window" {
 				return true
@@ -310,15 +315,8 @@ func isLocationRedirect(statement *ast.Node) bool {
 	if ast.IsCallExpression(expr) {
 		callee := tsx.SkipParentheses(expr.AsCallExpression().Expression)
 		if ast.IsPropertyAccessExpression(callee) && (callee.Name().Text() == "replace" || callee.Name().Text() == "assign") {
-			obj := tsx.SkipParentheses(callee.Expression())
-			if ast.IsIdentifier(obj) && obj.Text() == "location" {
+			if isLocationObject(tsx.SkipParentheses(callee.Expression())) {
 				return true
-			}
-			if ast.IsPropertyAccessExpression(obj) && obj.Name().Text() == "location" {
-				root := tsx.SkipParentheses(obj.Expression())
-				if ast.IsIdentifier(root) && root.Text() == "window" {
-					return true
-				}
 			}
 		}
 	}
@@ -531,6 +529,51 @@ func withoutShadowed(known map[string]bool, parameters []*ast.Node) map[string]b
 	return inherited
 }
 
+// declareLanguageValues records which declared names hold a proven language. False means `document` is redeclared.
+func declareLanguageValues(declarations []*ast.Node, known map[string]bool) bool {
+	for _, decl := range declarations {
+		if !ast.IsIdentifier(decl.Name()) {
+			markAssigned(decl, known)
+			continue
+		}
+		name := decl.Name().Text()
+		if name == "document" {
+			return false
+		}
+		proven := decl.Initializer() != nil && provenLanguage(decl.Initializer(), known)
+		markAssigned(decl, known)
+		known[name] = proven
+	}
+	return true
+}
+
+// followExpression applies one expression statement. decided means it settles whether the statements set the language.
+func followExpression(statement *ast.Node, known map[string]bool) (sets bool, decided bool) {
+	expr := tsx.SkipParentheses(statement.Expression())
+	if isDocumentSetAttributeLang(expr, known) {
+		return true, true
+	}
+	if ast.IsBinaryExpression(expr) && expr.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken {
+		left := tsx.SkipParentheses(expr.AsBinaryExpression().Left)
+		if isDocumentLanguageTarget(left) {
+			return provenLanguage(expr.AsBinaryExpression().Right, known), true
+		}
+		if ast.IsIdentifier(left) && left.Text() != "document" {
+			proven := provenLanguage(expr.AsBinaryExpression().Right, known)
+			markAssigned(statement, known)
+			known[left.Text()] = proven
+			return false, false
+		}
+	}
+	if invoked := invokedFunction(statement); invoked != nil {
+		if statementsSetLanguage(tsx.Statements(invoked.Body()), withoutShadowed(known, tsx.Parameters(invoked))) {
+			return true, true
+		}
+	}
+	markAssigned(statement, known)
+	return false, false
+}
+
 func statementsSetLanguage(statements []*ast.Node, inherited map[string]bool) bool {
 	known := map[string]bool{}
 	for name, proven := range inherited {
@@ -549,21 +592,8 @@ func statementsSetLanguage(statements []*ast.Node, inherited map[string]bool) bo
 		}
 		if ast.IsVariableStatement(statement) {
 			declList := statement.AsVariableStatement().DeclarationList
-			if declList == nil {
-				continue
-			}
-			for _, decl := range declList.AsVariableDeclarationList().Declarations.Nodes {
-				if !ast.IsIdentifier(decl.Name()) {
-					markAssigned(decl, known)
-					continue
-				}
-				name := decl.Name().Text()
-				if name == "document" {
-					return false
-				}
-				proven := decl.Initializer() != nil && provenLanguage(decl.Initializer(), known)
-				markAssigned(decl, known)
-				known[name] = proven
+			if declList != nil && !declareLanguageValues(declList.AsVariableDeclarationList().Declarations.Nodes, known) {
+				return false
 			}
 			continue
 		}
@@ -574,28 +604,9 @@ func statementsSetLanguage(statements []*ast.Node, inherited map[string]bool) bo
 			continue
 		}
 		if ast.IsExpressionStatement(statement) {
-			expr := tsx.SkipParentheses(statement.Expression())
-			if isDocumentSetAttributeLang(expr, known) {
-				return true
+			if sets, decided := followExpression(statement, known); decided {
+				return sets
 			}
-			if ast.IsBinaryExpression(expr) && expr.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken {
-				left := tsx.SkipParentheses(expr.AsBinaryExpression().Left)
-				if isDocumentLanguageTarget(left) {
-					return provenLanguage(expr.AsBinaryExpression().Right, known)
-				}
-				if ast.IsIdentifier(left) && left.Text() != "document" {
-					proven := provenLanguage(expr.AsBinaryExpression().Right, known)
-					markAssigned(statement, known)
-					known[left.Text()] = proven
-					continue
-				}
-			}
-			if invoked := invokedFunction(statement); invoked != nil {
-				if statementsSetLanguage(tsx.Statements(invoked.Body()), withoutShadowed(known, tsx.Parameters(invoked))) {
-					return true
-				}
-			}
-			markAssigned(statement, known)
 			continue
 		}
 		if statementMayExit(statement) {

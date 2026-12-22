@@ -15,7 +15,7 @@ func assertEntryPoints(t *testing.T, root string, contents map[string]string, in
 	for name, text := range contents {
 		files["/project/"+name] = text
 	}
-	entryPoints := createEntryPoints(vfstest.FromMap(files, true), root, inventory, sourceFiles, nil, nil)
+	entryPoints := createEntryPoints(entryPointInput{fileSystem: vfstest.FromMap(files, true), root: root, inventory: inventory, sourceFiles: sourceFiles})
 	for _, file := range entries {
 		if !entryPoints.IsEntryPoint(file) {
 			t.Errorf("%s is not an entry point", file)

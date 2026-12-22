@@ -77,17 +77,25 @@ func isMusl() bool {
 	return err == nil
 }
 
+// installedPackage is the real location of a package folder that has a package.json.
+func installedPackage(candidate string) (string, bool) {
+	info, err := observed.Stat(filepath.Join(candidate, "package.json"))
+	if err != nil || info.IsDir() {
+		return "", false
+	}
+	if real, err := observed.Realpath(candidate); err == nil {
+		return real, true
+	}
+	return candidate, true
+}
+
 // findPackage is require.resolve(name + "/package.json") from a directory, as the package's real directory.
 func findPackage(from string, name string) string {
 	directory := from
 	for {
 		if filepath.Base(directory) != "node_modules" {
-			candidate := filepath.Join(directory, "node_modules", filepath.FromSlash(name))
-			if info, err := observed.Stat(filepath.Join(candidate, "package.json")); err == nil && !info.IsDir() {
-				if real, err := observed.Realpath(candidate); err == nil {
-					return real
-				}
-				return candidate
+			if installed, found := installedPackage(filepath.Join(directory, "node_modules", filepath.FromSlash(name))); found {
+				return installed
 			}
 		}
 		parent := filepath.Dir(directory)

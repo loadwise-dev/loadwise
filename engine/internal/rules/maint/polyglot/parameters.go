@@ -65,6 +65,23 @@ func countSlotsPerSignature(signatures []*match, slots []int) []int {
 	return counts
 }
 
+// stepThroughString moves one step inside a string literal; the returned quote is empty once it closes.
+func stepThroughString(text string, index int, quote string) (int, string) {
+	character, size := utf8.DecodeRuneInString(text[index:])
+	if character == '\\' {
+		index += size
+		if index < len(text) {
+			_, next := utf8.DecodeRuneInString(text[index:])
+			index += next
+		}
+		return index, quote
+	}
+	if strings.HasPrefix(text[index:], quote) {
+		return index + len(quote), ""
+	}
+	return index + size, quote
+}
+
 // pythonStarOffset is the byte offset of the first top-level `*` or `**` in a Python parameter list; keyword-only
 // parameters follow it. It returns -1 when there is none.
 func pythonStarOffset(signature *match) int {
@@ -73,24 +90,11 @@ func pythonStarOffset(signature *match) int {
 	quote := ""
 	var previous rune
 	for index := 0; index < len(text); {
-		character, size := utf8.DecodeRuneInString(text[index:])
 		if quote != "" {
-			if character == '\\' {
-				index += size
-				if index < len(text) {
-					_, next := utf8.DecodeRuneInString(text[index:])
-					index += next
-				}
-				continue
-			}
-			if strings.HasPrefix(text[index:], quote) {
-				index += len(quote)
-				quote = ""
-				continue
-			}
-			index += size
+			index, quote = stepThroughString(text, index, quote)
 			continue
 		}
+		character, size := utf8.DecodeRuneInString(text[index:])
 		// A comment is not code, so the `*` after `# options` still follows the `(` or `,` before the comment.
 		if character == '#' {
 			newline := strings.IndexByte(text[index:], '\n')

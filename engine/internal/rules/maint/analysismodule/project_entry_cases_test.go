@@ -27,7 +27,7 @@ func TestSiblingImportsFollowWorkspaceExclusionAndReinclusion(t *testing.T) {
 		"/repo/packages/app-current/index.ts": "import { active } from '@local/lib/core';",
 		"/repo/packages/app-legacy/index.ts":  "import { stale } from '@local/lib/core';",
 	}, true)
-	entries := createEntryPoints(files, "/repo/packages/lib", []string{"package.json", "src/core.ts"}, []string{"src/core.ts"}, nil, nil)
+	entries := createEntryPoints(entryPointInput{fileSystem: files, root: "/repo/packages/lib", inventory: []string{"package.json", "src/core.ts"}, sourceFiles: []string{"src/core.ts"}})
 	want := []model.ModuleImport{{To: "src/core.ts", Names: model.ImportedNames{Names: []string{"active"}}}}
 	if !reflect.DeepEqual(entries.SiblingUsages, want) {
 		t.Errorf("sibling usages = %+v", entries.SiblingUsages)
