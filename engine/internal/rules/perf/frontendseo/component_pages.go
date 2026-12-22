@@ -132,9 +132,14 @@ func componentMarkupOutcome(fileSystem vfs.FS, fileName string) markupOutcome {
 		return markupOutcome{status: "unreadable"}
 	}
 
+	start := componentOpener.Exec(text)
+	if start == nil {
+		return markupOutcome{status: "ok", markup: text}
+	}
+	input := jsre.NewInput(text)
 	var markup strings.Builder
 	cursor := 0
-	for start := componentOpener.Exec(text); start != nil; start = componentOpener.ExecFrom(text, cursor) {
+	for ; start != nil; start = componentOpener.ExecInput(input, cursor) {
 		markup.WriteString(text[cursor:start.Index])
 		markup.WriteByte(' ')
 		cursor = start.End()
@@ -153,7 +158,7 @@ func componentMarkupOutcome(fileSystem vfs.FS, fileName string) markupOutcome {
 				closingTag = scriptEnd
 			}
 		}
-		match := closingTag.ExecFrom(text, cursor)
+		match := closingTag.ExecInput(input, cursor)
 		if match == nil {
 			return markupOutcome{status: "ok", markup: markup.String()}
 		}
@@ -343,8 +348,9 @@ func markupExpressions(markup, dialect string) []string {
 
 func closingTagEnd(markup, tag string, from int) int {
 	tagToken := jsre.MustCompile(`<(\/?)`+tag+`\b[^>]*>`, "gi")
+	input := jsre.NewInput(markup)
 	depth := 1
-	for token := tagToken.ExecFrom(markup, from); token != nil; token = tagToken.ExecFrom(markup, token.End()) {
+	for token := tagToken.ExecInput(input, from); token != nil; token = tagToken.ExecInput(input, token.End()) {
 		if token.Groups[1] != "" {
 			depth--
 		} else if !strings.HasSuffix(token.Groups[0], "/>") {
@@ -496,9 +502,10 @@ var (
 
 // The fallback markup runs against the outer scope, so it must survive the rewrite that masks the binding.
 func eachBlockBounds(markup string, from int) (closeStart, closeEnd, elseEnd int) {
+	input := jsre.NewInput(markup)
 	depth := 1
 	elseEnd = -1
-	for token := blockToken.ExecFrom(markup, from); token != nil; token = blockToken.ExecFrom(markup, token.End()) {
+	for token := blockToken.ExecInput(input, from); token != nil; token = blockToken.ExecInput(input, token.End()) {
 		switch token.Groups[1][0] {
 		case '#':
 			depth++

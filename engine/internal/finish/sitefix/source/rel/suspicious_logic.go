@@ -331,7 +331,7 @@ func isElementRead(source *ast.SourceFile, node *ast.Node, receiver string, inde
 }
 
 func withoutParens(expr *ast.Node) *ast.Node {
-	return ast.SkipParentheses(expr)
+	return tsx.SkipParentheses(expr)
 }
 
 func isNullishLiteral(expr *ast.Node) bool {

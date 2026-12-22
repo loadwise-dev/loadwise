@@ -19,12 +19,17 @@ func MemberAliasMatcher(name string) func(text string) bool {
 	declarationPattern := jsre.MustCompile(declarationSource, "g")
 	memberPattern := jsre.MustCompile(memberSource, "g")
 	return func(text string) bool {
+		member := memberPattern.Exec(text)
+		if member == nil {
+			return false
+		}
+		input := jsre.NewInput(text)
 		declarations := declarationPattern.All(text)
 		nextDeclaration := 0
 		latestDeclarationEnd := -1
 		nextSemicolon := strings.IndexByte(text, ';')
 		latestSemicolon := -1
-		for member := memberPattern.Exec(text); member != nil; member = memberPattern.ExecFrom(text, member.Index+1) {
+		for ; member != nil; member = memberPattern.ExecInput(input, member.Index+1) {
 			for nextDeclaration < len(declarations) && declarations[nextDeclaration].End() <= member.Index {
 				latestDeclarationEnd = declarations[nextDeclaration].End()
 				nextDeclaration++
