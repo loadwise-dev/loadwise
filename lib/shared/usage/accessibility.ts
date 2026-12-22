@@ -2,7 +2,7 @@ const accessibilityUsage = `Usage:
   loadwise a11y [-p <project> | <files...>] [options]
 
 Scan options
-  -p <project>  --workspace <name|path>  --engine <auto|go>
+  -p <project>  --workspace <name|path>
   --loadwise-config <file>  --ignore <rule-id>
   --staged | --changed-since <git-ref>
   --json | --format <text|json|sarif|github>  --all-findings  (older name: --include-contextual)

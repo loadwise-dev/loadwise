@@ -14,7 +14,7 @@ Specialist commands
 Run loadwise perf <command> --help for specialist command options.
 
 Source scan options
-  -p <project>  --workspace <name|path>  --engine <auto|go>  --concurrency <n|auto|off>
+  -p <project>  --workspace <name|path>  --concurrency <n|auto|off>
   --loadwise-config <file>  --policy <file>  --schema snapshot.json
   --staged | --changed-since <git-ref>  --ignore <rule-id>
   --json | --format <text|json|sarif|github>  --all-findings  (older name: --include-contextual)

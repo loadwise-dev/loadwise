@@ -17,7 +17,7 @@ Specialist commands
 Run loadwise perf <command> --help for specialist command options.
 
 Source scan options
-  -p <project>  --workspace <name|path>  --engine <auto|go>  --concurrency <n|auto|off>
+  -p <project>  --workspace <name|path>  --concurrency <n|auto|off>
   --loadwise-config <file>  --policy <file>  --schema snapshot.json
   --staged | --changed-since <git-ref>  --ignore <rule-id>
   --json | --format <text|json|sarif|github>  --all-findings  (older name: --include-contextual)
@@ -57,7 +57,7 @@ Specialist commands
 Run loadwise rel <command> --help for specialist command options.
 
 Source scan options
-  -p <project>  --workspace <name|path>  --engine <auto|go>
+  -p <project>  --workspace <name|path>
   --loadwise-config <file>  --policy <file>  --schema <file>
   --staged | --changed-since <git-ref>  --ignore <rule-id>
   --json | --format <text|json|sarif|github>  --all-findings  (older name: --include-contextual)
@@ -76,7 +76,7 @@ Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input or 
   loadwise a11y [-p <project> | <files...>] [options]
 
 Scan options
-  -p <project>  --workspace <name|path>  --engine <auto|go>
+  -p <project>  --workspace <name|path>
   --loadwise-config <file>  --ignore <rule-id>
   --staged | --changed-since <git-ref>
   --json | --format <text|json|sarif|github>  --all-findings  (older name: --include-contextual)
@@ -101,7 +101,7 @@ Specialist commands
 Run loadwise sec <command> --help for specialist command options.
 
 Source scan options
-  -p <project>  --workspace <name|path>  --engine <auto|go>
+  -p <project>  --workspace <name|path>
   --loadwise-config <file>  --policy <file>  --online
   --staged | --changed-since <git-ref>  --ignore <rule-id>
   --json | --format <text|json|sarif|github>  --all-findings  (older name: --include-contextual)

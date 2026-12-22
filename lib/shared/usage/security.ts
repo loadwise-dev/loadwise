@@ -8,7 +8,7 @@ Specialist commands
 Run loadwise sec <command> --help for specialist command options.
 
 Source scan options
-  -p <project>  --workspace <name|path>  --engine <auto|go>
+  -p <project>  --workspace <name|path>
   --loadwise-config <file>  --policy <file>  --online
   --staged | --changed-since <git-ref>  --ignore <rule-id>
   --json | --format <text|json|sarif|github>  --all-findings  (older name: --include-contextual)
