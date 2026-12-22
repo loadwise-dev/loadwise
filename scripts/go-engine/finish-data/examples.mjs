@@ -84,7 +84,7 @@ export default async function examples({ importLib }) {
   ]);
   const languageIds = [...new Set(Object.values(exampleLanguages))];
   const resolved = {};
-  for (const ruleId of [...ruleIds].sort()) {
+  for (const ruleId of [...ruleIds].sort(compareCodeUnits)) {
     for (const languageId of languageIds) {
       const example =
         reliability.exampleFor(ruleId, languageId, '') ??

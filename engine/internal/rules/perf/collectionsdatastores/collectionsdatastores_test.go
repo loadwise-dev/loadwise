@@ -1,6 +1,7 @@
 package collectionsdatastores
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -258,7 +259,7 @@ func TestNumberOf(t *testing.T) {
 	if jskit.NumberOrNaN("0") != 0 || jskit.NumberOrNaN("1") != 1 || jskit.NumberOrNaN("1e0") != 1 || jskit.NumberOrNaN("0.5") == 0 {
 		t.Error("numberOf parses numeric literal text")
 	}
-	if jskit.NumberOrNaN("nope") == jskit.NumberOrNaN("nope") {
+	if !math.IsNaN(jskit.NumberOrNaN("nope")) {
 		t.Error("numberOf is NaN for text that is not a number")
 	}
 }

@@ -20,7 +20,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
-import { binaryPath } from './common.mjs';
+import { binaryPath, compareCodeUnits } from './common.mjs';
 
 const defaultGoldens = path.join(
   process.env.USERPROFILE ?? process.env.HOME ?? '',
@@ -90,7 +90,7 @@ function selectedRules(ported, options) {
   const rules = options.rules.length || options.units.length ? [...wanted] : [...available];
   const unknown = rules.filter((ruleId) => !available.has(ruleId));
   if (unknown.length) throw new Error(`Not ported rules: ${unknown.join(', ')}`);
-  return rules.sort();
+  return rules.sort(compareCodeUnits);
 }
 
 const inCoverage = (file) => /^goldens\/(a11y|rel|perf|maint)\//.test(file);
@@ -360,7 +360,7 @@ export function replayResult(file, golden, ruleIds, reply, selectedRuleIds) {
   const result = {
     path: file,
     entry: golden.entry,
-    rules: [...ruleIds].sort(),
+    rules: [...ruleIds].sort(compareCodeUnits),
     ...judge(golden, reply, selectedRuleIds),
   };
   if (inCoverage(file)) {

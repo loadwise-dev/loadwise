@@ -31,7 +31,7 @@ export function differingSnapshotJobs(baseline: TraceSet, candidate: TraceSet): 
 }
 
 function isName(name: unknown): name is string {
-  return typeof name === 'string' && name.length > 0 && !/[\\/:\0]|[. ]$/.test(name);
+  return typeof name === 'string' && name.length > 0 && !/[\\/:\0]|(?:[. ]$)/.test(name);
 }
 
 function validFindings(findings: unknown): boolean {

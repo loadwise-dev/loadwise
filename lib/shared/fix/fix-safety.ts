@@ -29,7 +29,7 @@ interface Diagnosis {
 const diagnoses = new Map<string, Diagnosis>();
 
 function diagnosisKey(file: string, text: string): string {
-  return file + '\0' + createHash('sha1').update(text).digest('base64');
+  return file + '\0' + createHash('sha256').update(text).digest('base64');
 }
 
 // Asks the engine about every text not yet diagnosed in one request, so that checking the files of a fix run costs

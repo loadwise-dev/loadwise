@@ -95,7 +95,7 @@ const maxReaders = 4;
 // bytes without applying filters or loading the indexed blobs.
 async function workingTreeIds(topLevel: string, candidates: readonly string[]): Promise<Map<string, string>> {
   // --stdin-paths reads lines and treats a leading quote as a C-quoted name. Leave those to fileHash.
-  const names = candidates.filter((name) => !/^"|[\r\n]/.test(name));
+  const names = candidates.filter((name) => !/(?:^")|[\r\n]/.test(name));
   if (!names.length) return new Map();
   const readers = Math.max(1, Math.min(maxReaders, availableParallelism(), Math.floor(names.length / filesPerReader)));
   const batchSize = Math.ceil(names.length / readers);

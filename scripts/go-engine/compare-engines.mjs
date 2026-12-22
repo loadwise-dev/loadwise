@@ -116,7 +116,7 @@ function parseGnuTime(text) {
 function splitBsdTime(stderr) {
   const start = stderr.search(/^ *[\d.]+ real +[\d.]+ user +[\d.]+ sys *$/m);
   if (start === -1) return { stderr, peakMemoryMiB: undefined };
-  const bytes = /(\d+) +maximum resident set size/.exec(stderr.slice(start))?.[1];
+  const bytes = /^ *(\d+) +maximum resident set size/m.exec(stderr.slice(start))?.[1];
   return {
     stderr: stderr.slice(0, start),
     peakMemoryMiB: bytes === undefined ? undefined : Number(bytes) / bytesPerMiB,

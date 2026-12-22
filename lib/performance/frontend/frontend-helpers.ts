@@ -31,7 +31,8 @@ function destructuredImportBinding(identifier: Node, checker: CheckerAdapter) {
   if (!ts.isObjectBindingPattern(element.parent)) return;
   const variable = element.parent.parent;
   if (!ts.isVariableDeclaration(variable) || !variable.initializer) return;
-  if ((variable.parent.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const) return;
+  const blockScope = variable.parent.flags & ts.NodeFlags.BlockScoped;
+  if (blockScope !== ts.NodeFlags.Const) return;
   const owner = importedFrom(ts.skipOuterExpressions(variable.initializer), checker);
   if (owner?.exported !== '*' && owner?.exported !== 'default') return;
   const member = element.propertyName ?? element.name;

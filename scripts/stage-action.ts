@@ -27,7 +27,7 @@ const builtEngine = `engine/bin/${engineBinaryName}`;
 const engineTarget = `${process.platform}-${process.arch}`;
 const enginePackage = `@loadwise/engine-${engineTarget}`;
 const releasePinsPath = 'engine/release-pins.json';
-const executableMode = 0o755;
+const executableMode = 0o700;
 const compiledRoots = ['bin', 'lib', 'polyglot'];
 const vendorRoot = path.join('lib', 'performance', 'vendor');
 

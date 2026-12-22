@@ -53,6 +53,8 @@ test('peak memory is read from GNU and BSD time', () => {
   const block = '        1.50 real         1.00 user         0.10 sys\n     3145728  maximum resident set size\n';
   assert.deepEqual(splitBsdTime(`Note: one\n${block}`), { stderr: 'Note: one\n', peakMemoryMiB: 3 });
   assert.deepEqual(splitBsdTime('Note: one\n'), { stderr: 'Note: one\n', peakMemoryMiB: undefined });
+  const unpadded = '1.50 real 1.00 user 0.10 sys\n3145728 maximum resident set size\n';
+  assert.equal(splitBsdTime(unpadded).peakMemoryMiB, 3);
 });
 
 test('limits fail on excess and on a missing measurement', () => {

@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { compareCodeUnits } from '../../../../scripts/go-engine/common.mjs';
 
 const repositoryRoot = path.resolve(import.meta.dirname, '..', '..', '..', '..');
 const require = createRequire(path.join(repositoryRoot, 'package.json'));
@@ -102,7 +103,7 @@ function sortKeys(value) {
   if (value && typeof value === 'object')
     return Object.fromEntries(
       Object.keys(value)
-        .sort()
+        .sort(compareCodeUnits)
         .map((key) => [key, sortKeys(value[key])]),
     );
   return value;

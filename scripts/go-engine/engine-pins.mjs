@@ -84,7 +84,7 @@ function tarFiles(tarball) {
   while (offset + tarBlockSize <= archive.length) {
     const header = archive.subarray(offset, offset + tarBlockSize);
     if (header.every((byte) => byte === 0)) break;
-    const field = (start, length) => header.toString('utf8', start, start + length).replace(/\0.*$/s, '');
+    const field = (start, length) => header.toString('utf8', start, start + length).split('\0', 1)[0];
     const size = Number.parseInt(field(124, 12), 8);
     if (Number.isNaN(size)) throw new Error(`${tarball} has an entry without a size at byte ${offset}.`);
     const name = [field(345, 155), field(0, 100)].filter(Boolean).join('/');

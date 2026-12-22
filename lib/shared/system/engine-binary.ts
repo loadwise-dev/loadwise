@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { compareText } from './compare-text.js';
 import { errorCode } from './error-code.js';
 import { isRecord } from './is-record.js';
 
@@ -212,7 +213,7 @@ function installedEngine(lookup: EngineLookup, platform: string, arch: string): 
  * release serves, or has left the optional engine package out.
  */
 function missingEngineMessage(packageRoot: string, platform: string, arch: string): string {
-  const pinned = Object.keys(pinnedHashes(readManifest(path.join(packageRoot, 'package.json')))).sort();
+  const pinned = Object.keys(pinnedHashes(readManifest(path.join(packageRoot, 'package.json')))).sort(compareText);
   if (!pinned.length && fs.existsSync(path.join(packageRoot, 'engine', 'go.mod')))
     return `Loadwise needs the Go engine binary, and this checkout has not built it. Run npm run build:engine, or set ${binaryVariable} to a built binary.`;
   // A package built without pins still serves the platforms a release does.

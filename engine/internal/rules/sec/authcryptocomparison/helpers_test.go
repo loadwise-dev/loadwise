@@ -40,7 +40,7 @@ func TestToInt32(test *testing.T) {
 		-2147483649.2: 2147483647,
 	}
 	for input, expected := range cases {
-		if input != input {
+		if math.IsNaN(input) {
 			continue
 		}
 		if actual := toInt32(input); actual != expected {

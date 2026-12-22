@@ -21,6 +21,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import { packageRoot } from '../lib/shared/package-root.js';
+import { compareText } from '../lib/shared/system/compare-text.js';
 import { fileKey } from '../lib/shared/system/file-key.js';
 import { runGit } from '../lib/shared/system/git.js';
 import { isPathInsideOrEqual } from '../lib/shared/system/path-inside.js';
@@ -291,7 +292,7 @@ function ruleUnitsAbove(helper: string, hello: Hello, options: Options): string[
     const found = [
       ...new Set(next.map((goPackage) => unitOfPackage.get(goPackage)).filter((unit) => unit !== undefined)),
     ];
-    if (found.length > 0) return found.sort();
+    if (found.length > 0) return found.sort(compareText);
     level = next;
   }
   throw new UsageError(`No unit with rules imports the helper unit ${helper}, so there is no parity to compare.`);

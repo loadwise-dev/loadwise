@@ -1,6 +1,8 @@
 // Pure comparison logic of the Go-engine parity harness (scripts/go-parity.ts). Findings are compared as whole
 // payloads in order: JSON.stringify keeps key order, so equal text means equal payload in equal key order.
 
+import { compareText } from '../lib/shared/system/compare-text.js';
+
 type Json = Record<string, unknown>;
 
 /** The parts of a `--json` report the comparison reads. */
@@ -80,7 +82,7 @@ const clip = (text: string): string =>
 function differingKeys(js: Json, go: Json): string {
   const keys = [...new Set([...Object.keys(js), ...Object.keys(go)])];
   const different = keys.filter((key) => JSON.stringify(js[key]) !== JSON.stringify(go[key]));
-  if (different.length > 0) return different.sort().join(', ');
+  if (different.length > 0) return different.sort(compareText).join(', ');
   return Object.keys(js).join() === Object.keys(go).join() ? 'plans' : 'key order';
 }
 

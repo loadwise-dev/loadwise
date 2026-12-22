@@ -14,6 +14,7 @@ import { engineBinary, goEngineSelected, plannedScanEngine, selectGoEngine } fro
 import { startEngineRun } from '../../shared/system/engine-session.js';
 import { runOverlappedWork } from './engine-overlap.js';
 import { isRecord } from '../../shared/system/is-record.js';
+import { compareText } from '../../shared/system/compare-text.js';
 import {
   noteFoldersListed,
   noteSourcesRead,
@@ -172,7 +173,7 @@ function onlyFilter(): { only?: { units: string[]; rules: string[] } } {
 /** The rules a default report leaves unrun, as the request names them; absent, the engine runs every rule. */
 function skipFilter(): { skipRules?: string[] } {
   const rules = skippedRules();
-  return rules.size ? { skipRules: [...rules].sort() } : {};
+  return rules.size ? { skipRules: [...rules].sort(compareText) } : {};
 }
 
 function engineRequest(

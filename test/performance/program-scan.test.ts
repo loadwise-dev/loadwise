@@ -26,46 +26,50 @@ if (isMainThread) {
       return nextResolve(specifier, parent);
     },
   });
-  const { performanceAnalyzers, reliabilityAnalyzers, accessibilityAnalyzer, scanProgram } =
-    await import('../../lib/performance/projects.js');
-  const selected = await analyzersFor(['performance', 'reliability', 'accessibility']);
-  assert.equal(selected[0], performanceAnalyzers[0]);
-  assert.equal(selected[0], reliabilityAnalyzers[0]);
-  assert.equal(selected[1], reliabilityAnalyzers[1]);
-  assert.equal(selected[2], accessibilityAnalyzer);
-  assert.deepEqual(
-    selected.map((analyzer) => ({ ...analyzer }).pillar),
-    ['performance', 'reliability', 'accessibility'],
-  );
-  assert.deepEqual(requests, []);
+  test('the worker loads each analyzer on first use', async () => {
+    const { performanceAnalyzers, reliabilityAnalyzers, accessibilityAnalyzer, scanProgram } =
+      await import('../../lib/performance/projects.js');
+    const selected = await analyzersFor(['performance', 'reliability', 'accessibility']);
+    assert.equal(selected[0], performanceAnalyzers[0]);
+    assert.equal(selected[0], reliabilityAnalyzers[0]);
+    assert.equal(selected[1], reliabilityAnalyzers[1]);
+    assert.equal(selected[2], accessibilityAnalyzer);
+    assert.deepEqual(
+      selected.map((analyzer) => ({ ...analyzer }).pillar),
+      ['performance', 'reliability', 'accessibility'],
+    );
+    assert.deepEqual(requests, []);
 
-  const options = { noLib: true, types: [], jsx: ts.JsxEmit.Preserve };
-  const host = ts.createCompilerHost(options);
-  const source = ts.createSourceFile(
-    'Logo.tsx',
-    'export const Logo = () => <img src="logo.png" />;',
-    ts.ScriptTarget.Latest,
-    true,
-  );
-  host.getSourceFile = (filename) => (filename === source.fileName ? source : undefined);
-  const program = ts.createProgram([source.fileName], options, host);
-  const direct = { ...accessibilityAnalyzer }.analyzeFile(program, source);
-  assert.deepEqual(
-    direct.map((finding) => finding.ruleId),
-    ['a11y-img-missing-alt'],
-  );
-  assert.deepEqual(requests, ['../accessibility/analyze.js']);
-  assert.throws(() => scanProgram({ program, analyzers: reliabilityAnalyzers, skippedFiles: [] }), missingModule);
-  blockReliability = false;
-  scanProgram({ program, analyzers: reliabilityAnalyzers });
-  const shared = scanProgram({ program, analyzers: selected });
-  assert.ok(
-    shared.findings.some((finding) => finding.pillar === 'accessibility' && finding.ruleId === 'a11y-img-missing-alt'),
-  );
-  assert.deepEqual(requests, [
-    '../accessibility/analyze.js',
-    './analyze.js',
-    '../reliability/analyze.js',
-    '../reliability/analyze.js',
-  ]);
+    const options = { noLib: true, types: [], jsx: ts.JsxEmit.Preserve };
+    const host = ts.createCompilerHost(options);
+    const source = ts.createSourceFile(
+      'Logo.tsx',
+      'export const Logo = () => <img src="logo.png" />;',
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    host.getSourceFile = (filename) => (filename === source.fileName ? source : undefined);
+    const program = ts.createProgram([source.fileName], options, host);
+    const direct = { ...accessibilityAnalyzer }.analyzeFile(program, source);
+    assert.deepEqual(
+      direct.map((finding) => finding.ruleId),
+      ['a11y-img-missing-alt'],
+    );
+    assert.deepEqual(requests, ['../accessibility/analyze.js']);
+    assert.throws(() => scanProgram({ program, analyzers: reliabilityAnalyzers, skippedFiles: [] }), missingModule);
+    blockReliability = false;
+    scanProgram({ program, analyzers: reliabilityAnalyzers });
+    const shared = scanProgram({ program, analyzers: selected });
+    assert.ok(
+      shared.findings.some(
+        (finding) => finding.pillar === 'accessibility' && finding.ruleId === 'a11y-img-missing-alt',
+      ),
+    );
+    assert.deepEqual(requests, [
+      '../accessibility/analyze.js',
+      './analyze.js',
+      '../reliability/analyze.js',
+      '../reliability/analyze.js',
+    ]);
+  });
 }

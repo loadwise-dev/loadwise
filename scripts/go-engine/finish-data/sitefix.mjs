@@ -1,5 +1,7 @@
 // The site-fix tables the Go finisher reads: every rule's why-comment as the real formatter writes it, the fix safety
 // tiers, and the rule ids each JavaScript site-fix builder module registers, in registry order.
+import { compareCodeUnits } from '../common.mjs';
+
 export default async function sitefix({ importLib }) {
   const { builderModuleLoaders } = await importLib('performance/site-fix.js', ['builderModuleLoaders']);
   const { whyComment } = await importLib('shared/fix/fix-presentation.js');
@@ -21,7 +23,7 @@ export default async function sitefix({ importLib }) {
     ...javaScriptRules,
   ]);
   const whyComments = {};
-  for (const ruleId of [...everyRule].sort()) {
+  for (const ruleId of [...everyRule].sort(compareCodeUnits)) {
     const comment = whyComment(ruleId);
     if (comment !== undefined) whyComments[ruleId] = comment;
   }

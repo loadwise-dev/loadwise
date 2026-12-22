@@ -25,6 +25,12 @@ const releaseTargets = [
   { platform: 'darwin', arch: 'arm64', goos: 'darwin', goarch: 'arm64' },
 ];
 
+// Code unit order, as a bare sort() orders strings, so generated files are the same on every machine.
+function compareCodeUnits(left, right) {
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
 function readPin() {
   return JSON.parse(fs.readFileSync(pinFile, 'utf8'));
 }
@@ -139,6 +145,7 @@ export {
   binaryDirectory,
   binaryPath,
   cloneDirectory,
+  compareCodeUnits,
   currentStamp,
   embedLibpgQuery,
   engineRoot,

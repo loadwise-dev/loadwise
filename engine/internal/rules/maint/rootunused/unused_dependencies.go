@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"math"
 	"path"
 	"regexp"
 	"strings"
@@ -265,7 +266,7 @@ func isTruthy(value any) bool {
 	case string:
 		return typed != ""
 	case float64:
-		return typed != 0 && typed == typed
+		return typed != 0 && !math.IsNaN(typed)
 	}
 	return true
 }

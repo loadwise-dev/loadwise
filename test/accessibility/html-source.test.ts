@@ -26,6 +26,16 @@ const cases: { name: string; input: string; want: string | undefined }[] = [
     want: '<SCRIPT TYPE=" Application/JSON; charset=utf-8"></SCRIPT >\n',
   },
   {
+    name: 'a type padded with every HTML space',
+    input: '<script type="\t\n\f\r application/ld+json \r\f\n\t">[1]</script>\n',
+    want: '<script type="\t\n\f\r application/ld+json \r\f\n\t"></script>\n',
+  },
+  {
+    name: 'a type padded with a space HTML does not trim',
+    input: '<script type="application/json\u000b">[1]</script>\n',
+    want: undefined,
+  },
+  {
     name: 'an executable script, even one holding a data block in a string',
     input: '<script>let a = "<script type=application/json>x</script>";</script>\n',
     want: undefined,

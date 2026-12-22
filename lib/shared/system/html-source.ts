@@ -93,10 +93,19 @@ function rawTextEnd(bytes: Buffer, name: string, from: number): number {
   return -1;
 }
 
+// Scanned by index because a regular expression anchored at the end takes quadratic time on long runs of spaces.
+function trimSpaces(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && isSpace(text.charCodeAt(start))) start++;
+  while (end > start && isSpace(text.charCodeAt(end - 1))) end--;
+  return text.slice(start, end);
+}
+
 /** Whether the script type marks a data block the browser never runs. */
 function isDataBlockType(type: string | undefined): boolean {
   if (type === undefined) return false;
-  const essence = type.split(';')[0].replaceAll(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '');
+  const essence = trimSpaces(type.split(';')[0]);
   return (
     essence === 'application/json' ||
     essence === 'text/json' ||

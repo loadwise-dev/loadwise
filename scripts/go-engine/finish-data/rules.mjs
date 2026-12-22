@@ -1,5 +1,7 @@
 // The rule registry as the finisher reads it: each pillar's tables, the configurable ids in their Set order, and the
 // default visibility policy evaluated for every id by the real functions.
+import { compareCodeUnits } from '../common.mjs';
+
 export default async function rules({ importLib }) {
   const { rulesByPillar, pillarOrder, pillarOfRule, subcommandScanRules } = await importLib('shared/rule-registry.js');
   const { configuredRuleIds } = await importLib('shared/reporting/pillar-rules.js');
@@ -27,7 +29,7 @@ export default async function rules({ importLib }) {
     ...new Set([...configured, ...pillarOrder.flatMap((pillar) => Object.keys(rulesByPillar[pillar].impactByRule))]),
   ];
   const byRule = {};
-  for (const ruleId of everyRule.sort()) {
+  for (const ruleId of everyRule.sort(compareCodeUnits)) {
     byRule[ruleId] = {
       pillar: pillarOfRule(ruleId) ?? null,
       hiddenByDefault: visibility.isRuleHiddenByDefault(ruleId),
