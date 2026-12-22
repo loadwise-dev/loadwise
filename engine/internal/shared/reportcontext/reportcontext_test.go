@@ -23,6 +23,11 @@ func TestTestPathKind(t *testing.T) {
 		{"src/jest.setup.ts", "helper"},
 		{"src/test-helpers.ts", "helper"},
 		{"src/contest.ts", ""},
+		{"e2e_tests/setup/a.ts", "e2e"},
+		{"scripts/test-project/a.ts", "test-directory"},
+		{"scripts/hosting-tests/a.ts", "test-directory"},
+		{"types/tests.ts", "test-file"},
+		{"src/features/lab-tests/a.ts", ""},
 		{`src\__tests__\page.ts`, "test-directory"},
 	}
 	for _, testCase := range cases {

@@ -54,17 +54,19 @@ type NodeEntry struct {
 
 var (
 	testFilePattern            = jsre.MustCompile(`[.-](?:i?(?:spec|test)|int-spec|test-d)\.[cm]?[jt]sx?$`, "i")
-	testDirectoryPattern       = jsre.MustCompile(`(?:^|\/)(?:tests?|specs?|__tests__|integration-tests?|test-d|type-tests|dtslint)\/`, "i")
+	testDirectoryPattern       = jsre.MustCompile(`(?:^|\/)(?:tests?|specs?|__tests__|integration-tests?|test-d|type-tests|dtslint|test[-_]projects?|(?:[\w-]+-)?(?:acceptance|deploy|emulator|end-to-end|integration|regression|smoke|unit)-tests)\/|(?:^|\/)scripts\/(?:[^\/]+\/)*?[\w-]+-tests\/`, "i")
 	testFixturePattern         = jsre.MustCompile(`(?:^|\/)(?:fixtures?|__fixtures__|__mocks__|__stories__|stories)\/`, "i")
 	testHelperDirectoryPattern = jsre.MustCompile(`(?:^|\/)(?:(?:[\w-]+-)?(?:test-utils|evals?)|sandbox|evaluations?)\/`, "i")
-	nestedFixtureDirectory     = jsre.MustCompile(`(?:^|\/)(?:fixtures?|__fixtures__|__tests__|__mocks__)\/`, "i")
-	qualityWorkspaceRole       = jsre.MustCompile(`(?:^|\/)(quality\/(?:testing|environments)(?:\/.*)?)$`, "i")
-	testHelperFilePattern      = jsre.MustCompile(
+	// The DefinitelyTyped layout: a package's type tests sit beside its declarations.
+	typeTestFile           = jsre.MustCompile(`(?:^|\/)types\/tests\.ts$`, "i")
+	nestedFixtureDirectory = jsre.MustCompile(`(?:^|\/)(?:fixtures?|__fixtures__|__tests__|__mocks__)\/`, "i")
+	qualityWorkspaceRole   = jsre.MustCompile(`(?:^|\/)(quality\/(?:testing|environments)(?:\/.*)?)$`, "i")
+	testHelperFilePattern  = jsre.MustCompile(
 		`(?:^(?:vitest\.[^/]+\.setup|jest\.setup|playwright(?:-ct)?\.(?:config|setup))|(?:^|[._-])test[-_.]?(?:helpers?|utils?|setup|fixtures?))\.[cm]?[jt]sx?$`,
 		"i",
 	)
 	e2eFilePattern      = jsre.MustCompile(`[.-](?:ie2e|e2e(?:-ee|-spec|-test)?|cy)\.[cm]?[jt]sx?$`, "i")
-	e2eDirectoryPattern = jsre.MustCompile(`(?:^|\/)(?:e2e|cypress|playwright)\/`, "i")
+	e2eDirectoryPattern = jsre.MustCompile(`(?:^|\/)(?:e2e(?:_tests?|-tests)?|cypress|playwright)\/`, "i")
 )
 
 // HasTestCaseFileName reports whether the file name is a test or e2e case file.
@@ -114,7 +116,7 @@ func classifyTestPath(file string, directories *rule.Memo[string, TestPathKind])
 	if directoryKind == TestPathE2E || nameKind == TestPathE2E {
 		return TestPathE2E
 	}
-	if nameKind == TestPathTestFile {
+	if nameKind == TestPathTestFile || typeTestFile.Test(normalized) {
 		return TestPathTestFile
 	}
 	return directoryKind

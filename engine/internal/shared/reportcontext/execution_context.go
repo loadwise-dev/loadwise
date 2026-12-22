@@ -7,12 +7,15 @@ import (
 // Patterns for test and vendored paths. `\s` never appears in them, so the RE2 spelling is the same.
 var (
 	testFilePattern            = regexp.MustCompile(`(?i)[.-](?:i?(?:spec|test)|int-spec|test-d)\.[cm]?[jt]sx?$`)
-	testDirectoryPattern       = regexp.MustCompile(`(?i)(?:^|/)(?:tests?|specs?|__tests__|integration-tests?|test-d|type-tests|dtslint)/`)
+	testDirectoryPattern       = regexp.MustCompile(`(?i)(?:^|/)(?:tests?|specs?|__tests__|integration-tests?|test-d|type-tests|dtslint|test[-_]projects?|(?:[\w-]+-)?(?:acceptance|deploy|emulator|end-to-end|integration|regression|smoke|unit)-tests)/|(?:^|/)scripts/(?:[^/]+/)*?[\w-]+-tests/`)
 	testFixturePattern         = regexp.MustCompile(`(?i)(?:^|/)(?:fixtures?|__fixtures__|__mocks__|__stories__|stories)/`)
 	testHelperDirectoryPattern = regexp.MustCompile(`(?i)(?:^|/)(?:(?:[\w-]+-)?(?:test-utils|evals?)|sandbox|evaluations?)/`)
 	testHelperFilePattern      = regexp.MustCompile(`(?i)(?:^(?:vitest\.[^/]+\.setup|jest\.setup|playwright(?:-ct)?\.(?:config|setup))|(?:^|[._-])test[-_.]?(?:helpers?|utils?|setup|fixtures?))\.[cm]?[jt]sx?$`)
 	e2eFilePattern             = regexp.MustCompile(`(?i)[.-](?:ie2e|e2e(?:-ee|-spec|-test)?|cy)\.[cm]?[jt]sx?$`)
-	e2eDirectoryPattern        = regexp.MustCompile(`(?i)(?:^|/)(?:e2e|cypress|playwright)/`)
+	e2eDirectoryPattern        = regexp.MustCompile(`(?i)(?:^|/)(?:e2e(?:_tests?|-tests)?|cypress|playwright)/`)
+
+	// The DefinitelyTyped layout: a package's type tests sit beside its declarations.
+	typeTestFile = regexp.MustCompile(`(?i)(?:^|/)types/tests\.ts$`)
 
 	vendoredMinified = regexp.MustCompile(`(?i)(?:(?:^|/)vendor/)|(?:[.-]min\.[cm]?js$)`)
 )
@@ -28,7 +31,7 @@ func testPathKind(file string) string {
 		return "helper"
 	case e2eFilePattern.MatchString(name) || e2eDirectoryPattern.MatchString(normalized):
 		return "e2e"
-	case testFilePattern.MatchString(name):
+	case testFilePattern.MatchString(name) || typeTestFile.MatchString(normalized):
 		return "test-file"
 	case testDirectoryPattern.MatchString(normalized):
 		return "test-directory"

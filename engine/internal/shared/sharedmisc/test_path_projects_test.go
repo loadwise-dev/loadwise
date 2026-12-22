@@ -21,6 +21,11 @@ func TestPathKindsTellTestsSupportFilesAndProductionApart(t *testing.T) {
 		"cypress/component/a.tsx": "e2e", "e2e/a.ts": "e2e", "test-utils/a.ts": "helper", "medusa-test-utils/a.ts": "helper",
 		"agent-evals/a.ts": "helper", "src/testSetup.ts": "helper", "jest.setup.ts": "helper",
 		"playwright.config.ts": "helper", "playwright-ct.config.ts": "helper", "playwright.setup.ts": "helper",
+		"e2e_tests/a.ts": "e2e", "e2e-tests/a.ts": "e2e", "e2e-test/a.ts": "",
+		"test-project/a.ts": "test-directory", "scripts/hosting-tests/a.ts": "test-directory",
+		"scripts/client-integration-tests/a.ts": "test-directory", "webframeworks-deploy-tests/a.ts": "test-directory",
+		"types/tests.ts": "test-file", "src/features/lab-tests/a.ts": "", "src/ab-tests/a.ts": "", "src/tests.ts": "",
+		"src/types/test.ts": "", "scripts/build.ts": "", "src/latest-project/a.ts": "",
 		"fixtures/a.ts": "fixture", "test/__fixtures__/a.test.ts": "fixture", "src/__mocks__/a.ts": "fixture",
 	} {
 		if got := sharedmisc.TestPathKindOf(file); got != want {
