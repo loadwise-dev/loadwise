@@ -6,6 +6,7 @@
 package coreresource
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -210,7 +211,7 @@ func readQuotedValue(text []rune, start int, backslashEscapes bool) (quotedValue
 		}
 		return quotedValue{end: end, keyword: keyword}, true
 	}
-	quoted := string(text[start+1 : end-1])
+	quotedText := slices.Clone(text[start+1 : end-1])
 	for end < len(text) {
 		next := skipSqlTrivia(text, end)
 		if next >= len(text) || (text[next] != '\'' && text[next] != '"') {
@@ -220,9 +221,10 @@ func readQuotedValue(text []rune, start int, backslashEscapes bool) (quotedValue
 		if !closed {
 			return quotedValue{}, false
 		}
-		quoted += string(text[next+1 : closing-1])
+		quotedText = append(quotedText, text[next+1:closing-1]...)
 		end = closing
 	}
+	quoted := string(quotedText)
 	// Only escapes that could produce the enum letters matter. Keep every other pair intact.
 	if backslashEscapes {
 		quoted = backslashPair.Replace(quoted, func(match *jsre.Match) string {
