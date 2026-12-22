@@ -348,6 +348,10 @@ func ReportTlsOverride(node *ast.Node, context *model.SecurityRuleContext, messa
 		context.Report(node, "tls-verification-disabled", text, userOptionReason, nil)
 		return
 	}
+	if isCertificateProbe(node, context) {
+		context.Report(node, "tls-verification-disabled", text, certificateProbeReason, nil)
+		return
+	}
 	context.Report(node, "tls-verification-disabled", text, "", nil)
 }
 

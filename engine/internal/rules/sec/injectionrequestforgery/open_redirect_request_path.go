@@ -264,6 +264,9 @@ func RequestPathStartsOnSite(node *ast.Node, target *ast.Node, trace *model.Trac
 	if context.Taint.Trace(lead, model.SinkKindRedirect, nil) == nil {
 		return true
 	}
+	if isOwnRemixRoutePath(node, lead, context.Checker) {
+		return true
+	}
 	source := trace.SourceNode
 	return ast.IsPropertyAccessExpression(source) &&
 		routeStartsWithFixedSegment(node, strip(source.Expression()), context.Checker)
