@@ -81,8 +81,8 @@ func sourceTokens(source *ast.SourceFile) []sourceToken {
 	contents := source.Text()
 	gaps := scanner.NewScanner()
 	gaps.SetText(contents)
+	// Node's getChildren scans the gaps in the standard variant, so `</` is two tokens in a .tsx file too.
 	gaps.SetSkipTrivia(true)
-	gaps.SetLanguageVariant(source.LanguageVariant)
 	var tokens []sourceToken
 	var owners []*ast.Node
 	add := func(start, end int, kind ast.Kind) {
