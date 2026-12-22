@@ -183,7 +183,7 @@ func TestStrayConsolePrefilterPreservesServerFindings(test *testing.T) {
 		text := "import 'node:http';\nexport function send() { " + sample.text + " }"
 		files := vfstest.FromMap(map[string]string{"/repo/package.json": "{}", path: text}, true)
 		source := parseTypeScript(text, path)
-		got := CheckStrayConsole(files, source, name, &core.CompilerOptions{}, nil, nil)
+		got := CheckStrayConsole(files, source, name, ConsolePolicy{Options: &core.CompilerOptions{}})
 		if len(got) != sample.want {
 			test.Errorf("got %d console findings for %q, want %d", len(got), sample.text, sample.want)
 		}

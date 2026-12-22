@@ -77,7 +77,14 @@ func optionsOf(resolve model.ModuleResolver, filename string) *core.CompilerOpti
 	return resolve.OptionsFor(filename)
 }
 
-// AnalyzeSource computes everything from one source file. text is nil when the file could not be read (TypeScript
+// SourceInput is one project file to analyze. Text is nil when the file could not be read.
+type SourceInput struct {
+	Root string
+	File string
+	Text *string
+}
+
+// AnalyzeSource computes everything from one source file. Its text is nil when the file could not be read (TypeScript
 // throws then; the port panics with the same message). Exactly one of the two results is non-nil: the unparsable
 // variant or the analyzed one. options is the zero value for the TS default `{}`.
 // Everything computed from one source file, as plain data so it can cross a thread boundary.
@@ -85,9 +92,9 @@ func optionsOf(resolve model.ModuleResolver, filename string) *core.CompilerOpti
 // it as the disk does.
 // DEVIATION: the skeleton had no leading fileSystem parameter; the functions called below read the file system
 // (test-path probes, package files, tsconfig), so the playbook's rule adds it.
-func AnalyzeSource(fileSystem vfs.FS, root string, file string, text *string, resolve model.ModuleResolver, options model.AnalysisOptions) (*model.UnparsableSource, *model.AnalyzedSource) {
-	parsed := parseSource(fileSystem, root, file, text, options)
-	return parsed.finish(fileSystem, file, resolve, options)
+func AnalyzeSource(fileSystem vfs.FS, input SourceInput, resolve model.ModuleResolver, options model.AnalysisOptions) (*model.UnparsableSource, *model.AnalyzedSource) {
+	parsed := parseSource(fileSystem, input.Root, input.File, input.Text, options)
+	return parsed.finish(fileSystem, input.File, resolve, options)
 }
 
 // A worker hands the tree and its lazy checker to the scan owner together.
@@ -196,7 +203,9 @@ func (parsed *parsedSource) finish(fileSystem vfs.FS, file string, resolve model
 	} else {
 		findings = append(findings, rootunused.CheckUnusedBindings(source, file, bindingOptions)...)
 	}
-	findings = append(findings, quality.CheckStrayConsole(fileSystem, source, file, optionsOrEmpty, allowedConsoleMethods, resolve.Resolve)...)
+	findings = append(findings, quality.CheckStrayConsole(fileSystem, source, file, quality.ConsolePolicy{
+		Options: optionsOrEmpty, AllowedMethods: allowedConsoleMethods, ScanResolver: resolve.Resolve,
+	})...)
 	findings = append(findings, facts.HygieneFindings...)
 	findings = append(findings, architecturequalitydata.CheckModernSyntaxWith(fileSystem, isolatedChecker, source, file, resolve.Resolve)...)
 	sourceFacts := facts.SourceFacts

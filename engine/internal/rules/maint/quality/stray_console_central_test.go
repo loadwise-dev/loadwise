@@ -26,7 +26,7 @@ func TestStrayConsoleAllowsMigrationsAndCentralErrorHandlers(test *testing.T) {
 		text := "import 'node:http';\n" + sample.text
 		path := "/repo/" + sample.name
 		files := vfstest.FromMap(map[string]string{"/repo/package.json": "{}", path: text}, true)
-		got := CheckStrayConsole(files, parseTypeScript(text, path), sample.name, &core.CompilerOptions{}, nil, nil)
+		got := CheckStrayConsole(files, parseTypeScript(text, path), sample.name, ConsolePolicy{Options: &core.CompilerOptions{}})
 		if len(got) != sample.want {
 			test.Errorf("%s %q: got %d findings, want %d", sample.name, sample.text, len(got), sample.want)
 		}

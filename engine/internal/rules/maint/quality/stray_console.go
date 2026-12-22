@@ -837,10 +837,17 @@ func isReportable(hoisted hoistedBindingCache, node *ast.Node, sourceFile *ast.S
 		!isFailFastReport(node, method)
 }
 
-// CheckStrayConsole reports console calls in production code. allowedMethods is nil for the default empty list;
-// scanResolver is nil when undefined. It reads the file system (test-path probes, package files), so it takes the
+// ConsolePolicy is what decides which console calls count. AllowedMethods is nil for the default empty list;
+// ScanResolver is nil when undefined.
+type ConsolePolicy struct {
+	Options        *core.CompilerOptions
+	AllowedMethods []string
+	ScanResolver   model.SpecifierResolver
+}
+
+// CheckStrayConsole reports console calls in production code. It reads the file system (test-path probes, package files), so it takes the
 // leading fileSystem parameter.
-func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string, options *core.CompilerOptions, allowedMethods []string, scanResolver model.SpecifierResolver) []*rule.Finding {
+func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string, policy ConsolePolicy) []*rule.Finding {
 	if !strings.Contains(sourceFile.Text(), "console.") {
 		return []*rule.Finding{}
 	}
@@ -856,7 +863,7 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 	if maintanalysis.IsBundledLibrary(sourceFile) {
 		return []*rule.Finding{}
 	}
-	if !isServerCode(fileSystem, sourceFile, options) || definesLogger(sourceFile, file) {
+	if !isServerCode(fileSystem, sourceFile, policy.Options) || definesLogger(sourceFile, file) {
 		return []*rule.Finding{}
 	}
 	hoisted := hoistedBindingCache{}
@@ -869,7 +876,7 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 	findings := []*rule.Finding{}
 	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
 		method, ok := consoleMethodOf(hoisted, node)
-		if !ok || slices.Contains(allowedMethods, method) || !isReportable(hoisted, node, sourceFile, method) {
+		if !ok || slices.Contains(policy.AllowedMethods, method) || !isReportable(hoisted, node, sourceFile, method) {
 			return
 		}
 		line, character := tsx.ECMALineAndCharacter(sourceFile, tsx.Start(sourceFile, node))
@@ -878,7 +885,7 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 		}
 		findings = append(findings, rule.NewFinding(file, line+1, character+1, "stray-console", messageFor(method)))
 	})
-	if len(findings) > 0 && architecture.IsCliOnlyReachableHelper(fileSystem, sourceFile, file, scanResolver) {
+	if len(findings) > 0 && architecture.IsCliOnlyReachableHelper(fileSystem, sourceFile, file, policy.ScanResolver) {
 		return []*rule.Finding{}
 	}
 	return findings

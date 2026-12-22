@@ -195,7 +195,7 @@ func replayMaintQuality(golden *fixtureGolden, fileSystem vfs.FS, root string) (
 			return nil, err
 		}
 		text := golden.Files[golden.Target]
-		_, source := analysismodule.AnalyzeSource(fileSystem, root, args.File, &text, resolver, options)
+		_, source := analysismodule.AnalyzeSource(fileSystem, analysismodule.SourceInput{Root: root, File: args.File, Text: &text}, resolver, options)
 		if source == nil {
 			return maintFindings(nil)
 		}
@@ -222,7 +222,9 @@ func replayMaintQuality(golden *fixtureGolden, fileSystem vfs.FS, root string) (
 	case "checkUnusedBindings":
 		return maintFindings(rootunused.CheckUnusedBindings(source, args.File, options))
 	case "checkStrayConsole":
-		return maintFindings(quality.CheckStrayConsole(fileSystem, source, args.File, options, args.AllowedMethods, maintResolver(golden.Policy["scanResolver"])))
+		return maintFindings(quality.CheckStrayConsole(fileSystem, source, args.File, quality.ConsolePolicy{
+			Options: options, AllowedMethods: args.AllowedMethods, ScanResolver: maintResolver(golden.Policy["scanResolver"]),
+		}))
 	case "checkModernSyntax":
 		isolated := architecturequalitydata.IsolatedChecker(fileSystem, source)
 		return maintFindings(architecturequalitydata.CheckModernSyntaxWith(fileSystem, isolated, source, args.File, maintResolver(golden.Policy["resolve"])))

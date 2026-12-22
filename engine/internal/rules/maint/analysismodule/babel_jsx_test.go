@@ -24,7 +24,7 @@ func TestReactImportIsUsedWhenBabelCompilesClassicJsx(t *testing.T) {
 			"/r/babel.config.js": "module.exports = { presets: [['@babel/preset-react', { runtime: '" + testCase.runtime + "' }]] };",
 			"/r/view.tsx":        text,
 		}, true)
-		_, analyzed := AnalyzeSource(files, "/r", "view.tsx", &text, resolve, model.AnalysisOptions{
+		_, analyzed := AnalyzeSource(files, SourceInput{Root: "/r", File: "view.tsx", Text: &text}, resolve, model.AnalysisOptions{
 			NeedsReactInScope: (&maintanalysis.BabelJsx{}).RequiresReactInScope,
 		})
 		got := 0

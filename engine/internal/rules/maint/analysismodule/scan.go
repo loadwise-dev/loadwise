@@ -98,7 +98,7 @@ func analyzeFiles(fileSystem vfs.FS, host ScanHost, root string, jsFiles []strin
 			results[index].Failed = contain(func() {
 				entry := readSourceFile(fileSystem, platformJoin(root, file))
 				options.Disk = &entry
-				results[index].Unparsable, results[index].Analyzed = AnalyzeSource(fileSystem, root, file, entry.Text, resolve, options)
+				results[index].Unparsable, results[index].Analyzed = AnalyzeSource(fileSystem, SourceInput{Root: root, File: file, Text: entry.Text}, resolve, options)
 			})
 		}
 		return results
@@ -724,7 +724,7 @@ func scanChanged(project scannedProject, options model.ScanOptions, files projec
 		var unparsable *model.UnparsableSource
 		var analyzed *model.AnalyzedSource
 		failed := contain(func() {
-			unparsable, analyzed = AnalyzeSource(fileSystem, root, file, entries[index].Text, resolve, model.AnalysisOptions{
+			unparsable, analyzed = AnalyzeSource(fileSystem, SourceInput{Root: root, File: file, Text: entries[index].Text}, resolve, model.AnalysisOptions{
 				Disk: &entries[index], Limits: &limits,
 				DataAccess: policy.DataAccess, DeclarativeRules: policy.DeclarativeRules,
 				NeedsReactInScope: babel.RequiresReactInScope,
