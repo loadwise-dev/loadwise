@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"runtime/debug"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/machine"
 )
 
 const (
@@ -16,6 +18,9 @@ const (
 	minimumMemoryLimit = 1 << 30
 	// memoryReserve is left to the system and to Node.
 	memoryReserve = 2 << 30
+	// singleCheckReserve is what a one-shot check leaves to the system on a smaller machine, or an eighth of the
+	// machine when that is more: the check is one process beside an idle launcher.
+	singleCheckReserve = 1 << 30
 	// largeMemory is where scanGCPercent starts to pay: each engine's limit (a quarter of the machine) is then about
 	// twice the live heap of a large program scan. A 32 GB machine reports slightly less than 32 GiB.
 	largeMemory = 30 << 30
@@ -28,7 +33,7 @@ const (
 // tuneGC sets the collector for a one-shot scan, unless GOGC or GOMEMLIMIT already choose (GOGC=off is the opt-in for
 // no collection at all).
 func tuneGC(engines int) {
-	percent, limit := scanGCSettings(totalMemory(), engines)
+	percent, limit := scanGCSettings(machine.TotalMemory(), engines)
 	if _, set := os.LookupEnv("GOGC"); !set {
 		debug.SetGCPercent(percent)
 	}
@@ -46,6 +51,8 @@ func tuneGC(engines int) {
 // machine's memory, shared between the engine processes of a check. On a smaller one that share falls below the live
 // heap of a large scan and the collector runs back to back, so the engine keeps Go's GOGC and each process may use
 // three quarters of what the reserve leaves: the maintainability scan's heap is a fraction of the program scan's.
+// A one-shot check holds both scans in one heap, and a lower limit than it needs only makes the collector run back to
+// back (a large repository's check took twice as long on a 7 GB runner), so it gets all but singleCheckReserve.
 func scanGCSettings(total uint64, engines int) (percent int, limit int64) {
 	if total == 0 {
 		return scanGCPercent, 0
@@ -56,6 +63,10 @@ func scanGCSettings(total uint64, engines int) (percent int, limit int64) {
 			percent = singleCheckGCPercent
 		}
 		return percent, int64(min(total/2, total-memoryReserve) / uint64(engines))
+	}
+	if engines == checkEngines {
+		reserve := max(singleCheckReserve, total/8)
+		return defaultGCPercent, int64(max(total-min(total, reserve), minimumMemoryLimit))
 	}
 	if total <= memoryReserve {
 		return defaultGCPercent, minimumMemoryLimit

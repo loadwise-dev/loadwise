@@ -1,4 +1,4 @@
-package engine
+package machine
 
 import (
 	"syscall"
@@ -20,12 +20,22 @@ type memoryStatus struct {
 
 var globalMemoryStatusEx = syscall.NewLazyDLL("kernel32.dll").NewProc("GlobalMemoryStatusEx")
 
-// freeMemoryBytes is the available physical memory, as plan measures it; 0 when unknown.
-func freeMemoryBytes() uint64 {
+// TotalMemory is the physical memory in bytes, 0 when unknown.
+func TotalMemory() uint64 {
+	return readStatus().totalPhysical
+}
+
+// FreeMemory is the available physical memory, os.freemem() of Node; 0 when unknown.
+func FreeMemory() uint64 {
+	return readStatus().availablePhysical
+}
+
+// readStatus is the zero status when the call fails.
+func readStatus() memoryStatus {
 	status := memoryStatus{}
 	status.length = uint32(unsafe.Sizeof(status))
 	if ok, _, _ := globalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&status))); ok == 0 {
-		return 0
+		return memoryStatus{}
 	}
-	return status.availablePhysical
+	return status
 }

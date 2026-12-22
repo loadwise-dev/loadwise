@@ -299,7 +299,7 @@ func (run *sourceRun) prefetchRoots(parsed []*tsconfig.Parsed) {
 
 // prefetch runs visit over files on parallel workers, to fill the caches an ordered pass reads afterwards.
 func prefetch(files []string, visit func(file string)) {
-	workers := min(len(files), 4*runtime.NumCPU())
+	workers := min(len(files), 4*runtime.GOMAXPROCS(0))
 	if workers < 2 {
 		for _, file := range files {
 			visit(file)

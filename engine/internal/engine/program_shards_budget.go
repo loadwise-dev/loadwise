@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/machine"
 )
 
 // A fork's checker holds the types of its shard's files and of the declarations they reach, which every fork of the
@@ -49,7 +51,7 @@ func programShardBudget(programs int) shardBudget {
 // headroom under the Go memory limit (tuneGC's budget). It is -1 when neither is known.
 func forkMemory() int64 {
 	available := int64(-1)
-	if free := freeMemoryBytes(); free > 0 {
+	if free := machine.FreeMemory(); free > 0 {
 		available = int64(float64(free) * forkMemoryShare)
 	}
 	if limit := debug.SetMemoryLimit(-1); limit < math.MaxInt64 {

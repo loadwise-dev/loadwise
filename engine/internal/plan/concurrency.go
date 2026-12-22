@@ -66,7 +66,7 @@ func (options Options) machineResources() Resources {
 	if options.Resources != nil {
 		return *options.Resources
 	}
-	return Resources{CPUs: runtime.NumCPU(), FreeMemoryBytes: float64(freeMemoryBytes())}
+	return Resources{CPUs: runtime.GOMAXPROCS(0), FreeMemoryBytes: float64(freeMemoryBytes())}
 }
 
 // share is the budget withChildBudget gives each of children checkers, within which the child measures the machine

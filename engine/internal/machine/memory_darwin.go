@@ -1,12 +1,12 @@
-package main
+package machine
 
 import (
 	"encoding/binary"
 	"syscall"
 )
 
-// totalMemory is the physical memory in bytes, 0 when unknown.
-func totalMemory() uint64 {
+// TotalMemory is the physical memory in bytes, 0 when unknown.
+func TotalMemory() uint64 {
 	value, err := syscall.Sysctl("hw.memsize")
 	if err != nil || len(value) > 8 {
 		return 0
@@ -15,4 +15,9 @@ func totalMemory() uint64 {
 	raw := make([]byte, 8)
 	copy(raw, value)
 	return binary.LittleEndian.Uint64(raw)
+}
+
+// FreeMemory is unknown on macOS.
+func FreeMemory() uint64 {
+	return 0
 }

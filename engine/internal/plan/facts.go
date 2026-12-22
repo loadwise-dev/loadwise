@@ -14,7 +14,7 @@ import (
 // any other input, which no fact pattern matches. The verdicts come from PlanConfigBatches itself, run on chunks of
 // inputs with a 1-byte budget so it always tests them, so the patterns stay defined in one place.
 func (run *sourceRun) factFileMatcher(inputs []string) func(file string) bool {
-	workers := min(runtime.NumCPU(), 16, max(1, len(inputs)/64))
+	workers := min(runtime.GOMAXPROCS(0), 16, max(1, len(inputs)/64))
 	chunk := (len(inputs) + workers - 1) / workers
 	facts := make([]*jskit.Set[string], workers)
 	var group sync.WaitGroup

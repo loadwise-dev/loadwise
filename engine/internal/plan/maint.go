@@ -153,7 +153,7 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		return nil, failure
 	}
 	if options.Engine != nil && getenv(maintWorkersVariable) == "" {
-		workerLimit = max(1, runtime.NumCPU())
+		workerLimit = max(1, runtime.GOMAXPROCS(0))
 	}
 
 	started := time.Now()
@@ -370,7 +370,7 @@ func readWorkerLimit(getenv func(string) string) (int, *Error) {
 	if math.IsNaN(limit) || limit != math.Trunc(limit) || math.Abs(limit) > 1<<53-1 || limit < 1 {
 		return 0, &Error{Message: maintWorkersVariable + " must be a positive integer.", ExitCode: invalidInputCode}
 	}
-	return max(1, min(int(limit), defaultMaintWorkerLimit, runtime.NumCPU()-1)), nil
+	return max(1, min(int(limit), defaultMaintWorkerLimit, runtime.GOMAXPROCS(0)-1)), nil
 }
 
 type orderedSet struct {

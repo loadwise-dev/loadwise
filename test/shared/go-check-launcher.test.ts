@@ -7,7 +7,7 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { goCheck } from '../../bin/go-check.js';
+import { goCheck, runGoCheck } from '../../bin/go-check.js';
 import { platformPackages } from '../../lib/shared/system/ast-grep-binary.js';
 import { engineBinary, goEngineSelected, selectGoEngine } from '../../lib/shared/system/go-binary.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
@@ -247,3 +247,20 @@ test('a crash the engine leaves for the launcher is sent only when the run opted
   assert.equal(await send(optedIn), 'Sent a crash report with Loadwise diagnostic metadata.\n');
   assert.equal(envelopes.length, 1);
 });
+
+test(
+  'an engine the system kills is reported as running out of memory',
+  // Windows reports a signal only for a child its parent killed.
+  { skip: process.platform === 'win32' },
+  async (context) => {
+    const written = context.mock.method(process.stderr, 'write', () => true);
+    const code = await runGoCheck({
+      binary: process.execPath,
+      args: ['-e', 'process.kill(process.pid, "SIGKILL")'],
+      env: {},
+    });
+    written.mock.restore();
+    assert.equal(code, 137);
+    assert.match(String(written.mock.calls[0]?.arguments[0]), /ran out of memory.*more memory/);
+  },
+);

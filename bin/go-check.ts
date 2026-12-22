@@ -14,6 +14,10 @@ import { resolveEngineBinary } from '../lib/shared/system/engine-binary.js';
 const fallbackExitCode = 3;
 const signalExitBase = 128;
 const forwardedSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+// The engine never sends SIGKILL to itself and the launcher does not forward it, so it is the system's: on Linux and
+// macOS that is almost always the out-of-memory killer, which leaves no other trace in a CI log.
+const killedMessage =
+  "Loadwise's scan engine was killed (SIGKILL), usually because the machine or container ran out of memory: give it more memory or scan a smaller folder.\n";
 // Options that select another engine, or that only the Node CLI runs.
 const nodeOnlyOptions = new Set(['--native', '--watch']);
 // The modes of a standalone checker that the engine does not have. A --fix starts in Node, which has the engine scan.
@@ -128,7 +132,10 @@ function spawnGoCheck({ binary, args, env }: GoCheck): Promise<number> {
     };
     for (const signal of forwardedSignals) process.on(signal, forward);
     child.on('error', () => settle(fallbackExitCode));
-    child.on('exit', (code, signal) => settle(code ?? (signal ? signalExitBase + os.constants.signals[signal] : 2)));
+    child.on('exit', (code, signal) => {
+      if (signal === 'SIGKILL') process.stderr.write(killedMessage);
+      settle(code ?? (signal ? signalExitBase + os.constants.signals[signal] : 2));
+    });
   });
 }
 
