@@ -11,7 +11,7 @@ import { sourcePillarOf } from '../../shared/rule-registry.js';
 import { packageRoot } from '../../shared/package-root.js';
 import { loadSourceSettings } from '../../shared/config.js';
 import { engineBinary, goEngineSelected, plannedScanEngine, selectGoEngine } from '../../shared/system/go-binary.js';
-import { startEngineRun } from './engine-session.js';
+import { startEngineRun } from '../../shared/system/engine-session.js';
 import { runOverlappedWork } from './engine-overlap.js';
 import { isRecord } from '../../shared/system/is-record.js';
 import {

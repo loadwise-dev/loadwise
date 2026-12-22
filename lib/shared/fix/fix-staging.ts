@@ -7,7 +7,7 @@ import type { FixChange } from '../types.js';
 import type { FileUpdate, FixableFinding, UpdateHunk } from '../types/fix-run.js';
 import { coalesceImportChanges } from './fix-imports.js';
 import { formatUpdates } from './fix-presentation.js';
-import { bindingError, introducedSyntaxError, refusalReason } from './fix-safety.js';
+import { bindingError, diagnoseTexts, introducedSyntaxError, refusalReason } from './fix-safety.js';
 import { normalize } from './fix-hunks.js';
 import { currentText, projectFileAccess } from './project-file-access.js';
 
@@ -59,6 +59,14 @@ function collectChanges(findings: readonly FixableFinding[], directory: string):
   return [...changes.values()];
 }
 
+// Why the file's combined fixes cannot be kept: a syntax error or a binding conflict the text did not have before.
+function gateRefusal({ file, before, after }: FileUpdate): string | undefined {
+  const syntaxError = introducedSyntaxError(file, before, after);
+  if (syntaxError) return refusalReason(file, syntaxError);
+  const conflict = bindingError(file, before, after);
+  if (conflict) return `${file}: the combined fixes have a binding conflict (${conflict}), so the file was not changed`;
+}
+
 export function stageFixes(
   findings: readonly FixableFinding[],
   directory: string,
@@ -71,6 +79,7 @@ export function stageFixes(
   };
   const changes = coalesceImportChanges(collectChanges(findings, directory), matchingText);
   const originals = new Map<string, string | undefined>();
+  const written: FileUpdate[] = [];
   const updates: FileUpdate[] = [];
   const refusals = new Map<string, string>();
   const hunksByFile = new Map<string, UpdateHunk[]>();
@@ -95,26 +104,24 @@ export function stageFixes(
           },
           writeFile(file: string, text: string): void {
             const before = originals.get(file);
-            const after = before?.startsWith(byteOrderMark) ? byteOrderMark + text : text;
-            const syntaxError = introducedSyntaxError(file, before, after);
-            if (syntaxError) {
-              refusals.set(file, refusalReason(file, syntaxError));
-              return;
-            }
-            const conflict = bindingError(file, before, after);
-            if (conflict) {
-              refusals.set(
-                file,
-                `${file}: the combined fixes have a binding conflict (${conflict}), so the file was not changed`,
-              );
-              return;
-            }
-            updates.push({ file, before, after });
+            written.push({ file, before, after: before?.startsWith(byteOrderMark) ? byteOrderMark + text : text });
           },
         },
         { exactLocation: true, capture },
       )
     : undefined;
+  // One engine request answers for every written file, where asking as each file is written would cost one each.
+  diagnoseTexts(
+    written.flatMap(({ file, before, after }) => [
+      { file, text: before },
+      { file, text: after },
+    ]),
+  );
+  for (const update of written) {
+    const refusal = gateRefusal(update);
+    if (refusal) refusals.set(update.file, refusal);
+    else updates.push(update);
+  }
   if (result?.error && result.overlapFile) {
     refusals.set(result.overlapFile, result.error);
     return { updates, refusals, hunksByFile, overlapFile: result.overlapFile };
@@ -136,6 +143,12 @@ export function showFormattedChanges(
     updates.map((update: FileUpdate) => ({ ...update, hunks: hunksByFile.get(update.file) ?? [] })),
   );
   const unformatted = new Set<string>();
+  diagnoseTexts(
+    updates.flatMap(({ file, before }) => [
+      { file, text: before },
+      { file, text: formatted.texts.get(file) },
+    ]),
+  );
   const candidates = updates.map((update: FileUpdate): FileUpdate => {
     const text = formatted.texts.get(update.file);
     if (text === undefined) return update;

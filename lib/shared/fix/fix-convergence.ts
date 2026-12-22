@@ -5,9 +5,9 @@ import { explainPassLimit } from './fix-safety.js';
 import { errorCode, errorMessage } from '../system/error-code.js';
 import { CliUsageError } from '../system/sentry.js';
 import { terminalSafe } from '../system/terminal-safe.js';
-import { isPureImportChange } from './fix-imports.js';
+import { isPureImportChange, parseImportChanges } from './fix-imports.js';
 import { leftoverTemporaryFiles, leftoverTemporaryNote, typeCheckSkippedNote } from './fix-run-notes.js';
-import { checkStagedTypes } from './fix-typecheck.js';
+import { checkStagedTypes, startTypeCheckRun } from './fix-typecheck.js';
 import { changeKey, matchingChange, showFormattedChanges, stageFixes, withoutByteOrderMark } from './fix-staging.js';
 import type { StagedHistory } from './fix-typecheck.js';
 import { projectFileAccess, writeFixUpdates } from './project-file-access.js';
@@ -146,6 +146,8 @@ function wrapperPriority(ranges: readonly ChangeRange[], earlier: ReadonlyMap<st
 // Keep scan order for conflicts unless a wrapper can carry every earlier edit it overlaps. The
 // wrapper then runs first so its preserved hunks can be relocated for the next pass.
 function splitOverlapConflicts(findings: readonly FixableFinding[], directory: string): Split {
+  // Every pair of overlapping changes is asked whether both only add imports: parse them all in one engine request.
+  parseImportChanges(findings.flatMap((finding) => finding.fix.changes.map(matchingChange)));
   const claimed = new Map<string, ClaimedRange[]>();
   const earlier = new Map<string, ChangeRange[]>();
   const refusedFindings = new Set<FixableFinding>();
@@ -374,7 +376,7 @@ interface SinglePassInput {
   diskOriginals: Map<string, string | undefined>;
   uncheckedFiles: Map<string, string>;
   // One per fix run, so a type-check trial reuses the parsed config, file caches and program of the one before.
-  baselinePrograms: NonNullable<StagedHistory['baselinePrograms']>;
+  typeCheckRun: string;
 }
 
 function recordStagedUpdates(
@@ -392,7 +394,7 @@ function recordStagedUpdates(
 // the accepted subset so independent fixes survive and an unsafe combination cannot pass.
 function splitEarlierTypeError(
   findings: readonly FixableFinding[],
-  { directory, virtualFiles, uncheckedFiles, baselinePrograms }: SinglePassInput,
+  { directory, virtualFiles, uncheckedFiles, typeCheckRun }: SinglePassInput,
   earlierError: string,
   watchedFiles: ReadonlyMap<string, string>,
 ): Split {
@@ -401,7 +403,7 @@ function splitEarlierTypeError(
   const history: StagedHistory = {
     virtualFiles,
     watchedFiles,
-    baselinePrograms,
+    run: typeCheckRun,
     unchecked: uncheckedFiles,
   };
   for (const finding of findings) {
@@ -440,8 +442,7 @@ function runSinglePass(input: SinglePassInput): {
   deferred: RefusedFinding[];
   priorEdits: Map<string, AppliedFileEdits | undefined>;
 } {
-  const { pending, directory, format, verifyTypes, virtualFiles, diskOriginals, uncheckedFiles, baselinePrograms } =
-    input;
+  const { pending, directory, format, verifyTypes, virtualFiles, diskOriginals, uncheckedFiles, typeCheckRun } = input;
   const conflicts = splitCreateConflicts(pending, directory);
   const overlaps = splitOverlapConflicts(conflicts.kept, directory);
   let remaining = overlaps.kept;
@@ -449,7 +450,7 @@ function runSinglePass(input: SinglePassInput): {
   // The unchanged text of the files a rejected batch first edited, so that splitting it cannot lose sight of an
   // error one fix causes in a file only another fix edits.
   const watchedFiles = new Map<string, string>();
-  const history: StagedHistory = { virtualFiles, watchedFiles, baselinePrograms, unchecked: uncheckedFiles };
+  const history: StagedHistory = { virtualFiles, watchedFiles, run: typeCheckRun, unchecked: uncheckedFiles };
 
   for (;;) {
     const staged = stageFixes(remaining, directory, virtualFiles);
@@ -551,7 +552,7 @@ export function writeFixes(
   const allApplied: FixableFinding[] = [];
   const allRefused: RefusedFinding[] = [];
   const uncheckedFiles = new Map<string, string>();
-  const baselinePrograms: SinglePassInput['baselinePrograms'] = new Map();
+  const typeCheckRun = startTypeCheckRun();
   let pending: FixableFinding[] = [...findings];
 
   for (let pass = 1; pass <= MAX_FIX_PASSES && pending.length; pass++) {
@@ -563,7 +564,7 @@ export function writeFixes(
       virtualFiles,
       diskOriginals,
       uncheckedFiles,
-      baselinePrograms,
+      typeCheckRun,
     });
     allApplied.push(...passResult.applied);
     allRefused.push(...passResult.refused);

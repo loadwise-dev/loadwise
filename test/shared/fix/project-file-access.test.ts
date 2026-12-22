@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { projectFileAccess, writeFixUpdates } from '../../../lib/shared/fix/project-file-access.js';
+import { closeEngineSession } from '../../../lib/shared/system/engine-session.js';
 import { fileKey } from '../../../lib/shared/system/file-key.js';
 import { ReversalLockBusy } from '../../../lib/shared/fix/reversal-lock.js';
 import * as maintainability from '../../../lib/maintainability/cli/fix-cli.js';
@@ -489,6 +490,8 @@ test('performance --fix --only fails a fix outside the project and still applies
     );
   } finally {
     process.chdir(previous);
+    // The engine session started in the project folder, which Windows cannot remove while a process works in it.
+    closeEngineSession();
   }
   const report = JSON.parse(output.join('\n'));
   assert.deepEqual(report.applied, ['in']);

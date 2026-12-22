@@ -1,11 +1,13 @@
-import * as ts from 'typescript';
-import type { Node } from 'typescript';
+import { createHash } from 'node:crypto';
+import { syntaxBatch } from '../system/syntax-engine.js';
 import type { FileUpdate } from '../types/fix-run.js';
 export { needsFixReview } from './review-fix-mode.js';
 // Safety net for every generated fix: the new text of a JavaScript or TypeScript file must not parse worse than the
 // original did. A builder bug that leaves a stray token then refuses that file instead of breaking the project.
 
 const javaScriptFile = /\.[cm]?[jt]sx?$/i;
+// A fix run asks about the same texts again in every trial. The answers are small; past this many they start over.
+const rememberedDiagnosesLimit = 50_000;
 
 /** The file access a checker's applyFix is given. */
 interface FixFiles {
@@ -13,15 +15,63 @@ interface FixFiles {
   writeFile(file: string, text: string): void;
 }
 
+interface SourceText {
+  file: string;
+  text: string | undefined;
+}
+
+interface Diagnosis {
+  syntax: string[];
+  binding: string[];
+}
+
+// The engine's answer for each text asked about so far, by file and text digest.
+const diagnoses = new Map<string, Diagnosis>();
+
+function diagnosisKey(file: string, text: string): string {
+  return file + '\0' + createHash('sha1').update(text).digest('base64');
+}
+
+// Asks the engine about every text not yet diagnosed in one request, so that checking the files of a fix run costs
+// one request per step instead of one per file. Other files than JavaScript and TypeScript have no diagnostics.
+function diagnoseTexts(sources: readonly SourceText[]): void {
+  const pending = new Map<string, { file: string; text: string; bind: true }>();
+  for (const { file, text } of sources) {
+    if (text === undefined || !javaScriptFile.test(file)) continue;
+    const key = diagnosisKey(file, text);
+    if (!diagnoses.has(key)) pending.set(key, { file, text, bind: true });
+  }
+  if (!pending.size) return;
+  if (diagnoses.size > rememberedDiagnosesLimit) diagnoses.clear();
+  const answers = syntaxBatch('diagnostics', [...pending.values()]);
+  for (const [index, key] of [...pending.keys()].entries()) {
+    const answer = answers[index];
+    if (answer instanceof Error) throw answer;
+    diagnoses.set(key, {
+      syntax: answer.syntax.map(({ message, line }) => `${message} at line ${line}`),
+      binding: answer.binding ?? [],
+    });
+  }
+}
+
+function diagnosisOf(file: string, text: string): Diagnosis {
+  const key = diagnosisKey(file, text);
+  if (!diagnoses.has(key)) diagnoseTexts([{ file, text }]);
+  const diagnosis = diagnoses.get(key);
+  if (!diagnosis) throw new Error(`The Go engine returned no diagnostics for ${file}.`);
+  return diagnosis;
+}
+
 // Syntax messages of the file, parsed as its extension says (.tsx and .jsx included). Other files
 // have none.
 function syntaxMessages(file: string, text: string | undefined): string[] {
   if (!javaScriptFile.test(file) || text === undefined) return [];
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false);
-  return (source.parseDiagnostics ?? []).map((diagnostic) => {
-    const { line } = source.getLineAndCharacterOfPosition(diagnostic.start ?? 0);
-    return `${ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')} at line ${line + 1}`;
-  });
+  return diagnosisOf(file, text).syntax;
+}
+
+/** How many syntax errors the text has, parsed as its file name says. */
+function syntaxErrorCount(file: string, text: string): number {
+  return syntaxMessages(file, text).length;
 }
 
 // Line numbers move with every edit, so diagnostics are compared by message text and count.
@@ -35,6 +85,10 @@ function introducedSyntaxError(
   before: string | undefined,
   after: string | undefined,
 ): string | undefined {
+  diagnoseTexts([
+    { file, text: before },
+    { file, text: after },
+  ]);
   return firstNewMessage(syntaxMessages(file, before), syntaxMessages(file, after));
 }
 
@@ -51,28 +105,10 @@ function firstNewMessage(before: readonly string[], after: readonly string[]): s
   }
 }
 
+// The binder's conflicts, and each extra implementation of a function, method or constructor: the binder merges
+// overloads, so a second body is not a conflict to it.
 function bindingMessages(file: string, text: string): string[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  ts.bindSourceFile(source, {});
-  const messages = (source.bindDiagnostics ?? []).map((diagnostic) =>
-    ts.flattenDiagnosticMessageText(diagnostic.messageText, ' '),
-  );
-  // The binder also merges overloads. Count each extra implementation, excluding signatures.
-  const implementations = new Map<ts.Symbol, ts.SyntaxKind>();
-  function visit(node: Node): void {
-    if (
-      (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) || ts.isConstructorDeclaration(node)) &&
-      node.body &&
-      node.symbol
-    ) {
-      if (implementations.get(node.symbol) === node.kind)
-        messages.push(`duplicate implementation of ${node.name?.getText(source) ?? 'constructor'}`);
-      else implementations.set(node.symbol, node.kind);
-    }
-    ts.forEachChild(node, visit);
-  }
-  visit(source);
-  return messages;
+  return diagnosisOf(file, text).binding;
 }
 
 function bindingError(file: string, before: string | undefined, after: string): string | undefined {
@@ -124,6 +160,12 @@ function applyFixSafely<Fix, Options extends unknown[], Result extends { error?:
     ...options,
   );
   if (result.error) return result;
+  diagnoseTexts(
+    Array.from(pending, ([file, text]) => [
+      { file, text: originals.get(file) },
+      { file, text },
+    ]).flat(),
+  );
   for (const [file, text] of pending) {
     const syntaxError = introducedSyntaxError(file, originals.get(file), text);
     if (syntaxError) return { error: refusalReason(file, syntaxError) };
@@ -136,4 +178,12 @@ function applyFixSafely<Fix, Options extends unknown[], Result extends { error?:
   return result;
 }
 
-export { applyFixSafely, bindingError, explainPassLimit, introducedSyntaxError, refusalReason };
+export {
+  applyFixSafely,
+  bindingError,
+  diagnoseTexts,
+  explainPassLimit,
+  introducedSyntaxError,
+  refusalReason,
+  syntaxErrorCount,
+};

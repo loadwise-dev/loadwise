@@ -1,5 +1,5 @@
 import type { CheckerResult } from '../../../types/scan.js';
-import type { ScanResult } from '../types.js';
+import type { Finding, ScanResult } from '../types.js';
 import type { BaselineRunOptions } from './baseline.js';
 import type { LoadwiseSettings } from './settings.js';
 import type * as ChangedLinesModule from '../reporting/changed-findings.js';
@@ -57,4 +57,6 @@ export interface SourceReportValues {
 export interface SourceReportPillar {
   command: string;
   contractRules: ReadonlySet<string>;
+  /** Builds the fixes of the findings the report keeps. Dependency findings have none. */
+  attachFixes?(findings: Finding[]): Promise<void>;
 }

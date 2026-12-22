@@ -1,7 +1,7 @@
 // The report of the security checker, alone or as the security half of a shared perf and sec run: finding
 // ids, contextual selection, changed-line filtering, site fixes and examples, then text or JSON output and
-// the exit code. `pillar` is { command, contractRules }: the loadwise subcommand printed in fix commands and
-// the rule ids that `--fail-on contract` enforces.
+// the exit code. `pillar` is { command, contractRules, attachFixes }: the loadwise subcommand printed in fix commands,
+// the rule ids that `--fail-on contract` enforces and, for a checker whose findings have them, its site-fix builders.
 import path from 'node:path';
 import { filterMinImpact, sortByImpactWithinFiles } from './impact-levels.js';
 import { fixAllCommand } from '../fix/fix-command.js';
@@ -24,7 +24,6 @@ import { dropSkippedRules, skippedRulesNote } from './skipped-rules.js';
 import { attachExample, printFindings, findingLabel } from './finding-text.js';
 import { createTestWriteClassifier } from './test-writes.js';
 import { withdrawConfirmation } from './confidence.js';
-import { attachSiteFixes, loadBuilders } from '../../performance/site-fix.js';
 import { incompleteDependencyCoverage } from '../../security/deps/scan.js';
 
 type LinePrinter = (line: string) => void;
@@ -113,10 +112,7 @@ async function printResult(
   if (contractOnly) {
     result.contractFindingCount = result.findings.filter(isContract).length;
   }
-  if (result.findings.length) {
-    await loadBuilders();
-    attachSiteFixes(result.findings);
-  }
+  if (result.findings.length) await pillar.attachFixes?.(result.findings);
   for (const finding of result.findings) {
     finding.fixable = Boolean(finding.fix);
     attachExample(finding);

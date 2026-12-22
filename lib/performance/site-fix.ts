@@ -6,22 +6,11 @@ import path from 'node:path';
 import { readComponentSource } from '../shared/system/component-source.js';
 import { isInComponentScript } from '../shared/analysis/component-scripts.js';
 import * as bundled from 'typescript';
-import {
-  lineStartsOf,
-  nodeAtPosition,
-  parseErrorCount,
-  hunksFor,
-  normalize,
-  validFix,
-} from '../shared/fix/fix-hunks.js';
+import { lineStartsOf, hunksFor, normalize } from '../shared/fix/fix-hunks.js';
+import { nodeAtPosition, parseErrorCount, validFix, withWhyComment } from '../shared/fix/site-fix-syntax.js';
 import { applySafetyTier } from '../shared/fix/fix-safety-tiers.js';
 import { withSyntax } from '../shared/analysis/compiler.js';
-import {
-  dropConflictingComments,
-  rememberCommentRow,
-  withWhyComment,
-  withoutComment,
-} from '../shared/fix/fix-presentation.js';
+import { dropConflictingComments, rememberCommentRow, withoutComment } from '../shared/fix/fix-presentation.js';
 import type { Node } from 'typescript';
 import type {
   FileTarget,

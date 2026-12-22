@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ts } from '../../lib/shared/analysis/compiler.js';
-import { innermostNodeAt } from '../../lib/shared/fix/fix-hunks.js';
+import { innermostNodeAt } from '../../lib/shared/fix/site-fix-syntax.js';
 import injection from '../../lib/security/site-fixes/injection.js';
 import { lintWithoutTypes, stubs } from './helpers.js';
 import type { LocatedFinding } from '../types/security.js';

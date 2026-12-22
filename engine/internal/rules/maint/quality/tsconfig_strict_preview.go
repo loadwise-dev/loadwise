@@ -232,7 +232,7 @@ func typecheckConfig(file string, text string, inputs *previewInputs) ([]*ast.Di
 	if !inputs.complete {
 		return nil, false
 	}
-	return preEmitErrors(program), true
+	return PreEmitErrors(program), true
 }
 
 // readsDefaultES5Library says whether TypeScript 6 would read lib.d.ts, which previewInputs refuses: its name is not
@@ -241,8 +241,8 @@ func readsDefaultES5Library(options *core.CompilerOptions) bool {
 	return options.Lib == nil && options.Target != core.ScriptTargetNone && options.Target <= core.ScriptTargetES5
 }
 
-// preEmitErrors are the errors of ts.getPreEmitDiagnostics, which needs no emit and no plugin.
-func preEmitErrors(program *compiler.Program) []*ast.Diagnostic {
+// PreEmitErrors are the errors of ts.getPreEmitDiagnostics, which needs no emit and no plugin.
+func PreEmitErrors(program *compiler.Program) []*ast.Diagnostic {
 	ctx := context.Background()
 	all := slices.Concat(program.GetConfigFileParsingDiagnostics(), program.GetProgramDiagnostics(),
 		program.GetSyntacticDiagnostics(ctx, nil), program.GetGlobalDiagnostics(ctx))

@@ -1,9 +1,10 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import type { Node, SourceFile } from 'typescript';
 import { bottomFirst, lineHunks, splitRows } from './fix-presentation-rows.js';
 import { formatBiome, projectBiome } from './fix-presentation-biome.js';
+import { diagnoseTexts, syntaxErrorCount } from './fix-safety.js';
+import { syntaxOperation } from '../system/syntax-engine.js';
 import { isPathInsideOrEqual } from '../system/path-inside.js';
 import { isRecord } from '../system/is-record.js';
 import { isTempRoot } from '../project-root.js';
@@ -12,9 +13,7 @@ import type {
   FormatFile,
   FormatOutput,
   FormatRequest,
-  FormatSide,
   PrettierApi,
-  TypeScript,
 } from '../types/fix-presentation.js';
 
 const missingPrettierNote =
@@ -183,16 +182,10 @@ function rangeOffsets(
   return { rangeStart: starts[Math.min(startRow, starts.length - 1)], rangeEnd };
 }
 
-function parseErrors(loadTs: () => TypeScript, file: string, source: string): number {
-  const ts = loadTs();
-  return ts.createSourceFile(file, source, ts.ScriptTarget.Latest).parseDiagnostics?.length ?? 0;
-}
-
 // Prettier widens a range to whole statements or members, such as a method whose parameters
 // changed. Only the line hunks that touch the changed rows `[start, end)` are kept, so the rest of
 // that method stays byte-identical. Returns undefined when that cannot be done safely.
 function keptFormatting(
-  loadTs: () => TypeScript,
   file: string,
   text: string,
   formatted: string,
@@ -208,10 +201,15 @@ function keptFormatting(
     if (touches) rows.splice(hunk.start, hunk.end - hunk.start, ...hunk.rows);
   }
   const kept = rows.join('\n');
+  if (kept === text) return kept;
   // Hunks taken apart could split one change Prettier made across them, such as a moved
   // parenthesis. A spliced `formatted` from formattedSiblings can carry the same split, so the
   // result is checked even when it is unchanged.
-  return parseErrors(loadTs, file, kept) <= parseErrors(loadTs, file, text) ? kept : undefined;
+  diagnoseTexts([
+    { file, text: kept },
+    { file, text },
+  ]);
+  return syntaxErrorCount(file, kept) <= syntaxErrorCount(file, text) ? kept : undefined;
 }
 
 // Prettier can also reformat a whole block around the range, rewriting a neighbouring statement
@@ -219,77 +217,12 @@ function keptFormatting(
 // overlap the range: the innermost node holding the range has the same children in both texts, so
 // their whole lines are swapped one for one. Returns undefined when the two parses do not line up.
 function formattedSiblings(
-  loadTs: () => TypeScript,
   file: string,
   text: string,
   formatted: string,
-  { rangeStart, rangeEnd }: { rangeStart: number; rangeEnd: number },
+  range: { rangeStart: number; rangeEnd: number },
 ): string | undefined {
-  const ts = loadTs();
-  const parse = (source: string): SourceFile => ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-  const childrenOf = (node: Node): Node[] => {
-    const children: Node[] = [];
-    ts.forEachChild(node, (child) => {
-      children.push(child);
-    });
-    return children;
-  };
-  const original = parse(text);
-  const indices: number[] = [];
-  let holder: Node = original;
-  for (;;) {
-    const children = childrenOf(holder);
-    const index = children.findIndex((child) => child.pos <= rangeStart && rangeEnd <= child.end);
-    if (index === -1) break;
-    indices.push(index);
-    holder = children[index];
-  }
-  const reformatted = parse(formatted);
-  let formattedHolder: Node | undefined = reformatted;
-  for (const index of indices) {
-    formattedHolder = childrenOf(formattedHolder)[index];
-    if (!formattedHolder) break;
-  }
-  const sides: FormatSide[] = [
-    { source: original, text, children: childrenOf(holder) },
-    { source: reformatted, text: formatted, children: formattedHolder ? childrenOf(formattedHolder) : [] },
-  ];
-  const [left, right] = sides.map((side) => side.children);
-  if (formattedHolder?.kind !== holder.kind || left.length !== right.length) return;
-  if (left.some((child, index) => child.kind !== right[index].kind)) return;
-  let first = left.findIndex((child) => child.end >= rangeStart);
-  let last = left.findLastIndex((child) => child.getStart(original) <= rangeEnd);
-  if (first === -1 || last < first) return;
-  const lineStart = (side: FormatSide, offset: number): number => side.text.lastIndexOf('\n', offset - 1) + 1;
-  const lineEnd = (side: FormatSide, offset: number): number => {
-    const end = side.text.indexOf('\n', offset);
-    return end === -1 ? side.text.length : end;
-  };
-  const spanOf = (side: FormatSide): { start: number; end: number } => ({
-    start: lineStart(side, side.children[first].getStart(side.source)),
-    end: lineEnd(side, side.children[last].end),
-  });
-  // Siblings that share a line with the span are taken along, so both spans hold the same children.
-  for (let widened = true; widened;) {
-    widened = false;
-    for (const side of sides) {
-      const span = spanOf(side);
-      if (first > 0 && side.children[first - 1].end > span.start) {
-        first--;
-        widened = true;
-      }
-      if (last < side.children.length - 1 && side.children[last + 1].getStart(side.source) < span.end) {
-        last++;
-        widened = true;
-      }
-    }
-  }
-  const [kept, replacement] = sides.map(spanOf);
-  const spliced =
-    text.slice(0, kept.start) + formatted.slice(replacement.start, replacement.end) + text.slice(kept.end);
-  // Whole lines can hold more than the siblings: a call collapsed onto one line brings its closing
-  // `);` along while the original `);` row stays outside the span.
-  return parseErrors(loadTs, file, spliced) <= parseErrors(loadTs, file, text) ? spliced : undefined;
+  return syntaxOperation('formatSiblings', { file, text, formatted, ...range }).text ?? undefined;
 }
 
 // Prettier 2 accepts only one ignore file. Keep the package's exclusions and
@@ -316,10 +249,7 @@ async function acceptsPrettierFile(
 
 async function formatInChild(
   { root, files }: FormatRequest,
-  {
-    projectPrettier,
-    loadTs,
-  }: { projectPrettier: (folder: string, root: string) => PrettierApi | undefined; loadTs: () => TypeScript },
+  { projectPrettier }: { projectPrettier: (folder: string, root: string) => PrettierApi | undefined },
 ): Promise<FormatOutput> {
   const prettierByFolder = new Map<string, PrettierApi | undefined>();
   const loadPrettier = (file: string): PrettierApi | undefined => {
@@ -358,9 +288,8 @@ async function formatInChild(
           ...offsets,
           endOfLine: 'auto',
         });
-        const siblings =
-          formatted === current ? formatted : formattedSiblings(loadTs, file, current, formatted, offsets);
-        current = keptFormatting(loadTs, file, current, siblings ?? formatted, range) ?? current;
+        const siblings = formatted === current ? formatted : formattedSiblings(file, current, formatted, offsets);
+        current = keptFormatting(file, current, siblings ?? formatted, range) ?? current;
         steps.push(current);
       }
     } catch {

@@ -4,15 +4,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as ts from 'typescript';
-import { lineStartsOf, nodeAtPosition, hunksFor, normalize, validFix } from '../../shared/fix/fix-hunks.js';
+import { lineStartsOf, hunksFor, normalize } from '../../shared/fix/fix-hunks.js';
+import { nodeAtPosition, validFix, withWhyComment } from '../../shared/fix/site-fix-syntax.js';
 import { readFixText } from '../../shared/fix/read-fix-text.js';
 import { applySafetyTier } from '../../shared/fix/fix-safety-tiers.js';
-import {
-  dropConflictingComments,
-  rememberCommentRow,
-  withWhyComment,
-  withoutComment,
-} from '../../shared/fix/fix-presentation.js';
+import { dropConflictingComments, rememberCommentRow, withoutComment } from '../../shared/fix/fix-presentation.js';
 import largeModule from '../site-fixes/large-module.js';
 import controlFlow from '../site-fixes/control-flow.js';
 import branches from '../site-fixes/branches.js';

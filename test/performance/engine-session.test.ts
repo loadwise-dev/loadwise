@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { resetEngineSession, startEngineRun } from '../../lib/performance/engine/engine-session.js';
+import { resetEngineSession, startEngineRun } from '../../lib/shared/system/engine-session.js';
 import { overlapWithEngine, runOverlappedWork } from '../../lib/performance/engine/engine-overlap.js';
 import { noteOnce, resetCoverageNotes } from '../../lib/shared/reporting/coverage-notes.js';
 import { packagePath } from '../../lib/shared/package-root.js';

@@ -3,13 +3,11 @@ import path from 'node:path';
 import { conventionalProjects } from './conventional-projects.js';
 import { parseCheckArgs } from './check-args.js';
 import { configFileName, loadConfig } from './config.js';
-import { isRecord } from './system/is-record.js';
 import { realTarget } from './system/real-target.js';
 import { runPillar, runPillars } from './reporting/pillar-runners.js';
 import { noSourceConfigReason } from './reporting/checker-names.js';
 import { resolveBaselineFile } from './reporting/baseline.js';
 import { renderReports } from './formats/index.js';
-import type { Finding } from './types.js';
 import type { BaselineFlagOptions } from './types/baseline.js';
 import type { ChildRun, CheckerReport, PillarDefinition, PillarRunOptions } from './types/checker-run.js';
 import type { OutputFormat, ReportCoverage, ReportEntry } from './types/report-formats.js';
@@ -32,12 +30,12 @@ import { hasRequiredFindingFields } from './reporting/scan-response.js';
 import { relativePosix } from './system/posix-path.js';
 import { findUnusedDismissals } from './reporting/unused-dismissals.js';
 import type { ReportedSite, UnusedDismissal } from './reporting/unused-dismissals.js';
-import { pillarOfRule } from './rule-registry.js';
 import { isAgentSession } from './agent/agent-session.js';
 import { isEditorScan } from './system/environment.js';
 import { skipEditorRefreshVariable } from './agent/notify-editor.js';
 import { runHiddenRulesVariable } from './check-watch-process.js';
 import { goEngineSelected } from './system/go-binary.js';
+import { inferredProjectFixGuidance, printScanScope, projectPath, type FixScan } from './fix/fix-scan.js';
 
 /** The values `loadwise check` reads from its command line. */
 interface CheckValues {
@@ -155,24 +153,6 @@ function printSection(title: string, run: ChildRun, hideBulkFix: boolean): void 
   const output = styleTerminalText(formatCheckText(terminalSafe(text), undefined, title));
   process.stdout.write(checkerFailed(run) && !run.stdout.trim() ? noResultNote : output || 'Nothing to check.\n');
   process.stderr.write(terminalSafe(run.stderr));
-}
-
-function projectPath(directory: string): string {
-  return relativePosix(realTarget(process.cwd()), realTarget(directory)) || '.';
-}
-
-function printScanScope({ directory, selected, values }: CheckOptions, action?: string): void {
-  let scope = 'all files';
-  if (values.staged) scope = 'staged lines';
-  else if (values.uncommitted) scope = 'uncommitted changes';
-  else if (values['changed-since']) scope = `changed since ${values['changed-since']}`;
-  const workspace = values.workspace.length ? ` | Workspaces: ${values.workspace.join(', ')}` : '';
-  const config = values.config === undefined ? '' : ` | Config: ${values.config}`;
-  const scopeLine = `Scope: ${projectPath(directory)} (${scope})${workspace}${config}`;
-  if (action) console.log(action);
-  const printable = scopeLine.replaceAll('\r', '\\r').replaceAll('\n', '\\n').replaceAll('\t', '\\t');
-  console.log(terminalSafe(printable.replaceAll(/\p{Cf}/gu, '\uFFFD')));
-  console.log(`Checkers: ${selected.map(({ name }) => name).join(', ')}\n`);
 }
 
 function previewCommand({ directory, selected, values, baselineOptions }: CheckOptions): string | undefined {
@@ -303,9 +283,6 @@ async function scanCheck(
   return dedupeMissingBaseNotes(runs);
 }
 
-const inferredProjectFixGuidance =
-  'To apply fixes, select an individual project or declare its workspace in the root manifest.';
-
 function usesReadOnlyProjects({ selected, directory, values }: CheckOptions): boolean {
   return (
     selected.some(({ name }) => name !== 'maint') &&
@@ -344,77 +321,13 @@ function hasCompleteFixCoverage(options: CheckOptions): boolean {
   }
 }
 
-// Each rule belongs to one checker, so a rule filter without an explicit checker list skips the checkers that cannot
-// report it.
-function rulesCheckOptions(options: CheckOptions, ruleIds: ReadonlySet<string>): CheckOptions {
-  const owners = new Set([...ruleIds].map(pillarOfRule));
-  return { ...options, selected: options.selected.filter(({ jsonKey }) => owners.has(jsonKey)) };
-}
-
-async function scanForFixes(
-  checkers?: readonly string[],
-  scopeArgs: readonly string[] = [],
-  action?: string,
-  selectedIds?: ReadonlySet<string>,
-  ruleIds?: ReadonlySet<string>,
-): Promise<Finding[]> {
-  const parsed = parseCheckArgs(['--json', ...scopeArgs, ...(checkers ? ['--only', checkers.join(',')] : [])]);
-  const options = !checkers && ruleIds ? rulesCheckOptions(parsed, ruleIds) : parsed;
-  if (action) printScanScope(options, action);
+// The checkers' runs for `loadwise fix` when this CLI scans instead of the Go engine (fix/fix-scan.ts).
+async function scanForFixesWithNode(options: CheckOptions, fixSelection: string): Promise<FixScan> {
   if (usesReadOnlyProjects(options)) throw new Error(inferredProjectFixGuidance);
   requireFixCoverage(options);
   // Tells maint that a fix was requested, so it builds the edits only a fix pays for, scoped to the chosen ids.
-  const runs = await scanCheck(options, ['--fix-selection', selectedIds ? [...selectedIds].join(',') : 'all']);
-  for (const run of runs) process.stderr.write(terminalSafe(run?.stderr ?? ''));
-  const projectRoot = realTarget(options.directory);
-  return options.selected.flatMap((pillar, index) => {
-    if (runs[index]?.notApplicable) return [];
-    if (!runs[index] && !projectConfig(options.directory)) {
-      throw new Error(
-        `No tsconfig.json or jsconfig.json in ${options.directory}, so the ${pillar.title} checker cannot run. Run loadwise fix from the project folder, or add a tsconfig.json or jsconfig.json there. No fixes applied.`,
-      );
-    }
-    const report = parsedReport(runs[index]);
-    if (!report || !Array.isArray(report.findings) || ![0, 1].includes(runs[index]?.code ?? invalidInputCode)) {
-      throw new Error(`The ${pillar.title} scan did not complete. No fixes applied.`);
-    }
-    const reportRoot = pillar.findingRoot(options.directory);
-    const relativeFile = (file: string) => relativePosix(projectRoot, path.resolve(reportRoot, file));
-    return report.findings.map((finding: Finding) => {
-      if (reportRoot === options.directory) return { ...finding, checker: pillar.name };
-      return {
-        ...finding,
-        checker: pillar.name,
-        ...(finding.file && { file: relativeFile(finding.file) }),
-        ...(finding.trace && { trace: finding.trace.map((step) => ({ ...step, file: relativeFile(step.file) })) }),
-        ...(Array.isArray(finding.related) && {
-          related: finding.related.map((location: unknown) =>
-            isRecord(location) && typeof location.file === 'string'
-              ? { ...location, file: relativeFile(location.file) }
-              : location,
-          ),
-        }),
-        ...(finding.fix && {
-          fix: {
-            ...finding.fix,
-            changes: finding.fix.changes.map((change) => ({ ...change, file: relativeFile(change.file) })),
-            ...(finding.fix.sourceSnapshot && {
-              sourceSnapshot: {
-                ...finding.fix.sourceSnapshot,
-                files: finding.fix.sourceSnapshot.files.map(relativeFile),
-                ...(finding.fix.sourceSnapshot.membership && {
-                  membership: {
-                    ...finding.fix.sourceSnapshot.membership,
-                    root: relativeFile(finding.fix.sourceSnapshot.membership.root) || '.',
-                  },
-                }),
-              },
-            }),
-          },
-        }),
-      };
-    });
-  });
+  const runs = await scanCheck(options, ['--fix-selection', fixSelection]);
+  return { runs, hasProjectConfig: Boolean(projectConfig(options.directory)) };
 }
 
 function printCheckTextReport(options: CheckOptions, runs: readonly CheckRun[], exitCode: number): void {
@@ -691,7 +604,7 @@ export {
   requireCompleteRun,
   runCheck,
   scanCheck,
-  scanForFixes,
+  scanForFixesWithNode,
   skipsHiddenRules,
   sourceCoverageGap,
 };

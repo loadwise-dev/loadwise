@@ -163,7 +163,15 @@ interface SourceScan {
   result: SourceReportResult & { sourceScannedFiles?: number; engine?: string };
 }
 
-const pillar: SourceReportPillar = { command: 'sec', contractRules };
+const pillar: SourceReportPillar = {
+  command: 'sec',
+  contractRules,
+  async attachFixes(findings) {
+    const { attachSiteFixes, loadBuilders } = await import('../performance/site-fix.js');
+    await loadBuilders();
+    attachSiteFixes(findings);
+  },
+};
 // Both the standalone scan and the shared source pass use the same security analyzer.
 const analyzer: SourceAnalyzer = {
   pillar: 'security',

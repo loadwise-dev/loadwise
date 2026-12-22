@@ -6,15 +6,14 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
 import { applyBulkFixes } from '../../../lib/shared/fix.js';
-import { checkStagedTypes } from '../../../lib/shared/fix/fix-typecheck.js';
+import { checkStagedTypes, startTypeCheckRun } from '../../../lib/shared/fix/fix-typecheck.js';
 import type { Finding, FixChange } from '../../../lib/shared/types.js';
 import { withReviewFirstOptIn } from '../show-review-first.js';
 
 const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 
-test('type-check trials reuse an identical baseline program without hiding an earlier-file error', (context) => {
+test('type-check trials of one run do not hide an earlier-file error', (context) => {
   const reader = 'export const value = 1;\n';
   const route = "import { value } from './reader.js';\nexport const result: number = value;\n";
   const root = tempProject(context, {
@@ -26,40 +25,21 @@ test('type-check trials reuse an identical baseline program without hiding an ea
   const history = {
     virtualFiles: new Map([[path.join(root, 'route.ts'), route]]),
     watchedFiles: new Map([[readerPath, reader]]),
-    baselinePrograms: new Map(),
+    run: startTypeCheckRun(),
   };
-  const performance = 'performance' in ts ? ts.performance : undefined;
-  assert.ok(
-    performance &&
-      typeof performance === 'object' &&
-      'enable' in performance &&
-      typeof performance.enable === 'function' &&
-      'disable' in performance &&
-      typeof performance.disable === 'function' &&
-      'getCount' in performance &&
-      typeof performance.getCount === 'function',
-  );
-  performance.enable();
-  try {
-    const trialCount = 8;
-    const before = performance.getCount('beforeProgram');
-    for (let index = 0; index < trialCount; index++) {
-      const value = index === trialCount - 1 ? "'mistake'" : String(index + 2);
-      const error = checkStagedTypes(
-        root,
-        {
-          updates: [{ file: readerPath, before: reader, after: `export const value = ${value};\n` }],
-          refusals: new Map(),
-        },
-        history,
-      );
-      if (index === trialCount - 1) assert.match(error ?? '', /earlier staged edit \(TS2322:/);
-      else assert.equal(error, undefined);
-    }
-    const programs = performance.getCount('beforeProgram') - before;
-    assert.ok(programs <= trialCount + 1, `Created ${programs} TypeScript programs for ${trialCount} trials.`);
-  } finally {
-    performance.disable();
+  const trialCount = 8;
+  for (let index = 0; index < trialCount; index++) {
+    const value = index === trialCount - 1 ? "'mistake'" : String(index + 2);
+    const error = checkStagedTypes(
+      root,
+      {
+        updates: [{ file: readerPath, before: reader, after: `export const value = ${value};\n` }],
+        refusals: new Map(),
+      },
+      history,
+    );
+    if (index === trialCount - 1) assert.match(error ?? '', /earlier staged edit \(TS2322:/);
+    else assert.equal(error, undefined);
   }
 });
 

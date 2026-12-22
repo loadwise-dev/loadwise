@@ -1,6 +1,6 @@
 import { testPathKindInProject } from '../../shared/test-paths.js';
 import path from 'node:path';
-import { innermostNodeAt } from '../../shared/fix/fix-hunks.js';
+import { innermostNodeAt } from '../../shared/fix/site-fix-syntax.js';
 import { newImportInsertion } from '../../shared/fix/import-text-edits.js';
 import {
   ts,

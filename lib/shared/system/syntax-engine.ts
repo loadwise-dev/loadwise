@@ -2,7 +2,7 @@
 // about texts it holds. Operations are sent in batches to one engine session, which keeps the programs of a fix run.
 // Offsets are UTF-16 code units, as JavaScript counts them.
 import { engineBinary } from './go-binary.js';
-import { scanOnce, startEngineRun } from '../../performance/engine/engine-session.js';
+import { scanOnce, startEngineRun } from './engine-session.js';
 import { packageRoot } from '../package-root.js';
 import type { TextEdit } from '../types.js';
 
@@ -58,6 +58,11 @@ interface SyntaxOperations {
   types: {
     input: { directory: string; originals: FileText[]; candidates: FileText[]; run?: string };
     output: { refusals: { file: string; diagnostic: string }[]; unchecked: { file: string; reason: string }[] };
+  };
+  /** The config and every file are absolute paths. `roots` is null for a config the check cannot run with. */
+  projectErrors: {
+    input: { config: string; overrides: FileText[]; run?: string };
+    output: { roots: string[] | null; errors: { code: number; message: string }[] };
   };
   importBlock: { input: { text: string }; output: { edits: Required<ImportEdit>[] | null } };
   mergeImports: {

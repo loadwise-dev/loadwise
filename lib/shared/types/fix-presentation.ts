@@ -1,5 +1,5 @@
 import type * as TsType from 'typescript';
-import type { Node, SourceFile, StringLiteral } from 'typescript';
+import type { Node, SourceFile } from 'typescript';
 import type { Finding, FindingFix, FixChange, LoadedFile } from '../types.js';
 import type { CommentableEdit } from './fix-hunks.js';
 
@@ -131,8 +131,6 @@ export interface LineHunk {
 
 export interface FileStyle {
   insideText: Set<number>;
-  statements: Node[];
-  strings: StringLiteral[];
   semicolons: boolean | undefined;
   quote: string | undefined;
   indentation: string | undefined;

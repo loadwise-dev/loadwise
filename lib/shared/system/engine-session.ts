@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MessageChannel, Worker, receiveMessageOnPort, type MessagePort } from 'node:worker_threads';
-import { childEnvironment } from '../../shared/system/child-environment.js';
+import { childEnvironment } from './child-environment.js';
 import type { SessionAnswer, SessionRequest, SessionWorkerData } from './engine-session-worker.js';
 
 /** What an engine process left, as spawnSync reports it. */

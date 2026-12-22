@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { resetEngineSession } from '../../lib/performance/engine/engine-session.js';
+import { resetEngineSession } from '../../lib/shared/system/engine-session.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 import { resolveEngineBinary } from '../../lib/shared/system/engine-binary.js';
 import { syntaxBatch, syntaxOperation } from '../../lib/shared/system/syntax-engine.js';

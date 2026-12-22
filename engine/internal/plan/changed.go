@@ -81,13 +81,19 @@ func prepareChangedLines(check *lwconfig.CheckOptions, hasEngine bool) (*Changed
 	hasSource := len(sourceCheckers) > 0
 	hasRel := slices.Contains(check.Selected, "rel")
 
+	// The source scan names its files by their real paths, so a folder given through a link has its changed files
+	// collected under the folder it leads to.
+	sourceDirectory := check.Directory
+	if physical, err := nativeRealpath(sourceDirectory); err == nil {
+		sourceDirectory = physical
+	}
 	if hasSource {
 		source, notices, err := changes.CollectProjectChangedLines(changes.SourceChangeOptions{
 			Staged:      scope.Staged,
 			Ref:         scope.Ref,
 			AllFiles:    allFiles,
 			NoticedRefs: noticed,
-		}, check.Directory, check.Cwd)
+		}, sourceDirectory, check.Cwd)
 		scope.Notices = append(scope.Notices, notices...)
 		if err != nil {
 			scope.SourceErr = err

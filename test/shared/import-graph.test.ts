@@ -30,9 +30,8 @@ const bannedPackages = /^(typescript|@astrojs\/compiler|@ast-grep)(\/|$)/;
 const engineFolders = /^lib\/(accessibility|maintainability|performance|reliability|security|shared\/analysis)\//;
 // Features inside those folders that stay: live databases, plans and traces, advisories and the polyglot scanners.
 // sql/ parses the statements `perf db` explains; shared/analysis/polyglot-* belongs to the polyglot scanners.
-// performance/engine/engine-session is the Go engine's client; it moves to shared/system with the other engines gone.
 const keptInEngineFolders =
-  /^lib\/(performance\/(engine\/engine-session|(db|evidence|sql)\/)|security\/deps\/|([a-z]+\/|shared\/analysis\/)polyglot)/;
+  /^lib\/(performance\/(db|evidence|sql)\/|security\/deps\/|([a-z]+\/|shared\/analysis\/)polyglot)/;
 // The one package of the list a kept feature needs: the polyglot scanners run on ast-grep.
 const polyglotScanner = /^lib\/[a-z]+\/polyglot/;
 
@@ -52,16 +51,6 @@ const allowed: Record<string, true> = {
   'lib/shared/reporting/pillar-runners -> lib/shared/analysis/scan-cache': true,
   'lib/shared/reporting/run-checker -> lib/shared/analysis/scan-cache': true,
   'lib/shared/reporting/spawn-checker -> lib/shared/analysis/scan-cache-sources': true,
-  // WP6: fix orchestration and the site fix builders
-  'lib/shared/fix -> lib/maintainability/unused/verified-private-types': true,
-  'lib/shared/fix/fix-hunks -> typescript': true,
-  'lib/shared/fix/fix-imports -> typescript': true,
-  'lib/shared/fix/fix-interactive -> lib/maintainability/unused/module-usage-named-exports': true,
-  'lib/shared/fix/fix-presentation -> typescript': true,
-  'lib/shared/fix/fix-safety -> typescript': true,
-  'lib/shared/fix/fix-typecheck -> typescript': true,
-  'lib/shared/fix/import-text-edits -> typescript': true,
-  'lib/shared/reporting/source-report -> lib/performance/site-fix': true,
   // WP7: the language server and editor setup
   'lib/editor/workspace-files -> lib/security/files/index': true,
 };

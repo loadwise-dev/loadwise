@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { fixScopeGuard, type FixScopeGuard } from './fix/fix-scope.js';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { scanForFixes } from './check.js';
+import { scanForFixes } from './fix/fix-scan.js';
 import { pillars } from './reporting/pillars.js';
 import { realTarget } from './system/real-target.js';
 import type { Finding, FixChange } from './types.js';
@@ -353,8 +353,8 @@ function applyInteractive(findings: Finding[], directory: string, options: BulkF
 
 async function attachRecipe(scanned: Finding[], recipe: string | undefined, directory: string): Promise<Finding[]> {
   if (recipe === 'verified-private-types') {
-    const { attachVerifiedPrivateTypes } = await import('../maintainability/unused/verified-private-types.js');
-    return await attachVerifiedPrivateTypes(scanned, directory);
+    const { attachVerifiedPrivateTypes } = await import('./fix/fix-private-types.js');
+    return attachVerifiedPrivateTypes(scanned, directory);
   }
   if (recipe) return await attachRecipeFixes(scanned, path.resolve(recipe), directory);
   return scanned;

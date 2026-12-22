@@ -1,8 +1,5 @@
-import * as ts from 'typescript';
-import type { Node, SourceFile } from 'typescript';
 import type { FixChange, LoadedFile, TextEdit } from '../types.js';
 import type { CommentableEdit } from '../types/fix-hunks.js';
-import type * as Typescript from 'typescript';
 
 /** Edits that touch consecutive lines of one file, rendered as one hunk. */
 interface HunkGroup {
@@ -26,28 +23,6 @@ function lineOf(entry: Pick<LoadedFile, 'lineStarts'>, offset: number): number {
     else high = middle - 1;
   }
   return low;
-}
-
-// The innermost node whose span starts at the reported position.
-function innermostNodeAt(ts: typeof Typescript, sourceFile: SourceFile, offset: number): Node | undefined {
-  let found: Node | undefined;
-  (function visit(node: Node): void {
-    if (node.getStart(sourceFile) <= offset && offset < node.end) {
-      found = node;
-      ts.forEachChild(node, visit);
-    }
-  })(sourceFile);
-  return found;
-}
-
-function nodeAtPosition(entry: LoadedFile, offset: number): Node | undefined {
-  if (!entry.sourceFile) return undefined;
-  return innermostNodeAt(ts, entry.sourceFile, offset);
-}
-
-function parseErrorCount(entry: Pick<LoadedFile, 'absolute' | 'scriptKind'>, text: string): number {
-  const reparsed = ts.createSourceFile(entry.absolute, text, ts.ScriptTarget.Latest, false, entry.scriptKind);
-  return reparsed.parseDiagnostics?.length ?? 0;
 }
 
 function applyEdits(text: string, edits: readonly TextEdit[]): string {
@@ -125,12 +100,4 @@ function normalize(text: string): string {
   return text.replaceAll('\r\n', '\n');
 }
 
-function validFix(entry: LoadedFile, edits: readonly TextEdit[] | undefined): boolean {
-  if (!edits?.length || overlapping(edits)) return false;
-  if (edits.some((edit: TextEdit) => edit.start < 0 || edit.end > entry.text.length || edit.start > edit.end))
-    return false;
-  if (!entry.sourceFile) return true;
-  return parseErrorCount(entry, applyEdits(entry.text, edits)) <= (entry.sourceFile.parseDiagnostics?.length ?? 0);
-}
-
-export { applyEdits, innermostNodeAt, lineStartsOf, nodeAtPosition, parseErrorCount, hunksFor, normalize, validFix };
+export { applyEdits, lineStartsOf, hunksFor, normalize, overlapping };

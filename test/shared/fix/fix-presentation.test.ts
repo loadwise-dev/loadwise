@@ -21,9 +21,9 @@ import {
   missingPrettierNote,
   rememberCommentRow,
   whyComment,
-  withWhyComment,
   withoutWhyComment,
 } from '../../../lib/shared/fix/fix-presentation.js';
+import { withWhyComment } from '../../../lib/shared/fix/site-fix-syntax.js';
 import type { Finding, FixChange, LoadedFile, TextEdit } from '../../../lib/shared/types.js';
 import type { FixableFinding } from '../../types/findings.js';
 import type { TestContext } from 'node:test';

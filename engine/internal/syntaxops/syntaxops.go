@@ -27,6 +27,7 @@ var operations = map[string]func(json.RawMessage) (any, error){
 	"importBlock":      operation(importBlock),
 	"importedCalls":    operation(importedCalls),
 	"mergeImports":     operation(mergeImports),
+	"projectErrors":    operation(projectErrors),
 	"reviewDirectives": operation(reviewDirectives),
 	"scopes":           operation(scopes),
 	"types":            operation(types),

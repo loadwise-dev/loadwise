@@ -1,6 +1,6 @@
 // Callee analysis: which client family a finding is about and which helper declaration holds the
 // per-item query.
-import { innermostNodeAt } from '../../shared/fix/fix-hunks.js';
+import { innermostNodeAt } from '../../shared/fix/site-fix-syntax.js';
 import { ts, textOf } from './helpers.js';
 import type { Node } from 'typescript';
 import type { RelatedLocation } from '../types/related-location.js';
