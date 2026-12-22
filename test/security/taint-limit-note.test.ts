@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cliEntryPath } from '../../lib/shared/package-root.js';
 import { tempProject } from '../shared/temp-project.js';
+import { withReviewFirstOptIn } from '../shared/show-review-first.js';
 import test, { mock } from 'node:test';
 import { sinkArgument, stubs } from './helpers.js';
 import { withProgram } from '../performance/helpers.js';
@@ -90,11 +91,15 @@ test('standalone and shared security JSON identify only the limited taint scan',
     ],
     'prisma.$queryRawUnsafe(level1(req.query.x));',
   );
-  const cwd = tempProject(context, {
-    ...stubs.express,
-    'index.ts': source,
-    'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true, types: [] }, include: ['index.ts'] }),
-  });
+  // The taint rules are hidden by default, and a hidden rule is not run.
+  const cwd = tempProject(
+    context,
+    withReviewFirstOptIn({
+      ...stubs.express,
+      'index.ts': source,
+      'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true, types: [] }, include: ['index.ts'] }),
+    }),
+  );
   function scan(args: string[]) {
     const run = spawnSync(process.execPath, [cliEntryPath, ...args, '--json'], {
       cwd,

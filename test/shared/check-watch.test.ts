@@ -727,7 +727,8 @@ async function verifyEditorWatchTimeout(context: TestContext, platformName: 'lin
     signalCode: null,
     stdout: new PassThrough(),
   });
-  const next = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
+  // A started process has a pid; the watch takes a child without one for a failed start.
+  const next = Object.assign(new EventEmitter(), { pid: 4322, stdout: new PassThrough() });
   let launches = 0;
   let killed = false;
   const recorded: { changed(event: string, file: string): void } = {
@@ -754,6 +755,7 @@ async function verifyEditorWatchTimeout(context: TestContext, platformName: 'lin
     setImmediate(() => first.emit('close', null, 'SIGKILL'));
   }
   const kill = context.mock.method(process, 'kill', (pid: number, signal: NodeJS.Signals | number) => {
+    if (pid === -next.pid) throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
     assert.equal(pid, -first.pid);
     if (killed) return false;
     if (signal === 'SIGKILL') stopFirstWorker();

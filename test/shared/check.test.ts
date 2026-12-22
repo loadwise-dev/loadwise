@@ -9,6 +9,8 @@ import type { TestContext } from 'node:test';
 import type { FileMap } from '../types/project-files.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { parsedReport } from '../../lib/shared/check.js';
+import { goEngineSelected } from '../../lib/shared/system/go-binary.js';
+import { tempProject } from './temp-project.js';
 import { reviewFirstOptInConfig, showReviewFirst } from './show-review-first.js';
 import { showUnprovenRulesInChildren } from './show-review-first.js';
 
@@ -20,15 +22,11 @@ const quietSource = 'export function double(value: number) {\n  return value * 2
 const tsconfig = JSON.stringify({ compilerOptions: { strict: true }, include: ['*.ts'] });
 
 function project(context: TestContext, files: FileMap) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-check-'));
-  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  for (const [name, text] of Object.entries(files)) {
-    const file = path.join(root, name);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, text);
-  }
-  return root;
+  return tempProject(context, files, { isolate: false, prefix: 'loadwise-check-' });
 }
+
+// The engine a report names is the one this run selects.
+const scanEngine = goEngineSelected() ? 'go' : 'js';
 
 function loadwise(root: string, ...args: string[]) {
   return loadwiseDefault(root, ...showReviewFirst(args));
@@ -70,7 +68,7 @@ test('combined JSON preserves the engine for every checker using the shared comp
   assert.equal(run.code, 0, run.stderr);
   const report = JSON.parse(run.stdout);
   for (const key of ['performance', 'reliability', 'security', 'accessibility']) {
-    assert.equal(report[key].engine, 'js', key);
+    assert.equal(report[key].engine, scanEngine, key);
   }
   assert.equal(report.maintainability.engine, undefined);
 });
@@ -485,7 +483,7 @@ test('perf and sec selected together share one child whose envelope splits into 
   assert.equal(JSON.parse(envelope.performance.stdout).findings.length, 3);
   assert.deepEqual(envelope.security, {
     code: 0,
-    stdout: JSON.stringify({ scannedFiles: 1, findings: [], engine: 'js' }, null, 2) + '\n',
+    stdout: JSON.stringify({ scannedFiles: 1, findings: [], engine: scanEngine }, null, 2) + '\n',
   });
   const check = JSON.parse(loadwise(root, '--json', '--only', 'perf,sec').stdout);
   assert.deepEqual(check, {

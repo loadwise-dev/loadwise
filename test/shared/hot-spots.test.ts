@@ -5,6 +5,7 @@ import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { executable } from '../../lib/performance/engine/native-runtime.js';
+import { goEngineSelected } from '../../lib/shared/system/go-binary.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const [major, minor] = process.versions.node.split('.').map(Number);
@@ -47,7 +48,9 @@ test('both engines check a project whose package config base is missing', { skip
     engine: undefined,
   });
   assert.deepEqual(withoutEngine(native), withoutEngine(javascript));
-  assert.deepEqual(JSON.parse(auto.stdout), JSON.parse(javascript.stdout));
+  // `auto` is the engine this run selects.
+  assert.deepEqual(withoutEngine(auto), withoutEngine(javascript));
+  assert.equal(JSON.parse(auto.stdout).engine, goEngineSelected() ? 'go' : 'js');
   assert.equal(auto.stderr, javascript.stderr);
   assert.equal(JSON.parse(native.stdout).scannedFiles, 1);
 });

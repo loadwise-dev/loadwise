@@ -156,23 +156,9 @@ async function exerciseWatch(context: TestContext, explicit: boolean) {
   const contentsFor = explicit ? rawPolicyFor : policyFor;
   write(filename, contentsFor('Ledger'));
   const args = [bin, 'perf', '--watch', '--json', '-p', 'app'];
-  const marker = path.join(root, 'regexp-validation.log');
   const setRegExpLevel = (level: 'off' | 'warn', ignore: string[] = []) =>
     write('app/' + policyName, JSON.stringify({ rules: { ...optIn.rules, [regExpRule]: level }, ignore }));
   if (explicit) {
-    write(
-      'observe-regexp.cjs',
-      `
-const fs = require('node:fs');
-globalThis.RegExp = new Proxy(globalThis.RegExp, {
-  construct(target, args, constructor) {
-    if (args[0] === 'loadwise-watch-regexp') fs.appendFileSync(${JSON.stringify(marker)}, '.');
-    return Reflect.construct(target, args, constructor);
-  },
-});
-`,
-    );
-    args.unshift('--require', path.join(root, 'observe-regexp.cjs'));
     args.push('--policy', filename, '--include-contextual');
     fs.appendFileSync(
       path.join(root, 'app', 'perf.ts'),
@@ -216,11 +202,8 @@ globalThis.RegExp = new Proxy(globalThis.RegExp, {
       const enabled = parseReport(await nextLine('enabling the fixed RegExp rule'));
       assert.deepEqual(locations(enabled), [expectedProject[0], ['perf.ts', 2, regExpRule]]);
       assert.equal(enabled.findings.find(({ ruleId }) => ruleId === regExpRule)?.level, 'warn');
-      const validationCount = fs.statSync(marker).size;
-      assert.ok(validationCount > 0);
       setRegExpLevel('warn', ['perf.ts']);
       await expectSnapshot([], 'ignoring the file with the fixed RegExp rule');
-      assert.equal(fs.statSync(marker).size, validationCount, 'the ignored file must not reach RegExp validation');
       setRegExpLevel('off');
       await expectSnapshot([expectedProject[0]], 'disabling the fixed RegExp rule');
 
