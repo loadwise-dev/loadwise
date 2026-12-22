@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -71,7 +72,7 @@ const nestDefaultSourceRoot = "src"
 func hasConventionalName(file string) bool {
 	if slash := strings.LastIndexByte(file, '/'); slash > 0 {
 		directory := file[:slash]
-		if !strings.Contains(directory, ".") && !strings.EqualFold(posixBasename(directory), "app") {
+		if !strings.Contains(directory, ".") && !strings.EqualFold(nodepath.Posix.Basename(directory), "app") {
 			file = file[slash+1:]
 		}
 	}
@@ -274,7 +275,7 @@ func entryStems(stem string) []string {
 }
 
 func addWildcardEntry(directory string, entry string, known *jskit.Set[string], explicit map[string]bool) {
-	relative := posixNormalize(system.NormalizeSlashes(entry))
+	relative := nodepath.Posix.Normalize(system.NormalizeSlashes(entry))
 	pattern := relative
 	for _, candidate := range sourceExtensions {
 		if strings.HasSuffix(relative, candidate) {
@@ -285,11 +286,11 @@ func addWildcardEntry(directory string, entry string, known *jskit.Set[string], 
 	stems := entryStems(pattern)
 	matches := make([]func(stem string) bool, len(stems))
 	for index, candidate := range stems {
-		matches[index] = exportTargetMatcher(posixJoin(directory, candidate))
+		matches[index] = exportTargetMatcher(nodepath.Posix.Join(directory, candidate))
 	}
 	for _, file := range known.Values() {
 		// slice(0, -0) is the empty string, which is what a file with no extension gets.
-		extensionLength := len(posixExtname(file))
+		extensionLength := len(nodepath.Posix.Extname(file))
 		stem := ""
 		if extensionLength > 0 {
 			stem = file[:len(file)-extensionLength]
@@ -382,7 +383,7 @@ func sequelizePaths(sourceFile *ast.SourceFile) []string {
 			}
 			texts[index] = part.Text()
 		}
-		paths = append(paths, posixJoin(texts...))
+		paths = append(paths, nodepath.Posix.Join(texts...))
 	})
 	return paths
 }
@@ -699,7 +700,7 @@ func recordSiblingImport(imports *jskit.Map[string, model.ImportedNames], subpat
 // `./dist/api/*.js`, as the path it takes from the scanned folder. The scanned `src` is what builds
 // into that output folder. ok is false for undefined.
 func entryBelowScanRoot(entry string, ancestorFolder string, root string) (string, bool) {
-	relative := posixNormalize(system.NormalizeSlashes(entry))
+	relative := nodepath.Posix.Normalize(system.NormalizeSlashes(entry))
 	scannedPrefix := system.NormalizeSlashes(platformRelative(ancestorFolder, root)) + "/"
 	if strings.HasPrefix(relative, scannedPrefix) {
 		return relative[len(scannedPrefix):], true
@@ -730,7 +731,7 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 	workspacePackages := jskit.NewMap[string, string]()
 
 	nearestPackage := func(file string) string {
-		for directory := posixDirname(file); ; directory = posixDirname(directory) {
+		for directory := nodepath.Posix.Dirname(file); ; directory = nodepath.Posix.Dirname(directory) {
 			if _, isPackage := packageDirectories[directory]; isPackage {
 				return directory
 			}
@@ -745,8 +746,8 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 		if strings.Contains(entry, "*") {
 			return []string{}
 		}
-		relative := posixNormalize(system.NormalizeSlashes(entry))
-		extension := posixExtname(relative)
+		relative := nodepath.Posix.Normalize(system.NormalizeSlashes(entry))
+		extension := nodepath.Posix.Extname(relative)
 		stem := relative
 		for _, candidate := range sourceExtensions {
 			if candidate == extension {
@@ -764,7 +765,7 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 		}
 		files := []string{}
 		for _, candidate := range candidates {
-			if file := posixJoin(directory, candidate); known.Has(file) {
+			if file := nodepath.Posix.Join(directory, candidate); known.Has(file) {
 				files = append(files, file)
 			}
 		}
@@ -924,14 +925,14 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 			if strings.HasPrefix(src, "/") {
 				base = nearestPackage(file)
 			}
-			addKnownEntry(posixJoin(base, posixNormalize(src)))
+			addKnownEntry(nodepath.Posix.Join(base, nodepath.Posix.Normalize(src)))
 		}
 	}
 
 	// Mocha loads every file in a folder named as a spec; other tools resolve a folder to its index,
 	// so only mocha paths expand.
 	addFolderFiles := func(directory string, entry string, excluded []*system.GlobPattern) {
-		folder := strings.TrimSuffix(posixNormalize(posixJoin(directory, system.NormalizeSlashes(entry))), "/")
+		folder := strings.TrimSuffix(nodepath.Posix.Normalize(nodepath.Posix.Join(directory, system.NormalizeSlashes(entry))), "/")
 		if folder == "." || strings.HasPrefix(folder, "..") {
 			return
 		}
@@ -956,7 +957,7 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 					explicit[file] = true
 				}
 			}
-			extension := posixExtname(normalized)
+			extension := nodepath.Posix.Extname(normalized)
 			isSourceExtension := false
 			for _, candidate := range sourceExtensions {
 				if candidate == extension {
@@ -972,7 +973,7 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 				return
 			}
 		}
-		patterns := toolGlobExpressions(posixNormalize(posixJoin(directory, normalized)))
+		patterns := toolGlobExpressions(nodepath.Posix.Normalize(nodepath.Posix.Join(directory, normalized)))
 		for _, file := range known.Values() {
 			if anyGlobMatches(patterns, file) && !anyGlobMatches(excluded, file) {
 				explicit[file] = true
@@ -985,7 +986,7 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 		for _, entry := range entries {
 			normalized := system.NormalizeSlashes(entry)
 			if strings.HasPrefix(normalized, "!") && len(normalized) > 1 {
-				excluded = append(excluded, system.GlobExpression(posixNormalize(posixJoin(directory, normalized[1:])), toolGlobOptions))
+				excluded = append(excluded, system.GlobExpression(nodepath.Posix.Normalize(nodepath.Posix.Join(directory, normalized[1:])), toolGlobOptions))
 			}
 		}
 		for _, entry := range entries {
@@ -1040,7 +1041,7 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 			}
 			visited[config] = true
 			options := readConfig(fileSystem, root, config)
-			directory := posixDirname(config)
+			directory := nodepath.Posix.Dirname(config)
 			if files, isList := valueOf(options, "files").([]any); isList {
 				names := []string{}
 				for _, name := range files {
@@ -1060,7 +1061,7 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 				if !isText || !strings.HasPrefix(parent, ".") {
 					continue
 				}
-				target := posixJoin(directory, system.NormalizeSlashes(parent))
+				target := nodepath.Posix.Join(directory, system.NormalizeSlashes(parent))
 				if inventoryFiles[target] {
 					pending = append(pending, target)
 				} else if inventoryFiles[target+".json"] {
@@ -1071,8 +1072,8 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 	}
 
 	addFileEntries := func(file string) {
-		directory := posixDirname(file)
-		name := posixBasename(file)
+		directory := nodepath.Posix.Dirname(file)
+		name := nodepath.Posix.Basename(file)
 		if name == "package.json" {
 			addManifest(directory, file)
 			return
@@ -1121,12 +1122,12 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 	}
 	// Root-relative script sources need their package even when index.html sorts before package.json.
 	for _, file := range inventory {
-		if posixBasename(file) == "package.json" {
+		if nodepath.Posix.Basename(file) == "package.json" {
 			addFileEntries(file)
 		}
 	}
 	for _, file := range inventory {
-		if posixBasename(file) != "package.json" {
+		if nodepath.Posix.Basename(file) != "package.json" {
 			addFileEntries(file)
 		}
 	}

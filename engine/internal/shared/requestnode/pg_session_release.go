@@ -4,6 +4,7 @@ package requestnode
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -165,7 +166,7 @@ func releaseStatement(call *ast.Node) *ast.Node {
 // block on one local checkout. Unknown control flow or a reference that could hand off the client ends the proof. The
 // result is nil where TypeScript returns undefined.
 func EffectsAtOrdinaryRelease(call *ast.Node, receiver *ast.Node, probe SessionReleaseContext) *SessionEffects {
-	if destroy := argumentAt(call, 0); destroy != nil && skipOuterExpressions(destroy).Kind != ast.KindFalseKeyword {
+	if destroy := astkit.Argument(call, 0); destroy != nil && skipOuterExpressions(destroy).Kind != ast.KindFalseKeyword {
 		return nil
 	}
 	client := probe.Context.Checker.GetSymbolAtLocation(receiver)

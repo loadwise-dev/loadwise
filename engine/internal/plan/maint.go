@@ -27,7 +27,7 @@ var nonJsLanguages = [][2]string{
 const emptyPolyglot = `{"findings":[],"languageCounts":{},"unparsable":[]}`
 
 func isOtherSource(file string) bool {
-	extension := strings.ToLower(nodeExtname(file))
+	extension := strings.ToLower(jskit.NodeExtname(file))
 	for _, language := range nonJsLanguages {
 		if language[0] == extension {
 			return true

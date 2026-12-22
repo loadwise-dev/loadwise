@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -46,15 +47,6 @@ func libraryModule(binding *model.LibraryCall) string {
 		return ""
 	}
 	return *binding.Module
-}
-
-// firstArgument is `call.arguments[0]`, nil for undefined.
-func firstArgument(call *ast.Node) *ast.Node {
-	callArguments := tsx.Arguments(call)
-	if len(callArguments) == 0 {
-		return nil
-	}
-	return callArguments[0]
 }
 
 // OwnValue is ownValue; nil stands for undefined.
@@ -113,12 +105,12 @@ func LaxSessionMiddleware(argument *ast.Node, context *model.SecurityRuleContext
 	if module == "" || !slices.Contains(cookies, module) || module == "cookie-parser" {
 		return false
 	}
-	return (method == "*" || method == "default") && LaxCookie(firstArgument(value), module)
+	return (method == "*" || method == "default") && LaxCookie(astkit.RawArgument(value, 0), module)
 }
 
 // csrf-csrf and csrf-sync return their protection middleware inside a destructured result. Nil stands for undefined.
 func destructuredProtection(identifier *ast.Node, context *model.SecurityRuleContext) *MiddlewareVerdictValue {
-	element := valueDeclarationOf(context.Checker, identifier)
+	element := astkit.ValueDeclaration(identifier, context.Checker)
 	if element == nil || !ast.IsBindingElement(element) || element.AsBindingElement().DotDotDotToken != nil {
 		return nil
 	}
@@ -258,7 +250,7 @@ func middlewareFactory(argument *ast.Node, context *model.SecurityRuleContext) *
 		return nil
 	}
 	if module == "csurf" && (method == "default" || method == "*") {
-		verdict := csurfVerdict(firstArgument(value))
+		verdict := csurfVerdict(astkit.RawArgument(value, 0))
 		return &verdict
 	}
 	if module == "lusca" && method == "csrf" {
@@ -267,7 +259,7 @@ func middlewareFactory(argument *ast.Node, context *model.SecurityRuleContext) *
 	if !slices.Contains(cookies, module) || !(method == "*" || method == "default") {
 		return nil
 	}
-	if module != "cookie-parser" && StrictCookie(firstArgument(value), module) {
+	if module != "cookie-parser" && StrictCookie(astkit.RawArgument(value, 0), module) {
 		return &MiddlewareVerdictValue{Kind: MiddlewareVerdictStrict}
 	}
 	return &MiddlewareVerdictValue{Kind: MiddlewareVerdictCookie}
@@ -388,7 +380,7 @@ var expressBodyParsers = []string{"json", "raw", "text", "urlencoded"}
 
 func feedsExpressBodyParser(request *ast.Node, context *model.SecurityRuleContext) bool {
 	call := tsx.Parent(request)
-	if !ast.IsCallExpression(call) || firstArgument(call) != request {
+	if !ast.IsCallExpression(call) || astkit.RawArgument(call, 0) != request {
 		return false
 	}
 	factory := sharedmisc.UnwrapExpression(call.Expression())
@@ -415,7 +407,7 @@ func originInputRead(request *ast.Node, context *model.SecurityRuleContext) bool
 	consumer := tsx.Parent(access)
 	if (field == "get" || field == "header") && ast.IsCallExpression(consumer) && tsx.Unreparse(consumer.Expression()) == access {
 		headerName := ""
-		if text := ConstantText(firstArgument(consumer), context.Checker); text != nil {
+		if text := ConstantText(astkit.RawArgument(consumer, 0), context.Checker); text != nil {
 			headerName = *text
 		}
 		return originInputName.Test(headerName)
@@ -444,7 +436,7 @@ func originStoreRead(consumer *ast.Node, store *ast.Node, context *model.Securit
 
 // requestExpression is the request value a node stands for, or `res.req`; nil for undefined.
 func requestExpression(node *ast.Node, request *ast.Node, response *ast.Node, context *model.SecurityRuleContext) *ast.Node {
-	declaration := valueDeclarationOf(context.Checker, node)
+	declaration := astkit.ValueDeclaration(node, context.Checker)
 	if declaration == request {
 		return node
 	}
@@ -469,12 +461,12 @@ func deniesRequest(call *ast.Node, response *ast.Node, context *model.SecurityRu
 	if name.Text() != "sendStatus" && name.Text() != "status" {
 		return false
 	}
-	code := firstArgument(call)
+	code := astkit.RawArgument(call, 0)
 	if code == nil || !ast.IsNumericLiteral(code) {
 		return false
 	}
 	return (code.Text() == "401" || code.Text() == "403") &&
-		valueDeclarationOf(context.Checker, receiver) == response
+		astkit.ValueDeclaration(receiver, context.Checker) == response
 }
 
 func escapesCatch(node *ast.Node, body *ast.Node) bool {
@@ -488,7 +480,7 @@ func escapesCatch(node *ast.Node, body *ast.Node) bool {
 }
 
 func delegatedOriginCheck(call *ast.Node, requestValue *ast.Node, context *model.SecurityRuleContext) bool {
-	helper := resolvedDeclaration(context.Checker, call)
+	helper := astkit.ResolvedDeclaration(call, context.Checker)
 	if helper == nil ||
 		!(ast.IsFunctionDeclaration(helper) || ast.IsFunctionExpression(helper) || ast.IsArrowFunction(helper)) ||
 		helper.Body() == nil ||
@@ -519,7 +511,7 @@ func readsOriginAndThrows(body *ast.Node, request *ast.Node, name string, contex
 		}
 		if ast.IsIdentifier(node) &&
 			node.Text() == name &&
-			valueDeclarationOf(context.Checker, node) == request &&
+			astkit.ValueDeclaration(node, context.Checker) == request &&
 			originInputRead(node, context) {
 			readsOrigin = true
 		}
@@ -779,7 +771,7 @@ func exclusiveReturnedArray(reference *ast.Node, declaration *ast.Node, context 
 		if node == reference || node == declaration.Name() || !ast.IsIdentifier(node) || node.Text() != reference.Text() {
 			return false
 		}
-		if valueDeclarationOf(context.Checker, node) == declaration {
+		if astkit.ValueDeclaration(node, context.Checker) == declaration {
 			shared = true
 			return true
 		}

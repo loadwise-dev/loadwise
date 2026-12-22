@@ -1,6 +1,10 @@
 package securitybindingsexpress
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
+)
 
 func TestIsPublicRoute(t *testing.T) {
 	cases := map[string]bool{
@@ -44,7 +48,7 @@ func TestPosixBasenameWithoutExtension(t *testing.T) {
 		"dir/a.test": "a",
 	}
 	for input, expected := range cases {
-		if actual := posixBasenameWithoutExtension(posixBasename(input)); actual != expected {
+		if actual := posixBasenameWithoutExtension(nodepath.Posix.Basename(input)); actual != expected {
 			t.Errorf("basename(%q, extname) = %q, want %q", input, actual, expected)
 		}
 	}
@@ -59,8 +63,8 @@ func TestPosixDirname(t *testing.T) {
 		"":         ".",
 	}
 	for input, expected := range cases {
-		if actual := posixDirname(input); actual != expected {
-			t.Errorf("posixDirname(%q) = %q, want %q", input, actual, expected)
+		if actual := nodepath.Posix.Dirname(input); actual != expected {
+			t.Errorf("nodepath.Posix.Dirname(%q) = %q, want %q", input, actual, expected)
 		}
 	}
 }

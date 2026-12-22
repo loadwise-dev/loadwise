@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
@@ -246,20 +247,11 @@ func sortUTF16(values []string) {
 }
 
 func compareUTF16(left string, right string) int {
-	if isASCII(left) && isASCII(right) {
+	if jskit.IsASCII(left) && jskit.IsASCII(right) {
 		return strings.Compare(left, right)
 	}
 	leftUnits, rightUnits := utf16Units(left), utf16Units(right)
 	return slices.Compare(leftUnits, rightUnits)
-}
-
-func isASCII(text string) bool {
-	for index := 0; index < len(text); index++ {
-		if text[index] >= 0x80 {
-			return false
-		}
-	}
-	return true
 }
 
 func utf16Units(text string) []uint16 {

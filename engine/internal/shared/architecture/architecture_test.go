@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -51,29 +52,29 @@ func TestPosixPathHelpersMatchNode(t *testing.T) {
 		"a/b/../../../c": "../c",
 	}
 	for input, expected := range normalizeCases {
-		if actual := posixNormalize(input); actual != expected {
-			t.Errorf("posixNormalize(%q) = %q, want %q", input, actual, expected)
+		if actual := nodepath.Posix.Normalize(input); actual != expected {
+			t.Errorf("nodepath.Posix.Normalize(%q) = %q, want %q", input, actual, expected)
 		}
 	}
-	if actual := posixJoin("a", "b/"); actual != "a/b/" {
+	if actual := nodepath.Posix.Join("a", "b/"); actual != "a/b/" {
 		t.Errorf("posixJoin keeps the trailing slash: got %q", actual)
 	}
-	if actual := posixJoin(); actual != "." {
-		t.Errorf("posixJoin() = %q", actual)
+	if actual := nodepath.Posix.Join(); actual != "." {
+		t.Errorf("nodepath.Posix.Join() = %q", actual)
 	}
-	if actual := posixJoin("", ""); actual != "." {
+	if actual := nodepath.Posix.Join("", ""); actual != "." {
 		t.Errorf("posixJoin of empty parts = %q", actual)
 	}
-	if actual := posixJoin("src/a.ts", "../b"); actual != "src/b" {
+	if actual := nodepath.Posix.Join("src/a.ts", "../b"); actual != "src/b" {
 		t.Errorf("posixJoin = %q", actual)
 	}
 	dirnameCases := map[string]string{"": ".", "a": ".", "/a": "/", "a/b/": "a", "/a/b": "/a", "a/b/c": "a/b", "//": "/"}
 	for input, expected := range dirnameCases {
-		if actual := posixDirname(input); actual != expected {
-			t.Errorf("posixDirname(%q) = %q, want %q", input, actual, expected)
+		if actual := nodepath.Posix.Dirname(input); actual != expected {
+			t.Errorf("nodepath.Posix.Dirname(%q) = %q, want %q", input, actual, expected)
 		}
 	}
-	if !win32IsAbsolute(`C:\x`) || !win32IsAbsolute(`\x`) || win32IsAbsolute("C:x") || win32IsAbsolute("x/y") {
+	if !nodepath.Win32.IsAbsolute(`C:\x`) || !nodepath.Win32.IsAbsolute(`\x`) || nodepath.Win32.IsAbsolute("C:x") || nodepath.Win32.IsAbsolute("x/y") {
 		t.Error("win32IsAbsolute")
 	}
 }

@@ -5,6 +5,7 @@
 package orm
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
@@ -16,15 +17,6 @@ import (
 
 var typeormPackages = []string{"typeorm"}
 var drizzlePackages = []string{"drizzle-orm"}
-
-// argumentAt is `call.arguments[index]`, nil where the TypeScript reads undefined.
-func argumentAt(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index < 0 || index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
-}
 
 // callee is `call.expression` of a call.
 func callee(call *ast.Node) *ast.Node {
@@ -65,7 +57,7 @@ func isBoundedValue(value *ast.Node, context *rule.Context) bool {
 	}
 	if ast.IsCallExpression(node) && ast.IsIdentifier(callee(node)) {
 		function := callee(node)
-		argument := argumentAt(node, 0)
+		argument := astkit.Argument(node, 0)
 		if function.Text() == "In" {
 			return argument != nil && ast.IsArrayLiteralExpression(sharedmisc.UnwrapExpression(argument))
 		}
@@ -93,7 +85,7 @@ func idListOf(context *rule.Context, filter *ast.Node, table *model.SchemaTable)
 		}
 		value := sharedmisc.UnwrapExpression(tsx.Unreparse(property.Initializer()))
 		if ast.IsCallExpression(value) && ast.IsIdentifier(callee(value)) && callee(value).Text() == "In" {
-			return argumentAt(value, 0)
+			return astkit.Argument(value, 0)
 		}
 		var operator *ast.Node
 		if ast.IsObjectLiteralExpression(value) {
@@ -178,7 +170,7 @@ func drizzleConditionPins(context *rule.Context, condition *ast.Node) bool {
 		}
 		return false
 	}
-	first := argumentAt(condition, 0)
+	first := astkit.Argument(condition, 0)
 	if function.Text() != "eq" || first == nil {
 		return false
 	}
@@ -194,7 +186,7 @@ func whereCondition(whereCall *ast.Node) *ast.Node {
 	if whereCall == nil {
 		return nil
 	}
-	return sharedmisc.UnwrapExpression(argumentAt(whereCall, 0))
+	return sharedmisc.UnwrapExpression(astkit.Argument(whereCall, 0))
 }
 
 func drizzlePinsUniqueRow(context *rule.Context, whereCall *ast.Node) bool {
@@ -218,9 +210,9 @@ func drizzleConditionIdList(context *rule.Context, condition *ast.Node) *ast.Nod
 	if callee(condition).Text() != "inArray" || len(tsx.Arguments(condition)) < 2 {
 		return nil
 	}
-	reference := schemadrizzle.DrizzleColumn(argumentAt(condition, 0), context.Checker)
+	reference := schemadrizzle.DrizzleColumn(astkit.Argument(condition, 0), context.Checker)
 	if reference != nil && isUniqueColumn(reference.Table, reference.Column) {
-		return argumentAt(condition, 1)
+		return astkit.Argument(condition, 1)
 	}
 	return nil
 }

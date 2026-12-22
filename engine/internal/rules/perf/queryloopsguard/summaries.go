@@ -12,7 +12,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopstransaction"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintpath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -85,7 +84,7 @@ func IsProjectSource(sourceFile *ast.SourceFile) bool {
 
 // The project-local function a call resolves to, or nil (external, unresolved, or an overload set).
 func localCallee(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	declaration := queryloopstransaction.DeclarationOf(call, typeChecker)
+	declaration := astkit.ResolvedDeclaration(call, typeChecker)
 	if declaration == nil {
 		declaration = constructorMethod(call, typeChecker)
 	}
@@ -552,7 +551,7 @@ func (engine *taintSummaryEngine) CallSites(fn *ast.Node) []*ast.Node {
 			engine.cappedNames[name] = true
 		}
 		for _, call := range candidates[:min(len(candidates), maxCallSiteCandidates)] {
-			target := queryloopstransaction.DeclarationOf(call, engine.checker)
+			target := astkit.ResolvedDeclaration(call, engine.checker)
 			if target == nil {
 				target = constructorMethod(call, engine.checker)
 			}

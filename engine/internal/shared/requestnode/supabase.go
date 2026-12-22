@@ -3,6 +3,7 @@ package requestnode
 
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -82,10 +83,10 @@ func SupabaseRead(call *ast.Node, context *model.PerformanceRuleContext) *Supaba
 		}
 		steps.Add(method)
 		if method == "select" {
-			headOnly = selectsHeadOnly(argumentAt(current, 1), context.Checker)
+			headOnly = selectsHeadOnly(astkit.Argument(current, 1), context.Checker)
 		}
-		if method == "in" && argumentAt(current, 1) != nil {
-			inValues = append(inValues, argumentAt(current, 1))
+		if method == "in" && astkit.Argument(current, 1) != nil {
+			inValues = append(inValues, astkit.Argument(current, 1))
 		}
 		previous = method
 		current = receiver

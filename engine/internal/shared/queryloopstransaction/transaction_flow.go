@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
@@ -424,7 +425,7 @@ func mappedCall(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	if !is(mapCall, ast.KindCallExpression) {
 		return nil
 	}
-	arguments := argumentsOf(mapCall)
+	arguments := astkit.Arguments(mapCall)
 	if len(arguments) == 0 || arguments[0] != wrapped {
 		return nil
 	}
@@ -456,7 +457,7 @@ func joiningAggregate(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	if !isJoiningAggregate(aggregate, typeChecker) {
 		return nil
 	}
-	arguments := argumentsOf(aggregate)
+	arguments := astkit.Arguments(aggregate)
 	if len(arguments) > 0 && arguments[0] == OutermostWrapper(container) {
 		return aggregate
 	}
@@ -782,7 +783,7 @@ func CallsPassingFunction(fn *ast.Node, typeChecker *checker.Checker) []*ast.Nod
 			return ast.IsIdentifier(argument) && argument.Text() == name.Text() && namedFunction(argument, typeChecker) == fn
 		}
 		for _, call := range callsPassingName(caches, scope, name.Text()) {
-			if slices.ContainsFunc(argumentsOf(call), passesFunction) && !isInUnusedLocalFunction(call, typeChecker) {
+			if slices.ContainsFunc(astkit.Arguments(call), passesFunction) && !isInUnusedLocalFunction(call, typeChecker) {
 				calls = append(calls, call)
 			}
 		}
@@ -799,7 +800,7 @@ func callsPassingName(caches *flowCaches, scope *ast.Node, name string) []*ast.N
 		var visit func(node *ast.Node)
 		visit = func(node *ast.Node) {
 			if ast.IsCallExpression(node) {
-				for _, argument := range argumentsOf(node) {
+				for _, argument := range astkit.Arguments(node) {
 					if !ast.IsIdentifier(argument) {
 						continue
 					}

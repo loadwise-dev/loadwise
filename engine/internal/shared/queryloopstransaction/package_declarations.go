@@ -6,18 +6,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 )
-
-// DeclarationOf is declarationOf of package-declarations.ts (nil when undefined). The declaration a call resolves to,
-// and the package its module path belongs to.
-func DeclarationOf(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	signature := typeChecker.GetResolvedSignature(call)
-	if signature == nil {
-		return nil
-	}
-	return signature.Declaration()
-}
 
 // IsInPackages is isInPackages of package-declarations.ts.
 func IsInPackages(declaration *ast.Node, packages []string) bool {

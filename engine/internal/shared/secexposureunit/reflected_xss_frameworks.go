@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/exposureprototype"
@@ -203,7 +204,7 @@ func h3ContentTypeChanges(handler *ast.Node, typeChecker *checker.Checker) []*as
 		if ast.IsCallExpression(node) {
 			exported, ok := h3Export(node.Expression(), typeChecker)
 			if ok && exported != "" && slices.Contains(h3HeaderChanges, exported) {
-				name := unwrap(argumentOf(node, 1))
+				name := unwrap(astkit.Argument(node, 1))
 				unrelatedHeader := (slices.Contains(h3SingleHeaderSetters, exported) || exported == "appendHeader" || exported == "appendResponseHeader") &&
 					name != nil &&
 					ast.IsStringLiteralLike(name) &&
@@ -235,9 +236,9 @@ func h3ReturnMediaType(handler *ast.Node, returned *ast.Node, changes []*ast.Nod
 		return ""
 	}
 	header, hasHeader := h3Export(change.Expression(), typeChecker)
-	event := argumentOf(change, 0)
-	name := argumentOf(change, 1)
-	value := argumentOf(change, 2)
+	event := astkit.Argument(change, 0)
+	name := astkit.Argument(change, 1)
+	value := astkit.Argument(change, 2)
 	parameters := tsx.Parameters(handler)
 	if !hasHeader || header == "" || !slices.Contains(h3SingleHeaderSetters, header) || event == nil || len(parameters) == 0 {
 		return ""
@@ -272,7 +273,7 @@ func h3HandlerFunction(argument *ast.Node, typeChecker *checker.Checker) *ast.No
 }
 
 func checkH3Handler(call *ast.Node, context *model.SecurityRuleContext) {
-	handler := h3HandlerFunction(argumentOf(call, 0), context.Checker)
+	handler := h3HandlerFunction(astkit.Argument(call, 0), context.Checker)
 	if handler == nil {
 		return
 	}
@@ -292,15 +293,15 @@ func ReflectedXssFrameworksCheckCall(call *ast.Node, context *model.SecurityRule
 	callee := unwrap(call.Expression())
 	if ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == "html" {
 		if reflectedXssFrameworksIsHonoContext(callee.Expression(), context.Checker) {
-			checkHtmlBody(argumentOf(call, 0), context, nil)
+			checkHtmlBody(astkit.Argument(call, 0), context, nil)
 		} else if parameterModel := NamedHonoParameterModel(callee.Expression(), context.Checker); parameterModel != nil {
-			checkHtmlBody(argumentOf(call, 0), context, parameterModel)
+			checkHtmlBody(astkit.Argument(call, 0), context, parameterModel)
 		}
 		return
 	}
 	exported, ok := h3Export(callee, context.Checker)
-	if ok && exported == "send" && mediaTypeOf(argumentOf(call, 2)) == mediaTypeHtml {
-		checkHtmlBody(argumentOf(call, 1), context, nil)
+	if ok && exported == "send" && mediaTypeOf(astkit.Argument(call, 2)) == mediaTypeHtml {
+		checkHtmlBody(astkit.Argument(call, 1), context, nil)
 	} else if ok && exported != "" && slices.Contains(reflectedXssFrameworksH3HandlerFactories, exported) {
 		checkH3Handler(call, context)
 	}
@@ -402,8 +403,8 @@ func CheckNew(node *ast.Node, context *model.SecurityRuleContext) {
 	if !coresyntaxast.IsUnshadowedGlobal(unwrap(node.Expression()), "Response", context.Checker) {
 		return
 	}
-	body := argumentOf(node, 0)
-	init := argumentOf(node, 1)
+	body := astkit.Argument(node, 0)
+	init := astkit.Argument(node, 1)
 	options := unwrap(init)
 	if body == nil || options == nil || !ast.IsObjectLiteralExpression(options) {
 		return

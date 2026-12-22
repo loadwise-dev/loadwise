@@ -31,8 +31,6 @@ type modeCase struct {
 func modeEnvironment(state string) func(string) string {
 	return func(name string) string {
 		switch name {
-		case "LOADWISE_ENGINE":
-			return "go"
 		case "LOADWISE_NO_CACHE", "LOADWISE_SKIP_EDITOR_REFRESH", "LOADWISE_INTERNAL_RUN_HIDDEN_RULES":
 			return "1"
 		case "LOCALAPPDATA", "XDG_STATE_HOME":

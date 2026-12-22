@@ -31,11 +31,11 @@ var tableDialects = map[string]string{
 // Postgres `text` is the everyday string type and SQLite stores every string as text, so there only
 // explicitly large builders count; in MySQL `text` is chosen over `varchar` on purpose.
 var wideBuilders = map[string]map[string]bool{
-	"pg":     stringSet("json", "jsonb", "bytea"),
-	"mysql":  stringSet("json", "text", "mediumtext", "longtext", "blob", "mediumblob", "longblob"),
-	"sqlite": stringSet("blob"),
+	"pg":     jskit.SetOf("json", "jsonb", "bytea"),
+	"mysql":  jskit.SetOf("json", "text", "mediumtext", "longtext", "blob", "mediumblob", "longblob"),
+	"sqlite": jskit.SetOf("blob"),
 }
-var wideCustomTypes = stringSet(
+var wideCustomTypes = jskit.SetOf(
 	"json",
 	"jsonb",
 	"bytea",
@@ -45,12 +45,12 @@ var wideCustomTypes = stringSet(
 	"mediumtext",
 	"longtext",
 )
-var selectMethods = stringSet("select", "selectDistinct")
+var selectMethods = jskit.SetOf("select", "selectDistinct")
 
 // Steps after `.from(table)` that keep the query a plain list read; joins, grouping, subqueries and
 // single-row terminals make it something else.
-var listSteps = stringSet("where", "orderBy", "limit", "offset", "$dynamic", "prepare", "execute", "all")
-var uniqueModifiers = stringSet("primaryKey", "unique")
+var listSteps = jskit.SetOf("where", "orderBy", "limit", "offset", "$dynamic", "prepare", "execute", "all")
+var uniqueModifiers = jskit.SetOf("primaryKey", "unique")
 
 const selectFix = "Pass `select()` a field map with only the fields the list needs"
 const relationalFix = "Add `columns` with only the fields the list needs"

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -56,24 +57,10 @@ func constantOf(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	return nil
 }
 
-// hasExportModifier is `statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)`.
-func hasExportModifier(statement *ast.Node) bool {
-	modifiers := statement.Modifiers()
-	if modifiers == nil {
-		return false
-	}
-	for _, modifier := range modifiers.Nodes {
-		if modifier.Kind == ast.KindExportKeyword {
-			return true
-		}
-	}
-	return false
-}
-
 // OnlyRegexCalls reports whether every use of the const regex is `.exec(...)` or `.test(...)`.
 func OnlyRegexCalls(declaration *ast.Node) bool {
 	statement := declaration.Parent.Parent
-	if ast.IsVariableStatement(statement) && hasExportModifier(statement) {
+	if ast.IsVariableStatement(statement) && astkit.HasExportModifier(statement) {
 		return false
 	}
 	nameNode := declaration.Name()
@@ -196,7 +183,7 @@ func onlyReads(declaration *ast.Node, typeChecker *checker.Checker, policy *read
 	if !ast.IsVariableStatement(statement) || !ast.IsIdentifier(declaration.Name()) {
 		return false
 	}
-	exported := hasExportModifier(statement)
+	exported := astkit.HasExportModifier(statement)
 	if exported && !policy.exportable {
 		return false
 	}

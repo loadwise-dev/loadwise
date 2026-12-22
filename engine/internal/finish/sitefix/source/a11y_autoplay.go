@@ -10,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocustemplate"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/corerules"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -97,7 +98,7 @@ func autoplayFix(fileSystem vfs.FS) sitefix.Builder {
 			return nil
 		}
 		source := input.File.Text
-		path := absolutePath(fileSystem, input.File.Absolute)
+		path := system.AbsolutePath(fileSystem, input.File.Absolute)
 		var offsets map[string]autoplayOffset
 		if cached, ok := cache.Load(path); ok && cached.(autoplayIndex).source == source {
 			offsets = cached.(autoplayIndex).offsets

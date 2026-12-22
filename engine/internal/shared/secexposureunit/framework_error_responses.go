@@ -7,6 +7,7 @@ package secexposureunit
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/exposurecors"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -393,8 +394,8 @@ func createErrorHelpers() exposurecors.CreateErrorHelpers {
 func checkImportedHelper(call *ast.Node, context *model.SecurityRuleContext) {
 	callee := unwrap(call.Expression())
 	binding := helperBinding(callee, context)
-	first := argumentOf(call, 0)
-	second := argumentOf(call, 1)
+	first := astkit.Argument(call, 0)
+	second := astkit.Argument(call, 1)
 	exported := ""
 	if binding != nil && binding.Exported != nil {
 		exported = *binding.Exported
@@ -422,7 +423,7 @@ func FrameworkErrorResponsesCheckCall(call *ast.Node, context *model.SecurityRul
 	if ast.IsPropertyAccessExpression(callee) &&
 		slices.Contains(honoWriters, callee.Name().Text()) &&
 		isHonoContext(unwrap(callee.Expression()), context) {
-		checkResponse(argumentOf(call, 0), argumentOf(call, 1), context)
+		checkResponse(astkit.Argument(call, 0), astkit.Argument(call, 1), context)
 		return
 	}
 	checkImportedHelper(call, context)

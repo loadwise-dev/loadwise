@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
@@ -130,7 +131,7 @@ func prismaList(call *ast.Node, access *ast.Node, context *rule.Context) *ListQu
 	if access.Name().Text() != "findMany" || !prismaModelFound(access.Name(), context) {
 		return nil
 	}
-	options := argumentAt(call, 0)
+	options := astkit.Argument(call, 0)
 	if !lacksLimit(options, "take") {
 		return nil
 	}
@@ -185,7 +186,7 @@ func sequelizeList(call *ast.Node, access *ast.Node, context *rule.Context) *Lis
 	if !sequelizeListMethods[method] || !perfanalysis.DeclaredInPackage(context.FS(), access, context.Checker, ormresolverslibrary.SEQUELIZE_PACKAGES) {
 		return nil
 	}
-	options := argumentAt(call, 0)
+	options := astkit.Argument(call, 0)
 	if !lacksLimit(options, "limit") || perfanalysis.ObjectProperty(sharedmisc.UnwrapExpression(options), "group") != nil {
 		return nil
 	}
@@ -270,10 +271,10 @@ func mikroOrmList(call *ast.Node, access *ast.Node, context *rule.Context) *List
 }
 
 func drizzleRelationalList(call *ast.Node, access *ast.Node, context *rule.Context) *ListQuery {
-	if !requestsequelize.IsDrizzleRelationalList(access.Name(), context.Checker) || !lacksLimit(argumentAt(call, 0), "limit") {
+	if !requestsequelize.IsDrizzleRelationalList(access.Name(), context.Checker) || !lacksLimit(astkit.Argument(call, 0), "limit") {
 		return nil
 	}
-	where := sharedmisc.UnwrapExpression(perfanalysis.ObjectProperty(sharedmisc.UnwrapExpression(argumentAt(call, 0)), "where"))
+	where := sharedmisc.UnwrapExpression(perfanalysis.ObjectProperty(sharedmisc.UnwrapExpression(astkit.Argument(call, 0)), "where"))
 	if where != nil && drizzleConditionPins(context, where) {
 		return nil
 	}
@@ -314,7 +315,7 @@ func mongooseList(call *ast.Node, access *ast.Node, context *rule.Context) *List
 	if access.Name().Text() != "find" || !perfanalysis.DeclaredInPackage(context.FS(), access, context.Checker, []string{"mongoose"}) {
 		return nil
 	}
-	filter, options := argumentAt(call, 0), argumentAt(call, 2)
+	filter, options := astkit.Argument(call, 0), astkit.Argument(call, 2)
 	if !lacksLimit(options, "limit") || pinsDocumentId(context, filter) {
 		return nil
 	}
@@ -330,7 +331,7 @@ func mongooseList(call *ast.Node, access *ast.Node, context *rule.Context) *List
 			break
 		}
 		step := parent.Name().Text()
-		stepArgument := argumentAt(stepCall, 0)
+		stepArgument := astkit.Argument(stepCall, 0)
 		if step == "limit" {
 			return nil
 		}
@@ -524,12 +525,12 @@ func pgList(call *ast.Node, access *ast.Node, context *rule.Context) *ListQuery 
 	if access.Name().Text() != "query" || !isPackageType(context, tsx.Unreparse(access.Expression()), ormtypeorm.PG_PACKAGES, ormtypeorm.PG_RECEIVERS) {
 		return nil
 	}
-	text := sharedmisc.UnwrapExpression(argumentAt(call, 0))
+	text := sharedmisc.UnwrapExpression(astkit.Argument(call, 0))
 	if text == nil || !ast.IsStringLiteralLike(text) || !ormtypeorm.IsUnboundedSelect(text.Text(), "") {
 		return nil
 	}
 	idParameter := sqlIdAny.Exec(text.Text())
-	values := sharedmisc.UnwrapExpression(argumentAt(call, 1))
+	values := sharedmisc.UnwrapExpression(astkit.Argument(call, 1))
 	var idList *ast.Node
 	if idParameter != nil && values != nil && ast.IsArrayLiteralExpression(values) {
 		position, _ := jskit.ToNumber(idParameter.Groups[1])
@@ -765,7 +766,7 @@ func serviceListIsUncapped(check serviceIdListCheck, idList *ast.Node) bool {
 		sources = append(sources, requestsql.TraceInputs(value, check.method, parameterInput)...)
 	}
 	for _, source := range sources {
-		argument := argumentAt(check.call, source.Extra)
+		argument := astkit.Argument(check.call, source.Extra)
 		if argument == nil || hasLengthCheck(definedNames([]*string{source.Name, listName}), check.method, idList, check.context.Checker) {
 			continue
 		}

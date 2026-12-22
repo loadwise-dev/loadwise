@@ -1,6 +1,10 @@
 package taintcall
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+)
 
 func TestIsHttpUrlWithHost(t *testing.T) {
 	cases := map[string]bool{
@@ -39,8 +43,8 @@ func TestValidPort(t *testing.T) {
 func TestAsciiDigitsOnly(t *testing.T) {
 	cases := map[string]bool{"": false, "0": true, "123": true, "12a": false, "-1": false, "\u0663": false}
 	for text, want := range cases {
-		if got := asciiDigitsOnly(text); got != want {
-			t.Errorf("asciiDigitsOnly(%q) = %v, want %v", text, got, want)
+		if got := jskit.IsASCIIDigits(text); got != want {
+			t.Errorf("jskit.IsASCIIDigits(%q) = %v, want %v", text, got, want)
 		}
 	}
 }

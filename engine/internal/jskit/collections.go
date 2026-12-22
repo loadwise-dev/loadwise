@@ -164,3 +164,21 @@ func UnionOf(sets ...map[string]bool) map[string]bool {
 	}
 	return union
 }
+
+// AnyItems is the strings as the items of a JSON array.
+func AnyItems(values []string) []any {
+	items := make([]any, len(values))
+	for index, value := range values {
+		items[index] = value
+	}
+	return items
+}
+
+// SliceLines is `lines.slice(start, end)` for non-negative offsets.
+func SliceLines(lines []string, start int, end int) []string {
+	end = min(end, len(lines))
+	if start >= end {
+		return []string{}
+	}
+	return lines[start:end]
+}

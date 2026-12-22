@@ -215,7 +215,7 @@ func isStaticMember(node *ast.Node) bool {
 	if ast.IsClassStaticBlockDeclaration(node) {
 		return true
 	}
-	return hasModifierKind(node, ast.KindStaticKeyword)
+	return tsx.HasModifier(node, ast.KindStaticKeyword)
 }
 
 // thisOwner returns a nil owner where the TS returns undefined.
@@ -459,7 +459,7 @@ func privateStartupTimer(owner *ast.Node, typeChecker *checker.Checker) bool {
 	if !ast.IsClassDeclaration(service) ||
 		service.Name() == nil ||
 		!ast.IsSourceFile(tsx.Parent(service)) ||
-		hasModifierKind(service, ast.KindExportKeyword) {
+		tsx.HasModifier(service, ast.KindExportKeyword) {
 		return false
 	}
 	file := ast.GetSourceFileOfNode(method)

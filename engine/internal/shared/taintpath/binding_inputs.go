@@ -90,18 +90,6 @@ func withSegment(path []BindingSegment, segment BindingSegment) []BindingSegment
 	return append(slices.Clip(path), segment)
 }
 
-func isDigits(text string) bool {
-	if text == "" {
-		return false
-	}
-	for index := 0; index < len(text); index++ {
-		if text[index] < '0' || text[index] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
 func usesUndefined(value *ast.Node, typeChecker *checker.Checker) bool {
 	node := ast.SkipOuterExpressions(value, ast.OEKAll)
 	return ast.IsVoidExpression(node) || coresyntaxast.IsUnshadowedGlobal(node, "undefined", typeChecker)
@@ -236,7 +224,7 @@ func AssignmentInput(write BindingWrite) AssignmentInputResult {
 		if name.Kind != BindingSegmentName {
 			break
 		}
-		if ast.IsArrayLiteralExpression(value) && isDigits(name.Name) {
+		if ast.IsArrayLiteralExpression(value) && jskit.IsASCIIDigits(name.Name) {
 			position, _ := jskit.ToNumber(name.Name)
 			elements := value.Elements()
 			if position >= float64(len(elements)) || slices.ContainsFunc(elements[:int(position)+1], ast.IsSpreadElement) {
@@ -589,7 +577,7 @@ func RestProjection(result *model.TaintResult, selector RestSelector) *model.Tai
 	fields := jskit.NewMap[string, *model.TaintResult]()
 	result.ObjectFields.Each(func(name string, field *model.TaintResult) {
 		if selector.IsIndex {
-			if !isDigits(name) {
+			if !jskit.IsASCIIDigits(name) {
 				return
 			}
 			number, _ := jskit.ToNumber(name)

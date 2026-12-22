@@ -2,6 +2,7 @@
 package queryloopsquery
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -81,7 +82,7 @@ func awaitedCall(expression *ast.Node) *ast.Node {
 }
 
 func usesEarlierResult(call *ast.Node, statement *ast.Node, block *ast.Node, typeChecker *checker.Checker) bool {
-	for _, argument := range callArguments(call) {
+	for _, argument := range astkit.Arguments(call) {
 		used := usesIdentifier(argument, func(identifier *ast.Node) bool {
 			var binding *ast.Node
 			if symbol := typeChecker.GetSymbolAtLocation(identifier); symbol != nil {
@@ -122,7 +123,7 @@ func usesReturnedRow(name *ast.Node, block *ast.Node, statements []*ast.Node, ty
 		if consumer == nil {
 			continue
 		}
-		for _, argument := range callArguments(consumer) {
+		for _, argument := range astkit.Arguments(consumer) {
 			if usesIdentifier(argument, func(identifier *ast.Node) bool { return typeChecker.GetSymbolAtLocation(identifier) == returned }) {
 				return true
 			}

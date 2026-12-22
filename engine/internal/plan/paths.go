@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
@@ -42,16 +41,6 @@ func relativePosix(from, to string) string {
 		return ""
 	}
 	return filepath.ToSlash(relative)
-}
-
-// nodeExtname is path.extname.
-func nodeExtname(file string) string {
-	base := file[strings.LastIndexAny(file, `/\`)+1:]
-	dot := strings.LastIndexByte(base, '.')
-	if dot <= 0 || strings.Trim(base, ".") == "" {
-		return ""
-	}
-	return base[dot:]
 }
 
 var (

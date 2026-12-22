@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -53,7 +54,7 @@ func TestNameWordsSplitCamelCaseAndSeparators(test *testing.T) {
 
 func TestSliceBeforeReadsAMissingHandlerFromTheEnd(test *testing.T) {
 	file := parse("f(a, b, c);")
-	arguments := argumentsOf(firstOfKind(file, ast.KindCallExpression))
+	arguments := astkit.Arguments(firstOfKind(file, ast.KindCallExpression))
 	if got := sliceBefore(arguments, arguments[1]); len(got) != 1 || got[0] != arguments[0] {
 		test.Errorf("sliceBefore(handler at 1) = %v", got)
 	}

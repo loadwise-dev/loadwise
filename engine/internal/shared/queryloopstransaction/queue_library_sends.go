@@ -2,12 +2,14 @@
 package queryloopstransaction
 
 import (
+	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
-	"strings"
 )
 
 var beeQueuePackages = []string{"bee-queue", "@types/bee-queue"}
@@ -132,7 +134,7 @@ func pgBossSend(callee *ast.Node, context *rule.Context) *LibrarySendInfo {
 // sqsInput is SDK v3: `client.send(new SendMessageCommand(input))` on an SQSClient, or `sqs.sendMessage(input)`
 // on the aggregated SQS client. ok is false where TypeScript returns undefined; argument may be nil (undefined).
 func sqsInput(call *ast.Node, callee *ast.Node, context *rule.Context) (argument *ast.Node, ok bool) {
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	if len(arguments) == 0 {
 		return nil, false
 	}
@@ -149,7 +151,7 @@ func sqsInput(call *ast.Node, callee *ast.Node, context *rule.Context) (argument
 	}
 	command := skipOuterExpressions(first)
 	if ast.IsNewExpression(command) {
-		commandArguments := argumentsOf(command)
+		commandArguments := astkit.Arguments(command)
 		if len(commandArguments) > 0 {
 			return commandArguments[0], true
 		}
@@ -176,14 +178,14 @@ func kafkaSend(call *ast.Node, callee *ast.Node, context *rule.Context) *Library
 	if callee.Name().Text() != "send" {
 		return nil
 	}
-	declaration := DeclarationOf(call, context.Checker)
+	declaration := astkit.ResolvedDeclaration(call, context.Checker)
 	if declaration == nil {
 		return nil
 	}
 	if modulePath, ok := coresyntaxast.ModulePathOf(declaration); !ok || !strings.HasPrefix(modulePath, kafkajsModule) {
 		return nil
 	}
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	if len(arguments) == 0 {
 		return nil
 	}

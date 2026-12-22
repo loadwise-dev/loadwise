@@ -325,7 +325,7 @@ func mayEraseStatement(statement *ast.Node) bool {
 			return true
 		}
 	}
-	return maintanalysis.HasModifier(statement, ast.KindDeclareKeyword)
+	return tsx.HasModifier(statement, ast.KindDeclareKeyword)
 }
 
 // asiContinuation is /^(?:[([`/+\-<]|(?:as|satisfies)\b)/.

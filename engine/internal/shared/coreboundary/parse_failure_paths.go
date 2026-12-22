@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -270,15 +271,6 @@ func IsParser(expression *ast.Node, typeChecker *checker.Checker) bool {
 	return target != nil && slices.Contains(parsers[target.Module], target.Name)
 }
 
-// firstArgument is `call.arguments.at(0)`; nil when undefined.
-func firstArgument(call *ast.Node) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if len(arguments) == 0 {
-		return nil
-	}
-	return arguments[0]
-}
-
 // textReadPath returns nil where the TS returns undefined.
 func textReadPath(expression *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	value := sharedmisc.UnwrapExpression(expression)
@@ -290,7 +282,7 @@ func textReadPath(expression *ast.Node, typeChecker *checker.Checker) *ast.Node 
 		return nil
 	}
 	if ReadKind(read, typeChecker) == "text" {
-		return firstArgument(read)
+		return astkit.RawArgument(read, 0)
 	}
 	callee := sharedmisc.UnwrapExpression(expressionOf(read))
 	if !coreresource.IsAccess(callee) || len(tsx.Arguments(read)) != 0 {
@@ -301,7 +293,7 @@ func textReadPath(expression *ast.Node, typeChecker *checker.Checker) *ast.Node 
 	}
 	buffer := sharedmisc.UnwrapExpression(expressionOf(callee))
 	if ast.IsCallExpression(buffer) && ReadKind(buffer, typeChecker) == "text" {
-		return firstArgument(buffer)
+		return astkit.RawArgument(buffer, 0)
 	}
 	return nil
 }
@@ -311,9 +303,9 @@ func textReadPath(expression *ast.Node, typeChecker *checker.Checker) *ast.Node 
 // ParsedReadPath ports parsedReadPath; nil when undefined.
 func ParsedReadPath(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	if ReadKind(call, typeChecker) == "json" {
-		return firstArgument(call)
+		return astkit.RawArgument(call, 0)
 	}
-	text := firstArgument(call)
+	text := astkit.RawArgument(call, 0)
 	if text == nil || !IsParser(expressionOf(call), typeChecker) {
 		return nil
 	}

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"slices"
 	"sync"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
 // registry.json holds the rule tables the Node CLI builds from every checker's rule-ids module. It is generated, not
@@ -67,15 +69,15 @@ var registry = sync.OnceValue(func() *registryData {
 	data.RuleOptionOrder = optionOrder(registryJSON)
 	data.known = map[string]map[string]bool{}
 	data.impact = map[string]map[string]bool{}
-	data.requested = setOf(data.SubcommandScanRules)
+	data.requested = jskit.SetOf(data.SubcommandScanRules...)
 	for _, pillar := range data.Pillars {
-		data.known[pillar.Name] = setOf(pillar.KnownRules)
-		data.impact[pillar.Name] = setOf(pillar.ImpactRules)
+		data.known[pillar.Name] = jskit.SetOf(pillar.KnownRules...)
+		data.impact[pillar.Name] = jskit.SetOf(pillar.ImpactRules...)
 		for _, ruleID := range pillar.ContractRules {
 			data.requested[ruleID] = true
 		}
 	}
-	data.configured = setOf(data.ConfiguredRuleIDs)
+	data.configured = jskit.SetOf(data.ConfiguredRuleIDs...)
 	return data
 })
 
@@ -93,14 +95,6 @@ func optionOrder(source []byte) map[string][]string {
 		order[ruleID] = ownKeys(schema)
 	}
 	return order
-}
-
-func setOf(values []string) map[string]bool {
-	set := make(map[string]bool, len(values))
-	for _, value := range values {
-		set[value] = true
-	}
-	return set
 }
 
 // PillarOfRule is pillarOfRule of lib/shared/rule-registry.ts: the first pillar whose impact table lists the rule, or

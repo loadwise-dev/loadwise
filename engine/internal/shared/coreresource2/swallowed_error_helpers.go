@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -209,7 +210,7 @@ func ReportsFailure(statement *ast.Node) bool {
 	if result.Kind != ast.KindCallExpression || strings.Join(CalleeNames(result), ".") != "Response.json" {
 		return false
 	}
-	options := argumentAt(result, 1)
+	options := astkit.Argument(result, 1)
 	if options == nil || options.Kind != ast.KindObjectLiteralExpression {
 		return false
 	}

@@ -838,8 +838,8 @@ func init() {
 	})
 }
 
-// directTargetText is the text of the file a direct-call golden passed to the function.
-func directTargetText(call *rule.DirectCall) (string, error) {
+// DirectTargetText is the text of the file a direct-call golden passed to the function.
+func DirectTargetText(call *rule.DirectCall) (string, error) {
 	text, found := call.Files[call.Target]
 	if !found {
 		return "", rule.Unsupported("the golden of %s records no text for its target %q", call.Entry, call.Target)
@@ -873,7 +873,7 @@ func directFileArgument(call *rule.DirectCall) (string, error) {
 }
 
 func replayCheckDockerfile(call *rule.DirectCall) ([]*rule.Finding, error) {
-	text, err := directTargetText(call)
+	text, err := DirectTargetText(call)
 	if err != nil {
 		return nil, err
 	}

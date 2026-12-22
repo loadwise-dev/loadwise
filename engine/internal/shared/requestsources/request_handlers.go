@@ -7,6 +7,7 @@ package requestsources
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -17,22 +18,14 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-func setOf(values ...string) map[string]bool {
-	set := make(map[string]bool, len(values))
-	for _, value := range values {
-		set[value] = true
-	}
-	return set
-}
-
 var (
-	routeDecorators = setOf("Get", "Post", "Put", "Patch", "Delete", "All", "Head", "Options", "Query", "Mutation",
+	routeDecorators = jskit.SetOf("Get", "Post", "Put", "Patch", "Delete", "All", "Head", "Options", "Query", "Mutation",
 		"ResolveField")
-	httpVerbExports   = setOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
+	httpVerbExports   = jskit.SetOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
 	requestParameter  = jsre.MustCompile(`^_?req(?:uest)?$`, "")
 	responseParameter = jsre.MustCompile(`^(?:_?(?:res|response|reply)|h)$`, "")
-	responseReceiver  = setOf("res", "response", "reply", "ctx", "c", "NextResponse", "Response")
-	responseMethods   = setOf("json", "send", "jsonp", "text", "html")
+	responseReceiver  = jskit.SetOf("res", "response", "reply", "ctx", "c", "NextResponse", "Response")
+	responseMethods   = jskit.SetOf("json", "send", "jsonp", "text", "html")
 	// `exportToExcel(res, rows)`, `buildPdf(rows)`: a file generated from the rows is the response,
 	// sized by the rows.
 	exportHelperName = jsre.MustCompile(
@@ -43,24 +36,24 @@ var (
 	nextPagesAPIFile     = jsre.MustCompile(`(?:^|[/\\])pages[/\\]api[/\\].+\.[cm]?[jt]sx?$`, "")
 	honoModule           = jsre.MustCompile(`^@?hono(?:[/-]|$)`, "")
 	fastifyModule        = jsre.MustCompile(`^(?:fastify|@fastify\/|fastify-)`, "")
-	routeMethods         = setOf("get", "post", "put", "patch", "delete", "all", "head", "options", "on", "route")
-	legacyFastifyOptions = setOf("handler", "preHandler", "onRequest", "preValidation", "preParsing")
-	fastifyRequestHooks  = setOf("onRequest", "preParsing", "preValidation", "preHandler", "preSerialization", "onError",
+	routeMethods         = jskit.SetOf("get", "post", "put", "patch", "delete", "all", "head", "options", "on", "route")
+	legacyFastifyOptions = jskit.SetOf("handler", "preHandler", "onRequest", "preValidation", "preParsing")
+	fastifyRequestHooks  = jskit.SetOf("onRequest", "preParsing", "preValidation", "preHandler", "preSerialization", "onError",
 		"onSend", "onResponse", "onTimeout", "onRequestAbort")
-	fastifyResponseTransforms = setOf("preSerialization", "onSend")
-	fastifyHooksWithoutReply  = setOf("onError", "onResponse", "onTimeout", "onRequestAbort")
-	typedRequestParameters    = setOf("FastifyRequest", "NextApiRequest")
-	honoContextMembers        = setOf("req", "json", "text", "html")
-	trpcResolvers             = setOf("query", "mutation", "subscription")
+	fastifyResponseTransforms = jskit.SetOf("preSerialization", "onSend")
+	fastifyHooksWithoutReply  = jskit.SetOf("onError", "onResponse", "onTimeout", "onRequestAbort")
+	typedRequestParameters    = jskit.SetOf("FastifyRequest", "NextApiRequest")
+	honoContextMembers        = jskit.SetOf("req", "json", "text", "html")
+	trpcResolvers             = jskit.SetOf("query", "mutation", "subscription")
 	trpcProcedureBase         = jsre.MustCompile(`procedure$`, "i")
 	// Reading these off a result takes one element or a count, so the full list never reaches the
 	// response.
-	narrowingMembers = setOf("length", "slice", "splice", "at", "find", "findIndex", "some", "every")
+	narrowingMembers = jskit.SetOf("length", "slice", "splice", "at", "find", "findIndex", "some", "every")
 	// Scalar result metadata drivers return next to the rows (pg, mysql2, Sequelize's findAndCountAll).
-	queryMetadataFields = setOf("rowCount", "affectedRows", "changedRows", "insertId", "command", "oid", "count",
+	queryMetadataFields = jskit.SetOf("rowCount", "affectedRows", "changedRows", "insertId", "command", "oid", "count",
 		"fields")
-	sizePreservingMethods = setOf("map", "filter", "sort", "toSorted", "reverse", "flatMap")
-	userScopedFields      = setOf("userId", "UserId", "user_id", "email", "ownerId", "owner_id", "accountId",
+	sizePreservingMethods = jskit.SetOf("map", "filter", "sort", "toSorted", "reverse", "flatMap")
+	userScopedFields      = jskit.SetOf("userId", "UserId", "user_id", "email", "ownerId", "owner_id", "accountId",
 		"memberId")
 )
 
@@ -100,19 +93,6 @@ func isTransparentKind(node *ast.Node) bool {
 		ast.KindShorthandPropertyAssignment, ast.KindArrayLiteralExpression, ast.KindSpreadElement,
 		ast.KindSpreadAssignment:
 		return true
-	}
-	return false
-}
-
-func hasModifierKind(node *ast.Node, kind ast.Kind) bool {
-	modifiers := node.Modifiers()
-	if modifiers == nil {
-		return false
-	}
-	for _, modifier := range modifiers.Nodes {
-		if modifier.Kind == kind {
-			return true
-		}
 	}
 	return false
 }
@@ -211,7 +191,7 @@ func ParameterName(parameter *ast.Node) (string, bool) {
 }
 
 func isExported(node *ast.Node) bool {
-	return hasModifierKind(node, ast.KindExportKeyword)
+	return tsx.HasModifier(node, ast.KindExportKeyword)
 }
 
 func requiredModule(expression *ast.Node) (string, bool) {
@@ -291,7 +271,7 @@ func includesDirective(directives []string, wanted string) bool {
 }
 
 func isDefaultExported(node *ast.Node) bool {
-	if isExported(node) && hasModifierKind(node, ast.KindDefaultKeyword) {
+	if isExported(node) && tsx.HasModifier(node, ast.KindDefaultKeyword) {
 		return true
 	}
 	parent := tsx.Parent(node)
@@ -362,7 +342,7 @@ func IsServerAction(node *ast.Node) bool {
 		includesDirective(directivePrologue(tsx.Statements(body)), useServerDirective) {
 		return true
 	}
-	if !hasModifierKind(node, ast.KindAsyncKeyword) {
+	if !tsx.HasModifier(node, ast.KindAsyncKeyword) {
 		return false
 	}
 	fileIsServerOnly := includesDirective(

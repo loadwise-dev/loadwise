@@ -6,6 +6,7 @@ import (
 	"regexp"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -105,7 +106,7 @@ func FirstElementRead(receiver *ast.Node) *ast.Node {
 func standardPromiseConsumer(argument *ast.Node, typeChecker *checker.Checker, single bool) bool {
 	consumer := parentOf(argument)
 	if !ast.IsCallExpression(consumer) ||
-		firstArgument(consumer) != argument ||
+		astkit.Argument(consumer, 0) != argument ||
 		!ast.IsPropertyAccessExpression(expressionOf(consumer)) {
 		return false
 	}
@@ -127,20 +128,6 @@ func hasAsteriskToken(function *ast.Node) bool {
 		return function.AsFunctionExpression().AsteriskToken != nil
 	case ast.KindMethodDeclaration:
 		return function.AsMethodDeclaration().AsteriskToken != nil
-	}
-	return false
-}
-
-// hasAsyncModifier is `callback.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword)`.
-func hasAsyncModifier(function *ast.Node) bool {
-	modifiers := function.Modifiers()
-	if modifiers == nil {
-		return false
-	}
-	for _, modifier := range modifiers.Nodes {
-		if modifier.Kind == ast.KindAsyncKeyword {
-			return true
-		}
 	}
 	return false
 }
@@ -167,7 +154,7 @@ func ConsumesLazyQuery(call *ast.Node, typeChecker *checker.Checker) bool {
 	if callback == nil || hasAsteriskToken(callback) {
 		return false
 	}
-	if hasAsyncModifier(callback) {
+	if tsx.HasModifier(callback, ast.KindAsyncKeyword) {
 		return true
 	}
 	// Only a function expression can be passed on as an argument.
@@ -177,7 +164,7 @@ func ConsumesLazyQuery(call *ast.Node, typeChecker *checker.Checker) bool {
 	argument := outsideWrappers(callback)
 	mapCall := parentOf(argument)
 	if !ast.IsCallExpression(mapCall) ||
-		firstArgument(mapCall) != argument ||
+		astkit.Argument(mapCall, 0) != argument ||
 		!ast.IsPropertyAccessExpression(expressionOf(mapCall)) ||
 		expressionOf(mapCall).Name().Text() != "map" {
 		return false
@@ -208,14 +195,14 @@ func ChainedMethod(receiver *ast.Node) model.MethodCall {
 
 // callbackResult returns nil where TypeScript returns undefined.
 func callbackResult(call *ast.Node, arity int) *callbackResultOf {
-	if len(callArguments(call)) != 1 {
+	if len(astkit.Arguments(call)) != 1 {
 		return nil
 	}
-	callback := callArguments(call)[0]
+	callback := astkit.Arguments(call)[0]
 	if !ast.IsArrowFunction(callback) && !ast.IsFunctionExpression(callback) {
 		return nil
 	}
-	if hasAsteriskToken(callback) || hasAsyncModifier(callback) || len(tsx.Parameters(callback)) != arity {
+	if hasAsteriskToken(callback) || tsx.HasModifier(callback, ast.KindAsyncKeyword) || len(tsx.Parameters(callback)) != arity {
 		return nil
 	}
 	for _, parameter := range tsx.Parameters(callback) {
@@ -607,7 +594,7 @@ func topKSort(call *ast.Node, typeChecker *checker.Checker) (sorted sortedField,
 		if slice == nil || expressionOf(slice).Name().Text() != "slice" || IsDiscardedValue(slice) {
 			return false
 		}
-		arguments := callArguments(slice)
+		arguments := astkit.Arguments(slice)
 		return len(arguments) == 2 &&
 			ast.IsNumericLiteral(arguments[0]) &&
 			arguments[0].Text() == "0" &&

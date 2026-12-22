@@ -2,6 +2,7 @@
 package queryloopsquery
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormorm"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -35,7 +36,7 @@ func ShouldReportLoopQuery(call model.QueryCall, typeChecker *checker.Checker, o
 	// Tagged templates such as a raw Prisma statement have no argument list.
 	var queryOptions *ast.Node
 	if ast.IsCallExpression(call) {
-		queryOptions = firstArgument(call)
+		queryOptions = astkit.Argument(call, 0)
 	}
 	bulkRead := (family == "Prisma" &&
 		(method == "groupBy" || method == "findMany" || method == "deleteMany" || method == "updateMany")) ||

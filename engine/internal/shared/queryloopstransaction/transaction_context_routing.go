@@ -4,6 +4,8 @@ package queryloopstransaction
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -76,7 +78,7 @@ func booleanSetting(node *ast.Node, typeChecker *checker.Checker) mongooseSettin
 
 // enablesSequelizeCls is `Sequelize.useCLS(namespace)`.
 func enablesSequelizeCls(node *ast.Node, typeChecker *checker.Checker) bool {
-	if !ast.IsCallExpression(node) || len(argumentsOf(node)) == 0 {
+	if !ast.IsCallExpression(node) || len(astkit.Arguments(node)) == 0 {
 		return false
 	}
 	callee := skipOuterExpressions(expressionOf(node))
@@ -108,7 +110,7 @@ func mongooseSetting(node *ast.Node, typeChecker *checker.Checker) mongooseSetti
 	if setter == nil || setter.Module != "mongoose" || setter.Exported == nil || *setter.Exported != "set" {
 		return ""
 	}
-	arguments := argumentsOf(node)
+	arguments := astkit.Arguments(node)
 	if len(arguments) == 0 {
 		return ""
 	}
@@ -233,9 +235,9 @@ func resolveModuleFile(specifier *ast.Node, fromFile *ast.SourceFile, typeChecke
 	if !ast.IsStringLiteral(specifier) || (!strings.HasPrefix(specifier.Text(), "./") && !strings.HasPrefix(specifier.Text(), "../")) {
 		return nil
 	}
-	baseDir := posixDirname(normalizeSlashes(fromFile.FileName()))
-	target := posixNormalize(posixJoin(baseDir, specifier.Text()))
-	extension := posixExtname(target)
+	baseDir := nodepath.Posix.Dirname(normalizeSlashes(fromFile.FileName()))
+	target := nodepath.Posix.Normalize(nodepath.Posix.Join(baseDir, specifier.Text()))
+	extension := nodepath.Posix.Extname(target)
 	if replacements, ok := sourceExtensions[extension]; ok {
 		stem := target[:len(target)-len(extension)]
 		for _, replacement := range replacements {
@@ -397,14 +399,14 @@ func directImports(file *ast.SourceFile, typeChecker *checker.Checker, filesByPa
 	var visit func(node *ast.Node)
 	visit = func(node *ast.Node) {
 		if ast.IsCallExpression(node) && expressionOf(node).Kind == ast.KindImportKeyword {
-			arguments := argumentsOf(node)
+			arguments := astkit.Arguments(node)
 			if len(arguments) == 1 && ast.IsStringLiteral(arguments[0]) && executesOnStartup(node) {
 				add(arguments[0], true)
 			}
 			return
 		}
 		if ast.IsCallExpression(node) && coresyntaxast.IsUnshadowedGlobal(expressionOf(node), "require", typeChecker) {
-			arguments := argumentsOf(node)
+			arguments := astkit.Arguments(node)
 			if len(arguments) == 1 && ast.IsStringLiteral(arguments[0]) && executesOnStartup(node) {
 				add(arguments[0], true)
 			}
@@ -617,7 +619,7 @@ func typeormDriverType(node *ast.Node, typeChecker *checker.Checker) (string, bo
 	if !ast.IsNewExpression(node) && !ast.IsCallExpression(node) {
 		return "", false
 	}
-	arguments := argumentsOf(node)
+	arguments := astkit.Arguments(node)
 	if len(arguments) == 0 {
 		return "", false
 	}

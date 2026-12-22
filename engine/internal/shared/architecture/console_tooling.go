@@ -96,7 +96,7 @@ func ToolingConsoleContext(fileSystem vfs.FS, source *ast.SourceFile) func(node 
 		!anyNode(tsx.Statements(source.AsNode()), func(statement *ast.Node) bool {
 			return ast.IsExportDeclaration(statement) ||
 				ast.IsExportAssignment(statement) ||
-				maintanalysis.HasModifier(statement, ast.KindExportKeyword)
+				tsx.HasModifier(statement, ast.KindExportKeyword)
 		})
 	types := vitePluginTypes(source)
 	if !entry && len(types) == 0 {
@@ -104,7 +104,7 @@ func ToolingConsoleContext(fileSystem vfs.FS, source *ast.SourceFile) func(node 
 	}
 	privateFunctions := map[string]*privateFunction{}
 	for _, statement := range tsx.Statements(source.AsNode()) {
-		if maintanalysis.HasModifier(statement, ast.KindExportKeyword) {
+		if tsx.HasModifier(statement, ast.KindExportKeyword) {
 			continue
 		}
 		if ast.IsFunctionDeclaration(statement) && statement.Name() != nil {

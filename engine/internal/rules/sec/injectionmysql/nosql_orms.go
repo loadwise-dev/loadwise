@@ -7,6 +7,7 @@ package injectionmysql
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
@@ -16,7 +17,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-var mikroOrmFilterMethods = stringSet(
+var mikroOrmFilterMethods = jskit.SetOf(
 	"find",
 	"findOne",
 	"findOneOrFail",
@@ -26,7 +27,7 @@ var mikroOrmFilterMethods = stringSet(
 	"nativeUpdate",
 	"nativeDelete",
 )
-var typeormMongoFilterMethods = stringSet(
+var typeormMongoFilterMethods = jskit.SetOf(
 	"find",
 	"findBy",
 	"findOne",
@@ -49,7 +50,7 @@ var typeormMongoFilterMethods = stringSet(
 )
 
 // These take find options (`{ where }`) as well as a bare filter.
-var typeormOptionsMethods = stringSet("find", "findOne", "findOneOrFail", "findAndCount", "count")
+var typeormOptionsMethods = jskit.SetOf("find", "findOne", "findOneOrFail", "findAndCount", "count")
 
 // TypeORM checks option value shapes at runtime. An object-valued pagination field, for example,
 // is an ordinary document field rather than evidence of find options.
@@ -77,8 +78,8 @@ func typeormOptionShapes(key string) (flags checker.TypeFlags, ok bool) {
 const typeormPaginationOption = checker.TypeFlagsNumberLike | checker.TypeFlagsStringLike
 const typeormScalarCondition = checker.TypeFlagsStringLike | checker.TypeFlagsNumberLike | checker.TypeFlagsBooleanLike | checker.TypeFlagsBigIntLike
 
-var typeormSingleResultMethods = stringSet("findOne", "findOneOrFail")
-var typeormMongoTypes = stringSet("MongoRepository", "MongoEntityManager")
+var typeormSingleResultMethods = jskit.SetOf("findOne", "findOneOrFail")
+var typeormMongoTypes = jskit.SetOf("MongoRepository", "MongoEntityManager")
 
 // ormFilterArgument is `OrmFilterArgument`: ignoredFields is nil when undefined.
 type ormFilterArgument struct {

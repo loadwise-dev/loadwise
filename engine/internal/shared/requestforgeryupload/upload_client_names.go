@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/authcryptoplaintext"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/injectionrequestforgery"
@@ -110,15 +111,6 @@ func libraryMember(library *model.LibraryCall) string {
 	return ""
 }
 
-// argumentAt is `call.arguments?.[index]`.
-func argumentAt(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index < 0 || index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
-}
-
 func parameterIndex(parameter *ast.Node) int {
 	return slices.Index(tsx.Parameters(tsx.Parent(parameter)), parameter)
 }
@@ -130,7 +122,7 @@ func callTaking(callback *ast.Node, index int) *ast.Node {
 		argument = tsx.Parent(argument)
 	}
 	call := tsx.Parent(argument)
-	if call != nil && ast.IsCallExpression(call) && argumentAt(call, index) == argument {
+	if call != nil && ast.IsCallExpression(call) && astkit.Argument(call, index) == argument {
 		return call
 	}
 	return nil
@@ -159,7 +151,7 @@ func listenerVersion(listen *ast.Node, context *model.SecurityRuleContext) strin
 	if !ast.IsPropertyAccessExpression(callee) || !listenerMethods[callee.Name().Text()] {
 		return ""
 	}
-	event := securitybindings.StripExpression(argumentAt(listen, 0))
+	event := securitybindings.StripExpression(astkit.Argument(listen, 0))
 	if event == nil || !ast.IsStringLiteralLike(event) || event.Text() != "file" {
 		return ""
 	}
@@ -221,7 +213,7 @@ func formidableRenameFactory(use *ast.Node) *ast.Node {
 	if factory == nil || (!ast.IsCallExpression(factory) && !ast.IsNewExpression(factory)) {
 		return nil
 	}
-	if argumentAt(factory, 0) == options {
+	if astkit.Argument(factory, 0) == options {
 		return factory
 	}
 	return nil
@@ -487,7 +479,7 @@ func addRequireAliases(declaration *ast.Node, aliases map[string]string) {
 		return
 	}
 	callee := securitybindings.StripExpression(tsx.Unreparse(required.Expression()))
-	if !ast.IsIdentifier(callee) || callee.Text() != "require" || !isFsModule(argumentAt(required, 0)) {
+	if !ast.IsIdentifier(callee) || callee.Text() != "require" || !isFsModule(astkit.Argument(required, 0)) {
 		return
 	}
 	for _, element := range declaration.Name().Elements() {
@@ -520,7 +512,7 @@ func fsDestination(call *ast.Node, context *model.SecurityRuleContext) *ast.Node
 	if !known {
 		return nil
 	}
-	return argumentAt(call, index)
+	return astkit.Argument(call, index)
 }
 
 // `fs.createWriteStream(path.join(dir, info.filename))` and the other fs writes. A write path-traversal
@@ -546,7 +538,7 @@ func checkFileUploadMove(call *ast.Node, context *model.SecurityRuleContext) {
 	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "mv" {
 		return
 	}
-	destination := argumentAt(call, 0)
+	destination := astkit.Argument(call, 0)
 	if destination == nil || ast.IsSpreadElement(destination) {
 		return
 	}
@@ -570,7 +562,7 @@ func checkAdonisMove(call *ast.Node, context *model.SecurityRuleContext) {
 	named := slices.ContainsFunc(call.Arguments(), func(argument *ast.Node) bool {
 		return isClientName(secmisc.PropertyValue(argument, "name"), context, 0)
 	})
-	keyed := callee.Name().Text() == "moveToDisk" && isClientName(storedName(argumentAt(call, 0), context, 0), context, 0)
+	keyed := callee.Name().Text() == "moveToDisk" && isClientName(storedName(astkit.Argument(call, 0), context, 0), context, 0)
 	if named || keyed {
 		context.Report(call, authcryptoplaintext.RuleId, authcryptoplaintext.UploadFilenameMessage, "", nil)
 	}
@@ -579,7 +571,7 @@ func checkAdonisMove(call *ast.Node, context *model.SecurityRuleContext) {
 // formidable `filename: (name, ext, part) => part.originalFilename` (or `name + ext`, which formidable
 // splits from the client's name) decides the stored name.
 func CheckFormidableRename(call *ast.Node, context *model.SecurityRuleContext) {
-	options := securitybindings.StripExpression(argumentAt(call, 0))
+	options := securitybindings.StripExpression(astkit.Argument(call, 0))
 	if options == nil || !ast.IsObjectLiteralExpression(options) || !isFormidableFactory(call, context) {
 		return
 	}

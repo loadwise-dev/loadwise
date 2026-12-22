@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 )
 
 func TestWildmatch(t *testing.T) {
@@ -89,14 +91,14 @@ func TestPosixPaths(t *testing.T) {
 	}
 	dirnames := map[string]string{"sub/": ".", "a/b/": "a", "a": ".", "/a": "/", "a//b": "a/", "": "."}
 	for path, want := range dirnames {
-		if got := posixDirname(path); got != want {
-			t.Errorf("posixDirname(%q) = %q, want %q", path, got, want)
+		if got := nodepath.Posix.Dirname(path); got != want {
+			t.Errorf("nodepath.Posix.Dirname(%q) = %q, want %q", path, got, want)
 		}
 	}
 	basenames := map[string]string{"sub/": "sub", "a/b": "b", "a": "a", "/": ""}
 	for path, want := range basenames {
-		if got := posixBasename(path); got != want {
-			t.Errorf("posixBasename(%q) = %q, want %q", path, got, want)
+		if got := nodepath.Posix.Basename(path); got != want {
+			t.Errorf("nodepath.Posix.Basename(%q) = %q, want %q", path, got, want)
 		}
 	}
 	exclusions := map[string]string{"./src/": "src", `a\b\`: "a/b", "/": "", "": ".", "a/../..": ".."}

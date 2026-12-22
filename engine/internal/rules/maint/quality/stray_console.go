@@ -111,7 +111,7 @@ func bindingHasName(name *ast.Node, target string) bool {
 }
 
 func statementDeclaresName(statement *ast.Node, target string) bool {
-	if browserGlobals[target] && maintanalysis.HasModifier(statement, ast.KindDeclareKeyword) {
+	if browserGlobals[target] && tsx.HasModifier(statement, ast.KindDeclareKeyword) {
 		return false
 	}
 	if ast.IsVariableStatement(statement) {
@@ -155,7 +155,7 @@ func declaresHoistedBinding(hoisted hoistedBindingCache, scope *ast.Node, target
 		hoistsTarget := ast.IsVariableDeclaration(node) &&
 			ast.IsVariableDeclarationList(parent) &&
 			!coresyntaxast.HasBitFlag(parent.Flags, ast.NodeFlagsBlockScoped) &&
-			!(browserGlobals[target] && maintanalysis.HasModifier(tsx.Parent(parent), ast.KindDeclareKeyword)) &&
+			!(browserGlobals[target] && tsx.HasModifier(tsx.Parent(parent), ast.KindDeclareKeyword)) &&
 			bindingHasName(node.Name(), target)
 		if hoistsTarget {
 			return model.WalkStepStop
@@ -258,7 +258,7 @@ func definesLogger(sourceFile *ast.SourceFile, file string) bool {
 		if ast.IsFunctionDeclaration(statement) || ast.IsClassDeclaration(statement) {
 			return loggerImplementationName.Test(loggerCandidateName(statement))
 		}
-		if !ast.IsVariableStatement(statement) || !maintanalysis.HasModifier(statement, ast.KindExportKeyword) {
+		if !ast.IsVariableStatement(statement) || !tsx.HasModifier(statement, ast.KindExportKeyword) {
 			return false
 		}
 		return slices.ContainsFunc(statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes, func(declaration *ast.Node) bool {
@@ -278,8 +278,8 @@ func isStaticReadonlyFalse(member *ast.Node, name string) bool {
 	return ast.IsPropertyDeclaration(member) &&
 		ast.IsIdentifier(member.Name()) &&
 		member.Name().Text() == name &&
-		maintanalysis.HasModifier(member, ast.KindStaticKeyword) &&
-		maintanalysis.HasModifier(member, ast.KindReadonlyKeyword) &&
+		tsx.HasModifier(member, ast.KindStaticKeyword) &&
+		tsx.HasModifier(member, ast.KindReadonlyKeyword) &&
 		member.Initializer() != nil && member.Initializer().Kind == ast.KindFalseKeyword
 }
 
@@ -558,7 +558,7 @@ func exitsFromModuleBody(sourceFile *ast.SourceFile) bool {
 	exportsSomething := slices.ContainsFunc(statements, func(statement *ast.Node) bool {
 		return ast.IsExportDeclaration(statement) ||
 			ast.IsExportAssignment(statement) ||
-			maintanalysis.HasModifier(statement, ast.KindExportKeyword)
+			tsx.HasModifier(statement, ast.KindExportKeyword)
 	})
 	if exportsSomething {
 		return false
@@ -704,7 +704,7 @@ func plainLoggerName(hoisted hoistedBindingCache, sourceFile *ast.SourceFile, ca
 
 func isNestLoggerField(member *ast.Node) bool {
 	if !ast.IsPropertyDeclaration(member) || !ast.IsIdentifier(member.Name()) || member.Name().Text() != "logger" ||
-		maintanalysis.HasModifier(member, ast.KindStaticKeyword) || member.Initializer() == nil {
+		tsx.HasModifier(member, ast.KindStaticKeyword) || member.Initializer() == nil {
 		return false
 	}
 	initializer := member.Initializer()
@@ -729,7 +729,7 @@ func enclosingNestClassHasLogger(callNode *ast.Node) bool {
 		if ast.IsClassStaticBlockDeclaration(current) {
 			return false
 		}
-		if ast.IsClassElement(current) && maintanalysis.HasModifier(current, ast.KindStaticKeyword) {
+		if ast.IsClassElement(current) && tsx.HasModifier(current, ast.KindStaticKeyword) {
 			return false
 		}
 		if isObjectLiteralMember(current) {

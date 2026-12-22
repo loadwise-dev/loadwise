@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
@@ -86,7 +87,7 @@ func (visitor *visitor) noteLink(found kind) {
 }
 
 func (visitor *visitor) ignoredFolder(relative string) bool {
-	name := posixBasename(relative)
+	name := nodepath.Posix.Basename(relative)
 	return visitor.isIgnored(relative, true) ||
 		ignoredFolders[name] ||
 		visitor.buildOutputFolder(relative) ||
@@ -94,10 +95,10 @@ func (visitor *visitor) ignoredFolder(relative string) bool {
 }
 
 func (visitor *visitor) buildOutputFolder(relative string) bool {
-	if !buildOutputNames[posixBasename(relative)] {
+	if !buildOutputNames[nodepath.Posix.Basename(relative)] {
 		return false
 	}
-	parent := posixDirname(relative)
+	parent := nodepath.Posix.Dirname(relative)
 	if parent == "." {
 		return true
 	}
@@ -116,7 +117,7 @@ func (visitor *visitor) safeFolder(relative string) (bool, error) {
 	}
 	visible := !visitor.ignoredFolder(relative) && !visitor.exclusions[relative]
 	if visible {
-		parent, err := visitor.safeFolder(posixDirname(relative))
+		parent, err := visitor.safeFolder(nodepath.Posix.Dirname(relative))
 		if err != nil {
 			return false, err
 		}
@@ -150,7 +151,7 @@ func (visitor *visitor) addGitEntries(relative string, known GitEntries) (bool, 
 		if ignored && visitor.ignoredPath(file, true) {
 			continue
 		}
-		if safe, err := visitor.safeFolder(posixDirname(file)); err != nil || !safe {
+		if safe, err := visitor.safeFolder(nodepath.Posix.Dirname(file)); err != nil || !safe {
 			if err != nil {
 				return false, err
 			}
@@ -196,7 +197,7 @@ func (visitor *visitor) prefetch(relative string, entries []string) {
 		if name == "" {
 			continue
 		}
-		for folder := posixDirname(posixJoin(relative, name)); !folders[folder]; folder = posixDirname(folder) {
+		for folder := nodepath.Posix.Dirname(posixJoin(relative, name)); !folders[folder]; folder = nodepath.Posix.Dirname(folder) {
 			folders[folder] = true
 			directories = append(directories, filepath.Join(visitor.directory, folder))
 			if folder == "." || folder == "/" {

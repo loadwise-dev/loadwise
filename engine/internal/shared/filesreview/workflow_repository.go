@@ -231,7 +231,7 @@ func originOwnerOf(fileSystem vfs.FS, root string) (string, bool) {
 	if text := readText(fileSystem, tspath.CombinePaths(root, ".git", "config")); text != nil {
 		config = *text
 	}
-	for _, line := range splitLines(config) {
+	for _, line := range jskit.SplitLines(config) {
 		if sectionStart.Test(line) {
 			inOrigin = originSection.Test(line)
 		}

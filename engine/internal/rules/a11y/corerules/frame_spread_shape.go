@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
@@ -173,15 +174,6 @@ func isIdentifierUse(candidate *ast.Node, declaration *ast.Node, typeChecker *ch
 	return candidate != nil && ast.IsIdentifier(candidate) && declarationAt(candidate, typeChecker) == declaration
 }
 
-// firstArgument is `call.arguments[0]`, nil where the TypeScript has undefined.
-func firstArgument(call *ast.Node) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if len(arguments) == 0 {
-		return nil
-	}
-	return arguments[0]
-}
-
 func isStringResult(expression *ast.Node, input *ast.Node, typeChecker *checker.Checker) bool {
 	if expression == nil {
 		return false
@@ -190,7 +182,7 @@ func isStringResult(expression *ast.Node, input *ast.Node, typeChecker *checker.
 	if ast.IsStringLiteralLike(result) || ast.IsTemplateExpression(result) || isIdentifierUse(result, input, typeChecker) {
 		return true
 	}
-	if !ast.IsCallExpression(result) || !isIdentifierUse(firstArgument(result), input, typeChecker) {
+	if !ast.IsCallExpression(result) || !isIdentifierUse(astkit.RawArgument(result, 0), input, typeChecker) {
 		return false
 	}
 	helper := invocationDeclaration(tsx.Unreparse(result.Expression()), typeChecker)

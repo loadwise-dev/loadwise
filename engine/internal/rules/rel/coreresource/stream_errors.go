@@ -429,13 +429,8 @@ func isInsideTry(node *ast.Node) bool {
 	return false
 }
 
-// hasModifierKind is `node.modifiers?.some((modifier) => modifier.kind === kind)`.
-func hasModifierKind(node *ast.Node, kind ast.Kind) bool {
-	return tsx.HasModifier(node, kind)
-}
-
 func isExported(declaration *ast.Node) bool {
-	return hasModifierKind(declaration, ast.KindExportKeyword)
+	return tsx.HasModifier(declaration, ast.KindExportKeyword)
 }
 
 // A private helper whose every call sits inside try/catch in the same file: the parse cannot escape
@@ -475,7 +470,7 @@ func usesExpress5(context *rule.Context, sourceFile *ast.SourceFile) bool {
 }
 
 func isAsync(function *ast.Node) bool {
-	return hasModifierKind(function, ast.KindAsyncKeyword)
+	return tsx.HasModifier(function, ast.KindAsyncKeyword)
 }
 
 var outsideInput = perfmisc.CreateJsonInputOrigin(perfmisc.JsonInputScopeLookups{

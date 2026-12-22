@@ -3,6 +3,7 @@ package perfanalysis
 
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -247,4 +248,13 @@ func (ScopeEvidenceHelpers) ScopedData(expression *ast.Node, scope ScopePolicy, 
 		}
 	}
 	return true
+}
+
+// ScopeFixDetails is the `{ verifiedScopeField }` details of scopeFixEvidence, nil for undefined.
+func ScopeFixDetails(site *ast.Node, scope ScopePolicy, typeChecker *checker.Checker) *rule.Object {
+	verifiedScopeField, found := ScopeEvidence().ScopeFixEvidence(site, scope, typeChecker)
+	if !found {
+		return nil
+	}
+	return rule.NewObject().Set("verifiedScopeField", verifiedScopeField)
 }

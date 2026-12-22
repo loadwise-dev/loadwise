@@ -2,6 +2,7 @@
 package requestwebhook
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/coreuncaught"
@@ -46,14 +47,6 @@ func referenceDeclaration(node *ast.Node, typeChecker *checker.Checker) *ast.Nod
 	return nil
 }
 
-// firstArgument is `call.arguments[0]`; nil where the TypeScript reads undefined.
-func firstArgument(call *ast.Node) *ast.Node {
-	if arguments := tsx.Arguments(call); len(arguments) > 0 {
-		return arguments[0]
-	}
-	return nil
-}
-
 // chainedPrefix returns ok false where the TypeScript returns undefined. fileSystem is added for DeclaredInPackage.
 func chainedPrefix(fileSystem vfs.FS, group *ast.Node, typeChecker *checker.Checker) (string, bool) {
 	current := group
@@ -72,7 +65,7 @@ func chainedPrefix(fileSystem vfs.FS, group *ast.Node, typeChecker *checker.Chec
 			if !perfanalysis.DeclaredInPackage(fileSystem, member, typeChecker, adonisPackages) {
 				return "", false
 			}
-			next, ok := perfanalysis.StringValue(firstArgument(outer.Call))
+			next, ok := perfanalysis.StringValue(astkit.RawArgument(outer.Call, 0))
 			if !ok {
 				return "", false
 			}
@@ -128,7 +121,7 @@ func adonisGroupedPath(fileSystem vfs.FS, call *ast.Node, receiver *ast.Node, pa
 		}
 		group := requestframework.MemberCall(tsx.Parent(node))
 		if group == nil ||
-			tsx.Unreparse(firstArgument(group.Call)) != node ||
+			tsx.Unreparse(astkit.RawArgument(group.Call, 0)) != node ||
 			group.Callee.Name().Text() != "group" ||
 			!perfanalysis.DeclaredInPackage(fileSystem, group.Callee, typeChecker, adonisPackages) ||
 			adonisRouterIdentity(group.Callee.Expression(), typeChecker) != router {
@@ -232,7 +225,7 @@ func expressRoutes(fileSystem vfs.FS, source *ast.SourceFile, typeChecker *check
 				continue
 			}
 			router := expressRouter(registration.Callee.Expression(), typeChecker)
-			pathArgument := firstArgument(registration.Call)
+			pathArgument := astkit.RawArgument(registration.Call, 0)
 			registrationArguments := tsx.Arguments(registration.Call)
 			var callbackArgs []*ast.Node
 			if len(registrationArguments) > 1 {
@@ -246,7 +239,7 @@ func expressRoutes(fileSystem vfs.FS, source *ast.SourceFile, typeChecker *check
 					continue
 				}
 				router = expressRouter(routeCall.Callee.Expression(), typeChecker)
-				pathArgument = firstArgument(routeCall.Call)
+				pathArgument = astkit.RawArgument(routeCall.Call, 0)
 				callbackArgs = registrationArguments
 			}
 			if router == nil || pathArgument == nil {
@@ -337,7 +330,7 @@ func chainedRoutePath(fileSystem vfs.FS, call *ast.Node, typeChecker *checker.Ch
 	if !perfanalysis.DeclaredInPackage(fileSystem, routeCall.Callee, typeChecker, expressPackages) {
 		return nil
 	}
-	return firstArgument(routeCall.Call)
+	return astkit.RawArgument(routeCall.Call, 0)
 }
 
 // webhookHandler returns nil where the TypeScript returns undefined.
@@ -376,7 +369,7 @@ func directWebhook(fileSystem vfs.FS, call *ast.Node, typeChecker *checker.Check
 	chained := chainedRoutePath(fileSystem, call, typeChecker)
 	pathArg := chained
 	if pathArg == nil {
-		pathArg = firstArgument(call)
+		pathArg = astkit.RawArgument(call, 0)
 	}
 	if pathArg == nil {
 		return nil

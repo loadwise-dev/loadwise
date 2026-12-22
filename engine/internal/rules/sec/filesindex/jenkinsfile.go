@@ -801,7 +801,7 @@ func init() {
 }
 
 func replayCheckJenkinsfile(call *rule.DirectCall) ([]*rule.Finding, error) {
-	text, err := directTargetText(call)
+	text, err := DirectTargetText(call)
 	if err != nil {
 		return nil, err
 	}

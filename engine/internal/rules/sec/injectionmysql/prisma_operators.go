@@ -7,6 +7,7 @@ package injectionmysql
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -22,7 +23,7 @@ const prismaOperatorsRuleId = "prisma-operator-injection"
 
 // `findUnique` and `upsert` reject operator objects on their unique fields, so only the methods that
 // take a full filter are checked.
-var filterMethods = stringSet(
+var filterMethods = jskit.SetOf(
 	"findFirst",
 	"findFirstOrThrow",
 	"findMany",
@@ -33,15 +34,15 @@ var filterMethods = stringSet(
 	"updateManyAndReturn",
 	"deleteMany",
 )
-var logicalKeys = stringSet("AND", "OR", "NOT")
+var logicalKeys = jskit.SetOf("AND", "OR", "NOT")
 
 // Relation filters hold a nested `where` of the related model.
-var relationFilterKeys = stringSet("some", "every", "none", "is", "isNot")
+var relationFilterKeys = jskit.SetOf("some", "every", "none", "is", "isNot")
 
 // Scalar, list, JSON and composite filter operators: Prisma validates each one's value, so only a
 // spread into the filter object adds operators. Any other key in a nested filter is a field of a
 // related model or composite type.
-var scalarFilterKeys = stringSet(
+var scalarFilterKeys = jskit.SetOf(
 	"equals",
 	"in",
 	"notIn",

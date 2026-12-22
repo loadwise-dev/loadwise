@@ -108,19 +108,6 @@ func (api *taintApi) UrlControl(expression *ast.Node) *model.UrlControl {
 	return api.urlControlOfProgram(expression)
 }
 
-// asciiDigitsOnly is `/^\d+$/.test(text)`.
-func asciiDigitsOnly(text string) bool {
-	if text == "" {
-		return false
-	}
-	for index := 0; index < len(text); index++ {
-		if text[index] < '0' || text[index] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
 // optionalName is a `string | undefined` read as a pointer: nil when ok is false.
 func optionalName(name string, ok bool) *string {
 	if !ok {
@@ -246,7 +233,7 @@ func CreateTaint(program *compiler.Program) *model.TaintApi {
 			fieldName := optionalName(name.Name, name.Kind == taintpath.BindingSegmentName)
 			if result.Container != nil {
 				var field *model.TaintField
-				if fieldName == nil || asciiDigitsOnly(*fieldName) {
+				if fieldName == nil || jskit.IsASCIIDigits(*fieldName) {
 					field = result.Container.Element
 				} else if result.Container.Fields != nil {
 					field, _ = result.Container.Fields.Get(*fieldName)
@@ -476,7 +463,7 @@ func CreateTaint(program *compiler.Program) *model.TaintApi {
 		}
 		if receiver.Container != nil {
 			var field *model.TaintField
-			if name == nil || asciiDigitsOnly(*name) {
+			if name == nil || jskit.IsASCIIDigits(*name) {
 				field = receiver.Container.Element
 			} else if receiver.Container.Fields != nil {
 				field, _ = receiver.Container.Fields.Get(*name)

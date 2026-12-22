@@ -3,6 +3,7 @@ package servicecallsservice
 
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
@@ -36,14 +37,6 @@ func immutableReceiver(expression *ast.Node, typeChecker *checker.Checker) *ast.
 	return value
 }
 
-// valueDeclarationAt is `checker.getSymbolAtLocation(node)?.valueDeclaration`.
-func valueDeclarationAt(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	if symbol := typeChecker.GetSymbolAtLocation(node); symbol != nil {
-		return symbol.ValueDeclaration
-	}
-	return nil
-}
-
 // A source-only Medusa application may be missing its framework declarations, but the annotated
 // receiver still names the SDK's internal service interface through its import.
 func HasMedusaListAnnotation(access *ast.Node, checker *checker.Checker) bool {
@@ -55,7 +48,7 @@ func HasMedusaListAnnotation(access *ast.Node, checker *checker.Checker) bool {
 	if !ast.IsIdentifier(name) {
 		return false
 	}
-	declaredType := collections.DeclaredTypeNode(valueDeclarationAt(name, checker))
+	declaredType := collections.DeclaredTypeNode(astkit.ValueDeclaration(name, checker))
 	if declaredType == nil || !ast.IsTypeReferenceNode(declaredType) {
 		return false
 	}
@@ -245,7 +238,7 @@ func TransactionalMedusaList(access *ast.Node, checker *checker.Checker) bool {
 	if !ast.IsPropertyAccessExpression(receiver) || tsx.Unreparse(receiver.Expression()).Kind != ast.KindThisKeyword {
 		return false
 	}
-	field := valueDeclarationAt(receiver.Name(), checker)
+	field := astkit.ValueDeclaration(receiver.Name(), checker)
 	if field == nil || !ast.IsPropertyDeclaration(field) || !ast.IsClassDeclaration(tsx.Parent(field)) {
 		return false
 	}
@@ -313,7 +306,7 @@ func declaredPrismaClient(expression *ast.Node, typeChecker *checker.Checker) *a
 	if !ast.IsIdentifier(name) {
 		return nil
 	}
-	declaredType := collections.DeclaredTypeNode(valueDeclarationAt(name, typeChecker))
+	declaredType := collections.DeclaredTypeNode(astkit.ValueDeclaration(name, typeChecker))
 	if declaredType == nil || !ast.IsTypeReferenceNode(declaredType) || !ast.IsIdentifier(declaredType.AsTypeReferenceNode().TypeName) {
 		return nil
 	}

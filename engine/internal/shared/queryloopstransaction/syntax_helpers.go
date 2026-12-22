@@ -27,16 +27,6 @@ func expressionOf(node *ast.Node) *ast.Node {
 	return tsx.Unreparse(node.Expression())
 }
 
-// argumentsOf is `call.arguments` of the TypeScript tree; empty for `new X` without an argument list.
-func argumentsOf(call *ast.Node) []*ast.Node {
-	arguments := tsx.Arguments(call)
-	unwrapped := make([]*ast.Node, len(arguments))
-	for index, argument := range arguments {
-		unwrapped[index] = tsx.Unreparse(argument)
-	}
-	return unwrapped
-}
-
 // sourceFileOf is `node.getSourceFile()`.
 func sourceFileOf(node *ast.Node) *ast.SourceFile {
 	return ast.GetSourceFileOfNode(node)

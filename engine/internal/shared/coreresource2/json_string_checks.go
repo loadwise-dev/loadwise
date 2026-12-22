@@ -4,6 +4,7 @@ package coreresource2
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -121,7 +122,7 @@ func CheckedStringArgument(call *ast.Node, checker *checker.Checker, mode String
 	index := slices.IndexFunc(parameters, func(parameter *ast.Node) bool {
 		return parameter.AsParameterDeclaration().DotDotDotToken == nil && parameter.Name().Kind == ast.KindIdentifier && parameter.Name().Text() == name.Text()
 	})
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	if index < 0 || slices.ContainsFunc(arguments[:min(index+1, len(arguments))], func(argument *ast.Node) bool { return argument.Kind == ast.KindSpreadElement }) {
 		return nil
 	}

@@ -70,21 +70,13 @@ func textFrom(text string, offset int) string {
 	return text[offset:]
 }
 
-// absolutePath is the forward-slash absolute path that typescript-go path helpers expect.
-func absolutePath(fileSystem vfs.FS, file string) string {
-	if !tspath.IsRootedDiskPath(file) {
-		file = tspath.CombinePaths(system.CurrentDirectory(fileSystem), file)
-	}
-	return tspath.NormalizePath(file)
-}
-
 // isAngularTemplate is template-file.ts isAngularTemplate: a `*.component.html` file or a template a sibling script's
 // templateUrl names.
 func isAngularTemplate(fileSystem vfs.FS, file string) bool {
 	if angularComponentTemplatePattern.Test(file) {
 		return true
 	}
-	resolved := absolutePath(fileSystem, file)
+	resolved := system.AbsolutePath(fileSystem, file)
 	directory := tspath.GetDirectoryPath(resolved)
 	if !fileSystem.DirectoryExists(directory) {
 		return false

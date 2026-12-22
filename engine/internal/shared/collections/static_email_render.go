@@ -432,7 +432,7 @@ func StaticEmailReason(declaration *ast.Node, context *rule.Context) (reason str
 	if !emailSource(file.FileName()) ||
 		statement == nil ||
 		statement.Parent != file.AsNode() ||
-		!hasModifierKind(statement, ast.KindExportKeyword) ||
+		!tsx.HasModifier(statement, ast.KindExportKeyword) ||
 		sharedmisc.HasUseClientDirective(file) ||
 		reexported(name) ||
 		len(runtimeReferences(name, typeChecker)) > 0 {

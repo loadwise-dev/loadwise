@@ -88,8 +88,6 @@ func TestCheckOutputMatchesRecordings(t *testing.T) {
 func checkOutputOf(recorded *recording) (*Result, error) {
 	getenv := func(name string) string {
 		switch name {
-		case "LOADWISE_ENGINE":
-			return "go"
 		case "LOADWISE_SKIP_EDITOR_REFRESH":
 			return "1"
 		}

@@ -159,7 +159,7 @@ func migrationTableContext(source *ast.SourceFile, file string, lines int, limit
 	}
 	var exports []string
 	for _, statement := range tsx.Statements(source.AsNode()) {
-		if !ast.IsFunctionDeclaration(statement) || statement.Body() == nil || !maintanalysis.HasModifier(statement, ast.KindExportKeyword) {
+		if !ast.IsFunctionDeclaration(statement) || statement.Body() == nil || !tsx.HasModifier(statement, ast.KindExportKeyword) {
 			continue
 		}
 		name := statement.Name()

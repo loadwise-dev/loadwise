@@ -9,7 +9,6 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -86,7 +85,7 @@ func namedExportElements(list *ast.Node) []*ast.Node {
 
 // Exporting an imported value can keep that import alive in TypeScript's output.
 func localRuntimeBindingNames(statement *ast.Node) []string {
-	if maintanalysis.HasModifier(statement, ast.KindDeclareKeyword) {
+	if tsx.HasModifier(statement, ast.KindDeclareKeyword) {
 		return []string{}
 	}
 	if ast.IsVariableStatement(statement) {

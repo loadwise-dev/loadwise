@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -69,7 +70,7 @@ func namesValidator(node *ast.Node) bool {
 		if callee.Kind == ast.KindIdentifier && validatorBuilders[callee.Text()] {
 			return true
 		}
-		return namesValidator(expressionOf(value)) || slices.ContainsFunc(argumentsOf(value), namesValidator)
+		return namesValidator(expressionOf(value)) || slices.ContainsFunc(astkit.Arguments(value), namesValidator)
 	}
 	return false
 }
@@ -166,8 +167,8 @@ func unwrapped(entry *ast.Node) *ast.Node {
 	isWrapper := call != nil &&
 		call.Kind == ast.KindCallExpression &&
 		expressionOf(call).Kind == ast.KindIdentifier &&
-		len(argumentsOf(call)) == 1 &&
-		argumentAt(call, 0) == entry &&
+		len(astkit.Arguments(call)) == 1 &&
+		astkit.Argument(call, 0) == entry &&
 		(isKind(parentOf(call), ast.KindCallExpression) || isKind(parentOf(call), ast.KindArrayLiteralExpression))
 	if isWrapper {
 		return call
@@ -202,7 +203,7 @@ func middlewareBefore(entry *ast.Node) (middleware []*ast.Node, ok bool) {
 	if !routeMethods[expressionOf(container).Name().Text()] {
 		return nil, false
 	}
-	return sliceBefore(argumentsOf(container), handler), true
+	return sliceBefore(astkit.Arguments(container), handler), true
 }
 
 // Whether the code runs in a handler registered after a middleware whose name says it validates the request, as in

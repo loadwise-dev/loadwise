@@ -229,18 +229,8 @@ func constVariableInitializer(symbol *ast.Symbol) *ast.Node {
 	return sharedmisc.UnwrapExpression(declaration.Initializer())
 }
 
-// identifierSymbol is the shorthand-aware symbol lookup the TypeScript repeats inline: `{ name }` names the property
-// symbol, so the value symbol is read instead.
-func identifierSymbol(identifier *ast.Node, typeChecker *checker.Checker) *ast.Symbol {
-	parent := tsx.Parent(identifier)
-	if ast.IsShorthandPropertyAssignment(parent) && parent.Name() == identifier {
-		return typeChecker.GetShorthandAssignmentValueSymbol(parent)
-	}
-	return typeChecker.GetSymbolAtLocation(identifier)
-}
-
 func identifierReferencesSymbol(identifier *ast.Node, target *ast.Symbol, typeChecker *checker.Checker, visited map[*ast.Symbol]bool) bool {
-	symbol := identifierSymbol(identifier, typeChecker)
+	symbol := requestsql.ValueSymbol(identifier, typeChecker)
 	if symbol == target {
 		return true
 	}
@@ -421,7 +411,7 @@ func requestValuePath(node *ast.Node, requestSymbol *ast.Symbol, typeChecker *ch
 		return requestValuePath(expression.Expression(), requestSymbol, typeChecker, visited)
 	}
 	if ast.IsIdentifier(expression) {
-		symbol := identifierSymbol(expression, typeChecker)
+		symbol := requestsql.ValueSymbol(expression, typeChecker)
 		if symbol == nil {
 			return false
 		}
@@ -450,15 +440,6 @@ func requestValuePath(node *ast.Node, requestSymbol *ast.Symbol, typeChecker *ch
 	return false
 }
 
-// copySymbols is `new Set(visited)`.
-func copySymbols(visited map[*ast.Symbol]bool) map[*ast.Symbol]bool {
-	copied := make(map[*ast.Symbol]bool, len(visited))
-	for symbol := range visited {
-		copied[symbol] = true
-	}
-	return copied
-}
-
 // isStableRequestEventId: visited is a fresh set where the TypeScript omits it. fileSystem is added for
 // eventIdHeaderParameter, which reads the file system through DeclaredInPackage.
 func isStableRequestEventId(fileSystem vfs.FS, node *ast.Node, requestSymbol *ast.Symbol, typeChecker *checker.Checker, visited map[*ast.Symbol]bool) bool {
@@ -468,8 +449,8 @@ func isStableRequestEventId(fileSystem vfs.FS, node *ast.Node, requestSymbol *as
 		if binary.OperatorToken.Kind == ast.KindQuestionQuestionToken || binary.OperatorToken.Kind == ast.KindBarBarToken {
 			// Each fallback operand is its own claim key, so alias tracking in one must not make the other
 			// look like a cycle.
-			return isStableRequestEventId(fileSystem, binary.Left, requestSymbol, typeChecker, copySymbols(visited)) &&
-				isStableRequestEventId(fileSystem, binary.Right, requestSymbol, typeChecker, copySymbols(visited))
+			return isStableRequestEventId(fileSystem, binary.Left, requestSymbol, typeChecker, requestframework.CopySymbolSet(visited)) &&
+				isStableRequestEventId(fileSystem, binary.Right, requestSymbol, typeChecker, requestframework.CopySymbolSet(visited))
 		}
 	}
 	if ast.IsPropertyAccessExpression(expression) {
@@ -488,7 +469,7 @@ func isStableRequestEventId(fileSystem vfs.FS, node *ast.Node, requestSymbol *as
 	if !ast.IsIdentifier(expression) {
 		return false
 	}
-	symbol := identifierSymbol(expression, typeChecker)
+	symbol := requestsql.ValueSymbol(expression, typeChecker)
 	if symbol == nil || visited[symbol] {
 		return false
 	}

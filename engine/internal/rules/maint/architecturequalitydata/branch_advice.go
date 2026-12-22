@@ -233,8 +233,8 @@ func loopGuardComparison(branch *ast.Node, source *ast.SourceFile) *rule.Object 
 	if lineOf(tsx.Start(source, outerIf.ElseStatement)) != first+separator {
 		return nil
 	}
-	thenLines := sliceLines(lines, 1, separator)
-	elseLines := sliceLines(lines, separator+1, closeLine)
+	thenLines := jskit.SliceLines(lines, 1, separator)
+	elseLines := jskit.SliceLines(lines, separator+1, closeLine)
 	step := ""
 	if len(thenLines) > 0 {
 		if match := leadingIndentPattern.Exec(thenLines[0]); match != nil {
@@ -269,13 +269,4 @@ func loopGuardComparison(branch *ast.Node, source *ast.SourceFile) *rule.Object 
 		Set("inline", "if ("+condition+") { … } else { … } → if ("+negation+") { …; continue; }").
 		Set("note", "Run the original else body and continue immediately when the condition is false. The true path now sits one level closer to the loop.").
 		Set("language", language)
-}
-
-// sliceLines is lines.slice(start, end) for non-negative offsets.
-func sliceLines(lines []string, start int, end int) []string {
-	end = min(end, len(lines))
-	if start >= end {
-		return []string{}
-	}
-	return lines[start:end]
 }

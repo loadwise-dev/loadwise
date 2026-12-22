@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 )
@@ -36,14 +37,14 @@ func localDockerBuild(command string, directory string) (dockerBuild, bool) {
 	file, hasFile := build.Group(1)
 	context, _ := build.Group(2)
 	for _, name := range []string{context, file} {
-		if name != "" && (strings.HasPrefix(name, "-") || posixIsAbsolute(name)) {
+		if name != "" && (strings.HasPrefix(name, "-") || nodepath.Posix.IsAbsolute(name)) {
 			return dockerBuild{}, false
 		}
 	}
-	contextDirectory := posixJoin(directory, context)
-	dockerfile := posixJoin(contextDirectory, "Dockerfile")
+	contextDirectory := nodepath.Posix.Join(directory, context)
+	dockerfile := nodepath.Posix.Join(contextDirectory, "Dockerfile")
 	if hasFile && file != "" {
-		dockerfile = posixJoin(directory, file)
+		dockerfile = nodepath.Posix.Join(directory, file)
 	}
 	for _, name := range []string{contextDirectory, dockerfile} {
 		if name == ".." || strings.HasPrefix(name, "../") {
@@ -74,12 +75,12 @@ func nodeTarget(raw string, hasRaw bool, workingDirectory string) (string, bool)
 	if !isString || !literalPath.Test(script) || strings.HasPrefix(script, "-") || !sourceScript.Test(script) {
 		return "", false
 	}
-	if workingDirectory != "" || posixIsAbsolute(script) {
+	if workingDirectory != "" || nodepath.Posix.IsAbsolute(script) {
 		base := workingDirectory
 		if base == "" {
 			base = "/"
 		}
-		return posixResolve(base, script), true
+		return nodepath.Posix.Resolve("", base, script), true
 	}
 	return "", false
 }
@@ -111,7 +112,7 @@ func dockerNodeEntry(text *string, contextDirectory string, known *jskit.Set[str
 			entrypoint, hasEntrypoint = "", false
 			command, hasCommand = "", false
 		case "WORKDIR":
-			if literalPath.Test(args) && posixIsAbsolute(args) {
+			if literalPath.Test(args) && nodepath.Posix.IsAbsolute(args) {
 				workingDirectory = args
 			} else {
 				workingDirectory = ""
@@ -129,9 +130,9 @@ func dockerNodeEntry(text *string, contextDirectory string, known *jskit.Set[str
 				break
 			}
 			source, destination := parts[0], parts[1]
-			local := posixJoin(contextDirectory, source)
-			if posixIsAbsolute(source) || containsSegment(source, "..") || !known.Has(local) ||
-				(workingDirectory == "" && !posixIsAbsolute(destination)) {
+			local := nodepath.Posix.Join(contextDirectory, source)
+			if nodepath.Posix.IsAbsolute(source) || containsSegment(source, "..") || !known.Has(local) ||
+				(workingDirectory == "" && !nodepath.Posix.IsAbsolute(destination)) {
 				files = map[string]string{}
 				break
 			}
@@ -142,9 +143,9 @@ func dockerNodeEntry(text *string, contextDirectory string, known *jskit.Set[str
 			}
 			leaf := ""
 			if isDirectory {
-				leaf = posixBasename(source)
+				leaf = nodepath.Posix.Basename(source)
 			}
-			files[posixResolve(base, destination, leaf)] = local
+			files[nodepath.Posix.Resolve("", base, destination, leaf)] = local
 		case "RUN", "ADD":
 			files = map[string]string{}
 		case "ENTRYPOINT":

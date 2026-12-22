@@ -43,7 +43,7 @@ func init() {
 }
 
 func replayWebServerConfig(call *rule.DirectCall) ([]*rule.Finding, error) {
-	text, err := recordedTargetText(call)
+	text, err := filesindex.DirectTargetText(call)
 	if err != nil {
 		return nil, err
 	}
@@ -51,17 +51,9 @@ func replayWebServerConfig(call *rule.DirectCall) ([]*rule.Finding, error) {
 }
 
 func replayTemplateURLBindings(call *rule.DirectCall) ([]*rule.Finding, error) {
-	text, err := recordedTargetText(call)
+	text, err := filesindex.DirectTargetText(call)
 	if err != nil {
 		return nil, err
 	}
 	return CheckTemplateUrlBindings(call.Scan.FS, call.Target, text, nil), nil
-}
-
-func recordedTargetText(call *rule.DirectCall) (string, error) {
-	text, found := call.Files[call.Target]
-	if !found {
-		return "", rule.Unsupported("the golden of %s records no text for its target %q", call.Entry, call.Target)
-	}
-	return text, nil
 }

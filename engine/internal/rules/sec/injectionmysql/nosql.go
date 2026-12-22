@@ -8,9 +8,11 @@ package injectionmysql
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -19,15 +21,13 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
-
-	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
 )
 
 // ruleId of nosql.ts.
 const nosqlRuleId = "nosql-operator-injection"
 
-var stageAddingMethods = stringSet("push", "unshift")
-var filterFirstMethods = stringSet(
+var stageAddingMethods = jskit.SetOf("push", "unshift")
+var filterFirstMethods = jskit.SetOf(
 	"find",
 	"findOne",
 	"findOneAndUpdate",
@@ -46,13 +46,13 @@ var filterFirstMethods = stringSet(
 	"replaceOne",
 	"where",
 )
-var mongoModules = stringSet("mongoose", "mongodb")
+var mongoModules = jskit.SetOf("mongoose", "mongodb")
 
 const sanitizerModule = "express-mongo-sanitize"
 
-var expressFactoryExports = stringSet("default", "*", "Router")
-var sanitizerFactoryExports = stringSet("default", "*")
-var logicalOperators = stringSet("$or", "$and", "$nor")
+var expressFactoryExports = jskit.SetOf("default", "*", "Router")
+var sanitizerFactoryExports = jskit.SetOf("default", "*")
+var logicalOperators = jskit.SetOf("$or", "$and", "$nor")
 
 const maxBranchDepth = 3
 

@@ -6,6 +6,7 @@ package architecture
 import (
 	"regexp"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -43,7 +44,7 @@ func missingEvidenceDirectories(unresolved model.UnresolvedImport, file string) 
 	if unresolved.AliasTargets != nil {
 		directories := []string{}
 		for _, target := range unresolved.AliasTargets {
-			directories = append(directories, posixDirname(target))
+			directories = append(directories, nodepath.Posix.Dirname(target))
 		}
 		return directories
 	}
@@ -53,7 +54,7 @@ func missingEvidenceDirectories(unresolved model.UnresolvedImport, file string) 
 	if !relativeSpecifier.MatchString(specifier) {
 		return []string{}
 	}
-	return []string{posixDirname(posixJoin(posixDirname(file), specifier))}
+	return []string{nodepath.Posix.Dirname(nodepath.Posix.Join(nodepath.Posix.Dirname(file), specifier))}
 }
 
 // WithAliasTargets records where the file's tsconfig `paths` aliases place each unresolved aliased import.

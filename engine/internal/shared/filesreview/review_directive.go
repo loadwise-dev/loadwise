@@ -99,15 +99,6 @@ func reviewedReason(lines []string, lineNumber int, ruleID string, syntax commen
 	return &text
 }
 
-// splitLines is `text.split(/\r?\n/)`.
-func splitLines(text string) []string {
-	lines := strings.Split(text, "\n")
-	for index := 0; index < len(lines)-1; index++ {
-		lines[index] = strings.TrimSuffix(lines[index], "\r")
-	}
-	return lines
-}
-
 // FileReviewReason is fileReviewReason; nil is `undefined`.
 func FileReviewReason(file string, text string) ReviewLookup {
 	if !strings.Contains(text, "loadwise-reviewed") {
@@ -129,7 +120,7 @@ func FileReviewReason(file string, text string) ReviewLookup {
 			return &reason
 		}
 	}
-	lines := splitLines(text)
+	lines := jskit.SplitLines(text)
 	syntax := hashComments
 	if filesindex.IsJenkinsfile(file) || filesinjection.IsTerraformFile(file) {
 		syntax = hashOrSlashComments

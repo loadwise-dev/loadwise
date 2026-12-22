@@ -1,6 +1,10 @@
 package queryloopstransaction
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
+)
 
 // The expectations below are the results of transaction-flow.js and Node's path.posix on the same inputs.
 
@@ -70,25 +74,25 @@ func TestPosixPathMatchesNode(testing *testing.T) {
 		{"a/b.ts", "../../c", "a", "../c", "", ".ts", "", "."},
 	}
 	for _, testCase := range cases {
-		base := posixDirname(testCase.from)
+		base := nodepath.Posix.Dirname(testCase.from)
 		if base != testCase.base {
-			testing.Errorf("posixDirname(%q) = %q, want %q", testCase.from, base, testCase.base)
+			testing.Errorf("nodepath.Posix.Dirname(%q) = %q, want %q", testCase.from, base, testCase.base)
 		}
-		target := posixNormalize(posixJoin(base, testCase.spec))
+		target := nodepath.Posix.Normalize(nodepath.Posix.Join(base, testCase.spec))
 		if target != testCase.target {
 			testing.Errorf("join/normalize(%q, %q) = %q, want %q", base, testCase.spec, target, testCase.target)
 		}
-		if got := posixExtname(target); got != testCase.ext {
-			testing.Errorf("posixExtname(%q) = %q, want %q", target, got, testCase.ext)
+		if got := nodepath.Posix.Extname(target); got != testCase.ext {
+			testing.Errorf("nodepath.Posix.Extname(%q) = %q, want %q", target, got, testCase.ext)
 		}
-		if got := posixExtname(testCase.from + "/"); got != testCase.fromWithSlashExt {
-			testing.Errorf("posixExtname(%q) = %q, want %q", testCase.from+"/", got, testCase.fromWithSlashExt)
+		if got := nodepath.Posix.Extname(testCase.from + "/"); got != testCase.fromWithSlashExt {
+			testing.Errorf("nodepath.Posix.Extname(%q) = %q, want %q", testCase.from+"/", got, testCase.fromWithSlashExt)
 		}
-		if got := posixExtname("/a/.b"); got != testCase.hiddenExt {
-			testing.Errorf("posixExtname(/a/.b) = %q, want %q", got, testCase.hiddenExt)
+		if got := nodepath.Posix.Extname("/a/.b"); got != testCase.hiddenExt {
+			testing.Errorf("nodepath.Posix.Extname(/a/.b) = %q, want %q", got, testCase.hiddenExt)
 		}
-		if got := posixExtname("/a/b.."); got != testCase.doubleDotExt {
-			testing.Errorf("posixExtname(/a/b..) = %q, want %q", got, testCase.doubleDotExt)
+		if got := nodepath.Posix.Extname("/a/b.."); got != testCase.doubleDotExt {
+			testing.Errorf("nodepath.Posix.Extname(/a/b..) = %q, want %q", got, testCase.doubleDotExt)
 		}
 	}
 }

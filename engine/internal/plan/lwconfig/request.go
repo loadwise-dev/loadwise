@@ -8,12 +8,12 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
 const (
-	engineVariable           = "LOADWISE_ENGINE"
 	runHiddenRulesVariable   = "LOADWISE_INTERNAL_RUN_HIDDEN_RULES"
 	defaultBaselineFileName  = "loadwise-baseline.json"
 	skipHiddenRulesFlag      = "--skip-hidden-rules"
@@ -28,7 +28,7 @@ func SkipsHiddenRules(options *CheckOptions, getenv func(string) string) bool {
 	}
 	values := options.Values
 	// A scan for fixes runs every rule, as scanForFixes does; a standalone checker does too.
-	return options.Standalone == nil && getenv(engineVariable) == "go" && options.FixSelection == nil && !options.Runs &&
+	return options.Standalone == nil && options.FixSelection == nil && !options.Runs &&
 		(options.Format == "text" || options.Format == "json") &&
 		!values.IncludeContextual && !values.Confidence && !values.Review && !values.ReportUnusedDismissals &&
 		(values.FailOn == nil || *values.FailOn != "contract") &&
@@ -109,7 +109,7 @@ func IgnoredRules(options *CheckOptions, checker string) []string {
 	if options.Standalone != nil {
 		return slices.Clone(options.Values.Ignore)
 	}
-	own := setOf(KnownRules(PillarName(checker)))
+	own := jskit.SetOf(KnownRules(PillarName(checker))...)
 	var ignored []string
 	for _, ruleID := range options.Values.Ignore {
 		if own[ruleID] || (checker == "maint" && slices.ContainsFunc(options.Settings.DeclarativeRules,
@@ -218,7 +218,7 @@ func SourcePolicy(input SourcePolicyInput) (*rule.Object, error) {
 	if settings.Accessibility != nil {
 		data.Set("accessibility", ordered(settings.Accessibility))
 	}
-	data.Set("ignoredRules", stringItems(input.Ignore))
+	data.Set("ignoredRules", jskit.AnyItems(input.Ignore))
 	if input.MinImpact != "" {
 		data.Set("minImpact", input.MinImpact)
 	}
@@ -226,7 +226,7 @@ func SourcePolicy(input SourcePolicyInput) (*rule.Object, error) {
 
 	performanceRules := rule.NewObject().
 		Set("runsPerformance", input.RunsPerformance).
-		Set("ignore", stringItems(input.Ignore)).
+		Set("ignore", jskit.AnyItems(input.Ignore)).
 		Set("directory", input.Directory)
 	if input.Watch {
 		performanceRules.Set("watch", true)
@@ -283,14 +283,6 @@ func absolute(path string) string {
 		return path
 	}
 	return resolved
-}
-
-func stringItems(values []string) []any {
-	items := make([]any, len(values))
-	for index, value := range values {
-		items[index] = value
-	}
-	return items
 }
 
 // isTruthy is JavaScript truthiness for a parsed JSON value.

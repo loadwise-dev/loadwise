@@ -23,25 +23,6 @@ func expressionOf(node *ast.Node) *ast.Node {
 	return tsx.Unreparse(node.Expression())
 }
 
-// callArguments is call.arguments, each argument as TypeScript holds it.
-func callArguments(call *ast.Node) []*ast.Node {
-	arguments := tsx.Arguments(call)
-	unwrapped := make([]*ast.Node, len(arguments))
-	for index, argument := range arguments {
-		unwrapped[index] = tsx.Unreparse(argument)
-	}
-	return unwrapped
-}
-
-// firstArgument is call.arguments[0]; nil where TypeScript yields undefined.
-func firstArgument(call *ast.Node) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if len(arguments) == 0 {
-		return nil
-	}
-	return tsx.Unreparse(arguments[0])
-}
-
 // sourceFileOf is node.getSourceFile().
 func sourceFileOf(node *ast.Node) *ast.SourceFile {
 	return ast.GetSourceFileOfNode(node)

@@ -252,12 +252,6 @@ func isLiteralArray(node *ast.Node) bool {
 	return true
 }
 
-// hasModifier is `node.modifiers?.some((modifier) => modifier.kind === kind)`: the modifiers TypeScript sees, without
-// the ones typescript-go synthesizes from JSDoc tags.
-func hasModifier(node *ast.Node, kind ast.Kind) bool {
-	return tsx.HasModifier(node, kind)
-}
-
 // isConstDeclaration is `declaration.parent.flags & ts.NodeFlags.Const` of a VariableDeclaration.
 func isConstDeclaration(declaration *ast.Node) bool {
 	return coresyntaxast.HasBitFlag(tsx.Parent(declaration).Flags, ast.NodeFlagsConst)
@@ -337,7 +331,7 @@ func iteratedArray(expression *ast.Node, typeChecker *checker.Checker) *ast.Node
 	if !ast.IsPropertyDeclaration(declaration) {
 		return nil
 	}
-	if !hasModifier(declaration, ast.KindReadonlyKeyword) || hasElementWrites(declaration, symbol, typeChecker) {
+	if !tsx.HasModifier(declaration, ast.KindReadonlyKeyword) || hasElementWrites(declaration, symbol, typeChecker) {
 		return nil
 	}
 	return declaration.Initializer()
@@ -457,7 +451,7 @@ func isFixedPrivateField(node *ast.Node, call *ast.Node, context PlaceholderCont
 		return false
 	}
 	declaration := symbol.ValueDeclaration
-	isPrivate := ast.IsPrivateIdentifier(declaration.Name()) || hasModifier(declaration, ast.KindPrivateKeyword)
+	isPrivate := ast.IsPrivateIdentifier(declaration.Name()) || tsx.HasModifier(declaration, ast.KindPrivateKeyword)
 	if !isPrivate {
 		return false
 	}

@@ -828,20 +828,11 @@ func checkApacheDirective(words []string, line int, column int, headers *[]files
 	return nil
 }
 
-// splitLines is text.split(/\r?\n/).
-func splitLines(text string) []string {
-	lines := strings.Split(text, "\n")
-	for index := 0; index < len(lines)-1; index++ {
-		lines[index] = strings.TrimSuffix(lines[index], "\r")
-	}
-	return lines
-}
-
 func checkApache(text string) []model.FileFinding {
 	var findings []model.FileFinding
 	sections := []*[]filesindex.ConfiguredHeader{{}}
 	var finished []*[]filesindex.ConfiguredHeader
-	for index, line := range splitLines(text) {
+	for index, line := range jskit.SplitLines(text) {
 		trimmed := jskit.Trim(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue

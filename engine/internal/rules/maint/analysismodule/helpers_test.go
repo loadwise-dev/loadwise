@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
@@ -80,25 +81,25 @@ func TestLocalProjectPath(test *testing.T) {
 }
 
 func TestPosixHelpers(test *testing.T) {
-	if got := posixNormalize("a/b/../../.."); got != ".." {
+	if got := nodepath.Posix.Normalize("a/b/../../.."); got != ".." {
 		test.Errorf("posixNormalize = %q", got)
 	}
-	if got := posixNormalize("./a//b/./c/"); got != "a/b/c/" {
+	if got := nodepath.Posix.Normalize("./a//b/./c/"); got != "a/b/c/" {
 		test.Errorf("posixNormalize keeps a trailing separator: %q", got)
 	}
-	if got := posixDirname("file.ts"); got != "." {
+	if got := nodepath.Posix.Dirname("file.ts"); got != "." {
 		test.Errorf("posixDirname of a bare name = %q", got)
 	}
-	if got := posixDirname("a/b/c.ts"); got != "a/b" {
+	if got := nodepath.Posix.Dirname("a/b/c.ts"); got != "a/b" {
 		test.Errorf("posixDirname = %q", got)
 	}
-	if got := posixJoin("a/b", "../c", "d"); got != "a/c/d" {
+	if got := nodepath.Posix.Join("a/b", "../c", "d"); got != "a/c/d" {
 		test.Errorf("posixJoin = %q", got)
 	}
-	if got := posixExtname("a/.hidden"); got != "" {
+	if got := nodepath.Posix.Extname("a/.hidden"); got != "" {
 		test.Errorf("a dotfile has no extension: %q", got)
 	}
-	if got := posixExtname("a/b.tar.gz"); got != ".gz" {
+	if got := nodepath.Posix.Extname("a/b.tar.gz"); got != ".gz" {
 		test.Errorf("posixExtname = %q", got)
 	}
 }

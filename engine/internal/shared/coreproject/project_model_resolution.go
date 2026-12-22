@@ -94,10 +94,6 @@ func identityKey(home string, name string, member string) string {
 	return jskit.JSONStringify([]any{home, name, memberValue})
 }
 
-func hasModifier(node *ast.Node, kind ast.Kind) bool {
-	return tsx.HasModifier(node, kind)
-}
-
 // staticName is the text of an identifier or string literal name; ok is false for undefined.
 func staticName(name *ast.Node) (text string, ok bool) {
 	if name != nil && (ast.IsIdentifier(name) || ast.IsStringLiteralLike(name)) {
@@ -158,8 +154,8 @@ func exportedAs(statement *ast.Node, name string) bool {
 	if ast.GetSourceFileOfNode(statement).IsDeclarationFile {
 		return true
 	}
-	isDefault := hasModifier(statement, ast.KindDefaultKeyword)
-	if hasModifier(statement, ast.KindExportKeyword) && isDefault == (name == "default") {
+	isDefault := tsx.HasModifier(statement, ast.KindDefaultKeyword)
+	if tsx.HasModifier(statement, ast.KindExportKeyword) && isDefault == (name == "default") {
 		return true
 	}
 	return ast.IsSourceFile(container) && name != "default" && listedExport(container.AsSourceFile(), name)
@@ -218,7 +214,7 @@ func declaredNames(declaration *ast.Node) []declaredName {
 		if declaration.Name() != nil && exportedAs(declaration, declaration.Name().Text()) {
 			names = append(names, declaredName{Name: declaration.Name().Text()})
 		}
-		if hasModifier(declaration, ast.KindDefaultKeyword) && exportedAs(declaration, "default") {
+		if tsx.HasModifier(declaration, ast.KindDefaultKeyword) && exportedAs(declaration, "default") {
 			names = append(names, declaredName{Name: "default"})
 		}
 		return names
@@ -316,7 +312,7 @@ func exportsLocally(file *ast.SourceFile, exported string) bool {
 					return element.Name().Text() == exported
 				})
 		}
-		if !hasModifier(statement, ast.KindExportKeyword) {
+		if !tsx.HasModifier(statement, ast.KindExportKeyword) {
 			return false
 		}
 		if ast.IsVariableStatement(statement) {

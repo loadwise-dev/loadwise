@@ -66,7 +66,7 @@ func isDirectExport(declaration *ast.Node) bool {
 	}
 	statement := declaration.Parent.Parent
 	return statement != nil && statement.Kind == ast.KindVariableStatement &&
-		maintanalysis.HasModifier(statement, ast.KindExportKeyword)
+		tsx.HasModifier(statement, ast.KindExportKeyword)
 }
 
 // memberName is false where the TS returns undefined.

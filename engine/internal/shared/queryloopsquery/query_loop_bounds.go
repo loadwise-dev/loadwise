@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -208,7 +209,7 @@ func yieldsAtMostOne(result *ast.Node, typeChecker *checker.Checker) bool {
 }
 
 func flatMapKeepsSize(call *ast.Node, typeChecker *checker.Checker) bool {
-	callback := firstArgument(call)
+	callback := astkit.Argument(call, 0)
 	if callback == nil || !ast.IsArrowFunction(callback) {
 		return false
 	}
@@ -267,10 +268,10 @@ func readsFixedKeys(call *ast.Node, callee *ast.Node, typeChecker *checker.Check
 	if !ast.IsIdentifier(receiver) ||
 		receiver.Text() != "Object" ||
 		!objectReaders[callee.Name().Text()] ||
-		len(callArguments(call)) != 1 {
+		len(astkit.Arguments(call)) != 1 {
 		return false
 	}
-	target := skipOuterExpressions(callArguments(call)[0])
+	target := skipOuterExpressions(astkit.Arguments(call)[0])
 	if !ast.IsIdentifier(target) {
 		return false
 	}

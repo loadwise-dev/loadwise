@@ -8,7 +8,7 @@ import (
 // FileCheckReplay replays a `check(file, text)` file function with the golden's fileArgument and target text.
 func FileCheckReplay(check func(file string, text string) []model.FileFinding) rule.DirectFunction {
 	return func(call *rule.DirectCall) ([]*rule.Finding, error) {
-		text, err := directTargetText(call)
+		text, err := DirectTargetText(call)
 		if err != nil {
 			return nil, err
 		}

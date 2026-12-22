@@ -193,7 +193,7 @@ func isOverloadImplementation(node *ast.Node) bool {
 			return false
 		}
 		siblingName, siblingNamed := nameOf(sibling)
-		return maintanalysis.HasModifier(sibling, ast.KindStaticKeyword) == maintanalysis.HasModifier(node, ast.KindStaticKeyword) &&
+		return tsx.HasModifier(sibling, ast.KindStaticKeyword) == tsx.HasModifier(node, ast.KindStaticKeyword) &&
 			siblingNamed && siblingName == name
 	})
 }

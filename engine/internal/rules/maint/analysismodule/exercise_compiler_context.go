@@ -4,6 +4,7 @@ package analysismodule
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -102,7 +103,7 @@ func localProjectPath(manifest string, selector string) (string, bool) {
 	if selector == "" || !localProjectSelector.Test(selector) || isWin32Absolute(selector) {
 		return "", false
 	}
-	relative := posixNormalize(posixJoin(posixDirname(manifest), system.NormalizeSlashes(selector)))
+	relative := nodepath.Posix.Normalize(nodepath.Posix.Join(nodepath.Posix.Dirname(manifest), system.NormalizeSlashes(selector)))
 	if relative != ".." && !strings.HasPrefix(relative, "../") {
 		return relative, true
 	}
@@ -129,7 +130,7 @@ func scriptCompilerProjects(manifest string, scripts jsonObject, known *jskit.Se
 			if !found {
 				return nil, false
 			}
-			directoryProject := posixJoin(target, "tsconfig.json")
+			directoryProject := nodepath.Posix.Join(target, "tsconfig.json")
 			if known.Has(target) {
 				projects = append(projects, target)
 			} else if known.Has(directoryProject) {
@@ -152,7 +153,7 @@ func configuredCompilerProjects(fileSystem vfs.FS, root string, inventory []stri
 		}
 	}
 	for _, manifest := range inventory {
-		if posixBasename(manifest) != "package.json" {
+		if nodepath.Posix.Basename(manifest) != "package.json" {
 			continue
 		}
 		absolute := platformJoin(root, manifest)

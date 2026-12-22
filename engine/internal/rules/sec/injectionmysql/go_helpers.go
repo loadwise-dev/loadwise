@@ -17,15 +17,6 @@ func skipOuterExpressions(node *ast.Node) *ast.Node {
 	return ast.SkipOuterExpressions(node, ast.OEKAll)
 }
 
-// stringSet builds a read-only membership set.
-func stringSet(members ...string) map[string]bool {
-	set := make(map[string]bool, len(members))
-	for _, member := range members {
-		set[member] = true
-	}
-	return set
-}
-
 // libraryModule is `library?.module`, with ok false for undefined.
 func libraryModule(library *model.LibraryCall) (module string, ok bool) {
 	if library == nil || library.Module == nil {

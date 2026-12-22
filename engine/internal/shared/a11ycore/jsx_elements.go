@@ -7,6 +7,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/a11y"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
@@ -393,7 +394,7 @@ func isChildrenReference(expression *ast.Node, parameter *ast.Node, typeChecker 
 		return ast.IsPropertyAccessExpression(expression) &&
 			expression.QuestionDotToken() == nil &&
 			expression.Name().Text() == "children" &&
-			valueDeclarationAt(tsx.Unreparse(expression.Expression()), typeChecker) == parameter
+			astkit.ValueDeclaration(tsx.Unreparse(expression.Expression()), typeChecker) == parameter
 	}
 	if !ast.IsObjectBindingPattern(parameterName) || !ast.IsIdentifier(expression) {
 		return false
@@ -411,7 +412,7 @@ func isChildrenReference(expression *ast.Node, parameter *ast.Node, typeChecker 
 	if propertyName == nil {
 		propertyName = binding.Name()
 	}
-	return nodeText(propertyName) == "children" && valueDeclarationAt(expression, typeChecker) == binding
+	return nodeText(propertyName) == "children" && astkit.ValueDeclaration(expression, typeChecker) == binding
 }
 
 func passesChildrenThrough(opening *ast.Node, typeChecker *checker.Checker) bool {
@@ -420,7 +421,7 @@ func passesChildrenThrough(opening *ast.Node, typeChecker *checker.Checker) bool
 		len(jsxProperties(opening)) > 0 {
 		return false
 	}
-	declaration := valueDeclarationAt(tagName, typeChecker)
+	declaration := astkit.ValueDeclaration(tagName, typeChecker)
 	if declaration == nil ||
 		ast.GetSourceFileOfNode(declaration) != ast.GetSourceFileOfNode(tagName) ||
 		!ast.IsVariableDeclaration(declaration) ||

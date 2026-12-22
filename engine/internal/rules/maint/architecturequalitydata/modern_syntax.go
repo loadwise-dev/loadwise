@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -81,7 +82,7 @@ func enclosingFunction(node *ast.Node) *ast.Node {
 }
 
 func isAsyncFunction(node *ast.Node) bool {
-	return node != nil && maintanalysis.HasModifier(node, ast.KindAsyncKeyword)
+	return node != nil && tsx.HasModifier(node, ast.KindAsyncKeyword)
 }
 
 // An explicit stack, since a callback can return an operator chain thousands deep.
@@ -346,7 +347,7 @@ func isRedundantPromiseWrapper(node *ast.Node) bool {
 // `declare var x` and the members of `declare global { var x }` describe globals and have no block form.
 func isAmbient(node *ast.Node) bool {
 	return tsx.FindAncestor(node, func(ancestor *ast.Node) bool {
-		return maintanalysis.HasModifier(ancestor, ast.KindDeclareKeyword)
+		return tsx.HasModifier(ancestor, ast.KindDeclareKeyword)
 	}) != nil
 }
 
@@ -599,7 +600,7 @@ func testPathKindOfSource(fileSystem vfs.FS, sourceFile *ast.SourceFile, file st
 		return sharedmisc.TestPathKindInProject(fileSystem, sourceFile.FileName(), func(string) string { return file })
 	}
 	fileName := system.NormalizeSlashes(sourceFile.FileName())
-	if posixIsAbsolute(fileName) || win32IsAbsolute(fileName) {
+	if nodepath.Posix.IsAbsolute(fileName) || nodepath.Win32.IsAbsolute(fileName) {
 		return sharedmisc.TestPathKindOf(file)
 	}
 	return sharedmisc.TestPathKindOf(sourceFile.FileName())

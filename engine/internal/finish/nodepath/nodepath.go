@@ -105,3 +105,9 @@ func (f Flavor) Extname(path string) string {
 	}
 	return path[startDot:end]
 }
+
+// NormalizeSegments is node:path's normalizeString for "/": it resolves "." and ".." segments and collapses
+// separators, without reading a leading or trailing one.
+func NormalizeSegments(path string, allowAboveRoot bool) string {
+	return normalizeString(path, allowAboveRoot, "/", Posix.in("").isSeparator)
+}

@@ -4,6 +4,7 @@ package analysismodule
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -206,7 +207,7 @@ func enclosingReader(loop *ast.Node) *ast.Node {
 // readerName returns ok=false for undefined.
 func readerName(owner *ast.Node) (string, bool) {
 	if ast.IsFunctionDeclaration(owner) && ast.IsSourceFile(owner.Parent) {
-		if maintanalysis.HasModifier(owner, ast.KindExportKeyword) && owner.Name() != nil {
+		if tsx.HasModifier(owner, ast.KindExportKeyword) && owner.Name() != nil {
 			return owner.Name().Text(), true
 		}
 	} else if ast.IsArrowFunction(owner) && ast.IsVariableDeclaration(owner.Parent) {
@@ -218,7 +219,7 @@ func readerName(owner *ast.Node) (string, bool) {
 		if !coresyntaxast.IsConstDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) {
 			return "", false
 		}
-		if maintanalysis.HasModifier(statement, ast.KindExportKeyword) {
+		if tsx.HasModifier(statement, ast.KindExportKeyword) {
 			return declaration.Name().Text(), true
 		}
 	}
@@ -550,7 +551,7 @@ func normalNpmPackageLoad(call *ast.Node, createRequire *ast.Node, pathBinding *
 	if !ast.IsStringLiteralLike(name) || !npmPackageName.Test(name.Text()) {
 		return false
 	}
-	basename := posixBasename(name.Text())
+	basename := nodepath.Posix.Basename(name.Text())
 	if variantPattern.Test(basename) || variantPattern.Test(basename+".js") {
 		return false
 	}
@@ -775,7 +776,7 @@ func contextualizeExerciseDuplicates(
 		}
 		matchesPrefix := false
 		for _, prefix := range prefixes {
-			if strings.HasPrefix(posixBasename(file), prefix) {
+			if strings.HasPrefix(nodepath.Posix.Basename(file), prefix) {
 				matchesPrefix = true
 				break
 			}

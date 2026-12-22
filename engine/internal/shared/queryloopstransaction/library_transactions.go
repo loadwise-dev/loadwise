@@ -4,6 +4,7 @@ package queryloopstransaction
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -74,14 +75,6 @@ var objectPrototypeProperties = map[string]bool{
 var unmanagedStartFamilies = map[string]bool{"knex": true, "sequelize": true}
 var commitFamilies = map[string]bool{"knex": true, "sequelize": true, "mysql2": true}
 
-func resolvedDeclaration(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	signature := typeChecker.GetResolvedSignature(node)
-	if signature == nil {
-		return nil
-	}
-	return signature.Declaration()
-}
-
 func libraryOfDeclaration(declaration *ast.Node) *TransactionLibrary {
 	if declaration == nil {
 		return nil
@@ -106,7 +99,7 @@ func libraryOfDeclaration(declaration *ast.Node) *TransactionLibrary {
 // LibraryOf is libraryOf of library-transactions.ts (nil when undefined): the library that declares what a call or
 // tagged template resolves to.
 func LibraryOf(node *ast.Node, typeChecker *checker.Checker) *TransactionLibrary {
-	return libraryOfDeclaration(resolvedDeclaration(node, typeChecker))
+	return libraryOfDeclaration(astkit.ResolvedDeclaration(node, typeChecker))
 }
 
 // MethodName is methodName of library-transactions.ts (ok is false when undefined).
@@ -168,7 +161,7 @@ func TransactionOpener(call *ast.Node, typeChecker *checker.Checker) *Transactio
 	}
 	// An inline callback, or a local function passed by name; a generator body never runs.
 	var callback TransactionCallback
-	for _, argument := range argumentsOf(call) {
+	for _, argument := range astkit.Arguments(call) {
 		callback = callbackOf(argument, typeChecker)
 		if callback != nil {
 			break
@@ -177,7 +170,7 @@ func TransactionOpener(call *ast.Node, typeChecker *checker.Checker) *Transactio
 	if callback == nil {
 		return nil
 	}
-	declaration := resolvedDeclaration(call, typeChecker)
+	declaration := astkit.ResolvedDeclaration(call, typeChecker)
 	library := libraryOfDeclaration(declaration)
 	if library == nil {
 		return nil
@@ -260,7 +253,7 @@ func libraryTransactionStart(node *ast.Node, typeChecker *checker.Checker) *ast.
 	if name != "transaction" && name != "beginTransaction" {
 		return nil
 	}
-	arguments := argumentsOf(node)
+	arguments := astkit.Arguments(node)
 	// Knex and Sequelize take transaction options; a function argument makes it a managed transaction.
 	for _, argument := range arguments {
 		if ast.IsFunctionLike(argument) {

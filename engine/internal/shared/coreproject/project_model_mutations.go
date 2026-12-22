@@ -11,6 +11,7 @@ package coreproject
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -148,7 +149,7 @@ func accessFrom(reference *ast.Node) (value *ast.Node, names []accessedName) {
 }
 
 func isProjectCall(call *ast.Node, typeChecker *checker.Checker) bool {
-	declaration := resolvedDeclaration(typeChecker, call)
+	declaration := astkit.ResolvedDeclaration(call, typeChecker)
 	return declaration != nil && queryloopsguard.IsProjectSource(ast.GetSourceFileOfNode(declaration))
 }
 

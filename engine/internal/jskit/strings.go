@@ -70,7 +70,8 @@ func Trim(text string) string      { return strings.TrimFunc(text, IsWhitespace)
 func TrimStart(text string) string { return strings.TrimLeftFunc(text, IsWhitespace) }
 func TrimEnd(text string) string   { return strings.TrimRightFunc(text, IsWhitespace) }
 
-func isASCII(text string) bool {
+// IsASCII reports whether every byte of text is an ASCII byte.
+func IsASCII(text string) bool {
 	for index := 0; index < len(text); index++ {
 		if text[index] >= utf8.RuneSelf {
 			return false
@@ -81,7 +82,7 @@ func isASCII(text string) bool {
 
 // ToLowerCase is text.toLowerCase(): full Unicode mapping (İ becomes i + U+0307, a word-final Σ becomes ς), not locale.
 func ToLowerCase(text string) string {
-	if isASCII(text) {
+	if IsASCII(text) {
 		return strings.ToLower(text)
 	}
 	return cases.Lower(language.Und).String(text)
@@ -89,7 +90,7 @@ func ToLowerCase(text string) string {
 
 // ToUpperCase is text.toUpperCase(): full Unicode mapping (ß becomes SS, ǅ becomes Ǆ), not locale.
 func ToUpperCase(text string) string {
-	if isASCII(text) {
+	if IsASCII(text) {
 		return strings.ToUpper(text)
 	}
 	return cases.Upper(language.Und).String(text)
@@ -190,4 +191,36 @@ func padding(text string, targetLength int, pad string) string {
 	}
 	filler := strings.Repeat(pad, missing/padLength)
 	return filler + Slice(pad, 0, missing%padLength)
+}
+
+// IsASCIIDigits is `/^\d+$/.test(text)`.
+func IsASCIIDigits(text string) bool {
+	if text == "" {
+		return false
+	}
+	for index := 0; index < len(text); index++ {
+		if !isASCIIDigit(text[index]) {
+			return false
+		}
+	}
+	return true
+}
+
+// SplitLines is `text.split(/\r?\n/)`.
+func SplitLines(text string) []string {
+	lines := strings.Split(text, "\n")
+	for index := 0; index < len(lines)-1; index++ {
+		lines[index] = strings.TrimSuffix(lines[index], "\r")
+	}
+	return lines
+}
+
+// NodeExtname is path.extname with either separator ending the directory part.
+func NodeExtname(file string) string {
+	base := file[strings.LastIndexAny(file, `/\`)+1:]
+	dot := strings.LastIndexByte(base, '.')
+	if dot <= 0 || strings.Trim(base, ".") == "" {
+		return ""
+	}
+	return base[dot:]
 }

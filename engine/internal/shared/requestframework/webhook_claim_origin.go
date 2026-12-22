@@ -127,14 +127,14 @@ func ClaimKeyDerivesFromRequest(node *ast.Node, field *string, checker *checker.
 			expr.AsBinaryExpression().OperatorToken.Kind == ast.KindBarBarToken) {
 		binary := expr.AsBinaryExpression()
 		// Each fallback operand is its own claim key.
-		return ClaimKeyDerivesFromRequest(binary.Left, field, checker, copySymbolSet(visited)) &&
-			ClaimKeyDerivesFromRequest(binary.Right, field, checker, copySymbolSet(visited))
+		return ClaimKeyDerivesFromRequest(binary.Left, field, checker, CopySymbolSet(visited)) &&
+			ClaimKeyDerivesFromRequest(binary.Right, field, checker, CopySymbolSet(visited))
 	}
 	return false
 }
 
-// copySymbolSet is `new Set(visited)`.
-func copySymbolSet(visited map[*ast.Symbol]bool) map[*ast.Symbol]bool {
+// CopySymbolSet is `new Set(visited)`.
+func CopySymbolSet(visited map[*ast.Symbol]bool) map[*ast.Symbol]bool {
 	copied := make(map[*ast.Symbol]bool, len(visited))
 	for symbol := range visited {
 		copied[symbol] = true

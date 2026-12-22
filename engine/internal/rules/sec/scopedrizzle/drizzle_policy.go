@@ -343,7 +343,7 @@ func checkDrizzlePolicy(query *model.DrizzleQuery, context *model.SecurityRuleCo
 				"drizzle-scope-unverified",
 				table+" scope policy: "+reason,
 				"",
-				scopeFixEvidence(query.Root, scopes.get(table), context.Checker),
+				perfanalysis.ScopeFixDetails(query.Root, scopes.get(table).ScopePolicy, context.Checker),
 			)
 		}
 	}

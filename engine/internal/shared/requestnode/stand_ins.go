@@ -86,12 +86,3 @@ func declaredInPackage(context *rule.Context, node *ast.Node, packages []string)
 func expressionOf(node *ast.Node) *ast.Node {
 	return tsx.Unreparse(node.Expression())
 }
-
-// argumentAt is call.arguments[index]; nil when the call has no such argument.
-func argumentAt(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
-}

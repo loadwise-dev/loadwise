@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
@@ -93,7 +94,7 @@ func CallReceivingCallback(node *ast.Node) *ast.Node {
 	}
 	argument := OutermostWrapper(node)
 	call := parentOf(argument)
-	if !isKind(call, ast.KindCallExpression) || !slices.Contains(argumentsOf(call), argument) {
+	if !isKind(call, ast.KindCallExpression) || !slices.Contains(astkit.Arguments(call), argument) {
 		return nil
 	}
 	return call
@@ -443,7 +444,7 @@ func IsPromiseAggregation(call *ast.Node, checker *checker.Checker) bool {
 // A spread can shift every argument after it, so their positions are unknown. Returns nil where the TS returns
 // undefined.
 func fixedArgumentAt(call *ast.Node, position int) *ast.Node {
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	for index := 0; index <= position; index++ {
 		argument := elementAt(arguments, index)
 		if argument == nil || argument.Kind == ast.KindSpreadElement {
@@ -550,7 +551,7 @@ var stringOwner = jsre.MustCompile(`^String$`, "")
 
 // A literal search that its literal string does not contain has no match to call a replacement for.
 func searchCannotMatch(call *ast.Node, receiver *ast.Node, checker *checker.Checker) bool {
-	search := sharedmisc.UnwrapExpression(argumentAt(call, 0))
+	search := sharedmisc.UnwrapExpression(astkit.Argument(call, 0))
 	if !ast.IsStringLiteralLike(receiver) || search == nil || !ast.IsStringLiteralLike(search) {
 		return false
 	}
@@ -620,7 +621,7 @@ func FinishesAfterSingleForEachCallback(node *ast.Node, checker *checker.Checker
 	if node.Kind != ast.KindCallExpression {
 		return false
 	}
-	callback := sharedmisc.UnwrapExpression(argumentAt(node, 0))
+	callback := sharedmisc.UnwrapExpression(astkit.Argument(node, 0))
 	if callback == nil || !isFunctionExpressionLike(callback) {
 		return false
 	}
@@ -772,7 +773,7 @@ func leadingEvaluations(argument *ast.Node) []*ast.Node {
 }
 
 func isEmptyResolve(promise *ast.Node, checker *checker.Checker) bool {
-	if promise.Kind != ast.KindCallExpression || len(argumentsOf(promise)) > 0 {
+	if promise.Kind != ast.KindCallExpression || len(astkit.Arguments(promise)) > 0 {
 		return false
 	}
 	return IsPromiseConstructorCall(promise, promiseResolveMethods, checker)
@@ -794,7 +795,7 @@ func PromiseStepSettlement(promise *ast.Node, checker *checker.Checker) *Promise
 	alwaysRuns := method == "finally" || (method == "then" && isEmptyResolve(receiver, checker))
 	evaluated := []*ast.Node{}
 	if alwaysRuns {
-		evaluated = leadingEvaluations(argumentAt(promise, 0))
+		evaluated = leadingEvaluations(astkit.Argument(promise, 0))
 	}
 	return &PromiseStepSettlementResult{Receiver: receiver, Evaluated: evaluated}
 }
@@ -895,7 +896,7 @@ func isAwaitedByNextStatement(declaration *ast.Node, checker *checker.Checker) b
 	if aggregation.Kind != ast.KindCallExpression || !IsPromiseAggregation(aggregation, checker) {
 		return false
 	}
-	argument := sharedmisc.UnwrapExpression(argumentAt(aggregation, 0))
+	argument := sharedmisc.UnwrapExpression(astkit.Argument(aggregation, 0))
 	if argument == nil || argument.Kind != ast.KindIdentifier {
 		return false
 	}
@@ -925,7 +926,7 @@ func classifyAwaitedList(list *ast.Node, checker *checker.Checker) bool {
 	if parent.Kind == ast.KindSpreadElement {
 		return isKind(parentOf(parent), ast.KindArrayLiteralExpression) && isAwaitedList(parentOf(parent), checker)
 	}
-	if parent.Kind != ast.KindCallExpression || argumentAt(parent, 0) != value {
+	if parent.Kind != ast.KindCallExpression || astkit.Argument(parent, 0) != value {
 		return false
 	}
 	return IsPromiseAggregation(parent, checker) && isAwaitedPromise(parent, checker)

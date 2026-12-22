@@ -8,8 +8,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"unicode/utf8"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
@@ -53,7 +53,7 @@ func nativeListing(directory string, tree *WorkingTree) (gitResult, bool) {
 	if !ok {
 		return gitResult{}, false
 	}
-	if settings.precompose && !isASCII(lines[3]) {
+	if settings.precompose && !jskit.IsASCII(lines[3]) {
 		return gitResult{}, false
 	}
 	entries, ok := readIndex(filepath.Join(filepath.FromSlash(lines[1]), "index"), settings.hashSize)
@@ -149,15 +149,6 @@ func parseCoreSettings(output string) (coreSettings, bool) {
 		}
 	}
 	return settings, true
-}
-
-func isASCII(text string) bool {
-	for index := range len(text) {
-		if text[index] >= utf8.RuneSelf {
-			return false
-		}
-	}
-	return true
 }
 
 func gitBoolean(value string, hasValue bool) (bool, bool) {
@@ -353,7 +344,7 @@ func (walk *othersWalk) folder(relative string, stack *ignoreStack) {
 			if equalFold(entry.name, ".git", walk.ignoreCase) {
 				continue
 			}
-			if walk.precompose && !isASCII(entry.name) {
+			if walk.precompose && !jskit.IsASCII(entry.name) {
 				walk.unsupported.Store(true)
 				return
 			}

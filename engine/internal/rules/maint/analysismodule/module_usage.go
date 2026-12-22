@@ -4,6 +4,7 @@ package analysismodule
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
@@ -213,7 +214,7 @@ func privateExportCandidates(sourceFile *ast.SourceFile, file string) *jskit.Map
 	}
 	exports := []*ast.Node{}
 	for _, statement := range statements {
-		if maintanalysis.HasModifier(statement, ast.KindExportKeyword) {
+		if tsx.HasModifier(statement, ast.KindExportKeyword) {
 			exports = append(exports, statement)
 		}
 	}
@@ -289,15 +290,6 @@ func lineAt(lines []string, row int) string {
 		return ""
 	}
 	return lines[row]
-}
-
-// sliceLines is `lines.slice(start, end)`.
-func sliceLines(lines []string, start int, end int) []string {
-	end = min(end, len(lines))
-	if start >= end {
-		return []string{}
-	}
-	return lines[start:end]
 }
 
 func keptLines(span []string, first int, removed map[int]bool) []string {
@@ -390,7 +382,7 @@ func typeReexportRemoval(sourceFile *ast.SourceFile, statement *ast.Node) (forwa
 	marker := false
 	for _, item := range statements {
 		if stableModuleMarker(item) ||
-			(maintanalysis.HasModifier(item, ast.KindExportKeyword) && !ast.IsInterfaceDeclaration(item) && !ast.IsTypeAliasDeclaration(item)) {
+			(tsx.HasModifier(item, ast.KindExportKeyword) && !ast.IsInterfaceDeclaration(item) && !ast.IsTypeAliasDeclaration(item)) {
 			marker = true
 			break
 		}
@@ -422,11 +414,11 @@ func typeReexportRemoval(sourceFile *ast.SourceFile, statement *ast.Node) (forwa
 	if last+1 < len(lines) {
 		last++
 	}
-	span := sliceLines(lines, first, last+1)
+	span := jskit.SliceLines(lines, first, last+1)
 	kept := keptLines(span, first, removed)
 	if len(kept) == 0 && first > 0 {
 		first--
-		span = sliceLines(lines, first, last+1)
+		span = jskit.SliceLines(lines, first, last+1)
 		kept = keptLines(span, first, removed)
 	}
 	if len(kept) == 0 {
@@ -454,7 +446,7 @@ func privateTypeUse(identifier *ast.Node) bool {
 		if function.Body() == node {
 			return true
 		}
-		if ast.IsMethodDeclaration(function) && maintanalysis.HasModifier(function, ast.KindPrivateKeyword) {
+		if ast.IsMethodDeclaration(function) && tsx.HasModifier(function, ast.KindPrivateKeyword) {
 			for _, parameter := range tsx.Parameters(function) {
 				if parameter == node {
 					return true
@@ -807,7 +799,7 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 		}
 		site := dynamicSiteAt(call)
 		if relative {
-			directory := posixDirname(posixJoin(posixDirname(file), head+"x"))
+			directory := nodepath.Posix.Dirname(nodepath.Posix.Join(nodepath.Posix.Dirname(file), head+"x"))
 			site.Directory = &directory
 		}
 		site.Absolute = absolute

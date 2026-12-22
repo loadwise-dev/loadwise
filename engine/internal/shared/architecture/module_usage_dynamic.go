@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -121,21 +123,12 @@ func StartsInTemporaryDirectory(argument *ast.Node) bool {
 }
 
 func IsAbsoluteSpecifierHead(head string) bool {
-	return hasASCIIPrefixFold(head, "file:") || posixIsAbsolute(head) || win32IsAbsolute(head)
+	return hasASCIIPrefixFold(head, "file:") || nodepath.Posix.IsAbsolute(head) || nodepath.Win32.IsAbsolute(head)
 }
 
 // hasASCIIPrefixFold is `/^prefix/i.test(text)` for an ASCII prefix.
 func hasASCIIPrefixFold(text string, prefix string) bool {
-	return len(text) >= len(prefix) && strings.EqualFold(text[:len(prefix)], prefix) && isASCII(text[:len(prefix)])
-}
-
-func isASCII(text string) bool {
-	for index := 0; index < len(text); index++ {
-		if text[index] >= 0x80 {
-			return false
-		}
-	}
-	return true
+	return len(text) >= len(prefix) && strings.EqualFold(text[:len(prefix)], prefix) && jskit.IsASCII(text[:len(prefix)])
 }
 
 // The literal text a dynamic specifier starts with: `./locales/${name}` and './locales/' + name
@@ -280,7 +273,7 @@ func besideCurrentFile(pathCall *ast.Node) []*ast.Node {
 		return nil
 	}
 	for _, part := range parts {
-		if !ast.IsStringLiteralLike(part) || posixIsAbsolute(part.Text()) {
+		if !ast.IsStringLiteralLike(part) || nodepath.Posix.IsAbsolute(part.Text()) {
 			return nil
 		}
 	}
@@ -313,7 +306,7 @@ func NodeWorkerModule(node *ast.Node) *WorkerModule {
 	for _, part := range parts {
 		segments = append(segments, system.NormalizeSlashes(part.Text()))
 	}
-	relative := posixJoin(segments...)
+	relative := nodepath.Posix.Join(segments...)
 	literal := parts[len(parts)-1]
 	specifier := relative
 	if !strings.HasPrefix(relative, ".") {
@@ -331,7 +324,7 @@ func loaderBindingScopes(sourceFile *ast.SourceFile) map[string]map[*ast.Node]bo
 			}
 			// A declared webpack global supplies types without replacing the runtime loader.
 			if node.Text() == "require" && tsx.FindAncestor(node, func(parent *ast.Node) bool {
-				return maintanalysis.HasModifier(parent, ast.KindDeclareKeyword)
+				return tsx.HasModifier(parent, ast.KindDeclareKeyword)
 			}) != nil {
 				return
 			}

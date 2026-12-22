@@ -4,6 +4,7 @@ package coreproject
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -74,7 +75,7 @@ func resolveCallback(expression *ast.Node, typeChecker *checker.Checker) *ast.No
 	if !ast.IsCallExpression(call) || len(tsx.Arguments(call)) != 0 {
 		return nil
 	}
-	return returnedInlineHandler(resolvedDeclaration(typeChecker, call))
+	return returnedInlineHandler(astkit.ResolvedDeclaration(call, typeChecker))
 }
 
 // A namespace member is stable only when it names a declaration in the imported module itself.
@@ -225,8 +226,8 @@ func ForwardedHandler(argument *ast.Node, typeChecker *checker.Checker) *ast.Nod
 	if !ast.IsCallExpression(value) || !ast.IsIdentifier(value.Expression()) || len(tsx.Arguments(value)) == 0 {
 		return nil
 	}
-	if valueDeclarationOf(typeChecker, value.Expression()) != factoryParameter ||
-		valueDeclarationOf(typeChecker, tsx.Arguments(value)[0]) != request {
+	if astkit.ValueDeclaration(value.Expression(), typeChecker) != factoryParameter ||
+		astkit.ValueDeclaration(tsx.Arguments(value)[0], typeChecker) != request {
 		return nil
 	}
 	if callback != nil {
@@ -247,7 +248,7 @@ func requestCookie(value *ast.Node, request *ast.Node, typeChecker *checker.Chec
 	return ast.IsPropertyAccessExpression(store) &&
 		(store.Name().Text() == "cookies" || store.Name().Text() == "signedCookies") &&
 		ast.IsIdentifier(store.Expression()) &&
-		valueDeclarationOf(typeChecker, store.Expression()) == request
+		astkit.ValueDeclaration(store.Expression(), typeChecker) == request
 }
 
 // Follow a directly returned request cookie through one local helper and an optional immutable
@@ -255,7 +256,7 @@ func requestCookie(value *ast.Node, request *ast.Node, typeChecker *checker.Chec
 func credentialSource(expression *ast.Node, request *ast.Node, typeChecker *checker.Checker) bool {
 	value := sharedmisc.UnwrapExpression(expression)
 	if ast.IsIdentifier(value) {
-		initial := valueDeclarationOf(typeChecker, value)
+		initial := astkit.ValueDeclaration(value, typeChecker)
 		if initial == nil ||
 			!ast.IsVariableDeclaration(initial) ||
 			initial.Parent.Flags&ast.NodeFlagsConst == 0 ||
@@ -269,10 +270,10 @@ func credentialSource(expression *ast.Node, request *ast.Node, typeChecker *chec
 	}
 	if !ast.IsCallExpression(value) ||
 		len(tsx.Arguments(value)) == 0 ||
-		valueDeclarationOf(typeChecker, tsx.Arguments(value)[0]) != request {
+		astkit.ValueDeclaration(tsx.Arguments(value)[0], typeChecker) != request {
 		return false
 	}
-	helper := resolvedDeclaration(typeChecker, value)
+	helper := astkit.ResolvedDeclaration(value, typeChecker)
 	if helper == nil || !ast.IsFunctionDeclaration(helper) || helper.Body() == nil || len(tsx.Parameters(helper)) == 0 {
 		return false
 	}
@@ -310,7 +311,7 @@ func ConsumesCookieCredential(argument *ast.Node, typeChecker *checker.Checker) 
 			!credentialSource(callArguments[0], request, typeChecker) {
 			return false
 		}
-		receiver := valueDeclarationOf(typeChecker, tsx.Unreparse(callee.Expression()))
+		receiver := astkit.ValueDeclaration(tsx.Unreparse(callee.Expression()), typeChecker)
 		if receiver == nil || !ast.IsVariableDeclaration(receiver) || receiver.Parent.Flags&ast.NodeFlagsConst == 0 {
 			return false
 		}
@@ -418,7 +419,7 @@ func GuardsOnCookieIdentity(handlerArg *ast.Node, typeChecker *checker.Checker) 
 			ast.IsPrefixUnaryExpression(condition) &&
 			condition.AsPrefixUnaryExpression().Operator == ast.KindExclamationToken &&
 			ast.IsIdentifier(sharedmisc.UnwrapExpression(condition.AsPrefixUnaryExpression().Operand)) &&
-			valueDeclarationOf(typeChecker, sharedmisc.UnwrapExpression(condition.AsPrefixUnaryExpression().Operand)) == declaration {
+			astkit.ValueDeclaration(sharedmisc.UnwrapExpression(condition.AsPrefixUnaryExpression().Operand), typeChecker) == declaration {
 			return true
 		}
 	}
@@ -438,7 +439,7 @@ func GuardsOnCookieIdentity(handlerArg *ast.Node, typeChecker *checker.Checker) 
 	if !ast.IsPropertyAccessExpression(store) || !ast.IsIdentifier(store.Expression()) {
 		return false
 	}
-	if valueDeclarationOf(typeChecker, store.Expression()) != request {
+	if astkit.ValueDeclaration(store.Expression(), typeChecker) != request {
 		return false
 	}
 	name := ""

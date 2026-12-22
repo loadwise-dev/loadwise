@@ -112,7 +112,7 @@ func isFixedBinding(declaration *ast.Node) bool {
 	if declaration.Kind == ast.KindVariableDeclaration {
 		return declaration.Parent.Flags&ast.NodeFlagsConst != 0
 	}
-	return hasModifier(declaration, ast.KindReadonlyKeyword)
+	return tsx.HasModifier(declaration, ast.KindReadonlyKeyword)
 }
 
 // The `new Queue(...)` that initialises the variable or property `receiver` names.

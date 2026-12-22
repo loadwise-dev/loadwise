@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -25,15 +26,15 @@ type exerciseVariant struct {
 
 // manifestFor returns ok=false for undefined.
 func manifestFor(file string) (exerciseVariant, bool) {
-	match := variantPattern.Exec(posixBasename(file))
+	match := variantPattern.Exec(nodepath.Posix.Basename(file))
 	if match == nil {
 		return exerciseVariant{}, false
 	}
-	directory := posixDirname(file)
+	directory := nodepath.Posix.Dirname(file)
 	stem, _ := match.Group(1)
 	identifier, _ := match.Group(2)
 	id, _ := strconv.Atoi(identifier)
-	return exerciseVariant{directory: directory, manifest: posixJoin(directory, stem+".info.yml"), id: id}, true
+	return exerciseVariant{directory: directory, manifest: nodepath.Posix.Join(directory, stem+".info.yml"), id: id}, true
 }
 
 func mayContainExercises(inventory []string) bool {

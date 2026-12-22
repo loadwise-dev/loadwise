@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
@@ -311,7 +312,7 @@ func MaintPayload(input MaintPayloadInput) (policy, options *rule.Object, err er
 	if err != nil {
 		return nil, nil, err
 	}
-	exclude := stringItems(parsed.Exclude)
+	exclude := jskit.AnyItems(parsed.Exclude)
 	policy = rule.NewObject().
 		Set("exclude", exclude).
 		Set("boundaries", parsed.Boundaries).

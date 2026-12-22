@@ -77,12 +77,7 @@ func TestFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	getenv := func(name string) string {
-		if name == engineVariable {
-			return "go"
-		}
-		return ""
-	}
+	getenv := func(string) string { return "" }
 	for _, fixture := range readCases(t) {
 		t.Run(fixture.name, func(t *testing.T) {
 			want, _ := asObject(get(expected, fixture.name))
@@ -141,25 +136,20 @@ func acceptedOutcome(t *testing.T, options *CheckOptions, probes *rule.Object) *
 	}
 	settingsSummary := rule.NewObject().Set("filename", nullable(settings.Filename))
 	if settings.Checkers != nil {
-		settingsSummary.Set("checkers", stringItems(settings.Checkers))
+		settingsSummary.Set("checkers", jskit.AnyItems(settings.Checkers))
 	} else {
 		settingsSummary.Set("checkers", nil)
 	}
 	outcome := rule.NewObject().
 		Set("format", options.Format).
 		Set("directory", options.Directory).
-		Set("selected", stringItems(options.Selected)).
+		Set("selected", jskit.AnyItems(options.Selected)).
 		Set("baseline", baseline).
-		Set("notes", stringItems(options.Notes)).
+		Set("notes", jskit.AnyItems(options.Notes)).
 		Set("settings", settingsSummary).
 		Set("probes", probeSettings(settings, options.Directory, probes))
-	skipRules := SkipRules(settings, options, func(name string) string {
-		if name == engineVariable {
-			return "go"
-		}
-		return ""
-	})
-	outcome.Set("skipRules", stringItems(skipRules))
+	skipRules := SkipRules(settings, options, func(string) string { return "" })
+	outcome.Set("skipRules", jskit.AnyItems(skipRules))
 	sources := slices.DeleteFunc(slices.Clone(options.Selected), func(name string) bool { return name == "maint" })
 	if len(sources) > 0 {
 		primary := sources[0]

@@ -17,10 +17,10 @@ type declaredExport struct {
 }
 
 func declaredExports(statement *ast.Node) []declaredExport {
-	if !maintanalysis.HasModifier(statement, ast.KindExportKeyword) {
+	if !tsx.HasModifier(statement, ast.KindExportKeyword) {
 		return []declaredExport{}
 	}
-	if maintanalysis.HasModifier(statement, ast.KindDefaultKeyword) {
+	if tsx.HasModifier(statement, ast.KindDefaultKeyword) {
 		node := architecture.DeclaredName(statement)
 		if node == nil {
 			node = statement
@@ -67,7 +67,7 @@ func functionSignature(declaration *ast.Node) []*ast.Node {
 
 func isPrivateMember(member *ast.Node) bool {
 	name := member.Name()
-	return maintanalysis.HasModifier(member, ast.KindPrivateKeyword) || (name != nil && ast.IsPrivateIdentifier(name))
+	return tsx.HasModifier(member, ast.KindPrivateKeyword) || (name != nil && ast.IsPrivateIdentifier(name))
 }
 
 func memberSignature(member *ast.Node) []*ast.Node {
@@ -170,7 +170,7 @@ func declarationSignatures(statement *ast.Node, exportsByLocal map[string][]stri
 		}
 		return signatures
 	}
-	if maintanalysis.HasModifier(statement, ast.KindDefaultKeyword) {
+	if tsx.HasModifier(statement, ast.KindDefaultKeyword) {
 		return []signatureOwner{{owner: "default", parts: signatureParts(statement)}}
 	}
 	return []signatureOwner{}

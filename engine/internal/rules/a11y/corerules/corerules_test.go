@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
@@ -122,7 +123,7 @@ func TestViewportDirectivesKeepsValueEquals(t *testing.T) {
 }
 
 func TestSplitLinesStripsOnlyCarriageReturnsBeforeNewlines(t *testing.T) {
-	lines := splitLines("a\r\nb\nc\r")
+	lines := jskit.SplitLines("a\r\nb\nc\r")
 	expected := []string{"a", "b", "c\r"}
 	if len(lines) != len(expected) {
 		t.Fatalf("lines = %q", lines)

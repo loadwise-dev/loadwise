@@ -4,6 +4,7 @@ package securitybindingsexpress
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -662,10 +663,10 @@ var publicCompoundRoutes = jsre.MustCompile(`^(?:forgot|reset)[-_.]password$`, "
 // two-part webhook basename, where the suffix identifies the provider.
 func IsPublicRoute(fileName string) bool {
 	normalized := strings.ReplaceAll(fileName, "\\", "/")
-	base := posixBasename(normalized)
+	base := nodepath.Posix.Basename(normalized)
 	var slug string
 	if SVELTEKIT_PAGE_SERVER.Test(base) || routeFileName.Test(base) {
-		slug = posixBasename(posixDirname(normalized))
+		slug = nodepath.Posix.Basename(nodepath.Posix.Dirname(normalized))
 	} else {
 		slug = posixBasenameWithoutExtension(base)
 	}
@@ -682,107 +683,16 @@ func IsPublicRoute(fileName string) bool {
 	return publicRouteWords[leaf] || splitSignInUp.Test(leaf) || publicCompoundRoutes.Test(leaf)
 }
 
-// posixBasename is path.posix.basename(path).
-func posixBasename(path string) string {
-	start := 0
-	end := -1
-	matchedSlash := true
-	for index := len(path) - 1; index >= 0; index-- {
-		if path[index] == '/' {
-			if !matchedSlash {
-				start = index + 1
-				break
-			}
-		} else if end == -1 {
-			matchedSlash = false
-			end = index + 1
-		}
-	}
-	if end == -1 {
-		return ""
-	}
-	return path[start:end]
-}
-
 // posixBasenameWithoutExtension is path.posix.basename(base, path.posix.extname(base)).
 func posixBasenameWithoutExtension(base string) string {
-	extension := posixExtname(base)
+	extension := nodepath.Posix.Extname(base)
 	if extension == "" || !strings.HasSuffix(base, extension) {
-		return posixBasename(base)
+		return nodepath.Posix.Basename(base)
 	}
 	if extension == base {
 		return ""
 	}
 	return base[:len(base)-len(extension)]
-}
-
-// posixDirname is path.posix.dirname.
-func posixDirname(path string) string {
-	if len(path) == 0 {
-		return "."
-	}
-	hasRoot := path[0] == '/'
-	end := -1
-	matchedSlash := true
-	for index := len(path) - 1; index >= 1; index-- {
-		if path[index] == '/' {
-			if !matchedSlash {
-				end = index
-				break
-			}
-		} else {
-			matchedSlash = false
-		}
-	}
-	if end == -1 {
-		if hasRoot {
-			return "/"
-		}
-		return "."
-	}
-	if hasRoot && end == 1 {
-		return "//"
-	}
-	return path[:end]
-}
-
-// posixExtname is path.posix.extname.
-func posixExtname(path string) string {
-	startDot := -1
-	startPart := 0
-	end := -1
-	matchedSlash := true
-	// The state of the characters before the first dot found from the end: 0 none, 1 dot seen, -1 other characters
-	// came before it.
-	preDotState := 0
-	for index := len(path) - 1; index >= 0; index-- {
-		character := path[index]
-		if character == '/' {
-			if !matchedSlash {
-				startPart = index + 1
-				break
-			}
-			continue
-		}
-		if end == -1 {
-			matchedSlash = false
-			end = index + 1
-		}
-		if character == '.' {
-			if startDot == -1 {
-				startDot = index
-			} else if preDotState != 1 {
-				preDotState = 1
-			}
-		} else if startDot != -1 {
-			preDotState = -1
-		}
-	}
-	if startDot == -1 || end == -1 || preDotState == 0 ||
-		(preDotState == 1 && startDot == end-1 && startDot == startPart+1) {
-		return ""
-	}
-	return path[startDot:end]
 }
 
 func isAssignmentOrDestructuringTarget(node *ast.Node) bool {

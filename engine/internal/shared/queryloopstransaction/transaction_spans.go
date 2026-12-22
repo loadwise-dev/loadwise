@@ -4,6 +4,7 @@ package queryloopstransaction
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -55,7 +56,7 @@ func queryRunnerCall(node *ast.Node, typeChecker *checker.Checker, method string
 		return nil
 	}
 	receiver := skipOuterExpressions(expressionOf(callee))
-	if !ast.IsIdentifier(receiver) || !IsInPackages(DeclarationOf(node, typeChecker), typeormPackages) {
+	if !ast.IsIdentifier(receiver) || !IsInPackages(astkit.ResolvedDeclaration(node, typeChecker), typeormPackages) {
 		return nil
 	}
 	return receiver
@@ -71,7 +72,7 @@ func postgresControlCall(node *ast.Node, typeChecker *checker.Checker, statement
 		return nil
 	}
 	receiver := skipOuterExpressions(expressionOf(callee))
-	arguments := argumentsOf(node)
+	arguments := astkit.Arguments(node)
 	if !ast.IsIdentifier(receiver) || len(arguments) == 0 || !ast.IsStringLiteralLike(arguments[0]) {
 		return nil
 	}
@@ -82,7 +83,7 @@ func postgresControlCall(node *ast.Node, typeChecker *checker.Checker, statement
 	if !statement.Test(sql) {
 		return nil
 	}
-	if !IsInPackages(DeclarationOf(node, typeChecker), postgresPackages) {
+	if !IsInPackages(astkit.ResolvedDeclaration(node, typeChecker), postgresPackages) {
 		return nil
 	}
 	return receiver

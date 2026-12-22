@@ -4,6 +4,7 @@
 package collectionslist
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/queryloopsrequest"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -23,10 +24,10 @@ type ClientDownload struct {
 	Message  string
 }
 
-var bodyReads = stringSet("arrayBuffer", "blob", "bytes", "text")
+var bodyReads = jskit.SetOf("arrayBuffer", "blob", "bytes", "text")
 
 // Response fields that carry no payload; any other field (got's `rawBody`, for one) may hold it again.
-var metadataFields = stringSet("status", "statusText", "statusCode", "statusMessage", "headers", "url")
+var metadataFields = jskit.SetOf("status", "statusText", "statusCode", "statusMessage", "headers", "url")
 
 const webStreamAdvice = "`await pipeline(Readable.fromWeb(response.body), createWriteStream(path))` (`node:stream`, `node:stream/promises`)."
 

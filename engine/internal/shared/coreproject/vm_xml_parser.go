@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -119,7 +120,7 @@ func xmlModule(expression *ast.Node, context *model.SecurityRuleContext, depth i
 	callee := secexposure.ResolveConstant(value.Expression(), typeChecker, 0)
 	loader := callee
 	if ast.IsIdentifier(callee) {
-		loader = valueDeclarationOf(typeChecker, callee)
+		loader = astkit.ValueDeclaration(callee, typeChecker)
 	}
 	if loader == nil || !(ast.IsArrowFunction(loader) || ast.IsFunctionDeclaration(loader)) || len(tsx.Parameters(loader)) > 0 {
 		return false

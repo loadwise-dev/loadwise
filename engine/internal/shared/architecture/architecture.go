@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -264,7 +265,7 @@ func immediatelyInvoked(node *ast.Node) bool {
 	if !ast.IsArrowFunction(node) && !ast.IsFunctionExpression(node) {
 		return false
 	}
-	if node.BodyData().AsteriskToken != nil || maintanalysis.HasModifier(node, ast.KindAsyncKeyword) {
+	if node.BodyData().AsteriskToken != nil || tsx.HasModifier(node, ast.KindAsyncKeyword) {
 		return false
 	}
 	callee := node
@@ -336,7 +337,7 @@ func alwaysEvaluatedChild(node *ast.Node, child *ast.Node) bool {
 		return child == tsx.Unreparse(node.Expression())
 	}
 	if ast.IsPropertyDeclaration(node) {
-		return child != tsx.Unreparse(node.Initializer()) || maintanalysis.HasModifier(node, ast.KindStaticKeyword)
+		return child != tsx.Unreparse(node.Initializer()) || tsx.HasModifier(node, ast.KindStaticKeyword)
 	}
 	if ast.IsFunctionLike(node) {
 		return ast.IsDecorator(child) || ast.IsComputedPropertyName(child) || (immediatelyInvoked(node) && child == node.Body())
@@ -390,7 +391,7 @@ func collectImportDeclarations(sourceFile *ast.SourceFile, preserveImports bool,
 			statement.AsImportEqualsDeclaration().ModuleReference.Expression() != nil &&
 			ast.IsStringLiteralLike(statement.AsImportEqualsDeclaration().ModuleReference.Expression()) {
 			literal := statement.AsImportEqualsDeclaration().ModuleReference.Expression()
-			if preserveImports || hasExportModifier(statement) {
+			if preserveImports || astkit.HasExportModifier(statement) {
 				collections.references = append(collections.references, loaderReference{literal: literal, kind: model.ImportKindEager})
 			} else {
 				collections.candidates[statement.Name().Text()] = true
@@ -400,12 +401,6 @@ func collectImportDeclarations(sourceFile *ast.SourceFile, preserveImports bool,
 			collectReexport(statement, preserveImports, &collections.references, collections.used)
 		}
 	}
-}
-
-// `statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)`.
-func hasExportModifier(statement *ast.Node) bool {
-	modifiers := statement.Modifiers()
-	return modifiers != nil && anyNode(modifiers.Nodes, func(modifier *ast.Node) bool { return modifier.Kind == ast.KindExportKeyword })
 }
 
 // Local name → exported name of each named value import, the only form a const enum can be imported
@@ -602,7 +597,7 @@ func CollectEdges(sourceFile *ast.SourceFile, file string, resolve model.Specifi
 			ast.IsInterfaceDeclaration(node) ||
 			ast.IsTypeAliasDeclaration(node) ||
 			(ast.IsModuleDeclaration(node) && ast.IsStringLiteral(node.Name())) ||
-			maintanalysis.HasModifier(node, ast.KindDeclareKeyword) {
+			tsx.HasModifier(node, ast.KindDeclareKeyword) {
 			return
 		}
 		if ast.IsCallExpression(node) {
@@ -808,13 +803,13 @@ func ExportedConstEnums(sourceFile *ast.SourceFile) []string {
 	values := map[string]bool{}
 	exported := jskit.NewMap[string, string]()
 	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
-		if ast.IsEnumDeclaration(statement) && maintanalysis.HasModifier(statement, ast.KindConstKeyword) {
+		if ast.IsEnumDeclaration(statement) && tsx.HasModifier(statement, ast.KindConstKeyword) {
 			name := statement.Name().Text()
 			if hasOtherModifier(statement) {
 				values[name] = true
 			}
 			constEnums[name] = true
-			if maintanalysis.HasModifier(statement, ast.KindExportKeyword) {
+			if tsx.HasModifier(statement, ast.KindExportKeyword) {
 				exported.Set(name, name)
 			}
 		} else if ast.IsExportDeclaration(statement) {

@@ -5,6 +5,7 @@ package requestnode
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -209,7 +210,7 @@ func mutatesArgument(call *ast.Node, watch *limitWatch) bool {
 	if !ast.IsIdentifier(owner) || (owner.Text() != "Object" && owner.Text() != "Reflect") {
 		return false
 	}
-	key := argumentAt(call, 1)
+	key := astkit.Argument(call, 1)
 	touchesLimit := func() bool {
 		return key == nil || !ast.IsStringLiteralLike(key) || slices.Contains(watch.limitKeys, key.Text())
 	}
@@ -322,7 +323,7 @@ func isWrittenThrough(declaration *ast.Node, watch *limitWatch, typeChecker *che
 			continue
 		}
 		if ast.IsCallExpression(parent) && expressionOf(parent) != value {
-			if (argumentAt(parent, 0) == value && mutatesArgument(parent, watch)) ||
+			if (astkit.Argument(parent, 0) == value && mutatesArgument(parent, watch)) ||
 				isWrittenByHelper(parent, value, watch, typeChecker) {
 				return true
 			}

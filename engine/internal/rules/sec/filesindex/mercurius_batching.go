@@ -234,15 +234,6 @@ func orderedLiteral(value literal) literal {
 	return value
 }
 
-// stringToNumber is Number(text) for a string.
-func stringToNumber(text string) float64 {
-	number, ok := jskit.ToNumber(text)
-	if !ok {
-		return math.NaN()
-	}
-	return number
-}
-
 // stringToBigInt is StringToBigInt of the ECMAScript specification; the second result is false for undefined.
 func stringToBigInt(text string) (*big.Int, bool) {
 	trimmed := jskit.Trim(text)
@@ -315,9 +306,9 @@ func looseEquals(left literal, right literal) bool {
 	}
 	switch {
 	case left.kind == numberLiteral && right.kind == stringLiteral:
-		return left.number == stringToNumber(right.text)
+		return left.number == jskit.NumberOrNaN(right.text)
 	case left.kind == stringLiteral && right.kind == numberLiteral:
-		return stringToNumber(left.text) == right.number
+		return jskit.NumberOrNaN(left.text) == right.number
 	case left.kind == bigIntLiteral && right.kind == stringLiteral:
 		parsed, ok := stringToBigInt(right.text)
 		return ok && left.bigint.Cmp(parsed) == 0
@@ -365,7 +356,7 @@ func lessThan(left literal, right literal) (bool, bool) {
 // numberOfOrdered is ToNumber of a string or number literal.
 func numberOfOrdered(value literal) float64 {
 	if value.kind == stringLiteral {
-		return stringToNumber(value.text)
+		return jskit.NumberOrNaN(value.text)
 	}
 	return value.number
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 )
 
 // readText is lib/shared/workspace-manifest.ts readText: false for a missing file, a throw for an unreadable one.
@@ -94,35 +95,15 @@ func isPlainWorkspaceGlob(pattern string) bool {
 	return !yamlScalarGlob.Test(pattern)
 }
 
-func quotedWorkspacePattern(value string) (string, bool) {
-	if strings.HasPrefix(value, "'") {
-		return strings.ReplaceAll(jskit.Slice(value, 1, -1), "''", "'"), true
-	}
-	var parsed string
-	if err := json.Unmarshal([]byte(value), &parsed); err != nil {
-		return "", false
-	}
-	return parsed, true
-}
-
-// stickyExec runs an anchored pattern at a byte offset, as a sticky JavaScript regular expression does.
-func stickyExec(pattern *jsre.Regexp, text string, offset int) (*jsre.Match, int) {
-	match := pattern.Exec(text[offset:])
-	if match == nil {
-		return nil, offset
-	}
-	return match, offset + len(match.Groups[0])
-}
-
 func pnpmFlowPatterns(text string, filename string) []string {
 	patterns := []string{}
 	offset := 1
 	for offset < len(text) {
-		_, offset = stickyExec(flowSeparator, text, offset)
+		_, offset = sharedcore.StickyExec(flowSeparator, text, offset)
 		if flowEnd.Test(text[offset:]) {
 			return patterns
 		}
-		match, valueEnd := stickyExec(flowValue, text, offset)
+		match, valueEnd := sharedcore.StickyExec(flowValue, text, offset)
 		if match == nil {
 			break
 		}
@@ -132,13 +113,13 @@ func pnpmFlowPatterns(text string, filename string) []string {
 		if isPlain {
 			pattern, found = jskit.Trim(plain), true
 		} else {
-			pattern, found = quotedWorkspacePattern(match.Groups[0])
+			pattern, found = sharedcore.QuotedWorkspacePattern(match.Groups[0])
 		}
 		if !found || jskit.Trim(pattern) == "" || (isPlain && !isPlainWorkspaceGlob(pattern)) {
 			break
 		}
 		patterns = append(patterns, pattern)
-		_, offset = stickyExec(flowSeparator, text, valueEnd)
+		_, offset = sharedcore.StickyExec(flowSeparator, text, valueEnd)
 		if offset < len(text) && text[offset] == ',' {
 			offset++
 		} else if offset >= len(text) || text[offset] != ']' {
@@ -162,7 +143,7 @@ func pnpmBlockPattern(value string, filename string) string {
 	}
 	pattern, found := "", false
 	if quoted := quotedBlockPattern.Exec(value); quoted != nil {
-		pattern, found = quotedWorkspacePattern(quoted.Groups[0])
+		pattern, found = sharedcore.QuotedWorkspacePattern(quoted.Groups[0])
 	}
 	if !found || jskit.Trim(pattern) == "" {
 		throw("Invalid quoted workspace glob in " + filename)

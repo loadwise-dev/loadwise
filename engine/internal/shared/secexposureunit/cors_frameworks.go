@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/exposurecors"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -141,15 +142,6 @@ func allowsCredentials(options *ast.Node, byDefault bool) bool {
 	return byDefault
 }
 
-// argumentOf is call.arguments[index], nil when undefined.
-func argumentOf(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
-}
-
 // `cors({ origin: (origin) => origin, credentials: true })` from hono/cors, `handleCors(event, {
 // origin: () => true, credentials: true })` from h3 and `defineConfig({ origin: true })` from
 // @adonisjs/cors.
@@ -158,7 +150,7 @@ func checkFrameworkCorsCall(call *ast.Node, context *model.SecurityRuleContext) 
 	if entryPoint == nil {
 		return
 	}
-	optionsExpression := argumentOf(call, entryPoint.optionsIndex)
+	optionsExpression := astkit.Argument(call, entryPoint.optionsIndex)
 	options := secexposure.ObjectLiteralOf(optionsExpression, context.Checker)
 	if options == nil {
 		return
@@ -311,7 +303,7 @@ func checkResponseInit(init *ast.Node, use *ast.Node, context *model.SecurityRul
 // CheckResponseConstruction is checkResponseConstruction of cors-frameworks.ts.
 func CheckResponseConstruction(construction *ast.Node, context *model.SecurityRuleContext) {
 	if coresyntaxast.IsUnshadowedGlobal(tsx.Unreparse(construction.Expression()), "Response", context.Checker) {
-		checkResponseInit(argumentOf(construction, 1), construction, context)
+		checkResponseInit(astkit.Argument(construction, 1), construction, context)
 	}
 }
 
@@ -322,7 +314,7 @@ func checkResponseJson(call *ast.Node, context *model.SecurityRuleContext) {
 		return
 	}
 	if coresyntaxast.IsUnshadowedGlobal(unwrap(callee.Expression()), "Response", context.Checker) {
-		checkResponseInit(argumentOf(call, 1), call, context)
+		checkResponseInit(astkit.Argument(call, 1), call, context)
 	}
 }
 

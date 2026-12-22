@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
@@ -141,17 +142,8 @@ func isMemberAccess(node *ast.Node) bool {
 	return ast.IsPropertyAccessExpression(node) || ast.IsElementAccessExpression(node)
 }
 
-// symbolDeclaration is `checker.getSymbolAtLocation(node)?.declarations?.[0]`; nil when undefined.
-func symbolDeclaration(typeChecker *checker.Checker, node *ast.Node) *ast.Node {
-	symbol := typeChecker.GetSymbolAtLocation(node)
-	if symbol == nil || len(symbol.Declarations) == 0 {
-		return nil
-	}
-	return symbol.Declarations[0]
-}
-
 func refersToImport(scan *testRunnerScan, identifier *ast.Node) bool {
-	declaration := symbolDeclaration(scan.typeChecker(), identifier)
+	declaration := astkit.FirstDeclaration(identifier, scan.typeChecker())
 	return declaration != nil && (ast.IsImportClause(declaration) || ast.IsImportSpecifier(declaration))
 }
 
@@ -190,7 +182,7 @@ func isExplicitFocusRunner(scan *testRunnerScan, node *ast.Node) bool {
 	}
 	typeChecker := scan.typeChecker()
 	if ast.IsIdentifier(node) {
-		declaration := symbolDeclaration(typeChecker, node)
+		declaration := astkit.FirstDeclaration(node, typeChecker)
 		var imported *runnerImport
 		if declaration != nil {
 			imported = optionRunnerImport(declaration, typeChecker)
@@ -481,7 +473,7 @@ func isVitestTestUnfocused(scan *testRunnerScan, member *ast.Node, registration 
 		return false
 	}
 	typeChecker := scan.typeChecker()
-	declaration := symbolDeclaration(typeChecker, receiver)
+	declaration := astkit.FirstDeclaration(receiver, typeChecker)
 	var imported *runnerImport
 	if declaration != nil {
 		imported = optionRunnerImport(declaration, typeChecker)
@@ -498,7 +490,7 @@ func RequiredRunnerModuleCall(node *ast.Node, typeChecker *checker.Checker) (mod
 	expression, module := initializer.Expression(), tsx.Arguments(initializer)[0]
 	if ast.IsIdentifier(expression) &&
 		expression.Text() == "require" &&
-		symbolDeclaration(typeChecker, expression) == nil &&
+		astkit.FirstDeclaration(expression, typeChecker) == nil &&
 		ast.IsStringLiteralLike(module) {
 		return module.Text(), true
 	}
@@ -609,7 +601,7 @@ func namespaceRunnerModule(receiver *ast.Node, typeChecker *checker.Checker) (st
 	if !ast.IsIdentifier(identifier) {
 		return "", false
 	}
-	declaration := symbolDeclaration(typeChecker, identifier)
+	declaration := astkit.FirstDeclaration(identifier, typeChecker)
 	if declaration == nil {
 		return "", false
 	}
@@ -657,7 +649,7 @@ func optionRunnerKindOf(scan *testRunnerScan, expression *ast.Node, typeChecker 
 	if !ast.IsIdentifier(callee) {
 		return ""
 	}
-	declaration := symbolDeclaration(typeChecker, callee)
+	declaration := astkit.FirstDeclaration(callee, typeChecker)
 	if declaration == nil {
 		return ""
 	}

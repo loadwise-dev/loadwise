@@ -176,7 +176,7 @@ func Analyze(request Request) (Result, error) {
 			continue
 		}
 		seen[file] = true
-		language := byExtension[jskit.ToLowerCase(extname(file))]
+		language := byExtension[jskit.ToLowerCase(jskit.NodeExtname(file))]
 		if language == nil {
 			return Result{}, errors.New("Unsupported non-JavaScript extension: " + file)
 		}
@@ -365,7 +365,7 @@ func (s *scan) languageCounts() []languageCount {
 			continue
 		}
 		seen[file] = true
-		name := byExtension[jskit.ToLowerCase(extname(file))]
+		name := byExtension[jskit.ToLowerCase(jskit.NodeExtname(file))]
 		if position, found := index[name]; found {
 			counts[position].count++
 			continue
@@ -760,14 +760,4 @@ func (s *scan) recordDuplicateBodies(language *language, file string, bodies []*
 		s.duplicates.add(language.Name, file, body)
 	}
 	return nil
-}
-
-// extname is path.extname: the last dot of the base name, unless the name starts with it.
-func extname(file string) string {
-	base := file[strings.LastIndexAny(file, `/\`)+1:]
-	dot := strings.LastIndexByte(base, '.')
-	if dot <= 0 || strings.Trim(base, ".") == "" {
-		return ""
-	}
-	return base[dot:]
 }

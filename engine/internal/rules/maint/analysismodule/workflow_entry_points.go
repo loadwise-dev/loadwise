@@ -4,6 +4,7 @@ package analysismodule
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 )
@@ -145,8 +146,8 @@ func literalNodePath(step workflowBlock) (string, bool) {
 	if target == "" || strings.HasPrefix(target, "-") || !sourceExtension.Test(target) {
 		return "", false
 	}
-	relative := posixNormalize(target)
-	if !posixIsAbsolute(relative) && !strings.HasPrefix(relative, "../") {
+	relative := nodepath.Posix.Normalize(target)
+	if !nodepath.Posix.IsAbsolute(relative) && !strings.HasPrefix(relative, "../") {
 		return relative, true
 	}
 	return "", false

@@ -522,19 +522,6 @@ func (encoder *keyEncoder) encode(root *ast.Node) bool {
 	return true
 }
 
-func hasAsyncModifier(function *ast.Node) bool {
-	modifiers := function.Modifiers()
-	if modifiers == nil {
-		return false
-	}
-	for _, modifier := range modifiers.Nodes {
-		if modifier.Kind == ast.KindAsyncKeyword {
-			return true
-		}
-	}
-	return false
-}
-
 func hasAsteriskToken(function *ast.Node) bool {
 	switch function.Kind {
 	case ast.KindFunctionDeclaration:
@@ -557,7 +544,7 @@ func newKeyEncoder(file *ast.SourceFile, forRewrite bool) *keyEncoder {
 func (encoder *keyEncoder) canonicalKey(function *ast.Node) (string, bool) {
 	encoder.encoded = encoder.encoded[:0]
 	encoder.length = 0
-	if hasAsyncModifier(function) {
+	if tsx.HasModifier(function, ast.KindAsyncKeyword) {
 		encoder.append("a")
 	} else {
 		encoder.append("s")

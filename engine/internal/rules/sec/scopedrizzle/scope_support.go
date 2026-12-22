@@ -175,15 +175,6 @@ func scopedData(expression *ast.Node, scope *scopePolicy, typeChecker *checker.C
 	return perfanalysis.ScopeEvidence().ScopedData(expression, scope.ScopePolicy, typeChecker, creating, allowPrismaSet)
 }
 
-// scopeFixEvidence is `scopeFixEvidence` of scopeEvidence(): the `{ verifiedScopeField }` details, nil for undefined.
-func scopeFixEvidence(site *ast.Node, scope *scopePolicy, typeChecker *checker.Checker) *rule.Object {
-	verifiedScopeField, found := perfanalysis.ScopeEvidence().ScopeFixEvidence(site, scope.ScopePolicy, typeChecker)
-	if !found {
-		return nil
-	}
-	return rule.NewObject().Set("verifiedScopeField", verifiedScopeField)
-}
-
 // trustedValue is `trustedValue` of scopeEvidence().
 func trustedValue(expression *ast.Node, scope *scopePolicy, typeChecker *checker.Checker) bool {
 	return perfanalysis.ScopeEvidence().TrustedValue(expression, scope.ScopePolicy, typeChecker)

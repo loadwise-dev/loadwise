@@ -2,10 +2,10 @@
 package coreresource2
 
 import (
-	"math"
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -57,7 +57,7 @@ func argumentOverridePersists(statement *ast.Node, writes []*ast.Node, initial *
 		checker.GetSymbolAtLocation(tsx.Unreparse(increment.AsPostfixUnaryExpression().Operand)) != counter {
 		return false
 	}
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	if len(arguments) != 2 {
 		return false
 	}
@@ -80,18 +80,9 @@ func argumentOverridePersists(statement *ast.Node, writes []*ast.Node, initial *
 	if guard.Kind != ast.KindIfStatement || guard.AsIfStatement().ElseStatement != nil {
 		return false
 	}
-	first := numberOfLiteral(start.Text())
+	first := jskit.NumberOrNaN(start.Text())
 	guardedPass, hasGuardedPass := comparisonNumber(guard.Expression(), ast.KindEqualsEqualsEqualsToken, counter, checker)
 	return first < limit && hasGuardedPass && guardedPass != first
-}
-
-// numberOfLiteral is Number(text) for the text of a numeric literal; NaN where JavaScript gives NaN.
-func numberOfLiteral(text string) float64 {
-	number, ok := jskit.ToNumber(text)
-	if !ok {
-		return math.NaN()
-	}
-	return number
 }
 
 // comparisonNumber returns the number a comparison of the symbol with a literal uses; ok is false where the TS returns
@@ -104,7 +95,7 @@ func comparisonNumber(expression *ast.Node, operator ast.Kind, symbol *ast.Symbo
 	left := sharedmisc.UnwrapExpression(tsx.Unreparse(value.AsBinaryExpression().Left))
 	right := sharedmisc.UnwrapExpression(tsx.Unreparse(value.AsBinaryExpression().Right))
 	if left.Kind == ast.KindIdentifier && right.Kind == ast.KindNumericLiteral && checker.GetSymbolAtLocation(left) == symbol {
-		return numberOfLiteral(right.Text()), true
+		return jskit.NumberOrNaN(right.Text()), true
 	}
 	return 0, false
 }

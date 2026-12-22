@@ -4,6 +4,7 @@ package architecturequalitydata
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -127,7 +128,7 @@ func runtimeLiterals(sourceFile *ast.SourceFile, preserveImports bool) []*ast.No
 		node := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
 		if ast.IsModuleDeclaration(node) &&
-			(ast.IsStringLiteral(node.Name()) || maintanalysis.HasModifier(node, ast.KindDeclareKeyword)) {
+			(ast.IsStringLiteral(node.Name()) || tsx.HasModifier(node, ast.KindDeclareKeyword)) {
 			continue
 		}
 		tsx.ForEachChild(node, func(child *ast.Node) {
@@ -197,7 +198,7 @@ func resolvedLocalTarget(
 	if !relativeSpecifier.Test(literal.Text()) {
 		return "", false
 	}
-	return posixNormalize(posixJoin(posixDirname(file), literal.Text())), true
+	return nodepath.Posix.Normalize(nodepath.Posix.Join(nodepath.Posix.Dirname(file), literal.Text())), true
 }
 
 // CheckDataAccess takes compilerOptions nil for the TS default `{}`.

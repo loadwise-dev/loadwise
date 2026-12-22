@@ -81,12 +81,7 @@ func TestCorpusRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	getenv := func(name string) string {
-		if name == engineVariable {
-			return "go"
-		}
-		return ""
-	}
+	getenv := func(string) string { return "" }
 	for _, repo := range repos {
 		for _, mode := range []string{"default", "all"} {
 			folder := filepath.Join(goldenRoot, repo.Name(), mode, "requests")

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -193,7 +194,7 @@ func nativeIsAbsolute(file string) bool {
 	if runtime.GOOS != "windows" {
 		return strings.HasPrefix(file, "/")
 	}
-	return win32IsAbsolute(file)
+	return nodepath.Win32.IsAbsolute(file)
 }
 
 // TsconfigAliasPaths returns nil when the TS returns undefined. resolve.OptionsFor may be nil.
@@ -254,10 +255,10 @@ func TsconfigAliasPaths(resolve model.ModuleResolver, fileAbsolute string, file 
 // unless nothing but wildcards follows the alias. A bare pattern could point anywhere. ok=false is the TS `undefined`.
 func patternGlobs(pattern string, file string, aliasPaths AliasPaths, negated bool) ([]string, bool) {
 	if strings.HasPrefix(pattern, "/") {
-		return []string{posixNormalize(pattern)}, true
+		return []string{nodepath.Posix.Normalize(pattern)}, true
 	}
 	if relativePattern.MatchString(pattern) {
-		return []string{posixJoin(posixDirname(file), pattern)}, true
+		return []string{nodepath.Posix.Join(nodepath.Posix.Dirname(file), pattern)}, true
 	}
 	if aliasPaths != nil {
 		if mapped, ok := aliasPaths(pattern); ok {
@@ -477,7 +478,7 @@ func isSafeRegex(source string, flags string) bool {
 
 // `./` and `./sub/` are webpack's documented forms; a trailing slash would double up in the match prefix.
 func contextDirectory(file string, written string) string {
-	joined := posixJoin(posixDirname(file), written)
+	joined := nodepath.Posix.Join(nodepath.Posix.Dirname(file), written)
 	// `.replace(/(?<=.)\/$/, '')`: the slash goes unless nothing but a line terminator precedes it.
 	if strings.HasSuffix(joined, "/") && len(joined) > 1 {
 		preceding, _ := utf8.DecodeLastRuneInString(joined[:len(joined)-1])
@@ -578,7 +579,7 @@ func FileMatchLoad(call *ast.Node, file string, aliasPaths AliasPaths) FileMatch
 
 // fileMatchSite sits in the folder of the file that calls it, so it never counts as a load from anywhere.
 func fileMatchSite(position Position, file string, fileMatch FileMatch) model.DynamicLoadSite {
-	directory := posixDirname(file)
+	directory := nodepath.Posix.Dirname(file)
 	return model.DynamicLoadSite{Line: position.Line, Column: position.Column, Directory: &directory, FileMatch: &fileMatch}
 }
 
@@ -611,7 +612,7 @@ func createMatcher(match FileMatch, packageDirectory string) func(candidate stri
 	if match.Kind == model.FileMatchKindGlob {
 		inPackage := func(pattern string) *system.GlobPattern {
 			if strings.HasPrefix(pattern, "/") {
-				pattern = posixJoin(packageDirectory, pattern[1:])
+				pattern = nodepath.Posix.Join(packageDirectory, pattern[1:])
 			}
 			return system.GlobExpression(pattern, system.GlobOptions{CharacterClasses: true})
 		}

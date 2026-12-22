@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -310,7 +311,7 @@ func isAnalyzableSource(file string) bool {
 }
 
 func isOtherSource(host ScanHost, file string) bool {
-	_, isLanguage := host.LanguageOf(jskit.ToLowerCase(posixExtname(file)))
+	_, isLanguage := host.LanguageOf(jskit.ToLowerCase(nodepath.Posix.Extname(file)))
 	return isLanguage
 }
 
@@ -333,7 +334,7 @@ func sourceCoverage(host ScanHost, input model.SourceCoverageInput) model.Source
 		languageCounts.Set(language, count+1)
 	}
 	for _, file := range other {
-		language, _ := host.LanguageOf(jskit.ToLowerCase(posixExtname(file)))
+		language, _ := host.LanguageOf(jskit.ToLowerCase(nodepath.Posix.Extname(file)))
 		count, _ := languageCounts.Get(language)
 		languageCounts.Set(language, count+1)
 	}

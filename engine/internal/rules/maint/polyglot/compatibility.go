@@ -615,7 +615,7 @@ func (s *scan) scanBatchTemp(inlineRules string, keys []string, inputs map[strin
 	keyByName := make(map[string]string, len(keys))
 	names := make([]string, 0, len(keys))
 	for i, key := range keys {
-		ext := extname(key)
+		ext := jskit.NodeExtname(key)
 		name := strconv.Itoa(i) + ext
 		if err := os.WriteFile(filepath.Join(tmpDir, name), inputs[key], 0o600); err != nil {
 			return nil

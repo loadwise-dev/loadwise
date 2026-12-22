@@ -23,7 +23,7 @@ const mikroOrmOwner = "MikroORM"
 var optionsIndex = map[string]int{"find": 2, "findAll": 1}
 
 // Type names as written in `type: '...'`, compared lowercase.
-var wideTypeNames = stringSet(
+var wideTypeNames = jskit.SetOf(
 	"json",
 	"jsonb",
 	"text",
@@ -34,12 +34,12 @@ var wideTypeNames = stringSet(
 	"blobtype",
 	"uint8arraytype",
 )
-var wideTypeClasses = stringSet("JsonType", "TextType", "BlobType", "Uint8ArrayType")
+var wideTypeClasses = jskit.SetOf("JsonType", "TextType", "BlobType", "Uint8ArrayType")
 
 // `types.json` or its alias `t.json`, and the `p.json()` builders of defineEntity.
-var typeMaps = stringSet("types", "t")
-var wideTypeKeys = stringSet("json", "text", "blob", "uint8array")
-var wideColumnTypes = stringSet(
+var typeMaps = jskit.SetOf("types", "t")
+var wideTypeKeys = jskit.SetOf("json", "text", "blob", "uint8array")
+var wideColumnTypes = jskit.SetOf(
 	"json",
 	"jsonb",
 	"text",
@@ -52,8 +52,8 @@ var wideColumnTypes = stringSet(
 )
 
 // Properties that pick one row; `id` and `_id` count even when the entity's keys cannot be read.
-var keyDecorators = stringSet("PrimaryKey", "SerializedPrimaryKey", "Unique")
-var keyModifiers = stringSet("primary", "unique")
+var keyDecorators = jskit.SetOf("PrimaryKey", "SerializedPrimaryKey", "Unique")
+var keyModifiers = jskit.SetOf("primary", "unique")
 var conventionalKeys = []string{"id", "_id"}
 
 const mikroOrmFix = "Add `fields` with only the fields the list needs (or `exclude` for the large ones, or mark them `lazy`)"

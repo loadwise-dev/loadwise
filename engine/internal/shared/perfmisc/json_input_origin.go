@@ -4,6 +4,7 @@ package perfmisc
 import (
 	"math"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
@@ -123,15 +124,6 @@ type OutsideInput func(node *ast.Node, checker *checker.Checker, depth int, requ
 var directoryListings = map[string]bool{"readdir": true, "readdirSync": true}
 
 var environmentRead = jsre.MustCompile(`^process\.env(?:\.|\[)`, "")
-
-// firstDeclaration is `checker.getSymbolAtLocation(node)?.declarations?.[0]`.
-func firstDeclaration(typeChecker *checker.Checker, node *ast.Node) *ast.Node {
-	symbol := typeChecker.GetSymbolAtLocation(node)
-	if symbol == nil || len(symbol.Declarations) == 0 {
-		return nil
-	}
-	return symbol.Declarations[0]
-}
 
 // declaredParameter is `checker.getSymbolAtLocation(node)?.declarations?.find(ts.isParameter)`.
 func declaredParameter(typeChecker *checker.Checker, node *ast.Node) *ast.Node {
@@ -393,7 +385,7 @@ func CreateJsonInputOrigin(lookups JsonInputScopeLookups) OutsideInput {
 		if !ast.IsIdentifier(key) {
 			return false
 		}
-		declaration := firstDeclaration(typeChecker, key)
+		declaration := astkit.FirstDeclaration(key, typeChecker)
 		if declaration == nil || !ast.IsVariableDeclaration(declaration) || declaration.Initializer() == nil {
 			return false
 		}
@@ -539,7 +531,7 @@ func CreateJsonInputOrigin(lookups JsonInputScopeLookups) OutsideInput {
 			return OutsideInputMessage
 		}
 		if ast.IsIdentifier(value) && depth < MAX_ALIAS_DEPTH {
-			declaration := firstDeclaration(typeChecker, value)
+			declaration := astkit.FirstDeclaration(value, typeChecker)
 			if declaration != nil && ast.IsVariableDeclaration(declaration) {
 				if requireImmutableAlias && !isConstDeclarationList(declaration) {
 					return ""

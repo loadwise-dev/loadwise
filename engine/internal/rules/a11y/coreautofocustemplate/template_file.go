@@ -118,14 +118,6 @@ func siblingTemplateUrls(fileSystem vfs.FS, directory string) siblingTemplates {
 	return siblingTemplates{stylesByTemplate: stylesByTemplate, incomplete: incomplete}
 }
 
-// Direct template calls report relative names, but sibling lookup always requires an absolute path.
-func resolveFile(fileSystem vfs.FS, file string) string {
-	if !tspath.IsRootedDiskPath(file) {
-		file = tspath.CombinePaths(system.CurrentDirectory(fileSystem), file)
-	}
-	return tspath.NormalizePath(file)
-}
-
 // extname is path.extname: the text from the last dot of the base name, "" for a dotfile or a trailing dot.
 func extname(file string) string {
 	base := tspath.GetBaseFileName(file)
@@ -142,7 +134,7 @@ func isAngularTemplate(fileSystem vfs.FS, file string) bool {
 	if angularComponentTemplatePattern.Test(file) {
 		return true
 	}
-	resolved := resolveFile(fileSystem, file)
+	resolved := system.AbsolutePath(fileSystem, file)
 	return siblingTemplateUrls(fileSystem, tspath.GetDirectoryPath(resolved)).stylesByTemplate.Has(tspath.GetBaseFileName(resolved))
 }
 
@@ -336,7 +328,7 @@ func MarkupDocument(fileSystem vfs.FS, file string, text string, observers *temp
 		return ReadVueTemplate(file, text, &VueTemplateOptions{Observers: observers})
 	}
 	if extension == ".html" || extension == ".htm" {
-		sibling := siblingTemplateUrls(fileSystem, tspath.GetDirectoryPath(resolveFile(fileSystem, file)))
+		sibling := siblingTemplateUrls(fileSystem, tspath.GetDirectoryPath(system.AbsolutePath(fileSystem, file)))
 		styles, hasStyles := sibling.stylesByTemplate.Get(tspath.GetBaseFileName(file))
 		angular := hasStyles || angularComponentTemplatePattern.Test(file)
 		dialect := template.DialectHTML

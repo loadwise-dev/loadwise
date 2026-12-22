@@ -2,6 +2,7 @@
 package queryloopsquery
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -214,7 +215,7 @@ func isFailureCallback(node *ast.Node) bool {
 	return ast.IsCallExpression(call) &&
 		ast.IsPropertyAccessExpression(expressionOf(call)) &&
 		expressionOf(call).Name().Text() == "catch" &&
-		firstArgument(call) == sharedmisc.OutermostExpression(node)
+		astkit.Argument(call, 0) == sharedmisc.OutermostExpression(node)
 }
 
 // A catch block, a `.catch()` handler, or code reached only through them, up to `boundary`.

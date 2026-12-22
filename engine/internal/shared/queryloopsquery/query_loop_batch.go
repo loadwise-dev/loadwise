@@ -4,6 +4,7 @@ package queryloopsquery
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormorm"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
@@ -64,7 +65,7 @@ func elementsMayChange(declaration *ast.Node, symbol *ast.Symbol, typeChecker *c
 				}
 			}
 			if ast.IsPropertyAccessExpression(parent) && expressionOf(parent) == node && ast.IsCallExpression(parentOf(parent)) {
-				callback := firstArgument(parentOf(parent))
+				callback := astkit.Argument(parentOf(parent), 0)
 				if callback != nil {
 					callback = skipOuterExpressions(callback)
 				}
@@ -114,7 +115,7 @@ func projectsSingletons(expression *ast.Node, typeChecker *checker.Checker, dept
 	}
 	if ast.IsCallExpression(value) && ast.IsPropertyAccessExpression(expressionOf(value)) {
 		callee := expressionOf(value)
-		callback := firstArgument(value)
+		callback := astkit.Argument(value, 0)
 		if callee.Name().Text() == "map" && callback != nil && ast.IsArrowFunction(callback) {
 			result := skipOuterExpressions(callback.Body())
 			if singleton(result) {
@@ -192,7 +193,7 @@ func iteratedCollection(value *ast.Node, owner model.RepeatOwner, typeChecker *c
 	}
 	callback := sharedmisc.OutermostExpression(owner)
 	call := parentOf(callback)
-	if !ast.IsCallExpression(call) || firstArgument(call) != callback || !collections.IsStandardArrayCall(call, typeChecker) {
+	if !ast.IsCallExpression(call) || astkit.Argument(call, 0) != callback || !collections.IsStandardArrayCall(call, typeChecker) {
 		return nil
 	}
 	callee := expressionOf(call)
@@ -224,7 +225,7 @@ func iteratedCollection(value *ast.Node, owner model.RepeatOwner, typeChecker *c
 
 func sliceEnd(bound *ast.Node, receiver *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	value := skipOuterExpressions(bound)
-	if !ast.IsCallExpression(value) || len(callArguments(value)) != 2 || !ast.IsPropertyAccessExpression(expressionOf(value)) {
+	if !ast.IsCallExpression(value) || len(astkit.Arguments(value)) != 2 || !ast.IsPropertyAccessExpression(expressionOf(value)) {
 		return value
 	}
 	callee := expressionOf(value)
@@ -239,7 +240,7 @@ func sliceEnd(bound *ast.Node, receiver *ast.Node, typeChecker *checker.Checker)
 	if origin == nil || !rule.IsDefaultLibrary(typeChecker, sourceFileOf(origin)) {
 		return value
 	}
-	arguments := callArguments(value)
+	arguments := astkit.Arguments(value)
 	for index, argument := range arguments {
 		if ast.IsPropertyAccessExpression(argument) &&
 			argument.Name().Text() == "length" &&
@@ -259,7 +260,7 @@ func isDrainPage(initializer *ast.Node, owner model.RepeatOwner, typeChecker *ch
 	if !ast.IsCallExpression(fetch) || !ast.IsPropertyAccessExpression(expressionOf(fetch)) || expressionOf(fetch).Name().Text() != "findMany" {
 		return false
 	}
-	_, hasBatchSize := collections.FixedBatchSize(collections.ReadProperty(firstArgument(fetch), "take"), typeChecker)
+	_, hasBatchSize := collections.FixedBatchSize(collections.ReadProperty(astkit.Argument(fetch, 0), "take"), typeChecker)
 	return hasBatchSize && ormorm.IsSequentialByDesign(fetch, owner)
 }
 
@@ -303,7 +304,7 @@ func IsBatchCollection(expression *ast.Node, owner model.RepeatOwner, typeChecke
 		callee := expressionOf(value)
 		methodName := callee.Name().Text()
 		if (methodName == "map" || methodName == "flatMap" || methodName == "filter") && collections.IsStandardArrayCall(value, typeChecker) {
-			return (methodName == "filter" || projectsItem(firstArgument(value), typeChecker)) &&
+			return (methodName == "filter" || projectsItem(astkit.Argument(value, 0), typeChecker)) &&
 				follows(expressionOf(callee))
 		}
 		if methodName == "slice" &&
@@ -311,8 +312,8 @@ func IsBatchCollection(expression *ast.Node, owner model.RepeatOwner, typeChecke
 			owner.AsForStatement().Incrementor != nil &&
 			ast.IsBinaryExpression(owner.AsForStatement().Incrementor) &&
 			owner.AsForStatement().Incrementor.AsBinaryExpression().OperatorToken.Kind == ast.KindPlusEqualsToken &&
-			len(callArguments(value)) == 2 {
-			arguments := callArguments(value)
+			len(astkit.Arguments(value)) == 2 {
+			arguments := astkit.Arguments(value)
 			start, bound := arguments[0], arguments[1]
 			incrementor := owner.AsForStatement().Incrementor.AsBinaryExpression()
 			end := sliceEnd(bound, expressionOf(callee), typeChecker)
@@ -329,7 +330,7 @@ func IsBatchCollection(expression *ast.Node, owner model.RepeatOwner, typeChecke
 	}
 	if ast.IsCallExpression(value) &&
 		ast.IsPropertyAccessExpression(expressionOf(value)) &&
-		len(callArguments(value)) == 1 &&
+		len(astkit.Arguments(value)) == 1 &&
 		expressionOf(value).Name().Text() == "from" &&
 		ast.IsIdentifier(expressionOf(expressionOf(value))) &&
 		expressionOf(expressionOf(value)).Text() == "Array" {
@@ -337,7 +338,7 @@ func IsBatchCollection(expression *ast.Node, owner model.RepeatOwner, typeChecke
 		if symbol := typeChecker.GetSymbolAtLocation(expressionOf(expressionOf(value))); symbol != nil {
 			origin = symbol.ValueDeclaration
 		}
-		return origin != nil && rule.IsDefaultLibrary(typeChecker, sourceFileOf(origin)) && follows(callArguments(value)[0])
+		return origin != nil && rule.IsDefaultLibrary(typeChecker, sourceFileOf(origin)) && follows(astkit.Arguments(value)[0])
 	}
 	if ast.IsArrayLiteralExpression(value) &&
 		len(value.AsArrayLiteralExpression().Elements.Nodes) == 1 &&
@@ -345,20 +346,20 @@ func IsBatchCollection(expression *ast.Node, owner model.RepeatOwner, typeChecke
 		return follows(tsx.Unreparse(value.AsArrayLiteralExpression().Elements.Nodes[0].Expression()))
 	}
 	if ast.IsNewExpression(value) &&
-		len(callArguments(value)) == 1 &&
+		len(astkit.Arguments(value)) == 1 &&
 		ast.IsIdentifier(expressionOf(value)) &&
 		expressionOf(value).Text() == "Set" {
 		var origin *ast.Node
 		if symbol := typeChecker.GetSymbolAtLocation(expressionOf(value)); symbol != nil {
 			origin = symbol.ValueDeclaration
 		}
-		return origin != nil && rule.IsDefaultLibrary(typeChecker, sourceFileOf(origin)) && follows(callArguments(value)[0])
+		return origin != nil && rule.IsDefaultLibrary(typeChecker, sourceFileOf(origin)) && follows(astkit.Arguments(value)[0])
 	}
 	return false
 }
 
 func prismaMapArm(value *ast.Node, owner model.RepeatOwner, typeChecker *checker.Checker) bool {
-	callback := firstArgument(value)
+	callback := astkit.Argument(value, 0)
 	if callback == nil ||
 		!ast.IsArrowFunction(callback) ||
 		len(tsx.Parameters(callback)) == 0 ||
@@ -425,8 +426,8 @@ func isPrismaBatchProperty(name string, value *ast.Node, owner model.RepeatOwner
 
 func isTypeormInProperty(value *ast.Node, owner model.RepeatOwner, typeChecker *checker.Checker) bool {
 	if !ast.IsCallExpression(value) ||
-		len(callArguments(value)) != 1 ||
-		!IsBatchCollection(callArguments(value)[0], owner, typeChecker, 0) {
+		len(astkit.Arguments(value)) != 1 ||
+		!IsBatchCollection(astkit.Arguments(value)[0], owner, typeChecker, 0) {
 		return false
 	}
 	var declaration *ast.Node

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -76,7 +77,7 @@ func DeclaresAnyName(root *ast.Node, names map[string]bool) bool {
 // Sees past the name only with a checker: a value of a primitive type converts without throwing.
 func isPlainConversion(call *ast.Node, typeChecker *checker.Checker) bool {
 	primitive := checker.TypeFlagsStringLike | checker.TypeFlagsNumberLike | checker.TypeFlagsBooleanLike | checker.TypeFlagsUndefined
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	return typeChecker != nil && len(arguments) == 1 && typeChecker.GetTypeAtLocation(arguments[0]).Flags()&primitive != 0
 }
 

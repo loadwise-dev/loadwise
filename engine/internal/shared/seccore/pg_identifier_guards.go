@@ -6,6 +6,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
@@ -299,14 +300,6 @@ func isConstVariableDeclaration(declaration *ast.Node) bool {
 	return declaration != nil && declaration.Kind == ast.KindVariableDeclaration && declaration.Parent.Flags&ast.NodeFlagsConst != 0
 }
 
-// symbolValueDeclaration is `checker.getSymbolAtLocation(node)?.valueDeclaration`.
-func symbolValueDeclaration(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	if symbol := typeChecker.GetSymbolAtLocation(node); symbol != nil {
-		return symbol.ValueDeclaration
-	}
-	return nil
-}
-
 // A value the checker resolves to a string without trusting a type assertion on the way: `as string`
 // on request data proves nothing, while `text.split(',').join(' ')` or a helper returning
 // `String(value)` does.
@@ -315,7 +308,7 @@ func isProvenString(node *ast.Node, typeChecker *checker.Checker) bool {
 	seen := map[*ast.Node]bool{}
 	for value.Kind == ast.KindIdentifier && !seen[value] {
 		seen[value] = true
-		declaration := symbolValueDeclaration(value, typeChecker)
+		declaration := astkit.ValueDeclaration(value, typeChecker)
 		if !isConstVariableDeclaration(declaration) {
 			break
 		}
@@ -424,7 +417,7 @@ func IsFixedMapLookup(node *ast.Node, checker *checker.Checker) bool {
 	if table.Kind != ast.KindIdentifier {
 		return false
 	}
-	declaration := symbolValueDeclaration(table, checker)
+	declaration := astkit.ValueDeclaration(table, checker)
 	if !isConstVariableDeclaration(declaration) {
 		return false
 	}
@@ -451,7 +444,7 @@ func isStringLiteralUnionParameter(node *ast.Node, typeChecker *checker.Checker)
 	value := callsyntax.SkipOuterExpressions(node)
 	var declaration *ast.Node
 	if value.Kind == ast.KindIdentifier {
-		declaration = symbolValueDeclaration(value, typeChecker)
+		declaration = astkit.ValueDeclaration(value, typeChecker)
 	}
 	if declaration == nil || declaration.Kind != ast.KindParameter || tsx.DeclaredType(declaration) == nil {
 		return false
@@ -637,7 +630,7 @@ func precedingGuard(statements []*ast.Node, child *ast.Node, name *ast.Node, typ
 // IsValidatedIdentifier ports isValidatedIdentifier(identifier, call, checker): the query runs only after `name`
 // passed a regex or allowlist check, and the name is not rewritten.
 func IsValidatedIdentifier(identifier *ast.Node, call *ast.Node, checker *checker.Checker) bool {
-	declaration := symbolValueDeclaration(identifier, checker)
+	declaration := astkit.ValueDeclaration(identifier, checker)
 	if declaration == nil {
 		return false
 	}

@@ -4,6 +4,7 @@ package architecturequalitydata
 import (
 	"unicode/utf8"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -104,10 +105,10 @@ func setupSourceContext(fileSystem vfs.FS, file string, root string) (string, bo
 // reader of the result normalizes slashes first.
 func resolvePath(root string, file string) string {
 	normalizedFile := system.NormalizeSlashes(file)
-	if posixIsAbsolute(normalizedFile) || win32IsAbsolute(normalizedFile) {
-		return posixNormalize(normalizedFile)
+	if nodepath.Posix.IsAbsolute(normalizedFile) || nodepath.Win32.IsAbsolute(normalizedFile) {
+		return nodepath.Posix.Normalize(normalizedFile)
 	}
-	return posixNormalize(system.NormalizeSlashes(root) + "/" + normalizedFile)
+	return nodepath.Posix.Normalize(system.NormalizeSlashes(root) + "/" + normalizedFile)
 }
 
 var vendorAttributionFiles = []string{"LICENSE", "LICENSE.txt", "LICENSE.md", "NOTICE", "NOTICE.txt", "NOTICE.md"}
@@ -146,25 +147,25 @@ func readBoundedFixText(fileSystem vfs.FS, filename string, maximumBytes int) (s
 
 func isVendoredFlowSource(fileSystem vfs.FS, file string, root string) bool {
 	normalized := system.NormalizeSlashes(file)
-	if sharedmisc.IsVendoredMinified(posixBasename(normalized)) {
+	if sharedmisc.IsVendoredMinified(nodepath.Posix.Basename(normalized)) {
 		return true
 	}
 	if root == "" {
 		return false
 	}
-	directory := posixDirname(normalized)
+	directory := nodepath.Posix.Dirname(normalized)
 	// Look inside an individual vendor module. A license at the vendor collection or package root
 	// can cover unrelated files.
 	if !maintanalysis.IsVendoredSourcePath(directory) {
 		return false
 	}
-	absolute := posixJoin(system.NormalizeSlashes(root), directory)
-	manifest := posixJoin(absolute, "package.json")
+	absolute := nodepath.Posix.Join(system.NormalizeSlashes(root), directory)
+	manifest := nodepath.Posix.Join(absolute, "package.json")
 	if fileSystem.FileExists(manifest) || fileSystem.DirectoryExists(manifest) {
 		return false
 	}
 	for _, name := range vendorAttributionFiles {
-		text, readable := readBoundedFixText(fileSystem, posixJoin(absolute, name), maxVendorAttributionBytes)
+		text, readable := readBoundedFixText(fileSystem, nodepath.Posix.Join(absolute, name), maxVendorAttributionBytes)
 		if readable && namedCopyright.Test(text) {
 			return true
 		}

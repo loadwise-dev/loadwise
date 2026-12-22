@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -54,8 +55,8 @@ func localScript(target string, directory string, known *jskit.Set[string]) (str
 	if target == "" || !sourcePath.Test(target) || containsSegment(target, "..") {
 		return "", false
 	}
-	relative := posixNormalize(target)
-	adjacent := posixJoin(directory, target)
+	relative := nodepath.Posix.Normalize(target)
+	adjacent := nodepath.Posix.Join(directory, target)
 	if known.Has(relative) && (relative == adjacent || !known.Has(adjacent)) {
 		return relative, true
 	}
@@ -140,7 +141,7 @@ type documentReferences struct {
 
 func readDocumentReferences(fileSystem vfs.FS, root string, file string, known *jskit.Set[string]) documentReferences {
 	references := documentReferences{jskit.NewSet[string](), jskit.NewSet[string](), jskit.NewSet[string]()}
-	directory := posixDirname(file)
+	directory := nodepath.Posix.Dirname(file)
 	if markdownFile.Test(file) {
 		collectMarkdown(readSmallFile(fileSystem, root, file), directory, known, references.commands, references.mentions)
 	} else {
@@ -152,7 +153,7 @@ func readDocumentReferences(fileSystem vfs.FS, root string, file string, known *
 // operatorReferences reads up to `workers` documents at once and merges them in inventory order.
 func operatorReferences(fileSystem vfs.FS, root string, inventory []string, known *jskit.Set[string], workers int) model.OperatorScripts {
 	documents := filterFiles(inventory, func(file string) bool {
-		return markdownFile.Test(file) || containerFile.Test(posixBasename(file))
+		return markdownFile.Test(file) || containerFile.Test(nodepath.Posix.Basename(file))
 	})
 	perDocument := make([]documentReferences, len(documents))
 	forEachInParallel(len(documents), workers, func(index int) {

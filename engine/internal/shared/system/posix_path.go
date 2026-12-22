@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
@@ -105,6 +106,15 @@ func CurrentDirectory(fileSystem vfs.FS) (directory string) {
 		}
 	}()
 	return rule.ScanOf(fileSystem).CurrentDirectory
+}
+
+// AbsolutePath is the forward-slash absolute path that typescript-go path helpers expect; a relative file name is
+// read from the scan's working directory.
+func AbsolutePath(fileSystem vfs.FS, file string) string {
+	if !tspath.IsRootedDiskPath(file) {
+		file = tspath.CombinePaths(CurrentDirectory(fileSystem), file)
+	}
+	return tspath.NormalizePath(file)
 }
 
 // NormalizeSlashes is the text with every backslash replaced by `/`, whatever the platform.

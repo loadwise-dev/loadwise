@@ -4,6 +4,7 @@ package a11ycore
 
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -65,20 +66,11 @@ func stateReset(expression *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	if tsx.Arguments(call)[0].Kind != ast.KindFalseKeyword {
 		return nil
 	}
-	setter := valueDeclarationAt(tsx.Unreparse(call.Expression()), typeChecker)
+	setter := astkit.ValueDeclaration(tsx.Unreparse(call.Expression()), typeChecker)
 	if setter != nil && ast.IsBindingElement(setter) {
 		return setter
 	}
 	return nil
-}
-
-// valueDeclarationAt is `checker.getSymbolAtLocation(node)?.valueDeclaration`. Go-only helper.
-func valueDeclarationAt(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	symbol := typeChecker.GetSymbolAtLocation(node)
-	if symbol == nil {
-		return nil
-	}
-	return symbol.ValueDeclaration
 }
 
 // hasConstFlag is `hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)`. Go-only helper.
@@ -360,7 +352,7 @@ func setterCall(expression *ast.Node, typeChecker *checker.Checker) *setterCallR
 	if !ast.IsCallExpression(call) || !ast.IsIdentifier(tsx.Unreparse(call.Expression())) || len(tsx.Arguments(call)) != 1 {
 		return nil
 	}
-	setter := valueDeclarationAt(tsx.Unreparse(call.Expression()), typeChecker)
+	setter := astkit.ValueDeclaration(tsx.Unreparse(call.Expression()), typeChecker)
 	if setter == nil || !ast.IsBindingElement(setter) || useStateBinding(setter, typeChecker) == nil {
 		return nil
 	}
@@ -371,7 +363,7 @@ func setterCall(expression *ast.Node, typeChecker *checker.Checker) *setterCallR
 func singleSetterCall(expression *ast.Node, typeChecker *checker.Checker) *setterCallResult {
 	handler := unwrapExpression(expression)
 	if ast.IsIdentifier(handler) {
-		declaration := valueDeclarationAt(handler, typeChecker)
+		declaration := astkit.ValueDeclaration(handler, typeChecker)
 		if declaration == nil || !ast.IsVariableDeclaration(declaration) || !hasConstFlag(declaration) || declaration.Initializer() == nil {
 			return nil
 		}

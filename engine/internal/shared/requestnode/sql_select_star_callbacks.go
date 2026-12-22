@@ -7,6 +7,7 @@
 package requestnode
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -186,7 +187,7 @@ func CallbackClearsOrReplacesProjection(call *ast.Node, typeChecker *checker.Che
 	visited[call] = true
 	if access.Name == "$if" {
 		var condition *ast.Node
-		if argument := argumentAt(call, 0); argument != nil {
+		if argument := astkit.Argument(call, 0); argument != nil {
 			condition = skipOuterExpressions(argument)
 		}
 		if condition == nil || condition.Kind != ast.KindTrueKeyword {

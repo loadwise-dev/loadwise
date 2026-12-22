@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -57,7 +58,7 @@ func RequiredModule(node *ast.Node, typeChecker *checker.Checker, identify func(
 		len(tsx.Arguments(node)) != 1 {
 		return "", false
 	}
-	moduleName, identified := identify(argumentAt(node, 0))
+	moduleName, identified := identify(astkit.Argument(node, 0))
 	if !identified || moduleName == "" {
 		return "", false
 	}

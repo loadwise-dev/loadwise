@@ -87,14 +87,14 @@ func (source *workspaceSource) GitEntries(absolute string) (GitEntries, bool) {
 		return GitEntries{}, false
 	}
 	if under == "" {
-		return GitEntries{Entries: inventory.entries, Links: setOf(inventory.links)}, true
+		return GitEntries{Entries: inventory.entries, Links: jskit.SetOf(inventory.links...)}, true
 	}
 	prefix := filepath.ToSlash(under) + "/"
 	// Git may spell a directory differently: old casing after a case-only rename, or another Unicode form.
 	if found, has := inventory.directoryCases[foldedPrefix(prefix)]; has && (found == nil || *found != prefix) {
 		return GitEntries{}, false
 	}
-	return GitEntries{Entries: entriesUnder(inventory.entries, prefix), Links: setOf(entriesUnder(inventory.links, prefix))}, true
+	return GitEntries{Entries: entriesUnder(inventory.entries, prefix), Links: jskit.SetOf(entriesUnder(inventory.links, prefix)...)}, true
 }
 
 func (source *workspaceSource) repositoryEntries(root, scope string) *repositoryInventory {
@@ -194,14 +194,6 @@ func entriesUnder(entries []string, prefix string) []string {
 		matches = append(matches, entries[first][len(prefix):])
 	}
 	return matches
-}
-
-func setOf(names []string) map[string]bool {
-	set := make(map[string]bool, len(names))
-	for _, name := range names {
-		set[name] = true
-	}
-	return set
 }
 
 // nodeRelative is path.relative for absolute paths: "" for the same path, and the target itself across volumes.

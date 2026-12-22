@@ -159,7 +159,7 @@ func (s *scan) recordParameterLists(file string, matches []*match) error {
 		return nil
 	}
 	limit := s.request.ParameterLimit(file)
-	extension := jskit.ToLowerCase(extname(file))
+	extension := jskit.ToLowerCase(jskit.NodeExtname(file))
 	var signatures []*match
 	for _, parsed := range matches {
 		if parsed.RuleID == parameterListID {

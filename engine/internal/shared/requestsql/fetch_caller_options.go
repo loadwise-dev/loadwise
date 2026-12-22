@@ -2,6 +2,7 @@
 package requestsql
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -31,7 +32,7 @@ func parameterOptionsOf(expression *ast.Node, typeChecker *checker.Checker) *par
 	if !ast.IsIdentifier(spread) {
 		return nil
 	}
-	declaration := valueDeclarationAtLocation(spread, typeChecker)
+	declaration := astkit.ValueDeclaration(spread, typeChecker)
 	if declaration == nil {
 		return nil
 	}
@@ -54,15 +55,6 @@ func parameterOptionsOf(expression *ast.Node, typeChecker *checker.Checker) *par
 		return nil
 	}
 	return &parameterOptions{parameter: parameter, property: property, fallback: declaration.Initializer(), binding: declaration}
-}
-
-// valueDeclarationAtLocation is `checker.getSymbolAtLocation(node)?.valueDeclaration`.
-func valueDeclarationAtLocation(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	symbol := typeChecker.GetSymbolAtLocation(node)
-	if symbol == nil {
-		return nil
-	}
-	return symbol.ValueDeclaration
 }
 
 func isWriteTarget(node *ast.Node) bool {
@@ -91,26 +83,22 @@ func isOnlyRead(binding *ast.Node, typeChecker *checker.Checker) bool {
 	return true
 }
 
-func hasModifier(node *ast.Node, kind ast.Kind) bool {
-	return tsx.HasModifier(node, kind)
-}
-
 // fileLocalName: the name every call of the helper uses, when no code outside this file can reach it. Nil when
 // undefined.
 func fileLocalName(helper *ast.Node) *ast.Node {
-	if ast.IsMethodDeclaration(helper) && hasModifier(helper, ast.KindPrivateKeyword) {
+	if ast.IsMethodDeclaration(helper) && tsx.HasModifier(helper, ast.KindPrivateKeyword) {
 		if ast.IsIdentifier(helper.Name()) {
 			return helper.Name()
 		}
 		return nil
 	}
-	if ast.IsFunctionDeclaration(helper) && !hasModifier(helper, ast.KindExportKeyword) {
+	if ast.IsFunctionDeclaration(helper) && !tsx.HasModifier(helper, ast.KindExportKeyword) {
 		return helper.Name()
 	}
 	declaration := tsx.Parent(helper)
 	if (ast.IsArrowFunction(helper) || ast.IsFunctionExpression(helper)) && ast.IsVariableDeclaration(declaration) &&
 		tsx.Unreparse(declaration.Initializer()) == helper && ast.IsIdentifier(declaration.Name()) &&
-		!hasModifier(tsx.Parent(tsx.Parent(declaration)), ast.KindExportKeyword) {
+		!tsx.HasModifier(tsx.Parent(tsx.Parent(declaration)), ast.KindExportKeyword) {
 		return declaration.Name()
 	}
 	return nil

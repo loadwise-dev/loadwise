@@ -35,8 +35,8 @@ func isPlainWorkspaceGlob(pattern string) bool {
 	return !yamlScalarGlob.Test(pattern)
 }
 
-// quotedWorkspacePattern returns ok == false where TypeScript returns undefined.
-func quotedWorkspacePattern(value string) (string, bool) {
+// QuotedWorkspacePattern returns ok == false where TypeScript returns undefined.
+func QuotedWorkspacePattern(value string) (string, bool) {
 	if strings.HasPrefix(value, "'") {
 		return strings.ReplaceAll(jskit.Slice(value, 1, -1), "''", "'"), true
 	}
@@ -47,9 +47,9 @@ func quotedWorkspacePattern(value string) (string, bool) {
 	return parsed, true
 }
 
-// stickyExec is `pattern.exec(text)` with lastIndex at a byte offset for a sticky pattern: the pattern is anchored
+// StickyExec is `pattern.exec(text)` with lastIndex at a byte offset for a sticky pattern: the pattern is anchored
 // with `^` and run on the rest of the text. It returns the match and the offset after it.
-func stickyExec(pattern *jsre.Regexp, text string, offset int) (*jsre.Match, int) {
+func StickyExec(pattern *jsre.Regexp, text string, offset int) (*jsre.Match, int) {
 	match := pattern.Exec(text[offset:])
 	if match == nil {
 		return nil, offset
@@ -61,11 +61,11 @@ func pnpmFlowPatterns(text string, filename string) []string {
 	patterns := []string{}
 	offset := 1
 	for offset < len(text) {
-		_, offset = stickyExec(flowSeparator, text, offset)
+		_, offset = StickyExec(flowSeparator, text, offset)
 		if flowEnd.Test(text[offset:]) {
 			return patterns
 		}
-		match, valueEnd := stickyExec(flowValue, text, offset)
+		match, valueEnd := StickyExec(flowValue, text, offset)
 		if match == nil {
 			break
 		}
@@ -75,13 +75,13 @@ func pnpmFlowPatterns(text string, filename string) []string {
 		if isPlain {
 			pattern, found = jskit.Trim(plain), true
 		} else {
-			pattern, found = quotedWorkspacePattern(match.Groups[0])
+			pattern, found = QuotedWorkspacePattern(match.Groups[0])
 		}
 		if !found || jskit.Trim(pattern) == "" || (isPlain && !isPlainWorkspaceGlob(pattern)) {
 			break
 		}
 		patterns = append(patterns, pattern)
-		_, offset = stickyExec(flowSeparator, text, valueEnd)
+		_, offset = StickyExec(flowSeparator, text, valueEnd)
 		if offset < len(text) && text[offset] == ',' {
 			offset++
 		} else if offset >= len(text) || text[offset] != ']' {
@@ -107,7 +107,7 @@ func pnpmBlockPattern(value string, filename string) string {
 	quoted := quotedBlockPattern.Exec(value)
 	pattern, found := "", false
 	if quoted != nil {
-		pattern, found = quotedWorkspacePattern(quoted.Groups[0])
+		pattern, found = QuotedWorkspacePattern(quoted.Groups[0])
 	}
 	if !found || jskit.Trim(pattern) == "" {
 		throwError("Invalid quoted workspace glob in " + filename)

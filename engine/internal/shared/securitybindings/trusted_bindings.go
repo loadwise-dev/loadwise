@@ -56,9 +56,9 @@ func importOf(expression *ast.Node, context *model.SecurityRuleContext) *moduleE
 	return &moduleExport{module: parent.ModuleSpecifier().Text(), exported: exported}
 }
 
-// trustedBindingEntry is one `security.trustedBindings` entry as Node sent it; a member the JSON lacks is nil, which
+// TrustedBindingEntry is one `security.trustedBindings` entry as Node sent it; a member the JSON lacks is nil, which
 // never equals the string of an import.
-type trustedBindingEntry struct {
+type TrustedBindingEntry struct {
 	Module *string `json:"module"`
 	Export *string `json:"export"`
 	Use    *string `json:"use"`
@@ -66,16 +66,17 @@ type trustedBindingEntry struct {
 
 // parsedTrustedBindings holds the policy's entries once per scan, so a call site does not parse the policy again. The
 // policy does not change during a scan, which makes the value the same whichever program reads it first.
-var parsedTrustedBindings = rule.NewKey[[]trustedBindingEntry]("securitybindings.trustedBindings")
+var parsedTrustedBindings = rule.NewKey[[]TrustedBindingEntry]("securitybindings.trustedBindings")
 
 // trustedBindingsOf is `context.policy?.security?.trustedBindings`.
-func trustedBindingsOf(context *model.SecurityRuleContext) []trustedBindingEntry {
-	return parsedTrustedBindings.InScan(context.Scan, func() []trustedBindingEntry {
-		return readTrustedBindings(context.Scan.Policy)
+func trustedBindingsOf(context *model.SecurityRuleContext) []TrustedBindingEntry {
+	return parsedTrustedBindings.InScan(context.Scan, func() []TrustedBindingEntry {
+		return ReadTrustedBindings(context.Scan.Policy)
 	})
 }
 
-func readTrustedBindings(policy *rule.Policy) []trustedBindingEntry {
+// ReadTrustedBindings parses the policy's entries, for callers that have no scan context to cache them in.
+func ReadTrustedBindings(policy *rule.Policy) []TrustedBindingEntry {
 	if policy == nil {
 		return nil
 	}
@@ -84,7 +85,7 @@ func readTrustedBindings(policy *rule.Policy) []trustedBindingEntry {
 		return nil
 	}
 	var security struct {
-		TrustedBindings []trustedBindingEntry `json:"trustedBindings"`
+		TrustedBindings []TrustedBindingEntry `json:"trustedBindings"`
 	}
 	if json.Unmarshal(raw, &security) != nil {
 		return nil

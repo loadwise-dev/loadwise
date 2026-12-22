@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
@@ -66,19 +67,19 @@ func logsDerivedDisplay(block *ast.Node) bool {
 		!derivedDisplayFunction.Test(lastName(CalleeNames(initializer))) {
 		return false
 	}
-	for _, argument := range argumentsOf(initializer) {
+	for _, argument := range astkit.Arguments(initializer) {
 		if argument.Kind != ast.KindIdentifier && argument.Kind != ast.KindPropertyAccessExpression {
 			return false
 		}
 	}
 	log := CallOf(output)
-	if log == nil || len(argumentsOf(log)) != 1 {
+	if log == nil || len(astkit.Arguments(log)) != 1 {
 		return false
 	}
-	display := argumentsOf(log)[0]
+	display := astkit.Arguments(log)[0]
 	value := display
 	if display.Kind == ast.KindCallExpression &&
-		len(argumentsOf(display)) == 0 &&
+		len(astkit.Arguments(display)) == 0 &&
 		expressionOf(display).Kind == ast.KindPropertyAccessExpression &&
 		expressionOf(display).Name().Text() == "toString" {
 		value = expressionOf(expressionOf(display))
@@ -126,11 +127,11 @@ func logsCacheInvalidation(statement *ast.Node, typeChecker *checker.Checker) bo
 		!coresyntaxast.IsUnshadowedGlobal(expressionOf(expressionOf(batch)), "Promise", typeChecker) {
 		return false
 	}
-	jobs := argumentAt(batch, 0)
+	jobs := astkit.Argument(batch, 0)
 	if jobs == nil || jobs.Kind != ast.KindCallExpression || lastName(CalleeNames(jobs)) != "map" {
 		return false
 	}
-	mapper := argumentAt(jobs, 0)
+	mapper := astkit.Argument(jobs, 0)
 	if mapper == nil || mapper.Kind != ast.KindArrowFunction || tsx.Unreparse(mapper.Body()).Kind != ast.KindCallExpression {
 		return false
 	}
@@ -208,11 +209,11 @@ func explainsMissingModule(block *ast.Node, message string, typeChecker *checker
 	if module.Kind != ast.KindCallExpression || expressionOf(module).Kind != ast.KindImportKeyword {
 		return false
 	}
-	specifier := argumentAt(module, 0)
+	specifier := astkit.Argument(module, 0)
 	if specifier == nil || !ast.IsStringLiteralLike(specifier) || specifier.Text() != "node:module" {
 		return false
 	}
-	loader := argumentAt(register, 0)
+	loader := astkit.Argument(register, 0)
 	if loader == nil || !ast.IsStringLiteralLike(loader) || !packageSpecifier.Test(loader.Text()) {
 		return false
 	}

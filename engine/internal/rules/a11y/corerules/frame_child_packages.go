@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -173,7 +174,7 @@ func hasUnpatchedPin(fileSystem vfs.FS, manifestPath string) bool {
 				return false
 			}
 			locator := "kbar@npm:" + documentedKbarVersion
-			lines := splitLines(lock)
+			lines := jskit.SplitLines(lock)
 			start := indexOfLine(lines, "\""+locator+"\":")
 			version := "  version: " + documentedKbarVersion
 			return start >= 0 &&
@@ -187,15 +188,6 @@ func hasUnpatchedPin(fileSystem vfs.FS, manifestPath string) bool {
 			return false
 		}
 	}
-}
-
-// splitLines is lock.split(/\r?\n/).
-func splitLines(text string) []string {
-	lines := strings.Split(text, "\n")
-	for index := 0; index < len(lines)-1; index++ {
-		lines[index] = strings.TrimSuffix(lines[index], "\r")
-	}
-	return lines
 }
 
 // indexOfLine is lines.indexOf(line).

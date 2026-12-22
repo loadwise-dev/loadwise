@@ -479,7 +479,7 @@ func UnusedImportBindings(sourceFile *ast.SourceFile, options *core.CompilerOpti
 
 func isAmbient(statement *ast.Node) bool {
 	return tsx.FindAncestor(statement, func(candidate *ast.Node) bool {
-		return maintanalysis.HasModifier(candidate, ast.KindDeclareKeyword)
+		return tsx.HasModifier(candidate, ast.KindDeclareKeyword)
 	}) != nil
 }
 
@@ -515,7 +515,7 @@ func reportableLocalName(declaration *ast.Node, sourceFile *ast.SourceFile) *ast
 	if !ast.IsVariableStatement(statement) || isAmbient(statement) {
 		return nil
 	}
-	if maintanalysis.HasModifier(statement, ast.KindExportKeyword) {
+	if tsx.HasModifier(statement, ast.KindExportKeyword) {
 		return nil
 	}
 	// A script's top-level variables are globals other files may read; a module's are private.
@@ -556,7 +556,7 @@ func unusedLocalFindings(sourceFile *ast.SourceFile, file string, facts *fileFac
 }
 
 func isPrivateFunction(declaration *ast.Node, sourceFile *ast.SourceFile) bool {
-	if declaration.Body() == nil || isAmbient(declaration) || maintanalysis.HasModifier(declaration, ast.KindExportKeyword) {
+	if declaration.Body() == nil || isAmbient(declaration) || tsx.HasModifier(declaration, ast.KindExportKeyword) {
 		return false
 	}
 	scope := tsx.Parent(declaration)

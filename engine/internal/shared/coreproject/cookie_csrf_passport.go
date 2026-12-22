@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -71,7 +72,7 @@ func isFromModule(expression *ast.Node, module string, typeChecker *checker.Chec
 // `fromHeader('authorization')` names a header the browser does not attach on its own; `fromHeader('cookie')`
 // or a header name that is not a literal reads the ambient credential or cannot be proven.
 func readsNonCookieHeader(call *ast.Node) bool {
-	argument := firstArgument(call)
+	argument := astkit.RawArgument(call, 0)
 	if argument == nil {
 		return false
 	}
@@ -96,7 +97,7 @@ func readsOnlyHeaders(value *ast.Node, typeChecker *checker.Checker) bool {
 	if slices.Contains(headerExtractors, name) {
 		return true
 	}
-	extractors := firstArgument(call)
+	extractors := astkit.RawArgument(call, 0)
 	if name != "fromExtractors" || extractors == nil {
 		return false
 	}

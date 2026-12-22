@@ -40,15 +40,6 @@ var awaitableBuilders = []string{"knex", "objection"}
 // Cursor methods that fetch documents.
 var cursorReads = map[string]bool{"toArray": true, "next": true, "tryNext": true, "hasNext": true, "forEach": true}
 
-// stringSet is `new Set([...])` used for membership only.
-func stringSet(names ...string) map[string]bool {
-	set := make(map[string]bool, len(names))
-	for _, name := range names {
-		set[name] = true
-	}
-	return set
-}
-
 // libraries is LIBRARIES; the list is read-only after package initialisation.
 var libraries = []libraryQueries{
 	{
@@ -57,7 +48,7 @@ var libraries = []libraryQueries{
 			return ormresolverslibrary.IsMikroOrmQueryMethod(access, typeChecker) &&
 				!(access.Name().Text() == "count" && ormresolverslibrary.IsMikroOrmQueryBuilderMethod(access, typeChecker))
 		},
-		methods: stringSet(
+		methods: jskit.SetOf(
 			"find",
 			"findOne",
 			"findOneOrFail",
@@ -76,24 +67,24 @@ var libraries = []libraryQueries{
 	{
 		packages:  []string{},
 		owns:      ormresolverslibrary.IsMikroOrmQueryBuilderMethod,
-		methods:   stringSet("count"),
+		methods:   jskit.SetOf("count"),
 		execution: executionAwaitedChain,
 	},
 	{
 		packages:  []string{"mongodb"},
-		methods:   stringSet("findOne", "countDocuments", "estimatedDocumentCount", "distinct"),
+		methods:   jskit.SetOf("findOne", "countDocuments", "estimatedDocumentCount", "distinct"),
 		execution: executionCall,
 	},
-	{packages: []string{"mongodb"}, methods: stringSet("find", "aggregate"), execution: executionReadCursor},
-	{packages: []string{"mysql2"}, methods: stringSet("query", "execute"), execution: executionCall},
+	{packages: []string{"mongodb"}, methods: jskit.SetOf("find", "aggregate"), execution: executionReadCursor},
+	{packages: []string{"mysql2"}, methods: jskit.SetOf("query", "execute"), execution: executionCall},
 	{
 		packages:  []string{"kysely"},
-		methods:   stringSet("execute", "executeTakeFirst", "executeTakeFirstOrThrow"),
+		methods:   jskit.SetOf("execute", "executeTakeFirst", "executeTakeFirstOrThrow"),
 		execution: executionCall,
 	},
 	{
 		packages: awaitableBuilders,
-		methods: stringSet(
+		methods: jskit.SetOf(
 			"query",
 			"table",
 			"first",
@@ -128,7 +119,7 @@ var libraries = []libraryQueries{
 var LIBRARY_QUERY_NAMES = libraryQueryNames()
 
 func libraryQueryNames() map[string]bool {
-	names := stringSet("then")
+	names := jskit.SetOf("then")
 	for _, library := range libraries {
 		for method := range library.methods {
 			names[method] = true

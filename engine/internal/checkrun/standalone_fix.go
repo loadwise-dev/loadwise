@@ -16,6 +16,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
 const fixScanVariable = "LOADWISE_FIX_SCAN"
@@ -48,8 +49,8 @@ func (s *standaloneRun) fixOutput(project *string, directory, incomplete string,
 	if since := args.value("changed-since"); since != nil {
 		options.Set("changed-since", *since)
 	}
-	options.Set("workspace", stringItems(args.Multiples["workspace"]))
-	options.Set("files", stringItems(args.Positionals))
+	options.Set("workspace", jskit.AnyItems(args.Multiples["workspace"]))
+	options.Set("files", jskit.AnyItems(args.Positionals))
 
 	items := make([]any, len(findings))
 	for index, finding := range findings {
@@ -70,14 +71,6 @@ func (s *standaloneRun) fixOutput(project *string, directory, incomplete string,
 	output := jsv.NewObject()
 	output.Set("fixScan", scan)
 	return jsv.MustStringify(output, 0) + "\n"
-}
-
-func stringItems(values []string) []any {
-	items := make([]any, len(values))
-	for index, value := range values {
-		items[index] = value
-	}
-	return items
 }
 
 // sourceFixScan finishes a perf, rel, sec or a11y report as applySourceFixes of cli-scan.ts, or main of

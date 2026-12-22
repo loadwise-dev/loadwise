@@ -220,8 +220,8 @@ func methodCallSizeBound(value model.MethodCall, typeChecker *checker.Checker, b
 		if declaration != nil &&
 			declaration.Kind == ast.KindMethodDeclaration &&
 			ast.GetSourceFileOfNode(declaration) == ast.GetSourceFileOfNode(value) &&
-			hasModifierKind(declaration, ast.KindPrivateKeyword) &&
-			!hasModifierKind(declaration, ast.KindDecorator) &&
+			tsx.HasModifier(declaration, ast.KindPrivateKeyword) &&
+			!tsx.HasModifier(declaration, ast.KindDecorator) &&
 			len(tsx.Parameters(declaration)) == 0 &&
 			declaration.Body() != nil &&
 			len(declaration.Body().Statements()) == 1 {
@@ -264,11 +264,6 @@ func methodCallSizeBound(value model.MethodCall, typeChecker *checker.Checker, b
 		}
 	}
 	return infinity
-}
-
-// hasModifierKind is `node.modifiers?.some((modifier) => modifier.kind === kind)`.
-func hasModifierKind(node *ast.Node, kind ast.Kind) bool {
-	return tsx.HasModifier(node, kind)
 }
 
 // hasSpreadAssignment is `table.properties.some(ts.isSpreadAssignment)`.

@@ -144,7 +144,7 @@ type Options struct {
 type SchemaFindings func() ([]*rule.Finding, error)
 
 // Build plans `loadwise <argv>` run in cwd with the environment env (nil reads the process environment), with the
-// default Options. LOADWISE_ENGINE is always "go".
+// default Options.
 func Build(cwd string, argv []string, env func(string) string) (*Plan, error) {
 	return Options{}.Build(cwd, argv, env)
 }
@@ -153,14 +153,9 @@ func Build(cwd string, argv []string, env func(string) string) (*Plan, error) {
 // message and exit code Node prints.
 func (options Options) Build(cwd string, argv []string, env func(string) string) (*Plan, error) {
 	started := time.Now()
-	getenv := func(name string) string {
-		if name == "LOADWISE_ENGINE" {
-			return "go"
-		}
-		if env == nil {
-			return os.Getenv(name)
-		}
-		return env(name)
+	getenv := env
+	if getenv == nil {
+		getenv = os.Getenv
 	}
 	cwd = filepath.Clean(cwd)
 	plan := &Plan{}

@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -326,7 +327,7 @@ func (analysis *fragmentAnalysis) isRandomIdentifierText(node *ast.Node) bool {
 	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "toString" {
 		return false
 	}
-	encoding := argumentAt(node, 0)
+	encoding := astkit.Argument(node, 0)
 	source := skipOuterExpressions(callee.Expression())
 	return encoding != nil &&
 		ast.IsStringLiteralLike(encoding) &&

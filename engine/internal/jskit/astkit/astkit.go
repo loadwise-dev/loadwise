@@ -61,16 +61,7 @@ func PropertyKey(property *ast.Node) (string, bool) {
 
 // HasExportModifier reports whether the statement carries the `export` keyword itself.
 func HasExportModifier(statement *ast.Node) bool {
-	modifiers := statement.Modifiers()
-	if modifiers == nil {
-		return false
-	}
-	for _, modifier := range modifiers.Nodes {
-		if modifier.Kind == ast.KindExportKeyword {
-			return true
-		}
-	}
-	return false
+	return tsx.HasModifier(statement, ast.KindExportKeyword)
 }
 
 // StaticName is the name an expression spells out: a string, an identifier, the last name of a property access or
@@ -101,4 +92,22 @@ func StringLiteralText(expression *ast.Node) (string, bool) {
 		return "", false
 	}
 	return value.Text(), true
+}
+
+// FirstDeclaration is `checker.getSymbolAtLocation(node)?.declarations?.[0]`; nil when undefined.
+func FirstDeclaration(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	symbol := typeChecker.GetSymbolAtLocation(node)
+	if symbol == nil || len(symbol.Declarations) == 0 {
+		return nil
+	}
+	return symbol.Declarations[0]
+}
+
+// ResolvedDeclaration is `checker.getResolvedSignature(call)?.declaration`; nil when undefined.
+func ResolvedDeclaration(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	signature := typeChecker.GetResolvedSignature(call)
+	if signature == nil {
+		return nil
+	}
+	return signature.Declaration()
 }

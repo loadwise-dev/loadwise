@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -38,14 +39,6 @@ var (
 	litUnsafeDirectives = map[string]bool{"unsafeHTML": true, "unsafeSVG": true, "unsafeMathML": true}
 )
 
-func declarationOf(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	symbol := typeChecker.GetSymbolAtLocation(node)
-	if symbol == nil || len(symbol.Declarations) == 0 {
-		return nil
-	}
-	return symbol.Declarations[0]
-}
-
 // importBinding is the `{ module, exported }` importOf returns.
 type importBinding struct {
 	module   string
@@ -73,7 +66,7 @@ func importOf(declaration *ast.Node) (importBinding, bool) {
 }
 
 func isImportedFrom(node *ast.Node, typeChecker *checker.Checker, module string, exported string) bool {
-	binding, ok := importOf(declarationOf(node, typeChecker))
+	binding, ok := importOf(astkit.FirstDeclaration(node, typeChecker))
 	return ok && binding.module == module && binding.exported == exported
 }
 
@@ -87,7 +80,7 @@ func annotatedWithAngular(node *ast.Node, className string, typeChecker *checker
 	if !ast.IsIdentifier(name) {
 		return false
 	}
-	declaration := declarationOf(name, typeChecker)
+	declaration := astkit.FirstDeclaration(name, typeChecker)
 	if declaration == nil {
 		return false
 	}
@@ -118,7 +111,7 @@ func IsAngularNativeElement(expression *ast.Node, typeChecker *checker.Checker, 
 	if followed || !ast.IsIdentifier(node) {
 		return false
 	}
-	declaration := declarationOf(node, typeChecker)
+	declaration := astkit.FirstDeclaration(node, typeChecker)
 	isConst := declaration != nil && ast.IsVariableDeclaration(declaration) && declaration.Parent.Flags&ast.NodeFlagsConst != 0
 	return isConst && declaration.Initializer() != nil && IsAngularNativeElement(declaration.Initializer(), typeChecker, true)
 }
@@ -290,7 +283,7 @@ func LitUnsafeDirective(call *ast.Node, typeChecker *checker.Checker) (directive
 	if !ast.IsIdentifier(callee) {
 		return "", false
 	}
-	binding, found := importOf(declarationOf(callee, typeChecker))
+	binding, found := importOf(astkit.FirstDeclaration(callee, typeChecker))
 	if !found || !litUnsafeModule.Test(binding.module) || !litUnsafeDirectives[binding.exported] {
 		return "", false
 	}

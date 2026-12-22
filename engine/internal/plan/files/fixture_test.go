@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
 // The fixtures are built in a temporary folder by each test. testdata/expected.json holds what Node's listFiles
@@ -195,7 +197,7 @@ func normalizeRoot(text, root string) string {
 
 func listFixture(root string, options fixtureCase, tree *WorkingTree) fixtureResult {
 	result := fixtureResult{Calls: [][2]any{}, SkippedFiles: []SkippedFile{}}
-	ignoredFiles, ignoredSubtrees := setOf(options.IgnoredFiles), setOf(options.IgnoredSubtrees)
+	ignoredFiles, ignoredSubtrees := jskit.SetOf(options.IgnoredFiles...), jskit.SetOf(options.IgnoredSubtrees...)
 	var coverage *Coverage
 	if !options.NoCoverage {
 		coverage = &Coverage{}

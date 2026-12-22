@@ -380,7 +380,7 @@ func stableLocalHelper(expression *ast.Node, context *rule.Context) *ast.Node {
 	if member {
 		if !(declaration.Kind == ast.KindPropertyDeclaration || declaration.Kind == ast.KindMethodDeclaration) ||
 			(ast.CanHaveDecorators(declaration) && len(declaration.Decorators()) > 0) ||
-			!(declaration.Name().Kind == ast.KindPrivateIdentifier || hasModifier(declaration, ast.KindPrivateKeyword)) ||
+			!(declaration.Name().Kind == ast.KindPrivateIdentifier || tsx.HasModifier(declaration, ast.KindPrivateKeyword)) ||
 			assignedBindings(source, context)[symbol] {
 			return nil
 		}
@@ -389,7 +389,7 @@ func stableLocalHelper(expression *ast.Node, context *rule.Context) *ast.Node {
 			return nil
 		}
 		if declaration.Kind == ast.KindMethodDeclaration {
-			if !hasAsteriskToken(declaration) && hasModifier(declaration, ast.KindStaticKeyword) {
+			if !hasAsteriskToken(declaration) && tsx.HasModifier(declaration, ast.KindStaticKeyword) {
 				return declaration
 			}
 			return nil
@@ -405,11 +405,6 @@ func stableLocalHelper(expression *ast.Node, context *rule.Context) *ast.Node {
 		return initializer
 	}
 	return nil
-}
-
-// hasModifier is `node.modifiers?.some((modifier) => modifier.kind === kind)`.
-func hasModifier(node *ast.Node, kind ast.Kind) bool {
-	return tsx.HasModifier(node, kind)
 }
 
 func startsAsyncWork(node *ast.Node, context *rule.Context) bool {

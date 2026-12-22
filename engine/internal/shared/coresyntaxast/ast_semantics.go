@@ -2,7 +2,6 @@
 package coresyntaxast
 
 import (
-	"math"
 	"math/big"
 	"regexp"
 	"slices"
@@ -47,18 +46,9 @@ type EffectivePropertyOptions struct {
 	Checker       *checker.Checker
 }
 
-// numberOf is Number(text) for the text of a numeric literal; NaN where JavaScript gives NaN.
-func numberOf(text string) float64 {
-	number, ok := jskit.ToNumber(text)
-	if !ok {
-		return math.NaN()
-	}
-	return number
-}
-
 // numericKey is the property key a numeric literal stands for: `1_000`, `1e3` and `0x3e8` are all '1000'.
 func numericKey(text string) string {
-	return jskit.NumberToString(numberOf(strings.ReplaceAll(text, "_", "")))
+	return jskit.NumberToString(jskit.NumberOrNaN(strings.ReplaceAll(text, "_", "")))
 }
 
 // Both patterns use only ASCII classes spelled as Go reads them, no \s \w \b, `.` or lookaround.
@@ -96,7 +86,7 @@ func LiteralKey(node *ast.Node) (string, bool) {
 				return numericKey(operand.Text()), true
 			}
 			if prefix.Operator == ast.KindMinusToken {
-				return jskit.NumberToString(-numberOf(numericKey(operand.Text()))), true
+				return jskit.NumberToString(-jskit.NumberOrNaN(numericKey(operand.Text()))), true
 			}
 		}
 		if prefix.Operator == ast.KindMinusToken && operand.Kind == ast.KindBigIntLiteral {
@@ -607,7 +597,7 @@ func ForEachExecutedNode(body *ast.Node, visit func(node *ast.Node)) {
 }
 
 func isZeroNumber(text string) bool {
-	return numberOf(strings.ReplaceAll(text, "_", "")) == 0
+	return jskit.NumberOrNaN(strings.ReplaceAll(text, "_", "")) == 0
 }
 
 // StaticFalsy: unshadowed `undefined` and `NaN`, `void x`, zero, `false`, `null` and empty strings.

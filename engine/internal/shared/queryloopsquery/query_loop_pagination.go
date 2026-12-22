@@ -3,6 +3,7 @@ package queryloopsquery
 
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -80,10 +81,10 @@ func usesLastRow(expression *ast.Node, rows *ast.Node, owner *ast.Node, typeChec
 		!ast.IsPropertyAccessExpression(expressionOf(value)) ||
 		expressionOf(value).Name().Text() != "at" ||
 		!collections.SameBinding(expressionOf(expressionOf(value)), rows, typeChecker) ||
-		len(callArguments(value)) != 1 {
+		len(astkit.Arguments(value)) != 1 {
 		return false
 	}
-	argument := callArguments(value)[0]
+	argument := astkit.Arguments(value)[0]
 	return ast.IsPrefixUnaryExpression(argument) &&
 		argument.AsPrefixUnaryExpression().Operator == ast.KindMinusToken &&
 		isOneLiteral(argument.AsPrefixUnaryExpression().Operand)

@@ -3,7 +3,6 @@
 package injectionmysql
 
 import (
-	"encoding/json"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -49,10 +48,10 @@ const confirmedConfidenceReason = "The target comes from the request's URL, quer
 // A helper whose name says it validates or allowlists, such as `isValidReturnTo` or
 // `resolveLoginRedirect`.
 var validationName = jsre.MustCompile(`valid|allow|safe|trusted|siteurl|sameorigin|resolve\w*redirect`, "i")
-var substringChecks = stringSet("includes", "indexOf")
+var substringChecks = jskit.SetOf("includes", "indexOf")
 
 // Modules whose `redirect(url)` export sends a redirect response.
-var redirectModules = stringSet(
+var redirectModules = jskit.SetOf(
 	"@remix-run/node",
 	"@remix-run/server-runtime",
 	"@remix-run/cloudflare",
@@ -60,7 +59,7 @@ var redirectModules = stringSet(
 	"react-router-dom",
 	"next/navigation",
 )
-var headerSetters = stringSet("setHeader", "header", "set", "append")
+var headerSetters = jskit.SetOf("setHeader", "header", "set", "append")
 
 // strip is `stripExpression as strip` of bindings.ts.
 func strip(node *ast.Node) *ast.Node {
@@ -513,7 +512,7 @@ func contextualReasonFor(node *ast.Node, target *ast.Node, trace *model.Trace, c
 	return ""
 }
 
-var originFields = stringSet("origin", "hostname", "host")
+var originFields = jskit.SetOf("origin", "hostname", "host")
 
 // Only a parse without a base describes the raw target: `https:evil.com` keeps an `https:` base's
 // host but leaves the site from an `http:` page.
@@ -646,37 +645,9 @@ func hasParsedOriginGuard(sink *ast.Node, target *ast.Node, typeChecker *checker
 	})
 }
 
-// trustedBindingEntry is one `security.trustedBindings` entry as Node sent it; a member the JSON lacks is nil, which
-// never equals the string of an import.
-type trustedBindingEntry struct {
-	Module *string `json:"module"`
-	Export *string `json:"export"`
-	Use    *string `json:"use"`
-}
-
-// configuredTrustedBindings is `context.policy?.security?.trustedBindings`.
-// TODO(H-security-bindings): securitybindings keeps this reader unexported (trustedBindingsOf); export it and drop
-// this copy.
-func configuredTrustedBindings(policy *rule.Policy) []trustedBindingEntry {
-	if policy == nil {
-		return nil
-	}
-	raw, ok := policy.Data["security"]
-	if !ok {
-		return nil
-	}
-	var security struct {
-		TrustedBindings []trustedBindingEntry `json:"trustedBindings"`
-	}
-	if json.Unmarshal(raw, &security) != nil {
-		return nil
-	}
-	return security.TrustedBindings
-}
-
 // configuredPredicate returns nil for undefined.
 func configuredPredicate(sink *ast.Node, target *ast.Node, context *model.SecurityRuleContext) *model.TrustedSecurityBinding {
-	bindings := configuredTrustedBindings(context.Scan.Policy)
+	bindings := securitybindings.ReadTrustedBindings(context.Scan.Policy)
 	if len(bindings) == 0 {
 		return nil
 	}

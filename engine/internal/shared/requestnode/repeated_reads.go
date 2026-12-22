@@ -4,6 +4,7 @@ package requestnode
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
@@ -48,7 +49,7 @@ func DatastoreRead(call *ast.Node, access *ast.Node, context *model.PerformanceR
 		}
 	}
 	var first *ast.Node
-	if argument := argumentAt(call, 0); argument != nil {
+	if argument := astkit.Argument(call, 0); argument != nil {
 		first = skipOuterExpressions(argument)
 	}
 	if name != "send" || first == nil || !ast.IsNewExpression(first) {

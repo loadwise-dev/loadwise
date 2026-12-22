@@ -106,7 +106,7 @@ func init() {
 // replayCheckComponentMarkup passes the target's replay path: the checks read only its extension and vendored or
 // minified name markers, which the replay root does not add.
 func replayCheckComponentMarkup(call *rule.DirectCall) ([]*rule.Finding, error) {
-	text, err := directTargetText(call)
+	text, err := DirectTargetText(call)
 	if err != nil {
 		return nil, err
 	}

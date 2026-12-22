@@ -10,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -232,7 +233,7 @@ func checkQueryPolicy(call *ast.Node, context *model.SecurityRuleContext) {
 			"prisma-scope-unverified",
 			verifiedModel+" scope policy: "+detail,
 			"",
-			scopeFixEvidence(call, scopes[verifiedModel], context.Checker),
+			perfanalysis.ScopeFixDetails(call, scopes[verifiedModel].ScopePolicy, context.Checker),
 		)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopstransaction"
@@ -132,7 +133,7 @@ func externalLabel(call *ast.Node, typeChecker *checker.Checker) string {
 		return "fetch"
 	}
 	callee := calledName(ast.SkipOuterExpressions(call.Expression(), ast.OEKAll))
-	declaration := queryloopstransaction.DeclarationOf(call, typeChecker)
+	declaration := astkit.ResolvedDeclaration(call, typeChecker)
 	if declaration == nil || callee == nil || callee.Text() == "" {
 		return ""
 	}
@@ -176,7 +177,7 @@ func passwordHashLabel(call *ast.Node, typeChecker *checker.Checker) string {
 	if name != "hash" && name != "compare" && name != "verify" {
 		return ""
 	}
-	declaration := queryloopstransaction.DeclarationOf(call, typeChecker)
+	declaration := astkit.ResolvedDeclaration(call, typeChecker)
 	if declaration == nil || !queryloopstransaction.IsInPackages(declaration, []string{
 		"bcrypt/", "@types/bcrypt/", "bcryptjs/", "@types/bcryptjs/", "argon2/", "@node-rs/bcrypt/", "@node-rs/argon2/",
 	}) {
@@ -261,7 +262,7 @@ func escapedWrite(call *ast.Node, typeChecker *checker.Checker, dialect queryloo
 	default:
 		return nil
 	}
-	declaration := queryloopstransaction.DeclarationOf(call, typeChecker)
+	declaration := astkit.ResolvedDeclaration(call, typeChecker)
 	if declaration == nil || !queryloopstransaction.IsInPackages(declaration, []string{"typeorm/"}) {
 		return nil
 	}
@@ -338,7 +339,7 @@ func workOf(call *ast.Node, classify workClassifier, typeChecker *checker.Checke
 	if depth == 0 {
 		return nil
 	}
-	declaration := queryloopstransaction.DeclarationOf(call, typeChecker)
+	declaration := astkit.ResolvedDeclaration(call, typeChecker)
 	if declaration == nil || !isProjectDeclaration(declaration) {
 		return nil
 	}
@@ -672,7 +673,7 @@ func AwaitedTransactions(node *ast.Node, typeChecker *checker.Checker) []Enclosi
 // TransactionSql), which has no getRepository or withRepository, so the manager fix cannot target it.
 func typeormManager(transaction EnclosingTransaction, typeChecker *checker.Checker) *string {
 	if transaction.Callback == nil {
-		declaration := queryloopstransaction.DeclarationOf(transaction.Opener, typeChecker)
+		declaration := astkit.ResolvedDeclaration(transaction.Opener, typeChecker)
 		if declaration != nil && queryloopstransaction.IsInPackages(declaration, []string{"typeorm/"}) {
 			return transaction.Manager
 		}

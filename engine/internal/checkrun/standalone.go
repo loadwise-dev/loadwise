@@ -46,15 +46,9 @@ type standaloneRun struct {
 
 // RunStandalone runs `loadwise perf|rel|maint|sec|a11y` as Options describe; Argv starts with the checker.
 func RunStandalone(options Options) (*Result, error) {
-	environment := options.Getenv
-	if environment == nil {
-		environment = os.Getenv
-	}
-	getenv := func(name string) string {
-		if name == "LOADWISE_ENGINE" {
-			return "go"
-		}
-		return environment(name)
+	getenv := options.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
 	}
 	run := &standaloneRun{options: options, getenv: getenv}
 	if getenv(watchScanVariable) == "1" {
