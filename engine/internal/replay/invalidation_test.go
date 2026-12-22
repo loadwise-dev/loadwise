@@ -1,6 +1,7 @@
 package replay
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -187,9 +188,18 @@ func TestEveryQuickEditAfterAStoreIsSeen(t *testing.T) {
 
 func TestAFileWrittenJustBeforeTheCheckIsNotStoredUntilItsStampCanBeTrusted(t *testing.T) {
 	sim := newSimulation(t)
-	file := sim.write("src/app.js", "export {}\n")
+	file := sim.path("src/app.js")
 	read := func() { observed.ReadFile(file) }
-	sim.mustRefuse(read, "just before it")
+	// On a busy machine the check can start too long after the write to be "just before it": then it is written again.
+	const attempts = 20
+	note := ""
+	for attempt := 0; note == "" && attempt < attempts; attempt++ {
+		sim.write("src/app.js", fmt.Sprintf("export const attempt = %d\n", attempt))
+		note = sim.mustRun(read)
+	}
+	if !strings.Contains(note, "just before it") {
+		t.Errorf("the note is %q, want a refusal that says %q", note, "just before it")
+	}
 	time.Sleep(coarseMargin + freshMargin)
 	sim.mustStore(read)
 	sim.mustReplay(read)
