@@ -33,6 +33,9 @@ const (
 	removedOptionValueCode = 5108
 )
 
+// bundlerModuleCode says that `bundler` resolution does not go with the module kind.
+const bundlerModuleCode = 5095
+
 // The same check under its TypeScript 6 wording, which is the wording the TypeScript engine stops a scan with.
 const (
 	nonRelativePathsCode    = 5090
@@ -115,6 +118,12 @@ func optionErrorText(diagnostic *ast.Diagnostic) string {
 // invalidConfigError is an error in the compiler options the project chose.
 type invalidConfigError struct{ error }
 
+// bundlerIsOnlyTheFallback tells whether typescript-go, not the project, chose `bundler` resolution. It resolves the
+// module kinds TypeScript 7 removed (amd, umd, system) that way, and then rejects its own combination.
+func bundlerIsOnlyTheFallback(options *core.CompilerOptions) bool {
+	return options.ModuleResolution != core.ModuleResolutionKindBundler
+}
+
 // checkOptions is the head of scanProgram: a fatal option error stops the program, and type libraries that are not
 // installed are noted once. Node prints each distinct note once, as noteOnce does across the programs of a thread.
 func checkOptions(program *rule.Program) error {
@@ -125,6 +134,9 @@ func checkOptions(program *rule.Program) error {
 			missingLibraries = append(missingLibraries, flattenedMessage(diagnostic))
 		case removedOptionCode, removedOptionValueCode:
 		default:
+			if diagnostic.Code() == bundlerModuleCode && bundlerIsOnlyTheFallback(program.TS.Options()) {
+				continue
+			}
 			fatalErrors = append(fatalErrors, optionErrorText(diagnostic))
 		}
 	}

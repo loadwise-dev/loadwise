@@ -123,6 +123,39 @@ func TestAnInvalidCompilerOptionIsNoFaultOfLoadwise(t *testing.T) {
 	}
 }
 
+func TestModuleKindsTypeScript7RemovedAreScanned(t *testing.T) {
+	configs := map[string]string{
+		"amd":              `{"compilerOptions":{"module":"amd"},"include":["src"]}`,
+		"amd, one file":    `{"compilerOptions":{"module":"amd","moduleResolution":"node10","outFile":"out.js"},"include":["src"]}`,
+		"umd":              `{"compilerOptions":{"module":"umd","moduleResolution":"node10"},"include":["src"]}`,
+		"system":           `{"compilerOptions":{"module":"system"},"include":["src"]}`,
+		"system, classic":  `{"compilerOptions":{"module":"system","moduleResolution":"classic"},"include":["src"]}`,
+		"commonjs, node10": `{"compilerOptions":{"module":"commonjs","moduleResolution":"node10"},"include":["src"]}`,
+	}
+	for name, config := range configs {
+		t.Run(name, func(t *testing.T) {
+			root := twoPackages(t)
+			if err := os.WriteFile(filepath.Join(root, "a", "tsconfig.json"), []byte(config), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			result := containedRun(t, root, nil, Options{}, "--json", "--all-findings", "--only", "perf")
+			if result.Code == invalidInputCode || !strings.Contains(result.Stdout, "a/src/load.ts") {
+				t.Errorf("the project was not scanned, exit code %d:\n%s%s", result.Code, result.Stdout, result.Stderr)
+			}
+		})
+	}
+}
+
+func TestABundlerResolutionTheProjectChoseIsStillChecked(t *testing.T) {
+	root := twoPackages(t)
+	config := `{"compilerOptions":{"module":"amd","moduleResolution":"bundler"},"include":["src"]}`
+	if err := os.WriteFile(filepath.Join(root, "a", "tsconfig.json"), []byte(config), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result := containedRun(t, root, nil, Options{}, "--json", "--all-findings", "--only", "perf")
+	wants(t, result, []string{"a/tsconfig.json", "Invalid compiler configuration", "'bundler'"}, nil)
+}
+
 func TestAFailedScanWritesNoBaseline(t *testing.T) {
 	root := twoPackages(t)
 	result := containedRun(t, root, nil, Options{answers: failOneProgram}, "--write-baseline", "--only", "perf")
