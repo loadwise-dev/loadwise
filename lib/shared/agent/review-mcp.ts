@@ -6,6 +6,7 @@ import { errorMessage } from '../system/error-code.js';
 import { terminalSafe } from '../system/terminal-safe.js';
 import { isRecord } from '../system/is-record.js';
 import { spawnChecker } from '../reporting/spawn-checker.js';
+import { impactLevels } from '../reporting/impact-levels.js';
 import { packageManifest } from '../package-root.js';
 import { realTarget } from '../system/real-target.js';
 import { optionArguments } from '../system/shell-argument.js';
@@ -22,6 +23,7 @@ type ToolResult = {
  * The MCP session state kept between requests: the negotiated protocol and the report being paged.
  */
 interface McpSession {
+  pending: Map<RpcRequest['id'], { request: unknown; controller: AbortController }>;
   protocol?: string;
   scan?: { id: string; document: string };
   saved?: { id: string; document: string };
@@ -77,7 +79,18 @@ const checkerFlags = new Map([
   ['security', 'sec'],
   ['accessibility', 'a11y'],
 ]);
+const defaultRuleLimit = 10;
+const maximumRuleLimit = 25;
+// Even unusually long custom rule ids must not turn the summary into another page.
+const summaryRuleBudget = 3000;
 const checkInputProperties = {
+  minImpact: { type: 'string', enum: impactLevels, description: 'Report only findings at or above this impact.' },
+  limit: {
+    type: 'integer',
+    minimum: 1,
+    maximum: maximumRuleLimit,
+    description: 'Number of top rules in a large report summary. All matching findings remain available in the pages.',
+  },
   checkers: {
     type: 'array',
     items: { type: 'string', enum: [...checkerFlags.keys()] },
@@ -101,7 +114,7 @@ const reviewTools = [
   {
     name: checkName,
     description:
-      'Scan the configured project and review the results in this conversation. Uses project defaults unless checkers are selected. For paged results call loadwise_read_report with the returned id and nextOffset before starting another scan.',
+      'Scan the configured project and review the results in this conversation. Uses project defaults unless checkers are selected. Paged results include a summary of reported findings. Call loadwise_read_report with the returned id and nextOffset before starting another scan.',
     inputSchema: {
       type: 'object',
       properties: checkInputProperties,
@@ -161,7 +174,6 @@ async function readReport(directory: string, args: ToolArguments, session: McpSe
     return toolText('Invalid report offset.', true);
   if (session.scan && id === session.scan.id) {
     const { document } = session.scan;
-    if (offset < document.length && offset + pageLength >= document.length) session.scan = undefined;
     return reportPage(document, args, offset);
   }
   let document =
@@ -199,8 +211,9 @@ function reportPage(document: string, args: ToolArguments, offset: number): Tool
   );
 }
 
-async function scanProject(directory: string, flags: readonly string[]) {
-  const { code: exitCode, stdout, stderr } = await spawnChecker(['check', '--json', ...flags], directory);
+async function scanProject(directory: string, flags: readonly string[], signal?: AbortSignal) {
+  const { code: exitCode, stdout, stderr } = await spawnChecker(['check', '--json', ...flags], directory, signal);
+  signal?.throwIfAborted();
   if (!stdout.trim()) throw new Error(stderr.trim() || 'The scanner produced no report.');
   const report: unknown = JSON.parse(stdout);
   return { version: 1, command: 'check', directory, exitCode, notes: stderr.trim(), report };
@@ -219,14 +232,22 @@ class CheckArgumentError extends Error {}
 
 function checkerArguments(args: ToolArguments): string[] {
   if (Object.keys(args).some((key) => !Object.hasOwn(checkInputProperties, key))) {
-    throw new CheckArgumentError('Only checkers, uncommitted, staged, changedSince and workspace may be supplied.');
+    throw new CheckArgumentError(
+      'Only checkers, minImpact, limit, uncommitted, staged, changedSince and workspace may be supplied.',
+    );
   }
   const { checkers } = args;
   if (checkers !== undefined && !isCheckerList(checkers))
     throw new CheckArgumentError(
       'Select one or more distinct checker names: performance, reliability, maintainability, security, accessibility.',
     );
-  return checkers ? ['--only', checkers.map((name) => checkerFlags.get(name)).join(',')] : [];
+  const flags = checkers ? ['--only', checkers.map((name) => checkerFlags.get(name)).join(',')] : [];
+  if (args.minImpact !== undefined) {
+    const impact = impactLevels.find((level) => level === args.minImpact);
+    if (!impact) throw new CheckArgumentError(`minImpact must be one of ${impactLevels.join(', ')}.`);
+    flags.push('--min-impact', impact);
+  }
+  return flags;
 }
 
 function gitScopeArguments({ uncommitted, staged, changedSince }: ToolArguments): string[] {
@@ -261,18 +282,61 @@ async function workspaceArguments(directory: string, value: unknown): Promise<st
   return [...packages, ...withoutConfig].flatMap(({ directory }) => optionArguments('--workspace', directory));
 }
 
-async function freshReport(directory: string, args: ToolArguments, session: McpSession): Promise<ToolResult> {
+// Count only findings actually present. Null and skipped checkers are not clean scans.
+function reportSummary({ report, exitCode }: Awaited<ReturnType<typeof scanProject>>, limit: number) {
+  const byChecker: Record<string, number> = {};
+  const impacts = new Map<string, number>();
+  const rules = new Map<string, number>();
+  const checks: Record<string, unknown> = isRecord(report) ? report : {};
+  for (const checker of checkerFlags.keys()) {
+    const result = checks[checker];
+    if (!isRecord(result) || !Array.isArray(result.findings)) continue;
+    byChecker[checker] = result.findings.length;
+    for (const finding of result.findings) {
+      if (!isRecord(finding)) continue;
+      const impact = impactLevels.find((level) => level === finding.impactLevel) ?? 'unknown';
+      impacts.set(impact, (impacts.get(impact) ?? 0) + 1);
+      if (typeof finding.ruleId === 'string') rules.set(finding.ruleId, (rules.get(finding.ruleId) ?? 0) + 1);
+    }
+  }
+  const topRules = [];
+  let remaining = summaryRuleBudget;
+  for (const [ruleId, count] of [...rules].sort((left, right) => right[1] - left[1])) {
+    if (topRules.length === limit || ruleId.length > remaining) break;
+    remaining -= JSON.stringify(ruleId).length;
+    if (remaining < 0) break;
+    topRules.push({ ruleId, count });
+  }
+  return JSON.stringify({
+    exitCode,
+    byChecker,
+    byImpact: Object.fromEntries(impacts),
+    distinctRules: rules.size,
+    topRules,
+  });
+}
+
+async function freshReport(
+  directory: string,
+  args: ToolArguments,
+  session: McpSession,
+  signal?: AbortSignal,
+): Promise<ToolResult> {
   try {
+    const limit = args.limit === undefined ? defaultRuleLimit : args.limit;
+    if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > maximumRuleLimit)
+      throw new CheckArgumentError(`limit must be an integer between 1 and ${maximumRuleLimit}.`);
     const flags = [
       ...checkerArguments(args),
       ...gitScopeArguments(args),
       ...(await workspaceArguments(directory, args.workspace)),
     ];
-    const event = await scanProject(directory, flags);
+    const event = await scanProject(directory, flags, signal);
     session.scan = { id: randomUUID(), document: JSON.stringify(event) };
     const result = reportPage(session.scan.document, { id: session.scan.id }, 0);
     if (session.scan.document.length <= pageLength) session.scan = undefined;
     result.content.push({ type: 'text', text: reviewGuidance });
+    if (session.scan) result.content.push({ type: 'text', text: reportSummary(event, limit) });
     return result;
   } catch (error) {
     if (error instanceof CheckArgumentError || (error instanceof Error && error.message === workspaceBoundaryError))
@@ -281,10 +345,15 @@ async function freshReport(directory: string, args: ToolArguments, session: McpS
   }
 }
 
-async function callTool(directory: string, params: RequestParams, session: McpSession): Promise<ToolResult> {
+async function callTool(
+  directory: string,
+  params: RequestParams,
+  session: McpSession,
+  signal?: AbortSignal,
+): Promise<ToolResult> {
   const args = params.arguments === undefined ? {} : params.arguments;
   if (!isRecord(args)) return toolText('Expected an object of arguments.', true);
-  if (params.name === checkName) return freshReport(directory, args, session);
+  if (params.name === checkName) return freshReport(directory, args, session, signal);
   if (params.name === listName) {
     if (Object.keys(args).length) return toolText('This tool takes no arguments.', true);
     const files = await readInbox(() => pendingReviews(directory));
@@ -299,7 +368,8 @@ async function handleMethod(
   directory: string,
   session: McpSession,
   modern: boolean,
-): Promise<RpcErrorResponse | ResultObject> {
+  signal?: AbortSignal,
+): Promise<RpcErrorResponse | ResultObject | undefined> {
   if (modern && method === 'server/discover') return { supportedVersions, capabilities, instructions };
   if (!modern && method === 'initialize') {
     if (typeof params.protocolVersion !== 'string') return rpcError(id, -32602, 'Missing protocol version.');
@@ -315,8 +385,9 @@ async function handleMethod(
     if (typeof params.name !== 'string' || ![checkName, listName, readName].includes(params.name))
       return rpcError(id, -32602, 'Unknown Loadwise tool.');
     try {
-      return await callTool(directory, params, session);
+      return await callTool(directory, params, session, signal);
     } catch (error) {
+      if (signal?.aborted) return;
       if (error instanceof InboxReadError) return toolText(inboxFailureMessage, true);
       // Unexpected errors can include local paths and project text. Keep the details in the host log.
       process.stderr.write(
@@ -334,6 +405,10 @@ function isRpcError(result: RpcErrorResponse | ResultObject): result is RpcError
   return 'error' in result;
 }
 
+function protocolVersion(params: RequestParams): unknown {
+  return isRecord(params._meta) ? params._meta['io.modelcontextprotocol/protocolVersion'] : undefined;
+}
+
 async function dispatch(request: unknown, directory: string, session: McpSession): Promise<RpcResponse | undefined> {
   if (!isRecord(request) || request.jsonrpc !== '2.0' || typeof request.method !== 'string')
     return rpcError(null, -32600, 'Invalid JSON-RPC request.');
@@ -342,11 +417,15 @@ async function dispatch(request: unknown, directory: string, session: McpSession
   if (typeof id !== 'string' && !(typeof id === 'number' && Number.isSafeInteger(id)))
     return rpcError(null, -32600, 'Invalid request id.');
   if (!isRecord(params)) return rpcError(id, -32602, 'Invalid parameters.');
-  const version = isRecord(params._meta) ? params._meta['io.modelcontextprotocol/protocolVersion'] : undefined;
+  const version = protocolVersion(params);
   if (version !== undefined && version !== modernVersion)
     return rpcError(id, -32022, 'Unsupported protocol version', { supported: supportedVersions, requested: version });
   const modern = version === modernVersion;
-  const result = await handleMethod({ id, method: request.method, params }, directory, session, modern);
+  const pending = session.pending.get(id);
+  const signal = pending?.request === request ? pending.controller.signal : undefined;
+  if (signal?.aborted) return;
+  const result = await handleMethod({ id, method: request.method, params }, directory, session, modern, signal);
+  if (!result || signal?.aborted) return;
   if (isRpcError(result)) return result;
   if (modern) {
     result.resultType = 'complete';
@@ -405,14 +484,40 @@ async function handleMessage(
   if (responses.length) return responses;
 }
 
+// Register a queued check as soon as its message arrives. Waiting for the previous tool call
+// before reading a cancellation would leave an abandoned scan blocking every later call.
+function registerScan(request: unknown, session: McpSession): void {
+  if (!isRecord(request) || request.jsonrpc !== '2.0' || !isRecord(request.params)) return;
+  const { method, id, params } = request;
+  const version = protocolVersion(params);
+  if (version !== undefined && version !== modernVersion) return;
+  if (method === 'notifications/cancelled' && id === undefined) {
+    const target = params.requestId;
+    if (typeof target === 'string' || typeof target === 'number') session.pending.get(target)?.controller.abort();
+  } else if (
+    method === 'tools/call' &&
+    params.name === checkName &&
+    (typeof id === 'string' || typeof id === 'number') &&
+    !session.pending.has(id)
+  ) {
+    session.pending.set(id, { request, controller: new AbortController() });
+  }
+}
+
 async function runReviewMcp(
   directory: string,
   input: NodeJS.ReadableStream = process.stdin,
   output: NodeJS.WritableStream = process.stdout,
 ): Promise<number> {
-  const session: McpSession = {};
+  const session: McpSession = { pending: new Map() };
   const answers = answerQueue(async (request: unknown) => {
-    const response = await handleMessage(request, directory, session);
+    const response = await handleMessage(request, directory, session).finally(() => {
+      if (Array.isArray(request) && request.length > MAX_MCP_BATCH_SIZE) return;
+      for (const item of Array.isArray(request) ? request : [request]) {
+        if (!isRecord(item) || (typeof item.id !== 'string' && typeof item.id !== 'number')) continue;
+        if (session.pending.get(item.id)?.request === item) session.pending.delete(item.id);
+      }
+    });
     if (response) await writeResponse(output, response);
   });
   for await (const line of messageLines(input)) {
@@ -428,6 +533,10 @@ async function runReviewMcp(
     } catch {
       await writeResponse(output, rpcError(null, -32700, 'Invalid JSON.'));
       continue;
+    }
+    if (!Array.isArray(request)) registerScan(request, session);
+    else if (session.protocol === '2025-03-26' && request.length <= MAX_MCP_BATCH_SIZE) {
+      for (const item of request) registerScan(item, session);
     }
     answers.add(request);
   }
