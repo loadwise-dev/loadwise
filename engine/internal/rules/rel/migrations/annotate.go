@@ -48,8 +48,20 @@ type sqliteSavepoint struct {
 }
 
 type emptiedSavepoint struct {
-	name    text
-	emptied keySet
+	name          text
+	emptied       keySet
+	truncateCount int
+}
+
+// Keep the statements as well as the table set. A rollback undoes the
+// destructive effect of these statements, but they still acquired locks.
+type pendingTruncates []*migrationOperation
+
+func (pending *pendingTruncates) rollbackTo(count int) {
+	for _, operation := range (*pending)[count:] {
+		operation.truncateRolledBack = true
+	}
+	*pending = (*pending)[:count]
 }
 
 func tableSchemaForOperation(kind string, table text, schema text, dialect string, state *tableTracking) text {
@@ -173,6 +185,8 @@ func annotateUnit(operations []*migrationOperation, inTransaction bool, dialect 
 		renamed keySet
 	}
 	var savepoints []emptiedSavepoint
+	var truncates pendingTruncates
+	wrapperActive := inTransaction
 	var sqliteSavepoints []sqliteSavepoint
 	explicitTransaction := false
 	for _, operation := range operations {
@@ -186,6 +200,13 @@ func annotateUnit(operations []*migrationOperation, inTransaction bool, dialect 
 			}
 			explicitTransaction = true
 		} else if operation.Kind == "transaction-end" {
+			// A later ROLLBACK cannot reach across an explicit COMMIT, even
+			// when the migration framework opened the original transaction.
+			wrapperActive = false
+			if operation.TransactionRollback {
+				truncates.rollbackTo(0)
+			}
+			truncates = truncates[:0]
 			if operation.TransactionRollback && sqliteStart != nil {
 				tracking = sqliteStart.tables
 				renamedIntoTables = sqliteStart.renamed
@@ -195,8 +216,8 @@ func annotateUnit(operations []*migrationOperation, inTransaction bool, dialect 
 			clear(emptiedTables)
 			savepoints = savepoints[:0]
 		}
-		applyEmptiedSavepoint(operation, &savepoints, emptiedTables)
-		operation.InTransaction = inTransaction || explicitTransaction || operation.ExplicitTransaction
+		applyEmptiedSavepoint(operation, &savepoints, emptiedTables, &truncates)
+		operation.InTransaction = inTransaction || explicitTransaction || operation.ExplicitTransaction || operation.inDoBlock
 		createdTables := tracking.createdTables
 		if operation.ChangesSearchPath {
 			forgetUnqualifiedTables(createdTables, emptiedTables, renamedIntoTables)
@@ -232,6 +253,9 @@ func annotateUnit(operations []*migrationOperation, inTransaction bool, dialect 
 		// Inside a transaction the TRUNCATE lock is held, so the table stays empty for the rest of the unit.
 		if operation.Kind == "truncate" && key.truthy() && operation.InTransaction {
 			emptiedTables[key] = true
+			if dialect == "postgres" && (wrapperActive || explicitTransaction) {
+				truncates = append(truncates, operation)
+			}
 		}
 	}
 	for position, operation := range operations {
@@ -243,18 +267,21 @@ func annotateUnit(operations []*migrationOperation, inTransaction bool, dialect 
 
 // applyEmptiedSavepoint: rolling back to a savepoint brings back the rows of tables emptied after it. An unknown
 // savepoint proves nothing.
-func applyEmptiedSavepoint(operation *migrationOperation, savepoints *[]emptiedSavepoint, emptiedTables keySet) {
+func applyEmptiedSavepoint(operation *migrationOperation, savepoints *[]emptiedSavepoint, emptiedTables keySet, truncates *pendingTruncates) {
 	if !operation.SavepointAction.truthy() {
 		return
 	}
 	if operation.SavepointAction.is("create") {
-		*savepoints = append(*savepoints, emptiedSavepoint{name: operation.SavepointName, emptied: emptiedTables.clone()})
+		*savepoints = append(*savepoints, emptiedSavepoint{
+			name: operation.SavepointName, emptied: emptiedTables.clone(), truncateCount: len(*truncates),
+		})
 		return
 	}
 	position := lastSavepoint(*savepoints, operation.SavepointName, func(s emptiedSavepoint) text { return s.name })
 	if operation.SavepointAction.is("rollback") {
 		clear(emptiedTables)
 		if position >= 0 {
+			truncates.rollbackTo((*savepoints)[position].truncateCount)
 			for key := range (*savepoints)[position].emptied {
 				emptiedTables[key] = true
 			}

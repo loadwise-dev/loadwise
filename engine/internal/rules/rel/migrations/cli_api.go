@@ -61,9 +61,10 @@ type MigrationFile struct {
 }
 
 type Discovery struct {
-	Files   []MigrationFile
-	Skipped []string
-	Notes   []string
+	RecognizedDirectory string
+	Files               []MigrationFile
+	Skipped             []string
+	Notes               []string
 }
 
 // LoadedMigration is a migration file with its text.
@@ -71,6 +72,8 @@ type LoadedMigration struct {
 	MigrationFile
 	Text        string
 	DisplayPath string
+	SourcePath  string // optional Prisma 8 migration.ts accompanying the executable plan
+	plan        *prismaPlan
 }
 
 // SkippedExternal counts external migration files skipped for a dialect in map insertion order.
@@ -174,6 +177,11 @@ func groupFilesCLI(project projectDialectSource, groups []migrationGroup, explic
 				continue
 			}
 			seen[file] = true
+			if isPrismaPlan(file) {
+				// The plan itself identifies the database, even without a driver package.
+				files = append(files, MigrationFile{Path: file, Framework: "prisma8", Dialect: explicitDialect, RequireContainedRead: true})
+				continue
+			}
 			framework := "code"
 			if strings.HasSuffix(strings.ToLower(file), ".sql") {
 				framework = frameworkForSQLFile(exists, file, drizzleDirectories)
@@ -231,50 +239,81 @@ func Discover(fileSystem vfs.FS, root string, explicitDialect string) (Discovery
 	if err != nil {
 		return Discovery{}, err
 	}
-	return Discovery{Files: files, Skipped: skipped, Notes: notes}, nil
+	result := Discovery{Files: files, Skipped: skipped, Notes: notes}
+	if len(allGroups) > 0 {
+		result.RecognizedDirectory = allGroups[0].directory
+	}
+	return result, nil
 }
 
 // groupLooseFiles treats files that belong to no framework layout as one group.
-func groupLooseFiles(fileSystem vfs.FS, directory string, files []string, explicitDialect string, notes *[]string) ([]MigrationFile, error) {
-	groups := []migrationGroup{{framework: "directory", directory: directory, files: files}}
-	project := projectDialectSource{fileSystem: fileSystem, root: directory, hintGroups: groups, notes: notes}
+func groupLooseFiles(project projectDialectSource, files []string, explicitDialect string, drizzle *migrationGroup) ([]MigrationFile, error) {
+	groups := []migrationGroup{{framework: "directory", directory: project.root, files: files}}
+	project.hintGroups = groups
+	// Reuse the project's Drizzle config only for selected files in its output
+	// layout. Other files keep their own dialect and transaction semantics.
+	if drizzle != nil {
+		selected := *drizzle
+		for _, file := range files {
+			parent := path.Dir(file)
+			flat := parent == drizzle.directory && strings.HasSuffix(strings.ToLower(file), ".sql")
+			nested := path.Dir(parent) == drizzle.directory && path.Base(file) == "migration.sql"
+			if flat || nested {
+				selected.files = append(selected.files, file)
+			}
+		}
+		if len(selected.files) > 0 {
+			groups = append([]migrationGroup{selected}, groups...)
+		}
+	}
 	return groupFilesCLI(project, groups, explicitDialect)
 }
 
 // discoverDirectory discovers the migrations under a named directory, falling back to the files in it.
-func discoverDirectory(fileSystem vfs.FS, directory string, explicitDialect string) (Discovery, error) {
+func discoverDirectory(fileSystem vfs.FS, directory string, explicitDialect string, drizzle *migrationGroup) (Discovery, error) {
 	discovered, err := Discover(fileSystem, directory, explicitDialect)
 	if err != nil || len(discovered.Files) > 0 {
 		return discovered, err
 	}
 	files := listMigrationFiles(fileSystem, directory)
-	discovered.Files, err = groupLooseFiles(fileSystem, directory, files, explicitDialect, &discovered.Notes)
+	if discovered.RecognizedDirectory == "" && path.Base(directory) == "migrations" {
+		discovered.RecognizedDirectory = directory
+	}
+	project := projectDialectSource{fileSystem: fileSystem, root: directory, notes: &discovered.Notes}
+	discovered.Files, err = groupLooseFiles(project, files, explicitDialect, drizzle)
 	return discovered, err
 }
 
 // inputs must be the raw CLI positional arguments (for error messages); resolved maps each input to its normalized absolute path.
-func CollectPaths(fileSystem vfs.FS, inputs []string, resolved []string, explicitDialect string) (Discovery, error) {
+func CollectPaths(fileSystem vfs.FS, root string, inputs []string, resolved []string, explicitDialect string) (Discovery, error) {
+	drizzle := drizzleConfig(fileSystem, root)
 	files := []MigrationFile{}
 	skipped := []string{}
 	notes := []string{}
+	recognizedDirectory := ""
 	for index, input := range inputs {
 		target := resolved[index]
 		if !pathExists(fileSystem, target) {
 			return Discovery{}, &CLIError{Message: "Migration path does not exist: " + input}
 		}
 		if !fileSystem.DirectoryExists(target) {
-			grouped, err := groupLooseFiles(fileSystem, path.Dir(target), []string{target}, explicitDialect, &notes)
+			target = selectedMigrationPath(fileSystem, target)
+			project := projectDialectSource{fileSystem: fileSystem, root: path.Dir(target), notes: &notes}
+			grouped, err := groupLooseFiles(project, []string{target}, explicitDialect, drizzle)
 			if err != nil {
 				return Discovery{}, err
 			}
 			files = append(files, grouped...)
 			continue
 		}
-		discovered, err := discoverDirectory(fileSystem, target, explicitDialect)
+		discovered, err := discoverDirectory(fileSystem, target, explicitDialect, drizzle)
 		if err != nil {
 			return Discovery{}, err
 		}
 		skipped = append(skipped, discovered.Skipped...)
+		if recognizedDirectory == "" {
+			recognizedDirectory = discovered.RecognizedDirectory
+		}
 		notes = append(notes, discovered.Notes...)
 		files = append(files, discovered.Files...)
 	}
@@ -296,7 +335,7 @@ func CollectPaths(fileSystem vfs.FS, inputs []string, resolved []string, explici
 			uniqueNotes = append(uniqueNotes, note)
 		}
 	}
-	return Discovery{Files: unique, Skipped: skipped, Notes: uniqueNotes}, nil
+	return Discovery{Files: unique, Skipped: skipped, Notes: uniqueNotes, RecognizedDirectory: recognizedDirectory}, nil
 }
 
 func requiresContainedRead(file MigrationFile) bool {
@@ -321,7 +360,11 @@ func loadMigration(fileSystem vfs.FS, file MigrationFile, root string, allowedRo
 	if file.Framework == "code" && !definesUpFunction(text, file.Path) {
 		return nil, false, nil
 	}
-	return &LoadedMigration{MigrationFile: file, Text: text, DisplayPath: migrationDisplayPath(file.Path, root)}, false, nil
+	migration = &LoadedMigration{MigrationFile: file, Text: text, DisplayPath: migrationDisplayPath(file.Path, root)}
+	if file.Framework == "prisma8" {
+		err = migration.loadPrismaPlan(fileSystem, readPath, root)
+	}
+	return migration, false, err
 }
 
 func LoadMigrations(fileSystem vfs.FS, files []MigrationFile, root string, selectedPaths []string) ([]LoadedMigration, []SkippedExternal, error) {
@@ -331,7 +374,7 @@ func LoadMigrations(fileSystem vfs.FS, files []MigrationFile, root string, selec
 			selectedPaths = []string{root}
 		}
 		for _, selected := range selectedPaths {
-			allowedRoots = append(allowedRoots, fileSystem.Realpath(selected))
+			allowedRoots = append(allowedRoots, fileSystem.Realpath(selectedMigrationPath(fileSystem, selected)))
 		}
 	}
 	type loadResult struct {
@@ -369,6 +412,7 @@ func LoadMigrations(fileSystem vfs.FS, files []MigrationFile, root string, selec
 			migrations = append(migrations, *result.migration)
 		}
 	}
+	orderPrismaPlans(fileSystem, migrations)
 	return migrations, skipped, nil
 }
 
@@ -449,7 +493,9 @@ func CheckMigrations(
 	extract := func(index int) {
 		migration, result := migrations[index], &extracted[index]
 		result.isSQLFile = migration.Framework != "code"
-		if result.isSQLFile {
+		if migration.plan != nil {
+			result.sqlExtraction, result.err = migration.plan.extract(migration.Dialect)
+		} else if result.isSQLFile {
 			result.sqlExtraction, result.err = extractSQLText(migration.Text, migration.Dialect, migration.DisplayPath)
 		} else {
 			result.codeExtraction, result.err = extractCodeFile(migration.Text, migration.DisplayPath, migration.Dialect)
@@ -478,7 +524,7 @@ func CheckMigrations(
 			for position, operation := range ex.sqlExtraction.operations {
 				operation.position = position
 			}
-			inTransaction := migration.Dialect != "sqlite" && sqlFileInTransaction(migration.Framework, ex.sqlExtraction.statementCount)
+			inTransaction := migration.Dialect != "sqlite" && (migration.Framework == "prisma8" || sqlFileInTransaction(migration.Framework, ex.sqlExtraction.statementCount))
 			annotateUnit(ex.sqlExtraction.operations, inTransaction, migration.Dialect)
 			fileFindings, err = checkMigrationUnit(&unit{
 				framework:  migration.Framework,
@@ -492,8 +538,14 @@ func CheckMigrations(
 			return nil, nil, err
 		}
 		lines := splitLines(migration.Text)
+		reviewPath := migration.DisplayPath
+		if migration.plan != nil {
+			isSQLFile = false
+			reviewPath = migration.plan.sourceDisplayPath
+			lines = splitLines(migration.plan.sourceText)
+		}
 		for _, finding := range fileFindings {
-			if isContextual(finding) {
+			if isContextual(finding) || migration.plan != nil && finding.File() != reviewPath {
 				continue
 			}
 			if reason, reviewed := reviewedReason(lines, finding, isSQLFile); reviewed {
@@ -513,7 +565,7 @@ func CheckMigrations(
 			if strings.HasPrefix(ruleID, "migration-") && !knownRuleSet[ruleID] {
 				notes = append(notes, fmt.Sprintf(
 					"%s:%d: `loadwise-reviewed %s` names no migration rule, so it marks nothing as reviewed.",
-					migration.DisplayPath, index+1, ruleID,
+					reviewPath, index+1, ruleID,
 				))
 			}
 		}

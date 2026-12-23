@@ -276,15 +276,20 @@ func createBlockTracker() blockTracker {
 
 // Splits on top-level semicolons. Drizzle's `--> statement-breakpoint` is an ordinary comment here.
 func splitStatements(text string) []model.StatementRange {
+	return splitPostgresScript(text, false)
+}
+
+func splitPostgresScript(text string, migration bool) []model.StatementRange {
 	ranges := []model.StatementRange{}
 	chunkStart := 0
 	index := 0
 	blocks := createBlockTracker()
-	closeChunk := func(chunkEnd int) {
+	closeChunk := func(chunkEnd int) int {
 		start := pgParserSkipTrivia(text, chunkStart, chunkEnd)
 		if start < chunkEnd {
 			ranges = append(ranges, model.StatementRange{Start: start, End: chunkEnd})
 		}
+		return start
 	}
 	for index < len(text) {
 		skipped := skipOpaqueUnit(text, index)
@@ -297,9 +302,16 @@ func splitStatements(text string) []model.StatementRange {
 		} else if isWord {
 			blocks.word(word)
 			index = wordEnd
+		} else if migration && text[index] == '\\' && pgParserSkipTrivia(text, chunkStart, index) == index {
+			// psql commands such as \set and \connect have no SQL terminator.
+			index = system.SkipLineComment(text, index)
+			chunkStart = index
 		} else if text[index] == ';' && !blocks.insideBlock() {
-			closeChunk(index)
+			start := closeChunk(index)
 			index++
+			if migration && copyFromStdin(text[start:index-1]) {
+				index = skipCopyRows(text, index)
+			}
 			chunkStart = index
 			blocks = createBlockTracker()
 		} else {

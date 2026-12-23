@@ -81,7 +81,7 @@ func firstConfigString(values map[string][]string, name string) (string, bool) {
 	return "", false
 }
 
-func drizzleGroups(fileSystem vfs.FS, root string) []migrationGroup {
+func drizzleConfig(fileSystem vfs.FS, root string) *migrationGroup {
 	for _, name := range drizzleConfigs {
 		config := path.Join(root, name)
 		if !pathExists(fileSystem, config) {
@@ -96,18 +96,26 @@ func drizzleGroups(fileSystem vfs.FS, root string) []migrationGroup {
 		if !found {
 			out = "drizzle"
 		}
-		group := migrationGroup{framework: "drizzle", directory: resolvePath(root, out), provider: dialectName, dialect: normalizeDialect(dialectName), files: []string{}}
-		if !fileSystem.DirectoryExists(group.directory) {
-			return []migrationGroup{group}
-		}
-		for _, entry := range migrationEntries(fileSystem, group.directory) {
+		return &migrationGroup{framework: "drizzle", directory: resolvePath(root, out), provider: dialectName, dialect: normalizeDialect(dialectName)}
+	}
+	return nil
+}
+
+func drizzleGroups(fileSystem vfs.FS, root string) []migrationGroup {
+	group := drizzleConfig(fileSystem, root)
+	if group == nil {
+		return nil
+	}
+	if fileSystem.DirectoryExists(group.directory) {
+		entries := migrationEntries(fileSystem, group.directory)
+		group.files = nestedMigrationFiles(fileSystem, group.directory, entries)
+		for _, entry := range entries {
 			if entry.isFile && strings.HasSuffix(strings.ToLower(entry.name), ".sql") {
 				group.files = append(group.files, path.Join(group.directory, entry.name))
 			}
 		}
-		return []migrationGroup{group}
 	}
-	return nil
+	return []migrationGroup{*group}
 }
 
 func configuredDirectories(fileSystem vfs.FS, root string) []string {

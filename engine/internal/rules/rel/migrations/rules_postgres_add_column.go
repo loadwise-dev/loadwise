@@ -53,7 +53,7 @@ func notNullWithoutDefault(operation *migrationOperation, unit *unit) *rule.Find
 	if operation.Kind != "add-column" || !operation.NotNull || operation.HasDefault {
 		return nil
 	}
-	if operation.Identity || operation.Serial || operation.GeneratedStored || !holdsRows(operation) {
+	if operation.Identity || operation.Serial || operation.GeneratedStored || operation.generatedVirtual || !holdsRows(operation) {
 		return nil
 	}
 	column := display(operation.ColumnName, "postgres")

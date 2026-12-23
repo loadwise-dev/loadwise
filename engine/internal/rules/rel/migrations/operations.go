@@ -102,10 +102,13 @@ type migrationOperation struct {
 	Serial             bool               `json:"serial"`
 	Identity           bool               `json:"identity"`
 	GeneratedStored    bool               `json:"generatedStored"`
+	generatedVirtual   bool
 	DefaultExpression  *defaultExpression `json:"defaultExpression"`
 	Builder            bool               `json:"builder"`
 	DynamicDefinition  bool               `json:"dynamicDefinition"`
 
+	// A DO block imposes its own transaction even if the migration wrapper opts out.
+	inDoBlock                  bool
 	ExplicitTransaction        bool      `json:"explicitTransaction"`
 	TransactionScope           number    `json:"transactionScope"`
 	TransactionConnectionScope number    `json:"transactionConnectionScope"`
@@ -136,6 +139,7 @@ type migrationOperation struct {
 	// Set by annotateUnit and the rules.
 	sqliteTableKeys         *sqliteTableKeys
 	emptiedTables           map[text]bool
+	truncateRolledBack      bool
 	assumeTableExists       bool
 	renamedInSameUnit       bool
 	nameRecreatedInSameUnit bool

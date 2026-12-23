@@ -6,12 +6,12 @@ import "github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 
 // SplitPostgresStatements is splitStatements of pg-parser.ts, with UTF-8 byte ranges.
 func SplitPostgresStatements(text string) []model.StatementRange {
-	return splitStatements(text)
+	return splitPostgresScript(text, true)
 }
 
 // ParseMysqlStatements is parseMysqlStatements of mysql-tokens.ts, with UTF-8 byte offsets.
 func ParseMysqlStatements(text string) []model.MysqlStatement {
-	return parseMysqlStatements(text)
+	return parseMysqlStatements(mysqlExecutableComments(text))
 }
 
 // SqliteToken is a token of sqlite-tokens.ts; an empty capture is an undefined group (no group matches empty text).

@@ -66,6 +66,7 @@ func sqlFileInTransaction(framework string, statementCount int) bool {
 
 // postgresStatement is the PgStatement of pg-parser.ts with UTF-16 offsets and the tree in JSON.parse key order.
 type postgresStatement struct {
+	inDo  bool
 	node  any
 	kind  string
 	start int
@@ -246,7 +247,9 @@ func (o *migrationOperation) describeColumnDefinition(definition any) {
 		case "CONSTR_IDENTITY":
 			o.Identity = true
 		case "CONSTR_GENERATED":
-			o.GeneratedStored = true
+			// PostgreSQL 18 defaults to virtual when the storage keyword is omitted.
+			o.GeneratedStored = field(constraint, "generated_kind") == "s"
+			o.generatedVirtual = field(constraint, "generated_kind") == "v"
 		}
 	}
 	o.HasDefault = defaultConstraint != nil
@@ -273,7 +276,18 @@ func (o *migrationOperation) describeConstraint(constraint any) {
 	o.CheckNotNullColumn = nullValue
 	if kind == "CONSTR_CHECK" {
 		o.CheckNotNullColumn = notNullColumnOfCheck(field(constraint, "raw_expr"))
+	} else if kind == "CONSTR_NOTNULL" {
+		o.ConstraintType = someText("not-null")
+		o.ColumnName = lastName(items(field(constraint, "keys")))
 	}
+}
+
+var storageCommands = map[string]string{
+	"AT_SetUnLogged":     "SET UNLOGGED",
+	"AT_SetLogged":       "SET LOGGED",
+	"AT_SetTableSpace":   "SET TABLESPACE",
+	"AT_SetAccessMethod": "SET ACCESS METHOD",
+	"AT_SetExpression":   "SET EXPRESSION",
 }
 
 func alterCommandFields(operation *migrationOperation, command any) any {
@@ -311,7 +325,15 @@ func alterCommandFields(operation *migrationOperation, command any) any {
 	case "AT_AttachPartition":
 		operation.Kind, operation.Subtype = "alter-table-other", optionalText(field(command, "subtype"))
 		operation.PostgresPartitionChild = relationIdentity(field(definition, "PartitionCmd", "name"))
+	case "AT_DetachPartition":
+		operation.Kind = "lock-table-access-exclusive"
+		operation.Command = someText("DETACH PARTITION")
+		operation.Concurrent = truthy(field(definition, "PartitionCmd", "concurrent"))
 	default:
+		if label, ok := storageCommands[subtype]; ok {
+			operation.Kind, operation.Command = "table-rewrite-command", someText(label)
+			break
+		}
 		operation.Kind, operation.Subtype = "alter-table-other", optionalText(field(command, "subtype"))
 		operation.ColumnName = nullableText(name)
 	}
@@ -341,6 +363,10 @@ func postgresOperations(statement postgresStatement, base operationBase) []unpla
 	node := statement.node
 	body := field(node, statement.kind)
 	switch statement.kind {
+	case "DoStmt":
+		operation := base.operation("unparsed")
+		operation.Command = someText("DO")
+		return single(operation)
 	case "CreateStmt":
 		operation := base.operation("create-table")
 		operation.setRelation(field(body, "relation"))
@@ -400,6 +426,12 @@ func postgresOperations(statement postgresStatement, base operationBase) []unpla
 		return single(settingsOperation(base, selectedSettings(body), "data"))
 	case "TransactionStmt":
 		return single(transactionOperation(body, base))
+	case "RefreshMatViewStmt":
+		operation := base.operation("lock-table-access-exclusive")
+		operation.Command = someText("REFRESH MATERIALIZED VIEW")
+		operation.Concurrent = truthy(field(body, "concurrent"))
+		operation.setRelation(field(body, "relation"))
+		return single(operation)
 	case "AlterObjectSchemaStmt":
 		operation := base.operation("other")
 		operation.setRelation(field(body, "relation"))
@@ -505,6 +537,10 @@ func dropOperations(body any, base operationBase) []unplaced {
 		names = append(names, objectNames(object)...)
 	}
 	switch field(body, "removeType") {
+	case "OBJECT_SCHEMA":
+		if field(body, "behavior") == "DROP_CASCADE" {
+			return single(base.operation("drop-schema-cascade"))
+		}
 	case "OBJECT_TABLE":
 		result := []unplaced{}
 		for _, name := range names {
@@ -606,6 +642,11 @@ func extractPostgres(sqlText string, file string, mapOffset offsetMapper) (sqlEx
 	if err != nil {
 		return sqlExtraction{}, err
 	}
+	statementCount := len(statements)
+	statements, err = expandDoStatements(statements)
+	if err != nil {
+		return sqlExtraction{}, err
+	}
 	operations := []*migrationOperation{}
 	for _, statement := range statements {
 		statementText := newSourceText(statement.text)
@@ -650,6 +691,7 @@ func extractPostgres(sqlText string, file string, mapOffset offsetMapper) (sqlEx
 			fields = postgresOperations(statement, base)
 		}
 		for _, entry := range fields {
+			entry.operation.inDoBlock = statement.inDo
 			entry.operation.place(mapOffset(commandOffset(entry.location, entry.operation)))
 			if failure := entry.operation.ParseError; failure != nil {
 				relocateParseError(failure, source.lineStarts, mapOffset)
@@ -657,7 +699,7 @@ func extractPostgres(sqlText string, file string, mapOffset offsetMapper) (sqlEx
 			operations = append(operations, entry.operation)
 		}
 	}
-	return sqlExtraction{operations: operations, statementCount: len(statements)}, nil
+	return sqlExtraction{operations: operations, statementCount: statementCount}, nil
 }
 
 // relocateParseError moves a parse error from a position in the statements' text to the same one in the file.

@@ -15,6 +15,7 @@ type operationRule func(operation *migrationOperation, unit *unit, registry *pos
 const lockTimeoutStatement = "SET lock_timeout = '5s';"
 
 var nonTransactionalHow = map[string]string{
+	"prisma8":   "outside Prisma 8 before applying the migration, because even a single statement runs in a transaction. Verify the result and reconcile the migration plan so it does not repeat the operation",
 	"prisma":    "in a migration file containing only this statement, because Prisma runs a multi-statement file in one transaction",
 	"drizzle":   "outside the Drizzle migrator (for example a separate `psql` step), because it runs every migration in one transaction",
 	"typeorm":   "in its own migration class with `transaction = false`, because TypeORM wraps each migration in a transaction",
@@ -25,6 +26,7 @@ var nonTransactionalHow = map[string]string{
 }
 
 var leaveTransactionFix = map[string]string{
+	"prisma8":   "Run it outside Prisma 8, which wraps each migration in a transaction. Verify the result and reconcile the migration plan so it does not repeat the operation",
 	"prisma":    "Move it to a migration file containing only this statement",
 	"drizzle":   "Run it outside the Drizzle migrator, which wraps every migration in a transaction",
 	"typeorm":   "Set `transaction = false` on the migration class",
@@ -49,6 +51,12 @@ func frameworkKey(framework string) string {
 }
 
 func whereToRun(operation *migrationOperation, unit *unit) string {
+	if operation.inDoBlock {
+		if unit.framework == "sql" || operation.ExplicitTransaction {
+			return "outside the DO block and any enclosing transaction"
+		}
+		return "outside the DO block, " + nonTransactionalHow[frameworkKey(unit.framework)]
+	}
 	if operation.InTransaction {
 		return nonTransactionalHow[frameworkKey(unit.framework)]
 	}
@@ -183,26 +191,36 @@ func concurrentCommandLabel(operation *migrationOperation) string {
 		return "CREATE INDEX CONCURRENTLY"
 	case "drop-index":
 		return "DROP INDEX CONCURRENTLY"
+	case "table-rewrite-command":
+		return "REINDEX ... CONCURRENTLY"
+	case "lock-table-access-exclusive":
+		if operation.Command.is("DETACH PARTITION") {
+			return "DETACH PARTITION ... CONCURRENTLY"
+		}
 	}
-	return "REINDEX ... CONCURRENTLY"
+	return ""
 }
 
 func concurrentInTransaction(operation *migrationOperation, unit *unit, _ *postgresRegistry) *rule.Finding {
-	switch operation.Kind {
-	case "create-index", "drop-index", "table-rewrite-command":
-	default:
-		return nil
-	}
 	if !operation.Concurrent || !operation.InTransaction {
 		return nil
 	}
 	label := concurrentCommandLabel(operation)
+	if label == "" {
+		return nil
+	}
 	fix := leaveTransactionFix[frameworkKey(unit.framework)]
-	if operation.ExplicitTransaction && unit.framework != "sequelize" {
+	if operation.inDoBlock {
+		fix = "Run it " + whereToRun(operation, unit)
+	} else if operation.ExplicitTransaction && unit.framework != "sequelize" {
 		fix = "Run it outside the explicit transaction callback and any enclosing migration transaction"
 	}
+	message := "`" + label + "` cannot run inside a transaction block, so this migration fails when it runs. " + fix + "."
+	if !operation.Command.is("DETACH PARTITION") {
+		message += " Each statement then commits on its own, so keep it idempotent (`IF NOT EXISTS`)."
+	}
 	return createFinding(operation, "migration-concurrent-in-transaction", findingText{
-		message:    "`" + label + "` cannot run inside a transaction block, so this migration fails when it runs. " + fix + ". Each statement then commits on its own, so keep it idempotent (`IF NOT EXISTS`).",
+		message:    message,
 		suggestion: fix + ".",
 		before:     displaySQL(operation.SQL) + " -- inside a transaction",
 		after:      displaySQL(operation.SQL) + " -- " + jskit.ToLowerCase(fix),
@@ -224,7 +242,13 @@ func tableRewriteCommand(operation *migrationOperation, _ *unit, _ *postgresRegi
 	}
 	fix, known := rewriteFix[operation.Command.or("")]
 	if !known {
-		fix = "undefined"
+		effect := "can copy or rewrite the table"
+		if operation.Command.is("SET EXPRESSION") {
+			effect = "recomputes every row for a stored generated column"
+		}
+		return ddlWarning(operation, "migration-table-rewrite-command",
+			"`"+operation.Command.String()+"` on `"+displayTable(operation, "postgres")+"` "+effect+" under an ACCESS EXCLUSIVE lock that blocks reads and writes.",
+			"Check the storage change and table size, and schedule the rewrite in a maintenance window.")
 	}
 	blocked := "reads and writes"
 	after := "pg_repack --table " + operation.Table.or("<table>")
@@ -421,7 +445,8 @@ func columnTypeRewrite(operation *migrationOperation, _ *unit, registry *postgre
 }
 
 func setNotNullScan(operation *migrationOperation, _ *unit, registry *postgresRegistry) *rule.Finding {
-	if operation.Kind != "set-not-null" || !holdsRows(operation) {
+	namedConstraint := operation.Kind == "add-constraint" && operation.ConstraintType.is("not-null")
+	if (operation.Kind != "set-not-null" && !namedConstraint) || operation.NotValid || !holdsRows(operation) {
 		return nil
 	}
 	if containsPlaceholder(operation.ColumnName) || hasValidatedNotNullCheck(registry, operation) {
@@ -429,6 +454,11 @@ func setNotNullScan(operation *migrationOperation, _ *unit, registry *postgresRe
 	}
 	table := displayTable(operation, "postgres")
 	column := display(operation.ColumnName, "postgres")
+	if namedConstraint {
+		return ddlWarning(operation, "migration-set-not-null-scan",
+			"Adding a NOT NULL constraint on `"+table+"."+column+"` scans the table under an ACCESS EXCLUSIVE lock.",
+			"Add the constraint with NOT VALID, backfill any NULLs, then run VALIDATE CONSTRAINT in a later migration.")
+	}
 	constraint := display(someText(operation.Table.String()+"_"+operation.ColumnName.String()+"_not_null"), "postgres")
 	steps := "`ALTER TABLE " + table + " ADD CONSTRAINT " + constraint + " CHECK (" + column + " IS NOT NULL) NOT VALID;`, then in a later migration `ALTER TABLE " + table + " VALIDATE CONSTRAINT " + constraint + ";` and `SET NOT NULL`"
 	return createFinding(operation, "migration-set-not-null-scan", findingText{
@@ -551,7 +581,7 @@ func validatedInSameTransaction(operation *migrationOperation, unit *unit) *rule
 }
 
 func hasNonNullDefaultOrComputed(operation *migrationOperation) bool {
-	if operation.Identity || operation.GeneratedStored {
+	if operation.Identity || operation.GeneratedStored || operation.generatedVirtual {
 		return true
 	}
 	if !operation.HasDefault {
@@ -621,6 +651,11 @@ func constraintWithoutIndex(operation *migrationOperation, _ *unit, _ *postgresR
 	if operation.Kind != "add-constraint" || operation.UsingIndex {
 		return nil
 	}
+	if operation.ConstraintType.is("exclusion") {
+		return ddlWarning(operation, "migration-constraint-without-index",
+			"Adding an EXCLUDE constraint on `"+displayTable(operation, "postgres")+"` builds an index while blocking reads and writes.",
+			"Schedule the build in a maintenance window. EXCLUDE cannot attach a prebuilt index with USING INDEX.")
+	}
 	if !operation.ConstraintType.is("unique") && !operation.ConstraintType.is("primary") {
 		return nil
 	}
@@ -652,6 +687,23 @@ func dropTarget(operation *migrationOperation, dialect string) (label string, su
 }
 
 func breakingDrop(operation *migrationOperation, unit *unit, _ *postgresRegistry) *rule.Finding {
+	if operation.Kind == "drop-schema-cascade" {
+		return ddlWarning(operation, "migration-breaking-drop",
+			"DROP SCHEMA CASCADE removes all objects in the schema and can remove dependent objects in other schemas.",
+			"Review dependencies, retire app usage and verify backups before dropping the schema.")
+	}
+	if operation.Kind == "truncate" && unit.dialect == "postgres" && holdsRows(operation) {
+		// A rollback in a code migration may be conditional or on another connection.
+		switch unit.framework {
+		case "sql", "drizzle", "prisma", "prisma8":
+			if operation.truncateRolledBack {
+				return nil
+			}
+		}
+		return ddlWarning(operation, "migration-breaking-drop",
+			"TRUNCATE removes all rows from `"+displayTable(operation, "postgres")+"` and blocks reads and writes until commit.",
+			"Verify that all rows are disposable and check dependent tables before truncating.")
+	}
 	if (operation.Kind != "drop-column" && operation.Kind != "drop-table") || !isExistingTable(operation, operation.CreatedInSameUnit) {
 		return nil
 	}
@@ -698,8 +750,19 @@ func breakingRename(operation *migrationOperation, unit *unit, _ *postgresRegist
 }
 
 func accessExclusiveLock(operation *migrationOperation, unit *unit, _ *postgresRegistry) *rule.Finding {
-	if operation.Kind != "lock-table-access-exclusive" || !isExistingTable(operation, false) {
+	if operation.Kind != "lock-table-access-exclusive" || operation.Concurrent || !isExistingTable(operation, false) {
 		return nil
+	}
+	if operation.Command.truthy() {
+		if operation.CreatedInSameUnit {
+			return nil
+		}
+		suggestion := "Consider DETACH PARTITION CONCURRENTLY outside a transaction when the partition layout permits it."
+		if operation.Command.is("REFRESH MATERIALIZED VIEW") {
+			suggestion = "Consider REFRESH MATERIALIZED VIEW CONCURRENTLY if the view is populated and has a suitable unique index."
+		}
+		return ddlWarning(operation, "migration-table-access-exclusive-lock",
+			"`"+operation.Command.String()+"` without CONCURRENTLY takes an ACCESS EXCLUSIVE lock on `"+displayTable(operation, "postgres")+"` and blocks readers until commit.", suggestion)
 	}
 	mayReachExistingDescendants := false
 	for _, entry := range defaultHistory(operation, unit) {
@@ -725,7 +788,19 @@ func accessExclusiveLock(operation *migrationOperation, unit *unit, _ *postgresR
 	})
 }
 
+func ddlWarning(operation *migrationOperation, id, message, suggestion string) *rule.Finding {
+	return createFinding(operation, id, findingText{
+		message: message, suggestion: suggestion,
+		before: displaySQL(operation.SQL), after: "-- " + suggestion,
+	})
+}
+
 func unparsedStatement(operation *migrationOperation, _ *unit, _ *postgresRegistry) *rule.Finding {
+	if operation.Kind == "unparsed" && operation.Command.is("DO") {
+		return ddlWarning(operation, "migration-unparsed",
+			"The DO block contains procedural SQL that the migration checker could not analyze.",
+			"Review the block manually for locking, table rewrites and destructive operations.")
+	}
 	if operation.Kind != "unparsed" || operation.ParseError == nil {
 		return nil
 	}

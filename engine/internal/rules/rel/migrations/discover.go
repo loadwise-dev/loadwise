@@ -136,10 +136,16 @@ func isMigrationFile(name string) bool {
 
 // Linked files are read; linked directories are not followed, to avoid cycles.
 func listMigrationFiles(fileSystem vfs.FS, directory string) []string {
+	if plan := path.Join(directory, "ops.json"); isPrismaPlan(plan) && fileSystem.FileExists(plan) {
+		return []string{plan}
+	}
 	files := []string{}
 	for _, entry := range migrationEntries(fileSystem, directory) {
 		target := path.Join(directory, entry.name)
 		if entry.isDir {
+			if entry.name == "snapshots" && path.Base(directory) == "migrations" && fileSystem.DirectoryExists(path.Join(directory, "app")) {
+				continue
+			}
 			if !isSkippedMigrationDirectory(entry.name) {
 				files = append(files, listMigrationFiles(fileSystem, target)...)
 			}
@@ -297,14 +303,17 @@ func prismaGroups(fileSystem vfs.FS, root string) []migrationGroup {
 		}
 		provider := prismaProvider(fileSystem, migrations)
 		entries := migrationEntries(fileSystem, migrations)
-		files := prismaMigrationFiles(fileSystem, migrations, entries)
+		files := nestedMigrationFiles(fileSystem, migrations, entries)
+		if slices.ContainsFunc(entries, func(entry migrationEntry) bool { return entry.isDir && entry.name == "app" }) {
+			files = append(files, listMigrationFiles(fileSystem, path.Join(migrations, "app"))...)
+		}
 		return []migrationGroup{{framework: "prisma", directory: migrations, provider: provider, dialect: normalizeDialect(provider), files: files}}
 	}
 	return nil
 }
 
-// prismaMigrationFiles are the migration.sql files of the entries that have one.
-func prismaMigrationFiles(fileSystem vfs.FS, migrations string, entries []migrationEntry) []string {
+// Prisma and Drizzle both support a migration.sql per directory.
+func nestedMigrationFiles(fileSystem vfs.FS, migrations string, entries []migrationEntry) []string {
 	files := []string{}
 	if isOSFS(fileSystem) && len(entries) > 16 {
 		for _, file := range statMigrationFiles(migrations, entries) {
@@ -447,7 +456,8 @@ func frameworkForSQLFile(exists func(target string) bool, file string, drizzleDi
 	if path.Base(file) == "migration.sql" && exists(path.Join(directory, "..", "migration_lock.toml")) {
 		return "prisma"
 	}
-	if drizzleDirectories[directory] || exists(path.Join(directory, "meta", "_journal.json")) {
+	nestedDrizzle := path.Base(file) == "migration.sql" && drizzleDirectories[path.Dir(directory)]
+	if drizzleDirectories[directory] || nestedDrizzle || exists(path.Join(directory, "meta", "_journal.json")) {
 		return "drizzle"
 	}
 	return "sql"
@@ -457,7 +467,9 @@ func discoverGroups(fileSystem vfs.FS, root string) []migrationGroup {
 	groups := append(prismaGroups(fileSystem, root), drizzleGroups(fileSystem, root)...)
 	claimed := map[string]bool{}
 	for _, group := range groups {
-		claimed[group.directory] = true
+		if group.framework != "drizzle" || len(group.files) > 0 {
+			claimed[group.directory] = true
+		}
 	}
 	for _, directory := range append(configuredDirectories(fileSystem, root), findMigrationDirectories(fileSystem, root)...) {
 		if claimed[directory] {

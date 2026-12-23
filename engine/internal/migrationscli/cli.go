@@ -21,6 +21,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/migrations"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system/fixwrite"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 )
@@ -304,7 +305,7 @@ func writeBaselineFile(baselineFile string, loaded []migrations.LoadedMigration)
 	doc.Set("version", baselineVersion)
 	doc.Set("files", files)
 	content := jsv.MustStringify(doc, 2) + "\n"
-	if err := os.WriteFile(baselineFile, []byte(content), 0o644); err != nil {
+	if err := fixwrite.WriteFileAtomic(baselineFile, content, nil); err != nil {
 		return 0, writeFailure(filepath.FromSlash(baselineFile), err)
 	}
 	return len(entries), nil
@@ -391,7 +392,7 @@ func Run(opts Options) Result {
 		for i, input := range parsed.positionals {
 			selectedNorm[i] = tspath.NormalizePath(flavor.Resolve(opts.Cwd, input))
 		}
-		discovery, err = migrations.CollectPaths(fs, parsed.positionals, selectedNorm, parsed.dialect)
+		discovery, err = migrations.CollectPaths(fs, rootNorm, parsed.positionals, selectedNorm, parsed.dialect)
 	} else {
 		discovery, err = migrations.Discover(fs, rootNorm, parsed.dialect)
 	}
@@ -412,10 +413,18 @@ func Run(opts Options) Result {
 	}
 	for _, item := range skippedExternal {
 		label := dialectLabels[item.Dialect]
+		if item.Dialect == "" {
+			label = "Prisma 8"
+		}
 		stderr.WriteString(fmt.Sprintf(
 			"Skipped %d %s migration file(s) that could not be resolved inside the selected roots. Name an external file or its directory explicitly to check it.\n",
 			item.Count, label,
 		))
+	}
+
+	if len(loaded) == 0 && discovery.RecognizedDirectory != "" {
+		directory := displayPath(discovery.RecognizedDirectory, opts.Cwd)
+		fmt.Fprintf(&stderr, "Warning: No migration files checked. Check the migration layout in %s.\n", system.TerminalSafe(directory))
 	}
 
 	if parsed.writeBaseline {
@@ -443,7 +452,7 @@ func Run(opts Options) Result {
 		}
 		reason := fmt.Sprintf("Migration is unchanged since %s.", parsed.changedSince)
 		policyReason = func(m migrations.LoadedMigration) (string, bool) {
-			if !changed[canonicalPath(m.Path)] {
+			if !changed[canonicalPath(m.Path)] && (m.SourcePath == "" || !changed[canonicalPath(m.SourcePath)]) {
 				return reason, true
 			}
 			return "", false
