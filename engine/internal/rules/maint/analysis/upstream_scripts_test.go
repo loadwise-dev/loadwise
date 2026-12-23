@@ -143,16 +143,7 @@ async function respondWithMock() { return mockedResponse }`
 	}
 }
 
-func TestLicensedPluginControlFlow(t *testing.T) {
-	const watermark = `/* Watermark plugin for jQuery
-Version: 3.1.3
-http://jquery-watermark.googlecode.com/
-Copyright (c) 2010
-Dual licensed under the MIT or GPL Version 2 licenses. */
-(function ($, window, undefined) {
-$.watermark = $.watermark || { version: "3.1.3" };
-$.fn.watermark = $.fn.watermark || function () {};
-})(jQuery, window);`
+func TestLicensedControlFlow(t *testing.T) {
 	const controls = `// script.aculo.us controls.js v1.8.3, 2009
 // Copyright (c) 2009
 // script.aculo.us is freely distributable under the terms of an MIT-style license.
@@ -169,9 +160,6 @@ function custom() {}`
 		{"controls.js", controls, 6, true},
 		{"controls.js", controls, 8, false},
 		{"controls.js", strings.Replace(controls, "Autocompleter.Local", "MyWidget", 1), 6, false},
-		{"jquery.watermark.js", watermark, 7, true},
-		{"jquery.watermark.js", strings.Replace(watermark, "3.1.3", "1.0.1", 1), 7, false},
-		{"jquery.watermark.js", watermark + "\nfunction custom() {}", 10, false},
 	} {
 		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/" + sample.file, Path: tspath.Path("/" + sample.file)}, sample.text, core.ScriptKindJS)
 		finding := rule.NewFinding(sample.file, sample.line, 1, "deep-control-flow", "")

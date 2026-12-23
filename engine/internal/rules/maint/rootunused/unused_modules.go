@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -77,6 +78,17 @@ type UnusedModulesInput struct {
 	ImporterUsages []model.ModuleUsage
 	// UnreadableImporter names a file whose imports are unknown; empty when every importer was read.
 	UnreadableImporter string
+	// PackageReach is called at most once, when a dynamic load could be of any file or an import looks like a path from
+	// a source folder. Without it that load reaches the whole project and that import stays unresolved.
+	PackageReach func() PackageReach
+}
+
+// PackageReach says which package owns a file, whether code of one package can load files of another, and whether a
+// package of the project declares the dependency that a module specifier starts with.
+type PackageReach struct {
+	PackageOf func(file string) string
+	Loads     func(importer string, target string) bool
+	Declares  func(specifier string) bool
 }
 
 // importBatch is the interface ImportBatch.
@@ -482,6 +494,11 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 	if operatorScripts != nil {
 		markImports(importBatch{imports: operatorScripts.RuntimeImports})
 	}
+	packages := input.PackageReach
+	if packages != nil {
+		packages = sync.OnceValue(input.PackageReach)
+		markImports(importBatch{imports: sourceRootImports(importers, importerUsages, files, packages)})
+	}
 	// A declaration file's re-exports are consumed by whoever reads the declarations, so they use the
 	// whole module.
 	for _, usage := range declarations {
@@ -530,13 +547,7 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 			}
 		}
 	}
-	var anywhereSite *dynamicSite
-	for position := range dynamicSites {
-		if dynamicSites[position].site.Directory == nil && !dynamicSites[position].site.Absolute {
-			anywhereSite = &dynamicSites[position]
-			break
-		}
-	}
+	unboundedSiteFor := unboundedSites(dynamicSites, packages)
 
 	contextFor := func(file string) (string, bool) {
 		if input.UnreadableImporter != "" {
@@ -545,7 +556,7 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 		if operatorScripts != nil && operatorScripts.ConfiguredBy[file] != "" {
 			return "The configuration in " + operatorScripts.ConfiguredBy[file] + " refers to this file. Check whether it runs without an import.", true
 		}
-		reaching := anywhereSite
+		reaching := unboundedSiteFor(file)
 		if reaching == nil {
 			for position := range dynamicSites {
 				// The TS concatenates site.directory, so an absolute load without a prefix reads as "undefined".
@@ -666,6 +677,47 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 		}
 	}
 	return findings
+}
+
+// outsideProduct is a folder of code that shows, checks or measures the product and is no part of it. A package of that
+// kind often says so in the last word of its name.
+var outsideProduct = regexp.MustCompile(`(?i)(?:^|/)(?:[\w.-]+[-.])?_*(?:examples?|samples?|demos?|playgrounds?|fixtures?|tests?|e2e|bench|benchmarks?|docs?)_*/`)
+
+// unboundedSites finds the first dynamic load that names no folder and can reach a file. Such a load can be of any file,
+// except that one outside the product only reaches its own package and those it depends on.
+func unboundedSites(sites []dynamicSite, reach func() PackageReach) func(file string) *dynamicSite {
+	limited := []*dynamicSite{}
+	var unlimited *dynamicSite
+	for position := range sites {
+		site := &sites[position]
+		if site.site.Directory != nil || site.site.Absolute {
+			continue
+		}
+		if reach == nil || !outsideProduct.MatchString(site.file) {
+			unlimited = site
+			break
+		}
+		limited = append(limited, site)
+	}
+	if len(limited) == 0 || unlimited != nil {
+		return func(string) *dynamicSite { return unlimited }
+	}
+	packages := reach()
+	firstByPackage := map[string]*dynamicSite{}
+	return func(file string) *dynamicSite {
+		owner := packages.PackageOf(file)
+		site, known := firstByPackage[owner]
+		if !known {
+			position := slices.IndexFunc(limited, func(site *dynamicSite) bool {
+				return packages.Loads(packages.PackageOf(site.file), owner)
+			})
+			if position >= 0 {
+				site = limited[position]
+			}
+			firstByPackage[owner] = site
+		}
+		return site
+	}
 }
 
 // inBackground starts work on its own goroutine and returns the function that waits for its result. A panic of work

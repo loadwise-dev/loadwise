@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 
@@ -420,45 +419,6 @@ func legacyMode(files vfs.FS, source *ast.SourceFile, root, file string, finding
 		strings.HasPrefix(manifest.Repository.URL, "https://github.com/") && strings.EqualFold(path.Base(manifest.Repository.URL), manifest.Name+".git")
 }
 
-// A concatenated plugin build has separately licensed extensions. Match
-// only the wrapper immediately following a matching extension banner.
-func pluginBundleStatement(source *ast.SourceFile, file string, finding *rule.Finding) bool {
-	base, ok := strings.CutSuffix(path.Base(file), "-all.js")
-	if !ok || !strings.HasPrefix(base, "jquery.") {
-		return false
-	}
-	text := source.Text()
-	first := leadingComments(text[:min(len(text), generatedHeaderLength)])
-	version := jqueryRelease.FindString(first)
-	if version == "" || !strings.HasPrefix(first, "/*!") || !strings.Contains(first, base+".js") ||
-		!strings.Contains(first, "Copyright") || !strings.Contains(first, "license") {
-		return false
-	}
-	statement, _ := containingStatement(source, finding)
-	if statement == nil || !ast.IsExpressionStatement(statement) {
-		return false
-	}
-	call := statement.Expression()
-	if ast.IsParenthesizedExpression(call) {
-		call = call.Expression()
-	}
-	if !ast.IsCallExpression(call) || !ast.IsFunctionExpression(call.Expression()) {
-		return false
-	}
-	args := tsx.Arguments(call)
-	if len(args) == 0 || !ast.IsIdentifier(args[0]) || args[0].Text() != "jQuery" {
-		return false
-	}
-	start := statement.Pos()
-	statements := source.Statements.Nodes
-	if index := slices.Index(statements, statement); index > 0 && ast.IsEmptyStatement(statements[index-1]) {
-		start = statements[index-1].Pos()
-	}
-	banner := leadingComments(text[start:tsx.Start(source, statement)])
-	return strings.HasPrefix(strings.TrimSpace(banner), "/*!") && strings.Contains(banner, base+".") &&
-		strings.Contains(banner, "Copyright") && strings.Contains(banner, "license") && jqueryRelease.FindString(banner) == version
-}
-
 // A link to a library alone can also document a local adaptation. Keep local
 // variables visible even inside an attributed Element emitter mixin.
 var elementEmitterLink = regexp.MustCompile(`^//\s*https://github\.com/ElemeFE/element/blob/[^/\s]+/src/mixins/emitter\.js\s*$`)
@@ -516,35 +476,6 @@ func attributedSWCVisitor(source *ast.SourceFile, finding *rule.Finding) bool {
 	return len(class.Members()) > 0
 }
 
-// Limit the exception to the standard loader itself. Initialization and
-// callbacks following it are still application code.
-func metrikaLoader(source *ast.SourceFile, finding *rule.Finding) bool {
-	statements := source.Statements.Nodes
-	if len(statements) == 0 || statements[0].End() > generatedHeaderLength || !ast.IsExpressionStatement(statements[0]) {
-		return false
-	}
-	call := statements[0].Expression()
-	if !ast.IsCallExpression(call) || !ast.IsParenthesizedExpression(call.Expression()) {
-		return false
-	}
-	loader := call.Expression().Expression()
-	args := tsx.Arguments(call)
-	if !ast.IsFunctionExpression(loader) || len(args) != 5 ||
-		!ast.IsIdentifier(args[0]) || args[0].Text() != "window" || !ast.IsIdentifier(args[1]) || args[1].Text() != "document" ||
-		!ast.IsStringLiteral(args[2]) || args[2].Text() != "script" || !ast.IsStringLiteral(args[3]) || args[3].Text() != "https://mc.yandex.ru/metrika/tag.js" ||
-		!ast.IsStringLiteral(args[4]) || args[4].Text() != "ym" {
-		return false
-	}
-	_, pos := containingStatement(source, finding)
-	if tsx.Start(source, loader) != pos {
-		return false
-	}
-	const queue = "function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};"
-	const inject = "m[i].l=1*new Date();k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)}"
-	body, ok := strings.CutPrefix(tsx.Text(source, loader), queue)
-	return ok && strings.TrimSpace(body) == inject
-}
-
 // The file-only cache must not inherit decisions based on neighbouring files.
 func withModuleReason(finding *rule.Finding, reason string) *rule.Finding {
 	updated := *finding
@@ -575,6 +506,13 @@ func ContextualizeVendoredModule(files vfs.FS, source *ast.SourceFile, root, fil
 	for index, finding := range findings {
 		if finding.String("contextualReason") != "" {
 			continue
+		}
+		switch finding.RuleID() {
+		case "arguments-object", "long-parameter-list", "var-declaration":
+			if inLoaderSnippet(source, finding) {
+				findings[index] = withModuleReason(finding, loaderSnippetReason)
+				continue
+			}
 		}
 		if extension == ".ts" {
 			switch finding.RuleID() {
@@ -624,10 +562,6 @@ func ContextualizeVendoredModule(files vfs.FS, source *ast.SourceFile, root, fil
 				findings[index] = withModuleReason(finding, "This declaration matches the linked Element emitter mixin. Check whether to preserve its upstream style.")
 				continue
 			}
-			if finding.RuleID() == "long-parameter-list" && metrikaLoader(source, finding) {
-				findings[index] = withModuleReason(finding, "This is the standard Yandex Metrika loader. Update the supplied snippet as a unit.")
-				continue
-			}
 			complexity := finding.RuleID() == "deep-control-flow" || finding.RuleID() == "high-branch-complexity" || finding.RuleID() == "long-parameter-list"
 			if complexity && wrapped() && compactFunctionLine(source, finding.Line()-1) {
 				findings[index] = withModuleReason(finding, "This function appears in line-wrapped minified code. Check the original source before editing a bundle.")
@@ -635,10 +569,6 @@ func ContextualizeVendoredModule(files vfs.FS, source *ast.SourceFile, root, fil
 			}
 			if complexity && (distributed() || patched() || legacyMode(files, source, root, file, finding)) {
 				findings[index] = withModuleReason(finding, "This code belongs to a distributed library release. Check for local changes before editing the copy.")
-				continue
-			}
-			if pluginBundleStatement(source, file, finding) {
-				findings[index] = withModuleReason(finding, "This wrapper belongs to a versioned jQuery plugin bundle. Review the distributed source.")
 				continue
 			}
 			requiresList := finding.RuleID() == "unused-local-function" || finding.RuleID() == "var-declaration"

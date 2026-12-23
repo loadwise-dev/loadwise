@@ -1,0 +1,176 @@
+package analysismodule
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/rootunused"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+)
+
+const (
+	generatedFolderReason = "This file is in a folder of generated code. Review the generator before removing it."
+	nuxtReason            = "Nuxt imports the exports of this folder by itself, so they may be used without an import."
+)
+
+var generatorFolder = regexp.MustCompile(`(?i)(?:^|/)(?:_*generated_*)/`)
+
+// explainImplicitUse gives unused files and exports their context when a folder says who uses them: a generator that
+// writes every file it can, or Nuxt, which imports what some folders export wherever it is named.
+func explainImplicitUse(project scannedProject, inventory []string, findings []*rule.Finding) {
+	var unused []*rule.Finding
+	for _, finding := range findings {
+		isFile := finding.RuleID() == "unreferenced-file"
+		if !isFile && finding.RuleID() != "unused-export" || finding.String("contextualReason") != "" {
+			continue
+		}
+		if isFile && generatorFolder.MatchString(finding.File()) {
+			hideUnused(finding, generatedFolderReason)
+			continue
+		}
+		unused = append(unused, finding)
+	}
+	if len(unused) == 0 {
+		return
+	}
+	var folders []importedFolder
+	for _, file := range inventory {
+		if strings.Contains(file, "nuxt.config.") && nuxtConfigName.MatchString(nodepath.Posix.Basename(file)) {
+			folders = append(folders, nuxtImportFolders(project, file)...)
+		}
+	}
+	for _, finding := range unused {
+		if slices.ContainsFunc(folders, func(folder importedFolder) bool { return folder.holds(finding.File()) }) {
+			hideUnused(finding, nuxtReason)
+		}
+	}
+}
+
+func hideUnused(finding *rule.Finding, reason string) {
+	finding.Set("contextualReason", reason)
+	// Hidden findings must not carry an edit.
+	finding.Delete("fix")
+	finding.Delete("suggestedRecipe")
+}
+
+var nuxtConfigName = regexp.MustCompile(`^nuxt\.config\.[cm]?[jt]s$`)
+
+// importedFolder is a folder whose files Nuxt imports: the files in it and the index files of its folders, or all of
+// them when deep.
+type importedFolder struct {
+	path string
+	deep bool
+}
+
+func (folder importedFolder) holds(file string) bool {
+	member, inside := strings.CutPrefix(file, folder.path+"/")
+	return inside && (folder.deep || !strings.Contains(rootunused.ModulePath(member), "/"))
+}
+
+var firstNumber = regexp.MustCompile(`\d+`)
+
+// nuxtImportFolders reads the folders that the package of a Nuxt configuration gets its automatic imports from: the
+// documented ones and the literal entries of imports.dirs.
+func nuxtImportFolders(project scannedProject, configFile string) []importedFolder {
+	root := nodepath.Posix.Dirname(configFile)
+	manifest := readConfig(project.fileSystem, project.root, nodepath.Posix.Join(root, "package.json"))
+	version := ""
+	for _, section := range []string{"dependencies", "devDependencies"} {
+		if dependencies, isObject := asJSONObject(valueOf(manifest, section)); isObject && version == "" {
+			version, _ = valueOf(dependencies, "nuxt").(string)
+		}
+	}
+	major := firstNumber.FindString(version)
+	if major == "2" {
+		return nil
+	}
+	config := nuxtOptions(parseScript(project.fileSystem, platformJoin(project.root, configFile)))
+	imports := literalField(config, "imports")
+	if isFalse(literalField(imports, "autoImport")) {
+		return nil
+	}
+	sources := []string{root, nodepath.Posix.Join(root, "app")}
+	if folder := literalField(config, "srcDir"); folder != nil && ast.IsStringLiteralLike(folder) {
+		sources = []string{nodepath.Posix.Join(root, strings.TrimRight(folder.Text(), "/"))}
+	}
+	folders := []importedFolder{{path: nodepath.Posix.Join(root, "server/utils"), deep: true}}
+	scans := !isFalse(literalField(imports, "scan"))
+	layout := literalField(literalField(config, "future"), "compatibilityVersion")
+	if scans && (major != "3" || layout != nil && ast.IsNumericLiteral(layout) && layout.Text() == "4") {
+		folders = append(folders, importedFolder{path: nodepath.Posix.Join(root, "shared/utils")}, importedFolder{path: nodepath.Posix.Join(root, "shared/types")})
+	}
+	var listed []string
+	if list := literalField(imports, "dirs"); list != nil && ast.IsArrayLiteralExpression(list) {
+		for _, item := range list.Elements() {
+			if ast.IsStringLiteralLike(item) {
+				listed = append(listed, item.Text())
+			}
+		}
+	}
+	for _, source := range sources {
+		if scans {
+			folders = append(folders, importedFolder{path: nodepath.Posix.Join(source, "composables")}, importedFolder{path: nodepath.Posix.Join(source, "utils")})
+		}
+		for _, entry := range listed {
+			if folder, known := nuxtFolder(root, source, entry); known {
+				folders = append(folders, folder)
+			}
+		}
+	}
+	return folders
+}
+
+// nuxtFolder reads an entry of imports.dirs, which starts at the source folder unless an alias says otherwise. A
+// pattern stands for everything below its fixed part.
+func nuxtFolder(root, source, entry string) (importedFolder, bool) {
+	start := source
+	switch alias, rest, _ := strings.Cut(entry, "/"); {
+	case alias == "~" || alias == "@":
+		entry = rest
+	case alias == "~~" || alias == "@@":
+		start, entry = root, rest
+	case alias == "" || strings.HasPrefix(alias, "@") || strings.HasPrefix(alias, "#"):
+		return importedFolder{}, false
+	}
+	fixed, deep := entry, false
+	if pattern := strings.IndexAny(entry, "*{?["); pattern >= 0 {
+		fixed, deep = entry[:strings.LastIndexByte(entry[:pattern], '/')+1], true
+	}
+	return importedFolder{path: nodepath.Posix.Join(start, strings.TrimRight(fixed, "/")), deep: deep}, true
+}
+
+// nuxtOptions is the exported configuration object, nil when it is not written as one.
+func nuxtOptions(source *ast.SourceFile) *ast.Node {
+	if source == nil {
+		return nil
+	}
+	exported := defaultConfigValue(source)
+	if exported == nil {
+		exported = commonJSValue(source)
+	}
+	if exported != nil && ast.IsCallExpression(exported) && ast.IsIdentifier(exported.Expression()) &&
+		exported.Expression().Text() == "defineNuxtConfig" && len(exported.Arguments()) == 1 {
+		return outerExpression(exported.Arguments()[0])
+	}
+	return exported
+}
+
+// literalField is the value an object literal gives a property, whatever else it holds.
+func literalField(object *ast.Node, name string) *ast.Node {
+	if object == nil || !ast.IsObjectLiteralExpression(object) {
+		return nil
+	}
+	for _, property := range object.Properties() {
+		if ast.IsPropertyAssignment(property) && !ast.IsComputedPropertyName(property.Name()) && property.Name().Text() == name {
+			return outerExpression(property.Initializer())
+		}
+	}
+	return nil
+}
+
+func isFalse(value *ast.Node) bool {
+	return value != nil && value.Kind == ast.KindFalseKeyword
+}

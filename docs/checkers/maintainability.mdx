@@ -59,6 +59,8 @@ JS and TS use the TypeScript parser. The optional ast-grep executable supplies p
 
 Some generated code sits inside files that pass discovery. Use `--all-findings` to review complexity warnings in recognized JSweet classes, line-wrapped bundles and patched library copies. A JSweet class can share a file with hand-written code that still gets the usual checks.
 
+Findings whose fix would edit a copied or generated file are also only shown with `--all-findings`. A file counts as one when it ends with its own source map, when a script or generator configuration in the project writes it, or when it credits another project and its release, name or vendor folder agrees. A licence header alone is not enough. A duplicate is only hidden when every copy in the group qualifies.
+
 ### Native parser limits
 
 If ast-grep skips a Go file because of its size, Loadwise retries the entire file through standard input. All such retries in one scan share 45 seconds starting with the first retry. Each file can be up to 24 MiB, with lines up to 16 KiB.

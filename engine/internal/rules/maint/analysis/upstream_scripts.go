@@ -20,23 +20,6 @@ func mostlyCompiledDart(source *ast.SourceFile, header string) bool {
 	return sharedmisc.IsDartProgram(source, last) && last.End()-tsx.Start(source, last) > len(source.Text())/2
 }
 
-var pluginRelease = regexp.MustCompile(`\bVersion:\s+(\d+\.\d+\.\d+)\b`)
-
-func versionedJQueryPlugin(source *ast.SourceFile, banner, name string) bool {
-	version := pluginRelease.FindStringSubmatch(banner)
-	if version == nil || !strings.Contains(strings.ToLower(banner), name+" plugin for jquery") ||
-		!strings.Contains(banner, "jquery-"+name+".") {
-		return false
-	}
-	if !directFactoryCall(source) {
-		return false
-	}
-	text := source.Text()
-	header := text[:min(len(text), 2*generatedHeaderLength)]
-	return strings.Contains(header, "$."+name+" = $."+name+" || {") && strings.Contains(header, `version: "`+version[1]+`"`) &&
-		strings.Contains(text, "$.fn."+name+" = $.fn."+name+" || function") && strings.HasSuffix(strings.TrimSpace(text), "})(jQuery, window);")
-}
-
 var controlsRelease = regexp.MustCompile(`^// script\.aculo\.us controls\.js v\d+\.\d+\.\d+,`)
 
 func contextualizePrototypeControls(source *ast.SourceFile, header string, findings []*rule.Finding) {

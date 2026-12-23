@@ -26,22 +26,6 @@ func TestCompiledLibraryArtifacts(t *testing.T) {
 		}
 	}
 	const local = "function local(a,b,c,d,e,f,g) { return a; }"
-	const banner = "/**\n * TinyMCE version 7.1.2 (2025-04-16)\n */\n"
-	const open = "(function () {\n    'use strict';\n"
-	const plugin = "var global$1 = tinymce.util.Tools.resolve('tinymce.PluginManager');\n" +
-		"var Plugin = () => global$1.add('widget', editor => editor);\nPlugin();\n})();"
-	const coreRelease = "window.tinymce = tinymce; window.tinyMCE = tinymce; module.exports = tinymce;\n" +
-		"exportToWindowGlobal(tinymce$1);\nexportToModuleLoaders(tinymce$1);\n})();"
-	for _, release := range []string{plugin, coreRelease} {
-		text := banner + open + local + "\n" + release
-		check(text, "long-parameter-list", "function local", true)
-		check(strings.ReplaceAll(text, "\n", "\r\n"), "long-parameter-list", "function local", true)
-		check(strings.TrimPrefix(text, banner), "long-parameter-list", "function local", false)
-		check(text+"\n"+local, "long-parameter-list", "function local", false)
-		check(strings.TrimSuffix(text, ";")+", function other() {}", "long-parameter-list", "function local", false)
-	}
-	check(banner+open+local+"\n})();", "long-parameter-list", "function local", false)
-
 	const worker = `(() => {
   var __defProp = Object.defineProperty;
   var __spreadProps = (a,b) => __defProps(a,__getOwnPropDescs(b));

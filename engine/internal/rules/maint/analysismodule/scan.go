@@ -647,6 +647,7 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 			WorkspaceEntries:     entryPoints.WorkspaceEntries,
 			IsPrivateApplication: entryPoints.IsPrivateApplication,
 			OperatorScripts:      &entryPoints.OperatorScripts,
+			PackageReach:         packageReach(project, inventory),
 			SiblingUsages:        append(entryPoints.SiblingUsages, platformFunctionImports(files, usages)...),
 		})...)
 	} else {
@@ -656,6 +657,11 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	attachContextualReasons(findings, architecturequalitydata.ProjectSources{
 		Files: fileSystem, Root: root, Archived: snapshots, Generated: groups.Generated, Notices: groups.Notices, Bundles: groups.Bundles,
 	})
+	analysis.ContextualizeCopies(fileSystem, root, inventory, findings)
+	explainImplicitUse(project, inventory, findings)
+	if len(enabledRules(options, "unreferenced-file")) > 0 {
+		explainMentionedFiles(project, inventory, findings)
+	}
 	result := model.SourceScan{
 		SourceCoverage: sourceCoverage(host, model.SourceCoverageInput{
 			Inventory:          inventory,
@@ -774,6 +780,7 @@ func scanChanged(project scannedProject, options model.ScanOptions, files projec
 		Files: fileSystem, Root: root, Archived: architecturequalitydata.ArchivedCopies(inventory),
 		Generated: groups.Generated, Notices: groups.Notices, Bundles: groups.Bundles,
 	})
+	analysis.ContextualizeCopies(fileSystem, root, inventory, findings)
 	return model.SourceScan{
 		SourceCoverage: sourceCoverage(host, model.SourceCoverageInput{
 			Inventory: inventory, JsFiles: targets, OtherSources: polyglotTargets,

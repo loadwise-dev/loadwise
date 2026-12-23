@@ -13,13 +13,11 @@ import (
 var libraryVersion = regexp.MustCompile(`^/\*!\s*\*\s*([\w$]+) JavaScript Library v\d+\.\d+\.\d+\b`)
 var importShim = regexp.MustCompile(`^this\.([\w$]+)ImportScript\s*=\s*function\(\)\s*\{\s*\};`)
 var browserifyEntry = regexp.MustCompile(`\}\]\},\{\},\[\d+\]\)\s*\(\d+\)\s*\}\);$`)
-var editorRelease = regexp.MustCompile(`^/\*\*\s*\* TinyMCE version \d+\.\d+\.\d+ \(\d{4}-\d{2}-\d{2}\)\s*\*/\s*\(function \(\) \{\s*'use strict';`)
-var pluginManager = regexp.MustCompile(`var ([\w$]+) = tinymce\.util\.Tools\.resolve\('tinymce\.PluginManager'\);`)
 
 // Check both ends of a single IIFE. A copied version banner or a local script
 // concatenated with a release is insufficient to classify the whole module.
 func browserRelease(source *ast.SourceFile, header string) bool {
-	if (!strings.HasPrefix(header, "(() => {") && !strings.HasPrefix(header, "/**")) || !singleScriptExpression(source) {
+	if !strings.HasPrefix(header, "(() => {") || !singleScriptExpression(source) {
 		return false
 	}
 	statements := source.Statements.Nodes
@@ -29,23 +27,13 @@ func browserRelease(source *ast.SourceFile, header string) bool {
 	}
 	text := source.Text()
 	tail := strings.TrimSpace(text[max(0, len(text)-generatedHeaderLength):])
-	factory := ast.SkipParentheses(call.Expression())
-	if ast.IsArrowFunction(factory) && strings.HasPrefix(header, "(() => {") {
-		return strings.Contains(header, "var __defProp = Object.defineProperty;") &&
-			strings.Contains(header, "var __spreadProps = ") && strings.Contains(header, "// bazel-out/") &&
-			strings.Contains(header, "/bin/packages/service-worker/worker/src/") &&
-			strings.Contains(tail, "/bin/packages/service-worker/worker/main.mjs") &&
-			strings.Contains(tail, "new Driver(scope, adapter, new CacheDatabase(adapter));") &&
-			strings.Contains(tail, "@license") && strings.Contains(tail, "https://angular.io/license")
-	}
-	if !ast.IsFunctionExpression(factory) || !strings.HasPrefix(header, "/**") || !editorRelease.MatchString(header) {
-		return false
-	}
-	if manager := pluginManager.FindStringSubmatch(header); manager != nil {
-		return strings.Contains(tail, manager[1]+".add('") && strings.Contains(tail, "Plugin();") && strings.HasSuffix(tail, "})();")
-	}
-	return strings.Contains(tail, "window.tinyMCE = tinymce;") && strings.Contains(tail, "module.exports = tinymce;") &&
-		strings.Contains(tail, "exportToWindowGlobal(") && strings.Contains(tail, "exportToModuleLoaders(") && strings.HasSuffix(tail, "})();")
+	return ast.IsArrowFunction(ast.SkipParentheses(call.Expression())) &&
+		strings.Contains(header, "var __defProp = Object.defineProperty;") &&
+		strings.Contains(header, "var __spreadProps = ") && strings.Contains(header, "// bazel-out/") &&
+		strings.Contains(header, "/bin/packages/service-worker/worker/src/") &&
+		strings.Contains(tail, "/bin/packages/service-worker/worker/main.mjs") &&
+		strings.Contains(tail, "new Driver(scope, adapter, new CacheDatabase(adapter));") &&
+		strings.Contains(tail, "@license") && strings.Contains(tail, "https://angular.io/license")
 }
 
 // A modified Ace worker may contain local logic. Only the file size belongs

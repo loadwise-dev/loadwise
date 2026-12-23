@@ -703,31 +703,6 @@ func inExtractedFunction(source *ast.SourceFile, finding *rule.Finding) bool {
 		extractedSource.MatchString(source.Text()[statement.Pos():statement.Body().Pos()])
 }
 
-var jqueryRelease = regexp.MustCompile(`@version\s+\d+\.\d+\.\d+`)
-var jqueryName = regexp.MustCompile(`@file\s+([\w.-]+\.js)\b`)
-
-func distributedJQueryPlugin(source *ast.SourceFile, banner string) bool {
-	name := path.Base(source.FileName())
-	if !strings.HasPrefix(name, "jquery.") || !singleScriptExpression(source) {
-		return false
-	}
-	text := source.Text()
-	if file := jqueryName.FindStringSubmatch(banner); file != nil && file[1] == name && jqueryRelease.MatchString(banner) {
-		return strings.Contains(text, "define.amd") && strings.Contains(text, "$.fn.") && strings.Contains(text, "jQuery")
-	}
-	parts := strings.Split(name, ".")
-	if len(parts) == 3 && strings.HasSuffix(name, ".js") && strings.Contains(banner, " plugin for jQuery") {
-		return versionedJQueryPlugin(source, banner, parts[1])
-	}
-	if len(parts) != 4 {
-		return false
-	}
-	tail := text[max(0, len(text)-generatedHeaderLength):]
-	return strings.Contains(strings.ToLower(banner), parts[1]+" plugin") && strings.Contains(tail, ".plugins.push({") &&
-		strings.Contains(tail, `name: "`+parts[2]+`"`) &&
-		strings.Contains(tail, "version:") && strings.HasSuffix(strings.TrimSpace(tail), "})(jQuery);")
-}
-
 var issueReference = regexp.MustCompile(`https://github\.com/([\w.-]+)/([\w.-]+)/issues/\d+`)
 
 // An issue link can also be a string in application code. Check the leading
@@ -822,7 +797,6 @@ func contextualizeLicensedScript(source *ast.SourceFile, header string, findings
 	if !closed || !strings.Contains(banner, "Copyright") || !strings.Contains(strings.ToLower(banner), "license") {
 		return
 	}
-	plugin := distributedJQueryPlugin(source, banner)
 	namespace := distributedNamespace(source, header)
 	author := injectedAuthor(source, header)
 	injected := author != "" && matchingIssueComment(source, func(owner, repo string) bool {
@@ -835,7 +809,6 @@ func contextualizeLicensedScript(source *ast.SourceFile, header string, findings
 		match := false
 		switch finding.RuleID() {
 		case "deep-control-flow", "long-parameter-list":
-			match = plugin
 			if namespace != "" {
 				statement, _ := containingStatement(source, finding)
 				match = statement != nil && strings.HasPrefix(source.Text()[tsx.Start(source, statement):statement.End()], namespace)

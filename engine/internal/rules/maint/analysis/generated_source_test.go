@@ -393,9 +393,6 @@ func TestRollupConstructorDoesNotHideAdapters(t *testing.T) {
 
 func TestAttributedBrowserLibrariesDoNotHideLocalAdapters(t *testing.T) {
 	const notice = "/* Plot plugin. Copyright 2020 Example Team. MIT License */\n"
-	const plugin = "(function($){$.plot.plugins.push({name: \"views\", version: \"1.0\"});})(jQuery);"
-	const version = "/** Copyright 2020 Example Team. MIT license\n * @version 1.2.3\n * @file jquery.views.js\n */\n"
-	const loader = "(function(factory){if(define.amd) define(['jquery'],factory); else factory(jQuery);})(function($){ $.fn.Views = Views; });"
 	const global = "/*global Util: true */\n/** @namespace Utility */\nvar Util = { BUILD_VERSION: \"1.0.0\" };\n"
 	const assignment = "Util.draw = function(){\n // https://github.com/example/drawing-js/issues/12\n return 1; };"
 	const adapter = "\nfunction local() {return 1;}"
@@ -404,12 +401,6 @@ func TestAttributedBrowserLibrariesDoNotHideLocalAdapters(t *testing.T) {
 		line               int
 		want               bool
 	}{
-		{"/jquery.plot.views.js", notice + plugin, "long-parameter-list", 2, true},
-		{"/jquery.plot.views.js", notice + plugin + adapter, "long-parameter-list", 3, false},
-		{"/jquery.other.js", notice + plugin, "long-parameter-list", 2, false},
-		{"/jquery.views.js", version + loader, "deep-control-flow", 5, true},
-		{"/jquery.views.js", version + loader + adapter, "deep-control-flow", 6, false},
-		{"/jquery.views.js", notice + loader, "deep-control-flow", 2, false},
 		{"/drawing.js", notice + global + assignment, "deep-control-flow", 5, true},
 		{"/drawing.js", notice + global + assignment + adapter, "deep-control-flow", 8, false},
 		{"/drawing.js", notice + global + "Util.draw = function(){return 'https://github.com/example/drawing-js/issues/12';}", "deep-control-flow", 5, false},

@@ -63,16 +63,6 @@ export class Visitor {
 	check("ast/Visitor.ts", "large-class", doc+strings.Replace(visitor, "@swc/types", "./types", 1), "Visitor {", false)
 	check("ast/Visitor.ts", "large-class", doc+strings.Replace(visitor, "visitModule(n:", "save(n:", 1), "Visitor {", false)
 	check("ast/Visitor.ts", "large-class", doc+visitor+"\nclass Local {}", "Local", false)
-
-	const loader = `(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
-m[i].l=1*new Date();k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)})
-(window, document, "script", "https://mc.yandex.ru/metrika/tag.js", "ym");`
-	const extra = "\nfunction report(a,b,c,d,e,f,g) {}"
-	check("static/tracker.js", "long-parameter-list", loader+extra, "function(m", true)
-	check("static/tracker.js", "long-parameter-list", loader+extra, "function report", false)
-	check("static/tracker.js", "long-parameter-list", strings.Replace(loader, "mc.yandex.ru", "example.org", 1), "function(m", false)
-	check("static/tracker.js", "long-parameter-list", strings.Replace(loader, "window,", "custom,", 1), "function(m", false)
-	check("static/tracker.js", "long-parameter-list", strings.Replace(loader, "k.src=r", "send(k)", 1), "function(m", false)
 }
 
 func TestLegacyModeRequiresMatchingReleaseAndRegistration(t *testing.T) {
@@ -201,36 +191,6 @@ func TestPinnedTypeScriptCopy(t *testing.T) {
 		finding := rule.NewFinding(file, 1, 1, sample.ruleID, "")
 		findings := []*rule.Finding{finding}
 		ContextualizeVendoredModule(files, source, "/app", file, findings)
-		if (findings[0].String("contextualReason") != "") != sample.want || finding.String("contextualReason") != "" {
-			t.Errorf("%+v: got %q", sample, findings[0].String("contextualReason"))
-		}
-	}
-}
-
-func TestDistributedPluginBundle(t *testing.T) {
-	const file = "static/jquery.widget-all.js"
-	const release = "Copyright (c) Example\n * MIT license\n * @version 2.0.1\n */\n"
-	const banner = "/*!\n * jquery.widget.js\n * https://github.com/example/widget/\n * " + release
-	const addon = "/*!\n * jquery.widget.tabs.js\n * Extension for jquery.widget.js\n * " + release
-	const wrapper = ";(function($, window, document) { work(); }(jQuery, window, document));\n"
-	const local = ";(function($) { work(); }(jQuery));\n"
-	for _, sample := range []struct {
-		header, extension, statement string
-		want                         bool
-	}{
-		{banner, addon, wrapper, true},
-		{banner, addon, local, true},
-		{banner, addon, "function handler() { work(); }", false},
-		{banner, "", wrapper, false},
-		{"", addon, wrapper, false},
-		{banner, "/*! jquery.widget.tabs.js @version 0.1.0 */\n", wrapper, false},
-		{banner, addon + wrapper, local, false},
-	} {
-		prefix := sample.header + wrapper + sample.extension
-		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/app/" + file, Path: tspath.Path("/app/" + file)}, prefix+sample.statement, core.ScriptKindJS)
-		finding := rule.NewFinding(file, strings.Count(prefix, "\n")+1, 20, "deep-control-flow", "")
-		findings := []*rule.Finding{finding}
-		ContextualizeVendoredModule(nil, source, "/app", file, findings)
 		if (findings[0].String("contextualReason") != "") != sample.want || finding.String("contextualReason") != "" {
 			t.Errorf("%+v: got %q", sample, findings[0].String("contextualReason"))
 		}
