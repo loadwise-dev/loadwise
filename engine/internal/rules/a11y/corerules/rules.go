@@ -593,6 +593,11 @@ func htmlMissingLang(fileSystem vfs.FS) ElementRule {
 			if result.String("contextualReason") == "" && document.StandaloneHtml && emptyBackgroundPage(document) {
 				result.Set("contextualReason", "This looks like an empty background document. Check whether it ever displays content that needs a language.")
 			}
+			if result.String("contextualReason") == "" && document.StandaloneHtml {
+				if reason := machineDocumentLangReason(fileSystem, document); reason != "" {
+					result.Set("contextualReason", reason)
+				}
+			}
 			if result.String("contextualReason") == "" && isLocalizedAngularIndex(fileSystem, document.File) {
 				result.Set("contextualReason", "Angular's localize build writes lang into this page for each locale.")
 			}
