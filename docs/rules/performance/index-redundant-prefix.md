@@ -16,6 +16,8 @@ Two constraints in one `CREATE TABLE` can share an index. For example, in SQLite
 
 [PostgreSQL](https://www.postgresql.org/docs/current/sql-createtable.html) discards a redundant `UNIQUE` constraint when the same `CREATE TABLE` declares a primary key on those columns. A separate `CREATE UNIQUE INDEX` statement can still add a second index.
 
+When reading JavaScript and TypeScript migrations, Loadwise ignores expected SQL in `expect(...).toMatchInlineSnapshot(...)` literals. Actual migration statements in the same file still count.
+
 This rule is shown by default: labelled sites from projects Loadwise was not tuned on admitted it. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration

@@ -88,6 +88,36 @@ func TestMigrationEventsCreateAndDrop(t *testing.T) {
 	}
 }
 
+func TestInlineSnapshotsAreNotMigrationStatements(t *testing.T) {
+	const snapshot = "expect(schema).toMatchInlineSnapshot(\n`😀\nDROP INDEX real;\n" +
+		"CREATE INDEX fake ON orders (id);\nCREATE TABLE other (id int UNIQUE);`\n);\n"
+	const prefix = "db.run('CREATE INDEX real ON orders (id)');\n" + snapshot +
+		"expect(schema).toMatchInlineSnapshot({}, 'DROP TABLE orders');\n" + "db.run("
+	events := migrationEvents(prefix+"`CREATE INDEX later ON orders (id, status)`);", "registry.test.ts")
+	if len(events) != 2 || events[0].create == nil || events[0].create.Name != "real" ||
+		events[1].create == nil || events[1].create.Name != "later" {
+		t.Fatalf("mixed events = %+v", events)
+	}
+	if want := jskit.Length(prefix + "`"); events[1].at != want {
+		t.Fatalf("later offset = %d, want %d", events[1].at, want)
+	}
+}
+
+func TestMigrationStatementsNearSnapshotText(t *testing.T) {
+	for _, example := range []struct{ file, source string }{
+		{"schema.sql", "-- expect(schema).toMatchInlineSnapshot()\nCREATE INDEX live ON orders (id)"},
+		{"migration.spec.js", "const message = 'toMatchInlineSnapshot'; db.run('CREATE INDEX live ON orders (id)')"},
+		{"migration.ts", "expect(db.run('CREATE INDEX live ON orders (id)')).toMatchInlineSnapshot('ok')"},
+		{"migration.ts", "db.toMatchInlineSnapshot('CREATE INDEX live ON orders (id)')"},
+		{"migration.ts", "expect(schema).toMatchInlineSnapshot(db.run('CREATE INDEX live ON orders (id)'))"},
+	} {
+		events := migrationEvents(example.source, example.file)
+		if len(events) != 1 || events[0].create == nil || events[0].create.Name != "live" {
+			t.Errorf("lost migration in %q", example.source)
+		}
+	}
+}
+
 func TestMigrationEventsRollbackAndOffsets(t *testing.T) {
 	source := "// \U0001F600\nexports.up = (k) => k.raw('CREATE INDEX a ON t (c)');\nexports.down = (k) => k.raw('DROP INDEX a');\n"
 	events := migrationEvents(source, "001.js")

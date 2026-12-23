@@ -8,6 +8,10 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -1096,10 +1100,46 @@ func createTableChainEvents(text string) []migrationEvent {
 	return events
 }
 
+// Expected schema text can contain both CREATE and DROP statements. Keep executable
+// queries in the same file, including the expression passed to expect itself.
+func withoutInlineSnapshots(source, filename string) string {
+	const matcher = "toMatchInlineSnapshot"
+	if strings.HasSuffix(filename, ".sql") || !strings.Contains(source, matcher) {
+		return source
+	}
+	parserPath := tspath.GetNormalizedAbsolutePath(filename, "/")
+	options := ast.SourceFileParseOptions{FileName: parserPath, Path: tspath.Path(parserPath)}
+	file := parser.ParseSourceFile(options, source, core.GetScriptKindFromFileName(filename))
+	var result strings.Builder
+	start := 0
+	tsx.ForEachDescendant(file.AsNode(), func(node *ast.Node) {
+		if !ast.IsStringLiteralLike(node) || !ast.IsCallExpression(node.Parent) {
+			return
+		}
+		method := node.Parent.Expression()
+		if !ast.IsPropertyAccessExpression(method) || method.Name().Text() != matcher {
+			return
+		}
+		assertion := method.Expression()
+		if !ast.IsCallExpression(assertion) || !ast.IsIdentifier(assertion.Expression()) || assertion.Expression().Text() != "expect" {
+			return
+		}
+		open := tsx.Start(file, node)
+		result.WriteString(source[start:open])
+		result.WriteString(blanked(source[open:node.End()]))
+		start = node.End()
+	})
+	if start == 0 {
+		return source
+	}
+	result.WriteString(source[start:])
+	return result.String()
+}
+
 // migrationEvents is migrationEvents: one migration file's index creates and drops in text order, leaving out its
 // rollback step.
 func migrationEvents(source string, filename string) []migrationEvent {
-	text := withoutComments(source, filename)
+	text := withoutComments(withoutInlineSnapshots(source, filename), filename)
 	rollback := rollbackRange(text, filename)
 	inRollback := func(event migrationEvent) bool {
 		return rollback != nil && event.at >= rollback.start && event.at < rollback.end
