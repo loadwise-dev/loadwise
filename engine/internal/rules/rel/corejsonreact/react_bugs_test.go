@@ -77,37 +77,73 @@ export function Demo(groups: any, options: any) {
 		{keyed + "<Other value={entry} />", false},
 		{keyed + "<li>{records.flatMap(item => item.parts)}</li>", false},
 	} {
-		const filename = "/demo.tsx"
-		files := vfstest.FromMap(map[string]string{
-			filename: source,
-			"/grid.tsx": `export function Grid({records}) {
+		grid := `export function Grid({records}) {
 			  return records.map(entry => <ul key={entry.id}>
 			    {choices.map((choice, index) => <>` + example.render + `</>)}
 			  </ul>);
-			}`,
-		}, true)
-		options := &core.CompilerOptions{NoLib: core.TSTrue, Jsx: core.JsxEmitReact}
-		program := compiler.NewProgram(compiler.ProgramOptions{
-			Config:         tsoptions.NewParsedCommandLine(options, []string{filename}, tspath.ComparePathsOptions{CurrentDirectory: "/"}),
-			Host:           compiler.NewCompilerHost("/", files, "/", nil, nil),
-			SingleThreaded: core.TSTrue,
-		})
-		program.BindSourceFiles()
-		typeChecker, release := program.GetTypeChecker(t.Context())
-		t.Cleanup(release)
-		job := &rule.Program{TS: program, Checker: typeChecker, Options: options, FS: files}
-		t.Cleanup(job.Track())
-		context := rule.NewContext(nil, job, program.GetSourceFile(filename), "rel")
-		var matches []bool
-		for _, finding := range checkReactBugs(context, "demo.tsx", "") {
-			if finding.RuleID() == "react-list-missing-key" {
-				matches = append(matches, finding.String("contextualReason") != "")
-			}
-		}
-		if !slices.Equal(matches, []bool{example.contextual}) {
+			}`
+		if matches := listKeyContextFlags(t, source, grid); !slices.Equal(matches, []bool{example.contextual}) {
 			t.Errorf("for %s got contextual flags %v, want [%v]", example.render, matches, example.contextual)
 		}
 	}
+}
+
+func TestListKeysForWrappedChildren(t *testing.T) {
+	const wrapped = "cells.map((cell, index) => <li key={index}>{cell}</li>)"
+	for _, example := range []struct {
+		render, extra string
+		contextual    bool
+	}{
+		{wrapped, "", true},
+		{"cells", "", false},
+		{"cells.map(cell => <li>{cell}</li>)", "", false},
+		{"cells.map(cell => <li key={id}>{cells}</li>)", "", false},
+		{"cells.map(cell => <Other key={id} value={cell} />)", "", false},
+		{"cells.map((cell, index, all) => <li key={index}>{cell}{all}</li>)", "", false},
+		{"cells.map((cell, ...args) => <li key={args[0]}>{cell}{args[1]}</li>)", "", false},
+		{wrapped + "}{cells", "", false},
+		{wrapped, "{icons}", false},
+		{wrapped, "<Other {...{icons}} />", false},
+		{wrapped, "<Other items={icons} />", false},
+	} {
+		source := `import { Grid } from './grid';
+export function Demo(rows: any) {
+  const icons = rows.filter(Boolean).map(row => <Icon value={row} />);
+  return <>{icons.length > 0 && <Grid cells={icons} />}` + example.extra + `</>;
+}`
+		grid := `export const Grid = ({cells}: {cells: any[]}) => <ul>{` + example.render + `}</ul>;`
+		if matches := listKeyContextFlags(t, source, grid); !slices.Equal(matches, []bool{example.contextual}) {
+			t.Errorf("for %s and %s got contextual flags %v, want [%v]", example.render, example.extra, matches, example.contextual)
+		}
+	}
+}
+
+func listKeyContextFlags(t *testing.T, source, grid string) []bool {
+	t.Helper()
+	const filename = "/demo.tsx"
+	files := vfstest.FromMap(map[string]string{
+		filename:    source,
+		"/grid.tsx": grid,
+	}, true)
+	options := &core.CompilerOptions{NoLib: core.TSTrue, Jsx: core.JsxEmitReact}
+	program := compiler.NewProgram(compiler.ProgramOptions{
+		Config:         tsoptions.NewParsedCommandLine(options, []string{filename}, tspath.ComparePathsOptions{CurrentDirectory: "/"}),
+		Host:           compiler.NewCompilerHost("/", files, "/", nil, nil),
+		SingleThreaded: core.TSTrue,
+	})
+	program.BindSourceFiles()
+	typeChecker, release := program.GetTypeChecker(t.Context())
+	t.Cleanup(release)
+	job := &rule.Program{TS: program, Checker: typeChecker, Options: options, FS: files}
+	t.Cleanup(job.Track())
+	context := rule.NewContext(nil, job, program.GetSourceFile(filename), "rel")
+	var matches []bool
+	for _, finding := range checkReactBugs(context, "demo.tsx", "") {
+		if finding.RuleID() == "react-list-missing-key" {
+			matches = append(matches, finding.String("contextualReason") != "")
+		}
+	}
+	return matches
 }
 
 func TestReactLiteralNumber(t *testing.T) {

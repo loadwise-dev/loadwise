@@ -1,0 +1,101 @@
+package corejsonreact
+
+import (
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+)
+
+func TestClassicStringJSXFactory(t *testing.T) {
+	const factory = "export function emit(tag: string, props: object, ...children: string[]): string { return tag + children.join('') }"
+	const imported = "import { emit as serialize } from './render';"
+	const list = "export const List = (items: any) => items.map(item => <item>{item.name}</item>);"
+	for _, example := range []struct {
+		source, implementation string
+		wantFinding            bool
+	}{
+		{imported + list, factory, false},
+		{imported + list, "export function emit(tag: string): object { return {tag} }", true},
+		{imported + list, "", true},
+		{"import type { emit as serialize } from './render';" + list, factory, true},
+		{"import React from 'react';" + imported + list, factory, true},
+		{"/** @jsx React.createElement */\n" + imported + list, factory, true},
+		{"/** @jsxRuntime automatic */\n" + imported + list, factory, true},
+		{imported + "export function render(serialize: any, items: any) { return items.map(item => <Row />) }", factory, true},
+		{"import { Component } from 'inferno';" + list, "", true},
+	} {
+		const filename = "/document.tsx"
+		context := reactProjectContext(t, filename, map[string]string{filename: example.source, "/render.ts": example.implementation})
+		context.Program.Options.Jsx = core.JsxEmitReact
+		context.Program.Options.JsxFactory = "serialize"
+		found := false
+		for _, finding := range checkReactBugs(context, "document.tsx", "") {
+			if finding.RuleID() == "react-list-missing-key" {
+				found = true
+			}
+		}
+		if found != example.wantFinding {
+			t.Errorf("for %q and renderer %q got finding=%t", example.source, example.implementation, found)
+		}
+	}
+}
+
+func TestServerJSXListKeys(t *testing.T) {
+	const items = "export function List(items: any) { return items.map(item => <li>{item.name}</li>) }"
+	const renderer = "import {renderToString} from 'hono/jsx/dom/server';"
+	const wrapper = "export { jsx, jsxs, Fragment } from 'hono/jsx/jsx-runtime';"
+	const local = "/** @jsxImportSource ./renderer */\n"
+	const component = local + "import type { FC } from 'hono/jsx';"
+	const factory = "import { jsx as html } from 'hono/jsx/jsx-runtime';"
+	const browser = "export {jsx, jsxs, Fragment} from './browser';"
+	for _, example := range []struct {
+		project, prefix, runtime string
+		wantFinding              bool
+	}{
+		{"@kitajs/html", "", "", false},
+		{"react", "/** @jsxImportSource @kitajs/html */", "", false},
+		{"@kitajs/html", "/** @jsxImportSource react */", "", true},
+		{"@kitajs/html", "import React from 'react';", "", true},
+		{"@kitajs/html-tools", "", "", true},
+		{"react", "import { html } from '@kitajs/html';", "", true},
+		{"react", "const note = '@jsxImportSource @kitajs/html';", "", true},
+		{"hono/jsx", "", "", false},
+		{"hono/jsx/dom", renderer, "", true},
+		{"hono/jsx", "'use client';", "", true},
+		{"hono/jsx", "/** @jsxRuntime classic */", "", true},
+		{"hono/jsx", "import { render } from 'hono/jsx/dom';", "", true},
+		{"react", renderer, "", true},
+		{"", local + renderer, wrapper, false},
+		{"", component, factory + "export const jsx = (tag, props, key) => { if (props) props.children = normalize(props.children); return html(tag, props, key); }; export { jsx as jsxs };", false},
+		{"", component, "export {jsx as html} from 'hono/jsx/jsx-runtime';" + browser, true},
+		{"", component, factory + browser, true},
+		{"", component, factory + "export const jsx = (html) => html();", true},
+		{"", component, factory + "export const jsx = (x) => x ? html(x) : client(x);", true},
+		{"", component, "export {jsx} from 'hono/jsx/jsx-runtime'; export {jsxs} from './browser';", true},
+		{"", component, "export {jsx} from 'hono/jsx/jsx-runtime'; import {jsx} from './browser'; export {jsx as jsxs};", true},
+		{"", local + renderer, "import { jsx as html } from 'hono/jsx/jsx-runtime'; export const jsx = (...args: any[]) => html(...args);", false},
+		{"", local + "import type { FC } from 'hono/jsx';", wrapper, false},
+		{"", local + renderer, "export * from 'react/jsx-runtime';", true},
+		{"", local + renderer, "export type { JSX } from 'hono/jsx/jsx-runtime';", true},
+		{"", local + renderer, "import { type jsx } from 'hono/jsx/jsx-runtime';", true},
+		{"", local + renderer, wrapper + "import React from 'react';", true},
+		{"", local + renderer, "", true},
+		{"", local + renderer + "import { h } from 'preact';", wrapper, true},
+	} {
+		const filename = "/list.tsx"
+		context := reactProjectContext(t, filename, map[string]string{
+			filename:                   example.prefix + "\n" + items,
+			"/renderer/jsx-runtime.ts": example.runtime,
+			"/renderer/browser.ts":     "export { jsx, jsxs, Fragment } from 'react/jsx-runtime';",
+		})
+		found := false
+		for _, finding := range checkReactBugs(context, "list.tsx", example.project) {
+			if finding.RuleID() == "react-list-missing-key" {
+				found = true
+			}
+		}
+		if found != example.wantFinding {
+			t.Errorf("project %q with %q and runtime %q: found=%t", example.project, example.prefix, example.runtime, found)
+		}
+	}
+}

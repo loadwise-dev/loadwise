@@ -25,9 +25,10 @@ var typeofNames = []string{"undefined", "object", "boolean", "number", "bigint",
 
 // hit is `Hit`.
 type hit struct {
-	at      *ast.Node
-	ruleID  string
-	message string
+	at               *ast.Node
+	ruleID           string
+	message          string
+	contextualReason string
 }
 
 // unreachableRunResult is `UnreachableRun`.
@@ -324,11 +325,16 @@ func unreachableCode(node *ast.Node) *hit {
 	if run == nil {
 		return nil
 	}
-	return &hit{
+	found := &hit{
 		at:      run.unreachable[0],
 		ruleID:  "unreachable-code",
 		message: "This code follows a " + exitWord(run.exit) + " in the same block, so it never runs. Delete it, or move it before the " + exitWord(run.exit) + ".",
 	}
+	if disabledImplementation(node, statements, run) {
+		found.message = "This method reports an unavailable operation. Check whether the unreachable code is intentionally kept for a future implementation before removing it."
+		found.contextualReason = "This method appears to be deliberately disabled."
+	}
+	return found
 }
 
 // --- loop-index-past-length ---
@@ -758,7 +764,8 @@ func checkSuspiciousLogic(context *rule.Context, file string, options *core.Comp
 				continue
 			}
 			line, character := tsx.ECMALineAndCharacter(context.File, context.Start(found.at))
-			findings = append(findings, rule.NewFinding(file, line+1, character+1, found.ruleID, found.message))
+			finding := rule.NewFinding(file, line+1, character+1, found.ruleID, found.message)
+			findings = append(findings, finding.SetIf(found.contextualReason != "", "contextualReason", found.contextualReason))
 		}
 		return false
 	})

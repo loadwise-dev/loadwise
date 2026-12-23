@@ -22,6 +22,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -559,20 +560,58 @@ func mappedIntoKeyedSlots(call *ast.Node, typeChecker *checker.Checker) bool {
 	if !ast.IsArrowFunction(callback) || inlineMapper(callback.Parent) != callback {
 		return false
 	}
-	container := callback.Parent.Parent
-	if !ast.IsJsxExpression(container) || !ast.IsJsxAttribute(container.Parent) {
+	mapper := receivingPropMapper(callback.Parent.Parent, typeChecker)
+	return mapper != nil && onlyKeyedSlots(mapper, field.Name().Text(), typeChecker)
+}
+
+// A local array can supply individual children to a second map. Any other
+// consumer could still render the whole array, so keep the normal warning.
+func mappedIntoKeyedWrappers(call *ast.Node, typeChecker *checker.Checker) bool {
+	if ast.IsJsxExpression(call.Parent) {
+		return wrapsEachItem(receivingPropMapper(call.Parent, typeChecker), typeChecker)
+	}
+	declaration := call.Parent
+	if !ast.IsVariableDeclaration(declaration) || !coresyntaxast.IsConstDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) {
 		return false
 	}
-	attribute := container.Parent
-	tag := attribute.Parent.Parent.TagName()
-	symbol := typeChecker.GetSymbolAtLocation(tag)
-	if symbol != nil && symbol.Flags&ast.SymbolFlagsAlias != 0 {
-		symbol = typeChecker.GetAliasedSymbol(symbol)
-	}
-	if symbol == nil || len(symbol.Declarations) != 1 || !ast.IsFunctionDeclaration(symbol.Declarations[0]) {
+	block := declaration.Parent.Parent.Parent
+	if !ast.IsBlock(block) {
 		return false
 	}
-	return indexesMappedField(symbol.Declarations[0], attribute.Name(), field.Name().Text(), typeChecker)
+	var container *ast.Node
+	for _, use := range coresyntaxast.ReferencesOf(declaration.Name(), block, typeChecker) {
+		parent := use.Parent
+		if checksListSize(use) || appendsItem(use) {
+			continue
+		}
+		if container != nil || !ast.IsJsxExpression(parent) {
+			return false
+		}
+		container = parent
+	}
+	return wrapsEachItem(receivingPropMapper(container, typeChecker), typeChecker)
+}
+
+func wrapsEachItem(mapper *ast.Node, typeChecker *checker.Checker) bool {
+	if mapper == nil {
+		return false
+	}
+	parameters := tsx.Parameters(mapper)
+	// A third or rest parameter exposes the whole array inside the callback.
+	if len(parameters) == 0 || len(parameters) > 2 {
+		return false
+	}
+	for _, parameter := range parameters {
+		if !ast.IsIdentifier(parameter.Name()) || parameter.AsParameterDeclaration().DotDotDotToken != nil {
+			return false
+		}
+	}
+	wrapper := singleReturn(mapper)
+	if wrapper == nil || !ast.IsJsxElement(wrapper) || !hasExplicitKey(wrapper) {
+		return false
+	}
+	uses := coresyntaxast.ReferencesOf(parameters[0].Name(), mapper, typeChecker)
+	return singleWrappedChild(uses, wrapper)
 }
 
 func inlineMapper(call *ast.Node) *ast.Node {
@@ -586,30 +625,53 @@ func inlineMapper(call *ast.Node) *ast.Node {
 	return args[0]
 }
 
-func indexesMappedField(component, prop *ast.Node, field string, typeChecker *checker.Checker) bool {
+func receivingPropMapper(container *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	if container == nil || !ast.IsJsxExpression(container) || !ast.IsJsxAttribute(container.Parent) {
+		return nil
+	}
+	attribute := container.Parent
+	prop := attribute.Name()
+	tag := attribute.Parent.Parent.TagName()
+	symbol := typeChecker.GetSymbolAtLocation(tag)
+	if symbol != nil && symbol.Flags&ast.SymbolFlagsAlias != 0 {
+		symbol = typeChecker.GetAliasedSymbol(symbol)
+	}
+	if symbol == nil || len(symbol.Declarations) != 1 {
+		return nil
+	}
+	component := symbol.Declarations[0]
+	if ast.IsVariableDeclaration(component) && coresyntaxast.IsConstDeclaration(component) && component.Initializer() != nil && ast.IsArrowFunction(component.Initializer()) {
+		component = component.Initializer()
+	} else if !ast.IsFunctionDeclaration(component) {
+		return nil
+	}
 	parameters := tsx.Parameters(component)
-	if len(parameters) == 0 || !ast.IsObjectBindingPattern(parameters[0].Name()) || !ast.IsIdentifier(prop) {
-		return false
+	if len(parameters) == 0 || !ast.IsIdentifier(prop) {
+		return nil
+	}
+	if ast.IsFunctionDeclaration(component) && ast.GetSourceFileOfNode(component).Identifiers["arguments"] != "" && component.ForEachChild(readsArguments) {
+		return nil
+	}
+	if ast.IsIdentifier(parameters[0].Name()) {
+		return propsObjectMapper(component, parameters[0].Name(), prop.Text(), typeChecker)
+	}
+	if !ast.IsObjectBindingPattern(parameters[0].Name()) {
+		return nil
 	}
 	var name *ast.Node
 	for _, binding := range parameters[0].Name().Elements() {
 		if !ast.IsIdentifier(binding.Name()) || binding.AsBindingElement().PropertyName != nil || binding.AsBindingElement().DotDotDotToken != nil {
-			return false
+			return nil
 		}
 		if binding.Name().Text() == prop.Text() {
 			name = binding.Name()
 		}
 	}
 	if name == nil {
-		return false
+		return nil
 	}
 	uses := coresyntaxast.ReferencesOf(name, component, typeChecker)
-	if len(uses) != 1 || !ast.IsPropertyAccessExpression(uses[0].Parent) {
-		return false
-	}
-	member := uses[0].Parent
-	callback := inlineMapper(member.Parent)
-	return callback != nil && member.Parent.Expression() == member && onlyKeyedSlots(callback, field, typeChecker)
+	return soleRenderingMapper(uses, typeChecker)
 }
 
 func onlyKeyedSlots(callback *ast.Node, field string, typeChecker *checker.Checker) bool {
@@ -645,7 +707,11 @@ func isKeyedSlot(access *ast.Node) bool {
 	if !ast.IsJsxExpression(container) || !ast.IsJsxElement(container.Parent) {
 		return false
 	}
-	for _, attribute := range jsxAttributes(container.Parent) {
+	return hasExplicitKey(container.Parent)
+}
+
+func hasExplicitKey(element *ast.Node) bool {
+	for _, attribute := range jsxAttributes(element) {
 		if ast.IsJsxAttribute(attribute) && ast.IsIdentifier(attribute.Name()) && attribute.Name().Text() == "key" {
 			return true
 		}
@@ -653,7 +719,55 @@ func isKeyedSlot(access *ast.Node) bool {
 	return false
 }
 
+func usesInfernoJSX(context *rule.Context) bool {
+	if context.Program == nil || context.Program.Options == nil {
+		return false
+	}
+	options := context.Program.Options
+	if options.Jsx != core.JsxEmitPreserve || options.JsxImportSource != "" || options.JsxFactory != "" || !slices.Contains(options.Types, "inferno") {
+		return false
+	}
+	file := context.File
+	if ast.GetPragmaFromSourceFile(file, "jsx") != nil || ast.GetPragmaFromSourceFile(file, "jsximportsource") != nil ||
+		ast.GetPragmaFromSourceFile(file, "jsxruntime") != nil {
+		return false
+	}
+	if _, keyed := rendererImports(file); keyed {
+		return false
+	}
+	for _, dependency := range file.Imports() {
+		if dependency.Text() != "inferno" || !ast.IsImportDeclaration(dependency.Parent) {
+			continue
+		}
+		clause := dependency.Parent.AsImportDeclaration().ImportClause
+		if clause == nil || clause.IsTypeOnly() {
+			continue
+		}
+		names := clause.AsImportClause().NamedBindings
+		if names != nil && ast.IsNamedImports(names) && slices.ContainsFunc(names.Elements(), func(name *ast.Node) bool {
+			return !name.IsTypeOnly() && name.PropertyNameOrName().Text() == "Component"
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+func listKeyMessage(fragment, inferno bool) string {
+	if inferno {
+		if fragment {
+			return "The shorthand `<>...</>` cannot carry a key. Keys on its children do not identify the whole list item. Give each item a single root with a stable `key` from the item."
+		}
+		return "This list item has no `key` prop. If the list is reordered, state can move to the wrong item. Add a stable `key` from the item."
+	}
+	if fragment {
+		return "This list item is a `<>...</>` fragment, which cannot take a key, so React cannot tell the items apart when the list changes. Use `<Fragment key={...}>` instead."
+	}
+	return "This list item has no `key` prop, so React cannot tell the items apart and can reuse the wrong state or DOM when the list changes. Add a stable `key` from the item."
+}
+
 func checkListKeys(context *rule.Context, file string, findings *[]*rule.Finding) {
+	inferno := usesInfernoJSX(context)
 	relmisc.WalkNodes(context.File.AsNode(), func(node *ast.Node) bool {
 		if !ast.IsCallExpression(node) {
 			return false
@@ -683,13 +797,14 @@ func checkListKeys(context *rule.Context, file string, findings *[]*rule.Finding
 			if ast.GetSourceFileOfNode(item) != context.File {
 				at = node
 			}
-			message := "This list item has no `key` prop, so React cannot tell the items apart and can reuse the wrong state or DOM when the list changes. Add a stable `key` from the item."
-			if ast.IsJsxFragment(item) {
-				message = "This list item is a `<>...</>` fragment, which cannot take a key, so React cannot tell the items apart when the list changes. Use `<Fragment key={...}>` instead."
-			}
+			message := listKeyMessage(ast.IsJsxFragment(item), inferno)
 			finding := coreresource.FindingAt(context.File, file, at, "react-list-missing-key", message)
 			if mappedIntoKeyedSlots(node, context.Checker) {
 				finding.Set("contextualReason", "The receiving component reads this array by index inside individually keyed elements.")
+			} else if mappedIntoKeyedWrappers(node, context.Checker) {
+				finding.Set("contextualReason", "The receiving component wraps each item in its own keyed element.")
+			} else if reducesToPair(node) {
+				finding.Set("contextualReason", "The reducer combines the items into one fragment with separate children.")
 			}
 			*findings = append(*findings, finding)
 		}
@@ -982,7 +1097,7 @@ func checkReactBugs(context *rule.Context, file string, projectJsxImportSource s
 		checkStateMutations(context, file, &findings)
 	}
 	// Plain .js files are parsed with JSX too, so components in them need the same check.
-	if fileWithJsx.Test(file) && !usesKeylessJsx(context.File, projectJsxImportSource) {
+	if fileWithJsx.Test(file) && !usesKeylessJsx(context.File, projectJsxImportSource) && !usesServerJSX(context, projectJsxImportSource) {
 		checkListKeys(context, file, &findings)
 	}
 	return findings
