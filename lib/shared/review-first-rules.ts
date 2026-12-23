@@ -14,6 +14,7 @@ const strictPillars: ReadonlySet<PillarName> = new Set(['performance', 'reliabil
 export const defaultAdmittedRules: ReadonlySet<string> = new Set([
   // performance
   'index-redundant-prefix',
+  'password-hash-sync-in-async',
   'react-component-defined-in-component',
   // reliability
   'unreachable-code',

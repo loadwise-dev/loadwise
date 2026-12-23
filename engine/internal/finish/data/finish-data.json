@@ -10757,7 +10757,7 @@
       },
       "password-hash-sync-in-async": {
         "pillar": "performance",
-        "hiddenByDefault": true,
+        "hiddenByDefault": false,
         "docUrl": "https://loadwise.mintlify.app/rules/performance/password-hash-sync-in-async"
       },
       "path-traversal": {
@@ -11728,6 +11728,7 @@
     },
     "defaultAdmittedRules": [
       "index-redundant-prefix",
+      "password-hash-sync-in-async",
       "react-component-defined-in-component",
       "unreachable-code",
       "react-list-missing-key",

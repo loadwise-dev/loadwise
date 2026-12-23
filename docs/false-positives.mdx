@@ -46,7 +46,7 @@ To show every rule as before the strict default, set `"showUnprovenRules": true`
 
 ### How a rule is admitted
 
-A rule is admitted when labelled sites from projects Loadwise was not tuned on show that it is usually right there. The pool is every holdout project, the two blind sets under `bench/corpus/blind` and the untuned development projects listed in `bench/corpus/admission-pool.json`; only sites labelled true or false positive count. A rule needs all of:
+A rule is admitted when labelled sites from projects Loadwise was not tuned on show that it is usually right there. The pool includes every holdout project, the blind sets under `bench/corpus/blind` and the untuned development projects listed in `bench/corpus/admission-pool.json`. Only sites labelled true or false positive count. A rule needs all of:
 
 - at least 8 labelled sites, from at least 2 projects;
 - a precision of at least 60%;
@@ -57,6 +57,7 @@ A rule is admitted when labelled sites from projects Loadwise was not tuned on s
 | Checker     | Rule                                                                                              | Right / labelled sites | Projects |
 | ----------- | ------------------------------------------------------------------------------------------------- | ---------------------- | -------- |
 | Performance | [`index-redundant-prefix`](/rules/performance/index-redundant-prefix)                             | 32 / 32                | 13       |
+| Performance | [`password-hash-sync-in-async`](/rules/performance/password-hash-sync-in-async)                   | 8 / 11                 | 4        |
 | Performance | [`react-component-defined-in-component`](/rules/performance/react-component-defined-in-component) | 12 / 16                | 9        |
 | Reliability | [`react-list-missing-key`](/rules/reliability/react-list-missing-key)                             | 12 / 17                | 11       |
 | Reliability | [`unreachable-code`](/rules/reliability/unreachable-code)                                         | 7 / 10                 | 4        |

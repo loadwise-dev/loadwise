@@ -1552,6 +1552,7 @@
   ],
   "defaultAdmittedRules": [
     "index-redundant-prefix",
+    "password-hash-sync-in-async",
     "react-component-defined-in-component",
     "unreachable-code",
     "react-list-missing-key",
