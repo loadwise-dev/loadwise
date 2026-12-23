@@ -3,10 +3,10 @@
 //   node scripts/go-engine/yaml-parity.mjs [--corpus <folder>] [--goldens <folder>] [--binary <yaml-dump>]
 //                                          [--files <list file>] [--limit <n>] [--show <n>] [--no-hand] [--no-goldens]
 //
-// Inputs: every *.yml / *.yaml under the corpus (default C:/Users/Zstations/Desktop/Projects/loadwise-corpus, no
-// node_modules, no .git), every YAML file inside the `files` map of the goldens (default the fixture-export folder),
+// Inputs: every *.yml / *.yaml under the corpus (default ~/Desktop/Projects/loadwise-corpus, no node_modules or
+// .git), every YAML file inside the `files` map of the goldens (default the fixture-export folder),
 // a hand set of tricky documents, and the paths of --files. Each input goes through `engine/cmd/yaml-dump`
-// (--binary, else engine/bin/dev-WP-4/yaml-dump.exe, built from the worktree when missing) and through the JavaScript
+// (--binary, else built from this checkout into the temporary folder) and through the JavaScript
 // Lexer, Parser and LineCounter; the two canonical dumps must be equal: every lexeme, the line starts and the full
 // CST (types, offsets in UTF-16 units, indents, sources, the presence of every optional key). The count of
 // inputs and of differences is printed; exit code 1 when any input differs.
@@ -181,14 +181,17 @@ function exportGoldenYaml(goldens, target) {
   return written;
 }
 
-function ensureBinary(explicit) {
+function ensureBinary(explicit, scratch) {
   if (explicit) return explicit;
-  const binary = path.join(repositoryRoot, 'engine', 'bin', 'dev-WP-4', 'yaml-dump.exe');
-  const build = spawnSync(goCommand(), ['build', '-o', binary, './cmd/yaml-dump'], {
+  const go = goCommand();
+  if (!go) throw new Error('Set LOADWISE_GO, install Go, or pass --binary <yaml-dump>.');
+  const binary = path.join(scratch, process.platform === 'win32' ? 'yaml-dump.exe' : 'yaml-dump');
+  const build = spawnSync(go, ['build', '-trimpath', '-o', binary, './cmd/yaml-dump'], {
     cwd: path.join(repositoryRoot, 'engine'),
     encoding: 'utf8',
     timeout: 1_500_000,
   });
+  if (build.error) throw build.error;
   if (build.status !== 0) throw new Error(`building yaml-dump failed:\n${build.stdout}${build.stderr}`);
   return binary;
 }
@@ -275,7 +278,7 @@ async function main() {
   }
   if (options.limit) inputs.length = Math.min(inputs.length, options.limit);
 
-  const binary = ensureBinary(options.binary);
+  const binary = ensureBinary(options.binary, scratch);
   const listFile = path.join(scratch, 'list.txt');
   fs.writeFileSync(listFile, inputs.map((input) => input.file).join('\n'));
   const dumpFile = path.join(scratch, 'go-dump.jsonl');

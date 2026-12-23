@@ -10,6 +10,7 @@
 // `node scripts/go-engine/build.mjs --require`, and `npm run build` unless --corpus is given.
 // Exits 1 when a repository differs, is handed over, fails to run or exceeds a limit.
 import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -149,31 +150,33 @@ function selectRepos(pins, names, shard) {
 }
 
 /** Runs a command with its streams in files, so a report of many MiB cannot fill a pipe. */
-function runToFiles(command, args, { cwd, env, outputBase }) {
+async function runToFiles(command, args, { cwd, env, outputBase }) {
   const stdout = fs.openSync(`${outputBase}.json`, 'w');
-  const stderr = fs.openSync(`${outputBase}.err`, 'w');
   const started = performance.now();
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
+  let stderr;
+  let child;
+  try {
+    stderr = fs.openSync(`${outputBase}.err`, 'w');
+    child = spawn(command, args, {
       cwd,
       env,
       stdio: ['ignore', stdout, stderr],
       windowsHide: true,
       timeout: runTimeoutMs,
     });
-    child.on('error', reject);
-    child.on('close', (code, signal) => {
-      fs.closeSync(stdout);
-      fs.closeSync(stderr);
-      resolve({
-        code,
-        signal,
-        wallSeconds: (performance.now() - started) / 1000,
-        stdout: fs.readFileSync(`${outputBase}.json`, 'utf8'),
-        stderr: fs.readFileSync(`${outputBase}.err`, 'utf8'),
-      });
-    });
-  });
+  } finally {
+    // The child inherits its own handles. Close ours even when spawn fails.
+    fs.closeSync(stdout);
+    if (stderr !== undefined) fs.closeSync(stderr);
+  }
+  const [code, signal] = await once(child, 'close');
+  return {
+    code,
+    signal,
+    wallSeconds: (performance.now() - started) / 1000,
+    stdout: fs.readFileSync(`${outputBase}.json`, 'utf8'),
+    stderr: fs.readFileSync(`${outputBase}.err`, 'utf8'),
+  };
 }
 
 /** The new engine's run under the platform's process accounting: its result plus peak memory. */
@@ -186,6 +189,7 @@ async function runMeasured(binary, options) {
   }
   if (process.platform === 'linux') {
     const result = await runToFiles('/usr/bin/time', ['-v', '-o', measurement, binary, ...checkArguments], options);
+    if (!fs.existsSync(measurement)) return result;
     return { ...result, peakMemoryMiB: parseGnuTime(fs.readFileSync(measurement, 'utf8')) };
   }
   const powershellArguments = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', memoryScript];
@@ -333,4 +337,4 @@ function limitsFor({ limits }, name) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) await main();
 
-export { compareRuns, limitsFor, overLimits, parseGnuTime, selectRepos, splitBsdTime };
+export { compareRuns, limitsFor, overLimits, parseGnuTime, runToFiles, selectRepos, splitBsdTime };

@@ -62,10 +62,11 @@ jobs:
         id: scope
         run: |
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git diff --quiet --no-renames HEAD^1 HEAD -- scripts/go-engine/build.mjs scripts/go-engine/common.mjs scripts/go-engine/compiler-module.mjs \
-            scripts/go-engine/pin.mjs scripts/go-engine/package-platforms.mjs scripts/go-engine/engine-pins.mjs \
+            scripts/go-engine/pin.mjs scripts/go-engine/build-stamp.mjs scripts/go-engine/package-platforms.mjs scripts/go-engine/engine-pins.mjs \
             scripts/go-engine/platform-binary.mjs scripts/go-engine/notices.mjs scripts/go-engine/release-pins.mjs \
             engine/go.mod engine/go.sum engine/typescript-go.pin.json engine/libpg-query.pin.json engine/patches/ \
-            engine/_tsgo-additions/ engine/cmd/loadwise-engine/default.pgo LICENSE .github/workflows/go-engine.yml \
+            engine/_tsgo-additions/ engine/cmd/loadwise-engine/default.pgo engine/third_party/ \
+            package.json package-lock.json LICENSE .github/workflows/go-engine.yml \
             .github/actions/build-scan-engine/ .github/actions/prepare-engine-packaging/ \
             .github/actions/prepare-go-tests/; then
             echo "build=false" >> "$GITHUB_OUTPUT"

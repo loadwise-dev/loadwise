@@ -48,13 +48,14 @@ function licenceTexts(directory, recursive) {
     .sort();
 }
 
-function section(title, files) {
+function section(title, files, baseDirectory) {
   if (!files.some((file) => requiredLicenceFile.test(path.basename(file))))
     throw new Error(`Missing licence text for ${title}. It is compiled into the engine, so its licence must ship.`);
   const texts = files.map((file) => {
     const text = fs.readFileSync(file, 'utf8').replaceAll('\r\n', '\n').trim();
     if (!text) throw new Error(`Empty licence file ${file} for ${title}.`);
-    return `--- ${path.basename(file)}\n\n${text}\n`;
+    const label = baseDirectory ? path.relative(baseDirectory, file).split(path.sep).join('/') : path.basename(file);
+    return `--- ${label}\n\n${text}\n`;
   });
   return `${separator}\n${title}\n${separator}\n\n${texts.join('\n')}`;
 }
@@ -71,9 +72,10 @@ function engineNotices(binary) {
     ...linkedModules(buildInfo).map((linked) =>
       section(`${linked.modulePath} ${linked.version}`, licenceTexts(moduleDirectory(cache, linked), false)),
     ),
-    ...embeddedComponents.map(({ title, directory }) =>
-      section(title, licenceTexts(path.join(engineRoot, directory), true)),
-    ),
+    ...embeddedComponents.map(({ title, directory }) => {
+      const root = path.join(engineRoot, directory);
+      return section(title, licenceTexts(root, true), root);
+    }),
     section('libpg-query (npm package of the WebAssembly)', [
       ...licenceTexts(path.join(repositoryRoot, 'node_modules', 'libpg-query'), false),
     ]),

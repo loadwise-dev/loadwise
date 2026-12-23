@@ -15,9 +15,12 @@ import { engineSourceDigest } from '../../../scripts/go-engine/release-pins.mjs'
 export const buildFiles = [
   '.github/actions/build-scan-engine/action.yml',
   'scripts/go-engine/build.mjs',
+  'scripts/go-engine/build-stamp.mjs',
   'scripts/go-engine/common.mjs',
   'scripts/go-engine/compiler-module.mjs',
   'scripts/go-engine/pin.mjs',
+  'scripts/go-engine/platform-binary.mjs',
+  'scripts/go-engine/release-pins.mjs',
 ];
 
 export function engineBuildDigest(root = repositoryRoot) {

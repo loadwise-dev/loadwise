@@ -11,6 +11,7 @@ on:
   pull_request:
     paths:
       - 'engine/**'
+      - '!engine/release-pins.json'
       - 'scripts/go-engine/**'
       - '.github/actions/build-scan-engine/**'
       - 'bench/corpus/manifest.json'
@@ -19,6 +20,7 @@ on:
     branches: [main]
     paths:
       - 'engine/**'
+      - '!engine/release-pins.json'
       - 'lib/**'
       - 'bin/**'
       - 'scripts/go-engine/**'

@@ -41,8 +41,10 @@ runs:
       with:
         path: ${{ steps.paths.outputs.cached }}
         key: >-
-          go-${{ inputs.cache }}-${{ runner.os }}-${{ hashFiles('engine/go.sum', 'engine/typescript-go.pin.json',
-          'engine/patches/**', 'engine/_tsgo-additions/**', '.github/actions/prepare-go-tests/action.yml') }}
+          go-${{ inputs.cache }}-${{ runner.os }}-${{ hashFiles('engine/go.mod', 'engine/go.sum',
+          'engine/typescript-go.pin.json', 'engine/patches/**', 'engine/_tsgo-additions/**',
+          'scripts/go-engine/compiler-module.mjs', '.github/actions/prepare-go-tests/action.yml') }}
+        restore-keys: go-${{ inputs.cache }}-${{ runner.os }}-
     - shell: bash
       run: |
         npm ci --omit=dev --omit=optional --ignore-scripts

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
@@ -10,7 +11,7 @@ import {
   missingEngineProblems,
   packument,
   parseArguments,
-  quote,
+  run,
 } from './install-smoke.mjs';
 
 const repositoryRoot = path.resolve(import.meta.dirname, '..', '..');
@@ -60,9 +61,23 @@ test('an install error with another exit code or a stack trace fails', () => {
   assert.deepEqual(errorProblems({ status: 2, output: 'Look at line 1:2\r\n    at the end\r\n' }, []), []);
 });
 
-test('paths with spaces or other special characters are quoted for the shell', () => {
-  assert.equal(quote('--omit=optional'), '--omit=optional');
-  assert.equal(quote('C:\\a b\\café (x)'), '"C:\\a b\\café (x)"');
+test('the smoke command preserves literal path arguments', async (context) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'manager path '));
+  context.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(cwd, 'args.cjs'), 'console.log(JSON.stringify(process.argv.slice(2)))');
+  const env = { ...process.env, PART: 'replacement' };
+  const args = ['--omit=optional', 'a b/café (x)', '100%PART%', '$PART', 'a`b'];
+  const commands = [[process.execPath, 'args.cjs']];
+  if (process.platform === 'win32') {
+    const shim = path.join(cwd, 'manager.cmd');
+    fs.writeFileSync(shim, `@"${process.execPath}" args.cjs %*\r\n`);
+    commands.push([shim]);
+  }
+  for (const command of commands) {
+    const { status, stdout, stderr } = await run([...command, ...args], { cwd, env });
+    assert.equal(status, 0, stderr);
+    assert.deepEqual(JSON.parse(stdout), args);
+  }
 });
 
 // Yarn's Plug'n'Play keeps a package inside its zip unless the package asks otherwise, and the Go engine, a native

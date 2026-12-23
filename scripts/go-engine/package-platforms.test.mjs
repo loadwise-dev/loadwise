@@ -16,9 +16,7 @@ const noticesStub = `export function engineNotices(binary) {
 `;
 
 function temporaryDirectory(context) {
-  const scratch = path.join(os.tmpdir(), 'AI-Work');
-  fs.mkdirSync(scratch, { recursive: true });
-  const root = fs.mkdtempSync(path.join(scratch, 'loadwise-packages-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-packages-'));
   context.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -143,6 +141,36 @@ test('release pins stop matching when the engine sources or the version change',
   assert.match(releasePinsProblem('1.1.0', {}, root), /pins version 1\.0\.0/);
   writeFile(root, 'engine/main.go', 'package main // changed\n');
   assert.match(releasePinsProblem('1.0.0', {}, root), /engine\/ changed/);
+});
+
+test('release pins preserve every byte of the binary Go profile', (context) => {
+  const root = temporaryDirectory(context);
+  const profile = 'engine/cmd/loadwise-engine/default.pgo';
+  writeFile(root, profile, Buffer.from([0, 13, 10, 255]));
+  const digest = engineSourceDigest(root);
+  writeFile(root, profile, Buffer.from([0, 10, 255]));
+  assert.notEqual(engineSourceDigest(root), digest);
+});
+
+test('release pins ignore only the development tool directories', (context) => {
+  const root = temporaryDirectory(context);
+  writeFile(root, 'engine/main.go', 'package main\n');
+  const digest = engineSourceDigest(root);
+  for (const tool of ['cmd/yaml-dump', 'internal/lintcheck', 'internal/pgquery/parity'])
+    writeFile(root, `engine/${tool}/tool.go`, 'package main\n');
+  assert.equal(engineSourceDigest(root), digest);
+  writeFile(root, 'engine/internal/pgquery/query.go', 'package pgquery\n');
+  assert.notEqual(engineSourceDigest(root), digest);
+});
+
+test('nested licence headings identify which component supplied the text', (context) => {
+  const root = temporaryDirectory(context);
+  writeFile(root, 'LICENSE', 'root text');
+  writeFile(root, 'lib/helper/LICENSE', 'helper text');
+  const notices = section('example', [path.join(root, 'LICENSE'), path.join(root, 'lib/helper/LICENSE')], root);
+  assert.match(notices, /--- LICENSE\n\nroot text/);
+  assert.match(notices, /--- lib\/helper\/LICENSE\n\nhelper text/);
+  assert.ok(!notices.includes(root));
 });
 
 test('the notices cover the modules the binary links, from their module cache folders', () => {

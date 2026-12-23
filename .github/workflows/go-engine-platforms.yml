@@ -41,6 +41,7 @@ on:
       - 'engine/internal/rules/maint/polyglot/**'
       - 'engine/internal/changes/repository_cases_test.go'
       - 'engine/internal/engine/fs_realpath_test.go'
+      - 'engine/internal/engine/fs_snapshot_test.go'
       - 'engine/internal/engine/policy_settings_test.go'
       - 'engine/internal/engine/replay_test.go'
       - 'engine/internal/engine/schema_tooling.go'
@@ -72,6 +73,7 @@ on:
     branches: [main]
     paths:
       - 'engine/**'
+      - '!engine/release-pins.json'
       - '.github/workflows/go-engine-platforms.yml'
       - '.github/actions/prepare-go-tests/**'
   schedule:
@@ -179,7 +181,8 @@ jobs:
           - shard: rest
             packages: >-
               internal/engine internal/finish/sitefix/maint internal/observed internal/plan/... internal/replay
-              internal/rules/maint/analysismodule
+              internal/rules/maint/analysismodule internal/rule internal/analyzers/... internal/shared/taintpath
+              internal/syntaxops internal/engine/scanservice
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

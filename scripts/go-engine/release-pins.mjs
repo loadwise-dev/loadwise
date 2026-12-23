@@ -14,8 +14,15 @@ import { releaseTargets, repositoryRoot } from './common.mjs';
 import { enginePackageName } from './platform-binary.mjs';
 
 const releasePinsPath = 'engine/release-pins.json';
-// Fetched or built from other files listed here, never part of what a release compiles from the commit.
-const generatedDirectories = new Set(['.typescript-go', '.tsgo', 'bin']);
+// Generated outputs and development tools do not contribute sources to the released engine.
+const unusedDirectories = new Set([
+  '.typescript-go',
+  '.tsgo',
+  'bin',
+  'cmd/yaml-dump',
+  'internal/lintcheck',
+  'internal/pgquery/parity',
+]);
 const unusedByBuild = (relative) =>
   relative === 'release-pins.json' ||
   relative === 'README.md' ||
@@ -26,17 +33,18 @@ const unusedByBuild = (relative) =>
 function sourceFiles(directory, relative = '') {
   return fs.readdirSync(path.join(directory, relative), { withFileTypes: true }).flatMap((entry) => {
     const child = relative ? `${relative}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) return generatedDirectories.has(child) ? [] : sourceFiles(directory, child);
+    if (entry.isDirectory()) return unusedDirectories.has(child) ? [] : sourceFiles(directory, child);
     return unusedByBuild(child) ? [] : [child];
   });
 }
 
-/** A digest of the files under engine/ that decide what the engine does. Line endings do not count. */
+/** A digest of the files under engine/ that decide what the engine does. Normalize line endings only in text. */
 function engineSourceDigest(root = repositoryRoot) {
   const engine = path.join(root, 'engine');
   const hash = createHash('sha256');
   for (const file of sourceFiles(engine).sort()) {
-    const contents = fs.readFileSync(path.join(engine, file), 'latin1').replaceAll('\r\n', '\n');
+    const bytes = fs.readFileSync(path.join(engine, file));
+    const contents = file.endsWith('.pgo') ? bytes : bytes.toString('latin1').replaceAll('\r\n', '\n');
     hash.update(`${file}\0${contents.length}\0`).update(contents, 'latin1');
   }
   return hash.digest('hex');

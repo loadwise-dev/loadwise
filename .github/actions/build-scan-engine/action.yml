@@ -61,10 +61,11 @@ runs:
           ${{ runner.temp }}/engine-build-cache
           ~/go/pkg/mod/cache/download
         key: >-
-          engine-packages-${{ steps.engine.outputs.target }}-${{ runner.os }}-${{ hashFiles('engine/go.sum',
+          engine-packages-${{ steps.engine.outputs.target }}-${{ runner.os }}-${{ hashFiles('engine/go.mod', 'engine/go.sum',
           'engine/typescript-go.pin.json', 'engine/patches/**', 'engine/_tsgo-additions/**',
           'engine/cmd/loadwise-engine/default.pgo', 'scripts/go-engine/build.mjs',
-          '.github/actions/build-scan-engine/action.yml') }}
+          'scripts/go-engine/compiler-module.mjs', '.github/actions/build-scan-engine/action.yml') }}
+        restore-keys: engine-packages-${{ steps.engine.outputs.target }}-${{ runner.os }}-
     - if: steps.verified.outputs.usable != 'true'
       shell: bash
       env:

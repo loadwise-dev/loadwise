@@ -138,17 +138,26 @@ function errorProblems({ status, output }, expectedTexts) {
   return problems;
 }
 
-function quote(argument) {
-  return /^[\w@%+=:,./\\-]+$/.test(argument) ? argument : `"${argument}"`;
-}
-
-/** Runs through the shell, which is how the .cmd shims of npm, pnpm and the installed bins start on Windows. */
+/** Only Windows package manager shims need cmd. Pass their path arguments through one level of variable expansion. */
 function run(command, { cwd, env }) {
+  const shell = process.platform === 'win32' && !command[0].toLowerCase().endsWith('.exe');
+  let [executable, ...args] = command;
+  if (shell) {
+    env = { ...env };
+    executable = command
+      .map((argument, index) => {
+        const key = `LOADWISE_SMOKE_ARG_${index}`;
+        env[key] = argument;
+        return `"%${key}%"`;
+      })
+      .join(' ');
+    args = [];
+  }
   return new Promise((resolve) => {
-    const child = spawn(command.map(quote).join(' '), {
+    const child = spawn(executable, args, {
       cwd,
       env,
-      shell: true,
+      shell,
       windowsHide: true,
       timeout: commandTimeout,
     });
@@ -486,7 +495,7 @@ async function main(argv) {
     process.exitCode = 1;
 }
 
-export { astGrepStaysZipped, cases, errorProblems, missingEngineProblems, packument, parseArguments, quote };
+export { astGrepStaysZipped, cases, errorProblems, missingEngineProblems, packument, parseArguments, run };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main(process.argv.slice(2)).catch((error) => {

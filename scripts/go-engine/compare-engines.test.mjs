@@ -1,6 +1,35 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
-import { compareRuns, limitsFor, overLimits, parseGnuTime, selectRepos, splitBsdTime } from './compare-engines.mjs';
+import {
+  compareRuns,
+  limitsFor,
+  overLimits,
+  parseGnuTime,
+  runToFiles,
+  selectRepos,
+  splitBsdTime,
+} from './compare-engines.mjs';
+
+test('a failed spawn releases both reports and the next run can write them', async (context) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-comparison-'));
+  context.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const outputBase = path.join(cwd, 'report');
+  const opened = context.mock.method(fs, 'openSync');
+  await assert.rejects(runToFiles(path.join(cwd, 'absent'), [], { cwd, outputBase }), { code: 'ENOENT' });
+  const reports = opened.mock.calls.filter(({ arguments: [name] }) => String(name).startsWith(outputBase));
+  assert.equal(reports.length, 2);
+  for (const { result } of reports) assert.throws(() => fs.fstatSync(result), { code: 'EBADF' });
+  const result = await runToFiles(process.execPath, ['-e', 'console.log(123); console.error(456)'], {
+    cwd,
+    outputBase,
+  });
+  assert.equal(result.code, 0);
+  assert.equal(result.stdout.trim(), '123');
+  assert.equal(result.stderr.trim(), '456');
+});
 
 const finding = (overrides = {}) => ({ ruleId: 'r', file: 'a.ts', line: 1, column: 2, id: 'x', ...overrides });
 

@@ -140,6 +140,25 @@ test('a release compiles the engine from its checkout without restoring a cache'
   const rebuild = goEngine.jobs.build.steps.find(({ name }) => name === 'Rebuild from an empty cache and compare');
   assert.match(rebuild.env.GOCACHE, /gocache-second$/);
   assert.match(rebuild.run, /build\.mjs --require --target/);
+  const editorGo = editor.jobs.engine.steps.find(({ uses }) => uses?.startsWith('actions/setup-go@'));
+  assert.equal(editorGo.with.cache, false);
+});
+
+test('Go compilation caches can reuse packages when the module or compiler changes', () => {
+  for (const name of ['prepare-go-tests', 'build-scan-engine']) {
+    const action = parse(fs.readFileSync(new URL(`../actions/${name}/action.yml`, import.meta.url), 'utf8'));
+    const restore = action.runs.steps.find(({ id }) => id === 'packages').with;
+    assert.match(restore.key, /'engine\/go\.mod'/);
+    assert.match(restore.key, /'scripts\/go-engine\/compiler-module\.mjs'/);
+    assert.equal(restore['restore-keys'], restore.key.slice(0, restore.key.indexOf('${{ hashFiles')));
+  }
+});
+
+test('the race detector exercises the shared checker and replay packages', () => {
+  const race = workflow('go-engine-platforms').jobs.race;
+  const packages = race.strategy.matrix.include.flatMap((shard) => shard.packages.split(' '));
+  for (const folder of ['engine', 'rule', 'analyzers/...', 'checkrun', 'replay', 'shared/taintpath'])
+    assert.ok(packages.includes(`internal/${folder}`), folder);
 });
 
 test('the Go test shards of each system leave no package out', () => {
@@ -346,6 +365,25 @@ function vsixTargets(outputs, github) {
   return evaluate(editor.jobs.vsix.strategy.matrix.include, { github, inputs }).map(({ target }) => target);
 }
 
+function matchesPaths(paths, source) {
+  let included = false;
+  for (const pattern of paths) {
+    const excluded = pattern.startsWith('!');
+    if (path.posix.matchesGlob(source, excluded ? pattern.slice(1) : pattern)) included = !excluded;
+  }
+  return included;
+}
+
+test('release metadata alone skips CPU and platform runs', () => {
+  const pins = 'engine/release-pins.json';
+  for (const name of ['go-engine-cpu', 'go-engine-platforms']) {
+    const { push, pull_request: pullRequest } = workflow(name).on;
+    assert.equal(matchesPaths(push.paths, pins), false);
+    assert.equal(matchesPaths(push.paths, 'engine/go.mod'), true);
+    assert.equal(matchesPaths(pullRequest.paths, pins), false);
+  }
+});
+
 function pullRequestWorkflows(changed) {
   const triggered = [];
   const directory = fileURLToPath(new URL('../workflows/', import.meta.url));
@@ -354,8 +392,7 @@ function pullRequestWorkflows(changed) {
     const on = workflow(name).on;
     if (name === 'check' || !on || !Object.hasOwn(on, 'pull_request')) continue;
     const paths = on.pull_request?.paths;
-    if (!paths || changed.some((source) => paths.some((pattern) => path.posix.matchesGlob(source, pattern))))
-      triggered.push(name);
+    if (!paths || changed.some((source) => matchesPaths(paths, source))) triggered.push(name);
   }
   return triggered.sort();
 }
@@ -558,6 +595,9 @@ test('go-engine selects reproducibility builds on pull requests by toolchain, bu
     [engineRule, 'false'],
     ['engine/patches/0001-host.patch', 'true'],
     ['engine/go.sum', 'true'],
+    ['engine/third_party/example/LICENSE', 'true'],
+    ['package.json', 'true'],
+    ['package-lock.json', 'true'],
     ['scripts/go-engine/build.mjs', 'true'],
     ['.github/actions/build-scan-engine/action.yml', 'true'],
     ['scripts/go-engine/cpu-gate.mjs', 'false'],
