@@ -12,6 +12,8 @@ fixable: inline
 
 A project function called in a loop can run database, cache, or queue operations while processing an item. The diagnostic lists operations it can verify and flags incomplete inspection. The branches taken at runtime determine which calls actually run.
 
+If Mongoose declarations are unavailable, Loadwise can still follow a model field declared with a Mongoose import. It checks whether the query is consumed, for example with `await` or `.exec()`. Building a lazy query alone does not count as a database call.
+
 The operations are recognized from the package that declares the method: Prisma, TypeORM, Sequelize, Mongoose, Drizzle, MikroORM, Payload, Knex, Kysely, Objection, pg, postgres.js tagged templates, mysql2, the MongoDB driver, Redis (ioredis and node-redis) and BullMQ queues. A Knex or Objection chain counts once, at the step that ends it, so a builder that is only turned into SQL (`toSQL()`) is not an operation. A MongoDB `find()` or `aggregate()` costs its round trip when the cursor is read with `toArray()`. better-sqlite3 is left out because it runs in process and synchronously, with no round trip to save.
 
 Without driver typings, the rule also follows a constant initialized with `db.collection('name')` when the source identifies the receiver as a MongoDB `Db`. This includes a `Db` type imported from `mongodb`, a database obtained from a driver-created client, or a database passed to the legacy `MongoClient.connect()` callback. An injected receiver with no driver evidence stays quiet even if the package declares `mongodb`. A chained or constant-aliased `find()` or `aggregate()` cursor counts when its `toArray()` runs.

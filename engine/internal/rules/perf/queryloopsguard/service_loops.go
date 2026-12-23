@@ -220,6 +220,8 @@ func summarizeMemberCall(fileSystem vfs.FS, site memberCallSite) {
 		sourceFamily = "mikro-orm"
 	case servicecallsservice.ProvenSourceMongoOperation(access, typeChecker):
 		sourceFamily = "mongodb"
+	case servicecallsservice.ExecutedMongooseQuery(fileSystem, node, access, typeChecker):
+		sourceFamily = "mongoose"
 	default:
 		if servicecallsservice.ProvenSourceSequelizeScopeRead(node, access, typeChecker) {
 			summary.scopedReads = append(summary.scopedReads, operationAt(file, access.Name(), "sequelize", operationLabel))
