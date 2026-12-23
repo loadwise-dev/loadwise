@@ -27,7 +27,7 @@ The js-yaml-unsafe-schema rule goes by the installed js-yaml version; until js-y
 --staged and --changed-since report only findings on lines changed in the git index or since the point where the current branch left a ref, with a fix and a dismiss command per finding.
 --online also checks the lockfile's packages against the OSV vulnerability database (only names and versions are sent; see loadwise sec deps -h); without it dependency checks are skipped with a note.
 --all-findings (alias --include-contextual) lists lower-confidence findings (test sources, reviewed lines) after the default findings, with their reasons.
---ignore accepts any loadwise rule id. --fail-on contract exits 1 only for contract rules; no security rule is one yet.
+--ignore accepts any Loadwise rule id. With --fail-on contract, no security rule fails by default. Rule severity overrides still apply.
 Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input, configuration or incomplete coverage.`;
 
 // `sec dockerfile` and `sec polyglot` share their options.

@@ -16,6 +16,6 @@ It shares the source check of loadwise perf: the same project discovery, config,
 A project without frontend sources is skipped by \`loadwise check\` with a note; \`loadwise a11y\` on one reports 0 findings.
 A loadwise.config.json "rules" and "overrides" entry for an accessibility rule applies here; findings live in the "accessibility" section of the baseline file.
 --fix --only id1,id2 applies exactly those findings' fixes without asking; with --json it prints { applied, alreadyApplied, failed }.
-Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input or configuration.`;
+Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input, configuration error or incomplete scan.`;
 
 export { accessibilityUsage };

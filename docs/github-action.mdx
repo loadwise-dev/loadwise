@@ -26,14 +26,14 @@ jobs:
 
 Workflows that still use `IbrahimHafez1/loadwise@v0` keep working, because GitHub redirects the old repository name to `loadwise-dev/loadwise`.
 
-For Boolean inputs, use lowercase `true` or `false`. The action rejects other values, including `1`, `0` and empty strings.
+For Boolean inputs, use lowercase `true` or `false`. The action rejects `1` and `0`. Only `changed-only` accepts an empty string, which leaves `scope` in control.
 
 | Input                | Default         | Meaning                                                                                                                       |
 | -------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `checkers`           | Config or all   | Passed to `--only`, for example `perf,rel,a11y`. Overrides the configured checker list.                                       |
 | `path`               | `.`             | Directory to check, relative to the workspace.                                                                                |
 | `scope`              | `auto`          | `auto` gates pull requests on their changed lines and other events on the whole project. `changed` or `all` forces one.       |
-| `count-existing`     | `false`         | Runs a second full scan on changed-lines runs to print how many existing findings are not shown. Doubles the run time.        |
+| `count-existing`     | `false`         | On changed-lines runs, adds a full scan to count findings outside the diff. This can roughly double scan time.                |
 | `changed-only`       | empty           | Older form of `scope`: `true` means `changed`, `false` means `all`. Empty follows `scope`.                                    |
 | `base-sha`           | Event base      | Full commit SHA to use for a changed-lines run. With Reliability selected, an unusable value fails the run with exit code 2.  |
 | `fail-on`            | checker default | Passed to `--fail-on` (`contract` or `all`). Findings of rules set to `"warn"` and contextual findings never fail the run.    |

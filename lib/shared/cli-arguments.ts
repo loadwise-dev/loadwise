@@ -36,14 +36,14 @@ agent init writes one block of instructions for AI coding agents, covering every
 agent init --hook installs one git pre-commit hook that runs \`loadwise check --staged\`: block fails the commit on findings, warn only prints them, off removes the hook. --hook alone means warn.
 Source checks count lower-confidence findings without listing them. --all-findings (alias --include-contextual) lists them after the default findings, with their review reasons.
 Set LOADWISE_ENGINE_BINARY to use a custom engine binary.
---fail-on contract exits 1 only for contract rules; performance has none of its own.
+With --fail-on contract, no performance rule fails by default. Rule severity overrides still apply.
 --min-impact reports only findings at that impact level or above; the rest do not count toward the exit code.
 --format sarif and github print the findings for GitHub code scanning and workflow annotations; --json is --format json.
 --schema reads a snapshot written by db --schema-snapshot; it refines index checks with table sizes and measured round trips.
 Migration and API contract checks moved to loadwise rel migrations and loadwise rel contracts; the perf names still work.
 Only the db command connects to a database. Every other command works from files alone.
 The traces command reads one OTLP, Jaeger, or Zipkin JSON export. Its threshold counts sibling DB spans.
-Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input or configuration.`;
+Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input, configuration error or incomplete scan.`;
 
 export function parseCommand<Options extends NonNullable<ParseArgsConfig['options']>>(
   args: readonly string[],

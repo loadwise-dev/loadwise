@@ -39,14 +39,14 @@ agent init writes one block of instructions for AI coding agents, covering every
 agent init --hook installs one git pre-commit hook that runs ` + "`" + `loadwise check --staged` + "`" + `: block fails the commit on findings, warn only prints them, off removes the hook. --hook alone means warn.
 Source checks count lower-confidence findings without listing them. --all-findings (alias --include-contextual) lists them after the default findings, with their review reasons.
 Set LOADWISE_ENGINE_BINARY to use a custom engine binary.
---fail-on contract exits 1 only for contract rules; performance has none of its own.
+With --fail-on contract, no performance rule fails by default. Rule severity overrides still apply.
 --min-impact reports only findings at that impact level or above; the rest do not count toward the exit code.
 --format sarif and github print the findings for GitHub code scanning and workflow annotations; --json is --format json.
 --schema reads a snapshot written by db --schema-snapshot; it refines index checks with table sizes and measured round trips.
 Migration and API contract checks moved to loadwise rel migrations and loadwise rel contracts; the perf names still work.
 Only the db command connects to a database. Every other command works from files alone.
 The traces command reads one OTLP, Jaeger, or Zipkin JSON export. Its threshold counts sibling DB spans.
-Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input or configuration.`,
+Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input, configuration error or incomplete scan.`,
 	"rel": `Usage:
   loadwise rel [-p <project> | <files...>] [options]
 
@@ -69,9 +69,9 @@ The reliability checker finds code that fails at runtime or under concurrency: u
 It shares the source check of loadwise perf: the same project discovery, policy, config, baselines and fix flags apply, and ` + "`" + `loadwise check` + "`" + ` type-checks the project once for both.
 A loadwise.config.json "rules" and "overrides" entry for a reliability rule applies here; findings live in the "reliability" section of the baseline file.
 --fix --only id1,id2 applies exactly those findings' fixes without asking; with --json it prints { applied, alreadyApplied, failed }.
---fail-on contract exits 1 only for pg-transaction-on-pool.
+With --fail-on contract, only pg-transaction-on-pool fails by default. Rule severity overrides still apply.
 migrations reads migration files only; contracts compares the working tree with the merge base of a git ref.
-Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input or configuration.`,
+Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input, configuration error or incomplete scan.`,
 	"a11y": `Usage:
   loadwise a11y [-p <project> | <files...>] [options]
 
@@ -90,7 +90,7 @@ It shares the source check of loadwise perf: the same project discovery, config,
 A project without frontend sources is skipped by ` + "`" + `loadwise check` + "`" + ` with a note; ` + "`" + `loadwise a11y` + "`" + ` on one reports 0 findings.
 A loadwise.config.json "rules" and "overrides" entry for an accessibility rule applies here; findings live in the "accessibility" section of the baseline file.
 --fix --only id1,id2 applies exactly those findings' fixes without asking; with --json it prints { applied, alreadyApplied, failed }.
-Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input or configuration.`,
+Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input, configuration error or incomplete scan.`,
 	"sec": `Usage:
   loadwise sec [-p <project> | <files...>] [options]
 
@@ -120,7 +120,7 @@ The js-yaml-unsafe-schema rule goes by the installed js-yaml version; until js-y
 --staged and --changed-since report only findings on lines changed in the git index or since the point where the current branch left a ref, with a fix and a dismiss command per finding.
 --online also checks the lockfile's packages against the OSV vulnerability database (only names and versions are sent; see loadwise sec deps -h); without it dependency checks are skipped with a note.
 --all-findings (alias --include-contextual) lists lower-confidence findings (test sources, reviewed lines) after the default findings, with their reasons.
---ignore accepts any loadwise rule id. --fail-on contract exits 1 only for contract rules; no security rule is one yet.
+--ignore accepts any Loadwise rule id. With --fail-on contract, no security rule fails by default. Rule severity overrides still apply.
 Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input, configuration or incomplete coverage.`,
 	"maint": `Usage:
   loadwise maint [directory] [options]
@@ -152,5 +152,6 @@ agent init --hook installs one git pre-commit hook that runs ` + "`" + `loadwise
 The baseline file has one section per checker, shared with loadwise perf and loadwise check; entries are matched by rule, file and flagged code, not line number.
 Add "// loadwise-reviewed <rule-id> -- <reason>" on the line above a finding to mark it as reviewed.
 --min-impact reports only findings at that impact level or above; the rest do not count toward the exit code.
-By default, only declared folder or query contracts fail CI. Exit codes are 0, 1 (threshold met), 2 (invalid input).`,
+For full scans, only declared folder or query contracts fail CI by default. Rule severity overrides still apply.
+Exit codes are 0, 1 (threshold met), 2 (invalid input, configuration error or incomplete scan).`,
 }

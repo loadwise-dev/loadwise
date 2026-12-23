@@ -13,7 +13,7 @@ export type ScanChecker =
 export interface ScanOptions {
   /** Add a confidence classification and a suggested verification step to each finding. */
   confidence?: boolean;
-  /** Include findings that need additional context. This can affect the exit status. */
+  /** Include findings that need additional context. Findings shown only by this option do not affect the exit status. */
   includeContextual?: boolean;
   directory?: string;
   checkers?: readonly ScanChecker[];

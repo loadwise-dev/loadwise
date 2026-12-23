@@ -20,8 +20,8 @@ The reliability checker finds code that fails at runtime or under concurrency: u
 It shares the source check of loadwise perf: the same project discovery, policy, config, baselines and fix flags apply, and \`loadwise check\` type-checks the project once for both.
 A loadwise.config.json "rules" and "overrides" entry for a reliability rule applies here; findings live in the "reliability" section of the baseline file.
 --fix --only id1,id2 applies exactly those findings' fixes without asking; with --json it prints { applied, alreadyApplied, failed }.
---fail-on contract exits 1 only for pg-transaction-on-pool.
+With --fail-on contract, only pg-transaction-on-pool fails by default. Rule severity overrides still apply.
 migrations reads migration files only; contracts compares the working tree with the merge base of a git ref.
-Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input or configuration.`;
+Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input, configuration error or incomplete scan.`;
 
 export { reliabilityUsage };

@@ -28,6 +28,7 @@ agent init --hook installs one git pre-commit hook that runs \`loadwise check --
 The baseline file has one section per checker, shared with loadwise perf and loadwise check; entries are matched by rule, file and flagged code, not line number.
 Add "// loadwise-reviewed <rule-id> -- <reason>" on the line above a finding to mark it as reviewed.
 --min-impact reports only findings at that impact level or above; the rest do not count toward the exit code.
-By default, only declared folder or query contracts fail CI. Exit codes are 0, 1 (threshold met), 2 (invalid input).`;
+For full scans, only declared folder or query contracts fail CI by default. Rule severity overrides still apply.
+Exit codes are 0, 1 (threshold met), 2 (invalid input, configuration error or incomplete scan).`;
 
 export { maintainabilityUsage };

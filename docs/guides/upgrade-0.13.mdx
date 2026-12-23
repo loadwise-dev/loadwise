@@ -94,18 +94,18 @@ A `tsconfig.json` option that TypeScript has removed, such as `suppressImplicitA
 
 ### Baselines and dismissals
 
-Existing baseline files, `loadwise-reviewed` comments and saved review verdicts keep working. After upgrading:
+Loadwise reads existing baselines, `loadwise-reviewed` comments and review history. An older verdict without a source fingerprint can still appear in history, but you may need to review the finding again. In a workspace outside Git, run reviews from the package that owns the file so the scanner can find its history.
 
 1. Keep a copy of your baseline file, in case you go back.
 2. Decide whether you want `showUnprovenRules`.
 3. Run `npx loadwise check --baseline` and read any new findings.
-4. Then refresh the file with `npx loadwise check --write-baseline`. `npx loadwise baseline prune --dry-run` shows entries that no longer match.
+4. Preview stale entries with `npx loadwise baseline prune --dry-run`. Pruning preserves matches hidden by the strict default. Rebuilding with `npx loadwise check --write-baseline` can drop those entries. Only rebuild if you want a baseline for the new settings.
 
 ## Why you see fewer findings
 
 The [0.13 candidate accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.13-candidate.md) shows precision and recall for each checker, including what disappears from the default view.
 
-Performance, reliability and security now show only the rules with proven precision on projects Loadwise was not tuned on. Other findings are still possible, but you have to ask for them. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+Performance, reliability and security now use labelled findings from projects Loadwise was not tuned on to decide which rules to show by default. Some findings still appear even when their rule is hidden. See [Rules hidden by default](/false-positives#rules-hidden-by-default) for the exceptions to this default and ways to opt in to other rules.
 
 - `npx loadwise check --all-findings` runs every rule and lists the hidden findings, each with its reason. They never change the exit code.
 - A default check does not run most hidden rules. The report says so, and JSON sets `skippedUnprovenRules`.
@@ -121,7 +121,7 @@ Separately, many rules now read more of your code, so some findings are gone, lo
 - The bundled `typescript` package and the `@typescript/typescript-*` compiler packages.
 - The scan result cache of `loadwise check` and the maintainability facts cache.
 
-In JSON reports, the `engine` field is always `go`. The package exports and the Node.js `scan()` function are the same as in 0.12.
+When a source scan includes an `engine` field in JSON, its value is `go`. The package exports and the Node.js `scan()` function are the same as in 0.12.
 
 ## Scan time and memory
 
@@ -133,21 +133,21 @@ The engine manages its own memory. `NODE_OPTIONS=--max-old-space-size` only affe
 
 ## Exit codes
 
-The codes mean the same: 0 passed, 1 findings met the threshold, 2 incomplete scan or invalid input. These cases now end differently.
+Exit 1 means findings met the threshold. Exit 2 signals an incomplete scan or invalid input. A command can exit 0 with no applicable checks. For example, without a source configuration, `check --json` can report `_coverage.performance.status` as `incomplete` and return null checker results. Check coverage before treating exit 0 as a clean scan.
 
-| Case                                                              | 0.13                                                                                  |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Only findings from rules that are now hidden                      | 0 instead of 1                                                                        |
-| Contextual findings listed with `--all-findings`                  | They no longer count toward exit 1                                                    |
-| Action on a pull request, findings only outside the changed lines | 0 instead of 1, when the base commit is available                                     |
-| A test or fixture file that does not parse                        | Named in a note. It no longer makes the run incomplete                                |
-| A fresh Nuxt or SvelteKit checkout that was not prepared          | Scanned, with a note that names the command for full coverage                         |
-| `--engine js`, `--engine native` or `--native`                    | 2                                                                                     |
-| No engine package, or one that does not match                     | 2                                                                                     |
-| A `tsconfig.json` or `jsconfig.json` that is broken or unreadable | 2, after scanning what it can                                                         |
-| A JavaScript or TypeScript file over 10 MB, or nested too deeply  | 2, with the file listed as skipped. The limit is 3,000 levels                         |
-| `LOADWISE_CHECKER_TIMEOUT_MS` passed                              | 2, and no report is printed                                                           |
-| A fault inside Loadwise                                           | 2. The failed part is listed as skipped, the rest is reported, no baseline is written |
+| Case                                                              | 0.13                                                                                                           |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Only findings from rules that are now hidden                      | 0 instead of 1                                                                                                 |
+| Contextual findings listed with `--all-findings`                  | They no longer count toward exit 1                                                                             |
+| Action on a pull request, findings only outside the changed lines | 0 instead of 1, when the base commit is available                                                              |
+| A test or fixture file that does not parse                        | Named in a note. It no longer makes the run incomplete                                                         |
+| A fresh Nuxt or SvelteKit checkout that was not prepared          | Scanned, with a note that names the command for full coverage                                                  |
+| `--engine js`, `--engine native` or `--native`                    | 2                                                                                                              |
+| No engine package, or one that does not match                     | 2                                                                                                              |
+| A `tsconfig.json` or `jsconfig.json` that is broken or unreadable | 2, after scanning what it can                                                                                  |
+| A JS or TS source file over 10 MiB, or nested too deeply          | 2, with the file listed as skipped. The depth limit is 3,000 levels. The size limit excludes declaration files |
+| `LOADWISE_CHECKER_TIMEOUT_MS` passed                              | 2, and no report is printed                                                                                    |
+| A fault inside Loadwise                                           | 2. The failed part is listed as skipped, the rest is reported, no baseline is written                          |
 
 ## Other differences
 
