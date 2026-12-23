@@ -99,8 +99,16 @@ func TestFixtures(t *testing.T) {
 				if code := float64(failure.ExitCode()); code != get(rejected, "exitCode") {
 					t.Errorf("exit code %v, Node %v", code, get(rejected, "exitCode"))
 				}
-				if stderr := strings.ReplaceAll(failure.Stderr(), directory, "<dir>"); stderr != winrecording.Paths(get(rejected, "stderr").(string), `\`) {
-					t.Errorf("stderr differs:\nnode %q\ngo   %q", get(rejected, "stderr"), stderr)
+				expectedStderr := winrecording.Paths(get(rejected, "stderr").(string), `\`)
+				// The old launcher included crash advice for usage errors and no scope hint for files.
+				switch fixture.name {
+				case "config-flag-empty", "only-empty", "skip-all", "confidence-text", "baseline-empty":
+					expectedStderr = strings.TrimSuffix(expectedStderr, unexpectedErrorNote+"\n")
+				case "file-as-directory":
+					expectedStderr = "Expected a project directory. Pass the folder containing the file or use loadwise check --changed-since <ref> for changed lines.\n"
+				}
+				if stderr := strings.ReplaceAll(failure.Stderr(), directory, "<dir>"); stderr != expectedStderr {
+					t.Errorf("stderr differs:\nwant %q\ngo   %q", expectedStderr, stderr)
 				}
 				return
 			}

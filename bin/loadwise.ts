@@ -7,9 +7,9 @@ const usageExitCode = 2;
 
 // A missing engine, or an installed one that is not the one this release pins, stops here with its fix instead of a
 // stack.
-function goCheckOrExit(): GoCheck | undefined {
+function goCheckOrExit(argv: readonly string[]): GoCheck | undefined {
   try {
-    return goCheck(process.argv.slice(2), {
+    return goCheck(argv, {
       environment: process.env,
       binDirectory: import.meta.dirname,
       cwd: process.cwd(),
@@ -22,7 +22,12 @@ function goCheckOrExit(): GoCheck | undefined {
 }
 
 // A check the Go engine runs on its own exits here, before the CLI loads anything else.
-const goCheckRun = goCheckOrExit();
+const argv = process.argv.slice(2);
+if (argv[0] === 'help' && argv.length <= 2) {
+  argv.shift();
+  argv.push('--help');
+}
+const goCheckRun = goCheckOrExit(argv);
 if (goCheckRun) process.exit(await runGoCheck(goCheckRun));
 
 const [
@@ -242,7 +247,7 @@ function renameAllFindingsOption(given: readonly string[]): string[] {
   );
 }
 
-const args = renameAllFindingsOption(takeConcurrencyOption(process.argv.slice(2)));
+const args = renameAllFindingsOption(takeConcurrencyOption(argv));
 const invalidConcurrency = concurrencyError();
 const globalCrashFlag = args[0] === crashReportOption;
 const commandArgs = globalCrashFlag ? args.slice(1) : args;

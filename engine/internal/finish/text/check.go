@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/data"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
@@ -206,7 +207,8 @@ func CheckText(options CheckOptions, runs []*ChildRun, exitCode int) (stdout str
 	if hasPreview && !options.CompleteFixCoverage {
 		complete, preview, hasPreview = false, "", false
 	}
-	printedSection := false
+	printedSection, skippedUnproven := false, false
+	count := 0
 	for index, checker := range options.Selected {
 		run := runAt(runs, index)
 		if run == nil {
@@ -216,12 +218,20 @@ func CheckText(options CheckOptions, runs []*ChildRun, exitCode int) (stdout str
 			out.WriteByte('\n')
 		}
 		printedSection = true
-		out.WriteString(StyleSectionHeader(checker.Title, options.Color) + "\n")
-		if run.NotApplicable == "" {
+		if run.FindingCount != nil {
+			count += *run.FindingCount
+		}
+		if run.NotApplicable != "" {
+			out.WriteString(checker.Title + " skipped (" + strings.ReplaceAll(run.NotApplicable, "-", " ") + ").\n")
+		} else {
+			out.WriteString(StyleSectionHeader(checker.Title, options.Color) + "\n")
 			layout := sectionLayout{hideBulkFix: hasPreview || !complete, columns: options.Columns, color: options.Color}
-			writeSection(&out, checker.Title, run, layout)
+			skippedUnproven = writeSection(&out, checker.Title, run, layout) || skippedUnproven
 		}
 		errors.WriteString(TerminalSafe(run.Stderr))
+	}
+	if count > 0 && !options.BaselineWrite {
+		out.WriteString("\nFor supported source findings, add // loadwise-reviewed <rule-id> -- <reason> on the line above. To disable a rule, set it to \"off\" in the checker's rules config.\n")
 	}
 	switch {
 	case hasPreview:
@@ -236,12 +246,6 @@ func CheckText(options CheckOptions, runs []*ChildRun, exitCode int) (stdout str
 		out.WriteString("\nReview the findings above. Run npx loadwise explain <rule-id> for rule details.\n")
 	}
 	if len(options.Selected) > 1 && !options.BaselineWrite {
-		count := 0
-		for _, run := range runs {
-			if run != nil && run.FindingCount != nil {
-				count += *run.FindingCount
-			}
-		}
 		plural, scope := "s", "."
 		if count == 1 {
 			plural = ""
@@ -250,6 +254,9 @@ func CheckText(options CheckOptions, runs []*ChildRun, exitCode int) (stdout str
 			scope = " reported (scan incomplete)."
 		}
 		out.WriteString("\nTotal: " + jskit.NumberToString(float64(count)) + " finding" + plural + scope + "\n")
+	}
+	if skippedUnproven {
+		out.WriteString("Unproven rules were not run. Run loadwise check --all-findings to include them.\n")
 	}
 	skipped := false
 	for index := range options.Selected {
@@ -275,13 +282,18 @@ type sectionLayout struct {
 }
 
 // writeSection is printSection after its header: the checker's text laid out for the combined report.
-func writeSection(out *strings.Builder, title string, run *ChildRun, layout sectionLayout) {
+func writeSection(out *strings.Builder, title string, run *ChildRun, layout sectionLayout) bool {
 	if checkerFailed(run) && jsTrimmedEmpty(run.Stdout) {
 		out.WriteString("No result: the " + jskit.ToLowerCase(title) + " checker failed (exit code " +
 			jskit.NumberToString(float64(run.Code)) + "); see the notes below.\n")
-		return
+		return false
 	}
 	text := run.Stdout
+	before, after, skipped := strings.Cut(text, data.Get().Rules.SkippedRulesNote+"\n")
+	skipped = skipped && (before == "" || strings.HasSuffix(before, "\n"))
+	if skipped {
+		text = before + after
+	}
 	if layout.hideBulkFix {
 		text = withoutBulkFix(text)
 	}
@@ -290,6 +302,7 @@ func writeSection(out *strings.Builder, title string, run *ChildRun, layout sect
 		formatted = "Nothing to check.\n"
 	}
 	out.WriteString(formatted)
+	return skipped
 }
 
 // isFormatCharacter is \p{Cf}.

@@ -17,6 +17,7 @@ var expectedErrorMessage = regexp.MustCompile(`^(?:Usage:|Unknown (?:option|.*ru
 	`--[a-z][a-z-]* (?:must be|is only valid|cannot be combined|supports|accepts|is read-only|apply to)|Invalid |` +
 	`Cannot (?:combine|load) |Cannot find (?:tsconfig|jsconfig|config|project|file|directory)\b|` +
 	`No (?:tsconfig|inputs were found|supported source files|package-lock\.json|such project directory:)|` +
+	`(?:.*\.json\(\d+,\d+\) )?The 'files' list in config file '.*' is empty\.|` +
 	`Baseline not found:|ENOENT:|error TS\d+:|Option '[^']+' must be|Unsupported |.* must be an array\.|` +
 	`check never changes (?:source )?files\.|--uncommitted requires a Git repository|` +
 	`fix accepts at most one project directory\.|Project directory ".*" (?:does not exist|is not a directory)\.|` +

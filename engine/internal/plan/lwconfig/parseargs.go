@@ -2,6 +2,7 @@ package lwconfig
 
 import (
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -79,7 +80,23 @@ func ParseArgs(args []string, options []Option) (*ParsedArgs, error) {
 
 // parseCheckValues is parseArgs({ args, allowPositionals: true, options: checkOptions }) in its strict mode.
 func parseCheckValues(args []string) (*parsedArgs, error) {
-	return parseValues(args, registry().CheckOptions)
+	// Both spellings of a repeated selector have the same meaning as one comma-separated list.
+	options := slices.Clone(registry().CheckOptions)
+	for index, option := range options {
+		if option.Name == "only" || option.Name == "skip" {
+			options[index].Multiple = true
+		}
+	}
+	parsed, err := parseValues(args, options)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range []string{"only", "skip"} {
+		if values, present := parsed.multiples[name]; present {
+			parsed.strings[name] = strings.Join(values, ",")
+		}
+	}
+	return parsed, nil
 }
 
 // argumentReader is one parse in progress: index is the argument being read.

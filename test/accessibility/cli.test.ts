@@ -100,12 +100,26 @@ test('check --only a11y skips a backend-only project with a note and a null repo
   assert.deepEqual(JSON.parse(verified.stdout).notApplicable, [
     { source: 'scan.json', checker: 'a11y', reason: 'no-frontend-sources' },
   ]);
+});
+
+test('check rejects an unknown workspace before starting the accessibility checker', (context) => {
+  const directory = backendProject(context);
   const unknownWorkspace = run(directory, ['check', '--only', 'a11y', '--json', '--workspace', 'missing']);
   assert.equal(unknownWorkspace.status, 2, unknownWorkspace.stderr);
-  assert.deepEqual(JSON.parse(unknownWorkspace.stdout), {
-    accessibility: null,
-    _coverage: { accessibility: { status: 'incomplete', exitCode: 2 } },
-  });
+  assert.match(unknownWorkspace.stderr, /--workspace missing matches no workspace package/);
+  assert.equal(unknownWorkspace.stdout, '');
+});
+
+test('check --only a11y keeps findings and marks coverage incomplete when a component cannot be parsed', (context) => {
+  const directory = frontendProject(context);
+  fs.writeFileSync(path.join(directory, 'Broken.tsx'), 'export const = ;\n');
+  const result = run(directory, ['check', '--only', 'a11y', '--json']);
+  assert.equal(result.status, 2, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.deepEqual(report._coverage, { accessibility: { status: 'incomplete', exitCode: 2 } });
+  assert.deepEqual(findingSites(report.accessibility), frontendFindingSites);
+  assert.equal(report.accessibility.skippedFiles.length, 1);
+  assert.equal(report.accessibility.skippedFiles[0].file, 'Broken.tsx');
 });
 
 test('a11y forwards component mappings from the project configuration', (context) => {

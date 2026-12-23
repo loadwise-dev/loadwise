@@ -126,6 +126,41 @@ func forThisSystem(recorded string) string {
 	return recorded
 }
 
+// Keep the historical Node captures intact. Specify intentional changes only for
+// the modes that exercise the new help, skipped checker or review guidance.
+func currentModeOutput(name, recorded string) string {
+	switch name {
+	case "help":
+		return strings.Replace(recorded, "Report loadwise-reviewed comments that dismiss nothing (full scan)",
+			"Report unused loadwise-reviewed comments and dismissed.json entries (full scan)", 1)
+	case "changed-no-config", "changed-staged-nothing", "no-sources", "write-baseline-skipped-checker":
+		recorded = strings.Replace(recorded, "== Accessibility ==\n", "Accessibility skipped (no frontend sources).\n", 1)
+	}
+	const hint = "For supported source findings, add // loadwise-reviewed <rule-id> -- <reason> on the line above. To disable a rule, set it to \"off\" in the checker's rules config.\n"
+	switch name {
+	case "changed-only-contracts", "changed-rel-contracts", "only-a11y", "unused-dismissals":
+		return strings.Replace(recorded, "\nReview the findings above.", "\n"+hint+"\nReview the findings above.", 1)
+	case "changed-no-config", "invalid-limits", "markup-without-config":
+		return strings.Replace(recorded, "\nTotal:", "\n"+hint+"\nTotal:", 1)
+	}
+	return recorded
+}
+
+func currentModeStderr(name, recorded string) string {
+	const unknownReviews = "src/c.ts:4: Unknown rule \"n-plus-one\" in loadwise-reviewed comment.\n" +
+		"src/c.ts:9: Unknown rule \"eval-usage\" in loadwise-reviewed comment.\n"
+	switch name {
+	case "baseline-edited-json", "baseline-missing", "baseline", "confidence", "refresh-min-impact",
+		"unused-dismissals-markdown", "unused-dismissals", "write-baseline":
+		return unknownReviews + recorded
+	case "only-perf-maint-workspace":
+		return strings.ReplaceAll(unknownReviews, "src/c.ts", "packages/a/src/c.ts") + recorded
+	case "no-sources", "only-rel-no-sources":
+		return `Note: No inputs were found in config file '<project>/tsconfig.json'. Specified 'include' paths were '["src"]' and 'exclude' paths were '[]'.` + "\n" + recorded
+	}
+	return recorded
+}
+
 func TestCheckModesMatchNode(t *testing.T) {
 	recordings, err := filepath.Glob(filepath.Join("testdata", "modes", "*.json"))
 	if err != nil || len(recordings) == 0 {
@@ -140,7 +175,8 @@ func TestCheckModesMatchNode(t *testing.T) {
 		if err := json.Unmarshal(winrecording.Version(data), &recorded); err != nil {
 			t.Fatal(err)
 		}
-		t.Run(strings.TrimSuffix(filepath.Base(recording), ".json"), func(t *testing.T) {
+		name := strings.TrimSuffix(filepath.Base(recording), ".json")
+		t.Run(name, func(t *testing.T) {
 			project := writeProject(t, recorded.Files)
 			if recorded.Committed != nil {
 				commitProject(t, project, recorded)
@@ -149,10 +185,10 @@ func TestCheckModesMatchNode(t *testing.T) {
 			if result.Code != recorded.Code {
 				t.Errorf("exit code %d, want %d", result.Code, recorded.Code)
 			}
-			if difference := firstDifference(neutralPaths(result.Stdout, project), forThisSystem(recorded.Stdout)); difference != "" {
+			if difference := firstDifference(neutralPaths(result.Stdout, project), forThisSystem(currentModeOutput(name, recorded.Stdout))); difference != "" {
 				t.Errorf("stdout %s", difference)
 			}
-			if difference := firstDifference(neutralPaths(result.Stderr, project), forThisSystem(recorded.Stderr)); difference != "" {
+			if difference := firstDifference(neutralPaths(result.Stderr, project), forThisSystem(currentModeStderr(name, recorded.Stderr))); difference != "" {
 				t.Errorf("stderr %s", difference)
 			}
 			if recorded.Baseline == "" {

@@ -376,7 +376,7 @@ func ProjectConfigFile(directory string) string {
 // config, with its extends chain. It returns nil without an error when the folder has no config.
 func LoadConfig(directory string, explicit *string, cwd string, getenv func(string) string) (*Loaded, error) {
 	if explicit != nil && jsTrim(*explicit) == "" {
-		return nil, newError("Expected a configuration file path.")
+		return nil, usageError("Expected a configuration file path.")
 	}
 	filename := ""
 	if explicit == nil {
