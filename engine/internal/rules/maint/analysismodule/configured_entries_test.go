@@ -2,6 +2,63 @@ package analysismodule
 
 import "testing"
 
+func TestStarlightRouteMiddleware(t *testing.T) {
+	const config = "docs-app/astro.config.mjs"
+	files := []string{config, "docs-app/src/route.ts", "docs-app/src/route.js", "docs-app/src/stale.ts", "docs-app/src/spare.ts"}
+	const imports = `import {defineConfig} from "astro/config"
+import docs from "@astrojs/starlight"
+const stale = docs({routeMiddleware:"./src/stale.ts"})
+`
+	contents := map[string]string{config: imports + `export default defineConfig({integrations:[
+		docs({routeMiddleware:"./src/route.ts"}), other({routeMiddleware:"./src/spare.ts"})
+	]})`}
+	assertEntryPoints(t, "/project", contents, files, files, files[1:2], files[2:])
+	for _, options := range []string{
+		`root: "other", integrations: [docs({routeMiddleware:"./src/route.ts"})]`,
+		`integrations: [docs({routeMiddleware:"./src/route.ts", ...extra})]`,
+		`integrations: [docs({routeMiddleware:"./src/route.ts"})], ...extra`,
+		`integrations: [docs({routeMiddleware:dynamic})]`,
+	} {
+		contents[config] = imports + "export default defineConfig({" + options + "})"
+		assertEntryPoints(t, "/project", contents, files, files, nil, files[1:])
+	}
+}
+
+func TestCozyManifestEntries(t *testing.T) {
+	const config = "web/rsbuild.config.mjs"
+	const manifest = "web/manifest.webapp"
+	files := []string{config, "web/src/targets/services/sync.js", "web/src/targets/intents/index.jsx",
+		"web/src/targets/services/spare.js", "web/src/targets/services/sync.ts", "web/src/targets/intents/unused.jsx"}
+	inventory := append([]string{manifest}, files...)
+	const bindings = `import {defineConfig, mergeRsbuildConfig} from '@rsbuild/core'
+import {getRsbuildConfig} from 'rsbuild-config-cozy-app'
+const defaults = getRsbuildConfig({hasServices:true, hasIntents:true})
+`
+	const active = bindings + `const merged = mergeRsbuildConfig(defaults, {plugins: [], source: {define: {DEBUG: false}}})
+export default defineConfig(merged)`
+	contents := map[string]string{config: active, manifest: `{
+		"services":{"sync":{"type":"node","file":"services/sync.js"},"old":{"type":"other","file":"services/spare.js"}},
+		"routes":{"/intents":{"folder":"/intents","index":"index.html"}}
+	}`}
+	assertEntryPoints(t, "/project", contents, inventory, files, files[1:3], files[3:])
+	for _, inactive := range []string{
+		`export default defineConfig({})`,
+		`export default defineConfig(getRsbuildConfig({hasServices:false,hasIntents:unknown}))`,
+		`export default defineConfig(mergeRsbuildConfig(defaults, {environments: {}}))`,
+		`export default defineConfig(mergeRsbuildConfig(defaults, {source: {entry: {}}}))`,
+		`export default defineConfig(getRsbuildConfig({hasServices:true, hasIntents:true, ...overrides}))`,
+		`export default defineConfig(getRsbuildConfig({hasServices:true, hasIntents:true, root:"alternate"}))`,
+	} {
+		contents[config] = bindings + inactive
+		assertEntryPoints(t, "/project", contents, inventory, files, nil, files[1:])
+	}
+	contents[config], contents[manifest] = active, `{}`
+	assertEntryPoints(t, "/project", contents, inventory, files, nil, files[1:])
+	contents[manifest] = `{"services":{"old":{"type":"node","file":"services/../services/spare.js"}},
+		"routes":{"/intents":{"folder":"/other","index":"index.html"}}}`
+	assertEntryPoints(t, "/project", contents, inventory, files, nil, files[1:])
+}
+
 func TestConfiguredElectronEntries(t *testing.T) {
 	const config = "desktop/electron.vite.config.ts"
 	files := []string{config, "desktop/src/preload/chrome.ts", "desktop/src/preload/task-manager.ts",

@@ -1203,6 +1203,33 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 			addConfigFiles(file, directory)
 			return
 		}
+		switch name {
+		case "astro.config.mjs", "astro.config.js", "astro.config.ts":
+			text := readSmallFile(fileSystem, root, file)
+			if !strings.Contains(text, "@astrojs/starlight") {
+				return
+			}
+			source := createSourceFile(platformJoin(root, file), text)
+			for _, entry := range starlightEntries(source) {
+				addKnownEntry(nodepath.Posix.Join(directory, entry))
+			}
+			return
+		case "rsbuild.config.mjs", "rsbuild.config.js", "rsbuild.config.ts":
+			manifest := nodepath.Posix.Join(directory, "manifest.webapp")
+			if !inventoryFiles[manifest] {
+				return
+			}
+			source := createSourceFile(platformJoin(root, file), readSmallFile(fileSystem, root, file))
+			options := cozyTargetOptions(source)
+			if options == nil {
+				return
+			}
+			app := parseConfigObject(platformJoin(root, manifest), readSmallFile(fileSystem, root, manifest))
+			for _, entry := range cozyManifestEntries(options, app) {
+				addKnownEntry(nodepath.Posix.Join(directory, entry))
+			}
+			return
+		}
 		if htmlName.Test(name) {
 			htmlPages = append(htmlPages, file)
 			return

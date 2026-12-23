@@ -75,6 +75,89 @@ func exportedConfigOptions(source *ast.SourceFile, module string) *ast.Node {
 	return outerExpression(tsx.Arguments(call)[0])
 }
 
+func starlightEntries(source *ast.SourceFile) []string {
+	plugin := nodeImport(source, "@astrojs/starlight", "", false)
+	if plugin == nil {
+		return nil
+	}
+	fields := configFields(exportedConfigOptions(source, "astro/config"))
+	list := fields["integrations"]
+	if fields["root"] != nil || list == nil || !ast.IsArrayLiteralExpression(list) {
+		return nil
+	}
+	var entries []string
+	for _, call := range list.Elements() {
+		if !ast.IsCallExpression(call) || !ast.IsIdentifier(call.Expression()) ||
+			call.Expression().Text() != plugin.Text() || len(tsx.Arguments(call)) != 1 {
+			continue
+		}
+		options := configFields(outerExpression(tsx.Arguments(call)[0]))
+		if route := options["routeMiddleware"]; route != nil && ast.IsStringLiteralLike(route) &&
+			strings.HasPrefix(route.Text(), "./") && sourcePath.Test(route.Text()) && !containsSegment(route.Text(), "..") {
+			entries = append(entries, route.Text())
+		}
+	}
+	return entries
+}
+
+func cozyTargetOptions(source *ast.SourceFile) map[string]*ast.Node {
+	factory := nodeImport(source, "rsbuild-config-cozy-app", "getRsbuildConfig", false)
+	options := exportedConfigOptions(source, "@rsbuild/core")
+	if factory == nil || options == nil {
+		return nil
+	}
+	call := architecture.ResolvedPath(options)
+	merge := nodeImport(source, "@rsbuild/core", "mergeRsbuildConfig", false)
+	if merge != nil && ast.IsCallExpression(call) && ast.IsIdentifier(call.Expression()) && call.Expression().Text() == merge.Text() {
+		args := tsx.Arguments(call)
+		if len(args) != 2 {
+			return nil
+		}
+		extra := configFields(args[1])
+		if extra == nil || extra["environments"] != nil || extra["root"] != nil {
+			return nil
+		}
+		if fields := configFields(extra["source"]); extra["source"] != nil && (fields == nil || fields["entry"] != nil) {
+			return nil
+		}
+		call = architecture.ResolvedPath(args[0])
+	}
+	if !ast.IsCallExpression(call) || !ast.IsIdentifier(call.Expression()) || call.Expression().Text() != factory.Text() || len(tsx.Arguments(call)) != 1 {
+		return nil
+	}
+	fields := configFields(tsx.Arguments(call)[0])
+	if fields["root"] != nil || fields["source"] != nil || fields["environments"] != nil {
+		return nil
+	}
+	return fields
+}
+
+func cozyManifestEntries(options map[string]*ast.Node, manifest jsonObject) []string {
+	enabled := func(key string) bool {
+		return options[key] != nil && options[key].Kind == ast.KindTrueKeyword
+	}
+	var entries []string
+	if services, ok := asJSONObject(valueOf(manifest, "services")); ok && enabled("hasServices") {
+		for _, raw := range objectValues(services) {
+			service, ok := asJSONObject(raw)
+			if !ok || valueOf(service, "type") != "node" {
+				continue
+			}
+			file, _ := valueOf(service, "file").(string)
+			if strings.HasPrefix(file, "services/") && sourcePath.Test(file) && !containsSegment(file, "..") {
+				entries = append(entries, "src/targets/"+file)
+			}
+		}
+	}
+	if routes, ok := asJSONObject(valueOf(manifest, "routes")); ok && enabled("hasIntents") {
+		route, ok := asJSONObject(valueOf(routes, "/intents"))
+		if ok && valueOf(route, "folder") == "/intents" && valueOf(route, "index") == "index.html" {
+			entries = append(entries, "src/targets/intents/index.jsx")
+		}
+	}
+	return entries
+}
+
 func usesDefaultPreload(source *ast.SourceFile) bool {
 	preload := configFields(configFields(exportedConfigOptions(source, "electron-vite"))["preload"])
 	if preload == nil || preload["root"] != nil {
