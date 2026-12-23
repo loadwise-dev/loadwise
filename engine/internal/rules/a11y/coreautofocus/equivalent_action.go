@@ -368,6 +368,44 @@ func repeatsButtonToggle(wrapper *template.MarkupElement, ancestors []*template.
 	})
 }
 
+var guardedBackdrop = regexp.MustCompile(`^\s*const\s+([\w$]+)\s*=\s*\(\s*([\w$]+)(?:\s*:\s*[\w$.]+)?\s*\)\s*=>\s*\{\s*` +
+	`(?:([\w$]+)\.stopPropagation\(\)\s*;?\s*)?(?:([\w$]+)\.nativeEvent\.stopImmediatePropagation\(\)\s*;?\s*)?` +
+	`if\s*\(\s*([\w$]+)\.target\s*===\s*([\w$]+)\.currentTarget\s*\)\s*\{\s*([\w$]+)\(\s*\)\s*;?\s*\}\s*(?:\}\s*;?)?\s*$`)
+var buttonCall = regexp.MustCompile(`^\(\s*\)\s*=>\s*([\w$]+)\(\s*\)$`)
+
+// A button click also bubbles to the layer. The target guard ensures the
+// layer won't repeat or undo the button's action.
+func repeatsGuardedBackdrop(layer *template.MarkupElement, context *RuleContext, ancestors []*template.MarkupElement, body string) bool {
+	if len(layer.Children) == 0 || !strings.Contains(body, ".currentTarget") || layer.HasSpreadAttributes || !coversScreen(layer) {
+		return false
+	}
+	click := template.AttributeNamed(layer, "onclick")
+	match := guardedBackdrop.FindStringSubmatch(body)
+	if match == nil || click == nil || click.HandlerText != match[1] || click.CapturePhase || hasOtherEvent(layer, click) {
+		return false
+	}
+	event, action := match[2], match[7]
+	for _, receiver := range match[3:7] {
+		if receiver != "" && receiver != event {
+			return false
+		}
+	}
+	// declaredBody selects the first declaration. Require just that declaration
+	// and this reference so another scope's handler cannot stand in for it.
+	if event == action || strings.Count(context.Document.Text, click.HandlerText) != 2 {
+		return false
+	}
+	named := isNamedButton(context)
+	return holdsToggleButton(layer, ancestors, func(button *template.MarkupElement) bool {
+		activation := template.AttributeNamed(button, "onclick")
+		if button.TagName != "button" || activation == nil || activation.CapturePhase || hasOtherEvent(button, activation) {
+			return false
+		}
+		call := buttonCall.FindStringSubmatch(activation.HandlerText)
+		return call != nil && call[1] == action && !bindsHiddenClass(button, context.Document) && named(button)
+	})
+}
+
 func repeatsClassClick(wrapper *template.MarkupElement, context *RuleContext, ancestors []*template.MarkupElement) bool {
 	click := template.AttributeNamed(wrapper, "onclick")
 	if click == nil || !strings.HasPrefix(click.HandlerText, "this.") || wrapper.HasSpreadAttributes || hasOtherEvent(wrapper, click) {

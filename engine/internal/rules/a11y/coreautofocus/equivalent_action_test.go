@@ -12,6 +12,39 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 )
 
+func TestGuardedBackdropWithCloseButton(t *testing.T) {
+	const button = `<button onClick={() => dismiss()}><Icon /></button>`
+	const source = `function Drawer() {
+  const onBackdrop = (event: React.SyntheticEvent) => {
+    event.stopPropagation();
+    event.nativeEvent.stopImmediatePropagation();
+    if (event.target === event.currentTarget) { dismiss(); }
+  };
+  return <div className="fixed top-0 left-0 w-full h-screen" onClick={onBackdrop}>
+    <div><header>` + button + `</header></div>
+  </div>
+}`
+	for from, to := range map[string]string{
+		"":                    "",
+		"() => dismiss()":     "() => cancel()",
+		"dismiss();":          "save(); dismiss();",
+		"event.currentTarget": "other.currentTarget",
+		"event.nativeEvent":   "other.nativeEvent",
+		"event.target ===":    "event.target !==",
+		"fixed":               "relative",
+		"<button ":            "<button disabled ",
+		"<button onClick":     "<button tabIndex={-1} onClick",
+		"<header>":            "<header hidden>",
+		"() => dismiss()}":    "() => dismiss(item)}",
+		button:                "{enabled && " + button + "}",
+		"function Drawer()":   "function Elsewhere() { const onBackdrop = save }\nfunction Drawer()",
+	} {
+		markup := strings.Replace(source, from, to, 1)
+		file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/r/panel.tsx", Path: "/r/panel.tsx"}, markup, core.ScriptKindTSX)
+		assertClickContext(t, a11ycore.JSXDocument(file, "panel.tsx"), from == "")
+	}
+}
+
 func TestEscapeActivatesOverlayAction(t *testing.T) {
 	const source = `function Panel() {
   function onKey(event: KeyboardEvent) {
