@@ -5,9 +5,11 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/binder"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func parseOptionsFor(fileName string, indicator ast.ExternalModuleIndicatorOptions) ast.SourceFileParseOptions {
@@ -18,6 +20,25 @@ var (
 	jsxIndicator   = ast.ExternalModuleIndicatorOptions{JSX: true}
 	forceIndicator = ast.ExternalModuleIndicatorOptions{Force: true}
 )
+
+// Under -race this checks the scanner's flag read against the binder's
+// reachability updates on the same function declaration.
+func TestSharedTokenPositionDuringBinding(t *testing.T) {
+	const prefix = "/* leading trivia */ "
+	var parses sharedParses
+	options := parseOptionsFor("/shared.ts", ast.ExternalModuleIndicatorOptions{})
+	file := parses.get(options, prefix+"export default function () {}", core.ScriptKindTS)
+	bound := make(chan struct{})
+	go func() {
+		binder.BindSourceFile(file)
+		close(bound)
+	}()
+	start := tsx.Start(file, file.Statements.Nodes[0])
+	<-bound
+	if start != len(prefix) {
+		t.Fatalf("function starts at %d, want %d", start, len(prefix))
+	}
+}
 
 func TestSharedParsesShareModuleTreesAcrossIndicatorOptions(t *testing.T) {
 	cases := []struct {

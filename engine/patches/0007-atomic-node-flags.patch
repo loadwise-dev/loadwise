@@ -258,3 +258,12 @@ index c029ef3..82eae15 100644
  	}
  	b.activeLabelList = b.activeLabelList.next
  	b.addAntecedent(postStatementLabel, b.currentFlow)
+diff --git a/internal/scanner/scanner.go b/internal/scanner/scanner.go
+--- a/internal/scanner/scanner.go
++++ b/internal/scanner/scanner.go
+@@ -2538,3 +2538,3 @@ func GetTokenPosOfNode(node *ast.Node, sourceFile *ast.SourceFile, includeJSDoc bool) int {
+-	}
+-	return SkipTriviaEx(sourceFile.Text(), node.Pos(), &SkipTriviaOptions{InJSDoc: node.Flags&ast.NodeFlagsJSDoc != 0})
++	}
++	return SkipTriviaEx(sourceFile.Text(), node.Pos(), &SkipTriviaOptions{InJSDoc: node.LoadFlags()&ast.NodeFlagsJSDoc != 0})
+ }

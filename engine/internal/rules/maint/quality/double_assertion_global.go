@@ -30,7 +30,7 @@ func castsGlobalObject(sourceFile *ast.SourceFile, assertion *ast.Node) bool {
 func declaresValue(sourceFile *ast.SourceFile, name string) bool {
 	declared := false
 	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
-		if declared || !bindsValue(node) || node.Flags&ast.NodeFlagsAmbient != 0 {
+		if declared || !bindsValue(node) || node.LoadFlags()&ast.NodeFlagsAmbient != 0 {
 			return
 		}
 		binding := node.Name()
