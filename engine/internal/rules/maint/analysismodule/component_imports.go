@@ -37,12 +37,13 @@ func checksUnusedModules(options model.ScanOptions) bool {
 	return len(enabledRules(options, "unreferenced-file", "unused-export")) > 0
 }
 
-// componentSource is one parsed component; source is nil when its imports cannot be known.
+// An empty component has no imports. A nil source otherwise means a failed read or parse.
 type componentSource struct {
 	source *ast.SourceFile
+	empty  bool
 }
 
-// componentImports is what the .vue, .svelte and .astro files import. unreadable names one whose imports are unknown.
+// componentImports holds references from component files, including MDX pages.
 type componentImports struct {
 	unreadable string
 	files      []string
@@ -61,7 +62,10 @@ func (imports componentImports) addTo(input *rootunused.UnusedModulesInput) {
 
 // readComponentImports parses the components and resolves what they import.
 func readComponentImports(project scannedProject, files projectFiles) componentImports {
-	componentFiles := filterFiles(files.inventory, sharedmisc.IsImporterFile)
+	nearby := nearbyMDX(files.jsFiles)
+	componentFiles := filterFiles(files.inventory, func(file string) bool {
+		return sharedmisc.IsImporterFile(file) || nearby(file)
+	})
 	return readNamedComponents(project, files, componentFiles)
 }
 
@@ -71,8 +75,14 @@ func readNamedComponents(project scannedProject, files projectFiles, componentFi
 		return imports
 	}
 	components := parseComponents(project, componentFiles)
-	resolve := project.host.CreateResolver(project.root, files.jsFiles, componentFiles)
+	var resolve model.ModuleResolver
 	for index, file := range componentFiles {
+		if components[index].empty {
+			continue
+		}
+		if resolve.Resolve == nil {
+			resolve = project.host.CreateResolver(project.root, files.jsFiles, componentFiles)
+		}
 		var usage model.ModuleUsage
 		parsed := components[index].source
 		if parsed == nil || contain(func() { usage = collectModuleUsage(parsed, file, resolve) }) != nil {
@@ -106,12 +116,31 @@ func parseComponents(project scannedProject, files []string) []componentSource {
 		wait.Go(func() {
 			for index := int(next.Add(1)) - 1; index < len(files); index = int(next.Add(1)) - 1 {
 				// A panic leaves source nil, the same as an unreadable component.
-				contain(func() { parsed[index].source = parseComponent(fileSystem, platformJoin(project.root, files[index])) })
+				contain(func() { parsed[index] = readComponent(fileSystem, platformJoin(project.root, files[index])) })
 			}
 		})
 	}
 	wait.Wait()
 	return parsed
+}
+
+func readComponent(fileSystem vfs.FS, absolute string) componentSource {
+	if !strings.HasSuffix(absolute, ".mdx") {
+		return componentSource{source: parseComponent(fileSystem, absolute)}
+	}
+	text, err := system.ReadComponentSource(fileSystem, absolute, "MDX")
+	if err != nil {
+		return componentSource{}
+	}
+	script := mdxScript(text)
+	if script == "" {
+		return componentSource{empty: true}
+	}
+	source := createSourceFile(absolute, script)
+	if len(source.Diagnostics()) != 0 {
+		return componentSource{empty: true}
+	}
+	return componentSource{source: source}
 }
 
 // parseComponent is the syntax tree of a component's scripts, or nil when they cannot be read.

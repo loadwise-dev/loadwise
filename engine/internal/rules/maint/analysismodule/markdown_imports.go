@@ -2,6 +2,7 @@ package analysismodule
 
 import (
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -12,6 +13,69 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+// Most docs have no colocated code. Only open MDX pages near JSX/TSX
+// siblings or a shared _components folder one level up.
+func nearbyMDX(sources []string) func(string) bool {
+	var adjacent, shared map[string]bool
+	return func(file string) bool {
+		if !strings.HasSuffix(file, ".mdx") {
+			return false
+		}
+		if adjacent == nil {
+			adjacent, shared = map[string]bool{}, map[string]bool{}
+			for _, source := range sources {
+				if !strings.HasSuffix(source, ".tsx") && !strings.HasSuffix(source, ".jsx") {
+					continue
+				}
+				directory := path.Dir(source)
+				adjacent[directory] = true
+				if path.Base(directory) == "_components" {
+					shared[path.Dir(directory)] = true
+				}
+			}
+		}
+		directory := path.Dir(file)
+		return adjacent[directory] || shared[path.Dir(directory)]
+	}
+}
+
+var mdxRelativeImport = regexp.MustCompile(`^import[ \t]+(?:[\w$*,{} \t]+[ \t]from[ \t]+)?(?:"\.\.?/[^"\\]+"|'\.\.?/[^'\\]+')[ \t]*;?[ \t]*$`)
+
+// Read the leading ESM block only. Examples in the document body (including
+// fenced or indented code) are not consumers.
+func mdxScript(text string) string {
+	text = strings.TrimPrefix(text, "\uFEFF")
+	start, body, _ := strings.Cut(text, "\n")
+	if strings.TrimSuffix(start, "\r") == "---" {
+		text = body
+		for {
+			line, rest, ok := strings.Cut(text, "\n")
+			if !ok {
+				return ""
+			}
+			text = rest
+			if strings.TrimSuffix(line, "\r") == "---" {
+				break
+			}
+		}
+	}
+	var script strings.Builder
+	for raw := range strings.SplitSeq(text, "\n") {
+		line := strings.TrimRight(raw, " \t\r")
+		if line == "" {
+			continue
+		}
+		if !strings.HasPrefix(line, "import ") && !strings.HasPrefix(line, "import\t") {
+			break
+		}
+		if mdxRelativeImport.MatchString(line) {
+			script.WriteString(line)
+			script.WriteByte('\n')
+		}
+	}
+	return script.String()
+}
 
 // Markdown becomes executable only in projects that configure it as a
 // component. Resolve the existing bundler glob before opening any page.

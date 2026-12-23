@@ -10,6 +10,70 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
+func TestMDXSkipsExamplesAndPackages(t *testing.T) {
+	for _, doc := range []string{
+		"# Guide\n\nimport Widget from './Widget'",
+		"```jsx\nimport Widget from './Widget'\n```",
+		"---\nimport Widget from './Widget'\n---\n# Guide",
+		"---\nimport Widget from './Widget'",
+		"import Widget from 'package'",
+		"import Widget from './Widget'; doSomething()",
+	} {
+		if script := mdxScript(doc); script != "" {
+			t.Errorf("unexpected MDX import %q", script)
+		}
+	}
+}
+
+func TestNearbyMDXImports(t *testing.T) {
+	files := projectFiles{jsFiles: []string{"ui/card.tools.tsx", "guide/_components/Badge.jsx", "ui/spare.tsx"}}
+	sources := map[string]string{
+		"/repo/ui/card.tools.tsx":           "export const Demo = 1, spare = 2",
+		"/repo/guide/_components/Badge.jsx": "export default function Badge() {}",
+		"/repo/ui/spare.tsx":                "export const spare = 2",
+		"/repo/ui/card.mdx":                 "import { Docs } from 'kit'\nimport { Demo } from './card.tools';\n\n<Demo/>\n",
+		"/repo/guide/start/intro.mdx":       "---\r\ntitle: Intro\r\n---\r\n\r\nimport Badge from '../_components/Badge'\r\n\r\n# Intro <Badge/>",
+		"/repo/ui/sample.mdx":               "~~~js\nimport { spare } from './spare'\n~~~",
+		"/repo/ui/invalid.mdx":              "import prose like this from './spare'",
+		"/repo/ui/code.mdx":                 "    import { spare } from './spare'",
+		"/repo/ui/example.md":               "import { spare } from './spare'",
+		"/repo/articles/plain.mdx":          "# Ordinary article",
+	}
+	for file := range sources {
+		files.inventory = append(files.inventory, strings.TrimPrefix(file, "/repo/"))
+	}
+	fs := entryReadCounter{vfstest.FromMap(sources, true), map[string]int{}}
+	project := scannedProject{root: "/repo", fileSystem: fs, host: ScanHost{CreateResolver: func(root string, js, components []string) model.ModuleResolver {
+		return maintinputs.CreateResolver(fs, root, js, components, nil)
+	}}}
+	got := readComponentImports(project, files)
+	used := map[string]string{}
+	for _, usage := range got.usages {
+		for _, item := range usage.Imports {
+			used[item.To] = strings.Join(item.Names.Names, ",")
+		}
+	}
+	if got.unreadable != "" || len(used) != 2 || used[files.jsFiles[0]] != "Demo" || used[files.jsFiles[1]] != "default" {
+		t.Fatalf("MDX references %v, unreadable %q", used, got.unreadable)
+	}
+	if fs.reads["/repo/articles/plain.mdx"] != 0 || fs.reads["/repo/ui/example.md"] != 0 || fs.reads["/repo/ui/card.mdx"] != 1 {
+		t.Fatalf("unexpected component reads %v", fs.reads)
+	}
+	input := rootunused.UnusedModulesInput{
+		Files: files.jsFiles, IsEntryPoint: func(string) bool { return false }, IsToolingFile: func(string) bool { return false },
+	}
+	for _, file := range files.jsFiles {
+		source := createSourceFile("/repo/"+file, sources["/repo/"+file])
+		input.Usages = append(input.Usages, collectModuleUsage(source, file, model.ModuleResolver{}))
+	}
+	got.addTo(&input)
+	findings := rootunused.CheckUnusedModules(input)
+	if len(findings) != 2 || findings[0].RuleID() != "unused-export" || !strings.Contains(findings[0].String("message"), "spare") ||
+		findings[1].RuleID() != "unreferenced-file" || findings[1].File() != "ui/spare.tsx" {
+		t.Fatalf("expected only the unused sibling and spare export, got %v", findings)
+	}
+}
+
 func TestSkipMarkdownCallerWithoutProcessor(t *testing.T) {
 	const caller = "src/main.ts"
 	const config = "svelte.config.js"
