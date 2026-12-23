@@ -18,10 +18,4 @@ Consider compatible multi-key reads or bounded pipelining with appropriate clust
 
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "redis-repeated-read": "off" }
-}
-```
+Use `loadwise perf traces <file> --threshold 5` to require five matching calls before reporting a group. The `rules` setting in `loadwise.config.json` does not apply to trace reports.

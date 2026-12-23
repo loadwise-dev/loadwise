@@ -19,7 +19,7 @@ import { runNpm } from '../../scripts/pack-smoke.js';
 import { repositoryUrl, ruleDocUrl } from '../../lib/shared/reporting/rule-docs.js';
 import { packagePath, packageRoot } from '../../lib/shared/package-root.js';
 import { checkerSubcommands } from '../../lib/shared/system/checker-subcommands.js';
-import { ruleOptionSchemas } from '../../lib/shared/config.js';
+import { parseConfigFile, ruleOptionSchemas } from '../../lib/shared/config.js';
 import { tempProject } from './temp-project.js';
 
 const root = packageRoot;
@@ -164,6 +164,15 @@ const registry = readRegistry();
 const pages = readPages(root);
 const pageById = new Map(pages.map(({ page }) => [page.id, page]));
 const ruleIds = registry.map((record) => record.id);
+
+test('rule page configuration examples use supported settings', () => {
+  for (const { page } of pages) {
+    const configuration = page.body.split(/^## Configuration\r?$/m)[1]?.split(/^## /m)[0] ?? '';
+    for (const [, source] of configuration.matchAll(/```json\s*\n([\s\S]*?)\r?\n```/g)) {
+      assert.doesNotThrow(() => parseConfigFile('loadwise.config.json', source), page.id);
+    }
+  }
+});
 
 test('every supported rule option is described on its canonical rule page', () => {
   // Older configurations accept these keys even though they do not change detection.

@@ -19,10 +19,4 @@ Review selectivity and available indexes. PostgreSQL totals use the reported per
 
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "mongo-collection-scan": "off" }
-}
-```
+`loadwise perf plan <file>` checks an exported query plan. The `rules` setting in `loadwise.config.json` does not apply to plan reports.

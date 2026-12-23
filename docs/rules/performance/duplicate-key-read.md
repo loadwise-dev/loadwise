@@ -14,10 +14,4 @@ Two or more reads with the same observable lookup, database target and recorded 
 
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "duplicate-key-read": "off" }
-}
-```
+`loadwise perf traces <file>` checks for duplicate reads separately from the groups controlled by `--threshold`. The `rules` setting in `loadwise.config.json` does not apply to trace reports.

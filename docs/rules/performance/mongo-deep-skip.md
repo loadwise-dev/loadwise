@@ -15,10 +15,4 @@ At least ten times as many entries walked as returned and at least 10,000 skippe
 
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "mongo-deep-skip": "off" }
-}
-```
+`loadwise perf plan <file>` checks an exported query plan. The `rules` setting in `loadwise.config.json` does not apply to plan reports.
