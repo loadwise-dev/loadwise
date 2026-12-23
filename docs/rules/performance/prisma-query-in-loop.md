@@ -13,6 +13,8 @@ related: [pg-query-in-loop]
 
 Per-item queries.
 
+With [Prisma 8 SQL](/guides/prisma-typeorm-drizzle#prisma-8), a loop can issue a query through `.first({ id })`, a write such as `.updateFirst(...)`, or a consumed `.all()` result. For example, `Promise.all(ids.map(id => db.orm.public.Post.where({ authorId: id }).all()))` runs a query per ID. Building a plan with `.build()` alone is quiet. Running it with `db.query(plan)` in the loop can trigger this rule. Review batching manually for Prisma 8.
+
 This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix

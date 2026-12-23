@@ -24,7 +24,7 @@ See [the two files and a batched rewrite](#why-use-it-alongside-an-ai-reviewer) 
 
 > **Pre-1.0.** Rule IDs, CLI flags, the JSON report and the config schema can change in a minor release (see [CHANGELOG.md](https://github.com/loadwise-dev/loadwise/blob/main/CHANGELOG.md)). False-positive reports are the most useful feedback: [open one](https://github.com/loadwise-dev/loadwise/issues/new?template=false-positive.yml).
 
-> **Coming from 0.12?** Version 0.13 has a new scan engine. Read [Upgrade to 0.13](https://loadwise.mintlify.app/guides/upgrade-0.13) first.
+> **Coming from 0.12?** This branch describes the 0.13 engine. If `npx loadwise --version` still reports 0.12, follow the [source build instructions](CONTRIBUTING.md#prerequisites) to try the changes locally. Read [Upgrade to 0.13](https://loadwise.mintlify.app/guides/upgrade-0.13) before upgrading.
 
 ## Quick start
 
@@ -299,7 +299,7 @@ Run `loadwise <command> --help` for the options of each command. `loadwise` with
 - `loadwise check --confidence` emits JSON with `confidence`, `confidenceReason` and a suggested `verify` step. Use `--all-findings` to see uncertain cases too. The Node API accepts `scan({ confidence: true, includeContextual: true })`. A **confirmed** count exceeds a source limit, **likely** means a rule matched, and **possible** indicates a contextual finding. These categories describe the evidence available to the checker. They do not predict a defect probability, guarantee a safe fix or change the exit status.
 - `--write-baseline [file]` records current findings and `--baseline [file]` reports only new ones. The default file is `loadwise-baseline.json`.
 - `loadwise baseline prune [--dry-run]` removes baseline entries that no longer match a finding.
-- `--report-unused-dismissals` reports `// loadwise-reviewed` comments that no longer dismiss a finding (full scan only).
+- `--report-unused-dismissals` reports `// loadwise-reviewed` comments and entries in `.loadwise/dismissed.json` that no longer match a finding (full scan only).
 - `--online` adds dependency advisory lookups. `--watch` rescans after saves. `--review` saves the report and prints an agent handoff.
 
 When a broad root `jsconfig.json` includes sources covered by a workspace package's `tsconfig.json`, Loadwise checks those sources with the package's compiler options and still checks the files owned by the root project.
@@ -381,7 +381,9 @@ Run it where `tsconfig.json` or `jsconfig.json` lives, pass `-p path/to/config.j
 
 ## ORM and query integrity checks
 
-Covered libraries: Prisma, Drizzle ORM (PostgreSQL, MySQL and SQLite core APIs), TypeORM, Sequelize, Mongoose, Knex, Kysely and node-postgres. Building an array of lazy Prisma queries alone is quiet, and same-tick `findUnique` calls that Prisma batches itself are left to runtime traces.
+Loadwise checks Prisma Client (`@prisma/client`), selected Prisma 8 SQL APIs, Drizzle ORM (PostgreSQL, MySQL and SQLite core APIs), TypeORM, Sequelize, Mongoose, Knex, Kysely and node-postgres. Building an array of lazy Prisma queries alone is quiet, and same-tick `findUnique` calls that Prisma Client batches itself are left to runtime traces.
+
+[Prisma 8 checks](https://loadwise.mintlify.app/guides/prisma-typeorm-drizzle#prisma-8) cover selected query, transaction and client creation patterns. PostgreSQL has a Prisma 8.0.1 test project. SQLite, MySQL and MariaDB have typed samples only, using `8.0.1-ea.0`. Loadwise reports a coverage note for Prisma 8 MongoDB queries.
 
 <!-- loadwise:rules:start checker=performance group=orm-and-query-integrity-checks -->
 

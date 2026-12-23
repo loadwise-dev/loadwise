@@ -13,6 +13,8 @@ related: [pg-filter-materialization]
 
 Applying a literal equality filter in JS after loading an unbounded result.
 
+In [Prisma 8 SQL](/guides/prisma-typeorm-drizzle#prisma-8), `(await db.orm.public.Post.all()).filter(row => row.id === 1)` transfers the full collection. Consider `await db.orm.public.Post.where({ id: 1 }).all()` if the comparisons are equivalent.
+
 This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix

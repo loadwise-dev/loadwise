@@ -5,11 +5,10 @@ description: "Run Loadwise on code that uses Prisma, TypeORM or Drizzle and read
 
 ## Install and first check
 
-Use Node.js 22.24.0 or later. Install your dependencies first and generate your ORM client. The ORM rules read the library's types, so a missing client can hide findings.
+Use Node.js 22.24.0 or later. Install your dependencies first. For `@prisma/client`, run `npx prisma generate`. For Prisma 8, emit the contract and its types using your project's build step. Missing types can hide findings.
 
 ```sh
 npm install --save-dev loadwise
-npx prisma generate   # Prisma only
 npx loadwise check
 ```
 
@@ -23,6 +22,28 @@ Loadwise recognizes specific typed APIs for each ORM. A wrapper, a custom method
 
 Many rules in this guide are [hidden by default](/false-positives#rules-hidden-by-default), so a default check does not show them. Run `npx loadwise check --all-findings` to see them, or set the rules you care about to `"warn"` under `rules` in `loadwise.config.json`.
 
+## Prisma 8
+
+Run `npx loadwise check --only perf,rel --all-findings` to include the Prisma 8 checks hidden by default. Loadwise identifies SQL operations from the package that declares the method. A local class with a method named `first` or `all` alone does not establish that it runs a query.
+
+| Database               | Coverage                                                                                                                                                              |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PostgreSQL             | A real `@prisma/orm-postgres` 8.0.1 project exercises typed queries, transactions, client creation, a contract and migration plans.                                   |
+| SQLite, MySQL, MariaDB | Typed examples using `@prisma/orm-sqlite`, `@prisma/orm-mysql` and `@prisma/orm-mariadb` 8.0.1-ea.0 exercise selected SQL APIs. Coverage is limited to these samples. |
+| MongoDB                | Loadwise reports a coverage note when it recognizes `@prisma/orm-mongo`. Its query API is unchecked.                                                                  |
+
+For example, this PostgreSQL loop executes one query per author.
+
+```ts
+for (const id of ids) {
+  posts.push(await db.orm.public.Post.where({ authorId: id }).select('id', 'title').all());
+}
+```
+
+The [loop rule](/rules/performance/prisma-query-in-loop) distinguishes a consumed query from a lazy result. Building a SQL plan with `.build()` is quiet. Executing it with `db.query(plan)` in a loop can trigger a finding. Loading all rows just to [count them](/rules/performance/prisma-count-materialization), [take the first](/rules/performance/prisma-first-materialization) or [filter them in JavaScript](/rules/performance/prisma-filter-materialization) can also trigger a finding.
+
+Loadwise also checks for [writes through the outer client inside a transaction](/rules/reliability/prisma-transaction-client-escape), [numeric updates based on a previous read](/rules/reliability/prisma-read-modify-write) and [creating a client per request](/rules/performance/pool-created-per-request-or-item). Review Prisma 8 findings manually. The automatic edits for `@prisma/client` use a different API.
+
 ## Rules that matter most
 
 | Rule                                                                                      | Checker     | Applies to                 | What it catches                                                                                                           |
@@ -32,7 +53,7 @@ Many rules in this guide are [hidden by default](/false-positives#rules-hidden-b
 | [`typeorm-transaction-in-loop`](/rules/performance/typeorm-transaction-in-loop)           | Performance | TypeORM                    | A loop that starts one transaction per item.                                                                              |
 | [`drizzle-query-in-loop`](/rules/performance/drizzle-query-in-loop)                       | Performance | Drizzle                    | A Drizzle statement per loop item.                                                                                        |
 | [`index-missing-filter`](/rules/performance/index-missing-filter)                         | Performance | Drizzle schemas and others | A filtered column with no index that starts with it.                                                                      |
-| [`unbounded-list-query`](/rules/performance/unbounded-list-query)                         | Performance | All                        | A request handler that returns query results with no row limit.                                                           |
+| [`unbounded-list-query`](/rules/performance/unbounded-list-query)                         | Performance | All except Prisma 8        | A request handler that returns query results with no row limit.                                                           |
 | [`prisma-read-modify-write`](/rules/reliability/prisma-read-modify-write)                 | Reliability | Prisma                     | A read feeds a numeric update of the same row, so concurrent updates are lost.                                            |
 | [`prisma-transaction-client-escape`](/rules/reliability/prisma-transaction-client-escape) | Reliability | Prisma                     | A query that leaves a transaction by using the outer client.                                                              |
 | [`drizzle-unfiltered-write`](/rules/reliability/drizzle-unfiltered-write)                 | Reliability | Drizzle                    | An update or delete with no filter.                                                                                       |
@@ -40,11 +61,11 @@ Many rules in this guide are [hidden by default](/false-positives#rules-hidden-b
 | [`typeorm-dynamic-query-text`](/rules/security/typeorm-dynamic-query-text)                | Security    | TypeORM                    | Dynamic text built into a TypeORM query.                                                                                  |
 | [`drizzle-sql-raw-dynamic`](/rules/security/drizzle-sql-raw-dynamic)                      | Security    | Drizzle                    | Dynamic text passed to Drizzle `sql.raw`.                                                                                 |
 
-Fixes for the loop rules replace one query per item with one batched query and a `Map`. Read the note on each fix. It lists the key types and null cases that change behavior. See [Fix examples](/fix-examples) for the full diffs.
+When a loop rule offers a batching fix, it replaces one query per item with one batched query and a `Map`. Read the note on each fix. It lists the key types and null cases that change behavior. See [Fix examples](/fix-examples) for the full diffs.
 
 ## Example finding and fix
 
-A Prisma query inside a loop:
+This loop runs a Prisma Client (`@prisma/client`) query for each ID.
 
 ```ts
 for (const id of ids) {
@@ -77,9 +98,15 @@ for (const id of ids) {
 }
 ```
 
-Check the ordering and error behavior before you apply it. The `Map` keys must be strings or numbers of the type the column returns. The cost saved depends on how large `ids` gets. A loop over three fixed values is reported the same way as one over a growing list. Use a [review comment](/false-positives#dismiss-one-site-with-a-review-comment) when the loop is bounded.
+Check the ordering and error behavior before you apply it. The `Map` keys must be strings or numbers of the type the column returns. The cost saved depends on how large `ids` gets. When Loadwise can trace `ids` to a small fixed list, it marks the loop finding contextual. If the bound is only known to your team, you can explain it in a [review comment](/false-positives#dismiss-one-site-with-a-review-comment).
 
 ## Schema checks
+
+For Prisma 8, Loadwise reads a `contract.prisma` marked `// use prisma-8` and recognizes a literal contract path in `prisma.config.ts`. For a TypeScript contract, keep the emitted `contract.json` current. Loadwise reads that file without executing `contract.ts`. The [foreign key](/rules/performance/index-missing-foreign-key) and [redundant index](/rules/performance/index-redundant-prefix) checks account for default relation indexes.
+
+For PostgreSQL migrations, run `npx loadwise rel migrations`. Loadwise reads the SQL in the `execute` steps of `migrations/app/<migration>/ops.json`. It skips prechecks, postchecks and migration snapshots.
+
+Prisma 8 wraps each PostgreSQL migration in a transaction, even when it contains a single statement. PostgreSQL rejects `CREATE INDEX CONCURRENTLY` inside a transaction. If you need a concurrent build, create the index outside Prisma before applying the migration. Verify the index and reconcile the migration plan so it does not try to build the index again.
 
 Index rules read schema definitions from your source. For a Drizzle `pgTable`, `index-missing-filter` names the table and the index to add. The finding says the table size is unknown. A `--schema` snapshot, written by `perf db --schema-snapshot`, adds table sizes and measured round trips to index checks. Only `perf db` connects to a database. Every other command works from files alone. Run `npx loadwise perf --help` for the options.
 
