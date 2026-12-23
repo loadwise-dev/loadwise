@@ -24,7 +24,8 @@ type migrationEvent struct {
 	// at is the character offset of the statement in the migration text.
 	at int
 	// create is nil when undefined.
-	create *model.IndexCreation
+	create              *model.IndexCreation
+	concurrentIfMissing bool
 	// drop is nil when undefined; an entry "" stands for an undefined name.
 	drop []string
 	// ALTER TABLE drops a named constraint or key on that table alone.
@@ -40,10 +41,11 @@ type migrationEvent struct {
 }
 
 type migrationRename struct {
-	from  string
-	to    string
-	table string
-	index bool
+	possibleNames map[string]bool
+	from          string
+	to            string
+	table         string
+	index         bool
 }
 
 type migrationDropColumns struct {
@@ -323,7 +325,8 @@ func namedIndex(identifier string) namedIndexParts {
 }
 
 var (
-	createIndexPattern = jsre.MustCompile(backtickPattern(
+	concurrentIfMissing = jsre.MustCompile(`\bCONCURRENTLY\s+IF\s+NOT\s+EXISTS\b`, "i")
+	createIndexPattern  = jsre.MustCompile(backtickPattern(
 		`CREATE\s+(UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?:([¤"\w.]+)\s+)?ON\s+(?:ONLY\s+)?([¤"\w.]+)\s*(?:USING\s+(\w+)\s*)?\(`), "gi")
 	// Only the statement's head: `alterTableStatements` finds where its clauses end.
 	alterTablePattern = jsre.MustCompile(backtickPattern(`ALTER\s+TABLE\s+(?:ONLY\s+)?(?:IF\s+EXISTS\s+)?([¤"\w.]+)\s+`), "gi")
@@ -645,7 +648,8 @@ func createEvents(text string) []migrationEvent {
 		unique := group(match, 1) != ""
 		named := namedIndex(group(match, 2))
 		events = append(events, migrationEvent{
-			at: match.Index,
+			at:                  match.Index,
+			concurrentIfMissing: concurrentIfMissing.Test(match.Groups[0]),
 			create: &model.IndexCreation{
 				Table:     group(match, 3),
 				Name:      named.name,
@@ -873,9 +877,42 @@ func dropEvents(text string) []migrationEvent {
 	return events
 }
 
+var (
+	indexRenameLoop = jsre.MustCompile(`\bVALUES\s*(\([^;]+?)\s+LOOP\b|\b(END\s+LOOP)\b|`+
+		`\bEXECUTE\s+format\s*\(\s*'ALTER\s+INDEX\s+(?:IF\s+EXISTS\s+)?(?:(?:%I|\w+)\.)?%I\s+RENAME\s+TO\s+%I'`, "gi")
+	indexNamePair = jsre.MustCompile(`\(\s*'(\w+)'\s*,\s*'\w+'\s*\)`, "g")
+)
+
+// A conditional ALTER INDEX in a PostgreSQL VALUES loop can change a name.
+// Keep the overlap, but do not assume the branch ran or suggest SQL using the old name.
+func possibleIndexRenames(text string) []migrationEvent {
+	if !strings.Contains(text, "%I") {
+		return nil
+	}
+	var events []migrationEvent
+	var pairs string
+	for _, step := range indexRenameLoop.All(text) {
+		if values := group(step, 1); values != "" {
+			pairs = values
+		} else if group(step, 2) != "" {
+			pairs = ""
+		} else if pairs != "" {
+			names := make(map[string]bool)
+			for _, pair := range indexNamePair.All(pairs) {
+				names[group(pair, 1)] = true
+			}
+			pairs = ""
+			if len(names) > 0 {
+				events = append(events, migrationEvent{at: step.Index, rename: &migrationRename{possibleNames: names}})
+			}
+		}
+	}
+	return events
+}
+
 // Dropped and renamed tables; their indexes go with them or move to the new name.
 func tableEvents(text string) []migrationEvent {
-	events := []migrationEvent{}
+	events := possibleIndexRenames(text)
 	for _, match := range dropTablePattern.All(text) {
 		tables := []string{}
 		for name := range strings.SplitSeq(group(match, 1), ",") {

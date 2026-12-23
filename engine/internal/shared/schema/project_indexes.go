@@ -420,6 +420,10 @@ func renameMigrationIndex(index *model.LiveIndex, rename *migrationRename) {
 		return
 	}
 	switch {
+	case rename.possibleNames != nil:
+		if rename.possibleNames[index.Spelling] {
+			index.PossibleRename = true
+		}
 	case rename.index:
 		// RENAME CONSTRAINT renames its backing index, but not an unrelated regular index.
 		if index.Spelling == rename.from && (rename.table == "" || index.Constraint) {
@@ -466,14 +470,16 @@ func applyMigrationEvent(
 		return live
 	}
 	if create != nil {
+		created := model.LiveIndex{IndexCreation: *create, File: filename, At: event.at, Directory: directory}
 		// An index of the same name on the table is replaced, not added next to itself.
 		if create.Name != "" {
 			if found := lastSameName(live, create, sameDirectory); found >= 0 {
+				created.ConditionalRebuild = event.concurrentIfMissing && live[found].File != filename
 				copy(live[found:], live[found+1:])
 				live = live[:len(live)-1]
 			}
 		}
-		return append(live, model.LiveIndex{IndexCreation: *create, File: filename, At: event.at, Directory: directory})
+		return append(live, created)
 	}
 	if event.dropTables != nil {
 		n := 0

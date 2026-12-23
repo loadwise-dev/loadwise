@@ -56,6 +56,8 @@ type comparableIndex struct {
 	table      string
 	dialect    string
 	at         int
+
+	possibleRename, conditionalRebuild bool
 }
 
 type redundantIndex struct {
@@ -321,7 +323,15 @@ func findingParts(found redundantIndex, table tableLabel, dialect string) (strin
 		tableName = table.name
 	}
 	suggestion := dropSuggestion(index, tableName, dialect)
-	if table.orm == model.SchemaOrmSQL && mayShareConstraintIndex(found, dialect) {
+	if index.possibleRename || covering.possibleRename || index.conditionalRebuild || covering.conditionalRebuild {
+		message = "In the migration history, " + indexLabel(index) + " on `" + table.name + "` " + relation + " " + indexLabel(covering) + "."
+		if index.possibleRename || covering.possibleRename {
+			message += " A later dynamic rename may have changed the index names."
+		} else {
+			message += " A later concurrent build uses IF NOT EXISTS, so deployed indexes may differ."
+		}
+		suggestion = "Verify both index names and definitions in the deployed database. If either is absent, keep the existing index. Otherwise compare query plans and check dependent constraints before writing a new migration."
+	} else if table.orm == model.SchemaOrmSQL && mayShareConstraintIndex(found, dialect) {
 		message = comparison + ". The database may use one index for both constraints. Check for a separate index before changing the constraint."
 		suggestion = ""
 	} else if table.orm == model.SchemaOrmSQL && dialect == "" {
@@ -641,6 +651,7 @@ func migrationIndex(declaration model.LiveIndex) comparableIndex {
 		name: declaration.Spelling, keys: keys, unique: declaration.Unique, primary: declaration.Primary,
 		method: method, predicate: predicate, unreadable: !declaration.PlainKeys, file: declaration.File,
 		constraint: declaration.Constraint, table: declaration.Table, at: declaration.At, dialect: dialect,
+		possibleRename: declaration.PossibleRename, conditionalRebuild: declaration.ConditionalRebuild,
 	}
 }
 

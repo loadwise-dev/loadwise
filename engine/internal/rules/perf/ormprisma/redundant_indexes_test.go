@@ -163,6 +163,55 @@ ALTER INDEX "byFolder" RENAME TO "byGroup";`
 	}
 }
 
+func TestMigrationChecksDeployedIndexes(t *testing.T) {
+	const initial = `CREATE INDEX by_owner ON public.items (owner);
+CREATE INDEX by_owner_date ON public.items (owner, created_at);`
+	const replay = `CREATE INDEX CONCURRENTLY IF NOT EXISTS by_owner ON public.items (owner);`
+	const rename = `DO $$
+DECLARE entry record;
+BEGIN
+ FOR entry IN SELECT * FROM (VALUES ('by_owner', 'by_user'), ('another', 'other'))
+    AS names(before_name, after_name)
+ LOOP
+   IF entry.before_name IS NOT NULL THEN
+     EXECUTE format('ALTER INDEX %I.%I RENAME TO %I', 'public', entry.before_name, entry.after_name);
+   END IF;
+ END LOOP;
+END $$;`
+	for _, example := range []struct {
+		name, first, next, reason string
+	}{
+		{"conditional rename", initial, rename, "rename"},
+		{"covering name changed", initial, strings.Replace(rename, "'by_owner'", "'by_owner_date'", 1), "rename"},
+		{"repeated concurrent creation", initial, replay, "IF NOT EXISTS"},
+		{"unrelated name", initial, strings.Replace(rename, "'by_owner'", "'elsewhere'", 1), ""},
+		{"another statement", initial, strings.Replace(rename, "ALTER INDEX", "ALTER TABLE", 1), ""},
+		{"name only a target", initial, strings.Replace(rename, "'by_owner', 'by_user'", "'legacy', 'by_owner'", 1), ""},
+		{"later ordinary DDL", initial, "CREATE INDEX other ON items (id);", ""},
+		{"first concurrent build", "CREATE INDEX by_owner_date ON public.items (owner, created_at);", replay, ""},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			files := schemaProject(map[string]string{"migrations/001.sql": example.first, "migrations/002.sql": example.next})
+			context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: files}}
+			findings := migrationFindings(context, "/project", "postgres", nil)
+			if len(findings) != 1 {
+				t.Fatalf("got %d findings, want one", len(findings))
+			}
+			message, suggestion := findings[0].String("message"), findings[0].String("suggestion")
+			if example.reason == "" {
+				if suggestion != `DROP INDEX CONCURRENTLY "by_owner";` {
+					t.Errorf("unexpected change to ordinary advice: %s", suggestion)
+				}
+				return
+			}
+			if !strings.Contains(message, example.reason) || !strings.Contains(suggestion, "new migration") ||
+				!strings.Contains(suggestion, "keep the existing index") || strings.Contains(strings.ToLower(message+suggestion), "drop") {
+				t.Errorf("expected guidance to verify current indexes, got %s %s", message, suggestion)
+			}
+		})
+	}
+}
+
 func TestMigrationConstraintNamesAfterRename(t *testing.T) {
 	const initial = `CREATE TABLE items (id INT, CONSTRAINT "Original_pk" PRIMARY KEY (id));
 CREATE UNIQUE INDEX duplicate_id ON items (id);`

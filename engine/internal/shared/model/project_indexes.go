@@ -34,7 +34,10 @@ type IndexCreation struct {
 // LiveIndex is an index still live after replaying the migrations, with where it was created.
 type LiveIndex struct {
 	IndexCreation
-	File string
+	// Dynamic renames and repeated conditional builds leave the deployed catalog uncertain.
+	PossibleRename     bool
+	ConditionalRebuild bool
+	File               string
 	// At is the character offset of the creating statement in its file.
 	At int
 	// Directory is nil when undefined.
