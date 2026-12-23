@@ -16,25 +16,38 @@ func modalRootClass(element *template.MarkupElement) string {
 	if strings.TrimSpace(id) == "" {
 		return ""
 	}
-	if class == "modal fade" {
+	switch class {
+	case "modal fade", "modal fade text-dark", "modal fade text-light":
+		class = "modal fade"
 		if !template.IsStaticValue(element, "tabindex", "-1") {
 			return ""
 		}
-	} else if class != "micromodal" {
+	case "micromodal":
+	default:
 		return ""
 	}
 	for _, attribute := range element.Attributes {
 		switch attribute.Name {
 		case "id", "class", "aria-hidden", "style":
-		case "tabindex", "aria-labelledby":
-			if class != "modal fade" {
-				return ""
-			}
-		default:
+			continue
+		}
+		if class != "modal fade" || !bootstrapModalAttribute(element, attribute.Name) {
 			return ""
 		}
 	}
 	return class
+}
+
+func bootstrapModalAttribute(element *template.MarkupElement, name string) bool {
+	switch name {
+	case "tabindex", "aria-labelledby":
+		return true
+	case "role":
+		return template.IsStaticValue(element, name, "dialog")
+	case "data-bs-backdrop":
+		return template.IsStaticValue(element, name, "true")
+	}
+	return false
 }
 
 // MayPreventTabFocus treats any inline style as potentially hiding the subtree.
@@ -88,7 +101,7 @@ func bootstrapModalDialog(path []*template.MarkupElement) bool {
 	dialog, content := path[1], path[2]
 	dialogClass, _ := template.StaticAttributeText(dialog, "class")
 	contentClass, _ := template.StaticAttributeText(content, "class")
-	if dialog.TagName != "div" || dialogClass != "modal-dialog" || content.TagName != "div" || contentClass != "modal-content" {
+	if dialog.TagName != "div" || !bootstrapDialogClasses(dialogClass) || content.TagName != "div" || contentClass != "modal-content" {
 		return false
 	}
 	if len(path) > 3 && path[3].TagName == "form" {
@@ -101,6 +114,22 @@ func bootstrapModalDialog(path []*template.MarkupElement) bool {
 				template.IsStaticValue(button, "class", "btn-close") && template.IsStaticValue(button, "data-bs-dismiss", "modal")
 		})
 	})
+}
+
+// Only layout modifiers are inert with respect to visibility.
+func bootstrapDialogClasses(class string) bool {
+	tokens := strings.Fields(class)
+	if len(tokens) == 0 || tokens[0] != "modal-dialog" {
+		return false
+	}
+	for _, token := range tokens[1:] {
+		switch token {
+		case "modal-sm", "modal-lg", "modal-xl", "modal-dialog-centered", "modal-dialog-scrollable":
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func microModalDialog(modalPath []*template.MarkupElement) bool {

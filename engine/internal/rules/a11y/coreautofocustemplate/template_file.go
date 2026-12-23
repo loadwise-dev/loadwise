@@ -545,6 +545,14 @@ func analyzeTemplateFile(fileSystem vfs.FS, file string, text string, parsed *te
 	}
 	findings := corerules.CheckMarkupInFileSystem(fileSystem, document)
 	findings = append(findings, coreautofocus.CompetingAutofocusFindings(document)...)
+	if len(findings) != 0 && extension == ".html" && strings.Contains(file, "dist-") &&
+		sharedmisc.IsDistributionCopy(fileSystem, system.CurrentDirectory(fileSystem), file, text) {
+		for index, finding := range findings {
+			if finding.String("contextualReason") == "" {
+				findings[index] = withContextualReason(finding, "This template matches the source copied into a compiler output directory. Update the source template and rebuild.")
+			}
+		}
+	}
 	return templateAnalysis{findings: WithReviewedReasons(text, findings)}
 }
 

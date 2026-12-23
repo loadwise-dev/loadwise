@@ -12,6 +12,8 @@ fixable: manual
 
 A native button has no direct text, and each of its literal child elements is hidden or adds no text. A button with an explicit name or a potentially naming component remains quiet.
 
+In WordPress JSX, `createInterpolateElement` can supply the text for a self-closing button. Loadwise recognizes the `button` entry when the translated message contains one literal label such as `<button>Save</button>`. An empty label or a format placeholder alone does not count.
+
 A child adds no text when it is an empty `<i>` element, an empty `<span>` with an icon-font class, or a decorative `<img alt="">`, and it has no `aria-label`, `title` or `aria-labelledby` of its own. A span class counts as an icon class only when it is a Font Awesome (`fa`, `fas`, `far`, `fab`, `fal`, `fad`, `fat`, `fa-*`), Bootstrap Icons (`bi`, `bi-*`), Material Design Icons (`mdi`, `mdi-*`) or Glyphicons token, or contains `icon` or `icons` as a whole segment between hyphens or underscores (`material-icons`, `icon_close`), so `lexicon` and `iconify` do not. An `<i>` or `<span>` with text, an expression child, a spread or a computed class is not treated as an empty icon.
 
 An inline `<svg>` with only basic shapes such as `<path>` and `<circle>`, optionally grouped in `<g>`, adds no text unless the SVG or its children supply a name. For example, `<button><svg><path /></svg></button>` needs a label. For a visible SVG, the rule leaves the button unreported if the SVG contains a `<title>`, `<text>`, a `<use>` reference or a component that could supply a name.

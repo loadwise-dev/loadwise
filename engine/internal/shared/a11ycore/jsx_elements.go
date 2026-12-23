@@ -2,6 +2,7 @@
 package a11ycore
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/a11y"
@@ -513,21 +514,8 @@ func passesChildrenThrough(opening *ast.Node, typeChecker *checker.Checker) bool
 	if parameter.Initializer() != nil || parameter.AsParameterDeclaration().DotDotDotToken != nil {
 		return false
 	}
-	body := initializer.Body()
-	var returned *ast.Node
-	if ast.IsBlock(body) {
-		statements := tsx.Statements(body)
-		if len(statements) == 1 && ast.IsReturnStatement(statements[0]) {
-			returned = statements[0].AsReturnStatement().Expression
-		}
-	} else {
-		returned = body
-	}
-	if returned == nil {
-		return false
-	}
-	container := unwrapExpression(returned)
-	if !ast.IsJsxElement(container) {
+	container := returnedJSXElement(initializer)
+	if container == nil {
 		return false
 	}
 	wrapper := container.AsJsxElement().OpeningElement
@@ -537,6 +525,25 @@ func passesChildrenThrough(opening *ast.Node, typeChecker *checker.Checker) bool
 	}
 	expression := directChildExpression(container)
 	return expression != nil && isChildrenReference(expression, parameter, typeChecker)
+}
+
+func returnedJSXElement(function *ast.Node) *ast.Node {
+	returned := function.Body()
+	if returned != nil && ast.IsBlock(returned) {
+		statements := tsx.Statements(returned)
+		if len(statements) != 1 || !ast.IsReturnStatement(statements[0]) {
+			return nil
+		}
+		returned = statements[0].AsReturnStatement().Expression
+	}
+	if returned == nil {
+		return nil
+	}
+	element := unwrapExpression(returned)
+	if !ast.IsJsxElement(element) {
+		return nil
+	}
+	return element
 }
 
 func translateElement(
@@ -604,7 +611,8 @@ func translateElement(
 		ast.IsJsxElement(node) &&
 		hasClickAttribute &&
 		inputRepeatsClick(node, typeChecker)
-	hasChildMaySupplyText := false
+	hasChildMaySupplyText := writtenName == "button" && ast.IsJsxSelfClosingElement(node) &&
+		wordpressButtonText(node, typeChecker)
 	for _, child := range children {
 		if childMaySupplyText(child) {
 			hasChildMaySupplyText = true
@@ -722,7 +730,70 @@ func isRenderSlotFactory(sourceFile *ast.SourceFile, cache *renderSlotCache, nod
 	return name != nil && ast.IsIdentifier(name) && renderSlotFactoryNames(sourceFile, cache)[name.Text()]
 }
 
+// A default button passed straight to a component's render slot can receive
+// that component's children. A default returned on its own still needs a name.
+func forwardedRenderButton(binding *ast.Node) bool {
+	button := binding.AsBindingElement().Initializer
+	if binding.AsBindingElement().PropertyName != nil || button == nil || !ast.IsJsxSelfClosingElement(button) ||
+		nodeText(button.TagName()) != "button" || !ast.IsObjectBindingPattern(binding.Parent) {
+		return false
+	}
+	parameter := binding.Parent.Parent
+	if !ast.IsParameterDeclaration(parameter) || !(ast.IsFunctionDeclaration(parameter.Parent) || ast.IsArrowFunction(parameter.Parent)) {
+		return false
+	}
+	component := returnedJSXElement(parameter.Parent)
+	return component != nil && receivesRenderButton(component.AsJsxElement().OpeningElement) &&
+		slices.ContainsFunc(component.Children().Nodes, renderSlotContent)
+}
+
+func renderSlotContent(child *ast.Node) bool {
+	if ast.IsJsxText(child) {
+		return childMaySupplyText(child)
+	}
+	if !ast.IsJsxElement(child) || !visibleRenderComponent(child) {
+		return false
+	}
+	return slices.ContainsFunc(child.Children().Nodes, func(nested *ast.Node) bool {
+		return ast.IsJsxText(nested) && childMaySupplyText(nested) || isElementNode(nested) && visibleRenderComponent(nested)
+	})
+}
+
+func visibleRenderComponent(element *ast.Node) bool {
+	opening := jsxOpening(element)
+	tag := opening.TagName()
+	if !ast.IsIdentifier(tag) || template.IntrinsicTagPattern.Test(tag.Text()) {
+		return false
+	}
+	return !slices.ContainsFunc(jsxProperties(opening), func(attribute *ast.Node) bool {
+		return ast.IsJsxAttribute(attribute) && nodeText(attribute.Name()) == "aria-hidden"
+	})
+}
+
+func receivesRenderButton(opening *ast.Node) bool {
+	tag := opening.TagName()
+	properties := jsxProperties(opening)
+	if !ast.IsIdentifier(tag) || template.IntrinsicTagPattern.Test(tag.Text()) || len(properties) == 0 {
+		return false
+	}
+	// A later spread could replace the forwarded render prop.
+	last := properties[len(properties)-1]
+	if !ast.IsJsxAttribute(last) || nodeText(last.Name()) != renderSlotProp {
+		return false
+	}
+	value := last.AsJsxAttribute().Initializer
+	if value == nil || !ast.IsJsxExpression(value) {
+		return false
+	}
+	expression := value.AsJsxExpression().Expression
+	return expression != nil && ast.IsIdentifier(expression) && expression.Text() == renderSlotProp
+}
+
 func isRenderSlotValue(sourceFile *ast.SourceFile, cache *renderSlotCache, node *ast.Node) bool {
+	if ast.IsBindingElement(node) {
+		name := node.Name()
+		return name != nil && ast.IsIdentifier(name) && name.Text() == renderSlotProp && forwardedRenderButton(node)
+	}
 	if ast.IsPropertyAssignment(node) {
 		name := node.Name()
 		return (ast.IsIdentifier(name) || ast.IsStringLiteral(name)) && name.Text() == renderSlotProp

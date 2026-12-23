@@ -61,6 +61,41 @@ func TestBootstrapModalFocus(t *testing.T) {
 	}
 }
 
+func TestBootstrapModalVariants(t *testing.T) {
+	const dialog = `<div class="modal fade text-dark" id="settings" tabindex="-1" role="dialog" aria-hidden="true" data-bs-backdrop="true">
+	<div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" role="document"><div class="modal-content">
+	<div class="modal-header"><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+	<div class="modal-footer"><button type="button" data-bs-dismiss="modal" @click="clear">Clear</button></div>
+	</div></div></div>`
+	for _, sample := range []struct {
+		before, after string
+		contextual    int
+	}{
+		{"text-dark", "text-dark", 2},
+		{"text-dark", "text-dark show", 0},
+		{"text-dark", "d-block", 0},
+		{"modal-lg", "visible", 0},
+		{`role="dialog"`, `role="alert"`, 0},
+		{"data-bs-backdrop", "data-bs-show", 0},
+		{"@click", `aria-hidden="true" @click`, 1},
+	} {
+		source := strings.Replace(dialog, sample.before, sample.after, 1)
+		document := template.TemplateDocument("Settings.vue", source, template.DialectVue, nil)
+		var total, contextual int
+		for _, finding := range CheckMarkupInFileSystem(nil, document) {
+			if finding.RuleID() == "a11y-aria-hidden-focus" {
+				total++
+				if finding.String("contextualReason") != "" {
+					contextual++
+				}
+			}
+		}
+		if total != 2 || contextual != sample.contextual {
+			t.Errorf("with %q: got %d warnings (%d contextual), want 2 (%d contextual)", sample.after, total, contextual, sample.contextual)
+		}
+	}
+}
+
 func TestClosedMicroModalFocus(t *testing.T) {
 	const dialog = `<div id="settings" class="micromodal" aria-hidden="true">
       <div class="modal__overlay" tabindex="-1">

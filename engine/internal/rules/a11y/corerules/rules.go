@@ -1,6 +1,7 @@
 package corerules
 
 import (
+	"regexp"
 	"runtime"
 	"strings"
 
@@ -290,6 +291,10 @@ func imgMissingAlt(element *template.MarkupElement, context *RuleContext) []*rul
 	return []*rule.Finding{result}
 }
 
+// Angular Material projects menu items into an overlay outside the form.
+// The parser omits template references, so check the menu's own export.
+var materialMenuExport = regexp.MustCompile(`^<mat-menu\b(?:[^<>"']|"[^"]*"|'[^']*')*\s+#[\w$-]+\s*=\s*(?:"matMenu"|'matMenu')(?:\s|>)`)
+
 // Only a button with its own click handler that the source shows inside a form (or tied to one by its form attribute)
 // is reported: outside a form the default submit type does nothing, and a typeless button without a handler is usually
 // the form's submit button on purpose. A handler that always cancels the default action keeps the form from submitting.
@@ -313,8 +318,16 @@ func buttonMissingType(element *template.MarkupElement, context *RuleContext) []
 			break
 		}
 	}
-	if form == nil && !template.HasAttribute(element, "form") {
-		return nil
+	if !template.HasAttribute(element, "form") {
+		if form == nil {
+			return nil
+		}
+		parent := ancestors[len(ancestors)-1]
+		if parent.TagName == "mat-menu" && template.HasAttribute(element, "mat-menu-item") &&
+			strings.HasPrefix(template.TextFrom(document, click.Line, click.Column), "(click)") &&
+			materialMenuExport.MatchString(template.TextFrom(document, parent.Line, parent.Column)) {
+			return nil
+		}
 	}
 	result := finding(
 		document,
@@ -352,10 +365,12 @@ func invalidAttributeFinding(document *template.MarkupDocument, attribute *templ
 	)
 }
 
-func invalidRoleFinding(document *template.MarkupDocument, attribute *template.MarkupAttribute, role string) *rule.Finding {
-	suggestion, _ := template.SuggestedRoleName(jskit.ToLowerCase(role))
+func invalidRoleFinding(element *template.MarkupElement, context *RuleContext, attribute *template.MarkupAttribute, role string) *rule.Finding {
+	document := context.Document
 	hint := ""
-	if suggestion != "" {
+	if document.StandaloneHtml && exportedEmailRole(element, context, attribute.Value.Text) {
+		hint = " This layout appears to come from an email builder. Check whether to remove the invalid role in the source template before exporting again."
+	} else if suggestion, _ := template.SuggestedRoleName(jskit.ToLowerCase(role)); suggestion != "" {
 		hint = " Did you mean \"" + suggestion + "\"?"
 	}
 	return finding(
@@ -404,7 +419,7 @@ func invalidAria(element *template.MarkupElement, context *RuleContext) []*rule.
 			continue
 		}
 		if invalidRole, found := invalidRoleToken(attribute); found {
-			findings = append(findings, invalidRoleFinding(document, attribute, invalidRole))
+			findings = append(findings, invalidRoleFinding(element, context, attribute, invalidRole))
 		}
 	}
 	return findings

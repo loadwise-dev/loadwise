@@ -15,6 +15,9 @@ func nonPersonalInputReason(element *template.MarkupElement, context *RuleContex
 		return ""
 	}
 	parent := ancestors[len(ancestors)-1]
+	if reason := adminAddressPurpose(element, parent, context); reason != "" {
+		return reason
+	}
 	if editsEmailList(element) {
 		return "This field adds and removes email addresses. Check whether the list is for other recipients."
 	}
