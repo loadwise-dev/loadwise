@@ -56,6 +56,7 @@ type comparableIndex struct {
 	table      string
 	dialect    string
 	at         int
+	testDump   bool
 
 	possibleRename, conditionalRebuild bool
 }
@@ -323,7 +324,14 @@ func findingParts(found redundantIndex, table tableLabel, dialect string) (strin
 		tableName = table.name
 	}
 	suggestion := dropSuggestion(index, tableName, dialect)
-	if index.possibleRename || covering.possibleRename || index.conditionalRebuild || covering.conditionalRebuild {
+	if index.testDump {
+		message = comparison + ". Check the source schema before regenerating this test dump."
+		suggestion = ""
+	} else if table.orm == model.SchemaOrmSequelize && dialect == "postgres" && index.source == "unique: true" &&
+		covering.primary && covering.line != nil && index.line != nil && *covering.line == *index.line {
+		message = comparison + ". Remove the redundant `unique: true` option from the model. PostgreSQL may use one index for both constraints, so check for a separate index before writing a migration."
+		suggestion = ""
+	} else if index.possibleRename || covering.possibleRename || index.conditionalRebuild || covering.conditionalRebuild {
 		message = "In the migration history, " + indexLabel(index) + " on `" + table.name + "` " + relation + " " + indexLabel(covering) + "."
 		if index.possibleRename || covering.possibleRename {
 			message += " A later dynamic rename may have changed the index names."
@@ -340,6 +348,7 @@ func findingParts(found redundantIndex, table tableLabel, dialect string) (strin
 	}
 	// The fix's comment names the removed index and the one that replaces it.
 	details := rule.NewObject().SetIf(suggestion != "", "suggestion", suggestion).
+		SetIf(index.testDump, "contextualReason", "This generated test schema may differ from the deployed database.").
 		Set("redundantIndex", indexLabel(index)).Set("coveringIndex", indexLabel(covering))
 	return message, details
 }
@@ -702,6 +711,18 @@ func migrationFileDialect(fileSystem vfs.FS, filename, root, rootDialect string)
 	return rootDialect
 }
 
+// MyDumper-style test snapshots describe one table. Keep any subsequent DDL actionable.
+func generatedTestDump(found redundantIndex, text string) bool {
+	index, covering := found.index, found.covering
+	if index.file != covering.file || index.at != covering.at || !strings.HasSuffix(index.file, "-schema.sql") ||
+		!strings.Contains(system.NormalizeSlashes(index.file), "/__tests__/") {
+		return false
+	}
+	rest, header := strings.CutPrefix(text, "/*!40101 SET NAMES binary*/;")
+	table := strings.TrimLeft(rest, " \r\n\t")
+	return header && index.at == len(text)-len(table) && strings.HasPrefix(table, "CREATE TABLE ")
+}
+
 // schemaTables are reported at their schema.prisma declaration, so the migrations generated from it are skipped.
 func migrationFindings(context *rule.Context, root, dialect string, schemaTables []string) []*rule.Finding {
 	declarations := schema.MigrationDeclarations(context, root)
@@ -730,6 +751,7 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 		for _, found := range redundantIndexes(group) {
 			index := found.index
 			text := migrationText(context, texts, index.file)
+			found.index.testDump = generatedTestDump(found, text)
 			table := tableLabel{name: schema.TableSpelling(index.table), orm: model.SchemaOrmSQL}
 			message, details := findingParts(found, table, adviceDialect(index))
 			line, column := lineAndColumn(text, index.at)
