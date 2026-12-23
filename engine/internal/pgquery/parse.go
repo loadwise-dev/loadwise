@@ -49,6 +49,7 @@ func (failure *SqlError) CursorPosition() (int, bool) { return failure.Cursor, t
 
 // instance is one instantiated WASM module (the glue's wasmModule).
 type instance struct {
+	ctx             context.Context
 	module          api.Module
 	memory          api.Memory
 	malloc          api.Function
@@ -170,12 +171,14 @@ func (state *loader) newInstance() (*instance, error) {
 	if err != nil {
 		return nil, err
 	}
+	ctx := withInvokeExports(background, module)
 	// initRuntime: the constructors run before any call.
-	if _, err := module.ExportedFunction(exportCallCtors).Call(background); err != nil {
+	if _, err := module.ExportedFunction(exportCallCtors).Call(ctx); err != nil {
 		_ = module.Close(background)
 		return nil, err
 	}
 	return &instance{
+		ctx:             ctx,
 		module:          module,
 		memory:          module.ExportedMemory(exportMemory),
 		malloc:          module.ExportedFunction(exportMalloc),
@@ -198,17 +201,24 @@ func (state *loader) acquire() (*instance, error) {
 	return state.newInstance()
 }
 
+// A fresh parser starts with a 40 MiB heap. Keep a few ordinary instances
+// warm without retaining peak concurrency or unusually large migration heaps.
+const (
+	maxIdleInstances = 4
+	maxIdleHeapBytes = 64 << 20
+)
+
 func (state *loader) release(inst *instance) {
+	state.mutex.Lock()
 	if inst.invalid {
-		_ = inst.module.Close(background)
-		state.mutex.Lock()
 		state.failures++
+	} else if len(state.idle) < maxIdleInstances && inst.memory.Size() <= maxIdleHeapBytes {
+		state.idle = append(state.idle, inst)
 		state.mutex.Unlock()
 		return
 	}
-	state.mutex.Lock()
-	state.idle = append(state.idle, inst)
 	state.mutex.Unlock()
+	_ = inst.module.Close(background)
 }
 
 // invalidate marks an instance corrupt so release closes and discards it.
@@ -231,7 +241,7 @@ const stackOverflowTrap = "stack overflow"
 
 // callWasm is callWasm of the glue: an exception out of a WASM call leaves the instance corrupt, so it is replaced.
 func (inst *instance) callWasm(function api.Function, arguments ...uint64) (uint32, error) {
-	results, err := function.Call(background, arguments...)
+	results, err := function.Call(inst.ctx, arguments...)
 	if err == nil {
 		if len(results) == 0 {
 			return 0, nil
@@ -337,11 +347,10 @@ func (inst *instance) stringToPtr(query string) (uint32, error) {
 	if err != nil {
 		return 0, err
 	}
-	if pointer == 0 {
+	if pointer == 0 || !inst.memory.WriteString(pointer, wellFormed) || !inst.memory.WriteByte(pointer+uint32(len(wellFormed)), 0) {
+		inst.invalidate()
 		return 0, errors.New("Failed to allocate memory for query")
 	}
-	inst.memory.WriteString(pointer, wellFormed)
-	inst.memory.WriteByte(pointer+uint32(len(wellFormed)), 0)
 	return pointer, nil
 }
 
@@ -416,6 +425,7 @@ func (inst *instance) parseSync(query string) (parseTree string, failure error) 
 		return "", err
 	}
 	if resultPointer == 0 {
+		inst.invalidate()
 		return "", errors.New("Failed to parse query: memory allocation failed")
 	}
 	// Read the PgQueryParseResult struct
@@ -453,6 +463,7 @@ func (inst *instance) parseSync(query string) (parseTree string, failure error) 
 		return "", sqlError
 	}
 	if parseTreePointer == 0 {
+		inst.invalidate()
 		return "", errors.New("libpg_query returned no parse tree: out of WASM memory (heap limit is WASM_MAXIMUM_MEMORY, 1 GiB); parse large inputs in smaller pieces")
 	}
 	return readCString(memory, parseTreePointer), nil

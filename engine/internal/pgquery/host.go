@@ -89,8 +89,26 @@ func i32Types(count int) []api.ValueType {
 	return types
 }
 
-func callExport(ctx context.Context, module api.Module, name string, stack []uint64) {
-	if err := module.ExportedFunction(name).CallWithStack(ctx, stack); err != nil {
+type invokeExportsKey struct{}
+
+type invokeExports struct {
+	stackGetCurrent api.Function
+	stackRestore    api.Function
+	setThrew        api.Function
+}
+
+// ExportedFunction creates a new call engine. Reuse these three leaf functions
+// on calls from the same single-borrower instance, including nested invokes.
+func withInvokeExports(ctx context.Context, module api.Module) context.Context {
+	return context.WithValue(ctx, invokeExportsKey{}, &invokeExports{
+		stackGetCurrent: module.ExportedFunction(exportStackGetCurrent),
+		stackRestore:    module.ExportedFunction(exportStackRestore),
+		setThrew:        module.ExportedFunction(exportSetThrew),
+	})
+}
+
+func callExport(ctx context.Context, function api.Function, stack []uint64) {
+	if err := function.CallWithStack(ctx, stack); err != nil {
 		panic(err)
 	}
 }
@@ -108,25 +126,23 @@ func invoke(signature string) (api.GoModuleFunc, []api.ValueType, []api.ValueTyp
 	parameters := i32Types(parameterCount)
 	function := func(ctx context.Context, module api.Module, stack []uint64) {
 		target := table.LookupFunction(module, 0, uint32(stack[0]), parameters, results)
-		callStack := make([]uint64, max(parameterCount, len(results)))
-		copy(callStack, stack[1:1+parameterCount])
+		// Drop the table index in place. The import stack always has space
+		// for all the target parameters and its optional single result.
+		copy(stack, stack[1:])
+		exports := ctx.Value(invokeExportsKey{}).(*invokeExports)
 		var saved [2]uint64
-		callExport(ctx, module, exportStackGetCurrent, saved[:1])
-		if err := target.CallWithStack(ctx, callStack); err != nil {
-			callExport(ctx, module, exportStackRestore, saved[:1])
+		callExport(ctx, exports.stackGetCurrent, saved[:1])
+		if err := target.CallWithStack(ctx, stack); err != nil {
+			callExport(ctx, exports.stackRestore, saved[:1])
 			if !errors.Is(err, errLongjmp) {
 				panic(err)
 			}
 			saved[0], saved[1] = 1, 0
-			callExport(ctx, module, exportSetThrew, saved[:])
+			callExport(ctx, exports.setThrew, saved[:])
 			if len(results) > 0 {
 				// The JS function returns undefined, which the WASM import coerces to 0.
 				stack[0] = 0
 			}
-			return
-		}
-		if len(results) > 0 {
-			stack[0] = callStack[0]
 		}
 	}
 	return function, append([]api.ValueType{i32}, parameters...), results
