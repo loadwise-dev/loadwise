@@ -18,6 +18,7 @@ var typeProblemWords = jsre.MustCompile(`(?<!@)\b(?:typings?|typescript|tsc|ts-i
 var lintDirectiveComment = jsre.MustCompile(`^\/[/*]+\s*(?:eslint|oxlint|biome|prettier|tslint)\b`, "")
 
 var (
+	unexportedType   = jsre.MustCompile(`\b(?:enum|type|interface) is not exported\b`, "i")
 	taskComment      = jsre.MustCompile(`^\/[/*]+\s*@?(?:TODO|FIXME)\b`, "i")
 	untypedModule    = jsre.MustCompile(`\b([\w-]+)\s+(?:typ(?:e)?able|is untyped)\b`, "i")
 	missingTypeInput = jsre.MustCompile(`\bno (?:file|module|source) to type[- ]?check\b`, "i")
@@ -96,7 +97,7 @@ func hasTypeReasonAbove(sourceFile *ast.SourceFile, comments []ast.CommentRange,
 		if _, _, isSuppression := suppressionReason(text); isSuppression {
 			return false
 		}
-		if !lintDirectiveComment.Test(text) && typeProblemWords.Test(text) {
+		if !lintDirectiveComment.Test(text) && (typeProblemWords.Test(text) || unexportedType.Test(text)) {
 			return true
 		}
 		// A generated file can be named before the sentence explaining its absence.

@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -142,15 +143,7 @@ func sourceAttribution(entry string) string {
 }
 
 func moduleMetadata(files vfs.FS, name string) string {
-	const maxBytes = 64 * 1024
-	if info := files.Stat(name); info == nil || !info.Mode().IsRegular() || info.Size() > maxBytes {
-		return ""
-	}
-	if strings.ReplaceAll(files.Realpath(name), "\\", "/") != name {
-		return ""
-	}
-	text, _ := files.ReadFile(name)
-	return text
+	return sharedmisc.ReadDistributionMetadata(files, name)
 }
 
 // An independently licensed directory can still be a project workspace.
@@ -569,6 +562,8 @@ func ContextualizeVendoredModule(files vfs.FS, source *ast.SourceFile, root, fil
 	missingManifest := false
 	checkedCopy := false
 	distributed := sync.OnceValue(func() bool { return distributedScript(source, file) })
+	wrapped := sync.OnceValue(func() bool { return lineWrappedBundle(source) })
+	patched := sync.OnceValue(func() bool { return patchedDependency(files, root, file, source.Text()) })
 	pinned := sync.OnceValue(func() bool {
 		return pinnedLibrary(files, root, file, false)
 	})
@@ -634,7 +629,11 @@ func ContextualizeVendoredModule(files vfs.FS, source *ast.SourceFile, root, fil
 				continue
 			}
 			complexity := finding.RuleID() == "deep-control-flow" || finding.RuleID() == "high-branch-complexity" || finding.RuleID() == "long-parameter-list"
-			if complexity && (distributed() || legacyMode(files, source, root, file, finding)) {
+			if complexity && wrapped() && compactFunctionLine(source, finding.Line()-1) {
+				findings[index] = withModuleReason(finding, "This function appears in line-wrapped minified code. Check the original source before editing a bundle.")
+				continue
+			}
+			if complexity && (distributed() || patched() || legacyMode(files, source, root, file, finding)) {
 				findings[index] = withModuleReason(finding, "This code belongs to a distributed library release. Check for local changes before editing the copy.")
 				continue
 			}

@@ -316,6 +316,86 @@ func executorBodyExpression(executor *ast.Node) *ast.Node {
 	return nil
 }
 
+// jqXHR is a jQuery Deferred. Returning it directly would expose a different API.
+func callsJQueryAjax(source, block, executor *ast.Node) bool {
+	if !ast.IsCallExpression(source) {
+		return false
+	}
+	callee := source.Expression()
+	if ast.IsIdentifier(callee) {
+		if ast.IsFunctionExpression(executor) && identifierName(executor.Name()).equals(callee.Text()) {
+			return false
+		}
+		for _, parameter := range tsx.Parameters(executor) {
+			if identifierName(parameter).equals(callee.Text()) {
+				return false
+			}
+		}
+		callee = localAjaxSource(block, callee)
+	}
+	if callee == nil || !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "ajax" || !ast.IsIdentifier(callee.Expression()) {
+		return false
+	}
+	file := ast.GetSourceFileOfNode(source)
+	if !strings.Contains(file.Text(), "jquery") {
+		return false
+	}
+	name := callee.Expression().Text()
+	var imported, shadowed bool
+	var namespaceWrites []*ast.Node
+	written := map[string]bool{}
+	maintanalysis.WalkNodes(file.AsNode(), func(node *ast.Node) {
+		recordWrite(node, written, &namespaceWrites)
+		if binding := declaredIdentifier(node); binding == nil || binding.Text() != name {
+			return
+		}
+		if ast.IsImportClause(node) && !node.IsTypeOnly() && ast.IsImportDeclaration(node.Parent) {
+			module := node.Parent.AsImportDeclaration().ModuleSpecifier
+			if ast.IsStringLiteral(module) && module.Text() == "jquery" {
+				imported = true
+				return
+			}
+		}
+		shadowed = true
+	})
+	return imported && !shadowed && !written[name]
+}
+
+// A configurable transport can default to jQuery even when a native one is injected.
+func localAjaxSource(block, callee *ast.Node) *ast.Node {
+	for _, statement := range tsx.Statements(block) {
+		if statement.Pos() >= callee.Pos() {
+			break
+		}
+		if !ast.IsVariableStatement(statement) {
+			continue
+		}
+		list := statement.AsVariableStatement().DeclarationList
+		if list.LoadFlags()&ast.NodeFlagsConst == 0 {
+			continue
+		}
+		for _, declaration := range list.AsVariableDeclarationList().Declarations.Nodes {
+			if !identifierName(declaration.Name()).equals(callee.Text()) {
+				continue
+			}
+			return defaultOperand(declaration.Initializer())
+		}
+	}
+	return nil
+}
+
+// For `injected || fallback` and `injected ?? fallback` this is the fallback.
+func defaultOperand(value *ast.Node) *ast.Node {
+	if value == nil || !ast.IsBinaryExpression(value) {
+		return value
+	}
+	fallback := value.AsBinaryExpression()
+	if operator := fallback.OperatorToken.Kind; operator != ast.KindBarBarToken && operator != ast.KindQuestionQuestionToken {
+		return value
+	}
+	return fallback.Right
+}
+
 func isPromiseAdapter(node, executor, expression *ast.Node) bool {
 	if !ast.IsReturnStatement(node.Parent) || !ast.IsBlock(node.Parent.Parent) {
 		return false
@@ -337,6 +417,9 @@ func isPromiseAdapter(node, executor, expression *ast.Node) bool {
 		ast.IsMethodDeclaration(owner) && !tsx.HasModifier(owner, ast.KindStaticKeyword) && ast.IsClassLike(owner.Parent) {
 		base := ast.GetExtendsHeritageClauseElement(owner.Parent)
 		return base != nil && ast.IsIdentifier(base.Expression()) && base.Expression().Text() == promiseName
+	}
+	if callsJQueryAjax(method.Expression(), node.Parent.Parent, executor) {
+		return true
 	}
 	// A foreign thenable may need its rejection handler installed synchronously.
 	if !ast.IsFunctionDeclaration(owner) || owner.Name() == nil ||

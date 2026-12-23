@@ -2,6 +2,40 @@ package quality
 
 import "testing"
 
+func TestUnexportedTypeExplainsSuppression(t *testing.T) {
+	const reason = "// RequestKind enum is not exported\n"
+	const lint = "// eslint-disable-next-line @typescript-eslint/ban-ts-comment\n"
+	const call = "// @ts-expect-error\nrequest({kind: requestKind});"
+	expectHygieneLines(t, "ts-suppression-without-reason", map[string][]int{
+		reason + lint + call: {},
+		"// The interface is not exported by the library\n" + call: {},
+		"// The enum is exported\n" + call:                         {2},
+		"// RequestKind is not exported\n" + call:                  {2},
+		lint + call:                 {2},
+		reason + "\n" + lint + call: {4},
+	})
+}
+
+func TestDocumentedCaseFallthrough(t *testing.T) {
+	const start = "switch (direction) {\n// @ts-ignore\ncase 'forward':\n"
+	const marker = "/* falls through */\n"
+	const end = "case 'back':\nmove();\n}"
+	expectHygieneLines(t, "ts-suppression-without-reason", map[string][]int{
+		start + "step = -1;\n" + marker + end:                                                         {},
+		start + "step = -1;\n// fallthrough\n" + end:                                                  {},
+		start + "step = -1;\n" + end:                                                                  {2},
+		start + "break;\n" + marker + end:                                                             {2},
+		start + "return;\n" + marker + end:                                                            {2},
+		start + "step = -1;\n// fallthrough\nbreak;\n" + end:                                          {2},
+		"switch (direction) {\n// @ts-ignore\n\ncase 0:\nstep = 1;\n" + marker + end:                  {2},
+		"switch (direction) {\n// @ts-ignore\ncase 0:\nstep = 1;\n" + marker + "default:\nmove();\n}": {},
+		start + marker + end:                                                                          {2},
+		start + "step = -1;\n" + marker + "}":                                                         {2},
+		start + "step = -1;\n" + marker + "break;\n" + end:                                            {2},
+		start + "step = -1;\n// Never falls through\n" + end:                                          {2},
+	})
+}
+
 func TestMissingInputForTypeCheckingExplainsImport(t *testing.T) {
 	const note = "// catalog.json is generated locally, so the build\n// has no file to type-check against.\n"
 	const suppression = "// @ts-ignore\n"

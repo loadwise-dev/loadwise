@@ -74,9 +74,43 @@ func directFactoryCall(source *ast.SourceFile) bool {
 var markRelease = regexp.MustCompile(`\* mark\.js v\d+\.\d+\.\d+\b`)
 var jqueryReleaseFile = regexp.MustCompile(`^jquery(-ui)?-(\d+\.\d+\.\d+)\.js$`)
 
+var rollupRenamedExport = regexp.MustCompile(`\b([\w$]+)\$\d+ as ([\w$]+)\b`)
+var rollupNamespaceCall = regexp.MustCompile(`^var [\w$]+ = (?:/\*#__PURE__\*/)?_mergeNamespaces\(\{\s*__proto__: null,`)
+
+// Rollup can emit both a full and a stripped distribution. Require its namespace
+// helper, a corresponding call and a deduplicated binding in the final export.
+func rollupNamespaceBundle(source *ast.SourceFile, header string) bool {
+	if !strings.HasPrefix(header, "function _mergeNamespaces(n, m) {") ||
+		!javaScriptName.Test(source.FileName()) || len(source.Text()) <= largeBundleCharacters {
+		return false
+	}
+	statements := source.Statements.Nodes
+	if len(statements) < 3 || len(source.Diagnostics()) != 0 || !ast.IsFunctionDeclaration(statements[0]) || !ast.IsExportDeclaration(statements[len(statements)-1]) {
+		return false
+	}
+	helper := tsx.Text(source, statements[0])
+	if !strings.Contains(helper, "Object.getOwnPropertyDescriptor(e, k)") || !strings.Contains(helper, "return Object.freeze(n);") {
+		return false
+	}
+	exports := tsx.Text(source, statements[len(statements)-1])
+	renamed := rollupRenamedExport.FindStringSubmatch(exports)
+	if renamed == nil || renamed[1] != renamed[2] || strings.Contains(exports, "/") {
+		return false
+	}
+	for _, statement := range statements {
+		if ast.IsVariableStatement(statement) && rollupNamespaceCall.MatchString(tsx.Text(source, statement)) {
+			return true
+		}
+	}
+	return false
+}
+
 // A release banner alone cannot distinguish a redistribution from a local
 // extension. Require a matching entry name and an intact factory call.
 func upstreamScript(source *ast.SourceFile, header string) bool {
+	if rollupNamespaceBundle(source, header) {
+		return true
+	}
 	if !strings.HasPrefix(header, "/*") || !strings.HasSuffix(source.FileName(), ".js") {
 		return false
 	}

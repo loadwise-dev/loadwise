@@ -18,6 +18,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/rootunused"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -304,6 +305,13 @@ func isAnalyzableSource(file string) bool {
 	return analyzableSourcePattern.Test(file) && !declarationSourcePattern.Test(file)
 }
 
+func (host ScanHost) supportedScripts(files []string, skipped *[]model.SkippedFile) []string {
+	return sharedmisc.SupportedScripts(files, func(file, reason string) {
+		*skipped = append(*skipped, model.SkippedFile{File: file, Reason: reason})
+		host.NoteOnce("maintainability-unsupported:"+file, system.TerminalSafe("Note: "+file+": "+reason+". Skipped it."))
+	})
+}
+
 func isOtherSource(host ScanHost, file string) bool {
 	_, isLanguage := host.LanguageOf(file)
 	return isLanguage
@@ -521,11 +529,14 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	if host.ChangedFiles != nil {
 		return scanChanged(project, options, files, skippedFiles, completeScope)
 	}
-	snapshotIsCurrent := host.exerciseSnapshot(fileSystem, root, inventory, completeScope)
 	ignoredAllSources, err := detectIgnoredAllSources(project, jsFiles, otherSources)
 	if err != nil {
 		return model.SourceScan{}, err
 	}
+	jsFiles = host.supportedScripts(jsFiles, &skippedFiles)
+	lostImports := len(jsFiles) != len(files.jsFiles)
+	files.jsFiles = jsFiles
+	snapshotIsCurrent := host.exerciseSnapshot(fileSystem, root, inventory, completeScope && !lostImports)
 	duplicates := analysis.CreateDuplicateIndexOn(fileSystem)
 	edges := []model.ModuleEdge{}
 	constEnums := jskit.NewMap[string, []string]()
@@ -561,7 +572,7 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	if err != nil {
 		return model.SourceScan{}, err
 	}
-	defects := &fileDefects{host: host, skippedFiles: &skippedFiles}
+	defects := &fileDefects{host: host, skippedFiles: &skippedFiles, lostImports: lostImports}
 	for index, file := range jsFiles {
 		result := analyses[index]
 		if result.Failed != nil {
@@ -600,7 +611,7 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	findings = append(findings, quality.CheckTsconfigStrictness(fileSystem, root, inventory)...)
 	reportUnparsablePolyglot(host, root, &skippedFiles, polyglot)
 	host.NoteFlowSkips(skippedFiles)
-	findings = append(findings, duplicates.Findings()...)
+	findings = append(findings, distributionDuplicates(fileSystem, root, duplicates.Findings())...)
 	findings = append(findings, analysis.CheckGraph(analysis.GraphInput{Files: jsFiles, Edges: edges, Boundaries: policy.Boundaries, ConstEnums: constEnums})...)
 	entryPoints := finishEntryPoints(fileFacts)
 	entryPoints.OperatorScripts = operatorScripts()
@@ -710,6 +721,7 @@ func scanChanged(project scannedProject, options model.ScanOptions, files projec
 	changed := jskit.NewSet(host.ChangedFiles...)
 	targets := filterFiles(sourceFiles, changed.Has)
 	jskit.SortStrings(targets)
+	targets = host.supportedScripts(targets, &skipped)
 	polyglotTargets := filterFiles(otherSources, changed.Has)
 	resolve := host.CreateResolver(root, sourceFiles, nil)
 	entries := ReadSourceFiles(fileSystem, root, targets)

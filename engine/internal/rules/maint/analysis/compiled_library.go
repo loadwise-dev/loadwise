@@ -6,6 +6,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/astnav"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -159,6 +160,49 @@ func compiledLibraryStatement(source *ast.SourceFile, finding *rule.Finding, mod
 	return strings.HasPrefix(body, "cljs.core.") && strings.Contains(body, ".cljs$core$IFn$_invoke$arity$")
 }
 
+func jsweetOutput(source *ast.SourceFile, header string) bool {
+	statements := source.Statements.Nodes
+	if !strings.Contains(header, "/* Generated from Java with JSweet ") || len(statements) < 2 || len(source.Diagnostics()) != 0 ||
+		!strings.HasPrefix(tsx.Text(source, statements[0]), "var __extends = (this && this.__extends)") {
+		return false
+	}
+	banner := source.Text()[statements[0].End():tsx.Start(source, statements[1])]
+	return strings.HasPrefix(strings.TrimSpace(banner), "/* Generated from Java with JSweet ")
+}
+
+func jsweetMetadata(source *ast.SourceFile, declaration *ast.Node, name string) bool {
+	for _, statement := range tsx.Statements(declaration.Parent) {
+		if statement.Pos() > declaration.End()+generatedHeaderLength {
+			break
+		}
+		if statement.Pos() >= declaration.End() && ast.IsExpressionStatement(statement) {
+			text := tsx.Text(source, statement)
+			if strings.HasPrefix(text, name+`["__class"] = "`) && strings.HasSuffix(text, "."+name+`";`) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// JSweet can share a namespace with local code. Match a generated constructor
+// and its corresponding Java class metadata rather than the whole namespace.
+func inJSweetClass(source *ast.SourceFile, finding *rule.Finding) bool {
+	_, pos := containingStatementIndex(source, finding)
+	for node := astnav.GetTokenAtPosition(source, pos); node != nil; node = node.Parent {
+		if !ast.IsVariableStatement(node) || !ast.IsBlock(node.Parent) {
+			continue
+		}
+		text := tsx.Text(source, node)
+		name, body, ok := strings.Cut(text, " = (function (_super) {")
+		name = strings.TrimPrefix(name, "var ")
+		if ok && strings.HasPrefix(strings.TrimSpace(body), "__extends("+name+", _super);") {
+			return jsweetMetadata(source, node, name)
+		}
+	}
+	return false
+}
+
 // A concatenated distribution can contain local extensions. Only annotate
 // statements belonging to its module loader or compiled runtime.
 func contextualizeCompiledLibrary(source *ast.SourceFile, header string, findings []*rule.Finding) {
@@ -175,7 +219,8 @@ func contextualizeCompiledLibrary(source *ast.SourceFile, header string, finding
 		modulePrefix = shim[1] + ".define("
 	}
 	closure := hasCompiledClosureRuntime(source, header)
-	if !wrapped && modulePrefix == "" && !closure && !release && helpers == 0 && !worker {
+	jsweet := jsweetOutput(source, header)
+	if !wrapped && modulePrefix == "" && !closure && !release && helpers == 0 && !worker && !jsweet {
 		return
 	}
 	for _, finding := range findings {
@@ -201,7 +246,7 @@ func contextualizeCompiledLibrary(source *ast.SourceFile, header string, finding
 				continue
 			}
 		case "high-branch-complexity", "deep-control-flow":
-			if !release && !wrapped && !compiledLibraryStatement(source, finding, modulePrefix, closure) {
+			if !release && !wrapped && !(jsweet && inJSweetClass(source, finding)) && !compiledLibraryStatement(source, finding, modulePrefix, closure) {
 				continue
 			}
 		default:

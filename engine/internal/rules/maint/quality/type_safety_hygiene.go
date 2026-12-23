@@ -1102,18 +1102,23 @@ func explainsReactActFlag(source *ast.SourceFile, comments []ast.CommentRange, i
 func checkSuppressionReasons(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string) []*rule.Finding {
 	findings := []*rule.Finding{}
 	comments := maintanalysis.CommentRangesOf(sourceFile)
+	typeCases := documentedTypeCases(sourceFile, file, comments)
 	for index, commentRange := range comments {
 		directive, hasReason, ok := suppressionReason(sourceFile.Text()[commentRange.Pos():commentRange.End()])
 		if !ok || hasReason {
 			continue
 		}
-		if directive == "expect-error" && hasInvalidTestCaseReason(fileSystem, sourceFile, file, commentRange.Pos()) {
+		if directive == "expect-error" && (typeCases[index] || hasInvalidTestCaseReason(fileSystem, sourceFile, file, commentRange.Pos())) {
 			continue
 		}
 		if hasTypeReasonAbove(sourceFile, comments, index, directive) {
 			continue
 		}
-		if directive == "expect-error" && describesInvalidCall(sourceFile, comments, index) && isTestFile(fileSystem, sourceFile, file) {
+		if directive == "ignore" && explainsFallthrough(sourceFile, comments, index) {
+			continue
+		}
+		if directive == "expect-error" && (describesInvalidCall(sourceFile, comments, index) || assertsMissingField(sourceFile, commentRange)) &&
+			isTestFile(fileSystem, sourceFile, file) {
 			continue
 		}
 		finding := findingAt(sourceFile, file, commentRange.Pos(), "ts-suppression-without-reason",

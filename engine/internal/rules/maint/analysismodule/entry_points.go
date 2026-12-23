@@ -878,6 +878,9 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 	bazelTestFolders := map[string]bool{}
 	testCafeFolders := map[string]bool{}
 	emailFolders := map[string][]string{}
+	emberApps := map[string]bool{}
+	emberReferences := map[string]string{}
+	eggModelFolders := map[string]bool{}
 	for _, file := range inventory {
 		inventoryFiles[file] = true
 		if strings.HasSuffix(file, "_test.ts") {
@@ -960,6 +963,15 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 		}
 		if dependencyNames.Has("thinkjs") {
 			addThinkEntries(fileSystem, root, directory, known, explicit)
+		}
+		if dependencyNames.Has("ember-source") && dependencyNames.Has("ember-cli") {
+			emberApps[directory] = true
+		}
+		if dependencyNames.Has("egg") && dependencyNames.Has("egg-mongoose") {
+			plugin := nodepath.Posix.Join(directory, "config/plugin.js")
+			if inventoryFiles[plugin] && eggMongooseEnabled(fileSystem, root, plugin) {
+				eggModelFolders[nodepath.Posix.Join(directory, "app/model")] = true
+			}
 		}
 		for _, entry := range packageEntryPaths(manifest) {
 			addEntry(directory, entry)
@@ -1206,6 +1218,25 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 		if name == "package.json" {
 			addManifest(directory, file)
 			return
+		}
+		if name == "application.js" && strings.HasSuffix("/"+directory, "/app/assets/javascripts") {
+			manifest := nodepath.Posix.Join(directory, "../config/manifest.js")
+			if inventoryFiles[manifest] {
+				for _, script := range sprocketsScripts(fileSystem, root, manifest, file) {
+					addKnownEntry(nodepath.Posix.Join(directory, script+".js"))
+				}
+			}
+		}
+		if len(emberApps) != 0 && strings.HasSuffix(name, ".hbs") {
+			owner := nearestPackage(file)
+			if emberApps[owner] && strings.HasPrefix(file, nodepath.Posix.Join(owner, "app/templates")+"/") {
+				for _, component := range emberComponents(readSmallFile(fileSystem, root, file)) {
+					emberReferences[nodepath.Posix.Join(owner, "app/components", component+".js")] = owner
+				}
+			}
+		}
+		if eggModelFolders[directory] && strings.HasSuffix(name, ".js") && known.Has(file) && eggModelFactory(fileSystem, root, file) {
+			explicit[file] = true
 		}
 		if (name == "BUILD" || name == "BUILD.bazel") && bazelTestFolders[directory] {
 			if name == "BUILD" && inventoryFiles[file+".bazel"] {
@@ -1520,17 +1551,25 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 	// treatment if another tool also loads the file.
 	var frameworkExports map[string][]string
 	for _, file := range sourceFiles {
-		if len(emailFolders) != 0 && (strings.HasSuffix(file, ".tsx") || strings.HasSuffix(file, ".jsx")) &&
-			!explicit[file] && !runtimeEntries[file] &&
-			isReactEmailPreview(input.fileSystem, root, file, emailFolders[nearestPackage(file)]) {
+		nextRoute := strings.HasSuffix(file, "/route.ts") || strings.HasSuffix(file, "/route.js")
+		if !nextRoute && len(emberReferences) == 0 && len(emailFolders) == 0 {
+			continue
+		}
+		if explicit[file] || runtimeEntries[file] {
+			continue
+		}
+		emberOwner, referenced := emberReferences[file]
+		if (referenced && emberOwner == nearestPackage(file) && isEmberComponent(input.fileSystem, root, file)) ||
+			(len(emailFolders) != 0 && (strings.HasSuffix(file, ".tsx") || strings.HasSuffix(file, ".jsx")) &&
+				isReactEmailPreview(input.fileSystem, root, file, emailFolders[nearestPackage(file)])) {
 			if frameworkExports == nil {
 				frameworkExports = make(map[string][]string)
 			}
 			explicit[file] = true
 			frameworkExports[file] = []string{"default"}
+			continue
 		}
-		if !(strings.HasSuffix(file, "/route.ts") || strings.HasSuffix(file, "/route.js")) ||
-			explicit[file] || runtimeEntries[file] || !appFolder.Test(file) {
+		if !nextRoute || !appFolder.Test(file) {
 			continue
 		}
 		frameworks := packageFrameworks[nearestPackage(file)]

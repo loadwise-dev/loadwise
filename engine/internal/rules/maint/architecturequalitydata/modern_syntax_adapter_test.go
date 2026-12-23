@@ -12,11 +12,23 @@ import (
 func TestModernSyntaxAdapters(t *testing.T) {
 	const bridge = "return new Promise((resolve, reject) => this.then(resolve, reject))"
 	const wrapper = "redundant-promise-wrapper"
+	const jquery = "import jq from 'jquery'; "
+	const body = "return new Promise((ok, fail) => { send(opts).then(ok, fail) });"
+	const dispatch = "const send = opts.custom || jq.ajax; "
 	const argumentsObject = "arguments-object"
 	for _, test := range []struct {
 		rule, code string
 		want       int
 	}{
+		{wrapper, jquery + "function request(opts) {" + dispatch + body + "}", 0},
+		{wrapper, jquery + "function request(opts) { return new Promise((ok, fail) => jq.ajax(opts).then(ok, fail)) }", 0},
+		{wrapper, jquery + "jq.ajax = fetch; function request(opts) {" + dispatch + body + "}", 1},
+		{wrapper, jquery + "function request(opts) {" + dispatch + "return new Promise(function send(ok, fail) { send(opts).then(ok, fail) })}", 1},
+		{wrapper, jquery + "function request(opts, jq) {" + dispatch + body + "}", 1},
+		{wrapper, "import jq from 'http'; function request(opts) {" + dispatch + body + "}", 1},
+		{wrapper, jquery + "function request(opts) {const send = fetch; " + body + "}", 1},
+		{wrapper, jquery + "function request(opts) {" + dispatch + "return new Promise(ok => send(opts).then(ok))}", 1},
+		{wrapper, jquery + "function request(opts) {" + dispatch + "return new Promise((send, fail) => send(opts).then(send, fail))}", 1},
 		{wrapper, "class Task extends Promise { promise() { " + bridge + " } }", 0},
 		{wrapper, "class Task extends Promise { promise() { return new Promise((ok, fail) => { this.then(ok, fail) }); } }", 0},
 		{wrapper, "class Task { promise() { " + bridge + " } }", 1},

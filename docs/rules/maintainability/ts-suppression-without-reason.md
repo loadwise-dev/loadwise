@@ -16,6 +16,8 @@ For `@ts-ignore` and `@ts-expect-error`, Loadwise also recognizes specific `TODO
 
 In tests, a `// invalid: <reason>` comment immediately above `@ts-expect-error` also explains an intentionally invalid case. A directive nested in a commented-out line is ignored. Declaration files, fixtures, docs, examples, generated and vendored code are skipped.
 
+In `type-tests/`, one note can explain adjacent `@ts-expect-error` cases. For example, `// Fetch may yield an undefined payload` can precede `const result = Fetch<Record<string, string>>()`, then the directive and a write to `result.payload.id` on consecutive lines. The note must name the API, the member and `undefined`. A blank line or unrelated statement breaks the sequence.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

@@ -479,6 +479,52 @@ func TestCollectEdgesEmptyForDeclarationFile(t *testing.T) {
 	}
 }
 
+func TestTypeOnlyCycleEdgesFollowEmit(t *testing.T) {
+	resolve := func(specifier, _ string, _ *ast.Node, _ func(model.UnscannedLocation)) (string, bool) {
+		target, known := map[string]string{"./a": "a.ts", "./b": "b.ts"}[specifier]
+		return target, known
+	}
+	second := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/project/b.ts", Path: "/project/b.ts"},
+		"import './a'; export interface Options {} export const run = () => {};", core.ScriptKindTS)
+	// With verbatimModuleSyntax, removing inline type specifiers leaves an
+	// empty import or re-export that still loads the referenced module.
+	for _, test := range []struct {
+		source           string
+		normal, verbatim bool
+	}{
+		{"import type { Options } from './b';", false, false},
+		{"export type { Options } from './b';", false, false},
+		{"import { type Options } from './b';", false, true},
+		{"export { type Options } from './b';", false, true},
+		{"import { type Options } from './b'; export { type Options } from './b';", false, true},
+		{"import './b';", true, true},
+		{"import {} from './b';", false, true},
+		{"import { type Options, run } from './b'; run();", true, true},
+		{"export { type Options, run } from './b';", true, true},
+	} {
+		first := parse(t, test.source)
+		for _, verbatim := range []bool{false, true} {
+			options := &core.CompilerOptions{}
+			want := test.normal
+			if verbatim {
+				options.VerbatimModuleSyntax = core.TSTrue
+				want = test.verbatim
+			}
+			findings := AnalyzeArchitecture(ArchitectureInput{
+				Files: []ArchitectureFile{
+					{File: "a.ts", SourceFile: first, CompilerOptions: options},
+					{File: "b.ts", SourceFile: second, CompilerOptions: options},
+				},
+				Resolve: resolve,
+			})
+			got := len(findings) == 1 && findings[0].RuleID() == "dependency-cycle"
+			if got != want || (!want && len(findings) != 0) {
+				t.Errorf("%s (verbatim=%v): want cycle %v, got %v", test.source, verbatim, want, findings)
+			}
+		}
+	}
+}
+
 func TestPreservesImportDeclarations(t *testing.T) {
 	options := &core.CompilerOptions{VerbatimModuleSyntax: core.TSTrue}
 	typescript := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/p/a.ts", Path: "/p/a.ts"}, "", core.ScriptKindTS)

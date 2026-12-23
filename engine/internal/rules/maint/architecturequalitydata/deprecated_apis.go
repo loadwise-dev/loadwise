@@ -48,6 +48,43 @@ var (
 	deprecatedModuleRe = jsre.MustCompile("['\"`](?:node:)?(?:punycode|domain)['\"`]", "")
 )
 
+// Node shipped rm and rmSync together. After this feature check and return,
+// the recursive rmdirSync call is reached only on older runtimes.
+func legacyRemoveFallback(call *ast.Node) bool {
+	member := call.Expression()
+	if !ast.IsPropertyAccessExpression(member) || member.Name().Text() != "rmdirSync" ||
+		!ast.IsIdentifier(member.Expression()) || !ast.IsExpressionStatement(call.Parent) || !ast.IsBlock(call.Parent.Parent) {
+		return false
+	}
+	statements := tsx.Statements(call.Parent.Parent)
+	index := slices.Index(statements, call.Parent)
+	if index <= 0 || !ast.IsIfStatement(statements[index-1]) {
+		return false
+	}
+	guard := statements[index-1].AsIfStatement()
+	if guard.ElseStatement != nil || !ast.IsBlock(guard.ThenStatement) || !ast.IsPropertyAccessExpression(guard.Expression) {
+		return false
+	}
+	namespace := member.Expression().Text()
+	check := guard.Expression
+	if !identifierName(check.Expression()).equals(namespace) || (check.Name().Text() != "rm" && check.Name().Text() != "rmSync") {
+		return false
+	}
+	body := tsx.Statements(guard.ThenStatement)
+	if len(body) != 2 || !ast.IsExpressionStatement(body[0]) || !ast.IsReturnStatement(body[1]) {
+		return false
+	}
+	remove := body[0].Expression()
+	if !ast.IsCallExpression(remove) || !ast.IsPropertyAccessExpression(remove.Expression()) {
+		return false
+	}
+	replacement := remove.Expression()
+	target := firstArgumentAt(tsx.Arguments(call), 0)
+	return replacement.Name().Text() == "rmSync" && identifierName(replacement.Expression()).equals(namespace) &&
+		target != nil && ast.IsIdentifier(target) && identifierName(firstArgumentAt(tsx.Arguments(remove), 0)).equals(target.Text()) &&
+		recursiveRmdir(remove)
+}
+
 func recursiveRmdir(call *ast.Node) bool {
 	options := sharedmisc.UnwrapExpression(firstArgumentAt(tsx.Arguments(call), 1))
 	if options == nil || !ast.IsObjectLiteralExpression(options) {
@@ -103,7 +140,7 @@ var deprecatedMembers = []deprecatedMember{
 		modules:               fsModules,
 		member:                "rmdirSync",
 		requiresStableBinding: true,
-		when:                  recursiveRmdir,
+		when:                  func(call *ast.Node) bool { return recursiveRmdir(call) && !legacyRemoveFallback(call) },
 		message:               "Recursive `rmdirSync()` was removed in Node.js 25 (DEP0147). Use `rmSync(..., { recursive: true })` and choose whether missing paths should fail.",
 	},
 }

@@ -14,6 +14,8 @@ Substantial functions share a verified implementation. The report groups matchin
 
 In a completely scanned private JavaScript or TypeScript application, documented exercise variants read as source text can make a group contextual when at most one maintained copy remains. Loadwise checks compiler roots, imports, executable entry points and unresolved loaders before treating a variant as exercise text.
 
+When a duplicate pair consists of a JavaScript source file and its compiler output, Loadwise can keep the finding in `--all-findings`. For example, `dist-lib/api.js` must be in the configured output directory and its source map must point back to `lib/api.js` alone. A third matching implementation still needs review.
+
 ## Inline fix
 
 Keeps one top-level function and makes each other copy delegate to it, adding an import where needed. Applied only when every name the copies use resolves to the same binding.
