@@ -16,6 +16,8 @@ When the project lists its dependencies and has no logging library or logger mod
 
 An unexported Node entry invoked directly by a package build, copy or backup script can print operator progress. A build-only Vite plugin can print from its build hooks. A private helper qualifies when every reference calls it directly from one of those contexts.
 
+Calls are only shown with `--all-findings` when printing is the point of the file or the call: a path that names a mock, stub, end-to-end, smoke, demo, sample or code generation program (`mock-server`, `billing-e2e`), a program that only build, generate or test scripts of its `package.json` run, and a message printed once when a server starts listening.
+
 A module whose code runs only from CLI or script entrypoints is skipped as a whole. Loadwise follows the imports in the module's package (the nearest `package.json`), skipping test files. Every chain of importers must reach an entrypoint within 5 imports. An entrypoint is a file under a `bin`, `cli`, `command(s)`, `script(s)`, `tool(s)`, `seed(s)`, `seeder(s)`, `migration(s)`, `bench` or `benchmark(s)` folder, a file that starts with a shebang or mentions `process.argv`, or a package tooling entry. Relative imports and the `paths` and `baseUrl` aliases of the package's root `tsconfig.json` are followed.
 
 A module that nothing imports is still reported. So is a module with any importer chain that ends at a file that is not an entrypoint, such as server code. A module whose importers only import each other in a cycle is also reported. An entrypoint-looking file that other code imports, such as a `commands/` handler loaded by an app module, does not count as an entrypoint; its importers are followed instead.

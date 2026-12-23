@@ -712,16 +712,10 @@ func runsWithModuleBody(function *ast.Node) bool {
 // A module that exports nothing and ends the process from its own top-level code (`main().then(code =>
 // process.exit(code))`) is a program run from a terminal. A shutdown hook in a server entry does not count.
 func exitsFromModuleBody(sourceFile *ast.SourceFile) bool {
-	statements := tsx.Statements(sourceFile.AsNode())
-	exportsSomething := slices.ContainsFunc(statements, func(statement *ast.Node) bool {
-		return ast.IsExportDeclaration(statement) ||
-			ast.IsExportAssignment(statement) ||
-			tsx.HasModifier(statement, ast.KindExportKeyword)
-	})
-	if exportsSomething {
+	if exportsSomething(sourceFile) {
 		return false
 	}
-	return slices.ContainsFunc(statements, func(statement *ast.Node) bool {
+	return slices.ContainsFunc(tsx.Statements(sourceFile.AsNode()), func(statement *ast.Node) bool {
 		return ast.IsExpressionStatement(statement) &&
 			maintanalysis.SearchNodes(statement, func(node *ast.Node) model.WalkStep {
 				if isProcessSignalRegistration(node) || isConditionalBranch(node) {
@@ -1275,9 +1269,8 @@ func consoleUtilityReason(hoisted hoistedBindingCache, sourceFile *ast.SourceFil
 	isTest := testModulePath.Test(file)
 	isExample := strings.Contains(file, "-tests/") && testExamplePath.Test(file)
 	isTestServer := strings.Contains("/"+file, "/test-server/")
-	isEndToEnd := strings.Contains(file, "-e2e/")
 	isTool := strings.Contains("/"+file, "/tooling/")
-	if !isTest && !isTool && !isTestServer && !isExample && !isEndToEnd {
+	if !isTest && !isTool && !isTestServer && !isExample {
 		return ""
 	}
 	parser := false
@@ -1299,9 +1292,6 @@ func consoleUtilityReason(hoisted hoistedBindingCache, sourceFile *ast.SourceFil
 		module := statement.ModuleSpecifier().Text()
 		if isTestServer && strings.HasPrefix(module, "@vitest/coverage-") {
 			return testServerReason
-		}
-		if isEndToEnd && (module == "testcontainers" || strings.HasPrefix(module, "@testcontainers/")) {
-			return "This end-to-end test helper imports Testcontainers and may print setup progress."
 		}
 		switch module {
 		case "node:assert", "node:assert/strict":
@@ -1362,6 +1352,7 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 	desktop := sync.OnceValue(func() bool { return electronDesktopPackage(fileSystem, sourceFile, normalized) })
 	hasDebugFlag := strings.Contains(sourceFile.Text(), "DEBUG")
 	debugAliases := map[*ast.Node]bool{}
+	fileReason := sync.OnceValue(func() string { return fileContextReason(fileSystem, sourceFile, normalized) })
 	hasLoggerImport := sync.OnceValue(func() bool { return importsLogger(sourceFile) })
 	lacksLogger := sync.OnceValue(func() bool { return lacksProjectLogger(fileSystem, sourceFile.FileName()) })
 	findings := []*rule.Finding{}
@@ -1382,6 +1373,10 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 		finding := rule.NewFinding(file, line+1, character+1, "stray-console", messageFor(method))
 		if utilityReason == testServerReason {
 			finding.Set("contextualReason", utilityReason)
+		} else if reason := fileReason(); reason != "" {
+			finding.Set("contextualReason", reason)
+		} else if (method == "log" || method == "info") && isListenBanner(node) {
+			finding.Set("contextualReason", listenBannerReason)
 		} else if method == "info" && timestampedStartupInfo(hoisted, sourceFile, node) && !hasLoggerImport() {
 			finding.Set("contextualReason", "This module prints a timestamped status message during startup.")
 		} else if method == "log" && isConsoleSpacer(hoisted, node, next) {
