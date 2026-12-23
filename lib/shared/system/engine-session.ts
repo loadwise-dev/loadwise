@@ -127,7 +127,7 @@ function engineSession(binary: string): EngineSession | undefined {
   const key = JSON.stringify([binary, process.cwd(), env]);
   if (session?.key === key) return session;
   // The engine reads its working directory and environment when it starts.
-  session?.close();
+  void session?.close();
   session = undefined;
   const { command, args } = serveCommand?.(binary) ?? { command: binary, args: ['serve'] };
   try {
@@ -159,7 +159,7 @@ function startEngineRun(binary: string, input: string): PendingEngineRun {
       if (answer) return { status: answer.status, stdout: answer.stdout, stderr: answer.stderr };
       if (current) {
         sessionFailed = true;
-        closeEngineSession();
+        void closeEngineSession();
       }
       return scanOnce(binary, input);
     },
@@ -175,7 +175,7 @@ function closeEngineSession(): Promise<void> | undefined {
 
 /** For tests: how the session starts its engine, and a fresh start after a failure. */
 function resetEngineSession(command?: (binary: string) => { command: string; args: string[] }): void {
-  closeEngineSession();
+  void closeEngineSession();
   sessionFailed = false;
   serveCommand = command;
 }
