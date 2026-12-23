@@ -52,6 +52,16 @@ var __export = (target, all) => {};
 	const manyParams = "export function compile(a,b,c,d,e,f,g,h) { return a; }"
 	const banner = "/*! Copyright (c) Library Authors\n * Version: 2.1.0(1234567890123456789012345678901234567890)\n * Released under the MIT license\n * https://github.com/example/library/blob/main/LICENSE.txt\n */\n"
 	const bundle = "// src/api.ts\nvar Api = class {};\n// src/models.ts\nvar Model = class {};\n"
+	const attribution = "/** Copyright Example\n * https://github.com/example/parser\n */\n"
+	const umd = `;(function() {
+  function parser() { var token = arguments[0]; return token; }
+  function compile(a,b,c,d,e,f,g,h) { return a; }
+  if (typeof module !== 'undefined') { module.exports = parser; }
+  else if (typeof define === 'function' && define.amd) { define(function() { return parser; }); }
+  else { this.parser = parser; }
+}).call(this);`
+	const excerpt = "/**\n * Extracted from https://github.com/example/helpers/blob/main/utils/format.js\n */\n"
+	const formatter = "export function format() { var input = arguments[0]; return input; }"
 	const graphTypes = `import { TypedDocumentNode as DocumentNode } from '@graphql-typed-document-node/core';
 export type InputMaybe<T> = T | null;
 export type MakeOptional<T> = Partial<T>;
@@ -72,6 +82,21 @@ function call() { var ptr = arguments[0]; return ptr; }`
 		contextual         bool
 	}{
 		{"artifact.mjs", helpers + manyParams, "long-parameter-list", true},
+		{"third/parser/lib/index.cjs", attribution + umd, "var-declaration", true},
+		{"third/parser/index.cjs", attribution + umd, "arguments-object", true},
+		{"third/parser/index.cjs", attribution + umd, "long-parameter-list", false},
+		{"src/parser/index.cjs", attribution + umd, "var-declaration", false},
+		{"third/local/index.cjs", attribution + umd, "var-declaration", false},
+		{"third/parser/source.cjs", attribution + ";(function() { var value = 1; module.exports = value; })();", "var-declaration", false},
+		{"third/parser/index.cjs", attribution + formatter, "var-declaration", false},
+		{"third/parser/index.cjs", attribution + umd + "\n" + formatter, "var-declaration", false},
+		{"third/parser/index.cjs", "/** Copyright Example */\n" + umd, "var-declaration", false},
+		{"helpers.ts", excerpt + formatter, "var-declaration", true},
+		{"helpers.ts", excerpt + formatter, "arguments-object", true},
+		{"helpers.ts", excerpt + manyParams, "long-parameter-list", false},
+		{"helpers.ts", "const fixture = `" + excerpt + "`;\n" + formatter, "var-declaration", false},
+		{"helpers.ts", "// Original copyright is in the license file.\n" + formatter, "arguments-object", false},
+		{"helpers.ts", "/** See https://github.com/example/helpers/blob/main/utils/format.js */\n" + formatter, "var-declaration", false},
 		{"vendor.ts", banner + "// src/parser/query.ts\nvar table = {}; export { table };", "var-declaration", true},
 		{"local.ts", banner + "var table = {}; export { table };", "var-declaration", false},
 		{"example.ts", "// src/parser/query.ts\nvar table = {}; export { table };", "var-declaration", false},

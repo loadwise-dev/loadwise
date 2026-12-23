@@ -38,6 +38,52 @@ func parseSource(source string) *ast.SourceFile {
 	return parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: fileName, Path: fileName}, source, core.ScriptKindTS)
 }
 
+func TestDuplicateExtractionSkipsOnlyVendoredBrowserifyOutput(t *testing.T) {
+	const body = `function normalize(value) {
+		const trimmed = value.trim().toLowerCase();
+		if (trimmed.length > 10) return trimmed.slice(0, 10);
+		return trimmed + value.trim().toUpperCase();
+	}`
+	const bundle = `!function(factory){if(typeof exports==="object")module.exports=factory();else if(typeof define==="function"&&define.amd)define(factory);else window.widget=factory()}(function(){
+		return (function(modules){return modules[7][0].call({},require,module,exports)})({7:[function(require,module,exports){
+		` + body + `
+	},{}],8:[function(require,module,exports){
+		` + body + `
+	},{}]})});`
+	const path = "lib/vendor/widget/widget.js"
+	for _, sample := range []struct {
+		path, text string
+		skip       bool
+	}{
+		{path, bundle, true},
+		{"src/widget/widget.js", bundle, false},
+		{"vendor/widget/index.ts", bundle, false},
+		{"lib/vendor/other/widget.js", bundle, false},
+		{path, strings.ReplaceAll(bundle, "[0].call(", "[0].apply("), false},
+		{path, strings.ReplaceAll(bundle, "define.amd", "define.ready"), false},
+		{path, body, false},
+		{path, bundle + "\n" + body, false},
+		{path, "const example = `" + bundle + "`;\n" + body, false},
+	} {
+		file := parseSource(sample.text)
+		generated := false
+		extracted := ExtractImplementations(vfstest.FromMap(map[string]string{}, true), file, sample.path, &generated, nil)
+		if skipped := extracted == nil || len(extracted.Implementations) == 0; skipped != sample.skip {
+			t.Errorf("%s: %.64q skipped = %v, want %v", sample.path, sample.text, skipped, sample.skip)
+		}
+	}
+	index := CreateDuplicateIndexOn(vfstest.FromMap(map[string]string{}, true))
+	index.Add(parseSource(bundle), path)
+	index.Add(parseSource(body), "src/first.js")
+	if len(index.Findings()) != 0 {
+		t.Error("bundled copies should not produce a finding with one source implementation")
+	}
+	index.Add(parseSource(body), "src/second.js")
+	if findings := index.Findings(); len(findings) != 1 || findings[0].File() != "src/first.js" || findings[0].String("contextualReason") != "" {
+		t.Error("the independent source pair should still be actionable")
+	}
+}
+
 func keyOfFirstFunction(t *testing.T, source string) string {
 	file := parseSource(source)
 	key, ok := newKeyEncoder(file, false).canonicalKey(file.Statements.Nodes[0])

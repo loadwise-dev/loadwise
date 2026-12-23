@@ -128,22 +128,7 @@ func literalRows(initializer *ast.Node) *ast.Node {
 			return nil
 		}
 	}
-	dynamic := maintanalysis.SearchNodes(rows, func(node *ast.Node) model.WalkStep {
-		if ast.IsArrayLiteralExpression(node) || ast.IsObjectLiteralExpression(node) || ast.IsPropertyAssignment(node) {
-			return model.WalkStepContinue
-		}
-		if ast.IsIdentifier(node) && ast.IsPropertyAssignment(tsx.Parent(node)) && tsx.Parent(node).Name() == node {
-			return model.WalkStepContinue
-		}
-		if ast.IsNumericLiteral(node) || ast.IsStringLiteralLike(node) || node.Kind == ast.KindNullKeyword {
-			return model.WalkStepContinue
-		}
-		if node.Kind != ast.KindTrueKeyword && node.Kind != ast.KindFalseKeyword {
-			return model.WalkStepStop
-		}
-		return model.WalkStepContinue
-	})
-	if !dynamic {
+	if literalTable(rows, nil) {
 		return rows
 	}
 	return nil
@@ -313,9 +298,13 @@ func isNestModuleMetadata(source *ast.SourceFile, metadata *ast.Node) bool {
 		(declaration.Name() != nil && declaration.Name().Text() == local) {
 		return false
 	}
+	return hasNamedValueImport(source, local, "@nestjs/common", "Module")
+}
+
+func hasNamedValueImport(source *ast.SourceFile, local, module, member string) bool {
 	for _, statement := range tsx.Statements(source.AsNode()) {
 		if !ast.IsImportDeclaration(statement) || !ast.IsStringLiteral(statement.ModuleSpecifier()) ||
-			statement.ModuleSpecifier().Text() != "@nestjs/common" {
+			statement.ModuleSpecifier().Text() != module {
 			continue
 		}
 		clause := statement.ImportClause()
@@ -327,7 +316,7 @@ func isNestModuleMetadata(source *ast.SourceFile, metadata *ast.Node) bool {
 			continue
 		}
 		for _, item := range named.Elements() {
-			if !item.IsTypeOnly() && item.Name().Text() == local && item.PropertyNameOrName().Text() == "Module" {
+			if !item.IsTypeOnly() && item.Name().Text() == local && item.PropertyNameOrName().Text() == member {
 				return true
 			}
 		}
@@ -337,6 +326,43 @@ func isNestModuleMetadata(source *ast.SourceFile, metadata *ast.Node) bool {
 
 func isNestToken(token *ast.Node) bool {
 	return token != nil && (ast.IsStringLiteral(token) || (ast.IsIdentifier(token) && token.Text() != "undefined"))
+}
+
+func plainPositionalParameter(parameter *ast.Node) bool {
+	info := parameter.AsParameterDeclaration()
+	return ast.IsIdentifier(parameter.Name()) && parameter.Name().Text() != "this" &&
+		info.Initializer == nil && info.DotDotDotToken == nil && tsx.QuestionToken(parameter) == nil &&
+		len(parameter.Decorators()) == 0 && len(modifiersOf(parameter)) == 0
+}
+
+// A top-level initializer cannot see a nested binding shadowing the named import.
+func computedCallbackContext(source *ast.SourceFile, node *ast.Node) string {
+	call := node.Parent
+	if !ast.IsCallExpression(call) || !ast.IsIdentifier(call.Expression()) || call.QuestionDotToken() != nil {
+		return ""
+	}
+	declaration := call.Parent
+	if !ast.IsVariableDeclaration(declaration) || declaration.Initializer() != call ||
+		!ast.IsVariableStatement(declaration.Parent.Parent) || declaration.Parent.Parent.Parent != source.AsNode() {
+		return ""
+	}
+	arguments := tsx.Arguments(call)
+	if len(arguments) != 2 || arguments[1] != node || !ast.IsArrayLiteralExpression(arguments[0]) {
+		return ""
+	}
+	stores, parameters := arguments[0].Elements(), tsx.Parameters(node)
+	if len(stores) != len(parameters) {
+		return ""
+	}
+	for index, store := range stores {
+		if !ast.IsIdentifier(store) || store.Text() == "undefined" || !plainPositionalParameter(parameters[index]) {
+			return ""
+		}
+	}
+	if !hasNamedValueImport(source, call.Expression().Text(), "nanostores", "computed") {
+		return ""
+	}
+	return "Nanostores computed passes one argument for each source store. Changing the callback alone would break that mapping."
 }
 
 // Nest calls a factory with one positional argument for each entry in its inject array.
@@ -365,10 +391,7 @@ func isInjectedFactory(source *ast.SourceFile, node *ast.Node) bool {
 		return false
 	}
 	for index, parameter := range parameters {
-		info := parameter.AsParameterDeclaration()
-		if !isNestToken(inject.Elements()[index]) || !ast.IsIdentifier(parameter.Name()) || parameter.Name().Text() == "this" ||
-			info.Initializer != nil || info.DotDotDotToken != nil || tsx.QuestionToken(parameter) != nil ||
-			len(parameter.Decorators()) != 0 || len(modifiersOf(parameter)) != 0 {
+		if !isNestToken(inject.Elements()[index]) || !plainPositionalParameter(parameter) {
 			return false
 		}
 	}
@@ -467,6 +490,9 @@ func CheckSizeLimitsIn(probe analysis.TestProbe, sourceFile *ast.SourceFile, fil
 		lines := linesOfCode(sourceFile, sourceFile.AsNode())
 		if lines > limitValues.LargeModuleLines {
 			contextualReason := migrationTableContext(sourceFile, file, lines, limitValues.LargeModuleLines)
+			if contextualReason == "" && limitValues.LargeModuleLines == DefaultLimits.LargeModuleLines && literalModule(sourceFile) {
+				contextualReason = "This module exports a single static data table. Keeping its entries together can be intentional."
+			}
 			finding := rule.EmptyFinding()
 			finding.Set("file", file).Set("line", 1).Set("column", 1).Set("ruleId", "large-module")
 			finding.SetIf(contextualReason != "", "contextualReason", contextualReason)
@@ -507,11 +533,15 @@ func CheckSizeLimitsIn(probe analysis.TestProbe, sourceFile *ast.SourceFile, fil
 		}
 		count := len(callerSuppliedParameters(node))
 		if count > limitValues.LongParameterCount && !isInjectedFactory(sourceFile, node) {
+			reason := ""
+			if limitValues.LongParameterCount == DefaultLimits.LongParameterCount {
+				reason = computedCallbackContext(sourceFile, node)
+			}
 			report(
 				architecturequalitydata.FunctionAnchor(node, tsx.Parent(node)),
 				"long-parameter-list",
 				"This function takes "+strconv.Itoa(count)+" parameters (limit "+strconv.Itoa(limitValues.LongParameterCount)+"). Long positional lists are easy to call in the wrong order. Group related parameters into one options object, and make the call sites name each value.",
-				"",
+				reason,
 			)
 		}
 	})

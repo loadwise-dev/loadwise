@@ -98,7 +98,8 @@ func HasGenerationNotice(file *ast.SourceFile) bool {
 	// text.slice(0, generatedHeaderLength) without measuring the whole text.
 	header := file.Text()[:tsx.ByteOffset(file.Text(), generatedHeaderLength)]
 	for commentRange := range scanner.GetLeadingCommentRanges(&ast.NodeFactory{}, header, 0) {
-		if generatedComment.Test(header[commentRange.Pos():commentRange.End()]) {
+		comment := header[commentRange.Pos():commentRange.End()]
+		if generatedComment.Test(comment) || generatedEditWarning.MatchString(comment) {
 			return true
 		}
 	}
@@ -593,7 +594,7 @@ func ExtractImplementationsIn(probe TestProbe, file *ast.SourceFile, relativePat
 	} else {
 		generated = GeneratedSource(file, relativePath)
 	}
-	if generated {
+	if generated || vendoredBrowserify(file, relativePath) {
 		return nil
 	}
 	implementations := []model.Implementation{}

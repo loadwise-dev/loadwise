@@ -571,6 +571,12 @@ func contextOf(candidate *escape, sourceFile *ast.SourceFile, disabled func(line
 	if candidate.ruleID == escapeRuleExplicitAny && allNodes(candidate.typeNodes, isConstructorFallback) {
 		return constructorFallbackReason
 	}
+	if candidate.ruleID == escapeRuleExplicitAny && isStubResult(candidate) {
+		return stubResultReason
+	}
+	if candidate.typeText == "{}" {
+		return emptyObjectContext(sourceFile, candidate.typeNodes)
+	}
 	if candidate.typeText == "Function" && allNodes(candidate.typeNodes, mapsFunctionTag) {
 		return functionTagReason
 	}

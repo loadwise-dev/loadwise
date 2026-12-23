@@ -100,6 +100,7 @@ func AnalyzeSource(fileSystem vfs.FS, input SourceInput, resolve model.ModuleRes
 // A worker hands the tree and its lazy checker to the scan owner together.
 // Only a cold parallel scan computes facts before the resolver runs.
 type parsedSource struct {
+	root            string
 	source          *ast.SourceFile
 	isolatedChecker func() *checker.Checker
 	disk            model.DiskFacts
@@ -125,7 +126,7 @@ func parseSource(fileSystem vfs.FS, root, file string, text *string, options mod
 		source = createSourceFile(filename, sourceText)
 	}
 	isolatedChecker := architecturequalitydata.IsolatedChecker(fileSystem, source)
-	parsed := parsedSource{source: source, isolatedChecker: isolatedChecker, disk: disk}
+	parsed := parsedSource{root: root, source: source, isolatedChecker: isolatedChecker, disk: disk}
 	errors := coresyntaxast.RemainingSyntaxFailures(fileSystem, filename, source.Diagnostics(), coresyntaxast.LocateDiagnostic, &sourceText)
 	if len(errors) > 0 {
 		// One broken file, such as a deliberately invalid fixture, must not cost the report on the rest
@@ -196,7 +197,12 @@ func (parsed *parsedSource) finish(fileSystem vfs.FS, file string, resolve model
 	findings := []*rule.Finding{}
 	findings = append(findings, facts.FunctionFindings...)
 	findings = append(findings, accessFindings...)
+	sizeStart := len(findings)
 	findings = append(findings, facts.SizeFindings...)
+	// The base signature can change even when the implementation's file facts are cached.
+	if len(facts.SizeFindings) > 0 && (limits == nil || limits.LongParameterCount == quality.DefaultLimits.LongParameterCount) {
+		quality.ContextualizeInheritedSignatures(source, findings[sizeStart:], isolatedChecker, parsed.contractLoader(fileSystem, resolve.Resolve, options.ParseFile))
+	}
 	bindingOptions := jsxAsBuilt(fileSystem, source, optionsOrEmpty, options.NeedsReactInScope)
 	if cached == nil {
 		findings = append(findings, rootunused.CheckUnusedBindingsOf(source, file, bindingOptions, facts.Generated)...)
@@ -209,6 +215,7 @@ func (parsed *parsedSource) finish(fileSystem vfs.FS, file string, resolve model
 	findings = append(findings, facts.HygieneFindings...)
 	findings = append(findings, architecturequalitydata.CheckModernSyntaxWith(fileSystem, isolatedChecker, source, file, resolve.Resolve)...)
 	analysis.ContextualizeEmittedStyle(source, findings)
+	analysis.ContextualizeVendoredModule(fileSystem, source, parsed.root, file, findings)
 	sourceFacts := facts.SourceFacts
 	if parsed.precomputed == nil {
 		sourceFacts = withIdentifierIndex(sourceFacts, sourceText, disk, options.IndexIdentifiers)
@@ -228,6 +235,41 @@ func (parsed *parsedSource) finish(fileSystem vfs.FS, file string, resolve model
 		analyzed.FreshFacts = &model.CachedFileFacts{Key: key, Facts: facts}
 	}
 	return nil, analyzed
+}
+
+// Resolve only direct project imports. Multiple methods and bases in one file share a single parse.
+func (parsed *parsedSource) contractLoader(files vfs.FS, resolve model.SpecifierResolver, parse func(string, string) *ast.SourceFile) func(*ast.Node) *ast.SourceFile {
+	const maxContractFiles = 8
+	const maxContractBytes = 256 * 1024
+	loaded := make(map[string]*ast.SourceFile)
+	return func(specifier *ast.Node) *ast.SourceFile {
+		target, found := resolve(specifier.Text(), parsed.source.FileName(), specifier, nil)
+		if !found {
+			return nil
+		}
+		if source, known := loaded[target]; known {
+			return source
+		}
+		if len(loaded) >= maxContractFiles {
+			return nil
+		}
+		loaded[target] = nil
+		filename := platformJoin(parsed.root, target)
+		if info := files.Stat(filename); info == nil || !info.Mode().IsRegular() || info.Size() > maxContractBytes {
+			return nil
+		}
+		text, readable := files.ReadFile(filename)
+		if !readable || len(text) > maxContractBytes {
+			return nil
+		}
+		if parse != nil {
+			loaded[target] = parse(filename, text)
+		}
+		if loaded[target] == nil {
+			loaded[target] = createSourceFile(filename, text)
+		}
+		return loaded[target]
+	}
 }
 
 // jsxAsBuilt is the options with the classic JSX runtime when Babel, not the compiler, turns the file's JSX into calls
