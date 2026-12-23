@@ -55,7 +55,7 @@ func RelativeFile(context *rule.Context) string {
 }
 
 func analyzeFile(context *rule.Context) {
-	if context.File.IsDeclarationFile || reportcontext.IsVendoredMinified(context.FileName()) {
+	if context.File.IsDeclarationFile || analyzers.IsVendoredMinified(context) {
 		return
 	}
 	context.RunFile(HookFile)

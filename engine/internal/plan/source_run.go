@@ -392,7 +392,7 @@ func (run *sourceRun) standaloneFindings(coverage *model.StandaloneCoverage) []*
 			}
 			absolute := nodePath().Resolve(run.cwd, root, relative)
 			key := run.standaloneKey(absolute)
-			if checked[key] || run.isScanned(absolute) || sharedmisc.IsVendoredMinified(absolute) {
+			if checked[key] || run.isScanned(absolute) || sharedmisc.IsVendoredMinified(relative) {
 				continue
 			}
 			checked[key] = true

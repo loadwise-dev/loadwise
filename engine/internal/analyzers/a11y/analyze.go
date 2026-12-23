@@ -93,7 +93,7 @@ func relatedLocations(finding *rule.Finding, fileName string) {
 
 func analyzeFile(context *rule.Context) {
 	fileName := context.FileName()
-	if context.File.IsDeclarationFile || reportcontext.IsVendoredMinified(fileName) || analyzers.IsTestSourceIn(context, fileName) {
+	if context.File.IsDeclarationFile || analyzers.IsVendoredMinified(context) || analyzers.IsTestSourceIn(context, fileName) {
 		return
 	}
 	jsx := HasJsx(context)
