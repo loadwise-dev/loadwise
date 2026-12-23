@@ -285,7 +285,7 @@ func memberNameTaken(classNode *ast.Node, name string, typeChecker *checker.Chec
 		for _, clause := range clauses.Nodes {
 			// typescript-go reparses JSDoc @implements/@augments into synthetic heritage clauses; TypeScript's
 			// classNode.heritageClauses holds only syntactic extends/implements clauses.
-			if clause.Flags&ast.NodeFlagsReparsed != 0 {
+			if clause.LoadFlags()&ast.NodeFlagsReparsed != 0 {
 				continue
 			}
 			if clauseMayDeclare(clause, name, typeChecker) {

@@ -74,8 +74,10 @@ func TestEditsThatCanReadDifferentlyInTheFileAreLeftToTheWholeParse(t *testing.T
 			text: "foo();\n// end\n", old: "// end", replacement: "// done"},
 		{name: "a file with a syntax error", file: "a.ts",
 			text: "foo(;\nbar();\n", old: "bar();", replacement: "baz();"},
-		{name: "a JavaScript file, whose comments are parsed", file: "a.js",
-			text: "foo();\nbar();\n", old: "bar();", replacement: "baz();"},
+		{name: "a JavaScript file with JSDoc", file: "a.js",
+			text: "/** @type {number} */ const n = 1;\nbar();\n", old: "bar();", replacement: "baz();"},
+		{name: "an edit introducing JSDoc", file: "a.jsx",
+			text: "foo();\nbar();\n", old: "bar();", replacement: "/** @type {number} */ const n = 1;"},
 		{name: "a declaration file", file: "a.d.ts",
 			text: "declare const a: number;\ndeclare const b: number;\n", old: "declare const b: number;", replacement: "declare const c: number;"},
 	}
@@ -193,7 +195,7 @@ func answersWithoutTheWholeParse(t *testing.T, seed int64, rounds int) int {
 	random := rand.New(rand.NewSource(seed))
 	answers := 0
 	for round := range rounds {
-		name := []string{"a.ts", "a.tsx", "a.mts"}[round%3]
+		name := []string{"a.ts", "a.tsx", "a.mts", "a.js", "a.jsx"}[round%5]
 		text, bounds := piecesText(random, 1+random.Intn(8), 5)
 		file := NewFile(name, "/"+name, text, nil)
 		if len(file.Source.Diagnostics()) != 0 {
@@ -210,4 +212,14 @@ func answersWithoutTheWholeParse(t *testing.T, seed int64, rounds int) int {
 		}
 	}
 	return answers
+}
+
+func TestPlainJavaScriptWholeStatements(t *testing.T) {
+	for _, name := range []string{"a.js", "a.jsx"} {
+		file := NewFile(name, "/"+name, "foo();\nconst item = <p>old</p>;\n", nil)
+		edits := []Edit{replaced(t, file, "old", "new")}
+		if !keepsWholeStatements(file, edits) || ParseErrorCount(file.Absolute, file.ScriptKind, ApplyEdits(file.Text, edits)) != 0 {
+			t.Errorf("expected valid local edit in %s", name)
+		}
+	}
 }

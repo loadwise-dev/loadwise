@@ -92,7 +92,7 @@ func HasBitMask[Flags BitFlags](flags Flags, mask Flags, expected Flags) bool {
 // IsConstDeclaration: `await using` carries the const flag too.
 func IsConstDeclaration(declaration *ast.Node) bool {
 	list := declaration.Parent
-	return list.Kind == ast.KindVariableDeclarationList && HasBitMask(list.Flags, ast.NodeFlagsBlockScoped, ast.NodeFlagsConst)
+	return list.Kind == ast.KindVariableDeclarationList && HasBitMask(list.LoadFlags(), ast.NodeFlagsBlockScoped, ast.NodeFlagsConst)
 }
 
 // BindingElementKey is the static key a destructuring element reads: its property name, or its position in an array

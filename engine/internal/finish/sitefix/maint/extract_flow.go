@@ -232,7 +232,7 @@ func freeVariables(statement *ast.Node, container *ast.Node, typeChecker *checke
 
 func isLetVariable(declaration *ast.Node) bool {
 	list := bindingList(declaration)
-	return list != nil && list.Flags&ast.NodeFlagsLet != 0
+	return list != nil && list.LoadFlags()&ast.NodeFlagsLet != 0
 }
 
 // returnedVariable is the one variable the function hands back (nil for none); false when the parameters would not
@@ -347,7 +347,7 @@ func findBuiltCollection(statement *ast.Node, variables []*freeVariable, typeChe
 	declarationStatement := siblings[index-1]
 	list := declarationStatement.AsVariableStatement().DeclarationList
 	declarations := list.AsVariableDeclarationList().Declarations.Nodes
-	if len(declarations) != 1 || list.Flags&ast.NodeFlagsConst == 0 {
+	if len(declarations) != 1 || list.LoadFlags()&ast.NodeFlagsConst == 0 {
 		return nil
 	}
 	declaration := declarations[0]

@@ -247,7 +247,7 @@ func urlBindingsOf(source *ast.SourceFile) *urlBindings {
 			if ast.IsIdentifier(node.Name()) {
 				requiredModuleNames[node.Name().Text()] = true
 			}
-			if node.Parent.Flags&ast.NodeFlagsConst != 0 {
+			if node.Parent.LoadFlags()&ast.NodeFlagsConst != 0 {
 				addURLRequire(node.Name(), required)
 			}
 		}

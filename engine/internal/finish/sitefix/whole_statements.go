@@ -35,10 +35,17 @@ type statementTable struct {
 const awaitName = "await"
 
 // newStatementTable is the table of a parsed text, or nil when whole statements prove nothing for it: a file with
-// syntax errors, a kind whose comments are parsed as code (JavaScript) or whose statements are ambient, an `await`
+// syntax errors, JavaScript with JSDoc, ambient declarations, an `await`
 // used as a name, or statements that are not laid out one after the other.
 func newStatementTable(source *ast.SourceFile, text string, kind core.ScriptKind) *statementTable {
-	if kind != core.ScriptKindTS && kind != core.ScriptKindTSX {
+	switch kind {
+	case core.ScriptKindTS, core.ScriptKindTSX:
+	case core.ScriptKindJS, core.ScriptKindJSX:
+		// The JS parser can synthesize nodes from JSDoc. Check both the original file and edited regions.
+		if strings.Contains(text, "/**") {
+			return nil
+		}
+	default:
 		return nil
 	}
 	if source.ScriptKind != kind || source.IsDeclarationFile || len(source.Diagnostics()) != 0 || source.Text() != text {
@@ -54,7 +61,7 @@ func newStatementTable(source *ast.SourceFile, text string, kind core.ScriptKind
 	table := &statementTable{starts: make([]int, len(statements)), closed: make([]bool, len(statements))}
 	end := 0
 	for index, statement := range statements {
-		if statement.Pos() != end || statement.End() <= end || statement.End() > len(text) || statement.Flags&ast.NodeFlagsReparsed != 0 {
+		if statement.Pos() != end || statement.End() <= end || statement.End() > len(text) || statement.LoadFlags()&ast.NodeFlagsReparsed != 0 {
 			return nil
 		}
 		table.starts[index] = statement.Pos()

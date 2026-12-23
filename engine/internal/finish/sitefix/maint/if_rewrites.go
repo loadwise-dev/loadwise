@@ -355,7 +355,7 @@ func canLiftBlock(block *ast.Node) bool {
 	statements := tsx.Statements(block)
 	// Extending a using declaration's lifetime delays its cleanup past the enclosing branch.
 	for _, statement := range statements {
-		if statement.Kind == ast.KindVariableStatement && statement.AsVariableStatement().DeclarationList.Flags&ast.NodeFlagsUsing != 0 {
+		if statement.Kind == ast.KindVariableStatement && statement.AsVariableStatement().DeclarationList.LoadFlags()&ast.NodeFlagsUsing != 0 {
 			return false
 		}
 	}

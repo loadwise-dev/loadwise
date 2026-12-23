@@ -158,7 +158,8 @@ func leavesFunction(statement *ast.Node) bool {
 			blocked = !contains(statement, target)
 		case node.Kind == ast.KindVariableDeclarationList:
 			// var is visible to the rest of the function, and `await using` awaits when the block ends.
-			blocked = node.Flags&ast.NodeFlagsBlockScoped == 0 || node.Flags&ast.NodeFlagsAwaitUsing == ast.NodeFlagsAwaitUsing
+			flags := node.LoadFlags()
+			blocked = flags&ast.NodeFlagsBlockScoped == 0 || flags&ast.NodeFlagsAwaitUsing == ast.NodeFlagsAwaitUsing
 		case node.Kind == ast.KindCallExpression && node.Expression().Kind == ast.KindSuperKeyword:
 			blocked = true
 		}

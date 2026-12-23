@@ -131,7 +131,7 @@ func constantSymbol(symbol *ast.Symbol) bool {
 	}
 	if ast.IsVariableDeclaration(declaration) || declaration.Kind == ast.KindBindingElement {
 		list := bindingList(declaration)
-		return list != nil && list.Kind == ast.KindVariableDeclarationList && list.Flags&ast.NodeFlagsConst != 0
+		return list != nil && list.Kind == ast.KindVariableDeclarationList && list.LoadFlags()&ast.NodeFlagsConst != 0
 	}
 	switch declaration.Kind {
 	case ast.KindImportSpecifier, ast.KindImportClause, ast.KindNamespaceImport, ast.KindClassDeclaration, ast.KindEnumDeclaration:

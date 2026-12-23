@@ -136,7 +136,7 @@ func returnsLocalMap(body, receiver *ast.Node) bool {
 			continue
 		}
 		list := statement.AsVariableStatement().DeclarationList
-		if list.Flags&ast.NodeFlagsConst == 0 {
+		if list.LoadFlags()&ast.NodeFlagsConst == 0 {
 			continue
 		}
 		for _, declaration := range list.AsVariableDeclarationList().Declarations.Nodes {

@@ -16,12 +16,12 @@ index 6dcd606..9283a92 100644
 +
 +// AddFlags sets flags in the binder, the only writer once a file is parsed.
 +func (n *Node) AddFlags(flags NodeFlags) {
-+	atomic.StoreUint32((*uint32)(&n.Flags), uint32(n.Flags|flags))
++	atomic.OrUint32((*uint32)(&n.Flags), uint32(flags))
 +}
 +
 +// ClearFlags clears flags in the binder.
 +func (n *Node) ClearFlags(flags NodeFlags) {
-+	atomic.StoreUint32((*uint32)(&n.Flags), uint32(n.Flags&^flags))
++	atomic.AndUint32((*uint32)(&n.Flags), ^uint32(flags))
 +}
 +
  func (n *Node) Pos() int      { return n.Loc.Pos() }

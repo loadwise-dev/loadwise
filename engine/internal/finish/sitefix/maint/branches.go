@@ -43,7 +43,7 @@ func jsonDecodeSites(block *ast.Node, helper string) (*ast.Node, []sitefix.Edit)
 	var edits []sitefix.Edit
 	var firstStatement *ast.Node
 	for _, statement := range tsx.Statements(block) {
-		if statement.Kind != ast.KindVariableStatement || statement.AsVariableStatement().DeclarationList.Flags&ast.NodeFlagsConst == 0 {
+		if statement.Kind != ast.KindVariableStatement || statement.AsVariableStatement().DeclarationList.LoadFlags()&ast.NodeFlagsConst == 0 {
 			continue
 		}
 		declarations := statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes
@@ -298,7 +298,7 @@ func localConstBefore(statement *ast.Node, name string) bool {
 			continue
 		}
 		list := node.AsVariableStatement().DeclarationList
-		if list.Flags&ast.NodeFlagsConst == 0 {
+		if list.LoadFlags()&ast.NodeFlagsConst == 0 {
 			continue
 		}
 		for _, item := range list.AsVariableDeclarationList().Declarations.Nodes {

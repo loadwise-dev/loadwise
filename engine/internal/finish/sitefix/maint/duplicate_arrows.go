@@ -33,7 +33,7 @@ func exportedArrow(site *duplicateSite) (exportedArrowShape, bool) {
 		return exportedArrowShape{}, false
 	}
 	list := parent(variable)
-	if list == nil || !ast.IsVariableDeclarationList(list) || list.Flags&ast.NodeFlagsConst == 0 ||
+	if list == nil || !ast.IsVariableDeclarationList(list) || list.LoadFlags()&ast.NodeFlagsConst == 0 ||
 		len(list.AsVariableDeclarationList().Declarations.Nodes) != 1 {
 		return exportedArrowShape{}, false
 	}
@@ -262,7 +262,7 @@ func configDeclarationOf(fn *ast.Node, source *ast.SourceFile) (configDeclaratio
 	list := parent(variable)
 	initializer := variable.Initializer()
 	if statement == nil || !ast.IsVariableStatement(statement) || parent(statement) != source.AsNode() ||
-		!ast.IsVariableDeclarationList(list) || list.Flags&ast.NodeFlagsConst == 0 ||
+		!ast.IsVariableDeclarationList(list) || list.LoadFlags()&ast.NodeFlagsConst == 0 ||
 		len(list.AsVariableDeclarationList().Declarations.Nodes) != 1 || initializer == nil ||
 		!ast.IsObjectLiteralExpression(initializer) || initializer != ancestor(array, 2) {
 		return configDeclaration{}, false

@@ -100,7 +100,7 @@ func firstDeclaration(symbol *ast.Symbol) *ast.Node {
 func earlierConstInitializer(binding *ast.Symbol, typeChecker *checker.Checker) *ast.Node {
 	declaration := binding.ValueDeclaration
 	if declaration == nil || !ast.IsVariableDeclaration(declaration) || declaration.Initializer() == nil ||
-		!ast.IsVariableDeclarationList(declaration.Parent) || declaration.Parent.Flags&ast.NodeFlagsConst == 0 {
+		!ast.IsVariableDeclarationList(declaration.Parent) || declaration.Parent.LoadFlags()&ast.NodeFlagsConst == 0 {
 		return nil
 	}
 	origin := firstDeclaration(referenceBinding(declaration.Initializer(), typeChecker))
@@ -196,7 +196,7 @@ func registrationReference(node *ast.Node) *ast.Node {
 }
 
 func isLocalRequireBinding(node *ast.Node) bool {
-	if !ast.IsVariableDeclaration(node) || isDirectExport(node) || node.Parent.Flags&ast.NodeFlagsConst == 0 {
+	if !ast.IsVariableDeclaration(node) || isDirectExport(node) || node.Parent.LoadFlags()&ast.NodeFlagsConst == 0 {
 		return false
 	}
 	name := node.Name()

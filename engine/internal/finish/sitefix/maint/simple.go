@@ -85,7 +85,7 @@ func (r *run) varDeclaration(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	offset := start(node)
-	if node.Flags&ast.NodeFlagsBlockScoped != 0 || slice(file.Source.Text(), offset, offset+3) != "var" {
+	if node.LoadFlags()&ast.NodeFlagsBlockScoped != 0 || slice(file.Source.Text(), offset, offset+3) != "var" {
 		return nil
 	}
 	line, character := tsx.ECMALineAndCharacter(file.Source, offset)

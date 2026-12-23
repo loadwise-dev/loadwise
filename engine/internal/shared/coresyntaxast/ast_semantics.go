@@ -229,7 +229,7 @@ func IsImmutableVariable(declaration *ast.Node) bool {
 	if list.Kind != ast.KindVariableDeclarationList {
 		return false
 	}
-	flags := list.Flags & ast.NodeFlagsBlockScoped
+	flags := list.LoadFlags() & ast.NodeFlagsBlockScoped
 	return flags == ast.NodeFlagsConst || flags == ast.NodeFlagsUsing || flags == ast.NodeFlagsAwaitUsing
 }
 

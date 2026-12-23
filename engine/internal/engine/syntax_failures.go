@@ -122,7 +122,7 @@ func isProbablyExternalModule(file *ast.SourceFile) bool {
 			return true
 		}
 	}
-	if file.AsNode().Flags&ast.NodeFlagsPossiblyContainsImportMeta == 0 {
+	if file.AsNode().LoadFlags()&ast.NodeFlagsPossiblyContainsImportMeta == 0 {
 		return false
 	}
 	var holdsImportMeta func(node *ast.Node) bool

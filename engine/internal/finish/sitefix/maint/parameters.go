@@ -265,7 +265,7 @@ func arrowCalls(fn *ast.Node) []*ast.Node {
 		return nil
 	}
 	list := declaration.Parent
-	if list.Flags&ast.NodeFlagsConst == 0 || list.Parent.Kind != ast.KindVariableStatement {
+	if list.LoadFlags()&ast.NodeFlagsConst == 0 || list.Parent.Kind != ast.KindVariableStatement {
 		return nil
 	}
 	block := list.Parent.Parent

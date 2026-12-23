@@ -25,10 +25,11 @@ const (
 type nestingTooDeep struct{}
 
 func (p *Parser) descend() {
-	p.nesting++
-	if p.nesting > MaxNesting {
+	// The caller defers ascend only after this returns.
+	if p.nesting >= MaxNesting {
 		panic(nestingTooDeep{})
 	}
+	p.nesting++
 }
 
 func (p *Parser) ascend() { p.nesting-- }
@@ -85,7 +86,18 @@ func refused(opts ast.SourceFileParseOptions, scriptKind core.ScriptKind, reason
 	if scriptKind == core.ScriptKindJSON {
 		text = "{}"
 	}
-	file := ParseSourceFile(opts, text, scriptKind)
+	// Never enter recoverParse again. Invalid options (for example, a relative
+	// file name) fail even for empty input and must propagate to the caller.
+	parser := getParser()
+	defer putParser(parser)
+	parser.initializeState(opts, text, scriptKind)
+	parser.nextToken()
+	var file *ast.SourceFile
+	if parser.scriptKind == core.ScriptKindJSON {
+		file = parser.parseJSONText()
+	} else {
+		file = parser.parseSourceFileWorker()
+	}
 	file.SetDiagnostics([]*ast.Diagnostic{ast.NewDiagnostic(file, core.NewTextRange(0, 0), reason, detail)})
 	return file
 }
