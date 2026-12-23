@@ -7,7 +7,7 @@
 
 [![npm](https://img.shields.io/npm/v/loadwise)](https://www.npmjs.com/package/loadwise) [![check](https://github.com/loadwise-dev/loadwise/actions/workflows/check.yml/badge.svg)](https://github.com/loadwise-dev/loadwise/actions/workflows/check.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/loadwise-dev/loadwise/badge)](https://scorecard.dev/viewer/?uri=github.com/loadwise-dev/loadwise) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17450/badge)](https://www.bestpractices.dev/projects/17450) [![license](https://img.shields.io/npm/l/loadwise?cacheSeconds=3600)](https://github.com/loadwise-dev/loadwise/blob/main/LICENSE)
 
-**[npm package](https://www.npmjs.com/package/loadwise)** · **[Documentation](https://loadwise.mintlify.app/)** · **[Accuracy](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.3.md)** · **[Sponsor](https://github.com/sponsors/IbrahimHafez1)**
+**[npm package](https://www.npmjs.com/package/loadwise)** · **[Documentation](https://loadwise.mintlify.app/)** · **[Accuracy](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.13-candidate.md)** · **[Sponsor](https://github.com/sponsors/IbrahimHafez1)**
 
 Loadwise checks TypeScript and JavaScript projects for performance, reliability, maintainability, security and accessibility problems. It runs locally without a config file or an API key. Source scans keep your code on your machine by default.
 
@@ -46,17 +46,17 @@ The [browser demo](https://loadwise.192-248-182-211.sslip.io/) includes a saved 
 <details>
 <summary><b>See the CLI workflow in four screenshots</b></summary>
 
-![Step 1 of 4: loadwise check --only perf,rel reports one performance finding, array-repeated-membership in products.ts, and zero reliability findings](https://raw.githubusercontent.com/loadwise-dev/loadwise/refs/heads/main/docs/assets/cli-workflow-1-check.png)
+![Step 1 of 4: loadwise check --only perf,rel --all-findings reports one performance finding, array-repeated-membership in products.ts, and zero reliability findings](https://raw.githubusercontent.com/loadwise-dev/loadwise/refs/heads/main/docs/assets/cli-workflow-1-check.png)
 
-![Step 2 of 4: loadwise fix --only perf previews replacing allowed.includes with a Set lookup](https://raw.githubusercontent.com/loadwise-dev/loadwise/refs/heads/main/docs/assets/cli-workflow-2-preview.png)
+![Step 2 of 4: loadwise fix --only perf --all-findings previews replacing allowed.includes with a Set lookup](https://raw.githubusercontent.com/loadwise-dev/loadwise/refs/heads/main/docs/assets/cli-workflow-2-preview.png)
 
-![Step 3 of 4: loadwise fix --apply --only perf applies the fix, and the next check reports zero findings](https://raw.githubusercontent.com/loadwise-dev/loadwise/refs/heads/main/docs/assets/cli-workflow-3-apply.png)
+![Step 3 of 4: loadwise fix --apply --only perf --all-findings applies the fix, and the next check reports zero findings](https://raw.githubusercontent.com/loadwise-dev/loadwise/refs/heads/main/docs/assets/cli-workflow-3-apply.png)
 
-![Step 4 of 4: loadwise check --format html saves 24 findings from a larger scan to an HTML report](https://raw.githubusercontent.com/loadwise-dev/loadwise/refs/heads/main/docs/assets/cli-workflow-4-html-report.png)
+![Step 4 of 4: The HTML report shows zero findings across both selected checkers](https://raw.githubusercontent.com/loadwise-dev/loadwise/refs/heads/main/docs/assets/cli-workflow-4-html-report.png)
 
 Step through it with Previous and Next buttons on the [docs site](https://loadwise.mintlify.app/).
 
-_The four screenshots come from [the 0.10.2 development tree](https://github.com/loadwise-dev/loadwise/commit/359fe09f2ff6fab689d028cccb209adcf057cb16) and use two sample projects. In current versions `array-repeated-membership`, shown in the first three, is hidden unless you add `--all-findings`._
+_These excerpts use a local 0.13.0-rc.1 build and one sample project. The `--all-findings` flag includes the lower-confidence membership check. Before applying the fix, verify that the allowed list stays unchanged during the loop._
 
 </details>
 
@@ -184,7 +184,7 @@ Loadwise is deepest on backend and database code, and also covers React, Next.js
 - **[Security](https://loadwise.mintlify.app/checkers/security)** (`loadwise sec`): request-to-sink injection, auth and crypto flaws, exposed secrets (including client bundles), unsafe HTML and URLs, Docker and Compose checks, row-scope verification, and optional `--online` advisories.
 - **[Accessibility](https://loadwise.mintlify.app/checkers/accessibility)** (`loadwise a11y`): missing alt text, unlabelled controls, non-interactive click handlers, invalid ARIA, and missing page language in JSX, HTML, Vue, Svelte and Angular templates.
 
-Some performance and reliability rules also cover Python, Go, Java, C#, Rust, Ruby, PHP and Kotlin through `polyglot` subcommands; see the [rule reference](#full-rule--checker-reference). The [0.12.3 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.3.md) lists measured precision and recall across 17 pinned open-source repositories, and [docs/rules](https://github.com/loadwise-dev/loadwise/tree/main/docs/rules) documents each rule.
+Some performance and reliability rules also cover Python, Go, Java, C#, Rust, Ruby, PHP and Kotlin through `polyglot` subcommands; see the [rule reference](#full-rule--checker-reference). The [0.13 candidate accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.13-candidate.md) lists measured precision and recall across 31 pinned open-source repositories, and [docs/rules](https://github.com/loadwise-dev/loadwise/tree/main/docs/rules) documents each rule.
 
 Every finding has an impact level (`critical`, `high`, `medium` or `low`). Filter with `--min-impact <level>`; the [impact levels](https://loadwise.mintlify.app/configuration#impact-levels) section defines them.
 
@@ -310,7 +310,7 @@ When a broad root `jsconfig.json` includes sources covered by a workspace packag
 
 **Configuration.** An optional `loadwise.config.json` sets defaults for every checker: selected checkers, ignored paths, rule levels, per-path overrides and checker policies. Add `"$schema": "./node_modules/loadwise/schema/loadwise.config.schema.json"` for editor completion. See the [configuration guide](https://loadwise.mintlify.app/configuration) and the [schema](https://github.com/loadwise-dev/loadwise/blob/main/schema/loadwise.config.schema.json). `--config` and `--ignore` override the file for one run.
 
-**Memory.** Scans run in the engine, which sizes its garbage collector from the machine's memory. Set `GOMEMLIMIT`, for example `8GiB`, to give it a soft limit. Every `check` scans again; results are not cached. Details are in the [commands guide](https://loadwise.mintlify.app/commands), and [Troubleshooting](https://loadwise.mintlify.app/troubleshooting) covers incomplete scans, shallow clones and refused fixes.
+**Memory and repeat checks.** The engine adjusts its garbage collector to the machine's memory. Set `GOMEMLIMIT`, for example `8GiB`, to give it a soft limit. Each `check` scans again by default. Set `LOADWISE_REPLAY=1` to let a local check reuse a recent result when its inputs are unchanged. Replay stays off in CI. See the [commands guide](https://loadwise.mintlify.app/commands) and [Troubleshooting](https://loadwise.mintlify.app/troubleshooting).
 
 ## Security and releases
 
@@ -689,7 +689,7 @@ npx loadwise a11y --fix --only <id>   # apply one generated fix
 
 # Verification and development
 
-[PERFORMANCE.md](https://github.com/loadwise-dev/loadwise/blob/main/PERFORMANCE.md) has scan-time and memory measurements from earlier releases, and the [0.12.3 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.3.md) the measured precision and recall for each checker. To develop Loadwise itself, see [CONTRIBUTING.md](https://github.com/loadwise-dev/loadwise/blob/main/CONTRIBUTING.md).
+[PERFORMANCE.md](https://github.com/loadwise-dev/loadwise/blob/main/PERFORMANCE.md) has scan-time and memory measurements, and the [0.13 candidate accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.13-candidate.md) the measured precision and recall for each checker. To develop Loadwise itself, see [CONTRIBUTING.md](https://github.com/loadwise-dev/loadwise/blob/main/CONTRIBUTING.md).
 
 # Sponsors
 

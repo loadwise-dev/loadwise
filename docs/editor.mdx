@@ -52,7 +52,7 @@ For Devin, `npx loadwise editor setup --editor windsurf` (or `--editor devin`) f
 
 The extension requires a desktop host compatible with the VS Code 1.101 extension API. It bundles the language server and checkers and supports trusted local folders and multi-root workspaces. It waits for workspace trust before starting.
 
-Each folder uses the nearest project CLI if compatible, including hoisted dependencies within the repository. If the nearest installation is incompatible, the extension falls back to its bundled checkers. It accepts stable versions from 0.6.0 through the bundled server's minor release line, plus `0.9.0-rc.1`. Both CLIs run on the editor's built-in Node.js. If the project CLI and bundled server declare the same `engines.node` requirement, the extension accepts the project CLI even when the editor's Node.js version falls outside that range. The log explains which CLI was chosen and why.
+Each folder uses the nearest project CLI if compatible, including hoisted dependencies within the repository. If the nearest installation is incompatible, the extension falls back to its bundled checkers. It accepts stable versions from 0.6.0 through the bundled server's minor release line, plus `0.9.0-rc.1` and a prerelease that exactly matches the bundled server version. Both CLIs run on the editor's built-in Node.js. If the project CLI and bundled server declare the same `engines.node` requirement, the extension accepts the project CLI even when the editor's Node.js version falls outside that range. The log explains which CLI was chosen and why.
 
 If the language server fails to start, choose **Go to output** in the language client's message to check the log. After fixing the problem, run **Loadwise: Rescan Workspace** to retry. When a scan of a folder fails, the server shows one warning for that folder per session with a **Show Output** action that opens the Loadwise output; later failures go only to the log.
 
@@ -93,7 +93,7 @@ A registered listener can outlive its editor. An inactive result means no regist
 
 ### Verify diagnostics
 
-Open an included source file with a Loadwise finding and look in **View → Problems** for its rule ID. Hover the diagnostic for details or use **Quick Fix** (Ctrl+. on Windows and Linux) to see available actions. For a known example, use the sample from the [quickstart](/quickstart#try-a-finding-and-a-fix) and look for `array-repeated-membership`. To opt into eligible fixes on explicit saves, add `"editor.codeActionsOnSave": { "source.fixAll.loadwise": "explicit" }` to your editor settings.
+Open an included source file with a Loadwise finding and look in **View → Problems** for its rule ID. Hover the diagnostic for details or use **Quick Fix** (Ctrl+. on Windows and Linux) to see available actions. For the [quickstart example](/quickstart#try-a-finding-and-a-fix), first set `"array-repeated-membership": "warn"` under `rules` in `loadwise.config.json`. The rule is hidden by default. To opt into eligible fixes on explicit saves, add `"editor.codeActionsOnSave": { "source.fixAll.loadwise": "explicit" }` to your editor settings.
 
 Hover over the flagged code to see why it was reported, what to change, and a before-and-after preview when available. Long previews wrap or shorten for display. Use **Quick Fix** for the exact generated edit. An illustrative example can explain what to change when the tool needs you to make the edit yourself.
 
@@ -186,7 +186,7 @@ Run `diagnostics: deploy` from the command palette to open the project diagnosti
 The extension chooses the server when Zed starts it, in this order:
 
 1. `lsp.loadwise.binary.path` and `lsp.loadwise.binary.arguments` from Zed settings. List every argument, ending with `lsp` and `--stdio`; `npx loadwise editor setup --editor stdio` prints both values.
-2. The project's own `node_modules/loadwise` only if you explicitly set `"LOADWISE_USE_PROJECT_CLI": "1"` in `lsp.loadwise.binary.env` and the root manifest declares Loadwise. Enable this only for trusted projects. The launcher checks the package name, version, Node engine and executable path before use.
+2. The project's own `node_modules/loadwise` only if you explicitly set `"LOADWISE_USE_PROJECT_CLI": "1"` in `lsp.loadwise.binary.env` and the root manifest declares Loadwise. Enable this only for trusted projects. The launcher checks the package name, version, Node engine and executable path before use. Automatic discovery skips prereleases except `0.9.0-rc.1`. To use a 0.13 release candidate, set the binary path and arguments as in step 1.
 3. The user-level server recorded by the last `editor setup --editor zed`. If you set only `lsp.loadwise.binary.arguments`, Zed passes those arguments to the registered CLI and keeps its Node executable and script path.
 4. `loadwise` on your `PATH` if there is no registered server. On Windows, the launcher uses Node.js to locate the installed CLI behind `loadwise.cmd` or `loadwise.ps1`. An unreadable or invalid `server.json` stops automatic selection, including project CLI lookup. Rerun setup to repair it.
 
@@ -196,7 +196,7 @@ Every path is passed as a separate argument, so paths with spaces need no quotin
 
 In Sublime Text 4, install **LSP** using Package Control. Run `npx loadwise editor setup --editor sublime`. Setup registers a separate `LSP-loadwise` helper in the standard Packages folder and prints its location. For a portable or custom profile, use **Preferences → Browse Packages** and copy the generated `LSP-loadwise` folder there. If `runtime.json` is missing or invalid, rerun setup and copy the updated folder again for a custom or portable profile. Open a project folder and a supported source file. If you previously added a manual `loadwise` client in LSP settings, remove that one entry to avoid duplicate diagnostics. [Sublime LSP documentation](https://lsp.sublimetext.io/)
 
-To verify diagnostics, open the [quickstart example](/quickstart#try-a-finding-and-a-fix) in a TypeScript project and look for `array-repeated-membership` from `loadwise perf` in the LSP diagnostics. This passed on Windows 11 with portable Sublime Text 4 build 4215, Package Control 4.2.7, and LSP 2.16.0. [Tested Loadwise revision](https://github.com/loadwise-dev/loadwise/commit/f3a3342d008c2eb09e96a96edc37a0f9d5af1b0a)
+To verify diagnostics, set `"array-repeated-membership": "warn"` under `rules` in `loadwise.config.json` to enable the hidden rule. Open the [quickstart example](/quickstart#try-a-finding-and-a-fix) in a TypeScript project and look for the rule from `loadwise perf` in the LSP diagnostics. The [earlier verification](https://github.com/loadwise-dev/loadwise/commit/f3a3342d008c2eb09e96a96edc37a0f9d5af1b0a) used Windows 11 with portable Sublime Text 4 build 4215, Package Control 4.2.7, and LSP 2.16.0.
 
 Choose **LSP: Toggle Diagnostics Panel** from the command palette to see findings together. [Sublime LSP shortcuts](https://lsp.sublimetext.io/keyboard_shortcuts/)
 

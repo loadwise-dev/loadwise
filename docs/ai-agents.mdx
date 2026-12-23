@@ -77,11 +77,17 @@ Agent-run CLI fixes save their actual edited hunks locally from the first fix. F
 
 If the storage base is a symbolic link or Windows junction, set the appropriate environment variable for the Loadwise command to a direct absolute directory outside the project. Use `LOCALAPPDATA` on Windows for the inbox, history and temporary handoffs. On macOS and Linux, use `XDG_STATE_HOME` for the inbox and history, and `TMPDIR` for a temporary handoff. Choose a directory that follows the same user ownership and permissions requirements as the default.
 
-Agents check that every finding has a disposition with the original scan, the relevant history and the rescan. The outcomes file is an object with an `outcomes` array whose entries supply `checker`, `id`, `status` (`fixed`, `verified`, `intentional`, `false-positive` or `deferred`) and specific `evidence`. For a narrower request, provide only the authorized findings in those reports; put report files in a local scratch directory.
+Alongside the original scan, run [agent triage](/agent-triage) with the same directory, checkers and Git scope. Include `--include-review-first` to review findings from rules hidden by default. Save the JSON reports in a local scratch directory and adjust the paths below to match.
 
 ```sh
-npx loadwise agent verify --outcomes outcomes.json before.json history.json after.json
-npx loadwise agent verify --save --outcomes outcomes.json before.json history.json after.json
+npx loadwise agent triage --include-review-first --json > triage.json
+```
+
+Record one decision for every finding in the original scan, triage report, relevant history and rescan. The outcomes file is an object with an `outcomes` array whose entries supply `checker`, `id`, `status` (`fixed`, `verified`, `intentional`, `false-positive` or `deferred`) and specific `evidence`. For a narrower request, include only the authorized findings in those reports.
+
+```sh
+npx loadwise agent verify --outcomes outcomes.json before.json triage.json history.json after.json
+npx loadwise agent verify --save --outcomes outcomes.json before.json triage.json history.json after.json
 ```
 
 Use the [outcomes JSON Schema](https://raw.githubusercontent.com/loadwise-dev/loadwise/main/schema/loadwise.outcomes.schema.json) to check the file structure in your editor or application. For a project with Loadwise installed, the schema is also available at `node_modules/loadwise/schema/loadwise.outcomes.schema.json`. The verifier checks evidence and accounting against the selected reports.

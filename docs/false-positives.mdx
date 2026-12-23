@@ -172,6 +172,10 @@ Before you submit, replace the placeholder with a minimal, anonymized repro of a
 
 ## Known limitations
 
+In the [0.13 candidate review](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.13-candidate.md), default precision exceeded 90% for each checker on previously labelled code. On eight new projects, 41 of 60 sampled findings were worth fixing. The remaining 19 were in generated or copied code. The default view also misses many labelled performance, reliability and security findings. Use `--all-findings` for a broader review.
+
+### Earlier measurements
+
 These come from the [0.12.3 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.3.md). The measurements cover 17 pinned open-source repositories. The sites reviewed are a selection, so they cannot estimate accuracy on code nobody reviewed. Your project can do better or worse.
 
 ### Precision is high but not perfect

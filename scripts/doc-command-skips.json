@@ -105,12 +105,12 @@
       "reason": "Writes agent, hook and MCP configuration into the project"
     },
     {
-      "command": "npx loadwise agent verify --outcomes outcomes.json before.json history.json after.json",
-      "reason": "Writes agent, hook and MCP configuration into the project"
+      "command": "npx loadwise agent verify --outcomes outcomes.json before.json triage.json history.json after.json",
+      "reason": "Requires saved scan, triage and history reports and matching review outcomes"
     },
     {
-      "command": "npx loadwise agent verify --save --outcomes outcomes.json before.json history.json after.json",
-      "reason": "Writes agent, hook and MCP configuration into the project"
+      "command": "npx loadwise agent verify --save --outcomes outcomes.json before.json triage.json history.json after.json",
+      "reason": "Requires matching review reports and persists decisions outside the smoke fixture"
     },
     {
       "command": "npx loadwise agent verify --save --outcomes outcomes.json triage.json",

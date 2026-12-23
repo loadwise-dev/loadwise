@@ -1,10 +1,37 @@
 # Checker performance
 
-Loadwise 0.13 scans with an engine written in Go. Every measurement on this page was taken with an earlier release, on the JavaScript or native TypeScript engines, and does not describe 0.13. The `--engine js`, `--engine native` and `--native` options and the `bench:security` script named below no longer exist. The Windows x64 measurements below include multi-file fix timings for 0.8.0 and [scan benchmarks from 0.11.0 development](#version-0110-development-measurements).
+Loadwise 0.13 scans with an engine written in Go. Older measurements below use the JavaScript or native TypeScript engines. The `--engine js`, `--engine native` and `--native` options and the `bench:security` script named in those sections no longer exist.
+
+## Measuring a 0.13 check
+
+Time `loadwise check` from a local installation to include the Node.js launcher and engine startup. Set `LOADWISE_NO_CACHE=1` to keep result replay off. When comparing versions, use the same checkout, configuration, output format and machine. Alternate the versions and report the median of several runs. Record peak memory for the launcher and engine separately.
+
+Check the coverage notes and compare findings alongside the times. The [0.13 defaults](docs/guides/upgrade-0.13.mdx#why-you-see-fewer-findings) skip some rules. Measure `--all-findings` separately to include those rules in both versions.
+
+### Development measurements, 23 December 2026
+
+On a Windows x64 desktop with 64 GiB of RAM, each command started a fresh process on the [pinned checkouts](bench/corpus/manifest.json) with result caching disabled. The table shows medians of three JSON checks including launcher startup. Default runs alternated between the published 0.12.3 CLI and the 0.13 candidate. The last column was measured separately. The two versions check different rules, so these timings include changes in coverage.
+
+| Project | 0.12.3 default | 0.13 default | 0.13 with `--all-findings` |
+| ------- | -------------: | -----------: | -------------------------: |
+| Rallly  |        11.30 s |       0.49 s |                     1.02 s |
+| Umami   |         9.43 s |       0.55 s |                     1.11 s |
+
+The larger projects below used the **engine directly**, excluding the launcher. Times and peak working sets are medians of three default JSON checks, except for the single Teable run with all findings. Peak working set measures resident memory for that process.
+
+| Project                   |    Time | Peak working set |
+| ------------------------- | ------: | ---------------: |
+| n8n                       |  5.34 s |         9.94 GiB |
+| Lobe Chat                 |  4.85 s |         9.66 GiB |
+| Twenty                    |  4.37 s |         8.52 GiB |
+| Medusa                    |  2.50 s |         4.47 GiB |
+| Teable (`--all-findings`) | 25.23 s |        10.88 GiB |
+
+n8n required eight batches, which limits cross-file analysis. Teable reached the call-chain depth limit. See the [candidate review](bench/corpus/reviews/0.13-candidate.md) for measured coverage and limitations.
 
 ## Limiting memory and workers
 
-`GOMEMLIMIT`, for example `8GiB`, gives the engine a soft memory limit. `--concurrency <n|auto|off>` sets how many TypeScript programs are built in parallel. `LOADWISE_MAINT_WORKERS` sets an upper bound for maintainability workers.
+`GOMEMLIMIT`, for example `8GiB`, gives the engine a soft memory limit. Leave room for the launcher and other work on the same machine. `--concurrency <n|auto|off>` limits how many TypeScript programs are built in parallel. `LOADWISE_MAINT_WORKERS` sets an upper bound for maintainability workers.
 
 ## Multi-file fix verification
 

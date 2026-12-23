@@ -14,27 +14,27 @@ Loadwise checks a TypeScript or JavaScript project before it ships. Its deepest 
     {
       image: "/assets/cli-workflow-1-check.png",
       title: "check a project",
-      alt: "loadwise check --only perf,rel reports one performance finding, array-repeated-membership in products.ts, and zero reliability findings",
+      alt: "loadwise check --only perf,rel --all-findings reports one performance finding, array-repeated-membership in products.ts, and zero reliability findings",
     },
     {
       image: "/assets/cli-workflow-2-preview.png",
       title: "preview the fix",
-      alt: "loadwise fix --only perf previews replacing allowed.includes with a Set lookup",
+      alt: "loadwise fix --only perf --all-findings previews replacing allowed.includes with a Set lookup",
     },
     {
       image: "/assets/cli-workflow-3-apply.png",
       title: "apply it and check again",
-      alt: "loadwise fix --apply --only perf applies the fix, and the next check reports zero findings",
+      alt: "loadwise fix --apply --only perf --all-findings applies the fix, and the next check reports zero findings",
     },
     {
       image: "/assets/cli-workflow-4-html-report.png",
-      title: "save a long scan as HTML",
-      alt: "loadwise check --format html saves 24 findings from a larger scan to an HTML report",
+      title: "save the results as HTML",
+      alt: "The HTML report shows zero findings across both selected checkers",
     },
   ]}
 />
 
-The four screenshots come from [the 0.10.2 development tree](https://github.com/loadwise-dev/loadwise/commit/359fe09f2ff6fab689d028cccb209adcf057cb16) and use two sample projects. In current versions `array-repeated-membership`, shown in the first three, is hidden unless you add `--all-findings`. Coming from 0.12? Read [Upgrade to 0.13](/guides/upgrade-0.13).
+These excerpts use a local 0.13.0-rc.1 build and one sample project. The `--all-findings` flag includes the lower-confidence membership check. Before applying the fix, verify that the allowed list stays unchanged during the loop. Coming from 0.12? Read [Upgrade to 0.13](/guides/upgrade-0.13).
 
 One CLI runs five checkers:
 
@@ -52,7 +52,7 @@ See the [Playwright case study](/case-studies/playwright-launch-server) for a Lo
 
 ## Measurements and development
 
-[PERFORMANCE.md](https://github.com/loadwise-dev/loadwise/blob/main/PERFORMANCE.md) has scan-time and memory measurements from earlier releases, and the [0.12.3 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.3.md) the measured precision and recall for each checker. To develop Loadwise itself, see [Contributing](/contributing).
+[PERFORMANCE.md](https://github.com/loadwise-dev/loadwise/blob/main/PERFORMANCE.md) has scan-time and memory measurements, and the [0.13 candidate accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.13-candidate.md) the measured precision and recall for each checker. To develop Loadwise itself, see [Contributing](/contributing).
 
 ## License
 

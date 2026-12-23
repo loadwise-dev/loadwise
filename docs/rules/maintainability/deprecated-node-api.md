@@ -14,6 +14,10 @@ fixable: inline
 
 `crypto.createCipher()` and `crypto.createDecipher()` were removed in Node.js 22. The recursive options on `fs.rmdir`, `fs.rmdirSync` and `fs.promises.rmdir` were removed in Node.js 25. The rule also reports runtime imports, re-exports, literal dynamic imports and Node `require` calls for the built-ins `punycode` and `domain`, with or without the `node:` prefix. These migrations require manual review. See the [Node.js deprecations reference](https://nodejs.org/api/deprecations.html).
 
+## Migrating request paths
+
+If your code uses `url.parse()` to match a router's behavior, check how the router handles `..` segments before switching parsers. For `https://example.org/manual/../guide`, `url.parse(input).pathname` returns `/manual/../guide` while `new URL(input).pathname` returns `/guide`. That difference can change which route matches.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
