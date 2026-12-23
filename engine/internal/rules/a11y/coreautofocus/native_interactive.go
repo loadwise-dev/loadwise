@@ -139,6 +139,29 @@ func isDecorativeImage(element *template.MarkupElement, documentIds DocumentIds)
 	return found && jskit.Trim(alt) == "" && !maySupplyOwnName(element, documentIds)
 }
 
+// Basic SVG shapes draw an icon without providing text. Leave titles,
+// referenced symbols and components to the browser's naming algorithm.
+func isSilentSVG(element *template.MarkupElement, documentIds DocumentIds) bool {
+	if isUncertainNamingMarkup(element) || !element.HasOnlyElementChildren || maySupplyOwnName(element, documentIds) {
+		return false
+	}
+	for _, child := range element.Children {
+		switch child.TagName {
+		case "g":
+			if !isSilentSVG(child, documentIds) {
+				return false
+			}
+		case "path", "circle", "ellipse", "line", "polygon", "polyline", "rect":
+			if len(child.Children) != 0 || isUncertainNamingMarkup(child) || maySupplyOwnName(child, documentIds) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // ButtonMissingName is an ElementRule.
 func ButtonMissingName(element *template.MarkupElement, context *RuleContext) []*rule.Finding {
 	document, ancestors, includesOtherTemplates, svgVisibility := context.Document, context.Ancestors, context.IncludesOtherTemplates, context.SvgVisibility
@@ -179,6 +202,7 @@ func ButtonMissingName(element *template.MarkupElement, context *RuleContext) []
 	isSilentChild := func(child *template.MarkupElement) bool {
 		return child.IsNativePropValue ||
 			(!isUncertainNamingMarkup(child) && template.IsCertainlyHidden(child)) ||
+			(child.TagName == "svg" && isSilentSVG(child, context.DocumentIds)) ||
 			isEmptyIconElement(child, context.DocumentIds) ||
 			isDecorativeImage(child, context.DocumentIds)
 	}

@@ -9,7 +9,7 @@ import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 const maxOpenElements = 500
 
 // textTrackedTags are the buttons, and the icon elements whose emptiness decides a button's name.
-var textTrackedTags = jskit.NewSet("button", "i", "span")
+var textTrackedTags = jskit.NewSet("button", "i", "span", "svg", "g")
 
 // PositionAt maps an offset to its one-based line and column.
 type PositionAt func(offset int) LineColumn
@@ -40,6 +40,7 @@ type openElement struct {
 	templateScopes    *jskit.Set[string]
 	// staticText is nil where the TS field is undefined.
 	staticText            *string
+	trackButtonText       bool
 	hasPossibleDirectText bool
 	// children is shared with the parent frame by a transparent element, as the TS array is.
 	children *[]*MarkupElement

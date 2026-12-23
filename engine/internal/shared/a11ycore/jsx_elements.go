@@ -18,7 +18,7 @@ import (
 var htmlNameByJsxProp = map[string]string{"htmlFor": "for", "className": "class"}
 
 // Buttons, and the icon elements whose emptiness decides a button's name.
-var textTrackedTags = map[string]bool{"button": true, "i": true, "span": true}
+var textTrackedTags = map[string]bool{"button": true, "i": true, "span": true, "svg": true, "g": true}
 
 // Component names mapped to the native element each renders, from the "accessibility" config section. A nil map is
 // undefined.

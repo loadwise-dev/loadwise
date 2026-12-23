@@ -235,7 +235,7 @@ func (p *templateParser) readRegion(singleRoot bool) {
 	for p.position < p.source.End {
 		element := p.top()
 		next := p.readConstruct(p.position, singleRoot && len(p.stack) == 1)
-		if textTrackedTags.Has(element.tagName) && isPossibleButtonText(p.source.Text, p.position, next) {
+		if element.trackButtonText && isPossibleButtonText(p.source.Text, p.position, next) {
 			element.hasPossibleDirectText = true
 		}
 		if next == -1 {
@@ -617,7 +617,7 @@ func (p *templateParser) closeTop() {
 		Line:                frame.line,
 		Column:              frame.column,
 	}
-	if textTrackedTags.Has(frame.tagName) && !frame.hasPossibleDirectText {
+	if frame.trackButtonText && !frame.hasPossibleDirectText {
 		element.HasOnlyElementChildren = true
 	}
 	// A template branch or loop body renders as the source shows whenever it renders, like a JSX branch; snippet and
@@ -784,6 +784,15 @@ func (p *templateParser) readStartTag(at int, sfcWrapper bool) int {
 		frame.vuePre = true
 	}
 	frame.isTemplateContent = parsed.externalThen || p.isTemplateContent(tagName, parent)
+	// Track SVG text only in an icon directly inside a button and its groups.
+	switch tagName {
+	case "svg":
+		frame.trackButtonText = parent.tagName == "button"
+	case "g":
+		frame.trackButtonText = parent.trackButtonText && (parent.tagName == "svg" || parent.tagName == "g")
+	default:
+		frame.trackButtonText = textTrackedTags.Has(tagName)
+	}
 	inheritedScopes := p.scopes.elementScopes(frame, p.stack)
 	deepNames := p.currentDeepNames()
 	scopes := inheritedScopes
@@ -824,7 +833,7 @@ func (p *templateParser) readStartTag(at int, sfcWrapper bool) int {
 	}
 	if frame.isTransparent {
 		frame.children = parent.children
-		if textTrackedTags.Has(parent.tagName) {
+		if parent.trackButtonText {
 			parent.hasPossibleDirectText = true
 		}
 	}
