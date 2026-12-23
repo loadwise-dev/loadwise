@@ -9,6 +9,24 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 )
 
+// Each tick or event arrives independently. Keep the ordinary repeat owner
+// for other rules, but do not suggest batching across future emissions.
+func consumesLiveEvents(owner *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsForOfStatement(owner) || owner.AsForInOrOfStatement().AwaitModifier == nil {
+		return false
+	}
+	iterable := ast.SkipOuterExpressions(owner.AsForInOrOfStatement().Expression, ast.OEKAll)
+	if !ast.IsCallExpression(iterable) {
+		return false
+	}
+	callee := iterable.Expression()
+	if name, ok := collections.ImportedName(callee, typeChecker, []string{"node:events", "events"}); ok {
+		return name == "on"
+	}
+	name, ok := collections.ImportedName(callee, typeChecker, []string{"node:timers/promises", "timers/promises"})
+	return ok && name == "setInterval"
+}
+
 // ShouldReportLoopQuery treats the zero LoopQueryOptions as no options; a nil Owner means the default
 // findRepeatOwner(call, checker).
 func ShouldReportLoopQuery(call model.QueryCall, typeChecker *checker.Checker, options model.LoopQueryOptions) bool {
@@ -17,6 +35,7 @@ func ShouldReportLoopQuery(call model.QueryCall, typeChecker *checker.Checker, o
 		owner = collections.FindRepeatOwner(call, typeChecker)
 	}
 	if owner == nil ||
+		consumesLiveEvents(owner, typeChecker) ||
 		ormorm.AdvancesLoopCondition(call, owner, typeChecker) ||
 		runsAtMostOnce(call, owner, typeChecker) ||
 		probesUntilFree(call, owner, typeChecker) ||
