@@ -32,7 +32,7 @@ func cancellingButtonField(attribute, reference *ast.Node, typeChecker *checker.
 		}
 	}
 	handler := localClickField(reference, typeChecker)
-	if handler == nil || len(tsx.Parameters(handler)) != 1 || !clickFlags(handler, typeChecker) {
+	if handler == nil || len(tsx.Parameters(handler)) != 1 || !cancelsDefaultFirst(attribute, handler, typeChecker) {
 		return nil
 	}
 	return handler
@@ -204,14 +204,58 @@ func simpleLog(expression *ast.Node, typeChecker *checker.Checker) bool {
 	return !replacesGlobalLog(ast.GetSourceFileOfNode(expression), typeChecker)
 }
 
-// True when an inline click handler cancels the default action before anything can return, branch or wait: a form
-// button whose handler does that never submits, whatever else the handler does. handler is nil for undefined, checker
-// may be nil.
-func cancelsDefaultFirst(
-	handler *ast.Node,
-	typeChecker *checker.Checker,
-	effect func(expression *ast.Node, event string) handlerEffect,
-) bool {
+// Only an immutable binding keeps its truth value between rendering the
+// button and clicking it. Properties can change even on a const object.
+func renderCondition(expression *ast.Node, typeChecker *checker.Checker) (binding *ast.Node, negated bool) {
+	expression = unwrapExpression(expression)
+	if ast.IsPrefixUnaryExpression(expression) && expression.AsPrefixUnaryExpression().Operator == ast.KindExclamationToken {
+		negated = true
+		expression = unwrapExpression(expression.AsPrefixUnaryExpression().Operand)
+	}
+	if !ast.IsIdentifier(expression) {
+		return nil, false
+	}
+	binding = astkit.ValueDeclaration(expression, typeChecker)
+	if binding == nil {
+		return nil, false
+	}
+	declaration := binding
+	if ast.IsBindingElement(binding) {
+		declaration = binding.Parent.Parent
+	}
+	if !ast.IsVariableDeclaration(declaration) || !hasConstFlag(declaration) || declaration.Initializer() == nil {
+		return nil, false
+	}
+	return binding, negated
+}
+
+func renderExcludesReturn(attribute, statement *ast.Node, typeChecker *checker.Checker) bool {
+	guard := statement.AsIfStatement()
+	if typeChecker == nil || guard.ElseStatement != nil || !ast.IsReturnStatement(guard.ThenStatement) {
+		return false
+	}
+	opening := attribute.Parent.Parent
+	if !ast.IsIdentifier(opening.TagName()) || opening.TagName().Text() != "button" {
+		return false
+	}
+	for branch := opening; branch.Parent != nil && !ast.IsFunctionLike(branch.Parent); branch = branch.Parent {
+		if !ast.IsConditionalExpression(branch.Parent) {
+			continue
+		}
+		choice := branch.Parent.AsConditionalExpression()
+		if branch == choice.Condition {
+			return false
+		}
+		rendered, inverted := renderCondition(choice.Condition, typeChecker)
+		blocked, negated := renderCondition(guard.Expression, typeChecker)
+		truthyAtRender := (branch == choice.WhenTrue) != inverted
+		return rendered != nil && rendered == blocked && truthyAtRender == negated
+	}
+	return false
+}
+
+// Cancellation must happen before any reachable return, branch or wait.
+func cancelsDefaultFirst(attribute, handler *ast.Node, typeChecker *checker.Checker) bool {
 	if handler == nil || handler.BodyData().AsteriskToken != nil {
 		return false
 	}
@@ -226,7 +270,7 @@ func cancelsDefaultFirst(
 	event := first.Name().Text()
 	body := handler.Body()
 	if !ast.IsBlock(body) {
-		return effect(body, event) == effectCancels
+		return expressionEffect(body, event, typeChecker) == effectCancels
 	}
 	for _, statement := range tsx.Statements(body) {
 		if ast.IsEmptyStatement(statement) {
@@ -238,11 +282,14 @@ func cancelsDefaultFirst(
 			}
 			continue
 		}
+		if ast.IsIfStatement(statement) && renderExcludesReturn(attribute, statement, typeChecker) {
+			continue
+		}
 		if !ast.IsExpressionStatement(statement) {
 			return false
 		}
 		expression := statement.AsExpressionStatement().Expression
-		result := effect(expression, event)
+		result := expressionEffect(expression, event, typeChecker)
 		if result == effectCancels {
 			return true
 		}

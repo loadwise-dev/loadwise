@@ -199,7 +199,7 @@ func activationHandlerNode(attribute *ast.Node, name string, typeChecker *checke
 		return inline
 	}
 	resolved := namedClickHandler(attribute, inline, typeChecker)
-	if resolved != nil && (propagationOnly(resolved) || clickFlags(resolved, typeChecker)) {
+	if resolved != nil && (propagationOnly(resolved) || cancelsDefaultFirst(attribute, resolved, typeChecker)) {
 		return resolved
 	}
 	return inline
@@ -307,14 +307,6 @@ func handlerEffectOf(handler *ast.Node, typeChecker *checker.Checker, keyboard b
 	return effect
 }
 
-// Reached only for a click handler that activates, so only whether it also always prevents the default is open.
-func clickFlags(handler *ast.Node, typeChecker *checker.Checker) (preventsDefault bool) {
-	effect := func(call *ast.Node, event string) handlerEffect {
-		return expressionEffect(call, event, typeChecker)
-	}
-	return cancelsDefaultFirst(handler, typeChecker, effect)
-}
-
 func isOmittedJsxAttribute(attribute *ast.Node, name string, typeChecker *checker.Checker) bool {
 	initializer := attribute.AsJsxAttribute().Initializer
 	nativeBoolean := nativeBooleans[name]
@@ -379,7 +371,7 @@ func translateAttributes(
 			if effect != effectActivates {
 				continue
 			}
-			preventsDefault = name == "onclick" && clickFlags(handler, typeChecker)
+			preventsDefault = name == "onclick" && cancelsDefaultFirst(attribute, handler, typeChecker)
 		}
 		if name == "autoplay" && isFalsyAutoplay(attribute) {
 			continue
