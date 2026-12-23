@@ -44,6 +44,29 @@ test('source-only changed ranges include Vue and Svelte scripts', (context) => {
   }
 });
 
+test('performance as the only source checker includes changed HTML entry points', (context) => {
+  const { root, git } = gitRepository(context);
+  const script = '<html><head><script src="/fixture.js"></script></head></html>';
+  fs.writeFileSync(path.join(root, 'index.html'), script);
+  assert.equal(git('add', 'index.html').status, 0);
+  fs.mkdirSync(path.join(root, 'src'));
+  fs.writeFileSync(path.join(root, 'src/app.html'), script);
+  fs.writeFileSync(path.join(root, 'other.html'), script);
+
+  for (const { args, expected } of [
+    { args: ['--only', 'perf', '--staged'], expected: ['index.html'] },
+    { args: ['--only', 'perf,maint', '--changed-since', 'HEAD'], expected: ['index.html', 'src/app.html'] },
+  ]) {
+    const result = spawnSync(process.execPath, [bin, 'check', ...args, '--json'], { cwd: root, encoding: 'utf8' });
+    assert.equal(result.status, 1, result.stderr);
+    const { performance } = JSON.parse(result.stdout);
+    assert.deepEqual(
+      performance.findings.map(({ file, ruleId }: { file: string; ruleId: string }) => [file, ruleId]).sort(),
+      expected.map((file) => [file, 'frontend-render-blocking-script']),
+    );
+  }
+});
+
 test('--staged exits 0 with an empty report when nothing is staged', (context) => {
   const { run } = gitRepository(context);
   const result = run('--staged', '--json');

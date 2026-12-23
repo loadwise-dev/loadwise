@@ -75,11 +75,11 @@ func prepareChangedLines(check *lwconfig.CheckOptions, hasEngine bool) (*Changed
 	}
 	noticed := make(map[string]bool)
 	hasMaint := slices.Contains(check.Selected, "maint")
-	// A shared source child, security and accessibility read more than source files.
 	sourceCheckers := slices.DeleteFunc(slices.Clone(check.Selected), func(name string) bool { return name == "maint" })
-	allFiles := len(sourceCheckers) > 1 || slices.Contains(sourceCheckers, "sec") || slices.Contains(sourceCheckers, "a11y")
 	hasSource := len(sourceCheckers) > 0
-	hasRel := slices.Contains(check.Selected, "rel")
+	hasRel := slices.Contains(sourceCheckers, "rel")
+	// Only reliability can use the source-only pathspecs. Performance also reads HTML entry points.
+	allFiles := len(sourceCheckers) > 1 || !hasRel
 
 	// The source scan names its files by their real paths, so a folder given through a link has its changed files
 	// collected under the folder it leads to.
