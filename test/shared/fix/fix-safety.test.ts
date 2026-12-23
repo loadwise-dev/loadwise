@@ -84,7 +84,7 @@ test('performance --fix --only refuses a broken fix and applies a valid one', as
   } finally {
     process.chdir(previous);
     // The engine session started in the project folder, which Windows cannot remove while a process works in it.
-    closeEngineSession();
+    await closeEngineSession();
   }
   assert.equal(read('broken.ts'), original);
   assert.equal(read('fine.ts'), original.replace('compute(1, 2)', 'compute(2, 1)'));

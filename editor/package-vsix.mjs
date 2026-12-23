@@ -151,7 +151,13 @@ async function stageServer(stage) {
     absWorkingDir: compiled,
     // CI can supply dist without installing the root dependencies a second time.
     nodePaths: [path.join(server, 'node_modules')],
-    entryPoints: ['bin/loadwise.js', ...commands, 'lib/shared/workspaces.js', 'lib/shared/fix/fix-presentation.js'],
+    entryPoints: [
+      'bin/loadwise.js',
+      ...commands,
+      'lib/shared/workspaces.js',
+      'lib/shared/fix/fix-presentation.js',
+      'lib/shared/system/engine-session-worker.js',
+    ],
     outbase: '.',
     outdir,
     splitting: false,

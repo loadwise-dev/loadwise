@@ -7,6 +7,7 @@ import { workerData, type MessagePort } from 'node:worker_threads';
 interface SessionWorkerData {
   command: string;
   args: string[];
+  maxReplyLength: number;
   port: MessagePort;
   /** Slot 0 counts answers, slot 1 counts heartbeats. */
   signal: Int32Array;
@@ -30,7 +31,7 @@ interface SessionEnd {
 const endLine = '{"kind":"end"';
 const heartbeatMilliseconds = 1000;
 
-function startSession({ command, args, port, signal }: SessionWorkerData): void {
+function startSession({ command, args, port, signal, maxReplyLength }: SessionWorkerData): void {
   const waiting: number[] = [];
   let lostReason: string | undefined;
 
@@ -54,6 +55,7 @@ function startSession({ command, args, port, signal }: SessionWorkerData): void 
   // A reply line is JSON, which holds no raw line break, so the end line is the only line that starts like it. Only the
   // start of each line is examined; the rest is kept as received.
   let replies: string[] = [];
+  let replyLength = 0;
   let head = '';
   let lineKind: 'unknown' | 'reply' | 'end' = 'unknown';
   let endPieces: string[] = [];
@@ -78,6 +80,7 @@ function startSession({ command, args, port, signal }: SessionWorkerData): void 
       stderr: end.message === undefined ? '' : `loadwise-engine: ${end.message}\n`,
     });
     replies = [];
+    replyLength = 0;
   };
   engine.stdout.on('data', (chunk: string) => {
     for (let position = 0; position < chunk.length && lostReason === undefined;) {
@@ -88,10 +91,17 @@ function startSession({ command, args, port, signal }: SessionWorkerData): void 
         head += piece;
         if (head.length < endLine.length && !head.endsWith('\n')) continue;
         lineKind = head.startsWith(endLine) ? 'end' : 'reply';
+        replyLength = lineKind === 'end' ? head.length : replyLength + head.length;
         (lineKind === 'end' ? endPieces : replies).push(head);
         head = '';
       } else {
+        replyLength += piece.length;
         (lineKind === 'end' ? endPieces : replies).push(piece);
+      }
+      if (replyLength > maxReplyLength) {
+        lose('the engine session reply exceeded the string length limit');
+        engine.stdin.end();
+        return;
       }
       if (!piece.endsWith('\n')) continue;
       if (lineKind === 'end') finish(endPieces.join(''));
@@ -108,7 +118,11 @@ function startSession({ command, args, port, signal }: SessionWorkerData): void 
     engine.stdin.write(`${Buffer.byteLength(input)}\n`);
     engine.stdin.write(input);
   });
-  setInterval(() => Atomics.add(signal, 1, 1), heartbeatMilliseconds);
+  const heartbeat = setInterval(() => Atomics.add(signal, 1, 1), heartbeatMilliseconds);
+  port.once('close', () => {
+    clearInterval(heartbeat);
+    engine.stdin.end();
+  });
 }
 
 startSession(workerData);

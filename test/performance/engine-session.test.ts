@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import childProcess, { type SpawnSyncOptions } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { resetEngineSession, startEngineRun } from '../../lib/shared/system/engine-session.js';
+import { MessageChannel, Worker } from 'node:worker_threads';
+import type { SessionWorkerData } from '../../lib/shared/system/engine-session-worker.js';
+import { resetEngineSession, scanOnce, startEngineRun } from '../../lib/shared/system/engine-session.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from '../shared/temp-project.js';
 
@@ -25,6 +28,11 @@ process.stdin.on('data', (chunk) => {
     if (buffer.length < newline + 1 + length) return;
     const request = JSON.parse(buffer.subarray(newline + 1, newline + 1 + length).toString());
     buffer = buffer.subarray(newline + 1 + length);
+    if (request.environment) process.stdout.write(JSON.stringify({
+      database: 'DATABASE_URL' in process.env,
+      redis: 'REDIS_URL' in process.env,
+      kept: process.env.LOADWISE_TEST_KEEP,
+    }) + '\\n');
     for (const line of request.lines ?? []) process.stdout.write(line + '\\n');
     if (request.crash) {
       process.stdout.write('{"kind":"outc');
@@ -66,6 +74,66 @@ function oneShotScans(context: TestContext) {
   });
   return calls;
 }
+
+test('sessions and one-shot scans omit connection variables but keep ordinary settings', (context) => {
+  const original = process.env;
+  const engine = useFakeEngine(context);
+  context.after(() => {
+    process.env = original;
+  });
+  process.env = { DATABASE_URL: 'dummy', REDIS_URL: 'dummy', LOADWISE_TEST_KEEP: 'yes' };
+  const reply = startEngineRun(engine, JSON.stringify({ environment: true })).wait();
+  assert.deepEqual(JSON.parse(reply.stdout), { database: false, redis: false, kept: 'yes' });
+  const spawn = context.mock.method(
+    childProcess,
+    'spawnSync',
+    (_command: string, _args: string[], options: SpawnSyncOptions) => {
+      assert.deepEqual(options.env, { LOADWISE_TEST_KEEP: 'yes' });
+      return { status: 0, stdout: '', stderr: '' };
+    },
+  );
+  syncBuiltinESMExports();
+  context.after(() => {
+    spawn.mock.restore();
+    syncBuiltinESMExports();
+  });
+  assert.equal(scanOnce(engine, '{}').status, 0);
+});
+
+test(
+  'the worker bounds each reply separately, including fragmented lines and UTF-8',
+  { timeout: 10_000 },
+  async (context) => {
+    const root = tempProject(context, { 'engine.cjs': fakeEngine });
+    const { port1, port2 } = new MessageChannel();
+    const workerData: SessionWorkerData = {
+      command: process.execPath,
+      args: [path.join(root, 'engine.cjs')],
+      maxReplyLength: 40,
+      port: port2,
+      signal: new Int32Array(new SharedArrayBuffer(8)),
+    };
+    const worker = new Worker(packagePath('dist/lib/shared/system/engine-session-worker.js'), {
+      workerData,
+      transferList: [port2],
+      env: {},
+      execArgv: [],
+    });
+    context.after(() => port1.close());
+    const request = async (id: number, line: string) => {
+      const answer = once(port1, 'message');
+      port1.postMessage({ id, input: JSON.stringify({ lines: [line], split: true }) });
+      return (await answer)[0];
+    };
+    const short = 'é'.repeat(39);
+    assert.equal((await request(1, short)).stdout, short + '\n');
+    assert.equal((await request(2, short)).stdout, short + '\n');
+    assert.match((await request(3, 'é'.repeat(40))).lost, /length limit/);
+    const exit = once(worker, 'exit');
+    port1.close();
+    assert.deepEqual(await exit, [0]);
+  },
+);
 
 test('a session answers each request with its own replies, in the order they were sent', (context) => {
   const engine = useFakeEngine(context);

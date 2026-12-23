@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cliEntryPath, packageManifest } from '../shared/package-root.js';
+import { closeEngineSession } from '../shared/system/engine-session.js';
 import {
   DidChangeConfigurationNotification,
   DidChangeWatchedFilesNotification,
@@ -338,6 +339,7 @@ function startServer(connection: Connection): void {
     updateProgress();
   }
   function disposeAll(): void {
+    closeEngineSession();
     disposed = true;
     progress?.done();
     progress = undefined;

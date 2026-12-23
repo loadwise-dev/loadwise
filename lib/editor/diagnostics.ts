@@ -54,6 +54,7 @@ export interface PublishedFinding {
 }
 
 interface PublishOptions {
+  logError?(message: string): void;
   isDismissed?(entry: DismissalEntry): boolean;
   /** The loadwise.severity setting: one level for every finding, or 'default'. */
   severity?: string;
@@ -518,12 +519,20 @@ function indexScopes(
       text: textOf(file),
       locations: anchors.map(({ line, column }) => ({ line, column })),
     }));
-  syntaxBatch('scopes', scripts).forEach((answer, index) => {
-    if (answer instanceof Error) throw answer;
-    const { file, locations } = scripts[index];
-    const scopes = new Map(locations.map(({ line, column }, at) => [line + ':' + column, answer.scopes[at]]));
-    scopesByFile.set(file, (line, column) => scopes.get(line + ':' + column) ?? []);
-  });
+  // Scopes refine dismissal identities. A missing helper must not prevent publication.
+  try {
+    syntaxBatch('scopes', scripts).forEach((answer, index) => {
+      const { file, locations } = scripts[index];
+      if (answer instanceof Error) {
+        options.logError?.(`Could not index diagnostic scopes for ${file}: ${answer.message}`);
+        return;
+      }
+      const scopes = new Map(locations.map(({ line, column }, at) => [line + ':' + column, answer.scopes[at]]));
+      scopesByFile.set(file, (line, column) => scopes.get(line + ':' + column) ?? []);
+    });
+  } catch (error) {
+    options.logError?.('Could not index diagnostic scopes: ' + String(error));
+  }
   return scopesByFile;
 }
 

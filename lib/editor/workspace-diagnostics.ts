@@ -174,6 +174,7 @@ export function createWorkspaceDiagnostics({
     };
     return (source: string, findings: readonly Finding[]): PublishedFinding[] => {
       const rebuilt = buildDiagnostics(folder.root, source, findings, {
+        logError,
         // A nested folder's own dismissal file decides for its files.
         isDismissed: (entry) => (folderFor(entry.file) ?? folder).dismissals.has(entry),
         severity: settings.severity,

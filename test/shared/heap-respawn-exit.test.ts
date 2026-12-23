@@ -85,6 +85,14 @@ test('checker help and version requests run without re-spawning', { skip }, (con
   assert.equal(version.status, exitWithUsageError, version.stderr);
 });
 
+test('evidence subcommands diagnose invalid arguments without a larger-heap restart', { skip }, (context) => {
+  for (const command of ['plan', 'traces']) {
+    const result = runRespawned(context, ['perf', command, '--no-such-flag']);
+    assert.equal(result.respawns, 0, command);
+    assert.equal(result.status, exitWithUsageError, result.stderr);
+  }
+});
+
 test('a re-spawned perf run keeps the usage error exit code', { skip }, (context) => {
   const result = runRespawned(context, ['perf', '--no-such-flag']);
   assert.equal(result.respawns, checkerRespawns);

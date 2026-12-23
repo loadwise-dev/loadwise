@@ -6,10 +6,11 @@
 // The session changes only how a request reaches the engine. When the session fails (the engine cannot start, stops
 // mid-request or the worker goes silent), the request runs again in a one-shot `scan` process, as do the process's
 // later requests, and that process reports any failure as it always has.
+import { constants } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { MessageChannel, Worker, receiveMessageOnPort, type MessagePort } from 'node:worker_threads';
+import { packagePath } from '../package-root.js';
 import { childEnvironment } from './child-environment.js';
 import type { SessionAnswer, SessionRequest, SessionWorkerData } from './engine-session-worker.js';
 
@@ -36,7 +37,8 @@ const pollMilliseconds = 1000;
 const silenceLimitMilliseconds = 30_000;
 const answeredSlot = 0;
 const heartbeatSlot = 1;
-const workerModule = new URL('./engine-session-worker.js', import.meta.url);
+// Bundled editor entry points have different import.meta URLs but share one worker.
+const workerModule = packagePath('dist/lib/shared/system/engine-session-worker.js');
 
 class EngineSession {
   readonly key: string;
@@ -47,13 +49,20 @@ class EngineSession {
   private nextId = 0;
   private closed = false;
 
-  constructor(key: string, command: string, args: readonly string[]) {
+  constructor(key: string, command: string, args: readonly string[], env: NodeJS.ProcessEnv) {
     this.key = key;
     const { port1, port2 } = new MessageChannel();
-    const workerData: SessionWorkerData = { command, args: [...args], port: port2, signal: this.signal };
+    const workerData: SessionWorkerData = {
+      command,
+      args: [...args],
+      port: port2,
+      signal: this.signal,
+      // The worker joins the entire reply into one JS string before sending it to the caller.
+      maxReplyLength: constants.MAX_STRING_LENGTH,
+    };
     this.port = port1;
     try {
-      this.worker = new Worker(workerModule, { workerData, transferList: [port2], execArgv: [] });
+      this.worker = new Worker(workerModule, { workerData, transferList: [port2], execArgv: [], env });
     } catch (error) {
       port1.close();
       port2.close();
@@ -98,10 +107,12 @@ class EngineSession {
     return undefined;
   }
 
-  close(): void {
+  close(): Promise<void> {
     this.closed = true;
+    // Closing the channel lets the worker deliver EOF to the engine before it exits.
     this.port.close();
-    void this.worker.terminate();
+    if (this.worker.threadId === -1) return Promise.resolve();
+    return new Promise((resolve) => this.worker.once('exit', () => resolve()));
   }
 }
 
@@ -109,21 +120,18 @@ let session: EngineSession | undefined;
 let sessionFailed = false;
 let serveCommand: ((binary: string) => { command: string; args: string[] }) | undefined;
 
-function sessionKey(binary: string): string {
-  return JSON.stringify([binary, process.cwd(), childEnvironment()]);
-}
-
 function engineSession(binary: string): EngineSession | undefined {
   // A bundle that left the worker module out scans one request per process.
-  if (sessionFailed || process.env[sessionVariable] === '0' || !fs.existsSync(fileURLToPath(workerModule))) return;
-  const key = sessionKey(binary);
+  if (sessionFailed || process.env[sessionVariable] === '0' || !fs.existsSync(workerModule)) return;
+  const env = childEnvironment();
+  const key = JSON.stringify([binary, process.cwd(), env]);
   if (session?.key === key) return session;
   // The engine reads its working directory and environment when it starts.
   session?.close();
   session = undefined;
   const { command, args } = serveCommand?.(binary) ?? { command: binary, args: ['serve'] };
   try {
-    session = new EngineSession(key, command, args);
+    session = new EngineSession(key, command, args, env);
   } catch {
     sessionFailed = true;
   }
@@ -131,7 +139,13 @@ function engineSession(binary: string): EngineSession | undefined {
 }
 
 function scanOnce(binary: string, input: string): EngineRun {
-  const run = spawnSync(binary, ['scan'], { input, encoding: 'utf8', maxBuffer: maxReplyBytes, windowsHide: true });
+  const run = spawnSync(binary, ['scan'], {
+    input,
+    encoding: 'utf8',
+    maxBuffer: maxReplyBytes,
+    windowsHide: true,
+    env: childEnvironment(),
+  });
   return { status: run.status, stdout: run.stdout, stderr: run.stderr, ...(run.error && { error: run.error }) };
 }
 
@@ -152,10 +166,11 @@ function startEngineRun(binary: string, input: string): PendingEngineRun {
   };
 }
 
-/** Ends the session; the next request starts a new one. */
-function closeEngineSession(): void {
-  session?.close();
+/** Detach immediately. Await the worker exit before removing its working directory on Windows. */
+function closeEngineSession(): Promise<void> | undefined {
+  const exited = session?.close();
   session = undefined;
+  return exited;
 }
 
 /** For tests: how the session starts its engine, and a fresh start after a failure. */

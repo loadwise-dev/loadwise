@@ -18,6 +18,7 @@ import {
 import { runNpm } from '../../scripts/pack-smoke.js';
 import { repositoryUrl, ruleDocUrl } from '../../lib/shared/reporting/rule-docs.js';
 import { packagePath, packageRoot } from '../../lib/shared/package-root.js';
+import { checkerSubcommands } from '../../lib/shared/system/checker-subcommands.js';
 import { ruleOptionSchemas } from '../../lib/shared/config.js';
 import { tempProject } from './temp-project.js';
 
@@ -411,14 +412,11 @@ test('npm pack ships examples/*.ts and no implementation .ts or .cts source file
 test('the command and agent guides cover review, reporting, and direct checker memory', () => {
   const commands = fs.readFileSync(path.join(root, 'docs/commands.mdx'), 'utf8');
   const agents = fs.readFileSync(path.join(root, 'docs/ai-agents.mdx'), 'utf8');
-  const entrySource = fs.readFileSync(path.join(root, 'bin/loadwise.ts'), 'utf8');
-  const directCheckers = /const inProcessCheckers = new Set\(\[([^\]]+)\]\)/.exec(entrySource)?.[1];
   const memoryParagraph = commands.split(/\r?\n/).find((line) => line.startsWith('**Memory.**'));
-  assert.ok(directCheckers, 'could not read the CLI’s in-process checkers');
   assert.ok(memoryParagraph, 'missing the command guide memory paragraph');
   assert.deepEqual(
     [...memoryParagraph.matchAll(/`loadwise ([a-z0-9]+)`/g)].map((match) => match[1]),
-    [...directCheckers.matchAll(/'([a-z0-9]+)'/g)].map((match) => match[1]),
+    [...checkerSubcommands.keys()],
   );
   assert.ok(commands.includes('`loadwise check --review`'));
   assert.ok(commands.includes('`npx loadwise --report-crashes check`'));

@@ -487,7 +487,7 @@ test('performance --fix --only fails a fix outside the project and still applies
   } finally {
     process.chdir(previous);
     // The engine session started in the project folder, which Windows cannot remove while a process works in it.
-    closeEngineSession();
+    await closeEngineSession();
   }
   const report = JSON.parse(output.join('\n'));
   assert.deepEqual(report.applied, ['in']);

@@ -24,7 +24,7 @@ function report(source: string, file: string, line = 1): CheckerReport {
   return { source, findings: [{ ruleId: 'await-in-loop', message: 'Sequential await.', file, line, column: 1 }] };
 }
 
-function workspaceFixture(root: string) {
+function workspaceFixture(root: string, logError: (message: string) => void = assert.fail) {
   const reports = new Map<string, CheckerReport>();
   const folder: FolderState = {
     root,
@@ -44,7 +44,7 @@ function workspaceFixture(root: string) {
   const reads: string[] = [];
   const openFiles = new Map<string, EditorDocument>();
   const workspace = createWorkspaceDiagnostics({
-    logError: assert.fail,
+    logError,
     connection: {
       sendDiagnostics: async () => {},
       sendRequest: () => Promise.reject(new Error('The fixture client has no refresh support.')),
@@ -62,6 +62,28 @@ function workspaceFixture(root: string) {
   });
   return { folder, reports, reads, openFiles, workspace };
 }
+
+test('a missing syntax helper leaves repeated diagnostics visible on each republish path', (context) => {
+  const root = tempProject(context, { 'repeat.ts': 'run();\nrun();' });
+  const original = process.env.LOADWISE_ENGINE_BINARY;
+  process.env.LOADWISE_ENGINE_BINARY = path.join(root, 'missing');
+  context.after(() => {
+    if (original === undefined) delete process.env.LOADWISE_ENGINE_BINARY;
+    else process.env.LOADWISE_ENGINE_BINARY = original;
+  });
+  const errors: string[] = [];
+  const { folder, reports, workspace } = workspaceFixture(root, (message) => errors.push(message));
+  reports.set('first', {
+    source: 'loadwise perf',
+    findings: [...report('', 'repeat.ts', 1).findings, ...report('', 'repeat.ts', 2).findings],
+  });
+  workspace.republish(folder);
+  workspace.republishAll();
+  workspace.republishDocument(path.join(root, 'repeat.ts'));
+  assert.equal(folder.entries.length, 2);
+  assert.notEqual(folder.entries[0].anchor.dismissal.occurrence, folder.entries[1].anchor.dismissal.occurrence);
+  assert.match(errors[0], /scope/i);
+});
 
 test('repeated diagnostics survive a deeply nested operator chain in the same source', (context) => {
   const terms = 8_000;
