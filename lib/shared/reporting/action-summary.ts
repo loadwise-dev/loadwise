@@ -64,7 +64,7 @@ function actionSummary(entries: readonly ReportEntry[]): string {
 // The runner interprets workflow delimiters even inside ordinary report text.
 function actionLogText(text: string): string {
   if (process.env.GITHUB_ACTIONS !== 'true') return text;
-  return text.replaceAll(/^(?=[^\S\n]*::)/gm, '\uFFFD').replaceAll('##[', '##\uFFFD[');
+  return text.replaceAll(/^[^\S\r\n\u2028\u2029]*::/gm, '\uFFFD$&').replaceAll('##[', '##\uFFFD[');
 }
 
 function actionText(entries: readonly ReportEntry[]): string {

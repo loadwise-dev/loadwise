@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { actionText } from '../../lib/shared/reporting/action-summary.js';
+import { actionLogText, actionText } from '../../lib/shared/reporting/action-summary.js';
 import type { ReportEntry } from '../../lib/shared/types/report-formats.js';
 
 test('only Actions log text breaks workflow delimiters', (context) => {
@@ -21,4 +21,9 @@ test('only Actions log text breaks workflow delimiters', (context) => {
   assert.match(log, /\n\uFFFD\s*:: text/);
   assert.ok(log.includes('std::string'));
   assert.equal(finding.file, '##[test].ts');
+
+  for (const separator of ['\r\n', '\n', '\r', '\u2028', '\u2029']) {
+    const prefix = separator.repeat(3);
+    assert.equal(actionLogText(prefix + '\t:: text'), prefix + '\uFFFD\t:: text');
+  }
 });
