@@ -11,6 +11,7 @@ import (
 // TestPaths asks the file system every time.
 type TestPaths struct {
 	kinds rule.Memo[testPathQuery, sharedmisc.TestPathKind]
+	roots sharedmisc.TestPathRoots
 }
 
 type testPathQuery struct {
@@ -20,13 +21,12 @@ type testPathQuery struct {
 
 // Kind is sharedmisc.TestPathKindInProject(fileSystem, file, func(string) string { return relative }).
 func (paths *TestPaths) Kind(fileSystem vfs.FS, file string, relative string) sharedmisc.TestPathKind {
-	compute := func() sharedmisc.TestPathKind {
+	if paths == nil {
 		return sharedmisc.TestPathKindInProject(fileSystem, file, func(string) string { return relative })
 	}
-	if paths == nil {
-		return compute()
-	}
-	return paths.kinds.Get(testPathQuery{file: file, relative: relative}, compute)
+	return paths.kinds.Get(testPathQuery{file: file, relative: relative}, func() sharedmisc.TestPathKind {
+		return paths.roots.Kind(fileSystem, file, relative)
+	})
 }
 
 // TestProbe is where a per-file check asks whether a file is test code. A nil Paths asks the file system every time.

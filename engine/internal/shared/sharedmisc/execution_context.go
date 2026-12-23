@@ -133,12 +133,31 @@ func TestPathKindInProjectOf(context *rule.Context, file string, relativeToScan 
 	return executionFilesOf(context).testPathKindInProject(file, relativeToScan)
 }
 
+// TestPathRoots shares only ancestor marker answers across the workers of a
+// single maintainability scan. Workspace reads stay on the worker's own FS.
+type TestPathRoots struct {
+	answers rule.Memo[string, packageRootAnswer]
+}
+
+func (roots *TestPathRoots) Kind(fileSystem vfs.FS, file, relative string) TestPathKind {
+	program := rule.ProgramOfFS(fileSystem)
+	if program == nil || program.FS != fileSystem || program.Scan == nil ||
+		!program.Scan.SharesDiskAnswers || scanOf(fileSystem) != program.Scan {
+		roots = nil
+	}
+	return executionFilesForFS(fileSystem, nil).testPathKindWithRoots(file, func(string) string { return relative }, roots)
+}
+
 func (files *executionFiles) testPathKindInProject(file string, relativeToScan func(file string) string) TestPathKind {
+	return files.testPathKindWithRoots(file, relativeToScan, nil)
+}
+
+func (files *executionFiles) testPathKindWithRoots(file string, relativeToScan func(file string) string, roots *TestPathRoots) TestPathKind {
 	if !isAbsolutePath(file) {
 		return classifyTestPath(file, files.testDirectories)
 	}
 	if relativeToScan != nil {
-		if _, found := files.findPackageRoot(parentDirectory(normalizeSlashes(file))); !found {
+		if _, found := files.nearestPackageRoot(parentDirectory(normalizeSlashes(file)), roots); !found {
 			return classifyTestPath(relativeToScan(file), files.testDirectories)
 		}
 	}
@@ -551,16 +570,30 @@ func (files *executionFiles) workspaceScopedPath(fileName string, relativeToScan
 
 // findPackageRoot is the nearest folder with a project marker, never crossing the temporary folder.
 func (files *executionFiles) findPackageRoot(directory string) (string, bool) {
+	return files.nearestPackageRoot(directory, nil)
+}
+
+func (files *executionFiles) nearestPackageRoot(directory string, roots *TestPathRoots) (string, bool) {
 	if known, ok := files.packageRoots[directory]; ok {
 		return known.root, known.found
 	}
-	answer := packageRootAnswer{}
-	if files.hasMarker(directory, projectMarkers) {
-		answer = packageRootAnswer{root: directory, found: true}
-	} else if !files.isTempRoot(directory) {
-		if parent := parentDirectory(directory); parent != directory {
-			answer.root, answer.found = files.findPackageRoot(parent)
+	compute := func() packageRootAnswer {
+		if files.hasMarker(directory, projectMarkers) {
+			return packageRootAnswer{root: directory, found: true}
 		}
+		if !files.isTempRoot(directory) {
+			if parent := parentDirectory(directory); parent != directory {
+				root, found := files.nearestPackageRoot(parent, roots)
+				return packageRootAnswer{root: root, found: found}
+			}
+		}
+		return packageRootAnswer{}
+	}
+	var answer packageRootAnswer
+	if roots == nil {
+		answer = compute()
+	} else {
+		answer = roots.answers.Get(directory, compute)
 	}
 	files.packageRoots[directory] = answer
 	return answer.root, answer.found

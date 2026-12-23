@@ -80,3 +80,19 @@ func TestEveryProgramNotesAnUnreadableWorkspaceFolder(t *testing.T) {
 		t.Errorf("notes %q and %q", notes[0], notes[1])
 	}
 }
+
+func TestSharedTestPathRootsKeepWorkspaceReadFailuresLocal(t *testing.T) {
+	disk := helperWorkspace("/repo/locked")
+	scan := &rule.Scan{CurrentDirectory: "/repo", SharesDiskAnswers: true}
+	var roots TestPathRoots
+	for i, file := range []string{"index.ts", "other.ts"} {
+		worker := &scanJobFS{executionJobFS{FS: disk}}
+		worker.program = &rule.Program{Scan: scan, FS: worker, Index: i}
+		if got := roots.Kind(worker, "/repo/packages/test-utils/"+file, file); got != TestPathHelper {
+			t.Errorf("worker %d got %q", i, got)
+		}
+		if notes := worker.program.TakeNotes(); len(notes) != 1 {
+			t.Errorf("worker %d should see its own listing failure, got %q", i, notes)
+		}
+	}
+}
