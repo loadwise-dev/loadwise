@@ -38,11 +38,28 @@ const (
 	checkEngines      = 1
 )
 
+// Free memory can lower the scan budget, never raise it. The small-machine policy may allow more than
+// the large-machine cap, so applying it to free memory alone would sometimes do the opposite.
+func availableGCSettings(total, free uint64, engines int) (percent int, limit, ceiling int64) {
+	percent, limit = scanGCSettings(total, engines)
+	if free > 0 && free < total {
+		freePercent, freeLimit := scanGCSettings(free, engines)
+		if freeLimit < limit {
+			percent, limit = freePercent, freeLimit
+		}
+		total = free
+	}
+	ceiling = limit
+	if percent == singleCheckGCPercent {
+		ceiling = max(limit, int64(total/2))
+	}
+	return percent, limit, ceiling
+}
+
 // tuneGC sets the collector for a one-shot scan, unless GOGC or GOMEMLIMIT already choose (GOGC=off is the opt-in for
 // no collection at all).
 func tuneGC(engines int) {
-	total := machine.TotalMemory()
-	percent, limit := scanGCSettings(total, engines)
+	percent, limit, ceiling := availableGCSettings(machine.TotalMemory(), machine.FreeMemory(), engines)
 	if _, set := os.LookupEnv("GOGC"); !set {
 		debug.SetGCPercent(percent)
 	}
@@ -52,8 +69,8 @@ func tuneGC(engines int) {
 	if limit > 0 {
 		debug.SetMemoryLimit(limit)
 	}
-	if limit == singleCheckLimit {
-		followLiveHeap(limit, int64(total/2))
+	if ceiling > limit {
+		followLiveHeap(limit, ceiling)
 	}
 }
 
@@ -97,8 +114,8 @@ func scanGCSettings(total uint64, engines int) (percent int, limit int64) {
 		return scanGCPercent, int64(min(total/2, total-memoryReserve) / uint64(engines))
 	}
 	if total <= memoryReserve {
-		// In a small cgroup even the usual floor can exhaust the entire allowance.
-		return defaultGCPercent, int64(min(minimumMemoryLimit, total*3/4))
+		// A full cgroup reports one byte of headroom. Rounding down to zero would disable the limit.
+		return defaultGCPercent, int64(max(1, min(minimumMemoryLimit, total*3/4)))
 	}
 	if engines == checkEngines {
 		reserve := max(singleCheckReserve, total/8)

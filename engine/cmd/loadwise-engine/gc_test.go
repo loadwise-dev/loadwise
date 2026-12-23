@@ -7,6 +7,29 @@ import (
 	"time"
 )
 
+func TestAvailableGCSettings(t *testing.T) {
+	const gib = 1 << 30
+	for _, scenario := range []struct {
+		free             uint64
+		engines, percent int
+		limit, ceiling   int64
+	}{
+		{0, checkEngines, singleCheckGCPercent, singleCheckLimit, 32 * gib},
+		{80 * gib, checkEngines, singleCheckGCPercent, singleCheckLimit, 32 * gib},
+		{40 * gib, checkEngines, singleCheckGCPercent, singleCheckLimit, 20 * gib},
+		{16 * gib, checkEngines, singleCheckGCPercent, singleCheckLimit, singleCheckLimit},
+		{4 * gib, checkEngines, defaultGCPercent, 3 * gib, 3 * gib},
+		{4 * gib, concurrentEngines, defaultGCPercent, 1.5 * gib, 1.5 * gib},
+		{512 << 20, checkEngines, defaultGCPercent, 384 << 20, 384 << 20},
+		{1, checkEngines, defaultGCPercent, 1, 1},
+	} {
+		percent, limit, ceiling := availableGCSettings(64*gib, scenario.free, scenario.engines)
+		if percent != scenario.percent || limit != scenario.limit || ceiling != scenario.ceiling {
+			t.Errorf("free=%d engines=%d got %d, %d, %d want %d, %d, %d", scenario.free, scenario.engines, percent, limit, ceiling, scenario.percent, scenario.limit, scenario.ceiling)
+		}
+	}
+}
+
 func TestScanGCSettings(t *testing.T) {
 	const gib = 1 << 30
 	cases := []struct {
