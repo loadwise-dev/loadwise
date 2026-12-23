@@ -15,10 +15,4 @@ Adding a `NOT NULL` column without a default. PostgreSQL can reject the change w
 
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "migration-not-null-without-default": "off" }
-}
-```
+To skip this rule for one migration scan, run `npx loadwise rel migrations --ignore migration-not-null-without-default`. The migration command does not read `loadwise.config.json`.

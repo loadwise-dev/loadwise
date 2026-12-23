@@ -15,10 +15,4 @@ Adding a column to an existing PostgreSQL table as `SERIAL` (including `SMALLSER
 
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "migration-volatile-default": "off" }
-}
-```
+To skip this rule for one migration scan, run `npx loadwise rel migrations --ignore migration-volatile-default`. The migration command does not read `loadwise.config.json`.

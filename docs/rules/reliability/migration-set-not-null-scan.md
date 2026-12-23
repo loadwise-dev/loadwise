@@ -13,12 +13,8 @@ related: [migration-constraint-not-valid, migration-constraint-without-index]
 
 A PostgreSQL `SET NOT NULL` that can scan the whole table because no validated `CHECK (... IS NOT NULL)` proves the column has no nulls.
 
+The rule also checks named constraints such as `ALTER TABLE orders ADD CONSTRAINT nn NOT NULL email`. Adding the constraint with `NOT VALID` defers the validation scan.
+
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "migration-set-not-null-scan": "off" }
-}
-```
+To skip this rule for one migration scan, run `npx loadwise rel migrations --ignore migration-set-not-null-scan`. The migration command does not read `loadwise.config.json`.

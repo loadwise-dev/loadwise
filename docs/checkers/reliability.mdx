@@ -135,6 +135,10 @@ SQLite migration contents must resolve inside the project root by default. Pass 
 
 Prisma and Drizzle migrations with a known provider use their own dialect. For generic migrations in a project with multiple plausible dialects, pass `--dialect` explicitly.
 
+For [Prisma 8](/guides/prisma-typeorm-drizzle#schema-checks), the checker reads the executable SQL from each migration's `ops.json`. It points findings at matching calls in `migration.ts` when it can identify them unambiguously. Drizzle discovery includes both flat SQL files and `<migration>/migration.sql` folders.
+
+The PostgreSQL checker reads SQL inside simple dollar-quoted PL/pgSQL `DO` blocks, including Drizzle's `duplicate_object` exception handler. More complex blocks with branches, loops or dynamic `EXECUTE` statements can produce [`migration-unparsed`](/rules/reliability/migration-unparsed).
+
 For SQL Server, use `--dialect sqlserver` to select the dialect explicitly. For otherwise unhinted migrations, a production SQL Server driver takes precedence over a development-only SQLite driver, and a SQL Server-only package hint yields to a known framework dialect. If package metadata leaves the dialect ambiguous, pass `--dialect` explicitly. Loadwise checks literal T-SQL and TypeORM query strings for a supported subset of offline rowstore index builds on existing tables. SQL Server migration files resolve inside the selected roots. Pass an external migration file or directory explicitly to check it. Unsupported statements are skipped without a rewrite.
 
 {/* loadwise:rules:start checker=reliability group=migration-safety */}

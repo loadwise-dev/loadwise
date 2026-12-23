@@ -15,10 +15,4 @@ Adding a PostgreSQL `CHECK` or foreign key constraint to an existing table witho
 
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "migration-constraint-not-valid": "off" }
-}
-```
+To skip this rule for one migration scan, run `npx loadwise rel migrations --ignore migration-constraint-not-valid`. The migration command does not read `loadwise.config.json`.

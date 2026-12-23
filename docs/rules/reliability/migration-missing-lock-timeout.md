@@ -14,10 +14,4 @@ The first locking statement in a migration without a known positive `lock_timeou
 
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "migration-missing-lock-timeout": "off" }
-}
-```
+To skip this rule for one migration scan, run `npx loadwise rel migrations --ignore migration-missing-lock-timeout`. The migration command does not read `loadwise.config.json`.

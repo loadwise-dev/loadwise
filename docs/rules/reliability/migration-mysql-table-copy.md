@@ -15,10 +15,4 @@ A MySQL change to an existing table that requests `ALGORITHM=COPY`, modifies a c
 
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "migration-mysql-table-copy": "off" }
-}
-```
+To skip this rule for one migration scan, run `npx loadwise rel migrations --ignore migration-mysql-table-copy`. The migration command does not read `loadwise.config.json`.

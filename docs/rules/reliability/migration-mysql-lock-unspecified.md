@@ -15,10 +15,4 @@ A MySQL `ALTER TABLE` or `CREATE INDEX` on an existing table lacking both `ALGOR
 
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "migration-mysql-lock-unspecified": "off" }
-}
-```
+To skip this rule for one migration scan, run `npx loadwise rel migrations --ignore migration-mysql-lock-unspecified`. The migration command does not read `loadwise.config.json`.
