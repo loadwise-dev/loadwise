@@ -450,7 +450,7 @@ func IterationInput(owner model.RepeatOwner) *ast.Node {
 	}
 	parent := tsx.Parent(sharedmisc.OutermostExpression(owner))
 	if (parent.Kind == ast.KindCallExpression || parent.Kind == ast.KindNewExpression) && IsAccessExpression(parent.Expression()) {
-		return parent.Expression().Expression()
+		return CallbackCollection(parent)
 	}
 	return nil
 }

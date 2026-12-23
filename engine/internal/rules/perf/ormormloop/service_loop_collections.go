@@ -296,7 +296,7 @@ func IteratedCollection(owner model.RepeatOwner) *ast.Node {
 	if call != nil && ast.IsCallExpression(call) {
 		callee := tsx.Unreparse(call.Expression())
 		if ast.IsPropertyAccessExpression(callee) {
-			return callee.Expression()
+			return collections.CallbackCollection(call)
 		}
 	}
 	return nil

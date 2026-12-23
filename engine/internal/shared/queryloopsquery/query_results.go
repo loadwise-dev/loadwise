@@ -159,15 +159,22 @@ func ConsumesLazyQuery(call *ast.Node, typeChecker *checker.Checker) bool {
 	}
 	argument := outsideWrappers(callback)
 	mapCall := parentOf(argument)
-	if !ast.IsCallExpression(mapCall) ||
-		astkit.Argument(mapCall, 0) != argument ||
-		!ast.IsPropertyAccessExpression(expressionOf(mapCall)) ||
-		expressionOf(mapCall).Name().Text() != "map" {
+	if !ast.IsCallExpression(mapCall) || !ast.IsPropertyAccessExpression(expressionOf(mapCall)) {
+		return false
+	}
+	method := expressionOf(mapCall).Name().Text()
+	if method != "from" && (method != "map" || astkit.Argument(mapCall, 0) != argument) {
 		return false
 	}
 	items := outsideWrappers(mapCall)
 	// Building an array of thenables does not execute them. Native Promise combinators consume it.
-	return standardPromiseConsumer(items, typeChecker, false) && collections.IsStandardArrayCall(mapCall, typeChecker)
+	if !standardPromiseConsumer(items, typeChecker, false) {
+		return false
+	}
+	if method == "from" {
+		return collections.IsArrayFromMapper(mapCall, argument, typeChecker)
+	}
+	return collections.IsStandardArrayCall(mapCall, typeChecker)
 }
 
 func isMethodCall(call *ast.Node, property *ast.Node) bool {

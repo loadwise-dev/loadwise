@@ -205,7 +205,8 @@ func iteratedCollection(value *ast.Node, owner model.RepeatOwner, typeChecker *c
 	}
 	callback := sharedmisc.OutermostExpression(owner)
 	call := parentOf(callback)
-	if !ast.IsCallExpression(call) || astkit.Argument(call, 0) != callback || !collections.IsStandardArrayCall(call, typeChecker) {
+	if !ast.IsCallExpression(call) || !((astkit.Argument(call, 0) == callback && collections.IsStandardArrayCall(call, typeChecker)) ||
+		collections.IsArrayFromMapper(call, callback, typeChecker)) {
 		return nil
 	}
 	callee := expressionOf(call)
@@ -229,7 +230,7 @@ func iteratedCollection(value *ast.Node, owner model.RepeatOwner, typeChecker *c
 	if parameterIndex < len(parameters) {
 		parameter := parameters[parameterIndex].Name()
 		if parameter != nil && collections.SameBinding(value, parameter, typeChecker) {
-			return expressionOf(callee)
+			return collections.CallbackCollection(call)
 		}
 	}
 	return nil

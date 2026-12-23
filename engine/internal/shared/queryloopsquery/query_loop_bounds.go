@@ -228,7 +228,7 @@ func queryLoopBoundsIteratedCollection(owner model.RepeatOwner) *ast.Node {
 	}
 	call := parentOf(sharedmisc.OutermostExpression(owner))
 	if ast.IsCallExpression(call) && ast.IsPropertyAccessExpression(expressionOf(call)) {
-		return expressionOf(expressionOf(call))
+		return collections.CallbackCollection(call)
 	}
 	return nil
 }

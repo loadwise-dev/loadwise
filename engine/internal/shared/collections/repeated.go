@@ -28,6 +28,7 @@ var arrayCallbacks = jskit.NewSet(
 	"toSorted",
 )
 var arrayInterfaces = jskit.NewSet("Array", "ReadonlyArray")
+var arrayFromSources = jskit.NewSet("Array", "ReadonlyArray", "Set", "ReadonlySet")
 var keyedInterfaces = jskit.NewSet("Map", "ReadonlyMap", "Set", "ReadonlySet")
 
 // standardInterfaceCache is `standardInterfaceCache`: the checker keys the state, the call the inner map; "" stands for
@@ -82,6 +83,40 @@ func IsStandardCallback(call *ast.Node, typeChecker *checker.Checker) bool {
 		return false
 	}
 	return arrayInterfaces.Has(owner) || (method == "forEach" && keyedInterfaces.Has(owner))
+}
+
+// IsArrayFromMapper recognizes the second argument of native Array.from.
+// Generic array-like objects may only describe a constant length.
+func IsArrayFromMapper(call, callback *ast.Node, typeChecker *checker.Checker) bool {
+	callee := tsx.Unreparse(call.Expression())
+	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "from" {
+		return false
+	}
+	arguments := tsx.Arguments(call)
+	if len(arguments) < 2 || tsx.Unreparse(arguments[1]) != tsx.Unreparse(callback) {
+		return false
+	}
+	owner, ok := StandardInterface(call, typeChecker)
+	if !ok || owner != "ArrayConstructor" || !NativeCollection(arguments[0], arrayFromSources, typeChecker) {
+		return false
+	}
+	source := ast.SkipOuterExpressions(arguments[0], ast.OEKAll)
+	if ast.IsNewExpression(source) {
+		input := tsx.Arguments(source)
+		if len(input) == 0 || ArraySizeBound(input[0], typeChecker, 0, false) <= SmallLiteralLimit {
+			return false
+		}
+	}
+	return true
+}
+
+// CallbackCollection returns the input to a recognized iteration call.
+func CallbackCollection(call *ast.Node) *ast.Node {
+	callee := tsx.Unreparse(call.Expression())
+	if ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == "from" && len(tsx.Arguments(call)) > 1 {
+		return tsx.Arguments(call)[0]
+	}
+	return callee.Expression()
 }
 
 // boundedLiteralSize returns ok false for undefined.
@@ -140,14 +175,15 @@ func computeRepeatOwner(node *ast.Node, typeChecker *checker.Checker) model.Repe
 				continue
 			}
 			arguments := tsx.Arguments(call)
-			if len(arguments) == 0 || tsx.Unreparse(arguments[0]) != tsx.Unreparse(expression) || !IsStandardCallback(call, typeChecker) {
+			firstArgument := len(arguments) > 0 && tsx.Unreparse(arguments[0]) == tsx.Unreparse(expression)
+			if !(firstArgument && IsStandardCallback(call, typeChecker)) && !IsArrayFromMapper(call, expression, typeChecker) {
 				return nil
 			}
 			callee := call.Expression()
 			if callee.Kind != ast.KindPropertyAccessExpression && callee.Kind != ast.KindElementAccessExpression {
 				return nil
 			}
-			size, bounded := boundedLiteralSize(callee.Expression())
+			size, bounded := boundedLiteralSize(CallbackCollection(call))
 			if bounded && size == 0 {
 				return nil
 			}
@@ -215,7 +251,7 @@ func UntypedIterationCallback(call *ast.Node, typeChecker *checker.Checker) *ast
 }
 
 var promiseCombinators = jskit.NewSet("all", "allSettled", "any", "race")
-var mappingMethods = jskit.NewSet("map", "flatMap")
+var mappingMethods = jskit.NewSet("map", "flatMap", "from")
 
 // combinatorName returns ok false for undefined.
 func combinatorName(call *ast.Node, argument *ast.Node) (name string, ok bool) {
