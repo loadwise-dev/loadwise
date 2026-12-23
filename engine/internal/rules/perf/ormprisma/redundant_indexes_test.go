@@ -138,6 +138,53 @@ func TestRedundantSuggestionAndLabels(t *testing.T) {
 	}
 }
 
+func TestMigrationConstraintsCanShareAnIndex(t *testing.T) {
+	const table = "CREATE TABLE accounts (id INT, CONSTRAINT uq UNIQUE (id), PRIMARY KEY (id));"
+	for _, example := range []struct {
+		dialect, sql string
+		mayShare     bool
+	}{
+		{"", table, true},
+		{"sqlite", table, true},
+		{"mysql", table, false},
+		{"postgres", table, true},
+		{"postgres", "CREATE TABLE accounts (id INT PRIMARY KEY); ALTER TABLE accounts ADD CONSTRAINT uq UNIQUE (id);", false},
+		{"", "CREATE TABLE accounts (id INT PRIMARY KEY); CREATE UNIQUE INDEX uq ON accounts (id);", false},
+		{"", "CREATE TABLE accounts (id INT PRIMARY KEY); ALTER TABLE accounts ADD CONSTRAINT uq UNIQUE (id);", false},
+	} {
+		files := schemaProject(map[string]string{"migrations/001.sql": example.sql})
+		context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: files}}
+		findings := migrationFindings(context, "/project", example.dialect, nil)
+		if len(findings) != 1 {
+			t.Fatalf("%s: got %d findings", example.sql, len(findings))
+		}
+		message := findings[0].String("message")
+		suggestion := findings[0].String("suggestion")
+		if example.mayShare {
+			if !strings.Contains(message, "one index for both constraints") || suggestion != "" {
+				t.Errorf("expected a review without a drop suggestion, got %q and %q", message, suggestion)
+			}
+		} else if !strings.Contains(message, "write cost") || suggestion == "" {
+			t.Errorf("dialect %q, SQL %s: %s (suggestion %q)", example.dialect, example.sql, message, suggestion)
+		}
+	}
+}
+
+func TestConstraintIndexCautionExcludesORMsAndPrefixes(t *testing.T) {
+	index := comparableIndex{name: "uq", constraint: true, unique: true, file: "schema.ts", keys: []comparableKey{{}}}
+	primary := index
+	primary.primary = true
+	found := redundantIndex{index, primary}
+	message, _ := findingParts(found, tableLabel{name: "users", orm: model.SchemaOrmSequelize}, "sqlite")
+	if !strings.Contains(message, "sequelize.sync") {
+		t.Fatal(message)
+	}
+	found.covering.keys = append(found.covering.keys, comparableKey{})
+	if mayShareConstraintIndex(found, "sqlite") {
+		t.Fatal("indexes with different key lengths cannot be shared")
+	}
+}
+
 func TestRedundantMigrationGroupingAndPositions(t *testing.T) {
 	directory := "migrations"
 	declarations := []model.LiveIndex{

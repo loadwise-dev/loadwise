@@ -284,6 +284,17 @@ func sequelizeAdvice(index comparableIndex) string {
 	return removal + " and drop it in a migration; `sequelize.sync({ alter: true })` recreates every index the model declares."
 }
 
+// SQLite can share an index and PostgreSQL can discard a redundant UNIQUE in
+// CREATE TABLE. The migration reader records both constraints at the statement's offset.
+func mayShareConstraintIndex(found redundantIndex, dialect string) bool {
+	if dialect != "" && dialect != "sqlite" && dialect != "postgres" {
+		return false
+	}
+	index, covering := found.index, found.covering
+	return index.constraint && covering.constraint && len(index.keys) == len(covering.keys) &&
+		index.file != "" && index.file == covering.file && index.at == covering.at
+}
+
 func findingParts(found redundantIndex, table tableLabel, dialect string) (string, *rule.Object) {
 	index, covering := found.index, found.covering
 	relation := "is a leading prefix of"
@@ -298,12 +309,17 @@ func findingParts(found redundantIndex, table tableLabel, dialect string) (strin
 		advice = sequelizeAdvice(index)
 	}
 	subject := capitalized(indexLabel(index))
-	message := subject + " on `" + table.name + "` " + relation + " " + indexLabel(covering) + ", " + cost + " " + advice
+	comparison := subject + " on `" + table.name + "` " + relation + " " + indexLabel(covering)
+	message := comparison + ", " + cost + " " + advice
 	tableName := table.dbName
 	if tableName == "" {
 		tableName = table.name
 	}
 	suggestion := dropSuggestion(index, tableName, dialect)
+	if table.orm == model.SchemaOrmSQL && mayShareConstraintIndex(found, dialect) {
+		message = comparison + ". The database may use one index for both constraints. Check for a separate index before changing the constraint."
+		suggestion = ""
+	}
 	// The fix's comment names the removed index and the one that replaces it.
 	details := rule.NewObject().SetIf(suggestion != "", "suggestion", suggestion).
 		Set("redundantIndex", indexLabel(index)).Set("coveringIndex", indexLabel(covering))
@@ -662,7 +678,7 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 		for _, found := range redundantIndexes(group) {
 			index := found.index
 			text := migrationText(context, texts, index.file)
-			message, details := findingParts(found, tableLabel{name: schema.TableSpelling(index.table)}, dialect)
+			message, details := findingParts(found, tableLabel{name: schema.TableSpelling(index.table), orm: model.SchemaOrmSQL}, dialect)
 			line, column := lineAndColumn(text, index.at)
 			finding := rule.NewFinding(context.Scan.RelativeToWorkingDirectory(index.file), line, column, redundantIndexRuleID, message)
 			finding.Assign(details)
