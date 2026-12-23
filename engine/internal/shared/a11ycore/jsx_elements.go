@@ -193,8 +193,71 @@ func passiveKeyBranch(statement *ast.Node, event string, typeChecker *checker.Ch
 	return ast.IsEmptyStatement(statement)
 }
 
-func handlerEffectOf(attribute *ast.Node, typeChecker *checker.Checker, keyboard bool) handlerEffect {
-	handler := inlineHandler(attribute)
+func activationHandlerNode(attribute *ast.Node, name string, typeChecker *checker.Checker) *ast.Node {
+	inline := inlineHandler(attribute)
+	if name != "onclick" || typeChecker == nil {
+		return inline
+	}
+	resolved := namedClickHandler(attribute, inline, typeChecker)
+	if resolved != nil && (propagationOnly(resolved) || clickFlags(resolved, typeChecker)) {
+		return resolved
+	}
+	return inline
+}
+
+// Resolve only immutable local bindings. A prop or a shadowing parameter can have
+// the same name as another handler without sharing its effects.
+func namedClickHandler(attribute, inline *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	initializer := attribute.AsJsxAttribute().Initializer
+	if initializer == nil || !ast.IsJsxExpression(initializer) || initializer.Expression() == nil {
+		return nil
+	}
+	reference := unwrapExpression(initializer.Expression())
+	if inline != nil {
+		// An adapter may forward exactly its event. Even an unused default or
+		// an extra argument could run an action before the helper is called.
+		if !ast.IsArrowFunction(inline) || !ast.IsCallExpression(inline.Body()) {
+			return nil
+		}
+		parameters, arguments := tsx.Parameters(inline), tsx.Arguments(inline.Body())
+		if len(parameters) != 1 || parameters[0].Initializer() != nil || parameters[0].AsParameterDeclaration().DotDotDotToken != nil ||
+			!ast.IsIdentifier(parameters[0].Name()) || len(arguments) != 1 || !ast.IsIdentifier(arguments[0]) ||
+			parameters[0].Name().Text() != arguments[0].Text() {
+			return nil
+		}
+		reference = tsx.Unreparse(inline.Body().Expression())
+	}
+	if !ast.IsIdentifier(reference) {
+		return nil
+	}
+	declaration := astkit.ValueDeclaration(reference, typeChecker)
+	if declaration == nil || !ast.IsVariableDeclaration(declaration) || !hasConstFlag(declaration) || declaration.Initializer() == nil {
+		return nil
+	}
+	handler := unwrapExpression(declaration.Initializer())
+	if !ast.IsArrowFunction(handler) {
+		return nil
+	}
+	return handler
+}
+
+func propagationOnly(handler *ast.Node) bool {
+	call := handler.Body()
+	if ast.IsBlock(call) {
+		statements := tsx.Statements(call)
+		if len(statements) != 1 || !ast.IsExpressionStatement(statements[0]) {
+			return false
+		}
+		call = statementExpression(statements[0])
+	}
+	if !ast.IsCallExpression(call) {
+		return false
+	}
+	method := tsx.Unreparse(call.Expression())
+	return ast.IsPropertyAccessExpression(method) && method.Name().Text() == "stopPropagation"
+}
+
+func handlerEffectOf(handler *ast.Node, typeChecker *checker.Checker, keyboard bool) handlerEffect {
 	if handler == nil {
 		return effectActivates
 	}
@@ -242,11 +305,11 @@ func handlerEffectOf(attribute *ast.Node, typeChecker *checker.Checker, keyboard
 }
 
 // Reached only for a click handler that activates, so only whether it also always prevents the default is open.
-func clickFlags(attribute *ast.Node, typeChecker *checker.Checker) (preventsDefault bool) {
+func clickFlags(handler *ast.Node, typeChecker *checker.Checker) (preventsDefault bool) {
 	effect := func(call *ast.Node, event string) handlerEffect {
 		return expressionEffect(call, event, typeChecker)
 	}
-	return cancelsDefaultFirst(inlineHandler(attribute), typeChecker, effect)
+	return cancelsDefaultFirst(handler, typeChecker, effect)
 }
 
 func isOmittedJsxAttribute(attribute *ast.Node, name string, typeChecker *checker.Checker) bool {
@@ -295,8 +358,10 @@ func translateAttributes(
 		if (activationHandler || omittableProps[name]) && isOmittedJsxAttribute(attribute, name, typeChecker) {
 			continue
 		}
+		preventsDefault := false
 		if activationHandler {
-			effect := handlerEffectOf(attribute, typeChecker, name != "onclick")
+			handler := activationHandlerNode(attribute, name, typeChecker)
+			effect := handlerEffectOf(handler, typeChecker, name != "onclick")
 			// Stopping propagation does not prevent an untyped form button from submitting.
 			if name == "onclick" && effect == effectInert {
 				line, column := position(sourceFile, attribute.Name())
@@ -311,11 +376,11 @@ func translateAttributes(
 			if effect != effectActivates {
 				continue
 			}
+			preventsDefault = name == "onclick" && clickFlags(handler, typeChecker)
 		}
 		if name == "autoplay" && isFalsyAutoplay(attribute) {
 			continue
 		}
-		preventsDefault := name == "onclick" && clickFlags(attribute, typeChecker)
 		capturePhase := name == "onclick" && strings.HasSuffix(writtenName, "Capture")
 		line, column := position(sourceFile, attribute.Name())
 		attributes = append(attributes, &template.MarkupAttribute{

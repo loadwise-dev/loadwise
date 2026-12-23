@@ -152,16 +152,21 @@ func delegatesInnerLinks(element *template.MarkupElement, document *template.Mar
 
 var classPrefix = regexp.MustCompile(`^(?:uno-|tw-)`)
 
-// coversScreen reads the class list of a fixed layer over the whole viewport.
-func coversScreen(element *template.MarkupElement) bool {
+func layerClasses(element *template.MarkupElement) map[string]bool {
 	classes, found := template.StaticAttributeText(element, "class")
 	if !found {
-		return false
+		return nil
 	}
 	has := map[string]bool{}
 	for _, class := range strings.Fields(classes) {
 		has[classPrefix.ReplaceAllString(class, "")] = true
 	}
+	return has
+}
+
+// coversScreen reads the class list of a fixed layer over the whole viewport.
+func coversScreen(element *template.MarkupElement) bool {
+	has := layerClasses(element)
 	stretched := has["inset-0"] || (has["top-0"] && has["left-0"] && (has["w-full"] || has["w-screen"]) && (has["h-full"] || has["h-screen"]))
 	return has["fixed"] && stretched
 }
@@ -493,6 +498,12 @@ func otherKeyboardPath(element *template.MarkupElement, context *RuleContext) st
 		return "The handler serves the clicks of the links inside the injected HTML."
 	case isClosableBackdrop(element, context):
 		return "The element is an empty screen-wide backdrop and the file shows another close control or an Escape handler."
+	case repeatsBackdropDismissal(element, context):
+		return "A keyboard-accessible control next to the empty backdrop emits the same dismissal event."
+	case escapeRepeatsBackdrop(element, context):
+		return "The registered Escape key handler calls the same action as this empty backdrop."
+	case repeatsAngularToggle(element, context):
+		return "A nearby button in the same template row toggles the same property."
 	case hasDelegatedKeys(element, context.Ancestors):
 		return "The element is a Tab stop and a container above it handles keys."
 	}

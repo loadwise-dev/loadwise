@@ -350,6 +350,14 @@ func disabledByFieldset(ancestors []*template.MarkupElement) bool {
 }
 
 func canDelegateActivation(child *template.MarkupElement, ancestors []*template.MarkupElement) bool {
+	if !availableControl(child, ancestors) {
+		return false
+	}
+	tabindex := template.AttributeNamed(child, "tabindex")
+	return tabindex == nil || (tabindex.Value.Kind == template.MarkupValueStatic && hasNonnegativeTabindex(tabindex.Value.Text))
+}
+
+func availableControl(child *template.MarkupElement, ancestors []*template.MarkupElement) bool {
 	if child == nil ||
 		template.IsPossiblyHidden(child) ||
 		styleMayHide(child) ||
@@ -359,8 +367,7 @@ func canDelegateActivation(child *template.MarkupElement, ancestors []*template.
 		disabledByFieldset(ancestors) {
 		return false
 	}
-	tabindex := template.AttributeNamed(child, "tabindex")
-	return tabindex == nil || (tabindex.Value.Kind == template.MarkupValueStatic && hasNonnegativeTabindex(tabindex.Value.Text))
+	return true
 }
 
 var dashedLetter = jsre.MustCompile(`-([a-z])`, "g")
@@ -601,7 +608,12 @@ func ClickableNonInteractive(element *template.MarkupElement, context *RuleConte
 		}
 	}
 	if template.AttributeNamed(element, "role") != nil {
-		return customButtonFindings(element, document, ancestors, hasKeyHandler)
+		findings := customButtonFindings(element, document, ancestors, hasKeyHandler)
+		if len(findings) == 1 && len(clicks) == 1 && !clicks[0].CapturePhase &&
+			IsKnownTabStop(element, ancestors) && focusesSelf(clicks[0]) {
+			findings[0].Set("contextualReason", "The handler only focuses the button itself, which Tab already does.")
+		}
+		return findings
 	}
 	if hasKeyHandler {
 		return []*rule.Finding{}
@@ -622,6 +634,10 @@ func ClickableNonInteractive(element *template.MarkupElement, context *RuleConte
 	}
 	if allCapture {
 		plain.Set("contextualReason", "The handler runs in the capture phase, which observes clicks on the descendants rather than activating the wrapper itself.")
+	} else if len(clicks) == 1 && repeatsButtonToggle(element, ancestors, clicks[0]) {
+		plain.Set("contextualReason", "The wrapper skips button clicks and repeats the same toggle as a nested keyboard-accessible button.")
+	} else if len(clicks) == 1 && repeatsChildKeys(element, context, clicks[0]) {
+		plain.Set("contextualReason", "Whenever the row enables its click action, its child becomes a focusable button that runs the same action on Enter or Space.")
 	} else if suppressedByLintDirective(document, element.Line) {
 		plain.Set("contextualReason", "A lint directive above this element disables the matching click-without-key rule; confirm the keyboard path it relies on.")
 	} else if reason := otherKeyboardPath(element, context); reason != "" {
