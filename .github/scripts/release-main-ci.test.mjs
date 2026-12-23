@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { parse } from 'yaml';
-import { evaluateMainCi, PATH_FILTERED_WORKFLOWS } from './release-main-ci.mjs';
+import { evaluateMainCi, PATH_FILTERED_WORKFLOWS, workflowHistory } from './release-main-ci.mjs';
 
 test('the release guard still runs from a path containing URL delimiters', (context) => {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-release-'));
@@ -146,6 +146,17 @@ const filtered = (file, conclusion, extra = {}) => {
   const { name } = PATH_FILTERED_WORKFLOWS.find((workflow) => workflow.file === file);
   return run(name, conclusion, { path: `.github/workflows/${file}.yml`, ...extra });
 };
+
+test('an older tag still sees a failed parent beyond the first page of main runs', () => {
+  const workflow = PATH_FILTERED_WORKFLOWS[0];
+  const newer = filtered(workflow.file, 'success', { head_sha: 'newer' });
+  const parent = filtered(workflow.file, 'failure', { head_sha: 'parent' });
+  const pages = [Array(100).fill(newer), [parent]];
+  const runs = workflowHistory(workflow, tagged, (page) => ({ workflow_runs: pages[page - 1], total_count: 101 }));
+  assert.match(evaluate([...green, ...runs]).problems[0], /concluded failure/);
+  const truncated = () => ({ workflow_runs: [], total_count: 101 });
+  assert.throws(() => workflowHistory(workflow, tagged, truncated), /Incomplete main history/);
+});
 
 test('each path-filtered workflow is the one its file declares, on main pushes', () => {
   for (const { name, file } of PATH_FILTERED_WORKFLOWS) {

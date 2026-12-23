@@ -76,6 +76,20 @@ function run(command, args) {
   return result.stdout;
 }
 
+// A tag may be older than the first page of main runs. Only a run on the tag itself can settle the
+// result early, since a manual run on a more distant ancestor may be newer than the parent's run.
+export function workflowHistory(workflow, sha, readPage) {
+  const runs = [];
+  for (let page = 1; ; page++) {
+    const { workflow_runs: batch, total_count: count } = readPage(page);
+    runs.push(...batch);
+    if (runs.length >= count) return runs;
+    if (runsOf(batch, workflow.name, workflow.file, PATH_FILTERED_EVENTS).some((entry) => entry.head_sha === sha))
+      return runs;
+    if (!batch.length) throw new Error(`Incomplete main history for ${workflow.name}.`);
+  }
+}
+
 function main() {
   const sha = process.env.GITHUB_SHA;
   const repository = process.env.GITHUB_REPOSITORY;
@@ -94,12 +108,9 @@ function main() {
     ]),
   );
   const runs = listing.flatMap((page) => page.workflow_runs ?? []);
-  // The newest page of each path-filtered workflow reaches far enough back to find its run before this commit.
-  for (const { file } of PATH_FILTERED_WORKFLOWS) {
-    const page = JSON.parse(
-      run('gh', ['api', `repos/${repository}/actions/workflows/${file}.yml/runs?branch=main&per_page=100`]),
-    );
-    runs.push(...(page.workflow_runs ?? []));
+  for (const workflow of PATH_FILTERED_WORKFLOWS) {
+    const url = `repos/${repository}/actions/workflows/${workflow.file}.yml/runs?branch=main&per_page=100`;
+    runs.push(...workflowHistory(workflow, sha, (page) => JSON.parse(run('gh', ['api', `${url}&page=${page}`]))));
   }
   const commits = run(git, ['rev-list', '--topo-order', sha]).trim().split('\n');
   const { ok, problems } = evaluateMainCi(runs, commits);
