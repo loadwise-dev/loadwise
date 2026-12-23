@@ -9,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontext"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 )
 
 const pillar = "accessibility"
@@ -39,7 +40,7 @@ var (
 func HasJsx(context *rule.Context) bool {
 	return hasJsx.InFile(context, func() bool {
 		fileName := context.FileName()
-		if jsxExtension.MatchString(fileName) {
+		if context.File.ScriptKind == core.ScriptKindTSX || jsxExtension.MatchString(fileName) {
 			return true
 		}
 		return javaScriptExtension.MatchString(fileName) &&

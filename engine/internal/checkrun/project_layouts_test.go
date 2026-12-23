@@ -75,6 +75,26 @@ func runLayout(t *testing.T, files map[string]string, command string, args ...st
 	return run
 }
 
+func TestCheckRecoversJSXInTypeScriptAndNotesItOnce(t *testing.T) {
+	project := writeProject(t, map[string]string{
+		"package.json":  `{"dependencies":{"react":"*"}}`,
+		"tsconfig.json": `{"compilerOptions":{"jsx":"preserve","target":"ES2022","types":[]}}`,
+		"view.ts":       `export const view = <img src="photo.png" />;`,
+	})
+	result := runMode(t, project, []string{"--only", "perf,rel,maint,a11y", "--json", "--all-findings"})
+	if strings.Count(result.Stderr, "Scanned as TSX") != 1 || !strings.Contains(result.Stderr, "view.ts") {
+		t.Errorf("expected a single note about view.ts, got %s", result.Stderr)
+	}
+	var report struct{ Accessibility layoutReport }
+	if err := json.Unmarshal([]byte(result.Stdout), &report); err != nil {
+		t.Fatal(err)
+	}
+	findings := report.Accessibility.Findings
+	if len(findings) != 1 || findings[0].RuleID != "a11y-img-missing-alt" || findings[0].File != "view.ts" || findings[0].Line != 1 {
+		t.Errorf("unexpected accessibility findings: %+v", findings)
+	}
+}
+
 // The membership rule needs the array type, so each finding proves that its type import resolved.
 func TestBaseURLImportsResolve(t *testing.T) {
 	sources := map[string]string{

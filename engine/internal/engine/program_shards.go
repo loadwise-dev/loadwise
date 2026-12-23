@@ -355,6 +355,10 @@ func (r *scanRun) analyzeInput(program *rule.Program, input programInput) (resul
 		result.unparsed = &skipped
 		return result
 	}
+	if scannedAsTSX(file) {
+		note := tsxNote(program.Scan.RelativeToWorkingDirectory(file.FileName()))
+		program.NoteOnce(note, note)
+	}
 	result.unresolved = unresolvedPackagesOf(program, file)
 	r.runAnalyzers(program, file, file.FileName(), &result, step)
 	result.scanned = file.FileName()

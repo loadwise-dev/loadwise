@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/engine"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 )
@@ -159,9 +160,8 @@ func dedupeMissingBaseNotes(runs []*text.ChildRun) []*text.ChildRun {
 	return deduped
 }
 
-// dedupeIgnoredOptionNotes keeps one note about each ignored compiler option, which every planner that reads the
-// config writes.
-func dedupeIgnoredOptionNotes(runs []*text.ChildRun) []*text.ChildRun {
+// Independent checkers can report the same ignored compiler option or TSX fallback.
+func dedupeCompilerNotes(runs []*text.ChildRun) []*text.ChildRun {
 	reported := map[string]bool{}
 	deduped := make([]*text.ChildRun, len(runs))
 	for index, run := range runs {
@@ -171,7 +171,8 @@ func dedupeIgnoredOptionNotes(runs []*text.ChildRun) []*text.ChildRun {
 		}
 		var stderr strings.Builder
 		for line := range strings.SplitAfterSeq(run.Stderr, "\n") {
-			if note := strings.TrimSuffix(line, "\n"); tsconfig.IsIgnoredNote(note) && alreadyReported(note, reported) {
+			note := strings.TrimSuffix(line, "\n")
+			if (tsconfig.IsIgnoredNote(note) || strings.HasPrefix(note, engine.TSXNotePrefix)) && alreadyReported(note, reported) {
 				continue
 			}
 			stderr.WriteString(line)

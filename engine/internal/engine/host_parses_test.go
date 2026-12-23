@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -73,5 +74,47 @@ func TestSharedParsesParseScriptsAgainWhenOptionsDecideTheIndicator(t *testing.T
 	}
 	if parsed := parses.parsed.Load(); parsed != 3 {
 		t.Fatalf("parsed %d times, want 3", parsed)
+	}
+}
+
+func TestScanParsesOnlyRecoverCleanJSXInTypeScript(t *testing.T) {
+	for _, example := range []struct {
+		name, file, text string
+		wantKind         core.ScriptKind
+		wantError        bool
+	}{
+		{"nested", "view.ts", "export const View = () => <Box width={4}><Label>Title</Label></Box>;", core.ScriptKindTSX, false},
+		{"self closing", "image.ts", "export const image = <img />;", core.ScriptKindTSX, false},
+		{"fragment", "list.ts", "export const List = () => <>{items.map(render)}</>;", core.ScriptKindTSX, false},
+		{"valid assertion", "cast.ts", "const value = <string>text; // </div>", core.ScriptKindTS, false},
+		{"broken JSX", "bad.ts", "const view = <Box><Label /></Bad>;", core.ScriptKindTS, true},
+		{"still invalid", "bad.ts", "const view = <Box />; const missing = ;", core.ScriptKindTS, true},
+		{"declaration", "types.d.ts", "const view = <Box />;", core.ScriptKindTS, true},
+		{"module", "view.mts", "const view = <Box />;", core.ScriptKindTS, true},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			name := "/project/" + example.file
+			options := parseOptionsFor(name, ast.ExternalModuleIndicatorOptions{})
+			parses := &sharedParses{}
+			kind := core.GetScriptKindFromFileName(name)
+			shared := parses.get(options, example.text, kind)
+			if parses.lookup(options, kind) != shared {
+				t.Fatal("shared parse was not stored under its original key")
+			}
+			for _, file := range []*ast.SourceFile{shared, parseStandaloneSource(name, example.text)} {
+				if file.ScriptKind != example.wantKind || (len(file.Diagnostics()) != 0) != example.wantError {
+					t.Errorf("kind = %v, diagnostics = %d", file.ScriptKind, len(file.Diagnostics()))
+				}
+				if file.FileName() != name || file.Text() != example.text {
+					t.Error("parse changed source path or offsets")
+				}
+				if example.wantError {
+					original := parser.ParseSourceFile(options, example.text, kind).Diagnostics()
+					if !slices.EqualFunc(file.Diagnostics(), original, ast.EqualDiagnostics) {
+						t.Error("failed TSX retry changed the TypeScript diagnostics")
+					}
+				}
+			}
+		})
 	}
 }

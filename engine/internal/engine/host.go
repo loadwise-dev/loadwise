@@ -2,9 +2,11 @@ package engine
 
 import (
 	"iter"
+	"strings"
 	"sync"
 	"sync/atomic"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
@@ -66,10 +68,37 @@ func (s *sharedParses) parse(options ast.SourceFileParseOptions, text string, sc
 	entry := loaded.(*parseEntry)
 	entry.once.Do(func() {
 		s.parsed.Add(1)
-		entry.file = parser.ParseSourceFile(options, text, scriptKind)
+		entry.file = parseScanSource(options, text, scriptKind)
 		entry.ready.Store(true)
 	})
 	return entry.file
+}
+
+// A .ts reference or example may contain JSX. Keep the original diagnostics unless TSX accounts for every error.
+func parseScanSource(options ast.SourceFileParseOptions, text string, kind core.ScriptKind) *ast.SourceFile {
+	file := parser.ParseSourceFile(options, text, kind)
+	if len(file.Diagnostics()) == 0 || kind != core.ScriptKindTS || file.IsDeclarationFile || !strings.HasSuffix(options.FileName, ".ts") {
+		return file
+	}
+	if !strings.Contains(text, "</") && !strings.Contains(text, "/>") {
+		return file
+	}
+	retry := parser.ParseSourceFile(options, text, core.ScriptKindTSX)
+	if len(retry.Diagnostics()) == 0 && retry.AsNode().SubtreeFacts()&ast.SubtreeContainsJsx != 0 {
+		return retry
+	}
+	return file
+}
+
+func scannedAsTSX(file *ast.SourceFile) bool {
+	return file != nil && file.ScriptKind == core.ScriptKindTSX && strings.HasSuffix(file.FileName(), ".ts")
+}
+
+// TSXNotePrefix identifies the same parse warning across checker reports.
+const TSXNotePrefix = "Note: Scanned as TSX: "
+
+func tsxNote(name string) string {
+	return system.TerminalSafe(TSXNotePrefix + name + " contains JSX and did not parse as .ts. Use a .tsx extension for JSX.")
 }
 
 func (s *sharedParses) lookup(options ast.SourceFileParseOptions, scriptKind core.ScriptKind) *ast.SourceFile {

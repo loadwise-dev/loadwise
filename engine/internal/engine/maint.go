@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
+	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -304,7 +306,9 @@ func scanMaintWithPolicyAndParses(program *rule.Program, request protocol.MaintR
 			}
 		}
 	}
+	var tsxFiles []string
 	if parses != nil {
+		var tsxMu sync.Mutex
 		caseSensitive := fileSystem.UseCaseSensitiveFileNames()
 		host.ParseFile = func(fileName string, text string) *ast.SourceFile {
 			normalized := tspath.NormalizePath(fileName)
@@ -313,7 +317,13 @@ func scanMaintWithPolicyAndParses(program *rule.Program, request protocol.MaintR
 				return nil
 			}
 			path := tspath.ToPath(normalized, "", caseSensitive)
-			return parses.get(ast.SourceFileParseOptions{FileName: normalized, Path: path}, text, scriptKind)
+			file := parses.get(ast.SourceFileParseOptions{FileName: normalized, Path: path}, text, scriptKind)
+			if scannedAsTSX(file) {
+				tsxMu.Lock()
+				tsxFiles = append(tsxFiles, normalized)
+				tsxMu.Unlock()
+			}
+			return file
 		}
 	}
 	if host.AwaitPolyglot = await; await == nil {
@@ -329,6 +339,12 @@ func scanMaintWithPolicyAndParses(program *rule.Program, request protocol.MaintR
 		options.MayEnableRule = func(ruleID string) bool { return enabled[ruleID] }
 	}
 	result, err = analysismodule.Scan(fileSystem, host, request.Root, policy, options)
+	// Parse callbacks run in parallel. Only the owner can safely emit notes in a stable order.
+	slices.Sort(tsxFiles)
+	for _, name := range tsxFiles {
+		note := tsxNote(program.Scan.RelativeToWorkingDirectory(name))
+		program.NoteOnce(note, note)
+	}
 	if err == nil {
 		result.SkippedFiles = append(result.SkippedFiles, broken.skipped...)
 	}

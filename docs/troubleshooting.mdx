@@ -17,6 +17,7 @@ If a problem started when you moved from 0.12, read [Upgrade to 0.13](/guides/up
 - `{ "status": "incomplete", "reason": "no-source-config" }` is a checker that could not start because the project has no `tsconfig.json` or `jsconfig.json`. Add one; see [Commands](/commands).
 - `{ "status": "not-applicable", "reason": "no-frontend-sources" }` is accessibility on a project with no frontend sources. It needs no action.
 - `skippedFiles` lists JavaScript or TypeScript files that did not parse. Every other file is still reported.
+- If a `.ts` file fails to parse and a second pass as TSX finds valid JSX, Loadwise checks that syntax tree and prints a warning. Rename the file to `.tsx` and check your TypeScript configuration. A successful scan does not mean the original file compiles.
 
 ## "no tsconfig.json or jsconfig.json ... skipped the source checks"
 

@@ -16,7 +16,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -45,10 +44,9 @@ func readStandaloneSource(path string) (string, bool) {
 	return string(bytes), true
 }
 
-// parseStandaloneSource is ts.createSourceFile(fileName, text, ScriptTarget.Latest, true).
 func parseStandaloneSource(fileName string, text string) *ast.SourceFile {
 	options := ast.SourceFileParseOptions{FileName: fileName, Path: tspath.ToPath(fileName, "/", false)}
-	return parser.ParseSourceFile(options, text, core.GetScriptKindFromFileName(fileName))
+	return parseScanSource(options, text, core.GetScriptKindFromFileName(fileName))
 }
 
 // standaloneEntryApplies reports whether some standalone entry would check the file: an entry's guard is the test its
@@ -95,6 +93,9 @@ func checkStandaloneSource(scan *rule.Scan, fileName string, text string) protoc
 			result.Unparsed = standaloneUnparsed(scan, file, failures)
 		}
 		return result
+	}
+	if scannedAsTSX(file) {
+		result.Stderr = []string{tsxNote(scan.RelativeToWorkingDirectory(fileName))}
 	}
 	analyzer.AnalyzeFile(context)
 	result.Findings = scan.Allowed(context.Findings())
