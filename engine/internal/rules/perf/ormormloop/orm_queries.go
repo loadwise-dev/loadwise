@@ -577,6 +577,10 @@ func classifyExecution(call *ast.Node, shape queryShape, context *rule.Context) 
 	if owner == "Kysely" && ormQueriesKyselyExecutors[name] {
 		return classifyKysely(shape, context)
 	}
+	if owner == "" && shape.repeated && name == "findOne" && propertyAccess != nil && ast.IsIdentifier(propertyAccess.Expression()) &&
+		pickedKnexRead(call, propertyAccess.Expression(), context.Checker) {
+		return queryExecution{owner: "Knex", name: "first", executes: true}
+	}
 	if (owner == "Knex" && knexReads[name]) ||
 		(shape.callableTable && isPackageType(context, call.Expression(), knexPackages, relcore.KnexDatabaseTypes)) {
 		return classifyKnexRead(call, shape, context)
