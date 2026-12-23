@@ -92,7 +92,13 @@ func (c *Context) scanUnusedDismissals() (*dismissalReport, error) {
 		return &dismissalReport{stderr: text.TerminalSafe("Unused dismissals were not checked: "+gap+".") + "\n"}, nil
 	}
 	ownNotes := 0
-	second, err := scanCheck(c.Options, func(options *lwconfig.CheckOptions) error {
+	// Reuse the first pass's files and syntax trees, but give this pass its
+	// own verdicts and notes. A baseline write can invalidate cached files.
+	rescan := c.Options
+	if check.Baseline.WriteBaseline == nil {
+		rescan.reuseSession = c.Session
+	}
+	second, err := scanCheck(rescan, func(options *lwconfig.CheckOptions) error {
 		ownNotes = len(options.Notes)
 		options.Format = "json"
 		options.Baseline = lwconfig.BaselineOptions{}

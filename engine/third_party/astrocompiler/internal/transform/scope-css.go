@@ -21,11 +21,7 @@ func ScopeStyle(styles []*astro.Node, opts TransformOptions) bool {
 		if n.DataAtom != a.Style {
 			continue
 		}
-		if hasTruthyAttr(n, "global") {
-			fmt.Printf("Found `<style global>` in %s! Please migrate to the `is:global` directive.\n", opts.Filename)
-			continue
-		}
-		if hasTruthyAttr(n, "is:global") {
+		if hasTruthyAttr(n, "global") || hasTruthyAttr(n, "is:global") {
 			continue
 		}
 		if n.FirstChild == nil || strings.TrimSpace(n.FirstChild.Data) == "" {

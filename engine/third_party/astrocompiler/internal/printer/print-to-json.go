@@ -36,7 +36,20 @@ type ASTNode struct {
 	Raw  string `json:"raw,omitempty"`
 }
 
-var jsonEscaper = strings.NewReplacer(`\`, `\\`, "\n", `\n`, `"`, `\"`, "\r", `\r`, "\t", `\t`, "\f", `\f`)
+var jsonEscaper = newJSONEscaper()
+
+func newJSONEscaper() *strings.Replacer {
+	pairs := []string{`\`, `\\`, `"`, `\"`}
+	short := map[rune]string{'\b': `\b`, '\f': `\f`, '\n': `\n`, '\r': `\r`, '\t': `\t`}
+	for character := rune(0); character < 0x20; character++ {
+		replacement, ok := short[character]
+		if !ok {
+			replacement = fmt.Sprintf(`\u%04x`, character)
+		}
+		pairs = append(pairs, string(character), replacement)
+	}
+	return strings.NewReplacer(pairs...)
+}
 
 func escapeForJSON(value string) string {
 	return jsonEscaper.Replace(value)
@@ -184,6 +197,23 @@ func attrPositionAt(p *printer, n *Attribute, opts t.ParseOptions) ASTPosition {
 	}
 }
 
+// Parser recovery may leave an attribute without a complete source range.
+// Preserve its parsed value and omit the raw spelling in that case.
+func rawAttribute(source string, valueStart, valueLength int) string {
+	if valueStart <= 0 || valueStart > len(source) || valueLength > len(source)-valueStart {
+		return ""
+	}
+	start, end := valueStart-1, valueStart+valueLength
+	if source[start] == '=' {
+		start++
+	} else if end < len(source) {
+		end++
+	} else {
+		return ""
+	}
+	return strings.TrimSpace(source[start:end])
+}
+
 func renderNode(p *printer, parent *ASTNode, n *Node, opts t.ParseOptions) {
 	isImplicit := false
 	for _, a := range n.Attr {
@@ -228,16 +258,7 @@ func renderNode(p *printer, parent *ASTNode, n *Node, opts t.ParseOptions) {
 				position := attrPositionAt(p, &attr, opts)
 				raw := ""
 				if attr.Type == QuotedAttribute || attr.Type == TemplateLiteralAttribute {
-					start := attr.ValLoc.Start - 1
-					end := attr.ValLoc.Start + len(attr.Val)
-
-					char := p.sourcetext[start]
-					if char == '=' {
-						start += 1
-					} else {
-						end += 1
-					}
-					raw = strings.TrimSpace(p.sourcetext[start:end])
+					raw = rawAttribute(p.sourcetext, attr.ValLoc.Start, len(attr.Val))
 				}
 				attrNode := ASTNode{
 					Type:     "attribute",

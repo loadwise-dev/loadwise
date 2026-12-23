@@ -150,6 +150,7 @@ const (
 
 // allowedUnrecorded is the gate's allowlist. An entry that matches no use fails the gate.
 var allowedUnrecorded = []Allowance{
+	{"third_party/astrocompiler/lib/esbuild/logger/logger.go", "os.Stderr", "only the unused terminal logger and summary printer write to stderr. Astro supplies its own Log with a silent AddMsg callback"},
 	{"cmd/loadwise-engine/check.go", "os.OpenFile", "appendTimings only appends to the file LOADWISE_CHECK_TIMINGS names, which is not part of the output"},
 	{"internal/machine/memory_linux.go", "os.ReadFile", poolSizingReason},
 	{"internal/machine/memory_linux.go", "os.DirFS", poolSizingReason},
@@ -158,7 +159,7 @@ var allowedUnrecorded = []Allowance{
 	{"internal/checkrun/check_editor.go", "os.Lstat", editorReason},
 	{"internal/checkrun/check_editor.go", "os.ReadDir", editorReason},
 	{"internal/checkrun/check_os_windows.go", "syscall.CreateFile", "linkCount records the path with observed.Path"},
-	{"internal/checkrun/online.go", "exec.Command", "the dependency helper; observed.Taint right before it keeps the check from being stored"},
+	{"internal/checkrun/online.go", "exec.CommandContext", "observed.Taint before the dependency helper keeps the check from being stored"},
 	{"internal/privatedir", "", "looks at who owns and who can write the folders of the engine's own caches (stored results, compiled code); a check prints the same with a cache and without"},
 	{"internal/plan/files/directories.go", "os.Open", "readEntries reads a listing once for users that depend on it to different degrees; Read, Sorted, Known, RegularFile and PlainEntry record what each hands out, and a failed read is recorded with observed.Opened"},
 	{"internal/plan/files/fsinfo_windows.go", "syscall.CreateFile", "openForQuery records the path and outcome with observed.Looked"},
@@ -308,7 +309,7 @@ func scanRecordedSource(file string, source []byte) ([]Violation, error) {
 			report(selector.Pos(), symbol, clockReason)
 		}
 		// cmd owns the output of a check, replayed or not. The compiler's packages are scanned for reads only.
-		if strings.HasPrefix(file, "internal/") && !strings.HasPrefix(file, compilerFolder) &&
+		if !strings.HasPrefix(file, "cmd/") && !strings.HasPrefix(file, compilerFolder) &&
 			slices.Contains(unrecordedOutput[importedPath], selector.Sel.Name) {
 			report(selector.Pos(), symbol, outputReason)
 		}

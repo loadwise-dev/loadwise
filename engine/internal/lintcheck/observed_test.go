@@ -100,6 +100,8 @@ func TestCheckRecordedReportsOutputPastTheResultInTheEngine(t *testing.T) {
 	const printing = "package sample\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc use() {\n\tfmt.Fprintln(os.Stderr, fmt.Sprint(1))\n\tfmt.Println()\n}\n"
 	found, _ := syntheticViolations(t, "internal/sample", map[string]string{"print.go": printing}, nil)
 	expectFound(t, found, "internal/sample/print.go:9 os.Stderr", "internal/sample/print.go:10 fmt.Println")
+	found, _ = syntheticViolations(t, "third_party/astrocompiler", map[string]string{"print.go": printing}, nil)
+	expectFound(t, found, "third_party/astrocompiler/print.go:9 os.Stderr", "third_party/astrocompiler/print.go:10 fmt.Println")
 	found, _ = syntheticViolations(t, "cmd/sample", map[string]string{"print.go": printing}, nil)
 	expectFound(t, found)
 }
