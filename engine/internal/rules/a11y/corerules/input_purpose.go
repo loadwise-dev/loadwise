@@ -314,9 +314,78 @@ func editsMockProfile(element *template.MarkupElement, document *template.Markup
 	return false
 }
 
+var newMemberAddress = regexp.MustCompile(`(?i)^new[-_]?member[-_]?e?mail$`)
+var addMemberAction = regexp.MustCompile(`(?i)^add[-_]?(?:new[-_]?)?member$`)
+var createUserAction = regexp.MustCompile(`(?i)^(?:js[-_])?(?:add|create)[-_]?(?:user|member)$`)
+var adminPermission = regexp.MustCompile(`(?i)^(?:is|permission)[-_]?admin$`)
+
+// Adding a member is distinct from joining a team. Require a dedicated
+// address and adjacent action, or an account form that assigns privileges.
+func managesMemberAddress(element *template.MarkupElement, ancestors []*template.MarkupElement) bool {
+	if template.HasAttribute(element, "form") || !template.IsStaticValue(element, "type", "email") {
+		return false
+	}
+	provisioning := false
+	for _, container := range ancestors {
+		if id, ok := template.StaticAttributeText(container, "id"); ok {
+			provisioning = createUserAction.MatchString(id)
+		}
+		if container.TagName == "form" {
+			return provisioning && template.IsStaticValue(element, "name", "email") && provisionsAccount(element, container)
+		}
+	}
+	id, _ := template.StaticAttributeText(element, "id")
+	if len(ancestors) < 2 || !newMemberAddress.MatchString(id) {
+		return false
+	}
+	group := ancestors[len(ancestors)-1]
+	children := ancestors[len(ancestors)-2].Children
+	if len(children) != 2 || children[0] != group || children[1].TagName != "button" {
+		return false
+	}
+	for _, child := range group.Children {
+		if child != element && child.TagName != "label" {
+			return false
+		}
+	}
+	button := children[1]
+	action, _ := template.StaticAttributeText(button, "id")
+	return template.IsStaticValue(button, "type", "button") && !template.HasAttribute(button, "form") && addMemberAction.MatchString(action)
+}
+
+func provisionsAccount(element, form *template.MarkupElement) bool {
+	var permission, create bool
+	for _, control := range template.WalkElements(form.Children) {
+		if control.TagName == "form" {
+			return false
+		}
+		if control == element || template.HasAttribute(control, "form") {
+			continue
+		}
+		id, _ := template.StaticAttributeText(control, "id")
+		switch control.TagName {
+		case "input":
+			if template.IsStaticValue(control, "type", "email") || template.IsStaticValue(control, "type", "password") {
+				return false
+			}
+			if template.IsStaticValue(control, "type", "checkbox") && adminPermission.MatchString(id) {
+				permission = true
+			}
+		case "button":
+			if template.IsStaticValue(control, "type", "button") && createUserAction.MatchString(id) {
+				create = true
+			}
+		}
+	}
+	return permission && create
+}
+
 // A contact editor or an account provisioning page can edit somebody else's
 // details. A file name alone does not establish whose details are requested.
 func editsOtherContact(element *template.MarkupElement, context *RuleContext) bool {
+	if strings.HasSuffix(context.Document.File, ".html") {
+		return managesMemberAddress(element, context.Ancestors)
+	}
 	name, _ := template.StaticAttributeText(element, "name")
 	value := template.AttributeNamed(element, "value")
 	if value == nil || !strings.EqualFold(name, value.Value.ValueField) ||

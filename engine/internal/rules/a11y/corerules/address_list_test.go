@@ -92,6 +92,40 @@ func TestRelayAndMockContact(t *testing.T) {
 	}
 }
 
+func TestHTMLMemberAddress(t *testing.T) {
+	const field = `<div><input type="email" id="new-member-email"><label>Address</label></div>`
+	const add = `<button type="button" id="addMember">Add</button>`
+	const email = `<div><input type="email" name="email"></div>`
+	const admin = `<div><input type="checkbox" id="isAdmin"></div>`
+	const create = `<div><button type="button" id="js-create-user">Create</button></div>`
+	const provision = `<section id="createUser"><div><form>`
+	const end = "</form></div></section>"
+	for _, example := range []struct {
+		view       string
+		contextual bool
+	}{
+		{"<div>" + field + add + "</div>", true},
+		{`<div><div><input type="email" id="newMemberMail"></div><button type="button" id="add-new-member"></button></div>`, true},
+		{"<div>" + email + add + "</div>", false},
+		{"<div>" + field + `<button type="button" id="joinTeam"></button></div>`, false},
+		{"<form>" + field + add + `<input type="password"></form>`, false},
+		{"<div>" + field + strings.Replace(add, "<button", `<button form="profile"`, 1) + "</div>", false},
+		{"<div>" + strings.Replace(field, "<label>", `<input type="password"><label>`, 1) + add + "</div>", false},
+		{provision + email + admin + create + end, true},
+		{`<form id="add-member">` + email + strings.Replace(admin, "isAdmin", "permission_admin", 1) + strings.Replace(create, "js-create-user", "AddMember", 1) + "</form>", true},
+		{`<form id="profile">` + email + admin + create + "</form>", false},
+		{`<form id="profile"></form>` + provision + strings.Replace(email, "<input", `<input form="profile"`, 1) + admin + create + end, false},
+		{provision + email + create + end, false},
+		{provision + email + admin + end + create, false},
+		{provision + email + admin + `<input type="password">` + create + end, false},
+		{provision + email + email + admin + create + end, false},
+		{provision + email + admin + strings.Replace(create, "js-create-user", "saveProfile", 1) + end, false},
+		{provision + email + strings.Replace(admin, "<input", `<input form="other"`, 1) + create + end, false},
+	} {
+		checkAddressPurpose(t, "team.html", example.view, example.contextual)
+	}
+}
+
 func TestAngularContactPurpose(t *testing.T) {
 	const email = `<input type="email" formControlName="email">`
 	const provision = `<form [formGroup]="details" (ngSubmit)="createUser()">` + email + `<input type="password">`
