@@ -176,12 +176,21 @@ function mockedChecks(context: TestContext, reports: (object | null)[]) {
     const report = reports[index];
     cancel = () => {
       stopped.push(index);
+      // Node marks the child as signalled before exit listeners check if it is still alive.
+      Object.assign(child, { signalCode: 'SIGTERM' });
       child.emit('exit', null, 'SIGTERM');
       child.emit('close', null, 'SIGTERM');
     };
     if (report !== null)
       queueMicrotask(() => {
+        if (report instanceof Error) {
+          child.emit('error', report);
+          child.emit('close', -1, null);
+          return;
+        }
         child.stdout.write(JSON.stringify(report ?? {}));
+        Object.assign(child, { exitCode: 0 });
+        child.emit('exit', 0, null);
         child.emit('close', 0, null);
       });
     return child;
@@ -226,6 +235,10 @@ test('MCP cancellation stops the matching scan, drops a queued scan and allows a
     assert.deepEqual(stopped, [0]);
     assert.equal(commands.length, 2);
     assert.deepEqual(
+      commands.map((args) => args[args.indexOf('--only') + 1]),
+      ['perf', 'perf'],
+    );
+    assert.deepEqual(
       replies.map(({ id }) => id),
       [1, 3, 5],
     );
@@ -236,6 +249,28 @@ test('MCP cancellation stops the matching scan, drops a queued scan and allows a
     await server;
     output.end();
   }
+});
+
+test('MCP reports a failed scan and runs the next queued check', async (context) => {
+  const { commands, stopped } = mockedChecks(context, [
+    new Error('mock spawn failure'),
+    { performance: { findings: [] } },
+  ]);
+  const log = context.mock.method(process.stderr, 'write', () => true);
+  const replies = await exchange(tempProject(context), [
+    request(1, 'initialize', { protocolVersion: '2025-11-25' }),
+    call(2, 'loadwise_check', { checkers: ['performance'] }),
+    call(3, 'loadwise_check', { checkers: ['performance'] }),
+  ]);
+  assert.deepEqual(
+    replies.map(({ id }) => id),
+    [1, 2, 3],
+  );
+  assert.equal(resultOf(replies[1]).isError, true);
+  assert.ok(log.mock.calls.some((entry) => String(entry.arguments[0]).includes('mock spawn failure')));
+  assert.equal(resultOf(replies[2]).isError, false);
+  assert.equal(commands.length, 2);
+  assert.deepEqual(stopped, []);
 });
 
 test('MCP batch limits apply before scan and cancellation registration', async (context) => {

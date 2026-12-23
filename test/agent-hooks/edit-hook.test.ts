@@ -92,6 +92,8 @@ if (basename(process.argv[1] ?? '') === 'check-edited-file.mjs') {
   setInterval(updateClock, pollMs).unref();
   const spawn = commands.spawn;
   commands.spawn = (...args) => {
+    // A synchronous spawn can itself outlast the hook budget on a busy runner.
+    pausedSince ??= realNow();
     const child = spawn(...args);
     liveCheckers.add(child);
     updateClock();
@@ -410,8 +412,10 @@ test('an interrupted hook cancels its checkers without starting pending checks',
 const fs = require('node:fs');
 const checker = process.argv[2];
 fs.appendFileSync('checker-runs.log', checker + '\\n');
-if (checker === 'perf' || checker === 'sec') setInterval(() => {}, 1000);
-else console.log(JSON.stringify({ findings: [] }));
+// This checker has a real clock. A stalled interrupt probe must fail the exact log assertion.
+if (checker === 'perf' || checker === 'sec') {
+  setTimeout(() => fs.appendFileSync('checker-runs.log', checker + '-watchdog\\n'), 30_000);
+} else console.log(JSON.stringify({ findings: [] }));
 `,
   );
   const probe = path.join(root, 'interrupt-probe.cjs');
