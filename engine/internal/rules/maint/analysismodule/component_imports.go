@@ -27,6 +27,7 @@ func checkUnusedModules(project scannedProject, files projectFiles, options mode
 	readNamedComponents(project, files, markdownComponents(project, files, input)).addTo(&input)
 	addPlatformImports(project, files, componentFiles, &input)
 	input.SiblingUsages = append(input.SiblingUsages, chromeImports(project, files, input)...)
+	input.SiblingUsages = append(input.SiblingUsages, webpackImports(project, files, input)...)
 	findings := rootunused.CheckUnusedModules(input)
 	markComponentKitExports(project, files.inventory, findings)
 	return findings

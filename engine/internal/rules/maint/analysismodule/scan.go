@@ -635,7 +635,7 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 			WorkspaceEntries:     entryPoints.WorkspaceEntries,
 			IsPrivateApplication: entryPoints.IsPrivateApplication,
 			OperatorScripts:      &rootunused.OperatorScripts{Commands: entryPoints.OperatorScripts.Commands, Mentions: entryPoints.OperatorScripts.Mentions},
-			SiblingUsages:        entryPoints.SiblingUsages,
+			SiblingUsages:        append(entryPoints.SiblingUsages, netlifyFunctionImports(files, usages)...),
 		})...)
 	} else {
 		skippedRules = enabledRules(options, "unreferenced-file", "unused-dependency", "unused-export")

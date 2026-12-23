@@ -57,6 +57,7 @@ var (
 	mocharcName        = jsre.MustCompile(`\.mocharc\.`, "")
 	globCharacters     = jsre.MustCompile(`[*?{]`, "")
 	appFolder          = jsre.MustCompile(`(?:^|\/)app\/`, "")
+	nextAppRoute       = jsre.MustCompile(`^(?:src\/)?app\/(?:[^_\/][^\/]*\/)*(?:page|route|layout|loading|error|not-found|template|default)\.[jt]sx?$`, "")
 	pnpmPackages       = jsre.MustCompile(`^packages:[ \t]*$`, "")
 	pnpmLineBreak      = jsre.MustCompile(`\r?\n`, "")
 	pnpmContinuation   = jsre.MustCompile(`^[ \t]`, "")
@@ -1018,7 +1019,7 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 	// so only mocha paths expand.
 	addFolderFiles := func(directory string, entry string, excluded []*system.GlobPattern) {
 		folder := strings.TrimSuffix(nodepath.Posix.Normalize(nodepath.Posix.Join(directory, system.NormalizeSlashes(entry))), "/")
-		if folder == "." || strings.HasPrefix(folder, "..") {
+		if folder == "." || system.IsParentRelative(folder) {
 			return
 		}
 		for _, file := range known.Values() {
@@ -1299,7 +1300,7 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 	// Drizzle configs often sit above the scanned folder, at the package or repository root.
 	addPathOrGlob := func(configFolder string, entry string) {
 		relative := system.NormalizeSlashes(platformRelative(root, platformResolve(configFolder, entry)))
-		if relative == "" || strings.HasPrefix(relative, "..") || platformIsAbsolute(relative) {
+		if relative == "" || system.IsParentRelative(relative) || platformIsAbsolute(relative) {
 			return
 		}
 		if globCharacters.Test(entry) {
@@ -1367,6 +1368,18 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 	// shows.
 	siblingUsages := []model.ModuleImport{}
 	ownManifest := readConfig(fileSystem, root, "package.json")
+	// A workspace can install Next at the root while each application owns its
+	// config. Only treat route files in those packages as implicit entries.
+	var nextApps map[string]bool
+	if declaresDependency(ownManifest, "next") {
+		nextApps = make(map[string]bool)
+		for directory, routed := range packageDirectories {
+			if !routed {
+				prefix := nodepath.Posix.Join(directory, "next.config.")
+				nextApps[directory] = inventoryFiles[prefix+"js"] || inventoryFiles[prefix+"mjs"] || inventoryFiles[prefix+"ts"]
+			}
+		}
+	}
 	if ownName, isText := valueOf(ownManifest, "name").(string); isText {
 		imports := siblingImports(fileSystem, ownName, siblingWorkspaces(fileSystem, root))
 		for _, subpath := range imports.Keys() {
@@ -1458,8 +1471,10 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 			return true
 		}
 		packageDirectory := nearestPackage(file)
-		if appFolder.Test(file) && packageDirectories[packageDirectory] {
-			return true
+		if appFolder.Test(file) {
+			if packageDirectories[packageDirectory] || nextApps[packageDirectory] && nextAppRoute.Test(packageRelative(file)) {
+				return true
+			}
 		}
 		return isFrameworkConventionFile(packageFrameworks[packageDirectory], packageRelative(file))
 	}
