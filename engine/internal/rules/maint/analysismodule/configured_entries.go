@@ -1,9 +1,11 @@
 package analysismodule
 
 import (
+	"maps"
 	"path"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -43,7 +45,8 @@ func configuredSourcePaths(source *ast.SourceFile, name string, electron bool, r
 		return gulpEntries(source)
 	}
 	if electron || strings.HasPrefix(name, "vite.config.") &&
-		(strings.Contains(source.Text(), "vite-plugin-pwa") || strings.Contains(source.Text(), "laravel-vite-plugin")) {
+		(strings.Contains(source.Text(), "vite-plugin-pwa") || strings.Contains(source.Text(), "laravel-vite-plugin") ||
+			strings.Contains(source.Text(), "alias") && strings.Contains(source.Text(), "fileURLToPath")) {
 		return viteSourcePaths(source, electron, rendererPage)
 	}
 	return nil
@@ -193,6 +196,7 @@ func viteSourcePaths(source *ast.SourceFile, electron bool, rendererPage func(st
 		if !electron {
 			if fields["root"] == nil {
 				paths = append(paths, imports.pluginPaths(fields["plugins"])...)
+				paths = append(paths, imports.viteBuiltinAliases(configFields(fields["resolve"])["alias"])...)
 			}
 			continue
 		}
@@ -214,6 +218,41 @@ func viteSourcePaths(source *ast.SourceFile, electron bool, rendererPage func(st
 		}
 	}
 	return paths
+}
+
+// Dependencies can import Node builtins without an import in the scanned app.
+// Only count local replacements resolved relative to this config's own URL.
+func (imports configImports) viteBuiltinAliases(aliases *ast.Node) []string {
+	if aliases == nil {
+		return nil
+	}
+	var paths []string
+	for module, call := range objectFields(architecture.ResolvedPath(aliases), true) {
+		if !analysis.IsNodeBuiltin(module) || !ast.IsCallExpression(call) || !imports.matches(call.Expression(), "resolve") {
+			continue
+		}
+		args := tsx.Arguments(call)
+		if len(args) != 2 || !ast.IsStringLiteralLike(args[1]) {
+			continue
+		}
+		target := args[1].Text()
+		if !sourcePath.Test(target) || containsSegment(target, "..") || containsSegment(target, "node_modules") {
+			continue
+		}
+		base := architecture.ResolvedPath(outerExpression(args[0]))
+		file := imports.singleArgument(base, "dirname")
+		if url := imports.singleArgument(file, "fileURLToPath"); url != nil && maintanalysis.IsImportMetaUrl(url) {
+			paths = append(paths, target)
+		}
+	}
+	return paths
+}
+
+func (imports configImports) singleArgument(call *ast.Node, name string) *ast.Node {
+	if call == nil || !ast.IsCallExpression(call) || !imports.matches(call.Expression(), name) || len(tsx.Arguments(call)) != 1 {
+		return nil
+	}
+	return tsx.Arguments(call)[0]
 }
 
 // Follow the exported value through defineConfig and local factory returns.
@@ -287,6 +326,7 @@ func entryImports(source *ast.SourceFile) configImports {
 	}
 	for _, item := range [][2]string{
 		{"path", "resolve"}, {"node:path", "resolve"}, {"path", "join"}, {"node:path", "join"},
+		{"path", "dirname"}, {"node:path", "dirname"}, {"url", "fileURLToPath"}, {"node:url", "fileURLToPath"},
 		{"vite-plugin-pwa", "VitePWA"}, {"laravel-vite-plugin", ""},
 		{"vite", "defineConfig"}, {"electron-vite", "defineConfig"},
 	} {
@@ -329,11 +369,27 @@ func (imports configImports) matches(callee *ast.Node, exported string) bool {
 // Keep only explicit object fields. An override from a spread, duplicate
 // or computed key can make an otherwise literal source path stale.
 func configFields(object *ast.Node) map[string]*ast.Node {
+	return objectFields(object, false)
+}
+
+func objectFields(object *ast.Node, allowStaticSpread bool) map[string]*ast.Node {
 	if object == nil || !ast.IsObjectLiteralExpression(object) {
 		return nil
 	}
 	fields := map[string]*ast.Node{}
 	for _, item := range object.Properties() {
+		if allowStaticSpread && ast.IsSpreadAssignment(item) {
+			spread := configFields(architecture.ResolvedPath(outerExpression(item.Expression())))
+			if spread == nil {
+				return nil
+			}
+			distinctKeys := len(fields) + len(spread)
+			maps.Copy(fields, spread)
+			if len(fields) != distinctKeys {
+				return nil
+			}
+			continue
+		}
 		if item.Name() == nil || ast.IsComputedPropertyName(item.Name()) {
 			return nil
 		}

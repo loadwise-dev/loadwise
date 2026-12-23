@@ -2,6 +2,37 @@ package analysismodule
 
 import "testing"
 
+func TestViteBuiltinAliasEntries(t *testing.T) {
+	const config = "web/vite.config.ts"
+	files := []string{config, "web/shims/browser.ts", "web/shims/browser.js", "web/shims/stale.ts", "web/shims/unused.ts"}
+	const imports = `import { defineConfig } from "vite"
+import { dirname, resolve as absolute } from "node:path"
+import { fileURLToPath } from "node:url"
+const base = dirname(fileURLToPath(import.meta.url))
+const stale = {"node:stream": absolute(base, "shims/stale.ts")}
+const replacements = {"node:path": absolute(base, "shims/browser.ts"), "tool": absolute(base, "shims/unused.ts")} as const
+`
+	contents := map[string]string{config: imports + `export default defineConfig(() => {
+		return {resolve: {alias: {...replacements, "~": "/app"}}}
+	})`}
+	assertEntryPoints(t, "/project", contents, files, files, files[1:2], files[2:])
+	contents[config] = imports + `export default {resolve: {alias: replacements}}`
+	assertEntryPoints(t, "/project", contents, files, files, files[1:2], files[2:])
+	for _, inactive := range []string{
+		`export default {resolve: {alias: {...replacements, "node:path": false}}}`,
+		`export default {resolve: {alias: {...replacements, ...other}}}`,
+		`export default {resolve: {alias: {...replacements, [other]: false}}}`,
+		`export default defineConfig((replacements) => ({resolve: {alias: {...replacements}}}))`,
+		`export default defineConfig((absolute) => ({resolve: {alias: {"node:path": absolute(base, "shims/browser.ts")}}}))`,
+		`export default defineConfig((dirname) => ({resolve: {alias: {"node:path": absolute(dirname(fileURLToPath(import.meta.url)), "shims/browser.ts")}}}))`,
+		`export default {resolve: {alias: {"node:path": absolute(dirname(fileURLToPath(other)), "shims/browser.ts")}}}`,
+		`export default {resolve: {alias: {"node:custom": absolute(base, "shims/browser.ts")}}}`,
+	} {
+		contents[config] = imports + inactive
+		assertEntryPoints(t, "/project", contents, files, files, nil, files[1:])
+	}
+}
+
 func TestStarlightRouteMiddleware(t *testing.T) {
 	const config = "docs-app/astro.config.mjs"
 	files := []string{config, "docs-app/src/route.ts", "docs-app/src/route.js", "docs-app/src/stale.ts", "docs-app/src/spare.ts"}
