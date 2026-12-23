@@ -24,8 +24,8 @@ func namesOf(names string) map[string]bool {
 	return set
 }
 
-// isBuiltin is `isBuiltin` of node:module.
-func isBuiltin(specifier string) bool {
+// IsNodeBuiltin matches `isBuiltin` of node:module.
+func IsNodeBuiltin(specifier string) bool {
 	if name, prefixed := strings.CutPrefix(specifier, "node:"); prefixed {
 		return nodeBuiltinModules[name] || nodePrefixOnlyBuiltinModules[name]
 	}
@@ -50,7 +50,7 @@ type ImportTarget struct {
 
 // ResolveImportTarget resolves specifier (the text of literal, a string-literal-like node) from containingFile.
 func ResolveImportTarget(resolve model.SpecifierResolver, specifier string, containingFile string, literal *ast.Node) ImportTarget {
-	external := isBuiltin(specifier)
+	external := IsNodeBuiltin(specifier)
 	existingProjectTarget := false
 	resolved, _ := resolve(specifier, containingFile, literal, func(location model.UnscannedLocation) {
 		// Bare package names may still need the workspace resolver to locate their source.

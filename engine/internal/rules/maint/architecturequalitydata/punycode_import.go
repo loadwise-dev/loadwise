@@ -4,7 +4,9 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/frontendlifecycle"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
@@ -20,6 +22,7 @@ func ContextualizePunycodeImport(files vfs.FS, source *ast.SourceFile, findings 
 	}
 	filename := system.NormalizeSlashes(source.FileName())
 	var imported *ast.Node
+	react := false
 	for _, statement := range tsx.Statements(source.AsNode()) {
 		module, ok := runtimeModuleName(statement, false)
 		if !ok {
@@ -27,6 +30,9 @@ func ContextualizePunycodeImport(files vfs.FS, source *ast.SourceFile, findings 
 		}
 		if strings.HasPrefix(module, "node:") {
 			return
+		}
+		if module == "react" && ast.IsImportDeclaration(statement) {
+			react = true
 		}
 		if module == "punycode" && ast.IsImportDeclaration(statement) && statement.ImportClause() != nil {
 			imported = statement
@@ -40,13 +46,26 @@ func ContextualizePunycodeImport(files vfs.FS, source *ast.SourceFile, findings 
 		return
 	}
 	directory, _, _ := strings.Cut(strings.TrimPrefix(filename, root+"/"), "/")
+	nativeUI := false
 	switch directory {
 	case "react", "client", "frontend", "mobile":
-	default:
+		nativeUI = true
+	}
+	webUI := react && strings.HasSuffix(filename, ".tsx")
+	if !nativeUI && !webUI {
 		return
 	}
 	dependencies := frontendlifecycle.ManifestDependencies(files, root)
-	if !dependencies.Has("react-native") || !dependencies.Has("punycode") {
+	if !dependencies.Has("punycode") {
+		return
+	}
+	var reason string
+	switch {
+	case nativeUI && dependencies.Has("react-native"):
+		reason = "This React Native project declares a userland punycode dependency. Its UI bundle may resolve the bare import to that package."
+	case webUI && dependencies.Has("vite") && dependencies.Has("react-dom") && browserPunycodeCalls(source, imported):
+		reason = "This React view only calls punycode after reading window.location. Vite may resolve the bare import to the declared userland package."
+	default:
 		return
 	}
 	line, column := tsx.ECMALineAndCharacter(source, tsx.Start(source, imported))
@@ -54,8 +73,49 @@ func ContextualizePunycodeImport(files vfs.FS, source *ast.SourceFile, findings 
 		if finding.RuleID() == "deprecated-node-api" && finding.Line() == line+1 && finding.Column() == column+1 {
 			contextual := *finding
 			contextual.Object = *finding.Object.Clone()
-			findings[index] = contextual.Set("contextualReason", "This React Native project declares a userland punycode dependency. Its UI bundle may resolve the bare import to that package.").
+			findings[index] = contextual.Set("contextualReason", reason).
 				Set("message", "Check how the bundle resolves punycode. The Node deprecation applies only to the built-in module.")
 		}
 	}
+}
+
+// Vite also supports server rendering. Only contextualize an import when
+// every reference is a direct call on a path that already needs the browser.
+func browserPunycodeCalls(source *ast.SourceFile, imported *ast.Node) bool {
+	clause := imported.ImportClause()
+	named := clause.AsImportClause().NamedBindings
+	if clause.Name() != nil || named == nil || !ast.IsNamedImports(named) || len(named.Elements()) != 1 {
+		return false
+	}
+	binding := named.Elements()[0]
+	member := binding.PropertyNameOrName().Text()
+	if member != "toUnicode" && member != "toASCII" {
+		return false
+	}
+	local := binding.Name()
+	writes := map[string]bool{}
+	var namespaceWrites []*ast.Node
+	called, ambiguous := false, false
+	maintanalysis.WalkNodes(source.AsNode(), func(node *ast.Node) {
+		if ambiguous {
+			return
+		}
+		if module, ok := runtimeModuleName(node, true); ok && node != imported && analysis.IsNodeBuiltin(module) {
+			ambiguous = true
+			return
+		}
+		recordWrite(node, writes, &namespaceWrites)
+		if !ast.IsIdentifier(node) || node == local {
+			return
+		}
+		if node.Text() == "window" && declaredIdentifier(node.Parent) == node {
+			ambiguous = true
+		}
+		if node.Text() == local.Text() {
+			call := node.Parent
+			called = true
+			ambiguous = !ast.IsCallExpression(call) || call.Expression() != node || !readsLocationBefore(call)
+		}
+	})
+	return called && !ambiguous && !writes["window"]
 }

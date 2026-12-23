@@ -75,8 +75,8 @@ func TestResolveImportTarget(t *testing.T) {
 	if target := ResolveImportTarget(missing, "./x", "a.ts", nil); !target.IsMissing || target.External {
 		t.Errorf("relative: %+v", target)
 	}
-	if !isBuiltin("fs/promises") || isBuiltin("test") || !isBuiltin("node:test") || isBuiltin("node:nope") {
-		t.Error("isBuiltin mismatch")
+	if !IsNodeBuiltin("fs/promises") || IsNodeBuiltin("test") || !IsNodeBuiltin("node:test") || IsNodeBuiltin("node:nope") {
+		t.Error("IsNodeBuiltin mismatch")
 	}
 	for specifier, want := range map[string]bool{"./a": true, "../a": true, "@/a": true, "~/a": true, "#a": true, "@scope/a": false, "pkg": false} {
 		if projectSpecifierHead(specifier) != want {
