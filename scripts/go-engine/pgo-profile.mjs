@@ -13,6 +13,7 @@
 // Regenerate after a change that moves where the engine spends its time (a new scan stage, a rewritten hot path or a
 // compiler pin bump). A stale profile only costs speed: the engine's output never depends on it.
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,13 +32,11 @@ function option(name, fallback) {
   return index === -1 ? fallback : process.argv[index + 1];
 }
 
-// The original main becomes loadwiseMain; the added main profiles the whole process around it. A process that ends
-// through os.Exit (a failed request) leaves no profile, which only drops that process's samples.
+// The overlay wraps main and flushes before explicit exits, including the normal findings exit.
 const profilingMain = `package main
 
 import (
 	"os"
-	"path/filepath"
 	"runtime/pprof"
 	"strconv"
 	"strings"
@@ -45,11 +44,11 @@ import (
 
 var pgoFinish func()
 
-func pgoExit(code int) {
+func pgoExit(exit func(int), code int) {
 	if pgoFinish != nil {
 		pgoFinish()
 	}
-	os.Exit(code)
+	exit(code)
 }
 
 func main() {
@@ -58,8 +57,16 @@ func main() {
 		loadwiseMain()
 		return
 	}
-	name := filepath.Join(directory, strconv.Itoa(os.Getpid()))
-	_ = os.WriteFile(name+".start", []byte(strings.Join(os.Args[1:], " ")), 0o644)
+	// The marker stays on disk, so even a reused PID cannot claim this name again.
+	marker, err := os.CreateTemp(directory, strconv.Itoa(os.Getpid())+"-*.start")
+	if err != nil {
+		panic(err)
+	}
+	name := strings.TrimSuffix(marker.Name(), ".start")
+	_, _ = marker.WriteString(strings.Join(os.Args[1:], " "))
+	if err := marker.Close(); err != nil {
+		panic(err)
+	}
 	file, err := os.Create(name + ".partial")
 	if err != nil {
 		panic(err)
@@ -70,8 +77,12 @@ func main() {
 	pgoFinish = func() {
 		pgoFinish = nil
 		pprof.StopCPUProfile()
-		_ = file.Close()
-		_ = os.Rename(name+".partial", name+".pprof")
+		if err := file.Close(); err != nil {
+			panic(err)
+		}
+		if err := os.Rename(name+".partial", name+".pprof"); err != nil {
+			panic(err)
+		}
 	}
 	loadwiseMain()
 	if pgoFinish != nil {
@@ -80,29 +91,33 @@ func main() {
 }
 `;
 
+function profilingSources(directory) {
+  const sources = new Map();
+  for (const name of fs.readdirSync(directory)) {
+    if (!name.endsWith('.go') || name.endsWith('_test.go')) continue;
+    const source = fs.readFileSync(path.join(directory, name), 'utf8');
+    // Pass os.Exit itself so a command that uses os only here keeps a valid import.
+    let patched = source.replaceAll(/^([ \t]*)os\.Exit\(/gm, '$1pgoExit(os.Exit, ');
+    if (name === 'main.go') patched = patched.replace(/^func main\(\) \{$/m, 'func loadwiseMain() {');
+    if (patched !== source) sources.set(name, patched);
+  }
+  if (!sources.get('main.go')?.includes('func loadwiseMain() {'))
+    throw new Error(`No "func main() {" line in ${path.join(directory, 'main.go')}.`);
+  sources.set('pgo_main.go', profilingMain);
+  return sources;
+}
+
 function buildProfilingEngine(go, work) {
-  const mainFile = path.join(mainPackage, 'main.go');
-  const source = fs.readFileSync(mainFile, 'utf8');
-  const renamed = source.replace(/^func main\(\) \{$/m, 'func loadwiseMain() {');
-  if (renamed === source) throw new Error(`No "func main() {" line in ${mainFile}.`);
-  const checkFile = path.join(mainPackage, 'check.go');
-  const checkSource = fs.readFileSync(checkFile, 'utf8').replaceAll('os.Exit(', 'pgoExit(');
   const overlayDirectory = path.join(work, 'overlay');
   fs.mkdirSync(overlayDirectory, { recursive: true });
-  fs.writeFileSync(path.join(overlayDirectory, 'main.go'), renamed);
-  fs.writeFileSync(path.join(overlayDirectory, 'check.go'), checkSource);
-  fs.writeFileSync(path.join(overlayDirectory, 'pgo_main.go'), profilingMain);
+  const replacements = {};
+  for (const [name, source] of profilingSources(mainPackage)) {
+    const file = path.join(overlayDirectory, name);
+    fs.writeFileSync(file, source);
+    replacements[path.join(mainPackage, name)] = file;
+  }
   const overlay = path.join(work, 'overlay.json');
-  fs.writeFileSync(
-    overlay,
-    JSON.stringify({
-      Replace: {
-        [mainFile]: path.join(overlayDirectory, 'main.go'),
-        [checkFile]: path.join(overlayDirectory, 'check.go'),
-        [path.join(mainPackage, 'pgo_main.go')]: path.join(overlayDirectory, 'pgo_main.go'),
-      },
-    }),
-  );
+  fs.writeFileSync(overlay, JSON.stringify({ Replace: replacements }));
   const binary = path.join(work, 'loadwise-engine-profiling' + (process.platform === 'win32' ? '.exe' : ''));
   run(
     go,
@@ -121,6 +136,7 @@ function scanEnvironment(binary, profiles) {
   return {
     ...env,
     LOADWISE_ENGINE_BINARY: binary,
+    LOADWISE_AGENT: '0',
     LOADWISE_NO_CACHE: '1',
     // One `scan` process per request: a `serve` engine still open when the CLI exits is killed before its profile is
     // written. Both run the same scan code.
@@ -136,15 +152,12 @@ function waitForProfiles(profiles) {
     const names = fs.readdirSync(profiles);
     const pending = names.filter((name) => name.endsWith('.start') && !names.includes(name.replace(/start$/, 'pprof')));
     if (pending.length === 0) return;
-    if (Date.now() > deadline) {
-      console.error(`Note: ${pending.length} engine process(es) left no profile (they exited early).`);
-      return;
-    }
+    if (Date.now() > deadline) throw new Error(`${pending.length} engine process(es) left no profile.`);
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
   }
 }
 
-function profileScan(cli, corpus, env, { repo, mode }) {
+async function profileScan(cli, corpus, env, { repo, mode }) {
   const started = Date.now();
   const args = [cli, 'check', path.join(corpus, repo), '--only', checkers, '--json', ...mode];
   const scan = spawn(process.execPath, args, {
@@ -154,17 +167,17 @@ function profileScan(cli, corpus, env, { repo, mode }) {
     timeout: scanTimeoutMs,
     windowsHide: true,
   });
+  const label = `${repo} ${mode.join(' ') || '(default)'}`;
+  await waitForScan(scan, label);
+  console.error(`profiled ${label} in ${((Date.now() - started) / 1000).toFixed(0)}s`);
+}
+
+async function waitForScan(scan, label) {
   let stderr = '';
   scan.stderr.setEncoding('utf8').on('data', (text) => (stderr = (stderr + text).slice(-2000)));
-  return new Promise((resolve, reject) => {
-    scan.on('error', reject);
-    scan.on('close', (status) => {
-      const label = `${repo} ${mode.join(' ') || '(default)'}`;
-      // Exits 1 and 2 report findings; anything else is a scan that did not finish and would skew the profile.
-      if (status === null || status > 2) reject(new Error(`loadwise check ${label} exited with ${status}: ${stderr}`));
-      else resolve(console.error(`profiled ${label} in ${((Date.now() - started) / 1000).toFixed(0)}s`));
-    });
-  });
+  const [status] = await once(scan, 'close');
+  // Exit 1 means findings. Exit 2 can mean incomplete coverage or unreadable checker output.
+  if (status !== 0 && status !== 1) throw new Error(`loadwise check ${label} exited with ${status}: ${stderr}`);
 }
 
 async function main() {
@@ -180,6 +193,7 @@ async function main() {
   for (const repo of repos)
     if (!fs.existsSync(path.join(corpus, repo))) throw new Error(`No corpus checkout at ${path.join(corpus, repo)}.`);
 
+  run(process.execPath, [path.join(import.meta.dirname, 'pin.mjs')]);
   embedLibpgQuery();
   const binary = buildProfilingEngine(go, work);
   const profiles = path.join(work, 'profiles');
@@ -209,4 +223,6 @@ async function main() {
   console.error(`merged ${collected.length} profiles into ${path.relative(process.cwd(), output)}`);
 }
 
-await main();
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) await main();
+
+export { profilingSources, waitForProfiles, waitForScan };
