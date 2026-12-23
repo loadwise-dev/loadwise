@@ -466,6 +466,92 @@ func pluginBundleStatement(source *ast.SourceFile, file string, finding *rule.Fi
 		strings.Contains(banner, "Copyright") && strings.Contains(banner, "license") && jqueryRelease.FindString(banner) == version
 }
 
+// A link to a library alone can also document a local adaptation. Keep local
+// variables visible even inside an attributed Element emitter mixin.
+var elementEmitterLink = regexp.MustCompile(`^//\s*https://github\.com/ElemeFE/element/blob/[^/\s]+/src/mixins/emitter\.js\s*$`)
+
+func elementEmitterVariable(source *ast.SourceFile, finding *rule.Finding) bool {
+	text := source.Text()
+	statements := source.Statements.Nodes
+	if len(text) > generatedHeaderLength || len(statements) != 2 ||
+		!ast.IsFunctionDeclaration(statements[0]) || statements[0].Name() == nil || statements[0].Name().Text() != "broadcast" ||
+		!ast.IsExportAssignment(statements[1]) || !elementEmitterLink.MatchString(leadingComments(text)) {
+		return false
+	}
+	statement, pos := containingStatement(source, finding)
+	if statement == nil || !strings.Contains(text, "child.$emit.apply(") || !strings.Contains(text, "parent.$emit.apply(") ||
+		!strings.Contains(text, "broadcast.call(this,") {
+		return false
+	}
+	line, _, _ := strings.Cut(text[pos:], "\n")
+	switch strings.TrimSuffix(strings.TrimSpace(line), ";") {
+	case "var name = child.$options.name", "var name = child.$options.componentName":
+		return statement == statements[0]
+	case "var parent = this.$parent || this.$root", "var name = parent.$options.name", "var name = parent.$options.componentName":
+		return statement == statements[1]
+	}
+	return false
+}
+
+var swcVisitorOrigin = regexp.MustCompile(`(?i)\bimplementation of[\s*]+https://github\.com/swc-project/swc/blob/[^/\s]+/packages/core/src/Visitor\.ts(?:\s|$)`)
+
+// The upstream visitor exposes a method per syntax kind. Splitting that
+// interface would break subclasses even when only a few methods are overridden.
+func attributedSWCVisitor(source *ast.SourceFile, finding *rule.Finding) bool {
+	statements := source.Statements.Nodes
+	if len(statements) != 2 || !ast.IsImportDeclaration(statements[0]) || !ast.IsClassDeclaration(statements[1]) {
+		return false
+	}
+	module := statements[0].AsImportDeclaration().ModuleSpecifier
+	class := statements[1]
+	if !ast.IsStringLiteral(module) || module.Text() != "@swc/types" || class.Name() == nil || class.Name().Text() != "Visitor" {
+		return false
+	}
+	header := leadingComments(source.Text()[:min(len(source.Text()), generatedHeaderLength)])
+	if !swcVisitorOrigin.MatchString(header) {
+		return false
+	}
+	_, pos := containingStatement(source, finding)
+	if tsx.Start(source, class.Name()) != pos {
+		return false
+	}
+	for _, member := range class.Members() {
+		if !ast.IsMethodDeclaration(member) || !ast.IsIdentifier(member.Name()) || !strings.HasPrefix(member.Name().Text(), "visit") {
+			return false
+		}
+	}
+	return len(class.Members()) > 0
+}
+
+// Limit the exception to the standard loader itself. Initialization and
+// callbacks following it are still application code.
+func metrikaLoader(source *ast.SourceFile, finding *rule.Finding) bool {
+	statements := source.Statements.Nodes
+	if len(statements) == 0 || statements[0].End() > generatedHeaderLength || !ast.IsExpressionStatement(statements[0]) {
+		return false
+	}
+	call := statements[0].Expression()
+	if !ast.IsCallExpression(call) || !ast.IsParenthesizedExpression(call.Expression()) {
+		return false
+	}
+	loader := call.Expression().Expression()
+	args := tsx.Arguments(call)
+	if !ast.IsFunctionExpression(loader) || len(args) != 5 ||
+		!ast.IsIdentifier(args[0]) || args[0].Text() != "window" || !ast.IsIdentifier(args[1]) || args[1].Text() != "document" ||
+		!ast.IsStringLiteral(args[2]) || args[2].Text() != "script" || !ast.IsStringLiteral(args[3]) || args[3].Text() != "https://mc.yandex.ru/metrika/tag.js" ||
+		!ast.IsStringLiteral(args[4]) || args[4].Text() != "ym" {
+		return false
+	}
+	_, pos := containingStatement(source, finding)
+	if tsx.Start(source, loader) != pos {
+		return false
+	}
+	const queue = "function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};"
+	const inject = "m[i].l=1*new Date();k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)}"
+	body, ok := strings.CutPrefix(tsx.Text(source, loader), queue)
+	return ok && strings.TrimSpace(body) == inject
+}
+
 // The file-only cache must not inherit decisions based on neighbouring files.
 func withModuleReason(finding *rule.Finding, reason string) *rule.Finding {
 	updated := *finding
@@ -497,6 +583,11 @@ func ContextualizeVendoredModule(files vfs.FS, source *ast.SourceFile, root, fil
 		}
 		if extension == ".ts" {
 			switch finding.RuleID() {
+			case "large-class":
+				if attributedSWCVisitor(source, finding) {
+					findings[index] = withModuleReason(finding, "This class follows the upstream SWC visitor interface. Check subclass overrides before changing the visitor API.")
+					continue
+				}
 			case "explicit-any":
 				statement, pos := containingStatement(source, finding)
 				if statement != nil && ast.IsFunctionDeclaration(statement) && tsx.Start(source, statement) == pos && statement.Type() != nil &&
@@ -532,6 +623,14 @@ func ContextualizeVendoredModule(files vfs.FS, source *ast.SourceFile, root, fil
 		case "deep-control-flow", "high-branch-complexity", "long-parameter-list", "deprecated-node-api", "unused-local-variable",
 			"unused-local-function", "var-declaration":
 			if extension != ".js" {
+				continue
+			}
+			if finding.RuleID() == "var-declaration" && elementEmitterVariable(source, finding) {
+				findings[index] = withModuleReason(finding, "This declaration matches the linked Element emitter mixin. Check whether to preserve its upstream style.")
+				continue
+			}
+			if finding.RuleID() == "long-parameter-list" && metrikaLoader(source, finding) {
+				findings[index] = withModuleReason(finding, "This is the standard Yandex Metrika loader. Update the supplied snippet as a unit.")
 				continue
 			}
 			complexity := finding.RuleID() == "deep-control-flow" || finding.RuleID() == "high-branch-complexity" || finding.RuleID() == "long-parameter-list"

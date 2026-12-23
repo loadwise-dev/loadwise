@@ -13,6 +13,68 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
+func TestDocumentedBrowserAndVisitorCopies(t *testing.T) {
+	files := vfstest.FromMap(map[string]string{}, true)
+	check := func(file, id, code, target string, want bool) {
+		t.Helper()
+		before, _, found := strings.Cut(code, target)
+		if !found {
+			t.Fatal("target missing from test")
+		}
+		finding := rule.NewFinding(file, strings.Count(before, "\n")+1, len(before)-strings.LastIndex(before, "\n"), id, "")
+		findings := []*rule.Finding{finding}
+		ContextualizeVendoredModule(files, parseSource(code), "/app", file, findings)
+		if (findings[0].String("contextualReason") != "") != want || finding.String("contextualReason") != "" {
+			t.Errorf("%s %s: got %q", file, target, findings[0].String("contextualReason"))
+		}
+	}
+	const link = "// https://github.com/ElemeFE/element/blob/master/src/mixins/emitter.js\n"
+	const mixin = `function broadcast(componentName, eventName, params) {
+  this.$children.forEach(child => {
+    var name = child.$options.name
+    if (name === componentName) child.$emit.apply(child, [eventName].concat(params))
+  })
+}
+export default { methods: {
+  dispatch(componentName, eventName, params) {
+    var parent = this.$parent || this.$root
+    var name = parent.$options.name
+    parent.$emit.apply(parent, [eventName].concat(params))
+  },
+  broadcast(componentName, eventName, params) { broadcast.call(this, componentName, eventName, params) }
+} }`
+	for _, target := range []string{"var parent", "var name = child", "var name = parent"} {
+		check("mixins/emitter.js", "var-declaration", link+mixin, target, true)
+		check("mixins/emitter.js", "var-declaration", mixin, target, false)
+	}
+	check("mixins/emitter.js", "var-declaration", link+mixin+"\nvar local = load()", "var local", false)
+	check("mixins/emitter.js", "var-declaration", link+"var parent = this.$parent || this.$root", "var parent", false)
+	check("mixins/emitter.js", "var-declaration", strings.Replace(link+mixin, "var parent", "var local = load()\n    var parent", 1), "var local", false)
+
+	const doc = "/** This is an implementation of\n * https://github.com/swc-project/swc/blob/main/packages/core/src/Visitor.ts\n */\n"
+	const visitor = `import type { Program, Module } from '@swc/types'
+export class Visitor {
+  visitProgram(n: Program) { return this.visitModule(n) }
+  visitModule(n: Module) { return n }
+}`
+	check("ast/Visitor.ts", "large-class", doc+visitor, "Visitor {", true)
+	check("ast/Visitor.ts", "large-class", visitor, "Visitor {", false)
+	check("ast/Visitor.ts", "large-class", strings.Replace(doc, "implementation of", "example, see", 1)+visitor, "Visitor {", false)
+	check("ast/Visitor.ts", "large-class", doc+strings.Replace(visitor, "@swc/types", "./types", 1), "Visitor {", false)
+	check("ast/Visitor.ts", "large-class", doc+strings.Replace(visitor, "visitModule(n:", "save(n:", 1), "Visitor {", false)
+	check("ast/Visitor.ts", "large-class", doc+visitor+"\nclass Local {}", "Local", false)
+
+	const loader = `(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
+m[i].l=1*new Date();k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)})
+(window, document, "script", "https://mc.yandex.ru/metrika/tag.js", "ym");`
+	const extra = "\nfunction report(a,b,c,d,e,f,g) {}"
+	check("static/tracker.js", "long-parameter-list", loader+extra, "function(m", true)
+	check("static/tracker.js", "long-parameter-list", loader+extra, "function report", false)
+	check("static/tracker.js", "long-parameter-list", strings.Replace(loader, "mc.yandex.ru", "example.org", 1), "function(m", false)
+	check("static/tracker.js", "long-parameter-list", strings.Replace(loader, "window,", "custom,", 1), "function(m", false)
+	check("static/tracker.js", "long-parameter-list", strings.Replace(loader, "k.src=r", "send(k)", 1), "function(m", false)
+}
+
 func TestLegacyModeRequiresMatchingReleaseAndRegistration(t *testing.T) {
 	const file = "public/vendor/editor3/mode/text/text.js"
 	const manifest = `{"name":"editor","version":"3.2.0","main":"lib/editor.js","repository":{"url":"https://github.com/team/Editor.git"}}`
