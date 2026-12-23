@@ -93,7 +93,7 @@ func GeneratedSource(file *ast.SourceFile, path string) bool {
 	return HasGenerationNotice(file)
 }
 
-// HasGenerationNotice distinguishes explicit generator ownership from path conventions.
+// HasGenerationNotice distinguishes generator signatures from path conventions alone.
 func HasGenerationNotice(file *ast.SourceFile) bool {
 	// text.slice(0, generatedHeaderLength) without measuring the whole text.
 	header := file.Text()[:tsx.ByteOffset(file.Text(), generatedHeaderLength)]
@@ -103,7 +103,8 @@ func HasGenerationNotice(file *ast.SourceFile) bool {
 			return true
 		}
 	}
-	return false
+	return (strings.HasSuffix(file.FileName(), ".generated.ts") && graphQLDeclarations(file, header)) ||
+		(strings.HasPrefix(header, "/* @ts-self-types=") && wasmBindgenModule(file, header))
 }
 
 func documentsReferenceCopy(file *ast.SourceFile, testSource bool) bool {

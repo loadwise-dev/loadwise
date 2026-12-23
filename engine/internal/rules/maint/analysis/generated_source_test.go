@@ -7,8 +7,153 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
+
+func TestGraphQLGenerationRequiresDeclarationsAndGeneratedPath(t *testing.T) {
+	const schema = "export type Maybe<T> = T | null;\nexport type InputMaybe<T> = Maybe<T>;\n" +
+		"export type MakeOptional<T,K extends keyof T> = Omit<T,K>;\nexport type Scalars = { ID: { input: string; output: string; } };\nexport enum State { A, B }"
+	const helper = "import {defineTypeFactory, type DefineTypeFactoryInterface} from '@mizdra/graphql-codegen-typescript-fabbrica/helper';\nexport * from '@mizdra/graphql-codegen-typescript-fabbrica/helper';\n"
+	const factories = "export const defineItemFactory: DefineTypeFactoryInterface<Item> = defineTypeFactory;\n" +
+		"export const defineOrderFactory: DefineTypeFactoryInterface<Order> = defineTypeFactory;"
+	const adapter = "\nexport const createItem = () => ({});"
+	for _, sample := range []struct {
+		file, text string
+		want       bool
+	}{
+		{"/api.generated.ts", schema, true},
+		{"/api.generated.ts", helper + factories, true},
+		{"/api.generated.ts", schema + adapter, false},
+		{"/api.generated.ts", helper + factories + adapter, false},
+		{"/api.generated.ts", helper + factories + "\nexport * from './local';", false},
+		{"/api.generated.ts", helper + adapter, false},
+		{"/api.generated.ts", factories, false},
+		{"/api.generated.ts", "export type Maybe<T> = T | null;", false},
+		{"/api.ts", schema, false},
+		{"/api.ts", helper + factories, false},
+	} {
+		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: sample.file, Path: tspath.Path(sample.file)}, sample.text, core.ScriptKindTS)
+		if HasGenerationNotice(source) != sample.want {
+			t.Errorf("%s %.45q: want generated=%v", sample.file, sample.text, sample.want)
+		}
+	}
+}
+
+func TestWasmBindgenDeclarationAndRuntimeAgree(t *testing.T) {
+	const header = `/* @ts-self-types="./decoder.d.ts" */` + "\n"
+	const syncInit = "function initSync(module) { return __wbg_finalize_init(instance,module); }\n"
+	const asyncInit = "async function __wbg_init(input) { const url = new URL('decoder_bg.wasm', import.meta.url); await __wbg_load(input,imports); return __wbg_finalize_init(instance,module); }\n"
+	const exports = "export { initSync, __wbg_init as default };"
+	const module = header + syncInit + asyncInit + exports
+	for _, sample := range []struct {
+		name, text string
+		want       bool
+	}{
+		{"/decoder.js", module, true},
+		{"/local.js", module, false},
+		{"/decoder.js", module + "\nexport const local=1;", false},
+		{"/decoder.js", header + "export function initSync(){}", false},
+		{"/decoder.js", header + syncInit + "async function __wbg_init(){}\n" + exports, false},
+		{"/decoder.js", header + "const example = `" + syncInit + asyncInit + exports + "`;", false},
+	} {
+		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: sample.name, Path: tspath.Path(sample.name)}, sample.text, core.ScriptKindJS)
+		if HasGenerationNotice(source) != sample.want || GeneratedSource(source, sample.name) != sample.want {
+			t.Errorf("%s %.95q: want generated=%v", sample.name, sample.text, sample.want)
+		}
+	}
+}
+
+func TestRollupConstructorDoesNotHideAdapters(t *testing.T) {
+	const constructor = "function Library(){ this.items = arguments; }\n"
+	const entry = "var Library_1 = Library;\nvar lib = new Library_1();\nexport default lib;\nvar items = lib.items;\n"
+	const exported = "export {lib as __moduleExports, items};"
+	for input, want := range map[string]bool{
+		constructor + entry + exported:                                                  true,
+		constructor + entry + "export {other as __moduleExports, items};":               false,
+		constructor + entry + exported + "\nexport function local(){return arguments;}": false,
+		constructor + entry + "const fixture = '" + exported + "';":                     false,
+		constructor + exported:                                                          false,
+	} {
+		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/lib.js", Path: "/lib.js"}, input, core.ScriptKindJS)
+		finding := rule.NewFinding("lib.js", 1, 33, "arguments-object", "")
+		ContextualizeEmittedStyle(source, []*rule.Finding{finding})
+		if (finding.String("contextualReason") != "") != want {
+			t.Errorf("%q: want contextual=%v", input, want)
+		}
+	}
+	mixed := constructor + "function local(){return arguments;}\n" + entry + exported
+	source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/lib.js", Path: "/lib.js"}, mixed, core.ScriptKindJS)
+	local := rule.NewFinding("lib.js", 2, 25, "arguments-object", "")
+	ContextualizeEmittedStyle(source, []*rule.Finding{local})
+	if local.String("contextualReason") != "" {
+		t.Error("a local adapter preceding the export bridge must remain visible")
+	}
+}
+
+func TestAttributedBrowserLibrariesDoNotHideLocalAdapters(t *testing.T) {
+	const notice = "/* Plot plugin. Copyright 2020 Example Team. MIT License */\n"
+	const plugin = "(function($){$.plot.plugins.push({name: \"views\", version: \"1.0\"});})(jQuery);"
+	const version = "/** Copyright 2020 Example Team. MIT license\n * @version 1.2.3\n * @file jquery.views.js\n */\n"
+	const loader = "(function(factory){if(define.amd) define(['jquery'],factory); else factory(jQuery);})(function($){ $.fn.Views = Views; });"
+	const global = "/*global Util: true */\n/** @namespace Utility */\nvar Util = { BUILD_VERSION: \"1.0.0\" };\n"
+	const assignment = "Util.draw = function(){\n // https://github.com/example/drawing-js/issues/12\n return 1; };"
+	const adapter = "\nfunction local() {return 1;}"
+	for _, sample := range []struct {
+		file, text, ruleID string
+		line               int
+		want               bool
+	}{
+		{"/jquery.plot.views.js", notice + plugin, "long-parameter-list", 2, true},
+		{"/jquery.plot.views.js", notice + plugin + adapter, "long-parameter-list", 3, false},
+		{"/jquery.other.js", notice + plugin, "long-parameter-list", 2, false},
+		{"/jquery.views.js", version + loader, "deep-control-flow", 5, true},
+		{"/jquery.views.js", version + loader + adapter, "deep-control-flow", 6, false},
+		{"/jquery.views.js", notice + loader, "deep-control-flow", 2, false},
+		{"/drawing.js", notice + global + assignment, "deep-control-flow", 5, true},
+		{"/drawing.js", notice + global + assignment + adapter, "deep-control-flow", 8, false},
+		{"/drawing.js", notice + global + "Util.draw = function(){return 'https://github.com/example/drawing-js/issues/12';}", "deep-control-flow", 5, false},
+		{"/other.js", notice + global + assignment, "deep-control-flow", 5, false},
+	} {
+		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: sample.file, Path: tspath.Path(sample.file)}, sample.text, core.ScriptKindJS)
+		finding := rule.NewFinding(sample.file, sample.line, 1, sample.ruleID, "")
+		ContextualizeEmittedStyle(source, []*rule.Finding{finding})
+		if (finding.String("contextualReason") != "") != sample.want {
+			t.Errorf("%s %.95q: want contextual=%v", sample.file, sample.text, sample.want)
+		}
+	}
+}
+
+func TestInjectedScriptOrigins(t *testing.T) {
+	const notice = "/*\nMIT License\nCopyright 2019-2022 Jane Developer\n\nPermission is hereby granted, free of charge\n*/\n"
+	const entry = "export const injectWidget = () => {\n"
+	const issue = "// https://github.com/janedeveloper12/userscripts/issues/7\n"
+	const body = "const unused = false; };"
+	const guard = "const win = this instanceof Window ? this : window;\nconst key = 'test';\nif (win[key]) throw new Error('userscript already active');\nwin[key] = true;\n"
+	for _, sample := range []struct {
+		source            string
+		unused, duplicate bool
+	}{
+		{notice + entry + issue + body, true, false},
+		{notice + entry + guard + body, false, true},
+		{notice + entry + guard + body + "\nexport function local(){}", false, false},
+		{notice + "// ==UserScript==\n// @name My app\n// ==/UserScript==\n" + entry + guard + body, false, false},
+		{notice + entry + guard + body + "\nexport const injectLocal=()=>{}", false, false},
+		{notice + entry + body, false, false},
+		{notice + entry + "// https://github.com/team/userscripts/issues/7\n" + body, false, false},
+		{notice + entry + "const example = 'https://github.com/janedeveloper12/userscripts/issues/7';" + body, false, false},
+		{"// ==UserScript==\n// @name My first party app\n// ==/UserScript==\n" + entry + guard + body, false, false},
+		{entry + guard + body, false, false},
+	} {
+		const file = "/app/scripts/lib/widget.js"
+		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: file, Path: file}, sample.source, core.ScriptKindJS)
+		finding := rule.NewFinding(file, 1, 1, "unused-local-variable", "")
+		ContextualizeEmittedStyle(source, []*rule.Finding{finding})
+		if (finding.String("contextualReason") != "") != sample.unused || documentedUpstreamCopy(source) != sample.duplicate {
+			t.Errorf("%.180q: want contextual=%v duplicate=%v", sample.source, sample.unused, sample.duplicate)
+		}
+	}
+}
 
 func TestClosureRuntimeOnlyContextualizesBundledStyle(t *testing.T) {
 	const runtime = "var $jscomp=$jscomp||{};$jscomp.scope={};"

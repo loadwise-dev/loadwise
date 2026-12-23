@@ -58,6 +58,40 @@ func TestVendoredModuleNeedsMatchingOrigin(t *testing.T) {
 	}
 }
 
+func TestThirdPartyReadmeRequiresExplicitSourceAndFileList(t *testing.T) {
+	const origin = "These files are from the [Engine](https://github.com/example/engine) repository:\r\n"
+	const files = "- other.js\r\n- decoder.worker.js\r\n"
+	for _, sample := range []struct {
+		folder, readme string
+		want           bool
+	}{
+		{"3rdparty", origin + files, true},
+		{"third-party", origin + files, true},
+		{"third_party", origin + files, true},
+		{"3rd-party", origin + files, true},
+		{"3rd_party", origin + files, true},
+		{"thirdparty", origin + files, true},
+		{"vendor", origin + files, true},
+		{"src", origin + files, false},
+		{"3rdparty", "These files are from our project:\n" + files, false},
+		{"3rdparty", "See https://github.com/example/engine\n" + files, false},
+		{"3rdparty", origin + "- other.js\n\nLocal adapters:\n" + files, false},
+		{"3rdparty", origin + "- decoder.worker.jsx\n", false},
+		{"3rdparty", origin + "- nested/decoder.worker.js\n", false},
+	} {
+		file := sample.folder + "/decoder.worker.js"
+		fs := vfstest.FromMap(map[string]string{"/app/" + sample.folder + "/README.md": sample.readme}, true)
+		for _, id := range []string{"unused-local-function", "unused-local-variable", "var-declaration", "unreachable-code"} {
+			saved := rule.NewFinding(file, 1, 1, id, "")
+			findings := []*rule.Finding{saved}
+			ContextualizeVendoredModule(fs, parseSource("var local;"), "/app", file, findings)
+			if (findings[0].String("contextualReason") != "") != (sample.want && id != "unreachable-code") || saved.String("contextualReason") != "" {
+				t.Errorf("%s %s %q: unexpected contextualization", file, id, sample.readme)
+			}
+		}
+	}
+}
+
 type redirectedMetadata struct{ vfs.FS }
 
 func (redirectedMetadata) Realpath(name string) string    { return "/other" + name }
