@@ -44,29 +44,60 @@ interface EditorProcess {
   env: NodeJS.ProcessEnv;
 }
 
-/** Runs one process to its end, or stops it when the scan is aborted or it prints too much. */
+const timeoutVariable = 'LOADWISE_CHECKER_TIMEOUT_MS';
+const maxTimerMilliseconds = 2_147_483_647;
+const pipeIdleMilliseconds = 3000;
+
+// Match the Go engine's opt-in deadline, including for a custom CLI that ignores it.
+function checkerTimeout(env: NodeJS.ProcessEnv): number {
+  const value = env[timeoutVariable]?.trim() ?? '';
+  return /^\d+$/.test(value) ? Math.min(Number(value), maxTimerMilliseconds) : 0;
+}
+
+/** A descendant can inherit a pipe, delaying close indefinitely after the checker exits. */
 async function runEditorProcess({ command, args, cwd, signal, env }: EditorProcess) {
   signal.throwIfAborted();
   const child = startEditorChecker(command, args, cwd, env);
   const output = new ChildOutput();
   const diagnostics = new ChildOutput();
-  let overflow = false;
-  const stop = () => stopChildGracefully(child);
+  let failure: Error | undefined;
+  let drain: NodeJS.Timeout | undefined;
+  const discardPipes = () => {
+    child.stdout.destroy();
+    child.stderr.destroy();
+  };
+  const stop = (reason: Error) => {
+    if (failure) return;
+    failure = reason;
+    stopChildGracefully(child);
+    if (child.exitCode !== null || child.signalCode !== null) discardPipes();
+  };
+  const abort = () => stop(new Error('Scan aborted.'));
+  const limit = checkerTimeout(env);
+  const deadline = limit
+    ? setTimeout(() => stop(new Error(`Checker did not finish within ${limit} ms (${timeoutVariable}).`)), limit)
+    : undefined;
+  child.once('exit', () => {
+    if (failure) return discardPipes();
+    drain = setTimeout(() => stop(new Error('Checker exited with output pipes still open.')), pipeIdleMilliseconds);
+  });
   const collect = (stream: ChildOutput, text: string) => {
-    if (!overflow && stream.append(text)) {
-      overflow = true;
-      stop();
-    }
+    drain?.refresh();
+    if (!failure && stream.append(text)) stop(new Error('Checker output exceeded maximum buffer size.'));
   };
   child.stdout.setEncoding('utf8').on('data', (text: string) => collect(output, text));
   child.stderr.setEncoding('utf8').on('data', (text: string) => collect(diagnostics, text));
-  signal.addEventListener('abort', stop, { once: true });
+  signal.addEventListener('abort', abort, { once: true });
   const code = await new Promise<number | null>((resolve, reject) => {
     child.once('error', reject);
     child.once('close', resolve);
-  }).finally(() => signal.removeEventListener('abort', stop));
+  }).finally(() => {
+    clearTimeout(deadline);
+    clearTimeout(drain);
+    signal.removeEventListener('abort', abort);
+  });
   signal.throwIfAborted();
-  if (overflow) throw new Error('Checker output exceeded maximum buffer size.');
+  if (failure) throw failure;
   return { code, exit: child.signalCode ?? code, stdout: output.value, stderr: diagnostics.value.trim() };
 }
 

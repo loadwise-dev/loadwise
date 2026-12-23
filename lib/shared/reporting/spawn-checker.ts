@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { constants } from 'node:os';
 import { ChildOutput, defaultMaxOutputBytes } from './child-output.js';
-import { checkerGroupVariable, killWindowsTree } from '../check-watch-process.js';
+import { checkerGroupVariable, killWindowsTree, killWindowsTreeSync } from '../check-watch-process.js';
 import { cliEntryPath } from '../package-root.js';
 import { childEnvironment } from '../system/child-environment.js';
 import type { ChildRun } from '../types/checker-run.js';
@@ -19,7 +19,7 @@ const groupLeaders = new WeakSet<ChildProcess>();
 function stopChild(child: ChildProcess): void {
   if (process.platform === 'win32') {
     // Exit handlers cannot wait for a promise. Only target a live leader to avoid PID reuse.
-    if (child.pid && child.exitCode === null && child.signalCode === null && !killWindowsTree(child.pid))
+    if (child.pid && child.exitCode === null && child.signalCode === null && !killWindowsTreeSync(child.pid))
       child.kill('SIGKILL');
     return;
   }
@@ -42,7 +42,11 @@ function stopChild(child: ChildProcess): void {
  */
 export function stopChildGracefully(child: ChildProcess): void {
   if (process.platform === 'win32') {
-    stopChild(child);
+    if (child.pid && child.exitCode === null && child.signalCode === null) {
+      void killWindowsTree(child.pid).then((stopped) => {
+        if (!stopped && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      });
+    }
     return;
   }
   if (child.exitCode !== null || child.signalCode !== null) {

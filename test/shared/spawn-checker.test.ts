@@ -3,6 +3,7 @@ import childProcess, { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { syncBuiltinESMExports } from 'node:module';
 import test from 'node:test';
+import { killWindowsTree } from '../../lib/shared/check-watch-process.js';
 import { defaultMaxOutputBytes } from '../../lib/shared/reporting/child-output.js';
 import {
   abnormalExitMessage,
@@ -25,6 +26,26 @@ test('a child ended by a signal or an unexpected exit code is explained', () => 
     /security checker ended unexpectedly with exit code 3221225477/,
   );
   for (const code of [0, 1, 2]) assert.equal(abnormalExitMessage(['perf'], code, null), undefined);
+});
+
+test('Windows tree cleanup returns immediately and reports a failed command without blocking', async (context) => {
+  const command = new EventEmitter();
+  const started = context.mock.method(childProcess, 'spawn', () => command);
+  const synchronous = context.mock.method(childProcess, 'spawnSync', () => ({ status: 0 }));
+  syncBuiltinESMExports();
+  try {
+    const finished = killWindowsTree(123);
+    assert.equal(synchronous.mock.callCount(), 0);
+    assert.equal(started.mock.callCount(), 1);
+    const [, args, options] = started.mock.calls[0].arguments;
+    assert.deepEqual(args, ['/pid', '123', '/t', '/f']);
+    assert.deepEqual(options, { stdio: 'ignore', windowsHide: true, timeout: 10_000 });
+    command.emit('close', 1);
+    assert.equal(await finished, false);
+  } finally {
+    context.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
 });
 
 test('the overflow message names the checker, the limit and the remedy', () => {
@@ -100,13 +121,46 @@ test(
     const fallback = context.mock.method(child, 'kill', () => true);
     const tree = context.mock.method(childProcess, 'spawnSync', () => ({ status: 1 }));
     syncBuiltinESMExports();
+    const existing = new Set(process.listeners('exit'));
+    trackCheckerChild(child, false);
     try {
-      stopChildGracefully(child);
+      const onExit = process.listeners('exit').find((listener) => !existing.has(listener));
+      assert.ok(onExit);
+      onExit(0);
       assert.equal(tree.mock.callCount(), 1);
       assert.equal(fallback.mock.callCount(), 1);
       assert.deepEqual(fallback.mock.calls[0].arguments, ['SIGKILL']);
     } finally {
+      child.emit('close', 0, null);
       tree.mock.restore();
+      syncBuiltinESMExports();
+    }
+  },
+);
+
+test(
+  'Windows cancellation falls back only while the original child is live',
+  { skip: process.platform !== 'win32' },
+  async (context) => {
+    const child = Object.assign(new childProcess.ChildProcess(), { pid: 12345, exitCode: null, signalCode: null });
+    const fallback = context.mock.method(child, 'kill', () => true);
+    const command = new EventEmitter();
+    context.mock.method(childProcess, 'spawn', () => command);
+    context.mock.method(childProcess, 'spawnSync', () => ({ status: 1 }));
+    syncBuiltinESMExports();
+    try {
+      stopChildGracefully(child);
+      assert.equal(fallback.mock.callCount(), 0);
+      command.emit('close', 1);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(fallback.mock.callCount(), 1);
+      stopChildGracefully(child);
+      Object.assign(child, { exitCode: 0 });
+      command.emit('close', 1);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(fallback.mock.callCount(), 1);
+    } finally {
+      context.mock.restoreAll();
       syncBuiltinESMExports();
     }
   },

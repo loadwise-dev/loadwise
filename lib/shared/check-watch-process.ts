@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -36,14 +36,24 @@ async function stopProcessGroup(pid: number, immediate = false): Promise<boolean
   return !signalProcessGroup(pid, 'SIGKILL') || groupStopsWithin(pid);
 }
 
-function killWindowsTree(pid: number): boolean {
-  const taskkill = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
-  const stopped = spawnSync(taskkill, ['/pid', String(pid), '/t', '/f'], {
-    stdio: 'ignore',
-    windowsHide: true,
-    timeout: windowsTreeShutdownMilliseconds,
-  });
-  return stopped.status === 0;
+const taskkill = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+const taskkillOptions = { stdio: 'ignore', windowsHide: true, timeout: windowsTreeShutdownMilliseconds } as const;
+
+function taskkillArgs(pid: number): string[] {
+  return ['/pid', String(pid), '/t', '/f'];
+}
+
+// Reserved for process exit handlers, which cannot wait for a promise.
+function killWindowsTreeSync(pid: number): boolean {
+  return spawnSync(taskkill, taskkillArgs(pid), taskkillOptions).status === 0;
+}
+
+function killWindowsTree(pid: number): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    const child = spawn(taskkill, taskkillArgs(pid), taskkillOptions);
+    child.once('error', () => resolve(false));
+    child.once('close', (code) => resolve(code === 0));
+  }).catch(() => false);
 }
 
 function expectedWatchExit(code: number | null, signal: NodeJS.Signals | null): boolean {
@@ -70,6 +80,7 @@ export {
   checkerGroupVariable,
   expectedWatchExit,
   killWindowsTree,
+  killWindowsTreeSync,
   runHiddenRulesVariable,
   stopWatchWorker,
   verifyClosedWatchWorker,

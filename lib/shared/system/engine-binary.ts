@@ -70,6 +70,14 @@ function executableName(platform: string): string {
   return binaryName + (platform === 'win32' ? '.exe' : '');
 }
 
+function isFile(file: string): boolean {
+  try {
+    return fs.statSync(file, { throwIfNoEntry: false })?.isFile() === true;
+  } catch {
+    return false;
+  }
+}
+
 function readManifest(file: string): Record<string, unknown> {
   const manifest: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (!isRecord(manifest)) throw new EngineInstallError(`${file} is not a package manifest.`);
@@ -97,11 +105,15 @@ function cacheDirectory(environment: NodeJS.ProcessEnv): string {
 }
 
 /** The stamp's text, unless another user wrote it or could change it. Windows has no owner to compare. */
-function readStamp(file: string): string | undefined {
+function readStamp(file: string, expectedSize: number): string | undefined {
   let descriptor: number | undefined;
   try {
-    descriptor = fs.openSync(file, 'r');
-    const { uid, mode } = fs.fstatSync(descriptor);
+    // A cache miss must not block on a pipe. These flags are absent on Windows.
+    const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+    descriptor = fs.openSync(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    const stats = fs.fstatSync(descriptor);
+    if (!stats.isFile() || stats.size !== expectedSize) return undefined;
+    const { uid, mode } = stats;
     if (process.getuid && (uid !== process.getuid() || (mode & writableByOthers) !== 0)) return undefined;
     return fs.readFileSync(descriptor, 'utf8');
   } catch {
@@ -118,7 +130,11 @@ function writeStamp(file: string, stamp: string): void {
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(temporary, stamp, { mode: stampMode, flag: 'wx' });
-    fs.renameSync(temporary, file);
+    try {
+      fs.renameSync(temporary, file);
+    } catch {
+      fs.unlinkSync(temporary);
+    }
   } catch {
     // A cache folder that cannot be written costs the hash again on the next start, nothing else.
   }
@@ -135,7 +151,7 @@ function verifyPinnedBinary(
   const stamp = JSON.stringify({ binary, sha256: pinned, size, mtimeMs, ctimeMs });
   const stampName = createHash('sha256').update(binary).digest('hex').slice(0, stampNameLength) + '.json';
   const stampFile = path.join(cacheDirectory(environment), stampFolder, stampName);
-  if (readStamp(stampFile) === stamp) return;
+  if (readStamp(stampFile, Buffer.byteLength(stamp)) === stamp) return;
   const actual = createHash('sha256').update(fs.readFileSync(binary)).digest('hex');
   if (actual !== pinned)
     throw new EngineInstallError(
@@ -229,7 +245,7 @@ function resolveEngineBinary(lookup: EngineLookup, required?: true): string;
 function resolveEngineBinary(lookup: EngineLookup, required: false): string | undefined;
 function resolveEngineBinary(lookup: EngineLookup, required = true): string | undefined {
   const { packageRoot, environment, cwd, platform = process.platform, arch = process.arch } = lookup;
-  const exists = lookup.exists ?? fs.existsSync;
+  const exists = lookup.exists ?? isFile;
   const configured = environment[binaryVariable];
   if (configured !== undefined) {
     const absolute = path.resolve(cwd, configured);

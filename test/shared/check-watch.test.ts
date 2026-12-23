@@ -573,11 +573,27 @@ test('watch keeps stop-signal handlers installed until its active worker closes'
   }
 });
 
+function mockWatchLaunch(
+  context: TestContext,
+  worker: () => EventEmitter,
+  status: (args: string[]) => number = () => 1,
+) {
+  const terminate = context.mock.fn(status);
+  const launch = context.mock.method(childProcess, 'spawn', (command: string, args: string[]) => {
+    if (path.basename(command) !== 'taskkill.exe') return worker();
+    const commandProcess = new EventEmitter();
+    const exitCode = terminate(args);
+    queueMicrotask(() => commandProcess.emit('close', exitCode));
+    return commandProcess;
+  });
+  return { launch, terminate };
+}
+
 test(
   'an exited Windows worker needs no tree stop when its exit was expected',
   { skip: process.platform !== 'win32' },
   async (context) => {
-    const terminate = context.mock.method(childProcess, 'spawnSync', () => ({ status: 1 }));
+    const terminate = context.mock.method(childProcess, 'spawn', () => assert.fail('unexpected tree stop'));
     syncBuiltinESMExports();
     try {
       for (const exitCode of [0, 1, 2, 99]) {
@@ -630,8 +646,7 @@ test(
         return true;
       },
     });
-    const launch = context.mock.method(childProcess, 'spawn', () => worker);
-    const terminate = context.mock.method(childProcess, 'spawnSync', () => ({ status: 1 }));
+    const { launch, terminate } = mockWatchLaunch(context, () => worker);
     const output = context.mock.method(console, 'log', () => {});
     syncBuiltinESMExports();
     const previous = new Set(process.rawListeners('SIGTERM'));
@@ -641,12 +656,11 @@ test(
       assert.ok(handler);
       handler.call(process, 'SIGTERM');
       assert.equal(await stopped, 2);
-      assert.equal(launch.mock.callCount(), 1);
+      assert.equal(launch.mock.callCount(), 2); // One worker and taskkill.
       assert.equal(terminate.mock.callCount(), 1);
       assert.match(String(output.mock.calls[0].arguments[0]), /could not confirm.*process tree stopped/);
     } finally {
       launch.mock.restore();
-      terminate.mock.restore();
       syncBuiltinESMExports();
     }
   },
@@ -658,8 +672,7 @@ test(
   async (context) => {
     const root = tempProject(context, {});
     const worker = Object.assign(new EventEmitter(), { pid: -1, stdout: new PassThrough() });
-    const launch = context.mock.method(childProcess, 'spawn', () => worker);
-    const terminate = context.mock.method(childProcess, 'spawnSync', () => ({ status: 1 }));
+    const { launch, terminate } = mockWatchLaunch(context, () => worker);
     const output = context.mock.method(console, 'log', () => {});
     syncBuiltinESMExports();
     const previous = new Set(process.rawListeners('SIGTERM'));
@@ -678,7 +691,6 @@ test(
       }
     } finally {
       launch.mock.restore();
-      terminate.mock.restore();
       syncBuiltinESMExports();
     }
   },
@@ -794,7 +806,6 @@ async function verifyEditorWatchTimeout(context: TestContext, platformName: 'lin
       return Object.assign(new EventEmitter(), { close() {} });
     },
   );
-  const launch = context.mock.method(childProcess, 'spawn', () => (launches++ ? next : first));
   const errors = context.mock.method(console, 'error', () => {});
   function stopFirstWorker(): void {
     if (killed) return;
@@ -808,12 +819,15 @@ async function verifyEditorWatchTimeout(context: TestContext, platformName: 'lin
     if (signal === 'SIGKILL') stopFirstWorker();
     return true;
   });
-  const terminate = context.mock.method(childProcess, 'spawnSync', (command: string, args: string[]) => {
-    assert.equal(path.basename(command), 'taskkill.exe');
-    assert.deepEqual(args, ['/pid', String(first.pid), '/t', '/f']);
-    stopFirstWorker();
-    return { status: 0 };
-  });
+  const { launch, terminate } = mockWatchLaunch(
+    context,
+    () => (launches++ ? next : first),
+    (args) => {
+      assert.deepEqual(args, ['/pid', String(first.pid), '/t', '/f']);
+      stopFirstWorker();
+      return 0;
+    },
+  );
   const written: string[] = [];
   const write = process.stdout.write;
   context.mock.method(process.stdout, 'write', (chunk: unknown, ...args: unknown[]) => {
@@ -864,7 +878,6 @@ async function verifyEditorWatchTimeout(context: TestContext, platformName: 'lin
     Object.defineProperty(process, 'platform', platform);
     launch.mock.restore();
     kill.mock.restore();
-    terminate.mock.restore();
     context.mock.timers.reset();
     syncBuiltinESMExports();
   }
@@ -900,8 +913,7 @@ test('editor watch exits and reports failure when a timed-out worker cannot be k
     },
   });
   context.mock.method(fs, 'watch', () => Object.assign(new EventEmitter(), { close() {} }));
-  const launch = context.mock.method(childProcess, 'spawn', () => worker);
-  const terminate = context.mock.method(childProcess, 'spawnSync', () => ({ status: 1 }));
+  const { launch, terminate } = mockWatchLaunch(context, () => worker);
   const errors = context.mock.method(console, 'error', () => {});
   const write = process.stdout.write;
   context.mock.method(process.stdout, 'write', (chunk: unknown, ...args: unknown[]) => {
@@ -927,7 +939,6 @@ test('editor watch exits and reports failure when a timed-out worker cannot be k
   } finally {
     Object.defineProperty(process, 'platform', platform);
     launch.mock.restore();
-    terminate.mock.restore();
     context.mock.timers.reset();
     syncBuiltinESMExports();
   }

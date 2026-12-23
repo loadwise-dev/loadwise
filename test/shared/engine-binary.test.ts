@@ -88,6 +88,28 @@ function runScript(root: string, name: string, ...args: string[]): void {
   assert.equal(result.status, 0, result.stderr);
 }
 
+test('a directory cannot serve as a configured binary or hide the installed engine', (context) => {
+  const { root, binary, lookup } = install(context);
+  const directory = path.join(root, 'engine', 'bin', executableName('linux'));
+  fs.mkdirSync(directory, { recursive: true });
+  assert.equal(resolveEngineBinary(lookup), binary);
+  lookup.environment.LOADWISE_ENGINE_BINARY = directory;
+  assert.equal(resolveEngineBinary(lookup, false), undefined);
+  assert.throws(() => resolveEngineBinary(lookup), EngineInstallError);
+});
+
+test('a stamp path occupied by a directory leaves no temporary files and still verifies the binary', (context) => {
+  const { root, binary, lookup } = install(context);
+  const directory = path.join(root, 'cache', 'engine-verified');
+  const stamp = sha256(binary).slice(0, 32) + '.json';
+  fs.mkdirSync(path.join(directory, stamp), { recursive: true });
+  assert.equal(resolveEngineBinary(lookup), binary);
+  assert.deepEqual(fs.readdirSync(directory), [stamp]);
+  forgetInstalledEngines();
+  fs.writeFileSync(binary, 'replaced');
+  assert.throws(() => resolveEngineBinary(lookup), EngineInstallError);
+});
+
 test('every release platform resolves the package the release scripts write, against the pins they inject', (context) => {
   const files: Record<string, string> = {
     'package.json': JSON.stringify({ name: 'loadwise', version, license: 'Apache-2.0' }),

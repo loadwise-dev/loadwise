@@ -137,10 +137,10 @@ function engineRun(args: readonly string[], location: EngineLocation): GoCheck {
     binDirectory,
     cwd,
     platform = process.platform,
-    exists = fs.existsSync,
+    exists,
     plugAndPlay = process.versions.pnp !== undefined,
   } = location;
-  const packageRoot = packageRootAbove(binDirectory, exists);
+  const packageRoot = packageRootAbove(binDirectory, exists ?? fs.existsSync);
   // Yarn Plug'n'Play has no node_modules folder for the engine to walk, so Node resolves ast-grep for it.
   const astGrep = plugAndPlay ? findAstGrepBinary(packageRoot) : undefined;
   return {

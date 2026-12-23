@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import childProcess, { execFileSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import test, { type TestContext } from 'node:test';
-import { scanForFixes } from '../../../lib/shared/fix/fix-scan.js';
+import { scanForFixes, startEngine } from '../../../lib/shared/fix/fix-scan.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
 import { reviewFirstOptInConfig } from '../show-review-first.js';
 import { tempProject } from '../temp-project.js';
@@ -40,6 +42,28 @@ async function scanWith(context: TestContext, scan: Parameters<typeof scanForFix
     syncBuiltinESMExports();
   }
 }
+
+test('fix scans register the child for signal cleanup until its output closes', async (context) => {
+  const previous = process.env.LOADWISE_ENGINE_BINARY;
+  process.env.LOADWISE_ENGINE_BINARY = process.execPath;
+  const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() });
+  context.mock.method(childProcess, 'spawn', () => child);
+  syncBuiltinESMExports();
+  const listeners = process.listenerCount('SIGTERM');
+  try {
+    const result = startEngine(['check', '--runs']);
+    const active = process.listenerCount('SIGTERM');
+    child.emit('close', 0, null);
+    assert.equal((await result).code, 0);
+    assert.equal(active, listeners + 1);
+    assert.equal(process.listenerCount('SIGTERM'), listeners);
+  } finally {
+    if (previous === undefined) delete process.env.LOADWISE_ENGINE_BINARY;
+    else process.env.LOADWISE_ENGINE_BINARY = previous;
+    context.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+});
 
 test('the engine scans for fixes in one process', async (context) => {
   const root = project(context);

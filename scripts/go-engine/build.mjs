@@ -19,6 +19,8 @@
 // of the engine and PGO makes each compile slower and larger.
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeBuildStamp } from './build-stamp.mjs';
+import { engineSourceDigest } from './release-pins.mjs';
 import {
   binaryPath,
   embedLibpgQuery,
@@ -75,6 +77,8 @@ function build(go, target, units) {
   // Named explicitly rather than left to Go's -pgo=auto, so --no-pgo and --unit builds really go without it.
   const usePgo = units.length === 0 && !process.argv.includes('--no-pgo') && fs.existsSync(pgoProfile);
   const pgo = `-pgo=${usePgo ? pgoProfile : 'off'}`;
+  // Take the snapshot before compiling so edits during the build still show up as stale.
+  const source = output === binaryPath() && !units.length ? engineSourceDigest() : undefined;
   run(go, ['build', ...parallelism, ...reproducibleFlags, pgo, ...tags, '-o', output, './cmd/loadwise-engine'], {
     cwd: engineRoot,
     env: {
@@ -85,6 +89,7 @@ function build(go, target, units) {
       ...(target.goos && { GOOS: target.goos, GOARCH: target.goarch }),
     },
   });
+  if (source) writeBuildStamp(output, source);
   return output;
 }
 
