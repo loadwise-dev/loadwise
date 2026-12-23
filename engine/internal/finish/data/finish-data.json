@@ -12752,6 +12752,13 @@
       "zip-slip-extraction": "// Loadwise zip-slip-extraction: An archive entry controls an extraction path\n// without a recognized containment check."
     },
     "unsafeFixReasons": {
+      "password-hash-sync-in-async": "Adding an await can let another request change shared state between a read and a write.",
+      "node-sync-fs-in-async": "Adding an await can let another request change shared state between a read and a write.",
+      "node-sync-crypto-in-async": "Adding an await can let another request change shared state between a read and a write.",
+      "node-sync-compression-in-async": "Adding an await can let another request change shared state between a read and a write.",
+      "array-repeated-find": "A cached lookup can miss changes to the collection made during the loop.",
+      "rebuild-lookup-in-loop": "Building the lookup only once can miss changes to its source during the loop.",
+      "http-call-without-timeout": "A new timeout can interrupt a long request or a streaming response.",
       "sequential-http-in-loop": "It changes the order, timing or concurrency of the calls, which can change results.",
       "promise-combinator-serial-await": "It changes the order, timing or concurrency of the calls, which can change results.",
       "known-reads-awaited-serially": "It changes the order, timing or concurrency of the calls, which can change results.",

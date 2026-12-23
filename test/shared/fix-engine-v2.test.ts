@@ -20,7 +20,7 @@ function fixture(context: test.TestContext, files: Record<string, string>) {
   return optedInProject(context, files, { isolate: false, prefix: 'loadwise-fix-v2-' });
 }
 
-test('fix --apply keeps an existing inline type import when two compression fixes need promisify', (context) => {
+test('reviewing two compression fixes adds promisify once and keeps the inline type import', (context) => {
   const root = fixture(context, {
     'package.json': '{"private":true}',
     'tsconfig.json':
@@ -48,7 +48,7 @@ export async function packTwo(buffer: string) {
   const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
   const run = (args: string[]) =>
     JSON.parse(
-      execFileSync(process.execPath, [cli, 'fix', ...args, '--json'], {
+      execFileSync(process.execPath, [cli, 'fix', '--only', 'perf', ...args, '--json'], {
         cwd: root,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -56,9 +56,21 @@ export async function packTwo(buffer: string) {
     );
   const readSource = () => fs.readFileSync(path.join(root, 'pack.ts'), 'utf8');
   const before = readSource();
-  assert.equal(run([]).applied.length, 2);
+  const preview = run([]);
+  assert.deepEqual(preview.applied, []);
+  assert.equal(preview.pendingReview.length, 2);
+  const ids = preview.pendingReview.map(({ id, ruleId, fix }: Finding) => {
+    assert.equal(ruleId, 'node-sync-compression-in-async');
+    assert.equal(fix?.safety, 'unsafe');
+    assert.ok(id);
+    return id;
+  });
   assert.equal(readSource(), before);
-  assert.equal(run(['--apply']).applied.length, 2);
+  assert.deepEqual(run(['--apply']).applied, []);
+  assert.equal(readSource(), before);
+  const selected = run(['--id', ids.join(',')]);
+  assert.deepEqual(selected.applied.map(({ id }: Finding) => id).sort(), ids.sort());
+  assert.deepEqual(selected.pendingReview, []);
   const updated = readSource();
   assert.match(updated, /^import \{ type InspectOptions, format, promisify \} from 'util';$/m);
   assert.equal(updated.match(/promisify\(zlib\.gzip\)/g)?.length, 2);

@@ -21,14 +21,18 @@ function project(context: TestContext, source = example) {
   return Object.assign(run, { root });
 }
 
-test('--fix --yes rewrites every fixable finding and the rescan comes back clean', (context) => {
+test('--fix --yes applies the safe edits and leaves the Map snapshot for review', (context) => {
   const run = project(context);
   const fixed = run(['slow.ts', '--fix', '--yes']);
   assert.equal(fixed.status, 0, fixed.stderr);
-  assert.match(fixed.stdout, /Applied 3 of 3 automatic fix\(es\)\./);
+  assert.match(fixed.stdout, /Applied 2 of 2 automatic fix\(es\); 1 fix\(es\) require individual review\./);
   const rescan = run(['slow.ts', '--json']);
-  assert.equal(rescan.status, 0, rescan.stdout);
-  assert.deepEqual(JSON.parse(rescan.stdout).findings, []);
+  assert.equal(rescan.status, 1, rescan.stdout);
+  const { findings } = JSON.parse(rescan.stdout);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].ruleId, 'array-repeated-find');
+  assert.equal(findings[0].fix.safety, 'unsafe');
+  assert.match(fs.readFileSync(path.join(run.root, 'slow.ts'), 'utf8'), /customers\.find\(/);
 });
 
 test('--fix --yes leaves findings below --min-impact unchanged', (context) => {

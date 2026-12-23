@@ -37,7 +37,19 @@ test('the tier table agrees with the unsafe rule list', () => {
 test('serial-to-concurrent rules are unsafe', () => {
   for (const ruleId of ['sequential-http-in-loop', 'count-then-page-serial', 'known-reads-awaited-serially'])
     assert.equal(expectedFixTiers[ruleId], 'unsafe', ruleId);
-  assert.equal(expectedFixTiers['node-sync-fs-in-async'], 'site');
+});
+
+test('new suspension points, cached lookups and deadlines always require review', () => {
+  for (const ruleId of [
+    'password-hash-sync-in-async',
+    'node-sync-fs-in-async',
+    'node-sync-crypto-in-async',
+    'node-sync-compression-in-async',
+    'array-repeated-find',
+    'rebuild-lookup-in-loop',
+    'http-call-without-timeout',
+  ])
+    assert.equal(expectedFixTiers[ruleId], 'unsafe', ruleId);
 });
 
 // The batched lookup groups by String(key) or a Map key, so a numeric '1.00', a citext match or a Redis Cluster

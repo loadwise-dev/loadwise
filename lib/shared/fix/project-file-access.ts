@@ -190,6 +190,17 @@ function removeEmptyFolders(createdFolders: Map<string, fs.Stats>): void {
   }
 }
 
+function assertWritable(file: string): void {
+  try {
+    fs.accessSync(file, fs.constants.W_OK);
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === 'EPERM' || code === 'EACCES' || code === 'EROFS')
+      throw new CliUsageError(`Cannot write ${file}: it is read-only. No files changed.`);
+    throw error;
+  }
+}
+
 // Register each temporary before writing it so cleanup also covers a partial write.
 function stageUpdates(
   updates: readonly ProjectEdit[],
@@ -200,7 +211,7 @@ function stageUpdates(
     const { file, before } = update;
     assertCurrentTarget(file, before);
     if (before === undefined) createParentFolders(path.dirname(file), createdFolders);
-    else fs.accessSync(file, fs.constants.W_OK);
+    else assertWritable(file);
     // A fixed-length name also fits when the target name is near the filesystem limit.
     const temporary = path.join(path.dirname(file), '.loadwise-' + randomUUID() + '.tmp');
     const backup = path.join(path.dirname(file), '.loadwise-' + randomUUID() + '.tmp');

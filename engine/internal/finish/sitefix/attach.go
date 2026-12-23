@@ -60,6 +60,10 @@ func AttachSource(findings []*jsv.Object, loader Loader, registry Registry, opti
 		if _, ok := registry[finding.Str("ruleId")]; !ok {
 			continue
 		}
+		// Prisma 8 shares rule IDs with older clients, but its query and schema syntax need different edits.
+		if version, ok := finding.Int("prismaVersion"); ok && version == 8 {
+			continue
+		}
 		if file := finding.Str("file"); attempts[file] < MaxFixesPerFile {
 			attempts[file]++
 			next <- index

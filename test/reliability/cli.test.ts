@@ -166,12 +166,13 @@ test('rel and perf split one source pass by pillar, and check reports the same f
   );
 });
 
-test('rel text output names the reliability fix command', (context) => {
+test('rel offers the HTTP timeout only after individual review', (context) => {
   const directory = project(context);
   const run = loadwise(directory, 'rel');
   assert.equal(run.code, 1, run.stderr);
   assert.match(run.stdout, /\[http-call-without-timeout #[0-9a-f]{12}\]/);
-  assert.match(run.stdout, /Fix all: npx loadwise rel .*--fix --only [0-9a-f]{12}\n/);
+  assert.match(run.stdout, /After individual review: npx loadwise rel .*--fix --only [0-9a-f]{12}\n/);
+  assert.doesNotMatch(run.stdout, /^Fix all:/m);
 });
 
 test('rel --help lists its own commands', (context) => {

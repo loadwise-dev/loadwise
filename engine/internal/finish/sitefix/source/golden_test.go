@@ -98,7 +98,7 @@ func TestRecordedSourceFixes(t *testing.T) {
 					tallies[ruleID] = tally
 				}
 				tally.checked++
-				recorded := after[index].(*jsv.Object).Get("fix")
+				recorded := sourcetest.ExpectedFinding(after[index].(*jsv.Object)).Get("fix")
 				if !jsv.IsUndefined(recorded) {
 					tally.fixes++
 				}

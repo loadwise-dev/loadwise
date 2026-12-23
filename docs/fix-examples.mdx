@@ -1,19 +1,19 @@
 ---
 title: "Fix examples"
-description: "Six automatic fixes with the diff that Loadwise prints, and what to check before you apply each one."
+description: "Six generated fixes with the diff that Loadwise prints, and what to check before you apply each one."
 ---
 
 Each example below is the output of `loadwise fix` on a small test project. The diffs are pasted as printed. Only the scope header and the long notes are left out. The projects use type stubs in place of installed packages, so the findings match what you see on a real project that has the library installed.
 
-The rules on this page are [hidden by default](/false-positives#rules-hidden-by-default), so a plain `loadwise fix` proposes no fix for them. To try an example, add `--all-findings`, or put `{ "showUnprovenRules": true }` in `loadwise.config.json`.
+Use `--rule` to include a [hidden rule](/false-positives#rules-hidden-by-default) in the scan. The default preview lists review-marked fixes separately. To see their diffs, the first three examples use `--all --dry-run` with a single rule. Keep `--dry-run` to avoid writing changes.
 
-`loadwise fix` previews by default. It writes nothing until you apply it. Fixes that Loadwise marks for review need you to name the finding.
+To review one edit, use its finding ID from your own report. An edit marked `requiresExplicitSelection` needs its own ID or individual interactive approval.
 
 ```sh
-npx loadwise fix                          # preview every automatic fix
-npx loadwise fix --id <finding-id> --dry-run   # preview one finding
-npx loadwise fix --id <finding-id>        # apply one reviewed finding
-npx loadwise fix --apply                  # apply the automatic fixes
+npx loadwise fix                              # preview safe fixes
+npx loadwise fix --id <finding-id> --dry-run  # preview one finding
+npx loadwise fix --id <finding-id>            # apply one reviewed finding
+npx loadwise fix --apply                      # apply safe fixes
 ```
 
 Applying a fix runs the project's formatter on the edited lines when Prettier is installed. A fix inside a TypeScript project is also type-checked afterward. Run `npx loadwise check` again after you apply, and read the diff in your own version control. See [Fix modes](/commands#fixes) for every option.
@@ -23,7 +23,7 @@ Applying a fix runs the project's formatter on the edited lines when Prettier is
 Rule: [`prisma-query-in-loop`](/rules/performance/prisma-query-in-loop). The loop runs one `findMany` per id.
 
 ```sh
-npx loadwise fix
+npx loadwise fix --only perf --rule prisma-query-in-loop --all --dry-run
 ```
 
 ```diff
@@ -51,7 +51,7 @@ Check: the printed note says the key must be a string or number of the type the 
 Rule: [`orm-query-in-loop`](/rules/performance/orm-query-in-loop). The loop calls `findOne` for each id.
 
 ```sh
-npx loadwise fix
+npx loadwise fix --only perf --rule orm-query-in-loop --all --dry-run
 ```
 
 ```diff
@@ -77,7 +77,7 @@ Check: the fix also adds `In` to the import. Rows are matched through a `Map`, s
 Rule: [`drizzle-query-in-loop`](/rules/performance/drizzle-query-in-loop). The loop selects one row per id.
 
 ```sh
-npx loadwise fix
+npx loadwise fix --only perf --rule drizzle-query-in-loop --all --dry-run
 ```
 
 ```diff

@@ -9,6 +9,7 @@ import { projectFileAccess, writeFixUpdates } from '../../../lib/shared/fix/proj
 import { packagePath } from '../../../lib/shared/package-root.js';
 import { closeEngineSession } from '../../../lib/shared/system/engine-session.js';
 import { fileKey } from '../../../lib/shared/system/file-key.js';
+import { CliUsageError } from '../../../lib/shared/system/sentry.js';
 import { ReversalLockBusy } from '../../../lib/shared/fix/reversal-lock.js';
 import * as maintainability from '../../../lib/shared/fix/checker-fix-maint.js';
 import * as performance from '../../../lib/shared/fix/checker-fix-source.js';
@@ -264,6 +265,35 @@ test(
     assert.deepEqual(fs.readdirSync(root), [scriptName]);
   },
 );
+
+test('a read-only fix target is a usage error and leaves the batch unchanged', (context) => {
+  const root = fs.realpathSync.native(folder(context, 'loadwise-file-access-'));
+  const files = ['first.ts', 'second.ts'].map((name) => path.join(root, name));
+  const updates = files.map((file) => ({ file, before: 'original', after: 'fixed' }));
+  for (const file of files) fs.writeFileSync(file, 'original');
+  const access = fs.accessSync;
+  // Simulate Windows and POSIX denials even on CI runners that can write through read-only mode bits.
+  let code = 'EPERM';
+  context.mock.method(fs, 'accessSync', (file: fs.PathLike, mode?: number) => {
+    if (file === files[1] && mode === fs.constants.W_OK) throw Object.assign(new Error(code), { code });
+    access(file, mode);
+  });
+  for (code of ['EPERM', 'EACCES', 'EROFS']) {
+    assert.throws(
+      () => writeFixUpdates(updates),
+      (error) =>
+        error instanceof CliUsageError &&
+        error.message === `Cannot write ${files[1]}: it is read-only. No files changed.`,
+    );
+    for (const file of files) assert.equal(fs.readFileSync(file, 'utf8'), 'original');
+    assert.deepEqual(fs.readdirSync(root).sort(), ['first.ts', 'second.ts']);
+  }
+  code = 'EIO';
+  assert.throws(
+    () => writeFixUpdates(updates),
+    (error) => error instanceof Error && error.message === 'EIO',
+  );
+});
 
 test('a competing fix cannot replace the target between the final check and rename', (context) => {
   const root = fs.realpathSync.native(folder(context, 'loadwise-file-access-'));

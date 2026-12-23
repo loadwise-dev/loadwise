@@ -102,7 +102,11 @@ Ask the agent you are already working with to check the project with Loadwise. A
 
 For an agent that uses Model Context Protocol (MCP), `npx loadwise agent init` registers the server for the tools in the [setup table](#set-up-a-project). For another MCP client, run `npx loadwise agent mcp --print-config` and register the printed command and arguments as a local stdio server named `loadwise`. The agent can call `loadwise_check` to run a fresh offline scan and read larger reports in pages with `loadwise_read_report`. Loadwise does not start a chat or send findings to another session.
 
-For a paged report, pass the report ID and `nextOffset` to `loadwise_read_report` until `nextOffset` is null. Finish reading the report before starting another scan. For a terminal report larger than the 16 MiB saved-review limit, redirect `npx loadwise check --json` to a file outside the project and have the agent read that file in chunks. Check stderr for incomplete coverage.
+For a paged report, pass the report ID and `nextOffset` to `loadwise_read_report` until `nextOffset` is null. Concatenate the `text` fields to reconstruct the JSON. You can retry any page of the latest scan, including its last page, until another scan returns a report in that session. An MCP client can cancel a running or queued scan with `notifications/cancelled` and the original request ID.
+
+Large `loadwise_check` results include a separate summary of reported findings by checker, impact and the ten most frequent rules. Set `limit` to an integer from 1 to 25 to change the number of rules in the summary. All matching findings remain in the pages. Set `minImpact` to `low`, `medium`, `high` or `critical` to include only findings at or above that impact.
+
+For a terminal report larger than the 16 MiB saved-review limit, redirect `npx loadwise check --json` to a file outside the project and have the agent read that file in chunks. Check stderr for incomplete coverage.
 
 Pass one of `uncommitted: true`, `staged: true`, or `changedSince: "origin/main"` to limit `loadwise_check` to changed lines. To select workspace packages, set `workspace` to a nonempty array of distinct package names or paths within the configured project. To select checkers, set `checkers` to a nonempty array of distinct full names such as `["performance", "security"]`. The tool rejects other inputs.
 
@@ -156,7 +160,7 @@ A checker that did not cover the project is listed in `_coverage`, and stderr ex
 
 **3. Inspect the code** at `file:line`, its callers and tests, and decide whether the `note` holds. Here `allowed` is not changed during the `filter`, so the Set is safe.
 
-**4. Preview, then apply only the selected ID.**
+**4. Preview, then apply only the selected ID.** The preview proposes two safe edits. It lists `array-repeated-find` separately for review because a cached lookup can miss changes to the array during the loop.
 
 ```text
 $ npx loadwise fix --only perf
@@ -164,10 +168,15 @@ Previewing fixes
 Scope: . (all files)
 Checkers: perf
 
-Preview: 3 proposed fixes in 1 file.
+Preview: 2 proposed fixes in 1 file.
   slow.ts:6  perf/array-repeated-membership  #34426942cc0d
     Why: A Set answers each membership test in constant time, where includes scanned the whole
          array.
+...
+Requires individual review (1)
+  slow.ts:7  perf/array-repeated-find  #1bfe45924c35
+
+1 more fix available with --unsafe-fixes (review each change first).
 ...
 $ npx loadwise fix --apply --only perf --id 34426942cc0d
 Applying fixes

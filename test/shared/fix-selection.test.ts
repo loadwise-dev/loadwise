@@ -218,13 +218,17 @@ test('fixes carry a safety tier; --apply writes safe fixes and --unsafe-fixes al
   const safeReport = JSON.parse(safeOnly.stdout);
   const unsafeReport = JSON.parse(withUnsafe.stdout);
   assert.ok(safeReport.applied.every((finding: { fix: { safety: string } }) => finding.fix.safety === 'safe'));
-  assert.ok(unsafeReport.applied.length >= safeReport.applied.length);
-  assert.ok(
-    unsafeReport.applied.some((finding: { fix: { safety: string } }) => finding.fix.safety === 'unsafe') ||
-      !safeReport.pendingReview.length,
-  );
-  assert.ok(unsafeReport.pendingReview.length <= safeReport.pendingReview.length);
+  const ruleIds = (findings: { ruleId: string }[]) => findings.map(({ ruleId }) => ruleId).sort();
+  assert.deepEqual(ruleIds(safeReport.applied), ['array-repeated-membership', 'reduce-copy-accumulator']);
+  assert.deepEqual(ruleIds(safeReport.pendingReview), ['array-repeated-find']);
+  assert.equal(safeReport.pendingReview[0].fix.safety, 'unsafe');
+  assert.deepEqual(ruleIds(unsafeReport.applied), [
+    'array-repeated-find',
+    'array-repeated-membership',
+    'reduce-copy-accumulator',
+  ]);
+  assert.deepEqual(unsafeReport.pendingReview, []);
   const text = project.run('--only', 'perf', '--dry-run');
-  if (safeReport.pendingReview.length) assert.match(text.stdout, /more fix(es)? available with --unsafe-fixes/);
+  assert.match(text.stdout, /1 more fix available with --unsafe-fixes/);
   assert.equal(project.run('--unsafe-fixes', '--handoff').status, 2);
 });

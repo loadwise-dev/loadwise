@@ -22,6 +22,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/sourcetest"
 	_ "github.com/loadwise-dev/loadwise/engine/internal/registry"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
@@ -360,12 +361,19 @@ func hasFix(finding json.RawMessage) bool {
 
 // canonical is JSON.stringify(JSON.parse(text)): key order kept, escapes and number forms unified.
 func canonical(text []byte) string {
+	return canonicalJSON(text, nil)
+}
+
+func canonicalJSON(text []byte, transform func(*jsv.Object) *jsv.Object) string {
 	if len(text) == 0 {
 		return ""
 	}
 	value, err := jsv.Parse(string(text))
 	if err != nil {
 		return string(text)
+	}
+	if object, ok := value.(*jsv.Object); ok && transform != nil {
+		value = transform(object)
 	}
 	return asRecordedOnWindows(jsv.MustStringify(value, 0))
 }
@@ -392,7 +400,7 @@ func compareFindings(expected, actual []json.RawMessage) *outcome {
 	for index := range max(len(expected), len(actual)) {
 		var want, got string
 		if index < len(expected) {
-			want = canonical(expected[index])
+			want = canonicalJSON(expected[index], sourcetest.ExpectedFinding)
 		}
 		if index < len(actual) {
 			got = canonical(actual[index])
@@ -429,6 +437,22 @@ func findingDifference(want, got string) string {
 	slices.Sort(fields)
 	field := fields[0]
 	return fmt.Sprintf("changed fields %s; %s: %s", strings.Join(fields, ", "), field, firstDifference(string(before[field]), string(after[field])))
+}
+
+func TestReplayRequiresReviewedSafetyWithoutChangingEdits(t *testing.T) {
+	const before = `{"ruleId":"http-call-without-timeout","fix":{"changes":[{"after":"fetch()"}],"safety":"safe"}}`
+	const after = `{"ruleId":"http-call-without-timeout","fix":{"changes":[{"after":"fetch()"}],"requiresReview":true,"safety":"unsafe","safetyReason":"A new timeout can interrupt a long request or a streaming response."}}`
+	compare := func(actual string) *outcome {
+		return compareFindings([]json.RawMessage{json.RawMessage(before)}, []json.RawMessage{json.RawMessage(actual)})
+	}
+	if difference := compare(after); difference != nil {
+		t.Fatal(difference.why)
+	}
+	for _, invalid := range []string{before, strings.Replace(after, "fetch()", "send()", 1), strings.Replace(after, "a long request", "anything", 1)} {
+		if compare(invalid) == nil {
+			t.Errorf("accepted unexpected fix: %s", invalid)
+		}
+	}
 }
 
 func TestReplayFindingDifference(t *testing.T) {

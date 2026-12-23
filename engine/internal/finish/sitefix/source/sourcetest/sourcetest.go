@@ -96,6 +96,36 @@ func expectUnchanged(t *testing.T, call string, index int, finding *jsv.Object, 
 	}
 }
 
+// ExpectedFinding keeps historical edits byte-for-byte but requires the seven reviewed changes to safety metadata.
+// Keep these expectations independent of the generated table and the tiering code under test.
+func ExpectedFinding(recorded *jsv.Object) *jsv.Object {
+	fix := recorded.Object("fix")
+	if fix == nil || !jsv.IsUndefined(fix.Get("safetyReason")) {
+		return recorded
+	}
+	var reason string
+	switch recorded.Str("ruleId") {
+	case "node-sync-fs-in-async", "node-sync-compression-in-async", "node-sync-crypto-in-async", "password-hash-sync-in-async":
+		reason = "Adding an await can let another request change shared state between a read and a write."
+	case "array-repeated-find":
+		reason = "A cached lookup can miss changes to the collection made during the loop."
+	case "rebuild-lookup-in-loop":
+		reason = "Building the lookup only once can miss changes to its source during the loop."
+	case "http-call-without-timeout":
+		reason = "A new timeout can interrupt a long request or a streaming response."
+	default:
+		return recorded
+	}
+	expected := recorded.Clone()
+	reviewed := fix.Clone()
+	reviewed.Delete("safety") // requiresReview precedes safety in the serialized fix.
+	reviewed.Set("requiresReview", true)
+	reviewed.Set("safety", "unsafe")
+	reviewed.Set("safetyReason", reason)
+	expected.Set("fix", reviewed)
+	return expected
+}
+
 // Run replays calls with the builders registry makes and tallies the rules registry holds. A finding of a rule it
 // lacks must come out unchanged.
 func Run(t *testing.T, calls []Call, registry Registry) Tallies {
@@ -128,7 +158,7 @@ func Run(t *testing.T, calls []Call, registry Registry) Tallies {
 				tallies[ruleID] = tally
 			}
 			tally.Checked++
-			recorded := call.After[index].Get("fix")
+			recorded := ExpectedFinding(call.After[index]).Get("fix")
 			if !jsv.IsUndefined(recorded) {
 				tally.Fixes++
 			}

@@ -7,6 +7,7 @@ import type { TestContext } from 'node:test';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempDirectory } from './temp-project.js';
 import { reviewFirstOptInConfig, showReviewFirst } from './show-review-first.js';
+import { safeCollections } from './fix/safe-collections.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const slowSource = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
@@ -100,14 +101,18 @@ test('an agent gets one review prompt on a clean sibling project scan while JSON
 });
 
 test('the first command can be an agent fix, with actual edits recoverable and decisions saved without init', (context) => {
-  const { project, run, scratch } = workspace(context, slowSource);
+  const { project, run, scratch } = workspace(context, safeCollections);
   const files = fs.readdirSync(project);
   const first = run(['fix', '--yes', 'performance', '--json'], explicitAgent);
   assert.equal(first.stderr.split(reviewCommand).length - 1, 1, first.stderr);
   const fixed: { applied: ReviewedFinding[]; instructions: string } = JSON.parse(first.stdout);
-  assert.equal(fixed.applied.length, 3);
+  assert.deepEqual(fixed.applied.map(({ ruleId }) => ruleId).sort(), [
+    'array-repeated-membership',
+    'array-repeated-membership',
+    'reduce-copy-accumulator',
+  ]);
   assert.match(fixed.instructions, /including fixes already applied/);
-  assert.notEqual(fs.readFileSync(path.join(project, 'entry.ts'), 'utf8'), slowSource);
+  assert.notEqual(fs.readFileSync(path.join(project, 'entry.ts'), 'utf8'), safeCollections);
   const history: AgentHistory = JSON.parse(run(['agent', 'history', 'performance'], explicitAgent).stdout);
   assert.equal(history.enabled, true);
   assert.equal(history.runs.length, 1);
@@ -132,7 +137,7 @@ test('the first command can be an agent fix, with actual edits recoverable and d
   assert.equal(coverage.complete, true);
   assert.equal(coverage.saved, 3);
   assert.equal(JSON.parse(run(['agent', 'history'], explicitAgent).stdout).reviews.length, 3);
-  fs.writeFileSync(path.join(project, 'entry.ts'), slowSource);
+  fs.writeFileSync(path.join(project, 'entry.ts'), safeCollections);
   const manualFix = run(['fix', '--yes', 'performance', '--json']);
   assert.equal(JSON.parse(manualFix.stdout).applied.length, 3);
   assert.doesNotMatch(manualFix.stderr, /loadwise agent instructions/i);

@@ -167,6 +167,15 @@ test('a printed command reruns the same scan when its file and policy paths cont
     env: { ...process.env, LOADWISE_TEST_NODE: process.execPath, LOADWISE_TEST_CLI: bin },
   });
   assert.equal(fixed.status, 0, fixed.stderr);
+  const remaining = parseReport(run([...inputs, '--json']).stdout).findings;
+  assert.deepEqual(
+    remaining.map(({ ruleId }) => ruleId),
+    ['array-repeated-find'],
+  );
+  const [lookup] = remaining;
+  assert.ok(lookup.id && lookup.fix?.requiresReview);
+  const reviewed = run([...inputs, '--fix', '--only', lookup.id]);
+  assert.equal(reviewed.status, 0, reviewed.stderr);
   assert.equal(run(inputs).status, 0);
 });
 

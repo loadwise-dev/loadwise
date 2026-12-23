@@ -66,6 +66,28 @@ func TestNewFixKeyOrderAndSafetyTier(t *testing.T) {
 	}
 }
 
+func TestPrisma8FindingsSkipLegacyBuilders(t *testing.T) {
+	const ruleID = "prisma-query-in-loop"
+	const file = "queries.ts"
+	files := loadedFiles{file: "const rows = load();\n"}
+	registry := Registry{ruleID: func(Input) *Result {
+		return &Result{Edits: []Edit{{Start: 13, End: 17, NewText: "batch"}}}
+	}}
+	for _, version := range []int{0, 7, 8} {
+		finding := jsv.NewObject(jsv.Member{Key: "ruleId", Value: ruleID}, jsv.Member{Key: "file", Value: file},
+			jsv.Member{Key: "line", Value: 1.0}, jsv.Member{Key: "column", Value: 14.0})
+		if version != 0 {
+			finding.Set("prismaVersion", float64(version))
+		}
+		if stderr := AttachSource([]*jsv.Object{finding}, files, registry, Options{NoComments: true}); stderr != "" {
+			t.Fatal(stderr)
+		}
+		if offered := finding.Object("fix") != nil; offered != (version != 8) {
+			t.Errorf("Prisma version %d: offered fix = %v", version, offered)
+		}
+	}
+}
+
 func TestHunksWriteInsertedRowsWithTheFilesLineEnding(t *testing.T) {
 	text := "import a from 'a';\r\nuse(a);\r\n"
 	end := len("import a from 'a';")
