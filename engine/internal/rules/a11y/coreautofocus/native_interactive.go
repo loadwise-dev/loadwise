@@ -1,12 +1,14 @@
 package coreautofocus
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 )
 
 func isUncertainInteractiveMarkup(element *template.MarkupElement, allowsRenderedAsWritten bool) bool {
@@ -188,12 +190,45 @@ func ButtonMissingName(element *template.MarkupElement, context *RuleContext) []
 	if !context.StaticMediaDocument && template.IsNotDisplayed(element, document, context.FileSystem) {
 		return []*rule.Finding{}
 	}
-	return []*rule.Finding{
-		template.Finding(document, template.LineColumn{Line: element.Line, Column: element.Column},
-			"a11y-button-missing-name",
-			"This button has no accessible name. Add text or a label that describes its action.",
-		),
+	result := template.Finding(document, template.LineColumn{Line: element.Line, Column: element.Column},
+		"a11y-button-missing-name",
+		"This button has no accessible name. Add text or a label that describes its action.",
+	)
+	if buttonHasTranslation(element, context) {
+		result.Set("contextualReason", "A translation exists for this empty button. Verify that localization supplies its accessible name when rendered.")
 	}
+	return []*rule.Finding{result}
+}
+
+type buttonCatalogKey struct{ namespace string }
+
+var localizedButtonKey = regexp.MustCompile(`^([\w-]+)\.[\w.-]+$`)
+
+// data-localize alone supplies no name. Require a plain text entry in the
+// template's sibling catalog, shared by all candidate buttons in the document.
+func buttonHasTranslation(element *template.MarkupElement, context *RuleContext) bool {
+	key, _ := template.StaticAttributeText(element, "data-localize")
+	document := context.Document
+	if key == "" || len(element.Children) != 0 || !document.StandaloneHtml || context.FileSystem == nil {
+		return false
+	}
+	match := localizedButtonKey.FindStringSubmatch(key)
+	directory := tspath.GetDirectoryPath(tspath.NormalizePath(document.File))
+	if match == nil || !tspath.IsRootedDiskPath(directory) || tspath.GetBaseFileName(directory) != "templates" {
+		return false
+	}
+	entries := document.Memo(buttonCatalogKey{match[1]}, func() any {
+		file := tspath.CombinePaths(tspath.GetDirectoryPath(directory), "localization", match[1]+".properties")
+		catalog, _ := context.FileSystem.ReadFile(file)
+		labels := make(map[string]bool)
+		for line := range strings.SplitSeq(catalog, "\n") {
+			name, value, _ := strings.Cut(line, "=")
+			text := strings.TrimSpace(value)
+			labels[strings.TrimSpace(name)] = text != "" && !strings.ContainsAny(text, "<>{}\\")
+		}
+		return labels
+	}).(map[string]bool)
+	return entries[key]
 }
 
 func isNativeAction(element *template.MarkupElement) bool {
