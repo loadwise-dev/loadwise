@@ -61,6 +61,25 @@ test('an install error with another exit code or a stack trace fails', () => {
   assert.deepEqual(errorProblems({ status: 2, output: 'Look at line 1:2\r\n    at the end\r\n' }, []), []);
 });
 
+test(
+  'a Windows manager found on PATH can load its sibling launcher',
+  { skip: process.platform !== 'win32' },
+  async (context) => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'manager path '));
+    context.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+    const bin = path.join(cwd, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'npm.cmd'), '@type "%~dp0version.txt"\r\n');
+    fs.writeFileSync(path.join(bin, 'version.txt'), '11.0.0');
+    const env = { ...process.env };
+    const pathKey = Object.keys(env).find((key) => key.toLowerCase() === 'path');
+    env[pathKey] = bin;
+    const { status, stdout, stderr } = await run(['npm', '--version'], { cwd, env });
+    assert.equal(status, 0, stderr);
+    assert.equal(stdout.trim(), '11.0.0');
+  },
+);
+
 test('the smoke command preserves literal path arguments', async (context) => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'manager path '));
   context.after(() => fs.rmSync(cwd, { recursive: true, force: true }));

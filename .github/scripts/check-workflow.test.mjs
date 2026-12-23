@@ -479,7 +479,7 @@ const cases = [
     engines: ['linux-x64', 'win32-x64'],
     windows: 2,
     vsix: ['linux-x64', 'win32-x64'],
-    workflows: ['action-smoke', 'codeql', 'go-engine'],
+    workflows: ['action-smoke', 'codeql', 'go-engine', 'install-smoke'],
   },
   {
     title: 'check.yml',
@@ -630,6 +630,13 @@ test('the small-machine jobs run on a pull request only when their workflow chan
     const needs = { 'cpu-budget': { outputs: { 'workflow-changed': repository.run(script).changed ?? '' } } };
     assert.equal(evaluate(jobs['small-machine'].if, { github: { event_name: 'pull_request' }, needs }), expected);
     assert.equal(evaluate(jobs['small-machine'].if, { github: { event_name: 'push' }, needs }), true);
+  }
+});
+
+test('installation inputs trigger a smoke test before merge', () => {
+  const { paths } = workflow('install-smoke').on.pull_request;
+  for (const file of ['package-lock.json', 'scripts/go-engine/build-stamp.mjs']) {
+    assert.ok(matchesPaths(paths, file), file);
   }
 });
 

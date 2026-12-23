@@ -146,6 +146,8 @@ function run(command, { cwd, env }) {
     env = { ...env };
     executable = command
       .map((argument, index) => {
+        // Quoting a bare command makes cmd resolve the shim's %~dp0 against cwd instead of its PATH entry.
+        if (index === 0 && /^[a-z]+$/i.test(argument)) return argument;
         const key = `LOADWISE_SMOKE_ARG_${index}`;
         env[key] = argument;
         return `"%${key}%"`;

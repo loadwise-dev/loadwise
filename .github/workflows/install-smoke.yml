@@ -11,10 +11,13 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - 'package.json'
+      - 'package-lock.json'
       - 'bin/loadwise.ts'
       - 'bin/go-check.ts'
       - 'lib/shared/system/engine-binary.ts'
       - 'scripts/go-engine/build.mjs'
+      - 'scripts/go-engine/build-stamp.mjs'
       - 'scripts/go-engine/common.mjs'
       - 'scripts/go-engine/compiler-module.mjs'
       - 'scripts/go-engine/pin.mjs'
