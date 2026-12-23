@@ -103,9 +103,10 @@ func GeneratedSource(file *ast.SourceFile, path string) bool {
 func HasGenerationNotice(file *ast.SourceFile) bool {
 	text := file.Text()
 	generatedPath := strings.HasSuffix(file.FileName(), ".generated.ts")
+	schema := strings.HasPrefix(text, "export type Maybe<T> = T | null")
 	// A plain ASCII token rules out leading comments and the self-types
 	// banner. Keep shebangs, whitespace and non-ASCII starts on the scanner.
-	if !generatedPath && len(text) > 0 && text[0] > ' ' && text[0] < utf8.RuneSelf && text[0] != '/' && text[0] != '#' {
+	if !generatedPath && !schema && len(text) > 0 && text[0] > ' ' && text[0] < utf8.RuneSelf && text[0] != '/' && text[0] != '#' {
 		return false
 	}
 	// text.slice(0, generatedHeaderLength) without measuring the whole text.
@@ -117,6 +118,7 @@ func HasGenerationNotice(file *ast.SourceFile) bool {
 		}
 	}
 	return (generatedPath && graphQLDeclarations(file, header)) ||
+		((schema || strings.HasPrefix(header, "/** Internal type.")) && graphQLTypeCatalog(file, header)) ||
 		(strings.HasPrefix(header, "/* @ts-self-types=") && wasmBindgenModule(file, header))
 }
 
