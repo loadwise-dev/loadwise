@@ -347,7 +347,7 @@ func (p *planner) planSource(source *Source) {
 }
 
 // lacksFrontend is skipsProgram of cli-scan.ts for `loadwise a11y`: a folder of plain markup, or a project or
-// workspace without frontend sources, has no program to analyze.
+// workspace without frontend sources, has no program to analyze. The scan also reads loose files outside the packages.
 func (p *planner) lacksFrontend(source *Source, workspace *Workspace) bool {
 	switch {
 	case len(p.options.Files) > 0:
@@ -355,7 +355,8 @@ func (p *planner) lacksFrontend(source *Source, workspace *Workspace) bool {
 	case workspace != nil:
 		return !slices.ContainsFunc(workspace.Packages, func(packaged Directory) bool {
 			return p.hasFrontendSources(resolveFrom(p.cwd, packaged.Directory))
-		})
+		}) && !slices.ContainsFunc(workspace.StandaloneFiles, frontendJSX.MatchString) &&
+			!slices.ContainsFunc(p.workspaceSweepRoots(workspace), p.hasFrontendSources)
 	case source.InferredFiles == nil && p.isConfiglessDirectory(source.Project):
 		return true
 	}

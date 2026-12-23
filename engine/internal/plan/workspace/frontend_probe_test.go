@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -134,5 +135,28 @@ func TestConfiglessPerformanceRequiresEligibleMarkup(t *testing.T) {
 	source := discover(nil).Source
 	if source == nil || source.Markup == nil || len(source.Markup.Files) != 1 || source.Markup.Files[0] != filepath.ToSlash(index) {
 		t.Error("expected the project index.html to be checked on its own")
+	}
+}
+
+func TestAccessibilityReadsFrontendOutsideConfiguredProjects(t *testing.T) {
+	const page = "export const Page = () => <img src=\"map.png\" />;\n"
+	for name, sample := range map[string]struct {
+		files map[string]string
+		skips bool
+	}{
+		"page beside a configured server": {map[string]string{"web/page.jsx": page}, false},
+		"page in the configured server":   {map[string]string{"server/page.jsx": page}, false},
+		"no page at all":                  {nil, true},
+	} {
+		files := map[string]string{"package.json": `{}`, "server/jsconfig.json": `{}`, "server/main.js": "exports.start = 1;\n", "web/index.html": "<html></html>"}
+		maps.Copy(files, sample.files)
+		root := monorepo(t, files)
+		target, err := Discover(root, Options{Project: ".", Checkers: []string{"a11y"}, Lister: newSystemLister(root)})
+		if err != nil || target.SourceError != "" || target.Source == nil {
+			t.Fatalf("%s: error %v, target %+v", name, err, target)
+		}
+		if target.Source.SkipProgram != sample.skips {
+			t.Errorf("%s: skips the source scan = %v, want %v", name, target.Source.SkipProgram, sample.skips)
+		}
 	}
 }
