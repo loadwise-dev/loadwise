@@ -753,8 +753,50 @@ func usesInfernoJSX(context *rule.Context) bool {
 	return false
 }
 
-func listKeyMessage(fragment, inferno bool) string {
-	if inferno {
+func importsRuntimeValue(statement *ast.Node) bool {
+	if !ast.IsImportDeclaration(statement) {
+		return false
+	}
+	clause := statement.AsImportDeclaration().ImportClause
+	if clause == nil || clause.IsTypeOnly() {
+		return false
+	}
+	names := clause.AsImportClause().NamedBindings
+	if clause.Name() != nil || names != nil && ast.IsNamespaceImport(names) {
+		return true
+	}
+	return names != nil && slices.ContainsFunc(names.Elements(), func(name *ast.Node) bool { return !name.IsTypeOnly() })
+}
+
+// An explicit JSX source wins. Otherwise require a Preact value import and
+// keep the existing React wording in mixed-runtime files.
+func usesPreactJSX(context *rule.Context, project string) bool {
+	file := context.File
+	if runtime := ast.GetJSXImplicitImportBase(&core.CompilerOptions{JsxImportSource: project}, file); runtime != "" {
+		return runtime == "preact"
+	}
+	factory := ast.GetPragmaArgument(ast.GetPragmaFromSourceFile(file, "jsx"), "factory")
+	if factory == "" && context.Program != nil && context.Program.Options != nil {
+		factory = context.Program.Options.JsxFactory
+	}
+	if factory != "" && factory != "h" && factory != "preact.h" {
+		return false
+	}
+	preact := false
+	for _, dependency := range file.Imports() {
+		root, _, _ := strings.Cut(dependency.Text(), "/")
+		switch root {
+		case "react", "react-dom", "react-native":
+			return false
+		case "preact", "preact-i18n", "preact-router":
+			preact = preact || importsRuntimeValue(dependency.Parent)
+		}
+	}
+	return preact
+}
+
+func listKeyMessage(fragment, neutral bool) string {
+	if neutral {
 		if fragment {
 			return "The shorthand `<>...</>` cannot carry a key. Keys on its children do not identify the whole list item. Give each item a single root with a stable `key` from the item."
 		}
@@ -766,8 +808,9 @@ func listKeyMessage(fragment, inferno bool) string {
 	return "This list item has no `key` prop, so React cannot tell the items apart and can reuse the wrong state or DOM when the list changes. Add a stable `key` from the item."
 }
 
-func checkListKeys(context *rule.Context, file string, findings *[]*rule.Finding) {
-	inferno := usesInfernoJSX(context)
+func checkListKeys(context *rule.Context, file, project string, findings *[]*rule.Finding) {
+	var neutral, checkedRuntime bool
+	reported := make(map[*ast.Node]int)
 	relmisc.WalkNodes(context.File.AsNode(), func(node *ast.Node) bool {
 		if !ast.IsCallExpression(node) {
 			return false
@@ -797,14 +840,31 @@ func checkListKeys(context *rule.Context, file string, findings *[]*rule.Finding
 			if ast.GetSourceFileOfNode(item) != context.File {
 				at = node
 			}
-			message := listKeyMessage(ast.IsJsxFragment(item), inferno)
+			if !checkedRuntime {
+				neutral = usesInfernoJSX(context) || usesPreactJSX(context, project)
+				checkedRuntime = true
+			}
+			message := listKeyMessage(ast.IsJsxFragment(item), neutral)
 			finding := coreresource.FindingAt(context.File, file, at, "react-list-missing-key", message)
 			if mappedIntoKeyedSlots(node, context.Checker) {
 				finding.Set("contextualReason", "The receiving component reads this array by index inside individually keyed elements.")
 			} else if mappedIntoKeyedWrappers(node, context.Checker) {
 				finding.Set("contextualReason", "The receiving component wraps each item in its own keyed element.")
+			} else if returnedIntoKeyedWrappers(node, context.Checker) {
+				finding.Set("contextualReason", "Every caller wraps each returned item in its own keyed element.")
 			} else if reducesToPair(node) {
 				finding.Set("contextualReason", "The reducer combines the items into one fragment with separate children.")
+			}
+			// A shared renderer has one local edit site. Keep a normal warning if
+			// any caller uses the items without a keyed wrapper.
+			if previous, seen := reported[item]; seen {
+				if finding.String("contextualReason") == "" {
+					(*findings)[previous] = finding
+				}
+				continue
+			}
+			if at == item {
+				reported[item] = len(*findings)
 			}
 			*findings = append(*findings, finding)
 		}
@@ -1098,7 +1158,7 @@ func checkReactBugs(context *rule.Context, file string, projectJsxImportSource s
 	}
 	// Plain .js files are parsed with JSX too, so components in them need the same check.
 	if fileWithJsx.Test(file) && !usesKeylessJsx(context.File, projectJsxImportSource) && !usesServerJSX(context, projectJsxImportSource) {
-		checkListKeys(context, file, &findings)
+		checkListKeys(context, file, projectJsxImportSource, &findings)
 	}
 	return findings
 }

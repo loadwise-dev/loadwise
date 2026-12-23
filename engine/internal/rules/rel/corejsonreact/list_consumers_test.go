@@ -5,6 +5,58 @@ import (
 	"testing"
 )
 
+func TestListKeysForReturnedItems(t *testing.T) {
+	const helper = `function cells(rows: any) { return rows.map(row => { if (row.visible) return <><b>{row.name}</b></>; }); }`
+	const view = `export function View(items: any) {
+  return <section>{cells(items)?.map((child, i) => <div key={i}>{child}</div>)}
+    {cells(items).map((child, i) => <Container key={i}>{child}</Container>)}</section>;
+}`
+	for _, example := range []struct {
+		source     string
+		contextual bool
+	}{
+		{helper + view, true},
+		{"export " + helper + view, false},
+		{helper + view + "export { cells as render };", false},
+		{helper + view + "export const raw = cells(data);", false},
+		{helper + view + "export const raw = <div>{cells(data)}</div>;", false},
+		{helper + view + "const more = cells(data).map((child, i) => <Box key={i}>{[child]}</Box>);", false},
+		{helper + view + "pass(cells);", false},
+		{helper + "export const list = cells(data).map((child, i, all) => <Box key={i}>{child}{all}</Box>);", false},
+	} {
+		if flags := listKeyContextFlags(t, example.source, ""); !slices.Equal(flags, []bool{example.contextual}) {
+			t.Errorf("for %s got contextual flags %v, want [%v]", example.source, flags, example.contextual)
+		}
+	}
+	unkeyed := helper + view + "export const raw = cells(data).map(child => <Box>{child}</Box>);"
+	if flags := listKeyContextFlags(t, unkeyed, ""); !slices.Equal(flags, []bool{false, false}) {
+		t.Errorf("an unkeyed consumer needs both warnings, got %v", flags)
+	}
+}
+
+func TestListKeysForSharedRenderer(t *testing.T) {
+	const render = `function render(item:any) {
+  if (item.children) return <Group key={item.id}>{item.children.map(render)}</Group>;
+  return <Divider />;
+}
+export const menu = rows.map(render);`
+	const pair = ".reduce((left, right) => <>{left}{right}</>)"
+	const plain = "function draw(item: any) { return <Row />; }"
+	for _, example := range []struct {
+		source string
+		flags  []bool
+	}{
+		{render, []bool{false}},
+		{plain + "rows.map(draw)" + pair + "; rows.map(draw);", []bool{false}},
+		{plain + "rows.map(draw); rows.map(draw)" + pair + ";", []bool{false}},
+		{plain + "rows.map(draw); rows.map(item => <Row />);", []bool{false, false}},
+	} {
+		if flags := listKeyContextFlags(t, example.source, ""); !slices.Equal(flags, example.flags) {
+			t.Errorf("for %s got contextual flags %v, want %v", example.source, flags, example.flags)
+		}
+	}
+}
+
 func TestListKeysForReducedPairs(t *testing.T) {
 	for _, example := range []struct {
 		reducer    string
