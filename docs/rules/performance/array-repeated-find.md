@@ -13,6 +13,8 @@ related: [rebuild-lookup-in-loop, array-repeated-membership]
 
 Repeated linear lookups or rebuilt indexes.
 
+A lookup like `records.find(({ id }) => id === row.id)` inside a loop compares the same field on both sides. Loadwise can flag it for manual review. Before building an index, check what should happen if two records have the same ID. A plain `Map` assignment keeps the last record, while `find` returns the first.
+
 When the lookup array and the iteration input are separate parameters of the same function, a configuration-like name does not by itself make the lookup contextual.
 
 A route lookup receives contextual advice when an unchanged `routeStrategies` or `strategiesForRoute` list selects a keyed entry from a same-file `const strategies = {}` registry in a conditional with an empty-array fallback. The registry can grow through registrations, so review workloads where it does. Parameters, database reads, and opaque factories do not receive this classification.

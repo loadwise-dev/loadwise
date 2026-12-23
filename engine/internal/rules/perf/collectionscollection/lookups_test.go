@@ -153,6 +153,35 @@ func TestFindCollectionEvidence(t *testing.T) {
 	}
 }
 
+func TestFindDestructuredKeyIsManual(t *testing.T) {
+	for _, example := range []struct {
+		source string
+		want   bool
+	}{
+		{"rows.find(({ id }) => id === item.id)", true},
+		{"rows.findIndex(({ id: key }) => item.id === key)", true},
+		{"rows.find(({ id }) => id === item.otherId)", false},
+		{"rows.find(({ id }) => id === requested)", false},
+		{"rows.find(({ id }) => other === item.id)", false},
+		{"rows.find(({ id, name }) => id === item.id)", false},
+		{"rows.find(({ id = next() }) => id === item.id)", false},
+		{"rows.find(({ ...rest }) => rest.id === item.id)", false},
+		{"rows.find((...{ length }) => length === item.id)", false},
+		{"rows.find(({ [next()]: key }) => key === item.id)", false},
+		{"rows.find(({ user: { id } }) => id === item.id)", false},
+		{"rows.find(({ id } = fallback) => id === item.id)", false},
+		{"rows.find(({ id }) => id == item.id)", false},
+	} {
+		call := parseLookupSource(example.source).Statements.Nodes[0].Expression()
+		if got := findComparison(call) != nil; got != example.want {
+			t.Errorf("%s matched %t, want %t", example.source, got, example.want)
+		}
+		if findKeySides(call) != nil {
+			t.Errorf("unexpected index rewrite for %s", example.source)
+		}
+	}
+}
+
 func TestLookupFindKeySides(t *testing.T) {
 	for _, example := range []struct{ source, path, probe string }{
 		{"rows.find(𝒙 => 𝒙.info?.id === wanted)", ".info?.id", "wanted"},

@@ -419,6 +419,30 @@ func objectIdProjection(expression *ast.Node, context *rule.Context) *ast.Node {
 	return nil
 }
 
+// Restrict destructuring to joins on the same field. Comparisons between unrelated
+// names often map a small set of choices or rename a fixed list of fields.
+func comparesLookupProperty(parameter *ast.Node, comparison *ast.BinaryExpression) bool {
+	pattern := parameter.Name()
+	if !ast.IsObjectBindingPattern(pattern) || len(pattern.Elements()) != 1 ||
+		parameter.Initializer() != nil || parameter.AsParameterDeclaration().DotDotDotToken != nil {
+		return false
+	}
+	field := pattern.Elements()[0].AsBindingElement()
+	if field.DotDotDotToken != nil || field.Initializer != nil || field.Name() == nil || !ast.IsIdentifier(field.Name()) {
+		return false
+	}
+	key := field.PropertyName
+	if key == nil {
+		key = field.Name()
+	}
+	item, probe := callsyntax.SkipOuterExpressions(comparison.Left), callsyntax.SkipOuterExpressions(comparison.Right)
+	if ast.IsIdentifier(probe) {
+		item, probe = probe, item
+	}
+	return ast.IsIdentifier(key) && ast.IsIdentifier(item) && item.Text() == field.Name().Text() &&
+		ast.IsPropertyAccessExpression(probe) && probe.Name().Text() == key.Text()
+}
+
 // The `===` comparison a find() predicate returns, with the predicate's single item parameter.
 func findComparison(call *ast.Node) *model.FindComparison {
 	arguments := tsx.Arguments(call)
@@ -431,7 +455,7 @@ func findComparison(call *ast.Node) *model.FindComparison {
 		return nil
 	}
 	parameters := tsx.Parameters(predicate)
-	if len(parameters) == 0 || !collections.HasIdentifierName(parameters[0]) {
+	if len(parameters) == 0 {
 		return nil
 	}
 	result := tsx.Unreparse(predicate.Body())
@@ -444,6 +468,9 @@ func findComparison(call *ast.Node) *model.FindComparison {
 	}
 	comparison := callsyntax.SkipOuterExpressions(result)
 	if !ast.IsBinaryExpression(comparison) || comparison.AsBinaryExpression().OperatorToken.Kind != ast.KindEqualsEqualsEqualsToken {
+		return nil
+	}
+	if !collections.HasIdentifierName(parameters[0]) && !comparesLookupProperty(parameters[0], comparison.AsBinaryExpression()) {
 		return nil
 	}
 	return &model.FindComparison{InnerBinding: parameters[0], Comparison: comparison}
@@ -466,7 +493,8 @@ func narrowsFindResult(call *ast.Node, typeChecker *checker.Checker) bool {
 // `item.key === probe` in a find() predicate: the item side, its key path after the parameter, and the probe.
 func findKeySides(call *ast.Node) *model.FindKeySides {
 	found := findComparison(call)
-	if found == nil {
+	// The index rewrite needs a property path rooted at the item parameter.
+	if found == nil || !collections.HasIdentifierName(found.InnerBinding) {
 		return nil
 	}
 	parameterName := found.InnerBinding.Name().Text()
