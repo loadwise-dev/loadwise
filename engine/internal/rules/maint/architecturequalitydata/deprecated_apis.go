@@ -518,7 +518,11 @@ func runtimeModuleName(node *ast.Node, unshadowedRequire bool) (string, bool) {
 }
 
 func CheckDeprecatedApis(sourceFile *ast.SourceFile, file string) []*rule.Finding {
-	if sourceFile.IsDeclarationFile || analysis.GeneratedSource(sourceFile, file) || sharedmisc.IsVendoredMinified(file) {
+	return CheckDeprecatedApisIn(sourceFile, file, analysis.GeneratedSource(sourceFile, file))
+}
+
+func CheckDeprecatedApisIn(sourceFile *ast.SourceFile, file string, generated bool) []*rule.Finding {
+	if generated || sharedmisc.IsVendoredMinified(file) {
 		return []*rule.Finding{}
 	}
 	if !mentionsWatchedName(sourceFile.Text()) {

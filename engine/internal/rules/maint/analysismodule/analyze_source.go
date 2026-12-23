@@ -325,7 +325,7 @@ func computeFileFacts(probe analysis.TestProbe, parsed *parsedSource, file strin
 	sizeFindings = append(sizeFindings, analysis.CheckDeclarativeImports(source, file, options.DeclarativeRules)...)
 	sizeFindings = append(sizeFindings, quality.CheckSizeLimitsIn(probe, source, file, limits, &generated)...)
 	hygieneFindings := []*rule.Finding{}
-	hygieneFindings = append(hygieneFindings, architecturequalitydata.CheckDeprecatedApis(source, file)...)
+	hygieneFindings = append(hygieneFindings, architecturequalitydata.CheckDeprecatedApisIn(source, file, generated)...)
 	hygieneFindings = append(hygieneFindings, quality.CheckTypeSafetyHygieneWithChecker(probe.FileSystem, source, file, isolatedChecker)...)
 	return model.FileFacts{
 		Generated:        generated,
