@@ -1,0 +1,64 @@
+{
+  "repos": [
+    {
+      "name": "amplication",
+      "url": "https://github.com/amplication/amplication.git",
+      "commit": "7656495d27f0dceff89657590c3f14149e45c7a6"
+    },
+    {
+      "name": "evershop",
+      "url": "https://github.com/evershopcommerce/evershop.git",
+      "commit": "935c5b568c7aa281b9aa309bcf7ad6c3fb72d6fb"
+    },
+    {
+      "name": "formio",
+      "url": "https://github.com/formio/formio.git",
+      "commit": "8b9fe9a29dfcd452f1ab7385b8921b06b70eb6dc"
+    },
+    {
+      "name": "forwardemail.net",
+      "url": "https://github.com/forwardemail/forwardemail.net.git",
+      "commit": "4b93a3e78ac4b2f79787ae82d512f5433537df5b"
+    },
+    {
+      "name": "growi",
+      "url": "https://github.com/weseek/growi.git",
+      "commit": "63ad95bf044cba391f0717aa75c87bc6b04c5b13"
+    },
+    {
+      "name": "hackathon-starter",
+      "url": "https://github.com/sahat/hackathon-starter.git",
+      "commit": "fe2d642a4e9b5a79a0358b06a519e6a7fc9637b5"
+    },
+    {
+      "name": "nestjs-boilerplate",
+      "url": "https://github.com/brocoders/nestjs-boilerplate.git",
+      "commit": "9620f159eefe38f47747d02ab162852367c5472c"
+    },
+    {
+      "name": "nestjs-prisma-starter",
+      "url": "https://github.com/notiz-dev/nestjs-prisma-starter.git",
+      "commit": "225e5a906865df237a681c1ad228a3ecf2909326"
+    },
+    {
+      "name": "peppermint",
+      "url": "https://github.com/Peppermint-Lab/peppermint.git",
+      "commit": "ba6e2179f9409db76abeb9a3007a262160e24628"
+    },
+    {
+      "name": "proshop-v2",
+      "url": "https://github.com/bradtraversy/proshop-v2.git",
+      "commit": "e23e3a897e5387f39da6c59fd72cdd12e46d0815"
+    },
+    {
+      "name": "saas-starter-kit",
+      "url": "https://github.com/boxyhq/saas-starter-kit.git",
+      "commit": "abc9b686823cbfb4973c79bc36fea37a3244be6c"
+    },
+    {
+      "name": "taxonomy",
+      "url": "https://github.com/shadcn-ui/taxonomy.git",
+      "commit": "298a8857c7128a0d121e7f699dfd729f23b3966d"
+    }
+  ]
+}
