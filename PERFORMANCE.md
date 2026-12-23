@@ -6,7 +6,7 @@ Loadwise 0.13 scans with an engine written in Go. Older measurements below use t
 
 Time `loadwise check` from a local installation to include the Node.js launcher and engine startup. Set `LOADWISE_NO_CACHE=1` to keep result replay off. When comparing versions, use the same checkout, configuration, output format and machine. Alternate the versions and report the median of several runs. Record peak memory for the launcher and engine separately.
 
-Check the coverage notes and compare findings alongside the times. The [0.13 defaults](docs/guides/upgrade-0.13.mdx#why-you-see-fewer-findings) skip some rules. Measure `--all-findings` separately to include those rules in both versions.
+Compare the default runs first. Check coverage notes and findings alongside the times. The [0.13 defaults](docs/guides/upgrade-0.13.mdx#why-you-see-fewer-findings) skip some rules that ran in 0.12.3. Time a separate `loadwise check --all-findings` run on 0.13 to see the cost of including those rules. The 0.12.3 CLI lacks this option.
 
 ### Development measurements, 23 December 2026
 

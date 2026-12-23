@@ -113,7 +113,7 @@ Performance, reliability and security now use labelled findings from projects Lo
 - To keep one rule, set it to `"warn"` or `"error"` under `rules`. Only `"error"` fails the run.
 - A plain `loadwise fix` proposes no fix for a hidden rule. Use `loadwise fix --all-findings`, `--id` or `--rule`.
 
-Separately, many rules now read more of your code, so some findings are gone, lowered or new. The changelog lists each rule. See [known limitations](/false-positives#known-limitations) for the accuracy report and the scope of its review.
+Many rules now read more of your code. Compare both reports to see which findings appeared, disappeared or changed severity in your project. See [known limitations](/false-positives#known-limitations) for the accuracy report and the scope of its review.
 
 ## What was removed
 
@@ -127,7 +127,7 @@ When a source scan includes an `engine` field in JSON, its value is `go`. The pa
 
 By default, each check scans the project again. To reuse a recent result locally, set `LOADWISE_REPLAY=1` and repeat the same command. Loadwise checks that the inputs still match. It scans again after 24 hours, in CI, with `LOADWISE_NO_CACHE=1`, or when a command writes files or uses the network.
 
-To [compare scan times](https://github.com/loadwise-dev/loadwise/blob/main/PERFORMANCE.md#measuring-a-013-check) with 0.12, test both the default check and `--all-findings` on the same project. The default check can skip rules that ran in 0.12.
+To [compare scan times](https://github.com/loadwise-dev/loadwise/blob/main/PERFORMANCE.md#measuring-a-013-check) with 0.12, run the default check on the same project with both versions and compare the coverage notes. Then time `loadwise check --all-findings` on 0.13 to include rules that the new defaults can skip. The 0.12.3 CLI lacks this option.
 
 The engine manages its own memory. `NODE_OPTIONS=--max-old-space-size` only affects Node.js. Set `GOMEMLIMIT` to a soft limit such as `8GiB`, leaving room for Node.js and the rest of your CI job. If memory is tight, try `--concurrency off` to build one TypeScript program at a time. See [Troubleshooting](/troubleshooting#a-scan-ran-out-of-memory-or-time).
 
