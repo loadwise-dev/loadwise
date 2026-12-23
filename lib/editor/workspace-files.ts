@@ -9,7 +9,7 @@ import {
   sharedExtensions,
 } from '../shared/analysis/polyglot-extensions.js';
 import { dismissalsPath } from './dismissals.js';
-import { samePathSpelling } from './workspace-paths.js';
+import { fileKey, samePathSpelling } from './workspace-paths.js';
 import { loadwiseConfigFileNames } from './project-policy.js';
 import { isNamedConfigFile, yamlFile } from '../shared/config-file-names.js';
 import { isPathInside } from '../shared/system/path-inside.js';
@@ -125,8 +125,9 @@ function configName(name: string): boolean {
 // `project` is the folder's loadwise.project setting, which can name a config of any file name.
 function classifyChange(root: string, filename: string, project = '', deleted = false): FileChangeKind {
   const relative = path.relative(root, filename);
-  const isDismissalsSpelling = relative.toLowerCase() === dismissalsPath;
-  const store = path.join(root, dismissalsPath);
+  const lower = relative.toLowerCase();
+  const isDismissalsSpelling = lower === dismissalsPath || lower.endsWith(path.sep + dismissalsPath);
+  const store = isDismissalsSpelling ? path.join(path.dirname(path.dirname(filename)), dismissalsPath) : '';
   if (isDismissalsSpelling && samePathSpelling(store, filename)) return 'dismissals';
   if (project.trim()) {
     const configured = path.resolve(root, project.trim());
@@ -162,6 +163,7 @@ function classifyChange(root: string, filename: string, project = '', deleted = 
 
 /** Which source groups have inputs under a workspace root. */
 interface FolderInputs {
+  directoryKeys: Set<string>;
   hasFiles: boolean;
   hasSource: boolean;
   hasScript: boolean;
@@ -208,6 +210,7 @@ function recordInputFile(inputs: FolderInputs, directory: string, name: string, 
 // Breadth first, so we can stop when each source group has a match.
 async function probeWorkspaceFiles(root: string, includeKotlin: boolean, signal: AbortSignal): Promise<FolderInputs> {
   const inputs: FolderInputs = {
+    directoryKeys: new Set(),
     hasFiles: false,
     hasSource: false,
     hasScript: false,
@@ -219,6 +222,7 @@ async function probeWorkspaceFiles(root: string, includeKotlin: boolean, signal:
   const pending = [root];
   for (let index = 0; index < pending.length; index++) {
     signal.throwIfAborted();
+    inputs.directoryKeys.add(fileKey(pending[index]));
     let entries;
     try {
       entries = await fs.readdir(pending[index], { withFileTypes: true });

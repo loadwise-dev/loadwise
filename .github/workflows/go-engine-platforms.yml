@@ -45,6 +45,7 @@ on:
       - 'engine/internal/engine/policy_settings_test.go'
       - 'engine/internal/engine/replay_test.go'
       - 'engine/internal/engine/schema_tooling.go'
+      - 'engine/internal/finish/dismissals_test.go'
       - 'engine/internal/finish/email_autocomplete_test.go'
       - 'engine/internal/finish/formats/api.go'
       - 'engine/internal/finish/formats/golden_test.go'

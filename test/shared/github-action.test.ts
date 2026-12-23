@@ -36,14 +36,14 @@ function runNode(script: string, args: readonly string[], options: Partial<Spawn
 
 // The sample's rules are hidden by default; the fixture shows them at their normal level unless a test needs the
 // default visibility.
-function fixture(context: TestContext, { showHiddenRules = true } = {}) {
+function fixture(context: TestContext, { showHiddenRules = true, gitRoot = true } = {}) {
   const directory = tempDirectory(context, 'loadwise-action-');
   const project = path.join(directory, 'example app');
   const scanLog = path.join(directory, 'scans');
   const outputFile = path.join(directory, 'step-outputs');
   const observerDir = path.join(directory, '.observer');
   const observer = path.join(observerDir, 'observe.cjs');
-  fs.mkdirSync(path.join(directory, '.git'));
+  if (gitRoot) fs.mkdirSync(path.join(directory, '.git'));
   fs.mkdirSync(project);
   fs.mkdirSync(observerDir);
   fs.writeFileSync(path.join(observerDir, 'package.json'), '{"type":"commonjs"}\n');
@@ -316,6 +316,23 @@ test('the composite exposes outputs and only post-processes a completed uncancel
   assert.doesNotMatch(workflow, /security-events:/);
 });
 
+test('the Action counts editor dismissals without failing or annotating them', (context) => {
+  const { project, run } = fixture(context);
+  fs.writeFileSync(path.join(project, 'tsconfig.json'), '{"compilerOptions":{"jsx":"preserve"},"include":["*.tsx"]}');
+  fs.writeFileSync(path.join(project, 'card.tsx'), 'export const Card = () => <img src="logo.png"/>;');
+  fs.mkdirSync(path.join(project, '.loadwise'));
+  fs.writeFileSync(
+    path.join(project, '.loadwise/dismissed.json'),
+    '[{"file":"card.tsx","ruleId":"a11y-img-missing-alt"}]',
+  );
+  const { outputs, stderr, stdout } = run({ LOADWISE_CHECKERS: 'a11y' });
+  assert.equal(outputs['exit-code'], '0', stderr);
+  assert.match(stderr, /Dismissed 1 finding via \.loadwise\/dismissed\.json/);
+  assert.doesNotMatch(stdout, /::warning file=.*card\.tsx/);
+  const sarif: SarifReport = JSON.parse(fs.readFileSync(outputs['sarif-file'] ?? '', 'utf8'));
+  assert.deepEqual(sarif.runs[0].results, []);
+});
+
 test('one report produces SARIF and annotations while preserving a findings exit code', (context) => {
   const { stdout, outputs, scans } = fixture(context).run();
   assert.equal(outputs['exit-code'], '1');
@@ -325,6 +342,18 @@ test('one report produces SARIF and annotations while preserving a findings exit
   const sarif: SarifReport = JSON.parse(fs.readFileSync(outputs['sarif-file'] ?? '', 'utf8'));
   assert.equal(sarif.runs.length, 1);
   assert.equal(sarif.runs[0].results.length, stdout.trim().split('\n').length);
+  assert.equal(sarif.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri, 'example%20app/slow.ts');
+});
+
+test('the Action uses workspace-relative paths for nested projects without Git metadata', (context) => {
+  const { directory, run } = fixture(context, { gitRoot: false });
+  const summary = path.join(directory, 'summary');
+  const { stdout, outputs } = run({ GITHUB_WORKSPACE: directory, GITHUB_STEP_SUMMARY: summary });
+  assert.equal(outputs['exit-code'], '1');
+  assert.match(stdout, /^::warning file=example app\/slow\.ts,/m);
+  assert.match(fs.readFileSync(summary, 'utf8'), /example app\/slow\.ts:/);
+  const sarif: SarifReport = JSON.parse(fs.readFileSync(outputs['sarif-file'] ?? '', 'utf8'));
+  assert.equal(sarif.runs[0].automationDetails.id, 'loadwise/performance/example%20app/');
   assert.equal(sarif.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri, 'example%20app/slow.ts');
 });
 

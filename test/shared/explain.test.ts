@@ -16,6 +16,15 @@ const run = (...args: string[]) =>
     env: { ...process.env, LOADWISE_CRASH_REPORTS: '0', LOADWISE_SENTRY_DSN: '' },
   });
 
+test('explain shows the review syntax only where a source dismissal can work', () => {
+  assert.match(explainRule('a11y-img-missing-alt'), /\/\/ loadwise-reviewed a11y-img-missing-alt -- <reason>/);
+  assert.match(explainRule('a11y-img-missing-alt'), /"rules": \{"a11y-img-missing-alt": "off"\}/);
+  assert.doesNotMatch(explainRule('pg-sequential-scan'), /loadwise-reviewed|loadwise\.config/);
+  for (const rule of ['pg-transaction-on-pool', 'file-placement', 'python-copy-growing-list']) {
+    assert.doesNotMatch(explainRule(rule), /loadwise-reviewed/);
+  }
+});
+
 test('every registered rule has an offline explanation and default impact', () => {
   for (const ruleId of registeredRuleIds()) {
     const [title, description] = explainRule(ruleId).split('\n');

@@ -27,19 +27,24 @@ var (
 )
 
 type unusedDismissal struct {
-	dismissedRule, file string
-	line                int
+	dismissedRule, file, target string
+	line                        int
 }
 
 func (dismissal unusedDismissal) message() string {
 	rule := dismissal.dismissedRule
+	if dismissal.target != "" {
+		return "This entry no longer dismisses a " + rule + " finding in " + text.TerminalSafe(dismissal.target) +
+			". Remove it from .loadwise/dismissed.json."
+	}
 	return "This `loadwise-reviewed " + rule + "` comment no longer dismisses a " + rule +
 		" finding on the next line. Remove it, or move it back above the flagged line."
 }
 
 // dismissalReport is what the second scan adds to the check.
 type dismissalReport struct {
-	unused []unusedDismissal
+	unused   []unusedDismissal
+	warnings []string
 	// stderr is what that scan and the judging print before the report.
 	stderr string
 }
@@ -143,7 +148,8 @@ func (c *Context) scanUnusedDismissals() (*dismissalReport, error) {
 			}
 		}
 	}
-	return &dismissalReport{unused: c.findUnusedDismissals(pillars, sites), stderr: stderr.String()}, nil
+	unused := second.context.findUnusedDismissals(pillars, sites)
+	return &dismissalReport{unused: unused, stderr: stderr.String(), warnings: second.context.Env.Dismissals.Warnings()}, nil
 }
 
 // sourceCoverageGap is sourceCoverageGap of check.ts: why a scan of a folder without a source config leaves sources
@@ -191,8 +197,20 @@ func (c *Context) findUnusedDismissals(pillars []string, sites []reportedSite) [
 		sitesByFile[site.file] = append(sitesByFile[site.file], site)
 	}
 	unused := []unusedDismissal{}
+	enabled := func(rule, file string) bool {
+		pillar := lwconfig.PillarOfRule(rule)
+		if pillar == "" && c.isProjectRule(rule) {
+			pillar = checkerKeys[maintCommand]
+		}
+		return pillar != "" && slices.Contains(pillars, pillar) && !slices.Contains(check.Values.Ignore, rule) &&
+			check.Settings.MayEnableRule(rule) && check.Settings.IsRuleEnabled(rule, check.Directory, file)
+	}
 	for _, file := range c.dismissalFiles() {
 		relative := c.Env.RelativePosix(check.Directory, file)
+		if strings.HasSuffix("/"+relative, "/.loadwise/dismissed.json") {
+			c.Env.Dismissals.LoadDirectory(c.Env.Path.Dirname(c.Env.Path.Dirname(file)))
+			continue
+		}
 		if !dismissalSourceFile.MatchString(file) || dismissalDeclarationFile.MatchString(file) ||
 			// Tests are treated differently by many rules, so a comment there cannot be judged from the scan alone.
 			sharedmisc.TestPathKindInProject(c.Session.FS(), relative, nil) != "" ||
@@ -203,12 +221,11 @@ func (c *Context) findUnusedDismissals(pillars []string, sites []reportedSite) [
 		if !readable {
 			continue
 		}
+		c.Env.Dismissals.CheckUnusedSource(file, contents)
 		for _, directive := range c.Env.ListReviewDirectives(file, contents) {
 			rule := directive.RuleID
 			// Per file: an override can turn the rule off for this file while it runs elsewhere.
-			pillar := lwconfig.PillarOfRule(rule)
-			if pillar == "" || !slices.Contains(pillars, pillar) || slices.Contains(check.Values.Ignore, rule) ||
-				!check.Settings.MayEnableRule(rule) || !check.Settings.IsRuleEnabled(rule, check.Directory, file) {
+			if !enabled(rule, file) {
 				continue
 			}
 			// A file-level finding is reported on line 1, where the comment is line 1 itself.
@@ -218,6 +235,12 @@ func (c *Context) findUnusedDismissals(pillars []string, sites []reportedSite) [
 			if !used {
 				unused = append(unused, unusedDismissal{dismissedRule: rule, file: relative, line: directive.Line})
 			}
+		}
+	}
+	for _, entry := range c.Env.Dismissals.Unused() {
+		if enabled(entry.RuleID, entry.Target) && !check.Settings.IsIgnored(check.Directory, entry.Target, false) {
+			unused = append(unused, unusedDismissal{dismissedRule: entry.RuleID, file: c.Env.RelativePosix(check.Directory, entry.File),
+				line: entry.Line, target: c.Env.RelativePosix(check.Directory, entry.Target)})
 		}
 	}
 	slices.SortStableFunc(unused, func(left, right unusedDismissal) int {

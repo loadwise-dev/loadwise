@@ -3,7 +3,7 @@
 // ordered jsv objects, so a stage changes exactly the fields its JavaScript counterpart changes and the printed JSON
 // keeps the same key order.
 //
-// The finisher reads no file itself: the scan session supplies file text and parsed trees through Sources.
+// The scan session supplies source text and parsed trees through Sources.
 package finish
 
 import (
@@ -30,8 +30,9 @@ type Env struct {
 	// Cwd is process.cwd().
 	Cwd string
 	// Path is node:path of the platform the report is for.
-	Path    nodepath.Flavor
-	Sources Sources
+	Path       nodepath.Flavor
+	Sources    Sources
+	Dismissals *Dismissals
 	// Realpath is fs.realpathSync.native; false where it throws. Nil treats every path as its own real path, which
 	// only matters for config files and findings reached through symbolic links.
 	Realpath func(path string) (string, bool)

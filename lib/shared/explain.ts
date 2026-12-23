@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
-import { pillarOfRule, pillarOrder, rulesByPillar } from './rule-registry.js';
+import { pillarOfRule, pillarOrder, rulesByPillar, subcommandScanRules } from './rule-registry.js';
+import { canDismiss } from './system/can-dismiss.js';
 import { ruleDocUrl } from './reporting/rule-docs.js';
 import { didYouMean } from './system/nearest-match.js';
 import { wcagCriteriaOf } from './rules/accessibility/wcag-criteria.js';
@@ -45,6 +46,15 @@ function explainRule(ruleId: string): string {
   if (documentation) lines.push(`Documentation: ${documentation}`);
   if (example) lines.push('', 'Example change', example.code);
   if (example?.note) lines.push('', example.note);
+  if (rulesByPillar[pillar].knownRules.has(ruleId) && !subcommandScanRules.has(ruleId)) {
+    if (canDismiss(ruleId) && (language === 'typescript' || language === 'html')) {
+      lines.push(
+        '',
+        `To accept one JS, TS, JSX or TSX finding, add "// loadwise-reviewed ${ruleId} -- <reason>" on the line above.`,
+      );
+    }
+    lines.push(`To turn this rule off, set "rules": {"${ruleId}": "off"} in loadwise.config.json.`);
+  }
   return lines.join('\n');
 }
 

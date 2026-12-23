@@ -38,6 +38,7 @@ function workspaceFixture(root: string, logError: (message: string) => void = as
       scanNow: async () => true,
       reports: () => reports.values(),
       isScanning: () => false,
+      hasInputDirectory: () => false,
       dispose() {},
     },
   };
@@ -62,6 +63,17 @@ function workspaceFixture(root: string, logError: (message: string) => void = as
   });
   return { folder, reports, reads, openFiles, workspace };
 }
+
+test('an editor report retains the engine occurrence even when only one matching line is visible', (context) => {
+  const root = tempProject(context, { 'repeat.ts': 'run();\nrun();' });
+  const { folder, reports, workspace } = workspaceFixture(root);
+  const checker = report('loadwise perf', 'repeat.ts', 2);
+  const dismissalOccurrence = '2/2#' + 'a'.repeat(64);
+  Object.assign(checker.findings[0], { dismissalOccurrence });
+  reports.set('first', checker);
+  workspace.republish(folder);
+  assert.equal(folder.entries[0].anchor.dismissal.occurrence, dismissalOccurrence);
+});
 
 test('a missing syntax helper leaves repeated diagnostics visible on each republish path', (context) => {
   const root = tempProject(context, { 'repeat.ts': 'run();\nrun();' });

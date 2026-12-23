@@ -5,6 +5,7 @@ import test from 'node:test';
 import { createScanSession } from '../../lib/editor/scan-session.js';
 import type { LoadwiseSettings } from '../../lib/editor/scan-session.js';
 import { tempProject } from '../shared/temp-project.js';
+import { eventDeadlineMilliseconds } from '../shared/event-deadline.js';
 
 function settings(cli: string): LoadwiseSettings {
   return { enabled: true, project: '', cli, severity: 'default', codeLens: true, useProjectCheckers: false };
@@ -97,6 +98,54 @@ test('a missing source config warns only when JavaScript or TypeScript went unch
   await fs.writeFile(path.join(root, 'index.ts'), 'export const count = 1;');
   await session.scanNow();
   assert.deepEqual(warnings, [note]);
+});
+
+test('a second save lets the replacement scan publish and queues one follow-up', async (context) => {
+  const directory = tempProject(context, { 'legacy.cjs': 'console.log(JSON.stringify({performance:{findings:[]}}));' });
+  const root = tempProject(context, { ...plainJavaScript, 'loadwise.config.json': '{"checkers":["perf"]}' });
+  const published: number[] = [];
+  let scans = 0;
+  let running = false;
+  const finished = Promise.withResolvers<void>();
+  let autosave: NodeJS.Timeout | undefined;
+  const session = createScanSession({
+    root,
+    name: 'autosave fixture',
+    defaultCli: path.join(root, 'own-cli.js'),
+    settings: () => ({ ...settings(path.join(directory, 'legacy.cjs')), useProjectCheckers: true }),
+    log() {},
+    logError: assert.fail,
+    onReports() {
+      published.push(scans);
+      clearInterval(autosave);
+    },
+    onStatus() {
+      if (running === session.isScanning()) return;
+      running = session.isScanning();
+      if (!running) {
+        if (scans === 3) finished.resolve();
+        return;
+      }
+      scans++;
+      if (scans <= 2) session.schedule({ sourceEditsOnly: true });
+      if (scans === 1) autosave = setInterval(() => session.schedule({ sourceEditsOnly: true }), 100);
+    },
+  });
+  context.after(() => {
+    clearInterval(autosave);
+    session.dispose();
+  });
+  await session.scanNow();
+  const deadline = setTimeout(
+    () => finished.reject(new Error('Autosave starved the next scan')),
+    eventDeadlineMilliseconds(),
+  );
+  try {
+    await finished.promise;
+  } finally {
+    clearTimeout(deadline);
+  }
+  assert.deepEqual(published, [2, 3]);
 });
 
 test('disabling the session clears all checker reports in one notification', async (context) => {

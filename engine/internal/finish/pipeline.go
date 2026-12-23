@@ -318,6 +318,7 @@ func (e *Env) FinishMaint(run MaintRun) Outcome {
 	} else {
 		e.AssignMaintIDs(findings, run.Root, nil)
 	}
+	e.Dismissals.Apply(findings, run.Root)
 	if run.Settings != nil {
 		findings = run.Settings.Apply(findings, run.Root)
 	}

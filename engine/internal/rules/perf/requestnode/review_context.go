@@ -9,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormorm"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontext"
 	requesthelpers "github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -26,18 +27,8 @@ const unitID = "R-perf-request-node"
 var ReviewMarkers = []string{"loadwise-reviewed"}
 var directive = jsre.MustCompile(`^[\t ]*\/\/[\t ]+loadwise-reviewed[\t ]+([a-z][a-z0-9-]*)[\t ]+--[\t ]+(\S[^\r\n]*)$`, "")
 
-var protectedRules = jskit.SetOf(
-	"pg-transaction-on-pool",
-	"prisma-scope-unverified",
-	"drizzle-scope-unverified",
-	"prisma-transaction-client-escape",
-	"typeorm-transaction-client-escape",
-	"orm-transaction-client-escape",
-	"prisma-read-modify-write",
-)
-
 func ReviewedReason(source *ast.SourceFile, line int, ruleID string) string {
-	if line == 0 || protectedRules[ruleID] {
+	if line == 0 || reportcontext.ReviewProtected(ruleID) {
 		return ""
 	}
 	starts := source.ECMALineMap()

@@ -80,6 +80,9 @@ func (e *Env) testWriteClassifier() func(file, ruleID string) string {
 // selectCommon is the part of both selectFindings: skipped rules, settings, --ignore and the contextual selection.
 // securityFile makes a finding without a file classify as the empty path instead of being skipped.
 func (e *Env) selectCommon(report *jsv.Object, skipped SkippedRules, options SelectOptions, securityFile bool) {
+	if e.Dismissals != nil {
+		e.Dismissals.Apply(Findings(report), e.Cwd)
+	}
 	skipped.Drop(report, options.Pillar)
 	findings := Findings(report)
 	if options.Settings != nil {

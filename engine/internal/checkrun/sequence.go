@@ -32,6 +32,7 @@ func scanInSequence(options Options, selected []string, adjust func(*lwconfig.Ch
 		// Check's own notes print once.
 		combined.context.Plan.Notes = append(combined.context.Plan.Notes, next.context.Plan.Notes[ownNotes:]...)
 		combined.runs = append(combined.runs, next.runs...)
+		combined.notices.add(next.context.Env.Dismissals)
 		maps.Copy(combined.verdicts.hiddenByVerdict, next.verdicts.hiddenByVerdict)
 	}
 	combined.context.Plan.Check.Selected = selected

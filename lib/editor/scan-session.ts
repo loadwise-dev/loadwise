@@ -1,6 +1,6 @@
 // One workspace folder's scans. After a change, debounced, one `loadwise check` reports every checker; only the
 // standalone scans of other languages, and a folder with a `project` setting, run one command per checker.
-// Rapid changes coalesce into one scan of the newest state, and a change during a scan aborts the stale child.
+// Rapid changes coalesce into one scan. After a save cancels a scan, let its replacement publish even during autosave.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { once } from 'node:events';
@@ -14,10 +14,12 @@ import {
 } from './workspace-files.js';
 import { isMarkupFile, isPerfMarkupFile } from '../shared/frontend-detect.js';
 import { listenForEditorRefresh } from '../shared/agent/editor-signal.js';
-import { createProjectCheckerReader } from './project-policy.js';
+import { createProjectCheckerReader, loadwiseConfigFileNames } from './project-policy.js';
+import { isPathInside } from '../shared/system/path-inside.js';
 import { createPolyglotSelectionReader } from './polyglot-selection.js';
 import { pillarOfRule } from '../shared/rule-registry.js';
 import { errorMessage } from '../shared/system/error-code.js';
+import { fileKey } from '../shared/system/file-key.js';
 import { childEnvironment } from '../shared/system/child-environment.js';
 import { editorScanVariable, editorSharedMarkupVariable } from '../shared/system/environment.js';
 import type { Finding, Pillar } from '../shared/types.js';
@@ -42,6 +44,29 @@ export interface CheckerReport {
   findings: Finding[];
 }
 
+export interface ConfigProblem {
+  file: string;
+  line: number;
+  column: number;
+  message: string;
+}
+
+// Both the project reader and the checker name the offending config. Older CLIs may omit a location.
+function configProblem(root: string, reason: string): ConfigProblem | undefined {
+  const match = /^Invalid (?:JSON in )?(.+?\.jsonc?)(?::(\d+):(\d+))?:(?:\s*)([^\r\n]*)/im.exec(reason);
+  if (!match) return;
+  const [, name, line, column, detail] = match;
+  const file = path.resolve(root, name);
+  if (!isPathInside(root, file) || !loadwiseConfigFileNames.includes(path.basename(file))) return;
+  const location = line ? ':' + line + ':' + column : '';
+  return {
+    file,
+    line: Number(line ?? 1),
+    column: Number(column ?? 1),
+    message: path.relative(root, file) + location + ': ' + (detail || 'Invalid configuration'),
+  };
+}
+
 interface ScanSessionOptions {
   root: string;
   name: string;
@@ -50,7 +75,8 @@ interface ScanSessionOptions {
   log(text: string): void;
   logError(text: string): void;
   /** A scan or one of its checkers failed, after the reason was logged. `coverageGap` is set when the checker finished but skipped input. */
-  onFailure?(coverageGap?: string): void;
+  onFailure?(coverageGap?: string, config?: ConfigProblem): void;
+  onSuccess?(): void;
   onPolicyFiles?(files: readonly string[]): void;
   /** The reports changed: republish the folder's diagnostics. */
   onReports(): void;
@@ -70,6 +96,7 @@ export interface ScanSession {
   scanNow(ready?: () => boolean): Promise<boolean>;
   reports(): Iterable<CheckerReport>;
   isScanning(): boolean;
+  hasInputDirectory(filename: string): boolean;
   dispose(): void;
 }
 
@@ -184,8 +211,11 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
   let running: Promise<boolean> | undefined;
   let timer: NodeJS.Timeout | undefined;
   let activeScan: AbortController | undefined;
+  let finishNextScan = false;
+  let finishingReplacement = false;
   let policyObserver: AbortController | undefined;
   let scanning = false;
+  let scanFailed = false;
   let restartRequested = false;
   let inputs: WorkspaceProbe | undefined;
   const probeEvents = new EventTarget();
@@ -202,7 +232,8 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
   }
   function logFailure(id: string, text: string, coverageGap?: string): void {
     logError(id, text);
-    options.onFailure?.(coverageGap);
+    scanFailed = true;
+    options.onFailure?.(coverageGap, configProblem(root, text));
   }
   function publish(): void {
     options.onReports();
@@ -306,8 +337,10 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     for (const filename of probe.created) {
       const visible = await isProbeFile(root, filename);
       scanSignal.throwIfAborted();
-      if (visible)
+      if (visible) {
+        probe.result.files.directoryKeys.add(fileKey(path.dirname(filename)));
         recordInputFile(probe.result.files, path.dirname(filename), path.basename(filename), probe.includeKotlin);
+      }
       probe.created.delete(filename);
     }
     return probe.result.files;
@@ -319,7 +352,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
       return await readProjectCheckers(scanSignal, options.onPolicyFiles);
     } catch (error) {
       if (scanSignal.aborted || disposed.signal.aborted) return;
-      clearScan();
+      if (!configProblem(root, errorMessage(error))) clearScan();
       throw error;
     }
   }
@@ -362,8 +395,9 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
         if (await runTask(task, script, scanSignal)) refreshed.push(task.id);
       } catch (error) {
         if (scanSignal.aborted || disposed.signal.aborted) return;
-        clear(task.id);
-        logFailure(task.id, errorMessage(error));
+        const message = errorMessage(error);
+        if (!configProblem(root, message)) clear(task.id);
+        logFailure(task.id, message);
       }
     }
     await rememberPolyglotRuns(before, refreshed, script, scanSignal);
@@ -421,8 +455,9 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
       logFailure('loadwise check', note, coverageGap ? note : undefined);
     } catch (error) {
       if (scanSignal.aborted || disposed.signal.aborted) return;
-      for (const checker of checkers) clear(checkReports[checker].id);
-      logFailure('loadwise check', errorMessage(error));
+      const message = errorMessage(error);
+      if (!configProblem(root, message)) for (const checker of checkers) clear(checkReports[checker].id);
+      logFailure('loadwise check', message);
     }
   }
   async function scan(version: number, scanSignal: AbortSignal): Promise<void> {
@@ -448,7 +483,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     if (scanSignal.aborted || disposed.signal.aborted) return;
     const includeKotlin = !selected || selected.includes('rel');
     const files = await workspaceInputs(includeKotlin, scanSignal);
-    if (scanSignal.aborted || disposed.signal.aborted || version !== revision) return;
+    if (scanSignal.aborted || disposed.signal.aborted || (version !== revision && !finishingReplacement)) return;
     const script = settings.cli || options.defaultCli;
     const project = explicitProject(root, settings.project);
     if (!project) {
@@ -468,22 +503,29 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     if (disposed.signal.aborted || version === scannedRevision) return;
     scannedRevision = version;
     activeScan = new AbortController();
+    finishingReplacement = finishNextScan;
+    finishNextScan = false;
     scanning = true;
+    scanFailed = false;
     options.onStatus();
     try {
       await scan(version, activeScan.signal);
+      if (!scanFailed && !activeScan.signal.aborted && !disposed.signal.aborted) options.onSuccess?.();
     } catch (error) {
       if (disposed.signal.aborted || version !== revision) return;
-      options.logError(name + ' — ' + errorMessage(error));
-      options.onFailure?.();
+      const message = errorMessage(error);
+      options.logError(name + ' — ' + message);
+      options.onFailure?.(undefined, configProblem(root, message));
     } finally {
       activeScan = undefined;
+      finishingReplacement = false;
       scanning = false;
       options.onStatus();
     }
   }
   function start(ready?: () => boolean): Promise<boolean> {
     clearTimeout(timer);
+    timer = undefined;
     // After the cancelled scan winds down, a newer settings request may still be pending.
     const current = (running ?? Promise.resolve())
       .then(async () => {
@@ -527,8 +569,17 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
       if (!recorded) invalidateInputs();
     }
     revision++;
+    // Faster saves than the debounce interval must not keep pushing back a cancelled scan's replacement.
+    if (!restart && !filesAddedOrRemoved && finishNextScan && timer) return;
     clearTimeout(timer);
-    activeScan?.abort();
+    // A blocked directory probe is shared by the next revision. Only an active checker needs protection.
+    if (restart || filesAddedOrRemoved || (inputs && !inputs.result)) {
+      finishNextScan = false;
+      activeScan?.abort();
+    } else if (activeScan && !activeScan.signal.aborted && !finishingReplacement) {
+      finishNextScan = true;
+      activeScan.abort();
+    }
     if (restart) policyObserver?.abort();
     timer = setTimeout(start, debounceMs);
   }
@@ -540,6 +591,10 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     },
     reports: () => reports.values(),
     isScanning: () => scanning,
+    hasInputDirectory(filename) {
+      const result = inputs?.result;
+      return !!result && 'files' in result && result.files.directoryKeys.has(fileKey(filename));
+    },
     dispose() {
       clearTimeout(timer);
       disposed.abort();

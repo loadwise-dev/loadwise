@@ -436,7 +436,7 @@ test('opt-in scan policy uses each editor folder configuration and clears disabl
   assert.deepEqual(diagnostics(security), ['pg-dynamic-query-text']);
 });
 
-test('an invalid opted-in project policy retires diagnostics until the policy recovers', async (context) => {
+test('an invalid opted-in project policy retains diagnostics until the policy recovers', async (context) => {
   const policy = 'loadwise.config.json';
   const workspace = createWorkspace(temporaryBase(), 'shop', {
     'tsconfig.json': '{}',
@@ -455,11 +455,12 @@ test('an invalid opted-in project policy retires diagnostics until the policy re
     textDocument: { uri, languageId: 'typescript', version: 1, text: ordersText },
   });
   client.notify('textDocument/didSave', { textDocument: { uri } });
-  await until(() => client.diagnostics.get(uri)?.length === 0, 'the stale diagnostics to clear');
   await until(
     () => client.logs().some((line) => line.includes(policy) && line.includes('Invalid JSON')),
     'the invalid policy warning',
   );
+  assert.equal(client.diagnostics.get(uri)?.length, 3);
+  await until(() => client.diagnostics.get(fileUri(workspace, policy))?.length === 1, 'the policy diagnostic');
 
   fs.writeFileSync(path.join(workspace.root, policy), '{"checkers":["sec"]}');
   client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: fileUri(workspace, policy), type: 2 }] });
@@ -731,7 +732,6 @@ test('hover, code actions, fix-all, code lenses and the apply command edit only 
       [0, 'Apply fix: array-repeated-membership'],
       [0, 'Dismiss'],
       [1, 'Apply fix: pg-transaction-on-pool'],
-      [1, 'Dismiss'],
       [2, 'Apply fix: array-repeated-membership'],
       [2, 'Dismiss'],
     ],
@@ -782,7 +782,6 @@ test('code lenses and code actions follow findings that unsaved lines moved', as
       [2, 'Apply fix: array-repeated-membership'],
       [2, 'Dismiss'],
       [3, 'Apply fix: pg-transaction-on-pool'],
-      [3, 'Dismiss'],
       [4, 'Apply fix: array-repeated-membership'],
       [4, 'Dismiss'],
     ],
@@ -836,6 +835,125 @@ test('hover shows rule explanation and docs link when finding has no fix, sugges
     record(diagnostic.codeDescription).href,
     'https://loadwise.mintlify.app/rules/performance/go-string-concat-in-loop',
   );
+});
+
+test('a config syntax error keeps findings and reports the exact location again after recovery', async (context) => {
+  const config = 'loadwise.config.json';
+  const workspace = createWorkspace(temporaryBase(), 'shop', { 'orders.ts': ordersText, [config]: '{}' });
+  writeReport(workspace, 'perf.json', [fixed(1, 'one();', 'ONE();')]);
+  fs.writeFileSync(
+    workspace.cli,
+    `
+    const configPath=require('node:path').resolve('loadwise.config.json');
+    if(require('node:fs').readFileSync(configPath,'utf8').includes(',}')){
+      console.error('Invalid JSON in '+configPath+':2:3: Invalid JSON syntax');
+      process.exit(2);
+    }
+    ` + fakeCliSource(),
+  );
+  const client = await startServer(context, workspace);
+  const source = fileUri(workspace, 'orders.ts');
+  const uri = fileUri(workspace, config);
+  const edit = (text: string) => {
+    fs.writeFileSync(path.join(workspace.root, config), text);
+    client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri, type: 2 }] });
+  };
+  await until(() => client.diagnostics.get(source)?.length === 1, 'the initial diagnostic');
+  for (const count of [1, 2]) {
+    edit('{\n  ,}');
+    const warnings = () => client.serverRequests.filter(({ method }) => method === 'window/showMessageRequest');
+    await until(() => warnings().length === count, 'the config warning');
+    assert.match(String(record(warnings().at(-1)?.params).message), /loadwise\.config\.json:2:3/);
+    assert.equal(client.diagnostics.get(source)?.length, 1);
+    await until(() => client.diagnostics.get(uri)?.length === 1, 'the config diagnostic');
+    const diagnostic = record(client.diagnostics.get(uri)?.[0]);
+    assert.deepEqual(record(diagnostic.range).start, { line: 1, character: 2 });
+    edit('{}');
+    await until(() => client.diagnostics.get(uri)?.length === 0, 'the corrected config');
+  }
+});
+
+test('deleting a folder clears diagnostics for its children with one delete notification', async (context) => {
+  const file = 'extra/orders.ts';
+  const workspace = createWorkspace(temporaryBase(), 'shop', {
+    [file]: ordersText,
+    'index.ts': 'export {}',
+    'clean/input.ts': 'export {}',
+  });
+  writeReport(workspace, 'perf.json', [{ ...fixed(1, 'one();', 'ONE();'), file }]);
+  const client = await startServer(context, workspace);
+  const uri = fileUri(workspace, file);
+  await until(() => client.diagnostics.get(uri)?.length === 1, 'the nested finding');
+  writeReport(workspace, 'perf.json', []);
+  fs.renameSync(path.join(workspace.root, 'extra'), path.join(workspace.base, 'removed'));
+  client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: fileUri(workspace, 'extra'), type: 3 }] });
+  await until(() => client.diagnostics.get(uri)?.length === 0, 'empty diagnostics for the removed folder');
+  // A folder can affect a finding elsewhere even if it had no diagnostics of its own.
+  writeReport(workspace, 'perf.json', [{ ...fixed(1, 'export {}', 'export {};'), file: 'index.ts' }]);
+  fs.renameSync(path.join(workspace.root, 'clean'), path.join(workspace.base, 'also-removed'));
+  client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: fileUri(workspace, 'clean'), type: 3 }] });
+  await until(
+    () => client.diagnostics.get(fileUri(workspace, 'index.ts'))?.length === 1,
+    'the scan after a probed folder disappeared',
+  );
+  const registrations = client.serverRequests.filter(({ method }) => method === 'client/registerCapability');
+  assert.match(JSON.stringify(registrations), /"globPattern":"\*\*\/\*","kind":4/);
+});
+
+test('the CLI honors a dismissal saved by the language server and shows its reason on request', async (context) => {
+  const workspace = createWorkspace(temporaryBase(), 'shop', {
+    'loadwise.config.json': '{"checkers":["a11y"]}',
+    'index.html': '<img src="card.png">',
+  });
+  const client = await startServer(context, workspace, {
+    initializationOptions: { loadwise: { useProjectCheckers: true } },
+  });
+  const uri = fileUri(workspace, 'index.html');
+  const check = (...args: string[]) =>
+    spawnSync(
+      process.execPath,
+      [packagePath('dist/bin/loadwise.js'), 'check', '.', '--only', 'a11y', '--json', ...args],
+      { cwd: workspace.root, encoding: 'utf8', timeout: 30_000 },
+    );
+  await until(() => codes(client.diagnostics.get(uri)).includes('a11y-img-missing-alt'), 'the original finding');
+  const action = (await codeActions(client, uri, 0)).find((item) =>
+    String(record(item).title).startsWith('Dismiss this finding'),
+  );
+  await client.request('workspace/executeCommand', {
+    command: 'loadwise.dismiss',
+    arguments: [commandArgument(action)],
+  });
+  await until(() => client.diagnostics.get(uri)?.length === 0, 'the dismissed diagnostic to disappear');
+  const normal = check();
+  assert.equal(normal.status, 0, normal.stderr);
+  assert.deepEqual(JSON.parse(normal.stdout).accessibility.findings, []);
+  const all = check('--all-findings');
+  assert.equal(all.status, 0, all.stderr);
+  assert.equal(
+    JSON.parse(all.stdout).accessibility.findings[0].contextualReason,
+    'Dismissed in .loadwise/dismissed.json',
+  );
+  await client.request('workspace/executeCommand', { command: 'loadwise.scan', arguments: [] });
+  await client.request('workspace/executeCommand', { command: 'loadwise.restoreDismissed', arguments: [] });
+  await until(() => codes(client.diagnostics.get(uri)).includes('a11y-img-missing-alt'), 'the restored diagnostic');
+});
+
+test('protected findings have no dismissal actions and reject direct dismissal commands', async (context) => {
+  const workspace = createWorkspace(temporaryBase(), 'shop', { 'orders.ts': ordersText });
+  const ruleId = 'query-mutates-state';
+  const file = 'orders.ts';
+  writeReport(workspace, 'perf.json', [{ ...fixed(1, 'one();', 'ONE();'), ruleId }]);
+  const client = await startServer(context, workspace);
+  const uri = fileUri(workspace, file);
+  await until(() => codes(client.diagnostics.get(uri)).includes(ruleId), 'the protected finding');
+  assert.doesNotMatch(titles(await codeActions(client, uri, 0)).join(), /Dismiss/);
+  const lenses = list(await client.request('textDocument/codeLens', { textDocument: { uri } }));
+  assert.doesNotMatch(JSON.stringify(lenses), /loadwise\.dismiss/);
+  await client.request('workspace/executeCommand', {
+    command: 'loadwise.dismiss',
+    arguments: [{ file: path.join(workspace.root, file), ruleId }],
+  });
+  assert.equal(fs.existsSync(path.join(workspace.root, '.loadwise', 'dismissed.json')), false);
 });
 
 test('dismissing persists to .loadwise/dismissed.json, hides the diagnostic, and restoring shows it again', async (context) => {
@@ -1037,7 +1155,8 @@ test('the severity and codeLens settings apply from initialization options and c
     settings: { loadwise: { cli: workspace.cli, severity: 'hint', codeLens: true } },
   });
   await until(() => severities().join() === '4,4,4,4', 'hint severity');
-  assert.equal(list(await client.request('textDocument/codeLens', { textDocument: { uri } })).length, 7);
+  // Three fixes, one bulk action and two dismissals. The pool contract cannot be dismissed.
+  assert.equal(list(await client.request('textDocument/codeLens', { textDocument: { uri } })).length, 6);
 });
 
 test('saves and watched-file changes rescan, workspace folders come and go, and shutdown stops every checker', async (context) => {
@@ -1117,10 +1236,14 @@ test(
     const workspace = createWorkspace(temporaryBase(), 'shop', {
       'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true }, include: ['slow.ts'] }),
       'slow.ts': example,
+      'other.ts': 'export const other = 1;\n',
       // The rule is hidden by default.
       'loadwise.config.json': JSON.stringify({ rules: { 'array-repeated-membership': 'warn' } }),
     });
-    const client = await startServer(context, workspace, { initializationOptions: {} });
+    // Folder scans include unlisted helpers. Select the project to exercise its file list.
+    const client = await startServer(context, workspace, {
+      initializationOptions: { loadwise: { project: 'tsconfig.json' } },
+    });
     const uri = fileUri(workspace, 'slow.ts');
     const found = await until(
       () =>
@@ -1137,7 +1260,7 @@ test(
       fs.writeFileSync(config, JSON.stringify({ files }));
       client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: pathToFileURL(config).href, type: 2 }] });
     };
-    changeConfig(['missing.ts']);
+    changeConfig(['other.ts']);
     await until(
       () => !codes(client.diagnostics.get(uri)).includes('array-repeated-membership'),
       'stale diagnostics to clear',
@@ -1990,14 +2113,45 @@ test('a nested folder with loadwise disabled hides what the parent reports for i
   assert.equal(client.diagnostics.get(otherUri)?.length, 1, 'the parent keeps its own files');
 });
 
-test('adding or removing a nested folder applies or drops its dismissals on the parent findings', async (context) => {
-  const dismissed = JSON.stringify([{ file: 'orders.ts', ruleId: 'deep-nesting' }]);
-  const { client, nested, uri } = await startNestedFolders(context, { '.loadwise/dismissed.json': dismissed });
+test('a nested dismissal applies and can be restored with only the enclosing folder open', async (context) => {
+  const { client, nested, shop, uri, otherUri } = await startNestedFolders(context);
+  const file = path.join(shop.root, 'pkg', '.loadwise', 'dismissed.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify([{ file: 'orders.ts', ruleId: 'deep-nesting' }]));
+  client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: pathToFileURL(file).href, type: 1 }] });
+  await until(() => client.diagnostics.get(uri)?.length === 0, 'a nested dismissal without a separate workspace');
+  assert.equal(client.diagnostics.get(otherUri)?.length, 1);
   client.notify('workspace/didChangeWorkspaceFolders', { event: { added: [nested], removed: [] } });
-  await until(() => client.diagnostics.get(uri)?.length === 0, 'the nested dismissal to hide the parent finding');
+  await client.request('workspace/executeCommand', { command: 'loadwise.scan', arguments: [] });
+  assert.equal(client.diagnostics.get(uri)?.length, 0);
   client.notify('workspace/didChangeWorkspaceFolders', { event: { added: [], removed: [nested] } });
-  await until(() => client.diagnostics.get(uri)?.length === 1, 'the parent finding to return');
-  assert.deepEqual(codes(client.diagnostics.get(uri)), ['deep-nesting']);
+  await client.request('workspace/executeCommand', { command: 'loadwise.scan', arguments: [] });
+  assert.equal(client.diagnostics.get(uri)?.length, 0);
+  await client.request('workspace/executeCommand', {
+    command: 'loadwise.restoreDismissed',
+    arguments: [{ file: path.join(shop.root, 'pkg', 'orders.ts'), ruleId: 'deep-nesting' }],
+  });
+  assert.equal(fs.existsSync(path.join(shop.root, '.loadwise', 'dismissed.json')), false);
+  await until(() => client.diagnostics.get(uri)?.length === 1, 'the restored nested finding');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), []);
+});
+
+test('an enclosing dismissal still applies with the nested folder open', async (context) => {
+  const { client, nested, shop, uri } = await startNestedFolders(context);
+  client.notify('workspace/didChangeWorkspaceFolders', { event: { added: [nested], removed: [] } });
+  await client.request('workspace/executeCommand', { command: 'loadwise.scan', arguments: [] });
+  const file = path.join(shop.root, '.loadwise', 'dismissed.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify([{ file: 'pkg/orders.ts', ruleId: 'deep-nesting' }]));
+  client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: pathToFileURL(file).href, type: 1 }] });
+  await until(() => client.diagnostics.get(uri)?.length === 0, 'the enclosing folder dismissal');
+  const inner = path.join(shop.root, 'pkg', '.loadwise', 'dismissed.json');
+  fs.mkdirSync(path.dirname(inner), { recursive: true });
+  fs.writeFileSync(inner, JSON.stringify([{ file: 'orders.ts', ruleId: 'deep-nesting' }]));
+  client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: pathToFileURL(inner).href, type: 1 }] });
+  await client.request('workspace/executeCommand', { command: 'loadwise.restoreDismissed', arguments: [] });
+  await until(() => client.diagnostics.get(uri)?.length === 1, 'the restored parent finding');
+  for (const stored of [file, inner]) assert.deepEqual(JSON.parse(fs.readFileSync(stored, 'utf8')), []);
 });
 
 test('nested folder severity overrides parent-reported findings for its files and reverts on removal', async (context) => {

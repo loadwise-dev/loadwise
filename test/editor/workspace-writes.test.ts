@@ -338,17 +338,89 @@ test('a dismissal file that does not parse is reported and never overwritten', a
   assert.equal(dismissals.has({ file: path.join(root, 'a.ts'), ruleId: 'y' }), false);
 });
 
-test('a reload of a broken dismissal file keeps the dismissals already shown', async (context) => {
+test('a hand-written dismissal leaves protected findings visible', (context) => {
+  const root = tempDirectory(context, 'loadwise-writes-');
+  const stored = path.join(root, dismissalsPath);
+  fs.mkdirSync(path.dirname(stored));
+  const protectedRules = [
+    'file-placement',
+    'folder-boundary',
+    'data-access-boundary',
+    'query-mutates-state',
+    'pg-transaction-on-pool',
+    'prisma-scope-unverified',
+    'drizzle-scope-unverified',
+    'prisma-transaction-client-escape',
+    'typeorm-transaction-client-escape',
+    'orm-transaction-client-escape',
+    'prisma-read-modify-write',
+  ];
+  const allowed = 'await-in-loop';
+  fs.writeFileSync(stored, JSON.stringify([...protectedRules, allowed].map((ruleId) => ({ file: 'a.ts', ruleId }))));
+  const dismissals = createDismissals(root, { onProblem: assert.fail });
+  const file = path.join(root, 'a.ts');
+  for (const ruleId of protectedRules) assert.equal(dismissals.has({ file, ruleId }), false, ruleId);
+  assert.equal(dismissals.has({ file, ruleId: allowed }), true);
+});
+
+test('legacy absolute paths must stay inside the folder and occurrence markers cannot be empty', (context) => {
+  const root = tempDirectory(context, 'loadwise-writes-');
+  const stored = path.join(root, dismissalsPath);
+  fs.mkdirSync(path.dirname(stored));
+  const file = path.join(root, 'a.ts');
+  const entry = { file, ruleId: 'x', lineText: '', occurrence: '1/1' };
+  const messages: string[] = [];
+  const store = createDismissals(root, { onProblem: (message) => messages.push(message) });
+  fs.writeFileSync(stored, JSON.stringify([entry]));
+  store.reload();
+  assert.equal(store.has(entry), true);
+  fs.writeFileSync(stored, JSON.stringify([{ ...entry, lineText: '\nloadwise-occurrence:2/2#older' }]));
+  store.reload();
+  assert.deepEqual(store.entries(), [entry], 'an explicit occurrence overrides a nonempty embedded marker');
+  for (const invalid of [
+    { ...entry, file: path.join(root, '..', 'a.ts') },
+    { ...entry, occurrence: '' },
+    { file, ruleId: 'x', lineText: 'a();\nloadwise-occurrence:' },
+    { ...entry, lineText: 'a();\nloadwise-occurrence:' },
+  ]) {
+    fs.writeFileSync(stored, JSON.stringify([invalid]));
+    store.reload();
+    assert.deepEqual(store.entries(), []);
+  }
+  assert.equal(messages.length, 4);
+});
+
+test('a malformed dismissal cannot broaden its scope or leave partial decisions active', async (context) => {
+  const root = tempDirectory(context, 'loadwise-writes-');
+  const messages: string[] = [];
+  const dismissals = createDismissals(root, { onProblem: (message) => messages.push(message) });
+  const entry = { file: path.join(root, 'a.ts'), ruleId: 'x' };
+  await dismissals.add(entry);
+  const stored = path.join(root, dismissalsPath);
+  fs.writeFileSync(
+    stored,
+    JSON.stringify([
+      { file: 'a.ts', ruleId: 'x' },
+      { file: 'a.ts', ruleId: 'y', lineText: false },
+    ]),
+  );
+  dismissals.reload();
+  assert.deepEqual(dismissals.entries(), []);
+  assert.match(messages.join(), /dismissed\.json/);
+  await assert.rejects(dismissals.add(entry), /left unchanged/);
+});
+
+test('a reload of a broken dismissal file restores the diagnostics', async (context) => {
   const root = tempDirectory(context, 'loadwise-writes-');
   const dismissals = createDismissals(root, options);
   const entry = { file: path.join(root, 'a.ts'), ruleId: 'x', lineText: 'a();' };
   await dismissals.add(entry);
   fs.writeFileSync(path.join(root, dismissalsPath), '{');
   dismissals.reload();
-  assert.equal(dismissals.has(entry), true);
+  assert.equal(dismissals.has(entry), false);
 });
 
-test('a directory at the dismissal path is reported and leaves the shown dismissals unchanged', async (context) => {
+test('a directory at the dismissal path is reported and restores diagnostics', async (context) => {
   const root = tempDirectory(context, 'loadwise-writes-');
   const stored = path.join(root, dismissalsPath);
   const messages: string[] = [];
@@ -360,7 +432,7 @@ test('a directory at the dismissal path is reported and leaves the shown dismiss
 
   dismissals.reload();
   assert.match(messages.join(), /dismissed\.json .* must be a regular file/);
-  assert.equal(dismissals.has(entry), true);
+  assert.equal(dismissals.has(entry), false);
   await assert.rejects(dismissals.remove([entry]), /must be a regular file.*left unchanged/);
   assert.equal(fs.statSync(stored).isDirectory(), true);
 });

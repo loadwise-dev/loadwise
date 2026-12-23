@@ -98,6 +98,20 @@ To see every hidden finding once, run `npx loadwise check --all-findings`. Codin
 
 To fix a hidden finding, use `npx loadwise fix --all-findings`, or name it with `--id` (or its rule with `--rule`). See [Fixes](/commands#fixes).
 
+## Share editor dismissals
+
+When you choose **Dismiss this finding** in the editor, Loadwise records the rule, file and flagged line in `.loadwise/dismissed.json`. A single dismissal follows unrelated line shifts and stops matching if you change the flagged text. On repeated lines, Loadwise also checks the occurrence and its surrounding code. Older entries with just the line text require a unique match. **Dismiss a rule in this file** covers every occurrence of that rule in the file, including future ones.
+
+Review the file before committing it. The CLI, CI, GitHub Action and MCP use the shared decisions. Paths are relative to the folder containing `.loadwise`. A scan also checks nested dismissal files for findings under those folders. A malformed file or one larger than 4 MiB produces a warning and suppresses nothing.
+
+Dismissed findings do not fail a check. The CLI reports the dismissal count. Use `npx loadwise check --all-findings` to see them with the reason `Dismissed in .loadwise/dismissed.json`. Use `npx loadwise check --report-unused-dismissals` to find entries that no longer match. Restore them with **Loadwise: Manage Dismissed Findings** or remove the entries from the file.
+
+Neither editor dismissals nor review comments can hide these rules.
+
+- Project boundaries and contracts include `file-placement`, `folder-boundary`, `data-access-boundary`, `query-mutates-state` and `pg-transaction-on-pool`.
+- Configured row scopes include `prisma-scope-unverified` and `drizzle-scope-unverified`.
+- Transaction checks include `prisma-transaction-client-escape`, `typeorm-transaction-client-escape`, `orm-transaction-client-escape` and `prisma-read-modify-write`.
+
 ## Dismiss one site with a review comment
 
 When the code is intentional, put a comment on its own line directly before the flagged line. Name one rule and give a reason.
@@ -114,7 +128,7 @@ Keep these points in mind.
 - Use one rule ID per comment. The reason is required and should say why the code is safe, not just that it was reviewed.
 - The comment covers every eligible finding of that rule on the next line, including ones added to that line later.
 - For a whole-file finding such as `large-module`, put the comment on line 1.
-- Declared contracts cannot be lowered this way. These are the CI contract rules, `file-placement`, `folder-boundary`, `data-access-boundary`, `query-mutates-state` and configured row scopes. Change the contract in your config instead. Prisma transaction-client escapes and read-modify-write findings also cannot be dismissed with a comment.
+- [Protected rules](#share-editor-dismissals) ignore review comments. If a declared contract has changed, update the contract in your config.
 
 See [Commands](/commands#per-checker-fixes-and-dismissals) for the full rule.
 
@@ -128,7 +142,7 @@ If a rule does not fit your project, set it to `off` in `loadwise.config.json`. 
 }
 ```
 
-Other levels are `warn` (reported, never changes the exit code) and `error` (always counts). Use `overrides` to change a level for matching files only. To hide a rule for one run, pass `--ignore <rule-id>`. The flag can be repeated.
+Other levels are `warn` (reported without changing the exit code) and `error` (non-contextual findings count even under `--fail-on contract`). Use `overrides` to change a level for matching files only. To hide a rule for one run, pass `--ignore <rule-id>`. The flag can be repeated.
 
 ```sh
 npx loadwise check --ignore express-missing-helmet

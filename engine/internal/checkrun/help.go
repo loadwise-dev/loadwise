@@ -36,7 +36,7 @@ Reports and thresholds
   --fail-on <contract|all>          Override each checker's exit threshold
   --baseline [file]                 Report findings new since the baseline
   --write-baseline [file]           Record the current findings
-  --report-unused-dismissals        Report loadwise-reviewed comments that dismiss nothing (full scan)
+  --report-unused-dismissals        Report unused loadwise-reviewed comments and dismissed.json entries (full scan)
   --review                          Save a structured report for agent review (defaults to JSON output)
   --report-crashes                  Opt in to reporting unexpected CLI errors
 

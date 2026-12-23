@@ -447,6 +447,9 @@ function publishedFinding(reported: Finding, report: ReportContext): PublishedFi
         ? finding.target
         : undefined;
   const dismissal: DismissalEntry = { file: site.filename, ruleId: finding.ruleId, lineText };
+  // The engine sees the whole matching group before any report filters run.
+  if ('dismissalOccurrence' in finding && typeof finding.dismissalOccurrence === 'string')
+    dismissal.occurrence = finding.dismissalOccurrence;
   const anchor: DiagnosticAnchor = {
     source,
     ruleId: finding.ruleId,
@@ -585,6 +588,8 @@ function buildDiagnostics(
   const entries = findings.flatMap((finding) => publishedFinding(finding, report) ?? []);
   const matchingLines = new Map<string, DiagnosticAnchor[]>();
   for (const { anchor } of entries) {
+    // Older project CLIs leave the occurrence calculation to the editor.
+    if (anchor.dismissal.occurrence !== undefined) continue;
     const { file, ruleId, lineText } = anchor.dismissal;
     const key = JSON.stringify([fileKey(file), ruleId, lineText]);
     const matches = matchingLines.get(key);
