@@ -73,7 +73,7 @@ func pathParts(clean string) []string {
 }
 
 func migrationDisplayPath(file string, root string) string {
-	if relative, ok := relativePath(root, file); ok && relative != "" && !strings.HasPrefix(relative, "..") {
+	if relative, ok := relativePath(root, file); ok && relative != "" && !system.IsParentRelative(relative) {
 		return relative
 	}
 	return system.ToPosixPath(file)

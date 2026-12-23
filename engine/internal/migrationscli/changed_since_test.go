@@ -9,12 +9,43 @@ import (
 	"testing"
 )
 
-func gitIn(t *testing.T, dir string, args ...string) {
+func gitIn(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	command := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.invalid"}, args...)...)
 	command.Dir = dir
-	if output, err := command.CombinedOutput(); err != nil {
+	output, err := command.CombinedOutput()
+	if err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, output)
+	}
+	return strings.TrimSpace(string(output))
+}
+
+func TestChangedFilesSinceIncludesTypeChanges(t *testing.T) {
+	dir := t.TempDir()
+	file := writeFile(t, dir, "001.sql", "target.sql")
+	gitIn(t, dir, "init", "-q", "-b", "main")
+	// Record the old link mode directly so the fixture also works on Windows.
+	link := gitIn(t, dir, "hash-object", "-w", "001.sql")
+	gitIn(t, dir, "update-index", "--add", "--cacheinfo", "120000", link, "001.sql")
+	gitIn(t, dir, "commit", "-qm", "base")
+	writeFile(t, dir, "001.sql", "SELECT 1;")
+	source := gitIn(t, dir, "hash-object", "-w", "001.sql")
+	gitIn(t, dir, "update-index", "--cacheinfo", "100644", source, "001.sql")
+
+	changed, err := changedFilesSince("HEAD", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed[canonicalPath(file)] {
+		t.Errorf("missing replacement migration in %v", changed)
+	}
+}
+
+func TestDisplayPathWithDotPrefixedName(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "..migrations", "001.sql")
+	if got := displayPath(file, root); got != "..migrations/001.sql" {
+		t.Errorf("displayPath = %q", got)
 	}
 }
 

@@ -3,6 +3,12 @@ package system
 
 import "strings"
 
+// IsParentRelative reports whether a normalized path starts with a parent segment
+// using either Windows or POSIX separators. Names such as "..config" are ordinary files.
+func IsParentRelative(relative string) bool {
+	return relative == ".." || strings.HasPrefix(relative, "../") || strings.HasPrefix(relative, `..\`)
+}
+
 // Lexical path containment. `path.relative` resolves both paths first, so trailing separators and `.`
 // segments do not matter, Windows drive letters compare case-insensitively, a sibling such as `/a/bc`
 // comes out as `../bc` rather than matching the `/a/b` prefix, and a path on another Windows drive comes

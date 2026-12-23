@@ -258,6 +258,17 @@ func TestStagedTypeChangesReportReplacementSourceButNoSymlinkTarget(t *testing.T
 	assertRanges(t, "new link", got, err, map[string][]LineRange{})
 }
 
+func TestUnquoteGitPathRejectsOutOfRangeOctal(t *testing.T) {
+	for _, name := range []string{`"a\400.ts"`, `"b\777.ts"`, `"\141\500.ts"`} {
+		if got := UnquoteGitPath(name); got != name {
+			t.Errorf("UnquoteGitPath(%q) = %q, want original name", name, got)
+		}
+	}
+	if got := UnquoteGitPath(`"\303\251\377.ts"`); got != "é�.ts" {
+		t.Errorf("valid octal bytes decoded as %q", got)
+	}
+}
+
 func TestParseChangedRangesHeaders(t *testing.T) {
 	for _, test := range []struct {
 		name  string
@@ -268,6 +279,7 @@ func TestParseChangedRangesHeaders(t *testing.T) {
 		{"CRLF headers", []string{"diff --git a/tsconfig.json b/tsconfig.json\r", "new file mode 100644\r", "--- /dev/null\r",
 			"+++ b/tsconfig.json\r", "@@ -0,0 +1,3 @@\r", "+{\r", "+  \"compilerOptions\": { \"strict\": false }\r", "+}"},
 			[]string{"tsconfig.json"}, [][]LineRange{lines([2]int{1, math.MaxInt})}},
+		{"final header without LF", []string{"rename to moved.ts\r"}, []string{"moved.ts"}, [][]LineRange{nil}},
 		{"no diff line", []string{"+++ b/src/with space.ts\t", "@@ -1 +1 @@", "+updated"},
 			[]string{"src/with space.ts"}, [][]LineRange{lines([2]int{1, 1})}},
 		{"rename with edits", []string{"diff --git a/old.ts b/renamed.ts", "similarity index 90%", "rename from old.ts",

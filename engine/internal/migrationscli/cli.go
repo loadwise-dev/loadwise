@@ -176,7 +176,7 @@ func parseOptions(argv []string) (parsedOptions, error) {
 func displayPath(file string, cwd string) string {
 	flavor := pathFlavor()
 	relative := flavor.Relative(cwd, cwd, file)
-	if relative != "" && !strings.HasPrefix(relative, "..") && !flavor.IsAbsolute(relative) {
+	if relative != "" && !system.IsParentRelative(relative) && !flavor.IsAbsolute(relative) {
 		return system.ToPosixPath(relative)
 	}
 	return system.ToPosixPath(file)
@@ -263,7 +263,7 @@ func changedFilesSince(ref string, cwd string) (map[string]bool, error) {
 		return nil, unresolved
 	}
 	base := strings.TrimSpace(baseOut)
-	diffOut, err := runGitStrict(top, []string{"diff", "--name-status", "-z", "--diff-filter=ACMR", "--end-of-options", base})
+	diffOut, err := runGitStrict(top, []string{"diff", "--name-status", "-z", "--diff-filter=ACMRT", "--end-of-options", base})
 	if err != nil {
 		return nil, err
 	}

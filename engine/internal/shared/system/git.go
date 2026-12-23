@@ -51,11 +51,14 @@ const gitPipeGrace = time.Second
 // executable that a junction places inside the project. Tests stand in for links they cannot create.
 var realpath = observed.Realpath
 
-// gitLookup keeps the last answer: one scan asks for the same folder many times.
+// Scans alternate between the repository root and individual workspaces.
+const maxGitLookupDirectories = 32
+
 var gitLookup struct {
 	sync.Mutex
-	key        string
-	executable string
+	cwd         string
+	searchPath  string
+	byDirectory map[string]string
 }
 
 // GitExecutable is the git to start in directory, "" when there is none. It never comes from the project's folders or
@@ -69,13 +72,23 @@ func GitExecutable(directory string) string {
 	if !ok && runtime.GOOS != "windows" {
 		searchPath = "/usr/bin:/bin"
 	}
-	key := searchPath + "\x00" + cwd + "\x00" + directory
 	gitLookup.Lock()
 	defer gitLookup.Unlock()
-	if gitLookup.key != key || gitLookup.executable == "" {
-		gitLookup.key, gitLookup.executable = key, findGit(directory, cwd, searchPath)
+	if gitLookup.cwd != cwd || gitLookup.searchPath != searchPath {
+		gitLookup.cwd, gitLookup.searchPath = cwd, searchPath
+		gitLookup.byDirectory = make(map[string]string)
 	}
-	return gitLookup.executable
+	if executable := gitLookup.byDirectory[directory]; executable != "" {
+		return executable
+	}
+	executable := findGit(directory, cwd, searchPath)
+	if executable != "" {
+		if len(gitLookup.byDirectory) >= maxGitLookupDirectories {
+			clear(gitLookup.byDirectory)
+		}
+		gitLookup.byDirectory[directory] = executable
+	}
+	return executable
 }
 
 func findGit(directory, cwd, searchPath string) string {

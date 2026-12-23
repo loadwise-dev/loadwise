@@ -61,9 +61,10 @@ func ParseChangedRanges(diffText string) Changes {
 		if idx < 0 {
 			line = rest
 		} else {
-			line = strings.TrimSuffix(rest[:idx], "\r")
+			line = rest[:idx]
 			rest = rest[idx+1:]
 		}
+		line = strings.TrimSuffix(line, "\r")
 
 		switch {
 		case strings.HasPrefix(line, "diff --git "):
@@ -159,8 +160,11 @@ func UnquoteGitPath(name string) string {
 			bytes = append(bytes, body[i:i+size]...)
 			i += size
 		} else if i+3 < len(body) && isOctalDigit(body[i+1]) && isOctalDigit(body[i+2]) && isOctalDigit(body[i+3]) {
+			if body[i+1] > '3' {
+				return name
+			}
 			val := (body[i+1]-'0')<<6 | (body[i+2]-'0')<<3 | (body[i+3] - '0')
-			bytes = append(bytes, byte(val))
+			bytes = append(bytes, val)
 			i += 4
 		} else if i+1 < len(body) {
 			b, ok := quotedEscapes[body[i+1]]
