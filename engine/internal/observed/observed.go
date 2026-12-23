@@ -90,8 +90,11 @@ type shard struct {
 	paths map[string]Kind
 }
 
-var recorder struct {
-	active atomic.Bool
+// Publish the complete recording at once. A writer already in flight keeps its
+// original seed and shards even if another recording has started.
+var currentRecording atomic.Pointer[recording]
+
+type recording struct {
 	seed   maphash.Seed
 	shards [shardCount]shard
 
@@ -106,22 +109,20 @@ var recorder struct {
 
 // Start begins a new record, dropping any earlier one.
 func Start() {
-	recorder.mutex.Lock()
-	recorder.queries, recorder.digested, recorder.effects, recorder.taint = nil, nil, nil, ""
-	recorder.follower = nil
-	recorder.mutex.Unlock()
-	recorder.seed = maphash.MakeSeed()
+	recorder := &recording{seed: maphash.MakeSeed()}
 	for index := range recorder.shards {
-		recorder.shards[index].mutex.Lock()
 		recorder.shards[index].paths = map[string]Kind{}
-		recorder.shards[index].mutex.Unlock()
 	}
-	recorder.active.Store(true)
+	currentRecording.Store(recorder)
 }
 
 // Follow has follower called with each question from now until Stop, before its child process starts (Asking) and
 // on the goroutine that asks: for work on a question that can run beside the child instead of after the check.
 func Follow(follower func(Query)) {
+	recorder := currentRecording.Load()
+	if recorder == nil {
+		return
+	}
 	recorder.mutex.Lock()
 	recorder.follower = follower
 	recorder.mutex.Unlock()
@@ -129,7 +130,8 @@ func Follow(follower func(Query)) {
 
 // Stop ends the record and returns it. Without a Start it returns nil.
 func Stop() *Record {
-	if !recorder.active.Swap(false) {
+	recorder := currentRecording.Swap(nil)
+	if recorder == nil {
 		return nil
 	}
 	record := &Record{Paths: map[string]Kind{}}
@@ -144,17 +146,19 @@ func Stop() *Record {
 	recorder.mutex.Lock()
 	defer recorder.mutex.Unlock()
 	record.Queries, record.Digested, record.Effects, record.Taint = recorder.queries, recorder.digested, recorder.effects, recorder.taint
+	recorder.queries, recorder.digested, recorder.effects = nil, nil, nil
 	recorder.follower = nil
 	return record
 }
 
 // Active reports whether a record is being made.
 func Active() bool {
-	return recorder.active.Load()
+	return currentRecording.Load() != nil
 }
 
 func note(path string, kind Kind) {
-	if !recorder.active.Load() || path == "" {
+	recorder := currentRecording.Load()
+	if recorder == nil || path == "" {
 		return
 	}
 	target := &recorder.shards[maphash.String(recorder.seed, path)%shardCount]
@@ -223,7 +227,8 @@ func Subtree(directory string) {
 
 // Taint records that the check depended on something a record cannot describe, so its result must not be stored.
 func Taint(reason string) {
-	if !recorder.active.Load() {
+	recorder := currentRecording.Load()
+	if recorder == nil {
 		return
 	}
 	recorder.mutex.Lock()
@@ -235,7 +240,8 @@ func Taint(reason string) {
 
 // Did records an effect that a replayed result repeats.
 func Did(name string, argument string) {
-	if !recorder.active.Load() {
+	recorder := currentRecording.Load()
+	if recorder == nil {
 		return
 	}
 	recorder.mutex.Lock()
@@ -259,7 +265,8 @@ func Stderr(line string) {
 // ParsedBy records that the check used the file at path only through what the named digester extracts from it.
 // The file must also be read through this package.
 func ParsedBy(path string, digester string, option string) {
-	if !recorder.active.Load() {
+	recorder := currentRecording.Load()
+	if recorder == nil {
 		return
 	}
 	recorder.mutex.Lock()

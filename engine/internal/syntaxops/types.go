@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine"
 	loadwiseconfig "github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
@@ -71,7 +72,18 @@ type fixRun struct {
 	baselines map[string]*baseline
 }
 
-var latestRun *fixRun
+// The cached compiler state is mutable. Keep the lock through the trial, not
+// just the lookup, since a trial updates ownership and baseline maps.
+var (
+	runMutex  sync.Mutex
+	latestRun *fixRun
+)
+
+func releaseRun() {
+	runMutex.Lock()
+	latestRun = nil
+	runMutex.Unlock()
+}
 
 func newFixRun(id string) *fixRun {
 	return &fixRun{
@@ -519,6 +531,8 @@ func (run *fixRun) filesByConfig(input typesInput, unchecked *uncheckedReasons) 
 }
 
 func types(input typesInput) (any, error) {
+	runMutex.Lock()
+	defer runMutex.Unlock()
 	run := runNamed(input.Run)
 	originals, candidates := byFile(input.Originals), byFile(input.Candidates)
 	unchecked := &uncheckedReasons{reasons: map[string]string{}}

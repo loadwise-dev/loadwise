@@ -81,13 +81,19 @@ func (overlay *overlayFS) FileExists(path string) bool {
 }
 
 func (overlay *overlayFS) ReadFile(path string) (string, bool) {
+	text, exists, _ := overlay.readSource(path)
+	return text, exists
+}
+
+func (overlay *overlayFS) readSource(path string) (text string, exists bool, overridden bool) {
 	if text, overridden := overlay.files[overlay.key(path)]; overridden {
 		if text == nil {
-			return "", false
+			return "", false, true
 		}
-		return *text, true
+		return *text, true, true
 	}
-	return overlay.FS.ReadFile(path)
+	text, exists = overlay.FS.ReadFile(path)
+	return text, exists, false
 }
 
 func (overlay *overlayFS) DirectoryExists(path string) bool {
@@ -95,8 +101,9 @@ func (overlay *overlayFS) DirectoryExists(path string) bool {
 }
 
 type parsedKey struct {
-	options ast.SourceFileParseOptions
-	text    string
+	options    ast.SourceFileParseOptions
+	override   string
+	overridden bool
 }
 
 // sourceCache shares a parsed, and so bound, file between the programs that see the same text under the same name.
@@ -118,11 +125,16 @@ func (h *host) GetCurrentDirectory() string        { return h.currentDirectory }
 func (h *host) Trace(*diagnostics.Message, ...any) {}
 
 func (h *host) GetSourceFile(options ast.SourceFileParseOptions) *ast.SourceFile {
-	text, ok := h.fs.ReadFile(options.FileName)
+	text, ok, overridden := h.fs.readSource(options.FileName)
 	if !ok {
 		return nil
 	}
-	key := parsedKey{options, text}
+	// The disk view is immutable for this run. Only editor overrides can have
+	// multiple texts for one path, including an explicitly empty replacement.
+	key := parsedKey{options: options, overridden: overridden}
+	if overridden {
+		key.override = text
+	}
 	if source, cached := h.sources.files.Load(key); cached {
 		return source.(*ast.SourceFile)
 	}

@@ -109,7 +109,8 @@ func Modelled(directory string, args []string) (Answer, bool) {
 // Asking says that a child process is about to be asked in directory, and hands the question, still without its
 // answer, to the follower of the record (Follow). Call it before the child starts, with what Asked will be given.
 func Asking(runner string, directory string, args []string, options string) {
-	if !recorder.active.Load() {
+	recorder := currentRecording.Load()
+	if recorder == nil {
 		return
 	}
 	recorder.mutex.Lock()
@@ -122,7 +123,8 @@ func Asking(runner string, directory string, args []string, options string) {
 
 // Asked records the answer of a child process the check ran in directory. The runner must be registered.
 func Asked(runner string, directory string, args []string, options string, answer Answer) {
-	if !recorder.active.Load() {
+	recorder := currentRecording.Load()
+	if recorder == nil {
 		return
 	}
 	query := Query{Runner: runner, Directory: directory, Args: append([]string(nil), args...), Options: options,

@@ -5,7 +5,6 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // indexScopes of lib/editor/diagnostics.ts: the names of the declarations around a position.
@@ -65,7 +64,7 @@ func scopes(input scopesInput) (any, error) {
 		if location.Line < 1 || location.Line > len(starts) {
 			continue
 		}
-		offset := tsx.UTF16Offset(input.Text, int(starts[location.Line-1])) + location.Column - 1
+		offset := offsets.at(int(starts[location.Line-1])) + location.Column - 1
 		if after := sort.Search(len(boundaries), func(at int) bool { return boundaries[at].offset > offset }); after > 0 {
 			result[index] = boundaries[after-1].names
 		}

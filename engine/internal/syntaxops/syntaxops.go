@@ -16,6 +16,7 @@ import (
 
 func init() {
 	engine.RegisterScanKind(engine.ScanKind{Name: "syntax", Handler: run})
+	engine.RegisterSyntaxCacheRelease(releaseRun)
 }
 
 var operations = map[string]func(json.RawMessage) (any, error){

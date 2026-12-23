@@ -191,7 +191,7 @@ func (facts *styleFacts) visit(node *ast.Node) bool {
 	text := facts.source.Text()
 	start := scanner.GetTokenPosOfNode(node, facts.source, false)
 	facts.nodeStarts[start] = true
-	for comment := range scanner.GetLeadingCommentRanges(&ast.NodeFactory{}, text, node.Pos()) {
+	for comment := range scanner.GetLeadingCommentRanges(nil, text, node.Pos()) {
 		facts.protect(comment.Pos(), comment.End())
 	}
 	switch node.Kind {

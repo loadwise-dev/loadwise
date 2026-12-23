@@ -81,6 +81,8 @@ func (run *fixRun) applicationConfig(fileName string) *tsoptions.ParsedCommandLi
 }
 
 func projectErrors(input projectErrorsInput) (any, error) {
+	runMutex.Lock()
+	defer runMutex.Unlock()
 	run := runNamed(input.Run)
 	result := projectErrorsResult{Errors: []projectError{}}
 	fileName := normalized(input.Config)
