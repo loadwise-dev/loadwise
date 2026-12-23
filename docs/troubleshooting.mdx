@@ -45,6 +45,10 @@ If a problem started when you moved from 0.12, read [Upgrade to 0.13](/guides/up
 
 **What to do.** Delete the package folder the message names, or `node_modules`, and install again on the system that runs the scan, with optional dependencies. On a platform without a package, set `LOADWISE_ENGINE_BINARY` to an engine built from source.
 
+## The engine cannot start
+
+If the message says “Loadwise could not start its scan engine” and includes `EACCES`, the system denied permission to run the file. Check the path in the message. On Linux and macOS, use `ls -l` to check its execute permissions. If a copy step dropped the execute bit, reinstall Loadwise on the system that runs it. If the filesystem is mounted with `noexec`, install on a volume where your system allows programs to run.
+
 ## `--changed-since` fails or compares too much
 
 **Symptom.** The error mentions a bad revision, an unknown revision, no merge base or a shallow clone. Git reports the ref as missing.

@@ -246,6 +246,7 @@ test('the check launcher starts the installed engine package and stops on a mism
   assert.deepEqual(goCheck(['check', '--json'], { environment, binDirectory, cwd: root, platform: 'linux' }), {
     binary,
     args: ['check', '--json'],
+    launcherArgs: ['check', '--json'],
     env: { LOADWISE_PACKAGE_ROOT: root },
   });
 

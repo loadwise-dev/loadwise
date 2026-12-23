@@ -37,6 +37,26 @@ func CheckArguments(argv []string, cwd string, getenv func(string) string) ([]st
 	return append(checkArgs, rest...), nil
 }
 
+// CrashFlag accepts the global prefix or a parsed check option. A value or a path after -- is not consent.
+func CrashFlag(argv []string) bool {
+	words, _, _ := takeConcurrencyOption(argv)
+	if len(words) == 0 {
+		return false
+	}
+	if words[0] == "--report-crashes" {
+		return true
+	}
+	if words[0] != "check" {
+		return false
+	}
+	rest, _, err := extractBaselineFlags(renameAllFindingsOption(words[1:]))
+	if err != nil {
+		return false
+	}
+	parsed, err := parseCheckValues(rest)
+	return err == nil && parsed.booleans["report-crashes"]
+}
+
 // remove is args without the first argument equal to word.
 func remove(args []string, word string) []string {
 	if index := slices.Index(args, word); index >= 0 {

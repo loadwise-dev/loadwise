@@ -1,23 +1,29 @@
 // What the Go check leaves for the Node launcher once it has printed: engine/internal/checkrun/launcher.go writes it.
-// Only node: built-ins are imported up front, since bin/go-check.ts loads this module before every Go run.
+// Keep startup imports light, since bin/go-check.ts loads this module before every Go run.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { checkCrashFlag, commandTag, crashReportOption } from '../check-options.js';
 
 interface LauncherRequest {
   editorHint?: { directory: string; showSetup: boolean };
   crashReport?: boolean;
 }
 
+function crashFlag(argv: readonly string[]): boolean {
+  return argv[0] === crashReportOption || checkCrashFlag(argv);
+}
+
 // The report names the command only; the failure's text is on stderr and never leaves the machine.
 async function sendCrashReport(argv: readonly string[]): Promise<void> {
   const { reportCrash, resolveCrashReportTarget } = await import('./sentry.js');
-  const target = resolveCrashReportTarget({ flagEnabled: argv.includes('--report-crashes') });
+  const target = resolveCrashReportTarget({ flagEnabled: crashFlag(argv) });
   if (!target) return;
   const failure = new Error('The Go check failed.');
   // The stack would only name this file.
   failure.stack = undefined;
-  if (await reportCrash(failure, argv[0], target))
+  const command = commandTag(argv[0] === crashReportOption ? argv[1] : argv[0]);
+  if (await reportCrash(failure, command, target))
     console.error('Sent a crash report with Loadwise diagnostic metadata.');
 }
 
@@ -43,11 +49,7 @@ function mayAskTheLauncher(argv: readonly string[]): boolean {
   const interactive = Boolean(process.stdout.isTTY && process.stderr.isTTY) && !process.env.CI;
   const reports = process.env.LOADWISE_CRASH_REPORTS;
   return (
-    interactive ||
-    reports === '1' ||
-    reports === 'true' ||
-    Boolean(process.env.LOADWISE_SENTRY_DSN) ||
-    argv.includes('--report-crashes')
+    interactive || reports === '1' || reports === 'true' || Boolean(process.env.LOADWISE_SENTRY_DSN) || crashFlag(argv)
   );
 }
 
@@ -61,15 +63,28 @@ async function withLauncherRequest<Result>(
   run: (variables: NodeJS.ProcessEnv) => Promise<Result>,
 ): Promise<Result> {
   if (!mayAskTheLauncher(argv)) return run(variables);
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-launcher-'));
+  let directory: string;
+  try {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-launcher-'));
+  } catch {
+    // The engine can run without the optional handoff.
+    return run(variables);
+  }
   const file = path.join(directory, 'request.json');
   try {
     const startedAt = Date.now();
     const result = await run({ ...variables, LOADWISE_LAUNCHER_REQUEST: file });
-    if (fs.existsSync(file)) await handleLauncherRequest(file, argv, startedAt);
+    if (fs.existsSync(file)) {
+      // A partial request must not replace the scan result.
+      await handleLauncherRequest(file, argv, startedAt).catch(() => undefined);
+    }
     return result;
   } finally {
-    fs.rmSync(directory, { recursive: true, force: true });
+    try {
+      fs.rmSync(directory, { recursive: true, force: true });
+    } catch {
+      // Preserve the engine's result even when temporary files are locked.
+    }
   }
 }
 

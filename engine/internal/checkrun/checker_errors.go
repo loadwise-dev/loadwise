@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 )
 
 // expectedErrorMessage is EXPECTED_CLI_ERROR_RE of lib/shared/system/sentry.ts.
@@ -58,7 +59,7 @@ func ReportsCrashes(argv []string, getenv func(string) string) bool {
 func reportsCrashes(argv []string, getenv func(string) string) bool {
 	enabled := getenv("LOADWISE_CRASH_REPORTS")
 	return enabled == "1" || enabled == "true" || getenv("LOADWISE_SENTRY_DSN") != "" ||
-		slices.Contains(argv, "--report-crashes")
+		lwconfig.CrashFlag(argv)
 }
 
 // failedRun is the run of a checker that printed only why it could not scan.

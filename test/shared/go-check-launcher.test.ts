@@ -7,7 +7,7 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { goCheck, runGoCheck } from '../../bin/go-check.js';
+import { engineStartFailure, goCheck, runGoCheck } from '../../bin/go-check.js';
 import { platformPackages } from '../../lib/shared/system/ast-grep-binary.js';
 import { engineBinary } from '../../lib/shared/system/go-binary.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
@@ -34,6 +34,7 @@ test('a check starts the bundled engine binary with the package root', () => {
   assert.deepEqual(decide(['check', '--all-findings', '--', '--engine']), {
     binary: bundled,
     args: ['check', '--all-findings', '--', '--engine'],
+    launcherArgs: ['check', '--include-contextual', '--', '--engine'],
     env: { LOADWISE_PACKAGE_ROOT: root },
   });
 });
@@ -83,6 +84,16 @@ test('without an engine binary every scan stops with the message that names the 
   assert.equal(decideThere(['--help']), undefined);
 });
 
+test('a permission error starting the engine explains how to check file and volume permissions', () => {
+  const denied = Object.assign(new Error('spawn /bin/loadwise-engine EACCES'), { code: 'EACCES' });
+  assert.match(engineStartFailure(denied), /\/bin\/loadwise-engine EACCES.*executable.*noexec/);
+  const missing = Object.assign(new Error('spawn /bin/loadwise-engine ENOENT'), { code: 'ENOENT' });
+  assert.equal(
+    engineStartFailure(missing),
+    'Loadwise could not start its scan engine: spawn /bin/loadwise-engine ENOENT',
+  );
+});
+
 test('rel contracts, rel migrations and sec dockerfile start the engine, as check does', () => {
   for (const [checker, subcommand] of [
     ['rel', 'contracts'],
@@ -92,6 +103,7 @@ test('rel contracts, rel migrations and sec dockerfile start the engine, as chec
     assert.deepEqual(decide([checker, subcommand, '--help']), {
       binary: bundled,
       args: [subcommand, '--help'],
+      launcherArgs: [checker, subcommand, '--help'],
       env: { LOADWISE_PACKAGE_ROOT: root },
     });
 });
@@ -101,10 +113,52 @@ test('the Node CLI keeps every other command line', () => {
   assert.equal(decide(['check', '--watch']), undefined);
 });
 
+test('global flags before a checker still run one scan with the original options', () => {
+  for (const checker of ['perf', 'rel', 'maint', 'sec', 'a11y']) {
+    for (const prefix of [['--report-crashes'], ['--concurrency', '2'], ['--concurrency=off', '--report-crashes']]) {
+      const argv = [...prefix, checker, '--json'];
+      assert.deepEqual(decide(argv)?.args, ['checker', ...argv], argv.join(' '));
+    }
+  }
+  const positional = ['--report-crashes', 'rel', '--', 'contracts'];
+  assert.deepEqual(decide(positional)?.args, ['checker', ...positional]);
+});
+
+test('the launcher sees the original crash opt-in and preserves positional arguments', () => {
+  assert.deepEqual(decide(['--concurrency', '2', '--report-crashes', 'maint', '--all-findings'])?.launcherArgs, [
+    '--report-crashes',
+    'maint',
+    '--include-contextual',
+  ]);
+  const positional = ['--', '--report-crashes', '--all-findings', '--concurrency=2'];
+  assert.deepEqual(decide(['--concurrency=off', 'check', ...positional])?.launcherArgs, ['check', ...positional]);
+  assert.deepEqual(decide(['sec', 'dockerfile', ...positional])?.launcherArgs, ['sec', 'dockerfile', ...positional]);
+});
+
+test('global flags before a command or subcommand preserve the correct engine or Node route', () => {
+  for (const [checker, subcommand] of [
+    ['rel', 'contracts'],
+    ['rel', 'migrations'],
+    ['sec', 'dockerfile'],
+  ]) {
+    const argv = ['--report-crashes', checker, '--concurrency', '2', subcommand, '--json'];
+    assert.deepEqual(decide(argv)?.args, [subcommand, '--report-crashes', '--concurrency', '2', '--json']);
+    assert.deepEqual(decide(argv)?.launcherArgs, ['--report-crashes', checker, subcommand, '--json']);
+  }
+  for (const argv of [
+    ['perf', '--concurrency=2', 'db'],
+    ['--report-crashes', 'perf', '--watch'],
+    ['--concurrency', '2', 'maint', '--fix'],
+    ['--report-crashes', 'sec', 'deps'],
+  ])
+    assert.equal(decide(argv), undefined, argv.join(' '));
+});
+
 test('a standalone checker starts the engine, except for its other commands and modes', () => {
   assert.deepEqual(decide(['perf', '-p', 'app', '--help']), {
     binary: bundled,
     args: ['checker', 'perf', '-p', 'app', '--help'],
+    launcherArgs: ['perf', '-p', 'app', '--help'],
     env: { LOADWISE_PACKAGE_ROOT: root },
   });
   for (const command of ['rel', 'maint', 'sec', 'a11y']) assert.ok(decide([command]), command);
@@ -259,7 +313,7 @@ test('a check that does not start with the word check goes to the engine whole',
     ['.', '--help'],
   ])
     assert.deepEqual(decide(argv)?.args, ['cli', ...argv], argv.join(' '));
-  for (const argv of [['--help'], ['-v'], ['fix'], ['--report-crashes', 'perf'], ['--watch']])
+  for (const argv of [['--help'], ['-v'], ['fix'], ['--report-crashes', 'fix'], ['--watch']])
     assert.equal(decide(argv), undefined, argv.join(' '));
 });
 

@@ -30,6 +30,23 @@ func TestUnexpectedFailureAsksForAReportOnlyWhenOptedIn(t *testing.T) {
 	}
 }
 
+func TestLauncherCrashOptInUsesOptionsOnly(t *testing.T) {
+	for _, example := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"check", "--", "--report-crashes"}, false},
+		{[]string{"check", "--workspace", "--report-crashes"}, false},
+		{[]string{"maint", "--report-crashes"}, false},
+		{[]string{"--concurrency", "2", "--report-crashes", "maint"}, true},
+		{[]string{"check", ".", "--all-findings", "--report-crashes"}, true},
+	} {
+		if got := reportsCrashes(example.args, func(string) string { return "" }); got != example.want {
+			t.Errorf("reportsCrashes(%q) = %v, want %v", example.args, got, example.want)
+		}
+	}
+}
+
 func TestARecordedLauncherRequestIsAskedAgain(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "request.json")
 	getenv := func(string) string { return file }
