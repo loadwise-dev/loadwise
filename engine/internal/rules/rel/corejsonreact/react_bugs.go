@@ -567,6 +567,14 @@ func mappedIntoKeyedSlots(call *ast.Node, typeChecker *checker.Checker) bool {
 // A local array can supply individual children to a second map. Any other
 // consumer could still render the whole array, so keep the normal warning.
 func mappedListUse(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	// A custom filter callback can also render or retain the whole input array.
+	if filtered := listMethodCall(call, "filter"); filtered != nil {
+		args := tsx.Arguments(filtered)
+		if len(args) != 1 || !coresyntaxast.IsUnshadowedGlobal(args[0], "Boolean", typeChecker) {
+			return nil
+		}
+		call = filtered
+	}
 	if ast.IsJsxExpression(call.Parent) {
 		return call.Parent
 	}
@@ -677,6 +685,8 @@ func receivingPropUses(container *ast.Node, typeChecker *checker.Checker) []*ast
 	component := symbol.Declarations[0]
 	if ast.IsVariableDeclaration(component) && coresyntaxast.IsConstDeclaration(component) && component.Initializer() != nil && ast.IsArrowFunction(component.Initializer()) {
 		component = component.Initializer()
+	} else if ast.IsExportAssignment(component) && ast.IsArrowFunction(component.Expression()) {
+		component = component.Expression()
 	} else if !ast.IsFunctionDeclaration(component) {
 		return nil
 	}
@@ -849,7 +859,7 @@ func listKeyMessage(fragment, neutral bool) string {
 }
 
 func checkListKeys(context *rule.Context, file, project string, findings *[]*rule.Finding) {
-	var neutral, checkedRuntime bool
+	var neutral, checkedRuntime, emailPreview bool
 	var vueOptions *ast.Node
 	reported := make(map[*ast.Node]int)
 	relmisc.WalkNodes(context.File.AsNode(), func(node *ast.Node) bool {
@@ -887,6 +897,8 @@ func checkListKeys(context *rule.Context, file, project string, findings *[]*rul
 				neutral = usesInfernoJSX(context) || usesPreactJSX(context, project)
 				if !neutral {
 					vueOptions = vueListOptions(context, project)
+					emailPreview = strings.Contains(context.Text, "PreviewProps") &&
+						strings.Contains(context.Text, "@react-email/components") && !isClientComponent(context.File)
 				}
 				checkedRuntime = true
 			}
@@ -894,18 +906,26 @@ func checkListKeys(context *rule.Context, file, project string, findings *[]*rul
 				return false
 			}
 			message := listKeyMessage(ast.IsJsxFragment(item), neutral)
-			finding := coreresource.FindingAt(context.File, file, at, "react-list-missing-key", message)
+			if ast.IsJsxFragment(item) && len(item.AsJsxFragment().Children.Nodes) == 0 {
+				message = "This empty fragment creates an unkeyed list item. Return `null` instead if this branch should render nothing."
+			}
 			if !checkedConsumers {
 				reason = listKeyContextReason(node, context.Checker)
 				checkedConsumers = true
 			}
-			if reason != "" {
-				finding.Set("contextualReason", reason)
+			itemReason := reason
+			if emailPreview && itemReason == "" && at == item && staticEmailRow(context, node, item) {
+				message = "This React Email list item has no `key` prop. A stable key from the item can prevent warnings in the template preview."
+				itemReason = "This row is part of a React Email template. A delivered email does not reconcile list items."
+			}
+			finding := coreresource.FindingAt(context.File, file, at, "react-list-missing-key", message)
+			if itemReason != "" {
+				finding.Set("contextualReason", itemReason)
 			}
 			// A shared renderer has one local edit site. Keep a normal warning if
 			// any caller uses the items without a keyed wrapper.
 			if previous, seen := reported[item]; seen {
-				if reason == "" {
+				if itemReason == "" {
 					(*findings)[previous] = finding
 				}
 				continue

@@ -9,7 +9,71 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+// React Email previews and live components can share a file. Match PreviewProps
+// on this component and a direct inline list containing actual email markup.
+func staticEmailRow(context *rule.Context, call, item *ast.Node) bool {
+	if !ast.IsJsxExpression(call.Parent) || !ast.IsJsxElement(item) {
+		return false
+	}
+	callback := tsx.FindAncestor(item, ast.IsFunctionLike)
+	owner := tsx.FindAncestor(call, ast.IsFunctionLike)
+	if callback == nil || callback.Parent != call || owner == nil {
+		return false
+	}
+	for _, statement := range context.File.Statements.Nodes {
+		if !ast.IsExpressionStatement(statement) || !ast.IsBinaryExpression(statement.Expression()) {
+			continue
+		}
+		assignment := statement.Expression().AsBinaryExpression()
+		target := assignment.Left
+		if assignment.OperatorToken.Kind == ast.KindEqualsToken && ast.IsObjectLiteralExpression(assignment.Right) &&
+			ast.IsPropertyAccessExpression(target) && target.Name().Text() == "PreviewProps" &&
+			functionBodyOf(target.Expression(), context.Checker) == owner {
+			return emailMarkupOnly(item, context.Checker)
+		}
+	}
+	return false
+}
+
+func emailMarkupOnly(item *ast.Node, typeChecker *checker.Checker) bool {
+	emailComponent, interactive := false, false
+	relmisc.WalkNodes(item, func(node *ast.Node) bool {
+		switch {
+		case ast.IsJsxSpreadAttribute(node), ast.IsCallExpression(node):
+			interactive = true
+		case ast.IsJsxAttribute(node):
+			interactive = !ast.IsIdentifier(node.Name()) || strings.HasPrefix(node.Name().Text(), "on") ||
+				node.Name().Text() == "ref" || node.Name().Text() == "contentEditable"
+		case ast.IsJsxOpeningElement(node), ast.IsJsxSelfClosingElement(node):
+			tag := node.TagName()
+			if !ast.IsIdentifier(tag) {
+				interactive = true
+				break
+			}
+			switch tag.Text() {
+			case "li", "b", "i", "em", "strong", "br", "p", "span", "div", "tr", "td", "th":
+				return false
+			}
+			emailComponent = isEmailComponent(tag, typeChecker)
+			interactive = !emailComponent
+		}
+		return interactive
+	}, nil)
+	return emailComponent && !interactive
+}
+
+func isEmailComponent(tag *ast.Node, typeChecker *checker.Checker) bool {
+	symbol := typeChecker.GetSymbolAtLocation(tag)
+	if symbol == nil || len(symbol.Declarations) != 1 || !ast.IsImportSpecifier(symbol.Declarations[0]) {
+		return false
+	}
+	binding := symbol.Declarations[0]
+	module := binding.Parent.Parent.Parent.ModuleSpecifier()
+	return !ast.IsTypeOnlyImportDeclaration(binding) && ast.IsStringLiteral(module) && module.Text() == "@react-email/components"
+}
 
 // HTML renderers serialize the list once. Client-side renderers still reconcile
 // by key, even if another part of the file also renders server HTML.

@@ -1,10 +1,60 @@
 package corejsonreact
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 )
+
+func TestEmptyListPlaceholder(t *testing.T) {
+	const source = `export function List(rows: any) {
+		return rows.map(row => {
+			if (!row) return <></>;
+			if (row.edit) return <><input /></>;
+			return <Row key={row.id} />;
+		});
+	}`
+	context := reactTestContext(t, "/demo.tsx", source)
+	var messages []string
+	for _, finding := range checkReactBugs(context, "demo.tsx", "") {
+		if finding.RuleID() == "react-list-missing-key" && finding.String("contextualReason") == "" {
+			messages = append(messages, finding.String("message"))
+		}
+	}
+	if len(messages) != 2 || !strings.Contains(messages[0], "null") || !strings.Contains(messages[1], "Fragment key") {
+		t.Errorf("expected skip guidance only for empty fragment, got %v", messages)
+	}
+}
+
+func TestReactEmailListContext(t *testing.T) {
+	const imports = `import { Link as Action } from '@react-email/components';`
+	const template = `export const Notice = (rows: any) => <ul>{rows.map(row =>
+		<li><b>{row.title}</b><Action href={row.url}>Read</Action></li>)}</ul>;`
+	const preview = `Notice.PreviewProps = { rows: [] };`
+	const email = imports + template + preview
+	for _, sample := range []struct {
+		source     string
+		contextual bool
+	}{
+		{email, true},
+		{imports + template, false},
+		{imports + template + "Other.PreviewProps = {};", false},
+		{"'use client';" + email, false},
+		{strings.Replace(email, "@react-email/components", "ui", 1), false},
+		{strings.Replace(email, "import {", "import type {", 1), false},
+		{strings.Replace(email, "rows: any", "rows: any, Action: any", 1), false},
+		{strings.Replace(email, "<li>", "<li onClick={open}>", 1), false},
+		{strings.Replace(email, "<li>", "<li contentEditable>", 1), false},
+		{strings.Replace(email, "<li>", "<li><span {...props} />", 1), false},
+		{strings.Replace(email, "<li>", "<li><input />", 1), false},
+		{strings.Replace(email, "<li>", "<li><Widget />", 1), false},
+	} {
+		if flags := listKeyContextFlags(t, sample.source, ""); len(flags) != 1 || flags[0] != sample.contextual {
+			t.Errorf("for %s got contextual flags %v, want [%v]", sample.source, flags, sample.contextual)
+		}
+	}
+}
 
 func TestClassicStringJSXFactory(t *testing.T) {
 	const factory = "export function emit(tag: string, props: object, ...children: string[]): string { return tag + children.join('') }"
