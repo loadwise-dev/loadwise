@@ -940,6 +940,9 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 		}
 		packageDirectories[directory] = routed
 		packageFrameworks[directory] = conventionFrameworks(dependencies)
+		if dependencyNames.Has("thinkjs") {
+			addThinkEntries(fileSystem, root, directory, known, explicit)
+		}
 		for _, entry := range packageEntryPaths(manifest) {
 			addEntry(directory, entry)
 		}
@@ -949,6 +952,11 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 			}
 		}
 		scripts := valuesOf(valueOf(manifest, "scripts"))
+		if dependencyNames.Has("webpack-dev-server") {
+			for _, source := range webpackLauncherEntries(fileSystem, root, directory, scripts, known) {
+				explicit[source] = true
+			}
+		}
 		addDockerScriptEntries(directory, scripts)
 		// Mocha and Jest also read their options from package.json instead of a config file.
 		for _, script := range scripts {
@@ -976,6 +984,8 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 		}
 	}
 
+	// Electron Vite serves root-relative URLs from the renderer root for its HTML inputs.
+	rendererRoots := map[string]string{}
 	addHtmlScripts := func(file string, directory string) {
 		absolute := platformJoin(root, file)
 		size, _ := fileSizeOf(fileSystem, absolute)
@@ -989,7 +999,11 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 		for _, src := range htmlScriptEntries(text) {
 			base := directory
 			if strings.HasPrefix(src, "/") {
-				base = nearestPackage(file)
+				if renderer := rendererRoots[file]; renderer != "" {
+					base = renderer
+				} else {
+					base = nearestPackage(file)
+				}
 			}
 			addKnownEntry(nodepath.Posix.Join(base, nodepath.Posix.Normalize(src)))
 		}
@@ -1070,7 +1084,26 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 			if sourceFile == nil {
 				sourceFile = createSourceFile(absolute, "")
 			}
-			paths = configFilePaths(sourceFile)
+			name := nodepath.Posix.Basename(file)
+			electron := strings.HasPrefix(name, "electron.vite.config.")
+			// These tools name exact files. Don't expand a sibling with the same stem or a glob.
+			rendererPage := func(entry string) {
+				normalized := nodepath.Posix.Normalize(system.NormalizeSlashes(entry))
+				if strings.HasPrefix(normalized, "src/renderer/") && htmlName.Test(normalized) {
+					rendererRoots[nodepath.Posix.Join(directory, normalized)] = nodepath.Posix.Join(directory, "src/renderer")
+				}
+			}
+			for _, entry := range configuredSourcePaths(sourceFile, name, electron, rendererPage) {
+				if !platformIsAbsolute(entry) {
+					addKnownEntry(nodepath.Posix.Join(directory, system.NormalizeSlashes(entry)))
+				}
+			}
+			if electron && usesDefaultPreload(sourceFile) {
+				addKnownEntry(defaultPreload(directory, known.Has))
+			}
+			if !electron && !namedWebpackConfig(name) && name != "gulpfile.js" && !strings.HasPrefix(name, "tsdown.config.") {
+				paths = configFilePaths(sourceFile)
+			}
 		}
 		addConfigPaths(directory, paths, mocharcName.Test(file))
 	}
@@ -1131,6 +1164,7 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 		}
 	}
 
+	var htmlPages []string
 	addFileEntries := func(file string) {
 		directory := nodepath.Posix.Dirname(file)
 		name := nodepath.Posix.Basename(file)
@@ -1160,12 +1194,12 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 			}
 			return
 		}
-		if isToolConfig(file) {
+		if name == "gulpfile.js" || isToolConfig(file) {
 			addConfigFiles(file, directory)
 			return
 		}
 		if htmlName.Test(name) {
-			addHtmlScripts(file, directory)
+			htmlPages = append(htmlPages, file)
 			return
 		}
 		if mochaConfigYaml.Test(name) {
@@ -1190,6 +1224,9 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 		if nodepath.Posix.Basename(file) != "package.json" {
 			addFileEntries(file)
 		}
+	}
+	for _, file := range htmlPages {
+		addHtmlScripts(file, nodepath.Posix.Dirname(file))
 	}
 
 	var fileFacts *jskit.Map[string, model.SourceFacts]

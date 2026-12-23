@@ -1,6 +1,7 @@
 package analysismodule
 
 import (
+	"path"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -11,7 +12,7 @@ import (
 
 // Tool configs that name source files by path: test runners, bundlers and Playwright/Cypress.
 var (
-	configFile     = jsre.MustCompile(`(?:^|\/)(?:(?:vite|vitest|jest|playwright|cypress|rollup|webpack|tsup|karma|ava)[\w.-]*\.config\.[cm]?[jt]s|\.mocharc\.[cm]?js)$`, "")
+	configFile     = jsre.MustCompile(`(?:^|\/)(?:(?:(?:electron\.vite|tsdown|(?:vite|vitest|jest|playwright|cypress|rollup|webpack|tsup|karma|ava)[\w.-]*)\.config|webpack\.config\.[\w-]+)\.[cm]?[jt]s|\.mocharc\.[cm]?js)$`, "")
 	jsonConfigFile = jsre.MustCompile(`(?:^|\/)(?:\.mocharc\.json|jest\.config\.json)$`, "")
 )
 
@@ -47,6 +48,13 @@ func callFilePath(call *ast.Node) (string, bool) {
 		}
 		return "", false
 	}
+	if (method == "resolve" || method == "join") && ast.IsIdentifier(receiver) && receiver.Text() == "path" {
+		return anchoredFilePath(arguments)
+	}
+	return "", false
+}
+
+func anchoredFilePath(arguments []*ast.Node) (string, bool) {
 	var baseArg *ast.Node
 	if len(arguments) > 0 {
 		baseArg = outerExpression(arguments[0])
@@ -57,11 +65,7 @@ func callFilePath(call *ast.Node) (string, bool) {
 				baseArg.Name().Text() == "dirname" &&
 				ast.IsMetaProperty(baseArg.Expression()) &&
 				baseArg.Expression().AsMetaProperty().KeywordToken == ast.KindImportKeyword))
-	if (method == "resolve" || method == "join") &&
-		ast.IsIdentifier(receiver) &&
-		receiver.Text() == "path" &&
-		len(arguments) >= 2 &&
-		anchoredAtDir {
+	if len(arguments) >= 2 && anchoredAtDir {
 		segments := []string{}
 		for _, argument := range arguments[1:] {
 			part := outerExpression(argument)
@@ -75,12 +79,12 @@ func callFilePath(call *ast.Node) (string, bool) {
 	return "", false
 }
 
-func stringsOf(expression *ast.Node) []string {
+func stringsOf(expression *ast.Node, resolveCall func(*ast.Node) (string, bool)) []string {
 	if ast.IsStringLiteralLike(expression) {
 		return []string{expression.Text()}
 	}
 	if ast.IsCallExpression(expression) {
-		if resolved, found := callFilePath(expression); found {
+		if resolved, found := resolveCall(expression); found {
 			return []string{resolved}
 		}
 		return []string{}
@@ -88,7 +92,7 @@ func stringsOf(expression *ast.Node) []string {
 	if ast.IsArrayLiteralExpression(expression) {
 		values := []string{}
 		for _, element := range expression.Elements() {
-			values = append(values, stringsOf(element)...)
+			values = append(values, stringsOf(element, resolveCall)...)
 		}
 		return values
 	}
@@ -96,7 +100,7 @@ func stringsOf(expression *ast.Node) []string {
 		values := []string{}
 		for _, property := range expression.Properties() {
 			if ast.IsPropertyAssignment(property) {
-				values = append(values, stringsOf(outerExpression(property.Initializer()))...)
+				values = append(values, stringsOf(outerExpression(property.Initializer()), resolveCall)...)
 			}
 		}
 		return values
@@ -120,16 +124,45 @@ func stringsOfJson(value any) []string {
 
 // configFilePaths: paths from file options in a config script, relative to the config's folder.
 func configFilePaths(sourceFile *ast.SourceFile) []string {
-	paths := []string{}
-	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
-		if !ast.IsPropertyAssignment(node) || !(ast.IsIdentifier(node.Name()) || ast.IsStringLiteral(node.Name())) {
-			return
+	roots := []*ast.Node{sourceFile.AsNode()}
+	if strings.HasPrefix(path.Base(sourceFile.FileName()), "vite.config.") {
+		if exported := defaultConfigValue(sourceFile); exported != nil {
+			if configs := entryImports(sourceFile).configRoots(exported); len(configs) > 0 {
+				roots = configs
+			}
 		}
-		if isFileOption(node.Name().Text()) {
-			paths = append(paths, stringsOf(outerExpression(node.Initializer()))...)
-		}
-	})
+	}
+	var paths []string
+	for _, root := range roots {
+		maintanalysis.WalkNodes(root, func(node *ast.Node) {
+			if !ast.IsPropertyAssignment(node) || !(ast.IsIdentifier(node.Name()) || ast.IsStringLiteral(node.Name())) {
+				return
+			}
+			if !isFileOption(node.Name().Text()) {
+				return
+			}
+			if !ast.IsSourceFile(root) && !stableConfigPath(node, root) {
+				return
+			}
+			paths = append(paths, stringsOf(outerExpression(node.Initializer()), callFilePath)...)
+		})
+	}
 	return paths
+}
+
+func stableConfigPath(node, root *ast.Node) bool {
+	for current := node; current != nil; current = current.Parent {
+		if ast.IsFunctionLike(current) {
+			return false
+		}
+		if ast.IsObjectLiteralExpression(current) && configFields(current) == nil {
+			return false
+		}
+		if current == root {
+			return true
+		}
+	}
+	return false
 }
 
 func jsonConfigFilePaths(config jsonObject) []string {

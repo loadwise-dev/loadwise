@@ -1,6 +1,7 @@
 package analysismodule
 
 import (
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -23,6 +24,7 @@ func checkUnusedModules(project scannedProject, files projectFiles, options mode
 	}
 	componentFiles := filterFiles(files.inventory, sharedmisc.IsImporterFile)
 	components().addTo(&input)
+	readNamedComponents(project, files, markdownComponents(project, files, input)).addTo(&input)
 	addPlatformImports(project, files, componentFiles, &input)
 	findings := rootunused.CheckUnusedModules(input)
 	markComponentKitExports(project, files.inventory, findings)
@@ -58,8 +60,12 @@ func (imports componentImports) addTo(input *rootunused.UnusedModulesInput) {
 
 // readComponentImports parses the components and resolves what they import.
 func readComponentImports(project scannedProject, files projectFiles) componentImports {
-	var imports componentImports
 	componentFiles := filterFiles(files.inventory, sharedmisc.IsImporterFile)
+	return readNamedComponents(project, files, componentFiles)
+}
+
+func readNamedComponents(project scannedProject, files projectFiles, componentFiles []string) componentImports {
+	var imports componentImports
 	if len(componentFiles) == 0 {
 		return imports
 	}
@@ -112,6 +118,16 @@ func parseComponent(fileSystem vfs.FS, absolute string) *ast.SourceFile {
 	text, err := system.ReadComponentSource(fileSystem, absolute, "Component")
 	if err != nil {
 		return nil
+	}
+	if strings.HasSuffix(absolute, ".md") {
+		// Ignore Markdown examples in fences. Only a leading component script supplies imports.
+		leading := strings.TrimSpace(text)
+		if !strings.HasPrefix(leading, "<script") {
+			return createSourceFile(absolute, "")
+		}
+		if end := strings.Index(leading, "</script>"); end >= 0 {
+			text = leading[:end+len("</script>")]
+		}
 	}
 	script, err := sharedmisc.ExtractImporterScript(absolute, text)
 	if err != nil {
