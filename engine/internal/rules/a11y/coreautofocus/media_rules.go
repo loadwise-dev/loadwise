@@ -88,6 +88,8 @@ func isSwitchedOn(element *template.MarkupElement, name string) bool {
 	return found
 }
 
+type attachesStreamKey struct{}
+
 const controlledAutoplayReview = "Playback controls are present. Review whether the media should start by itself."
 
 func uncertainMediaMarkup(element *template.MarkupElement) bool {
@@ -175,16 +177,21 @@ func MediaAutoplay(element *template.MarkupElement, context *RuleContext) []*rul
 		"a11y-media-autoplay",
 		"This <"+element.TagName+"> starts playing on its own with sound, which talks over screen readers and cannot be stopped easily. Remove autoplay, or add muted or visible controls.",
 	)
-	if isScriptFedVideo(element) {
+	if isScriptFedVideo(element, document) {
 		result.Set("contextualReason", "Nothing in the markup gives this video a source; a script attaches one, such as a camera preview.")
 	}
 	return []*rule.Finding{result}
 }
 
-// isScriptFedVideo: a video with no source in the markup that the markup hands to a script.
-func isScriptFedVideo(element *template.MarkupElement) bool {
+// isScriptFedVideo: a video with no source in the markup that the markup hands to a script, or that has an id in a file
+// whose script attaches a stream.
+func isScriptFedVideo(element *template.MarkupElement, document *template.MarkupDocument) bool {
+	attachesStream := document.Memo(attachesStreamKey{}, func() any {
+		return strings.Contains(document.Text, ".srcObject =")
+	}).(bool)
 	scriptHandle := slices.ContainsFunc(element.Attributes, func(attribute *template.MarkupAttribute) bool {
-		return attribute.Name == "ref" || attribute.Name == "bind:this" || strings.HasPrefix(attribute.Name, "#")
+		return attribute.Name == "ref" || attribute.Name == "bind:this" || strings.HasPrefix(attribute.Name, "#") ||
+			(attribute.Name == "id" && attachesStream)
 	})
 	if !scriptHandle || element.TagName != "video" || template.HasAttribute(element, "src") || template.HasAttribute(element, "srcobject") {
 		return false

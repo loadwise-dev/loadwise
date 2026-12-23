@@ -133,6 +133,9 @@ func CheckSecretComparison(comparison *ast.Node, context *model.SecurityRuleCont
 		if traced == nil || context.Taint.Trace(secret, model.SinkKindSecretComparison, nil) != nil {
 			continue
 		}
+		if isFlagOperand(secret, context.File, context.Checker) || isFlagOperand(supplied, context.File, context.Checker) {
+			return
+		}
 		segment, _ := secexposure.LastSegment(secret)
 		ambiguous := !hashed && segment == "token"
 		canFix := !ambiguous &&

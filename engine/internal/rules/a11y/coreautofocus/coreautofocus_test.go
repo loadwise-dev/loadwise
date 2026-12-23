@@ -31,14 +31,14 @@ func TestHasNonnegativeTabindex(t *testing.T) {
 }
 
 func TestSuppressedByLintDirective(t *testing.T) {
-	source := "// eslint-disable-next-line jsx-a11y/click-events-have-key-events\n<div onClick/>\n<div onClick/>"
+	source := &template.MarkupDocument{Text: "// eslint-disable-next-line jsx-a11y/click-events-have-key-events\n<div onClick/>\n<div onClick/>"}
 	if !suppressedByLintDirective(source, 2) {
 		t.Error("directive above line 2 should suppress it")
 	}
 	if suppressedByLintDirective(source, 3) {
 		t.Error("the next-line directive must not reach line 3")
 	}
-	ranged := "/* eslint-disable no-static-element-interactions */\n<a/>\n/* eslint-enable no-static-element-interactions */\n<div onClick/>"
+	ranged := &template.MarkupDocument{Text: "/* eslint-disable no-static-element-interactions */\n<a/>\n/* eslint-enable no-static-element-interactions */\n<div onClick/>"}
 	if !suppressedByLintDirective(ranged, 2) || suppressedByLintDirective(ranged, 4) {
 		t.Error("an enable directive must close the disabled range")
 	}

@@ -13,6 +13,7 @@ var buttonComponentName = regexp.MustCompile(`(?:Button|Btn|-button|-btn)(?:Base
 // A button component under its own name, such as `Button`, `VBtn` or `el-button`. A longer prefix (`CopyButton`,
 // `CloseButton`) names an action the component performs itself.
 var plainButtonName = regexp.MustCompile(`^(?:[A-Z][a-z0-9]?|N8n|[a-z]{1,3}-)?(?:Button|Btn|button|btn)(?:Base)?$`)
+var tooltipName = regexp.MustCompile(`(?:Tooltip|-tooltip)$`)
 var linkComponentName = regexp.MustCompile(`^(?:Link|NuxtLink|RouterLink|nuxt-link|router-link)$`)
 
 // A control with one of these acts on its own, so activating it need not do what the wrapper does.
@@ -43,12 +44,11 @@ func isButton(element *template.MarkupElement) bool {
 // isNamedButton accepts a button with something to name it that is not a link: activating a link leaves the page,
 // and an icon-only button announces nothing that stands for the wrapper's action.
 func isNamedButton(context *RuleContext) func(*template.MarkupElement) bool {
-	lines := strings.Split(context.Document.Text, "\n")
 	return func(element *template.MarkupElement) bool {
 		if !(element.TagName == "button" || plainButtonName.MatchString(element.TagName)) || template.HasAttribute(element, "href") || template.HasAttribute(element, "to") {
 			return false
 		}
-		return hasAnyAttribute(element, []string{"aria-label", "aria-labelledby", "title", "label"}) || !writtenEmpty(element, lines)
+		return hasAnyAttribute(element, []string{"aria-label", "aria-labelledby", "title", "label"}) || !writtenEmpty(element, context.Document)
 	}
 }
 
@@ -66,8 +66,9 @@ func holdsOwnedControl(parent *template.MarkupElement, ancestors []*template.Mar
 			}
 			continue
 		}
-		// A slot's content is only the fallback for what the parent passes in.
-		if child.IsIntrinsic && child.TagName != "slot" && !template.HasAttribute(child, "onclick") &&
+		// A slot's content is only the fallback for what the parent passes in. A tooltip only renders its trigger.
+		if (child.IsIntrinsic || tooltipName.MatchString(child.TagName)) && child.TagName != "slot" &&
+			!template.HasAttribute(child, "onclick") &&
 			holdsOwnedControl(child, append(ancestors[:len(ancestors):len(ancestors)], child), matches) {
 			return true
 		}
@@ -80,37 +81,68 @@ var clicksIt = regexp.MustCompile(`\.click\(\s*\)`)
 
 // forwardsToLink accepts a card whose handler, a function the file declares, only clicks the anchor the card holds.
 func forwardsToLink(element *template.MarkupElement, ancestors []*template.MarkupElement, context *RuleContext) bool {
-	lines := strings.Split(context.Document.Text, "\n")
-	handler := handlerSource(lines, template.AttributeNamed(element, "onclick"))
-	body := declaredBody(context.Document.Text, handler)
+	handler := handlerSource(context.Document, template.AttributeNamed(element, "onclick"))
+	body := declaredBody(context.Document, handler)
 	isLink := func(child *template.MarkupElement) bool { return !isButton(child) && isButtonOrLink(child) }
 	return queriesAnchor.MatchString(body) && clicksIt.MatchString(body) && holdsOwnedControl(element, ancestors, isLink)
 }
 
 var servesAnchors = regexp.MustCompile(`closest(?:\?\.)?\(\s*['"](?:a\b|:any-link)|(?:tagName|nodeName)\s*[!=]==?\s*['"]A['"]|HTMLAnchorElement|(?i:link|anchor)`)
 
+type declarationsKey struct{}
+
+var declaration = regexp.MustCompile(`(?m)^([ \t]*)(?:export\s+)?(?:async\s+)?(?:function|const|let)\s+([\w$]+)`)
+
+// declarations maps each name the file declares to its first declaration's match, found once.
+func declarations(document *template.MarkupDocument) map[string][]int {
+	return document.Memo(declarationsKey{}, func() any {
+		found := map[string][]int{}
+		for _, match := range declaration.FindAllStringSubmatchIndex(document.Text, -1) {
+			name := document.Text[match[4]:match[5]]
+			if _, known := found[name]; !known {
+				found[name] = match
+			}
+		}
+		return found
+	}).(map[string][]int)
+}
+
 // declaredBody is the text of the function or value the file declares under the name, up to the first closing brace
-// at the start of a line; "" for any other handler.
-func declaredBody(fileText string, name string) string {
-	if !identifier.MatchString(name) {
+// indented like the declaration; "" for any other handler.
+func declaredBody(document *template.MarkupDocument, name string) string {
+	match, found := declarations(document)[name]
+	if !found {
 		return ""
 	}
-	declaration := regexp.MustCompile(`\b(?:function|const|let)\s+` + regexp.QuoteMeta(name) + `\b`).FindStringIndex(fileText)
-	if declaration == nil {
-		return ""
+	indent := document.Text[match[2]:match[3]]
+	if firstLine, _, _ := strings.Cut(document.Text[match[0]:], "\n"); isWholeDeclaration(firstLine) {
+		return firstLine
 	}
-	body, _, _ := strings.Cut(fileText[declaration[0]:], "\n}")
+	body, _, _ := strings.Cut(document.Text[match[0]:], "\n"+indent+"}")
 	return body
+}
+
+// isWholeDeclaration reports a line that leaves no bracket or expression open, so the declaration ends with it.
+func isWholeDeclaration(line string) bool {
+	line = strings.TrimRight(line, " \t\r")
+	open := 0
+	for _, bracket := range []string{"(", "{", "["} {
+		open += strings.Count(line, bracket)
+	}
+	for _, bracket := range []string{")", "}", "]"} {
+		open -= strings.Count(line, bracket)
+	}
+	return open == 0 && !strings.HasSuffix(line, "=") && !strings.HasSuffix(line, "=>")
 }
 
 // delegatesInnerLinks accepts the handler of a block of injected HTML that serves clicks on the anchors in it.
 // Injected HTML alone is not enough: the same element may copy, zoom or start editing on any click.
-func delegatesInnerLinks(element *template.MarkupElement, fileText string) bool {
+func delegatesInnerLinks(element *template.MarkupElement, document *template.MarkupDocument) bool {
 	if !hasAnyAttribute(element, rawHtmlAttributes) {
 		return false
 	}
-	handler := handlerSource(strings.Split(fileText, "\n"), template.AttributeNamed(element, "onclick"))
-	return servesAnchors.MatchString(handler) || servesAnchors.MatchString(declaredBody(fileText, handler))
+	handler := handlerSource(document, template.AttributeNamed(element, "onclick"))
+	return servesAnchors.MatchString(handler) || servesAnchors.MatchString(declaredBody(document, handler))
 }
 
 var classPrefix = regexp.MustCompile(`^(?:uno-|tw-)`)
@@ -137,13 +169,8 @@ var identifier = regexp.MustCompile(`^[A-Za-z_$][\w$]*$`)
 // A tag that closes itself, or is closed with only blank space inside.
 var emptyTag = regexp.MustCompile(`^<[\w.-]+(?:[^<>"'{}/]|/[^>]|"[^"]*"|'[^']*'|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|=>)*?(?:/>|>\s*</)`)
 
-func writtenEmpty(element *template.MarkupElement, lines []string) bool {
-	if element.Line < 1 || element.Line > len(lines) || len(element.Children) > 0 {
-		return false
-	}
-	first := lines[element.Line-1]
-	rest := append([]string{first[min(max(element.Column-1, 0), len(first)):]}, lines[element.Line:]...)
-	return emptyTag.MatchString(strings.Join(rest, "\n"))
+func writtenEmpty(element *template.MarkupElement, document *template.MarkupDocument) bool {
+	return len(element.Children) == 0 && emptyTag.MatchString(template.TextFrom(document, element.Line, element.Column))
 }
 
 // isClosableBackdrop accepts an empty screen-wide layer that closes something on click when the file shows another
@@ -152,17 +179,16 @@ func isClosableBackdrop(element *template.MarkupElement, context *RuleContext) b
 	if !coversScreen(element) {
 		return false
 	}
-	lines := strings.Split(context.Document.Text, "\n")
-	if !writtenEmpty(element, lines) {
+	if !writtenEmpty(element, context.Document) {
 		return false
 	}
 	if escapeKeyHandling.MatchString(context.Document.Text) {
 		return true
 	}
-	handler := handlerSource(lines, template.AttributeNamed(element, "onclick"))
+	handler := handlerSource(context.Document, template.AttributeNamed(element, "onclick"))
 	for _, control := range template.WalkElements(context.Document.Roots) {
 		if control != element && isButtonOrLink(control) && !template.IsPossiblyHidden(control) &&
-			closesSame(control, handler, context.Document.Text, lines) {
+			closesSame(control, handler, context.Document) {
 			return true
 		}
 	}
@@ -171,33 +197,26 @@ func isClosableBackdrop(element *template.MarkupElement, context *RuleContext) b
 
 // handlerSource is the handler's expression. The parser keeps it for JSX only, so a template's is read where the
 // attribute is written.
-func handlerSource(lines []string, attribute *template.MarkupAttribute) string {
+func handlerSource(document *template.MarkupDocument, attribute *template.MarkupAttribute) string {
 	if attribute == nil {
 		return ""
 	}
-	if attribute.HandlerText != "" || attribute.Line < 1 || attribute.Line > len(lines) {
+	if attribute.HandlerText != "" {
 		return attribute.HandlerText
 	}
-	line := lines[attribute.Line-1]
-	written := writtenValue.FindStringSubmatch(line[min(max(attribute.Column-1, 0), len(line)):])
-	if written == nil {
-		return ""
-	}
-	return written[1] + written[2]
+	return template.WrittenValue(document, attribute)
 }
-
-var writtenValue = regexp.MustCompile(`^[^\s=]+\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 
 // closesSame reports whether the control says it closes, repeats the backdrop's handler, or changes the state the
 // backdrop clears, itself or through a function the file declares.
-func closesSame(control *template.MarkupElement, backdropHandler string, fileText string, lines []string) bool {
+func closesSame(control *template.MarkupElement, backdropHandler string, document *template.MarkupDocument) bool {
 	for _, name := range []string{"aria-label", "title"} {
 		if label := template.AttributeNamed(control, name); label != nil &&
-			closingWord.MatchString(label.Value.Text+handlerSource(lines, label)) {
+			closingWord.MatchString(label.Value.Text+handlerSource(document, label)) {
 			return true
 		}
 	}
-	handler := handlerSource(lines, template.AttributeNamed(control, "onclick"))
+	handler := handlerSource(document, template.AttributeNamed(control, "onclick"))
 	if handler == "" || backdropHandler == "" {
 		return false
 	}
@@ -215,9 +234,169 @@ func closesSame(control *template.MarkupElement, backdropHandler string, fileTex
 	}
 	if identifier.MatchString(handler) {
 		change = `\b(?:const|let|function)\s+` + regexp.QuoteMeta(handler) + `\b[^;}]*?` + change
-		return regexp.MustCompile(change).MatchString(fileText)
+		return regexp.MustCompile(change).MatchString(document.Text)
 	}
 	return regexp.MustCompile(change).MatchString(handler)
+}
+
+var functionCall = regexp.MustCompile(`([A-Za-z_$][\w$]*)\s*(?:\?\.)?\(`)
+var focusCall = regexp.MustCompile(`^(?:focus|blur|(?:on|handle)?Focus\w*|(?:on|handle)[A-Z]\w*Focus\w*)$`)
+var assignment = regexp.MustCompile(`(?:^|[^=!<>])=(?:[^=>]|$)`)
+var functionHeader = regexp.MustCompile(`\bfunction\s+[\w$]+`)
+var localDeclaration = regexp.MustCompile(`\b(?:const|let)\s+[\w$]+\s*=`)
+
+// Calls that only find where the click landed or keep it from travelling.
+var neutralCalls = map[string]bool{
+	"if": true, "closest": true, "contains": true, "includes": true, "matches": true, "querySelector": true,
+	"stopPropagation": true, "preventDefault": true, "useCallback": true,
+}
+
+var textFieldName = regexp.MustCompile(`^(?:input|textarea|select)$|(?:Input|TextArea|Textarea|-input|-textarea)$`)
+
+// holdsTextField reports whether the wrapper holds a field a keyboard user can Tab to.
+func holdsTextField(parent *template.MarkupElement, ancestors []*template.MarkupElement) bool {
+	return slices.ContainsFunc(parent.Children, func(child *template.MarkupElement) bool {
+		inside := append(ancestors[:len(ancestors):len(ancestors)], child)
+		if !textFieldName.MatchString(child.TagName) {
+			return !template.HasAttribute(child, "inert") && !template.IsPossiblyHidden(child) && holdsTextField(child, inside)
+		}
+		// A computed `disabled` may be false.
+		if _, written := template.StaticAttributeText(child, "disabled"); written {
+			return false
+		}
+		enabled := *child
+		enabled.Attributes = slices.DeleteFunc(slices.Clone(child.Attributes), func(attribute *template.MarkupAttribute) bool {
+			return attribute.Name == "disabled"
+		})
+		return canDelegateActivation(&enabled, ancestors)
+	})
+}
+
+// onlyMovesFocus reports whether all the handler does is move focus, or drop it, and which of the two.
+func onlyMovesFocus(body string) (only bool, gives bool) {
+	// The name of a function declaration is not a call.
+	body = functionHeader.ReplaceAllString(body, "")
+	if assignment.MatchString(localDeclaration.ReplaceAllString(body, "")) {
+		return false, false
+	}
+	for _, call := range functionCall.FindAllStringSubmatch(body, -1) {
+		switch {
+		case focusCall.MatchString(call[1]):
+			only = true
+			gives = gives || call[1] != "blur"
+		case !neutralCalls[call[1]]:
+			return false, false
+		}
+	}
+	return only, gives
+}
+
+var onlyStopsPropagation = regexp.MustCompile(`^[^{]*\{\s*(?:[\w$]+\.(?:stopPropagation|preventDefault)\(\)\s*;?\s*)+(?:\}\s*;?)?$`)
+
+// A handler that reacts only to a click on the element itself, not on anything it holds.
+var actsOnBlankAreaOnly = regexp.MustCompile(`^(?:\([^()]*\)|[\w$]+)\s*=>\s*(?:\{\s*)?(?:` +
+	`if\s*\(\s*[\w$]+\.target\s*===\s*[\w$]+\.currentTarget\s*\)\s*(?:\{[^{}]*\}|[^;{}]+;?)|` +
+	`[\w$]+\.target\s*===\s*[\w$]+\.currentTarget\s*&&\s*[^;{}]+;?)\s*(?:\}\s*)?$`)
+
+var anchorLookup = regexp.MustCompile(`(?:const|let)\s+([\w$]+)\s*=[^;]*closest(?:<[^>]*>)?\(\s*['"]a(?:\[href\])?['"]\s*\)`)
+
+// servesOnlyAnchors: the handler looks up the anchor that was clicked and returns when there is none, so it only
+// serves links, which a keyboard already activates.
+func servesOnlyAnchors(body string) bool {
+	lookup := anchorLookup.FindStringSubmatch(body)
+	return lookup != nil &&
+		regexp.MustCompile(`if\s*\(\s*!`+regexp.QuoteMeta(lookup[1])+`\b[^\n]*\s*(?:\{\s*)?return\b`).MatchString(body)
+}
+
+// repeatsOwnLink: the handler navigates to the very destination a link inside the wrapper has.
+func repeatsOwnLink(element *template.MarkupElement, body string, document *template.MarkupDocument) bool {
+	for _, child := range template.WalkElements(element.Children) {
+		if !isButtonOrLink(child) || isButton(child) {
+			continue
+		}
+		destination := template.AttributeNamed(child, "href")
+		if destination == nil {
+			destination = template.AttributeNamed(child, "to")
+		}
+		target := strings.TrimSpace(template.WrittenValue(document, destination))
+		if target == "" || target == "#" {
+			continue
+		}
+		navigates := `\b(?:push|replace|navigate|goto|open)\(\s*` + regexp.QuoteMeta(target) + `\s*[,)]`
+		if regexp.MustCompile(navigates).MatchString(body) {
+			return true
+		}
+	}
+	return false
+}
+
+// repeatsChangeHandler: the same handler also listens for changes, so it watches the controls inside as their events
+// bubble rather than offering an action of its own.
+func repeatsChangeHandler(element *template.MarkupElement, document *template.MarkupDocument) bool {
+	click := handlerSource(document, template.AttributeNamed(element, "onclick"))
+	if click == "" {
+		return false
+	}
+	return handlerSource(document, template.AttributeNamed(element, "onchange")) == click ||
+		handlerSource(document, template.AttributeNamed(element, "oninput")) == click
+}
+
+// hasDelegatedKeys: the element is a Tab stop and a container above it listens for keys.
+func hasDelegatedKeys(element *template.MarkupElement, ancestors []*template.MarkupElement) bool {
+	focus := template.AttributeNamed(element, "tabindex")
+	return focus != nil && focus.Value.Kind == template.MarkupValueStatic && hasNonnegativeTabindex(focus.Value.Text) &&
+		slices.ContainsFunc(ancestors, func(ancestor *template.MarkupElement) bool {
+			return template.HasAttribute(ancestor, "onkeydown")
+		})
+}
+
+type handlerFactsKey struct{ handler string }
+
+// handlerFacts are what a handler's body alone shows.
+type handlerFacts struct {
+	body                                  string
+	onlyStops, onlyBlankArea, onlyAnchors bool
+	onlyFocus, givesFocus                 bool
+}
+
+// factsOf reads a handler once per document, however many elements share it.
+func factsOf(document *template.MarkupDocument, handler string) handlerFacts {
+	return document.Memo(handlerFactsKey{handler}, func() any {
+		body := declaredBody(document, handler)
+		if body == "" {
+			body = handler
+		}
+		facts := handlerFacts{
+			body:          body,
+			onlyStops:     onlyStopsPropagation.MatchString(body),
+			onlyBlankArea: actsOnBlankAreaOnly.MatchString(body),
+			onlyAnchors:   servesOnlyAnchors(body),
+		}
+		facts.onlyFocus, facts.givesFocus = onlyMovesFocus(body)
+		return facts
+	}).(handlerFacts)
+}
+
+// clickOnlyHandling says why the handler itself shows no action a keyboard user is missing, "" when it may have one.
+func clickOnlyHandling(element *template.MarkupElement, context *RuleContext) string {
+	facts := factsOf(context.Document, handlerSource(context.Document, template.AttributeNamed(element, "onclick")))
+	ancestors := append(context.Ancestors[:len(context.Ancestors):len(context.Ancestors)], element)
+	switch {
+	case facts.onlyStops:
+		return "The handler only keeps the click from travelling further."
+	// A click that only moves focus offers nothing when Tab reaches the field it focuses, or when it only drops focus.
+	case facts.onlyFocus && (!facts.givesFocus || holdsTextField(element, ancestors)):
+		return "The handler only moves focus, which the Tab key already does."
+	case facts.onlyBlankArea:
+		return "The handler reacts only to clicks on the element's own empty area."
+	case facts.onlyAnchors:
+		return "The handler serves the clicks of the links inside the element."
+	case repeatsOwnLink(element, facts.body, context.Document):
+		return "The handler goes where a link inside the element already leads."
+	case repeatsChangeHandler(element, context.Document):
+		return "The same handler listens for changes, so it watches the controls inside."
+	}
+	return ""
 }
 
 // otherKeyboardPath says why the keyboard may already reach what clicking the element does, "" when the source shows
@@ -229,10 +408,12 @@ func otherKeyboardPath(element *template.MarkupElement, context *RuleContext) st
 		return "The wrapper holds a button without a handler of its own, whose keyboard activation reaches the wrapper."
 	case forwardsToLink(element, ancestors, context):
 		return "The handler only clicks the link inside the wrapper, which keyboard users can reach."
-	case delegatesInnerLinks(element, context.Document.Text):
+	case delegatesInnerLinks(element, context.Document):
 		return "The handler serves the clicks of the links inside the injected HTML."
 	case isClosableBackdrop(element, context):
 		return "The element is an empty screen-wide backdrop and the file shows another close control or an Escape handler."
+	case hasDelegatedKeys(element, context.Ancestors):
+		return "The element is a Tab stop and a container above it handles keys."
 	}
-	return ""
+	return clickOnlyHandling(element, context)
 }

@@ -12,7 +12,7 @@ fixable: inline
 
 An input for personal data has no autocomplete, so browsers cannot fill it in for people who find typing hard.
 
-An input that already holds data, such as a field in a settings or admin form, is not reported. A literal `value`, a `defaultValue`, or a computed `value` without a change handler counts as existing data. A computed `value` paired with an `onChange` or `onInput` handler, a Vue `v-model` or a Svelte `bind:value` is form state that starts empty, so the input is still checked.
+An input that already holds data, such as a field in a settings or admin form, is not reported. A literal `value`, a `defaultValue`, or a computed `value` without a change handler counts as existing data. A computed `value` paired with an `onChange` or `onInput` handler, a Vue `v-model` or a Svelte `bind:value` is form state that starts empty, so the input is still checked. A two-way binding to a member of a `config` or `settings` object edits a stored setting and is not reported.
 
 ## How to review or fix
 

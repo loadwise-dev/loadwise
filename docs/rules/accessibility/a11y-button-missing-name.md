@@ -22,6 +22,8 @@ A button also stays quiet when a directive or library attribute can render its t
 
 The rule skips buttons hidden by inline styles, in statically inert subtrees or initially closed dialogs and popovers, and outside the first summary of collapsed details. In JSX, it also skips a button template passed to a Base UI style `render` prop, because the component fills it with its own children and label: `render={<button />}`, `{ render: <button /> }` in an object such as story args, or a local function called as `render={owner()}` that returns the button. The prop is recognized by the name `render` and the function by its name in the same file. An Astro button is checked only when it has element children and no text, such as an icon-only button. An empty Astro `<button />` and a button with `set:text` or `set:html` stay quiet.
 
+An element that a class takes off the page is skipped: a `hidden` or `d-none` utility with no class that shows it again, or a CSS-module class whose only rule is `display: none`. Plain and server-rendered HTML pages are read as written, because scripts often remove such classes.
+
 ## How to review or fix
 
 Give the button visible text or an accessible label that describes what it does.

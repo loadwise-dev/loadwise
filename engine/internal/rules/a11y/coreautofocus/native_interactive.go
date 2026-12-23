@@ -185,6 +185,9 @@ func ButtonMissingName(element *template.MarkupElement, context *RuleContext) []
 			return []*rule.Finding{}
 		}
 	}
+	if !context.StaticMediaDocument && template.IsNotDisplayed(element, document, context.FileSystem) {
+		return []*rule.Finding{}
+	}
 	return []*rule.Finding{
 		template.Finding(document, template.LineColumn{Line: element.Line, Column: element.Column},
 			"a11y-button-missing-name",

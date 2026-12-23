@@ -494,9 +494,8 @@ func analyzeTemplateFile(fileSystem vfs.FS, file string, text string, parsed *te
 			return templateAnalysis{findings: []*rule.Finding{}, skipReason: "unsupported or unclosed Jinja directive"}
 		}
 		masked := template.TemplateDocument(file, markup, template.DialectHTML, nil)
-		document := *masked
-		document.Text = text
-		return templateAnalysis{findings: WithReviewedReasons(text, corerules.CheckMarkupInFileSystem(fileSystem, &document))}
+		masked.Text = text
+		return templateAnalysis{findings: WithReviewedReasons(text, corerules.CheckMarkupInFileSystem(fileSystem, masked))}
 	}
 	if jskit.ToLowerCase(extname(file)) == ".astro" {
 		astro := template.AstroDocument(fileSystem, file, text)

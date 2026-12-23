@@ -448,7 +448,16 @@ func svelteAttribute(name string, rawValue string, isBraced bool, plain func() n
 				break
 			}
 		}
-		return eventAttribute(event, rawValue, false, alwaysListens && containsString(modifiers, "preventdefault"), alwaysListens)
+		cancels := alwaysListens && containsString(modifiers, "preventdefault")
+		// `on:click|stopPropagation` with no handler keeps a click inside, as Vue's `@click.stop` does.
+		if event == "click" && jskit.Trim(rawValue) == "" && containsString(modifiers, "stoppropagation") && !cancels {
+			return nonActivatingClick()
+		}
+		normalized := eventAttribute(event, rawValue, false, cancels, alwaysListens)
+		if event == "click" && containsString(modifiers, "capture") && normalized.kind == normalizedAttributeKind {
+			normalized.capturePhase = true
+		}
+		return normalized
 	}
 	if name == "onclick" && isBraced {
 		return svelteClick(rawValue)

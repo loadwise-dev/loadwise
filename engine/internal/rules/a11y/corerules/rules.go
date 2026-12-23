@@ -86,10 +86,6 @@ var viewportSeparator = jsre.MustCompile(`[,;]`, "")
 var positiveIntegerText = jsre.MustCompile(`^\+?\d+$`, "")
 var personalDataSeparators = jsre.MustCompile(`[_\s-]`, "g")
 var controlSuffix = jsre.MustCompile(`[-_]?control$`, "i")
-var displayingClass = jsre.MustCompile(`(?::|^d-(?:\w+-)?)!?(?:block|flex|inline|inline-block|inline-flex|grid|table|contents)$`, "")
-
-// The prefix UnoCSS or Tailwind is configured to put on utility classes, ahead of or behind a variant.
-var utilityPrefix = jsre.MustCompile(`(^|:)(?:uno|tw)-`, "g")
 var testPageName = jsre.MustCompile(`(?:^|\/)(?:test(?:[-_.][\w.-]+)?|[\w.-]+[-_.]test)\.html?$`, "i")
 var vendoredAssetPath = jsre.MustCompile(`(?:^|\/)assets\/libs?\/`, "i")
 var angularLocalizeOn = jsre.MustCompile(`"localize"\s*:\s*(?:true|\[)`, "")
@@ -131,6 +127,9 @@ func ariaHiddenFocus(element *template.MarkupElement, context *RuleContext) []*r
 		if template.MayPreventTabFocus(ancestor, precedingBranch(ancestors, index, element)) {
 			return nil
 		}
+	}
+	if isTakenOffPage(element, context) {
+		return nil
 	}
 	return []*rule.Finding{
 		finding(
@@ -189,18 +188,13 @@ func isUndisplayedFilePicker(element *template.MarkupElement) bool {
 		return true
 	}
 	classText, _ := template.StaticAttributeText(element, "class")
-	hidden := false
-	for _, written := range strings.Fields(classText) {
-		name := utilityPrefix.Replace(written, func(match *jsre.Match) string {
-			variant, _ := match.Group(1)
-			return variant
-		})
-		if displayingClass.Test(name) {
-			return false
-		}
-		hidden = hidden || name == "hidden" || name == "d-none"
-	}
-	return hidden
+	return template.HasHidingClass(classText)
+}
+
+// isTakenOffPage: a class removes the element from the page. In a plain or server-rendered page a script commonly
+// removes such a class, so those are left as written.
+func isTakenOffPage(element *template.MarkupElement, context *RuleContext) bool {
+	return !context.StaticMediaDocument && template.IsNotDisplayed(element, context.Document, context.FileSystem)
 }
 
 func hiddenImageAncestor(element *template.MarkupElement, context *RuleContext) bool {
@@ -460,7 +454,7 @@ func missingFormLabel(element *template.MarkupElement, context *RuleContext) []*
 		coreautofocus.LabelledByMaySupplyName(element, context.DocumentIds) {
 		return nil
 	}
-	if hasLabelFromContext(element, context) {
+	if hasLabelFromContext(element, context) || isTakenOffPage(element, context) {
 		return nil
 	}
 	// Browsers expose a placeholder as the name, so the problem is that the hint vanishes, not that nothing is announced.
@@ -862,6 +856,16 @@ func hasExistingValue(element *template.MarkupElement) bool {
 	return false
 }
 
+// A member of a `config` or `settings` object, such as an administrator's contact address.
+var settingMember = jsre.MustCompile(`^\s*[\w$.]*(?:[Cc]onfig|[Ss]ettings)\??\.[\w$]+\s*$`, "")
+
+// isBoundToSetting: the field edits a stored setting, not the visitor's own details.
+func isBoundToSetting(element *template.MarkupElement, document *template.MarkupDocument) bool {
+	value := template.AttributeNamed(element, "value")
+	return value != nil && value.TwoWayBinding &&
+		settingMember.Test(template.WrittenValue(document, value))
+}
+
 func isPersonalDataInput(element *template.MarkupElement) bool {
 	inputType := template.AttributeNamed(element, "type")
 	if inputType != nil && inputType.Value.Kind == dynamicValueKind {
@@ -896,7 +900,8 @@ func inputMissingAutocomplete(element *template.MarkupElement, context *RuleCont
 	if hasExistingValue(element) {
 		return nil
 	}
-	if !isPersonalDataInput(element) || template.FormMayDisableAutocomplete(element, context.FormContext) {
+	if !isPersonalDataInput(element) || template.FormMayDisableAutocomplete(element, context.FormContext) ||
+		isBoundToSetting(element, context.Document) {
 		return nil
 	}
 	result := finding(
@@ -1007,7 +1012,7 @@ func CheckMarkupInFileSystem(fileSystem vfs.FS, document *template.MarkupDocumen
 	if plainHtmlFile.Test(document.File) {
 		documentIds = coreautofocus.IndexCompleteDocumentIds(document, hasIncludedTemplates)
 	}
-	context := &RuleContext{}
+	context := &RuleContext{FileSystem: fileSystem}
 	context.Document = document
 	context.DocumentIds = documentIds
 	context.SvgVisibility = map[*template.MarkupElement]*coreautofocus.SvgVisibility{}

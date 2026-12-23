@@ -714,7 +714,7 @@ func jsxDocument(
 		sourceFile: sourceFile, into: &roots, checker: typeChecker, componentElements: componentElements,
 		renderSlots: &renderSlotCache{},
 	}, sourceFile.AsNode(), false, false)
-	return &template.MarkupDocument{File: file, Roots: roots, Text: sourceFile.Text()}
+	return &template.MarkupDocument{File: file, SourcePath: sourceFile.FileName(), Roots: roots, Text: sourceFile.Text()}
 }
 
 func init() {

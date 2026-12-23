@@ -1,6 +1,10 @@
 package model
 
-import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
+import (
+	"sync"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+)
 
 // The types below are the element model of accessibility markup, here because the performance front-end rules read it
 // as well as the accessibility rules. The template package declares its own copies until it aliases these.
@@ -108,6 +112,8 @@ type ScopedDisplay struct {
 // MarkupDocument is one file's elements, with the file path findings use.
 type MarkupDocument struct {
 	File string
+	// SourcePath is where the file is read from, set when a rule may follow its imports; "" otherwise.
+	SourcePath string
 	// StandaloneHtml: the template parser identified standalone HTML markup.
 	StandaloneHtml  bool
 	ComponentStyles bool
@@ -118,6 +124,15 @@ type MarkupDocument struct {
 	// Text is the text for content checks. Escaped Angular literals are decoded here, while positions refer to the
 	// original source file.
 	Text string
+
+	// memo holds what rules derive from the whole document, so no rule reads all of it once per element.
+	memo sync.Map
+}
+
+// Memo returns what build makes for the key, building it once per document. Rules may ask concurrently.
+func (document *MarkupDocument) Memo(key any, build func() any) any {
+	once, _ := document.memo.LoadOrStore(key, sync.OnceValue(build))
+	return once.(func() any)()
 }
 
 // FormContext is the form and label facts of one document.

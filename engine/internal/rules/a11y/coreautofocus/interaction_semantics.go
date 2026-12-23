@@ -1,10 +1,13 @@
 package coreautofocus
 
 import (
+	"strings"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // RuleContext extends FormContext and DocumentReferenceContext, which both carry
@@ -21,6 +24,8 @@ type RuleContext struct {
 	StaticMediaDocument    bool
 	MediaDocumentIds       DocumentIds
 	IsStaticHtml           bool
+	// FileSystem reads the stylesheets a component imports; nil leaves them unread.
+	FileSystem vfs.FS
 	// HasStylesheet: a `<style>` element or stylesheet link in the document can override an inline declaration with
 	// `!important`.
 	HasStylesheet       bool
@@ -448,22 +453,22 @@ var clickKeyLintRules = jsre.MustCompile(`click-events-have-key-events|interacti
 var lintDirective = jsre.MustCompile(`^\s*(?:\/\/|\/\*+|<!--|\{\s*\/\*)\s*(?:(?:eslint|oxlint)-(disable-next-line|disable|enable)\b(.*)|biome-ignore\s+(.*))`, "")
 var lintDirectiveMention = jsre.MustCompile(`(?:eslint|oxlint)-(?:disable|enable)|biome-ignore`, "")
 var lintEnableEnd = jsre.MustCompile(`^(?:\*\/|--!?>|\}|\s)*$`, "")
-var lineBreak = jsre.MustCompile(`\r?\n`, "")
 
 // An eslint, oxlint or biome comment above the element that names one of the click-without-key rules: someone
 // already weighed this exact pattern, but the source cannot show whether the keyboard path they relied on exists.
-func suppressedByLintDirective(text string, elementLine int) bool {
-	if !lintDirectiveMention.Test(text) {
+func suppressedByLintDirective(document *template.MarkupDocument, elementLine int) bool {
+	mentions := document.Memo(lintMentionKey{}, func() any { return lintDirectiveMention.Test(document.Text) }).(bool)
+	if !mentions {
 		return false
 	}
-	lines := lineBreak.Split(text)
+	lines := template.Lines(document)
 	if elementLine-1 < len(lines) {
 		lines = lines[:max(elementLine-1, 0)]
 	}
 	rangeOpen := false
 	nextLineSuppressed := false
 	for _, line := range lines {
-		directive := lintDirective.Exec(line)
+		directive := lintDirective.Exec(strings.TrimSuffix(line, "\r"))
 		if directive == nil {
 			nextLineSuppressed = false
 			continue
@@ -487,6 +492,8 @@ func suppressedByLintDirective(text string, elementLine int) bool {
 	}
 	return rangeOpen || nextLineSuppressed
 }
+
+type lintMentionKey struct{}
 
 var negativeTabindex = jsre.MustCompile(`^-\d+$`, "")
 
@@ -615,7 +622,7 @@ func ClickableNonInteractive(element *template.MarkupElement, context *RuleConte
 	}
 	if allCapture {
 		plain.Set("contextualReason", "The handler runs in the capture phase, which observes clicks on the descendants rather than activating the wrapper itself.")
-	} else if suppressedByLintDirective(document.Text, element.Line) {
+	} else if suppressedByLintDirective(document, element.Line) {
 		plain.Set("contextualReason", "A lint directive above this element disables the matching click-without-key rule; confirm the keyboard path it relies on.")
 	} else if reason := otherKeyboardPath(element, context); reason != "" {
 		plain.Set("contextualReason", reason)
