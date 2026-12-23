@@ -29,19 +29,59 @@ func hasAsteriskToken(function *ast.Node) bool {
 	return false
 }
 
-func returnsInsideLocalCatch(statement *ast.Node) bool {
-	guarded := false
-	child := statement
-	for parent := tsx.Parent(child); parent != nil; child, parent = parent, tsx.Parent(parent) {
-		if ast.IsFunctionLike(parent) {
-			return guarded && !hasAsteriskToken(parent) && coresyntaxast.IsAsyncFunction(parent)
+func cleanupMethod(block *ast.Node) string {
+	method := ""
+	containsCall(block, func(call *ast.Node) bool {
+		callee := skipOuterExpressions(call.Expression())
+		if !ast.IsPropertyAccessExpression(callee) {
+			return false
 		}
-		if parent.Kind == ast.KindTryStatement && child == parent.AsTryStatement().TryBlock &&
-			parent.AsTryStatement().CatchClause != nil {
-			guarded = true
+		switch name := callee.Name().Text(); name {
+		case "release", "unlock", "close", "dispose", "end", "rm":
+			method = name
+		}
+		return method != ""
+	})
+	return method
+}
+
+func afterAwaitUsing(block, child *ast.Node) bool {
+	if block.SubtreeFacts()&ast.SubtreeContainsUsing == 0 {
+		return false
+	}
+	for _, step := range tsx.Statements(block) {
+		if step == child {
+			break
+		}
+		if ast.IsVariableStatement(step) && ast.IsVarAwaitUsing(step.AsVariableStatement().DeclarationList) {
+			return true
 		}
 	}
 	return false
+}
+
+// A catch retains the existing rejection advice. Cleanup-only findings require
+// a fresh call, since a returned identifier may already have settled.
+func returnGuards(statement *ast.Node, freshCall bool) (caught bool, cleanup string) {
+	owner := tsx.FindAncestor(statement, ast.IsFunctionLike)
+	if owner == nil || hasAsteriskToken(owner) || !coresyntaxast.IsAsyncFunction(owner) {
+		return false, ""
+	}
+	child := statement
+	for parent := tsx.Parent(child); parent != owner; child, parent = parent, tsx.Parent(parent) {
+		if ast.IsTryStatement(parent) {
+			guard := parent.AsTryStatement()
+			if child == guard.TryBlock && guard.CatchClause != nil {
+				caught = true
+			}
+			if freshCall && !caught && cleanup == "" && guard.FinallyBlock != nil && child != guard.FinallyBlock {
+				cleanup = cleanupMethod(guard.FinallyBlock)
+			}
+		} else if freshCall && !caught && cleanup == "" && ast.IsBlock(parent) && afterAwaitUsing(parent, child) {
+			cleanup = "await using"
+		}
+	}
+	return caught, cleanup
 }
 
 func guardingCatch(statement *ast.Node) *ast.Node {
@@ -333,7 +373,11 @@ func CheckPromiseReturnEscapesCatch(statement *ast.Node, context *rule.Context) 
 		return
 	}
 	value := skipOuterExpressions(statement.Expression())
-	if value.Kind == ast.KindAwaitExpression || !returnsInsideLocalCatch(statement) {
+	if value.Kind == ast.KindAwaitExpression {
+		return
+	}
+	caught, cleanup := returnGuards(statement, ast.IsCallExpression(value))
+	if !caught && cleanup == "" {
 		return
 	}
 	if isResolveOnlyNewPromise(value, context) || isFulfilledPromise(value, context) {
@@ -343,6 +387,18 @@ func CheckPromiseReturnEscapesCatch(statement *ast.Node, context *rule.Context) 
 		return
 	}
 	reason := ""
+	if !caught {
+		action := "The finally block can call `" + cleanup + "()`"
+		if cleanup == "await using" {
+			action = "Disposal of the `await using` resource can start"
+		}
+		if cleanup != "release" && cleanup != "unlock" {
+			reason = "Check whether this work depends on the resource and whether cleanup waits for pending operations."
+		}
+		context.Report(statement, promiseReturnRuleID,
+			action+" before the returned promise settles. Use `return await` if the work needs the resource until it finishes.", reason, nil)
+		return
+	}
 	if CatchRepeatsEscapedCall(statement) {
 		reason = "The catch runs the same work again as a fallback, so letting this rejection escape is likely deliberate: awaiting it would run that work twice."
 	} else if HasDownstreamRecovery(statement) {
