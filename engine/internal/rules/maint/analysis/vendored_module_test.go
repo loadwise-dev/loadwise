@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -11,6 +12,71 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
+
+func TestPinnedTypeScriptCopy(t *testing.T) {
+	const folder = "/app/src/deps/reader-js/"
+	const license = "// Copyright 2020 Contributors\n// Licensed to the Reader Foundation under one or more contributor license agreements.\n"
+	const pin = "https://github.com/example/reader-js/tree/0123456789abcdef0123456789abcdef01234567"
+	const nestedPin = "https://bitbucket.org/acme/tools\n0123456789abcdef0123456789abcdef01234567\nhttps://bitbucket.org/acme/tools/commits/0123456789abcdef0123456789abcdef01234567"
+	const function = "export function check(v: any): v is boolean { return typeof v === 'boolean' }"
+	for _, sample := range []struct {
+		header, metadata, nested, code, ruleID string
+		want                                   bool
+	}{
+		{license, pin, "", function, "long-parameter-list", true},
+		{license, pin, "", function, "large-module", true},
+		{license, pin, "", function, "deep-control-flow", true},
+		{license, pin, "", function, "double-type-assertion", true},
+		{license, pin, "", function, "unreachable-code", false},
+		{license, pin + "0", "", function, "large-module", false},
+		{license, "https://github.com/example/other/tree/0123456789abcdef0123456789abcdef01234567", "", function, "large-module", false},
+		{"", pin, "", function, "large-module", false},
+		{"", pin, nestedPin, function, "explicit-any", true},
+		{"", pin, nestedPin + "0", function, "explicit-any", false},
+		{"", pin, nestedPin, "export function local(v: any) { return v }", "explicit-any", false},
+		{"", "", nestedPin, function, "explicit-any", false},
+	} {
+		file := "src/deps/reader-js/core/acme-tools/src/types.ts"
+		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/app/" + file, Path: tspath.Path("/app/" + file)}, sample.header+sample.code, core.ScriptKindTS)
+		files := vfstest.FromMap(map[string]string{"/app/src/deps/reader-js.md": sample.metadata, folder + "core/acme-tools/README.md": sample.nested}, true)
+		finding := rule.NewFinding(file, 1, 1, sample.ruleID, "")
+		findings := []*rule.Finding{finding}
+		ContextualizeVendoredModule(files, source, "/app", file, findings)
+		if (findings[0].String("contextualReason") != "") != sample.want || finding.String("contextualReason") != "" {
+			t.Errorf("%+v: got %q", sample, findings[0].String("contextualReason"))
+		}
+	}
+}
+
+func TestDistributedPluginBundle(t *testing.T) {
+	const file = "static/jquery.widget-all.js"
+	const release = "Copyright (c) Example\n * MIT license\n * @version 2.0.1\n */\n"
+	const banner = "/*!\n * jquery.widget.js\n * https://github.com/example/widget/\n * " + release
+	const addon = "/*!\n * jquery.widget.tabs.js\n * Extension for jquery.widget.js\n * " + release
+	const wrapper = ";(function($, window, document) { work(); }(jQuery, window, document));\n"
+	const local = ";(function($) { work(); }(jQuery));\n"
+	for _, sample := range []struct {
+		header, extension, statement string
+		want                         bool
+	}{
+		{banner, addon, wrapper, true},
+		{banner, addon, local, true},
+		{banner, addon, "function handler() { work(); }", false},
+		{banner, "", wrapper, false},
+		{"", addon, wrapper, false},
+		{banner, "/*! jquery.widget.tabs.js @version 0.1.0 */\n", wrapper, false},
+		{banner, addon + wrapper, local, false},
+	} {
+		prefix := sample.header + wrapper + sample.extension
+		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/app/" + file, Path: tspath.Path("/app/" + file)}, prefix+sample.statement, core.ScriptKindJS)
+		finding := rule.NewFinding(file, strings.Count(prefix, "\n")+1, 20, "deep-control-flow", "")
+		findings := []*rule.Finding{finding}
+		ContextualizeVendoredModule(nil, source, "/app", file, findings)
+		if (findings[0].String("contextualReason") != "") != sample.want || finding.String("contextualReason") != "" {
+			t.Errorf("%+v: got %q", sample, findings[0].String("contextualReason"))
+		}
+	}
+}
 
 func TestGeneratedTemplateRequiresMatchingMetadata(t *testing.T) {
 	const client = "client/requests/core/request.ts"

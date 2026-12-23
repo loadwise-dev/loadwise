@@ -9,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -269,6 +270,9 @@ func SourceContext(known ProjectSources, finding *rule.Finding) (string, bool) {
 	file := finding.File()
 	if ruleId == "unused-export" && known.Notices != nil && known.Notices.Has(file) {
 		return GeneratedSourceReason, true
+	}
+	if ruleId == "unused-export" && analysis.PinnedForkExport(fileSystem, root, file) {
+		return "This export belongs to a licensed library fork pinned to an upstream revision. Check its public API before removing it.", true
 	}
 	if ruleId == "explicit-any" && pluginAPITypes(known, file) {
 		return "The Joplin plugin generator replaces these API types on update. Review the framework source.", true

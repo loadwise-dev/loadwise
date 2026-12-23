@@ -21,6 +21,33 @@ func knownReason(known ProjectSources, file, ruleID string, related ...string) (
 	return SourceContext(known, finding)
 }
 
+func TestPinnedForkUnusedExport(t *testing.T) {
+	const file = "src/third_party/example-widget/dom/main.ts"
+	const notice = "/** @license\n * Licensed to the Example Software Foundation under one or more contributor license agreements.\n */\n"
+	const source = "export function match() {}"
+	const pin = "Forked from:\nhttps://github.com/example/incubator-widget/tree/0123456789abcdef0123456789abcdef01234567\n"
+	for _, sample := range []struct {
+		origin, header string
+		want           bool
+	}{
+		{pin, notice, true},
+		{pin, "", false},
+		{pin, strings.Replace(notice, "Example", "Other", 1), false},
+		{strings.Replace(pin, "widget", "other", 1), notice, false},
+		{strings.Replace(pin, "Forked from:", "Docs:", 1), notice, false},
+		{"", notice, false},
+	} {
+		files := vfstest.FromMap(map[string]string{
+			"/p/" + file:                           sample.header + source,
+			"/p/src/third_party/example-widget.md": sample.origin,
+		}, true)
+		known := ProjectSources{Root: "/p", Files: files}
+		if _, got := knownReason(known, file, "unused-export"); got != sample.want {
+			t.Errorf("%+v: got contextual=%t", sample, got)
+		}
+	}
+}
+
 func TestPluginUpdateOwnsOnlyItsGeneratedAPITypes(t *testing.T) {
 	const update = `{"scripts":{"update":"npm install -g generator-joplin && yo joplin --update"}}`
 	for _, example := range []struct {
