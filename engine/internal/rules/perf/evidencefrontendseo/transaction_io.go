@@ -126,6 +126,35 @@ func isFsPromisesDeclaration(declaration *ast.Node) bool {
 	return false
 }
 
+// Limit SDK calls to known request methods. Some local SDK helpers also
+// return promises, including Stripe's constructEventAsync.
+func vendorRequest(call, declaration *ast.Node, method string, typeChecker *checker.Checker) string {
+	var packages []string
+	switch method {
+	case "create":
+		packages = []string{"stripe/", "openai/", "@anthropic-ai/sdk/", "twilio/"}
+	case "send":
+		packages = []string{"resend/", "@sendgrid/mail/"}
+	case "generateContent":
+		packages = []string{"@google/genai/"}
+	default:
+		if !ast.IsIdentifier(ast.SkipOuterExpressions(call.Expression(), ast.OEKAll)) {
+			return ""
+		}
+		packages = []string{"ofetch/"}
+	}
+	for _, name := range packages {
+		if queryloopstransaction.IsInPackages(declaration, []string{name}) &&
+			coresyntaxast.IsThenableType(typeChecker.GetTypeAtLocation(call), typeChecker) {
+			if name == "ofetch/" {
+				return "ofetch"
+			}
+			return strings.TrimSuffix(name, "/") + " " + method
+		}
+	}
+	return ""
+}
+
 // Names the network or file IO a call performs, or returns an empty string for anything else.
 func externalLabel(call *ast.Node, typeChecker *checker.Checker) string {
 	if isGlobalFetch(call, typeChecker) {
@@ -163,7 +192,7 @@ func externalLabel(call *ast.Node, typeChecker *checker.Checker) string {
 			return "fs.promises." + name
 		}
 	}
-	return ""
+	return vendorRequest(call, declaration, name, typeChecker)
 }
 
 // Password hashing deliberately burns tens to hundreds of milliseconds of CPU per call.

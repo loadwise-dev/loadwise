@@ -1,14 +1,88 @@
 package evidencefrontendseo
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+type vendorTestFS struct {
+	vfs.FS
+	program *rule.Program
+}
+
+func (files vendorTestFS) LoadwiseScan() *rule.Scan       { return files.program.Scan }
+func (files vendorTestFS) LoadwiseProgram() *rule.Program { return files.program }
+
+func TestTransactionWaitsForVendorRequests(t *testing.T) {
+	const source = `
+import stripe from "stripe";
+import openai from "openai";
+import resend from "resend";
+import anthropic from "@anthropic-ai/sdk";
+import mail from "@sendgrid/mail";
+import twilio from "twilio";
+import google from "@google/genai";
+import { ofetch } from "ofetch";
+declare const db: { $transaction(callback: () => Promise<void>): Promise<void> };
+declare const local: { create(): Promise<void> };
+async function checkout() {
+  await stripe.refunds.create();
+  await db.$transaction(async () => {
+    await stripe.refunds.create();
+    await openai.responses.create();
+    await resend.emails.send();
+    await anthropic.messages.create();
+    await mail.send();
+    await twilio.messages.create();
+    await google.models.generateContent();
+    await ofetch("https://example.test");
+    await stripe.webhooks.constructEvent();
+    await stripe.webhooks.constructEventAsync();
+    await openai.local.create();
+    await local.create();
+  });
+}`
+	project := testprogram.New(t, map[string]string{
+		"orders.ts":                                 source,
+		"node_modules/stripe/index.d.ts":            "declare const client: { refunds: {create(): Promise<void>}, webhooks: {constructEvent(): object, constructEventAsync(): Promise<object>} }; export default client",
+		"node_modules/openai/index.d.ts":            "declare const client: { responses: {create(): Promise<void>}, local: {create(): object} }; export default client",
+		"node_modules/resend/index.d.ts":            "declare const client: {emails: {send(): Promise<void>}}; export default client",
+		"node_modules/@anthropic-ai/sdk/index.d.ts": "declare const client: {messages: {create(): Promise<void>}}; export default client",
+		"node_modules/@sendgrid/mail/index.d.ts":    "declare const client: {send(): Promise<void>}; export default client",
+		"node_modules/twilio/index.d.ts":            "declare const client: {messages: {create(): Promise<void>}}; export default client",
+		"node_modules/@google/genai/index.d.ts":     "declare const client: {models: {generateContent(): Promise<void>}}; export default client",
+		"node_modules/ofetch/index.d.ts":            "export declare function ofetch(url: string): Promise<void>",
+	})
+	file := project.File(t, "orders.ts")
+	project.Engine.FS = vendorTestFS{project.FS, project.Engine}
+	project.Engine.Scan.FS = project.Engine.FS
+	context := rule.NewContext(project.Engine.Scan, project.Engine, file, "perf")
+	var got []string
+	context.Reporter = func(_ *rule.Context, report rule.Report) {
+		if report.RuleID == "external-call-in-transaction" {
+			got = append(got, testprogram.Text(file, report.Node.Parent))
+		}
+	}
+	for _, node := range tsx.Preorder(file) {
+		if ast.IsCallExpression(node) {
+			Check(node, context)
+		}
+	}
+	want := []string{"stripe.refunds.create", "openai.responses.create", "resend.emails.send", "anthropic.messages.create",
+		"mail.send", "twilio.messages.create", "google.models.generateContent", `ofetch("https://example.test")`}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
 
 func transactionExpression(source string) *ast.Node {
 	file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/query.ts", Path: "/query.ts"}, source, core.ScriptKindTS)
