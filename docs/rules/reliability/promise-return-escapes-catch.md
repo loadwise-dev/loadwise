@@ -12,6 +12,8 @@ fixable: inline
 
 An async function returns a typed promise directly from the `try` block of a `try`/`catch`. A rejection can bypass that catch.
 
+For example, `return new Promise(resolve => resolve(load()))` can reject if `load()` returns a promise that rejects. This can happen even when the executor takes only a `resolve` parameter.
+
 This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix

@@ -212,9 +212,18 @@ func isStandardPromise(typ *checker.Type, context *rule.Context) bool {
 	return false
 }
 
-// `return new Promise((resolve) => ...)` without a `reject` parameter and without a synchronous
-// throw never rejects asynchronously.
-func isResolveOnlyNewPromise(value *ast.Node) bool {
+func callsResolver(call, parameter *ast.Node, context *rule.Context) bool {
+	callee := skipOuterExpressions(expressionOf(call))
+	name := parameter.Name()
+	if callee.Kind != ast.KindIdentifier || name.Kind != ast.KindIdentifier || callee.Text() != name.Text() {
+		return false
+	}
+	symbol := context.Checker.GetSymbolAtLocation(callee)
+	return symbol != nil && symbol.ValueDeclaration == parameter
+}
+
+// Even without a reject parameter, resolve can adopt another promise's rejection.
+func isResolveOnlyNewPromise(value *ast.Node, context *rule.Context) bool {
 	if value.Kind != ast.KindNewExpression || expressionOf(value).Kind != ast.KindIdentifier ||
 		expressionOf(value).Text() != "Promise" {
 		return false
@@ -231,20 +240,36 @@ func isResolveOnlyNewPromise(value *ast.Node) bool {
 	if len(parameters) > 1 || (len(parameters) > 0 && parameters[0].AsParameterDeclaration().DotDotDotToken != nil) {
 		return false
 	}
-	throwsSync := false
-	var visit func(node *ast.Node)
-	visit = func(node *ast.Node) {
-		if throwsSync || (node != executor && ast.IsFunctionLike(node)) {
-			return
+	return !executorCanReject(executor.Body(), parameters, expressionOf(value), context)
+}
+
+func executorCanReject(body *ast.Node, parameters []*ast.Node, constructor *ast.Node, context *rule.Context) bool {
+	var resolution *ast.Node
+	multiple := false
+	var visit func(node *ast.Node) bool
+	visit = func(node *ast.Node) bool {
+		if ast.IsFunctionLike(node) {
+			return false
 		}
 		if node.Kind == ast.KindThrowStatement {
-			throwsSync = true
-		} else {
-			tsx.ForEachChild(node, visit)
+			return true
 		}
+		if node.Kind == ast.KindCallExpression && len(parameters) == 1 && callsResolver(node, parameters[0], context) {
+			multiple = resolution != nil
+			resolution = node
+		}
+		return tsx.ForEachChildUntil(node, visit)
 	}
-	visit(executor.Body())
-	return !throwsSync
+	if visit(body) {
+		return true
+	}
+	// Only the first settlement takes effect. Avoid guessing which call wins across branches.
+	if resolution == nil || multiple {
+		return false
+	}
+	argument := argumentAt(resolution, 0)
+	return argument != nil && !isFulfilledPromise(skipOuterExpressions(argument), context) &&
+		isStandardPromise(context.Checker.GetTypeAtLocation(argument), context) && isGlobalPromiseConstructor(constructor, context)
 }
 
 // `const Promise = globalThis.Promise` or an ambient `declare var Promise: PromiseConstructor` still names the
@@ -280,6 +305,15 @@ func isFulfilledPromise(value *ast.Node, context *rule.Context) bool {
 	if receiver.Kind != ast.KindIdentifier || receiver.Text() != "Promise" || name.Text() != "resolve" {
 		return false
 	}
+	if !isGlobalPromiseConstructor(receiver, context) {
+		return false
+	}
+	argument := argumentAt(value, 0)
+	return argument == nil || ast.IsLiteralExpression(argument) ||
+		argument.Kind == ast.KindTrueKeyword || argument.Kind == ast.KindFalseKeyword || argument.Kind == ast.KindNullKeyword
+}
+
+func isGlobalPromiseConstructor(receiver *ast.Node, context *rule.Context) bool {
 	symbol := context.Checker.GetSymbolAtLocation(receiver)
 	if symbol == nil || len(symbol.Declarations) == 0 {
 		return false
@@ -290,9 +324,7 @@ func isFulfilledPromise(value *ast.Node, context *rule.Context) bool {
 			return false
 		}
 	}
-	argument := argumentAt(value, 0)
-	return argument == nil || ast.IsLiteralExpression(argument) ||
-		argument.Kind == ast.KindTrueKeyword || argument.Kind == ast.KindFalseKeyword || argument.Kind == ast.KindNullKeyword
+	return true
 }
 
 // CheckPromiseReturnEscapesCatch is checkPromiseReturnEscapesCatch.
@@ -304,7 +336,7 @@ func CheckPromiseReturnEscapesCatch(statement *ast.Node, context *rule.Context) 
 	if value.Kind == ast.KindAwaitExpression || !returnsInsideLocalCatch(statement) {
 		return
 	}
-	if isResolveOnlyNewPromise(value) || isFulfilledPromise(value, context) {
+	if isResolveOnlyNewPromise(value, context) || isFulfilledPromise(value, context) {
 		return
 	}
 	if !isStandardPromise(context.Checker.GetTypeAtLocation(value), context) {
