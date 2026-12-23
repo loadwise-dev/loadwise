@@ -33,6 +33,8 @@ var stderrMethods = map[string]bool{"warn": true, "error": true, "trace": true}
 
 var (
 	testModulePath   = jsre.MustCompile(`(?:^|/)tests?\.[cm]?[jt]sx?$`, "i")
+	testExamplePath  = jsre.MustCompile(`(?:^|/)[\w-]+-tests/(?:[^/]+/)*[\w-]+[-_]examples?/`, "i")
+	portBanner       = jsre.MustCompile(`\b(?:server|listening)\b.*\bport\s*:?\s*$`, "i")
 	migrationMessage = jsre.MustCompile(`\bmigrat(?:e|ing|ions?)\b`, "i")
 	// Files that are run once by hand or by a tool, where printing is the point. Matched against the
 	// project-relative path the scan reports, so directories above the project root never count.
@@ -739,8 +741,16 @@ func exitsFromModuleBody(sourceFile *ast.SourceFile) bool {
 // Shebangs and argument parsing mark a program run from a terminal, where printing is the
 // point; DOM globals mark code that runs in a browser.
 func hasNonServerBehaviour(hoisted hoistedBindingCache, sourceFile *ast.SourceFile) bool {
-	if strings.HasPrefix(sourceFile.Text(), "#!") || exitsFromModuleBody(sourceFile) {
+	text := sourceFile.Text()
+	// Escaped identifiers can spell process, argv, exit or browser globals
+	// without their literal text. In that case keep both syntax checks.
+	escaped := strings.Contains(text, `\u`)
+	process := escaped || strings.Contains(text, "process")
+	if strings.HasPrefix(text, "#!") || (process && (escaped || strings.Contains(text, "exit")) && exitsFromModuleBody(sourceFile)) {
 		return true
+	}
+	if !escaped && !(process && strings.Contains(text, "argv")) && !strings.Contains(text, "window") && !strings.Contains(text, "document") {
+		return false
 	}
 	found := false
 	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
@@ -832,19 +842,84 @@ func electronSwitchLog(hoisted hoistedBindingCache, source *ast.SourceFile, node
 	if !reportsValue || hasLocalBinding(hoisted, node, app, source.AsNode()) {
 		return false
 	}
+	return namedConsoleImport(source, "electron", "app", app)
+}
+
+func namedConsoleImport(source *ast.SourceFile, module, name, local string) bool {
 	for _, statement := range tsx.Statements(source.AsNode()) {
 		if !ast.IsImportDeclaration(statement) || !ast.IsStringLiteral(statement.ModuleSpecifier()) ||
-			statement.ModuleSpecifier().Text() != "electron" || statement.ImportClause() == nil || statement.ImportClause().IsTypeOnly() {
+			statement.ModuleSpecifier().Text() != module || statement.ImportClause() == nil || statement.ImportClause().IsTypeOnly() {
 			continue
 		}
 		names := statement.ImportClause().AsImportClause().NamedBindings
 		if names != nil && ast.IsNamedImports(names) && slices.ContainsFunc(names.Elements(), func(imported *ast.Node) bool {
-			return !imported.IsTypeOnly() && imported.PropertyNameOrName().Text() == "app" && imported.Name().Text() == app
+			return !imported.IsTypeOnly() && imported.PropertyNameOrName().Text() == name && imported.Name().Text() == local
 		}) {
 			return true
 		}
 	}
 	return false
+}
+
+func callsProperty(node *ast.Node, name string) bool {
+	return ast.IsCallExpression(node) && ast.IsPropertyAccessExpression(node.Expression()) && node.Expression().Name().Text() == name
+}
+
+// A table separator joins runs of punctuation, without printing row data.
+func isTableDivider(node *ast.Node) bool {
+	args := tsx.Arguments(node)
+	if len(args) != 1 || !callsProperty(args[0], "join") {
+		return false
+	}
+	gap := tsx.Arguments(args[0])
+	mapped := args[0].Expression().Expression()
+	if len(gap) != 1 || !ast.IsStringLiteralLike(gap[0]) || strings.TrimSpace(gap[0].Text()) != "" ||
+		!callsProperty(mapped, "map") {
+		return false
+	}
+	callback := tsx.Arguments(mapped)
+	if len(callback) != 1 || !ast.IsArrowFunction(callback[0]) {
+		return false
+	}
+	body := callback[0].Body()
+	if !callsProperty(body, "repeat") {
+		return false
+	}
+	mark := body.Expression().Expression()
+	owner := tsx.FindAncestor(node, ast.IsFunctionLike)
+	return ast.IsStringLiteralLike(mark) && (mark.Text() == "-" || mark.Text() == "=") &&
+		owner != nil && ast.IsFunctionDeclaration(owner) && owner.Name() != nil &&
+		(owner.Name().Text() == "table" || strings.HasSuffix(owner.Name().Text(), "Table"))
+}
+
+func announcesServerPort(source *ast.SourceFile, node, next *ast.Node) bool {
+	args := tsx.Arguments(node)
+	if len(args) != 1 || !ast.IsTemplateExpression(args[0]) || next == nil || !ast.IsSourceFile(next.Parent) ||
+		!ast.IsExpressionStatement(next) || !ast.IsCallExpression(next.Expression()) {
+		return false
+	}
+	template := args[0].AsTemplateExpression()
+	if len(template.TemplateSpans.Nodes) != 1 || !portBanner.Test(template.Head.Text()) {
+		return false
+	}
+	span := template.TemplateSpans.Nodes[0].AsTemplateSpan()
+	call := next.Expression()
+	options := tsx.Arguments(call)
+	if !ast.IsIdentifier(span.Expression) || word.Test(span.Literal.Text()) || !ast.IsIdentifier(call.Expression()) ||
+		len(options) != 1 || !ast.IsObjectLiteralExpression(options[0]) {
+		return false
+	}
+	matchesPort := false
+	for _, property := range options[0].Properties() {
+		if ast.IsSpreadAssignment(property) || property.Name() == nil || ast.IsComputedPropertyName(property.Name()) {
+			return false
+		}
+		if property.Name().Text() == "port" {
+			matchesPort = ast.IsShorthandPropertyAssignment(property) && span.Expression.Text() == "port" ||
+				ast.IsPropertyAssignment(property) && ast.IsIdentifier(property.Initializer()) && property.Initializer().Text() == span.Expression.Text()
+		}
+	}
+	return matchesPort && !importsLogger(source) && namedConsoleImport(source, "@hono/node-server", "serve", call.Expression().Text())
 }
 
 func electronDesktopPackage(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string) bool {
@@ -1106,6 +1181,10 @@ func LoggerReplacementOf(sourceFile *ast.SourceFile, callNode *ast.Node) *Logger
 	if !ok {
 		return nil
 	}
+	return replacementForConsoleMethod(hoisted, sourceFile, callNode, method)
+}
+
+func replacementForConsoleMethod(hoisted hoistedBindingCache, sourceFile *ast.SourceFile, callNode *ast.Node, method string) *LoggerReplacement {
 	plainMethod := fixableMethods(method)
 	if plainMethod == "" {
 		return nil
@@ -1183,9 +1262,10 @@ func setsTestEnvironment(hoisted hoistedBindingCache, statement *ast.Node) bool 
 // evidence too before treating output as non-server.
 func consoleUtilityReason(hoisted hoistedBindingCache, sourceFile *ast.SourceFile, file string) string {
 	isTest := testModulePath.Test(file)
+	isExample := strings.Contains(file, "-tests/") && testExamplePath.Test(file)
 	isTestServer := strings.Contains("/"+file, "/test-server/")
 	isTool := strings.Contains("/"+file, "/tooling/")
-	if !isTest && !isTool && !isTestServer {
+	if !isTest && !isTool && !isTestServer && !isExample {
 		return ""
 	}
 	parser := false
@@ -1209,6 +1289,10 @@ func consoleUtilityReason(hoisted hoistedBindingCache, sourceFile *ast.SourceFil
 			return testServerReason
 		}
 		switch module {
+		case "node:assert", "node:assert/strict":
+			if isExample {
+				return "This example inside a test suite imports Node assertions and may print diagnostics."
+			}
 		case "vitest", "node:test", "@jest/globals", "mocha":
 			if isTest {
 				return "This test helper imports a test runner and may print assertion diagnostics."
@@ -1263,9 +1347,8 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 	desktop := sync.OnceValue(func() bool { return electronDesktopPackage(fileSystem, sourceFile, normalized) })
 	hasDebugFlag := strings.Contains(sourceFile.Text(), "DEBUG")
 	debugAliases := map[*ast.Node]bool{}
-	lacksLogger := sync.OnceValue(func() bool {
-		return !importsLogger(sourceFile) && lacksProjectLogger(fileSystem, sourceFile.FileName())
-	})
+	hasLoggerImport := sync.OnceValue(func() bool { return importsLogger(sourceFile) })
+	lacksLogger := sync.OnceValue(func() bool { return lacksProjectLogger(fileSystem, sourceFile.FileName()) })
 	findings := []*rule.Finding{}
 	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
 		method, ok := consoleMethodOf(hoisted, node)
@@ -1284,7 +1367,7 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 		finding := rule.NewFinding(file, line+1, character+1, "stray-console", messageFor(method))
 		if utilityReason == testServerReason {
 			finding.Set("contextualReason", utilityReason)
-		} else if method == "info" && timestampedStartupInfo(hoisted, sourceFile, node) && !importsLogger(sourceFile) {
+		} else if method == "info" && timestampedStartupInfo(hoisted, sourceFile, node) && !hasLoggerImport() {
 			finding.Set("contextualReason", "This module prints a timestamped status message during startup.")
 		} else if method == "log" && isConsoleSpacer(hoisted, node, next) {
 			finding.Set("contextualReason", "This empty line separates console output.")
@@ -1294,6 +1377,10 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 			finding.Set("contextualReason", debugConsoleReason)
 		} else if method == "log" && switchedLogWrapper(node) {
 			finding.Set("contextualReason", "This logging wrapper forwards its parameters under a matching logging switch.")
+		} else if method == "log" && announcesServerPort(sourceFile, node, next) {
+			finding.Set("contextualReason", "This startup banner announces the port passed to the following server call.")
+		} else if method == "log" && isTableDivider(node) {
+			finding.Set("contextualReason", "This table formatter prints a separator aligned to the column widths.")
 		} else if method == "log" && electronSwitchLog(hoisted, sourceFile, node, next) {
 			finding.Set("contextualReason", "This startup message reports a command-line switch value immediately before Electron applies it.")
 		} else if (method == "log" || method == "info") && isMigrationProgress(node, next) {
@@ -1302,7 +1389,7 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 			if owner := tsx.FindAncestor(node, ast.IsFunctionLike); owner == nil || ast.IsFunctionDeclaration(owner) || ast.IsVariableDeclaration(owner.Parent) {
 				finding.Set("contextualReason", utilityReason)
 			}
-		} else if problemReportMethods[method] && LoggerReplacementOf(sourceFile, node) == nil && lacksLogger() {
+		} else if problemReportMethods[method] && !hasLoggerImport() && replacementForConsoleMethod(hoisted, sourceFile, node, method) == nil && lacksLogger() {
 			finding.Set("contextualReason", noLoggerReason)
 		} else if method == "log" {
 			if owner := tsx.FindAncestor(node, ast.IsFunctionLike); owner != nil && ast.IsMethodDeclaration(owner) && ast.IsClassLike(owner.Parent) {

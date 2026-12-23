@@ -412,13 +412,34 @@ func isQueuedArguments(node *ast.Node) bool {
 }
 
 // `callback.apply(this, arguments)` hands the whole call on unread, as memoize and debounce wrappers do.
-func isForwardedThroughApply(node *ast.Node) bool {
+func isForwardedThroughApply(node *ast.Node, isTest func() bool) bool {
 	call := tsx.Parent(node)
 	if !ast.IsCallExpression(call) || !ast.IsPropertyAccessExpression(call.Expression()) || call.Expression().Name().Text() != "apply" {
 		return false
 	}
 	arguments := tsx.Arguments(call)
-	return len(arguments) == 2 && arguments[0].Kind == ast.KindThisKeyword && arguments[1] == node
+	if len(arguments) != 2 || arguments[1] != node {
+		return false
+	}
+	if arguments[0].Kind == ast.KindThisKeyword {
+		return true
+	}
+	// Tests may wrap an instance method and explicitly keep its receiver:
+	// obj.method = function () { return original.apply(obj, arguments) }.
+	if !ast.IsIdentifier(arguments[0]) || !ast.IsReturnStatement(call.Parent) || !isTest() {
+		return false
+	}
+	block := call.Parent.Parent
+	if !ast.IsBlock(block) || len(tsx.Statements(block)) != 1 || !ast.IsFunctionExpression(block.Parent) || block.Parent.Name() != nil {
+		return false
+	}
+	assignment := block.Parent.Parent
+	if !ast.IsBinaryExpression(assignment) || assignment.AsBinaryExpression().OperatorToken.Kind != ast.KindEqualsToken {
+		return false
+	}
+	target := assignment.AsBinaryExpression().Left
+	return ast.IsPropertyAccessExpression(target) && ast.IsIdentifier(target.Expression()) &&
+		target.Expression().Text() == arguments[0].Text()
 }
 
 type fileScope struct {
@@ -588,7 +609,7 @@ func checkModernSyntaxCandidates(
 		if isFunctionScopedVar(node) && isReportableVar(node, sourceFile, reportableVarScope{fileScope: scope, isTest: isTest(), varDisabled: varDisabled}) {
 			findings = append(findings, modernSyntaxFindingAt(sourceFile, file, node, varRule, emittedArrowContext(node, sourceFile, file, resolve)))
 		}
-		if isArgumentsReference(node) && !isForwardedThroughApply(node) && isReportableArguments(node, sourceFile, restParamsDisabled) {
+		if isArgumentsReference(node) && !isForwardedThroughApply(node, isTest) && isReportableArguments(node, sourceFile, restParamsDisabled) {
 			owner := argumentsOwner(node)
 			if owner != nil && !declaresNamedParameter(owner) && !argumentsOwners.Has(owner) {
 				argumentsOwners.Set(owner, node)

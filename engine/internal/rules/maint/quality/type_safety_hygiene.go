@@ -30,6 +30,7 @@ var (
 	blockSuppressionDirective = jsre.MustCompile(`^\s*(?:[/*]+\s*)?@ts-(ignore|expect-error|nocheck)\b(.*)$`, "s")
 	invalidTestCaseReason     = jsre.MustCompile(`^\s*\/\/\s*invalid:(.*)$`, "i")
 	expectedFailureWords      = jsre.MustCompile(`\b(?:errors?|fails?|rejects?)\b`, "i")
+	actWarning                = jsre.MustCompile(`\bact\s*\([^)]*\).*\bwarnings?\b`, "i")
 	invalidInputWords         = jsre.MustCompile(`\b(?:unknown|wrong|unexpected|invalid|extra|missing|unsupported) (?:props?|property|properties|fields?|keys?|generics?|arguments?)\b`, "i")
 	wordCharacter             = jsre.MustCompile(`[\p{L}\p{N}]`, "u")
 	watchedDirective          = jsre.MustCompile(`@ts-(?:ignore|expect-error|nocheck)`, "")
@@ -981,6 +982,29 @@ func suppressedCallProperty(sourceFile *ast.SourceFile, position, callLine int) 
 	return sourceFile.AsNode().ForEachChild(visit)
 }
 
+// A test setup may explain the React warning rather than the missing global declaration.
+func explainsReactActFlag(source *ast.SourceFile, comments []ast.CommentRange, index int) bool {
+	if index == 0 || !strings.Contains(source.Text(), "IS_REACT_ACT_ENVIRONMENT") {
+		return false
+	}
+	above, directive := comments[index-1], comments[index]
+	line := tsx.ECMALine(source, directive.Pos())
+	if !startsItsLine(source, above.Pos()) || !startsItsLine(source, directive.Pos()) ||
+		tsx.ECMALine(source, above.End()) != line-1 || !actWarning.Test(source.Text()[above.Pos():above.End()]) {
+		return false
+	}
+	for _, statement := range tsx.Statements(source.AsNode()) {
+		if !ast.IsExpressionStatement(statement) || tsx.ECMALine(source, tsx.Start(source, statement)) != line+1 ||
+			!ast.IsBinaryExpression(statement.Expression()) {
+			continue
+		}
+		assignment := statement.Expression().AsBinaryExpression()
+		return assignment.OperatorToken.Kind == ast.KindEqualsToken && assignment.Right.Kind == ast.KindTrueKeyword &&
+			ast.IsPropertyAccessExpression(assignment.Left) && tsx.Text(source, assignment.Left) == "globalThis.IS_REACT_ACT_ENVIRONMENT"
+	}
+	return false
+}
+
 func checkSuppressionReasons(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string) []*rule.Finding {
 	findings := []*rule.Finding{}
 	comments := maintanalysis.CommentRangesOf(sourceFile)
@@ -998,8 +1022,13 @@ func checkSuppressionReasons(fileSystem vfs.FS, sourceFile *ast.SourceFile, file
 		if directive == "expect-error" && describesInvalidCall(sourceFile, comments, index) && isTestFile(fileSystem, sourceFile, file) {
 			continue
 		}
-		findings = append(findings, findingAt(sourceFile, file, commentRange.Pos(), "ts-suppression-without-reason",
-			"`@ts-"+directive+"` silences the compiler with no explanation, so a later reader cannot tell whether the error is still real. Add the reason after the directive, or fix the type error."))
+		finding := findingAt(sourceFile, file, commentRange.Pos(), "ts-suppression-without-reason",
+			"`@ts-"+directive+"` silences the compiler with no explanation, so a later reader cannot tell whether the error is still real. Add the reason after the directive, or fix the type error.")
+		if directive == "ignore" && explainsReactActFlag(sourceFile, comments, index) && isTestFile(fileSystem, sourceFile, file) {
+			finding.Set("contextualReason", "The preceding comment explains why this test setup sets the React act environment flag.").
+				Set("message", "The comment explains the React warning. Check whether the test globals now declare IS_REACT_ACT_ENVIRONMENT.")
+		}
+		findings = append(findings, finding)
 	}
 	return findings
 }

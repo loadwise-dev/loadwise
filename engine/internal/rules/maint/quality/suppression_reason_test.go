@@ -6,6 +6,32 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
+func TestReactTestFlagSuppression(t *testing.T) {
+	const setup = "tests/setup/jest.setup.ts"
+	const note = "// Avoid React act() warnings in this test runner.\n"
+	const directive = "// @ts-ignore\n"
+	const flag = "globalThis.IS_REACT_ACT_ENVIRONMENT = true;"
+	files := vfstest.FromMap(map[string]string{"/project/package.json": "{}"}, true)
+	for _, scenario := range []struct {
+		file, source string
+		contextual   bool
+	}{
+		{setup, note + directive + flag, true},
+		{"src/app.ts", note + directive + flag, false},
+		{setup, note + "\n" + directive + flag, false},
+		{setup, note + directive + "globalThis.OTHER = true;", false},
+		{setup, note + directive + "const example = '" + flag + "';", false},
+		{setup, "// TODO\n" + directive + flag, false},
+		{setup, note + "// @ts-nocheck\n" + flag, false},
+	} {
+		source := parseTypeScript(scenario.source, "/project/"+scenario.file)
+		got := checkSuppressionReasons(files, source, scenario.file)
+		if len(got) != 1 || (got[0].String("contextualReason") != "") != scenario.contextual {
+			t.Errorf("%s: %s got %d, want one with contextual=%t", scenario.file, scenario.source, len(got), scenario.contextual)
+		}
+	}
+}
+
 func TestExpectedErrorDescribedAboveTestCall(t *testing.T) {
 	const testFile = "src/create.test.ts"
 	const reason = "// Errors when creating a shape with unknown props\n"

@@ -68,6 +68,50 @@ func TestStrayConsoleDesktopReporterAndStartup(t *testing.T) {
 	}
 }
 
+func TestStrayConsolePortBannerAndSample(t *testing.T) {
+	const main = "src/index.ts"
+	const serve = "import {serve} from '@hono/node-server'; "
+	const launch = "serve({fetch: api.fetch, port});"
+	const banner = "console.log(`Listening on port ${port}`); "
+	const sample = "cluster-tests/clients/sdk_example/src/main.ts"
+	const fixture = "import {equal} from 'node:assert/strict'; export function exercise() { console.log(output); equal(actual, expected); }"
+	const divider = "console.log(widths.map(width => '-'.repeat(width)).join('  '));"
+	for _, scenario := range []struct {
+		file, code string
+		contextual bool
+	}{
+		{main, serve + banner + launch, true},
+		{main, "import {serve as start} from '@hono/node-server'; console.log(`Server starting on port ${httpPort}`); start({port: httpPort});", true},
+		{main, serve + banner + "serve({port, ...config});", false},
+		{main, serve + "console.log(`Listening on port ${port} failed`);" + launch, false},
+		{main, "import {serve} from './fake'; " + banner + launch, false},
+		{main, serve + "import {logger} from './logger'; " + banner + launch, false},
+		{main, serve + banner + "serve({port: other});", false},
+		{main, serve + "console.log(request); " + launch, false},
+		{main, serve + "api.get('/', () => {" + banner + launch + "});", false},
+		{main, serve + banner + "trace(); " + launch, false},
+		{sample, fixture, true},
+		{sample, "import type {equal} from 'node:assert'; console.log(data);", false},
+		{sample, "console.log(data);", false},
+		{"services/sdk_example/src/main.ts", fixture, false},
+		{"cluster-tests/src/main.ts", fixture, false},
+		{main, "function printTable(widths) {" + divider + "}", true},
+		{main, "function table(widths) {console.log(widths.map((w) => '-'.repeat(w)).join('  '));}", true},
+		{main, "function printTable(rows) { console.log(rows); }", false},
+		{main, "function table(widths) { console.log(widths.map(w => payload.repeat(w)).join(' ')); }", false},
+		{main, "function request(widths) {" + divider + "}", false},
+		{main, "function table(widths) { later(() => {" + divider + "}); }", false},
+	} {
+		text := "import 'node:http'; " + scenario.code
+		path := "/repo/" + scenario.file
+		files := vfstest.FromMap(map[string]string{"/repo/package.json": "{}", path: text}, true)
+		got := CheckStrayConsole(files, parseTypeScript(text, path), scenario.file, ConsolePolicy{})
+		if len(got) != 1 || (got[0].String("contextualReason") != "") != scenario.contextual {
+			t.Errorf("%s %s: got %d, want one with contextual=%v", scenario.file, scenario.code, len(got), scenario.contextual)
+		}
+	}
+}
+
 func TestStrayConsoleTestServerAndTerminalOutput(t *testing.T) {
 	const server = "test-server/setup.ts"
 	const main = "src/server.ts"

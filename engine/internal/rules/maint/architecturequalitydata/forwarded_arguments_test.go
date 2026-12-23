@@ -33,6 +33,33 @@ func TestArgumentsOnlyForwardedThroughApplyIsNotReported(t *testing.T) {
 	}
 }
 
+func TestForwardTestMethodArguments(t *testing.T) {
+	const file = "tests/browser/cases.mjs"
+	const wrapper = "instance.open = function () { return original.apply(instance, arguments); };"
+	for _, sample := range []struct {
+		file, code string
+		want       int
+	}{
+		{file, wrapper, 0},
+		{"src/client.mjs", wrapper, 1},
+		{file, "instance.open = function () { return original.apply(other, arguments); };", 1},
+		{file, "instance.open = function () { inspect(arguments[0]); return original.apply(instance, arguments); };", 1},
+		{file, "function run() { return original.apply(instance, arguments); }", 1},
+	} {
+		path := "/p/" + sample.file
+		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: path, Path: tspath.Path(path)}, sample.code, core.ScriptKindJS)
+		got := 0
+		for _, finding := range checkModernSyntax(source, sample.file, nil) {
+			if finding.RuleID() == "arguments-object" {
+				got++
+			}
+		}
+		if got != sample.want {
+			t.Errorf("%s %s: got %d findings, want %d", sample.file, sample.code, got, sample.want)
+		}
+	}
+}
+
 func TestCompatibilityShimArguments(t *testing.T) {
 	const header = "// Compatibility shims from an upstream library\n"
 	const forwarding = "return await handler(...arguments);"
