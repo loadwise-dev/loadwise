@@ -292,7 +292,7 @@ function formatSarif(entries: readonly ReportEntry[]): string {
   const prepared = entries
     .filter((entry) => entry.report || entry.coverage?.status === 'incomplete')
     .map((entry) => {
-      const repositoryPath = repositoryPathFor(entry.root, entry.repositoryDirectory);
+      const repositoryPath = repositoryPathFor(entry.root, entry.repositoryDirectory, entry.workspace);
       return {
         entry,
         repositoryPath,

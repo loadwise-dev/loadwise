@@ -25,8 +25,8 @@ function findRepositoryRoot(start: string, fallback: string = start): string {
 // Both sides are resolved: a checker may report from a resolved working directory while the
 // repository was found through a symlinked parent (macOS /var -> /private/var), which would turn the
 // path into a chain of "../". A report names the same files many times, so each one is resolved once.
-function repositoryPathFor(findingRoot: string, repositoryDirectory = findingRoot): RepositoryPath {
-  const repository = realTarget(findRepositoryRoot(repositoryDirectory));
+function repositoryPathFor(findingRoot: string, repositoryDirectory = findingRoot, workspace?: string): RepositoryPath {
+  const repository = realTarget(findRepositoryRoot(repositoryDirectory, workspace));
   const relativeTo = (target: string): string => path.relative(repository, target).split(path.sep).join('/');
   const resolvedPaths = new Map<string, string>();
   return (file, mode) => {

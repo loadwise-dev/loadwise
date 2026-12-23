@@ -3,14 +3,16 @@ import path from 'node:path';
 import { startEngine } from '../lib/shared/fix/fix-scan.js';
 import { comparisonArgs, omittedFindingCount } from '../lib/shared/reporting/action-comparison.js';
 import { renderReports } from '../lib/shared/formats/index.js';
-import { actionSummary, actionText } from '../lib/shared/reporting/action-summary.js';
+import { actionLogText, actionSummary, actionText } from '../lib/shared/reporting/action-summary.js';
 import { pillars } from '../lib/shared/reporting/pillars.js';
+import { isPathInside } from '../lib/shared/system/path-inside.js';
 import { optionArguments } from '../lib/shared/system/shell-argument.js';
 import type { ReportEntry } from '../lib/shared/types/report-formats.js';
 
 const {
   GITHUB_OUTPUT,
   GITHUB_STEP_SUMMARY,
+  GITHUB_WORKSPACE,
   RUNNER_TEMP,
   LOADWISE_CHECKERS,
   LOADWISE_PATH,
@@ -146,12 +148,15 @@ function hasReport({ report, coverage }: ReportEntry): boolean {
 async function checkReports(args: readonly string[], directory: string): Promise<CheckReports> {
   const { code, stdout } = await runCheck([...args, '--json'], directory);
   const reports = JSON.parse(stdout);
+  // Archives have no .git marker. Keep annotations and SARIF relative to the checkout.
+  const workspace = GITHUB_WORKSPACE && isPathInside(GITHUB_WORKSPACE, directory) ? GITHUB_WORKSPACE : undefined;
   const entries = pillars
     .filter(({ jsonKey }) => Object.hasOwn(reports, jsonKey))
     .map((pillar): ReportEntry => ({
       pillar: pillar.jsonKey,
       root: pillar.findingRoot(directory),
       repositoryDirectory: directory,
+      workspace,
       report: reports[pillar.jsonKey],
       coverage: reports._coverage?.[pillar.jsonKey],
     }));
@@ -168,7 +173,7 @@ const skippedCheckersAdvice = 'To include the skipped checkers, run loadwise fro
 /** The readable report, for a run that needs no other output. */
 async function printCheck(args: readonly string[], directory: string): Promise<Omit<CheckReports, 'entries'>> {
   const { code, stdout } = await runCheck(args, directory);
-  process.stdout.write(stdout);
+  process.stdout.write(actionLogText(stdout));
   const complete = code !== incompleteScanCode && !stdout.includes(skippedCheckersAdvice);
   return { code, coverage: complete ? 'complete' : 'incomplete' };
 }

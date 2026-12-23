@@ -9,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 const (
@@ -63,6 +64,7 @@ func (c *Context) checkOutput(runs []*text.ChildRun, dismissals *dismissalReport
 		if dismissals != nil && len(dismissals.unused) > 0 {
 			result.Stdout += "\n" + text.UnusedDismissalsText(dismissals.lines(), c.supportsColor())
 		}
+		result.Stdout = c.reportText(result.Stdout)
 		notes.WriteString(stderr)
 	} else {
 		stdout, code, err := c.structuredReport(check, selected, runs, &notes, dismissals)
@@ -87,6 +89,14 @@ func (c *Context) checkOutput(runs []*text.ChildRun, dismissals *dismissalReport
 	}
 	result.Launcher.CrashReport = c.crashed.Load()
 	return result, nil
+}
+
+// Apply after layout so line wrapping cannot introduce new workflow delimiters.
+func (c *Context) reportText(stdout string) string {
+	if c.Getenv("GITHUB_ACTIONS") == "true" {
+		return system.EscapeWorkflowCommands(stdout)
+	}
+	return stdout
 }
 
 func reviewNotes(selected []text.Checker, runs []*text.ChildRun) []reviewNote {

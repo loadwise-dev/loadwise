@@ -171,6 +171,7 @@ func (s *standaloneRun) checkOptions(directory string) *lwconfig.CheckOptions {
 	}
 	check.FixSelection = s.namedIDs()
 	s.context.check = check
+	s.context.startDismissals(directory)
 	return check
 }
 
@@ -367,11 +368,18 @@ func (s *standaloneRun) childArgv() []string {
 func (s *standaloneRun) result(run *text.ChildRun) (*Result, error) {
 	c := s.context
 	stderr := s.stderr.String() + run.Stderr
+	var notices dismissalNotices
+	notices.add(c.Env.Dismissals)
+	stderr = notices.String() + stderr
 	// The Node CLI adds the prompt once it has applied a --fix.
 	if s.fix == nil && c.promptsReview() {
 		stderr += reviewPrompt + "\n"
 	}
-	return &Result{Stdout: run.Stdout, Stderr: s.setup.verdicts.Announcement() + stderr, Code: run.Code,
+	stdout := run.Stdout
+	if s.args.format == "text" {
+		stdout = c.reportText(stdout)
+	}
+	return &Result{Stdout: stdout, Stderr: s.setup.verdicts.Announcement() + stderr, Code: run.Code,
 		Launcher: LauncherRequest{CrashReport: c.crashed.Load()}}, nil
 }
 

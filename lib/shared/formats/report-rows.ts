@@ -27,8 +27,8 @@ export function escapeMarkup(text: string): string {
   );
 }
 
-export function reportRows({ pillar, root, repositoryDirectory, report }: ReportEntry) {
-  const repositoryPath = repositoryPathFor(root, repositoryDirectory);
+export function reportRows({ pillar, root, repositoryDirectory, workspace, report }: ReportEntry) {
+  const repositoryPath = repositoryPathFor(root, repositoryDirectory, workspace);
   return (report?.findings ?? []).map((finding: Finding) => ({
     finding,
     file: repositoryFilePath(repositoryPath, finding.file),
@@ -54,7 +54,14 @@ interface CoverageNote {
   notApplicable?: true;
 }
 
-export function coverageNotes({ pillar, root, repositoryDirectory, report, coverage }: ReportEntry): CoverageNote[] {
+export function coverageNotes({
+  pillar,
+  root,
+  repositoryDirectory,
+  workspace,
+  report,
+  coverage,
+}: ReportEntry): CoverageNote[] {
   const notes: CoverageNote[] = [];
   if (coverage?.status === 'not-applicable') {
     notes.push({ pillar, reason: `Not applicable. ${coverage.reason}`, notApplicable: true });
@@ -63,7 +70,7 @@ export function coverageNotes({ pillar, root, repositoryDirectory, report, cover
   } else if (!report) {
     notes.push({ pillar, reason: 'Checker report unavailable.' });
   }
-  const repositoryPath = repositoryPathFor(root, repositoryDirectory);
+  const repositoryPath = repositoryPathFor(root, repositoryDirectory, workspace);
   for (const { file, reason } of skippedFileNotes(report?.skippedFiles)) {
     const location = repositoryFilePath(repositoryPath, file);
     notes.push({ pillar, reason, ...(location && { file: location }) });

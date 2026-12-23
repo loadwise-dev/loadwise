@@ -15,7 +15,15 @@ func init() { observed.CleanStderr = StderrSafe }
 // StderrSafe is TerminalSafe, with every GitHub workflow command broken. No note of Loadwise's own begins with "::" or
 // holds "##[".
 func StderrSafe(text string) string {
-	lines := strings.Split(TerminalSafe(text), "\n")
+	return EscapeWorkflowCommands(TerminalSafe(text))
+}
+
+// EscapeWorkflowCommands also accepts formatted terminal output with trusted color sequences.
+func EscapeWorkflowCommands(text string) string {
+	if !strings.Contains(text, "::") && !strings.Contains(text, "##[") {
+		return text
+	}
+	lines := strings.Split(text, "\n")
 	for index, line := range lines {
 		if strings.HasPrefix(strings.TrimSpace(line), "::") {
 			line = string(controlPlaceholder) + line
