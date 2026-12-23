@@ -18,6 +18,7 @@ func (parse *parser) parseConfig(file *sourceFile, basePath, configFileName stri
 	basePath = tspath.NormalizeSlashes(basePath)
 	resolvedPath := tspath.GetNormalizedAbsolutePath(configFileName, basePath)
 	if slices.Contains(resolutionStack, resolvedPath) {
+		parse.cycles++
 		circular := newCompilerDiagnostic(diagnosticCircularity, strings.Join(append(slices.Clone(resolutionStack), resolvedPath), " -> "))
 		circular.lostBaseOf = resolutionStack[len(resolutionStack)-1]
 		parse.errors = append(parse.errors, circular)
@@ -93,6 +94,9 @@ func (parse *parser) parseConfig(file *sourceFile, basePath, configFileName stri
 
 // extendedConfig is getExtendedConfig: it reads and parses a base config, reporting why it cannot.
 func (parse *parser) extendedConfig(path string, resolutionStack []string) *parsedConfig {
+	if cached := parse.bases[path]; cached != nil {
+		return cached
+	}
 	text, ok := parse.host.ReadFile(path)
 	if !ok {
 		// A base that does not exist is a missing one, not a broken one.
@@ -108,7 +112,16 @@ func (parse *parser) extendedConfig(path string, resolutionStack []string) *pars
 		parse.errors = append(parse.errors, file.diagnostics...)
 		return nil
 	}
+	cyclesBefore := parse.cycles
 	parsed := parse.parseConfig(file, tspath.GetDirectoryPath(path), tspath.GetBaseFileName(path), resolutionStack)
+	// A cycle's missing options and diagnostics depend on the resolution stack.
+	// Other bases are read-only after parsing and can be shared by all parents.
+	if parse.cycles == cyclesBefore {
+		if parse.bases == nil {
+			parse.bases = make(map[string]*parsedConfig)
+		}
+		parse.bases[path] = &parsed
+	}
 	return &parsed
 }
 

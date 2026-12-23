@@ -71,6 +71,8 @@ type Parsed struct {
 	Ignored []*Diagnostic
 	// Raw is the config's JSON after extends filled in its files, include and exclude.
 	Raw *Object
+	// excludes retains the resolved specs for sources outside the include patterns.
+	excludes []string
 	// ownError is set when the config itself is broken; TypeScript keeps a base's parse errors in Errors, not its own.
 	ownError *Diagnostic
 }
@@ -138,6 +140,8 @@ type parser struct {
 	caseSensitive bool
 	errors        []*Diagnostic
 	ignored       []*Diagnostic
+	bases         map[string]*parsedConfig
+	cycles        int
 }
 
 // configFileSpecs are the validated files, include and exclude specs of a config.
@@ -174,6 +178,16 @@ func (parse *parser) parseContent(file *sourceFile, basePath, configFileName str
 		Errors:            parse.errors,
 		Ignored:           parse.ignored,
 		Raw:               raw,
+		excludes:          specs.validatedExcludes,
+	}
+}
+
+// ExclusionFilter applies the inherited excludes and output directories without
+// enumerating the project a second time. The input is an absolute file name.
+func (parsed *Parsed) ExclusionFilter(directory string, caseSensitive bool) func(string) bool {
+	excluded := compileWildcards(parsed.excludes, tspath.NormalizeSlashes(directory), usageExclude, caseSensitive)
+	return func(filename string) bool {
+		return excluded != nil && excluded.matchPath(tspath.NormalizeSlashes(filename))
 	}
 }
 
