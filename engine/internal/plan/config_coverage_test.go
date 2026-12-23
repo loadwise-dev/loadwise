@@ -2,6 +2,7 @@ package plan
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"path/filepath"
 	"strings"
@@ -244,5 +245,29 @@ func TestPerformanceBrokenNestedProject(t *testing.T) {
 	}, map[string]string{"main.ts": "."})
 	if skipped := child.Source.SkippedFiles; len(skipped) != 1 || filepath.Base(skipped[0].File) != "index.ts" {
 		t.Errorf("expected one skipped file, got %v", skipped)
+	}
+}
+
+func TestPerformanceNestedProjectLimitReportsOmittedFolders(t *testing.T) {
+	const discoveryLimit = 32
+	files := map[string]string{}
+	want := map[string]string{}
+	for index := range discoveryLimit + 2 {
+		folder := fmt.Sprintf("project%02d", index)
+		files[folder+"/tsconfig.json"] = "{}"
+		files[folder+"/"+folder+".ts"] = "export const value = 1"
+		if index < discoveryLimit {
+			want[folder+".ts"] = folder
+		}
+	}
+	child := checkPerformanceInputs(t, files, want)
+	skipped := child.Source.SkippedFiles
+	if len(skipped) != 2 || skipped[0].File != "project32" || skipped[1].File != "project33" ||
+		!strings.Contains(skipped[0].Reason, "discovery limit") {
+		t.Errorf("missing capped projects: %v", skipped)
+	}
+	selected := checkPerformanceInputs(t, files, map[string]string{"project32.ts": "project32"}, "project32")
+	if skipped := selected.Source.SkippedFiles; len(skipped) != 0 {
+		t.Errorf("selecting a project should avoid the limit: %v", skipped)
 	}
 }

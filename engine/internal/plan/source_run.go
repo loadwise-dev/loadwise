@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -285,11 +286,27 @@ func withInventorySkips(markup *MarkupResult, skipped []workspace.SkippedFile) *
 	return markup
 }
 
-// A source directory that could not be listed affects all analyzers sharing
+// A source directory omitted by discovery or a listing failure affects all analyzers sharing
 // the program. Restrict the note to directories in the requested scan.
 func (run *sourceRun) recordDirectorySkips() {
 	if len(run.source.NamedFiles) != 0 || run.check.IsChangedFile != nil {
 		return
+	}
+	if target := run.source.Workspace; target != nil {
+		// Discovery already printed the omitted projects together on stderr.
+		for _, folder := range target.OmittedProjects {
+			path := filepath.Join(target.Directory, folder)
+			if run.check.Settings.IsIgnored(run.cwd, path, true) {
+				continue
+			}
+			skipped := model.SkippedFile{
+				File:   run.relativeToWorkingDirectory(path),
+				Reason: "Nested project exceeded the auto-discovery limit. Check it separately with -p <folder>.",
+			}
+			if !coveragenotes.IsSkippedFileRecorded(run.skipped, skipped) {
+				run.skipped.Entries = append(run.skipped.Entries, skipped)
+			}
+		}
 	}
 	if reporter, ok := run.host.(interface{ SourceDirectoryFailures() map[string]error }); ok {
 		for path, err := range reporter.SourceDirectoryFailures() {
@@ -402,6 +419,14 @@ func (run *sourceRun) standaloneKey(file string) string {
 	return canonicalFileName(fileKey(nodePath().Resolve(run.cwd, file)))
 }
 
+func (run *sourceRun) supportedScripts(files []string) []string {
+	return sharedmisc.SupportedScripts(files, func(absolute, reason string) {
+		file := run.relativeToWorkingDirectory(absolute)
+		run.skipped.Entries = append(run.skipped.Entries, model.SkippedFile{File: file, Reason: reason})
+		run.note(system.TerminalSafe("Note: " + file + ": " + reason + ". Skipped it."))
+	})
+}
+
 // standaloneFindings is standaloneReliabilityFindings of projects.ts with standaloneFindings of
 // standalone-sources.ts, the files checked in one engine request.
 func (run *sourceRun) standaloneFindings(coverage *model.StandaloneCoverage) []*rule.Finding {
@@ -438,6 +463,7 @@ func (run *sourceRun) standaloneFindings(coverage *model.StandaloneCoverage) []*
 	}
 	// A folder the sweep could not list is noted as it is listed.
 	run.printCarrierNotes()
+	files = run.supportedScripts(files)
 	if len(files) == 0 {
 		return nil
 	}

@@ -26,6 +26,8 @@ type Workspace struct {
 	Ownership       *Ownership
 	SkippedSources  []string
 	StandaloneFiles []string
+	// OmittedProjects lists inferred project folders beyond the discovery limit, relative to Directory.
+	OmittedProjects []string
 	// StandaloneScope is nil when the target sets none.
 	StandaloneScope []string
 	// Packages name each package and its folder relative to the working directory.
@@ -276,6 +278,7 @@ func (p *planner) conventionalTarget(directory string, rootConfig string) *Works
 		ReadOnly:        true,
 		Configs:         []string{},
 		StandaloneFiles: standaloneFiles,
+		OmittedProjects: inferred.omitted,
 		SkippedSources:  skippedSources,
 		StandaloneScope: []string{},
 		Packages:        []Directory{},

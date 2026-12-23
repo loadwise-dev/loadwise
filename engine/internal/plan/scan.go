@@ -17,6 +17,9 @@ import (
 // scan is scan of scanSources: the program jobs of one config's roots, or of the standalone sweep when config is "".
 func (run *sourceRun) scan(configRoots []string, options *tsconfig.Object, analyzes func(string) bool, config string) {
 	started := time.Now()
+	if config == "" {
+		configRoots = run.supportedScripts(configRoots)
+	}
 	componentSkips := len(run.skipped.Entries)
 	selection := run.components.Select(configRoots, analyzes, isSourceInput)
 	// recordSkippedFile prints each new skip as it records it.

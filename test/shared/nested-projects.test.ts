@@ -141,8 +141,16 @@ test('auto-discovery stops at the cap and names the skipped projects', (context)
     files[`${name}/index.ts`] = quietSource;
   }
   const root = repository(context, files);
+  const result = loadwise(root, 'check', '--only', 'perf,rel', '--json');
+  assert.equal(result.code, 2, result.stderr);
+  const report = JSON.parse(result.stdout);
+  for (const checker of ['performance', 'reliability']) {
+    assert.equal(report._coverage[checker].status, 'incomplete');
+    const skipped = report[checker].skippedFiles.map(({ file }: { file: string }) => file);
+    assert.deepEqual(skipped, names.slice(-2));
+  }
   assert.match(
-    nestedNote(root).join('\n'),
+    result.stderr,
     new RegExp(
       `found ${total} nested projects .* checked at most ${maximumNestedProjects}; skipped ${names.slice(-2).join(', ')}\\.`,
     ),

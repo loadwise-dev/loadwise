@@ -102,3 +102,37 @@ func TestFrontendListingIsReadOnceAndUnreadableFoldersCount(t *testing.T) {
 		t.Error("a folder that cannot be read may hold markup")
 	}
 }
+
+func TestConfiglessPerformanceRequiresEligibleMarkup(t *testing.T) {
+	root := t.TempDir()
+	writeFixture(t, root, map[string]string{
+		"public/vendor/docs/index.html": "",
+		"src/main.js":                   "export const value = 1;",
+	})
+	discover := func(isScanned func(string) bool) *Target {
+		t.Helper()
+		target, err := Discover(root, Options{
+			Checkers: []string{"perf", "rel"}, Lister: newSystemLister(root), IsScanned: isScanned,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if target.SourceError != "" {
+			t.Fatal(target.SourceError)
+		}
+		return target
+	}
+	if target := discover(nil); len(target.Children) != 0 {
+		t.Errorf("vendored HTML scheduled a checker without inputs: %v", target.Children)
+	}
+
+	writeFixture(t, root, map[string]string{"public/index.html": ""})
+	index := filepath.Join(root, "public", "index.html")
+	if target := discover(func(file string) bool { return file != index }); len(target.Children) != 0 {
+		t.Errorf("ignored HTML scheduled a checker without inputs: %v", target.Children)
+	}
+	source := discover(nil).Source
+	if source == nil || source.Markup == nil || len(source.Markup.Files) != 1 || source.Markup.Files[0] != filepath.ToSlash(index) {
+		t.Error("expected the project index.html to be checked on its own")
+	}
+}

@@ -133,7 +133,10 @@ func (p *planner) mayHavePerfMarkup(root string) bool {
 		listing := p.frontendCandidates(root)
 		resolved := resolveFrom(p.cwd, root)
 		found = len(listing.SkippedFiles) > 0 || slices.ContainsFunc(listing.Files, func(file string) bool {
-			return isPerfMarkupFile(resolveFrom(resolved, file))
+			absolute := resolveFrom(resolved, file)
+			// A markup-only check needs a file that survives the same filters as markupFiles.
+			return isPerfMarkupFile(absolute) && !sharedmisc.IsVendoredMinified(file) &&
+				(p.options.IsScanned == nil || p.options.IsScanned(absolute))
 		})
 	})
 	return found
