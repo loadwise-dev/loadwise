@@ -3,6 +3,7 @@ package schema
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -54,7 +55,7 @@ func (histories postgresHistories) applies(files vfs.FS, root, filename string, 
 	if owner == nil || !strings.HasSuffix(filename, ".sql") {
 		return false
 	}
-	implicit := event.create != nil && event.create.Constraint && event.create.Name == "" && !event.create.Primary
+	implicit := event.create != nil && event.create.Constraint && event.create.Name == ""
 	if !implicit && event.change == nil && len(event.drop) == 0 {
 		return false
 	}
@@ -90,20 +91,35 @@ func indexSpelling(index model.LiveIndex) string {
 }
 
 // Keep the name for replay only. The declaration has no explicit spelling to
-// offer in a DROP suggestion. Truncation and generated suffixes are ambiguous.
+// offer in a DROP suggestion. Do not guess generated collision suffixes.
 func implicitUniqueName(index model.LiveIndex) string {
 	const maxIdentifierBytes = 63
 	if !index.PlainKeys || len(index.Keys) == 0 {
 		return ""
 	}
 	name := identifierSpelling(index.Table)
-	for _, key := range index.Keys {
+	if index.Primary {
+		if len(name)+len("_pkey") > maxIdentifierBytes {
+			return ""
+		}
+		return name + "_pkey"
+	}
+	const maxBase = maxIdentifierBytes - len("_key")
+	tableBytes := len(name)
+	for position, key := range index.Keys {
 		if key.Column == "" || key.Spelling == "" || key.Opclass != "" || key.Ordering != "" {
 			return ""
 		}
 		name += "_" + key.Spelling
-		if len(name)+len("_key") > maxIdentifierBytes {
-			return ""
+		if len(name) > maxBase {
+			// PostgreSQL shortens the longer component. Only handle the
+			// unambiguous case of clipping the last ASCII column.
+			columnBytes := maxBase - tableBytes - 1
+			if tableBytes >= columnBytes || position != len(index.Keys)-1 ||
+				len(name)-len(key.Spelling) >= maxBase || utf8.RuneCountInString(name) != len(name) {
+				return ""
+			}
+			name = name[:maxBase]
 		}
 	}
 	return name + "_key"
@@ -147,7 +163,34 @@ func plainUniqueIndex(index model.LiveIndex) bool {
 	})
 }
 
+// Dumps qualify the default schema even where later scripts do not.
+// A second relation with this spelling makes the search path ambiguous.
+func resolvePrimaryDrop(live []model.LiveIndex, change constraintChange, sameDirectory func(model.LiveIndex) bool) string {
+	tableName := identifierSpelling(change.table)
+	if change.usingIndex != "" || strings.Contains(change.table, ".") || change.name != tableName+"_pkey" {
+		return change.table
+	}
+	table := change.table
+	for _, index := range live {
+		if !sameDirectory(index) || identifierSpelling(index.Table) != tableName {
+			continue
+		}
+		// An ordinary index without a schema does not establish a second table.
+		if !strings.Contains(index.Table, ".") && !index.Primary && indexSpelling(index) != change.name {
+			continue
+		}
+		if !samePostgresTable(index.Table, "public."+change.table) {
+			return change.table
+		}
+		if index.Primary && indexSpelling(index) == change.name {
+			table = index.Table
+		}
+	}
+	return table
+}
+
 func applyConstraintChange(live []model.LiveIndex, change constraintChange, sameDirectory func(model.LiveIndex) bool) []model.LiveIndex {
+	change.table = resolvePrimaryDrop(live, change, sameDirectory)
 	for position, index := range live {
 		if !sameDirectory(index) || !samePostgresTable(index.Table, change.table) {
 			continue

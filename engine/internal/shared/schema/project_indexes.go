@@ -278,12 +278,13 @@ func DirentFolder(entry Dirent) string {
 }
 
 func isBaseline(filename string) bool {
-	for _, segment := range baselineSeparators.Split(filename) {
-		if segment == "baseline" {
-			return true
-		}
+	parts := baselineSeparators.Split(filename)
+	if slices.Contains(parts, "baseline") {
+		return true
 	}
-	return false
+	// A pre-migration schema dump seeds the numbered scripts in its own folder.
+	base := strings.ReplaceAll(parts[len(parts)-1], "_", "-")
+	return base == "pre-migrations-schema.sql" || base == "pre-migration-schema.sql"
 }
 
 func boolNumber(value bool) int {
@@ -465,6 +466,9 @@ func applyMigrationEvent(
 		return sameDirectory(index) && TableKey(index.Table) == table
 	}
 	create := event.create
+	if event.dropPrimary != "" {
+		return dropPrimaryKey(live, event.dropPrimary, sameDirectory)
+	}
 	if event.postgres && event.change != nil {
 		return applyConstraintChange(live, *event.change, sameDirectory)
 	}
@@ -482,7 +486,7 @@ func applyMigrationEvent(
 				live = live[:len(live)-1]
 			}
 		}
-		if event.postgres && create.Name == "" && create.Unique && create.Constraint && !create.Primary {
+		if event.postgres && create.Name == "" && create.Unique && create.Constraint {
 			return addImplicitUnique(live, created, event.guardedReplacement, sameDirectory)
 		}
 		return append(live, created)
@@ -545,12 +549,32 @@ func applyMigrationEvent(
 	return live[:n]
 }
 
+func dropPrimaryKey(live []model.LiveIndex, table string, sameDirectory func(model.LiveIndex) bool) []model.LiveIndex {
+	candidate := -1
+	for position, index := range live {
+		if !index.Primary || !sameDirectory(index) || !samePostgresTable(index.Table, table) {
+			continue
+		}
+		if candidate >= 0 {
+			return live
+		}
+		candidate = position
+	}
+	if candidate >= 0 {
+		return slices.Delete(live, candidate, candidate+1)
+	}
+	return live
+}
+
 // lastSameName is the position of the latest index of the same name on the same table and directory, or -1.
 func lastSameName(live []model.LiveIndex, create *model.IndexCreation, sameDirectory func(model.LiveIndex) bool) int {
 	tableKey := TableKey(create.Table)
 	for i := len(live) - 1; i >= 0; i-- {
 		index := live[i]
 		if index.Name == create.Name && sameDirectory(index) && TableKey(index.Table) == tableKey {
+			if strings.Contains(index.Table, ".") && strings.Contains(create.Table, ".") && !samePostgresTable(index.Table, create.Table) {
+				continue
+			}
 			return i
 		}
 	}

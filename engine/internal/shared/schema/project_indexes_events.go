@@ -31,6 +31,7 @@ type migrationEvent struct {
 	drop []string
 	// ALTER TABLE drops a named constraint or key on that table alone.
 	dropOnTable string
+	dropPrimary string
 	postgres    bool
 	change      *constraintChange
 	// dropTables is nil when undefined.
@@ -341,13 +342,13 @@ var (
 	indexingBuilderOption = jsre.MustCompile(
 		`\b(?:unique|isUnique|indices|uniques|fulltext|addConstraint|createUniqueConstraint)\b|\.(?:index|primary)\s*\(`, "i")
 	alterConstraintPattern = jsre.MustCompile(backtickPattern(
-		`ALTER\s+TABLE\s+(?:ONLY\s+)?(?:IF\s+EXISTS\s+)?([¤"\w.]+)\s+ADD\s+(?:CONSTRAINT\s+([¤"\w]+)\s+)?(UNIQUE(?:\s+(?:KEY|INDEX))?|PRIMARY\s+KEY|INDEX|KEY)\b\s*(?:([¤"\w]+)\s*)?\(`), "gi")
+		`ALTER\s+TABLE\s+(?:ONLY\s+)?(?:IF\s+EXISTS\s+)?([¤"\w.]+)\s+ADD\s+(?:CONSTRAINT\s+(?!FOREIGN\s+KEY\b)([¤"\w]+)\s+)?(UNIQUE(?:\s+(?:KEY|INDEX))?|PRIMARY\s+KEY|INDEX|KEY)\b\s*(?:([¤"\w]+)\s*)?\(`), "gi")
 	createTablePattern = jsre.MustCompile(backtickPattern(
 		`CREATE\s+(?:(?:GLOBAL|LOCAL)\s+)?(?:TEMP(?:ORARY)?\s+|UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([¤"\w.]+)\s*\(`), "gi")
 	// A table-level `[CONSTRAINT name] UNIQUE [KEY|INDEX] [name] (...)` or `PRIMARY KEY (...)` inside
 	// CREATE TABLE.
 	tableConstraintPattern = jsre.MustCompile(backtickPattern(
-		`^(?:CONSTRAINT\s+([¤"\w]+)\s+)?(UNIQUE(?:\s+(?:KEY|INDEX))?|PRIMARY\s+KEY|INDEX|KEY)\b\s*(?:([¤"\w]+)\s*)?\(`), "i")
+		`^(?:CONSTRAINT\s+(?!FOREIGN\s+KEY\b)([¤"\w]+)\s+)?(UNIQUE(?:\s+(?:KEY|INDEX))?|PRIMARY\s+KEY|INDEX|KEY)\b\s*(?:([¤"\w]+)\s*)?\(`), "i")
 	// Definitions inside CREATE TABLE that are not columns.
 	nonColumnDefinition = jsre.MustCompile(`^(?:CONSTRAINT|CHECK|FOREIGN|EXCLUDE|LIKE|INDEX|KEY|FULLTEXT|SPATIAL|PERIOD)\b`, "i")
 	// Sequelize `addIndex`, n8n's migration DSL and TypeORM's `queryRunner.createIndex` share this call
@@ -380,6 +381,7 @@ var (
 	// MySQL `RENAME TABLE a TO b, c TO d`; each pair is read on its own.
 	renameTableStatementPattern = jsre.MustCompile(`\bRENAME\s+TABLE\s+([^;]+)`, "gi")
 	renamePairPattern           = jsre.MustCompile(backtickPattern(`^([¤"\w.]+)\s+TO\s+([¤"\w.]+)`), "i")
+	dropPrimaryClausePattern    = jsre.MustCompile(`^DROP\s+PRIMARY\s+KEY$`, "i")
 	// `DROP [COLUMN] [IF EXISTS] c` inside ALTER TABLE; without COLUMN, the other `DROP <object>` forms
 	// are not columns.
 	dropColumnClausePattern = jsre.MustCompile(backtickPattern(
@@ -805,6 +807,10 @@ func createTableEvents(text string) []migrationEvent {
 func alterColumnEvents(statements []alterTableStatement) []migrationEvent {
 	events := []migrationEvent{}
 	for _, statement := range statements {
+		// A leading DROP runs before the replacement inline PRIMARY KEY.
+		if len(statement.clauses) > 0 && dropPrimaryClausePattern.Test(statement.clauses[0]) {
+			events = append(events, migrationEvent{at: statement.at, dropPrimary: statement.table})
+		}
 		// Reading every other clause takes quadratic time where statements without semicolons hold each other.
 		for _, clause := range statement.constraintClauses {
 			added := addColumnPattern.Exec(clause)
