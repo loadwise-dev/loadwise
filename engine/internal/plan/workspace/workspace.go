@@ -75,6 +75,9 @@ type Options struct {
 	HasInfrastructureFiles func(directory string) bool
 	// Directories are the check's shared directory reads; nil reads each directory itself.
 	Directories *planfiles.Directories
+	// DeferPrograms keeps only the config-to-package mapping for callers that
+	// will plan their own files and requests. References are still validated.
+	DeferPrograms bool
 }
 
 // Source is the discovery of the source child (`perf -p <dir> --with ...`): what its program and markup requests
@@ -149,7 +152,7 @@ func newPlanner(cwd string, options Options) *planner {
 		cwd:              filepath.Clean(cwd),
 		options:          options,
 		fs:               newFiles(options.Directories),
-		configs:          newConfigReader(cwd, options.Directories),
+		configs:          newConfigReader(cwd, options.Directories, options.DeferPrograms),
 		lister:           options.Lister,
 		listings:         map[string][]string{},
 		frontendListings: map[string]frontendListing{},

@@ -211,6 +211,11 @@ func (planner *programPlanner) visit(entry ScanEntry) {
 		}
 		planner.visit(ScanEntry{Config: p.resolveConfig(reference), Scope: entry.Scope, Explicit: entry.Explicit})
 	}
+	packages, _ := p.packagesAround(filepath.Dir(entry.Config))
+	if p.options.DeferPrograms {
+		planner.programs = append(planner.programs, Program{Config: entry.Config, WorkspacePackages: packages})
+		return
+	}
 	isNew := func(filename string) bool {
 		return !entry.Companion || !planner.scanned[fileKey(filepath.Clean(filename))]
 	}
@@ -228,7 +233,6 @@ func (planner *programPlanner) visit(entry ScanEntry) {
 		return (entry.Scope == "" || insideOrEqual(entry.Scope, filename)) && isNew(filename) &&
 			!entry.ExcludedRoots[fileKey(filename)]
 	}
-	packages, _ := p.packagesAround(filepath.Dir(entry.Config))
 	planner.scan(rootFiles, analyzes, entry.Config, packages)
 }
 
@@ -244,6 +248,10 @@ func (p *planner) planPrograms(entries []ScanEntry, standaloneFiles []string) []
 	for _, entry := range entries {
 		planner.visit(entry)
 	}
+	common := p.commonWorkspace(entries)
+	if p.options.DeferPrograms {
+		return planner.programs
+	}
 	planner.runPending()
 	sweep := []string{}
 	for _, file := range standaloneFiles {
@@ -251,7 +259,7 @@ func (p *planner) planPrograms(entries []ScanEntry, standaloneFiles []string) []
 			sweep = append(sweep, file)
 		}
 	}
-	planner.scan(sweep, func(string) bool { return true }, "", p.commonWorkspace(entries))
+	planner.scan(sweep, func(string) bool { return true }, "", common)
 	planner.runPending()
 	return planner.programs
 }

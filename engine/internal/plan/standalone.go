@@ -46,6 +46,7 @@ func (options Options) BuildStandaloneSource(cwd string, command []string, check
 		Lister:      &lister{tree: tree, source: files.WorkspaceSource(check.Directory, tree)},
 		Directories: tree.Directories(),
 	}
+	discovery.DeferPrograms = options.Engine != nil && !check.Standalone.ProgramsOnly
 	if check.Values.Config != nil {
 		discovery.Flags.LoadwiseConfig = *check.Values.Config
 	}

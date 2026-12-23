@@ -204,6 +204,7 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 	lister := &lister{tree: tree, source: files.WorkspaceSource(check.Directory, tree)}
 	phase = time.Now()
 	discovery := discoveryOptions(check, lister, getenv)
+	discovery.DeferPrograms = options.Engine != nil
 	discovery.Directories = tree.Directories()
 	discovery.HasInfrastructureFiles = infrastructureProbe(options.FS, cwd)
 	target, err := workspace.Discover(cwd, discovery)

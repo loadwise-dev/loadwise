@@ -113,6 +113,10 @@ type configRootView struct {
 	stopped         bool
 }
 
+func (view *configRootView) directoryKey(directory string) string {
+	return tspath.GetCanonicalFileName(directory, view.UseCaseSensitiveFileNames())
+}
+
 // The planner replaces the expanded include list. The parser still needs to know whether it was empty for its
 // diagnostics, so let it match an actual prefix of the normal traversal through the first planned root directory.
 func (view *configRootView) GetAccessibleEntries(directory string) vfs.Entries {
@@ -120,7 +124,7 @@ func (view *configRootView) GetAccessibleEntries(directory string) vfs.Entries {
 		return vfs.Entries{}
 	}
 	entries := view.FS.GetAccessibleEntries(directory)
-	if view.rootDirectories[directory] {
+	if view.rootDirectories[view.directoryKey(directory)] {
 		view.stopped = true
 		entries.Directories = nil
 	}
@@ -133,7 +137,7 @@ func parseProgramConfig(host *programHost, job *protocol.Job) (*tsoptions.Parsed
 	if host.fs.omitInputs && len(job.Roots) > 0 {
 		view = &configRootView{FS: host.fs, rootDirectories: make(map[string]bool)}
 		for _, root := range job.Roots {
-			view.rootDirectories[tspath.GetDirectoryPath(root)] = true
+			view.rootDirectories[view.directoryKey(tspath.GetDirectoryPath(root))] = true
 		}
 		configHost = plannedConfigHost{programHost: host, view: view}
 	}

@@ -24,12 +24,15 @@ func TestPlannedConfigTraversal(t *testing.T) {
 		roots       []string
 		shortens    bool
 		diagnostics bool
+		ignoreCase  bool
 	}{
-		{"extends", `{"extends":"./base.json","compilerOptions":{"strict":"yes"}}`, []string{first}, true, true},
-		{"explicit files", `{"files":["src/first.ts"],"include":["src/**/*.ts"],"references":[{"path":"./lib"}]}`, []string{first}, true, false},
-		{"excluded first root", `{"include":["src/**/*.ts"],"exclude":["src/first.ts"]}`, []string{first}, false, false},
-		{"no matches", `{"include":["src/**/*.tsx"]}`, []string{first}, false, true},
-		{"empty roots", `{"include":["src/**/*.ts"]}`, nil, false, false},
+		{"extends", `{"extends":"./base.json","compilerOptions":{"strict":"yes"}}`, []string{first}, true, true, false},
+		{"explicit files", `{"files":["src/first.ts"],"include":["src/**/*.ts"],"references":[{"path":"./lib"}]}`, []string{first}, true, false, false},
+		{"excluded first root", `{"include":["src/**/*.ts"],"exclude":["src/first.ts"]}`, []string{first}, false, false, false},
+		{"no matches", `{"include":["src/**/*.tsx"]}`, []string{first}, false, true, false},
+		{"empty roots", `{"include":["src/**/*.ts"]}`, nil, false, false, false},
+		{"case insensitive", `{"include":["src/**/*.ts"]}`, []string{"/project/SRC/first.ts"}, true, false, true},
+		{"case sensitive", `{"include":["src/**/*.ts"]}`, []string{"/project/SRC/first.ts"}, false, false, false},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -40,7 +43,7 @@ func TestPlannedConfigTraversal(t *testing.T) {
 				second:               "export const second = 2",
 			}
 			parse := func(omitInputs bool) (*tsoptions.ParsedCommandLine, *jobFS) {
-				shared := newScanFS(vfstest.FromMap(files, true))
+				shared := newScanFS(vfstest.FromMap(files, !testCase.ignoreCase))
 				shared.omitInputs = omitInputs
 				host := &programHost{fs: newJobFS(shared, nil), currentDirectory: "/project"}
 				job := &protocol.Job{Config: config, Roots: slices.Clone(testCase.roots)}

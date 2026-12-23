@@ -82,21 +82,23 @@ func (fileSystem *linkAwareFS) Realpath(path string) string {
 
 // configReader parses tsconfig.json and jsconfig.json files once per discovery; it is safe for concurrent use.
 type configReader struct {
-	host        *configHost
-	mutex       sync.Mutex
-	sourceLists map[string]*parsedConfig
-	projects    map[string]*parsedConfig
-	leftOut     map[string]func(filename string) bool
+	host          *configHost
+	mutex         sync.Mutex
+	sourceLists   map[string]*parsedConfig
+	projects      map[string]*parsedConfig
+	leftOut       map[string]func(filename string) bool
+	deferPrograms bool
 }
 
-func newConfigReader(cwd string, directories *planfiles.Directories) *configReader {
+func newConfigReader(cwd string, directories *planfiles.Directories, deferPrograms bool) *configReader {
 	fileSystem := &linkAwareFS{FS: cachedvfs.From(planfiles.EntriesFS(observed.FS(), directories)), directories: directories,
 		reals: map[string]string{}}
 	return &configReader{
-		host:        &configHost{fileSystem: fileSystem, currentDirectory: filepath.ToSlash(cwd)},
-		sourceLists: map[string]*parsedConfig{},
-		projects:    map[string]*parsedConfig{},
-		leftOut:     map[string]func(filename string) bool{},
+		deferPrograms: deferPrograms,
+		host:          &configHost{fileSystem: fileSystem, currentDirectory: filepath.ToSlash(cwd)},
+		sourceLists:   map[string]*parsedConfig{},
+		projects:      map[string]*parsedConfig{},
+		leftOut:       map[string]func(filename string) bool{},
 	}
 }
 
@@ -137,7 +139,7 @@ func componentExtensions() []tsoptions.FileExtensionInfo {
 	return extensions
 }
 
-func (reader *configReader) parse(filename string, extensions []tsoptions.FileExtensionInfo) (*parsedConfig, bool) {
+func (reader *configReader) parse(filename string, project bool) (*parsedConfig, bool) {
 	configFileName := tspath.GetNormalizedAbsolutePath(filepath.ToSlash(filename), reader.host.currentDirectory)
 	text, readable := reader.host.fileSystem.ReadFile(configFileName)
 	if !readable {
@@ -146,6 +148,15 @@ func (reader *configReader) parse(filename string, extensions []tsoptions.FileEx
 		}
 		// The scan reports a config that cannot be read, and takes its folder's default files.
 		text = "{}"
+	}
+	var extensions []tsoptions.FileExtensionInfo
+	if project {
+		// Only references affect the package mapping. They aren't inherited.
+		// Fall back to the parser for possible escaped JSON property names.
+		if reader.deferPrograms && !strings.Contains(text, "references") && !strings.Contains(text, `\`) {
+			return &parsedConfig{}, true
+		}
+		extensions = componentExtensions()
 	}
 	configPath := tspath.ToPath(configFileName, reader.host.currentDirectory, reader.host.fileSystem.UseCaseSensitiveFileNames())
 	parsed := tsoptions.ParseJsonSourceFileConfigFileContent(
@@ -192,7 +203,7 @@ func (reader *configReader) readSourceList(config string) *parsedConfig {
 	if ok {
 		return known
 	}
-	parsed, _ := reader.parse(config, nil)
+	parsed, _ := reader.parse(config, false)
 	reader.mutex.Lock()
 	reader.sourceLists[config] = parsed
 	reader.mutex.Unlock()
@@ -208,7 +219,7 @@ func (reader *configReader) parseProjectConfig(config string) *parsedConfig {
 	if ok {
 		return known
 	}
-	parsed, readable := reader.parse(config, componentExtensions())
+	parsed, readable := reader.parse(config, true)
 	if !readable {
 		throw("Cannot read file '" + config + "'.")
 	}
