@@ -14,6 +14,8 @@ An intrinsic `<button>` inside a form or with a `form` attribute is reported whe
 
 A handler that always cancels the default action is not reported, because the button then never submits the form: an inline JSX handler whose `event.preventDefault()` call comes before any branch, return or `await`, Vue `.prevent`, Svelte `|preventDefault`, and an Angular or Vue inline handler with `$event.preventDefault()` as the first statement.
 
+When the button calls a function of the page's script or of its Angular component class that always cancels the default action, the finding is only shown with `--all-findings`.
+
 ## How to review or fix
 
 Review whether it should submit (`type="submit"`) or only run a click handler (`type="button"`).

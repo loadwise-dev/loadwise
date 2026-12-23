@@ -27,11 +27,11 @@ func TestBootstrapModalFocus(t *testing.T) {
 		{"inline display", change(`id="settings"`, `id="settings" style="display:block"`), 0},
 		{"stylesheet", "<style>.modal{display:block}</style>" + dialog, 0},
 		{"open marker", change(`id="settings"`, `id="settings" aria-modal="true"`), 0},
-		{"missing id", change(`id="settings"`, ""), 0},
-		{"missing tabindex", change(`tabindex="-1"`, ""), 0},
-		{"different target", change("btn-close", `btn-close" data-bs-target="#other`), 0},
-		{"legacy dismissal", strings.ReplaceAll(dialog, "data-bs-dismiss", "data-dismiss"), 0},
-		{"legacy close", change(header, `<div class="modal-header"><button class="close" data-dismiss="modal" aria-hidden="true">Close</button></div>`), 0},
+		{"missing id", change(`id="settings"`, ""), 4},
+		{"missing tabindex", change(`tabindex="-1"`, ""), 4},
+		{"different target", change("btn-close", `btn-close" data-bs-target="#other`), 4},
+		{"legacy dismissal", strings.ReplaceAll(dialog, "data-bs-dismiss", "data-dismiss"), 4},
+		{"legacy close", change(header, `<div class="modal-header"><button class="close" data-dismiss="modal" aria-hidden="true">Close</button></div>`), 3},
 		{"unmanaged", strings.ReplaceAll(dialog, "data-bs-dismiss", "data-close"), 0},
 		{"unrelated wrapper", change("modal-content", "content"), 0},
 		{"hidden control", change("<input", `<input aria-hidden="true"`), 3},
@@ -138,5 +138,24 @@ func TestClosedMicroModalFocus(t *testing.T) {
 	}
 	if got := outcomeOf("page.html", change(`id="settings"`, `id="settings" style="display:none"`), ruleID); got != "none" {
 		t.Errorf("display:none: got %q, want no finding", got)
+	}
+}
+
+func TestModalFocusByClassTokens(t *testing.T) {
+	const dialog = `<div id="prefs" aria-hidden="true" class="prefs-box fade modal" data-backdrop="static"><div class="wide modal-dialog">` +
+		`<section class="modal-content shadow"><a data-dismiss="modal" href="#">Leave</a></section></div></div>`
+	const ruleID = "a11y-aria-hidden-focus"
+	if got := outcomeOf("page.html", `<style>p{margin:0}</style>`+dialog, ruleID); got == "shown" || got == "none" {
+		t.Errorf("closed dialog: got %q, want a contextual finding", got)
+	}
+	for name, source := range map[string]string{
+		"not a modal":   strings.Replace(dialog, "fade modal", "fade panel", 1),
+		"no dismiss":    strings.Replace(dialog, "data-dismiss", "data-close", 1),
+		"bound classes": strings.Replace(dialog, `id="prefs"`, `id="prefs" :class="state"`, 1),
+		"own styles":    `<style>.modal { display: block }</style>` + dialog,
+	} {
+		if got := outcomeOf("page.html", source, ruleID); got != "shown" {
+			t.Errorf("%s: got %q, want a visible warning", name, got)
+		}
 	}
 }

@@ -91,6 +91,8 @@ type MarkupElement struct {
 	PassesChildrenThrough bool
 	// RepeatedStateChild is the sole JSX child whose callback clears the same visual state as the wrapper.
 	RepeatedStateChild *MarkupElement
+	// RendersNativeButton: a component inside a click wrapper whose local declaration shows a plain `<button>`.
+	RendersNativeButton bool `json:"-"`
 	// FocusRepeatsClick: the click only sets state that its sole nested text field also sets on focus.
 	FocusRepeatsClick bool
 	// A class assigns this audio ref a source and switches between play and pause.

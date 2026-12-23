@@ -518,6 +518,14 @@ func otherKeyboardPath(element *template.MarkupElement, context *RuleContext) st
 		return "A nearby button in the same template row toggles the same property."
 	case hasDelegatedKeys(element, context.Ancestors):
 		return "The element is a Tab stop and a container above it handles keys."
+	case repeatsElsewhere(element, context):
+		return "A keyboard-accessible control nearby makes the same call."
+	case forwardsClick(element, context, ancestors):
+		return "The handler only clicks a control inside the element, which keyboard users can reach."
+	case holdsRenderedButton(element, ancestors):
+		return "A component inside the wrapper renders a native button, whose keyboard activation reaches the wrapper."
+	case onlyClearsSelection(element, context.Document):
+		return "The handler only clears the selection made in the content it surrounds."
 	}
 	return clickOnlyHandling(element, context)
 }

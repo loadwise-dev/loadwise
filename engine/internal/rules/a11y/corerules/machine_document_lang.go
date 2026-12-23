@@ -10,7 +10,6 @@ import (
 )
 
 var verificationBody = regexp.MustCompile(`(?i)^\s*(?:<!doctype\s+html>\s*)?<html>\s*(?:<head>\s*(?:<meta\s+[^<>]+>\s*)*</head>\s*)?<body>\s*verification:\s*([a-z0-9_-]{12,})\s*</body>\s*</html>\s*$`)
-var backgroundBootstrap = regexp.MustCompile(`(?i)^\s*(?:<!doctype\s+html>\s*)?<html>\s*<head>\s*(?:<meta\s+[^<>]+>\s*)*<script>\s*(?:global|window|globalThis)\.isBackground\s*=\s*true\s*;[^<]*</script>\s*</head>\s*<body>\s*</body>\s*</html>\s*$`)
 var moduleLoader = regexp.MustCompile(`(?i)^\s*(?:<!doctype\s+html>\s*)?<html>\s*<body>\s*<script\s+type=["']module["']\s+src=["'](?:\./)?([\w.-]+\.m?js)["']\s*>\s*</script>\s*</body>\s*</html>\s*$`)
 
 var redirectShell = regexp.MustCompile(`(?i)^\s*(?:<!doctype\s+html>\s*)?<html>\s*<head>\s*(?:<meta\s+[^<>]+>\s*)*<title>[^<>]*</title>\s*<script(?:\s+type=["']text/javascript["'])?>([^<]*)</script>\s*</head>\s*<body>\s*</body>\s*</html>\s*$`)
@@ -32,7 +31,6 @@ func redirectsRoute(text string) bool {
 	return strings.Contains(call[4], call[1]+".pathname") && strings.Contains(call[4], "/?/")
 }
 
-var staticRedirect = regexp.MustCompile(`^\s*(?:<!doctype\s+html>\s*)?<html>\s*<body>\s*<script>\s*window\.location(?:\.href)?\s*=\s*(?:"https?://[^"<>\\\s]+"|'https?://[^'<>\\\s]+')\s*;?\s*</script>\s*</body>\s*</html>\s*$`)
 var translationCatalog = regexp.MustCompile(`^\s*{%\s*load i18n\s*%}\s*{#\s*(?i:(?:this (?:file|template) is )?(?:just|only) (?:used )?for translations?\.?)\s*#}\s*` +
 	`<html>\s*(?:<span>\s*{%\s*trans\s+"[^"{}<>]+"\s*%}\s*</span>\s*)+</html>\s*$`)
 
@@ -41,9 +39,6 @@ var translationCatalog = regexp.MustCompile(`^\s*{%\s*load i18n\s*%}\s*{#\s*(?i:
 func machineDocumentLangReason(fs vfs.FS, document *template.MarkupDocument) string {
 	file := tspath.NormalizeSlashes(document.File)
 	base := tspath.GetBaseFileName(file)
-	if strings.Contains(document.Text, "window.location") && staticRedirect.MatchString(strings.TrimPrefix(document.Text, "\uFEFF")) {
-		return "This empty page redirects to a fixed URL. Check the language on the destination page."
-	}
 	if base == "i18n.html" && translationCatalog.MatchString(document.Text) {
 		return "This file identifies itself as a translation catalog and contains only translation markers."
 	}
@@ -54,9 +49,6 @@ func machineDocumentLangReason(fs vfs.FS, document *template.MarkupDocument) str
 		if marker := verificationBody.FindStringSubmatch(document.Text); marker != nil && strings.HasSuffix(file, "_"+marker[1]+".html") {
 			return "This document contains only a site verification marker matching its filename."
 		}
-	}
-	if strings.HasSuffix(file, "/background/index.html") && backgroundBootstrap.MatchString(document.Text) {
-		return "This empty shell starts a background script. Check whether it ever displays content that needs a language."
 	}
 	if fs == nil || !isAbsolutePath(file) || !publishedPagePath.MatchString(file) {
 		return ""

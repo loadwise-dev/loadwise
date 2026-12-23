@@ -18,6 +18,8 @@ In Vue, a wrapper also gets a lower-confidence finding when a control inside sto
 
 The same applies when the handler shows no action of its own: it only stops propagation, only moves focus to a text field the element holds (or only drops focus), reacts only to clicks on the element's own empty area, serves only the links clicked inside it, navigates where a link inside already leads, or also listens for changes. It applies too when the element is a Tab stop and a container above it handles keys. A Svelte `on:click|capture` handler is treated like a JSX `onClickCapture`, and a bare `on:click|stopPropagation` is not a click action.
 
+It also applies when a keyboard control in the same component makes the same call with the same arguments, when the handler only clicks a control inside the element, when a component inside it renders a plain native button, and when a click on the background only clears a selection. The same call in a different list does not count, because it acts on another item.
+
 ## How to review or fix
 
 Review whether a `<button>` or `<a>` can replace the element, or whether it needs a role, `tabIndex` and key handler. Check for delegated handlers before making changes. A JSX click handler that only stops propagation adds no action. A key handler that only stops propagation or calls `preventDefault()` cannot activate the control.

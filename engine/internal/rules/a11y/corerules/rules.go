@@ -129,7 +129,7 @@ func ariaHiddenFocus(element *template.MarkupElement, context *RuleContext) []*r
 			return nil
 		}
 	}
-	if isTakenOffPage(element, context) {
+	if isTakenOffPage(element, context) || undisplayedByStyleObject(element, context) {
 		return nil
 	}
 	result := finding(
@@ -140,6 +140,8 @@ func ariaHiddenFocus(element *template.MarkupElement, context *RuleContext) []*r
 		"Keyboard users can tab to this control while aria-hidden removes it from the accessibility tree. Keep an interactive control exposed, or make hidden content inert.",
 	)
 	if reason := closedModalReason(element, context); reason != "" {
+		result.Set("contextualReason", reason)
+	} else if reason := scriptToggledReason(element, context); reason != "" {
 		result.Set("contextualReason", reason)
 	}
 	return []*rule.Finding{result}
@@ -308,7 +310,7 @@ func buttonMissingType(element *template.MarkupElement, context *RuleContext) []
 		return nil
 	}
 	// A computed `disabled` may be false, so only a written one means the button cannot be clicked.
-	if _, written := template.StaticAttributeText(element, "disabled"); written {
+	if _, written := template.StaticAttributeText(element, "disabled"); written || alwaysDisabled(element, document) {
 		return nil
 	}
 	var form *template.MarkupElement
@@ -336,6 +338,10 @@ func buttonMissingType(element *template.MarkupElement, context *RuleContext) []
 		"a11y-button-missing-type",
 		"This <button> has a click handler but no type, so a click also submits its form. Add type=\"button\" when the handler is all it should do, or type=\"submit\" when it should submit.",
 	)
+	if handlerCancelsSubmit(click, context) {
+		result.Set("contextualReason", "The function the button calls cancels the default action, so the click does not submit the form.")
+		return []*rule.Finding{result}
+	}
 	buttonId, _ := template.StaticAttributeText(element, "id")
 	if form != nil &&
 		template.HasAttribute(form, "formgroup") &&
@@ -373,13 +379,18 @@ func invalidRoleFinding(element *template.MarkupElement, context *RuleContext, a
 	} else if suggestion, _ := template.SuggestedRoleName(jskit.ToLowerCase(role)); suggestion != "" {
 		hint = " Did you mean \"" + suggestion + "\"?"
 	}
-	return finding(
+	result := finding(
 		document,
 		attribute.Line,
 		attribute.Column,
 		"a11y-invalid-aria",
 		"\""+role+"\" is not a WAI-ARIA role, so assistive technology ignores it."+hint,
 	)
+	// The workaround groups text that child elements would otherwise split.
+	if jskit.ToLowerCase(role) == "text" && len(element.Children) > 0 {
+		result.Set("contextualReason", "Safari and VoiceOver do read role=\"text\", which is used to keep split text read as one phrase.")
+	}
+	return result
 }
 
 // A role attribute is a fallback list, so it only fails when no token in it is a real role. ok is false where the
@@ -546,17 +557,20 @@ func markHtmlFixture(fileSystem vfs.FS, document *template.MarkupDocument, resul
 	if !plainHtmlFile.Test(document.File) {
 		return
 	}
-	var scopedPath string
-	if isAbsolutePath(document.File) && fileSystem != nil {
-		scopedPath = sharedmisc.WorkspaceScopedPath(fileSystem, document.File, nil)
-	} else {
-		scopedPath = strings.ReplaceAll(document.File, "\\", "/")
-	}
+	scopedPath := scopedDocumentPath(fileSystem, document.File)
 	if reason := unservedPageReason(fileSystem, document.File, scopedPath); reason != "" {
 		result.Set("contextualReason", reason)
 	} else if reason := savedHtmlFixtureReason(fileSystem, document, scopedPath); reason != "" {
 		result.Set("contextualReason", reason)
 	}
+}
+
+// scopedDocumentPath is the file below its workspace, so ancestor folders do not classify it.
+func scopedDocumentPath(fileSystem vfs.FS, file string) string {
+	if isAbsolutePath(file) && fileSystem != nil {
+		return sharedmisc.WorkspaceScopedPath(fileSystem, file, nil)
+	}
+	return strings.ReplaceAll(file, "\\", "/")
 }
 
 // unservedPageReason says why the page is likely not one that visitors open, or "" when nothing does.
@@ -631,6 +645,11 @@ func htmlMissingLang(fileSystem vfs.FS) ElementRule {
 			}
 			if result.String("contextualReason") == "" && inlineScriptSetsDocumentLanguage(document, element) {
 				result.Set("contextualReason", inlineScriptLanguageReason)
+			}
+			if result.String("contextualReason") == "" && document.StandaloneHtml {
+				if reason := unreadDocumentReason(fileSystem, document); reason != "" {
+					result.Set("contextualReason", reason)
+				}
 			}
 			return []*rule.Finding{result}
 		}
@@ -994,7 +1013,7 @@ func inputMissingAutocomplete(element *template.MarkupElement, context *RuleCont
 		result.Set("contextualReason", "This test form uses a mock profile. Check whether it expects a visitor’s own information.")
 	} else if editsOtherContact(element, context) {
 		result.Set("contextualReason", "This form appears to edit another person’s contact details. Check whose information the field expects before enabling autocomplete.")
-	} else if reason := nonPersonalInputReason(element, context); reason != "" {
+	} else if reason := somebodyElsesFieldReason(element, context); reason != "" {
 		result.Set("contextualReason", reason)
 	}
 	return []*rule.Finding{result}
@@ -1044,7 +1063,7 @@ func newElementRules(fileSystem vfs.FS) []ElementRule {
 		positiveTabindex,
 		viewportZoomDisabled,
 		linkTextNotDescriptive,
-		coreautofocus.MediaAutoplay,
+		mediaAutoplay,
 		coreautofocus.VideoCaptionsReview,
 		inputMissingAutocomplete,
 		coreautofocus.PlaceholderLinkAction,

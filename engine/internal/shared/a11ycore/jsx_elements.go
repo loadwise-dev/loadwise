@@ -568,7 +568,8 @@ func translateElement(
 	nested := []*template.MarkupElement{}
 	nestedSink := &elementSink{
 		sourceFile: sourceFile, into: &nested, checker: typeChecker, componentElements: sink.componentElements,
-		renderSlots: sink.renderSlots,
+		renderSlots:    sink.renderSlots,
+		inClickWrapper: sink.inClickWrapper || clickWrapperTags[tagName] && slices.ContainsFunc(attributes, isClickAttribute),
 	}
 	for _, prop := range jsxProperties(opening) {
 		start := len(nested)
@@ -593,13 +594,7 @@ func translateElement(
 			staticText = &text
 		}
 	}
-	hasClickAttribute := false
-	for _, attribute := range attributes {
-		if attribute.Name == "onclick" {
-			hasClickAttribute = true
-			break
-		}
-	}
+	hasClickAttribute := slices.ContainsFunc(attributes, isClickAttribute)
 	repeatsState := typeChecker != nil &&
 		(tagName == "div" || tagName == "span") &&
 		ast.IsJsxElement(node) &&
@@ -635,6 +630,9 @@ func translateElement(
 		Line:                   line,
 		Column:                 column,
 	}
+	if sink.inClickWrapper && !element.IsIntrinsic {
+		element.RendersNativeButton = rendersNativeButton(opening.TagName(), typeChecker)
+	}
 	if tagName == "audio" && ast.IsJsxSelfClosingElement(opening) && template.HasAttribute(element, "autoplay") &&
 		!hasSpreadAttributes && !template.HasAttribute(element, "src") && !template.HasAttribute(element, "srcobject") {
 		element.PlaybackChoice = audioPlaybackChoice(sourceFile, opening)
@@ -654,6 +652,8 @@ type elementSink struct {
 	// renderSlots stands for renderSlotFactoriesByFile of the TS, which is keyed on the source file; one sink tree
 	// reads one file, so the cache lives with the document.
 	renderSlots *renderSlotCache
+	// inClickWrapper: an enclosing div or the like has a click handler, so its components are worth reading.
+	inClickWrapper bool
 }
 
 // The branches of `a ? <X /> : <Y />` and the right side of `a && <X />` may not render, and the two branches never

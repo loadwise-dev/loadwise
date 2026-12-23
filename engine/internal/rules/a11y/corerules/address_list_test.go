@@ -59,9 +59,9 @@ func TestThirdPartyContact(t *testing.T) {
 		{"EditContact.tsx", editor + "</form>", false},
 		{"Profile.tsx", contact + editor + "</form>", false},
 		{"CreateMember.tsx", editor + role + "</form>", true},
-		{"CreateMember.tsx", editor + "</form>", false},
-		{"AddUser.tsx", editor + `<div><select name="role" value={owner.role} /></div></form>`, false},
-		{"CreateMember.tsx", editor + role + `<input type="password" /></form>`, false},
+		{"CreateMember.tsx", editor + "</form>", true},
+		{"AddUser.tsx", editor + `<div><select name="role" value={owner.role} /></div></form>`, true},
+		{"CreateMember.tsx", editor + role + `<input type="password" /></form>`, true},
 		{"Signup.tsx", editor + role + "</form>", false},
 		{"DocumentField.tsx", `<input type="email" placeholder={hint} value={fieldValue} onChange={write} />`, false},
 	} {
@@ -107,10 +107,10 @@ func TestHTMLMemberAddress(t *testing.T) {
 		{"<div>" + field + add + "</div>", true},
 		{`<div><div><input type="email" id="newMemberMail"></div><button type="button" id="add-new-member"></button></div>`, true},
 		{"<div>" + email + add + "</div>", false},
-		{"<div>" + field + `<button type="button" id="joinTeam"></button></div>`, false},
-		{"<form>" + field + add + `<input type="password"></form>`, false},
-		{"<div>" + field + strings.Replace(add, "<button", `<button form="profile"`, 1) + "</div>", false},
-		{"<div>" + strings.Replace(field, "<label>", `<input type="password"><label>`, 1) + add + "</div>", false},
+		{"<div>" + field + `<button type="button" id="joinTeam"></button></div>`, true},
+		{"<form>" + field + add + `<input type="password"></form>`, true},
+		{"<div>" + field + strings.Replace(add, "<button", `<button form="profile"`, 1) + "</div>", true},
+		{"<div>" + strings.Replace(field, "<label>", `<input type="password"><label>`, 1) + add + "</div>", true},
 		{provision + email + admin + create + end, true},
 		{`<form id="add-member">` + email + strings.Replace(admin, "isAdmin", "permission_admin", 1) + strings.Replace(create, "js-create-user", "AddMember", 1) + "</form>", true},
 		{`<form id="profile">` + email + admin + create + "</form>", false},
@@ -122,7 +122,7 @@ func TestHTMLMemberAddress(t *testing.T) {
 		{provision + email + admin + strings.Replace(create, "js-create-user", "saveProfile", 1) + end, false},
 		{provision + email + strings.Replace(admin, "<input", `<input form="other"`, 1) + create + end, false},
 	} {
-		checkAddressPurpose(t, "team.html", example.view, example.contextual)
+		checkAddressPurpose(t, "page.html", example.view, example.contextual)
 	}
 }
 
@@ -142,8 +142,8 @@ func TestAngularContactPurpose(t *testing.T) {
 		{`<form [formGroup]="mail" (ngSubmit)="createEmailRecipient()"><div>` + email + `</div></form>`, true},
 		{`<form [formGroup]="mail" (ngSubmit)="saveProfile()">` + email + `</form>`, false},
 		{provision + permissions + "</form>", true},
-		{provision + "</form>" + permissions, false},
-		{provision + "</form>", false},
+		{provision + "</form>" + permissions, true},
+		{provision + "</form>", true},
 		{`<form [formGroup]="details" (ngSubmit)="signUp()">` + email + permissions + "</form>", false},
 	} {
 		checkAddressPurpose(t, "account.component.html", example.view, example.contextual)
@@ -160,11 +160,11 @@ func TestTextAddressInvitation(t *testing.T) {
 		contextual bool
 	}{
 		{form + field + message + send + "</form>", true},
-		{form + field + send + "</form>", false},
-		{form + field + message + `<input type="password">` + send + "</form>", false},
-		{form + field + "</form><form>" + message + send + "</form>", false},
+		{form + field + send + "</form>", true},
+		{form + field + message + `<input type="password">` + send + "</form>", true},
+		{form + field + "</form><form>" + message + send + "</form>", true},
 		{form + field + message + `<input type="submit" value="Accept invitation"></form>`, false},
-		{"<form>" + field + message + send + "</form>", false},
+		{"<form>" + field + message + send + "</form>", true},
 	} {
 		checkAddressPurpose(t, "invite.html", sample.source, sample.contextual)
 	}

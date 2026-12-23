@@ -1,53 +1,77 @@
 package corerules
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
-// The unmodified wrapper has no opening class, focus target or state override.
+// Class tokens that display a wrapper, added by a library on opening or written to override its stylesheet.
+var openStateClasses = []string{"show", "in", "open", "is-open", "active", "visible", "is-visible", "d-block", "d-flex"}
+
+// modalRootClass names the dialog library whose closed wrapper this is, or "". Both libraries hide the wrapper with
+// their stylesheet and update its aria-hidden when they show it.
 func modalRootClass(element *template.MarkupElement) string {
 	if element.TagName != "div" || element.HasSpreadAttributes || !hasStaticAriaHidden(element) {
 		return ""
 	}
-	class, _ := template.StaticAttributeText(element, "class")
-	id, _ := template.StaticAttributeText(element, "id")
-	if strings.TrimSpace(id) == "" {
+	if template.IsStaticValue(element, "class", "micromodal") {
+		return micromodalRoot(element)
+	}
+	classes := classTokens(element)
+	if hasOpenStateClass(element) || !slices.Contains(classes, "modal") || bindsVisibility(element) || slices.ContainsFunc(element.Attributes, opensModal) {
 		return ""
 	}
-	switch class {
-	case "modal fade", "modal fade text-dark", "modal fade text-light":
-		class = "modal fade"
-		if !template.IsStaticValue(element, "tabindex", "-1") {
-			return ""
-		}
-	case "micromodal":
-	default:
+	return "modal"
+}
+
+func hasOpenStateClass(element *template.MarkupElement) bool {
+	classes := classTokens(element)
+	return slices.ContainsFunc(openStateClasses, func(state string) bool { return slices.Contains(classes, state) })
+}
+
+// opensModal is true for an attribute that says the wrapper is, or starts, open.
+func opensModal(attribute *template.MarkupAttribute) bool {
+	switch attribute.Name {
+	case "aria-modal", "data-show", "data-bs-show":
+		return true
+	case "role":
+		return attribute.Value.Text != "dialog" && attribute.Value.Text != "alertdialog"
+	}
+	return false
+}
+
+// The unmodified wrapper has no state override.
+func micromodalRoot(element *template.MarkupElement) string {
+	if id, _ := template.StaticAttributeText(element, "id"); strings.TrimSpace(id) == "" {
 		return ""
 	}
 	for _, attribute := range element.Attributes {
 		switch attribute.Name {
 		case "id", "class", "aria-hidden", "style":
-			continue
-		}
-		if class != "modal fade" || !bootstrapModalAttribute(element, attribute.Name) {
+		default:
 			return ""
 		}
 	}
-	return class
+	return "micromodal"
 }
 
-func bootstrapModalAttribute(element *template.MarkupElement, name string) bool {
-	switch name {
-	case "tabindex", "aria-labelledby":
-		return true
-	case "role":
-		return template.IsStaticValue(element, name, "dialog")
-	case "data-bs-backdrop":
-		return template.IsStaticValue(element, name, "true")
-	}
-	return false
+// A second class binding or a show directive can display the wrapper without touching aria-hidden.
+func bindsVisibility(element *template.MarkupElement) bool {
+	return slices.ContainsFunc(element.Attributes, func(attribute *template.MarkupAttribute) bool {
+		return attribute.Name != "class" && (strings.Contains(strings.ToLower(attribute.Name), "class") || attribute.Name == "v-show")
+	})
+}
+
+func classTokens(element *template.MarkupElement) []string {
+	class, _ := template.StaticAttributeText(element, "class")
+	return strings.Fields(class)
+}
+
+func hasClassToken(element *template.MarkupElement, token string) bool {
+	return slices.Contains(classTokens(element), token)
 }
 
 // MayPreventTabFocus treats any inline style as potentially hiding the subtree.
@@ -68,8 +92,11 @@ func explicitlyDisplayedModal(element *template.MarkupElement) bool {
 	return false
 }
 
+// A rule of the page's own stylesheet for the wrapper could keep it on screen.
+var modalStyleRule = regexp.MustCompile(`\.(?:micro)?modal\s*(?:[{,:]|\.(?:fade)\b)`)
+
 func closedModalReason(element *template.MarkupElement, context *RuleContext) string {
-	if hasStaticAriaHidden(element) || context.HasStylesheet {
+	if hasStaticAriaHidden(element) || (context.HasStylesheet && modalStyleRule.MatchString(context.Document.Text)) {
 		return ""
 	}
 	// Opening the modal cannot remove another aria-hidden on the same path.
@@ -85,51 +112,22 @@ func closedModalReason(element *template.MarkupElement, context *RuleContext) st
 	if len(modalPath) < 3 {
 		return ""
 	}
-	class := modalRootClass(modalPath[0])
-	if class == "micromodal" && microModalDialog(modalPath) {
+	switch class := modalRootClass(modalPath[0]); {
+	case class == "micromodal" && microModalDialog(modalPath):
 		return "This appears to be a closed MicroModal dialog. Check that its controls stay out of the tab order until the dialog opens."
-	}
-	if class == "modal fade" && bootstrapModalDialog(modalPath) {
+	case class == "modal" && bootstrapModalDialog(modalPath):
 		return "This appears to be a closed Bootstrap dialog. Check that its controls stay out of the tab order until the dialog opens."
 	}
 	return ""
 }
 
-// Bootstrap 5 removes aria-hidden from the modal when showing it. Older
-// data-dismiss handlers do not consistently manage that attribute.
+// A dismiss control shows that Bootstrap, not other code, closes and therefore opens this dialog.
 func bootstrapModalDialog(path []*template.MarkupElement) bool {
-	dialog, content := path[1], path[2]
-	dialogClass, _ := template.StaticAttributeText(dialog, "class")
-	contentClass, _ := template.StaticAttributeText(content, "class")
-	if dialog.TagName != "div" || !bootstrapDialogClasses(dialogClass) || content.TagName != "div" || contentClass != "modal-content" {
-		return false
-	}
-	if len(path) > 3 && path[3].TagName == "form" {
-		content = path[3]
-	}
-	return someElement(content.Children, func(header *template.MarkupElement) bool {
-		return template.IsStaticValue(header, "class", "modal-header") && someElement(header.Children, func(button *template.MarkupElement) bool {
-			return button.TagName == "button" && !button.HasSpreadAttributes && !template.HasAttribute(button, "data-bs-target") &&
-				template.IsStaticValue(button, "type", "button") &&
-				template.IsStaticValue(button, "class", "btn-close") && template.IsStaticValue(button, "data-bs-dismiss", "modal")
+	return hasClassToken(path[1], "modal-dialog") && !hasOpenStateClass(path[1]) &&
+		slices.ContainsFunc(path[2:], func(element *template.MarkupElement) bool { return hasClassToken(element, "modal-content") }) &&
+		slices.ContainsFunc(template.WalkElements(path[1].Children), func(element *template.MarkupElement) bool {
+			return template.IsStaticValue(element, "data-dismiss", "modal") || template.IsStaticValue(element, "data-bs-dismiss", "modal")
 		})
-	})
-}
-
-// Only layout modifiers are inert with respect to visibility.
-func bootstrapDialogClasses(class string) bool {
-	tokens := strings.Fields(class)
-	if len(tokens) == 0 || tokens[0] != "modal-dialog" {
-		return false
-	}
-	for _, token := range tokens[1:] {
-		switch token {
-		case "modal-sm", "modal-lg", "modal-xl", "modal-dialog-centered", "modal-dialog-scrollable":
-		default:
-			return false
-		}
-	}
-	return true
 }
 
 func microModalDialog(modalPath []*template.MarkupElement) bool {

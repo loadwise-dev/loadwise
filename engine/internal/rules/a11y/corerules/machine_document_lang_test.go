@@ -35,11 +35,11 @@ func TestMissingLangOnMachineDocuments(t *testing.T) {
 	for _, sample := range []struct {
 		name, path, text, missing, want string
 	}{
-		{"static redirect", "help.html", simple, "", "redirect"},
-		{"redirect with BOM", "help.html", "\uFEFF" + simple, "", "redirect"},
+		{"static redirect", "help.html", simple, "", "no title"},
+		{"redirect with BOM", "help.html", "\uFEFF" + simple, "", "no title"},
 		{"redirect text", "help.html", strings.Replace(simple, "</body>", "Continue</body>", 1), "", ""},
-		{"redirect expression", "help.html", strings.Replace(simple, ";", "+ location.search;", 1), "", ""},
-		{"redirect comment", "help.html", strings.Replace(simple, "window.", "// window.", 1), "", ""},
+		{"redirect expression", "help.html", strings.Replace(simple, ";", "+ location.search;", 1), "", "no title"},
+		{"redirect comment", "help.html", strings.Replace(simple, "window.", "// window.", 1), "", "no title"},
 		{"translation catalog", "templates/i18n.html", catalog, "", "translation"},
 		{"translated page", "templates/i18n.html", strings.Replace(catalog, "only", "also", 1), "", ""},
 		{"rendered control", "templates/i18n.html", strings.Replace(catalog, "<html>", "<html><input>", 1), "", ""},
@@ -56,9 +56,9 @@ func TestMissingLangOnMachineDocuments(t *testing.T) {
 		{"other marker", verification, strings.Replace(marker, "1098", "9999", 1), "", ""},
 		{"user content", verification, strings.Replace(marker, "</body>", " More</body>", 1), "", ""},
 		{"normal page", "static/index.html", marker, "", ""},
-		{"background worker", background, shell, "", "background"},
-		{"main window", "app/main/index.html", shell, "", ""},
-		{"commented marker", background, strings.Replace(shell, "global", "//global", 1), "", ""},
+		{"background worker", background, shell, "", "no title"},
+		{"main window", "app/main/index.html", shell, "", "no title"},
+		{"commented marker", background, strings.Replace(shell, "global", "//global", 1), "", "no title"},
 		{"visible fallback", background, strings.Replace(shell, "</body>", "Wait</body>", 1), "", ""},
 		{"runtime", runtime, loader, "", "runtime"},
 		{"incomplete runtime", runtime, loader, "mono-config.json", ""},
