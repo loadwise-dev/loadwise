@@ -5,9 +5,30 @@ name: install smoke
 #
 # The packages are built here instead of through go-engine.yml: that workflow uploads no packages for a pull request,
 # and calling it would share its concurrency group with its own run of the same pull request, cancelling one of them.
+# A pull request runs it only when a file that decides installation changes, and leaves macOS to the run on main. Run it
+# by hand on a branch to get every system before the merge (the `full-ci` label only reaches check.yml).
 on:
   workflow_dispatch:
   pull_request:
+    paths:
+      - 'bin/loadwise.ts'
+      - 'bin/go-check.ts'
+      - 'lib/shared/system/engine-binary.ts'
+      - 'scripts/go-engine/build.mjs'
+      - 'scripts/go-engine/common.mjs'
+      - 'scripts/go-engine/compiler-module.mjs'
+      - 'scripts/go-engine/pin.mjs'
+      - 'scripts/go-engine/package-platforms.mjs'
+      - 'scripts/go-engine/engine-pins.mjs'
+      - 'scripts/go-engine/platform-binary.mjs'
+      - 'scripts/go-engine/notices.mjs'
+      - 'scripts/go-engine/release-pins.mjs'
+      - 'scripts/go-engine/install-smoke*.mjs'
+      - '.github/workflows/install-smoke.yml'
+      - '.github/actions/build-scan-engine/**'
+      - '.github/actions/prepare-engine-packaging/**'
+  push:
+    branches: [main]
     paths:
       - 'package.json'
       - 'package-lock.json'
@@ -36,6 +57,7 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.ref == 'refs/heads/main' && 2 || 6 }}
       matrix:
         target: [win32-x64, win32-arm64, linux-x64, linux-arm64, darwin-x64, darwin-arm64]
     steps:
@@ -108,8 +130,11 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.ref == 'refs/heads/main' && 3 || 12 }}
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest, windows-11-arm]
+        os: >-
+          ${{ fromJSON(format('["ubuntu-latest","ubuntu-24.04-arm","windows-latest","windows-11-arm"{0}]',
+          github.event_name != 'pull_request' && ',"macos-latest","macos-15-intel"' || '')) }}
         # The lowest version package.json "engines" allows, and the newest.
         node: ['22.24.0', '26']
         include:
@@ -167,6 +192,7 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.ref == 'refs/heads/main' && 1 || 2 }}
       matrix:
         include:
           - node: '22.24.0'

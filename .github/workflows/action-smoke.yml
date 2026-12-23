@@ -1,8 +1,30 @@
 name: composite action smoke
 
+# A pull request leaves engine changes to check.yml, whose tests run the engine; what only this workflow proves is that
+# the composite action installs and runs, which main checks for every engine change. Run it by hand on a branch to get
+# that before the merge.
 on:
   workflow_dispatch:
   pull_request:
+    paths:
+      - '.github/workflows/action-smoke.yml'
+      - '.github/actions/build-scan-engine/**'
+      - 'action.yml'
+      - 'bin/github-action.ts'
+      - 'scripts/go-engine/**'
+      - 'lib/shared/fix/fix-scan.ts'
+      - 'lib/shared/formats/**'
+      - 'lib/shared/reporting/action-comparison.ts'
+      - 'lib/shared/reporting/action-summary.ts'
+      - 'lib/shared/reporting/pillars.ts'
+      - 'lib/shared/system/shell-argument.ts'
+      - 'lib/shared/types/report-formats.ts'
+      - 'scripts/stage-action.ts'
+      - '.github/scripts/find-program.mjs'
+      - 'tsconfig*.json'
+      - 'package*.json'
+  push:
+    branches: [main]
     paths:
       - '.github/workflows/action-smoke.yml'
       - '.github/actions/build-scan-engine/**'

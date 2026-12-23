@@ -3,20 +3,17 @@ name: go-engine-cpu
 # Holds the Go engine to the CPU budget in scripts/go-engine/cpu-budget.json: the engine CPU seconds of a cold
 # `loadwise check` of the pinned Rallly commit, median of three runs after one warm-up run. Only the engine
 # processes are measured, with GOGC, GOMEMLIMIT and parallelism fixed, so runner load moves the number little. The
-# second job scans two large repositories inside the memory and cores of a small runner or container. This
-# workflow is not part of the release gate (release.yml main-ci-green) and runs only when the engine or the CLI changes.
+# second job scans two large repositories inside the memory and cores of a small runner or container. A pull request
+# runs the CPU budget for engine changes, and the small-machine jobs only when this workflow changes; main runs both
+# when the engine or the CLI changes, and a release refuses a commit where that failed (release-main-ci.mjs). Run this
+# workflow by hand on a branch to get both before the merge.
 on:
   pull_request:
     paths:
       - 'engine/**'
-      - 'lib/**'
-      - 'bin/**'
       - 'scripts/go-engine/**'
       - '.github/actions/build-scan-engine/**'
       - 'bench/corpus/manifest.json'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'tsconfig.json'
       - '.github/workflows/go-engine-cpu.yml'
   push:
     branches: [main]
@@ -56,10 +53,20 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+    outputs:
+      workflow-changed: ${{ steps.workflow.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Tell whether this pull request changes the workflow
+        id: workflow
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! git diff --quiet --no-renames HEAD^1 HEAD -- .github/workflows/go-engine-cpu.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -97,12 +104,16 @@ jobs:
 
   small-machine:
     name: small machine (${{ matrix.repository }}, ${{ matrix.memory }}, ${{ matrix.cores }} core)
+    needs: [cpu-budget]
+    # A failed budget must not hide what the small machines would report.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.cpu-budget.outputs.workflow-changed == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.ref == 'refs/heads/main' && 1 || 2 }}
       matrix:
         include:
           - { repository: medusa, memory: 2G, cores: 1, seconds: 300 }

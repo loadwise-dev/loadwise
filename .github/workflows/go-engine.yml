@@ -1,7 +1,8 @@
 name: go-engine
 
 # Builds and tests the Go scan engine (engine/) and proves its six release binaries are byte-reproducible.
-# release.yml calls this workflow for the tagged commit and publishes the go-engine-npm-packages artifact: the six packed
+# A pull request builds the binaries only when what decides their bytes changes; main, a release and a manual run
+# always do. release.yml calls this workflow for the tagged commit and publishes the go-engine-npm-packages artifact: the six packed
 # `@loadwise/engine-<platform>-<arch>` packages and the engine-pins.json that loadwise's package.json is pinned with.
 on:
   pull_request:
@@ -42,6 +43,37 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
+  # Only a pull request can leave the builds out. The job also runs everywhere else, so a release never depends on how
+  # GitHub treats the jobs behind a skipped one.
+  scope:
+    name: build inputs
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.scope.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Decide whether the release binaries can differ
+        id: scope
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git diff --quiet --no-renames HEAD^1 HEAD -- scripts/go-engine/build.mjs scripts/go-engine/common.mjs scripts/go-engine/compiler-module.mjs \
+            scripts/go-engine/pin.mjs scripts/go-engine/package-platforms.mjs scripts/go-engine/engine-pins.mjs \
+            scripts/go-engine/platform-binary.mjs scripts/go-engine/notices.mjs scripts/go-engine/release-pins.mjs \
+            engine/go.mod engine/go.sum engine/typescript-go.pin.json engine/libpg-query.pin.json engine/patches/ \
+            engine/_tsgo-additions/ engine/cmd/loadwise-engine/default.pgo LICENSE .github/workflows/go-engine.yml \
+            .github/actions/build-scan-engine/ .github/actions/prepare-engine-packaging/ \
+            .github/actions/prepare-go-tests/; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Nothing that decides the engine's bytes changed; main builds it twice after the merge."
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
   vet:
     name: checks and go vet
     runs-on: ubuntu-latest
@@ -119,12 +151,16 @@ jobs:
   # One job per release target, so the six double builds run at the same time.
   build:
     name: build twice and compare (${{ matrix.target }})
+    needs: [scope]
+    if: needs.scope.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
     strategy:
       fail-fast: false
+      # On main, leave runners to open pull requests. A release tag is not held back.
+      max-parallel: ${{ github.ref == 'refs/heads/main' && 2 || 6 }}
       matrix:
         target: [win32-x64, win32-arm64, linux-x64, linux-arm64, darwin-x64, darwin-arm64]
     steps:
@@ -185,19 +221,6 @@ jobs:
       - uses: ./.github/actions/prepare-engine-packaging
         with:
           artifacts: go-engine-binary-*
-      - name: Upload the verified binaries
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: go-engine-binaries
-          path: |
-            engine/bin/win32-x64/loadwise-engine.exe
-            engine/bin/win32-arm64/loadwise-engine.exe
-            engine/bin/linux-x64/loadwise-engine
-            engine/bin/linux-arm64/loadwise-engine
-            engine/bin/darwin-x64/loadwise-engine
-            engine/bin/darwin-arm64/loadwise-engine
-          if-no-files-found: error
-          overwrite: true
       # Packed here, on Linux, so each binary keeps mode 0755 in its tarball. engine-pins.mjs --check verifies that, and
       # the pinned hashes, before release.yml publishes anything.
       - name: Package the six npm child packages from the verified binaries

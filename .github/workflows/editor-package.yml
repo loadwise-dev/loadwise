@@ -58,8 +58,9 @@ jobs:
         if: inputs.engine-artifacts != ''
         with:
           artifacts: ${{ inputs.engine-artifacts }}
-      - name: Package the six engines
-        run: node scripts/go-engine/package-platforms.mjs
+      # A check run hands over only the engines of the VSIXs it builds; a release builds and packages all six.
+      - name: Package the engines
+        run: node scripts/go-engine/package-platforms.mjs ${{ inputs.engine-artifacts != '' && '--allow-missing' || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: editor-engine-packages
@@ -79,6 +80,8 @@ jobs:
       npm_config_fetch_retry_maxtimeout: 120000
     strategy:
       fail-fast: false
+      # On main, leave runners to open pull requests. A release tag is not held back.
+      max-parallel: ${{ github.ref == 'refs/heads/main' && 2 || 6 }}
       matrix:
         include: >-
           ${{ fromJSON(format('[{0}{1}{2}]',

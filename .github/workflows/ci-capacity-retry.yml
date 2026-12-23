@@ -4,7 +4,7 @@ name: ci-capacity-retry
 # Apple Silicon image), so nobody has to retry by hand. Runs with a real failure are left alone, and attempts are bounded.
 on:
   workflow_run:
-    workflows: [check, go-engine-platforms, install smoke]
+    workflows: [check, go-engine-platforms, install smoke, stress]
     types: [completed]
 
 permissions: {}

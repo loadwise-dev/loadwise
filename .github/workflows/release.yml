@@ -39,8 +39,8 @@ jobs:
         with:
           node-version: 24
       # A tag can only publish a commit that is on main and whose main check, codeql and scorecard runs all passed. The
-      # go-engine run must have passed too when main ran it for this commit. Its path filters skip most commits, so the
-      # engine job below runs the same workflow for every tag.
+      # path-filtered workflows (go-engine, its platform and CPU runs, install smoke and the Action smoke) must be green
+      # too: each one's newest main run at or before this commit. The engine job below also runs go-engine for every tag.
       - name: Require a green main CI for the tagged commit
         env:
           GH_TOKEN: ${{ github.token }}

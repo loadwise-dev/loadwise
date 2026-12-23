@@ -3,8 +3,73 @@ name: go-engine-platforms
 # Runs the Go tests on macOS and Windows, vets the code those systems compile, and runs the packages that work in
 # parallel with the race detector; go-engine.yml does all of it for Linux. A weekly run catches changes of the runner
 # images.
+#
+# A pull request runs it only for files that behave differently per system, and leaves macOS to main, where every engine
+# change runs everything. Run this workflow by hand on a branch to get everything before the merge (the `full-ci` label
+# only reaches check.yml). check-workflow.test.mjs fails when a system-dependent file is missing from the list.
 on:
   pull_request:
+    paths:
+      - '.github/workflows/go-engine-platforms.yml'
+      - '.github/actions/prepare-go-tests/**'
+      - 'engine/**/*_windows*.go'
+      - 'engine/**/*_unix*.go'
+      - 'engine/**/*_darwin*.go'
+      - 'engine/**/*_linux*.go'
+      - 'engine/**/*_other*.go'
+      - 'engine/go.mod'
+      - 'engine/go.sum'
+      - 'engine/typescript-go.pin.json'
+      - 'engine/patches/**'
+      - 'engine/_tsgo-additions/**'
+      - 'engine/cmd/loadwise-engine/**'
+      - 'engine/internal/checkrun/**'
+      - 'engine/internal/lintcheck/**'
+      - 'engine/internal/machine/**'
+      - 'engine/internal/observed/**'
+      - 'engine/internal/plan/files/**'
+      - 'engine/internal/privatedir/**'
+      - 'engine/internal/replay/**'
+      - 'engine/internal/shared/system/**'
+      - 'engine/internal/shared/sharedcore/**'
+      - 'engine/internal/migrationscli/**'
+      - 'engine/internal/plan/lwconfig/**'
+      - 'engine/internal/plan/rootowners/**'
+      - 'engine/internal/plan/tsconfig/**'
+      - 'engine/internal/plan/workspace/**'
+      - 'engine/internal/rules/rel/contracts/**'
+      - 'engine/internal/rules/maint/polyglot/**'
+      - 'engine/internal/changes/repository_cases_test.go'
+      - 'engine/internal/engine/fs_realpath_test.go'
+      - 'engine/internal/engine/policy_settings_test.go'
+      - 'engine/internal/engine/replay_test.go'
+      - 'engine/internal/engine/schema_tooling.go'
+      - 'engine/internal/finish/email_autocomplete_test.go'
+      - 'engine/internal/finish/formats/api.go'
+      - 'engine/internal/finish/formats/golden_test.go'
+      - 'engine/internal/finish/sitefix/maint/maint.go'
+      - 'engine/internal/finish/sitefix/source/golden_test.go'
+      - 'engine/internal/finish/sitefix/source/shapes/indexes.go'
+      - 'engine/internal/finish/sitefix/source/shapes/parity_test.go'
+      - 'engine/internal/plan/paths.go'
+      - 'engine/internal/plan/source_engine.go'
+      - 'engine/internal/plan/standalone_exclusions_test.go'
+      - 'engine/internal/rule/failure.go'
+      - 'engine/internal/rules/a11y/corerules/rules.go'
+      - 'engine/internal/rules/perf/requestnode/sibling_configs_test.go'
+      - 'engine/internal/rules/rel/migrations/project.go'
+      - 'engine/internal/secfiles/tracked_inventory_test.go'
+      - 'engine/internal/shared/architecture/module_usage_file_match.go'
+      - 'engine/internal/shared/coreproject/project_model_resolution.go'
+      - 'engine/internal/shared/coreresource2/throw_string_plan.go'
+      - 'engine/internal/shared/filesci/project_files_git_test.go'
+      - 'engine/internal/shared/orm/standalone_sources_test.go'
+      - 'engine/internal/shared/perfanalysis/source_sweep_test.go'
+      - 'engine/internal/shared/relcore/manifest_snapshot.go'
+      - 'engine/internal/shared/secexposureunit/project_model_warnings.go'
+      - 'engine/internal/shared/winrecording/winrecording.go'
+  push:
+    branches: [main]
     paths:
       - 'engine/**'
       - '.github/workflows/go-engine-platforms.yml'
@@ -65,13 +130,16 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
+      # On main, leave runners to open pull requests.
+      max-parallel: ${{ github.ref == 'refs/heads/main' && 2 || 5 }}
       matrix:
-        include:
-          - { os: windows-latest, shard: engine, packages: internal/engine }
-          - { os: windows-latest, shard: checks, packages: cmd/loadwise-engine internal/checkrun }
-          - { os: windows-latest, shard: rest, except: internal/engine cmd/loadwise-engine internal/checkrun }
-          - { os: macos-latest, shard: engine, packages: internal/engine }
-          - { os: macos-latest, shard: rest, except: internal/engine }
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          '{"os":"windows-latest","shard":"engine","packages":"internal/engine"},
+          {"os":"windows-latest","shard":"checks","packages":"cmd/loadwise-engine internal/checkrun"},
+          {"os":"windows-latest","shard":"rest","except":"internal/engine cmd/loadwise-engine internal/checkrun"}',
+          github.event_name != 'pull_request' && ',{"os":"macos-latest","shard":"engine","packages":"internal/engine"},
+          {"os":"macos-latest","shard":"rest","except":"internal/engine"}' || '')) }}
     defaults:
       run:
         shell: bash
@@ -104,6 +172,7 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.ref == 'refs/heads/main' && 1 || 2 }}
       matrix:
         include:
           - { shard: checkrun, packages: internal/checkrun }
