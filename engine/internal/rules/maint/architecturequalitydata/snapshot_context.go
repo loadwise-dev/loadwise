@@ -1,6 +1,8 @@
 package architecturequalitydata
 
 import (
+	"encoding/json"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
@@ -20,15 +22,20 @@ const GeneratedSourceReason = "This source is marked as generated; review the ge
 // SourceGroups is the object createSourceGroups returns: the generated and bundled files seen so far and the
 // recorder that fills them.
 type SourceGroups struct {
+	Notices   *jskit.Set[string]
 	Generated *jskit.Set[string]
 	Bundles   *jskit.Set[string]
 	Record    func(file string, analysis *model.AnalyzedSource)
 }
 
 func CreateSourceGroups() SourceGroups {
+	notices := jskit.NewSet[string]()
 	generated := jskit.NewSet[string]()
 	bundles := jskit.NewSet[string]()
 	record := func(file string, analysis *model.AnalyzedSource) {
+		if analysis.GenerationNotice {
+			notices.Add(file)
+		}
 		if analysis.Generated {
 			generated.Add(file)
 		}
@@ -36,7 +43,7 @@ func CreateSourceGroups() SourceGroups {
 			bundles.Add(file)
 		}
 	}
-	return SourceGroups{Generated: generated, Bundles: bundles, Record: record}
+	return SourceGroups{Generated: generated, Notices: notices, Bundles: bundles, Record: record}
 }
 
 var archivedSnapshotPath = jsre.MustCompile(
@@ -209,11 +216,49 @@ func siteFile(site any) string {
 // ProjectSources is what SourceContext knows about the project besides the finding. Root is "" when the TS passes
 // undefined; Bundles is nil when undefined.
 type ProjectSources struct {
-	Files     vfs.FS
-	Root      string
-	Archived  *jskit.Set[string]
-	Generated *jskit.Set[string]
-	Bundles   *jskit.Set[string]
+	Notices     *jskit.Set[string]
+	Files       vfs.FS
+	Root        string
+	Archived    *jskit.Set[string]
+	Generated   *jskit.Set[string]
+	Bundles     *jskit.Set[string]
+	PluginTypes map[string]bool
+}
+
+// The Joplin generator replaces api/ on plugin updates. A directory named api
+// alone is not evidence that the framework owns the types.
+func pluginAPITypes(known ProjectSources, file string) bool {
+	if known.Files == nil || !strings.HasSuffix(file, "api/types.ts") {
+		return false
+	}
+	if generated, checked := known.PluginTypes[file]; checked {
+		return generated
+	}
+	generated := isPluginScaffold(known, file)
+	if known.PluginTypes != nil {
+		known.PluginTypes[file] = generated
+	}
+	return generated
+}
+
+func isPluginScaffold(known ProjectSources, file string) bool {
+	root, matched := strings.CutSuffix(resolvePath(known.Root, file), "/api/types.ts")
+	if !matched || !known.Files.FileExists(root+"/api/Joplin.d.ts") || !known.Files.FileExists(root+"/src/manifest.json") {
+		return false
+	}
+	const maxManifestBytes = 64 * 1024
+	text, ok := readBoundedFixText(known.Files, root+"/package.json", maxManifestBytes)
+	if !ok {
+		return false
+	}
+	var manifest struct {
+		Scripts struct{ Update string }
+	}
+	if json.Unmarshal([]byte(text), &manifest) != nil {
+		return false
+	}
+	commands := strings.Split(manifest.Scripts.Update, "&&")
+	return strings.TrimSpace(commands[len(commands)-1]) == "yo joplin --update"
 }
 
 // SourceContext returns the reason text, or ok=false for undefined.
@@ -222,6 +267,12 @@ func SourceContext(known ProjectSources, finding *rule.Finding) (string, bool) {
 	snapshots, generated, bundles := known.Archived, known.Generated, known.Bundles
 	ruleId := finding.RuleID()
 	file := finding.File()
+	if ruleId == "unused-export" && known.Notices != nil && known.Notices.Has(file) {
+		return GeneratedSourceReason, true
+	}
+	if ruleId == "explicit-any" && pluginAPITypes(known, file) {
+		return "The Joplin plugin generator replaces these API types on update. Review the framework source.", true
+	}
 	if setupSourceRules.Has(ruleId) {
 		if reason, found := setupSourceContext(fileSystem, file, root); found {
 			return reason, true

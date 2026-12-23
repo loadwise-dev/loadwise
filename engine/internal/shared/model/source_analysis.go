@@ -72,14 +72,15 @@ type UnparsableSource struct {
 
 // AnalyzedSource is everything computed from one parsed source file, as plain data so it can cross a thread boundary.
 type AnalyzedSource struct {
-	Generated  bool
-	Bundled    bool
-	Duplicates *ExtractedImplementations
-	Findings   []*rule.Finding
-	Edges      []ModuleEdge
-	ConstEnums []string
-	Usage      ModuleUsage
-	Facts      SourceFacts
+	GenerationNotice bool
+	Generated        bool
+	Bundled          bool
+	Duplicates       *ExtractedImplementations
+	Findings         []*rule.Finding
+	Edges            []ModuleEdge
+	ConstEnums       []string
+	Usage            ModuleUsage
+	Facts            SourceFacts
 	// FreshFacts is present when the cache was on and had no valid entry; the caller stores it.
 	FreshFacts *CachedFileFacts
 }

@@ -208,19 +208,21 @@ func (parsed *parsedSource) finish(fileSystem vfs.FS, file string, resolve model
 	})...)
 	findings = append(findings, facts.HygieneFindings...)
 	findings = append(findings, architecturequalitydata.CheckModernSyntaxWith(fileSystem, isolatedChecker, source, file, resolve.Resolve)...)
+	analysis.ContextualizeEmittedStyle(source, findings)
 	sourceFacts := facts.SourceFacts
 	if parsed.precomputed == nil {
 		sourceFacts = withIdentifierIndex(sourceFacts, sourceText, disk, options.IndexIdentifiers)
 	}
 	analyzed := &model.AnalyzedSource{
-		Generated:  facts.Generated,
-		Bundled:    facts.Bundled,
-		Duplicates: facts.Duplicates,
-		Findings:   findings,
-		Edges:      architecture.CollectEdges(source, file, resolve.Resolve, compilerOptions),
-		ConstEnums: facts.ConstEnums,
-		Usage:      usage,
-		Facts:      sourceFacts,
+		GenerationNotice: facts.Generated && analysis.HasGenerationNotice(source),
+		Generated:        facts.Generated,
+		Bundled:          facts.Bundled,
+		Duplicates:       facts.Duplicates,
+		Findings:         findings,
+		Edges:            architecture.CollectEdges(source, file, resolve.Resolve, compilerOptions),
+		ConstEnums:       facts.ConstEnums,
+		Usage:            usage,
+		Facts:            sourceFacts,
 	}
 	if hasKey && cached == nil {
 		analyzed.FreshFacts = &model.CachedFileFacts{Key: key, Facts: facts}

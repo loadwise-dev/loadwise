@@ -18,6 +18,8 @@ In a completely scanned private JavaScript or TypeScript application, documented
 
 Keeps one top-level function and makes each other copy delegate to it, adding an import where needed. Applied only when every name the copies use resolves to the same binding.
 
+An installed component can intentionally repeat its shadcn registry source. When a registry entry identifies the source and target and the files match apart from import paths, Loadwise keeps that pair in `--all-findings`. A group with two local copies still needs review.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

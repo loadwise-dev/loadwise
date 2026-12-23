@@ -1,11 +1,16 @@
 package analysismodule
 
 import (
+	"encoding/json"
+	"io/fs"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 const componentKitReason = "This file is in the component kit folder that components.json names, where exports nothing imports yet are expected."
@@ -70,4 +75,124 @@ func markComponentKitExports(project scannedProject, inventory []string, finding
 			finding.Delete("suggestedRecipe")
 		}
 	}
+}
+
+type componentRegistry struct {
+	Schema  string `json:"$schema"`
+	Include []string
+	Items   []struct {
+		Files []struct{ Path, Type, Target string }
+	}
+}
+
+// Cache missing manifests too. Ordinary duplicates never need a filesystem lookup.
+type componentKits map[string]*componentRegistry
+
+func (kits componentKits) installedCopy(known architecturequalitydata.ProjectSources, finding *rule.Finding) bool {
+	related, _ := finding.Get("related")
+	sites, _ := related.([]any)
+	// Even a verified source/installation pair cannot account for a third site.
+	if len(sites) != 1 || known.Files == nil {
+		return false
+	}
+	site, _ := sites[0].(*rule.Object)
+	if site == nil {
+		return false
+	}
+	source, consumer := finding.File(), site.String("file")
+	if !strings.Contains(source, "registry/") {
+		source, consumer = consumer, source
+		if !strings.Contains(source, "registry/") {
+			return false
+		}
+	}
+	prefix, member, found := strings.Cut("/"+source, "/registry/")
+	if !found || !fs.ValidPath(source) || !fs.ValidPath(consumer) || strings.Contains("/"+consumer, "/registry/") {
+		return false
+	}
+	root := platformJoin(known.Root, prefix)
+	registry := kits.manifest(known.Files, platformJoin(root, "registry.json"))
+	if registry == nil || registry.Schema != "https://ui.shadcn.com/schema/registry.json" {
+		return false
+	}
+	collection, file, _ := strings.Cut(member, "/")
+	include := "registry/" + collection + "/registry.json"
+	if slices.Contains(registry.Include, include) {
+		registry = kits.manifest(known.Files, platformJoin(root, include))
+	} else {
+		file = "registry/" + member
+	}
+	if registry == nil || !registry.distributes(file, consumer) {
+		return false
+	}
+	original := componentText(known.Files, platformJoin(known.Root, source))
+	return original != "" && sameComponent(original, componentText(known.Files, platformJoin(known.Root, consumer)))
+}
+
+func (registry *componentRegistry) distributes(file, consumer string) bool {
+	for _, item := range registry.Items {
+		for _, entry := range item.Files {
+			if entry.Path != file || entry.Type != "registry:component" || !fs.ValidPath(entry.Target) {
+				continue
+			}
+			// Installers may mount components under another directory inside the target root.
+			root, suffix, _ := strings.Cut(entry.Target, "/")
+			parent, matched := strings.CutSuffix("/"+consumer, "/"+suffix)
+			if matched && strings.Contains(suffix, "/") && (strings.HasSuffix(parent, "/"+root) || strings.HasSuffix(nodepath.Posix.Dirname(parent), "/"+root)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (kits componentKits) manifest(files vfs.FS, name string) *componentRegistry {
+	registry, cached := kits[name]
+	if !cached {
+		if json.Unmarshal([]byte(componentText(files, name)), &registry) != nil {
+			registry = nil
+		}
+		kits[name] = registry
+	}
+	return registry
+}
+
+func componentText(files vfs.FS, name string) string {
+	const maxBytes = 256 * 1024
+	info := files.Stat(name)
+	if info == nil || !info.Mode().IsRegular() || info.Size() > maxBytes {
+		return ""
+	}
+	text, ok := files.ReadFile(name)
+	if !ok || len(text) > maxBytes {
+		return ""
+	}
+	return text
+}
+
+// A shared helper alone is insufficient. Only allow installers to rewrite import paths.
+func sameComponent(original, installed string) bool {
+	if original == installed {
+		return true
+	}
+	for original != "" && installed != "" {
+		left, remaining, _ := strings.Cut(original, "\n")
+		right, rest, _ := strings.Cut(installed, "\n")
+		if left != right {
+			clause, path, found := strings.Cut(left, " from ")
+			other, replacement, rewritten := strings.Cut(right, " from ")
+			if !found || !rewritten || clause != other || !(strings.HasPrefix(clause, "import ") || clause == "}") ||
+				!moduleSpecifier(path) || !moduleSpecifier(replacement) {
+				return false
+			}
+		}
+		original, installed = remaining, rest
+	}
+	return original == installed
+}
+
+func moduleSpecifier(text string) bool {
+	text = strings.TrimSuffix(strings.TrimSuffix(text, "\r"), ";")
+	return len(text) > 2 && (text[0] == '\'' || text[0] == '"') && text[len(text)-1] == text[0] &&
+		!strings.ContainsAny(text[1:len(text)-1], "'\"")
 }

@@ -988,6 +988,93 @@ func hasDoubleAssertionHint(text string) bool {
 		(strings.Contains(text, "<") || hasWordHint(text, doubleAssertionOpening, "as"))
 }
 
+func serializedDocumentValue(node *ast.Node) bool {
+	switch node.Kind {
+	case ast.KindStringLiteral, ast.KindNumericLiteral, ast.KindTrueKeyword, ast.KindFalseKeyword, ast.KindNullKeyword:
+		return true
+	case ast.KindObjectLiteralExpression:
+		for _, property := range node.Properties() {
+			if !ast.IsPropertyAssignment(property) || ast.IsComputedPropertyName(property.Name()) || !serializedDocumentValue(property.Initializer()) {
+				return false
+			}
+		}
+	case ast.KindArrayLiteralExpression:
+		for _, element := range node.Elements() {
+			if !serializedDocumentValue(element) {
+				return false
+			}
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+func importsDocumentType(source *ast.SourceFile, local string) bool {
+	for _, statement := range source.Statements.Nodes {
+		if statement.Pos() >= generatedHeaderCharacters {
+			break
+		}
+		if !ast.IsImportDeclaration(statement) {
+			continue
+		}
+		declaration := statement.AsImportDeclaration()
+		if declaration.ImportClause == nil || !ast.IsStringLiteral(declaration.ModuleSpecifier) ||
+			declaration.ModuleSpecifier.Text() != "@graphql-typed-document-node/core" {
+			continue
+		}
+		bindings := declaration.ImportClause.AsImportClause().NamedBindings
+		if bindings == nil || !ast.IsNamedImports(bindings) {
+			continue
+		}
+		for _, element := range bindings.Elements() {
+			imported := element.AsImportSpecifier().PropertyName
+			if imported == nil {
+				imported = element.Name()
+			}
+			if element.Name().Text() == local && imported.Text() == "TypedDocumentNode" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// A generated GraphQL document is a serialized AST. Other casts on the same
+// line or in the same module still need review.
+func generatedDocument(source *ast.SourceFile, assertion *ast.Node) bool {
+	if !ast.IsTypeReferenceNode(assertion.Type()) {
+		return false
+	}
+	name := assertion.Type().AsTypeReferenceNode().TypeName
+	if !ast.IsIdentifier(name) || (name.Text() != "DocumentNode" && name.Text() != "TypedDocumentNode") {
+		return false
+	}
+	inner := typeSafetyHygieneUnwrapParentheses(assertion.Expression())
+	value := typeSafetyHygieneUnwrapParentheses(inner.Expression())
+	if !ast.IsObjectLiteralExpression(value) {
+		return false
+	}
+	header := source.Text()[:min(len(source.Text()), generatedHeaderCharacters)]
+	if !codegenMarker.Test(header) || !importsDocumentType(source, name.Text()) {
+		return false
+	}
+	var document, definitions bool
+	for _, property := range value.Properties() {
+		if !ast.IsPropertyAssignment(property) {
+			return false
+		}
+		key, _ := astkit.PropertyKey(property)
+		switch key {
+		case "kind":
+			document = ast.IsStringLiteral(property.Initializer()) && property.Initializer().Text() == "Document"
+		case "definitions":
+			definitions = ast.IsArrayLiteralExpression(property.Initializer())
+		}
+	}
+	return document && definitions && serializedDocumentValue(value)
+}
+
 func checkDoubleTypeAssertions(fileSystem vfs.FS, typeChecker func() *checker.Checker, sourceFile *ast.SourceFile, file string) []*rule.Finding {
 	// Tests cast through `unknown` to build partial mocks, which is the accepted way to do it there.
 	if !typeSafetyHygieneTypescriptFile.Test(file) || e2eTestDirectory.Test(file) || isTestFile(fileSystem, sourceFile, file) {
@@ -1011,8 +1098,12 @@ func checkDoubleTypeAssertions(fileSystem vfs.FS, typeChecker func() *checker.Ch
 		if writesPrismaJson(typeChecker, sourceFile, node) {
 			return
 		}
-		findings = append(findings, findingAt(sourceFile, file, tsx.Start(sourceFile, node), "double-type-assertion",
-			"Casting through `unknown` or `any` to a second type turns the type checker off for this value, so a wrong shape fails at runtime instead. Narrow the value with a type guard or validate it, or fix the declared type."))
+		finding := findingAt(sourceFile, file, tsx.Start(sourceFile, node), "double-type-assertion",
+			"Casting through `unknown` or `any` to a second type turns the type checker off for this value, so a wrong shape fails at runtime instead. Narrow the value with a type guard or validate it, or fix the declared type.")
+		if generatedDocument(sourceFile, node) {
+			finding.Set("contextualReason", "This serialized GraphQL document is emitted by codegen. Review the generator.")
+		}
+		findings = append(findings, finding)
 	})
 	return findings
 }

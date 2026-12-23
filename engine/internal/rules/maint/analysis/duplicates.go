@@ -90,6 +90,11 @@ func GeneratedSource(file *ast.SourceFile, path string) bool {
 	if file.IsDeclarationFile || sharedmisc.IsGeneratedPath(path) || minifiedText(file.Text()) || bundlerOutput(file, path) {
 		return true
 	}
+	return HasGenerationNotice(file)
+}
+
+// HasGenerationNotice distinguishes explicit generator ownership from path conventions.
+func HasGenerationNotice(file *ast.SourceFile) bool {
 	// text.slice(0, generatedHeaderLength) without measuring the whole text.
 	header := file.Text()[:tsx.ByteOffset(file.Text(), generatedHeaderLength)]
 	for commentRange := range scanner.GetLeadingCommentRanges(&ast.NodeFactory{}, header, 0) {
@@ -618,7 +623,11 @@ func ExtractImplementationsIn(probe TestProbe, file *ast.SourceFile, relativePat
 			implementations = append(implementations, model.Implementation{Key: key, Line: line + 1, Column: character + 1})
 		}
 	}
-	return &model.ExtractedImplementations{Implementations: implementations, DocumentsReference: documentsReferenceCopy(file, testSource)}
+	return &model.ExtractedImplementations{
+		Implementations:    implementations,
+		DocumentsReference: documentsReferenceCopy(file, testSource),
+		UpstreamCopy:       len(implementations) != 0 && documentedUpstreamCopy(file),
+	}
 }
 
 // compareLocations orders source locations by file, then line, then column.
@@ -639,6 +648,7 @@ type duplicateIndex struct {
 	groups     *jskit.Map[string, []model.SourceLocation]
 	scanned    map[string]bool
 	references map[string]bool
+	upstream   map[string]bool
 }
 
 // CreateDuplicateIndexOn is createDuplicateIndex for an index whose Add reads the project through fileSystem, as the
@@ -650,6 +660,7 @@ func CreateDuplicateIndexOn(fileSystem vfs.FS) model.ImplementationIndex {
 		groups:     jskit.NewMap[string, []model.SourceLocation](),
 		scanned:    map[string]bool{},
 		references: map[string]bool{},
+		upstream:   map[string]bool{},
 	}
 }
 
@@ -660,6 +671,9 @@ func (index *duplicateIndex) AddExtracted(relativePath string, extracted *model.
 	index.scanned[relativePath] = true
 	if extracted.DocumentsReference {
 		index.references[relativePath] = true
+	}
+	if extracted.UpstreamCopy {
+		index.upstream[relativePath] = true
 	}
 	for _, implementation := range extracted.Implementations {
 		location := model.SourceLocation{File: relativePath, Line: implementation.Line, Column: implementation.Column}
@@ -697,12 +711,21 @@ func (index *duplicateIndex) Findings() []model.LocatedFinding {
 			Set("message", "These "+strconv.Itoa(len(locations))+" functions have identical implementation syntax. If they implement the same contract, extract one shared function, call it from each listed location, and test it once. Changes to one copy will otherwise miss the others. Compare input, error and boundary behavior first, since similar-looking copies can differ on purpose.").
 			Set("related", related)
 		unreferenced := 0
+		local := 0
+		hasUpstream := false
 		for _, site := range locations {
+			if index.upstream[site.File] {
+				hasUpstream = true
+			} else if !index.references[site.File] {
+				local++
+			}
 			if !index.references[site.File] {
 				unreferenced++
 			}
 		}
-		if unreferenced == 1 {
+		if hasUpstream && local < 2 {
+			finding.Set("contextualReason", "The duplicate group depends on a documented upstream copy. Check local changes before editing it.")
+		} else if unreferenced == 1 {
 			finding.Set("contextualReason", "The other implementations belong to tests that explicitly document an independent comparison copy.")
 		} else if areVersionedCopies(sorted) {
 			finding.Set("contextualReason", "Each copy belongs to its own released version, which usually stays as it was released.")

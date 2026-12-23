@@ -21,6 +21,32 @@ func knownReason(known ProjectSources, file, ruleID string, related ...string) (
 	return SourceContext(known, finding)
 }
 
+func TestPluginUpdateOwnsOnlyItsGeneratedAPITypes(t *testing.T) {
+	const update = `{"scripts":{"update":"npm install -g generator-joplin && yo joplin --update"}}`
+	for _, example := range []struct {
+		name, manifest, file  string
+		hasDeclarations, want bool
+	}{
+		{"generated", update, "api/types.ts", true, true},
+		{"authored", update, "src/api/types.ts", true, false},
+		{"custom", update, "api/custom.ts", true, false},
+		{"missing declarations", update, "api/types.ts", false, false},
+		{"no update", `{"scripts":{"update":"echo yo joplin --update"}}`, "api/types.ts", true, false},
+		{"broken manifest", `{"scripts":`, "api/types.ts", true, false},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			files := map[string]string{"/p/plugin/package.json": example.manifest, "/p/plugin/src/manifest.json": "{}"}
+			if example.hasDeclarations {
+				files["/p/plugin/api/Joplin.d.ts"] = "export default class Joplin {}"
+			}
+			known := ProjectSources{Root: "/p", Files: vfstest.FromMap(files, true)}
+			if _, found := knownReason(known, "plugin/"+example.file, "explicit-any"); found != example.want {
+				t.Errorf("contextual = %v, want %v", found, example.want)
+			}
+		})
+	}
+}
+
 func TestDuplicatesStayContextualOnlyBesideFewerThanTwoLiveCopies(t *testing.T) {
 	archive := "handoffs/release/before/src/accounts.ts"
 	live := "backend/src/accounts.ts"

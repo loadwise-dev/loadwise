@@ -170,6 +170,12 @@ Before you submit, replace the placeholder with a minimal, anonymized repro of a
 
 `report-fp` accepts `--command`, `--expected` and `--note` to prefill other fields. Run `npx loadwise report-fp --help` for the usage line.
 
+## Generated and copied code
+
+Some maintainability findings point to code you would change in a generator or an upstream project. Loadwise keeps those findings available with `--all-findings`. Examples include a serialized GraphQL document cast to `DocumentNode`, style issues in emitted JavaScript or WebAssembly bindings, and duplicate groups that rely on an attributed upstream copy.
+
+Look for the contextual reason before editing generated output. An unrelated cast in the same module or a duplicate shared by two local implementations can still need a fix.
+
 ## Known limitations
 
 In the [0.13 candidate review](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.13-candidate.md), default precision exceeded 90% for each checker on previously labelled code. On eight new projects, 41 of 60 sampled findings were worth fixing. The remaining 19 were in generated or copied code. The default view also misses many labelled performance, reliability and security findings. Use `--all-findings` for a broader review.

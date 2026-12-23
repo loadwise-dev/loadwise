@@ -17,6 +17,8 @@ Unused exports in the `ui` folder that a `components.json` names are only shown 
 
 Review each unused export in a mock module separately. An intentional fixture and obsolete test data can live in the same file. A test importing one fixture does not establish that it needs the other exports.
 
+When a leading comment marks the file as generated, use `--all-findings` to inspect its unused exports. Change the generator settings if you want to remove one. A folder named `generated` alone does not establish that the generator owns an export.
+
 ## Review fixes
 
 Loadwise offers review edits for certain unused names in a private application when its usage inventory supports the change. The edit can remove a declaration's export modifier or one entry in a local export list while retaining the declaration and other exports. For a type re-export it can also remove the type-only import used solely by that export.

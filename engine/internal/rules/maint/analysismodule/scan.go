@@ -416,10 +416,15 @@ func declarationUsages(project scannedProject, files projectFiles, identifierInd
 }
 
 func attachContextualReasons(findings []*rule.Finding, known architecturequalitydata.ProjectSources) {
+	known.PluginTypes = make(map[string]bool)
+	kits := make(componentKits)
 	for _, finding := range findings {
 		reason := finding.String("contextualReason")
 		if reason == "" {
 			reason, _ = architecturequalitydata.SourceContext(known, finding)
+		}
+		if reason == "" && finding.RuleID() == "duplicate-implementation" && kits.installedCopy(known, finding) {
+			reason = "The shadcn registry distributes this component as a separate copy. Review changes at its registry source."
 		}
 		if reason != "" {
 			finding.Set("contextualReason", reason)
@@ -637,7 +642,7 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	}
 	snapshots := architecturequalitydata.ArchivedCopies(append(append([]string{}, jsFiles...), otherSources...))
 	attachContextualReasons(findings, architecturequalitydata.ProjectSources{
-		Files: fileSystem, Root: root, Archived: snapshots, Generated: groups.Generated, Bundles: groups.Bundles,
+		Files: fileSystem, Root: root, Archived: snapshots, Generated: groups.Generated, Notices: groups.Notices, Bundles: groups.Bundles,
 	})
 	result := model.SourceScan{
 		SourceCoverage: sourceCoverage(host, model.SourceCoverageInput{
@@ -754,7 +759,7 @@ func scanChanged(project scannedProject, options model.ScanOptions, files projec
 	findings = append(findings, analysis.CheckGraph(analysis.GraphInput{Files: sourceFiles, Edges: edges, Boundaries: policy.Boundaries, ConstEnums: constEnums})...)
 	attachContextualReasons(findings, architecturequalitydata.ProjectSources{
 		Files: fileSystem, Root: root, Archived: architecturequalitydata.ArchivedCopies(inventory),
-		Generated: groups.Generated, Bundles: groups.Bundles,
+		Generated: groups.Generated, Notices: groups.Notices, Bundles: groups.Bundles,
 	})
 	return model.SourceScan{
 		SourceCoverage: sourceCoverage(host, model.SourceCoverageInput{
