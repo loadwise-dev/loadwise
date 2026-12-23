@@ -265,6 +265,9 @@ func angularAddressPurpose(element *template.MarkupElement, context *RuleContext
 	if !strings.HasSuffix(document.File, ".html") || !template.IsStaticValue(element, "type", "email") {
 		return ""
 	}
+	if testMailRecipient(element, context.Ancestors) {
+		return "This address appears to receive a test message from mail settings. Check whether it should use the visitor’s own email."
+	}
 	// ngModel is intentionally omitted from normalized attributes. Inspect
 	// only this start tag, skipping quoted text in other attributes.
 	if mailModel.MatchString(template.TextFrom(document, element.Line, element.Column)) {

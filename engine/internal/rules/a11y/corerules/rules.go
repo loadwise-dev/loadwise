@@ -124,7 +124,7 @@ func ariaHiddenFocus(element *template.MarkupElement, context *RuleContext) []*r
 		return nil
 	}
 	for index, ancestor := range ancestors {
-		if template.MayPreventTabFocus(ancestor, precedingBranch(ancestors, index, element)) && !explicitlyDisplayedMicroModal(ancestor) {
+		if template.MayPreventTabFocus(ancestor, precedingBranch(ancestors, index, element)) && !explicitlyDisplayedModal(ancestor) {
 			return nil
 		}
 	}
@@ -138,8 +138,8 @@ func ariaHiddenFocus(element *template.MarkupElement, context *RuleContext) []*r
 		"a11y-aria-hidden-focus",
 		"Keyboard users can tab to this control while aria-hidden removes it from the accessibility tree. Keep an interactive control exposed, or make hidden content inert.",
 	)
-	if hiddenByClosedMicroModal(element, context) {
-		result.Set("contextualReason", "This appears to be a closed MicroModal dialog. Check that its controls stay out of the tab order until the dialog opens.")
+	if reason := closedModalReason(element, context); reason != "" {
+		result.Set("contextualReason", reason)
 	}
 	return []*rule.Finding{result}
 }
@@ -494,6 +494,8 @@ func missingFormLabel(element *template.MarkupElement, context *RuleContext) []*
 	)
 	if template.IsHiddenFilePicker(element, context.Document) {
 		result.Set("contextualReason", "Scoped CSS hides this file input. Check that its visible trigger has an accessible name.")
+	} else if mirrorsSwitch(element, context) {
+		result.Set("contextualReason", "This transparent checkbox appears to submit the parent switch’s state. Verify that the switch is named and the checkbox is not announced separately.")
 	} else if triggeredScopedPicker(element, context.Document) {
 		result.Set("contextualReason", "Scoped CSS appears to hide this file input. Check whether another style shows it and whether the trigger has an accessible name.")
 	} else if styledFilePicker(element, context.Document) {

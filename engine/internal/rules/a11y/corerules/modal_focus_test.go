@@ -3,7 +3,63 @@ package corerules
 import (
 	"strings"
 	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
+
+func TestBootstrapModalFocus(t *testing.T) {
+	const header = `<div class="modal-header"><button type="button" class="btn-close" data-bs-dismiss="modal">Close</button></div>`
+	const controls = header + `<div class="modal-body"><input type="text"><textarea></textarea></div>` +
+		`<div class="modal-footer"><button type="button" data-bs-dismiss="modal">Cancel</button></div>`
+	const dialog = `<div class="modal fade" id="settings" tabindex="-1" aria-labelledby="caption" aria-hidden="true"><div class="modal-dialog"><div class="modal-content">` +
+		controls + "</div></div></div>"
+	change := func(old, replacement string) string {
+		return strings.Replace(dialog, old, replacement, 1)
+	}
+	for _, example := range []struct {
+		name, source string
+		contextual   int
+	}{
+		{"closed", dialog, 4},
+		{"form", change(controls, `<form><input type="hidden">`+controls+"</form>"), 4},
+		{"visible", change("modal fade", "modal fade show"), 0},
+		{"opening", change("modal fade", "modal fade is-open"), 0},
+		{"inline display", change(`id="settings"`, `id="settings" style="display:block"`), 0},
+		{"stylesheet", "<style>.modal{display:block}</style>" + dialog, 0},
+		{"open marker", change(`id="settings"`, `id="settings" aria-modal="true"`), 0},
+		{"missing id", change(`id="settings"`, ""), 0},
+		{"missing tabindex", change(`tabindex="-1"`, ""), 0},
+		{"different target", change("btn-close", `btn-close" data-bs-target="#other`), 0},
+		{"legacy dismissal", strings.ReplaceAll(dialog, "data-bs-dismiss", "data-dismiss"), 0},
+		{"legacy close", change(header, `<div class="modal-header"><button class="close" data-dismiss="modal" aria-hidden="true">Close</button></div>`), 0},
+		{"unmanaged", strings.ReplaceAll(dialog, "data-bs-dismiss", "data-close"), 0},
+		{"unrelated wrapper", change("modal-content", "content"), 0},
+		{"hidden control", change("<input", `<input aria-hidden="true"`), 3},
+		{"hidden close", change("btn-close", `btn-close" aria-hidden="true`), 3},
+		{"hidden body", change(`class="modal-body"`, `class="modal-body" aria-hidden="true"`), 2},
+		{"hidden ancestor", `<section aria-hidden="true">` + dialog + "</section>", 0},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			document := template.TemplateDocument("page.html", example.source, template.DialectHTML, nil)
+			var total, contextual int
+			for _, finding := range CheckMarkupInFileSystem(nil, document) {
+				if finding.RuleID() != "a11y-aria-hidden-focus" {
+					continue
+				}
+				total++
+				if finding.String("contextualReason") != "" {
+					contextual++
+				}
+			}
+			if total != 4 || contextual != example.contextual {
+				t.Errorf("got %d findings (%d contextual), want 4 (%d contextual)", total, contextual, example.contextual)
+			}
+		})
+	}
+	if got := outcomeOf("page.html", change(`tabindex="-1"`, `tabindex="0"`), "a11y-aria-hidden-focus"); got != "shown" {
+		t.Errorf("focusable wrapper: got %q, want a visible warning", got)
+	}
+}
 
 func TestClosedMicroModalFocus(t *testing.T) {
 	const dialog = `<div id="settings" class="micromodal" aria-hidden="true">
