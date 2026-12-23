@@ -64,7 +64,7 @@ The hook still runs `loadwise check --staged` with the copy installed in the pro
 
 For download and disk budgets, count the CLI and the engine for the machine that runs the check. The `loadwise` package size alone leaves out the engine. A VSIX already includes its platform's engine.
 
-In a Windows x64 packaging rehearsal, the CLI and engine together were 23.1 MB compressed and 60.6 MB unpacked. The published 0.12.3 CLI was 3.3 MB compressed and 13.7 MB unpacked. These figures exclude other dependencies, including the TypeScript compiler installed by 0.12.3. Your package manager may already have some dependencies cached.
+In a Windows x64 packaging rehearsal on 23 December 2026, the CLI and engine together were 23.6 MB compressed and 62.6 MB unpacked. The published 0.12.3 CLI was 3.3 MB compressed and 13.7 MB unpacked. These figures exclude other dependencies, including the TypeScript compiler installed by 0.12.3. Your package manager may already have some dependencies cached.
 
 Without the engine package, `loadwise check` exits 2 and names the missing package, for example `@loadwise/engine-linux-x64` on Linux x64. If the engine is present but the system denies permission to run it, see [Troubleshooting](/troubleshooting#the-engine-cannot-start).
 
@@ -140,7 +140,7 @@ Exit 1 means findings met the threshold. Exit 2 signals an incomplete scan or in
 | Only findings from rules that are now hidden                      | 0 instead of 1                                                                                                 |
 | Contextual findings listed with `--all-findings`                  | They no longer count toward exit 1                                                                             |
 | Action on a pull request, findings only outside the changed lines | 0 instead of 1, when the base commit is available                                                              |
-| A test or fixture file that does not parse                        | Named in a note. It no longer makes the run incomplete                                                         |
+| An ordinary syntax error in a JS or TS test or fixture            | Named in a note. Unsupported Flow syntax still counts as a skip                                                |
 | A fresh Nuxt or SvelteKit checkout that was not prepared          | Scanned, with a note that names the command for full coverage                                                  |
 | `--engine js`, `--engine native` or `--native`                    | 2                                                                                                              |
 | No engine package, or one that does not match                     | 2                                                                                                              |
