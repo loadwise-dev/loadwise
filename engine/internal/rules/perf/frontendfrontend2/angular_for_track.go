@@ -15,7 +15,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/frontendfrontend"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // Every offset in this file is a byte offset into the UTF-8 template. The delimiters the scanner looks for are all
@@ -40,15 +39,6 @@ func skipWhitespace(text string, index int) int {
 		index += size
 	}
 	return index
-}
-
-// closingBracket works on byte offsets, unlike the UTF-16 units of JavaScript string positions.
-func closingBracket(text string, open int) int {
-	end := collections.ClosingBracket(text, tsx.UTF16Offset(text, open))
-	if end == -1 {
-		return -1
-	}
-	return tsx.ByteOffset(text, end)
 }
 
 // blockHeaderAt is BLOCK_HEADER matched at index: /(?<![\w$@.])@(for|if|else\s+if|switch|case|defer|placeholder|loading)\s*\(/y.
@@ -203,7 +193,7 @@ func blockAt(text string, index int) *loopBlock {
 	if !ok {
 		return nil
 	}
-	headerEnd := closingBracket(text, open)
+	headerEnd := collections.ClosingBracketBytes(text, open)
 	if headerEnd == -1 {
 		return &loopBlock{end: -1, opensBody: false}
 	}
@@ -247,7 +237,7 @@ func indexTrackedLoops(template string) []string {
 		cursor++
 		character := text[index]
 		if strings.HasPrefix(text[index:], "{{") {
-			end := closingBracket(text, index)
+			end := collections.ClosingBracketBytes(text, index)
 			if end == -1 {
 				break
 			}

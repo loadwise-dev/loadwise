@@ -2,13 +2,27 @@ package frontendfrontend2
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre/jsretest"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+func TestIndexTrackedLoopsLinearInBlockCount(t *testing.T) {
+	const header = "item of items; track $index"
+	const loop = "@for (" + header + ") { <input> }"
+	const depth = 50_000
+	text := strings.Repeat("@if (open) {", depth) + "😀{{ '}' }} " + loop + strings.Repeat("}", depth)
+	jsretest.FinishesSoon(t, func() {
+		if got := indexTrackedLoops(text); !slices.Equal(got, []string{header}) {
+			t.Errorf("nested blocks: got %q", got)
+		}
+	})
+}
 
 func TestIndexTrackedLoopsReportsStatefulRowsOnly(t *testing.T) {
 	template := `
