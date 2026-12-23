@@ -2,6 +2,7 @@ package coreautofocus
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -83,6 +84,44 @@ func describeHeading(element *template.MarkupElement) string {
 	return "<" + element.TagName + ` role="heading">`
 }
 
+func hasTypeDocFooter(root *template.MarkupElement) bool {
+	if root.TagName != "html" {
+		return false
+	}
+	for _, body := range root.Children {
+		if body.TagName != "body" {
+			continue
+		}
+		for _, footer := range body.Children {
+			if footer.TagName == "footer" && len(footer.Children) == 1 && isTypeDocCredit(footer.Children[0]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isTypeDocCredit(credit *template.MarkupElement) bool {
+	class, _ := template.StaticAttributeText(credit, "class")
+	if credit.TagName != "p" || class != "tsd-generator" || len(credit.Children) != 1 {
+		return false
+	}
+	link := credit.Children[0]
+	href, _ := template.StaticAttributeText(link, "href")
+	return link.TagName == "a" && href == "https://typedoc.org/" && link.StaticText != nil && *link.StaticText == "TypeDoc"
+}
+
+// TypeDoc also renders author-written Markdown. Only its fixed declaration markup belongs to the theme.
+func isTypeDocDeclaration(document *template.MarkupDocument, element *template.MarkupElement) bool {
+	if element.TagName != "h4" {
+		return false
+	}
+	heading := template.TextFrom(document, element.Line, element.Column)
+	before := document.Text[:len(document.Text)-len(heading)]
+	return strings.HasSuffix(before, `<div class="tsd-type-declaration">`) &&
+		strings.HasPrefix(heading, `<h4>Type declaration</h4><ul class="tsd-parameters">`)
+}
+
 func skippedLevelFinding(document *template.MarkupDocument, element *template.MarkupElement, previousLevel int, conditional bool) *rule.Finding {
 	message := describeHeading(element) + " follows a level " + strconv.Itoa(previousLevel) +
 		" heading and skips a level, so the outline screen reader users navigate by has a gap. Use level " +
@@ -97,6 +136,7 @@ func skippedLevelFinding(document *template.MarkupDocument, element *template.Ma
 // headingWalk is the TS HeadingWalk; the optional levels carry a "has" flag beside the value.
 type headingWalk struct {
 	document                 *template.MarkupDocument
+	typeDoc                  bool
 	findings                 []*rule.Finding
 	hasPreviousLevel         bool
 	previousLevel            int
@@ -132,7 +172,11 @@ func trackHeading(walk *headingWalk, element *template.MarkupElement, level head
 			reachable = walk.highestReachableLevel
 		}
 		if level.value > reachable+1 {
-			walk.findings = append(walk.findings, skippedLevelFinding(walk.document, element, walk.previousLevel, walk.hasHighestReachableLevel))
+			finding := skippedLevelFinding(walk.document, element, walk.previousLevel, walk.hasHighestReachableLevel)
+			if walk.typeDoc && isTypeDocDeclaration(walk.document, element) {
+				finding.Set("contextualReason", "TypeDoc generates this declaration heading. Review the documentation theme before editing the generated page.")
+			}
+			walk.findings = append(walk.findings, finding)
 		}
 	}
 	walk.hasPreviousLevel = true
@@ -166,6 +210,7 @@ func walkHeadings(walk *headingWalk, element *template.MarkupElement, isUncertai
 // Each root is its own page or component; headings in different roots are not ordered against each other.
 func SkippedHeadingFindings(document *template.MarkupDocument, root *template.MarkupElement) []*rule.Finding {
 	walk := &headingWalk{document: document, findings: []*rule.Finding{}}
+	walk.typeDoc = document.StandaloneHtml && hasTypeDocFooter(root)
 	walkHeadings(walk, root, false)
 	return walk.findings
 }
