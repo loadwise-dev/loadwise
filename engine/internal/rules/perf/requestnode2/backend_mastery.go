@@ -376,17 +376,33 @@ func checkSavedAfterNumericEdit(call, callee *ast.Node, context *rule.Context) b
 	}, context.Checker)
 }
 
+// A PostgreSQL transaction can use READ COMMITTED. A second argument may
+// supply stronger isolation, and the read check already excludes row locks.
+func plainDrizzleTransaction(write *ast.Node, typeChecker *checker.Checker) bool {
+	callback := transactionCallback(write)
+	if callback == nil {
+		return false
+	}
+	call := tsx.Parent(callback)
+	if !ast.IsCallExpression(call) || len(tsx.Arguments(call)) != 1 {
+		return false
+	}
+	transaction := requestframework.PropertyAccessCallee(call)
+	update := requestframework.PropertyAccessCallee(write)
+	return transaction != nil && update != nil && requestsequelize.IsPostgresTransactionWrite(transaction.Name(), update.Name(), typeChecker)
+}
+
 // { balance: row.balance - amount } writes back arithmetic on the same numeric field it read; a
 // value derived into another column ({ previousBalance: row.balance - amount }) loses nothing. An
 // untyped row (plain Knex) counts when the other operand is a number.
-func writesArithmeticOnRead(property, write *ast.Node, typeChecker *checker.Checker) bool {
+func arithmeticRaceMessage(property, write *ast.Node, typeChecker *checker.Checker) string {
 	value := requestframework.WrittenValue(property, typeChecker)
 	if !ast.IsBinaryExpression(value) {
-		return false
+		return ""
 	}
 	binary := value.AsBinaryExpression()
 	if binary.OperatorToken.Kind != ast.KindPlusToken && binary.OperatorToken.Kind != ast.KindMinusToken {
-		return false
+		return ""
 	}
 	for _, operands := range [2][2]*ast.Node{{binary.Left, binary.Right}, {binary.Right, binary.Left}} {
 		field := fieldOfReadModel(tsx.Unreparse(operands[0]), typeChecker)
@@ -394,32 +410,37 @@ func writesArithmeticOnRead(property, write *ast.Node, typeChecker *checker.Chec
 		if field == nil || !(ast.IsIdentifier(name) || ast.IsStringLiteral(name)) || name.Text() != field.Name().Text() {
 			continue
 		}
-		record := receiverOf(field)
-		if record != nil && sharesTransactionCallback(record, write, typeChecker) {
+		if !isNumberType(field, typeChecker) && !(requestframework.IsAnyType(field, typeChecker) && isNumberType(tsx.Unreparse(operands[1]), typeChecker)) {
 			continue
 		}
-		if isNumberType(field, typeChecker) || (requestframework.IsAnyType(field, typeChecker) && isNumberType(tsx.Unreparse(operands[1]), typeChecker)) {
-			return true
+		record := receiverOf(field)
+		if record == nil || !sharesTransactionCallback(record, write, typeChecker) {
+			return raceMessage
+		}
+		if plainDrizzleTransaction(write, typeChecker) {
+			return drizzleRaceMessage
 		}
 	}
-	return false
+	return ""
 }
 
 // Account.updateOne({ _id }, { balance: account.balance - amount }): the new value is computed
 // from the read.
-func checkWriteFromReadValue(call, callee *ast.Node, context *rule.Context) bool {
+func checkWriteFromReadValue(call, callee *ast.Node, context *rule.Context) string {
 	index, ok := requestframework.WrittenValueIndex(callee, context.Checker)
 	arguments := tsx.Arguments(call)
 	if !ok || index >= len(arguments) {
-		return false
+		return ""
 	}
 	for _, property := range requestframework.WrittenProperties(tsx.Unreparse(arguments[index])) {
-		if writesArithmeticOnRead(property, call, context.Checker) {
-			return true
+		if message := arithmeticRaceMessage(property, call, context.Checker); message != "" {
+			return message
 		}
 	}
-	return false
+	return ""
 }
+
+const drizzleRaceMessage = "This transaction writes a value computed from an earlier read. At READ COMMITTED, concurrent writers can overwrite each other. Use an atomic SQL update or lock the row before reading it."
 
 const raceMessage = "A numeric field is read from the database, changed in JavaScript, and written back outside a transaction, so two concurrent requests can both start from the same value and one update is lost. Use an atomic update (`$inc`, `increment`, `UPDATE ... SET col = col - $1 WHERE col >= $1`) or lock the row inside a transaction."
 const redisRaceMessage = "A Redis value is read, changed in JavaScript, and written back, so two concurrent requests can both start from the same value and one update is lost. Use `INCRBY`, `INCRBYFLOAT` or `HINCRBY`, or guard the read with `WATCH` and write inside `MULTI`."
@@ -430,16 +451,21 @@ func checkCheckThenUpdateRace(call *ast.Node, context *rule.Context) {
 		return
 	}
 	var message string
-	switch {
-	case checkSavedAfterNumericEdit(call, callee, context) || checkWriteFromReadValue(call, callee, context):
+	if checkSavedAfterNumericEdit(call, callee, context) {
 		message = raceMessage
-	case requestframework.IsRedisReadModifyWrite(call, context.Checker):
+	} else {
+		message = checkWriteFromReadValue(call, callee, context)
+	}
+	if message == "" && requestframework.IsRedisReadModifyWrite(call, context.Checker) {
 		message = redisRaceMessage
-	default:
+	}
+	if message == "" {
 		return
 	}
 	reason := ""
-	if requestsources.EnclosingRequestHandler(call) == nil {
+	if message == drizzleRaceMessage {
+		reason = "Check the configured isolation level and any write guards before changing the transaction."
+	} else if requestsources.EnclosingRequestHandler(call) == nil {
 		reason = "Not inside a request handler, so concurrent writers may not exist; confirm before changing."
 	}
 	context.Report(call, "check-then-update-race", message, reason, nil)

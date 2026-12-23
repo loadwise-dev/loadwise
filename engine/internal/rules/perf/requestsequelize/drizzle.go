@@ -39,12 +39,12 @@ func init() {
 	})
 }
 
-// drizzleOrigin is DrizzleOrigin: where a Drizzle method is declared: its d.ts path, dialect module, file within it,
-// and owning type.
+// Drizzle moves its declaration files between releases. The dialect and
+// declaring type identify a method across both flat and async layouts.
 type drizzleOrigin struct {
-	path   string
-	module string
-	file   string
+	path             string
+	module           string
+	relationalModule bool
 	// owner is "" where TypeScript has undefined.
 	owner string
 }
@@ -57,13 +57,14 @@ type drizzleChain struct {
 	method           string
 	possibleTerminal bool
 	awaited          bool
-	asyncReturn      bool
+	adopted          bool
 	// query is nil where TypeScript has undefined.
 	query *model.DrizzleQuery
 }
 
 var databaseMethods = map[string]bool{
 	"select": true, "selectDistinct": true, "selectDistinctOn": true, "update": true, "delete": true, "insert": true,
+	"$count": true,
 }
 var relationalMethods = map[string]bool{"findFirst": true, "findMany": true}
 var builderMethods = map[string]bool{
@@ -98,8 +99,7 @@ var safeWriteSteps = map[string]bool{
 	"set": true, "returning": true, "orderBy": true, "$dynamic": true, "prepare": true,
 	"execute": true, "run": true, "all": true, "get": true, "values": true,
 }
-var drizzleFile = jsre.MustCompile(`\/node_modules\/drizzle-orm\/([^/]+)\/(db|session|query-builders\/[\w-]+)\.d\.[cm]?ts$`, "")
-var dialects = map[string]bool{"pg-core": true, "mysql-core": true, "sqlite-core": true}
+var drizzleFile = jsre.MustCompile(`\/node_modules\/drizzle-orm\/([\w-]+-core)\/([\w-]+(?:\/[\w-]+)*)\.d\.[cm]?ts$`, "")
 
 // normalizeSlashes is normalizeSlashes of lib/shared/system/posix-path.ts.
 // TODO(H-system): use the shared helper once shared/system lands.
@@ -143,9 +143,35 @@ func declarationFile(name *ast.Node, typeChecker *checker.Checker) *drizzleOrigi
 		}
 		module, _ := match.Group(1)
 		file, _ := match.Group(2)
-		origin = &drizzleOrigin{path: source, module: module, file: file, owner: owner}
+		// Effect builders do not execute by awaiting them.
+		if strings.Contains(file, "node_modules/") || strings.HasPrefix(file, "effect/") ||
+			(origin != nil && origin.owner != owner) {
+			return nil
+		}
+		origin = &drizzleOrigin{path: source, module: module, owner: owner,
+			relationalModule: file == "query-builders/query"}
 	}
 	return origin
+}
+
+func (origin *drizzleOrigin) database() bool {
+	return origin != nil && (strings.HasSuffix(origin.owner, "Database") || strings.HasSuffix(origin.owner, "Transaction"))
+}
+
+func (origin *drizzleOrigin) relational() bool {
+	// The dedicated relational module can declare builders under other names.
+	return origin != nil && (origin.relationalModule || strings.HasSuffix(origin.owner, "RelationalQueryBuilder"))
+}
+
+// IsPostgresTransactionWrite requires both operations to come from the
+// PostgreSQL dialect, including its separate async layout.
+func IsPostgresTransactionWrite(transaction, write *ast.Node, typeChecker *checker.Checker) bool {
+	if transaction.Text() != "transaction" || write.Text() != "set" {
+		return false
+	}
+	origin := declarationFile(transaction, typeChecker)
+	update := declarationFile(write, typeChecker)
+	return origin.database() && origin.module == "pg-core" && update != nil && update.module == origin.module
 }
 
 // IsDrizzleRelationalList is isDrizzleRelationalList. name is a MemberName.
@@ -153,8 +179,7 @@ func IsDrizzleRelationalList(name *ast.Node, checker *checker.Checker) bool {
 	if name.Text() != "findMany" {
 		return false
 	}
-	origin := declarationFile(name, checker)
-	return origin != nil && dialects[origin.module] && origin.file == "query-builders/query"
+	return declarationFile(name, checker).relational()
 }
 
 var drizzleSqlFile = jsre.MustCompile(`\/node_modules\/drizzle-orm\/sql\/sql\.d\.[cm]?ts$`, "")
@@ -301,33 +326,7 @@ func directBuilder(call *ast.Node, withSetOperations bool) *model.DrizzleQuery {
 	return nil
 }
 
-// isGenerator is isGenerator: only function declarations, function expressions and methods have an asterisk token.
-func isGenerator(declaration *ast.Node) bool {
-	switch declaration.Kind {
-	case ast.KindFunctionDeclaration:
-		return declaration.AsFunctionDeclaration().AsteriskToken != nil
-	case ast.KindFunctionExpression:
-		return declaration.AsFunctionExpression().AsteriskToken != nil
-	case ast.KindMethodDeclaration:
-		return declaration.AsMethodDeclaration().AsteriskToken != nil
-	}
-	return false
-}
-
-func returnedByAsyncFunction(call *ast.Node) bool {
-	expression := sharedmisc.OutermostExpression(call)
-	parent := tsx.Parent(expression)
-	var owner *ast.Node
-	switch {
-	case ast.IsArrowFunction(parent) && parent.Body() == expression:
-		owner = parent
-	case ast.IsReturnStatement(parent) && parent.Expression() == expression:
-		owner = tsx.FindAncestor(tsx.Parent(parent), ast.IsFunctionLike)
-	}
-	return owner != nil && !isGenerator(owner) && ast.GetCombinedModifierFlags(owner)&ast.ModifierFlagsAsync != 0
-}
-
-func returnsThenableWrite(call *ast.Node, typeChecker *checker.Checker) bool {
+func returnsThenableQuery(call *ast.Node, typeChecker *checker.Checker) bool {
 	symbol := typeChecker.GetPropertyOfType(typeChecker.GetTypeAtLocation(call), "then")
 	if symbol == nil || len(symbol.Declarations) == 0 {
 		return false
@@ -522,7 +521,7 @@ func ineffectivePredicate(expression *ast.Node, typeChecker *checker.Checker) bo
 
 // chainCall: a Drizzle call whose result is awaited, returned or executed, with the builder chain it ends, if any. Nil
 // where TypeScript has undefined.
-func chainCall(call *ast.Node, withSetOperations bool) *drizzleChain {
+func chainCall(call *ast.Node, withSetOperations bool, typeChecker *checker.Checker) *drizzleChain {
 	access := tsx.Unreparse(call.Expression())
 	if !ast.IsPropertyAccessExpression(access) {
 		return nil
@@ -537,8 +536,10 @@ func chainCall(call *ast.Node, withSetOperations bool) *drizzleChain {
 		return nil
 	}
 	awaited := queryloopsquery.AwaitedResult(call) != nil
-	asyncReturn := !awaited && returnedByAsyncFunction(call)
-	if !awaited && !asyncReturn && !possibleTerminal {
+	// Promise combinators and async returns adopt thenables. Merely mapping
+	// a collection to unexecuted builders does not trigger a query.
+	adopted := !awaited && queryloopsquery.ConsumesLazyQuery(call, typeChecker)
+	if !awaited && !adopted && !possibleTerminal {
 		return nil
 	}
 	return &drizzleChain{
@@ -546,7 +547,7 @@ func chainCall(call *ast.Node, withSetOperations bool) *drizzleChain {
 		method:           method,
 		possibleTerminal: possibleTerminal,
 		awaited:          awaited,
-		asyncReturn:      asyncReturn,
+		adopted:          adopted,
 		query:            directBuilder(call, withSetOperations),
 	}
 }
@@ -570,29 +571,23 @@ func isSupportedRoot(fileSystem vfs.FS, query *model.DrizzleQuery, method string
 		fallback := perfanalysis.ModelFallback(fileSystem, tsx.Parent(query.Root), typeChecker)
 		return fallback != nil && fallback.Orm == model.ModelFamilyDrizzle && (!explicit || method == "execute")
 	}
-	if origin == nil || !dialects[origin.module] {
-		return false
-	}
-	expectedFile := "db"
+	supported := origin.database()
 	if relationalMethods[query.Root.Text()] {
-		expectedFile = "query-builders/query"
+		supported = origin.relational()
 	}
-	if origin.file != expectedFile {
-		return false
-	}
-	return !explicit || method == "execute" || origin.module == "sqlite-core"
+	return supported && (!explicit || method == "execute" || origin.module == "sqlite-core")
 }
 
 // ExecutedQueryIn is executedQuery: the executed Drizzle chain at `call`, including set operations, for checks that
 // inspect the tables it reads; nil where TypeScript returns undefined. The model fallback reads fileSystem
 // (`context.FS()`), and a nil one is resolved through the checker's program.
 func ExecutedQueryIn(fileSystem vfs.FS, call *ast.Node, typeChecker *checker.Checker) *model.DrizzleQuery {
-	chain := chainCall(call, true)
+	chain := chainCall(call, true, typeChecker)
 	if chain == nil || chain.query == nil {
 		return nil
 	}
 	explicit := isExplicitTerminal(chain.query, chain.method, chain.possibleTerminal)
-	if !isExecutableChain(chain.query, explicit, chain.awaited || chain.asyncReturn) {
+	if !isExecutableChain(chain.query, explicit, chain.awaited || chain.adopted) {
 		return nil
 	}
 	if isSupportedRoot(fileSystem, chain.query, chain.method, explicit, typeChecker) {
@@ -608,15 +603,13 @@ func checkTerminalCall(call *ast.Node, chain *drizzleChain, context *rule.Contex
 		return
 	}
 	origin := declarationFile(access.Name(), context.Checker)
-	if origin != nil && origin.file == "db" && method == "execute" && dialects[origin.module] {
+	if origin.database() && method == "execute" {
 		if raw := rawRead(call, context); raw != nil {
 			checkRawRead(call, access.Name(), origin.module, raw, context)
 		}
 		return
 	}
-	if origin == nil ||
-		!(strings.HasPrefix(origin.file, "query-builders/") || origin.file == "session") ||
-		!ownerTypeSuffix.Test(origin.owner) {
+	if origin == nil || !ownerTypeSuffix.Test(origin.owner) {
 		return
 	}
 	if !ormorm.IsSequentialByDesign(call, collections.FindRepeatOwner(call, context.Checker)) &&
@@ -652,21 +645,21 @@ func batchWhere(query *model.DrizzleQuery, owner model.RepeatOwner, typeChecker 
 
 // CheckDrizzleCall is checkDrizzleCall.
 func CheckDrizzleCall(call *ast.Node, context *rule.Context) {
-	chain := chainCall(call, false)
+	chain := chainCall(call, false, context.Checker)
 	if chain == nil {
 		return
 	}
-	method, possibleTerminal, awaited, asyncReturn, query := chain.method, chain.possibleTerminal, chain.awaited, chain.asyncReturn, chain.query
+	method, possibleTerminal, query := chain.method, chain.possibleTerminal, chain.query
 	if query == nil {
 		checkTerminalCall(call, chain, context)
 		return
 	}
 
 	explicit := isExplicitTerminal(query, method, possibleTerminal)
-	if !isExecutableChain(query, explicit, awaited || asyncReturn) {
+	if !isExecutableChain(query, explicit, chain.awaited || chain.adopted) {
 		return
 	}
-	repeated := (!asyncReturn || explicit) && collections.IsRepeated(call, context.Checker)
+	repeated := collections.IsRepeated(call, context.Checker)
 	write := query.Root.Text() == "update" || query.Root.Text() == "delete"
 	if !repeated && !write {
 		return
@@ -674,7 +667,7 @@ func CheckDrizzleCall(call *ast.Node, context *rule.Context) {
 	if !isSupportedRoot(context.FS(), query, method, explicit, context.Checker) {
 		return
 	}
-	if asyncReturn && !explicit && (!write || !returnsThenableWrite(call, context.Checker)) {
+	if chain.adopted && !explicit && !returnsThenableQuery(call, context.Checker) {
 		return
 	}
 

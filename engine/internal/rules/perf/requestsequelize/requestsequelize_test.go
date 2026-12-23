@@ -154,7 +154,9 @@ func TestDrizzleFilePattern(t *testing.T) {
 		{"/p/node_modules/drizzle-orm/pg-core/db.d.ts", "pg-core", "db", true},
 		{"/p/node_modules/drizzle-orm/pg-core/query-builders/select.d.mts", "pg-core", "query-builders/select", true},
 		{"/p/node_modules/drizzle-orm/mysql-core/session.d.cts", "mysql-core", "session", true},
-		{"/p/node_modules/drizzle-orm/pg-core/query-builders/a/b.d.ts", "", "", false},
+		{"/p/node_modules/drizzle-orm/pg-core/query-builders/a/b.d.ts", "pg-core", "query-builders/a/b", true},
+		{"/p/node_modules/drizzle-orm/pg-core/async/db.d.ts", "pg-core", "async/db", true},
+		{"/p/node_modules/drizzle-orm/sql/db.d.ts", "", "", false},
 		{"/p/node_modules/drizzle-orm/pg-core/db.ts", "", "", false},
 		{"/p/node_modules/drizzle-orm/pg-core/db.d.ts.map", "", "", false},
 	} {
