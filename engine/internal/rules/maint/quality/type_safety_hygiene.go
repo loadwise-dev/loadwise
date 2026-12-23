@@ -939,7 +939,7 @@ func checkSuppressionReasons(fileSystem vfs.FS, sourceFile *ast.SourceFile, file
 		if directive == "expect-error" && hasInvalidTestCaseReason(fileSystem, sourceFile, file, commentRange.Pos()) {
 			continue
 		}
-		if hasTypeReasonAbove(sourceFile, comments, index) {
+		if hasTypeReasonAbove(sourceFile, comments, index, directive) {
 			continue
 		}
 		findings = append(findings, findingAt(sourceFile, file, commentRange.Pos(), "ts-suppression-without-reason",
