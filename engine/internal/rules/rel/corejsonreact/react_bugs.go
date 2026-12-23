@@ -850,6 +850,7 @@ func listKeyMessage(fragment, neutral bool) string {
 
 func checkListKeys(context *rule.Context, file, project string, findings *[]*rule.Finding) {
 	var neutral, checkedRuntime bool
+	var vueOptions *ast.Node
 	reported := make(map[*ast.Node]int)
 	relmisc.WalkNodes(context.File.AsNode(), func(node *ast.Node) bool {
 		if !ast.IsCallExpression(node) {
@@ -884,7 +885,13 @@ func checkListKeys(context *rule.Context, file, project string, findings *[]*rul
 			}
 			if !checkedRuntime {
 				neutral = usesInfernoJSX(context) || usesPreactJSX(context, project)
+				if !neutral {
+					vueOptions = vueListOptions(context, project)
+				}
 				checkedRuntime = true
+			}
+			if vueOptions != nil && inVueRender(node, vueOptions) {
+				return false
 			}
 			message := listKeyMessage(ast.IsJsxFragment(item), neutral)
 			finding := coreresource.FindingAt(context.File, file, at, "react-list-missing-key", message)
