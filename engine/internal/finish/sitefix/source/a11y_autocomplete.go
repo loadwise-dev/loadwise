@@ -9,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/a11ycore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -56,7 +57,7 @@ func unclearJsx(node *ast.Node) bool {
 func pagePathSegments(options Options, entry *sitefix.File) []string {
 	for _, base := range append([]string{options.Cwd}, options.TempDirs...) {
 		relative := options.Path.Relative(options.Cwd, base, entry.Absolute)
-		if relative != "" && !strings.HasPrefix(relative, "..") && !options.Path.IsAbsolute(relative) {
+		if relative != "" && !system.IsParentRelative(relative) && !options.Path.IsAbsolute(relative) {
 			return pathSeparators.Split(relative)
 		}
 	}

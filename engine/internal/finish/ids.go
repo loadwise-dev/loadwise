@@ -186,7 +186,7 @@ func (e *Env) AssignMaintIDs(findings []*jsv.Object, root string, sourceLines ma
 	bases := make([]string, len(findings))
 	for index, finding := range findings {
 		file := ""
-		if value := finding.Get("file"); value != nil && !jsv.IsUndefined(value) {
+		if value := finding.Get("file"); !jsv.Nullish(value) {
 			file = JSString(value)
 		}
 		absolute := e.Resolve(root, file)
@@ -200,7 +200,7 @@ func (e *Env) AssignMaintIDs(findings []*jsv.Object, root string, sourceLines ma
 	}
 	e.disambiguateFindingIDs(findings, bases, func(finding *jsv.Object) (string, bool) {
 		value := finding.Get("file")
-		if jsv.IsUndefined(value) {
+		if jsv.Nullish(value) {
 			return "", false
 		}
 		return e.Resolve(root, JSString(value)), true

@@ -4,7 +4,6 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -44,6 +43,7 @@ type settingsLayer struct {
 type Settings struct {
 	env               *Env
 	layers            []settingsLayer
+	fileDependent     bool
 	cliOff            map[string]bool
 	showUnprovenRules bool
 	// Filename is the nearest config file, "" without one.
@@ -86,6 +86,7 @@ func NewSettings(env *Env, input SettingsInput) *Settings {
 			shown = value
 		}
 		settings.layers = append(settings.layers, layer)
+		settings.fileDependent = settings.fileDependent || layer.ignores || len(layer.overrides) != 0
 		settings.Filename = source.Filename
 	}
 	settings.showUnprovenRules = showUnprovenRulesVariable.MatchString(input.ShowUnprovenRulesVariable) || shown
@@ -137,7 +138,7 @@ func ownSetting(rulesObject *jsv.Object, ruleID string) (jsv.Value, bool) {
 // paths when the plain relative path leaves base.
 func (e *Env) relativeToBase(base, file string) string {
 	relative := e.Path.Relative(e.Cwd, base, file)
-	if strings.HasPrefix(relative, "..") || e.Path.IsAbsolute(relative) {
+	if system.IsParentRelative(relative) || e.Path.IsAbsolute(relative) {
 		parent := e.realExistingPrefix(e.Path.Dirname(file))
 		relative = e.Path.Relative(e.Cwd, e.realDirectory(base), e.Path.Join(parent, e.Path.Basename(file)))
 	}
@@ -172,31 +173,41 @@ func (e *Env) realExistingPrefix(target string) string {
 	}
 }
 
-// eachSetting is the ruleSettings generator: the rule's settings in the order later ones win.
-func (s *Settings) eachSetting(ruleID string, file string, hasFile bool, visit func(jsv.Value)) {
+type fileSettings struct {
+	ignored bool
+	rules   []*jsv.Object
+}
+
+// Match each layer once per file. Keep the matching rules in precedence order.
+func (s *Settings) settingsForFile(absolute string) fileSettings {
+	var matched fileSettings
 	for _, layer := range s.layers {
-		if setting, ok := ownSetting(layer.config.Object("rules"), ruleID); ok {
-			visit(setting)
+		if rules := layer.config.Object("rules"); rules != nil {
+			matched.rules = append(matched.rules, rules)
 		}
-		if !hasFile || len(layer.overrides) == 0 {
+		if absolute == "" || (!layer.ignores && len(layer.overrides) == 0) {
 			continue
 		}
-		relative := s.env.relativeToBase(layer.directory, file)
+		relative := s.env.relativeToBase(layer.directory, absolute)
+		if layer.ignores && layer.isIgnored(relative, false) {
+			return fileSettings{ignored: true}
+		}
 		for _, override := range layer.overrides {
-			if setting, ok := ownSetting(override.rules, ruleID); ok && override.matches(relative) {
-				visit(setting)
+			if override.matches(relative) {
+				matched.rules = append(matched.rules, override.rules)
 			}
 		}
 	}
+	return matched
 }
 
-func (s *Settings) levelFor(ruleID string, file string, hasFile bool) string {
-	if s.cliOff[ruleID] {
-		return "off"
+func (matched fileSettings) levelFor(ruleID string) string {
+	for index := len(matched.rules) - 1; index >= 0; index-- {
+		if setting, ok := ownSetting(matched.rules[index], ruleID); ok {
+			return levelOf(setting)
+		}
 	}
-	level := ""
-	s.eachSetting(ruleID, file, hasFile, func(setting jsv.Value) { level = levelOf(setting) })
-	return level
+	return ""
 }
 
 // IsRuleOffEverywhere is isRuleOffEverywhere.
@@ -266,17 +277,33 @@ func (s *Settings) Apply(findings []*jsv.Object, fileBase string) []*jsv.Object 
 		remembered = s.env.Remembered(fileBase)
 	}
 	kept := []*jsv.Object{}
-	for _, finding := range findings {
+	defaults := s.settingsForFile("")
+	byFile := map[string]fileSettings{}
+	settingsForFinding := func(finding *jsv.Object) fileSettings {
+		if !s.fileDependent {
+			return defaults
+		}
 		file, hasFile := truthyString(finding.Get("file"))
-		if hasFile && s.IsIgnoredIn(fileBase, file, false) {
+		if !hasFile {
+			return defaults
+		}
+		if matched, known := byFile[file]; known {
+			return matched
+		}
+		matched := s.settingsForFile(s.env.Resolve(fileBase, file))
+		byFile[file] = matched
+		return matched
+	}
+	for _, finding := range findings {
+		ruleID := finding.Str("ruleId")
+		if s.cliOff[ruleID] {
 			continue
 		}
-		absolute := ""
-		if hasFile {
-			absolute = s.env.Resolve(fileBase, file)
+		matched := settingsForFinding(finding)
+		if matched.ignored {
+			continue
 		}
-		ruleID := finding.Str("ruleId")
-		level := s.levelFor(ruleID, absolute, hasFile)
+		level := matched.levelFor(ruleID)
 		if level == "off" {
 			continue
 		}

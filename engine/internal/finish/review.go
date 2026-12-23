@@ -108,7 +108,7 @@ func (e *Env) ApplyReviewDirectives(findings []*jsv.Object, root string) map[str
 			continue
 		}
 		if entry.tree == nil {
-			entry.tree = parseWithKind(e.Resolve(root, file), entry.text, entry.kind)
+			entry.tree = e.reviewTree(e.Resolve(root, file), entry.text, entry.kind)
 		}
 		if isLineComment(entry.tree, entry.lineStarts[index]+strings.Index(previous, "//")) {
 			reason, _ := match.Group(2)
@@ -140,7 +140,7 @@ func (e *Env) ListReviewDirectives(file, contents string) []ReviewDirective {
 		line := strings.TrimSuffix(rawLine, "\r")
 		if match := reviewDirective.Exec(line); match != nil {
 			if tree == nil {
-				tree = parseWithKind(file, contents, kind)
+				tree = e.reviewTree(file, contents, kind)
 			}
 			if isLineComment(tree, offset+strings.Index(line, "//")) {
 				ruleID, _ := match.Group(1)
@@ -150,6 +150,20 @@ func (e *Env) ListReviewDirectives(file, contents string) []ReviewDirective {
 		offset += len(rawLine) + 1
 	}
 	return directives
+}
+
+func (e *Env) reviewTree(file, text string, kind core.ScriptKind) *ast.SourceFile {
+	// Standalone directive checks can supply a relative file and no working
+	// directory. The compiler requires an absolute name even for in-memory text.
+	if !tspath.PathIsAbsolute(file) {
+		file = tspath.GetNormalizedAbsolutePath(e.Resolve(file), "/")
+	}
+	if e.Sources != nil {
+		if tree := e.Sources.Tree(file); tree != nil && tree.ScriptKind == kind && tree.Text() == text {
+			return tree
+		}
+	}
+	return parseWithKind(file, text, kind)
 }
 
 func parseWithKind(name, text string, kind core.ScriptKind) *ast.SourceFile {

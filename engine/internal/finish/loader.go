@@ -12,12 +12,12 @@ import (
 type fileLoader struct {
 	env   *Env
 	mutex sync.Mutex
-	files map[string]*sitefix.File
+	files map[string]func() *sitefix.File
 }
 
 // Loader returns a site-fix loader that serves the session's texts and trees. It is safe for concurrent use.
 func (e *Env) Loader() sitefix.Loader {
-	return &fileLoader{env: e, files: map[string]*sitefix.File{}}
+	return &fileLoader{env: e, files: map[string]func() *sitefix.File{}}
 }
 
 func (l *fileLoader) Load(name string) *sitefix.File {
@@ -27,18 +27,23 @@ func (l *fileLoader) Load(name string) *sitefix.File {
 		key = jskit.ToLowerCase(absolute)
 	}
 	l.mutex.Lock()
-	defer l.mutex.Unlock()
-	if file, ok := l.files[key]; ok {
-		return file
+	load := l.files[key]
+	if load == nil {
+		load = sync.OnceValue(func() *sitefix.File { return l.read(name, absolute) })
+		l.files[key] = load
 	}
-	var file *sitefix.File
-	if text, ok := l.env.Sources.Read(absolute); ok {
-		tree := l.env.Sources.Tree(absolute)
-		if tree != nil && tree.Text() != text {
-			tree = nil
-		}
-		file = sitefix.NewFile(name, absolute, text, tree)
+	l.mutex.Unlock()
+	return load()
+}
+
+func (l *fileLoader) read(name, absolute string) *sitefix.File {
+	text, ok := l.env.Sources.Read(absolute)
+	if !ok {
+		return nil
 	}
-	l.files[key] = file
-	return file
+	tree := l.env.Sources.Tree(absolute)
+	if tree != nil && tree.Text() != text {
+		tree = nil
+	}
+	return sitefix.NewFile(name, absolute, text, tree)
 }

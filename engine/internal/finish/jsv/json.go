@@ -444,6 +444,9 @@ func Clone(value Value) Value {
 		for index, member := range typed.members {
 			copied.members[index] = Member{Key: member.Key, Value: Clone(member.Value)}
 		}
+		for key, symbol := range typed.symbols {
+			copied.SetSymbol(key, Clone(symbol))
+		}
 		copied.reindex()
 		return copied
 	case []any:

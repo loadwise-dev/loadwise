@@ -4,7 +4,10 @@
 // A Value is one of: nil (null), Undefined, bool, float64, string, []any (an array) or *Object.
 package jsv
 
-import "math"
+import (
+	"maps"
+	"math"
+)
 
 // Value is a JavaScript value; see the package comment for the Go types it holds.
 type Value = any
@@ -146,7 +149,7 @@ func (o *Object) Delete(key string) {
 
 // Clone is `{ ...o }`: a shallow copy.
 func (o *Object) Clone() *Object {
-	copied := &Object{members: append([]Member(nil), o.members...)}
+	copied := &Object{members: append([]Member(nil), o.members...), symbols: maps.Clone(o.symbols)}
 	copied.reindex()
 	return copied
 }

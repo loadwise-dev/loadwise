@@ -7,6 +7,8 @@
 package finish
 
 import (
+	"strings"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source"
@@ -61,13 +63,13 @@ func (e *Env) FindProjectRoot(start string) string {
 	}
 	for candidate := directory; ; candidate = e.Path.Dirname(candidate) {
 		real := e.realDirectory(candidate)
-		if e.HomeRoot != "" && real == e.HomeRoot {
+		if e.atRoot(real, e.HomeRoot) {
 			break
 		}
 		if e.exists(e.Path.Join(candidate, "package.json")) || e.exists(e.Path.Join(candidate, ".git")) {
 			return candidate
 		}
-		if (e.TempRoot != "" && real == e.TempRoot) || e.Path.Dirname(candidate) == candidate {
+		if e.atRoot(real, e.TempRoot) || e.Path.Dirname(candidate) == candidate {
 			break
 		}
 	}
@@ -83,9 +85,14 @@ func (e *Env) exists(path string) bool {
 	return e.FS.FileExists(normalized) || e.FS.DirectoryExists(normalized)
 }
 
+// Compare the resolved paths using the report's platform, even for cross-platform recordings.
+func (e *Env) atRoot(real, root string) bool {
+	return root != "" && (real == root || e.Path.IsWindows() && strings.EqualFold(real, root))
+}
+
 // isTempRoot is project-root isTempRoot.
 func (e *Env) isTempRoot(directory string) bool {
-	return e.TempRoot != "" && e.realDirectory(directory) == e.TempRoot
+	return e.TempRoot != "" && e.atRoot(e.realDirectory(directory), e.TempRoot)
 }
 
 // Resolve is path.resolve(segments...) in the environment's working directory.
