@@ -1,12 +1,150 @@
 package a11ycore
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+// A class field is mutable. Only rely on a local arrow that cancels at
+// entry and has no visible replacement before it reaches the button.
+func cancellingButtonField(attribute, reference *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	opening := attribute.Parent.Parent
+	if !ast.IsIdentifier(opening.TagName()) || opening.TagName().Text() != "button" {
+		return nil
+	}
+	for _, prop := range jsxProperties(opening) {
+		if !ast.IsJsxAttribute(prop) || !ast.IsIdentifier(prop.Name()) || prop.Name().Text() == "type" {
+			return nil
+		}
+	}
+	file := ast.GetSourceFileOfNode(attribute)
+	if file.Identifiers["preventDefault"] == "" {
+		return nil
+	}
+	if reference.Expression().Kind != ast.KindThisKeyword {
+		reference = forwardedButtonField(reference, typeChecker)
+		if reference == nil {
+			return nil
+		}
+	}
+	handler := localClickField(reference, typeChecker)
+	if handler == nil || len(tsx.Parameters(handler)) != 1 || !clickFlags(handler, typeChecker) {
+		return nil
+	}
+	return handler
+}
+
+func localClickField(reference *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	if reference == nil || !ast.IsPropertyAccessExpression(reference) || reference.Expression().Kind != ast.KindThisKeyword {
+		return nil
+	}
+	container := ast.GetThisContainer(reference, false, true)
+	if !(ast.IsMethodDeclaration(container) || ast.IsPropertyDeclaration(container)) ||
+		!ast.IsClassLike(container.Parent) || tsx.HasModifier(container, ast.KindStaticKeyword) {
+		return nil
+	}
+	var field *ast.Node
+	for _, member := range container.Parent.Members() {
+		if !ast.IsPropertyDeclaration(member) || !ast.IsIdentifier(member.Name()) || member.Name().Text() != reference.Name().Text() {
+			continue
+		}
+		if field != nil || tsx.HasModifier(member, ast.KindStaticKeyword) {
+			return nil
+		}
+		field = member
+	}
+	if field == nil || field.Initializer() == nil || (typeChecker != nil && astkit.ValueDeclaration(reference.Name(), typeChecker) != field) {
+		return nil
+	}
+	handler := unwrapExpression(field.Initializer())
+	if !ast.IsArrowFunction(handler) {
+		return nil
+	}
+	var replaced func(*ast.Node) bool
+	replaced = func(node *ast.Node) bool {
+		if (ast.IsPropertyAccessExpression(node) || ast.IsElementAccessExpression(node)) &&
+			(ast.IsAssignmentTarget(node) || ast.IsDeleteExpression(node.Parent)) &&
+			staticMemberNameIs(node, reference.Name().Text()) {
+			return true
+		}
+		return node.ForEachChild(replaced)
+	}
+	if ast.GetSourceFileOfNode(reference).ForEachChild(replaced) {
+		return nil
+	}
+	return handler
+}
+
+// Follow one prop through a private component used exactly once. Any other
+// use, spread or duplicate prop leaves the event handler unknown.
+func forwardedButtonField(reference *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	receiver := reference.Expression()
+	if typeChecker == nil || !ast.IsIdentifier(receiver) {
+		return nil
+	}
+	param := astkit.ValueDeclaration(receiver, typeChecker)
+	if param == nil {
+		return nil
+	}
+	if ast.IsBindingElement(param) && param.AsBindingElement().DotDotDotToken != nil && ast.IsObjectBindingPattern(param.Parent) {
+		// A property removed by destructuring is absent from the rest object.
+		for _, item := range param.Parent.Elements() {
+			if item == param {
+				continue
+			}
+			if !ast.IsBindingElement(item) || item.AsBindingElement().PropertyName != nil ||
+				!ast.IsIdentifier(item.Name()) || item.Name().Text() == reference.Name().Text() {
+				return nil
+			}
+		}
+		param = param.Parent.Parent
+	}
+	if !ast.IsParameterDeclaration(param) || !ast.IsArrowFunction(param.Parent) ||
+		tsx.Parameters(param.Parent)[0] != param || !isElementNode(unwrapExpression(param.Parent.Body())) {
+		return nil
+	}
+	component := param.Parent.Parent
+	if !ast.IsVariableDeclaration(component) || !ast.IsIdentifier(component.Name()) || !hasConstFlag(component) ||
+		ast.GetCombinedModifierFlags(component)&ast.ModifierFlagsExport != 0 {
+		return nil
+	}
+	var opening *ast.Node
+	var ambiguous func(*ast.Node) bool
+	ambiguous = func(node *ast.Node) bool {
+		if ast.IsIdentifier(node) && node != component.Name() && node.Text() == component.Name().Text() {
+			if opening != nil || !ast.IsJsxSelfClosingElement(node.Parent) || node.Parent.TagName() != node {
+				return true
+			}
+			opening = node.Parent
+		}
+		return node.ForEachChild(ambiguous)
+	}
+	if ast.GetSourceFileOfNode(reference).ForEachChild(ambiguous) || opening == nil {
+		return nil
+	}
+	var field *ast.Node
+	for _, prop := range jsxProperties(opening) {
+		if !ast.IsJsxAttribute(prop) {
+			return nil
+		}
+		if attributeNameText(prop) != reference.Name().Text() {
+			continue
+		}
+		value := prop.AsJsxAttribute().Initializer
+		if field != nil || value == nil || !ast.IsJsxExpression(value) || value.Expression() == nil {
+			return nil
+		}
+		field = value.Expression()
+		if !ast.IsPropertyAccessExpression(field) || field.Expression().Kind != ast.KindThisKeyword {
+			return nil
+		}
+	}
+	return field
+}
 
 func safeDeclaration(declaration *ast.Node, event string) bool {
 	name := declaration.Name()

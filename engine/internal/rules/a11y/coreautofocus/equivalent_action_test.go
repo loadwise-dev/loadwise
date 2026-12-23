@@ -177,6 +177,50 @@ func TestVueEquivalentDismissals(t *testing.T) {
 	}
 }
 
+func TestRowButtonForwardsClassAction(t *testing.T) {
+	const source = `class Row extends Component {
+  open = () => this.setState({visible: true});
+  activate = event => {
+    event.stopPropagation();
+    this.open();
+  };
+  render() {
+    return <Fragment>
+      <tr onClick={this.open}>
+        <td>Details</td>
+        <td><div className={styles.controls}>
+          <button type="button" onClick={this.activate}>Show</button>
+        </div></td>
+      </tr>
+    </Fragment>;
+  }
+}`
+	for _, example := range []struct {
+		from, to   string
+		contextual bool
+	}{
+		{"", "", true},
+		{">Show</button>", ` aria-label={label}><i /></button>`, true},
+		{"this.open();", "this.remove();", false},
+		{"event.stopPropagation();", "", false},
+		{"event.stopPropagation();", "other.stopPropagation();", false},
+		{"this.open();", "this.open(); this.remove();", false},
+		{"open = ()", "open = (event)", false},
+		{"this.activate}", "this.remove}", false},
+		{"<button ", "<button disabled ", false},
+		{"<button ", "<button tabIndex={-1} ", false},
+		{"<td><div", "<td hidden><div", false},
+		{"<button ", "<button {...props} ", false},
+		{"activate = event", "unused = event", false},
+		{"render() {", "render() { this.activate = other;", false},
+		{`<button type="button" onClick={this.activate}>Show</button>`, `{ready && <button type="button" onClick={this.activate}>Show</button>}`, false},
+	} {
+		markup := strings.Replace(source, example.from, example.to, 1)
+		file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/r/row.tsx", Path: "/r/row.tsx"}, markup, core.ScriptKindTSX)
+		assertClickContext(t, a11ycore.JSXDocument(file, "row.tsx"), example.contextual)
+	}
+}
+
 func TestEquivalentKeyboardActions(t *testing.T) {
 	const row = `<div onClick={event => {
    if ((event.target as HTMLElement).closest('a, button')) return;

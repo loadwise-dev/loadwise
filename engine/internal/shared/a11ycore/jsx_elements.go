@@ -195,7 +195,7 @@ func passiveKeyBranch(statement *ast.Node, event string, typeChecker *checker.Ch
 
 func activationHandlerNode(attribute *ast.Node, name string, typeChecker *checker.Checker) *ast.Node {
 	inline := inlineHandler(attribute)
-	if name != "onclick" || typeChecker == nil {
+	if name != "onclick" {
 		return inline
 	}
 	resolved := namedClickHandler(attribute, inline, typeChecker)
@@ -205,8 +205,8 @@ func activationHandlerNode(attribute *ast.Node, name string, typeChecker *checke
 	return inline
 }
 
-// Resolve only immutable local bindings. A prop or a shadowing parameter can have
-// the same name as another handler without sharing its effects.
+// Resolve local bindings by declaration. A prop or a shadowing parameter can
+// have the same name as another handler without sharing its effects.
 func namedClickHandler(attribute, inline *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	initializer := attribute.AsJsxAttribute().Initializer
 	if initializer == nil || !ast.IsJsxExpression(initializer) || initializer.Expression() == nil {
@@ -227,7 +227,10 @@ func namedClickHandler(attribute, inline *ast.Node, typeChecker *checker.Checker
 		}
 		reference = tsx.Unreparse(inline.Body().Expression())
 	}
-	if !ast.IsIdentifier(reference) {
+	if inline == nil && ast.IsPropertyAccessExpression(reference) {
+		return cancellingButtonField(attribute, reference, typeChecker)
+	}
+	if typeChecker == nil || !ast.IsIdentifier(reference) {
 		return nil
 	}
 	declaration := astkit.ValueDeclaration(reference, typeChecker)
@@ -384,13 +387,14 @@ func translateAttributes(
 		capturePhase := name == "onclick" && strings.HasSuffix(writtenName, "Capture")
 		line, column := position(sourceFile, attribute.Name())
 		attributes = append(attributes, &template.MarkupAttribute{
-			Name:            name,
-			Value:           attributeValue(attribute, name),
-			PreventsDefault: preventsDefault,
-			CapturePhase:    capturePhase,
-			HandlerText:     handlerText(sourceFile, attribute, name),
-			Line:            line,
-			Column:          column,
+			Name:                name,
+			Value:               attributeValue(attribute, name),
+			PreventsDefault:     preventsDefault,
+			CapturePhase:        capturePhase,
+			HandlerText:         handlerText(sourceFile, attribute, name),
+			ForwardsParentClick: name == "onclick" && buttonForwardsParentClick(attribute, typeChecker),
+			Line:                line,
+			Column:              column,
 		})
 	}
 	return attributes, hasSpreadAttributes

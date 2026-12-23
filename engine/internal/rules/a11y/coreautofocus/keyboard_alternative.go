@@ -405,6 +405,8 @@ func clickOnlyHandling(element *template.MarkupElement, context *RuleContext) st
 		return "The handler goes where a link inside the element already leads."
 	case repeatsChangeHandler(element, context.Document):
 		return "The same handler listens for changes, so it watches the controls inside."
+	case repeatsClassClick(element, context, ancestors):
+		return "A nested keyboard-accessible button stops propagation and calls the same action as the wrapper."
 	}
 	return ""
 }

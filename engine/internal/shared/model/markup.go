@@ -47,6 +47,8 @@ type MarkupAttribute struct {
 	// PreventsDefault: the handler always cancels the default action as well (`event.preventDefault()` as a top-level
 	// statement, Vue `.prevent`, Svelte `|preventDefault`), so a click does not submit the button's form.
 	PreventsDefault bool
+	// ForwardsParentClick: this button stops bubbling and invokes the enclosing click action itself.
+	ForwardsParentClick bool `json:"-"`
 	// TwoWayBinding: a two-way binding (Vue `v-model`, Svelte `bind:value`) writes what the user types back into the
 	// value.
 	TwoWayBinding bool

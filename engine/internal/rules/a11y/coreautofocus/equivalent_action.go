@@ -367,3 +367,16 @@ func repeatsButtonToggle(wrapper *template.MarkupElement, ancestors []*template.
 		return ok && strings.TrimSpace(parameters) == "()" && toggleSetter(strings.TrimSpace(action)) == setter
 	})
 }
+
+func repeatsClassClick(wrapper *template.MarkupElement, context *RuleContext, ancestors []*template.MarkupElement) bool {
+	click := template.AttributeNamed(wrapper, "onclick")
+	if click == nil || !strings.HasPrefix(click.HandlerText, "this.") || wrapper.HasSpreadAttributes || hasOtherEvent(wrapper, click) {
+		return false
+	}
+	named := isNamedButton(context)
+	return holdsToggleButton(wrapper, ancestors, func(button *template.MarkupElement) bool {
+		activation := template.AttributeNamed(button, "onclick")
+		return button.TagName == "button" && activation != nil && activation.ForwardsParentClick &&
+			!activation.CapturePhase && !hasOtherEvent(button, activation) && !bindsHiddenClass(button, context.Document) && named(button)
+	})
+}
