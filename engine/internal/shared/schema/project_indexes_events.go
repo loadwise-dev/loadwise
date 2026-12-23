@@ -26,10 +26,13 @@ type migrationEvent struct {
 	// create is nil when undefined.
 	create              *model.IndexCreation
 	concurrentIfMissing bool
+	guardedReplacement  string
 	// drop is nil when undefined; an entry "" stands for an undefined name.
 	drop []string
 	// ALTER TABLE drops a named constraint or key on that table alone.
 	dropOnTable string
+	postgres    bool
+	change      *constraintChange
 	// dropTables is nil when undefined.
 	dropTables []string
 	// rename is nil when undefined.
@@ -362,7 +365,7 @@ var (
 	dropIndexPattern = jsre.MustCompile(backtickPattern(
 		`DROP\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+EXISTS\s+)?([¤"\w.]+(?:\s*,\s*[¤"\w.]+)*)`), "gi")
 	dropConstraintPattern = jsre.MustCompile(backtickPattern(
-		`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?([¤"\w.]+)\s+DROP\s+(?:CONSTRAINT|KEY)\s+(?:IF\s+EXISTS\s+)?([¤"\w]+)`), "gi")
+		`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?([¤"\w.]+)\s+DROP\s+(CONSTRAINT|KEY)\s+(?:IF\s+EXISTS\s+)?([¤"\w]+)`), "gi")
 	// `DROP TABLE [IF EXISTS] a, "s"."b"` and the `dropTable('a')` helpers of knex, Sequelize and
 	// TypeORM take the table's indexes with it.
 	dropTablePattern = jsre.MustCompile(backtickPattern(
@@ -682,7 +685,8 @@ func createEvents(text string) []migrationEvent {
 		}
 		named := namedIndex(nameSource)
 		events = append(events, migrationEvent{
-			at: match.Index,
+			at:                 match.Index,
+			guardedReplacement: guardedIndexReplacement(text, match.Index),
 			create: &model.IndexCreation{
 				Table:      group(match, 1),
 				Name:       named.name,
@@ -860,10 +864,15 @@ func dropEvents(text string) []migrationEvent {
 		events = append(events, migrationEvent{at: match.Index, drop: names})
 	}
 	for _, match := range dropConstraintPattern.All(text) {
-		events = append(events, migrationEvent{
+		name := withoutTemplateEnd(group(match, 3))
+		event := migrationEvent{
 			at: match.Index, dropOnTable: TableKey(group(match, 1)),
-			drop: []string{projectIndexesEventsIndexName(withoutTemplateEnd(group(match, 2)))},
-		})
+			drop: []string{projectIndexesEventsIndexName(name)},
+		}
+		if strings.EqualFold(group(match, 2), "constraint") {
+			event.change = &constraintChange{table: group(match, 1), name: identifierSpelling(name)}
+		}
+		events = append(events, event)
 	}
 	// The variable's values are unknown, so every identifier-like string literal in the file counts
 	// as dropped.
@@ -1216,6 +1225,9 @@ func migrationEvents(source string, filename string) []migrationEvent {
 		all = append(all, migrationEvent{at: builder.at, opaque: builder.table})
 	}
 	all = append(all, dropEvents(text)...)
+	if strings.HasSuffix(filename, ".sql") {
+		all = append(all, attachedConstraints(alterTables)...)
+	}
 	all = append(all, tableEvents(text)...)
 	all = append(all, dropColumnEvents(text, alterTables)...)
 	all = append(all, addIndexEvents(text)...)

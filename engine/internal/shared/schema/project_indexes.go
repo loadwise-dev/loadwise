@@ -426,7 +426,7 @@ func renameMigrationIndex(index *model.LiveIndex, rename *migrationRename) {
 		}
 	case rename.index:
 		// RENAME CONSTRAINT renames its backing index, but not an unrelated regular index.
-		if index.Spelling == rename.from && (rename.table == "" || index.Constraint) {
+		if indexSpelling(*index) == rename.from && (rename.table == "" || index.Constraint) {
 			index.Name = projectIndexesEventsIndexName(rename.to)
 			index.Spelling = identifierSpelling(rename.to)
 		}
@@ -465,6 +465,9 @@ func applyMigrationEvent(
 		return sameDirectory(index) && TableKey(index.Table) == table
 	}
 	create := event.create
+	if event.postgres && event.change != nil {
+		return applyConstraintChange(live, *event.change, sameDirectory)
+	}
 	if event.opaque != "" {
 		opaqueTables.Add(TableKey(event.opaque))
 		return live
@@ -478,6 +481,9 @@ func applyMigrationEvent(
 				copy(live[found:], live[found+1:])
 				live = live[:len(live)-1]
 			}
+		}
+		if event.postgres && create.Name == "" && create.Unique && create.Constraint && !create.Primary {
+			return addImplicitUnique(live, created, event.guardedReplacement, sameDirectory)
 		}
 		return append(live, created)
 	}
@@ -517,7 +523,8 @@ func applyMigrationEvent(
 	}
 	n := 0
 	for _, index := range live {
-		if index.Name == "" || !sameDirectory(index) || (event.dropOnTable != "" && TableKey(index.Table) != event.dropOnTable) {
+		protected := index.Constraint && (event.postgres || index.Spelling == "")
+		if index.Name == "" || protected || !sameDirectory(index) || (event.dropOnTable != "" && TableKey(index.Table) != event.dropOnTable) {
 			live[n] = index
 			n++
 			continue
@@ -820,6 +827,7 @@ func readMigration(fileSystem vfs.FS, filename string) (file migrationRead) {
 func scanMigrations(fileSystem vfs.FS, root string) *MigrationScan {
 	files, directories, changelogs := migrationFiles(fileSystem, migrationDirectories(fileSystem, root))
 	dumpDialects := siblingDumpDialects(files)
+	postgres := postgresHistories{}
 	// Indexes in creation order; a later drop removes those with its name.
 	live := []model.LiveIndex{}
 	opaqueTables := jskit.NewSet[string]()
@@ -844,6 +852,7 @@ func scanMigrations(fileSystem vfs.FS, root string) *MigrationScan {
 			if event.historyOwner != nil {
 				owner = event.historyOwner
 			}
+			event.postgres = postgres.applies(fileSystem, root, filename, owner, event)
 			live = applyMigrationEvent(live, event, filename, owner, opaqueTables)
 		}
 	}
