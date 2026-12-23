@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintinputs"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -544,23 +545,9 @@ func buildPackageImportGraph(fileSystem vfs.FS, root string) *packageImportGraph
 
 	results := make([]fileEdges, len(files))
 	valid := make([]bool, len(files))
-	workers := min(runtime.GOMAXPROCS(0), len(files))
-	jobs := make(chan int, len(files))
-	for i := range files {
-		jobs <- i
-	}
-	close(jobs)
-	var wg sync.WaitGroup
-	wg.Add(workers)
-	for range workers {
-		go func() {
-			defer wg.Done()
-			for i := range jobs {
-				results[i], valid[i] = scanOne(files[i])
-			}
-		}()
-	}
-	wg.Wait()
+	parallel.For(len(files), runtime.GOMAXPROCS(0), func(index int) {
+		results[index], valid[index] = scanOne(files[index])
+	})
 	for i, filePath := range files {
 		if !valid[i] {
 			continue

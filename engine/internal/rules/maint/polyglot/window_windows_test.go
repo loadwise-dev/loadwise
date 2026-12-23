@@ -4,7 +4,25 @@ import (
 	"os/exec"
 	"syscall"
 	"testing"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
+
+func TestParserJobLifetime(t *testing.T) {
+	job := parserJob()
+	if job == 0 {
+		t.Fatal("no job to contain parsers")
+	}
+	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	if err := windows.QueryInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil); err != nil {
+		t.Fatal(err)
+	}
+	if info.BasicLimitInformation.LimitFlags&windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE == 0 {
+		t.Fatal("parser job would outlive the engine")
+	}
+}
 
 func TestAstGrepStartsWithoutConsole(t *testing.T) {
 	// An empty command fails before starting a process.

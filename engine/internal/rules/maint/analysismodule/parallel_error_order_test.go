@@ -18,6 +18,10 @@ type panicOnProgramFS struct {
 	failure any
 }
 
+func workerConfigFailure(name string) maintinputs.ConfigError {
+	return maintinputs.ConfigError{Filename: name, Message: "invalid"}
+}
+
 func (files *panicOnProgramFS) LoadwiseProgram() *rule.Program {
 	panic(files.failure)
 }
@@ -49,7 +53,7 @@ func TestParallelEarlyReadBeatsLimitsPanic(test *testing.T) {
 		return model.AnalysisLimits{}
 	}}
 	defer func() {
-		if failure := recover(); failure != UnreadableSource("1") {
+		if failure := recover(); failure != workerConfigFailure("1") {
 			test.Errorf("failure = %v, want 1 from first.ts", failure)
 		}
 	}()
@@ -73,7 +77,7 @@ func TestParallelNextReadBeatsLaterLimitsPanic(test *testing.T) {
 		NewWorkerFS: func() vfs.FS {
 			created++
 			if created == 2 {
-				return &panicOnProgramFS{FS: owner, failure: UnreadableSource("second-read")}
+				return &panicOnProgramFS{FS: owner, failure: workerConfigFailure("second-read")}
 			}
 			return owner
 		},
@@ -85,7 +89,7 @@ func TestParallelNextReadBeatsLaterLimitsPanic(test *testing.T) {
 		return model.AnalysisLimits{}
 	}}
 	defer func() {
-		if failure := recover(); failure != UnreadableSource("second-read") {
+		if failure := recover(); failure != workerConfigFailure("second-read") {
 			test.Errorf("failure = %v, want second-read from second.ts", failure)
 		}
 	}()
@@ -120,7 +124,7 @@ func TestParallelPendingFinishBeatsLaterLimitsPanic(test *testing.T) {
 				optionsFor := resolver.OptionsFor
 				resolver.OptionsFor = func(name string) *core.CompilerOptions {
 					if filename == "/repo/first.ts" {
-						panic(UnreadableSource("finish-first"))
+						panic(workerConfigFailure("finish-first"))
 					}
 					return optionsFor(name)
 				}
@@ -135,7 +139,7 @@ func TestParallelPendingFinishBeatsLaterLimitsPanic(test *testing.T) {
 		return model.AnalysisLimits{}
 	}}
 	defer func() {
-		if failure := recover(); failure != UnreadableSource("finish-first") {
+		if failure := recover(); failure != workerConfigFailure("finish-first") {
 			test.Errorf("failure = %v, want finish-first from first.ts", failure)
 		}
 	}()

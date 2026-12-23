@@ -72,6 +72,7 @@ type sourceRun struct {
 	analyzesRoot   AnalyzesRoot
 	onlyFiles      func(string) bool
 	allowNoSources bool
+	emptyJSConfig  bool
 	packages       map[string][][2]string
 	stats          *statCache
 	packageOf      func(string) string
@@ -441,7 +442,22 @@ func (run *sourceRun) sweep() perfanalysis.UnscannedJavaScriptResult {
 			perfanalysis.SourceSweepFiles(run.carrier, run.scopesWithoutJs, run.standaloneRoots, run.knownListings))
 		run.sweepFiles = filesIn
 	}
-	leftOut := perfanalysis.UnscannedJavaScript(fileSystem, run.scopesWithoutJs, run.isScanned, run.onlyFiles, filesIn)
+	var lookup projectLookup
+	if filesIn != nil && !run.programsOnly() {
+		lookup = run.projectLookup()
+	}
+	keepJavaScript := func(scope, file string) bool {
+		if run.onlyFiles != nil && !run.onlyFiles(file) {
+			return false
+		}
+		if lookup == nil {
+			return true
+		}
+		project, eligible := lookup(scope, file)
+		// Let the nearest newly discovered config own its JavaScript roots.
+		return eligible && (project == nil || !project.roots[run.resolvedKey(file)])
+	}
+	leftOut := perfanalysis.UnscannedJavaScript(fileSystem, run.scopesWithoutJs, run.isScanned, keepJavaScript, filesIn)
 	files := []string{}
 	swept := map[string]bool{}
 	for _, file := range leftOut.Files {
@@ -458,8 +474,10 @@ func (run *sourceRun) sweep() perfanalysis.UnscannedJavaScriptResult {
 	for _, file := range run.unpreparedSources {
 		if !run.isScanned(file) && !swept[file] && (run.onlyFiles == nil || run.onlyFiles(file)) {
 			files = append(files, file)
+			swept[file] = true
 		}
 	}
+	files = append(files, run.outsideProjects(filesIn, swept, lookup)...)
 	run.scan(files, run.standaloneOptions(), func(string) bool { return true }, "")
 	return leftOut
 }
@@ -509,7 +527,9 @@ func (run *sourceRun) visitConfig(entry workspace.ScanEntry) {
 	allowsJs := allowsJavaScript(parsed.Options)
 	broken := parsed.BrokenConfigs()
 	run.noteBrokenConfigs(broken)
-	blocking := parsed.BlockingErrors(run.blockingConfigErrors(parsed, missingBases, allowsJs, entry.Explicit))
+	sharedRoot := !entry.Explicit && run.source.Workspace != nil && filepath.Dir(filename) == run.source.Workspace.Directory &&
+		(len(run.source.Workspace.Packages) > 1 || len(run.source.StandaloneFiles) > 0)
+	blocking := parsed.BlockingErrors(run.blockingConfigErrors(parsed, missingBases, entry.Explicit, sharedRoot))
 	if entry.Named {
 		blocking = append(parsed.LostBases(), blocking...)
 	}
@@ -621,11 +641,11 @@ const (
 )
 
 // blockingConfigErrors is blockingConfigErrors of project-host.ts.
-func (run *sourceRun) blockingConfigErrors(parsed *tsconfig.Parsed, missingBases []*tsconfig.Diagnostic, allowsJs, explicit bool) []*tsconfig.Diagnostic {
+func (run *sourceRun) blockingConfigErrors(parsed *tsconfig.Parsed, missingBases []*tsconfig.Diagnostic, explicit, sharedRoot bool) []*tsconfig.Diagnostic {
 	if len(parsed.Errors) > len(missingBases) {
 		run.settleMarkup()
 	}
-	toleratesNoInputs := run.allowNoSources || (!allowsJs && !explicit)
+	toleratesNoInputs := run.allowNoSources || !explicit
 	var blocking []*tsconfig.Diagnostic
 	for _, diagnostic := range parsed.Errors {
 		switch {
@@ -633,9 +653,12 @@ func (run *sourceRun) blockingConfigErrors(parsed *tsconfig.Parsed, missingBases
 		case diagnostic.Code == noInputsCode:
 			if !toleratesNoInputs {
 				blocking = append(blocking, diagnostic)
+			} else if !explicit && !run.allowNoSources {
+				run.emptyJSConfig = run.emptyJSConfig || allowsJavaScript(parsed.Options)
+				run.note(system.TerminalSafe("Note: " + tsconfig.DiagnosticText(diagnostic)))
 			}
 		case diagnostic.Code == emptyFilesListCode:
-			if !run.allowNoSources {
+			if !run.allowNoSources && !sharedRoot {
 				blocking = append(blocking, diagnostic)
 			}
 		default:

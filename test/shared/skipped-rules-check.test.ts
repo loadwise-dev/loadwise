@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import childProcess, { spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { runHiddenRulesVariable } from '../../lib/shared/check-watch-process.js';
+import { watchCheck } from '../../lib/shared/check-watch.js';
 import { packagePath } from '../../lib/shared/package-root.js';
-import { skippedRulesNote } from '../../lib/shared/reporting/skipped-rules.js';
 import { tempProject } from './temp-project.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
@@ -58,6 +61,37 @@ function shown(report: Record<string, Record<string, unknown>>) {
   );
 }
 
+test('a watch inherits the hidden-rule override only when explicitly set', async (context) => {
+  const root = tempProject(context);
+  const previousBinary = process.env.LOADWISE_ENGINE_BINARY;
+  const previousOverride = process.env[runHiddenRulesVariable];
+  process.env.LOADWISE_ENGINE_BINARY = process.execPath;
+  const worker = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
+  const launch = context.mock.method(childProcess, 'spawn', () => worker);
+  syncBuiltinESMExports();
+  try {
+    for (const override of [undefined, '1']) {
+      if (override) process.env[runHiddenRulesVariable] = override;
+      else delete process.env[runHiddenRulesVariable];
+      const previous = new Set(process.rawListeners('SIGTERM'));
+      const stopped = watchCheck({ directory: root, args: ['--json'], format: 'json', dependencyFiles: [] });
+      const close = process.rawListeners('SIGTERM').find((handler) => !previous.has(handler));
+      assert.ok(close);
+      close.call(process, 'SIGTERM');
+      worker.emit('close', 0, null);
+      await stopped;
+      assert.equal(launch.mock.calls.at(-1)?.arguments[2]?.env?.[runHiddenRulesVariable], override);
+    }
+  } finally {
+    if (previousBinary === undefined) delete process.env.LOADWISE_ENGINE_BINARY;
+    else process.env.LOADWISE_ENGINE_BINARY = previousBinary;
+    if (previousOverride === undefined) delete process.env[runHiddenRulesVariable];
+    else process.env[runHiddenRulesVariable] = previousOverride;
+    launch.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
 test('a default check on the Go engine shows what a run of every rule shows', { skip }, (context) => {
   const root = fixture(context);
   const pruned = loadwise(root, false, '--json');
@@ -104,17 +138,21 @@ test(
   },
 );
 
-test('default text output says which hidden findings were not counted', { skip }, (context) => {
+test('default text output explains skipped rules once across checkers', { skip }, (context) => {
   const root = fixture(context);
   const pruned = loadwise(root, false);
   const unpruned = loadwise(root, true);
   assert.equal(pruned.code, unpruned.code, pruned.stderr);
-  assert.ok(pruned.stdout.includes(skippedRulesNote));
-  assert.equal(unpruned.stdout.includes(skippedRulesNote), false);
+  const skippedNotes = (text: string) =>
+    text.split(/\r?\n/).filter((line) => line.includes('Unproven rules were not run'));
+  assert.deepEqual(skippedNotes(pruned.stdout), [
+    'Unproven rules were not run. Run loadwise check --all-findings to include them.',
+  ]);
+  assert.deepEqual(skippedNotes(unpruned.stdout), []);
   const withoutCounts = (text: string) =>
     text
       .split('\n')
-      .filter((line) => !line.includes(skippedRulesNote) && !/hidden|lower-confidence|--all-findings/i.test(line))
+      .filter((line) => !/hidden|lower-confidence|--all-findings/i.test(line))
       .map((line) => line.replaceAll(/\d+(\.\d+)?\s?m?s\b/g, '<time>'))
       .join('\n');
   assert.equal(withoutCounts(pruned.stdout), withoutCounts(unpruned.stdout));

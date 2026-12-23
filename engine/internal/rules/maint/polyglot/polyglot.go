@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
 )
 
@@ -131,8 +132,7 @@ type unparsableFile struct {
 const missingAstGrepNote = "Note: the ast-grep binary is not installed; skipping non-JavaScript maintainability checks."
 
 type scan struct {
-	// ctx ends the ast-grep processes that are still running when the scan returns: the other batches after a failure,
-	// and early retries nothing asked for.
+	// ctx stops parser batches and retries when the check ends.
 	ctx        context.Context
 	request    Request
 	binary     string
@@ -150,8 +150,9 @@ type scan struct {
 
 // earlyRetry is one retryLargeGo started speculatively; a file ast-grep does not skip as too large ignores it.
 type earlyRetry struct {
-	done    chan struct{}
-	matches []*match
+	done     chan struct{}
+	matches  []*match
+	panicked any
 }
 
 // languages is how this request picks the language of each file: by name, else by extension.
@@ -190,6 +191,14 @@ func (s *scan) configFor(languageName string) string {
 
 // Analyze is analyzePolyglot for a full scan (duplicates included).
 func Analyze(request Request) (Result, error) {
+	return AnalyzeContext(context.Background(), request)
+}
+
+// AnalyzeContext also stops parser batches and retries when the check ends.
+func AnalyzeContext(parent context.Context, request Request) (Result, error) {
+	if err := parent.Err(); err != nil {
+		return Result{}, err
+	}
 	languageOf, err := request.languages()
 	if err != nil {
 		return Result{}, err
@@ -223,8 +232,7 @@ func Analyze(request Request) (Result, error) {
 	if binary == "" {
 		return Result{Analysis: json.RawMessage(emptyAnalysis), Notes: []string{missingAstGrepNote}}, nil
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx, cancel := context.WithCancel(parent)
 	s := &scan{
 		ctx:        ctx,
 		request:    request,
@@ -232,6 +240,13 @@ func Analyze(request Request) (Result, error) {
 		config:     ruleConfig(request.PackageRoot, "sgconfig.yml"),
 		duplicates: newDuplicateIndex(),
 	}
+	defer func() {
+		cancel()
+		// Speculative retries may still own a child even when no batch needed their results.
+		for _, early := range s.largeGoEarly {
+			<-early.done
+		}
+	}()
 	if request.ParameterLimit == nil {
 		s.request.ParameterLimit = func(string) float64 { return 5 }
 	}
@@ -242,6 +257,7 @@ func Analyze(request Request) (Result, error) {
 		files    []string
 		output   *batchOutput
 		err      error
+		panicked any
 		done     chan struct{}
 	}
 	var jobs []*batchJob
@@ -284,30 +300,44 @@ func Analyze(request Request) (Result, error) {
 		go func() {
 			slots <- struct{}{}
 			defer func() { <-slots; close(job.done) }()
+			defer func() { job.panicked = recover() }()
+			if ctx.Err() != nil {
+				return
+			}
 			job.output, job.err = s.runBatch(job.language, job.args, job.files)
-			if job.err == nil {
+			if job.err == nil && ctx.Err() == nil {
 				s.prepareBatchRetries(job.language, job.output)
 			}
 		}()
 	}
 	var failure error
+	var batchPanic any
 	for _, job := range jobs {
 		<-job.done
-		if failure == nil && job.err != nil {
-			failure = job.err
+		if batchPanic == nil && job.panicked != nil {
+			batchPanic = job.panicked
+			cancel()
+		}
+		if batchPanic != nil {
+			continue
 		}
 		if failure == nil {
-			failure = s.recordBatch(job.language, job.output)
+			failure = ctx.Err()
 		}
-		if reason, skip := skipReason(failure); skip {
-			failure = nil
-			for _, file := range job.files {
-				s.unparsable = append(s.unparsable, unparsableFile{File: file, ParseError: file + ": " + reason})
-			}
+		if failure != nil {
+			continue
 		}
+		if job.err != nil {
+			s.skipParserFailure(job.language.Parser, job.files, job.err)
+			continue
+		}
+		failure = s.recordBatch(job.language, job.output)
 		if failure != nil {
 			cancel()
 		}
+	}
+	if batchPanic != nil {
+		panic(batchPanic)
 	}
 	if failure != nil {
 		return Result{}, failure
@@ -488,10 +518,17 @@ func (s *scan) runBatch(language *language, args []string, files []string) (*bat
 		return nil, newStartError(s.binary, err)
 	}
 	var matchErr error
+	var matchPanic any
 	var wait sync.WaitGroup
 	wait.Add(1)
 	go func() {
 		defer wait.Done()
+		defer func() {
+			if matchPanic = recover(); matchPanic != nil {
+				// The parser may still be writing while the caller reads stderr.
+				_, _ = io.Copy(io.Discard, stdout)
+			}
+		}()
 		matchErr = readMatches(stdout, func(parsed *match) error { return output.addMatch(s, expected, parsed) })
 	}()
 	status := batchStatus{parser: language.Parser, lowerParser: strings.ToLower(language.Parser), expected: expected,
@@ -512,13 +549,16 @@ func (s *scan) runBatch(language *language, args []string, files []string) (*bat
 	}
 	wait.Wait()
 	waitErr := finish(command)
+	if matchPanic != nil {
+		panic(matchPanic)
+	}
 	switch {
 	case matchErr != nil:
 		return nil, matchErr
 	case status.failure != "":
 		return nil, errors.New(status.failure)
 	case waitErr != nil:
-		return nil, errors.New("Parser failed: " + strings.TrimPrefix(waitErr.Error(), "exit status "))
+		return nil, waitErr
 	case !status.summary:
 		return nil, errors.New("Parser omitted its scan summary.")
 	}
@@ -601,39 +641,25 @@ func (s *scan) prepareBatchRetries(language *language, output *batchOutput) {
 		retryJobs = append(retryJobs, compatRetryJob{file: file, filename: filepath.Join(s.request.Root, file), evidence: evidence})
 	}
 
-	var largeGoWG sync.WaitGroup
 	if len(largeGoFiles) > 0 {
-		s.largeGoOnce.Do(func() {
-			s.largeGoDeadline = time.Now().Add(largeGoRetryBudget)
-		})
-		output.largeGoByFile = make(map[string][]*match, len(largeGoFiles))
-		largeGoWG.Add(1)
-		go func() {
-			defer largeGoWG.Done()
+		s.largeGoOnce.Do(func() { s.largeGoDeadline = time.Now().Add(largeGoRetryBudget) })
+		var retryPanic any
+		var retries sync.WaitGroup
+		retries.Go(func() {
+			defer func() { retryPanic = recover() }()
 			results := make([][]*match, len(largeGoFiles))
-			if len(largeGoFiles) == 1 {
-				results[0] = s.largeGoRetry(language.Rules, largeGoFiles[0])
-			} else {
-				workers := min(runtime.GOMAXPROCS(0), 6, len(largeGoFiles))
-				next := make(chan int, len(largeGoFiles))
-				for i := range largeGoFiles {
-					next <- i
-				}
-				close(next)
-				var wg sync.WaitGroup
-				for range workers {
-					wg.Add(1)
-					go func() {
-						defer wg.Done()
-						for i := range next {
-							results[i] = s.largeGoRetry(language.Rules, largeGoFiles[i])
-						}
-					}()
-				}
-				wg.Wait()
+			parallel.For(len(largeGoFiles), 6, func(index int) {
+				results[index] = s.largeGoRetry(language.Rules, largeGoFiles[index])
+			})
+			output.largeGoByFile = make(map[string][]*match, len(largeGoFiles))
+			for index, file := range largeGoFiles {
+				output.largeGoByFile[file] = results[index]
 			}
-			for i, file := range largeGoFiles {
-				output.largeGoByFile[file] = results[i]
+		})
+		defer func() {
+			retries.Wait()
+			if retryPanic != nil {
+				panic(retryPanic)
 			}
 		}()
 	}
@@ -645,7 +671,6 @@ func (s *scan) prepareBatchRetries(language *language, output *batchOutput) {
 	} else if len(retryJobs) > 1 {
 		output.retriedByFile = s.retryCompatibilityBatch(language.Rules, retryJobs)
 	}
-	largeGoWG.Wait()
 }
 
 // recordBatch is the recording half of scanBatch, in the JavaScript's order: unverified files, then each file's matches.
@@ -676,7 +701,8 @@ func (s *scan) recordBatch(language *language, output *batchOutput) error {
 		}
 		if res, ok := output.retriedByFile[file]; ok {
 			if res.err != nil {
-				return res.err
+				s.skipParserFailure(language.Parser, []string{file}, res.err)
+				continue
 			}
 			if err := s.recordFileMatchesWithRetry(language, file, output.matchesByFile[file], complete, &res); err != nil {
 				return err

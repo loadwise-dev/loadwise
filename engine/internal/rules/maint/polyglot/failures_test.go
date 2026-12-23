@@ -1,6 +1,7 @@
 package polyglot
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -30,6 +31,12 @@ func fakeAstGrep(behavior string) int {
 	}
 	files := os.Args[slices.Index(os.Args, "--")+1:]
 	switch behavior {
+	case "crash Python":
+		if filepath.Ext(files[0]) == ".py" {
+			fmt.Fprintln(os.Stderr, "parser crashed")
+			return 134
+		}
+		fmt.Printf(`{"text":"(","range":{"start":{"line":0,"column":0}},"file":%q,"language":"Go","ruleId":"long-parameter-list","message":"Too many parameters."}`+"\n", files[0])
 	case "fail":
 		return 3
 	case "complain":
@@ -159,19 +166,54 @@ func TestLargeGoRetryPastItsBudgetKeepsTheSizeError(t *testing.T) {
 	}
 }
 
-func TestParserFailuresEndTheCheck(t *testing.T) {
+func TestCanceledAnalysisDoesNotStartWork(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := AnalyzeContext(ctx, Request{Root: t.TempDir(), Files: []string{"a.py"}, PackageRoot: t.TempDir()})
+	if err != context.Canceled {
+		t.Fatalf("got %v, want context.Canceled", err)
+	}
+}
+
+func TestParserCrashKeepsOtherLanguages(t *testing.T) {
+	files := []string{"a.py", "b.go", "c.py"}
+	result, err := Analyze(Request{Root: writeSources(t, files), Files: files, PackageRoot: fakePackage(t, "crash Python")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []unparsableFile{
+		{"a.py", "a.py: The Python parser failed: parser crashed"},
+		{"c.py", "c.py: The Python parser failed: parser crashed"},
+	}
+	if skipped := unparsableOf(t, result); !slices.Equal(skipped, want) {
+		t.Fatalf("skipped %v, want %v", skipped, want)
+	}
+	var analysis struct{ Findings []finding }
+	if err := json.Unmarshal(result.Analysis, &analysis); err != nil {
+		t.Fatal(err)
+	}
+	if len(analysis.Findings) != 1 || analysis.Findings[0].File != "b.go" || analysis.Findings[0].RuleID != "long-parameter-list" {
+		t.Fatalf("missing Go finding in %s", result.Analysis)
+	}
+}
+
+func TestParserFailuresSkipOnlyTheirBatch(t *testing.T) {
 	files := []string{"a.py"}
 	root := writeSources(t, files)
 	for behavior, want := range map[string]string{
-		"fail":       "Parser failed: 3",
+		"fail":       "exit status 3",
 		"complain":   "ERROR: a.py: gone",
 		"no summary": "Parser omitted its scan summary.",
 		"no result":  "No parser result for a.py",
 	} {
 		t.Run(behavior, func(t *testing.T) {
-			_, err := Analyze(Request{Root: root, Files: files, PackageRoot: fakePackage(t, behavior)})
-			if err == nil || err.Error() != want {
-				t.Fatalf("got %v, want %s", err, want)
+			result, err := Analyze(Request{Root: root, Files: files, PackageRoot: fakePackage(t, behavior)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			skipped := unparsableOf(t, result)
+			if len(skipped) != 1 || skipped[0].ParseError != "a.py: The Python parser failed: "+want {
+				t.Fatalf("got %v, want %s", skipped, want)
 			}
 		})
 	}

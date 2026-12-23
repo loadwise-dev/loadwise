@@ -192,10 +192,10 @@ type directoryWalker struct {
 	resolved map[string]string
 }
 
-func (walker *directoryWalker) entries(directory string) (files, directories []string) {
+func (walker *directoryWalker) entries(directory string) (files, directories []string, err error) {
 	children, err := walker.host.ReadDir(directory)
 	if err != nil {
-		return nil, nil
+		return nil, nil, err
 	}
 	parent, hasParent := walker.resolved[directory]
 	prefix := directory
@@ -220,7 +220,7 @@ func (walker *directoryWalker) entries(directory string) (files, directories []s
 			files = append(files, child.Name)
 		}
 	}
-	return files, directories
+	return files, directories, nil
 }
 
 func (walker *directoryWalker) realpath(directory string) string {
@@ -275,7 +275,18 @@ func readDirectory(host Host, root string, extensions, excludes, includes []stri
 			return
 		}
 		visited[canonical] = true
-		files, directories := walker.entries(path)
+		files, directories, err := walker.entries(path)
+		if err != nil {
+			// An implicit exclusion such as "generated" matches descendants
+			// but the wildcard walk can still enter the folder itself.
+			if reporter, ok := host.(*osHost); ok && !slices.ContainsFunc(excludes, func(spec string) bool {
+				excluded := tspath.GetNormalizedAbsolutePath(spec, absoluteRoot)
+				return tspath.GetCanonicalFileName(excluded, caseSensitive) == tspath.GetCanonicalFileName(absolutePath, caseSensitive)
+			}) {
+				reporter.recordSourceFailure(path, err)
+			}
+			return
+		}
 		slices.SortFunc(files, compareUTF16)
 		for _, current := range files {
 			if !slices.ContainsFunc(extensions, func(extension string) bool { return strings.HasSuffix(current, extension) }) {

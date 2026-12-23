@@ -286,7 +286,8 @@ func (r *scanRun) scanProgram(loaded *loadedProgram) (*protocol.Outcome, []proto
 		EmailRoutes:        []json.RawMessage{},
 		ModelUsage:         []json.RawMessage{},
 	}
-	if err := checkOptions(program); err != nil {
+	inputs := programInputs(job, program, outcome)
+	if err := checkOptions(program, outcome.SkippedFiles); err != nil {
 		return nil, nil, err
 	}
 	if job.RecordsEmails {
@@ -297,13 +298,9 @@ func (r *scanRun) scanProgram(loaded *loadedProgram) (*protocol.Outcome, []proto
 	}
 	outcome.SchemaUses = startSchemaTooling(job, program)
 	// Every analyzer on every input, in shards when the program is large (program_shards.go).
-	inputs, missing := programInputs(job, program)
 	results, taintHits := r.analyzeInputs(loaded, inputs)
 	plans := mergeResults(program, results, outcome, len(taintHits))
 	outcome.ToolingFunctions = toolingFunctionEntries(results)
-	if missing != nil {
-		return nil, nil, missing
-	}
 	for _, pillar := range r.request.Pillars {
 		if analyzer := rule.AnalyzerFor(pillar); analyzer != nil && analyzer.TakeModelUsage != nil {
 			outcome.ModelUsage = append(outcome.ModelUsage, analyzer.TakeModelUsage()...)

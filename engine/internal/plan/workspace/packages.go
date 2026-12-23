@@ -27,6 +27,7 @@ type Package struct {
 type workspaceList struct {
 	packages      []Package
 	withoutConfig []Directory
+	boundaries    map[string]bool
 }
 
 // resolvePath is WorkspacePath of workspaces.ts; false is undefined.
@@ -215,6 +216,11 @@ func (p *planner) expandPattern(root string, pattern string, target string, reso
 
 // packageDirectories are the folders the patterns select that hold a package.json, sorted.
 func (p *planner) packageDirectories(root string, patterns []string, target string, resolve resolvePath) []string {
+	return p.collectPackageDirectories(root, patterns, target, resolve, nil)
+}
+
+// Keep the final pattern decisions for the fallback scan without walking the globs twice.
+func (p *planner) collectPackageDirectories(root string, patterns []string, target string, resolve resolvePath, boundaries map[string]bool) []string {
 	if resolve == nil {
 		resolve = p.defaultResolve(root)
 	}
@@ -223,10 +229,13 @@ func (p *planner) packageDirectories(root string, patterns []string, target stri
 		exclude := strings.HasPrefix(pattern, "!")
 		glob := strings.TrimPrefix(pattern, "!")
 		for directory := range p.expandPattern(root, glob, target, resolve) {
-			if exclude {
-				delete(included, directory)
-			} else {
+			if !exclude {
 				included[directory] = true
+				continue
+			}
+			delete(included, directory)
+			if boundaries != nil && directory != root {
+				boundaries[fileKey(directory)] = false
 			}
 		}
 	}
@@ -235,6 +244,9 @@ func (p *planner) packageDirectories(root string, patterns []string, target stri
 	for directory := range included {
 		if isFile, _ := p.workspaceGlobStat(joinPath(directory, "package.json"), resolve); isFile {
 			directories = append(directories, directory)
+			if boundaries != nil {
+				boundaries[fileKey(directory)] = true
+			}
 		}
 	}
 	sortUTF16(directories)
@@ -277,7 +289,11 @@ func (p *planner) manifestName(manifest string, root string, directory string) s
 func (p *planner) discoverResolvedWorkspaces(root string) workspaceList {
 	resolve := p.defaultResolve(root)
 	list := workspaceList{}
-	directories := p.packageDirectories(root, p.workspacePatterns(root, resolve), "", resolve)
+	patterns := p.workspacePatterns(root, resolve)
+	if len(patterns) > 0 {
+		list.boundaries = map[string]bool{fileKey(root): true}
+	}
+	directories := p.collectPackageDirectories(root, patterns, "", resolve, list.boundaries)
 	for _, directory := range directories {
 		manifest, ok := resolve(joinPath(directory, "package.json"))
 		if !ok {
@@ -345,11 +361,12 @@ func (p *planner) discoverWorkspaces(root string, selectors []string) workspaceL
 		return filename
 	}
 	requireDeclared := func(filename string) (string, bool) { return requirePath(filename), true }
-	directories := p.packageDirectories(root, p.workspacePatterns(root, requireDeclared), "", resolve)
+	boundaries := map[string]bool{fileKey(root): true}
+	directories := p.collectPackageDirectories(root, p.workspacePatterns(root, requireDeclared), "", resolve, boundaries)
 	readWorkspace := func(directory string) Directory {
 		return Directory{p.manifestName(requirePath(joinPath(directory, "package.json")), root, directory), directory}
 	}
-	list := workspaceList{}
+	list := workspaceList{boundaries: boundaries}
 	for _, workspace := range p.scopedWorkspaceDirectories(root, selectors, directories, withinBoundary, readWorkspace) {
 		if config := p.projectConfig(workspace.Directory, requireDeclared); config != "" {
 			list.packages = append(list.packages, Package{workspace, config})

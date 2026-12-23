@@ -172,7 +172,11 @@ func Run(options Options) (*Result, error) {
 		return nil, err
 	}
 	context, runs := scanned.context, scanned.runs
+	scanned.notices.add(context.Env.Dismissals)
 	if internal.runs {
+		if notices := scanned.notices.String(); notices != "" {
+			context.Plan.Notes = append(context.Plan.Notes, strings.Split(strings.TrimSuffix(notices, "\n"), "\n")...)
+		}
 		return context.runsResult(runs)
 	}
 	var dismissals *dismissalReport
@@ -185,6 +189,7 @@ func Run(options Options) (*Result, error) {
 		})
 		var aborted *abortedCheck
 		if errors.As(err, &aborted) {
+			aborted.stderr = scanned.notices.String() + aborted.stderr
 			return context.abortedResult(runs, aborted)
 		}
 		if err != nil {
@@ -192,10 +197,14 @@ func Run(options Options) (*Result, error) {
 			undismissed = text.TerminalSafe("Unused dismissals were not checked: "+err.Error()) + "\n" + context.contained()
 		}
 	}
+	if dismissals != nil {
+		scanned.notices.warnings = append(scanned.notices.warnings, dismissals.warnings...)
+	}
+	notices := scanned.notices.String()
 	result, err := context.checkOutput(runs, dismissals)
 	var aborted *abortedCheck
 	if errors.As(err, &aborted) {
-		return &Result{Stdout: aborted.stdout, Stderr: aborted.stderr, Code: invalidInputCode}, nil
+		return &Result{Stdout: aborted.stdout, Stderr: notices + aborted.stderr, Code: invalidInputCode}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -207,6 +216,7 @@ func Run(options Options) (*Result, error) {
 	if notice := scanned.verdicts.Announcement(); notice != "" {
 		result.Stderr = notice + result.Stderr
 	}
+	result.Stderr = notices + result.Stderr
 	built := context.Plan
 	result.Timings = Timings{
 		Plan:     built.Timings,
@@ -231,6 +241,7 @@ type checkScan struct {
 	context                *Context
 	runs                   []*text.ChildRun
 	verdicts               *verdictGuard
+	notices                dismissalNotices
 	finished               time.Time
 	maintTime, programTime time.Duration
 }
@@ -247,6 +258,8 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*che
 	lookupContext, stopLookups := context.WithCancel(context.Background())
 	defer stopLookups()
 	setup.context.lookupContext = lookupContext
+	parse, stopParsers := withParserLifetime(polyglotAnalyzer(options.PackageRoot))
+	defer stopParsers()
 	context, session, verdicts := setup.context, setup.context.Session, setup.verdicts
 	type planned struct {
 		plan *plan.Plan
@@ -262,7 +275,7 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*che
 			}
 		}()
 		built, err := plan.Options{PackageRoot: options.PackageRoot, Engine: setup.engine, FS: session.FS(),
-			Polyglot: polyglotScan(options.PackageRoot), HoldPolyglot: session.HoldPolyglot,
+			Polyglot: parse, HoldPolyglot: session.HoldPolyglot,
 			Admit: func(check *lwconfig.CheckOptions) error {
 				if adjust != nil {
 					if err := adjust(check); err != nil {
@@ -273,6 +286,7 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*che
 				if check.Baseline.WriteBaseline != nil && len(check.Selected) > 1 {
 					return errInSequence
 				}
+				context.startDismissals(check.Directory)
 				return nil
 			},
 			StartSchemaScan: context.startSourceExtras,

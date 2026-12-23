@@ -101,6 +101,8 @@ type Source struct {
 	StandaloneFiles    []string
 	StandaloneScope    []string
 	StandaloneExcluded []string
+	// WorkspaceBoundaries maps declared member folders to true and negated folders to false.
+	WorkspaceBoundaries map[string]bool
 	// NamedFiles are the source files named on the command line, which a standalone checker scans instead of a
 	// project.
 	NamedFiles []string
@@ -145,6 +147,8 @@ type planner struct {
 	probed           map[string]bool
 	rootByDirectory  map[string]string
 	notes            *[]string
+
+	workspaceBoundaries map[string]bool
 }
 
 func newPlanner(cwd string, options Options) *planner {
@@ -271,6 +275,7 @@ func (p *planner) planSource(source *Source) {
 	readsMarkupOnly := len(p.options.Files) == 0 && p.isConfiglessDirectory(source.Project) &&
 		(primary == "a11y" || supportsMarkup && p.mayHavePerfMarkup(resolveFrom(p.cwd, source.Project)))
 	input := resolveFrom(p.cwd, source.Project)
+	source.WorkspaceBoundaries = p.workspaceBoundaries
 	var coverage *looseCoverage
 	if workspace == nil && len(p.options.Files) == 0 {
 		coverage = p.configlessCoverage(input, nil)

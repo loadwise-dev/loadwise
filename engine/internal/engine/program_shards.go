@@ -53,9 +53,9 @@ type programInput struct {
 	repeated bool
 }
 
-// programInputs lists the job's source inputs in input order, up to the first one the program does not contain, which
-// is returned as the error the scan stops with.
-func programInputs(job *protocol.Job, program *rule.Program) ([]programInput, error) {
+// A source may disappear between inventory and program creation. Exclude it from
+// the shards without losing the results of the program's other inputs.
+func programInputs(job *protocol.Job, program *rule.Program, outcome *protocol.Outcome) []programInput {
 	var inputs []programInput
 	named := map[*ast.SourceFile]bool{}
 	for _, input := range job.Inputs {
@@ -64,13 +64,20 @@ func programInputs(job *protocol.Job, program *rule.Program) ([]programInput, er
 		}
 		file := program.TS.GetSourceFile(input)
 		if file == nil {
-			return inputs, fmt.Errorf("Unable to load source: %s", input)
+			reason := "Could not load source"
+			if _, code := rule.ReadFileOrFailure(program.FS, input); code != "" {
+				reason = "Could not read source (" + code + ")"
+			}
+			skipped := protocol.SkippedFile{File: input, Reason: reason}
+			note := program.Scan.RelativeToWorkingDirectory(input) + ": " + reason + ". Skipped it."
+			outcome.SkippedFiles = recordSkippedFile(outcome.SkippedFiles, skipped, program, note)
+			continue
 		}
 		component, isScript := componentOfScript(file.FileName())
 		inputs = append(inputs, programInput{file: file, component: component, isScript: isScript, repeated: named[file]})
 		named[file] = true
 	}
-	return inputs, nil
+	return inputs
 }
 
 // shardBudget is what the shards of one program may use.

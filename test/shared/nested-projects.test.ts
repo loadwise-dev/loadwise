@@ -82,7 +82,7 @@ test('a root with no config scans every nested project with its own config', (co
   ]);
 });
 
-test('a root config or declared workspaces keep their own project selection', (context) => {
+test('a root config or declared workspaces include additional sources unless scoped', (context) => {
   const root = repository(context, {
     'tsconfig.json': JSON.stringify({ include: ['root.ts'] }),
     'root.ts': quietSource,
@@ -90,6 +90,9 @@ test('a root config or declared workspaces keep their own project selection', (c
     'server/main.ts': emptyCatch,
   });
   assert.deepEqual(nestedNote(root), []);
+  const configured = loadwise(root, 'check', '--only', 'perf', '--json');
+  assert.equal(JSON.parse(configured.stdout).performance.scannedFiles, 2, configured.stderr);
+  assert.match(configured.stderr, /additional source file.*server\/main\.ts/);
 
   const workspaces = repository(context, {
     'package.json': JSON.stringify({ workspaces: ['packages/*'] }),
@@ -101,7 +104,12 @@ test('a root config or declared workspaces keep their own project selection', (c
   });
   assert.deepEqual(nestedNote(workspaces), []);
   const result = loadwise(workspaces, 'check', '--only', 'perf', '--json');
-  assert.equal(JSON.parse(result.stdout).performance.scannedFiles, 1, result.stderr);
+  assert.equal(JSON.parse(result.stdout).performance.scannedFiles, 2, result.stderr);
+  assert.match(result.stderr, /additional source file.*tools\/index\.ts/);
+
+  const selected = loadwise(workspaces, 'check', '--only', 'perf', '--workspace', 'api', '--json');
+  assert.equal(JSON.parse(selected.stdout).performance.scannedFiles, 1, selected.stderr);
+  assert.doesNotMatch(selected.stderr, /tools\/index\.ts/);
 });
 
 test('the shallowest config owns a subtree and build, install and test folders are not projects', (context) => {

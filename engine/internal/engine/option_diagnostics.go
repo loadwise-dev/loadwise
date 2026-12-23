@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/collections"
@@ -21,8 +22,10 @@ import (
 // The option diagnostics of a program scan: their text and locations, the note for missing type libraries and the
 // dropping of emit options.
 
-// A `types` entry that is not installed leaves only those globals unresolved; any other option error is fatal.
+// A `types` entry that is not installed leaves only those globals unresolved.
 const missingTypeLibraryCode = 2688
+
+const missingFileCode = 6053
 
 // Option errors typescript-go reports only because TypeScript 7 removed the option (baseUrl, node10, ES5, ...).
 // TypeScript 6 deprecates these and the planner silences the deprecation (`ignoreDeprecations: '6.0'`), so they never
@@ -124,7 +127,7 @@ func bundlerIsOnlyTheFallback(options *core.CompilerOptions) bool {
 
 // checkOptions is the head of scanProgram: a fatal option error stops the program, and type libraries that are not
 // installed are noted once. Node prints each distinct note once, as noteOnce does across the programs of a thread.
-func checkOptions(program *rule.Program) error {
+func checkOptions(program *rule.Program, skipped []protocol.SkippedFile) error {
 	var missingLibraries, fatalErrors []string
 	for _, diagnostic := range program.TS.GetProgramDiagnostics() {
 		switch diagnostic.Code() {
@@ -132,6 +135,14 @@ func checkOptions(program *rule.Program) error {
 			missingLibraries = append(missingLibraries, flattenedMessage(diagnostic))
 		case removedOptionCode, removedOptionValueCode:
 		default:
+			// A missing root already recorded by programInputs is a coverage
+			// gap. Other missing files (e.g. project references) remain fatal.
+			if args := diagnostic.MessageArgs(); diagnostic.Code() == missingFileCode && len(args) > 0 &&
+				slices.ContainsFunc(skipped, func(input protocol.SkippedFile) bool {
+					return tspath.NormalizePath(input.File) == tspath.NormalizePath(args[0])
+				}) {
+				continue
+			}
 			if diagnostic.Code() == bundlerModuleCode && bundlerIsOnlyTheFallback(program.TS.Options()) {
 				continue
 			}

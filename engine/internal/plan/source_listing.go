@@ -29,7 +29,7 @@ func (run *sourceRun) startSweepListing() func() map[string][]string {
 			}
 			files := filesIn(directory)
 			// A listing that notes something, such as an unreadable folder, is also left to the sweep.
-			if len(carrier.program.TakeKeyedNotes()) > 0 {
+			if len(carrier.directoryFailures) > 0 || len(carrier.program.TakeKeyedNotes()) > 0 {
 				return
 			}
 			listed[directory] = files

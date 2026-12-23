@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	pathpkg "path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -153,6 +154,8 @@ func readChildDirectory(fileSystem vfs.FS, directory string, skippedFiles *[]mod
 	if skippedFiles != nil {
 		reason := fmt.Sprintf("Could not list directory (%s)", code)
 		recordSkippedFile(fileSystem, skippedFiles, model.SkippedFile{File: directory, Reason: reason}, reason+": "+location)
+	} else if reporter, ok := fileSystem.(interface{ RecordDirectoryFailure(string, string) }); ok {
+		reporter.RecordDirectoryFailure(directory, code)
 	} else if program := rule.ProgramOfFS(fileSystem); program != nil {
 		coveragenotes.NoteUnreadable(program, coveragenotes.UnreadableNote{
 			Code: code, Location: location, Consequence: "skipped this directory",
@@ -274,6 +277,15 @@ const (
 	lstatOther
 )
 
+// UNC shares lose their second leading slash under path.Join. Keep the
+// inventory in slash form even when using the native Windows join.
+func inventoryPath(parts ...string) string {
+	if strings.HasPrefix(parts[0], "//") {
+		return virtualPath(filepath.Join(parts...))
+	}
+	return pathpkg.Join(parts...)
+}
+
 func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt func(file string) bool) (bool, error) {
 	directory := virtualPath(nativeResolve(root))
 	exclusions := map[string]bool{}
@@ -292,6 +304,9 @@ func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt
 	// system that ignores case.
 	lstat := func(absolute string) lstatKind {
 		parent := pathpkg.Dir(absolute)
+		if strings.HasPrefix(absolute, "//") {
+			parent = virtualPath(nativeDirname(absolute))
+		}
 		entries, listed := listings[parent]
 		if !listed {
 			entries = &directoryLookup{entries: direntsOf(fileSystem.GetAccessibleEntries(parent))}
@@ -321,7 +336,7 @@ func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt
 		return isIgnored(relative, true) ||
 			ignoredFolders[name] ||
 			IsBuildOutputFolder(fileSystem, directory, relative) ||
-			(name == "venv" && pathExists(fileSystem, pathpkg.Join(directory, relative, "pyvenv.cfg")))
+			(name == "venv" && pathExists(fileSystem, inventoryPath(directory, relative, "pyvenv.cfg")))
 	}
 
 	// Git can still list an indexed child after its parent directory was replaced by a symlink.
@@ -333,7 +348,7 @@ func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt
 		visible := !ignoredFolder(relative) && !exclusions[relative] && safeFolder(pathpkg.Dir(relative))
 		stat := lstatMissing
 		if visible {
-			stat = lstat(pathpkg.Join(directory, relative))
+			stat = lstat(inventoryPath(directory, relative))
 		}
 		noteLink(stat)
 		permitted := stat == lstatDirectory
@@ -363,13 +378,13 @@ func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt
 				}
 				continue
 			}
-			absolute := pathpkg.Join(directory, file)
+			absolute := inventoryPath(directory, file)
 			stat := lstat(absolute)
 			noteLink(stat)
 			if stat == lstatFile && !ignored && stopAt(file) {
 				return true, nil
 			}
-			if stat == lstatDirectory && safeFolder(file) && pathExists(fileSystem, pathpkg.Join(absolute, ".git")) {
+			if stat == lstatDirectory && safeFolder(file) && pathExists(fileSystem, inventoryPath(absolute, ".git")) {
 				stopped, err := scan(file, true)
 				if stopped || err != nil {
 					return stopped, err
@@ -379,7 +394,7 @@ func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt
 		return false, nil
 	}
 	scan = func(relative string, probeGit bool) (bool, error) {
-		absolute := pathpkg.Join(directory, relative)
+		absolute := inventoryPath(directory, relative)
 		if probeGit {
 			if options.GitEntries != nil {
 				if known := options.GitEntries(absolute); known != nil {
@@ -427,7 +442,7 @@ func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt
 				return true, nil
 			}
 			if entry.isDirectory && !ignoredFolder(file) {
-				stopped, err := scan(file, pathExists(fileSystem, pathpkg.Join(directory, file, ".git")))
+				stopped, err := scan(file, pathExists(fileSystem, inventoryPath(directory, file, ".git")))
 				if stopped || err != nil {
 					return stopped, err
 				}

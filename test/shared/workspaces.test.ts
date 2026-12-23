@@ -207,8 +207,13 @@ test('a root with no config discovers immediate apps and services with their own
   const result = loadwise(root, 'check', '--only', 'perf,rel,sec', '--json');
   assert.equal(result.code, 1, result.stderr);
   const { performance, reliability, security } = JSON.parse(result.stdout);
-  assert.equal(performance.scannedFiles, 2);
-  assert.equal(security.scannedFiles, 2);
+  assert.deepEqual(performance.packages, [
+    { name: 'apps/frontend', directory: 'apps/frontend' },
+    { name: 'services/api', directory: 'services/api' },
+  ]);
+  assert.equal(performance.scannedFiles, 3);
+  assert.equal(security.scannedFiles, 3);
+  assert.match(result.stderr, /1 additional source file.*apps\/frontend\/tools\/build\.ts/);
   assert.deepEqual(findingFiles(reliability.findings), [
     'apps/frontend/index.ts swallowed-error',
     'apps/frontend/tools/build.ts swallowed-error',
@@ -938,7 +943,7 @@ test('a file included by two packages is reported once', (context) => {
   assert.equal(report.findings.length, 3);
 });
 
-test("a root tsconfig keeps today's behaviour even when workspaces are declared", (context) => {
+test('a directory scan covers omitted workspace sources while an explicit config follows only its references', (context) => {
   const root = monorepo(context, {
     'package.json': { workspaces: ['packages/*'] },
     'tsconfig.json': JSON.stringify({ files: ['root.ts'], references: [{ path: 'packages/a' }] }),
@@ -948,9 +953,18 @@ test("a root tsconfig keeps today's behaviour even when workspaces are declared"
     'packages/a/index.ts': quietSource,
     ...packageFiles('packages/b', 'b', slowSource),
   });
-  const run = loadwise(root, 'check', '--only', 'perf');
-  assert.equal(run.code, 0, run.stderr);
-  assert.match(run.stdout, /^== Performance ==\nPerformance: 2 files checked, 0 findings\./m);
+  const run = loadwise(root, 'check', '--only', 'perf', '--json');
+  assert.equal(run.code, 1, run.stderr);
+  const { performance } = JSON.parse(run.stdout);
+  assert.equal(performance.scannedFiles, 3);
+  assert.deepEqual([...new Set(performance.findings.map(({ file }: Finding) => file))], ['packages/b/index.ts']);
+  assert.match(run.stderr, /1 additional source file.*packages\/b\/index\.ts/);
+
+  const explicit = loadwise(root, 'perf', '-p', 'tsconfig.json', '--json');
+  assert.equal(explicit.code, 0, explicit.stderr);
+  const configReport = JSON.parse(explicit.stdout);
+  assert.equal(configReport.scannedFiles, 2);
+  assert.deepEqual(configReport.findings, []);
 });
 
 test('maint --workspace keeps only the chosen packages, by name or path, in check and maint', (context) => {

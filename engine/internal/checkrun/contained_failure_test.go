@@ -186,11 +186,13 @@ func TestAFailedMarkupFileIsSkippedAlone(t *testing.T) {
 
 func TestAFailedStandaloneFileIsSkippedAlone(t *testing.T) {
 	root := twoPackages(t)
-	loose := filepath.Join(root, "a", "scripts", "loose.ts")
+	// Loose TypeScript now gets a full program. Tool configs remain eligible
+	// for the standalone reliability pass.
+	loose := filepath.Join(root, "a", "scripts", "build.config.js")
 	if err := os.MkdirAll(filepath.Dir(loose), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(loose, []byte(awaitInLoop), 0o644); err != nil {
+	if err := os.WriteFile(loose, []byte("export default {};\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	failed := false
@@ -206,7 +208,7 @@ func TestAFailedStandaloneFileIsSkippedAlone(t *testing.T) {
 	if !failed {
 		t.Fatal("the check swept no file")
 	}
-	wants(t, result, []string{"injected standalone failure", "http-in-loop"}, []string{debugNote})
+	wants(t, result, []string{"a/scripts/build.config.js", "injected standalone failure", "http-in-loop"}, []string{debugNote})
 }
 
 func TestAFailedCheckerLeavesTheOthersReported(t *testing.T) {

@@ -1,7 +1,9 @@
 package tsconfig
 
 import (
+	"errors"
 	"io/fs"
+	"maps"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -98,6 +100,27 @@ type osHost struct {
 	texts            map[string]textResult
 	realpaths        map[string]string
 	listings         map[string]*listingResult
+	sourceFailures   map[string]error
+}
+
+// Only visited source directories affect coverage. Resolution and prefetching
+// can probe directories that a source scan will never include.
+func (host *osHost) recordSourceFailure(path string, err error) {
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	host.mutex.Lock()
+	defer host.mutex.Unlock()
+	if host.sourceFailures == nil {
+		host.sourceFailures = map[string]error{}
+	}
+	host.sourceFailures[path] = err
+}
+
+func (host *osHost) SourceDirectoryFailures() map[string]error {
+	host.mutex.Lock()
+	defer host.mutex.Unlock()
+	return maps.Clone(host.sourceFailures)
 }
 
 func (host *osHost) CurrentDirectory() string { return host.currentDirectory }

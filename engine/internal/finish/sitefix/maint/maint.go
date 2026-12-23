@@ -9,12 +9,12 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -212,26 +212,13 @@ func AttachPorted(findings []*jsv.Object, load sitefix.Loader, options Options) 
 		}
 		groups = sorted
 	}
-	work := make(chan []*jsv.Object)
-	var wait sync.WaitGroup
-	for range min(runtime.GOMAXPROCS(0), len(groups)) {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
-			for group := range work {
-				for _, finding := range group {
-					if fix := r.safeBuildFix(finding, builders); fix != nil {
-						finding.Set("fix", fix)
-					}
-				}
+	parallelEach(len(groups), func(index int) {
+		for _, finding := range groups[index] {
+			if fix := r.safeBuildFix(finding, builders); fix != nil {
+				finding.Set("fix", fix)
 			}
-		}()
-	}
-	for _, group := range groups {
-		work <- group
-	}
-	close(work)
-	wait.Wait()
+		}
+	})
 	return r.comments
 }
 
@@ -276,28 +263,7 @@ func (r *run) groupWeight(group []*jsv.Object) int64 {
 
 // parallelEach runs work(0..count-1) on up to GOMAXPROCS goroutines and returns when all are done.
 func parallelEach(count int, work func(index int)) {
-	if count <= 1 {
-		for i := range count {
-			work(i)
-		}
-		return
-	}
-	var next atomic.Int64
-	var wait sync.WaitGroup
-	for range min(runtime.GOMAXPROCS(0), count) {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
-			for {
-				i := int(next.Add(1)) - 1
-				if i >= count {
-					return
-				}
-				work(i)
-			}
-		}()
-	}
-	wait.Wait()
+	parallel.For(count, runtime.GOMAXPROCS(0), work)
 }
 
 func relatedCount(finding *jsv.Object) int {

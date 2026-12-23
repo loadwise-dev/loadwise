@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -284,6 +285,33 @@ func withInventorySkips(markup *MarkupResult, skipped []workspace.SkippedFile) *
 	return markup
 }
 
+// A source directory that could not be listed affects all analyzers sharing
+// the program. Restrict the note to directories in the requested scan.
+func (run *sourceRun) recordDirectorySkips() {
+	if len(run.source.NamedFiles) != 0 || run.check.IsChangedFile != nil {
+		return
+	}
+	if reporter, ok := run.host.(interface{ SourceDirectoryFailures() map[string]error }); ok {
+		for path, err := range reporter.SourceDirectoryFailures() {
+			if slices.ContainsFunc(run.source.Entries, func(entry workspace.ScanEntry) bool {
+				return entry.Scope == "" || system.IsPathInsideOrEqual(entry.Scope, path)
+			}) {
+				run.carrier.RecordDirectoryFailure(path, rule.FailureCode(err))
+			}
+		}
+	}
+	failures := run.carrier.directoryFailures
+	for _, path := range slices.Sorted(maps.Keys(failures)) {
+		if run.check.Settings.IsIgnored(run.cwd, path, true) {
+			continue
+		}
+		file := run.relativeToWorkingDirectory(path)
+		reason := "Could not list directory (" + failures[path] + ")"
+		coveragenotes.RecordSkippedFile(childSink{run}, run.skipped, model.SkippedFile{File: file, Reason: reason},
+			system.TerminalSafe(file+": "+reason+". Skipped this directory."))
+	}
+}
+
 // finishScan is the end of scanSources (projects.ts) once every program ran: the package notes, the merged and
 // standalone findings, the coverage counts and the ScanResult.
 func (run *sourceRun) finishScan() {
@@ -316,13 +344,17 @@ func (run *sourceRun) finishScan() {
 	}
 	flowskips.NoteFlowSkips(childSink{run}, run.skipped)
 	checked := merged.scanned.Len() + run.components.Size() + coverage.Checked
-	if checked == 0 && run.onlyFiles == nil && len(run.skipped.Entries) == 0 && !run.allowNoSources {
-		throw(NoSourceFiles)
-	}
 	if len(run.skipped.Entries) > firstStandaloneSkip {
 		merged.analyzerSkips["standaloneReliability"] = append(merged.analyzerSkips["standaloneReliability"],
 			run.skipped.Entries[firstStandaloneSkip:]...)
 		run.skipped.Entries = run.skipped.Entries[:firstStandaloneSkip]
+	}
+	run.recordDirectorySkips()
+	// A discovered allowJs config with no inputs gets a chance to find sources
+	// in the sweep. An ignore setting alone does not resolve that diagnostic.
+	requireSources := run.onlyFiles == nil || (run.emptyJSConfig && run.check.IsChangedFile == nil)
+	if checked == 0 && requireSources && len(run.skipped.Entries) == 0 && !run.allowNoSources && len(merged.analyzerSkips["standaloneReliability"]) == 0 {
+		throw(NoSourceFiles)
 	}
 	slices.SortStableFunc(findings, coresyntaxast.CompareFindings)
 	scan := run.result

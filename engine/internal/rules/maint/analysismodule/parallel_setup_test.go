@@ -23,11 +23,11 @@ func TestWorkerSetupFailureRespectsEarlierRead(test *testing.T) {
 			if created == 2 {
 				panic("second setup")
 			}
-			return &panicOnProgramFS{FS: owner, failure: UnreadableSource("first read")}
+			return &panicOnProgramFS{FS: owner, failure: workerConfigFailure("first read")}
 		},
 	}
 	defer func() {
-		if failure := recover(); failure != UnreadableSource("first read") {
+		if failure := recover(); failure != workerConfigFailure("first read") {
 			test.Fatalf("failure = %v, want first read", failure)
 		}
 	}()

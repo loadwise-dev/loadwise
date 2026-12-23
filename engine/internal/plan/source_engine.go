@@ -90,8 +90,19 @@ func (sink *capturedSink) NoteOnce(key, line string) {
 // and a program that collects the notes a helper prints.
 type scanCarrier struct {
 	vfs.FS
-	scan    *rule.Scan
-	program *rule.Program
+	scan              *rule.Scan
+	program           *rule.Program
+	directoryFailures map[string]string
+}
+
+func (carrier *scanCarrier) RecordDirectoryFailure(directory, code string) {
+	if code == rule.FailureNoEntry || code == rule.FailureNotDirectory {
+		return
+	}
+	if carrier.directoryFailures == nil {
+		carrier.directoryFailures = map[string]string{}
+	}
+	carrier.directoryFailures[filepath.Clean(directory)] = code
 }
 
 func (carrier *scanCarrier) LoadwiseScan() *rule.Scan       { return carrier.scan }
@@ -420,6 +431,11 @@ func joinPlannedOutcomes(jobs, planned []*programJob, finished map[int]*finished
 
 // failedProgram is the outcome of a program that failed: it is named as skipped, by its config or its first file.
 func (run *sourceRun) failedProgram(job *programJob, failure *protocol.Reply) *finishedOutcome {
+	// These inputs belong to a failed program. Retrying them with standalone
+	// defaults would report them as checked under different compiler options.
+	for _, input := range job.inputs {
+		run.source.StandaloneExcluded = append(run.source.StandaloneExcluded, filepath.FromSlash(input))
+	}
 	name := job.config
 	for _, files := range [][]string{job.roots, job.inputs} {
 		if name == "" && len(files) > 0 {

@@ -119,10 +119,19 @@ test('clean and flagged files, overlapping configs and invalid inputs have their
     'two.json': '{"compilerOptions":{"target":"ES2022"},"files":["flag.ts","clean.ts","types.d.ts"]}',
     'tsconfig.json': '{"files":[],"references":[{"path":"./one.json"},{"path":"./two.json"}]}',
   });
-  const whole = scan(root, ['-p', '.']);
-  assert.equal(whole.status, 1, whole.stderr);
-  assert.equal(whole.report.scannedFiles, 2);
-  assert.equal(whole.report.findings.length, 1);
+  const solution = scan(root, ['-p', 'tsconfig.json']);
+  assert.equal(solution.status, 1, solution.stderr);
+  assert.equal(solution.report.scannedFiles, 2);
+  assert.equal(solution.report.findings.length, 1);
+  // The directory also covers bad.ts, outside both referenced projects.
+  const directory = scan(root, ['-p', '.']);
+  assert.equal(directory.status, 2, directory.stderr);
+  assert.equal(directory.report.scannedFiles, 2);
+  assert.equal(directory.report.findings.length, 1);
+  assert.deepEqual(
+    directory.report.skippedFiles.map(({ file }: { file: string }) => file),
+    ['bad.ts'],
+  );
   assert.equal(scan(root, ['clean.ts']).status, 0);
   assert.equal(scan(root, ['flag.ts']).status, 1);
   for (const args of [['bad.ts'], ['missing.ts'], ['-p', 'missing.json']]) {

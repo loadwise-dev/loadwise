@@ -12,11 +12,12 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
-// faultOf is what a panic on one file says about Loadwise. A file the scan could not read and a setting the project got
-// wrong are not faults of Loadwise, so they still end the scan.
+// Configuration errors affect the project. Read failures only exclude that file.
 func faultOf(failure any, stack string) *model.FailedSource {
 	switch failure.(type) {
-	case UnreadableSource, maintinputs.ConfigError:
+	case UnreadableSource:
+		return &model.FailedSource{Failure: "Could not read source", Unreadable: true}
+	case maintinputs.ConfigError:
 		panic(failure)
 	}
 	return &model.FailedSource{Failure: fmt.Sprint(failure), Stack: stack}
@@ -33,14 +34,21 @@ func contain(work func()) (failed *model.FailedSource) {
 	return nil
 }
 
-// fileDefects names the files a fault of Loadwise left out.
+// fileDefects tracks missing imports separately from internal errors.
 type fileDefects struct {
 	host         ScanHost
 	skippedFiles *[]model.SkippedFile
 	stacks       []string
+	lostImports  bool
 }
 
 func (defects *fileDefects) record(file string, failed *model.FailedSource) {
+	defects.lostImports = true
+	if failed.Unreadable {
+		*defects.skippedFiles = append(*defects.skippedFiles, model.SkippedFile{File: file, Reason: failed.Failure})
+		defects.host.NoteOnce("maintainability-unreadable:"+file, system.TerminalSafe("Note: "+file+": "+failed.Failure+". Skipped it."))
+		return
+	}
 	first, _, _ := strings.Cut(failed.Failure, "\n")
 	reason := "Internal error: " + system.TerminalSafe(first)
 	*defects.skippedFiles = append(*defects.skippedFiles, model.SkippedFile{File: file, Reason: reason})

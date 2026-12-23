@@ -126,8 +126,9 @@ const maximumNestedProjects = 32
 var nonProjectFolder = regexp.MustCompile(`(?i)^(?:\..*|node_modules|__tests__|__mocks__|__fixtures__|__testfixtures__|tests?|specs?|e2e|[\w.-]+-(?:tests?|e2e)|fixtures?|examples?|samples?|docs?|documentation|vendors?|third[-_]party)$`)
 
 type nestedProjects struct {
-	projects []Package
-	omitted  []string
+	projects   []Package
+	omitted    []string
+	standalone []string
 }
 
 func (p *planner) nestedProjects(root string, list inventory, grouped []string) nestedProjects {
@@ -136,6 +137,8 @@ func (p *planner) nestedProjects(root string, list inventory, grouped []string) 
 		groupedFolders = append(groupedFolders, relativePosix(root, directory))
 	}
 	kinds := map[string]string{}
+	// A root manifest already gets its own configlessCoverage pass.
+	collectSiblings := !p.fs.isFile(joinPath(root, "package.json"))
 	folderKind := func(folder string) string {
 		if kind, ok := kinds[folder]; ok {
 			return kind
@@ -145,29 +148,42 @@ func (p *planner) nestedProjects(root string, list inventory, grouped []string) 
 			kind = "ignored"
 		} else if p.lstatProjectConfig(joinPath(root, folder)) != "" {
 			kind = "project"
+		} else if collectSiblings && !strings.Contains(folder, "/") && p.fs.lstatIsFile(joinPath(root, folder, "package.json")) {
+			kind = "package"
 		}
 		kinds[folder] = kind
 		return kind
 	}
 	found := map[string]bool{}
 	foundOrder := []string{}
+	standalone := []string{}
 	for _, file := range list(root, groupedFolders) {
 		if !isImplementationSource(file) {
 			continue
 		}
 		segments := strings.Split(file, "/")
 		segments = segments[:len(segments)-1]
+		configless := false
 		for depth := 1; depth <= len(segments); depth++ {
 			folder := strings.Join(segments[:depth], "/")
 			kind := folderKind(folder)
 			if kind == "plain" {
 				continue
 			}
+			if kind == "package" {
+				configless = true
+				continue
+			}
+			// A nested config or ignored directory takes precedence over its package.
+			configless = false
 			if kind == "project" && !found[folder] {
 				found[folder] = true
 				foundOrder = append(foundOrder, folder)
 			}
 			break
+		}
+		if configless {
+			standalone = append(standalone, joinPath(root, file))
 		}
 	}
 	folders := []string{}
@@ -178,7 +194,7 @@ func (p *planner) nestedProjects(root string, list inventory, grouped []string) 
 		}
 	}
 	sortLocale(folders)
-	result := nestedProjects{projects: []Package{}, omitted: []string{}}
+	result := nestedProjects{projects: []Package{}, omitted: []string{}, standalone: standalone}
 	for index, folder := range folders {
 		if index >= maximumNestedProjects {
 			result.omitted = append(result.omitted, folder)
@@ -210,7 +226,8 @@ func (p *planner) inferredProjects(root string, list inventory) nestedProjects {
 		directories = append(directories, project.Directory.Directory)
 	}
 	nested := p.nestedProjects(root, list, directories)
-	return nestedProjects{projects: append(grouped, nested.projects...), omitted: nested.omitted}
+	nested.projects = append(grouped, nested.projects...)
+	return nested
 }
 
 func (p *planner) conventionalProjects(root string) []Package {

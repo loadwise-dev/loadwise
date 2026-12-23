@@ -112,6 +112,9 @@ var javaScript = jsre.MustCompile(`\.[cm]?jsx?$`, "i")
 // Tool configs such as eslint.config.js or .prettierrc.cjs are rarely in a tsconfig and hold no application code.
 var toolConfig = jsre.MustCompile(`(?:^|/)(?:[^/]*\.config|\.[^/]*rc)\.[cm]?js$`, "i")
 
+// IsJavaScriptToolConfig keeps tooling files out of both JavaScript fallback passes.
+func IsJavaScriptToolConfig(file string) bool { return toolConfig.Test(file) }
+
 const shownExamples = 3
 
 // parseConfigHost is the host `ts.parseJsonConfigFileContent` gets in excludedBy: the scan's file system.
@@ -184,13 +187,13 @@ func filesOfExtending(fileSystem vfs.FS, config, folder string, extensions []str
 }
 
 // UnscannedJavaScript: `isScanned` takes an absolute file name; `onlyFiles` (nil when undefined) limits the scan to
-// changed or not ignored files; `filesIn` (nil for the default listFiles) lists a directory. Returns the absolute
+// eligible files in a scope; `filesIn` (nil for the default listFiles) lists a directory. Returns the absolute
 // names to check, and a note to print once they are checked.
 func UnscannedJavaScript(
 	fileSystem vfs.FS,
 	scopes *jskit.Map[string, *LeftOutScope],
 	isScanned func(filename string) bool,
-	onlyFiles func(filename string) bool,
+	onlyFiles func(scope, filename string) bool,
 	filesIn func(directory string) []string,
 ) UnscannedJavaScriptResult {
 	if filesIn == nil {
@@ -205,11 +208,11 @@ func UnscannedJavaScript(
 		// Listed names are relative to the scanned folder, so a `vendor/` above the project does not count.
 		candidates := []string{}
 		for _, file := range filesIn(scope) {
-			if !javaScript.Test(file) || toolConfig.Test(file) || sharedmisc.IsVendoredMinified(file) {
+			if !javaScript.Test(file) || IsJavaScriptToolConfig(file) || sharedmisc.IsVendoredMinified(file) {
 				continue
 			}
 			filename := resolvePath(scope, file)
-			if !isScanned(filename) && (onlyFiles == nil || onlyFiles(filename)) {
+			if !isScanned(filename) && (onlyFiles == nil || onlyFiles(scope, filename)) {
 				candidates = append(candidates, filename)
 			}
 		}

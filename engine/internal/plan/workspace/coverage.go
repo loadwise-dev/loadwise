@@ -66,13 +66,17 @@ type looseCoverage struct {
 	skippedSources []string
 }
 
-// configlessCoverage is the sources of a Node package without a config of its own; nil is undefined.
+// configlessCoverage infers the sources of a package without its own TypeScript project.
 func (p *planner) configlessCoverage(directory string, list inventory) *looseCoverage {
 	if list == nil {
 		list = p.listFiles
 	}
 	manifestFile := joinPath(directory, "package.json")
-	if !p.fs.isFile(manifestFile) || p.projectConfig(directory, nil) != "" {
+	// A Deno manifest also marks a source root. Use the ordinary inventory
+	// (including member folders), without interpreting it as a tsconfig.
+	hasManifest := p.fs.isFile(manifestFile) || p.fs.lstatIsFile(joinPath(directory, "deno.json")) ||
+		p.fs.lstatIsFile(joinPath(directory, "deno.jsonc"))
+	if !hasManifest || p.projectConfig(directory, nil) != "" {
 		return nil
 	}
 	patterns := p.workspacePatterns(directory, nil)

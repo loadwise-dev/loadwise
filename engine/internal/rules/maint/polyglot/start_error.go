@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"runtime"
 	"syscall"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 // Windows errors for a path that is missing or too long, which libuv reports as ENOENT and ENAMETOOLONG.
@@ -18,7 +20,7 @@ const (
 // startError is a failure to start ast-grep, as the spawn error Node reports.
 type startError struct {
 	binary string
-	// code is ENOENT or ENAMETOOLONG, or "" for any other failure, which ends the check.
+	// code is ENOENT or ENAMETOOLONG, or "" for any other failure.
 	code  string
 	cause error
 }
@@ -29,14 +31,18 @@ func (failure *startError) Error() string {
 
 func (failure *startError) Unwrap() error { return failure.cause }
 
-// skipReason is why scanBatchOrSkip leaves the files of a batch unparsed; ok is false for a failure that it throws.
-func skipReason(err error) (reason string, ok bool) {
+// A failed parser is a coverage gap for its inputs, not a reason to discard other languages' findings.
+func (s *scan) skipParserFailure(parser string, files []string, err error) {
+	observed.Taint("ast-grep failed: " + err.Error())
+	reason := "The " + parser + " parser failed: " + err.Error()
 	var failure *startError
-	if !errors.As(err, &failure) || failure.code == "" {
-		return "", false
+	if errors.As(err, &failure) && failure.code != "" {
+		reason = "could not start the ast-grep parser at " + failure.binary + " (" + failure.code +
+			"); a path over the platform limit can cause this"
 	}
-	return "could not start the ast-grep parser at " + failure.binary + " (" + failure.code +
-		"); a path over the platform limit can cause this", true
+	for _, file := range files {
+		s.unparsable = append(s.unparsable, unparsableFile{File: file, ParseError: file + ": " + reason})
+	}
 }
 
 func newStartError(binary string, cause error) error {

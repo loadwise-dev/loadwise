@@ -16,8 +16,7 @@ import (
 // lasting about its input, so such a check is not stored.
 func (s *scan) start(command *exec.Cmd) error {
 	observed.Subtree(filepath.Dir(s.config))
-	hideWindow(command)
-	err := command.Start()
+	err := startParser(command)
 	if err != nil {
 		observed.Taint("ast-grep did not start: " + err.Error())
 	}
@@ -27,7 +26,7 @@ func (s *scan) start(command *exec.Cmd) error {
 // finish waits for an ast-grep child. One that did not exit by itself, whatever its status, was stopped by something
 // other than its input.
 func finish(command *exec.Cmd) error {
-	err := command.Wait()
+	err := waitParser(command)
 	var exited *exec.ExitError
 	if err != nil && (!errors.As(err, &exited) || exited.ExitCode() < 0) {
 		observed.Taint("ast-grep did not run to its end: " + err.Error())

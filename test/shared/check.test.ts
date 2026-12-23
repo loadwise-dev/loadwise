@@ -228,7 +228,7 @@ test('plain loadwise checks the current folder with every checker in titled sect
   assert.doesNotMatch(run.stderr, /agent instructions/);
   assert.match(
     run.stdout,
-    /^Scope: \. \(all files\)\nCheckers: perf, rel, maint, sec, a11y\n\n== Performance ==\nPerformance: 1 file checked, 0 findings\.\n\n== Reliability ==\nReliability: 1 file checked, 0 findings\.\n\n== Maintainability ==\nMaintainability: 1 source file, 0 findings, 0 contract findings\.\n\n== Security ==\nSecurity: 1 file checked, 0 findings\.\n\n== Accessibility ==\n\nTotal: 0 findings\.\n$/,
+    /^Scope: \. \(all files\)\nCheckers: perf, rel, maint, sec, a11y\n\n== Performance ==\nPerformance: 1 file checked, 0 findings\.\n\n== Reliability ==\nReliability: 1 file checked, 0 findings\.\n\n== Maintainability ==\nMaintainability: 1 source file, 0 findings, 0 contract findings\.\n\n== Security ==\nSecurity: 1 file checked, 0 findings\.\n\nAccessibility skipped \(no frontend sources\)\.\n\nTotal: 0 findings\.\n$/,
   );
   assert.match(run.stderr, /no frontend sources/);
   assert.deepEqual(loadwise(root, 'check', '.'), run);
@@ -289,7 +289,8 @@ test('combined check reports standalone syntax skips only for reliability', (con
     'tsconfig.json': '{"compilerOptions":{"allowJs":true},"include":["src"]}',
     'src/valid.ts': quietSource,
     'src/broken.ts': 'export const configured = ;',
-    'tools/broken.ts': 'export const standalone = ;',
+    'tools/broken.ts': 'export const inferred = ;',
+    'tools/broken.config.js': 'export const standalone = ;',
     'frontend/index.html': '<!doctype html><html lang="en"><title>Fixture</title></html>',
   });
   const run = loadwise(root, 'check', '--only', 'perf,rel,sec,a11y', '--json');
@@ -308,7 +309,9 @@ test('combined check reports standalone syntax skips only for reliability', (con
     assert.deepEqual(fileNames(combined[key].skippedFiles), fileNames(skippedFiles), key);
     assert.deepEqual(
       fileNames(skippedFiles),
-      name === 'rel' ? ['src/broken.ts', 'tools/broken.ts'] : ['src/broken.ts'],
+      name === 'rel'
+        ? ['src/broken.ts', 'tools/broken.config.js', 'tools/broken.ts']
+        : ['src/broken.ts', 'tools/broken.ts'],
       key,
     );
   }
@@ -624,7 +627,7 @@ test('parallel source failure preserves verified API contract findings in reliab
   assert.equal(bothFailedJson._coverage?.reliability?.status, 'incomplete');
 });
 
-test('checkers skipped for a missing tsconfig get a next step, and an inapplicable one its own heading', (context) => {
+test('checkers skipped for a missing tsconfig get a next step, and an inapplicable checker shows the reason', (context) => {
   const root = project(context, { 'a.ts': quietSource });
   const run = loadwise(root, 'check');
   assert.match(run.stderr, /skipped the .*checker/);
@@ -632,6 +635,6 @@ test('checkers skipped for a missing tsconfig get a next step, and an inapplicab
     run.stdout,
     /\nTo include the skipped checkers, run loadwise from the folder that holds the tsconfig\.json/,
   );
-  assert.match(run.stdout, /^== Accessibility ==$/m);
+  assert.match(run.stdout, /^Accessibility skipped \(no frontend sources\)\.$/m);
   assert.match(run.stderr, /no frontend sources/);
 });

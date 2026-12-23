@@ -265,7 +265,7 @@ func (p *planner) conventionalTarget(directory string, rootConfig string) *Works
 		return p.listFiles(root, append(slices.Clone(exclude), projectFolders...))
 	})
 	skippedSources := []string{}
-	standaloneFiles := []string{}
+	standaloneFiles := inferred.standalone
 	if loose != nil {
 		skippedSources, standaloneFiles = loose.skippedSources, loose.sources
 	}
@@ -305,6 +305,7 @@ func (p *planner) workspaceTarget() *Workspace {
 		rootConfig = p.projectConfig(directory, nil)
 	}
 	discovered := p.discoverWorkspaces(directory, options.Workspaces)
+	p.workspaceBoundaries = discovered.boundaries
 	toCheck := p.workspacesToCheck(directory, rootConfig, discovered)
 	if toCheck == nil {
 		return nil

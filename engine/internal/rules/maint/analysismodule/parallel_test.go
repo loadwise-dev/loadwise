@@ -111,7 +111,7 @@ type failingPreparationFS struct {
 
 func (files *failingPreparationFS) LoadwiseProgram() *rule.Program {
 	files.started.Add(1)
-	panic(UnreadableSource(strconv.Itoa(files.index)))
+	panic(workerConfigFailure(strconv.Itoa(files.index)))
 }
 
 func TestParallelPreparationJoinsWorkersAndRethrowsInOrder(test *testing.T) {
@@ -143,7 +143,7 @@ func TestParallelPreparationJoinsWorkersAndRethrowsInOrder(test *testing.T) {
 		return model.AnalysisLimits{}
 	}}
 	defer func() {
-		if failure := recover(); failure != UnreadableSource("1") {
+		if failure := recover(); failure != workerConfigFailure("1") {
 			test.Errorf("first worker failure = %v, want 1", failure)
 		}
 		if int(started.Load()) != preparedFirst || !slices.Equal(prepared, files[:preparedFirst]) {
@@ -247,12 +247,15 @@ func TestParallelLimitPreservesCacheAndUnreadableFileHandling(test *testing.T) {
 	host.NewWorkerFS = func() vfs.FS {
 		return vfstest.FromMap(map[string]string{"/repo/first.ts": "export const first = 1"}, true)
 	}
-	defer func() {
-		if failure := recover(); failure != UnreadableSource("gone.ts") {
-			test.Errorf("expected first unreadable file, got %v", failure)
+	results := analyzeFiles(owner, host, "/repo", []string{"first.ts", "gone.ts", "also-gone.ts"}, scanAnalysisOptions{})
+	if results[0].Analyzed == nil {
+		test.Fatal("lost first file")
+	}
+	for _, result := range results[1:] {
+		if result.Failed == nil || !result.Failed.Unreadable {
+			test.Errorf("expected skipped read, got %v", result)
 		}
-	}()
-	analyzeFiles(owner, host, "/repo", []string{"first.ts", "gone.ts", "also-gone.ts"}, scanAnalysisOptions{})
+	}
 }
 
 func TestBoundFileAnalysisMatchesSerialResolution(test *testing.T) {
@@ -377,7 +380,7 @@ func TestBoundFileAnalysisJoinsWorkersAndReportsFirstFailure(test *testing.T) {
 	if runtime.GOMAXPROCS(0) < 2 {
 		test.Skip("parallel analysis requires two CPUs")
 	}
-	finishFailure := UnreadableSource("first source failed in finish")
+	finishFailure := workerConfigFailure("first source failed in finish")
 	configFailure := maintinputs.ConfigError{Filename: "/repo/tsconfig.json", Message: "invalid"}
 	for _, scenario := range []struct {
 		name         string
@@ -388,9 +391,9 @@ func TestBoundFileAnalysisJoinsWorkersAndReportsFirstFailure(test *testing.T) {
 		{"finish before later read", []string{"fail.ts", "missing.ts"}, finishFailure, true},
 		{"finish before later config", []string{"fail.ts", "invalid.ts"}, finishFailure, true},
 		{"finish in final slot", []string{"ok.ts", "fail.ts"}, finishFailure, true},
-		{"read before config", []string{"missing.ts", "invalid.ts"}, UnreadableSource("missing.ts"), false},
+		{"read before config", []string{"missing.ts", "invalid.ts"}, configFailure, false},
 		{"config before read", []string{"invalid.ts", "missing.ts"}, configFailure, false},
-		{"read on recycled slot", []string{"ok.ts", "ok2.ts", "missing.ts", "invalid.ts"}, UnreadableSource("missing.ts"), false},
+		{"read on recycled slot", []string{"ok.ts", "ok2.ts", "missing.ts", "invalid.ts"}, configFailure, false},
 	} {
 		test.Run(scenario.name, func(test *testing.T) {
 			newFS := func() vfs.FS {

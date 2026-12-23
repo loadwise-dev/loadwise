@@ -94,11 +94,12 @@ test('malformed standalone reliability files are reported as skipped', (context)
 });
 
 test('unrelated ignores preserve standalone findings and parse failures in direct and shared reports', (context) => {
+  // Loose TS and ordinary JS get a full program. Tooling configs still reach the standalone sweep.
   const directory = repository(context, {
     'tsconfig.json': '{"compilerOptions":{"allowJs":true},"include":["src"]}',
     'src/index.ts': 'export {};\n',
-    'tools/run.js': emptyCatch,
-    'tools/bad.ts': 'const = ;\n',
+    'tools/run.config.js': emptyCatch,
+    'tools/bad.config.js': 'const = ;\n',
     'loadwise.config.json': '{"ignore":["unrelated/**"]}',
   });
   const commands = [['rel'], ['check', '--only', 'perf,rel']];
@@ -120,8 +121,8 @@ test('unrelated ignores preserve standalone findings and parse failures in direc
     assert.deepEqual(reliability.standaloneCoverage, { checked: 1, skipped: 1, excluded: 0 });
     assert.equal(reliability.scannedFiles, 2);
     assert.equal(reliability.findings[0].ruleId, 'swallowed-error');
-    assert.equal(reliability.findings[0].file, 'tools/run.js');
-    assert.equal(reliability.skippedFiles[0].file, 'tools/bad.ts');
+    assert.equal(reliability.findings[0].file, 'tools/run.config.js');
+    assert.equal(reliability.skippedFiles[0].file, 'tools/bad.config.js');
     if (combined) {
       assert.equal(report.performance.scannedFiles, 1);
       assert.equal(report.performance.standaloneCoverage, undefined);
@@ -169,19 +170,21 @@ test('staged standalone files are checked individually, including parse errors',
 });
 
 test('standalone reliability ignores unparsable files outside rule applicability', (context) => {
+  // An explicit project limits the program to its own inputs. A root input lets the sweep visit all three folders.
   const directory = repository(context, {
-    'tsconfig.json': '{"compilerOptions":{"allowJs":true},"include":["src"]}',
-    'src/index.ts': 'export {};\n',
+    'tsconfig.json': '{"compilerOptions":{"allowJs":true},"files":["index.ts"]}',
+    'index.ts': 'export {};\n',
     'tests/parser-fixtures/bad.ts': 'const = ;\n',
     'assets/bad.ts': 'const = ;\n',
     'tools/generated.ts': '// @generated\nconst = ;\n',
   });
-  const run = spawnSync(process.execPath, [cli, ...showReviewFirst(['rel', '--json'])], {
+  const run = spawnSync(process.execPath, [cli, ...showReviewFirst(['rel', '-p', 'tsconfig.json', '--json'])], {
     cwd: directory,
     encoding: 'utf8',
   });
   assert.equal(run.status, 0, run.stderr + run.stdout);
-  const { skippedFiles, findings } = JSON.parse(run.stdout);
+  const { skippedFiles, findings, standaloneCoverage } = JSON.parse(run.stdout);
+  assert.deepEqual(standaloneCoverage, { checked: 3, skipped: 0, excluded: 0 });
   assert.equal(skippedFiles, undefined);
   assert.deepEqual(findings, []);
 });
