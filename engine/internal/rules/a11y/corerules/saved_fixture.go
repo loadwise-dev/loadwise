@@ -1,0 +1,163 @@
+package corerules
+
+import (
+	"regexp"
+	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
+)
+
+type savedFixtureKey struct{}
+
+var publishedPagePath = regexp.MustCompile(`(?i)(?:^|/)(?:public|static|wwwroot|www|pages|routes)/`)
+var generatedEmailPath = regexp.MustCompile(`(?i)(?:^|/)generated[-_]html/[^/]+$`)
+var mjmlColumn = regexp.MustCompile(`^mj-column-(?:per|px)-\d+(?:-\d+)?\s+mj-outlook-group-fix$`)
+var fixtureTestFile = regexp.MustCompile(`\.(?:test|spec)\.[cm]?[jt]s$`)
+var fixtureRead = regexp.MustCompile(`\breadFileSync\s*\(\s*(?:path\.)?join\s*\(\s*__dirname\s*,\s*['"]([^'"]+)['"]\s*,\s*(?:\w+\.)?file\s*\)`)
+
+var samplePath = regexp.MustCompile(`(?i)(?:^|/)scripts?/(?:data|resources|samples)/[^/]+$`)
+var sampleTitle = regexp.MustCompile(`(?i)\b(?:tests?|samples?|sampler|demo)\b`)
+var attribution = regexp.MustCompile(`(?i)^<p>\s*(?:adapted|translated|original(?:ly)?|reproduced)\s+(?:by|from)\b`)
+var scriptFile = regexp.MustCompile(`\.[cm]?[jt]s$`)
+var testPurpose = regexp.MustCompile(`(?i)\b(?:tests?|testing|demo)\b`)
+var sampleRead = regexp.MustCompile(`^(?:const|var|let)\s+\w+\s*=\s*(?:fs\.)?readFileSync\s*\(\s*(?:path\.)?join\s*\(\s*__dirname\s*,\s*['"](?:\./)?([^/'"]+)/([^/'"]+\.html?)['"]\s*\)`)
+
+func savedHtmlFixtureReason(fileSystem vfs.FS, document *template.MarkupDocument, scopedPath string) string {
+	if !document.StandaloneHtml || fileSystem == nil || !isAbsolutePath(document.File) || !strings.Contains(scopedPath, "/") {
+		return ""
+	}
+	return document.Memo(savedFixtureKey{}, func() any {
+		if publishedPagePath.MatchString(scopedPath) {
+			return ""
+		}
+		// Hand-authored emails can use Outlook fixes, too. Require the output
+		// directory, MJML stylesheet and an actual generated column together.
+		if generatedEmailPath.MatchString(scopedPath) && strings.Contains(document.Text, ".mj-outlook-group-fix") {
+			for _, element := range template.WalkElements(document.Roots) {
+				if element.TagName != "div" {
+					continue
+				}
+				classes, _ := template.StaticAttributeText(element, "class")
+				if mjmlColumn.MatchString(classes) {
+					return "This looks like generated email HTML. Check the source MJML template before editing the compiled output."
+				}
+			}
+		}
+		file := tspath.NormalizePath(document.File)
+		folder := tspath.GetDirectoryPath(file)
+		directory := tspath.GetDirectoryPath(folder)
+		// A downloaded page can still be published. Require a test reading it too.
+		if strings.Contains(document.Text, "_files/") && hasSavedAsset(document) &&
+			testReadsPage(fileSystem, directory, tspath.GetBaseFileName(folder), tspath.GetBaseFileName(file)) {
+			return "A test reads this saved page as input. Verify whether it is also served to users."
+		}
+		if samplePath.MatchString(scopedPath) && creditedSample(document) && testReadsHtmlSample(fileSystem, directory, folder) {
+			return "A test script reads HTML from this sample directory. Check whether this page is also served to users."
+		}
+		return ""
+	}).(string)
+}
+
+func creditedSample(document *template.MarkupDocument) bool {
+	var sample, credited, seenParagraph bool
+	for _, element := range template.WalkElements(document.Roots) {
+		switch element.TagName {
+		case "title":
+			sample = element.StaticText != nil && sampleTitle.MatchString(*element.StaticText)
+		case "p":
+			if !seenParagraph {
+				credited = credited || attribution.MatchString(template.TextFrom(document, element.Line, element.Column))
+				seenParagraph = true
+			}
+		case "blockquote":
+			credited = credited || someElement(element.Children, func(child *template.MarkupElement) bool {
+				href, ok := template.StaticAttributeText(child, "href")
+				return child.TagName == "a" && ok && strings.HasPrefix(href, "mailto:")
+			})
+		}
+		if sample && credited {
+			return true
+		}
+	}
+	return false
+}
+
+func testReadsHtmlSample(fileSystem vfs.FS, directory, folder string) bool {
+	return hasFixtureReader(fileSystem, directory, scriptFile, func(name, source string) bool {
+		if !strings.Contains(source, "readFileSync") || !strings.Contains(source, tspath.GetBaseFileName(folder)+"/") {
+			return false
+		}
+		// Parse declarations so disabled examples and comments cannot establish a reader.
+		parsed := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: name, Path: tspath.Path(name)}, source, core.ScriptKindTS)
+		if parsed == nil || len(parsed.Diagnostics()) != 0 || len(parsed.Statements.Nodes) == 0 ||
+			!testPurpose.MatchString(source[:tsx.Start(parsed, parsed.Statements.Nodes[0])]) {
+			return false
+		}
+		for _, statement := range parsed.Statements.Nodes {
+			read := sampleRead.FindStringSubmatch(tsx.Text(parsed, statement))
+			if read != nil && read[1] == tspath.GetBaseFileName(folder) && fileSystem.FileExists(tspath.CombinePaths(folder, read[2])) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func hasSavedAsset(document *template.MarkupDocument) bool {
+	prefix := ""
+	for _, element := range template.WalkElements(document.Roots) {
+		if prefix == "" && element.TagName == "title" && element.StaticText != nil {
+			if title := strings.TrimSpace(*element.StaticText); title != "" {
+				prefix = "./" + title + "_files/"
+			}
+		}
+		if prefix != "" {
+			if source, ok := template.StaticAttributeText(element, "src"); ok && strings.HasPrefix(source, prefix) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+const maxFixtureReaders = 50
+
+func testReadsPage(fileSystem vfs.FS, directory, folder, file string) bool {
+	return hasFixtureReader(fileSystem, directory, fixtureTestFile, func(_ string, source string) bool {
+		if !strings.Contains(source, "'"+file+"'") && !strings.Contains(source, `"`+file+`"`) {
+			return false
+		}
+		for _, read := range fixtureRead.FindAllStringSubmatch(source, -1) {
+			if read[1] == folder {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func hasFixtureReader(fileSystem vfs.FS, directory string, pattern *regexp.Regexp, matches func(name, source string) bool) bool {
+	count := 0
+	for _, name := range fileSystem.GetAccessibleEntries(directory).Files {
+		if !pattern.MatchString(name) {
+			continue
+		}
+		count++
+		if count > maxFixtureReaders {
+			break
+		}
+		path := tspath.CombinePaths(directory, name)
+		source, err := system.ReadBoundedSource(fileSystem, path, "HTML fixture test")
+		if err == nil && matches(path, source) {
+			return true
+		}
+	}
+	return false
+}

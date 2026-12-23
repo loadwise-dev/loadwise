@@ -1,0 +1,140 @@
+package corerules_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/corerules"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/a11ycore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+)
+
+func TestAddressListEntry(t *testing.T) {
+	const field = `<input type="email" value={address} onChange={update} />`
+	const add = `<button type="button" onClick={addSender}>Add</button>`
+	for _, example := range []struct {
+		view       string
+		contextual bool
+	}{
+		{field + add, true},
+		{field + `<button onClick={blockSender}>Block</button>`, true},
+		{field + `<button onClick={saveEmail}>Save</button>`, false},
+		{field + `<button onClick={addSenderProfile}>Add</button>`, false},
+		{field + `<button onClick={submit}>Add sender</button>`, false},
+		{field + `<input type="password" />` + add, false},
+		{field + add + field, false},
+		{field + `<div>` + add + `</div>`, false},
+	} {
+		checkAddressPurpose(t, "entry.tsx", "export const Entry = () => <div>"+example.view+"</div>", example.contextual)
+	}
+}
+
+func TestThirdPartyContact(t *testing.T) {
+	const address = `<input type="email" value={email} onChange={write} onKeyDown={commit} onBlur={() => email && commit()} />`
+	const send = `<button onClick={() => recipients.length > 0 && sendMessage()}>Send</button>`
+	const validate = `<input type="email" value={email} onChange={write} onKeyDown={validate} onBlur={() => revalidate()} />`
+	const phone = `<input type="text" name="phone" value={person.phone} onChange={write} />`
+	const role = `<div><select name="role" value={person.role} onChange={changeRole} /></div>`
+	const editor = `const Record = () => <form onSubmit={save}><div>` + phone + `</div>`
+	const contact = `const update = {contactId: contact.id, phone: person.phone};`
+	for _, example := range []struct {
+		file, source string
+		contextual   bool
+	}{
+		{"send.tsx", `<div><div>` + address + `</div><div>` + send + `</div></div>`, true},
+		{"send.tsx", `<div><div>` + validate + `</div><div>` + send + `</div></div>`, false},
+		{"send.tsx", `<div><div>` + strings.Replace(validate, "revalidate()", "field.validate()", 1) + `</div><div>` + send + `</div></div>`, false},
+		{"send.tsx", `<div><form>` + address + `</form><div>` + send + `</div></div>`, false},
+		{"send.tsx", `<div><form id="profile" /><div>` + strings.Replace(address, "<input", `<input form="profile"`, 1) + `</div><div>` + send + `</div></div>`, false},
+		{"send.tsx", `<div><div>` + address + `</div><div>` + strings.Replace(send, "<button", `<button form="other"`, 1) + `</div></div>`, false},
+		{"send.tsx", `<div><div>` + address + `</div><div><button onClick={() => email.length > 0 && sendMessage()}>Verify</button></div></div>`, false},
+		{"send.tsx", `<div><div><input type="email" value={email} onChange={write} /></div><div>` + send + `</div></div>`, false},
+		{"send.tsx", `<div><div>` + address + `</div><form>` + send + `</form></div>`, false},
+		{"EditContact.tsx", contact + editor + "</form>", true},
+		{"EditContact.tsx", contact + `const Other = () => <form onSubmit={saveContact} />;` + editor + "</form>", false},
+		{"UpdateContactForm.jsx", `const data = { contactId: props.contact.objectId };` + editor + "</form>", true},
+		{"EditContact.tsx", editor + "</form>", false},
+		{"Profile.tsx", contact + editor + "</form>", false},
+		{"CreateMember.tsx", editor + role + "</form>", true},
+		{"CreateMember.tsx", editor + "</form>", false},
+		{"AddUser.tsx", editor + `<div><select name="role" value={owner.role} /></div></form>`, false},
+		{"CreateMember.tsx", editor + role + `<input type="password" /></form>`, false},
+		{"Signup.tsx", editor + role + "</form>", false},
+		{"DocumentField.tsx", `<input type="email" placeholder={hint} value={fieldValue} onChange={write} />`, false},
+	} {
+		checkAddressPurpose(t, example.file, example.source, example.contextual)
+	}
+}
+
+func TestRelayAndMockContact(t *testing.T) {
+	const relay = `<input type="email" value={relayAddress} onChange={write} />`
+	const send = `<button onClick={handleRelayToCustom}>Send</button>`
+	const mock = `const [entry, setEntry] = useState<Profile>(randomMock);`
+	const email = `<input type="email" value={entry.email} onChange={write} />`
+	const firstName = `<input id="firstName" value={entry.firstName} onChange={write} />`
+	for _, example := range []struct {
+		file, source string
+		contextual   bool
+	}{
+		{"relay.tsx", "<div>" + relay + send + "</div>", true},
+		{"relay.tsx", "<div>" + email + send + "</div>", false},
+		{"relay.tsx", "<div>" + relay + `<button onClick={verifyAddress}>Verify</button></div>`, false},
+		{"apps/testbed/src/Contact.tsx", mock + email, true},
+		{"apps/testbed/src/Contact.tsx", mock + firstName, true},
+		{"apps/testbed/src/Contact.tsx", email, false},
+		{"apps/profile/src/Contact.tsx", mock + email, false},
+		{"apps/testbed/src/Contact.tsx", mock + `<input type="email" value={owner.email} onChange={write} />`, false},
+	} {
+		checkAddressPurpose(t, example.file, example.source, example.contextual)
+	}
+}
+
+func TestAngularContactPurpose(t *testing.T) {
+	const email = `<input type="email" formControlName="email">`
+	const provision = `<form [formGroup]="details" (ngSubmit)="createUser()">` + email + `<input type="password">`
+	const permissions = `<div><p-checkbox formControlName="permissionAdmin"></p-checkbox></div>`
+	for _, example := range []struct {
+		view       string
+		contextual bool
+	}{
+		{`<input type="email" [(ngModel)]="recipient.email">`, true},
+		{`<input type="email" mailInput [(ngModel)]="provider.fromAddress">`, true},
+		{`<input type="email" [(ngModel)]="profile.email">`, false},
+		{`<input type="email" [(ngModel)]="provider.email">`, false},
+		{`<input type="email"><div [(ngModel)]="recipient.email"></div>`, false},
+		{`<form [formGroup]="mail" (ngSubmit)="createEmailRecipient()"><div>` + email + `</div></form>`, true},
+		{`<form [formGroup]="mail" (ngSubmit)="saveProfile()">` + email + `</form>`, false},
+		{provision + permissions + "</form>", true},
+		{provision + "</form>" + permissions, false},
+		{provision + "</form>", false},
+		{`<form [formGroup]="details" (ngSubmit)="signUp()">` + email + permissions + "</form>", false},
+	} {
+		checkAddressPurpose(t, "account.component.html", example.view, example.contextual)
+	}
+}
+
+func checkAddressPurpose(t *testing.T, filename, source string, contextual bool) {
+	t.Helper()
+	var document *template.MarkupDocument
+	if strings.HasSuffix(filename, ".html") {
+		document = template.TemplateDocument(filename, source, template.DialectAngular, nil)
+	} else {
+		file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/" + filename}, source, core.ScriptKindTSX)
+		document = a11ycore.JSXDocument(file, filename)
+	}
+	found := false
+	for _, finding := range corerules.CheckMarkupInFileSystem(nil, document) {
+		if finding.RuleID() == "a11y-input-missing-autocomplete" {
+			found = true
+			if (finding.String("contextualReason") != "") != contextual {
+				t.Errorf("wrong autocomplete context in %s: %s", filename, source)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("missing autocomplete finding in %s", source)
+	}
+}

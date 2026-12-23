@@ -1,0 +1,129 @@
+package corerules
+
+import (
+	"path"
+	"strings"
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
+)
+
+func TestScriptHtmlSamplesRequireActiveTestReader(t *testing.T) {
+	const title = "<title>Typography test page</title>"
+	const credit = "<p>Adapted from the international type archive.</p>"
+	const page = "<html><head>" + title + "</head><body>" + credit + "</body></html>"
+	const header = "/* Local rendering tests */\n"
+	const read = `const input = fs.readFileSync(path.join(__dirname, "./data/type.html"))`
+	const directory = "/app/scripts"
+	for _, scenario := range []struct {
+		name, folder, markup, source string
+		contextual                   bool
+	}{
+		{"sample", directory, page, header + read, true},
+		{"active sibling", directory, page, header + strings.Replace(read, "type.html", "other.html", 1), true},
+		{"contact credit", directory, strings.Replace(page, credit, `<blockquote><a href="mailto:author@example.org">Author</a></blockquote>`, 1), header + read, true},
+		{"ordinary template", directory, strings.Replace(page, title, "<title>Invoice</title>", 1), header + read, false},
+		{"without attribution", directory, strings.Replace(page, credit, "", 1), header + read, false},
+		{"public", "/app/public/scripts", page, header + read, false},
+		{"runtime", "/app/src", page, header + read, false},
+		{"non-test script", directory, page, read, false},
+		{"disabled", directory, page, header + "// " + read, false},
+		{"disabled block", directory, page, header + "/*\n" + read + "\n*/", false},
+		{"different folder", directory, page, header + strings.Replace(read, "data", "templates", 1), false},
+		{"missing input", directory, page, header + strings.Replace(read, "type.html", "missing.html", 1), false},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			name := scenario.folder + "/data/type.html"
+			files := vfstest.FromMap(map[string]string{
+				"/app/package.json":                  "{}",
+				name:                                 scenario.markup,
+				scenario.folder + "/data/other.html": page,
+				scenario.folder + "/render.js":       scenario.source,
+			}, true)
+			document := template.TemplateDocument(name, scenario.markup, template.DialectHTML, nil)
+			for _, finding := range CheckMarkupInFileSystem(files, document) {
+				if finding.RuleID() == "a11y-html-missing-lang" {
+					if got := finding.String("contextualReason"); (got != "") != scenario.contextual {
+						t.Errorf("contextual reason %q, want contextual %v", got, scenario.contextual)
+					}
+					return
+				}
+			}
+			t.Fatal("lost the language finding")
+		})
+	}
+}
+
+func TestGeneratedEmailNeedsOutputPathAndMJMLStructure(t *testing.T) {
+	const style = `<style>.mj-outlook-group-fix { width:100% !important; }</style>`
+	const column = `<div class="mj-column-per-100 mj-outlook-group-fix">`
+	const page = `<html lang="en"><head>` + style + `</head><body>` + column + `<img src="{{ avatar }}"></div></body></html>`
+	for _, scenario := range []struct {
+		folder, markup string
+		contextual     bool
+	}{
+		{"templates/generated_html", page, true},
+		{"generated-html", page, true},
+		{"templates", page, false},
+		{"public/generated_html", page, false},
+		{"templates/generated_html", strings.Replace(page, style, "", 1), false},
+		{"templates/generated_html", strings.Replace(page, column, "<div>", 1), false},
+		{"templates/generated_html", strings.Replace(page, column, "<!--"+column+"--><div>", 1), false},
+	} {
+		name := "/app/" + scenario.folder + "/welcome.html"
+		files := vfstest.FromMap(map[string]string{"/app/package.json": "{}", name: scenario.markup}, true)
+		document := template.TemplateDocument(name, scenario.markup, template.DialectHTML, nil)
+		found := false
+		for _, finding := range CheckMarkupInFileSystem(files, document) {
+			if finding.RuleID() == "a11y-img-missing-alt" {
+				found = true
+				if got := finding.String("contextualReason"); (got != "") != scenario.contextual {
+					t.Errorf("%s: contextual reason %q, want contextual %v", name, got, scenario.contextual)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("lost image finding for %s", name)
+		}
+	}
+}
+
+func TestSavedHtmlFixtureNeedsBothPageAndTestEvidence(t *testing.T) {
+
+	const page = `<!doctype html><html lang="en"><head><title>News Today</title></head><body><a href="/read"><button>Read</button></a><img alt="Logo" src="./News Today_files/logo.png"></body></html>`
+	const parserTest = `it.each(["article.html"])("parses a page", file => parse(readFileSync(path.join(__dirname, "html", file), "utf8")))`
+	const testFile = "/app/src/parse.test.ts"
+
+	for _, scenario := range []struct {
+		name, page, reader, script string
+		contextual                 bool
+	}{
+		{"saved input", page, testFile, parserTest, true},
+		{"public page", page, "/app/public/parse.test.ts", parserTest, false},
+		{"static page", page, "/app/static/parse.test.ts", parserTest, false},
+		{"live page", strings.Replace(page, "./News Today_files/", "/assets/", 1), testFile, parserTest, false},
+		{"unrelated assets", strings.Replace(page, "./News Today_files/", "./Other_files/", 1), testFile, parserTest, false},
+		{"no reader", page, testFile, "", false},
+		{"another page", page, testFile, strings.Replace(parserTest, "article.html", "other.html", 1), false},
+		{"another folder", page, testFile, strings.Replace(parserTest, "html\", file", "other\", file", 1), false},
+		{"runtime reader", page, "/app/src/serve.ts", parserTest, false},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			directory := path.Dir(scenario.reader)
+			pageFile := directory + "/html/article.html"
+			files := vfstest.FromMap(map[string]string{"/app/package.json": "{}", pageFile: scenario.page, scenario.reader: scenario.script}, true)
+			document := template.TemplateDocument(pageFile, scenario.page, template.DialectHTML, nil)
+			for _, finding := range CheckMarkupInFileSystem(files, document) {
+				if finding.RuleID() != "a11y-nested-interactive" {
+					continue
+				}
+				if got := finding.String("contextualReason"); (got != "") != scenario.contextual {
+					t.Errorf("contextual reason %q, want contextual %v", got, scenario.contextual)
+				}
+				return
+			}
+			t.Fatal("lost the nested-interactive finding")
+		})
+	}
+}

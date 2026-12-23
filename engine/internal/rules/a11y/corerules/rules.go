@@ -124,22 +124,24 @@ func ariaHiddenFocus(element *template.MarkupElement, context *RuleContext) []*r
 		return nil
 	}
 	for index, ancestor := range ancestors {
-		if template.MayPreventTabFocus(ancestor, precedingBranch(ancestors, index, element)) {
+		if template.MayPreventTabFocus(ancestor, precedingBranch(ancestors, index, element)) && !explicitlyDisplayedMicroModal(ancestor) {
 			return nil
 		}
 	}
 	if isTakenOffPage(element, context) {
 		return nil
 	}
-	return []*rule.Finding{
-		finding(
-			document,
-			element.Line,
-			element.Column,
-			"a11y-aria-hidden-focus",
-			"Keyboard users can tab to this control while aria-hidden removes it from the accessibility tree. Keep an interactive control exposed, or make hidden content inert.",
-		),
+	result := finding(
+		document,
+		element.Line,
+		element.Column,
+		"a11y-aria-hidden-focus",
+		"Keyboard users can tab to this control while aria-hidden removes it from the accessibility tree. Keep an interactive control exposed, or make hidden content inert.",
+	)
+	if hiddenByClosedMicroModal(element, context) {
+		result.Set("contextualReason", "This appears to be a closed MicroModal dialog. Check that its controls stay out of the tab order until the dialog opens.")
 	}
+	return []*rule.Finding{result}
 }
 
 // someElement is `elements.some(test)`.
@@ -189,6 +191,26 @@ func isUndisplayedFilePicker(element *template.MarkupElement) bool {
 	}
 	classText, _ := template.StaticAttributeText(element, "class")
 	return template.HasHidingClass(classText)
+}
+
+// Upload forms can submit metadata alongside a file selected by a separate
+// visible control. A hidden class alone on a regular form is insufficient.
+func hiddenUploadField(element *template.MarkupElement, context *RuleContext) bool {
+	if element.TagName != "input" {
+		return false
+	}
+	if !template.IsStaticValue(element, "type", "file") &&
+		(!template.HasAttribute(element, "value") || !template.HasAttribute(element, "name")) {
+		return false
+	}
+	for _, ancestor := range context.Ancestors {
+		if ancestor.TagName == "form" && template.IsNotDisplayed(ancestor, context.Document, context.FileSystem) {
+			return someElement(ancestor.Children, func(child *template.MarkupElement) bool {
+				return child.TagName == "input" && template.IsStaticValue(child, "type", "file")
+			})
+		}
+	}
+	return false
 }
 
 // isTakenOffPage: a class removes the element from the page. In a plain or server-rendered page a script commonly
@@ -433,7 +455,8 @@ func missingFormLabel(element *template.MarkupElement, context *RuleContext) []*
 		template.IsHiddenFromAssistiveTechnology(element) ||
 		template.MayBePresentationalControl(element, context.Ancestors) ||
 		isHiddenByOwnMarkup(element, context) ||
-		isUndisplayedFilePicker(element) {
+		isUndisplayedFilePicker(element) ||
+		hiddenUploadField(element, context) {
 		return nil
 	}
 	// An aria-hidden ancestor alone does not take an otherwise tabbable control out of keyboard navigation.
@@ -471,6 +494,11 @@ func missingFormLabel(element *template.MarkupElement, context *RuleContext) []*
 	)
 	if template.IsHiddenFilePicker(element, context.Document) {
 		result.Set("contextualReason", "Scoped CSS hides this file input. Check that its visible trigger has an accessible name.")
+	} else if triggeredScopedPicker(element, context.Document) {
+		result.Set("contextualReason", "Scoped CSS appears to hide this file input. Check whether another style shows it and whether the trigger has an accessible name.")
+	} else if element.TagName == "input" && template.IsStaticValue(element, "type", "file") &&
+		template.HasHiddenInlineStyle(element, false, template.HiddenStyleSelf) {
+		result.Set("contextualReason", "Inline styles hide this file input. Check whether a stylesheet makes it visible and whether its trigger has an accessible name.")
 	}
 	return []*rule.Finding{result}
 }
@@ -502,6 +530,8 @@ func markHtmlFixture(fileSystem vfs.FS, document *template.MarkupDocument, resul
 		scopedPath = strings.ReplaceAll(document.File, "\\", "/")
 	}
 	if reason := unservedPageReason(fileSystem, document.File, scopedPath); reason != "" {
+		result.Set("contextualReason", reason)
+	} else if reason := savedHtmlFixtureReason(fileSystem, document, scopedPath); reason != "" {
 		result.Set("contextualReason", reason)
 	}
 }
@@ -555,6 +585,12 @@ func htmlMissingLang(fileSystem vfs.FS) ElementRule {
 				"The <html> element has no lang, so screen readers guess the language and may read the page with the wrong pronunciation. Add lang with the page language, such as lang=\"en\".",
 			)
 			markHtmlFixture(fileSystem, document, result)
+			if result.String("contextualReason") == "" && document.StandaloneHtml && emptyRedirectPage(document, element) {
+				result.Set("contextualReason", "This empty page redirects immediately. Check the language on the destination page.")
+			}
+			if result.String("contextualReason") == "" && document.StandaloneHtml && emptyBackgroundPage(document) {
+				result.Set("contextualReason", "This looks like an empty background document. Check whether it ever displays content that needs a language.")
+			}
 			if result.String("contextualReason") == "" && isLocalizedAngularIndex(fileSystem, document.File) {
 				result.Set("contextualReason", "Angular's localize build writes lang into this page for each locale.")
 			}
@@ -911,10 +947,18 @@ func inputMissingAutocomplete(element *template.MarkupElement, context *RuleCont
 		"a11y-input-missing-autocomplete",
 		"This input asks for personal data but has no autocomplete, so browsers and assistive technology cannot fill it in for people who find typing hard. Add autocomplete with the matching token, such as autocomplete=\"email\".",
 	)
-	if template.IsMessageAddress(element) {
+	if template.IsMessageAddress(element) || editsRecipientList(element, context.Ancestors) {
 		result.Set("contextualReason", "The field appears to address a message. Check whether it asks for the visitor’s own email.")
 	} else if isInvitationAddress(element, context) {
 		result.Set("contextualReason", "The field appears to invite somebody else. Check whether it asks for the visitor’s own email.")
+	} else if reason := addressAction(element, context); reason != "" {
+		result.Set("contextualReason", reason)
+	} else if reason := angularAddressPurpose(element, context); reason != "" {
+		result.Set("contextualReason", reason)
+	} else if editsMockProfile(element, context.Document) {
+		result.Set("contextualReason", "This test form uses a mock profile. Check whether it expects a visitor’s own information.")
+	} else if editsOtherContact(element, context) {
+		result.Set("contextualReason", "This form appears to edit another person’s contact details. Check whose information the field expects before enabling autocomplete.")
 	}
 	return []*rule.Finding{result}
 }

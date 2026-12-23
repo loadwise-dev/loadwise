@@ -27,8 +27,13 @@ func outcomeOf(file string, source string, ruleID string) string {
 
 func TestUndisplayedFilePickersNeedNoLabel(t *testing.T) {
 	for source, want := range map[string]string{
-		`<input type="file" class="hidden">`:                   "none",
-		`<style></style><input type="file" hidden>`:            "none",
+		`<form class="hidden"><input name="ids[]" value="1"><input type="file"></form>`:            "none",
+		`<form class="hidden md:flex"><input name="ids[]" value="1"><input type="file"></form>`:    "shown",
+		`<form class="hidden"><input name="username"></form>`:                                      "shown",
+		`<style>.other{color:blue}</style><input type="file" style="display:none">`:                "Inline styles hide this file input. Check whether a stylesheet makes it visible and whether its trigger has an accessible name.",
+		`<style>.other{color:blue}</style><input type="file" style="display:none; display:block">`: "shown",
+		`<input type="file" class="hidden">`:                                                       "none",
+		`<style></style><input type="file" hidden>`:                                                "none",
 		`<input type="file">`:                                  "shown",
 		`<input type="file" class="hidden md:block">`:          "shown",
 		`<input type="file" class="sr-only">`:                  "shown",

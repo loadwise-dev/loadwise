@@ -2,6 +2,7 @@ package corerules_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/corerules"
@@ -40,6 +41,43 @@ func TestAnElementTakenOffThePageByAClassIsNotReported(t *testing.T) {
 		document := a11ycore.JSXDocument(file, "row.tsx")
 		if got := slices.Contains(reportedRules(document, styles), check.rule); got != check.reported {
 			t.Errorf("%s: %s reported %v, want %v", check.source, check.rule, got, check.reported)
+		}
+	}
+}
+
+func TestScopedFilePickerBehindTrigger(t *testing.T) {
+	const input = `<input ref="picker" type="file" class="choose">`
+	const script = `<script>function open() { this.$refs.picker.click() }</script>`
+	const style = `<style lang="less" scoped>.choose { display: none; } .panel { .item { display: flex; } }</style>`
+	for _, sample := range []struct {
+		field, behavior, styles string
+		contextual              bool
+	}{
+		{input, script, style, true},
+		{input, "", style, false},
+		{input, script, strings.Replace(style, "scoped", "", 1), false},
+		{input, script, strings.Replace(style, "none", "block", 1), false},
+		{input, script, strings.Replace(style, ".panel", ".choose", 1), false},
+		{input, script, strings.Replace(style, "</style>", "input[type=file] { display:block; }</style>", 1), false},
+		{input, script, strings.Replace(style, "</style>", "* { display:block !important; }</style>", 1), false},
+		{input, script, style + "<style>.choose { display: block; }</style>", false},
+		{strings.Replace(input, "<input", `<input style="display:block"`, 1), script, style, false},
+		{strings.Replace(input, "<input", `<input :class="show"`, 1), script, style, false},
+		{strings.Replace(input, "file", "text", 1), script, style, false},
+	} {
+		source := "<template>" + sample.field + "</template>" + sample.behavior + sample.styles
+		document := template.VueBlockDocument("picker.vue", source, len("<template>"), nil)
+		found := false
+		for _, finding := range corerules.CheckMarkupInFileSystem(nil, document) {
+			if finding.RuleID() == "a11y-missing-form-label" {
+				found = true
+				if (finding.String("contextualReason") != "") != sample.contextual {
+					t.Errorf("unexpected label context for %s", source)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("lost label finding for %s", source)
 		}
 	}
 }

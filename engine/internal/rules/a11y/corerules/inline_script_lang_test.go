@@ -9,6 +9,52 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
+func TestImmediateRedirectWithoutContent(t *testing.T) {
+	const refresh = `<meta http-equiv="refresh" content="0; url=./index.html">`
+	for _, sample := range []struct {
+		head, body string
+		contextual bool
+	}{
+		{refresh, "", true},
+		{refresh, "<body></body>", true},
+		{refresh, "<body>Redirecting</body>", false},
+		{refresh, "<body><a href='/'>Continue</a></body>", false},
+		{refresh + "<title>Welcome</title>", "", false},
+		{`<meta http-equiv="refresh" content="5; url=./index.html">`, "", false},
+		{`<meta http-equiv="refresh" content="0">`, "", false},
+	} {
+		source := "<html><head>" + sample.head + "</head>" + sample.body + "</html>"
+		finding := missingLangFinding("index.html", source)
+		if finding == nil || (findingReason(finding) != "") != sample.contextual {
+			t.Errorf("unexpected lang context for %s", source)
+		}
+	}
+}
+
+func TestEmptyBackgroundDocumentLang(t *testing.T) {
+	const bridge = "pages/MessageBridge/index.html"
+	const hidden = "pages/AudioOffscreen/index.html"
+	for _, sample := range []struct {
+		path, title, body string
+		contextual        bool
+	}{
+		{bridge, "Message bridge", "", true},
+		{hidden, "Audio offscreen", "<!-- Only hosts a worker. -->", true},
+		{bridge, "Message bridge", "<div id='app'></div>", false},
+		{hidden, "Audio offscreen", "Running", false},
+		{bridge, "Message bridge", "<!-- Internal -->Hello<!-- UI -->", false},
+		{"pages/Profile/index.html", "Message bridge", "", false},
+		{bridge, "Profile", "", false},
+		{hidden, "Message bridge", "", false},
+	} {
+		source := `<!doctype html><html><head><meta charset="utf-8" /><title>` + sample.title + "</title></head><body>" + sample.body + "</body></html>"
+		finding := missingLangFinding(sample.path, source)
+		if finding == nil || (findingReason(finding) != "") != sample.contextual {
+			t.Errorf("unexpected language context for %s: %s", sample.path, source)
+		}
+	}
+}
+
 func missingLangFinding(file string, source string) *rule.Finding {
 	document := template.TemplateDocument(file, source, template.DialectHTML, nil)
 	for _, finding := range CheckMarkupInFileSystem(nil, document) {
