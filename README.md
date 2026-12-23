@@ -306,7 +306,7 @@ When a broad root `jsconfig.json` includes sources covered by a workspace packag
 
 `fix` flags: `--apply` (alias `--yes`), `--interactive`, `--all`, `--dry-run`, `--id`, `--rule`, `--only`, `--handoff`, `--review`, `--json`, `--patch`, `--record-reversal`, `--reverse <run-id>`, `--polyglot-preview <sha256>`, `--recipe`, `--no-verify-types`, `--no-comments` and `--no-format`, plus the scope flags above.
 
-**Exit codes:** `0` passed, `1` a checker met its exit threshold, `2` invalid input or configuration, a checker that produced no result, or a scan that skipped a file. Skipped files are named on stderr and in `skippedFiles` in `--json` output.
+**Exit codes** are `0` when no checker meets its exit threshold, `1` when a checker meets it, and `2` for invalid input, a configuration error or a failed or incomplete scan. Check `_coverage` in `check --json` even after exit `0`. A source checker skipped with reason `no-source-config` leaves the exit code unchanged. Scan notes go to stderr and `skippedFiles` lists files that left coverage incomplete.
 
 **Configuration.** An optional `loadwise.config.json` sets defaults for every checker: selected checkers, ignored paths, rule levels, per-path overrides and checker policies. Add `"$schema": "./node_modules/loadwise/schema/loadwise.config.schema.json"` for editor completion. See the [configuration guide](https://loadwise.mintlify.app/configuration) and the [schema](https://github.com/loadwise-dev/loadwise/blob/main/schema/loadwise.config.schema.json). `--config` and `--ignore` override the file for one run.
 

@@ -9,14 +9,14 @@ If a problem started when you moved from 0.12, read [Upgrade to 0.13](/guides/up
 
 **Symptom.** `loadwise check` exits 2, text output labels the total as partial, or the Node `scan()` API returns `incomplete`.
 
-**Cause.** Exit 2 means invalid input or configuration, a checker that produced no result, or a scan that skipped a file. Exit 1 only means a checker met its threshold.
+**Cause.** Exit 2 means invalid input, a configuration error, a checker failure or incomplete file coverage. Exit 1 means a checker met its threshold.
 
 **What to do.** Read stderr first; it names the checker and the reason. Then run `loadwise check --json` and read `_coverage`:
 
 - `{ "status": "incomplete", "exitCode": 2 }` is a checker that failed. The notes on stderr say why.
-- `{ "status": "incomplete", "reason": "no-source-config" }` is a checker that could not start because the project has no `tsconfig.json` or `jsconfig.json`. Add one; see [Commands](/commands).
+- `{ "status": "incomplete", "reason": "no-source-config" }` means a source checker could not start. This alone leaves the exit code unchanged. See [Commands](/commands) for when to add a `tsconfig.json` or `jsconfig.json`.
 - `{ "status": "not-applicable", "reason": "no-frontend-sources" }` is accessibility on a project with no frontend sources. It needs no action.
-- `skippedFiles` lists JavaScript or TypeScript files that did not parse. Every other file is still reported.
+- Each checker’s `skippedFiles` lists files that left coverage incomplete. Ordinary syntax errors in tests and fixtures produce a note on stderr without adding a skipped file. Unsupported Flow syntax still counts as a skip.
 - If a `.ts` file fails to parse and a second pass as TSX finds valid JSX, Loadwise checks that syntax tree and prints a warning. Rename the file to `.tsx` and check your TypeScript configuration. A successful scan does not mean the original file compiles.
 
 ## "no tsconfig.json or jsconfig.json ... skipped the source checks"

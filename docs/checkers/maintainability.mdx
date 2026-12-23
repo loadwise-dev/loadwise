@@ -55,7 +55,7 @@ When the package depends on the framework, Nuxt auto-loaded folders (including `
 
 The text report labels a rule's generic example "Example (generic, adapt it to this code):" rather than as a proposed edit.
 
-JS and TS use the TypeScript parser; the optional ast-grep executable supplies parsers for Python, Go, Java, C#, Rust, PHP, Ruby, Kotlin, C and C++ (a `.h` file uses the C grammar). Direct import extraction is provided for JS/TS: it resolves project-local modules and TypeScript paths and ignores type-only imports. Discovery uses tracked and nonignored untracked Git files where available and a directory walk elsewhere, skipping dependency directories and minified files; `build`, `dist`, `coverage`, `target` and `vendor` are skipped only at the scanned root or beside a project manifest such as `package.json`.
+JS and TS use the TypeScript parser. The optional ast-grep executable supplies parsers for Python, Go, Java, C#, Rust, PHP, Ruby, Kotlin, C and C++. Loadwise selects C or C++ for `.h` files based on their contents. Headers with Objective-C markers such as `#import` fall outside this coverage. Direct import extraction for JS/TS resolves project-local modules and TypeScript paths and ignores type-only imports. Discovery uses tracked and nonignored untracked Git files where available and a directory walk elsewhere, skipping dependency directories and minified files. `build`, `dist`, `coverage`, `target` and `vendor` are skipped only at the scanned root or beside a project manifest such as `package.json`.
 
 ### Native parser limits
 
