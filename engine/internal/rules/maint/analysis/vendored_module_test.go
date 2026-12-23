@@ -13,6 +13,103 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
+func TestLegacyModeRequiresMatchingReleaseAndRegistration(t *testing.T) {
+	const file = "public/vendor/editor3/mode/text/text.js"
+	const manifest = `{"name":"editor","version":"3.2.0","main":"lib/editor.js","repository":{"url":"https://github.com/team/Editor.git"}}`
+	const mode = "Editor.defineMode(\"text\", function() {\nreturn {startState: function(){}, token: function(stream){return stream.next();}};\n});\nEditor.defineMIME(\"text/plain\", \"text\");\n"
+	for _, sample := range []struct {
+		file, manifest, text string
+		line                 int
+		want                 bool
+	}{
+		{file, manifest, mode, 2, true},
+		{file, manifest, "((" + strings.Replace(mode, "});", "})));", 1), 2, true},
+		{file, manifest, strings.Replace(mode, "});", "}),\ncustom = function() { work() };", 1), 4, false},
+		{file, manifest, strings.Replace(mode, "});", "}) &&\ncustom();", 1), 4, false},
+		{file, manifest, mode + "function custom() {}", 5, false},
+		{file, "", mode, 2, false},
+		{file, strings.Replace(manifest, "3.2.0", "4.0.0", 1), mode, 2, false},
+		{file, strings.Replace(manifest, "Editor.git", "Local.git", 1), mode, 2, false},
+		{file, manifest, strings.ReplaceAll(mode, "Editor.", "Local."), 2, false},
+		{file, manifest, strings.Replace(mode, `"text"`, `"other"`, 1), 2, false},
+		{"public/vendor/editor3/mode/text/local.js", manifest, mode, 2, false},
+	} {
+		files := vfstest.FromMap(map[string]string{"/app/public/vendor/editor3/package.json": sample.manifest}, true)
+		source := parseSource(sample.text)
+		finding := rule.NewFinding(sample.file, sample.line, 1, "high-branch-complexity", "")
+		findings := []*rule.Finding{finding}
+		ContextualizeVendoredModule(files, source, "/app", sample.file, findings)
+		if (findings[0].String("contextualReason") != "") != sample.want || finding.String("contextualReason") != "" {
+			t.Errorf("%+v", sample)
+		}
+	}
+}
+
+func TestReleaseCommaKeepsLocalComplexityAndDuplicates(t *testing.T) {
+	const file = "vendor/editor3/mode/text/text.js"
+	const banner = "// Editor, copyright (c) by Contributors\n// Distributed under an MIT license: https://editor.org/LICENSE\n"
+	const wrapper = `(function(mod){if(define.amd)mod(require("../../lib/editor"));})(function(Editor){Editor.defineMode("text",function(){return {}});})`
+	const local = "local = function normalize(value) { const text = value.slice(1).trim().toLowerCase(); if (text.length>10) return text.slice(0,10); return text + value.trim().toUpperCase() + text.trim().slice(0, 1); }"
+	files := vfstest.FromMap(map[string]string{}, true)
+	for _, text := range []string{wrapper + ",\n" + local + ";", "((" + wrapper + ",\n" + local + "));"} {
+		source := parseSource(banner + text)
+		findings := []*rule.Finding{rule.NewFinding(file, 4, 1, "deep-control-flow", "")}
+		ContextualizeVendoredModule(files, source, "/app", file, findings)
+		if findings[0].String("contextualReason") != "" {
+			t.Errorf("joined local complexity hidden: %s", text)
+		}
+		generated := false
+		extracted := ExtractImplementations(files, source, file, &generated, nil)
+		if extracted == nil || len(extracted.Implementations) == 0 || extracted.UpstreamCopy {
+			t.Errorf("joined local duplicate excluded: %s", text)
+		}
+	}
+}
+
+func TestReleaseWrappersNeedMatchingNamesAndNoLocalCode(t *testing.T) {
+	const banner = "// Editor, copyright (c) by Contributors\n// Distributed under an MIT license: https://editor.org/LICENSE\n"
+	const wrapper = `(function(mod){if(define.amd)mod(require("../../lib/editor"));})(function(Editor){
+Editor.defineMode("text",function(){return {}});
+});`
+	const file = "vendor/editor3/mode/text/text.js"
+	const keymap = `(function(mod){if(define.amd)mod(require("../lib/editor"));})(function(Editor){Editor.keyMap.fold = {};});`
+	const archived = `/*! 2.5.1 */
+var FORMAT;
+if (typeof window === 'undefined') window = {};
+(function () {
+var require;
+require=(function(t){return t[1][0].call({})})({1:[function(require,module,exports){}]});
+FORMAT = require('format').FORMAT;
+if (typeof exports === 'object' && exports) exports.FORMAT = FORMAT;
+}());`
+	for _, sample := range []struct {
+		file, text string
+		want       bool
+	}{
+		{"vendor/format/format.js", archived, true},
+		{"vendor/format/local.js", archived, false},
+		{"vendor/format/format.js", archived + "\nfunction local() {}", false},
+		{"vendor/format/format.js", strings.Replace(archived, "[0].call", "[0].apply", 1), false},
+		{"vendor/format/format.js", strings.Replace(archived, "require('format')", "require('local')", 1), false},
+		{"src/format/format.js", archived, false},
+		{file, banner + wrapper, true},
+		{file, wrapper, false},
+		{file, banner + wrapper + "\nfunction local() {}", false},
+		{file, strings.Replace(banner, "editor.org", "other.org", 1) + wrapper, false},
+		{file, banner + strings.Replace(wrapper, "lib/editor", "lib/local", 1), false},
+		{file, banner + strings.Replace(wrapper, `"text"`, `"other"`, 1), false},
+		{"vendor/editor3/keymap/fold.js", banner + keymap, true},
+		{"vendor/editor3/keymap/custom.js", banner + keymap, false},
+	} {
+		files := vfstest.FromMap(map[string]string{}, true)
+		findings := []*rule.Finding{rule.NewFinding(sample.file, 2, 1, "deep-control-flow", ""), rule.NewFinding(sample.file, 2, 1, "unused-local-variable", "")}
+		ContextualizeVendoredModule(files, parseSource(sample.text), "/app", sample.file, findings)
+		if (findings[0].String("contextualReason") != "") != sample.want || findings[1].String("contextualReason") != "" {
+			t.Errorf("%s want contextual %v", sample.file, sample.want)
+		}
+	}
+}
+
 func TestPinnedTypeScriptCopy(t *testing.T) {
 	const folder = "/app/src/deps/reader-js/"
 	const license = "// Copyright 2020 Contributors\n// Licensed to the Reader Foundation under one or more contributor license agreements.\n"

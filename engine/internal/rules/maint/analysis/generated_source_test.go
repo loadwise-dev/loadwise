@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -128,6 +129,38 @@ func TestGeneratedClientsAndSourceRegions(t *testing.T) {
 	}
 }
 
+func TestGeneratedOpenAPIClientSize(t *testing.T) {
+	const route = `parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+    get: operations["Read"]; put?: never; post?: never; delete?: never;
+    options?: never; head?: never; patch?: never; trace?: never;`
+	const routes = `export type paths = { "/one": {` + route + `}; "/two": {` + route + `}; };`
+	const types = `
+export type webhooks = Record<string, never>;
+export type components = { schemas: { Item: { name: string } } };
+export type $defs = Record<string, never>;
+export interface operations { Read: { responses: { 200: components["schemas"]["Item"] } } }`
+	for text, want := range map[string]bool{
+		routes + types: true,
+		routes + types + "\nexport const adapter = () => true;":                                                false,
+		routes + types + "\nexport type Local = {id:number};":                                                  false,
+		routes + "\nexport interface operations {}":                                                            false,
+		"export type paths = { '/one': { get: string } };" + types:                                             false,
+		strings.ReplaceAll(routes, "operations[\"Read\"]", "string") + types:                                   false,
+		routes + strings.Replace(types, "{ schemas: { Item: { name: string } } }", "Record<string, never>", 1): false,
+		strings.Replace(routes, "{"+route+"}", "Route", 1) + types:                                             false,
+		strings.TrimSuffix(routes, ";") + " & Other;" + types:                                                  false,
+	} {
+		const file = "/types/resources.ts"
+		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: file, Path: file}, text, core.ScriptKindTS)
+		size := rule.NewFinding(file, 1, 1, "large-module", "")
+		other := rule.NewFinding(file, 1, 1, "unused-export", "")
+		ContextualizeEmittedStyle(source, []*rule.Finding{size, other})
+		if (size.String("contextualReason") != "") != want || other.String("contextualReason") != "" {
+			t.Errorf("%.60q: want only size contextual=%v", text, want)
+		}
+	}
+}
+
 func TestGraphQLGenerationRequiresDeclarationsAndGeneratedPath(t *testing.T) {
 	const schemaHelpers = "export type Maybe<T> = T | null\nexport type Exact<T extends Record<string, unknown>> = T\nexport type MakeOptional<T,K> = T\nexport type MakeMaybe<T,K> = T\n"
 	const arguments = "export interface Scalars {ID:string}\nexport interface QueryListArgs {id: string}\nexport interface MutationEditArgs {id: string}"
@@ -164,6 +197,68 @@ func TestGraphQLGenerationRequiresDeclarationsAndGeneratedPath(t *testing.T) {
 		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: sample.file, Path: tspath.Path(sample.file)}, sample.text, core.ScriptKindTS)
 		if HasGenerationNotice(source) != sample.want {
 			t.Errorf("%s %.45q: want generated=%v", sample.file, sample.text, sample.want)
+		}
+	}
+}
+
+func TestGeneratedApolloClientHooks(t *testing.T) {
+	const imports = `import { gql } from '@apollo/client';
+import * as Apollo from '@apollo/client';
+`
+	const helpers = `export type Maybe<T> = T | null;
+export type Exact<T extends { [key: string]: unknown }> = { [K in keyof T]: T[K] };
+export type MakeOptional<T, K extends keyof T> = Omit<T, K>;
+export type MakeMaybe<T, K extends keyof T> = Omit<T, K>;
+const defaultOptions =  {}
+export type Scalars = { ID: string; String: string; };
+`
+	const document = "export const LoadDocument = gql`query Load { id }`;\n"
+	const binding = document + `export function useLoadQuery(baseOptions?: Apollo.QueryHookOptions<LoadQuery, LoadQueryVariables>) {
+  const options = {...defaultOptions, ...baseOptions}
+  return Apollo.useQuery<LoadQuery, LoadQueryVariables>(LoadDocument, options);
+}
+export type LoadQueryHookResult = ReturnType<typeof useLoadQuery>;
+export type LoadQueryResult = Apollo.QueryResult<LoadQuery, LoadQueryVariables>;
+`
+	operations := binding + strings.ReplaceAll(binding, "Load", "Read")
+	generated := imports + helpers + operations
+	const fragment = "export const CardFragmentDoc = gql`fragment Card on Item { id }`;\n"
+	const composed = "export const LocalFragmentDoc = gql`fragment Local on Item { ${compose()} }`;\n"
+	withFragment := strings.Replace(operations, "Load { id }", "Load { ...Card } ${CardFragmentDoc}", 1)
+	const lazy = `export function useLoadLazyQuery(baseOptions?: Apollo.LazyQueryHookOptions<LoadQuery, LoadQueryVariables>) {
+  const options = {...defaultOptions, ...baseOptions}
+  return Apollo.useLazyQuery<LoadQuery, LoadQueryVariables>(LoadDocument, options);
+}
+export type LoadLazyQueryHookResult = ReturnType<typeof useLoadLazyQuery>;
+`
+	mutation := strings.NewReplacer("Load", "Save", "Query", "Mutation").Replace(binding)
+	const file = "/app/generated/client.tsx"
+	for _, example := range []struct {
+		file, text string
+		want       bool
+	}{
+		{file, generated, true},
+		{file, imports + helpers + fragment + withFragment, true},
+		{file, imports + helpers + withFragment, false},
+		{file, generated + composed, false},
+		{file, imports + helpers + fragment + strings.Replace(withFragment, "CardFragmentDoc", "local.CardFragmentDoc", 1), false},
+		{file, imports + helpers + "export enum State { Ready='READY' }\n" + fragment + binding + lazy + mutation, true},
+		{"/app/client.tsx", generated, false},
+		{file, imports + operations, false},
+		{file, imports + helpers + binding, false},
+		{file, generated + "export const local = true;", false},
+		{file, generated + "export function useLocalQuery() { return custom(); }", false},
+		{file, generated + "export type Local = { id: string };", false},
+		{file, generated + "export enum ReadStatus { Pending, Ready }", false},
+		{file, generated + document, false},
+		{file, strings.Replace(generated, "LoadQueryHookResult", "LoadExtraQueryHookResult", 1), false},
+		{file, strings.Replace(generated, "Load { id }\x60;", "Load { id }\x60, local = true;", 1), false},
+		{file, strings.Replace(generated, "return Apollo.useQuery", "report(); return Apollo.useQuery", 1), false},
+		{file, strings.Replace(generated, "LoadDocument, options", "OtherDocument, options", 1), false},
+	} {
+		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: example.file, Path: tspath.Path(example.file)}, example.text, core.ScriptKindTSX)
+		if HasGenerationNotice(source) != example.want {
+			t.Errorf("%s ending %.60q: want generated=%v", example.file, example.text[max(0, len(example.text)-60):], example.want)
 		}
 	}
 }

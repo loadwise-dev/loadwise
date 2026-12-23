@@ -84,6 +84,120 @@ func graphQLDeclarations(source *ast.SourceFile, header string) bool {
 	return schema || factories >= 2
 }
 
+var apolloImports = regexp.MustCompile(`^import \{ gql \} from ['"]@apollo/client['"];\s*import \* as Apollo from ['"]@apollo/client['"];\s*export type Maybe<T> = T \| null;`)
+var apolloDocument = regexp.MustCompile(`^export const (\w+?)(Document|FragmentDoc) = gql\x60`)
+var apolloDefaults = regexp.MustCompile(`^const defaultOptions =\s*\{\};?$`)
+
+// A generated Apollo hook binds the immediately preceding operation to its
+// typed document. Local adapters and extra calls must not pass this test.
+func apolloBinding(source *ast.SourceFile, statement *ast.Node, document string) bool {
+	if document == "" || statement.Name() == nil || statement.Body() == nil {
+		return false
+	}
+	kind, ok := strings.CutPrefix(statement.Name().Text(), "use"+document)
+	if !ok || (kind != "Query" && kind != "LazyQuery" && kind != "Mutation" && kind != "Subscription") {
+		return false
+	}
+	body := tsx.Statements(statement.Body())
+	if len(body) != 2 || tsx.Text(source, body[0]) != "const options = {...defaultOptions, ...baseOptions}" {
+		return false
+	}
+	operation := document + strings.TrimPrefix(kind, "Lazy")
+	return tsx.Text(source, body[1]) == "return Apollo.use"+kind+"<"+operation+", "+operation+"Variables>("+document+"Document, options);"
+}
+
+// Codegen inserts earlier fragment documents directly. Calls, member access
+// and unknown identifiers can introduce handwritten runtime behavior.
+func apolloTemplate(value *ast.Node, fragments map[string]bool) bool {
+	if value == nil || !ast.IsTaggedTemplateExpression(value) {
+		return false
+	}
+	tagged := value.AsTaggedTemplateExpression()
+	if !ast.IsIdentifier(tagged.Tag) || tagged.Tag.Text() != "gql" {
+		return false
+	}
+	if !ast.IsTemplateExpression(tagged.Template) {
+		return ast.IsNoSubstitutionTemplateLiteral(tagged.Template)
+	}
+	for _, span := range tagged.Template.AsTemplateExpression().TemplateSpans.Nodes {
+		expression := span.AsTemplateSpan().Expression
+		if !ast.IsIdentifier(expression) || !fragments[expression.Text()] {
+			return false
+		}
+	}
+	return true
+}
+
+// Older GraphQL Code Generator output includes live Apollo hooks as well
+// as declarations. Only mark a whole file when the bindings repeat intact.
+func apolloHookCatalog(source *ast.SourceFile) bool {
+	if !strings.Contains(source.FileName(), "/generated/") {
+		return false
+	}
+	text := source.Text()
+	header := text[:min(len(text), generatedHeaderLength)]
+	if !apolloImports.MatchString(header) || !strings.Contains(header, "export type MakeOptional<") ||
+		!strings.Contains(header, "export type MakeMaybe<") || !strings.Contains(header, "export type Scalars = {") || len(source.Diagnostics()) != 0 {
+		return false
+	}
+	var document string
+	defaults, documents := 0, 0
+	hasHook := false
+	pending := make(map[string]bool)
+	fragments := make(map[string]bool)
+	for _, statement := range source.Statements.Nodes[2:] {
+		switch statement.Kind {
+		case ast.KindEnumDeclaration:
+			if document != "" {
+				return false
+			}
+		case ast.KindTypeAliasDeclaration:
+			if document == "" {
+				continue
+			}
+			name := statement.Name().Text()
+			if !strings.HasPrefix(name, document) {
+				return false
+			}
+			if hook, found := strings.CutSuffix(name, "HookResult"); found && pending["use"+hook] && tsx.Text(source, statement.Type()) == "ReturnType<typeof use"+hook+">" {
+				delete(pending, "use"+hook)
+			} else if !strings.HasPrefix(tsx.Text(source, statement.Type()), "Apollo.") {
+				return false
+			}
+		case ast.KindVariableStatement:
+			declaration := tsx.Text(source, statement)
+			if apolloDefaults.MatchString(declaration) {
+				defaults++
+				continue
+			}
+			match := apolloDocument.FindStringSubmatch(declaration)
+			declarations := statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes
+			if match == nil || len(declarations) != 1 || !apolloTemplate(declarations[0].Initializer(), fragments) {
+				return false
+			}
+			if match[2] == "FragmentDoc" {
+				fragments[match[1]+match[2]] = true
+				continue
+			}
+			if document != "" && (!hasHook || len(pending) != 0) {
+				return false
+			}
+			document = match[1]
+			documents++
+			hasHook = false
+		case ast.KindFunctionDeclaration:
+			if !apolloBinding(source, statement, document) {
+				return false
+			}
+			pending[statement.Name().Text()] = true
+			hasHook = true
+		default:
+			return false
+		}
+	}
+	return defaults == 1 && documents >= 2 && hasHook && len(pending) == 0
+}
+
 var schemaArgument = regexp.MustCompile(`^(Query|Mutation|Subscription)\w+Args$`)
 var operationVariables = regexp.MustCompile(`^\w+(Query|Mutation|Subscription)Variables$`)
 
@@ -298,12 +412,73 @@ var queryGenerator = regexp.MustCompile(`^// generated with @[\w.-]+/[\w.-]*code
 var typedDocument = regexp.MustCompile(`^export const \w+ = \{"kind":"Document","definitions":\[`)
 var regionLabel = regexp.MustCompile(`^//#region src/\S+\.tsx?$`)
 
+func openAPITypeMembers(node *ast.Node) []*ast.Node {
+	if node == nil || !ast.IsTypeLiteralNode(node) {
+		return nil
+	}
+	return node.Members()
+}
+
+// openapi-typescript can write its AST without a banner. Require the complete
+// type-only catalog and repeated route tables pointing at the operation types.
+func openAPITypeCatalog(source *ast.SourceFile) bool {
+	statements := source.Statements.Nodes
+	names := [...]string{"paths", "webhooks", "components", "$defs", "operations"}
+	if len(statements) != len(names) || len(source.Diagnostics()) != 0 {
+		return false
+	}
+	for index, statement := range statements {
+		if !ast.HasSyntacticModifier(statement, ast.ModifierFlagsExport) || statement.Name() == nil ||
+			!ast.IsIdentifier(statement.Name()) || statement.Name().Text() != names[index] {
+			return false
+		}
+		if index == len(names)-1 {
+			if !ast.IsInterfaceDeclaration(statement) || len(statement.Members()) == 0 {
+				return false
+			}
+		} else if !ast.IsTypeAliasDeclaration(statement) {
+			return false
+		}
+	}
+	routes := openAPITypeMembers(statements[0].Type())
+	verbs := [...]string{"parameters", "get", "put", "post", "delete", "options", "head", "patch", "trace"}
+	if len(routes) < 2 || len(openAPITypeMembers(statements[2].Type())) == 0 {
+		return false
+	}
+	for _, route := range routes[:2] {
+		if !ast.IsPropertySignatureDeclaration(route) || !ast.IsStringLiteral(route.Name()) ||
+			!strings.HasPrefix(route.Name().Text(), "/") {
+			return false
+		}
+		fields := openAPITypeMembers(route.Type())
+		if len(fields) != len(verbs) {
+			return false
+		}
+		referenced := false
+		for index, field := range fields {
+			if !ast.IsPropertySignatureDeclaration(field) || !ast.IsIdentifier(field.Name()) || field.Name().Text() != verbs[index] {
+				return false
+			}
+			if field.Type() != nil && ast.IsIndexedAccessTypeNode(field.Type()) && strings.HasPrefix(tsx.Text(source, field.Type()), "operations[") {
+				referenced = true
+			}
+		}
+		if !referenced {
+			return false
+		}
+	}
+	return true
+}
+
 // Large generated clients can include application imports. Require a generator
 // banner plus generated service bindings, or repeated typed GraphQL documents
 // with no handwritten runtime statements.
 func generatedClientModule(source *ast.SourceFile, header string) bool {
 	if !strings.HasSuffix(source.FileName(), ".ts") {
 		return false
+	}
+	if strings.HasPrefix(header, "export type paths = {") {
+		return openAPITypeCatalog(source)
 	}
 	if queryGenerator.MatchString(header) {
 		return strings.Contains(header, "@tanstack/react-query") && strings.Contains(header, "/services.gen")
@@ -674,6 +849,9 @@ func ContextualizeEmittedStyle(source *ast.SourceFile, findings []*rule.Finding)
 	header := source.Text()[:min(len(source.Text()), generatedHeaderLength)]
 	emitted := emittedScript(header) || labeledBundle(source, header) || closureCompilerBundle(source, header) ||
 		compiledCommonJS(source, header) || licensedWebpack(header)
+	if !emitted {
+		contextualizeCompiledLibrary(source, header, findings)
+	}
 	if !emitted && rollupConstructor(source, header) {
 		for _, finding := range findings {
 			if finding.RuleID() != "arguments-object" || finding.String("contextualReason") != "" {

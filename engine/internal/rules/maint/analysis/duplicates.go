@@ -102,6 +102,9 @@ func GeneratedSource(file *ast.SourceFile, path string) bool {
 // HasGenerationNotice distinguishes generator signatures from path conventions alone.
 func HasGenerationNotice(file *ast.SourceFile) bool {
 	text := file.Text()
+	if strings.HasPrefix(text, "import { gql } from ") && apolloHookCatalog(file) {
+		return true
+	}
 	generatedPath := strings.HasSuffix(file.FileName(), ".generated.ts")
 	schema := strings.HasPrefix(text, "export type Maybe<T> = T | null")
 	// A plain ASCII token rules out leading comments and the self-types
@@ -640,10 +643,12 @@ func ExtractImplementationsIn(probe TestProbe, file *ast.SourceFile, relativePat
 			implementations = append(implementations, model.Implementation{Key: key, Line: line + 1, Column: character + 1})
 		}
 	}
+	distributed := len(implementations) != 0 && distributedScript(file, relativePath)
 	return &model.ExtractedImplementations{
 		Implementations:    implementations,
 		DocumentsReference: documentsReferenceCopy(file, testSource),
-		UpstreamCopy:       len(implementations) != 0 && documentedUpstreamCopy(file),
+		UpstreamCopy:       distributed || len(implementations) != 0 && documentedUpstreamCopy(file),
+		ReleaseCore:        distributed && isReleaseCorePath(relativePath),
 	}
 }
 
@@ -662,10 +667,11 @@ type duplicateIndex struct {
 	// fileSystem is what the test-path lookup of ExtractImplementations reads; nil until the foundation hands the index one.
 	fileSystem vfs.FS
 	// groups is a Map in insertion order: Map confirms full string equality even on hash collisions.
-	groups     *jskit.Map[string, []model.SourceLocation]
-	scanned    map[string]bool
-	references map[string]bool
-	upstream   map[string]bool
+	groups       *jskit.Map[string, []model.SourceLocation]
+	scanned      map[string]bool
+	references   map[string]bool
+	upstream     map[string]bool
+	releaseCores map[string]bool
 }
 
 // CreateDuplicateIndexOn is createDuplicateIndex for an index whose Add reads the project through fileSystem, as the
@@ -692,6 +698,12 @@ func (index *duplicateIndex) AddExtracted(relativePath string, extracted *model.
 	if extracted.UpstreamCopy {
 		index.upstream[relativePath] = true
 	}
+	if extracted.ReleaseCore {
+		if index.releaseCores == nil {
+			index.releaseCores = map[string]bool{}
+		}
+		index.releaseCores[relativePath] = true
+	}
 	for _, implementation := range extracted.Implementations {
 		location := model.SourceLocation{File: relativePath, Line: implementation.Line, Column: implementation.Column}
 		group, _ := index.groups.Get(implementation.Key)
@@ -707,6 +719,31 @@ func (index *duplicateIndex) Add(file *ast.SourceFile, relativePath string) {
 
 func locationObject(location model.SourceLocation) *rule.Object {
 	return rule.NewObject().Set("file", location.File).Set("line", location.Line).Set("column", location.Column)
+}
+
+// A release's test helpers need not carry a copyright banner. Require the
+// same suite across distinct releases, each with an identified upstream core.
+func (index *duplicateIndex) releasedTestCopies(sorted []model.SourceLocation) bool {
+	if len(index.releaseCores) == 0 || !strings.HasSuffix(sorted[0].File, "_test.js") {
+		return false
+	}
+	var series, suite string
+	for i, site := range sorted {
+		release := releasePath.FindStringSubmatch(site.File)
+		if release == nil || !strings.HasPrefix(release[3], "test/") {
+			return false
+		}
+		folder := strings.TrimSuffix(site.File, release[3])
+		if !index.releaseCores[folder+"lib/"+release[1]+".js"] {
+			return false
+		}
+		prefix := strings.TrimSuffix(folder, release[2]+"/")
+		if i > 0 && (series != prefix || suite != release[3] || sorted[i-1].File == site.File) {
+			return false
+		}
+		series, suite = prefix, release[3]
+	}
+	return true
 }
 
 func (index *duplicateIndex) Findings() []model.LocatedFinding {
@@ -744,7 +781,7 @@ func (index *duplicateIndex) Findings() []model.LocatedFinding {
 			finding.Set("contextualReason", "The duplicate group depends on a documented upstream copy. Check local changes before editing it.")
 		} else if unreferenced == 1 {
 			finding.Set("contextualReason", "The other implementations belong to tests that explicitly document an independent comparison copy.")
-		} else if areVersionedCopies(sorted) {
+		} else if areVersionedCopies(sorted) || index.releasedTestCopies(sorted) {
 			finding.Set("contextualReason", "Each copy belongs to its own released version, which usually stays as it was released.")
 		}
 		findings = append(findings, finding)

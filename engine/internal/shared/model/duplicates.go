@@ -15,6 +15,7 @@ type ExtractedImplementations struct {
 	Implementations    []Implementation
 	DocumentsReference bool
 	UpstreamCopy       bool
+	ReleaseCore        bool
 }
 
 // ImplementationIndex groups identical implementations across files and reports each group once.

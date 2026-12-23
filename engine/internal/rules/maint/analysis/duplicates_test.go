@@ -38,6 +38,85 @@ func parseSource(source string) *ast.SourceFile {
 	return parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: fileName, Path: fileName}, source, core.ScriptKindTS)
 }
 
+func TestReleaseDuplicatesKeepIndependentLocalPairs(t *testing.T) {
+	const body = "function normalize(value) { const left = value.slice(1).trim().toLowerCase(); if (left.length>10) return left.slice(0,10); return left + value.trim().toUpperCase() + left.trim().slice(0, 1); }"
+	const early = "// Editor version 3.2\nwindow.Editor = (function() {\n" + body + "\nEditor.version = \"3.2.0\";\nreturn Editor;\n})();"
+	const later = "// Editor, copyright (c) by Contributors\n// Distributed under an MIT license: https://editor.org/LICENSE\n(function(mod){module.exports = mod(); this.Editor = mod();})(function() {\n" + body + "\nEditor.version = \"4.2.0\";\nreturn Editor;\n});"
+	const core = "assets/vendor/editor3/lib/editor.js"
+	const next = "assets/vendor/editor4/lib/editor.js"
+	for _, sample := range []struct {
+		file, text string
+		locals     int
+		want       bool
+	}{
+		{core, early, 0, true},
+		{core, early, 1, true},
+		{core, early, 2, false},
+		{core, body, 1, false},
+		{core, later, 1, false},
+		{"assets/vendor/editor3/lib/local.js", early, 1, false},
+		{"src/editor3/lib/editor.js", early, 1, false},
+		{core, early + "\nfunction local() {}", 1, false},
+	} {
+		index := CreateDuplicateIndexOn(vfstest.FromMap(map[string]string{}, true))
+		index.Add(parseSource(sample.text), sample.file)
+		index.Add(parseSource(later), next)
+		for i := 0; i < sample.locals; i++ {
+			index.Add(parseSource(body), fmt.Sprintf("src/local%d.js", i))
+		}
+		results := index.Findings()
+		if len(results) != 1 || (results[0].String("contextualReason") != "") != sample.want {
+			t.Errorf("%s, locals %d, want contextual %v, got %v", sample.file, sample.locals, sample.want, results)
+		}
+	}
+}
+
+func TestReleaseSuitesNeedDistinctVerifiedLibraries(t *testing.T) {
+	const testFile = "vendor/editor3/test/keys_test.js"
+	const next = "vendor/editor4/test/keys_test.js"
+	const third = "vendor/editor5/test/keys_test.js"
+	for _, sample := range []struct {
+		files []string
+		want  bool
+	}{
+		{[]string{testFile, next, third}, true},
+		{[]string{testFile, next, "vendor/editor6/test/keys_test.js"}, false},
+		{[]string{testFile, testFile, next}, false},
+		{[]string{testFile, next, "vendor/editor5/test/extra_test.js"}, false},
+		{[]string{testFile, next, "src/test/keys_test.js"}, false},
+	} {
+		index := CreateDuplicateIndexOn(vfstest.FromMap(map[string]string{}, true))
+		for _, version := range []string{"3", "4", "5"} {
+			core := fmt.Sprintf(`// Editor version %[1]s.2
+window.Editor = (function() {
+  function sample(value) {
+    const text = value.slice(1).trim().toLowerCase();
+    if (text.length > %[1]s) return text.slice(0,10);
+    return text + value.trim().toUpperCase() + text.trim().slice(0, 1);
+  }
+  Editor.version = "%[1]s.2.0";
+  return Editor;
+})();`, version)
+			index.Add(parseSource(core), "vendor/editor"+version+"/lib/editor.js")
+		}
+		// A copied helper with a permalink does not identify a library distribution.
+		const copied = "// Copyright Example. Copied from https://github.com/example/utils/blob/0123456789abcdef0123456789abcdef01234567/normalize.js\n" +
+			"function normalize(value) { const left = value.slice(1).trim().toLowerCase(); if (left.length>10) return left.slice(0,10); return left + value.trim().toUpperCase() + left.trim().slice(0, 1); }"
+		index.Add(parseSource(copied), "vendor/editor6/lib/editor.js")
+		groups := map[string][]model.Implementation{}
+		for _, file := range sample.files {
+			groups[file] = append(groups[file], model.Implementation{Key: "shared"})
+		}
+		for file, implementations := range groups {
+			index.AddExtracted(file, &model.ExtractedImplementations{Implementations: implementations})
+		}
+		results := index.Findings()
+		if len(results) != 1 || (results[0].String("contextualReason") != "") != sample.want {
+			t.Errorf("%v want %v", sample.files, sample.want)
+		}
+	}
+}
+
 func TestDuplicateExtractionSkipsOnlyVendoredBrowserifyOutput(t *testing.T) {
 	const body = `function normalize(value) {
 		const trimmed = value.trim().toLowerCase();

@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"encoding/json"
 	"io/fs"
 	"path"
 	"regexp"
@@ -303,6 +304,129 @@ func generatedIconImport(files vfs.FS, source *ast.SourceFile, root, file string
 		strings.Contains(comments, "do not edit") && strings.Contains(index, "\nexport { "+name+" } from './"+name+"';")
 }
 
+var releasePath = regexp.MustCompile(`(?:^|/)vendor/([a-zA-Z]+)([0-9]+)/(.+\.js)$`)
+var releaseBanner = regexp.MustCompile(`^// (\w+), copyright \(c\) by [^\n]+\n// Distributed under an? [\w.-]+ license: https?://([\w-]+)\.[\w.-]+/LICENSE\b`)
+var coreVersion = regexp.MustCompile(`\b(\w+)\.version = "([0-9]+)\.[0-9]+\.[0-9]+";\s*return (\w+);\s*\}\)(?:\(\))?;?$`)
+
+func isReleaseCorePath(file string) bool {
+	release := releasePath.FindStringSubmatch(file)
+	return release != nil && release[3] == "lib/"+release[1]+".js"
+}
+
+// A version folder can contain local extensions. Only trust an intact library
+// wrapper whose exported name, release and entry path agree.
+func versionedScript(source *ast.SourceFile, release []string) bool {
+	if !singleScriptExpression(source) {
+		return false
+	}
+	name, major, entry := release[1], release[2], release[3]
+	statements := source.Statements.Nodes
+	expression := ast.SkipParentheses(statements[len(statements)-1].Expression())
+	// Older cores assign their wrapper to window. Never include a joined
+	// expression after the call, even if it shares the same statement.
+	if entry == "lib/"+name+".js" && ast.IsAssignmentExpression(expression, true) {
+		expression = ast.SkipParentheses(expression.AsBinaryExpression().Right)
+	}
+	if !ast.IsCallExpression(expression) {
+		return false
+	}
+	text := strings.TrimSpace(source.Text())
+	header := text[:min(len(text), generatedHeaderLength)]
+	license := releaseBanner.FindStringSubmatch(header)
+	licensed := license != nil && strings.EqualFold(license[1], name) && strings.EqualFold(license[2], name)
+	if entry == "lib/"+name+".js" {
+		version := coreVersion.FindStringSubmatch(text[max(0, len(text)-generatedHeaderLength):])
+		if version == nil {
+			return false
+		}
+		global := version[1]
+		if !strings.EqualFold(global, name) || version[2] != major || version[3] != global {
+			return false
+		}
+		return licensed && strings.Contains(header, "."+global+" = mod();") ||
+			strings.HasPrefix(header, "// "+global+" version "+major+".") && strings.Contains(header, "window."+global+" = (function()")
+	}
+	if !licensed {
+		return false
+	}
+	wrapper := source.Text()[tsx.Start(source, source.Statements.Nodes[0]):]
+	header = wrapper[:min(len(wrapper), generatedHeaderLength)]
+	if !strings.HasPrefix(header, "(function(mod)") || !strings.Contains(header, "define.amd") || !strings.Contains(header, ")(function("+license[1]+")") {
+		return false
+	}
+	item := strings.TrimSuffix(path.Base(entry), ".js")
+	switch entry {
+	case "mode/" + item + "/" + item + ".js":
+		return strings.Contains(header, `mod(require("../../lib/`+name+`")`) && strings.Contains(text, license[1]+`.defineMode("`+item+`",`)
+	case "keymap/" + item + ".js":
+		return strings.Contains(header, `mod(require("../lib/`+name+`")`) && strings.Contains(text, license[1]+".keyMap."+item+" =")
+	}
+	return false
+}
+
+var globalLoader = regexp.MustCompile(`^/\*! \d+\.\d+\.\d+ \*/\s+var (\w+);\s+if \(typeof window === 'undefined'\) window = \{\};\s+\(function \(\) \{\s+var require;\s+require=`)
+
+func distributedScript(source *ast.SourceFile, file string) bool {
+	if !strings.HasSuffix(file, ".js") || !(strings.HasPrefix(file, "vendor/") || strings.Contains(file, "/vendor/")) {
+		return false
+	}
+	if release := releasePath.FindStringSubmatch(file); release != nil {
+		return versionedScript(source, release)
+	}
+	text := strings.TrimSpace(source.Text())
+	header := text[:min(len(text), generatedHeaderLength)]
+	name := strings.TrimSuffix(path.Base(file), ".js")
+	loader := globalLoader.FindStringSubmatch(header)
+	if loader == nil || len(source.Statements.Nodes) != 3 || !strings.Contains(header, "[0].call(") ||
+		!browserifyModules.MatchString(header) || !strings.EqualFold(loader[1], name) || path.Base(path.Dir(file)) != name {
+		return false
+	}
+	wrapper := source.Statements.Nodes[2]
+	if !ast.IsExpressionStatement(wrapper) || !ast.IsCallExpression(ast.SkipParentheses(wrapper.Expression())) {
+		return false
+	}
+	tail, ok := strings.CutSuffix(text[max(0, len(text)-generatedHeaderLength):], "}());")
+	return ok && strings.Contains(tail, loader[1]+" = require('"+name+"')."+loader[1]+";") &&
+		strings.HasSuffix(strings.TrimSpace(tail), "exports."+loader[1]+" = "+loader[1]+";")
+}
+
+var modeRegistration = regexp.MustCompile(`^(\w+)\.defineMode\("([\w-]+)",\s*function\(`)
+
+// Older language modes predate the licensed wrapper. Check the registered
+// mode against its release manifest only when contextualizing that statement.
+func legacyMode(files vfs.FS, source *ast.SourceFile, root, file string, finding *rule.Finding) bool {
+	if files == nil || root == "" || !strings.Contains(file, "/mode/") || !fs.ValidPath(file) || strings.ContainsAny(file, ":\\") {
+		return false
+	}
+	release := releasePath.FindStringSubmatch(file)
+	if release == nil {
+		return false
+	}
+	statement, _ := containingStatement(source, finding)
+	if statement == nil || !ast.IsExpressionStatement(statement) {
+		return false
+	}
+	call := ast.SkipParentheses(statement.Expression())
+	if !ast.IsCallExpression(call) || !ast.IsPropertyAccessExpression(call.Expression()) || call.Expression().Name().Text() != "defineMode" {
+		return false
+	}
+	body := tsx.Text(source, call)
+	mode := modeRegistration.FindStringSubmatch(body)
+	if mode == nil || !strings.EqualFold(mode[1], release[1]) || release[3] != "mode/"+mode[2]+"/"+mode[2]+".js" ||
+		!strings.Contains(body, "startState:") || !strings.Contains(body, "token:") || !strings.Contains(source.Text(), mode[1]+".defineMIME(") {
+		return false
+	}
+	var manifest struct {
+		Name, Version, Main string
+		Repository          struct{ URL string }
+	}
+	folder := strings.TrimSuffix(file, release[3])
+	metadata := pinnedMetadata(files, path.Join(strings.ReplaceAll(root, "\\", "/"), folder, "package.json"))
+	return metadata != "" && json.Unmarshal([]byte(metadata), &manifest) == nil &&
+		manifest.Name == release[1] && strings.HasPrefix(manifest.Version, release[2]+".") && manifest.Main == "lib/"+manifest.Name+".js" &&
+		strings.HasPrefix(manifest.Repository.URL, "https://github.com/") && strings.EqualFold(path.Base(manifest.Repository.URL), manifest.Name+".git")
+}
+
 // A concatenated plugin build has separately licensed extensions. Match
 // only the wrapper immediately following a matching extension banner.
 func pluginBundleStatement(source *ast.SourceFile, file string, finding *rule.Finding) bool {
@@ -358,6 +482,7 @@ func ContextualizeVendoredModule(files vfs.FS, source *ast.SourceFile, root, fil
 	listed := false
 	missingManifest := false
 	checkedCopy := false
+	distributed := sync.OnceValue(func() bool { return distributedScript(source, file) })
 	pinned := sync.OnceValue(func() bool {
 		return pinnedLibrary(files, root, file, false)
 	})
@@ -407,6 +532,11 @@ func ContextualizeVendoredModule(files vfs.FS, source *ast.SourceFile, root, fil
 		case "deep-control-flow", "high-branch-complexity", "long-parameter-list", "deprecated-node-api", "unused-local-variable",
 			"unused-local-function", "var-declaration":
 			if extension != ".js" {
+				continue
+			}
+			complexity := finding.RuleID() == "deep-control-flow" || finding.RuleID() == "high-branch-complexity" || finding.RuleID() == "long-parameter-list"
+			if complexity && (distributed() || legacyMode(files, source, root, file, finding)) {
+				findings[index] = withModuleReason(finding, "This code belongs to a distributed library release. Check for local changes before editing the copy.")
 				continue
 			}
 			if pluginBundleStatement(source, file, finding) {
