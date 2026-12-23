@@ -61,6 +61,50 @@ window.removeEventListener('click', listener, { once: true, capture: otherCaptur
 	}
 }
 
+func TestEffectCleanupAbortsListenerSignal(t *testing.T) {
+	const listen = `window.addEventListener("resize", listener, { signal: controller.signal });`
+	const cleanup = `return () => controller.abort();`
+	cases := []struct {
+		body     string
+		disposed bool
+	}{
+		{listen + cleanup, true},
+		{`const signal = controller.signal; window.addEventListener("resize", listener, {signal});` + cleanup, true},
+		{`const options = {signal: controller.signal}; window.addEventListener("resize", listener, options);` + cleanup, true},
+		{listen, false},
+		{listen + `return () => other.abort();`, false},
+		{listen + `return () => { if (enabled) controller.abort(); };`, false},
+		{listen + `return () => { const controller = new AbortController(); controller.abort(); };`, false},
+		{`const fake = { signal: undefined, abort() {} }; window.addEventListener("resize", listener, { signal: fake.signal }); return () => fake.abort();`, false},
+		{`window.addEventListener("resize", listener, { signal: controller.signal, ...options });` + cleanup, false},
+		{`window.addEventListener("resize", listener, { passive: true });` + cleanup, false},
+		{`window.addEventListener("resize", listener, { signal: externalSignal });` + cleanup, false},
+	}
+	var source strings.Builder
+	for _, sample := range cases {
+		source.WriteString(`() => { const controller = new AbortController(), other = new AbortController(); ` + sample.body + "};\n")
+	}
+	project := testprogram.New(t, map[string]string{"effect.ts": source.String()}, func(options *core.CompilerOptions) {
+		options.Lib = append(options.Lib, "lib.dom.d.ts")
+	})
+	for index, statement := range project.File(t, "effect.ts").Statements.Nodes {
+		body := statement.Expression().Body()
+		var listener *ast.Node
+		for _, child := range body.Statements() {
+			if ast.IsExpressionStatement(child) {
+				listener = child.Expression()
+			}
+		}
+		cleanup := frontendlifecycle.EffectCleanupEffectCleanup(body)
+		disposed := frontendlifecycle.EffectDisposes(cleanup, listener, project.Checker, func(release *ast.Node) bool {
+			return frontendlifecycle.Releases(listener, "removeEventListener", release, project.Checker)
+		})
+		if disposed != cases[index].disposed {
+			t.Errorf("%s: disposed %v", cases[index].body, disposed)
+		}
+	}
+}
+
 func TestEffectCleanupFollowsTheBranchThatRegisteredTheListener(t *testing.T) {
 	const generator = "return function* () { window.removeEventListener(eventName, listener, true); };"
 	for _, test := range []struct {

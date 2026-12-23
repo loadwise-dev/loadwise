@@ -340,6 +340,34 @@ func sameCaptureVariable(acquisitionOptions *ast.Node, releaseOptions *ast.Node,
 	return true
 }
 
+// A signal only releases the listener when cleanup aborts the controller
+// that supplied it. An unrelated abort or a signal by itself is insufficient.
+func abortsListener(acquisition, receiver *ast.Node, typeChecker *checker.Checker) bool {
+	controller := AliasTarget(receiver, typeChecker)
+	if !ast.IsIdentifier(controller) {
+		return false
+	}
+	initializer := sharedmisc.ConstInitializer(controller, typeChecker)
+	if initializer == nil || !ast.IsNewExpression(initializer) {
+		return false
+	}
+	constructor := initializer.Expression()
+	if !ast.IsIdentifier(constructor) || constructor.Text() != "AbortController" || !collections.IsBrowserGlobal(constructor, typeChecker) {
+		return false
+	}
+	options := ListenerOptions(argumentAt(acquisition, 2), typeChecker)
+	signal := collections.ReadProperty(options, "signal")
+	if signal == nil {
+		return false
+	}
+	signal = callsyntax.SkipOuterExpressions(signal)
+	if ast.IsIdentifier(signal) {
+		signal = sharedmisc.ConstInitializer(signal, typeChecker)
+	}
+	return signal != nil && ast.IsPropertyAccessExpression(signal) && signal.Name().Text() == "signal" &&
+		SameValue(controller, AliasTarget(signal.Expression(), typeChecker), typeChecker)
+}
+
 // Releases ports releases; release is the TS Expression.
 func Releases(acquisition *ast.Node, method string, release *ast.Node, checkerAdapter *checker.Checker) bool {
 	if !ast.IsCallExpression(release) {
@@ -348,8 +376,13 @@ func Releases(acquisition *ast.Node, method string, release *ast.Node, checkerAd
 	if method == "removeEventListener" {
 		if !ast.IsCallExpression(acquisition) ||
 			!ast.IsPropertyAccessExpression(acquisition.Expression()) ||
-			!ast.IsPropertyAccessExpression(release.Expression()) ||
-			release.Expression().Name().Text() != method {
+			!ast.IsPropertyAccessExpression(release.Expression()) {
+			return false
+		}
+		if release.Expression().Name().Text() == "abort" {
+			return abortsListener(acquisition, release.Expression().Expression(), checkerAdapter)
+		}
+		if release.Expression().Name().Text() != method {
 			return false
 		}
 		acquisitionOptions := ListenerOptions(argumentAt(acquisition, 2), checkerAdapter)
