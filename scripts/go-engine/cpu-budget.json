@@ -3,5 +3,15 @@
   "tolerance": 0.25,
   "counterTolerance": 0.02,
   "projectCommit": "3eb3a9700163a27b1b2514723786a058df1b74cc",
-  "platforms": {}
+  "platforms": {
+    "linux-x64": {
+      "engineCpuSeconds": 3.45,
+      "gcCpuSeconds": 0.45,
+      "parses": 1488,
+      "fileLoads": 3945,
+      "runs": 5,
+      "loadwiseCommit": "0b16e63a90599c8028fa4c09cae35804dd2c6d2f",
+      "measuredOn": "2026-12-23"
+    }
+  }
 }
