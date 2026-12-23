@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
@@ -51,6 +52,61 @@ function Component(rows: any) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestListKeysForIndexedChildren(t *testing.T) {
+	const source = `
+import { Grid } from './grid';
+export function Demo(groups: any, options: any) {
+  return <Grid records={groups.map(group => ({
+    id: group.id,
+    parts: options.map(option => option.hidden ? null : <Icon />),
+  }))} />;
+}`
+	const keyed = "<li key={choice.id}>{entry.parts[index] ?? <Placeholder />}</li>"
+	for _, example := range []struct {
+		render     string
+		contextual bool
+	}{
+		{keyed, true},
+		{"<li>{entry.parts[index]}</li>", false},
+		{"<li key={choice.id}>{entry.parts}</li>", false},
+		{keyed + "<li>{entry.parts}</li>", false},
+		{keyed + "<li>{entry[field]}</li>", false},
+		{keyed + "<Other value={entry} />", false},
+		{keyed + "<li>{records.flatMap(item => item.parts)}</li>", false},
+	} {
+		const filename = "/demo.tsx"
+		files := vfstest.FromMap(map[string]string{
+			filename: source,
+			"/grid.tsx": `export function Grid({records}) {
+			  return records.map(entry => <ul key={entry.id}>
+			    {choices.map((choice, index) => <>` + example.render + `</>)}
+			  </ul>);
+			}`,
+		}, true)
+		options := &core.CompilerOptions{NoLib: core.TSTrue, Jsx: core.JsxEmitReact}
+		program := compiler.NewProgram(compiler.ProgramOptions{
+			Config:         tsoptions.NewParsedCommandLine(options, []string{filename}, tspath.ComparePathsOptions{CurrentDirectory: "/"}),
+			Host:           compiler.NewCompilerHost("/", files, "/", nil, nil),
+			SingleThreaded: core.TSTrue,
+		})
+		program.BindSourceFiles()
+		typeChecker, release := program.GetTypeChecker(t.Context())
+		t.Cleanup(release)
+		job := &rule.Program{TS: program, Checker: typeChecker, Options: options, FS: files}
+		t.Cleanup(job.Track())
+		context := rule.NewContext(nil, job, program.GetSourceFile(filename), "rel")
+		var matches []bool
+		for _, finding := range checkReactBugs(context, "demo.tsx", "") {
+			if finding.RuleID() == "react-list-missing-key" {
+				matches = append(matches, finding.String("contextualReason") != "")
+			}
+		}
+		if !slices.Equal(matches, []bool{example.contextual}) {
+			t.Errorf("for %s got contextual flags %v, want [%v]", example.render, matches, example.contextual)
+		}
 	}
 }
 

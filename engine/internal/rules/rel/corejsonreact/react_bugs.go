@@ -548,6 +548,111 @@ func mayBeArray(receiver *ast.Node, typeChecker *checker.Checker) bool {
 	return true
 }
 
+// A mapped array stored in a record is not necessarily rendered as a list. Follow
+// the receiving prop before deciding whether the elements already have keyed parents.
+func mappedIntoKeyedSlots(call *ast.Node, typeChecker *checker.Checker) bool {
+	field := call.Parent
+	if !ast.IsPropertyAssignment(field) || !ast.IsIdentifier(field.Name()) {
+		return false
+	}
+	callback := sharedmisc.OutermostExpression(field.Parent).Parent
+	if !ast.IsArrowFunction(callback) || inlineMapper(callback.Parent) != callback {
+		return false
+	}
+	container := callback.Parent.Parent
+	if !ast.IsJsxExpression(container) || !ast.IsJsxAttribute(container.Parent) {
+		return false
+	}
+	attribute := container.Parent
+	tag := attribute.Parent.Parent.TagName()
+	symbol := typeChecker.GetSymbolAtLocation(tag)
+	if symbol != nil && symbol.Flags&ast.SymbolFlagsAlias != 0 {
+		symbol = typeChecker.GetAliasedSymbol(symbol)
+	}
+	if symbol == nil || len(symbol.Declarations) != 1 || !ast.IsFunctionDeclaration(symbol.Declarations[0]) {
+		return false
+	}
+	return indexesMappedField(symbol.Declarations[0], attribute.Name(), field.Name().Text(), typeChecker)
+}
+
+func inlineMapper(call *ast.Node) *ast.Node {
+	if !ast.IsCallExpression(call) || !ast.IsPropertyAccessExpression(call.Expression()) || call.Expression().Name().Text() != "map" {
+		return nil
+	}
+	args := tsx.Arguments(call)
+	if len(args) == 0 || !ast.IsArrowFunction(args[0]) {
+		return nil
+	}
+	return args[0]
+}
+
+func indexesMappedField(component, prop *ast.Node, field string, typeChecker *checker.Checker) bool {
+	parameters := tsx.Parameters(component)
+	if len(parameters) == 0 || !ast.IsObjectBindingPattern(parameters[0].Name()) || !ast.IsIdentifier(prop) {
+		return false
+	}
+	var name *ast.Node
+	for _, binding := range parameters[0].Name().Elements() {
+		if !ast.IsIdentifier(binding.Name()) || binding.AsBindingElement().PropertyName != nil || binding.AsBindingElement().DotDotDotToken != nil {
+			return false
+		}
+		if binding.Name().Text() == prop.Text() {
+			name = binding.Name()
+		}
+	}
+	if name == nil {
+		return false
+	}
+	uses := coresyntaxast.ReferencesOf(name, component, typeChecker)
+	if len(uses) != 1 || !ast.IsPropertyAccessExpression(uses[0].Parent) {
+		return false
+	}
+	member := uses[0].Parent
+	callback := inlineMapper(member.Parent)
+	return callback != nil && member.Parent.Expression() == member && onlyKeyedSlots(callback, field, typeChecker)
+}
+
+func onlyKeyedSlots(callback *ast.Node, field string, typeChecker *checker.Checker) bool {
+	parameters := tsx.Parameters(callback)
+	if len(parameters) != 1 || !ast.IsIdentifier(parameters[0].Name()) || parameters[0].AsParameterDeclaration().DotDotDotToken != nil {
+		return false
+	}
+	found := false
+	for _, use := range coresyntaxast.ReferencesOf(parameters[0].Name(), callback, typeChecker) {
+		access := use.Parent
+		if !ast.IsPropertyAccessExpression(access) || access.Expression() != use {
+			return false
+		}
+		if access.Name().Text() == field {
+			if !isKeyedSlot(access) {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
+}
+
+func isKeyedSlot(access *ast.Node) bool {
+	index := access.Parent
+	if !ast.IsElementAccessExpression(index) || index.Expression() != access {
+		return false
+	}
+	container := index.Parent
+	if ast.IsBinaryExpression(container) && container.AsBinaryExpression().OperatorToken.Kind == ast.KindQuestionQuestionToken {
+		container = container.Parent
+	}
+	if !ast.IsJsxExpression(container) || !ast.IsJsxElement(container.Parent) {
+		return false
+	}
+	for _, attribute := range jsxAttributes(container.Parent) {
+		if ast.IsJsxAttribute(attribute) && ast.IsIdentifier(attribute.Name()) && attribute.Name().Text() == "key" {
+			return true
+		}
+	}
+	return false
+}
+
 func checkListKeys(context *rule.Context, file string, findings *[]*rule.Finding) {
 	relmisc.WalkNodes(context.File.AsNode(), func(node *ast.Node) bool {
 		if !ast.IsCallExpression(node) {
@@ -582,7 +687,11 @@ func checkListKeys(context *rule.Context, file string, findings *[]*rule.Finding
 			if ast.IsJsxFragment(item) {
 				message = "This list item is a `<>...</>` fragment, which cannot take a key, so React cannot tell the items apart when the list changes. Use `<Fragment key={...}>` instead."
 			}
-			*findings = append(*findings, coreresource.FindingAt(context.File, file, at, "react-list-missing-key", message))
+			finding := coreresource.FindingAt(context.File, file, at, "react-list-missing-key", message)
+			if mappedIntoKeyedSlots(node, context.Checker) {
+				finding.Set("contextualReason", "The receiving component reads this array by index inside individually keyed elements.")
+			}
+			*findings = append(*findings, finding)
 		}
 		return false
 	}, nil)
