@@ -458,6 +458,72 @@ func isBufferConstruction(node *ast.Node) bool {
 		node.Expression().Text() == bufferName
 }
 
+func bufferFactory(node *ast.Node) string {
+	if ast.IsPropertyAccessExpression(node) && ast.IsIdentifier(node.Expression()) && node.Expression().Text() == bufferName {
+		return node.Name().Text()
+	}
+	return ""
+}
+
+// !Buffer.alloc && Buffer(size).slice(...).length < 0 tests an old runtime's behavior.
+// Follow the probe's receiver chain, never calls taking the buffer as an argument.
+func isBufferAllocationProbe(node *ast.Node) bool {
+	for (ast.IsPropertyAccessExpression(node.Parent) || ast.IsCallExpression(node.Parent)) && node.Parent.Expression() == node {
+		node = node.Parent
+	}
+	if !ast.IsBinaryExpression(node.Parent) {
+		return false
+	}
+	check := node.Parent.AsBinaryExpression()
+	if check.Left != node || !(ast.IsRelationalOperator(check.OperatorToken.Kind) || ast.IsEqualityOperator(check.OperatorToken.Kind)) {
+		return false
+	}
+	guard := node.Parent.Parent
+	if !ast.IsBinaryExpression(guard) {
+		return false
+	}
+	condition := guard.AsBinaryExpression()
+	if condition.OperatorToken.Kind != ast.KindAmpersandAmpersandToken || condition.Right != node.Parent || !ast.IsPrefixUnaryExpression(condition.Left) {
+		return false
+	}
+	test := condition.Left.AsPrefixUnaryExpression()
+	return test.Operator == ast.KindExclamationToken && bufferFactory(test.Operand) == "alloc"
+}
+
+// A replacement API cannot be used inside the fallback selected when it is absent.
+func isLegacyBufferFallback(node *ast.Node) bool {
+	args := tsx.Arguments(node)
+	if len(args) == 0 {
+		return false
+	}
+	if len(args) == 1 && ast.IsNumericLiteral(args[0]) {
+		return isBufferAllocationProbe(node)
+	}
+	if !ast.IsIdentifier(args[0]) {
+		return false
+	}
+	owner := enclosingFunction(node)
+	if owner == nil || !(ast.IsFunctionExpression(owner) || ast.IsArrowFunction(owner)) {
+		return false
+	}
+	parameters := tsx.Parameters(owner)
+	if len(parameters) == 0 || !identifierName(parameters[0]).equals(args[0].Text()) {
+		return false
+	}
+	for ast.IsParenthesizedExpression(owner.Parent) {
+		owner = owner.Parent
+	}
+	if !ast.IsBinaryExpression(owner.Parent) {
+		return false
+	}
+	fallback := owner.Parent.AsBinaryExpression()
+	if fallback.OperatorToken.Kind != ast.KindBarBarToken || fallback.Right != owner {
+		return false
+	}
+	factory := bufferFactory(fallback.Left)
+	return factory == "from" || (factory == "alloc" && len(args) == 1)
+}
+
 func deprecatedApisFindingAt(sourceFile *ast.SourceFile, file string, node *ast.Node, message string) *rule.Finding {
 	line, character := tsx.ECMALineAndCharacter(sourceFile, tsx.Start(sourceFile, node))
 	return rule.NewFinding(file, line+1, character+1, "deprecated-node-api", message)
@@ -535,7 +601,7 @@ func CheckDeprecatedApisIn(sourceFile *ast.SourceFile, file string, generated bo
 	context := callBindingContext{unshadowedRequire: unshadowedRequire, changedModules: changedBuiltinModules(bindings, unshadowedRequire)}
 	findings := []*rule.Finding{}
 	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
-		if !bufferShadowed && isBufferConstruction(node) {
+		if !bufferShadowed && isBufferConstruction(node) && !isLegacyBufferFallback(node) {
 			findings = append(findings, deprecatedApisFindingAt(sourceFile, file, node, bufferMessage))
 		}
 		if module, found := runtimeModuleName(node, unshadowedRequire); found && module != "" {

@@ -283,19 +283,17 @@ func forwardsToExecutor(expression *ast.Node, resolve string, reject optionalNam
 		if len(arguments) > 2 {
 			return false
 		}
-		var first, second optionalName
+		var first optionalName
 		if len(arguments) > 0 {
 			first = identifierName(arguments[0])
 		}
-		if len(arguments) > 1 {
-			second = identifierName(arguments[1])
-		}
 		if method == "then" {
-			if !first.equals(resolve) || (second.defined && !(reject.defined && second.text == reject.text)) {
+			// An inline rejection handler can change the value passed to reject.
+			if !first.equals(resolve) || (len(arguments) == 2 && (!reject.defined || !identifierName(arguments[1]).equals(reject.text))) {
 				return false
 			}
 			forwardsValue = true
-		} else if !reject.defined || !first.equals(reject.text) || second.defined {
+		} else if !reject.defined || !first.equals(reject.text) || len(arguments) != 1 {
 			return false
 		}
 		current = sharedmisc.UnwrapExpression(current.Expression().Expression())
@@ -318,15 +316,8 @@ func executorBodyExpression(executor *ast.Node) *ast.Node {
 	return nil
 }
 
-// Awaiting a foreign thenable can defer attachment of its rejection handler.
-// An explicit native adapter may need both handlers installed synchronously.
-func isDocumentedPromiseAdapter(node, expression *ast.Node) bool {
+func isPromiseAdapter(node, executor, expression *ast.Node) bool {
 	if !ast.IsReturnStatement(node.Parent) || !ast.IsBlock(node.Parent.Parent) {
-		return false
-	}
-	owner := node.Parent.Parent.Parent
-	if !ast.IsFunctionDeclaration(owner) || owner.Name() == nil ||
-		!strings.Contains(strings.ToLower(owner.Name().Text()), "nativepromise") || len(tsx.Parameters(owner)) != 1 {
 		return false
 	}
 	if !ast.IsCallExpression(expression) || !ast.IsPropertyAccessExpression(expression.Expression()) {
@@ -337,7 +328,20 @@ func isDocumentedPromiseAdapter(node, expression *ast.Node) bool {
 		return false
 	}
 	method := expression.Expression()
-	if method.Name().Text() != "then" || !ast.IsIdentifier(method.Expression()) ||
+	if method.Name().Text() != "then" {
+		return false
+	}
+	owner := node.Parent.Parent.Parent
+	// Returning this directly would expose the subclass's own methods, such as resolve and reject.
+	if method.Expression().Kind == ast.KindThisKeyword && ast.IsArrowFunction(executor) &&
+		ast.IsMethodDeclaration(owner) && !tsx.HasModifier(owner, ast.KindStaticKeyword) && ast.IsClassLike(owner.Parent) {
+		base := ast.GetExtendsHeritageClauseElement(owner.Parent)
+		return base != nil && ast.IsIdentifier(base.Expression()) && base.Expression().Text() == promiseName
+	}
+	// A foreign thenable may need its rejection handler installed synchronously.
+	if !ast.IsFunctionDeclaration(owner) || owner.Name() == nil ||
+		!strings.Contains(strings.ToLower(owner.Name().Text()), "nativepromise") || len(tsx.Parameters(owner)) != 1 ||
+		!ast.IsIdentifier(method.Expression()) ||
 		!identifierName(tsx.Parameters(owner)[0]).equals(method.Expression().Text()) {
 		return false
 	}
@@ -379,7 +383,7 @@ func isRedundantPromiseWrapper(node *ast.Node) bool {
 	if !forwardsToExecutor(expression, resolve.text, reject) {
 		return false
 	}
-	return !reject.defined || !isDocumentedPromiseAdapter(node, expression)
+	return !reject.defined || !isPromiseAdapter(node, executor, expression)
 }
 
 // `declare var x` and the members of `declare global { var x }` describe globals and have no block form.
@@ -442,8 +446,12 @@ func declaresNamedParameter(owner *ast.Node) bool {
 // `dataLayer.push(arguments)` is the gtag and analytics snippet idiom: gtag reads only a real arguments object.
 func isQueuedArguments(node *ast.Node) bool {
 	call := tsx.Parent(node)
+	for call != nil && ast.IsOuterExpression(call, ast.OEKAll) && call.Expression() == node {
+		node = call
+		call = tsx.Parent(node)
+	}
 	return ast.IsCallExpression(call) &&
-		len(tsx.Arguments(call)) == 1 &&
+		len(tsx.Arguments(call)) == 1 && tsx.Arguments(call)[0] == node &&
 		ast.IsPropertyAccessExpression(call.Expression()) &&
 		call.Expression().Name().Text() == "push"
 }
