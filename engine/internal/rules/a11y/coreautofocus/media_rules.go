@@ -1,6 +1,7 @@
 package coreautofocus
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 
@@ -179,8 +180,49 @@ func MediaAutoplay(element *template.MarkupElement, context *RuleContext) []*rul
 	)
 	if isScriptFedVideo(element, document) {
 		result.Set("contextualReason", "Nothing in the markup gives this video a source; a script attaches one, such as a camera preview.")
+	} else if isPeerCallVideo(element, context) {
+		result.Set("contextualReason", "This looks like a live call with a muted local preview and an end-call control. Check that joining starts playback and leaving stops it.")
 	}
 	return []*rule.Finding{result}
+}
+
+var remoteVideoID = regexp.MustCompile(`(?:^|[-_])remote(?:$|[-_])`)
+var endCallID = regexp.MustCompile(`(?i)(?:^|[-_])(?:end[-_]?call|hang[-_]?up)(?:$|[-_])`)
+
+func isEndCallControl(control *template.MarkupElement) bool {
+	id, _ := template.StaticAttributeText(control, "id")
+	return (control.TagName == "button" || (control.TagName == "a" && template.IsStaticValue(control, "href", "#"))) &&
+		endCallID.MatchString(id)
+}
+
+// A call window may receive both streams from a script outside this document.
+// Require a matched pair of empty players and a reachable hang-up action in the same region.
+func isPeerCallVideo(element *template.MarkupElement, context *RuleContext) bool {
+	if context.MediaDocumentIds == nil || !emptyCallPlayer(element) {
+		return false
+	}
+	id, _ := template.StaticAttributeText(element, "id")
+	if !remoteVideoID.MatchString(id) || len(context.MediaDocumentIds[id]) != 1 {
+		return false
+	}
+	preview := context.MediaDocumentIds[strings.Replace(id, "remote", "local", 1)]
+	if len(preview) != 1 || !emptyCallPlayer(preview[0]) || !isSwitchedOn(preview[0], "muted") {
+		return false
+	}
+	for index, region := range slices.Backward(context.Ancestors) {
+		if region.TagName == "section" || region.TagName == "dialog" {
+			return slices.Contains(template.WalkElements(region.Children), preview[0]) &&
+				holdsOwnedControl(region, context.Ancestors[:index+1], isEndCallControl)
+		}
+	}
+	return false
+}
+
+func emptyCallPlayer(element *template.MarkupElement) bool {
+	return element.TagName == "video" && len(element.Children) == 0 &&
+		(element.StaticText == nil || jskit.Trim(*element.StaticText) == "") &&
+		isSwitchedOn(element, "autoplay") && !template.HasAttribute(element, "src") &&
+		!template.HasAttribute(element, "srcobject") && !template.IsPossiblyHidden(element) && !styleMayHide(element)
 }
 
 // isScriptFedVideo: a video with no source in the markup that the markup hands to a script, or that has an id in a file
