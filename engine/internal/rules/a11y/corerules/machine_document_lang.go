@@ -32,11 +32,21 @@ func redirectsRoute(text string) bool {
 	return strings.Contains(call[4], call[1]+".pathname") && strings.Contains(call[4], "/?/")
 }
 
+var staticRedirect = regexp.MustCompile(`^\s*(?:<!doctype\s+html>\s*)?<html>\s*<body>\s*<script>\s*window\.location(?:\.href)?\s*=\s*(?:"https?://[^"<>\\\s]+"|'https?://[^'<>\\\s]+')\s*;?\s*</script>\s*</body>\s*</html>\s*$`)
+var translationCatalog = regexp.MustCompile(`^\s*{%\s*load i18n\s*%}\s*{#\s*(?i:(?:this (?:file|template) is )?(?:just|only) (?:used )?for translations?\.?)\s*#}\s*` +
+	`<html>\s*(?:<span>\s*{%\s*trans\s+"[^"{}<>]+"\s*%}\s*</span>\s*)+</html>\s*$`)
+
 // Match the entire shell for machine-only documents. Even a single visible
 // fallback message can require a language for screen readers.
 func machineDocumentLangReason(fs vfs.FS, document *template.MarkupDocument) string {
 	file := tspath.NormalizeSlashes(document.File)
 	base := tspath.GetBaseFileName(file)
+	if strings.Contains(document.Text, "window.location") && staticRedirect.MatchString(strings.TrimPrefix(document.Text, "\uFEFF")) {
+		return "This empty page redirects to a fixed URL. Check the language on the destination page."
+	}
+	if base == "i18n.html" && translationCatalog.MatchString(document.Text) {
+		return "This file identifies itself as a translation catalog and contains only translation markers."
+	}
 	if base == "404.html" && redirectsRoute(document.Text) {
 		return "This empty routing fallback redirects to a single-page app. Check the language on the destination page."
 	}

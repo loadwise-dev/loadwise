@@ -9,6 +9,10 @@ import (
 )
 
 func TestMissingLangOnMachineDocuments(t *testing.T) {
+	const simple = `<html><body><script>window.location = "https://example.org/help";</script></body></html>`
+	const catalog = `{% load i18n %}
+        {# This file is only used for translation #}
+        <html><span>{% trans "Save" %}</span><span>{% trans "Open" %}</span></html>`
 	const redirect = "public/404.html"
 	const script = `var route = window.location
         route.replace(route.protocol + '//' + route.hostname + '/?/' + route.pathname.slice(1) + route.hash)`
@@ -31,6 +35,14 @@ func TestMissingLangOnMachineDocuments(t *testing.T) {
 	for _, sample := range []struct {
 		name, path, text, missing, want string
 	}{
+		{"static redirect", "help.html", simple, "", "redirect"},
+		{"redirect with BOM", "help.html", "\uFEFF" + simple, "", "redirect"},
+		{"redirect text", "help.html", strings.Replace(simple, "</body>", "Continue</body>", 1), "", ""},
+		{"redirect expression", "help.html", strings.Replace(simple, ";", "+ location.search;", 1), "", ""},
+		{"redirect comment", "help.html", strings.Replace(simple, "window.", "// window.", 1), "", ""},
+		{"translation catalog", "templates/i18n.html", catalog, "", "translation"},
+		{"translated page", "templates/i18n.html", strings.Replace(catalog, "only", "also", 1), "", ""},
+		{"rendered control", "templates/i18n.html", strings.Replace(catalog, "<html>", "<html><input>", 1), "", ""},
 		{"routing fallback", redirect, fallback, "", "redirect"},
 		{"visible fallback text", redirect, strings.Replace(fallback, "<body>", "<body>Not found", 1), "", ""},
 		{"fallback link", redirect, strings.Replace(fallback, "<body>", `<body><a href="/">Home</a>`, 1), "", ""},

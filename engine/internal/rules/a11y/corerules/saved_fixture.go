@@ -45,6 +45,9 @@ func savedHtmlFixtureReason(fileSystem vfs.FS, document *template.MarkupDocument
 		if strings.HasSuffix(scopedPath, "/demo.html") && generatedIconDemo(document) {
 			return "This appears to be an IcoMoon font preview. Check whether the generated demo is served to users."
 		}
+		if strings.Contains(scopedPath, "/_asset_sources/") && isSingleArtwork(document) {
+			return "This fixed-size artwork appears to be an image source. Check whether users also view the HTML itself."
+		}
 		// Hand-authored emails can use Outlook fixes, too. Require the output
 		// directory, MJML stylesheet and an actual generated column together.
 		if generatedEmailPath.MatchString(scopedPath) && strings.Contains(document.Text, ".mj-outlook-group-fix") {
@@ -72,6 +75,25 @@ func savedHtmlFixtureReason(fileSystem vfs.FS, document *template.MarkupDocument
 		return ""
 	}).(string)
 }
+
+func isSingleArtwork(document *template.MarkupDocument) bool {
+	if !fixedArtwork.MatchString(document.Text) || interactiveArtwork.MatchString(document.Text) {
+		return false
+	}
+	// The pattern allows nested divs. A second sibling could be ordinary page content.
+	for _, element := range template.WalkElements(document.Roots) {
+		if element.TagName == "body" {
+			return len(element.Children) == 2 && element.Children[0].TagName == "div" && element.Children[1].TagName == "script"
+		}
+	}
+	return false
+}
+
+// Require a single fixed-pixel stage, only presentation elements, and a
+// local drawing script. Nothing outside the stage should be visible.
+var fixedArtwork = regexp.MustCompile(`^\s*<!doctype html>\s*<html>\s*<head>\s*(?:<meta [^<>]+>\s*)*<link rel="stylesheet" href="[\w.-]+\.css">\s*(?:<style>[^<>]*</style>\s*)?</head>\s*` +
+	`<body>\s*<div class="stage\s*" style="width:\d+px;height:\d+px">(?:[^<]|</?(?:div|img|span)\b[^<>]*>)*</div>\s*<script src="[\w.-]+\.js"></script>\s*</body>\s*</html>\s*$`)
+var interactiveArtwork = regexp.MustCompile(`(?i)\s(?:contenteditable\b|(?:role|tabindex|on\w+)\s*=)`)
 
 // An application can use the exported font too. Require the demo's own
 // metadata, assets and read-only glyph controls, without a custom form.

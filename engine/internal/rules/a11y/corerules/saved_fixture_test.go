@@ -9,6 +9,44 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
+func TestFixedArtworkSource(t *testing.T) {
+	const artwork = "/r/posts/_asset_sources/campaign/poster.html"
+	const stage = `<!doctype html><html><head><link rel="stylesheet" href="theme.css"></head><body>
+        <div class="stage " style="width:980px;height:1240px"><img src="assets/cover.png"></div>
+        <script src="draw.js"></script></body></html>`
+	const alt = "a11y-img-missing-alt"
+	for _, sample := range []struct {
+		file, source, rule string
+		contextual         bool
+	}{
+		{artwork, stage, alt, true},
+		{artwork, stage, "a11y-html-missing-lang", true},
+		{"/r/public/_asset_sources/campaign/poster.html", stage, alt, false},
+		{"/r/posts/campaign/poster.html", stage, alt, false},
+		{artwork, strings.Replace(stage, "980px", "100%", 1), alt, false},
+		{artwork, strings.Replace(stage, "<img", `<img role="button"`, 1), alt, false},
+		{artwork, strings.Replace(stage, "<img", "<button>Go</button><img", 1), alt, false},
+		{artwork, strings.Replace(stage, "</body>", "<p>More</p></body>", 1), alt, false},
+		{artwork, strings.Replace(stage, "</div>", `</div><div>Details<img src="details.png"></div>`, 1), alt, false},
+		{artwork, strings.Replace(stage, "</div>", `<div><span>Caption</span></div></div>`, 1), alt, true},
+	} {
+		files := vfstest.FromMap(map[string]string{"/r/.git/HEAD": "main", sample.file: sample.source}, true)
+		document := template.TemplateDocument(sample.file, sample.source, template.DialectHTML, nil)
+		found := false
+		for _, finding := range CheckMarkupInFileSystem(files, document) {
+			if finding.RuleID() == sample.rule {
+				found = true
+				if reason := finding.String("contextualReason"); (reason != "") != sample.contextual {
+					t.Errorf("%s %s got %q, want contextual %v", sample.file, sample.rule, reason, sample.contextual)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("lost %s for %s", sample.rule, sample.file)
+		}
+	}
+}
+
 func TestBundledPluginPageRequiresProvenance(t *testing.T) {
 	const notice = "<!-- Copyright (c) 2021, Example Tools. See LICENSE for details. -->"
 	const legacy = "<!DOCTYPE HTML PUBLIC \"Example\">\r\n<!--\r\nCopyright (c) 2010, Example Tools.\r\nFor licensing see terms.\r\n-->"

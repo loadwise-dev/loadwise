@@ -258,7 +258,7 @@ var contactEditor = regexp.MustCompile(`(?i)^(?:edit|update)[-_]?contact(?:form|
 var contactRecord = regexp.MustCompile(`(?i)[,{]\s*contactId\s*:\s*(?:\w+\.)?contact\.(?:objectId|id)\b`)
 var accountCreator = regexp.MustCompile(`(?i)^(?:add|create)[-_]?(?:user|member)(?:form|modal|dialog)?\.[jt]sx$`)
 
-var mailModel = regexp.MustCompile(`(?i)^<input\b(?:[^<>"']|"[^"]*"|'[^']*')*\s\[\(ngModel\)\]\s*=\s*["']\s*(?:recipient\.email|(?:mail|email|smtp)?provider\.fromAddress)\s*["']`)
+var mailModel = regexp.MustCompile(`(?i)^<input\b(?:[^<>"']|"[^"]*"|'[^']*')*\s\[\(ngModel\)\]\s*=\s*["']\s*(?:recipient\.email|\w+\._?(?:feedback|notification|report)?recipientEmail|(?:mail|email|smtp)?provider\.fromAddress)\s*["']`)
 
 func angularAddressPurpose(element *template.MarkupElement, context *RuleContext) string {
 	document := context.Document
