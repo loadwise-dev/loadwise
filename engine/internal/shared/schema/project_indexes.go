@@ -2,6 +2,7 @@ package schema
 
 import (
 	"fmt"
+	"path"
 	"runtime"
 	"slices"
 	"strings"
@@ -13,7 +14,12 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // MigrationScan is the MigrationScan interface of the TypeScript.
@@ -86,7 +92,7 @@ func ProjectRootOf(fileSystem vfs.FS, filename string) string {
 
 // readManifest returns the manifest's dependency names (the PackageManifest of the TypeScript), or nil where the
 // TypeScript returns undefined (unreadable or invalid JSON).
-func readManifest(fileSystem vfs.FS, root string) map[string]bool {
+func readManifest(fileSystem vfs.FS, root string, fields ...string) map[string]bool {
 	parsed, err := system.ParseJsonFile(fileSystem, joinPath(root, "package.json"))
 	if err != nil {
 		return nil
@@ -96,7 +102,7 @@ func readManifest(fileSystem vfs.FS, root string) map[string]bool {
 		return nil
 	}
 	dependencies := map[string]bool{}
-	for _, field := range []string{"dependencies", "devDependencies"} {
+	for _, field := range fields {
 		declared, _ := manifest[field].(map[string]any)
 		for name := range declared {
 			dependencies[name] = true
@@ -117,7 +123,15 @@ func dependsOnAny(dependencies map[string]bool, names []string) bool {
 // ProjectDialect is projectDialect: a project with exactly one family of SQL drivers; anything else is ambiguous.
 // The result is "" where TypeScript returns undefined.
 func ProjectDialect(fileSystem vfs.FS, root string) string {
-	dependencies := readManifest(fileSystem, root)
+	return driverDialect(readManifest(fileSystem, root, "dependencies", "devDependencies"))
+}
+
+// Workspace migrations can rely on a peer driver supplied by the consumer.
+func MigrationPackageDialect(fileSystem vfs.FS, root string) string {
+	return driverDialect(readManifest(fileSystem, root, "dependencies", "devDependencies", "peerDependencies"))
+}
+
+func driverDialect(dependencies map[string]bool) string {
 	postgres := dependsOnAny(dependencies, postgresPackages)
 	mysql := dependsOnAny(dependencies, mysqlPackages)
 	if postgres != mysql {
@@ -288,19 +302,43 @@ func compareReplayOrder(left string, right string) int {
 	return jskit.LocaleCompareNumeric(left, right)
 }
 
-func migrationFiles(fileSystem vfs.FS, directories []string) []string {
-	files := []string{}
+// MigrationDialect identifies a database-specific migration directory.
+func MigrationDialect(directory string) string {
+	switch strings.ToLower(path.Base(directory)) {
+	case "postgres", "postgresql", "pg":
+		return "postgres"
+	case "mysql", "mariadb":
+		return "mysql"
+	case "sqlite", "sqlite3":
+		return "sqlite"
+	case "sqlserver", "mssql":
+		return "sqlserver"
+	}
+	return ""
+}
+
+func migrationFiles(fileSystem vfs.FS, directories []string) (files, owners []string) {
+	owners = directories
 	for _, directory := range directories {
 		inDirectory := []string{}
+		var databases []string
 		for _, entry := range entriesOf(fileSystem, directory) {
+			if entry.IsDir && DirentFolder(entry) == directory && MigrationDialect(entry.Name) != "" {
+				databases = append(databases, joinPath(directory, entry.Name))
+			}
 			if entry.IsFile && migrationFile.Test(entry.Name) && !strings.HasSuffix(entry.Name, ".d.ts") {
 				inDirectory = append(inDirectory, joinPath(DirentFolder(entry), entry.Name))
 			}
 		}
+		// Sibling database folders define alternative histories. Ordinary version
+		// folders and projects with a single database keep one replay order.
+		if len(databases) > 1 {
+			owners = append(owners, databases...)
+		}
 		jskit.SortStable(inDirectory, compareReplayOrder)
 		files = append(files, inDirectory...)
 	}
-	return files
+	return files, owners
 }
 
 // The innermost migrations folder holding a file; tables with the same name in different folders
@@ -339,6 +377,31 @@ func indexIncludesColumn(index model.LiveIndex, columns []string) bool {
 		}
 	}
 	return false
+}
+
+func renameMigrationIndex(index *model.LiveIndex, rename *migrationRename) {
+	if rename.table != "" && TableKey(index.Table) != rename.table {
+		return
+	}
+	switch {
+	case rename.index:
+		// RENAME CONSTRAINT renames its backing index, but not an unrelated regular index.
+		if index.Spelling == rename.from && (rename.table == "" || index.Constraint) {
+			index.Name = projectIndexesEventsIndexName(rename.to)
+			index.Spelling = identifierSpelling(rename.to)
+		}
+	case rename.table != "":
+		// Parsed keys can be shared by concurrent replays of a cached migration.
+		index.Keys = slices.Clone(index.Keys)
+		for position, key := range index.Keys {
+			if key.Column != "" && key.Spelling == rename.from {
+				index.Keys[position].Column = TableKey(rename.to)
+				index.Keys[position].Spelling = identifierSpelling(rename.to)
+			}
+		}
+	case TableKey(index.Table) == rename.from:
+		index.Table = rename.to
+	}
 }
 
 // applyMigrationEvent updates live indexes for one migration step, keeping creation order.
@@ -401,8 +464,8 @@ func applyMigrationEvent(
 	}
 	if event.rename != nil {
 		for position := range live {
-			if onTable(live[position], event.rename.from) {
-				live[position].Table = event.rename.to
+			if sameDirectory(live[position]) {
+				renameMigrationIndex(&live[position], event.rename)
 			}
 		}
 		return live
@@ -412,7 +475,7 @@ func applyMigrationEvent(
 	}
 	n := 0
 	for _, index := range live {
-		if index.Name == "" {
+		if index.Name == "" || !sameDirectory(index) || (event.dropOnTable != "" && TableKey(index.Table) != event.dropOnTable) {
 			live[n] = index
 			n++
 			continue
@@ -455,8 +518,9 @@ func decodeUTF8(raw []byte) string {
 
 // migrationRead is one migration's events, or why it has none.
 type migrationRead struct {
-	events  []migrationEvent
-	skipped bool
+	events   []migrationEvent
+	isolated bool
+	skipped  bool
 	// failure is what reading or analyzing the file panicked with; the scan stops at that file.
 	failure any
 }
@@ -528,6 +592,164 @@ func readMigrations(fileSystem vfs.FS, files []string) []migrationRead {
 	return results
 }
 
+func testCallback(statement *ast.Node, name string, position int) *ast.Node {
+	if !ast.IsExpressionStatement(statement) || !ast.IsCallExpression(statement.Expression()) {
+		return nil
+	}
+	call := statement.Expression()
+	if !ast.IsIdentifier(call.Expression()) || call.Expression().Text() != name || len(tsx.Arguments(call)) <= position {
+		return nil
+	}
+	callback := tsx.Arguments(call)[position]
+	if (ast.IsArrowFunction(callback) || ast.IsFunctionExpression(callback)) && ast.IsBlock(callback.Body()) {
+		return callback.Body()
+	}
+	return nil
+}
+
+func databaseArgument(step *ast.Node, action string) string {
+	if !ast.IsExpressionStatement(step) || !ast.IsAwaitExpression(step.Expression()) {
+		return ""
+	}
+	call := step.Expression().Expression()
+	if !ast.IsCallExpression(call) || !ast.IsIdentifier(call.Expression()) || len(tsx.Arguments(call)) != 1 {
+		return ""
+	}
+	name, database := call.Expression().Text(), tsx.Arguments(call)[0]
+	if strings.HasPrefix(name, action) && strings.HasSuffix(name, "Database") && ast.IsIdentifier(database) {
+		return database.Text()
+	}
+	return ""
+}
+
+func fixtureDatabase(suite *ast.Node, hook, action string) string {
+	for _, statement := range tsx.Statements(suite) {
+		body := testCallback(statement, hook, 0)
+		if body == nil {
+			continue
+		}
+		for _, step := range tsx.Statements(body) {
+			if database := databaseArgument(step, action); database != "" {
+				return database
+			}
+		}
+	}
+	return ""
+}
+
+func createsMemoryDatabase(node *ast.Node) bool {
+	if ast.IsFunctionLike(node) {
+		return false
+	}
+	if !ast.IsNewExpression(node) || !ast.IsIdentifier(node.Expression()) || node.Expression().Text() != "Sequelize" {
+		return tsx.ForEachChildUntil(node, createsMemoryDatabase)
+	}
+	args := tsx.Arguments(node)
+	if len(args) != 1 || !ast.IsObjectLiteralExpression(args[0]) {
+		return false
+	}
+	var sqlite, memory bool
+	for _, option := range args[0].Properties() {
+		if ast.IsSpreadAssignment(option) || option.Name() == nil || ast.IsComputedPropertyName(option.Name()) {
+			return false
+		}
+		if ast.IsPropertyAssignment(option) && ast.IsStringLiteralLike(option.Initializer()) {
+			switch option.Name().Text() {
+			case "dialect":
+				sqlite = option.Initializer().Text() == "sqlite"
+			case "storage":
+				memory = option.Initializer().Text() == ":memory:"
+			}
+		}
+	}
+	return sqlite && memory
+}
+
+// Tables created by setup hooks still compete with indexes in the test.
+// Only a table created inside an individual case gets a private history.
+func isolateTestTables(file *ast.SourceFile, suite *ast.Node, events []migrationEvent) {
+	positions := file.GetPositionMap()
+	tsx.ForEachDescendant(suite, func(statement *ast.Node) {
+		body := testCallback(statement, "it", 1)
+		if body == nil {
+			body = testCallback(statement, "test", 1)
+		}
+		if body == nil {
+			return
+		}
+		start, end := positions.UTF8ToUTF16(body.Pos()), positions.UTF8ToUTF16(body.End())
+		first, _ := slices.BinarySearchFunc(events, start, func(event migrationEvent, at int) int { return event.at - at })
+		owner := fmt.Sprintf("%s:%d", file.FileName(), start)
+		local := make(map[string]bool)
+		for i := first; i < len(events) && events[i].at < end; i++ {
+			event := &events[i]
+			if event.create == nil {
+				continue
+			}
+			table := TableKey(event.create.Table)
+			if event.createTable {
+				local[table] = true
+			}
+			if local[table] {
+				event.testOwner = &owner
+			}
+		}
+	})
+}
+
+// Keep a test's DDL separate from deployed migrations. Indexes inside the fixture still compete.
+func isolatedMigrationFixture(source, filename string, events []migrationEvent) bool {
+	if len(events) == 0 || strings.HasSuffix(filename, ".sql") {
+		return false
+	}
+	stem := strings.TrimSuffix(filename, path.Ext(filename))
+	suiteFile := (strings.HasSuffix(stem, ".spec") || strings.HasSuffix(stem, ".test")) &&
+		strings.Contains(source, "beforeEach") && strings.Contains(source, "afterEach")
+	testFile := strings.Contains(system.NormalizeSlashes(filename), "/__tests__/") &&
+		strings.Contains(source, "beforeAll") && strings.Contains(source, "afterAll")
+	if !suiteFile && !testFile {
+		return false
+	}
+	parserPath := tspath.GetNormalizedAbsolutePath(filename, "/")
+	options := ast.SourceFileParseOptions{FileName: parserPath, Path: tspath.Path(parserPath)}
+	file := parser.ParseSourceFile(options, source, core.GetScriptKindFromFileName(filename))
+	if len(file.Diagnostics()) != 0 {
+		return false
+	}
+	first := tsx.ByteOffset(source, events[0].at)
+	last := tsx.ByteOffset(source, events[len(events)-1].at)
+	for _, statement := range file.Statements.Nodes {
+		if testFile {
+			body := testCallback(statement, "test", 1)
+			if body == nil {
+				body = testCallback(statement, "it", 1)
+			}
+			if body != nil && first >= body.Pos() && last < body.End() {
+				return true
+			}
+		}
+		suite := testCallback(statement, "describe", 1)
+		if suite == nil || first < suite.Pos() || last >= suite.End() {
+			continue
+		}
+		if slices.ContainsFunc(tsx.Statements(suite), setsUpMemoryDatabase) {
+			// Destructive steps may depend on a shared setup index or table.
+			if !slices.ContainsFunc(events, func(event migrationEvent) bool { return event.create == nil }) {
+				isolateTestTables(file, suite, events)
+			}
+			return true
+		}
+		database := fixtureDatabase(suite, "beforeEach", "create")
+		return database != "" && database == fixtureDatabase(suite, "afterEach", "drop")
+	}
+	return false
+}
+
+func setsUpMemoryDatabase(step *ast.Node) bool {
+	setup := testCallback(step, "beforeEach", 0)
+	return setup != nil && createsMemoryDatabase(setup)
+}
+
 func readMigration(fileSystem vfs.FS, filename string) (file migrationRead) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -548,12 +770,13 @@ func readMigration(fileSystem vfs.FS, filename string) (file migrationRead) {
 		// readFileSync throws; the file's analysis stops there.
 		return migrationRead{failure: fmt.Errorf("cannot read migration file %s", filename)}
 	}
-	return migrationRead{events: migrationEvents(decodeUTF8(raw), filename)}
+	source := decodeUTF8(raw)
+	events := migrationEvents(source, filename)
+	return migrationRead{events: events, isolated: isolatedMigrationFixture(source, filename, events)}
 }
 
 func scanMigrations(fileSystem vfs.FS, root string) *MigrationScan {
-	directories := migrationDirectories(fileSystem, root)
-	files := migrationFiles(fileSystem, directories)
+	files, directories := migrationFiles(fileSystem, migrationDirectories(fileSystem, root))
 	// Indexes in creation order; a later drop removes those with its name.
 	live := []model.LiveIndex{}
 	opaqueTables := jskit.NewSet[string]()
@@ -566,8 +789,15 @@ func scanMigrations(fileSystem vfs.FS, root string) *MigrationScan {
 		}
 		filename := files[index]
 		directory := owningDirectory(directories, filename)
+		if file.isolated {
+			directory = &filename
+		}
 		for _, event := range file.events {
-			live = applyMigrationEvent(live, event, filename, directory, opaqueTables)
+			owner := directory
+			if event.testOwner != nil {
+				owner = event.testOwner
+			}
+			live = applyMigrationEvent(live, event, filename, owner, opaqueTables)
 		}
 	}
 	tables := jskit.NewMap[string, *model.MigrationTableEntry]()

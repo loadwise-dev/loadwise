@@ -54,6 +54,7 @@ type comparableIndex struct {
 	source     string
 	constraint bool
 	table      string
+	dialect    string
 	at         int
 }
 
@@ -319,6 +320,9 @@ func findingParts(found redundantIndex, table tableLabel, dialect string) (strin
 	if table.orm == model.SchemaOrmSQL && mayShareConstraintIndex(found, dialect) {
 		message = comparison + ". The database may use one index for both constraints. Check for a separate index before changing the constraint."
 		suggestion = ""
+	} else if table.orm == model.SchemaOrmSQL && dialect == "" {
+		message = comparison + ". Compare query plans and write cost before removing an index."
+		suggestion = "Confirm the database dialect and check for dependent constraints before writing a migration."
 	}
 	// The fix's comment names the removed index and the one that replaces it.
 	details := rule.NewObject().SetIf(suggestion != "", "suggestion", suggestion).
@@ -621,10 +625,18 @@ func migrationIndex(declaration model.LiveIndex) comparableIndex {
 	if declaration.Partial {
 		predicate = "partial"
 	}
+	dialect := ""
+	if declaration.Directory != nil {
+		dialect = schema.MigrationDialect(*declaration.Directory)
+		if dialect == "" {
+			// Some packages keep each history under <dialect>/migrations.
+			dialect = schema.MigrationDialect(tspath.GetDirectoryPath(*declaration.Directory))
+		}
+	}
 	return comparableIndex{
 		name: declaration.Spelling, keys: keys, unique: declaration.Unique, primary: declaration.Primary,
 		method: method, predicate: predicate, unreadable: !declaration.PlainKeys, file: declaration.File,
-		constraint: declaration.Constraint, table: declaration.Table, at: declaration.At,
+		constraint: declaration.Constraint, table: declaration.Table, at: declaration.At, dialect: dialect,
 	}
 }
 
@@ -665,20 +677,42 @@ func migrationText(context *rule.Context, texts map[string]string, file string) 
 	return text
 }
 
+// A workspace package can use a different driver from the scan root. An ambiguous
+// package manifest must not inherit an unrelated driver's DROP syntax.
+func migrationDialect(fileSystem vfs.FS, index comparableIndex, root, rootDialect string) string {
+	if index.dialect != "" {
+		return index.dialect
+	}
+	owner := schema.ProjectRootOf(fileSystem, index.file)
+	if system.IsPathInside(root, owner) && fileSystem.FileExists(tspath.CombinePaths(owner, "package.json")) {
+		return schema.MigrationPackageDialect(fileSystem, owner)
+	}
+	return rootDialect
+}
+
 // schemaTables are reported at their schema.prisma declaration, so the migrations generated from it are skipped.
 func migrationFindings(context *rule.Context, root, dialect string, schemaTables []string) []*rule.Finding {
 	declarations := schema.MigrationDeclarations(context, root)
+	// Direct calls can omit the root driver. Resolve it once, before applying package overrides.
+	if dialect == "" && len(declarations.Indexes) > 1 {
+		dialect = schema.MigrationPackageDialect(context.FS(), root)
+	}
 	skippedTables := jskit.NewSet(declarations.OpaqueTables.Values()...)
 	for _, table := range schemaTables {
 		skippedTables.Add(table)
 	}
 	texts := make(map[string]string)
+	dialects := make(map[string]string)
 	var findings []*rule.Finding
 	for _, group := range groupByTable(declarations.Indexes, skippedTables) {
 		for _, found := range redundantIndexes(group) {
 			index := found.index
 			text := migrationText(context, texts, index.file)
-			message, details := findingParts(found, tableLabel{name: schema.TableSpelling(index.table), orm: model.SchemaOrmSQL}, dialect)
+			table := tableLabel{name: schema.TableSpelling(index.table), orm: model.SchemaOrmSQL}
+			if _, known := dialects[index.file]; !known {
+				dialects[index.file] = migrationDialect(context.FS(), index, root, dialect)
+			}
+			message, details := findingParts(found, table, dialects[index.file])
 			line, column := lineAndColumn(text, index.at)
 			finding := rule.NewFinding(context.Scan.RelativeToWorkingDirectory(index.file), line, column, redundantIndexRuleID, message)
 			finding.Assign(details)

@@ -18,12 +18,17 @@ import (
 // migrationEvent is the MigrationEvent of the TypeScript. Offsets inside the package are byte offsets into the
 // comment-free text; migrationEvents converts `at` to the UTF-16 offset JavaScript reports before it returns.
 type migrationEvent struct {
+	// A table created by one in-memory test belongs only to that test.
+	testOwner   *string
+	createTable bool
 	// at is the character offset of the statement in the migration text.
 	at int
 	// create is nil when undefined.
 	create *model.IndexCreation
 	// drop is nil when undefined; an entry "" stands for an undefined name.
 	drop []string
+	// ALTER TABLE drops a named constraint or key on that table alone.
+	dropOnTable string
 	// dropTables is nil when undefined.
 	dropTables []string
 	// rename is nil when undefined.
@@ -35,8 +40,10 @@ type migrationEvent struct {
 }
 
 type migrationRename struct {
-	from string
-	to   string
+	from  string
+	to    string
+	table string
+	index bool
 }
 
 type migrationDropColumns struct {
@@ -352,7 +359,7 @@ var (
 	dropIndexPattern = jsre.MustCompile(backtickPattern(
 		`DROP\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+EXISTS\s+)?([¤"\w.]+(?:\s*,\s*[¤"\w.]+)*)`), "gi")
 	dropConstraintPattern = jsre.MustCompile(backtickPattern(
-		`ALTER\s+TABLE\s+(?:ONLY\s+)?(?:IF\s+EXISTS\s+)?[¤"\w.]+\s+DROP\s+(?:CONSTRAINT|KEY)\s+(?:IF\s+EXISTS\s+)?([¤"\w]+)`), "gi")
+		`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?([¤"\w.]+)\s+DROP\s+(?:CONSTRAINT|KEY)\s+(?:IF\s+EXISTS\s+)?([¤"\w]+)`), "gi")
 	// `DROP TABLE [IF EXISTS] a, "s"."b"` and the `dropTable('a')` helpers of knex, Sequelize and
 	// TypeORM take the table's indexes with it.
 	dropTablePattern = jsre.MustCompile(backtickPattern(
@@ -360,6 +367,10 @@ var (
 	dropTableCallPattern = jsre.MustCompile(backtickPattern(`\b(?:dropTable|dropTableIfExists)\(\s*['"¤]([\w.]+)['"¤]`), "g")
 	renameTablePattern   = jsre.MustCompile(backtickPattern(
 		`ALTER\s+TABLE\s+(?:ONLY\s+)?(?:IF\s+EXISTS\s+)?([¤"\w.]+)\s+RENAME\s+(?:TO|AS)\s+([¤"\w.]+)`), "gi")
+	renameColumnOrConstraintPattern = jsre.MustCompile(backtickPattern(
+		`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?([¤"\w.]+)\s+RENAME\s+(COLUMN|CONSTRAINT)\s+([¤"\w]+)\s+TO\s+([¤"\w]+)`), "gi")
+	renameIndexPattern = jsre.MustCompile(backtickPattern(
+		`ALTER\s+INDEX\s+(?:IF\s+EXISTS\s+)?([¤"\w.]+)\s+RENAME\s+TO\s+([¤"\w]+)`), "gi")
 	// MySQL `RENAME TABLE a TO b, c TO d`; each pair is read on its own.
 	renameTableStatementPattern = jsre.MustCompile(`\bRENAME\s+TABLE\s+([^;]+)`, "gi")
 	renamePairPattern           = jsre.MustCompile(backtickPattern(`^([¤"\w.]+)\s+TO\s+([¤"\w.]+)`), "i")
@@ -771,8 +782,9 @@ func createTableEvents(text string) []migrationEvent {
 			}
 			if constraint != nil {
 				events = append(events, migrationEvent{
-					at:     match.Index,
-					create: creationOf(group(match, 1), constraint, !inlineKeyOrIndex.Test(definition)),
+					at:          match.Index,
+					createTable: true,
+					create:      creationOf(group(match, 1), constraint, !inlineKeyOrIndex.Test(definition)),
 				})
 			}
 		}
@@ -844,7 +856,10 @@ func dropEvents(text string) []migrationEvent {
 		events = append(events, migrationEvent{at: match.Index, drop: names})
 	}
 	for _, match := range dropConstraintPattern.All(text) {
-		events = append(events, migrationEvent{at: match.Index, drop: []string{projectIndexesEventsIndexName(withoutTemplateEnd(group(match, 1)))}})
+		events = append(events, migrationEvent{
+			at: match.Index, dropOnTable: TableKey(group(match, 1)),
+			drop: []string{projectIndexesEventsIndexName(withoutTemplateEnd(group(match, 2)))},
+		})
 	}
 	// The variable's values are unknown, so every identifier-like string literal in the file counts
 	// as dropped.
@@ -864,7 +879,7 @@ func tableEvents(text string) []migrationEvent {
 	for _, match := range dropTablePattern.All(text) {
 		tables := []string{}
 		for name := range strings.SplitSeq(group(match, 1), ",") {
-			tables = append(tables, TableKey(name))
+			tables = append(tables, TableKey(withoutTemplateEnd(name)))
 		}
 		events = append(events, migrationEvent{at: match.Index, dropTables: tables})
 	}
@@ -872,7 +887,18 @@ func tableEvents(text string) []migrationEvent {
 		events = append(events, migrationEvent{at: match.Index, dropTables: []string{TableKey(group(match, 1))}})
 	}
 	for _, match := range renameTablePattern.All(text) {
-		events = append(events, migrationEvent{at: match.Index, rename: &migrationRename{from: TableKey(group(match, 1)), to: group(match, 2)}})
+		events = append(events, migrationEvent{at: match.Index, rename: &migrationRename{from: TableKey(group(match, 1)), to: withoutTemplateEnd(group(match, 2))}})
+	}
+	for _, match := range renameColumnOrConstraintPattern.All(text) {
+		events = append(events, migrationEvent{at: match.Index, rename: &migrationRename{
+			table: TableKey(group(match, 1)), index: strings.EqualFold(group(match, 2), "constraint"),
+			from: identifierSpelling(group(match, 3)), to: withoutTemplateEnd(group(match, 4)),
+		}})
+	}
+	for _, match := range renameIndexPattern.All(text) {
+		events = append(events, migrationEvent{at: match.Index, rename: &migrationRename{
+			index: true, from: identifierSpelling(group(match, 1)), to: withoutTemplateEnd(group(match, 2)),
+		}})
 	}
 	for _, match := range renameTableStatementPattern.All(text) {
 		for _, pair := range splitTopLevel(group(match, 1)) {

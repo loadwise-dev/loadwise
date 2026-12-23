@@ -138,6 +138,235 @@ func TestRedundantSuggestionAndLabels(t *testing.T) {
 	}
 }
 
+func TestMigrationIndexNamesAfterRename(t *testing.T) {
+	const initial = `CREATE INDEX narrow ON orders (owner);
+CREATE INDEX "byFolder" ON orders (owner, "folderId");`
+	const renamed = `ALTER TABLE orders RENAME COLUMN "folderId" TO "groupId";
+ALTER INDEX "byFolder" RENAME TO "byGroup";`
+	for _, example := range []struct {
+		change, covering string
+	}{
+		{renamed, "index `byGroup` (owner, groupId)"},
+		{renamed + `DROP INDEX "byGroup";`, ""},
+		{`ALTER TABLE other RENAME COLUMN "folderId" TO "groupId";`, "index `byFolder` (owner, folderId)"},
+		{`ALTER TABLE orders RENAME COLUMN owner TO buyer;`, "index `byFolder` (buyer, folderId)"},
+	} {
+		files := schemaProject(map[string]string{"migration/001.sql": initial, "migration/002.sql": example.change})
+		context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: files}}
+		findings := migrationFindings(context, "/project", "postgres", nil)
+		if example.covering == "" && len(findings) == 0 {
+			continue
+		}
+		if len(findings) != 1 || findings[0].String("coveringIndex") != example.covering {
+			t.Errorf("%s: want %q, got %v", example.change, example.covering, findings)
+		}
+	}
+}
+
+func TestMigrationConstraintNamesAfterRename(t *testing.T) {
+	const initial = `CREATE TABLE items (id INT, CONSTRAINT "Original_pk" PRIMARY KEY (id));
+CREATE UNIQUE INDEX duplicate_id ON items (id);`
+	const renamed = `ALTER TABLE ONLY items RENAME CONSTRAINT "Original_pk" TO items_pk;`
+	for _, example := range []struct {
+		change, covering string
+	}{
+		{renamed, "the primary key `items_pk` (id)"},
+		{renamed + `ALTER TABLE items DROP CONSTRAINT IF EXISTS items_pk;`, ""},
+		{renamed + `ALTER TABLE other DROP CONSTRAINT items_pk;`, "the primary key `items_pk` (id)"},
+		{`ALTER TABLE other RENAME CONSTRAINT "Original_pk" TO other_pk;`, "the primary key `Original_pk` (id)"},
+	} {
+		files := schemaProject(map[string]string{"migration/001.sql": initial, "migration/002.sql": example.change})
+		context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: files}}
+		findings := migrationFindings(context, "/project", "postgres", nil)
+		if example.covering == "" && len(findings) == 0 {
+			continue
+		}
+		if len(findings) != 1 || findings[0].String("coveringIndex") != example.covering {
+			t.Errorf("%s: want %q, got %v", example.change, example.covering, findings)
+		}
+	}
+}
+
+func TestMigrationReplacementUsesNewConstraint(t *testing.T) {
+	const initial = "CREATE TABLE items (id INT, owner INT, UNIQUE (id, owner));"
+	const replacement = "class Rebuild { async up() {" +
+		"db.query(`CREATE TABLE temp_items (id INT, kind TEXT, owner INT, UNIQUE (id, kind, owner))`);" +
+		"db.query(`DROP TABLE \"items\"`); db.query(`ALTER TABLE temp_items RENAME TO \"items\"`);" +
+		"db.query(`CREATE INDEX lookup ON items (id)`);" +
+		"} async down() { db.query(`DROP TABLE items`); } }"
+	files := schemaProject(map[string]string{"migration/001.sql": initial, "migration/002.js": replacement})
+	context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: files}}
+	findings := migrationFindings(context, "/project", "sqlite", nil)
+	if len(findings) != 1 || !strings.Contains(findings[0].String("coveringIndex"), "(id, kind, owner)") {
+		t.Fatalf("expected only the replacement constraint, got %v", findings)
+	}
+}
+
+func TestMigrationTableDroppedInTemplate(t *testing.T) {
+	const sql = "CREATE INDEX head ON items (sku); CREATE UNIQUE INDEX pair ON items (sku, price);"
+	for _, example := range []struct {
+		statement string
+		want      int
+	}{
+		{`DROP TABLE IF EXISTS "items"`, 0},
+		{`DROP TABLE other, "main"."items"`, 0},
+		{`DROP TABLE IF EXISTS "other"`, 1},
+		{`DROP TABLE IF EXISTS "items_old"`, 1},
+	} {
+		files := schemaProject(map[string]string{
+			"migration/001.sql": sql,
+			"migration/002.js":  "async function up() { await db.query(`" + example.statement + "`) }",
+		})
+		context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: files}}
+		if got := len(migrationFindings(context, "/project", "postgres", nil)); got != example.want {
+			t.Errorf("%q got %d, want %d", example.statement, got, example.want)
+		}
+	}
+}
+
+func TestInMemoryMigrationCases(t *testing.T) {
+	const first = "db.query('CREATE TABLE boxes (id UUID UNIQUE PRIMARY KEY)');"
+	const second = "db.query('CREATE TABLE boxes (id UUID PRIMARY KEY)');"
+	const duplicate = "db.query('CREATE INDEX extra ON boxes(id)');"
+	for _, example := range []struct {
+		name, storage, setup, initial, next string
+		want                                int
+	}{
+		{"fresh database per test", ":memory:", "", first, second, 0},
+		{"same test", ":memory:", "", first + duplicate, second, 1},
+		{"fixture and test", ":memory:", first, duplicate, "", 1},
+		{"persistent database", "db.sqlite", "", first, duplicate, 1},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			source := "describe('📦', () => { beforeEach(() => { db = new Sequelize({dialect:'sqlite', storage:'" + example.storage + "'}); });" +
+				"describe('suite', () => {beforeEach(() => {" + example.setup + "}); afterEach(async () => {await client.dropAllTables()});" +
+				"it('first', async () => {" + example.initial + "}); it('second', async () => {" + example.next + "}); }); });"
+			files := schemaProject(map[string]string{"migrations/e2e.test.js": source})
+			context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: files}}
+			if got := len(migrationFindings(context, "/project", "sqlite", nil)); got != example.want {
+				t.Fatalf("got %d findings, want %d", got, example.want)
+			}
+		})
+	}
+}
+
+func TestSeparateMigrationFixtures(t *testing.T) {
+	const unique = "CREATE TABLE products (sku text UNIQUE);"
+	const duplicate = "CREATE INDEX extra ON products (sku);"
+	fixture := func(sql string) string {
+		return "describe('catalog 🪴', () => { " +
+			"beforeEach(async () => { await createTestDatabase(name); await db.query('" + sql + "') }); " +
+			"afterEach(async () => { await dropTestDatabase(name) }); });"
+	}
+	for _, example := range []struct {
+		name, first, second string
+		want                int
+	}{
+		{"two independent fixtures", fixture(unique), fixture(unique), 0},
+		{"one fixture and one real sequence", fixture(unique), "db.query('" + unique + "')", 0},
+		{"redundant within fixture", fixture(unique + duplicate), fixture(unique), 1},
+		{"actual DDL across spec files", "db.query('" + unique + "')", "db.query('" + duplicate + "')", 1},
+		{"unrelated hooks", fixture("") + "db.query('" + unique + "')", "db.query('" + duplicate + "')", 1},
+		{"unrelated database", strings.Replace(fixture(unique), "dropTestDatabase(name)", "dropTestDatabase(other)", 1), "db.query('" + duplicate + "')", 1},
+		{"commented cleanup", strings.Replace(fixture(unique), "await dropTestDatabase(name)", "/* await dropTestDatabase(name) */", 1), "db.query('" + duplicate + "')", 1},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			files := schemaProject(map[string]string{
+				"migrations/e2e/001.spec.ts": example.first,
+				"migrations/e2e/002.test.js": example.second,
+			})
+			context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: files}}
+			if got := len(migrationFindings(context, "/project", "postgres", nil)); got != example.want {
+				t.Fatalf("got %d findings, want %d", got, example.want)
+			}
+		})
+	}
+}
+
+func TestMigrationIndexInIntegrationCase(t *testing.T) {
+	const narrow = "CREATE INDEX sku_idx ON items (sku);"
+	const wide = "CREATE INDEX sku_price_idx ON items (sku, price);"
+	const hooks = "beforeAll(async () => { await setup() }); afterAll(async () => { await teardown() });"
+	const body = "test('retry 🪴', async () => { await db.raw('"
+	const end = "') });"
+	for _, example := range []struct {
+		name, source string
+		want         int
+	}{
+		{"independent test", hooks + body + wide + end, 0},
+		{"duplicate in test", hooks + body + wide + narrow + end, 1},
+		{"real migration", hooks + "export async function up() { await db.raw('" + wide + "') }", 1},
+		{"outside test", hooks + body + "SELECT 1" + end + "db.raw('" + wide + "')", 1},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			files := schemaProject(map[string]string{
+				"migrations/001.sql":                        narrow,
+				"migrations/__tests__/retry.integration.ts": example.source,
+			})
+			context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: files}}
+			if got := len(migrationFindings(context, "/project", "postgres", nil)); got != example.want {
+				t.Fatalf("got %d findings, want %d", got, example.want)
+			}
+		})
+	}
+}
+
+func TestMigrationDialectSiblings(t *testing.T) {
+	const first = "CREATE INDEX head ON items (sku);"
+	const second = "CREATE INDEX covering ON items (sku, price);"
+	for _, example := range []struct {
+		name       string
+		files      map[string]string
+		suggestion string
+	}{
+		{"different databases", map[string]string{
+			"migrations/sqlite/001.sql":   first,
+			"migrations/postgres/002.sql": second,
+		}, ""},
+		{"drop in another database", map[string]string{
+			"migrations/SQLite/001.sql":    first,
+			"migrations/SQLite/002.sql":    second,
+			"migrations/sqlserver/003.sql": "DROP INDEX head;",
+		}, `DROP INDEX "head";`},
+		{"drop in the same database", map[string]string{
+			"migrations/sqlite/001.sql":   first,
+			"migrations/sqlite/002.sql":   second,
+			"migrations/sqlite/003.sql":   "DROP INDEX head;",
+			"migrations/postgres/001.sql": first,
+		}, ""},
+		{"same database through version folders", map[string]string{
+			"migrations/mysql/v1/001.sql": first,
+			"migrations/mysql/v2/002.sql": second,
+			"migrations/postgres/001.sql": first,
+		}, "ALTER TABLE `items` DROP INDEX `head`;"},
+		{"ordinary subfolders", map[string]string{
+			"migrations/001/migration.sql": first,
+			"migrations/002/migration.sql": second,
+		}, `DROP INDEX CONCURRENTLY "head";`},
+		{"single dialect folder and shared migrations", map[string]string{
+			"migrations/001.sql":          first,
+			"migrations/postgres/002.sql": second,
+		}, `DROP INDEX CONCURRENTLY "head";`},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: schemaProject(example.files)}}
+			findings := migrationFindings(context, "/project", "postgres", nil)
+			if example.suggestion == "" {
+				if len(findings) != 0 {
+					t.Errorf("unexpected comparison: %s", findings[0].String("message"))
+				}
+				return
+			}
+			if len(findings) != 1 {
+				t.Fatalf("got %d findings, want one", len(findings))
+			}
+			if got := findings[0].String("suggestion"); got != example.suggestion {
+				t.Errorf("got %q, want %q", got, example.suggestion)
+			}
+		})
+	}
+}
+
 func TestMigrationConstraintsCanShareAnIndex(t *testing.T) {
 	const table = "CREATE TABLE accounts (id INT, CONSTRAINT uq UNIQUE (id), PRIMARY KEY (id));"
 	for _, example := range []struct {
