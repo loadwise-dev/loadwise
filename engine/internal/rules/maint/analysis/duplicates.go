@@ -75,12 +75,18 @@ func countStatementSeparators(line string) int {
 // Bundler and minifier output packs many statements onto one long line. A long expression or data
 // literal written on one line is still a single statement, so it does not count.
 func minifiedText(text string) bool {
-	for line := range strings.SplitSeq(text, "\n") {
-		// A line of at most minifiedLineLength bytes has at most that many UTF-16 units.
-		if len(line) > minifiedLineLength && tsx.UTF16Len(line) > minifiedLineLength &&
-			countStatementSeparators(line) >= minifiedStatementCount {
+	for len(text) > minifiedLineLength {
+		// Every complete line in this window has at most minifiedLineLength
+		// bytes before its newline, and therefore at most that many UTF-16 units.
+		if newline := strings.LastIndexByte(text[:minifiedLineLength+1], '\n'); newline >= 0 {
+			text = text[newline+1:]
+			continue
+		}
+		line, rest, _ := strings.Cut(text, "\n")
+		if countStatementSeparators(line) >= minifiedStatementCount && tsx.UTF16Len(line) > minifiedLineLength {
 			return true
 		}
+		text = rest
 	}
 	return false
 }
@@ -95,15 +101,22 @@ func GeneratedSource(file *ast.SourceFile, path string) bool {
 
 // HasGenerationNotice distinguishes generator signatures from path conventions alone.
 func HasGenerationNotice(file *ast.SourceFile) bool {
+	text := file.Text()
+	generatedPath := strings.HasSuffix(file.FileName(), ".generated.ts")
+	// A plain ASCII token rules out leading comments and the self-types
+	// banner. Keep shebangs, whitespace and non-ASCII starts on the scanner.
+	if !generatedPath && len(text) > 0 && text[0] > ' ' && text[0] < utf8.RuneSelf && text[0] != '/' && text[0] != '#' {
+		return false
+	}
 	// text.slice(0, generatedHeaderLength) without measuring the whole text.
-	header := file.Text()[:tsx.ByteOffset(file.Text(), generatedHeaderLength)]
+	header := text[:tsx.ByteOffset(text, generatedHeaderLength)]
 	for commentRange := range scanner.GetLeadingCommentRanges(&ast.NodeFactory{}, header, 0) {
 		comment := header[commentRange.Pos():commentRange.End()]
 		if generatedComment.Test(comment) || generatedEditWarning.MatchString(comment) {
 			return true
 		}
 	}
-	return (strings.HasSuffix(file.FileName(), ".generated.ts") && graphQLDeclarations(file, header)) ||
+	return (generatedPath && graphQLDeclarations(file, header)) ||
 		(strings.HasPrefix(header, "/* @ts-self-types=") && wasmBindgenModule(file, header))
 }
 

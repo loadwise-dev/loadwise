@@ -83,7 +83,15 @@ func spanTarget(span string, fenced bool) (target string, invoked bool, consider
 func collectMarkdown(text string, directory string, known *jskit.Set[string], commands *jskit.Set[string], mentions *jskit.Set[string]) {
 	fence := ""
 	shell := false
-	for _, line := range documentLineBreak.Split(text) {
+	for raw := range strings.Lines(text) {
+		// Outside a shell fence only inline code and fence markers matter.
+		if (fence == "" || !shell) && !strings.ContainsAny(raw, "`~") {
+			continue
+		}
+		line, terminated := strings.CutSuffix(raw, "\n")
+		if terminated {
+			line = strings.TrimSuffix(line, "\r")
+		}
 		if delimiter := fenceDelimiter.Exec(line); delimiter != nil {
 			info := jskit.Trim(line[len(delimiter.Groups[0]):])
 			marker, _ := delimiter.Group(1)

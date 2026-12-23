@@ -9,6 +9,16 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
+func TestMarkdownReferencesAcrossFences(t *testing.T) {
+	doc := "Instructions\r\n~~~sh\r\nnode first.js\r\ncd subdir\r\nnode ignored.js\r\n~~~\r\nRun `node last.js`"
+	files := vfstest.FromMap(map[string]string{"/proj/README.md": doc}, true)
+	known := jskit.NewSet("first.js", "ignored.js", "last.js")
+	found := operatorReferences(files, "/proj", []string{"README.md"}, known, 1)
+	if got := found.Commands.Values(); !slices.Equal(got, []string{"first.js", "last.js"}) {
+		t.Fatalf("unexpected Markdown commands %v", got)
+	}
+}
+
 func TestOperatorReferencesKeepInventoryOrderAcrossWorkers(t *testing.T) {
 	files := map[string]string{"/proj/Dockerfile": `CMD ["node", "tools/run0.js"]`}
 	inventory := []string{"Dockerfile"}
