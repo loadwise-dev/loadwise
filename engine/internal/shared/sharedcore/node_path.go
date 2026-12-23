@@ -3,6 +3,8 @@ package sharedcore
 import (
 	"runtime"
 	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 )
 
 // Helpers for the parts of Node's `path` module this unit uses. The engine keeps every path with forward slashes, so
@@ -17,8 +19,11 @@ func isDriveLetter(character byte) bool {
 	return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
 }
 
-// rootLength is the length of the root of an absolute path: `/` is 1, `C:/` is 3, a relative path 0.
+// rootLength includes the server and share for a UNC path.
 func rootLength(file string) int {
+	if strings.HasPrefix(file, "//") {
+		return len(nodepath.Win32.Root(file))
+	}
 	if strings.HasPrefix(file, "/") {
 		return 1
 	}
@@ -77,6 +82,10 @@ func nodeJoin(segments ...string) string {
 	if len(nonEmpty) == 0 {
 		return "."
 	}
+	// Joining a single slash and a child must not manufacture a UNC root.
+	if len(nonEmpty) > 1 {
+		nonEmpty[0] = strings.TrimSuffix(nonEmpty[0], "/")
+	}
 	return nodeNormalize(strings.Join(nonEmpty, "/"))
 }
 
@@ -100,7 +109,7 @@ func nodeResolve(segments ...string) string {
 		if resolved == "" {
 			resolved = segment
 		} else {
-			resolved = segment + "/" + resolved
+			resolved = strings.TrimSuffix(segment, "/") + "/" + resolved
 		}
 		if rootLength(segment) > 0 {
 			break

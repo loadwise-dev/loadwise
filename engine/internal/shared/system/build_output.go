@@ -32,7 +32,7 @@ func IsBuildOutputFolder(fileSystem vfs.FS, root string, relative string) bool {
 		return true
 	}
 	for _, manifest := range manifests {
-		if pathExists(fileSystem, pathpkg.Join(root, parent, manifest)) {
+		if pathExists(fileSystem, inventoryPath(root, parent, manifest)) {
 			return true
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -291,6 +292,38 @@ func TestListFiles(t *testing.T) {
 	want := []string{"docs/readme.md", "package.json", "src/a.ts", "src/build/inner.ts"}
 	if !reflect.DeepEqual(files, want) {
 		t.Errorf("ListFiles = %v, want %v", files, want)
+	}
+}
+
+// vfstest.FromMap does not accept UNC roots. Only parent listings are needed here.
+type shareInventory struct{ vfs.FS }
+
+func (shareInventory) GetAccessibleEntries(directory string) vfs.Entries {
+	switch directory {
+	case "//wsl.localhost/Distro/project":
+		return vfs.Entries{Directories: []string{"src"}}
+	case "//wsl.localhost/Distro/project/src":
+		return vfs.Entries{Files: []string{"app.ts"}}
+	}
+	return vfs.Entries{}
+}
+
+func TestInventoryPreservesUNCShare(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("UNC inventory uses Windows native paths")
+	}
+	const root = "//wsl.localhost/Distro/project"
+	fileSystem := shareInventory{vfstest.FromMap(map[string]any{}, false)}
+	list := func(directory string) GitResult {
+		if directory != root {
+			t.Errorf("Git received %q, want %q", directory, root)
+		}
+		status := 0
+		return GitResult{Status: &status, Stdout: "? src/app.ts\x00"}
+	}
+	files, err := ListFiles(fileSystem, root, InventoryOptions{listWorkingTree: list})
+	if err != nil || !reflect.DeepEqual(files, []string{"src/app.ts"}) {
+		t.Errorf("got files %v, error %v", files, err)
 	}
 }
 

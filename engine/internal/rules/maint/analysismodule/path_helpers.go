@@ -12,8 +12,12 @@ import (
 // an ordinary relative path to them. Ported from Node's lib/path.js. A relative input to platformResolve stays relative:
 // the callers pass absolute roots.
 
-// rootOf splits a `/` path into its root (`/`, `C:/` or "") and the rest.
+// rootOf splits a slash path into its root (including a UNC share) and the rest.
 func rootOf(text string) (string, string) {
+	if strings.HasPrefix(text, "//") {
+		root := nodepath.Win32.Root(text)
+		return root, text[len(root):]
+	}
 	if strings.HasPrefix(text, "/") {
 		return "/", text[1:]
 	}
@@ -65,7 +69,7 @@ func platformJoin(parts ...string) string {
 		if joined == "" {
 			joined = part
 		} else {
-			joined += "/" + part
+			joined = strings.TrimSuffix(joined, "/") + "/" + part
 		}
 	}
 	if joined == "" {
@@ -86,7 +90,7 @@ func platformResolve(parts ...string) string {
 		if resolved == "" {
 			resolved = part
 		} else {
-			resolved = part + "/" + resolved
+			resolved = strings.TrimSuffix(part, "/") + "/" + resolved
 		}
 		if platformIsAbsolute(part) {
 			break

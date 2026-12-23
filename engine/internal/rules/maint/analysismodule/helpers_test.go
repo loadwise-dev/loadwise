@@ -8,6 +8,25 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
+func TestPlatformUNCPaths(t *testing.T) {
+	if got := platformJoin("/", "src/../app.ts"); got != "/app.ts" {
+		t.Errorf("ordinary root mistaken for a share: %q", got)
+	}
+	if got := platformResolve("/", "src/../app.ts"); got != "/app.ts" {
+		t.Errorf("ordinary root resolution: %q", got)
+	}
+	const share = "//wsl.localhost/Distro/"
+	if got := platformJoin(`\\wsl.localhost\Distro\project`, "src/app.ts"); got != share+"project/src/app.ts" {
+		t.Errorf("source path = %q", got)
+	}
+	if got := platformResolve(share+"project", "../../file.ts"); got != share+"file.ts" {
+		t.Errorf("resolution escaped the share: %q", got)
+	}
+	if got := platformDirname(share); got != share {
+		t.Errorf("share parent = %q", got)
+	}
+}
+
 func TestManifestFor(test *testing.T) {
 	variant, ok := manifestFor("exercises/a/sum_12_correct.ts")
 	if !ok || variant.directory != "exercises/a" || variant.manifest != "exercises/a/sum.info.yml" || variant.id != 12 {
