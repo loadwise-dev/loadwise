@@ -18,9 +18,9 @@ import (
 // migrationEvent is the MigrationEvent of the TypeScript. Offsets inside the package are byte offsets into the
 // comment-free text; migrationEvents converts `at` to the UTF-16 offset JavaScript reports before it returns.
 type migrationEvent struct {
-	// A table created by one in-memory test belongs only to that test.
-	testOwner   *string
-	createTable bool
+	// An in-memory test or an exported dialect variant can own just part of a file.
+	historyOwner *string
+	createTable  bool
 	// at is the character offset of the statement in the migration text.
 	at int
 	// create is nil when undefined.
@@ -1191,6 +1191,7 @@ func migrationEvents(source string, filename string) []migrationEvent {
 		}
 	}
 	jskit.SortStable(events, func(left, right migrationEvent) int { return left.at - right.at })
+	tagMigrationVariants(text, filename, events)
 	if tsx.UTF16Len(text) != len(text) {
 		for index := range events {
 			events[index].at = tsx.UTF16Offset(text, events[index].at)

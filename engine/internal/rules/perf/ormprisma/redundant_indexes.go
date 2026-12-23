@@ -140,9 +140,13 @@ func isComparable(index comparableIndex) bool {
 	return len(index.keys) != 0
 }
 
-// A primary key is never dropped, and a unique index outranks a plain one that enforces nothing extra.
+// Preserve a SQL constraint over a standalone unique index on the same keys.
+// Model decorators use declaration order instead.
 func keepRank(index comparableIndex) int {
 	if index.primary {
+		return 3
+	}
+	if index.unique && index.constraint && index.source == "" {
 		return 2
 	}
 	if index.unique {
@@ -246,7 +250,7 @@ func capitalized(text string) string {
 // PostgreSQL drops a plain index CONCURRENTLY so writes to the table keep going; a constraint's
 // index goes with its constraint. MySQL drops either kind through ALTER TABLE.
 func dropSuggestion(index comparableIndex, tableName, dialect string) string {
-	if index.name == "" || dialect == "mongo" || dialect == "sqlserver" {
+	if index.name == "" || dialect == "mongo" || dialect == "sqlserver" || dialect == "h2" {
 		return ""
 	}
 	quote := "\""
@@ -679,11 +683,8 @@ func migrationText(context *rule.Context, texts map[string]string, file string) 
 
 // A workspace package can use a different driver from the scan root. An ambiguous
 // package manifest must not inherit an unrelated driver's DROP syntax.
-func migrationDialect(fileSystem vfs.FS, index comparableIndex, root, rootDialect string) string {
-	if index.dialect != "" {
-		return index.dialect
-	}
-	owner := schema.ProjectRootOf(fileSystem, index.file)
+func migrationFileDialect(fileSystem vfs.FS, filename, root, rootDialect string) string {
+	owner := schema.ProjectRootOf(fileSystem, filename)
 	if system.IsPathInside(root, owner) && fileSystem.FileExists(tspath.CombinePaths(owner, "package.json")) {
 		return schema.MigrationPackageDialect(fileSystem, owner)
 	}
@@ -703,16 +704,23 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 	}
 	texts := make(map[string]string)
 	dialects := make(map[string]string)
+	adviceDialect := func(index comparableIndex) string {
+		// A single file can export separate statements for different databases.
+		if index.dialect != "" {
+			return index.dialect
+		}
+		if _, known := dialects[index.file]; !known {
+			dialects[index.file] = migrationFileDialect(context.FS(), index.file, root, dialect)
+		}
+		return dialects[index.file]
+	}
 	var findings []*rule.Finding
 	for _, group := range groupByTable(declarations.Indexes, skippedTables) {
 		for _, found := range redundantIndexes(group) {
 			index := found.index
 			text := migrationText(context, texts, index.file)
 			table := tableLabel{name: schema.TableSpelling(index.table), orm: model.SchemaOrmSQL}
-			if _, known := dialects[index.file]; !known {
-				dialects[index.file] = migrationDialect(context.FS(), index, root, dialect)
-			}
-			message, details := findingParts(found, table, dialects[index.file])
+			message, details := findingParts(found, table, adviceDialect(index))
 			line, column := lineAndColumn(text, index.at)
 			finding := rule.NewFinding(context.Scan.RelativeToWorkingDirectory(index.file), line, column, redundantIndexRuleID, message)
 			finding.Assign(details)

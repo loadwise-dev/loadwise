@@ -313,11 +313,45 @@ func MigrationDialect(directory string) string {
 		return "sqlite"
 	case "sqlserver", "mssql":
 		return "sqlserver"
+	case "h2":
+		return "h2"
 	}
 	return ""
 }
 
-func migrationFiles(fileSystem vfs.FS, directories []string) (files, owners []string) {
+// A pair like init_pg.sql and init_mysql.sql defines alternative histories.
+// A lone suffix is not enough to split a normal sequence of migrations.
+func siblingDumpDialects(files []string) map[string]string {
+	type dump struct {
+		file, dialect string
+	}
+	groups := make(map[string][]dump)
+	for _, file := range files {
+		if !strings.HasSuffix(file, ".sql") {
+			continue
+		}
+		stem := strings.TrimSuffix(path.Base(file), ".sql")
+		separator := strings.LastIndexAny(stem, "_.-")
+		if separator <= 0 {
+			continue
+		}
+		if dialect := MigrationDialect(stem[separator+1:]); dialect != "" {
+			prefix := path.Join(path.Dir(file), stem[:separator])
+			groups[prefix] = append(groups[prefix], dump{file, dialect})
+		}
+	}
+	dialects := make(map[string]string)
+	for _, group := range groups {
+		if slices.ContainsFunc(group, func(item dump) bool { return item.dialect != group[0].dialect }) {
+			for _, item := range group {
+				dialects[item.file] = item.dialect
+			}
+		}
+	}
+	return dialects
+}
+
+func migrationFiles(fileSystem vfs.FS, directories []string) (files, owners, changelogs []string) {
 	owners = directories
 	for _, directory := range directories {
 		inDirectory := []string{}
@@ -328,6 +362,8 @@ func migrationFiles(fileSystem vfs.FS, directories []string) (files, owners []st
 			}
 			if entry.IsFile && migrationFile.Test(entry.Name) && !strings.HasSuffix(entry.Name, ".d.ts") {
 				inDirectory = append(inDirectory, joinPath(DirentFolder(entry), entry.Name))
+			} else if entry.IsFile && (strings.HasSuffix(entry.Name, ".yaml") || strings.HasSuffix(entry.Name, ".yml")) {
+				changelogs = append(changelogs, joinPath(DirentFolder(entry), entry.Name))
 			}
 		}
 		// Sibling database folders define alternative histories. Ordinary version
@@ -338,7 +374,7 @@ func migrationFiles(fileSystem vfs.FS, directories []string) (files, owners []st
 		jskit.SortStable(inDirectory, compareReplayOrder)
 		files = append(files, inDirectory...)
 	}
-	return files, owners
+	return files, owners, changelogs
 }
 
 // The innermost migrations folder holding a file; tables with the same name in different folders
@@ -691,7 +727,7 @@ func isolateTestTables(file *ast.SourceFile, suite *ast.Node, events []migration
 				local[table] = true
 			}
 			if local[table] {
-				event.testOwner = &owner
+				event.historyOwner = &owner
 			}
 		}
 	})
@@ -776,7 +812,8 @@ func readMigration(fileSystem vfs.FS, filename string) (file migrationRead) {
 }
 
 func scanMigrations(fileSystem vfs.FS, root string) *MigrationScan {
-	files, directories := migrationFiles(fileSystem, migrationDirectories(fileSystem, root))
+	files, directories, changelogs := migrationFiles(fileSystem, migrationDirectories(fileSystem, root))
+	dumpDialects := siblingDumpDialects(files)
 	// Indexes in creation order; a later drop removes those with its name.
 	live := []model.LiveIndex{}
 	opaqueTables := jskit.NewSet[string]()
@@ -789,16 +826,23 @@ func scanMigrations(fileSystem vfs.FS, root string) *MigrationScan {
 		}
 		filename := files[index]
 		directory := owningDirectory(directories, filename)
+		if dialect := dumpDialects[filename]; dialect != "" && directory != nil {
+			owner := joinPath(*directory, dialect)
+			directory = &owner
+		}
 		if file.isolated {
 			directory = &filename
 		}
 		for _, event := range file.events {
 			owner := directory
-			if event.testOwner != nil {
-				owner = event.testOwner
+			if event.historyOwner != nil {
+				owner = event.historyOwner
 			}
 			live = applyMigrationEvent(live, event, filename, owner, opaqueTables)
 		}
+	}
+	if len(dumpDialects) > 0 && len(changelogs) > 0 && len(live) > 0 {
+		live = filterLiquibaseDrops(fileSystem, changelogs, live)
 	}
 	tables := jskit.NewMap[string, *model.MigrationTableEntry]()
 	for _, index := range live {

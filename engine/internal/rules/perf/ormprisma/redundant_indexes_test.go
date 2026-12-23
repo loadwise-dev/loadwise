@@ -311,6 +311,107 @@ func TestMigrationIndexInIntegrationCase(t *testing.T) {
 	}
 }
 
+func TestMigrationDialectDumpIndexes(t *testing.T) {
+	const primaryDDL = "ALTER TABLE ONLY public.items ADD CONSTRAINT items_sku_key UNIQUE (sku);"
+	const ordinary = "CREATE INDEX sku_idx ON public.items USING btree (sku);"
+	const mysql = "CREATE TABLE items (sku varchar(24), UNIQUE KEY sku (sku));"
+	const h2 = "CREATE UNIQUE INDEX embedded_sku ON items (sku);"
+	for _, example := range []struct {
+		name, postgres, suggestion string
+	}{
+		{"sole constraint", primaryDDL, ""},
+		{"local copy", primaryDDL + ordinary, `DROP INDEX CONCURRENTLY "sku_idx";`},
+		{"constraint added after equivalent index", "CREATE UNIQUE INDEX extra ON public.items (sku);" + primaryDDL, `DROP INDEX CONCURRENTLY "extra";`},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			files := schemaProject(map[string]string{
+				"migrations/init/schema_postgres.sql": example.postgres,
+				"migrations/init/schema_mysql.sql":    mysql,
+				"migrations/init/schema_h2.sql":       h2,
+			})
+			context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: files}}
+			findings := migrationFindings(context, "/project", "mysql", nil)
+			if example.suggestion == "" {
+				if len(findings) != 0 {
+					t.Errorf("unexpected comparison: %s", findings[0].String("message"))
+				}
+				return
+			}
+			if len(findings) != 1 {
+				t.Fatalf("got %d findings, want one", len(findings))
+			}
+			if got := findings[0].String("suggestion"); got != example.suggestion || !strings.Contains(findings[0].String("coveringIndex"), "items_sku_key") {
+				t.Errorf("got %q covering %q", got, findings[0].String("coveringIndex"))
+			}
+		})
+	}
+}
+
+func TestEmbeddedDumpKeepsLocalOverlap(t *testing.T) {
+	files := schemaProject(map[string]string{
+		"migrations/db_h2.sql": "CREATE INDEX by_id ON items (id); CREATE INDEX by_pair ON items (id, price);",
+		"migrations/db_pg.sql": "CREATE UNIQUE INDEX by_key ON items (id);",
+	})
+	context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: files}}
+	findings := migrationFindings(context, "/project", "postgres", nil)
+	if len(findings) != 1 || !strings.Contains(findings[0].String("coveringIndex"), "by_pair") ||
+		strings.Contains(findings[0].String("suggestion"), "DROP ") {
+		t.Fatalf("expected only the local H2 overlap without PostgreSQL advice, got %v", findings)
+	}
+}
+
+func TestMigrationDumpUsesCurrentConstraint(t *testing.T) {
+	const schemaSQL = `ALTER TABLE ONLY public.items ADD CONSTRAINT old_pair UNIQUE (sku, price);
+CREATE INDEX by_sku ON public.items USING btree (sku);`
+	const changes = `databaseChangeLog:
+  - changeSet:
+      id: init
+      author: db
+      changes:
+        - sqlFile:
+            dbms: postgresql
+            path: seed/catalog_postgres.sql
+            relativeToChangelogFile: true
+        - sqlFile:
+            dbms: mysql
+            path: seed/catalog_mysql.sql
+            relativeToChangelogFile: true
+  - changeSet:
+      id: remove-pair
+      author: db
+      changes:
+        - dropUniqueConstraint:
+            tableName: items
+            constraintName: old_pair
+      rollback:
+        - addUniqueConstraint:
+            tableName: items
+            constraintName: old_pair
+            columnNames: sku, price
+  - changeSet:
+      id: unique-sku
+      author: db
+      changes:
+        - addUniqueConstraint:
+            tableName: items
+            constraintName: only_sku
+            columnNames: sku
+`
+	files := schemaProject(map[string]string{
+		"migrations/seed/catalog_postgres.sql": schemaSQL,
+		"migrations/seed/catalog_mysql.sql":    "CREATE TABLE items (sku int);",
+		"migrations/catalog.yaml":              changes,
+	})
+	context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: files}}
+	findings := migrationFindings(context, "/project", "", nil)
+	if len(findings) != 1 {
+		t.Fatalf("got %d findings, want one", len(findings))
+	}
+	if got := findings[0].String("coveringIndex"); got != "unique constraint `only_sku` (sku)" {
+		t.Fatalf("got %q, expected the replacement constraint", got)
+	}
+}
+
 func TestMigrationDialectSiblings(t *testing.T) {
 	const first = "CREATE INDEX head ON items (sku);"
 	const second = "CREATE INDEX covering ON items (sku, price);"
@@ -323,6 +424,20 @@ func TestMigrationDialectSiblings(t *testing.T) {
 			"migrations/sqlite/001.sql":   first,
 			"migrations/postgres/002.sql": second,
 		}, ""},
+		{"different dump dialects across versions", map[string]string{
+			"migrations/001.pg.sql":    first,
+			"migrations/001.mysql.sql": second,
+			"migrations/002.pg.sql":    second,
+			"migrations/002.mysql.sql": "DROP INDEX head;",
+		}, `DROP INDEX CONCURRENTLY "head";`},
+		{"standalone suffix stays in history", map[string]string{
+			"migrations/001_mysql.sql": first,
+			"migrations/002.sql":       second,
+		}, `DROP INDEX CONCURRENTLY "head";`},
+		{"mysql local overlap", map[string]string{
+			"migrations/seed-mysql.sql": first + second,
+			"migrations/seed-h2.sql":    "DROP INDEX head;",
+		}, "ALTER TABLE `items` DROP INDEX `head`;"},
 		{"drop in another database", map[string]string{
 			"migrations/SQLite/001.sql":    first,
 			"migrations/SQLite/002.sql":    second,
