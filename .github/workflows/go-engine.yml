@@ -1,8 +1,8 @@
 name: go-engine
 
 # Builds and tests the Go scan engine (engine/) and proves its six release binaries are byte-reproducible.
-# A pull request builds the binaries only when what decides their bytes changes; main, a release and a manual run
-# always do. release.yml calls this workflow for the tagged commit and publishes the go-engine-npm-packages artifact: the six packed
+# Pull requests run the reproducibility builds for changes to the toolchain, build or packaging inputs.
+# Main, release and manual runs always build twice. release.yml publishes the go-engine-npm-packages artifact with the six packed
 # `@loadwise/engine-<platform>-<arch>` packages and the engine-pins.json that loadwise's package.json is pinned with.
 on:
   pull_request:
@@ -58,7 +58,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Decide whether the release binaries can differ
+      - name: Select reproducibility builds
         id: scope
         run: |
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git diff --quiet --no-renames HEAD^1 HEAD -- scripts/go-engine/build.mjs scripts/go-engine/common.mjs scripts/go-engine/compiler-module.mjs \
@@ -69,7 +69,7 @@ jobs:
             .github/actions/build-scan-engine/ .github/actions/prepare-engine-packaging/ \
             .github/actions/prepare-go-tests/; then
             echo "build=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Nothing that decides the engine's bytes changed; main builds it twice after the merge."
+            echo "::notice::No change to the toolchain, build or packaging inputs. Main checks reproducibility after merge."
           else
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi

@@ -8,12 +8,15 @@ updates:
       - '/test/performance/integration/orms'
     schedule:
       interval: weekly
+      day: monday
     groups:
       # ast-grep's platform packages hold one binary each and must stay on one version.
       ast-grep:
         patterns: ['@ast-grep/*']
       dev-dependencies:
         dependency-type: development
+      production-dependencies:
+        dependency-type: production
     ignore:
       # TypeScript 7 removed the JavaScript compiler API that the repository's own tooling uses.
       - dependency-name: typescript
@@ -26,10 +29,17 @@ updates:
     directory: /integrations/zed
     schedule:
       interval: weekly
+      day: wednesday
+    groups:
+      cargo-dependencies:
+        patterns: ['*']
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+      day: tuesday
     groups:
       codeql-action:
         patterns: ['github/codeql-action*']
+      github-actions:
+        patterns: ['*']

@@ -551,7 +551,7 @@ test('Node 22 shards cannot use a cached Node release below the engine minimum',
   assert.equal(setup.with['node-version'], '${{ matrix.node }}');
 });
 
-test('go-engine builds a pull request twice only when what decides the bytes changed', (context) => {
+test('go-engine selects reproducibility builds on pull requests by toolchain, build and packaging paths', (context) => {
   const repository = temporaryRepository(context, ['README.md']);
   const { run: script } = workflow('go-engine').jobs.scope.steps.find(({ id }) => id === 'scope');
   for (const [changed, build] of [
