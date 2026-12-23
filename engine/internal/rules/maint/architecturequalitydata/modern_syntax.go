@@ -25,9 +25,10 @@ var (
 	// `.mjs`, `.cjs`, `.mts` and `.cts` files always get their own scope, so a top-level `var` is not a global.
 	ownScopeFile = jsre.MustCompile(`\.[cm][jt]s$`, "i")
 	// Build output checked into the source tree, such as a Tauri plugin's `dist-js/index.cjs`.
-	buildOutputPath   = jsre.MustCompile(`(?:^|\/)dist(?:-[\w-]+)?\/`, "i")
-	mjsSuffix         = jsre.MustCompile(`\.mjs$`, "")
-	compatibilityShim = jsre.MustCompile(`\bcompatibility shims?\b`, "i")
+	buildOutputPath    = jsre.MustCompile(`(?:^|\/)dist(?:-[\w-]+)?\/`, "i")
+	mjsSuffix          = jsre.MustCompile(`\.mjs$`, "")
+	compatibilityShim  = jsre.MustCompile(`\bcompatibility shims?\b`, "i")
+	immediateRejection = jsre.MustCompile(`\b(?:attach|register|install) (?:the )?rejection handlers? (?:immediately|synchronously)\b`, "i")
 )
 
 const (
@@ -317,6 +318,38 @@ func executorBodyExpression(executor *ast.Node) *ast.Node {
 	return nil
 }
 
+// Awaiting a foreign thenable can defer attachment of its rejection handler.
+// An explicit native adapter may need both handlers installed synchronously.
+func isDocumentedPromiseAdapter(node, expression *ast.Node) bool {
+	if !ast.IsReturnStatement(node.Parent) || !ast.IsBlock(node.Parent.Parent) {
+		return false
+	}
+	owner := node.Parent.Parent.Parent
+	if !ast.IsFunctionDeclaration(owner) || owner.Name() == nil ||
+		!strings.Contains(strings.ToLower(owner.Name().Text()), "nativepromise") || len(tsx.Parameters(owner)) != 1 {
+		return false
+	}
+	if !ast.IsCallExpression(expression) || !ast.IsPropertyAccessExpression(expression.Expression()) {
+		return false
+	}
+	arguments := tsx.Arguments(expression)
+	if len(arguments) != 2 || !ast.IsIdentifier(arguments[1]) {
+		return false
+	}
+	method := expression.Expression()
+	if method.Name().Text() != "then" || !ast.IsIdentifier(method.Expression()) ||
+		!identifierName(tsx.Parameters(owner)[0]).equals(method.Expression().Text()) {
+		return false
+	}
+	text := ast.GetSourceFileOfNode(owner).Text()
+	for comment := range scanner.GetLeadingCommentRanges(nil, text, owner.Pos()) {
+		if immediateRejection.Test(text[comment.Pos():comment.End()]) {
+			return true
+		}
+	}
+	return false
+}
+
 func isRedundantPromiseWrapper(node *ast.Node) bool {
 	if !ast.IsNewExpression(node) || !ast.IsIdentifier(node.Expression()) || node.Expression().Text() != promiseName {
 		return false
@@ -342,7 +375,11 @@ func isRedundantPromiseWrapper(node *ast.Node) bool {
 	if !resolve.defined || (len(parameters) == 2 && !reject.defined) {
 		return false
 	}
-	return forwardsToExecutor(executorBodyExpression(executor), resolve.text, reject)
+	expression := executorBodyExpression(executor)
+	if !forwardsToExecutor(expression, resolve.text, reject) {
+		return false
+	}
+	return !reject.defined || !isDocumentedPromiseAdapter(node, expression)
 }
 
 // `declare var x` and the members of `declare global { var x }` describe globals and have no block form.

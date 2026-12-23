@@ -78,6 +78,7 @@ type testRunnerScan struct {
 	typeChecker        func() *checker.Checker
 	referenced         map[*ast.Node]bool
 	reassignedContexts map[*ast.Node]bool
+	adapters           map[string]runnerAdapter
 }
 
 func newTestRunnerScan(typeChecker func() *checker.Checker) *testRunnerScan {
@@ -276,6 +277,99 @@ func isDeadFactory(scan *testRunnerScan, factory *ast.Node) bool {
 	return !referencedDeclarationsOf(scan, ast.GetSourceFileOfNode(parent))[parent]
 }
 
+type runnerAdapter struct {
+	onlyReferences int
+	skipRunner     string
+	escaped        bool
+}
+
+// A helper can expose both runner modifiers without registering a test.
+// Require direct, top-level forwarding and keep the warning if the file
+// reads helper.only anywhere else, even to pass it to another function.
+func delegatedModifier(target *ast.Node, modifier string) *ast.Node {
+	assignment := target.Parent
+	if !ast.IsAssignmentExpression(assignment, true) || assignment.AsBinaryExpression().Left != target ||
+		!ast.IsExpressionStatement(assignment.Parent) || !ast.IsSourceFile(assignment.Parent.Parent) {
+		return nil
+	}
+	arrow := assignment.AsBinaryExpression().Right
+	if !ast.IsArrowFunction(arrow) || len(tsx.Parameters(arrow)) == 0 || !ast.IsCallExpression(arrow.Body()) {
+		return nil
+	}
+	callee := arrow.Body().Expression()
+	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != modifier || !ast.IsIdentifier(callee.Expression()) {
+		return nil
+	}
+	return callee
+}
+
+// A local alias, destructuring or callback can invoke .only indirectly.
+// Allow the final CommonJS export, but not a local object with the same shape.
+func adapterEscapes(identifier *ast.Node) bool {
+	parent := identifier.Parent
+	if ast.IsShorthandPropertyAssignment(parent) {
+		object := parent.Parent
+		assignment := object.Parent
+		if !ast.IsAssignmentExpression(assignment, true) || assignment.AsBinaryExpression().Right != object ||
+			!ast.IsModuleExportsAccessExpression(assignment.AsBinaryExpression().Left) {
+			return true
+		}
+		statement := assignment.Parent
+		if !ast.IsExpressionStatement(statement) || !ast.IsSourceFile(statement.Parent) {
+			return true
+		}
+		statements := tsx.Statements(statement.Parent)
+		return statements[len(statements)-1] != statement
+	}
+	return !ast.IsDeclarationName(identifier) && !ast.IsExportSpecifier(parent) && !ast.IsPropertyAccessExpression(parent)
+}
+
+func runnerAdapters(source *ast.SourceFile) map[string]runnerAdapter {
+	adapters := map[string]runnerAdapter{}
+	maintanalysis.WalkNodes(source.AsNode(), func(node *ast.Node) {
+		if !ast.IsIdentifier(node) {
+			return
+		}
+		name := node.Text()
+		adapter := adapters[name]
+		parent := node.Parent
+		member, known := focusedMemberName(parent)
+		if !known || parent.Expression() != node {
+			if !adapterEscapes(node) {
+				return
+			}
+			adapter.escaped = true
+		} else if member == "only" {
+			adapter.onlyReferences++
+		} else if member == "skip" {
+			if callee := delegatedModifier(parent, member); callee != nil {
+				adapter.skipRunner = callee.Expression().Text()
+			}
+		} else {
+			return
+		}
+		adapters[name] = adapter
+	})
+	return adapters
+}
+
+func isFocusDelegate(scan *testRunnerScan, node *ast.Node) bool {
+	arrow := node.Parent.Parent
+	if !ast.IsArrowFunction(arrow) || !ast.IsAssignmentExpression(arrow.Parent, true) {
+		return false
+	}
+	target := arrow.Parent.AsBinaryExpression().Left
+	if !ast.IsPropertyAccessExpression(target) || target.Name().Text() != "only" ||
+		!ast.IsIdentifier(target.Expression()) || delegatedModifier(target, "only") != node {
+		return false
+	}
+	if scan.adapters == nil {
+		scan.adapters = runnerAdapters(ast.GetSourceFileOfNode(node))
+	}
+	adapter := scan.adapters[target.Expression().Text()]
+	return !adapter.escaped && adapter.onlyReferences == 1 && adapter.skipRunner == node.Expression().Text()
+}
+
 func isFocusedMember(scan *testRunnerScan, node *ast.Node, runnerNames map[string]bool) bool {
 	if !isMemberAccess(node) {
 		return false
@@ -296,7 +390,7 @@ func isFocusedMember(scan *testRunnerScan, node *ast.Node, runnerNames map[strin
 		// A factory invoked on the spot shows its registration options; a stored or passed one does not.
 		return !isDeadFactory(scan, factory) && !(isInvokedExpression(factory) && isVitestTestUnfocused(scan, node, factory.Parent))
 	}
-	return isInvokedExpression(expression) && !isVitestTestUnfocused(scan, node, expression.Parent)
+	return isInvokedExpression(expression) && !isVitestTestUnfocused(scan, node, expression.Parent) && !isFocusDelegate(scan, node)
 }
 
 func isJasmineFocusedCall(node *ast.Node) bool {
