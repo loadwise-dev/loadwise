@@ -26,6 +26,7 @@ import (
 type Regexp struct {
 	source string
 	inner  *regexp2.Regexp
+	named  map[string]int
 	global bool
 	// ignoreCase and unicode are the i and u flags. See engineInput.
 	ignoreCase bool
@@ -47,13 +48,15 @@ func MustCompile(pattern string, flags string) *Regexp {
 	if err != nil {
 		panic(err)
 	}
-	compiledPatterns.LoadOrStore(flags+"/"+pattern, compiled)
+	if compiledPatterns != nil {
+		compiledPatterns.LoadOrStore(flags+"/"+pattern, compiled)
+	}
 	return compiled
 }
 
-// compiledPatterns holds every MustCompile pattern once, for the tests that compare the prefilter with the regexp2
-// engine over all of the engine's patterns. Those are fixed program text, so the table stays small.
-var compiledPatterns sync.Map // "flags/pattern" -> *Regexp
+// Only the differential tests collect patterns. Production also compiles patterns
+// from source identifiers, which should be released along with their callers.
+var compiledPatterns *sync.Map // "flags/pattern" -> *Regexp
 
 // impossible reports that the start of the text or the prefilter rules out any match in text.
 func (r *Regexp) impossible(text string) bool {
@@ -113,6 +116,7 @@ func compile(pattern string, flags string) (*Regexp, error) {
 	compiled := &Regexp{
 		source:     pattern,
 		inner:      inner,
+		named:      namedGroups(pattern, inner),
 		global:     strings.Contains(flags, "g"),
 		ignoreCase: strings.Contains(flags, "i"),
 		unicode:    strings.Contains(flags, "u"),
@@ -125,6 +129,25 @@ func compile(pattern string, flags string) (*Regexp, error) {
 		})
 	}
 	return compiled, nil
+}
+
+// The engine gives unnamed groups numeric names. Resolve the other names
+// once and share the read-only lookup across matches of this pattern.
+func namedGroups(pattern string, inner *regexp2.Regexp) map[string]int {
+	if !strings.Contains(pattern, "(?<") && !strings.Contains(pattern, "(?'") {
+		return nil
+	}
+	var names map[string]int
+	for number := range inner.GetGroupNumbers() {
+		name := inner.GroupNameFromNumber(number)
+		if name != strconv.Itoa(number) {
+			if names == nil {
+				names = make(map[string]int)
+			}
+			names[name] = number
+		}
+	}
+	return names
 }
 
 // engineFor picks the engine for a text. The regexp2 `\b` counts every Unicode letter, mark and digit as a word
@@ -173,11 +196,15 @@ func (r *Regexp) engineInput(text string, characters []rune) []rune {
 	if !hasDottedI && !hasKelvin {
 		return characters
 	}
+	return foldedRunes(characters, hasKelvin)
+}
+
+func foldedRunes(characters []rune, foldKelvin bool) []rune {
 	input := slices.Clone(characters)
 	for index, character := range input {
 		if character == dottedCapitalI {
 			input[index] = dotlessSmallI
-		} else if character == kelvinSign && hasKelvin {
+		} else if character == kelvinSign && foldKelvin {
 			input[index] = alefSymbol
 		}
 	}
@@ -324,8 +351,10 @@ type Input struct {
 	runes []rune
 	// starts holds the byte offset of each character; nil for ASCII text, where the two counts agree.
 	starts []int
-	// needsASCIIBoundaries and hasFoldingLetters are what engineFor and engineInput look for in the text.
-	needsASCIIBoundaries, hasFoldingLetters bool
+	// Tails starting before this byte contain a non-ASCII word character.
+	asciiBoundaryEnd int
+	// Only inputs containing special letters need alternate views under i or iu.
+	folded, unicodeFolded func() []rune
 }
 
 // NewInput prepares text for ExecInput.
@@ -333,13 +362,42 @@ func NewInput(text string) *Input {
 	input := &Input{text: text, runes: []rune(text)}
 	if len(input.runes) != len(text) {
 		input.starts = make([]int, 0, len(input.runes))
-		for offset := range text {
+		hasDottedI, hasKelvin := false, false
+		for offset, character := range text {
 			input.starts = append(input.starts, offset)
+			if character >= utf8.RuneSelf && syntax.IsWordChar(character) {
+				input.asciiBoundaryEnd = offset + 1
+			}
+			hasDottedI = hasDottedI || character == dottedCapitalI
+			hasKelvin = hasKelvin || character == kelvinSign
 		}
-		input.needsASCIIBoundaries = hasNonASCIIWordCharacter(text)
-		input.hasFoldingLetters = strings.ContainsRune(text, dottedCapitalI) || strings.ContainsRune(text, kelvinSign)
+		original := input.runes
+		if hasDottedI {
+			input.unicodeFolded = sync.OnceValue(func() []rune { return foldedRunes(original, false) })
+			input.folded = input.unicodeFolded
+		}
+		if hasKelvin {
+			input.folded = sync.OnceValue(func() []rune { return foldedRunes(original, true) })
+		}
 	}
 	return input
+}
+
+// prepared selects the same engine and characters as engineFor and engineInput
+// without scanning or copying the remaining text at every offset.
+func (r *Regexp) prepared(input *Input, start int) (*regexp2.Regexp, []rune) {
+	engine := r.inner
+	if r.asciiBoundaries != nil && start < input.asciiBoundaryEnd {
+		engine = r.asciiBoundaries()
+	}
+	fold := input.folded
+	if r.unicode {
+		fold = input.unicodeFolded
+	}
+	if r.ignoreCase && fold != nil {
+		return engine, fold()
+	}
+	return engine, input.runes
 }
 
 // ExecInput is ExecFrom over a prepared text. It skips the literal prefilter, which reads the whole text.
@@ -347,15 +405,10 @@ func (r *Regexp) ExecInput(input *Input, byteOffset int) *Match {
 	if r.cannotStartAt(input.text, byteOffset) || !r.possibleAtStart(input.text) {
 		return nil
 	}
-	engine, characters, from := r.inner, input.runes, byteOffset
+	engine, characters := r.prepared(input, 0)
+	from := byteOffset
 	if input.starts != nil {
 		from, _ = slices.BinarySearch(input.starts, byteOffset)
-	}
-	if input.needsASCIIBoundaries {
-		engine = r.engineFor(input.text)
-	}
-	if input.hasFoldingLetters {
-		characters = r.engineInput(input.text, characters)
 	}
 	found, _ := engine.FindRunesMatchStartingAt(characters, from)
 	if found == nil {
@@ -368,7 +421,7 @@ func (r *Regexp) ExecInput(input *Input, byteOffset int) *Match {
 			index = input.starts[found.Index]
 		}
 	}
-	return matchOf(index, input.text, len(input.runes), found)
+	return r.matchOf(index, input.text, len(input.runes), found)
 }
 
 // ExecFrom is `pattern.exec(text)` with lastIndex at a byte offset. An offset inside a character stands for the next
@@ -385,12 +438,12 @@ func (r *Regexp) ExecFrom(text string, byteOffset int) *Match {
 	if found == nil {
 		return nil
 	}
-	return matchOf(byteLength(text, found.Index), text, len(runes), found)
+	return r.matchOf(byteLength(text, found.Index), text, len(runes), found)
 }
 
-// cannotStartAt: lastIndex is past the end, or past the only place an anchored pattern matches.
+// cannotStartAt rejects invalid offsets and starts past the only place an anchored pattern matches.
 func (r *Regexp) cannotStartAt(text string, byteOffset int) bool {
-	return byteOffset > len(text) || r.anchored && byteOffset > 0
+	return byteOffset < 0 || byteOffset > len(text) || r.anchored && byteOffset > 0
 }
 
 // splitsCharacter reports whether the offset is inside a valid character. A stray continuation byte is a character of
@@ -438,7 +491,7 @@ func byteOffsetOf(text string, target int, character int, offset int) int {
 
 // matchOf slices the match and its captures out of the text, so their lengths are the text's own byte lengths even
 // where it is not valid UTF-8.
-func matchOf(byteOffset int, text string, characterCount int, found *regexp2.Match) *Match {
+func (r *Regexp) matchOf(byteOffset int, text string, characterCount int, found *regexp2.Match) *Match {
 	offsetOf := func(character int) int {
 		// One byte to a character, as in ASCII text.
 		if characterCount == len(text) {
@@ -451,6 +504,7 @@ func matchOf(byteOffset int, text string, characterCount int, found *regexp2.Mat
 		Index:   byteOffset,
 		Groups:  make([]string, len(groups)),
 		Matched: make([]bool, len(groups)),
+		named:   r.named,
 		end:     offsetOf(found.Index + found.Length),
 	}
 	for number, group := range groups {
@@ -458,13 +512,6 @@ func matchOf(byteOffset int, text string, characterCount int, found *regexp2.Mat
 		if match.Matched[number] {
 			start := offsetOf(group.Index)
 			match.Groups[number] = text[start : start+byteLength(text[start:], group.Length)]
-		}
-		// An unnamed group is named by its number.
-		if group.Name != strconv.Itoa(number) {
-			if match.named == nil {
-				match.named = map[string]int{}
-			}
-			match.named[group.Name] = number
 		}
 	}
 	return match
@@ -489,7 +536,7 @@ func (r *Regexp) allWithoutFilter(text string) []*Match {
 	for found != nil {
 		byteOffset += byteLength(text[byteOffset:], found.Index-runeOffset)
 		runeOffset = found.Index
-		matches = append(matches, matchOf(byteOffset, text, len(runes), found))
+		matches = append(matches, r.matchOf(byteOffset, text, len(runes), found))
 		found, _ = engine.FindNextMatch(found)
 	}
 	return matches

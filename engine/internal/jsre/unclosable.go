@@ -1,6 +1,9 @@
 package jsre
 
-import "strings"
+import (
+	"bytes"
+	"strings"
+)
 
 // A pattern such as `\/\*[\s\S]*?\*\/` reads to the end of the text from every opener that nothing closes, which is
 // quadratic on a text full of them. Closable overwrites, byte for byte, the openers that no closer can follow, so
@@ -27,17 +30,17 @@ type Closable func(text []byte)
 
 // Unclosable applies each rule to a copy of the text.
 func Unclosable(text string, rules ...Closable) string {
-	bytes := []byte(text)
+	buffer := []byte(text)
 	for _, rule := range rules {
-		rule(bytes)
+		rule(buffer)
 	}
-	return string(bytes)
+	return string(buffer)
 }
 
 // Opener overwrites every `opener` after the last `closer`.
 func Opener(opener byte, closer byte, by byte) Closable {
 	return func(text []byte) {
-		for index := strings.LastIndexByte(string(text), closer) + 1; index < len(text); index++ {
+		for index := bytes.LastIndexByte(text, closer) + 1; index < len(text); index++ {
 			if text[index] == opener {
 				text[index] = by
 			}
@@ -49,7 +52,7 @@ func Opener(opener byte, closer byte, by byte) Closable {
 func BlockComment(by byte) Closable {
 	return func(text []byte) {
 		// The `/` of the last closer cannot start a comment that closes; a text without a closer starts at 0.
-		from := max(0, strings.LastIndex(string(text), "*/")+1)
+		from := max(0, bytes.LastIndex(text, []byte("*/"))+1)
 		for index := from; index+1 < len(text); index++ {
 			if text[index] == '/' && text[index+1] == '*' {
 				text[index+1] = by

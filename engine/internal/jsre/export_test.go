@@ -1,5 +1,11 @@
 package jsre
 
+import "sync"
+
+func init() {
+	compiledPatterns = &sync.Map{}
+}
+
 // FilterVerdict exposes the prefilter to the external differential test: ok is false when the pattern has none.
 func (r *Regexp) FilterVerdict(text string) (possible bool, decided bool, ok bool) {
 	if !r.possibleAtStart(text) {
