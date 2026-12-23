@@ -121,19 +121,95 @@ func readsArguments(node *ast.Node) bool {
 	return node.ForEachChild(readsArguments)
 }
 
-// Reject passing the whole props object on, including spreads and computed access.
-func propsObjectMapper(component, props *ast.Node, prop string, typeChecker *checker.Checker) *ast.Node {
+// A missing field is harmless, but passing the entire record on can expose
+// the array to another renderer. Reject spreads and computed access too.
+func fieldReads(scope, record *ast.Node, field string, typeChecker *checker.Checker) ([]*ast.Node, bool) {
 	var uses []*ast.Node
-	for _, use := range coresyntaxast.ReferencesOf(props, component, typeChecker) {
+	for _, use := range coresyntaxast.ReferencesOf(record, scope, typeChecker) {
 		access := use.Parent
 		if !ast.IsPropertyAccessExpression(access) || access.Expression() != use {
-			return nil
+			return nil, false
 		}
-		if access.Name().Text() == prop {
+		if access.Name().Text() == field {
 			uses = append(uses, access)
 		}
 	}
-	return soleRenderingMapper(uses, typeChecker)
+	return uses, true
+}
+
+// A record returned by a map may contain groups of cells. Follow both named
+// fields to the receiving component and require a keyed wrapper for each cell.
+func groupedCellsHaveKeys(field *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsIdentifier(field.Name()) || !ast.IsObjectLiteralExpression(field.Parent) || !ast.IsArrayLiteralExpression(field.Parent.Parent) {
+		return false
+	}
+	group := field.Parent.Parent.Parent
+	if !ast.IsPropertyAssignment(group) || !ast.IsIdentifier(group.Name()) || !ast.IsObjectLiteralExpression(group.Parent) {
+		return false
+	}
+	statement := group.Parent.Parent
+	if !ast.IsReturnStatement(statement) || !ast.IsBlock(statement.Parent) {
+		return false
+	}
+	callback := statement.Parent.Parent
+	if !ast.IsArrowFunction(callback) || inlineMapper(callback.Parent) != callback {
+		return false
+	}
+	records := receivingPropUses(mappedListUse(callback.Parent, typeChecker), typeChecker)
+	groups := mappedFieldReads(records, group.Name().Text(), typeChecker)
+	cells := mappedFieldReads(groups, field.Name().Text(), typeChecker)
+	return wrapsEachItem(soleRenderingMapper(cells, typeChecker), typeChecker)
+}
+
+func mappedFieldReads(uses []*ast.Node, field string, typeChecker *checker.Checker) []*ast.Node {
+	var fields []*ast.Node
+	for _, use := range uses {
+		if checksListSize(use) {
+			continue
+		}
+		scope, record := listRecord(use)
+		if record == nil {
+			return nil
+		}
+		reads, safe := fieldReads(scope, record, field, typeChecker)
+		if !safe {
+			return nil
+		}
+		fields = append(fields, reads...)
+	}
+	return fields
+}
+
+// Track one selected record or a mapper's item, never a whole-array alias.
+func listRecord(use *ast.Node) (scope, record *ast.Node) {
+	parent := use.Parent
+	if ast.IsElementAccessExpression(parent) && parent.Expression() == use {
+		value := parent
+		if ast.IsConditionalExpression(value.Parent) && value.Parent.AsConditionalExpression().Condition != value {
+			value = value.Parent
+		}
+		declaration := value.Parent
+		if !ast.IsVariableDeclaration(declaration) || !coresyntaxast.IsConstDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) {
+			return nil, nil
+		}
+		block := declaration.Parent.Parent.Parent
+		if !ast.IsBlock(block) {
+			return nil, nil
+		}
+		return block, declaration.Name()
+	}
+	if ast.IsSpreadElement(parent) && ast.IsArrayLiteralExpression(parent.Parent) && len(parent.Parent.Elements()) == 1 {
+		use = listMethodCall(parent.Parent, "reverse")
+		if use == nil || len(tsx.Arguments(use)) != 0 {
+			return nil, nil
+		}
+	}
+	call := listMethodCall(use, "map")
+	if call == nil {
+		return nil, nil
+	}
+	mapper := inlineMapper(call)
+	return mapper, mappedItemParameter(mapper)
 }
 
 func soleRenderingMapper(uses []*ast.Node, typeChecker *checker.Checker) *ast.Node {

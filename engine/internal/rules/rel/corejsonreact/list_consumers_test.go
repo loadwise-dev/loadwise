@@ -34,6 +34,77 @@ func TestListKeysForReturnedItems(t *testing.T) {
 	}
 }
 
+func TestListKeysForIndexedProps(t *testing.T) {
+	const source = `import { Grid } from './grid';
+export function View(items: any) {
+  const labels = items.map(item => item.visible ? <>{item.title}</> : null);
+  return <Grid titles={labels} />;
+}`
+	const slot = "<div key={index}><section><div>{props.titles[index]}</div></section></div>"
+	for _, example := range []struct {
+		body       string
+		contextual bool
+	}{
+		{slot, true},
+		{slot + "{props.titles}", false},
+		{slot + "<Other {...props} />", false},
+		{slot + "{props[name]}", false},
+		{"<div><span>{props.titles[index]}</span></div>", false},
+		{"<div key={index}><span>{props.titles}</span></div>", false},
+		{"<div key={index}><span>{[props.titles[index]]}</span></div>", false},
+		{"<div key={index}><Other values={props.titles[index]} /></div>", false},
+	} {
+		grid := `export function Grid(props: any) {
+          function row(index: number) { return <>` + example.body + `</> }
+          return props.names.map((_, i) => row(i));
+        }`
+		if flags := listKeyContextFlags(t, source, grid); !slices.Equal(flags, []bool{example.contextual}) {
+			t.Errorf("for %s got %v, want [%v]", example.body, flags, example.contextual)
+		}
+	}
+}
+
+func TestListKeysForGroupedPropCells(t *testing.T) {
+	const source = `import { Grid } from './grid';
+export function View(items: any) {
+  const pages = items.map(item => {
+    const labels = item.rows.map(row => {
+      if (row.title) return <>{row.title}</>;
+      return <>{row.id}</>;
+    });
+    return {name: item.name, groups: [{fields: labels}, {fields: item.names}]};
+  });
+  return <Grid pages={pages} />;
+}`
+	const keyed = "group.fields.map((value, index) => <td key={index}>{value}</td>)"
+	for _, example := range []struct {
+		cells, extra string
+		contextual   bool
+	}{
+		{keyed, "", true},
+		{keyed, "{props.pages}", false},
+		{keyed, "{selected.groups}", false},
+		{keyed, "{selected[unknown]}", false},
+		{keyed, "<Other {...selected} />", false},
+		{keyed, "{props.pages.map(page => page.groups)}", false},
+		{keyed, "{props.pages.map((page, i, all) => all)}", false},
+		{"group.fields", "", false},
+		{"group.fields.map(value => <td>{value}</td>)", "", false},
+		{"group.fields.map((value,i) => <td key={i}>{group.fields}</td>)", "", false},
+	} {
+		grid := `export function Grid(props: any) {
+  const count = props.pages.length;
+  const header = [...props.pages].reverse().map((page, i) => <th key={i}>{page.name}</th>);
+  const selected = count ? props.pages[index] : empty;
+  return <table>{header}{selected.groups.map((group, i) => <tr key={i}>{` + example.cells + `}</tr>)}` + example.extra + `</table>;
+}`
+		want := []bool{example.contextual, example.contextual}
+		if flags := listKeyContextFlags(t, source, grid); !slices.Equal(flags, want) {
+			t.Errorf("for %s and %s got %v, want %v", example.cells, example.extra, flags, want)
+		}
+	}
+}
+
 func TestListKeysForSharedRenderer(t *testing.T) {
 	const render = `function render(item:any) {
   if (item.children) return <Group key={item.id}>{item.children.map(render)}</Group>;

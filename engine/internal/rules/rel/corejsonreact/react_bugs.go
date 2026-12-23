@@ -560,23 +560,23 @@ func mappedIntoKeyedSlots(call *ast.Node, typeChecker *checker.Checker) bool {
 	if !ast.IsArrowFunction(callback) || inlineMapper(callback.Parent) != callback {
 		return false
 	}
-	mapper := receivingPropMapper(callback.Parent.Parent, typeChecker)
+	mapper := soleRenderingMapper(receivingPropUses(callback.Parent.Parent, typeChecker), typeChecker)
 	return mapper != nil && onlyKeyedSlots(mapper, field.Name().Text(), typeChecker)
 }
 
 // A local array can supply individual children to a second map. Any other
 // consumer could still render the whole array, so keep the normal warning.
-func mappedIntoKeyedWrappers(call *ast.Node, typeChecker *checker.Checker) bool {
+func mappedListUse(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	if ast.IsJsxExpression(call.Parent) {
-		return wrapsEachItem(receivingPropMapper(call.Parent, typeChecker), typeChecker)
+		return call.Parent
 	}
 	declaration := call.Parent
 	if !ast.IsVariableDeclaration(declaration) || !coresyntaxast.IsConstDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) {
-		return false
+		return nil
 	}
 	block := declaration.Parent.Parent.Parent
 	if !ast.IsBlock(block) {
-		return false
+		return nil
 	}
 	var container *ast.Node
 	for _, use := range coresyntaxast.ReferencesOf(declaration.Name(), block, typeChecker) {
@@ -584,33 +584,68 @@ func mappedIntoKeyedWrappers(call *ast.Node, typeChecker *checker.Checker) bool 
 		if checksListSize(use) || appendsItem(use) {
 			continue
 		}
-		if container != nil || !ast.IsJsxExpression(parent) {
-			return false
+		if container != nil {
+			return nil
 		}
 		container = parent
 	}
-	return wrapsEachItem(receivingPropMapper(container, typeChecker), typeChecker)
+	return container
 }
 
-func wrapsEachItem(mapper *ast.Node, typeChecker *checker.Checker) bool {
+func listKeyContextReason(call *ast.Node, typeChecker *checker.Checker) string {
+	const indexed = "The receiving component reads this array by index inside individually keyed elements."
+	const wrapped = "The receiving component wraps each item in its own keyed element."
+	if mappedIntoKeyedSlots(call, typeChecker) {
+		return indexed
+	}
+	if container := mappedListUse(call, typeChecker); container != nil {
+		if ast.IsPropertyAssignment(container) && groupedCellsHaveKeys(container, typeChecker) {
+			return wrapped
+		}
+		uses := receivingPropUses(container, typeChecker)
+		if wrapsEachItem(soleRenderingMapper(uses, typeChecker), typeChecker) {
+			return wrapped
+		}
+		if len(uses) > 0 && !slices.ContainsFunc(uses, func(use *ast.Node) bool { return !isKeyedSlot(use) }) {
+			return indexed
+		}
+	}
+	if returnedIntoKeyedWrappers(call, typeChecker) {
+		return "Every caller wraps each returned item in its own keyed element."
+	}
+	if reducesToPair(call) {
+		return "The reducer combines the items into one fragment with separate children."
+	}
+	return ""
+}
+
+func mappedItemParameter(mapper *ast.Node) *ast.Node {
 	if mapper == nil {
-		return false
+		return nil
 	}
 	parameters := tsx.Parameters(mapper)
 	// A third or rest parameter exposes the whole array inside the callback.
 	if len(parameters) == 0 || len(parameters) > 2 {
-		return false
+		return nil
 	}
 	for _, parameter := range parameters {
 		if !ast.IsIdentifier(parameter.Name()) || parameter.AsParameterDeclaration().DotDotDotToken != nil {
-			return false
+			return nil
 		}
+	}
+	return parameters[0].Name()
+}
+
+func wrapsEachItem(mapper *ast.Node, typeChecker *checker.Checker) bool {
+	item := mappedItemParameter(mapper)
+	if item == nil {
+		return false
 	}
 	wrapper := singleReturn(mapper)
 	if wrapper == nil || !ast.IsJsxElement(wrapper) || !hasExplicitKey(wrapper) {
 		return false
 	}
-	uses := coresyntaxast.ReferencesOf(parameters[0].Name(), mapper, typeChecker)
+	uses := coresyntaxast.ReferencesOf(item, mapper, typeChecker)
 	return singleWrappedChild(uses, wrapper)
 }
 
@@ -625,7 +660,7 @@ func inlineMapper(call *ast.Node) *ast.Node {
 	return args[0]
 }
 
-func receivingPropMapper(container *ast.Node, typeChecker *checker.Checker) *ast.Node {
+func receivingPropUses(container *ast.Node, typeChecker *checker.Checker) []*ast.Node {
 	if container == nil || !ast.IsJsxExpression(container) || !ast.IsJsxAttribute(container.Parent) {
 		return nil
 	}
@@ -653,7 +688,8 @@ func receivingPropMapper(container *ast.Node, typeChecker *checker.Checker) *ast
 		return nil
 	}
 	if ast.IsIdentifier(parameters[0].Name()) {
-		return propsObjectMapper(component, parameters[0].Name(), prop.Text(), typeChecker)
+		uses, _ := fieldReads(component, parameters[0].Name(), prop.Text(), typeChecker)
+		return uses
 	}
 	if !ast.IsObjectBindingPattern(parameters[0].Name()) {
 		return nil
@@ -670,8 +706,7 @@ func receivingPropMapper(container *ast.Node, typeChecker *checker.Checker) *ast
 	if name == nil {
 		return nil
 	}
-	uses := coresyntaxast.ReferencesOf(name, component, typeChecker)
-	return soleRenderingMapper(uses, typeChecker)
+	return coresyntaxast.ReferencesOf(name, component, typeChecker)
 }
 
 func onlyKeyedSlots(callback *ast.Node, field string, typeChecker *checker.Checker) bool {
@@ -704,10 +739,15 @@ func isKeyedSlot(access *ast.Node) bool {
 	if ast.IsBinaryExpression(container) && container.AsBinaryExpression().OperatorToken.Kind == ast.KindQuestionQuestionToken {
 		container = container.Parent
 	}
-	if !ast.IsJsxExpression(container) || !ast.IsJsxElement(container.Parent) {
+	if !ast.IsJsxExpression(container) || container.AsJsxExpression().DotDotDotToken != nil {
 		return false
 	}
-	return hasExplicitKey(container.Parent)
+	for parent := container.Parent; ast.IsJsxElement(parent); parent = parent.Parent {
+		if hasExplicitKey(parent) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasExplicitKey(element *ast.Node) bool {
@@ -831,6 +871,8 @@ func checkListKeys(context *rule.Context, file, project string, findings *[]*rul
 		if callback == nil {
 			return false
 		}
+		var reason string
+		checkedConsumers := false
 		for _, item := range returnedFrom(callback) {
 			if !isJsxItem(item) || hasKeyOrSpread(item) {
 				continue
@@ -846,19 +888,17 @@ func checkListKeys(context *rule.Context, file, project string, findings *[]*rul
 			}
 			message := listKeyMessage(ast.IsJsxFragment(item), neutral)
 			finding := coreresource.FindingAt(context.File, file, at, "react-list-missing-key", message)
-			if mappedIntoKeyedSlots(node, context.Checker) {
-				finding.Set("contextualReason", "The receiving component reads this array by index inside individually keyed elements.")
-			} else if mappedIntoKeyedWrappers(node, context.Checker) {
-				finding.Set("contextualReason", "The receiving component wraps each item in its own keyed element.")
-			} else if returnedIntoKeyedWrappers(node, context.Checker) {
-				finding.Set("contextualReason", "Every caller wraps each returned item in its own keyed element.")
-			} else if reducesToPair(node) {
-				finding.Set("contextualReason", "The reducer combines the items into one fragment with separate children.")
+			if !checkedConsumers {
+				reason = listKeyContextReason(node, context.Checker)
+				checkedConsumers = true
+			}
+			if reason != "" {
+				finding.Set("contextualReason", reason)
 			}
 			// A shared renderer has one local edit site. Keep a normal warning if
 			// any caller uses the items without a keyed wrapper.
 			if previous, seen := reported[item]; seen {
-				if finding.String("contextualReason") == "" {
+				if reason == "" {
 					(*findings)[previous] = finding
 				}
 				continue
