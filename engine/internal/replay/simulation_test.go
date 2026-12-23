@@ -10,6 +10,35 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
+// Use the check start that trustedBefore accepts directly. Advancing the
+// process clock would leave real filesystem stamps and entry ages behind.
+func TestTrustedBeforeBoundary(t *testing.T) {
+	base := t.TempDir()
+	if !trustedVolume(base) {
+		t.Skip("unsupported volume")
+	}
+	for _, sample := range []struct {
+		name   string
+		stamp  time.Time
+		margin time.Duration
+	}{
+		{"coarse", time.Unix(1000, 0), coarseMargin},
+		{"fine", time.Unix(1000, 1), freshMargin},
+	} {
+		t.Run(sample.name, func(t *testing.T) {
+			facts := newFacts()
+			facts.time(base, 0, sample.stamp.UnixNano())
+			boundary := sample.stamp.Add(sample.margin)
+			if _, err := facts.trustedBefore(boundary); err == nil {
+				t.Fatal("accepted a stamp at the freshness boundary")
+			}
+			if _, err := facts.trustedBefore(boundary.Add(time.Nanosecond)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 // simulation stands in for `loadwise check` in these tests: a check is a function that reads through
 // internal/observed, as the engine does, between Begin and Store. The tests then change the disk and ask whether the
 // next check is answered from the store.

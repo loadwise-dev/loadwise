@@ -27,6 +27,8 @@ import (
 )
 
 var update = flag.Bool("update", false, "rewrite the recorded expectations of mismatching cases from the Go engine")
+var replayChecker = flag.String("replay-checker", "", "replay one checker: a11y, maint, perf, rel or sec")
+var replayPath = flag.String("replay-case", "", "exact recorded path, including checker and case number")
 
 const (
 	replayFolder = "testdata/replay"
@@ -69,6 +71,17 @@ type outcome struct {
 }
 
 func TestReplayRecordedCases(t *testing.T) {
+	selected := *replayChecker
+	if *replayPath != "" {
+		checker, _, ok := strings.Cut(*replayPath, "/")
+		if !ok || checker == "" || (selected != "" && checker != selected) {
+			t.Fatal("-replay-case requires a recorded path starting with the selected checker and /")
+		}
+		selected = checker
+	}
+	if selected != "" && !slices.Contains(checkers, selected) {
+		t.Fatalf("unknown replay checker %q", selected)
+	}
 	// Before the temporary folder variables move to the recording's.
 	fixDisk = t.TempDir()
 	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
@@ -86,16 +99,33 @@ func TestReplayRecordedCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	gaps := readGaps(t)
-	blobs := readBlobs(t)
+	var blobs map[string][]byte
+	ran := map[string]bool{}
 	seen := map[string]bool{}
 	var failures []string
-	var lock sync.Mutex
 	for _, checker := range checkers {
-		cases := readCases(t, checker, blobs)
-		results := make([]*outcome, len(cases))
+		if selected != "" && selected != checker {
+			continue
+		}
+		var allCases, cases []*recordedCase
+		var results []*outcome
+		index := 0
 		t.Run(checker, func(t *testing.T) {
+			if blobs == nil {
+				blobs = readBlobs(t)
+			}
+			allCases = readCases(t, checker, blobs)
+			cases = allCases
+			if *replayPath != "" {
+				position := slices.IndexFunc(allCases, func(recorded *recordedCase) bool { return recorded.Path == *replayPath })
+				if position < 0 {
+					t.Fatalf("no recorded case %q", *replayPath)
+				}
+				// Keep allCases intact for -update, even when replaying one finding.
+				cases = allCases[position : position+1]
+			}
+			results = make([]*outcome, len(cases))
 			var next sync.Mutex
-			index := 0
 			for shard := range runtime.GOMAXPROCS(0) {
 				t.Run(fmt.Sprint(shard), func(t *testing.T) {
 					t.Parallel()
@@ -110,14 +140,16 @@ func TestReplayRecordedCases(t *testing.T) {
 						if len(cases[current].Golden.Config.Env) > 0 {
 							continue
 						}
-						result := replayCase(cases[current])
-						lock.Lock()
-						results[current] = result
-						lock.Unlock()
+						results[current] = replayCase(cases[current])
 					}
 				})
 			}
 		})
+		// A -run expression may skip the checker or all its workers.
+		if index == 0 {
+			continue
+		}
+		ran[checker] = true
 		// The environment belongs to the whole process, so these run alone.
 		for position, recorded := range cases {
 			if len(recorded.Golden.Config.Env) > 0 {
@@ -142,10 +174,19 @@ func TestReplayRecordedCases(t *testing.T) {
 			}
 		}
 		if len(rewritten) > 0 {
-			rewriteExpected(t, checker, cases, rewritten)
+			rewriteExpected(t, checker, allCases, rewritten)
 		}
 	}
+	if selected != "" && !ran[selected] && !t.Failed() {
+		t.Fatalf("no workers selected for %q, check -run", selected)
+	}
+	gapCount := 0
 	for path := range gaps {
+		checker, _, _ := strings.Cut(path, "/")
+		if len(ran) != len(checkers) && !ran[checker] || *replayPath != "" && path != *replayPath {
+			continue
+		}
+		gapCount++
 		if !seen[path] {
 			failures = append(failures, fmt.Sprintf("%s is listed in %s but there is no such case", path, gapsFile))
 		}
@@ -162,7 +203,7 @@ func TestReplayRecordedCases(t *testing.T) {
 	if len(failures) > shownFailures {
 		t.Errorf("%d more; LOADWISE_REPLAY_REPORT=<file> writes all of them", len(failures)-shownFailures)
 	}
-	t.Logf("%d cases, %d known gaps", len(seen), len(gaps))
+	t.Logf("%d cases, %d known gaps", len(seen), gapCount)
 }
 
 func readGaps(t *testing.T) map[string]string {
@@ -359,10 +400,46 @@ func compareFindings(expected, actual []json.RawMessage) *outcome {
 		if want == got {
 			continue
 		}
-		why := fmt.Sprintf("finding %d of %d expected, %d got: %s", index+1, len(expected), len(actual), firstDifference(want, got))
+		why := fmt.Sprintf("finding %d of %d expected, %d got: %s", index+1, len(expected), len(actual), findingDifference(want, got))
 		return &outcome{why: why, findings: append([]json.RawMessage{}, actual...)}
 	}
 	return nil
+}
+
+// Compare canonical fields without losing the existing check for key order.
+func findingDifference(want, got string) string {
+	var before, after map[string]json.RawMessage
+	if json.Unmarshal([]byte(want), &before) != nil || json.Unmarshal([]byte(got), &after) != nil {
+		return firstDifference(want, got)
+	}
+	var fields []string
+	for name, value := range before {
+		if !bytes.Equal(value, after[name]) {
+			fields = append(fields, name)
+		}
+	}
+	for name := range after {
+		if _, had := before[name]; !had {
+			fields = append(fields, name)
+		}
+	}
+	if len(fields) == 0 {
+		return firstDifference(want, got)
+	}
+	slices.Sort(fields)
+	field := fields[0]
+	return fmt.Sprintf("changed fields %s; %s: %s", strings.Join(fields, ", "), field, firstDifference(string(before[field]), string(after[field])))
+}
+
+func TestReplayFindingDifference(t *testing.T) {
+	want := `{"line":1,"fix":{"note":"previous"},"ruleId":"one"}`
+	got := `{"column":5,"fix":{"note":"updated"},"ruleId":"one"}`
+	if diff := findingDifference(want, got); !strings.Contains(diff, "changed fields column, fix, line") {
+		t.Fatal(diff)
+	}
+	if diff := findingDifference(want, ""); !strings.Contains(diff, "previous") {
+		t.Fatal(diff)
+	}
 }
 
 // The cases were recorded on Windows, where hosts write backslashes and a path can climb to another drive's root.

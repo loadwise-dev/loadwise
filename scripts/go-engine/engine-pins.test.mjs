@@ -42,9 +42,7 @@ function parentManifest() {
 }
 
 function scratch(context) {
-  const base = path.join(os.tmpdir(), 'AI-Work');
-  fs.mkdirSync(base, { recursive: true });
-  const root = fs.mkdtempSync(path.join(base, 'loadwise-engine-pins-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-engine-pins-'));
   context.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }

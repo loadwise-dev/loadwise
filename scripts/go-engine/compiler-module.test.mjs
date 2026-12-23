@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { compilerDigest, compilerFiles, prepareCompilerModule, withPlainNodePools } from './compiler-module.mjs';
+import { fetchPinnedCommit } from './pin.mjs';
 
 const moduleName = 'github.com/loadwise-dev/loadwise/engine/internal/tsgo';
 const upstream = 'example.test/upstream';
@@ -90,6 +91,42 @@ test('pin updates retire only files from the previous generation', (context) => 
   fs.writeFileSync(unknown, 'unmanaged');
   assert.throws(() => prepareCompilerModule(source, target, digest()), /Unexpected file/);
   assert.equal(fs.readFileSync(unknown, 'utf8'), 'unmanaged');
+});
+
+test('a reused compiler checkout refreshes its pin and sparse layout before fetching', (context) => {
+  const { source } = fixture(context);
+  const info = path.join(source, '.git', 'info');
+  fs.mkdirSync(info, { recursive: true });
+  const patterns = path.join(info, 'sparse-checkout');
+  fs.writeFileSync(patterns, '/obsolete/\n');
+  const pin = { repository: 'https://example.test/compiler', commit: 'abc123' };
+  const local = path.join(source, 'local clone');
+  for (const override of [local, undefined]) {
+    const commands = [];
+    const runGit = (...args) => {
+      if (args[0] === 'fetch') assert.match(fs.readFileSync(patterns, 'utf8'), /^\/\*\n!\/testdata\/\n/);
+      commands.push(args);
+    };
+    fetchPinnedCommit(source, runGit, pin, override);
+    const fetch = commands.pop();
+    assert.equal(fetch[0], 'fetch');
+    assert.deepEqual(fetch.slice(-2), [override || 'origin', pin.commit]);
+    assert.equal(fetch.includes('--filter=blob:none'), !override);
+    assert.equal(fetch.includes('--no-write-fetch-head'), !!override);
+    assert.ok(commands.every((args) => args[0] === 'config' && !args.includes(local)));
+    assert.ok(commands.some((args) => args.includes('remote.origin.url') && args.at(-1) === pin.repository));
+    assert.ok(commands.some((args) => args.includes('core.sparseCheckoutCone') && args.at(-1) === 'false'));
+  }
+});
+
+test('a compiler fetch cannot adopt a nonempty folder without a checkout', (context) => {
+  const { source } = fixture(context);
+  assert.throws(() => fetchPinnedCommit(source, assert.fail, {}), /empty directory/);
+  assert.ok(fs.existsSync(path.join(source, 'go.mod')));
+});
+
+test('a changed compiler pool layout requires a deliberate port', () => {
+  assert.throws(() => withPlainNodePools('type NodeFactory struct { tokenPool core.Pool[Token] }'), /no core\.Arena/);
 });
 
 test('every generic node pool becomes one plain type with the same New method', () => {

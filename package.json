@@ -137,6 +137,7 @@
     "bench:gold": "node dist/scripts/gold-sample.js",
     "bench:holdout": "node dist/bench/holdout/runner.js",
     "build": "tsc -p tsconfig.json",
+    "gen:engine-data": "npm run build && node scripts/go-engine/generate-data.mjs",
     "build:engine": "node scripts/go-engine/build.mjs --require",
     "build:engine:all": "node scripts/go-engine/build.mjs --require --all",
     "build:zed": "cargo build --release --locked --target wasm32-wasip2 --manifest-path integrations/zed/Cargo.toml && node -e \"require('node:fs').copyFileSync('integrations/zed/target/wasm32-wasip2/release/zed_loadwise.wasm', 'integrations/zed/extension.wasm')\"",

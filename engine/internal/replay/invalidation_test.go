@@ -200,7 +200,6 @@ func TestAFileWrittenJustBeforeTheCheckIsNotStoredUntilItsStampCanBeTrusted(t *t
 	if !strings.Contains(note, "just before it") {
 		t.Errorf("the note is %q, want a refusal that says %q", note, "just before it")
 	}
-	time.Sleep(coarseMargin + freshMargin)
 	sim.mustStore(read)
 	sim.mustReplay(read)
 }
@@ -283,7 +282,6 @@ func TestAQuestionWithoutAnAnswerNeedsAQuietFolder(t *testing.T) {
 		observed.Read(file)
 		sim.remove(file)
 	}, "just before it")
-	time.Sleep(coarseMargin + freshMargin)
 	read := func() { observed.Read(file) }
 	sim.mustStore(read)
 	sim.mustReplay(read)

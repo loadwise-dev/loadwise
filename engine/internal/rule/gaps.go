@@ -8,8 +8,7 @@ type Gap struct {
 	Name string
 }
 
-// Gaps lists, in table order, the names the analyzers' order tables hold that have no registered entry: the work
-// that is left (`hello --gaps`). It reads the registry without checking it, so it works while Verify would fail.
+// Gaps lists missing registrations in analyzer order. It can be called even when Verify fails.
 func Gaps() []Gap {
 	registryMutex.Lock()
 	defer registryMutex.Unlock()

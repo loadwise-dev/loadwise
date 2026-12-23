@@ -2,11 +2,12 @@ package lintcheck
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// During the migration only the remaining NotPorted calls are advisory.
+// Strict mode also rejects the remaining migration placeholders.
 const strictEnvironment = "LOADWISE_LINT_STRICT"
 
 const sampleSource = `package sample
@@ -126,10 +127,33 @@ func TestBinaryUsesNoForbiddenFileSystemCalls(t *testing.T) {
 	}
 }
 
+func permitsMigrationPlaceholders(violations []Violation, strict bool) bool {
+	const remainingPlaceholders = 4
+	if strict || len(violations) > remainingPlaceholders {
+		return len(violations) == 0
+	}
+	for _, violation := range violations {
+		if !strings.HasSuffix(filepath.ToSlash(violation.File), "/internal/analyzers/sec/analyze.go") {
+			return false
+		}
+	}
+	return true
+}
+
+func TestMigrationPlaceholdersAreRestricted(t *testing.T) {
+	remaining := Violation{File: "engine/internal/analyzers/sec/analyze.go"}
+	if !permitsMigrationPlaceholders([]Violation{remaining}, false) ||
+		permitsMigrationPlaceholders([]Violation{remaining}, true) ||
+		permitsMigrationPlaceholders([]Violation{{File: "engine/internal/rules/example.go"}}, false) ||
+		permitsMigrationPlaceholders([]Violation{remaining, remaining, remaining, remaining, remaining}, false) {
+		t.Fatal("only the outstanding migration placeholders should be advisory")
+	}
+}
+
 func TestBinaryHasNoNotPortedCalls(t *testing.T) {
 	_, notPorted := binaryViolations(t)
 	report(t, "rule.NotPorted calls in packages the binary links", notPorted)
-	if len(notPorted) > 0 && os.Getenv(strictEnvironment) == "1" {
+	if !permitsMigrationPlaceholders(notPorted, os.Getenv(strictEnvironment) == "1") {
 		t.Fail()
 	}
 }

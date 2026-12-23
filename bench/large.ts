@@ -143,9 +143,7 @@ function benchmarkLarge(args: readonly string[]): void {
   if (reuse !== -1 && (!args[reuse + 1]?.trim() || args[reuse + 1].startsWith('--')))
     throw new Error('--reuse requires a fixture directory.');
   const { artifacts, expected } = makeCorpus();
-  const base = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Temp', 'AI-Work') : os.tmpdir();
-  fs.mkdirSync(base, { recursive: true });
-  const root = reuse === -1 ? fs.mkdtempSync(path.join(base, 'loadwise-3200-')) : path.resolve(args[reuse + 1]);
+  const root = reuse === -1 ? fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-3200-')) : path.resolve(args[reuse + 1]);
   const written: string[] = [];
   const created = new Set<string>();
   try {

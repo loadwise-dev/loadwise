@@ -5,7 +5,6 @@
 // The tables are what the Node CLI computes from lib/shared/rule-registry.ts, lib/shared/reporting/pillar-rules.ts,
 // lib/shared/review-first-rules.ts, lib/shared/config-rule-validation.ts, lib/shared/check-options.ts,
 // lib/shared/fix/fix-usage.ts and lib/shared/system/sentry.ts. Arrays keep the insertion order of the Node sets.
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -27,9 +26,8 @@ const reliability = await load('shared/rules/reliability/rule-ids.js');
 const security = await load('shared/rules/security/rule-ids.js');
 const maintainability = await load('shared/rules/maintainability/rule-ids.js');
 
-const sentrySource = fs.readFileSync(path.join(dist, 'lib', 'shared', 'system', 'sentry.js'), 'utf8');
-const expected = /^const EXPECTED_CLI_ERROR_RE = \/(.*)\/;$/m.exec(sentrySource);
-if (!expected) throw new Error('EXPECTED_CLI_ERROR_RE not found in sentry.js');
+const { EXPECTED_CLI_ERROR_RE } = await load('shared/system/sentry.js');
+if (EXPECTED_CLI_ERROR_RE.flags) throw new Error('The Go registry does not support flags on EXPECTED_CLI_ERROR_RE.');
 
 const pillars = registry.pillarOrder.map((pillar) => {
   const rules = registry.rulesByPillar[pillar];
@@ -56,7 +54,7 @@ const data = {
   ruleOptionSchemas: config.ruleOptionSchemas,
   checkOptions: Object.entries(checkOptions.checkOptions).map(([name, option]) => ({ name, ...option })),
   fixOptionNames: commandHelp.helpOptionNames(fixUsage.fixUsage),
-  expectedCliError: expected[1],
+  expectedCliError: EXPECTED_CLI_ERROR_RE.source,
 };
 
 const target = fileURLToPath(new URL('registry.json', import.meta.url));

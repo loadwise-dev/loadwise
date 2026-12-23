@@ -25,18 +25,30 @@ import { prepareCompilerModule } from './compiler-module.mjs';
 // Only what the Go build reads; the test baselines and editor packages are most of the repository's bytes.
 const sparsePatterns = ['/*', '!/testdata/', '!/_submodules/', '!/_extension/', '!/_packages/', '!/_tools/'];
 
-const git = (...args) => run('git', ['-C', cloneDirectory, ...args]);
+// Never fall back to the parent repository if the compiler checkout is incomplete.
+const git = (...args) => run('git', ['-C', cloneDirectory, '--git-dir=.git', ...args]);
 
-function fetchPinnedCommit(pin) {
-  if (!fs.existsSync(path.join(cloneDirectory, '.git'))) {
-    fs.mkdirSync(cloneDirectory, { recursive: true });
-    git('init', '--quiet');
-    git('remote', 'add', 'origin', process.env.LOADWISE_TSGO_SOURCE || pin.repository);
-    git('config', 'core.autocrlf', 'false');
-    git('config', 'core.sparseCheckout', 'true');
-    fs.writeFileSync(path.join(cloneDirectory, '.git', 'info', 'sparse-checkout'), sparsePatterns.join('\n') + '\n');
+export function fetchPinnedCommit(directory, runGit, pin, source) {
+  const metadata = path.join(directory, '.git');
+  const existing = fs.lstatSync(metadata, { throwIfNoEntry: false });
+  if (!existing) {
+    fs.mkdirSync(directory, { recursive: true });
+    if (fs.readdirSync(directory).length) throw new Error('Expected an empty directory for the compiler checkout.');
+    runGit('init', '--quiet');
+  } else if (!existing.isDirectory()) {
+    throw new Error('Expected a standalone compiler checkout.');
   }
-  git('fetch', '--quiet', '--depth', '1', '--filter=blob:none', 'origin', pin.commit);
+  runGit('config', '--replace-all', 'remote.origin.url', pin.repository);
+  runGit('config', 'core.autocrlf', 'false');
+  runGit('config', 'core.sparseCheckout', 'true');
+  runGit('config', 'core.sparseCheckoutCone', 'false');
+  const info = path.join(metadata, 'info');
+  fs.mkdirSync(info, { recursive: true });
+  fs.writeFileSync(path.join(info, 'sparse-checkout'), sparsePatterns.join('\n') + '\n');
+  // A local mirror is for this fetch only. Get the blobs now so checkout
+  // doesn't have to look up missing objects through the canonical remote.
+  const options = source ? ['--no-write-fetch-head', '--', source] : ['--filter=blob:none', 'origin'];
+  runGit('fetch', '--quiet', '--depth', '1', ...options, pin.commit);
 }
 
 function resetToPin(pin) {
@@ -60,7 +72,7 @@ function updateCheckout() {
   const pin = readPin();
   const previous = currentStamp();
   const stamp = expectedStamp();
-  if (previous?.commit !== pin.commit) fetchPinnedCommit(pin);
+  if (previous?.commit !== pin.commit) fetchPinnedCommit(cloneDirectory, git, pin, process.env.LOADWISE_TSGO_SOURCE);
   fs.rmSync(stampFile, { force: true });
   resetToPin(pin);
   applyOverlay(stamp);
@@ -81,4 +93,4 @@ function main() {
   prepareCompilerModule(cloneDirectory, target, compilerSha256);
 }
 
-main();
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) main();

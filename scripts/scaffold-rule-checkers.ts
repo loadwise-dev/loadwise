@@ -51,12 +51,13 @@ function standardTables(file: string, ruleList: string): RegistryTable[] {
   ];
 }
 
-// A rule outside maintainability is a Go package that registers itself and is linked in by one registry file.
-const registeredDetector = (pillarFolder: string) =>
-  `Write the rule in Go under engine/internal/rules/${pillarFolder}/ with its Go test, register it with rule.Register, and add its blank import in engine/internal/registry/unit_<name>.go.`;
+const registeredDetector = (pillarFolder: string) => {
+  const orderFile = pillarFolder === 'rel' ? 'analyze.go' : 'order.go';
+  return `Write the rule and its Go test under engine/internal/rules/${pillarFolder}/. For a new rule.Register entry, add its Name under the matching hook in engine/internal/analyzers/${pillarFolder}/${orderFile}. Link a new package with a blank import in engine/internal/registry/.`;
+};
 
 const finalSteps = [
-  'Regenerate the rule data the engine embeds: npm run build, node scripts/go-engine/finish-data.mjs, then node engine/internal/plan/lwconfig/gen_registry.mjs.',
+  'Regenerate the embedded rule tables with npm run gen:engine-data, then rebuild the engine with npm run build:engine.',
   'Replace the placeholder test with a positive and a control test.',
   'Fill in the docs page, then run npm run docs:rules (test/shared/docs-sync.test.ts requires the page and the README index to match the registry).',
 ];
@@ -69,8 +70,8 @@ export const checkerPlans: Readonly<Record<ScaffoldChecker, CheckerPlan>> = {
     tables: standardTables('lib/shared/rules/maintainability/rule-ids.ts', 'knownRules'),
     failingTestStub: false,
     manualSteps: [
-      'Write the detector in Go under engine/internal/rules/maint/ with its Go test, and add the id, impact and description to engine/internal/shared/architecture/rule_ids.go.',
-      'Add a 2-6 line before/after example to the maintainability examples that scripts/go-engine/finish-data/examples.mjs collects.',
+      'Write the detector and its Go test under engine/internal/rules/maint/. Wire it into the matching check and review the scaffolded metadata in lib/shared/rules/maintainability/rule-ids.ts.',
+      'Add a short before and after example under examples.maintainability in scripts/go-engine/finish-data/fixed-tables.json. Check the editor example in lib/editor/maintainability-examples.ts.',
       ...finalSteps,
     ],
   },

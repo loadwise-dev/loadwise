@@ -129,14 +129,12 @@ const visible = orders.filter((order) => allowedSet.has(order.customerId));
 The rule passes through these files.
 
 1. **Detector.** `checkCollectionCall` in [register.go](https://github.com/loadwise-dev/loadwise/blob/main/engine/internal/rules/perf/collectionscollection/register.go) registers with `rule.Register`, lists the rule ids it can report, and calls `CheckMembership` for `includes` and for `indexOf` presence tests. The logic is in [collection_lookups.go](https://github.com/loadwise-dev/loadwise/blob/main/engine/internal/rules/perf/collectionscollection/collection_lookups.go).
-2. **Linking.** [unit_R_perf_collections_collection.go](https://github.com/loadwise-dev/loadwise/blob/main/engine/internal/registry/unit_R_perf_collections_collection.go) imports the package into the engine.
+2. **Registration and linking.** Add each new registered entry's `Name` under its hook in [order.go](https://github.com/loadwise-dev/loadwise/blob/main/engine/internal/analyzers/perf/order.go). For example, `collections/collections#checkCollectionCall` belongs under `HookCall`. Reuse an existing entry when it already dispatches the new rule. [unit_R_perf_collections_collection.go](https://github.com/loadwise-dev/loadwise/blob/main/engine/internal/registry/unit_R_perf_collections_collection.go) imports the package into the engine. Link any new package the same way.
 3. **Metadata.** The id, impact and description are in [rule-ids.ts](https://github.com/loadwise-dev/loadwise/blob/main/lib/shared/rules/performance/rule-ids.ts). The before and after example is in [performance-examples.ts](https://github.com/loadwise-dev/loadwise/blob/main/lib/editor/performance-examples.ts). The one-line reason for the edit is in [fix-rationales.ts](https://github.com/loadwise-dev/loadwise/blob/main/lib/shared/fix/fix-rationales.ts).
 4. **Generated tables.** The engine embeds [finish-data.json](https://github.com/loadwise-dev/loadwise/blob/main/engine/internal/finish/data/finish-data.json) and [registry.json](https://github.com/loadwise-dev/loadwise/blob/main/engine/internal/plan/lwconfig/registry.json). Do not edit them. After changing the metadata, run the commands below, then build the engine again. `test/shared/go-engine-generated.test.ts` fails when they are stale.
 
    ```sh
-   npm run build
-   node scripts/go-engine/finish-data.mjs
-   node engine/internal/plan/lwconfig/gen_registry.mjs
+   npm run gen:engine-data
    ```
 
 5. **Fix.** [registry.go](https://github.com/loadwise-dev/loadwise/blob/main/engine/internal/finish/sitefix/source/registry.go) maps the rule id to `membershipFix` in [collection_membership.go](https://github.com/loadwise-dev/loadwise/blob/main/engine/internal/finish/sitefix/source/collection_membership.go). The `loadwise fix` command in TypeScript applies the edit the engine proposes.
@@ -148,6 +146,10 @@ For this rule, the detected and safe cases are in [repeated.test.ts](https://git
 When changing a generated edit, use the shared `verifyFix` helper to exercise a real checker and recheck the edited fixture. Add behavior assertions for decisions the static scan cannot verify. [Verification helper](https://github.com/loadwise-dev/loadwise/blob/main/test/shared/fix-verification.ts) · [Performance fixtures](https://github.com/loadwise-dev/loadwise/blob/main/test/shared/fix-verification-performance.test.ts)
 
 ### Validate one rule
+
+To replay one checker's recorded cases, run `go test -trimpath ./internal/engine -run '^TestReplayRecordedCases$/^perf$'` from `engine/`. Alternatively, use `-run '^TestReplayRecordedCases$' -replay-checker perf`. For a single case, pass its exact recorded path to `-replay-case`, including the checker prefix and case number. For example, `-replay-case 'perf/performance/frontend/template-url-containment#3.0'` selects one case. Run the full suite before merging to check every known gap.
+
+Run `npm run gen:engine-data -- --check` from the repository root to check both embedded tables without rewriting them.
 
 The shortest loop after a change to this rule: build, run the Go tests of the packages you touched, run the tests for this rule, and run its recall case. Times differ from run to run.
 

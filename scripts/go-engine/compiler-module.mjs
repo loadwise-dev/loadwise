@@ -19,6 +19,8 @@ export function withPlainNodePools(text) {
     nodeTypes.add(nodeType);
     return 'poolOf' + nodeType;
   });
+  if (!nodeTypes.size)
+    throw new Error(generatedNodes + ' has no core.Arena node pools. Check the upstream NodeFactory layout.');
   return rewritten + [...nodeTypes].map(plainNodePool).join('');
 }
 

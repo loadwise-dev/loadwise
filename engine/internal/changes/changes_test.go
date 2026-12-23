@@ -14,15 +14,38 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/winrecording"
 )
 
+func FuzzParseChangedRanges(f *testing.F) {
+	f.Add("+++ b/main.ts\n@@ -1 +2,3 @@\n@@ -4 +7,0 @@\n")
+	f.Add("diff --git a/a b/b\r\nrename to b\r\n+++ b/b\r\n@@ -1 +1 @@\r\n")
+	f.Add("--- /dev/null\n+++ \"b/\\303\\244.ts\"\n@@ -0,0 +1,2 @@\n")
+	f.Fuzz(func(t *testing.T, text string) {
+		parsed := ParseChangedRanges(text)
+		if len(parsed.Files) != len(parsed.Ranges) {
+			t.Fatal("file order and range map disagree")
+		}
+		for _, file := range parsed.Files {
+			ranges, found := parsed.Ranges[file]
+			if !found || file == "" {
+				t.Fatal("missing or repeated destination")
+			}
+			for _, lines := range ranges {
+				if lines.End < lines.Start {
+					t.Fatalf("inverted range %v", lines)
+				}
+			}
+			delete(parsed.Ranges, file)
+		}
+	})
+}
+
 func TestAgainstOracleCases(t *testing.T) {
-	local := os.Getenv("LOCALAPPDATA")
-	if local == "" {
-		t.Skip("LOCALAPPDATA not set")
+	path := os.Getenv("LOADWISE_CHANGED_RANGES_ORACLE")
+	if path == "" {
+		t.Skip("set LOADWISE_CHANGED_RANGES_ORACLE to a recorded cases.json file")
 	}
-	path := filepath.Join(local, "Temp", "AI-Work", "cursor-d4686-fallbacks", "helium", "oracle", "cases.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		t.Skipf("oracle cases.json not available: %v", err)
+		t.Fatal(err)
 	}
 	var corpus struct {
 		Cases []struct {
