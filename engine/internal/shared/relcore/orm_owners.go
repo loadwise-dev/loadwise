@@ -359,7 +359,14 @@ var packageOwnerRules = []packageOwnerRule{
 // declaredOwner returns "" where the TS returns undefined; no family is named "".
 func declaredOwner(declaration *ast.Node) string {
 	owner := declaration.Parent
-	if (!ast.IsClassDeclaration(owner) && !ast.IsInterfaceDeclaration(owner)) || owner.Name() == nil {
+	if ast.IsTypeLiteralNode(owner) && ast.IsConstructSignatureDeclaration(owner.Parent) {
+		// mysql2 declares query and execute on the anonymous instance of a
+		// mixin constructor. The package check below still applies.
+		owner = tsx.FindAncestor(owner, ast.IsFunctionDeclaration)
+		if owner == nil || owner.Name() == nil || (owner.Name().Text() != "QueryableBase" && owner.Name().Text() != "ExecutableBase") {
+			return ""
+		}
+	} else if (!ast.IsClassDeclaration(owner) && !ast.IsInterfaceDeclaration(owner)) || owner.Name() == nil {
 		return ""
 	}
 	file := ast.GetSourceFileOfNode(declaration)
