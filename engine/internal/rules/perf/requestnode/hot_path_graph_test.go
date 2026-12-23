@@ -151,6 +151,7 @@ func TestGraphReachability(t *testing.T) {
 		function third() { second() }
 		queue.process(() => leaf())
 		function handle(req, res) { further(); third() }
+		const renamed = leaf;
 	`})
 	program := siblingProgramFor(context, SiblingConfigEntry{
 		ConfigPath: "/repo/tsconfig.json", Options: context.Program.Options, FileNames: []string{fileName},
@@ -158,8 +159,12 @@ func TestGraphReachability(t *testing.T) {
 	typeChecker, release := program.GetTypeChecker(stdcontext.Background())
 	defer release()
 	source := program.GetSourceFile(fileName)
-	context = rule.NewContext(context.Scan, &rule.Program{Scan: context.Scan, TS: program, FS: context.FS(), Checker: typeChecker}, source, "perf")
+	context = rule.NewContext(context.Scan, &rule.Program{Scan: context.Scan, TS: program, FS: context.FS(), Checker: typeChecker, Options: context.Program.Options}, source, "perf")
 	state := hotPathStateOf(context)
+	leaf := source.Statements.Nodes[0]
+	if _, complete := AllProjectCallers(context, leaf); complete || state.crossConfigCallers[leaf].complete {
+		t.Error("the cached caller count must account for the alias")
+	}
 	for _, example := range []struct {
 		index        int
 		rank, reason string

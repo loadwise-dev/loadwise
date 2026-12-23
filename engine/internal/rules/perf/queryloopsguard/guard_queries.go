@@ -188,10 +188,11 @@ func scanProject(root string, context *rule.Context) registrations {
 		noteUnreadable(context.Program, directory, system.ListingFailure(context.FS(), directory))
 		entries := context.FS().GetAccessibleEntries(directory)
 		// Node Dirent.isDirectory() is false for symbolic links.
-		files := entries.Files
+		// The filesystem may share this slice. Detach only on the first symlink.
+		files := slices.Clip(entries.Files)
 		for _, name := range entries.Directories {
 			if _, symlink := entries.Symlinks[name]; symlink {
-				files = append(slices.Clone(files), name)
+				files = append(files, name)
 			} else if !skippedDirectories.Has(name) && !strings.HasPrefix(name, ".") {
 				pending = append(pending, tspath.CombinePaths(directory, name))
 			}

@@ -408,9 +408,10 @@ func parseRelationExpression(text string) *relationTreeNode {
 		return nil
 	}
 	source := relationDecorations.Replace(text, func(*jsre.Match) string { return "" })
+	input := jsre.NewInput(source)
 	var tokens []string
 	for lastIndex := 0; lastIndex < len(source); {
-		match := relationToken.ExecFrom(source, lastIndex)
+		match := relationToken.ExecInput(input, lastIndex)
 		if match == nil || match.Index != lastIndex {
 			return nil
 		}

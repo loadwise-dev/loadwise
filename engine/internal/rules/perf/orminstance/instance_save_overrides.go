@@ -94,6 +94,48 @@ func overrideMethodsKey(methods *jskit.Set[string]) string {
 	return strings.Join(names, ",")
 }
 
+// Cache only the syntax shared by all models. Resolving aliases, shadowed globals
+// and the affected methods still depends on the particular model being checked.
+var modelOverrideSites = rule.NewKey[[]*ast.Node]("R-perf-orm-instance.modelOverrideSites")
+
+func isModelOverrideSite(node *ast.Node) bool {
+	if ast.IsBinaryExpression(node) && node.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken {
+		member := sharedmisc.UnwrapExpression(node.AsBinaryExpression().Left)
+		return ast.IsPropertyAccessExpression(member) || ast.IsElementAccessExpression(member)
+	}
+	if !ast.IsCallExpression(node) {
+		return false
+	}
+	callee := sharedmisc.UnwrapExpression(node.Expression())
+	if ast.IsPropertyAccessExpression(callee) || ast.IsElementAccessExpression(callee) {
+		method, _ := coresyntaxast.StaticMemberName(callee)
+		switch method {
+		case "addHook", "addScope", "setPrototypeOf", "defineProperty", "set", "assign", "defineProperties":
+			return true
+		}
+	}
+	return false
+}
+
+func overrideSites(program *rule.Program) []*ast.Node {
+	return modelOverrideSites.InProgram(program, func() []*ast.Node {
+		var sites []*ast.Node
+		var collect func(*ast.Node) bool
+		collect = func(node *ast.Node) bool {
+			if isModelOverrideSite(node) {
+				sites = append(sites, node)
+			}
+			return tsx.ForEachChildUntil(node, collect)
+		}
+		for _, file := range program.TS.SourceFiles() {
+			if !file.IsDeclarationFile {
+				collect(file.AsNode())
+			}
+		}
+		return sites
+	})
+}
+
 func hasRuntimeModelOverrides(model *ast.Node, context *rule.Context, packages []string, methods *jskit.Set[string]) bool {
 	typeChecker := context.Checker
 	definition := perfanalysis.InitializerOf(model, typeChecker)
@@ -161,28 +203,18 @@ func hasRuntimeModelOverrides(model *ast.Node, context *rule.Context, packages [
 		methods:             methods,
 		checker:             typeChecker,
 	}
-	var overrides func(*ast.Node) bool
-	overrides = func(node *ast.Node) bool {
-		if ast.IsBinaryExpression(node) && node.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken {
-			member := sharedmisc.UnwrapExpression(node.AsBinaryExpression().Left)
-			if ast.IsPropertyAccessExpression(member) || ast.IsElementAccessExpression(member) {
-				receiver := tsx.Unreparse(member.Expression())
-				name, known := coresyntaxast.StaticMemberName(member)
-				if targetsPrototype(receiver) || targetsModelOptions(receiver) ||
-					(name == "options" && targetsModel(receiver)) || overridesStatic(receiver, name, known) {
-					return true
-				}
-			}
-		}
-		if ast.IsCallExpression(node) && writesModelConfiguration(node, overrideContext) {
-			return true
-		}
-		return tsx.ForEachChildUntil(node, overrides)
-	}
 	found := false
-	for _, file := range context.Program.TS.SourceFiles() {
-		if !file.IsDeclarationFile && overrides(file.AsNode()) {
-			found = true
+	for _, site := range overrideSites(context.Program) {
+		if ast.IsCallExpression(site) {
+			found = writesModelConfiguration(site, overrideContext)
+		} else {
+			member := sharedmisc.UnwrapExpression(site.AsBinaryExpression().Left)
+			receiver := tsx.Unreparse(member.Expression())
+			name, known := coresyntaxast.StaticMemberName(member)
+			found = targetsPrototype(receiver) || targetsModelOptions(receiver) ||
+				(name == "options" && targetsModel(receiver)) || overridesStatic(receiver, name, known)
+		}
+		if found {
 			break
 		}
 	}

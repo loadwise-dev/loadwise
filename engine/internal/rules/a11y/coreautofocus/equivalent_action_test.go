@@ -262,6 +262,9 @@ func TestEquivalentKeyboardActions(t *testing.T) {
 	const button = `<button type="button" onClick={() => toggle(prev => !prev)}>Toggle</button>`
 	const focus = `<div role="button" tabIndex={0} `
 	for markup, contextual := range map[string]bool{
+		`<div onClick={() => router.push( items[i].url , options )}><a href={items[i].url}>Go</a></div>`:            true,
+		`<div onClick={() => router.push(items[i].urlExtra)}><a href={items[i].url}>Go</a></div>`:                   false,
+		`<div onClick={() => repush(items[i].url)}><a href={items[i].url}>Go</a></div>`:                             false,
 		"<form>" + row + button + "</div></form>":                                                                   true,
 		"<form>" + row + strings.Replace(button, `type="button"`, "", 1) + "</div></form>":                          false,
 		row + strings.Replace(button, `type="button"`, `type="reset" form="other"`, 1) + "</div>":                   false,

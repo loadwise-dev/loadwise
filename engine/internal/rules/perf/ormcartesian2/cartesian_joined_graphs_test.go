@@ -20,6 +20,7 @@ func TestJoinedRelationExpression(t *testing.T) {
 		{"[pets(onlyDogs) AS dogs, children.[pets, movies], children.pets]", []string{"pets", "children", "pets", "movies"}, true, true},
 		{"children.pets.movies", []string{"children", "pets", "movies"}, true, false},
 		{"[owner.pets, manager.movies]", []string{"owner", "pets", "manager", "movies"}, true, true},
+		{"[pets,\u00a0children.movies]", []string{"pets", "children", "movies"}, true, true},
 		{"owner.[pets, movies]", []string{"owner", "pets", "movies"}, true, true},
 		{"[$unknown.pets,manager]", []string{"$unknown", "manager"}, false, false},
 		{"[pets,pets]", []string{"pets"}, true, false},

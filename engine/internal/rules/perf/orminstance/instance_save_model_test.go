@@ -15,6 +15,28 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
+func TestModelOverrideSites(t *testing.T) {
+	for source, want := range map[string]bool{
+		"Model[key] = method":                         true,
+		"Model.prototype.save = method":               true,
+		"Model['addHook']('save', fn)":                true,
+		"Model.addScope('default', scope)":            true,
+		"Reflect.setPrototypeOf(Model, parent)":       true,
+		"Reflect.defineProperty(Model, key, value)":   true,
+		"Reflect.set(Model, key, value)":              true,
+		"Object.assign(Model, source)":                true,
+		"Object.defineProperties(Model, descriptors)": true,
+		"Model.save()":                                false,
+		"model = value":                               false,
+		"Model.foo === method":                        false,
+	} {
+		expression := parseORMPattern(source).Statements.Nodes[0].Expression()
+		if got := isModelOverrideSite(expression); got != want {
+			t.Errorf("isModelOverrideSite(%q) = %t, want %t", source, got, want)
+		}
+	}
+}
+
 func TestOverrideMethodsKey(t *testing.T) {
 	methods := jskit.NewSet("\ue000", "save", "😀", "findOne", "save")
 	before := methods.Values()

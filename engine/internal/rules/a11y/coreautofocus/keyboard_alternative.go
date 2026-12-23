@@ -318,8 +318,15 @@ func servesOnlyAnchors(body string) bool {
 		regexp.MustCompile(`if\s*\(\s*!`+regexp.QuoteMeta(lookup[1])+`\b[^\n]*\s*(?:\{\s*)?return\b`).MatchString(body)
 }
 
+var navigationStart = regexp.MustCompile(`\b(?:push|replace|navigate|goto|open)\(\s*`)
+var navigationEnd = regexp.MustCompile(`^\s*[,)]`)
+
 // repeatsOwnLink: the handler navigates to the very destination a link inside the wrapper has.
 func repeatsOwnLink(element *template.MarkupElement, body string, document *template.MarkupDocument) bool {
+	starts := navigationStart.FindAllStringIndex(body, -1)
+	if len(starts) == 0 {
+		return false
+	}
 	for _, child := range template.WalkElements(element.Children) {
 		if !isButtonOrLink(child) || isButton(child) {
 			continue
@@ -332,9 +339,10 @@ func repeatsOwnLink(element *template.MarkupElement, body string, document *temp
 		if target == "" || target == "#" {
 			continue
 		}
-		navigates := `\b(?:push|replace|navigate|goto|open)\(\s*` + regexp.QuoteMeta(target) + `\s*[,)]`
-		if regexp.MustCompile(navigates).MatchString(body) {
-			return true
+		for _, start := range starts {
+			if tail, ok := strings.CutPrefix(body[start[1]:], target); ok && navigationEnd.MatchString(tail) {
+				return true
+			}
 		}
 	}
 	return false

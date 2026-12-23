@@ -403,7 +403,7 @@ func callsOtherFunction(call *ast.Node, typeChecker *checker.Checker) bool {
 
 type callerSearch struct {
 	calls []*ast.Node
-	// complete is false when the name was too common, call sites were capped, or a same-named call did not resolve.
+	// A common name, capped or unresolved calls, or a possible alias for an exhaustive search makes the result incomplete.
 	complete bool
 }
 
@@ -417,6 +417,10 @@ func (state *hotPathState) findCallers(context *rule.Context, functionNode *ast.
 		return cached
 	}
 	search := state.searchCallers(context, functionNode, crossConfig)
+	// Only exhaustive caller counts require the project-wide alias check.
+	if crossConfig && search.complete && mayBeRenamed(context, declarationOf(functionNode)) {
+		search.complete = false
+	}
 	cache[functionNode] = search
 	return search
 }
@@ -612,8 +616,7 @@ func mayBeRenamed(context *rule.Context, declaration *ast.Node) bool {
 // call sites, an unresolved call or a rename. Callback references are not calls.
 func AllProjectCallers(context *rule.Context, functionNode *ast.Node) (calls []*ast.Node, ok bool) {
 	search := hotPathStateOf(context).findCallers(context, functionNode, true)
-	declaration := declarationOf(functionNode)
-	if !search.complete || declaration == nil || mayBeRenamed(context, declaration) {
+	if !search.complete {
 		return nil, false
 	}
 	return search.calls, true
