@@ -320,14 +320,15 @@ func namesManifest(expression *ast.Node, typeChecker *checker.Checker, depth int
 		initializer := sharedmisc.ConstInitializer(value, typeChecker)
 		return initializer != nil && namesManifest(initializer, typeChecker, depth+1)
 	}
-	var named *ast.Node
-	arguments := tsx.Arguments(value)
-	if ast.IsNewExpression(value) && len(arguments) > 0 {
-		named = arguments[0]
-	} else if ast.IsCallExpression(value) && len(arguments) > 0 {
-		named = arguments[len(arguments)-1]
+	if ast.IsNewExpression(value) {
+		arguments := tsx.Arguments(value)
+		return len(arguments) > 0 && namesManifest(arguments[0], typeChecker, depth+1)
 	}
-	return named != nil && namesManifest(named, typeChecker, depth+1)
+	if ast.IsCallExpression(value) {
+		arguments := tsx.Arguments(value)
+		return len(arguments) > 0 && namesManifest(arguments[len(arguments)-1], typeChecker, depth+1)
+	}
+	return false
 }
 
 func readsNodeFile(callee *ast.Node, typeChecker *checker.Checker) bool {

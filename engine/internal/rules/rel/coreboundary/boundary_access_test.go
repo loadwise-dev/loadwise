@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -19,6 +20,21 @@ func boundaryContext(source string) *rule.Context {
 
 func boundaryExpression(source string) *ast.Node {
 	return boundaryContext(source).File.Statements.Nodes[0].Expression()
+}
+
+func TestBoundaryManifestPathExpressions(t *testing.T) {
+	const file = "check.js"
+	const source = `import { readFileSync } from "node:fs";
+		JSON.parse(readFileSync(path.join(root, values.config))).limits.files;
+		JSON.parse(readFileSync(values["group"])).packages.length;
+		JSON.parse(readFileSync(path.join(root, "package.json"))).dependencies.react;
+		JSON.parse(readFileSync(new URL("./package.json", import.meta.url))).scripts.build;`
+	project := testprogram.New(t, map[string]string{file: source})
+	context := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, file), "reliability")
+	findings := CheckBoundaryAccess(context, file)
+	if len(findings) != 2 || findings[0].Line() != 2 || findings[1].Line() != 3 {
+		t.Fatalf("expected boundary warnings only for dynamic paths on lines 2 and 3, got %v", findings)
+	}
 }
 
 func TestDisplayText(t *testing.T) {
