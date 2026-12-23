@@ -11,6 +11,30 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
+func TestWorkerSiblingURL(t *testing.T) {
+	const worker = "new Worker(new URL('job.ts', import.meta.url), {type:'module'})"
+	resolver := model.ModuleResolver{Resolve: func(specifier string, _ string, _ *ast.Node, _ func(model.UnscannedLocation)) (string, bool) {
+		if specifier == "./job.ts" {
+			return "src/job.ts", true
+		}
+		return "", false
+	}}
+	for _, code := range []string{
+		worker, "new Worker(new URL('https://example.org/job.ts', import.meta.url))",
+		"new Worker(new URL('job.ts', customBase))", "new Worker('job.ts')", "import 'job.ts'",
+		"function run(URL) { " + worker + " }", "function run(Worker) { " + worker + " }",
+	} {
+		usage := collectModuleUsage(createSourceFile("/repo/src/index.ts", code), "src/index.ts", resolver)
+		if code == worker {
+			if len(usage.Imports) != 1 || usage.Imports[0].To != "src/job.ts" || usage.Imports[0].Names.All {
+				t.Errorf("expected only a runtime reference to the adjacent worker, got %#v", usage.Imports)
+			}
+		} else if len(usage.Imports) != 0 {
+			t.Errorf("unexpected worker reference for %s", code)
+		}
+	}
+}
+
 func TestNodeShebangPrefilterMatchesExpression(test *testing.T) {
 	for _, text := range []string{
 		"", "#!/usr/bin/node", "#! /usr/bin/env -S node --flag\r\n", "#!\t/bin/node\n",

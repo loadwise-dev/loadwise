@@ -9,6 +9,33 @@ import (
 
 // The entry point cases.
 
+func TestRunfileDenoCommands(t *testing.T) {
+	const config = "app/runfile.toml"
+	files := []string{"app/jobs/task.ts", "app/jobs/unused.ts", "jobs/task.ts", "app/jobs/task.js"}
+	inventory := append([]string{config}, files...)
+	contents := map[string]string{config: `[docs]
+description = """
+[example]
+cmd = "deno run jobs/unused.ts"
+"""
+[publish]
+alias = "pub"
+cmd = "deno run --allow-all jobs/task.ts"
+[example]
+description = "deno run jobs/unused.ts"
+# cmd = "deno run jobs/unused.ts"
+`}
+	assertEntryPoints(t, "/project", contents, inventory, files, files[:1], files[1:])
+	contents[config] = "[task]\ncmd = 'deno run ./jobs/task.ts'"
+	assertEntryPoints(t, "/project", contents, inventory, files, files[:1], files[1:])
+	for _, command := range []string{"deno run ../jobs/task.ts", "deno run --config jobs/task.ts", "echo deno run jobs/task.ts",
+		"deno run jobs/task.ts && echo done", "deno run jobs/$target.ts", "deno run jobs/task.ts\"\ndir = \"..",
+		"echo unused\"\ncmd = \"deno run jobs/task.ts"} {
+		contents[config] = "[task]\ncmd = \"" + command + "\""
+		assertEntryPoints(t, "/project", contents, inventory, files, nil, files)
+	}
+}
+
 func TestAdjacentMochaShellSpec(t *testing.T) {
 	const launcher = "db/vendor/test.sh"
 	files := []string{"db/vendor/test.js", "db/vendor/unused.js"}

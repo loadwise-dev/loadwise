@@ -1213,6 +1213,12 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 			}
 			return
 		}
+		if name == "runfile.toml" {
+			for _, entry := range runfileDenoEntries(readSmallFile(fileSystem, root, file)) {
+				addKnownEntry(nodepath.Posix.Join(directory, entry))
+			}
+			return
+		}
 		if stem, shell := strings.CutSuffix(name, ".sh"); shell {
 			target, local := localScript(stem+".js", directory, known)
 			if local && target == nodepath.Posix.Join(directory, stem+".js") &&

@@ -165,7 +165,7 @@ func SpecifierHead(argument *ast.Node) string {
 	return ""
 }
 
-var loaderBindingNames = map[string]bool{"URL": true, "require": true, "module": true, "exports": true, "__filename": true}
+var loaderBindingNames = map[string]bool{"URL": true, "Worker": true, "require": true, "module": true, "exports": true, "__filename": true}
 
 // bindingsBySource is the TS WeakMap of the same name. Its value is a pure function of the source file, so a memo
 // stands in for it. A scope the TS records as `undefined` can never be met walking parents, so it is not kept.

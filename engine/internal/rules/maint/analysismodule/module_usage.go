@@ -31,6 +31,26 @@ var (
 	moduleLineBreak       = jsre.MustCompile(`\r?\n`, "")
 )
 
+// A filename passed to new URL resolves beside import.meta.url even without "./".
+// Keep this separate from bare import specifiers, which can name packages.
+func siblingWorkerURL(node *ast.Node) *ast.Node {
+	constructor := node.Expression()
+	if !ast.IsIdentifier(constructor) || constructor.Text() != "Worker" || len(tsx.Arguments(node)) == 0 {
+		return nil
+	}
+	url := tsx.Arguments(node)[0]
+	if !ast.IsNewExpression(url) || !ast.IsIdentifier(url.Expression()) || url.Expression().Text() != "URL" {
+		return nil
+	}
+	args := tsx.Arguments(url)
+	if len(args) != 2 || !ast.IsStringLiteralLike(args[0]) || !maintanalysis.IsImportMetaUrl(args[1]) ||
+		strings.Contains(args[0].Text(), "/") || !sourcePath.Test(args[0].Text()) ||
+		architecture.IsLoaderShadowed(constructor) || architecture.IsLoaderShadowed(url.Expression()) {
+		return nil
+	}
+	return args[0]
+}
+
 func withoutBundlerQuery(specifier string) string {
 	if !strings.Contains(specifier, "?") {
 		return specifier
@@ -828,6 +848,9 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 		// The worker runs the module without reading its exports.
 		if nodeWorker := architecture.NodeWorkerModule(node); nodeWorker != nil {
 			addImport(nodeWorker.Literal, model.ImportedNames{Names: []string{}}, false, false, &nodeWorker.Specifier)
+		} else if sibling := siblingWorkerURL(node); sibling != nil {
+			specifier := "./" + sibling.Text()
+			addImport(sibling, model.ImportedNames{Names: []string{}}, false, false, &specifier)
 		}
 	}
 	recordCallLoad := func(node *ast.Node) {

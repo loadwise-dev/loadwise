@@ -9,6 +9,8 @@ import (
 )
 
 var (
+	runfileTask       = jsre.MustCompile(`^\[[\w-]+\]$`, "")
+	denoRun           = jsre.MustCompile(`^(['"])deno +run +(?:(?:--allow-all|-A) +)?([\w./-]+)\1$`, "")
 	jobsBlock         = jsre.MustCompile(`^jobs:\s*(?:#.*)?$`, "")
 	stepsBlock        = jsre.MustCompile(`^steps:\s*(?:#.*)?$`, "")
 	jobBlock          = jsre.MustCompile(`^[\w-]+:\s*(?:#.*)?$`, "")
@@ -28,6 +30,59 @@ var (
 		"--enable-source-maps": true, "--trace-warnings": true, "--test": true,
 	}
 )
+
+// Recognize only simple runfile tasks. Other settings may change the working
+// directory, and triple-quoted examples can contain apparent task headers.
+func runfileDenoEntries(text string) []string {
+	var paths []string
+	var script, multiline string
+	task := false
+	finishTask := func() {
+		if task && script != "" && sourcePath.Test(script) && !containsSegment(script, "..") {
+			paths = append(paths, script)
+		}
+	}
+	for raw := range strings.SplitSeq(text, "\n") {
+		line := strings.TrimSpace(raw)
+		if multiline != "" {
+			if strings.Contains(line, multiline) {
+				multiline = ""
+			}
+			continue
+		}
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			finishTask()
+			task, script = runfileTask.Test(line), ""
+			continue
+		}
+		key, value, _ := strings.Cut(line, "=")
+		value = strings.TrimSpace(value)
+		if strings.HasPrefix(value, `"""`) || strings.HasPrefix(value, "'''") {
+			if !strings.Contains(value[3:], value[:3]) {
+				multiline = value[:3]
+			}
+			task = false
+			continue
+		}
+		switch strings.TrimSpace(key) {
+		case "alias", "description":
+		case "cmd":
+			match := denoRun.Exec(value)
+			if match == nil || script != "" {
+				task = false
+				continue
+			}
+			script, _ = match.Group(2)
+		default:
+			task = false
+		}
+	}
+	finishTask()
+	return paths
+}
 
 type workflowLineEntry struct {
 	indentation int
