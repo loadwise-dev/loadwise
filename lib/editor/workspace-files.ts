@@ -14,6 +14,7 @@ import { loadwiseConfigFileNames } from './project-policy.js';
 import { isNamedConfigFile, yamlFile } from '../shared/config-file-names.js';
 import { isPathInside } from '../shared/system/path-inside.js';
 import { toPosixPath } from '../shared/system/posix-path.js';
+import { implementationSource } from '../shared/workspaces.js';
 
 /** What a changed file means for the folder's scans. */
 type FileChangeKind = 'source' | 'config' | 'dismissals' | 'ignored';
@@ -163,6 +164,7 @@ function classifyChange(root: string, filename: string, project = '', deleted = 
 interface FolderInputs {
   hasFiles: boolean;
   hasSource: boolean;
+  hasScript: boolean;
   hasPerformancePolyglot: boolean;
   hasSecurityPolyglot: boolean;
   hasReliabilityPolyglot: boolean;
@@ -192,6 +194,7 @@ function recordInputFile(inputs: FolderInputs, directory: string, name: string, 
   const suffix = suffixOf(name);
   inputs.hasFiles = true;
   inputs.hasSource ||= sourceSuffixes.has(suffix);
+  inputs.hasScript ||= implementationSource.test(name);
   const extension = '.' + suffix;
   inputs.hasSecurityPolyglot ||= sharedExtensions.has(extension);
   inputs.hasPerformancePolyglot ||= performanceExtensions.has(extension);
@@ -207,6 +210,7 @@ async function probeWorkspaceFiles(root: string, includeKotlin: boolean, signal:
   const inputs: FolderInputs = {
     hasFiles: false,
     hasSource: false,
+    hasScript: false,
     hasPerformancePolyglot: false,
     hasSecurityPolyglot: false,
     hasReliabilityPolyglot: false,
@@ -232,7 +236,7 @@ async function probeWorkspaceFiles(root: string, includeKotlin: boolean, signal:
       recordInputFile(inputs, pending[index], entry.name, includeKotlin);
       // Every security language supports all three scans, and performance markup is a subset
       // of accessibility markup.
-      if (inputs.hasSecurityPolyglot && inputs.hasPerformanceMarkup) return inputs;
+      if (inputs.hasSecurityPolyglot && inputs.hasPerformanceMarkup && inputs.hasScript) return inputs;
     }
   }
   signal.throwIfAborted();

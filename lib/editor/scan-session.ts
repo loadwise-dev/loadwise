@@ -404,7 +404,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
       if (scanSignal.aborted || disposed.signal.aborted) return;
       const { defaultCli } = options;
       const check = { cli, defaultCli, root, checkers, signal: scanSignal, env: checkEnv };
-      const { outcomes, notes } = await runFolderCheck(check);
+      const { outcomes, notes, legacyIncomplete } = await runFolderCheck(check);
       if (scanSignal.aborted || disposed.signal.aborted) return;
       for (const { checker, findings } of outcomes) {
         const { id, source } = checkReports[checker];
@@ -412,10 +412,13 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
         else clear(id);
       }
       publish();
-      const incomplete = outcomes.filter((outcome) => outcome.incomplete);
+      const incomplete = outcomes.filter(
+        (outcome) => legacyIncomplete || (outcome.incomplete && (!outcome.missingSourceConfig || inputs.hasScript)),
+      );
       if (!incomplete.length) return;
       const note = notes || 'The checker reported incomplete coverage.';
-      logFailure('loadwise check', note, incomplete.every(({ findings }) => findings) ? note : undefined);
+      const coverageGap = incomplete.every((outcome) => outcome.findings || outcome.missingSourceConfig);
+      logFailure('loadwise check', note, coverageGap ? note : undefined);
     } catch (error) {
       if (scanSignal.aborted || disposed.signal.aborted) return;
       for (const checker of checkers) clear(checkReports[checker].id);

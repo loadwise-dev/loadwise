@@ -33,6 +33,72 @@ async function scanErrors(root: string, cli: string): Promise<string[]> {
 
 const plainJavaScript = { 'package.json': '{ "private": true }\n', 'index.js': 'export const value = 1;\n' };
 
+function coverageSession(root: string, cli: string, note: string) {
+  const warnings: (string | undefined)[] = [];
+  const session = createScanSession({
+    root,
+    name: 'coverage fixture',
+    defaultCli: path.join(root, 'own-cli.js'),
+    settings: () => ({ ...settings(cli), useProjectCheckers: true }),
+    log() {},
+    logError: (message) => assert.ok(message.includes(note)),
+    onFailure: (message) => warnings.push(message),
+    onReports() {},
+    onStatus() {},
+  });
+  return { session, warnings };
+}
+
+for (const missingReport of [false, true]) {
+  const problem = missingReport ? 'a failed checker' : 'skipped files';
+  test(`an older project CLI signals ${problem} with exit 2 and no _coverage`, async (context) => {
+    const note = missingReport ? 'Performance checker failed.' : 'Some files were skipped.';
+    const report = { performance: missingReport ? null : { findings: [] }, maintainability: { findings: [] } };
+    const directory = tempProject(context, {
+      'legacy.cjs': `console.error(${JSON.stringify(note)});
+        console.log(JSON.stringify(${JSON.stringify(report)}));
+        process.exitCode = 2;`,
+    });
+    const root = tempProject(context, {
+      ...plainJavaScript,
+      'loadwise.config.json': JSON.stringify({ checkers: ['perf', 'maint'] }),
+    });
+    const { session, warnings } = coverageSession(root, path.join(directory, 'legacy.cjs'), note);
+    context.after(() => session.dispose());
+    await session.scanNow();
+    assert.deepEqual(warnings, [missingReport ? undefined : note]);
+    assert.equal([...session.reports()].length, missingReport ? 1 : 2);
+  });
+}
+
+test('a missing source config warns only when JavaScript or TypeScript went unchecked', async (context) => {
+  const note = 'No tsconfig.json or jsconfig.json was found.';
+  const report = {
+    performance: null,
+    accessibility: null,
+    _coverage: {
+      performance: { status: 'incomplete', reason: 'no-source-config' },
+      accessibility: { status: 'not-applicable', reason: 'no-frontend-sources' },
+    },
+  };
+  const directory = tempProject(context, {
+    'skipped.cjs': `console.error(${JSON.stringify(note)}); console.log(${JSON.stringify(JSON.stringify(report))});`,
+  });
+  const cli = path.join(directory, 'skipped.cjs');
+  const root = tempProject(context, {
+    'loadwise.config.json': JSON.stringify({ checkers: ['perf', 'a11y'] }),
+    'types.d.ts': 'export declare const count: number;',
+    'main.cpp': 'int main() {}',
+  });
+  const { session, warnings } = coverageSession(root, cli, note);
+  context.after(() => session.dispose());
+  await session.scanNow();
+  assert.deepEqual(warnings, []);
+  await fs.writeFile(path.join(root, 'index.ts'), 'export const count = 1;');
+  await session.scanNow();
+  assert.deepEqual(warnings, [note]);
+});
+
 test('disabling the session clears all checker reports in one notification', async (context) => {
   const root = tempProject(context, plainJavaScript);
   const emptyReport = 'const empty = { findings: [] };\n';

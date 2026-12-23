@@ -8,7 +8,7 @@ import { ChildOutput } from '../shared/reporting/child-output.js';
 import { stopChildGracefully, trackCheckerChild } from '../shared/reporting/spawn-checker.js';
 import { errorMessage } from '../shared/system/error-code.js';
 import { hasRequiredFindingFields } from '../shared/reporting/scan-response.js';
-import { reportNames } from '../shared/reporting/checker-names.js';
+import { noSourceConfigReason, reportNames } from '../shared/reporting/checker-names.js';
 import { isRecord } from '../shared/system/is-record.js';
 import type { Pillar } from '../shared/types.js';
 import type { Finding } from '../shared/types.js';
@@ -99,6 +99,7 @@ export interface CheckerOutcome {
   findings?: Finding[];
   /** It failed or skipped input, so its findings may be short. */
   incomplete: boolean;
+  missingSourceConfig?: boolean;
 }
 
 interface EditorCommand {
@@ -130,7 +131,9 @@ function checkerOutcome(report: Record<string, unknown>, checker: Pillar): Check
   const key = reportNames[checker];
   const entry = report[key];
   const coverage = isRecord(report._coverage) ? report._coverage[key] : undefined;
-  // A checker without a source config, or that does not apply, has no exit code: nothing failed.
+  // No checker started when the source configuration was missing, so there is no exit code.
+  if (entry === null && isRecord(coverage) && coverage.reason === noSourceConfigReason)
+    return { checker, incomplete: true, missingSourceConfig: true };
   const incomplete = isRecord(coverage) && typeof coverage.exitCode === 'number';
   if (entry === null) return { checker, incomplete };
   if (!isRecord(entry) || !isFindingsList(entry.findings))
@@ -141,7 +144,7 @@ function checkerOutcome(report: Record<string, unknown>, checker: Pillar): Check
 /** One `loadwise check` of the folder for the chosen checkers. */
 export async function runFolderCheck(
   check: EditorCommand & { checkers: readonly Pillar[] },
-): Promise<{ outcomes: CheckerOutcome[]; notes: string }> {
+): Promise<{ outcomes: CheckerOutcome[]; notes: string; legacyIncomplete: boolean }> {
   const args = ['check', '.', '--only', check.checkers.join(','), '--json'];
   const result = await runCliProcess(check, args);
   requireScanExit(result);
@@ -149,7 +152,10 @@ export async function runFolderCheck(
   try {
     const report: unknown = JSON.parse(stdout);
     if (!isRecord(report)) throw new Error('Checker returned an invalid findings report.');
-    return { outcomes: check.checkers.map((checker) => checkerOutcome(report, checker)), notes: stderr };
+    const outcomes = check.checkers.map((checker) => checkerOutcome(report, checker));
+    // Project CLIs before 0.7 signalled incomplete coverage only through the combined exit code.
+    const legacyIncomplete = result.code === 2 && !isRecord(report._coverage);
+    return { outcomes, notes: stderr, legacyIncomplete };
   } catch (error) {
     throw new Error(stderr || errorMessage(error), { cause: error });
   }
