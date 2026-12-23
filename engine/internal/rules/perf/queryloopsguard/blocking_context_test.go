@@ -18,11 +18,21 @@ export function run(value: string): string {
   const setup = worker.genSaltSync()
   return worker.hashSync(value, setup)
 }
-export function build(): string { return run(input) }`
-	const source = `import { run, build } from "./helper"
+export function build(): string { return run(input) }
+export class Item {}
+function matches() { return worker.compareSync(input, input) }
+export function dispatch(value: Item | string) {
+  if (value instanceof Item) return build()
+  return matches()
+}
+export function single() { return matches() }`
+	const source = `import { run, build, dispatch, single, Item } from "./helper"
 import * as worker from "bcrypt"
 declare const input: string
 async function endpoint(req) { return run(req.input) }
+async function create(item: Item) { return dispatch(item) }
+async function compare(value: string) { return dispatch(value) }
+async function direct(req) { return single() }
 async function service(options: { value?: string } = {}) { if (input) return options.value ?? build() }
 function adapter() {
   let cached: string | undefined
@@ -64,6 +74,16 @@ function adapter() {
 	}
 	if !strings.Contains(reports["run.hashSync"].Message, bcryptCost) {
 		t.Error("lost advice for direct work on the request path")
+	}
+	for _, key := range []string{"create.dispatch", "compare.dispatch"} {
+		report := reports[key]
+		if report.ContextualReason != "" || !strings.Contains(report.Message, "hashSync") || !strings.Contains(report.Message, "compareSync") ||
+			!strings.Contains(report.Message, "matches") || !strings.Contains(report.Message, "build") || strings.Contains(report.Message, "genSaltSync") {
+			t.Errorf("%s should identify both possible blocking paths without hiding them: %s", key, report.Message)
+		}
+	}
+	if report := reports["direct.single"]; report.ContextualReason != "" || !strings.Contains(report.Message, "compareSync") || strings.Contains(report.Message, "hashSync") {
+		t.Errorf("expected just the one reachable operation: %s", report.Message)
 	}
 	for _, report := range []rule.Report{reports["service.build"], reports["batch.build"]} {
 		if !strings.Contains(report.Message, "runs only when") || strings.Contains(report.Message, "request") || !strings.Contains(report.Message, "hashSync") {

@@ -416,9 +416,14 @@ func checkHashReachedThroughCallee(node, name *ast.Node, context *model.Performa
 		if replacement == "" {
 			replacement = "undefined"
 		}
-		context.Report(name, passwordHashRule,
-			"`"+name.Text()+"()` "+invocation+" and reaches `"+operation+"` through "+route+", which "+impact+". Make the helpers async with `"+replacement+"` and await each of them.",
-			reason, nil)
+		message := "`" + name.Text() + "()` " + invocation + " and reaches `" + operation + "` through " + route + ", which " + impact + ". Make the helpers async with `" + replacement + "` and await each of them."
+		if other := otherBlockingHelper(hash, operation, summary); other != nil {
+			otherRoute := "`" + name.Text() + "` -> `" + strings.Join(other.Via, "` -> `") + "`"
+			message = "`" + name.Text() + "()` " + invocation + ". Its call graph includes `" + operation + "` through " + route +
+				" and `" + other.Fact.Label + "` through " + otherRoute + ". Each synchronous operation blocks the event loop when it runs. " +
+				"Check which paths run for this input. Use `" + replacement + "` or `" + asyncReplacements(other.Fact.Label) + "` as appropriate and await the helpers."
+		}
+		context.Report(name, passwordHashRule, message, reason, nil)
 		return
 	}
 }

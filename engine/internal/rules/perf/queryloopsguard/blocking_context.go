@@ -31,6 +31,23 @@ func blockingOperation(first model.Reached[model.BlockingFact], summary *model.F
 	return first.Fact.Label
 }
 
+// Summaries cover all inputs. The first helper in traversal order need not be
+// the one this request calls, so point out a second CPU path when available.
+func otherBlockingHelper(first model.Reached[model.BlockingFact], operation string, summary *model.FunctionSummary) *model.Reached[model.BlockingFact] {
+	if operation == "genSaltSync" {
+		return nil
+	}
+	for index, other := range summary.Blocking {
+		if other.Fact.Kind != passwordHashKind || len(other.Via) == 0 || slices.Equal(first.Via, other.Via) {
+			continue
+		}
+		if other.Fact.Label != operation && other.Fact.Label != "genSaltSync" {
+			return &summary.Blocking[index]
+		}
+	}
+	return nil
+}
+
 func blockingCallContext(call *ast.Node, typeChecker *checker.Checker, operation string) (invocation, impact, reason string) {
 	const conditionalImpact = "can delay other work on the same event loop"
 	parent := tsx.Parent(call)
