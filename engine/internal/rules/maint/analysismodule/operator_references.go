@@ -19,7 +19,7 @@ const maxDocumentBytes = 1024 * 1024
 var (
 	sourcePath          = jsre.MustCompile(`^(?![-/])(?:[\w.-]+\/)*[\w.-]+\.[cm]?[jt]sx?$`, "")
 	nodeInvocation      = jsre.MustCompile(`^\s*(?:\$\s+)?node\s+(?:'([^']+)'|"([^"]+)"|([^\s;&|]+))(?=\s|$)`, "")
-	containerInvocation = jsre.MustCompile(`^\s*(?:CMD|ENTRYPOINT|command:|entrypoint:)\s*\[\s*["']?node["']?\s*,\s*["']?([\w./-]+)["']?\s*[,\]]`, "i")
+	containerInvocation = jsre.MustCompile(`^\s*(?:CMD|ENTRYPOINT|command:|entrypoint:)\s*\[\s*["']?(?:node|bun)["']?\s*,\s*["']?([\w./-]+)["']?\s*[,\]]`, "i")
 	fenceDelimiter      = jsre.MustCompile("^ {0,3}(`{3,}|~{3,})", "")
 	shellFenceInfo      = jsre.MustCompile(`^(?:sh|bash|shell|console|zsh|powershell|pwsh|cmd|bat|text|plaintext)?$`, "i")
 	shellBreakout       = jsre.MustCompile(`<<|(?:^|[;&|])\s*(?:cd|pushd|popd|Set-Location)\b`, "i")
@@ -163,18 +163,24 @@ func collectContainerCommands(text string, directory string, known *jskit.Set[st
 	}
 }
 
-// documentReferences is what one runbook or container file names.
+// documentReferences is what one runbook or deployment file names.
 type documentReferences struct {
-	commands, mentions, containerTargets *jskit.Set[string]
+	commands, mentions, targets *jskit.Set[string]
+	worker                      *model.ModuleImport
 }
 
 func readDocumentReferences(fileSystem vfs.FS, root string, file string, known *jskit.Set[string]) documentReferences {
-	references := documentReferences{jskit.NewSet[string](), jskit.NewSet[string](), jskit.NewSet[string]()}
+	references := documentReferences{
+		commands: jskit.NewSet[string](), mentions: jskit.NewSet[string](), targets: jskit.NewSet[string](),
+	}
 	directory := nodepath.Posix.Dirname(file)
+	text := readSmallFile(fileSystem, root, file)
 	if markdownFile.Test(file) {
-		collectMarkdown(readSmallFile(fileSystem, root, file), directory, known, references.commands, references.mentions)
+		collectMarkdown(text, directory, known, references.commands, references.mentions)
+	} else if field, ok := deploymentFields[nodepath.Posix.Basename(file)]; ok {
+		references.collectDeploymentTargets(platformJoin(root, file), field, text, directory, known)
 	} else {
-		collectContainerCommands(readSmallFile(fileSystem, root, file), directory, known, references.containerTargets)
+		collectContainerCommands(text, directory, known, references.targets)
 	}
 	return references
 }
@@ -182,7 +188,9 @@ func readDocumentReferences(fileSystem vfs.FS, root string, file string, known *
 // operatorReferences reads up to `workers` documents at once and merges them in inventory order.
 func operatorReferences(fileSystem vfs.FS, root string, inventory []string, known *jskit.Set[string], workers int) model.OperatorScripts {
 	documents := filterFiles(inventory, func(file string) bool {
-		return markdownFile.Test(file) || containerFile.Test(nodepath.Posix.Basename(file))
+		name := nodepath.Posix.Basename(file)
+		_, config := deploymentFields[name]
+		return (config || markdownFile.Test(file) || containerFile.Test(name)) && !containsSegment(file, "node_modules")
 	})
 	perDocument := make([]documentReferences, len(documents))
 	forEachInParallel(len(documents), workers, func(index int) {
@@ -191,10 +199,25 @@ func operatorReferences(fileSystem vfs.FS, root string, inventory []string, know
 	commands := jskit.NewSet[string]()
 	mentions := jskit.NewSet[string]()
 	containerTargets := jskit.NewSet[string]()
-	for _, references := range perDocument {
+	var configuredBy map[string]string
+	var runtimeImports []model.ModuleImport
+	for index, references := range perDocument {
+		if references.worker != nil {
+			runtimeImports = append(runtimeImports, *references.worker)
+		}
 		addAll(commands, references.commands)
 		addAll(mentions, references.mentions)
-		addAll(containerTargets, references.containerTargets)
+		for _, target := range references.targets.Values() {
+			if configuredBy == nil {
+				configuredBy = make(map[string]string)
+			}
+			if configuredBy[target] == "" {
+				configuredBy[target] = documents[index]
+			}
+			if containerFile.Test(nodepath.Posix.Basename(documents[index])) {
+				containerTargets.Add(target)
+			}
+		}
 	}
 	// Container paths can be remapped by COPY or volumes. Require independent source-side evidence.
 	for _, file := range containerTargets.Values() {
@@ -202,7 +225,7 @@ func operatorReferences(fileSystem vfs.FS, root string, inventory []string, know
 			commands.Add(file)
 		}
 	}
-	return model.OperatorScripts{Commands: commands, Mentions: mentions}
+	return model.OperatorScripts{Commands: commands, Mentions: mentions, ConfiguredBy: configuredBy, RuntimeImports: runtimeImports}
 }
 
 func addAll(target *jskit.Set[string], source *jskit.Set[string]) {

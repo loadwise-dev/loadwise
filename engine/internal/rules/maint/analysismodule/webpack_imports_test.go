@@ -1,6 +1,7 @@
 package analysismodule
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -56,6 +57,8 @@ module.exports = { resolve: { alias: { ui: path.resolve(src, 'ui'), 'tools$': pa
 		"module.exports.resolve.alias.ui = path.resolve(__dirname, 'alternative')",
 		"if (local) module.exports['resolve'].alias = {}",
 		"delete module.exports.resolve.alias.ui",
+		"Object.assign(module.exports, {resolve: {}})",
+		"Object.assign(module.exports.resolve.alias, {ui: path.resolve(__dirname, 'alternative')})",
 	} {
 		sources["/repo/webpack.config.js"] = config + "\n" + change
 		project.fileSystem = vfstest.FromMap(sources, true)
@@ -70,6 +73,45 @@ module.exports = { resolve: { alias: { ui: path.resolve(src, 'ui'), 'tools$': pa
 	check(files.jsFiles[3:])
 	files.inventory = append(files.inventory, "client/package.json")
 	check(files.jsFiles[2:])
+}
+
+func TestWebpackAssignEntry(t *testing.T) {
+	const source = `const path = require('path');
+const root = path.resolve(__dirname, 'src');
+const config = {entry: path.join(root, 'app.js')};
+module.exports = config;`
+	for _, sample := range []struct {
+		change string
+		keep   bool
+	}{
+		{"Object.assign(module.exports, {mode: 'production'}, {entry: './other'})", false},
+		{"Object.assign(config, overrides)", false},
+		{"Object.assign(config, {mode: 'production'})", true},
+		{"Object.assign({}, module.exports, {entry: './other'})", true},
+		{"helper.assign(config, {entry: './other'})", true},
+	} {
+		config := createSourceFile("/repo/webpack.config.js", source+"\n"+sample.change)
+		if got := webpackSourcePaths(config); slices.Contains(got, "src/app.js") != sample.keep {
+			t.Errorf("%s: got %v, want original entry retained=%v", sample.change, got, sample.keep)
+		}
+	}
+}
+
+func TestWebpackDirectoryHopLimit(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("const path = require('node:path');\n")
+	base := "__dirname"
+	for depth := 1; depth <= maxWebpackPathCalls+1; depth++ {
+		fmt.Fprintf(&source, "const dir%d = path.resolve(%s, 'part');\n", depth, base)
+		base = fmt.Sprintf("dir%d", depth)
+		if depth < maxWebpackPathCalls {
+			continue
+		}
+		config := createSourceFile("/repo/webpack.config.js", source.String()+"module.exports = {entry: "+base+"};")
+		if got := webpackSourcePaths(config); (len(got) > 0) != (depth == maxWebpackPathCalls) {
+			t.Errorf("depth %d: got %v", depth, got)
+		}
+	}
 }
 
 func TestWebpackAliasIndexImports(t *testing.T) {

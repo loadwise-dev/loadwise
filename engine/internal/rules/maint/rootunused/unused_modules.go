@@ -57,11 +57,7 @@ type WorkspaceResolver struct {
 	IncompleteDirectories *jskit.Set[string]
 }
 
-// OperatorScripts is the interface OperatorScripts.
-type OperatorScripts struct {
-	Commands *jskit.Set[string]
-	Mentions *jskit.Set[string]
-}
+type OperatorScripts = model.OperatorScripts
 
 // UnusedModulesInput is the interface UnusedModulesInput. Optional functions and maps are nil when absent.
 type UnusedModulesInput struct {
@@ -70,6 +66,7 @@ type UnusedModulesInput struct {
 	Declarations         []model.DeclarationUsage
 	IsEntryPoint         func(file string) bool
 	IsToolingFile        func(file string) bool
+	FrameworkExports     map[string][]string
 	WorkspacePackages    *jskit.Map[string, string]
 	WorkspaceEntries     *jskit.Map[string, string]
 	IsPrivateApplication func(file string) bool
@@ -464,7 +461,10 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 			(usage.ReportsCliFailure && operatorScripts != nil && operatorScripts.Mentions.Has(file)) {
 			referenced[file] = true
 		}
-		if isEntryPoint(file) || usage.Executable {
+		if names := input.FrameworkExports[file]; names != nil && !usage.Executable {
+			referenced[file] = true
+			index.markImport(model.ModuleImport{To: file, Names: model.ImportedNames{Names: names}})
+		} else if isEntryPoint(file) || usage.Executable {
 			index.markEverything(file)
 		}
 		markImports(importBatch{imports: usage.Imports, unresolved: usage.Unresolved})
@@ -479,6 +479,9 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 	markImports(importBatch{imports: fileMatches(), unresolved: nil})
 	// Other workspace members import these files by package name, so what they import is used.
 	markImports(importBatch{imports: input.SiblingUsages, unresolved: nil})
+	if operatorScripts != nil {
+		markImports(importBatch{imports: operatorScripts.RuntimeImports})
+	}
 	// A declaration file's re-exports are consumed by whoever reads the declarations, so they use the
 	// whole module.
 	for _, usage := range declarations {
@@ -539,6 +542,9 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 		if input.UnreadableImporter != "" {
 			return "The imports of " + input.UnreadableImporter + " could not be read, so usage may be missing.", true
 		}
+		if operatorScripts != nil && operatorScripts.ConfiguredBy[file] != "" {
+			return "The configuration in " + operatorScripts.ConfiguredBy[file] + " refers to this file. Check whether it runs without an import.", true
+		}
 		reaching := anywhereSite
 		if reaching == nil {
 			for position := range dynamicSites {
@@ -575,7 +581,8 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 	findings := []*rule.Finding{}
 	for position, file := range files {
 		usage := &usages[position]
-		if isEntryPoint(file) || usage.Executable || usage.ExportEquals {
+		frameworkEntry := input.FrameworkExports[file] != nil
+		if (!frameworkEntry && isEntryPoint(file)) || usage.Executable || usage.ExportEquals {
 			continue
 		}
 		contextualReason, hasContext := contextFor(file)
@@ -621,6 +628,8 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 			}
 			var fix *MakePrivateFix
 			if exported.MakePrivate != nil &&
+				!frameworkEntry &&
+				!exported.GeneratedType &&
 				!hasContext &&
 				!(exported.Runtime && unknownRuntimeConsumer) &&
 				input.IsPrivateApplication != nil && input.IsPrivateApplication(file) &&
@@ -649,6 +658,7 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 			}
 			finding.SetIf(hasContext, "contextualReason", contextualReason)
 			finding.SetIf(keywordOnly, "contextualReason", "This module uses the declaration, so only its export keyword is unused.")
+			finding.SetIf(exported.GeneratedType && !hasContext, "contextualReason", "GraphQL Code Generator emits this type. Review its configuration before removing the export.")
 			findings = append(findings, finding)
 			if fix != nil && !exported.NeedsCompiler && exported.NamedList != nil {
 				fix.listEntry = exported

@@ -400,7 +400,7 @@ func declarationUsages(project scannedProject, files projectFiles, identifierInd
 		failed := contain(func() {
 			entry := readSourceFile(fileSystem, platformJoin(root, file))
 			if entry.Text == nil {
-				return
+				panic(UnreadableSource(file))
 			}
 			if identifierIndex != nil && !entry.UTF16 {
 				identifierIndex.Set(file, maintanalysis.IdentifierIndexOf(*entry.Text))
@@ -624,18 +624,19 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	}
 	var skippedRules []string
 	// The imports of a file left out are unknown, so a module or export only it uses would be called unused.
-	if len(defects.stacks) == 0 {
+	if !defects.lostImports {
 		findings = append(findings, checkUnusedModules(project, files, options, componentImports, rootunused.UnusedModulesInput{
 			Files:                jsFiles,
 			Usages:               usages,
 			Declarations:         declarations,
 			IsEntryPoint:         entryPoints.IsEntryPoint,
 			IsToolingFile:        entryPoints.IsToolingFile,
+			FrameworkExports:     entryPoints.FrameworkExports,
 			WorkspacePackages:    entryPoints.WorkspacePackages,
 			WorkspaceEntries:     entryPoints.WorkspaceEntries,
 			IsPrivateApplication: entryPoints.IsPrivateApplication,
-			OperatorScripts:      &rootunused.OperatorScripts{Commands: entryPoints.OperatorScripts.Commands, Mentions: entryPoints.OperatorScripts.Mentions},
-			SiblingUsages:        append(entryPoints.SiblingUsages, netlifyFunctionImports(files, usages)...),
+			OperatorScripts:      &entryPoints.OperatorScripts,
+			SiblingUsages:        append(entryPoints.SiblingUsages, platformFunctionImports(files, usages)...),
 		})...)
 	} else {
 		skippedRules = enabledRules(options, "unreferenced-file", "unused-dependency", "unused-export")

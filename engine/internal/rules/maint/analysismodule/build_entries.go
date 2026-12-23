@@ -41,12 +41,18 @@ func tsdownEntries(source *ast.SourceFile) []string {
 		if entry == nil {
 			continue
 		}
-		if ast.IsObjectLiteralExpression(entry) {
-			for _, file := range configFields(entry) {
+		values := []*ast.Node{entry}
+		if ast.IsArrayLiteralExpression(entry) {
+			values = entry.Elements()
+		}
+		for _, value := range values {
+			if !ast.IsObjectLiteralExpression(value) {
+				paths = append(paths, literalStrings(value)...)
+				continue
+			}
+			for _, file := range configFields(value) {
 				paths = append(paths, literalStrings(file)...)
 			}
-		} else {
-			paths = append(paths, literalStrings(entry)...)
 		}
 	}
 	return paths

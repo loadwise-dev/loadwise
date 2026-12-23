@@ -73,6 +73,7 @@ type ExportedName struct {
 	Runtime              bool
 	NeedsCompiler        bool
 	UsedInModule         bool
+	GeneratedType        bool `json:",omitempty"`
 }
 
 // DeclarationUsage is a declaration file's usage; it carries only the import side, so the export-side members of

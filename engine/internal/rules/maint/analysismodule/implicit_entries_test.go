@@ -31,7 +31,7 @@ func TestNetlifyFunctionConsumers(t *testing.T) {
 		files.inventory = append([]string{config}, files.jsFiles...)
 		findings := rootunused.CheckUnusedModules(rootunused.UnusedModulesInput{
 			Files: files.jsFiles, Usages: usages, IsEntryPoint: never, IsToolingFile: never,
-			SiblingUsages: netlifyFunctionImports(files, usages),
+			SiblingUsages: platformFunctionImports(files, usages),
 		})
 		if len(findings) != len(sources) {
 			t.Fatalf("%s: got %d findings for %d files", config, len(findings), len(sources))

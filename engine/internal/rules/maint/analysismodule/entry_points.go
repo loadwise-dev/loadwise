@@ -40,7 +40,7 @@ var (
 	outputFolders     = jskit.NewSet("dist", "build", "lib", "out")
 	commandSeparators = jsre.MustCompile(`[\s'"=]+`, "")
 	commandPathWord   = jsre.MustCompile(`\.[cm]?[jt]sx?$`, "")
-	routeFrameworks   = jsre.MustCompile(`^(?:next|nuxt|@remix-run\/.+|react-router|@react-router\/.+|@sveltejs\/kit|astro|gatsby)$`, "")
+	routeFrameworks   = jsre.MustCompile(`^(?:nuxt|@remix-run\/.+|react-router|@react-router\/.+|@sveltejs\/kit|astro|gatsby)$`, "")
 	outputVariant     = jsre.MustCompile(`^(esm|cjs|commonjs)$`, "")
 )
 
@@ -57,7 +57,8 @@ var (
 	mocharcName        = jsre.MustCompile(`\.mocharc\.`, "")
 	globCharacters     = jsre.MustCompile(`[*?{]`, "")
 	appFolder          = jsre.MustCompile(`(?:^|\/)app\/`, "")
-	nextAppRoute       = jsre.MustCompile(`^(?:src\/)?app\/(?:[^_\/][^\/]*\/)*(?:page|route|layout|loading|error|not-found|template|default)\.[jt]sx?$`, "")
+	nextAppRoute       = jsre.MustCompile(`^(?:src\/)?app\/(?:(?:global-error|global-not-found|manifest|robots)|(?:[^_\/][^\/]*\/)*(?:page|route|layout|loading|error|not-found|forbidden|unauthorized|template|default|sitemap|(?:icon|apple-icon|opengraph-image|twitter-image)\d*))\.[jt]sx?$`, "")
+	applicationLoader  = jsre.MustCompile(`^(?:src\/)?(?:(?:main|middleware|instrumentation)\.[cm]?[jt]sx?|(?:pages|routes)\/.+)$`, "")
 	pnpmPackages       = jsre.MustCompile(`^packages:[ \t]*$`, "")
 	pnpmLineBreak      = jsre.MustCompile(`\r?\n`, "")
 	pnpmContinuation   = jsre.MustCompile(`^[ \t]`, "")
@@ -874,8 +875,14 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 	}
 
 	inventoryFiles := map[string]bool{}
+	bazelTestFolders := map[string]bool{}
+	testCafeFolders := map[string]bool{}
+	emailFolders := map[string][]string{}
 	for _, file := range inventory {
 		inventoryFiles[file] = true
+		if strings.HasSuffix(file, "_test.ts") {
+			bazelTestFolders[nodepath.Posix.Dirname(file)] = true
+		}
 	}
 	addDockerScriptEntries := func(directory string, scripts []any) {
 		for _, value := range scripts {
@@ -941,6 +948,16 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 		}
 		packageDirectories[directory] = routed
 		packageFrameworks[directory] = conventionFrameworks(dependencies)
+		routes := nodepath.Posix.Join(directory, "app/routes.ts")
+		if dependencyNames.Has("@react-router/dev") && inventoryFiles[routes] {
+			source := createSourceFile(platformJoin(root, routes), readSmallFile(fileSystem, root, routes))
+			if pages, complete := reactRouterPages(source); complete {
+				packageDirectories[directory] = false
+				for _, page := range pages {
+					addEntry(directory, "app/"+page)
+				}
+			}
+		}
 		if dependencyNames.Has("thinkjs") {
 			addThinkEntries(fileSystem, root, directory, known, explicit)
 		}
@@ -953,6 +970,18 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 			}
 		}
 		scripts := valuesOf(valueOf(manifest, "scripts"))
+		if dependencyNames.Has("react-email") {
+			if folders := reactEmailFolders(directory, scripts); len(folders) != 0 {
+				emailFolders[directory] = folders
+			}
+		}
+		if dependencyNames.Has("testcafe") {
+			for _, script := range scripts {
+				if folder := testCafeDirectory(script, directory); folder != "" {
+					testCafeFolders[folder] = true
+				}
+			}
+		}
 		if dependencyNames.Has("react-scripts") {
 			if setup := reactScriptsTestSetup(directory, manifest, scripts, inventoryFiles); known.Has(setup) {
 				explicit[setup] = true
@@ -1178,6 +1207,18 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 			addManifest(directory, file)
 			return
 		}
+		if (name == "BUILD" || name == "BUILD.bazel") && bazelTestFolders[directory] {
+			if name == "BUILD" && inventoryFiles[file+".bazel"] {
+				return
+			}
+			for _, test := range bazelTestSources(readSmallFile(fileSystem, root, file)) {
+				addKnownEntry(nodepath.Posix.Join(directory, test))
+			}
+			return
+		}
+		if testCafeFolders[directory] && known.Has(file) && registersTestCafeSuite(platformJoin(root, file), readSmallFile(fileSystem, root, file)) {
+			explicit[file] = true
+		}
 		if name == "project.json" {
 			addEntries(directory, commandPaths(stringValues(readConfig(fileSystem, root, file))))
 			return
@@ -1205,6 +1246,12 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 			return
 		}
 		switch name {
+		case "prisma.config.ts", "prisma.config.mts", "prisma.config.js", "prisma.config.mjs":
+			source := createSourceFile(platformJoin(root, file), readSmallFile(fileSystem, root, file))
+			if entry := prismaContractPath(source); entry != "" {
+				addKnownEntry(nodepath.Posix.Join(directory, entry))
+			}
+			return
 		case "astro.config.mjs", "astro.config.js", "astro.config.ts":
 			text := readSmallFile(fileSystem, root, file)
 			if !strings.Contains(text, "@astrojs/starlight") {
@@ -1370,13 +1417,11 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 	ownManifest := readConfig(fileSystem, root, "package.json")
 	// A workspace can install Next at the root while each application owns its
 	// config. Only treat route files in those packages as implicit entries.
-	var nextApps map[string]bool
 	if declaresDependency(ownManifest, "next") {
-		nextApps = make(map[string]bool)
-		for directory, routed := range packageDirectories {
-			if !routed {
-				prefix := nodepath.Posix.Join(directory, "next.config.")
-				nextApps[directory] = inventoryFiles[prefix+"js"] || inventoryFiles[prefix+"mjs"] || inventoryFiles[prefix+"ts"]
+		for directory, frameworks := range packageFrameworks {
+			prefix := nodepath.Posix.Join(directory, "next.config.")
+			if inventoryFiles[prefix+"js"] || inventoryFiles[prefix+"mjs"] || inventoryFiles[prefix+"ts"] {
+				frameworks.Add("next")
 			}
 		}
 	}
@@ -1438,7 +1483,15 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 		return tooling
 	}
 	isToolingFile := func(file string) bool {
-		return staticAssetFolder.Test(file) || isExecutableToolingFile(file)
+		if staticAssetFolder.Test(file) {
+			return true
+		}
+		if !isExecutableToolingFile(file) {
+			return false
+		}
+		// Application entry points can load code dynamically, unlike build scripts.
+		return !applicationLoader.Test(packageRelative(file)) || isToolConfig(file) ||
+			testPaths.Kind(fileSystem, platformResolve(root, file), file) != sharedmisc.TestPathNone
 	}
 
 	// A file holding only comments, kept on purpose so that a build or tool finds the path it
@@ -1463,6 +1516,32 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 		return placeholder
 	}
 
+	// Frameworks consume specific exports. Preserve the usual entry-point
+	// treatment if another tool also loads the file.
+	var frameworkExports map[string][]string
+	for _, file := range sourceFiles {
+		if len(emailFolders) != 0 && (strings.HasSuffix(file, ".tsx") || strings.HasSuffix(file, ".jsx")) &&
+			!explicit[file] && !runtimeEntries[file] &&
+			isReactEmailPreview(input.fileSystem, root, file, emailFolders[nearestPackage(file)]) {
+			if frameworkExports == nil {
+				frameworkExports = make(map[string][]string)
+			}
+			explicit[file] = true
+			frameworkExports[file] = []string{"default"}
+		}
+		if !(strings.HasSuffix(file, "/route.ts") || strings.HasSuffix(file, "/route.js")) ||
+			explicit[file] || runtimeEntries[file] || !appFolder.Test(file) {
+			continue
+		}
+		frameworks := packageFrameworks[nearestPackage(file)]
+		if frameworks != nil && frameworks.Has("next") && nextAppRoute.Test(packageRelative(file)) && !isExecutableToolingFile(file) {
+			if frameworkExports == nil {
+				frameworkExports = make(map[string][]string)
+			}
+			frameworkExports[file] = nextHandlerExports
+		}
+	}
+
 	isExecutableEntryPoint := func(file string) bool {
 		if explicit[file] ||
 			isPlaceholder(file) ||
@@ -1471,12 +1550,12 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 			return true
 		}
 		packageDirectory := nearestPackage(file)
-		if appFolder.Test(file) {
-			if packageDirectories[packageDirectory] || nextApps[packageDirectory] && nextAppRoute.Test(packageRelative(file)) {
-				return true
-			}
+		frameworks := packageFrameworks[packageDirectory]
+		if appFolder.Test(file) && (packageDirectories[packageDirectory] ||
+			frameworks != nil && frameworks.Has("next") && nextAppRoute.Test(packageRelative(file))) {
+			return true
 		}
-		return isFrameworkConventionFile(packageFrameworks[packageDirectory], packageRelative(file))
+		return isFrameworkConventionFile(frameworks, packageRelative(file))
 	}
 	return model.EntryPoints{
 		IsEntryPoint: func(file string) bool {
@@ -1485,6 +1564,7 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 		IsExecutableEntryPoint: isExecutableEntryPoint,
 		SiblingUsages:          siblingUsages,
 		IsToolingFile:          isToolingFile,
+		FrameworkExports:       frameworkExports,
 		WorkspacePackages:      workspacePackages,
 		WorkspaceEntries:       workspaceEntries,
 		IsPrivateApplication: func(file string) bool {

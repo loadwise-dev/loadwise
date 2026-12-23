@@ -716,6 +716,7 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 		}
 	}
 
+	generatedTypes := analysis.GeneratedGraphQLTypes(sourceFile)
 	recordStatement := func(statement *ast.Node) {
 		for _, name := range rootunused.CommonJsExportNames(statement) {
 			if name.Text() != "__esModule" && name.Text() != "__proto__" {
@@ -744,7 +745,9 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 			}
 		}
 		for _, declared := range declaredExports(statement) {
-			usage.Exports = append(usage.Exports, exportedAt(declared.name, declared.node))
+			exported := exportedAt(declared.name, declared.node)
+			exported.GeneratedType = generatedTypes[statement]
+			usage.Exports = append(usage.Exports, exported)
 		}
 	}
 	for _, statement := range statements {

@@ -1,6 +1,8 @@
 package analysis
 
 import (
+	"strings"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -26,8 +28,24 @@ func bundlerOutput(file *ast.SourceFile, path string) bool {
 		return false
 	}
 	text := file.Text()
-	if bundlerHeader.Test(text[:tsx.ByteOffset(text, bundlerHeaderLength)]) {
+	header := text[:tsx.ByteOffset(text, bundlerHeaderLength)]
+	if bundlerHeader.Test(header) || standaloneWebpackBootstrap(file, header) {
 		return true
 	}
 	return bundleFileName.Test(path) && jskit.Length(text) > largeBundleCharacters
+}
+
+// Reformatting can put Webpack's separator on its own line. Require the
+// bootstrap invocation and runtime together, with no local statements beside it.
+func standaloneWebpackBootstrap(file *ast.SourceFile, header string) bool {
+	loader := strings.Index(header, "function __webpack_require__(")
+	if loader < 0 || !singleScriptExpression(file) {
+		return false
+	}
+	statements := file.Statements.Nodes
+	statement := statements[len(statements)-1]
+	start := tsx.Start(file, statement)
+	return start < loader && ast.IsCallExpression(statement.Expression()) &&
+		strings.HasSuffix(strings.TrimSpace(header[:start]), "/******/") &&
+		strings.HasPrefix(header[start:], "(function (modules) { // webpackBootstrap")
 }

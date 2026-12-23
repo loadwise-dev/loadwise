@@ -29,7 +29,7 @@ func webpackImports(project scannedProject, files projectFiles, input rootunused
 	resolve := configFields(configFields(exported)["resolve"])
 	extensions := resolve["extensions"]
 	if extensions == nil || !ast.IsArrayLiteralExpression(extensions) || resolve["plugins"] != nil ||
-		resolve["byDependency"] != nil || resolve["extensionAlias"] != nil || webpackResolveChanged(source, exported) {
+		resolve["byDependency"] != nil || resolve["extensionAlias"] != nil || webpackFieldChanged(source, exported, "resolve") {
 		return nil
 	}
 	suffixes := []string{""}
@@ -86,15 +86,16 @@ func webpackImports(project scannedProject, files projectFiles, input rootunused
 	return imports
 }
 
-// A later write can invalidate the literal alias map or its extension order.
-func webpackResolveChanged(source *ast.SourceFile, exported *ast.Node) bool {
+// A later write can invalidate the exported entry, alias map or extension order.
+func webpackFieldChanged(source *ast.SourceFile, exported *ast.Node, field string) bool {
 	var visit func(*ast.Node) bool
 	visit = func(node *ast.Node) bool {
 		if node.End() <= exported.End() {
 			return false
 		}
-		if ast.IsAssignmentExpression(node, false) && writesWebpackResolve(node.AsBinaryExpression().Left, exported) ||
-			ast.IsDeleteExpression(node) && writesWebpackResolve(node.Expression(), exported) {
+		if ast.IsAssignmentExpression(node, false) && writesWebpackField(node.AsBinaryExpression().Left, exported, field) ||
+			ast.IsDeleteExpression(node) && writesWebpackField(node.Expression(), exported, field) ||
+			ast.IsCallExpression(node) && assignsWebpackField(node, exported, field) {
 			return true
 		}
 		return node.ForEachChild(visit)
@@ -102,15 +103,40 @@ func webpackResolveChanged(source *ast.SourceFile, exported *ast.Node) bool {
 	return source.AsNode().ForEachChild(visit)
 }
 
-func writesWebpackResolve(target, exported *ast.Node) bool {
+func assignsWebpackField(call, exported *ast.Node, field string) bool {
+	callee := call.Expression()
+	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "assign" ||
+		!ast.IsIdentifier(callee.Expression()) || callee.Expression().Text() != "Object" {
+		return false
+	}
+	args := tsx.Arguments(call)
+	if len(args) < 2 {
+		return false
+	}
+	target := outerExpression(args[0])
+	if !ast.IsModuleExportsAccessExpression(target) && architecture.ResolvedPath(target) != exported {
+		return writesWebpackField(target, exported, field)
+	}
+	// An opaque source can replace any field. Literal updates to unrelated
+	// fields such as mode leave the original entry and resolver intact.
+	for _, update := range args[1:] {
+		fields := configFields(outerExpression(update))
+		if fields == nil || fields[field] != nil {
+			return true
+		}
+	}
+	return false
+}
+
+func writesWebpackField(target, exported *ast.Node, field string) bool {
 	for ast.IsPropertyAccessExpression(target) || ast.IsElementAccessExpression(target) {
 		owner := outerExpression(target.Expression())
 		if ast.IsModuleExportsAccessExpression(owner) || architecture.ResolvedPath(owner) == exported {
 			if ast.IsPropertyAccessExpression(target) {
-				return target.Name().Text() == "resolve"
+				return target.Name().Text() == field
 			}
 			key := target.AsElementAccessExpression().ArgumentExpression
-			return !ast.IsStringLiteralLike(key) || key.Text() == "resolve"
+			return !ast.IsStringLiteralLike(key) || key.Text() == field
 		}
 		target = owner
 	}
@@ -126,12 +152,15 @@ func webpackTarget(base string, suffixes []string, known map[string]bool) string
 	return ""
 }
 
+// Each constant lookup can scan the preceding declarations in the config.
+const maxWebpackPathCalls = 32
+
 // Follow constant path.resolve/path.join chains anchored at this config,
 // stopping at the first computed segment or repeated declaration.
 func webpackDirectory(target *ast.Node) string {
 	seen := map[*ast.Node]bool{}
 	var parts []string
-	for node := architecture.ResolvedPath(target); callsNodePath(node) && !seen[node]; {
+	for node := architecture.ResolvedPath(target); len(seen) < maxWebpackPathCalls && !seen[node] && callsNodePath(node); {
 		seen[node] = true
 		args := tsx.Arguments(node)
 		if len(args) < 2 {

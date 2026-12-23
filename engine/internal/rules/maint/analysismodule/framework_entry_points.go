@@ -1,18 +1,31 @@
 package analysismodule
 
 import (
+	"strings"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // Files a framework loads by folder or file name, so no import names them. Each convention applies
 // only to a package that depends on the framework.
 var (
-	nuxtConvention   = jsre.MustCompile(`^(?:app\/)?(?:composables|utils|plugins|layouts|middleware)\/|^server\/(?:api|routes|middleware|plugins)\/`, "")
-	svelteConvention = jsre.MustCompile(`^src\/(?:hooks(?:\.(?:server|client))?|params(?:\/[\w-]+)?)\.[cm]?[jt]s$`, "")
-	astroConvention  = jsre.MustCompile(`^src\/(?:middleware(?:\/index)?|content\/config|content\.config)\.[cm]?[jt]s$`, "")
+	nextHandlerExports = []string{
+		"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS",
+		"config", "generateStaticParams", "dynamic", "dynamicParams", "revalidate", "fetchCache",
+		"preferredRegion", "runtime", "maxDuration", "experimental_ppr",
+	}
+	nuxtConvention          = jsre.MustCompile(`^(?:app\/)?(?:composables|utils|plugins|layouts|middleware)\/|^server\/(?:api|routes|middleware|plugins)\/`, "")
+	svelteConvention        = jsre.MustCompile(`^src\/(?:hooks(?:\.(?:server|client))?|params(?:\/[\w-]+)?|service-worker|instrumentation\.server)\.[cm]?[jt]s$`, "")
+	astroConvention         = jsre.MustCompile(`^src\/(?:middleware(?:\/index)?|content\/config|content\.config|actions\/index)\.[cm]?[jt]s$`, "")
+	nextConvention          = jsre.MustCompile(`^(?:src\/)?(?:proxy|instrumentation-client|mdx-components)\.[jt]sx?$`, "")
+	nextIntlConvention      = jsre.MustCompile(`^(?:src\/)?i18n\/request\.[jt]sx?$`, "")
+	tanstackStartConvention = jsre.MustCompile(`^src\/(?:router|start|client|server)\.[jt]sx?$`, "")
 	// expo-router makes a route of every file under app/.
 	expoRouterConvention = jsre.MustCompile(`^(?:src\/)?app\/`, "")
+	vitestConvention     = jsre.MustCompile(`\.bench\.[cm]?[jt]sx?$`, "")
 )
 
 // frameworkConvention is `frameworkConventions[name]`, nil for a name that is not an own key.
@@ -24,8 +37,16 @@ func frameworkConvention(name string) *jsre.Regexp {
 		return svelteConvention
 	case "astro":
 		return astroConvention
+	case "next":
+		return nextConvention
+	case "next-intl":
+		return nextIntlConvention
+	case "@tanstack/react-start":
+		return tanstackStartConvention
 	case "expo-router":
 		return expoRouterConvention
+	case "vitest":
+		return vitestConvention
 	}
 	return nil
 }
@@ -53,4 +74,61 @@ func isFrameworkConventionFile(frameworks *jskit.Set[string], relativeFile strin
 		}
 	}
 	return false
+}
+
+// Prisma 8 may wrap the ORM configuration in definePrismaConfig({orm: ...}).
+// Follow just the exported configuration, never an unrelated contract field.
+func prismaContractPath(source *ast.SourceFile) string {
+	call := defaultConfigValue(source)
+	if call == nil || !ast.IsCallExpression(call) || !ast.IsIdentifier(call.Expression()) || len(tsx.Arguments(call)) != 1 {
+		return ""
+	}
+	if wrapper := nodeImport(source, "prisma/config", "definePrismaConfig", false); wrapper != nil && wrapper.Text() == call.Expression().Text() {
+		call = configFields(outerExpression(tsx.Arguments(call)[0]))["orm"]
+	}
+	if call == nil || !ast.IsCallExpression(call) || !ast.IsIdentifier(call.Expression()) || len(tsx.Arguments(call)) != 1 {
+		return ""
+	}
+	for _, provider := range []string{"postgres", "sqlite", "mysql", "mariadb", "mongo"} {
+		factory := nodeImport(source, "@prisma/orm-"+provider+"/config", "defineConfig", false)
+		if factory == nil || factory.Text() != call.Expression().Text() {
+			continue
+		}
+		contract := configFields(outerExpression(tsx.Arguments(call)[0]))["contract"]
+		if contract != nil && ast.IsObjectLiteralExpression(contract) {
+			contract = configFields(contract)["path"]
+		}
+		if contract != nil && ast.IsStringLiteralLike(contract) && sourcePath.Test(contract.Text()) {
+			return contract.Text()
+		}
+	}
+	return ""
+}
+
+// Only narrow React Router's app directory when every configured page is
+// traceable. Computed route tables and nested route builders stay conservative.
+func reactRouterPages(source *ast.SourceFile) ([]string, bool) {
+	list := defaultConfigValue(source)
+	if list == nil || !ast.IsArrayLiteralExpression(list) {
+		return nil, false
+	}
+	index := nodeImport(source, "@react-router/dev/routes", "index", false)
+	route := nodeImport(source, "@react-router/dev/routes", "route", false)
+	var pages []string
+	for _, call := range list.Elements() {
+		if !ast.IsCallExpression(call) || !ast.IsIdentifier(call.Expression()) {
+			return nil, false
+		}
+		name, args := call.Expression().Text(), tsx.Arguments(call)
+		if !(index != nil && name == index.Text() && len(args) == 1 ||
+			route != nil && name == route.Text() && len(args) == 2) {
+			return nil, false
+		}
+		page := args[len(args)-1]
+		if !ast.IsStringLiteralLike(page) || !sourcePath.Test(page.Text()) || strings.Contains(page.Text(), "../") {
+			return nil, false
+		}
+		pages = append(pages, page.Text())
+	}
+	return pages, len(pages) != 0
 }

@@ -35,11 +35,24 @@ func configuredSourcePaths(source *ast.SourceFile, name string, electron bool, r
 		}
 		return nil
 	}
-	if strings.HasPrefix(name, "webpack.") && (strings.Contains(source.Text(), "loader") || strings.Contains(source.Text(), "alias")) {
+	if strings.HasPrefix(name, "webpack.") && (strings.Contains(source.Text(), "entry") || strings.Contains(source.Text(), "loader") || strings.Contains(source.Text(), "alias")) {
 		return webpackSourcePaths(source)
 	}
 	if strings.HasPrefix(name, "tsdown.config.") {
 		return tsdownEntries(source)
+	}
+	if strings.HasPrefix(name, "vitest.config.") {
+		options := exportedConfigOptions(source, "vitest/config")
+		if options == nil {
+			options = defaultConfigValue(source)
+		}
+		fields := configFields(options)
+		test := configFields(fields["test"])
+		environment := test["environment"]
+		if fields["root"] == nil && test["root"] == nil && environment != nil && ast.IsStringLiteralLike(environment) &&
+			strings.HasPrefix(environment.Text(), "./") && sourcePath.Test(environment.Text()) && !containsSegment(environment.Text(), "..") {
+			return []string{environment.Text()}
+		}
 	}
 	if name == "gulpfile.js" {
 		return gulpEntries(source)
@@ -515,7 +528,13 @@ func commonJSValue(source *ast.SourceFile) *ast.Node {
 
 func webpackSourcePaths(source *ast.SourceFile) []string {
 	var paths []string
-	config := configFields(commonJSValue(source))
+	exported := commonJSValue(source)
+	config := configFields(exported)
+	if entry := config["entry"]; entry != nil {
+		if file := webpackDirectory(entry); file != "" && !webpackFieldChanged(source, exported, "entry") {
+			paths = append(paths, file)
+		}
+	}
 	// An exact package substitution can be loaded by third-party code.
 	for name, target := range configFields(configFields(config["resolve"])["alias"]) {
 		if strings.HasSuffix(name, "$") && len(name) > 1 {
