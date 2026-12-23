@@ -16,7 +16,6 @@ import (
 type Services struct {
 	packageRoot string
 	documents   map[string]json.RawMessage
-	isolated    sync.Map // *ast.SourceFile -> *isolatedEntry
 	libraries   sync.Map // lib path -> *libraryEntry
 }
 

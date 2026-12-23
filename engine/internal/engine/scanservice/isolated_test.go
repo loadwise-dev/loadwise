@@ -5,6 +5,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
@@ -30,12 +31,47 @@ func findIdentifier(node *ast.Node, name string, found **ast.Node) bool {
 	return node.ForEachChild(func(child *ast.Node) bool { return findIdentifier(child, name, found) })
 }
 
+func TestIsolatedCheckerPerWorker(t *testing.T) {
+	scan := &rule.Scan{}
+	file := parseForTest("/project/shared.ts", isolatedSource)
+	var declaration *ast.Node
+	if !findIdentifier(file.AsNode(), "mapped", &declaration) {
+		t.Fatal("no declaration of mapped")
+	}
+	results := make(chan *checker.Checker, 2)
+	start := make(chan struct{})
+	for range cap(results) {
+		go func() {
+			<-start
+			getChecker := IsolatedChecker(scan, file)
+			results <- getChecker()
+		}()
+	}
+	close(start)
+	first, second := <-results, <-results
+	if first == nil || second == nil || first == second {
+		t.Fatal("workers sharing a parsed file must have independent checkers")
+	}
+	types := make(chan string, cap(results))
+	for _, typeChecker := range []*checker.Checker{first, second} {
+		go func() {
+			types <- typeChecker.TypeToString(typeChecker.GetTypeAtLocation(declaration))
+		}()
+	}
+	for range cap(types) {
+		if got := <-types; got != "number[]" {
+			t.Errorf("shared syntax produced type %q, want number[]", got)
+		}
+	}
+}
+
 func TestIsolatedCheckerTypesAFileAlone(t *testing.T) {
 	scan := &rule.Scan{}
 	file := parseForTest("/project/source.ts", isolatedSource)
-	typeChecker := IsolatedChecker(scan, file)
-	if typeChecker != IsolatedChecker(scan, file) {
-		t.Fatal("the checker of a file is built once")
+	getChecker := IsolatedChecker(scan, file)
+	typeChecker := getChecker()
+	if typeChecker != getChecker() {
+		t.Fatal("a file task should reuse its checker")
 	}
 	var declaration *ast.Node
 	if !findIdentifier(file.AsNode(), "mapped", &declaration) {

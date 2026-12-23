@@ -22,29 +22,27 @@ import (
 // references come with it.
 const isolatedLibrary = "lib.es2022.d.ts"
 
-type isolatedEntry struct {
-	once    sync.Once
-	checker *checker.Checker
-}
-
 type libraryEntry struct {
 	once sync.Once
 	file *ast.SourceFile
 }
 
-// IsolatedChecker is the type checker of the file checked alone against the standard library, imports left unresolved.
-// The program shares the file's syntax tree, so nodes of the file are the checker's own, and is built once per file.
-// The caller owns the checker as it owns the file: one goroutine at a time.
-func IsolatedChecker(scan *rule.Scan, file *ast.SourceFile) *checker.Checker {
-	services := Of(scan)
-	loaded, _ := services.isolated.LoadOrStore(file, &isolatedEntry{})
-	entry := loaded.(*isolatedEntry)
-	entry.once.Do(func() {
-		program := services.isolatedProgram(file)
-		// The checker stays with the file for the rest of the scan, so it is never released to the program's pool.
-		entry.checker, _ = program.GetTypeChecker(context.Background())
-	})
-	return entry.checker
+// IsolatedChecker returns a lazy checker for one file-analysis task. Workers
+// may share a syntax tree and libraries, but each needs its own mutable checker.
+// The task's checks call this closure sequentially.
+func IsolatedChecker(scan *rule.Scan, file *ast.SourceFile) func() *checker.Checker {
+	var isolated *checker.Checker
+	return func() *checker.Checker {
+		if isolated == nil {
+			fileName := file.FileName()
+			if !tspath.IsRootedDiskPath(fileName) || tspath.NormalizePath(fileName) != fileName {
+				return nil
+			}
+			program := Of(scan).isolatedProgram(file)
+			isolated, _ = program.GetTypeChecker(context.Background())
+		}
+		return isolated
+	}
 }
 
 func isolatedOptions() *core.CompilerOptions {
