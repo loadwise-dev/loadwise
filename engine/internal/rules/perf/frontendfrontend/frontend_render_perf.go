@@ -336,6 +336,82 @@ func referencedDeclarations(identifier *ast.Node, typeChecker *checker.Checker) 
 	return symbol.Declarations
 }
 
+// A memo or forwardRef callback renders JSX, but the call itself returns a
+// component definition. Require a single return and an immutable local binding.
+func returnsComponentDefinition(outer functionNode, typeChecker *checker.Checker) bool {
+	if !ast.IsFunctionDeclaration(outer) || !ast.IsSourceFile(outer.Parent) || outer.Body() == nil {
+		return false
+	}
+	statements := tsx.Statements(outer.Body())
+	if len(statements) == 0 {
+		return false
+	}
+	last := statements[len(statements)-1]
+	if !ast.IsReturnStatement(last) || last.Expression() == nil {
+		return false
+	}
+	result := sharedmisc.UnwrapExpression(last.Expression())
+	if ast.IsIdentifier(result) {
+		declarations := referencedDeclarations(result, typeChecker)
+		if len(declarations) != 1 || !ast.IsVariableDeclaration(declarations[0]) {
+			return false
+		}
+		local := declarations[0]
+		if !coresyntaxast.IsConstDeclaration(local) || local.Initializer() == nil || enclosingFunction(local) != outer {
+			return false
+		}
+		result = sharedmisc.UnwrapExpression(local.Initializer())
+	}
+	if !ast.IsCallExpression(result) || !isComponentWrapper(result.Expression(), typeChecker) {
+		return false
+	}
+	single := true
+	collections.WalkSkippingFunctions(outer.Body(), func(node *ast.Node) {
+		if ast.IsReturnStatement(node) && node != last {
+			single = false
+		}
+	})
+	return single
+}
+
+// A top-level const invocation or dependency registration supplies a component
+// outside render. Other uses could still recreate it on every render.
+func stableFactoryUses(outer functionNode, typeChecker *checker.Checker) bool {
+	name := outer.Name()
+	stable, uncertain := false, false
+	collections.WalkAll(outer.Parent, func(node *ast.Node) {
+		if uncertain || node == name || !ast.IsIdentifier(node) || node.Text() != name.Text() ||
+			!slices.Contains(referencedDeclarations(node, typeChecker), outer) {
+			return
+		}
+		parent := node.Parent
+		if ast.IsExportAssignment(parent) {
+			return
+		}
+		if ast.IsCallExpression(parent) && parent.Expression() == node {
+			local := parent.Parent
+			if ast.IsVariableDeclaration(local) && local.Initializer() == parent && coresyntaxast.IsConstDeclaration(local) &&
+				ast.IsVariableStatement(local.Parent.Parent) && ast.IsSourceFile(local.Parent.Parent.Parent) {
+				stable = true
+				return
+			}
+		}
+		if ast.IsPropertyAccessExpression(parent) && parent.Expression() == node && parent.Name().Text() == "deps" &&
+			ast.IsBinaryExpression(parent.Parent) {
+			assignment := parent.Parent.AsBinaryExpression()
+			statement := parent.Parent.Parent
+			if assignment.Left == parent && assignment.OperatorToken.Kind == ast.KindEqualsToken &&
+				ast.IsExpressionStatement(statement) && ast.IsSourceFile(statement.Parent) &&
+				ast.IsArrayLiteralExpression(assignment.Right) && len(assignment.Right.Elements()) > 0 {
+				stable = true
+				return
+			}
+		}
+		uncertain = true
+	})
+	return stable && !uncertain
+}
+
 // localComponent is the `{ fn, name }` entry of localsByDeclaration.
 type localComponent struct {
 	fn   functionNode
@@ -345,6 +421,9 @@ type localComponent struct {
 func collectRenderedComponents(outer functionNode, typeChecker *checker.Checker) map[*ast.Node]bool {
 	rendered := map[*ast.Node]bool{}
 	if !isComponent(outer, typeChecker) || !returnsJsx(outer, typeChecker) {
+		return rendered
+	}
+	if returnsComponentDefinition(outer, typeChecker) && stableFactoryUses(outer, typeChecker) {
 		return rendered
 	}
 
