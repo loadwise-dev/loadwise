@@ -178,7 +178,9 @@ func MediaAutoplay(element *template.MarkupElement, context *RuleContext) []*rul
 		"a11y-media-autoplay",
 		"This <"+element.TagName+"> starts playing on its own with sound, which talks over screen readers and cannot be stopped easily. Remove autoplay, or add muted or visible controls.",
 	)
-	if isScriptFedVideo(element, document) {
+	if element.PlaybackChoice {
+		result.Set("contextualReason", "The script supplies the audio source and switches between play and pause. Check that playback starts on request and the controls are accessible.")
+	} else if isScriptFedVideo(element, document) {
 		result.Set("contextualReason", "Nothing in the markup gives this video a source; a script attaches one, such as a camera preview.")
 	} else if isPeerCallVideo(element, context) {
 		result.Set("contextualReason", "This looks like a live call with a muted local preview and an end-call control. Check that joining starts playback and leaving stops it.")

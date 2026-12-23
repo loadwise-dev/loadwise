@@ -9,6 +9,15 @@ import (
 )
 
 func TestMissingLangOnMachineDocuments(t *testing.T) {
+	const redirect = "public/404.html"
+	const script = `var route = window.location
+        route.replace(route.protocol + '//' + route.hostname + '/?/' + route.pathname.slice(1) + route.hash)`
+	const fallback = `<!doctype html><html><head><meta charset="utf-8"><title>Single Page Apps for GitHub Pages</title>
+        <script type="text/javascript">
+        // https://github.com/rafgraph/spa-github-pages
+        var keep = window.location.origin.endsWith('.github.io') ? 1 : 0
+        ` + script + `
+        </script></head><body></body></html>`
 	const verification = "static/engine_1098abdc1076fedc.html"
 	const marker = `<html><head><meta charset="utf-8"></head><body>Verification: 1098abdc1076fedc</body></html>`
 	const background = "app/background/index.html"
@@ -22,6 +31,15 @@ func TestMissingLangOnMachineDocuments(t *testing.T) {
 	for _, sample := range []struct {
 		name, path, text, missing, want string
 	}{
+		{"routing fallback", redirect, fallback, "", "redirect"},
+		{"visible fallback text", redirect, strings.Replace(fallback, "<body>", "<body>Not found", 1), "", ""},
+		{"fallback link", redirect, strings.Replace(fallback, "<body>", `<body><a href="/">Home</a>`, 1), "", ""},
+		{"commented replacement", redirect, strings.Replace(fallback, "route.replace", "// route.replace", 1), "", ""},
+		{"other receiver", redirect, strings.Replace(fallback, "route.replace", "text.replace", 1), "", ""},
+		{"unrelated code", redirect, strings.Replace(fallback, script, "showMessage()", 1), "", ""},
+		{"renders before redirect", redirect, strings.Replace(fallback, "window.location.origin.endsWith('.github.io') ? 1 : 0", "showMessage()", 1), "", ""},
+		{"other script", redirect, strings.Replace(fallback, "</head>", "<script>showMessage()</script></head>", 1), "", ""},
+		{"ordinary entry", "public/home.html", fallback, "", ""},
 		{"verification", verification, marker, "", "verification"},
 		{"other marker", verification, strings.Replace(marker, "1098", "9999", 1), "", ""},
 		{"user content", verification, strings.Replace(marker, "</body>", " More</body>", 1), "", ""},

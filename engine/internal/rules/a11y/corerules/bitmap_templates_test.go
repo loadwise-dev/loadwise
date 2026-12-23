@@ -1,12 +1,55 @@
 package corerules_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/corerules"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/a11ycore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
+
+func TestNextImageResponseMarkup(t *testing.T) {
+	const file = "app/posts/opengraph-image.tsx"
+	const imports = `import { ImageResponse } from "next/og";`
+	const image = `<div><img src="/hero.png" /></div>`
+	const response = `export default async function Card() { return new ImageResponse((` + image + `), { width: 600 }); }`
+	const page = `export function Page() { return <img src="/photo.png" />; }`
+	for _, example := range []struct {
+		file, source string
+		contextual   bool
+	}{
+		{file, imports + response, true},
+		{"app/twitter-image.jsx", imports + response, true},
+		{"app/page.tsx", imports + response, false},
+		{file, imports + page, false},
+		{file, imports + response + page, false},
+		{file, "/*" + imports + "*/" + response, false},
+		{file, strings.Replace(imports, "next/og", "./components", 1) + response, false},
+		{file, strings.Replace(imports, "import", "import type", 1) + response, false},
+		{file, imports + strings.Replace(response, "Card()", "Card(ImageResponse)", 1), false},
+	} {
+		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/" + example.file}, example.source, core.ScriptKindTSX)
+		document := a11ycore.JSXDocument(source, example.file)
+		found := false
+		for _, finding := range corerules.CheckMarkupInFileSystem(nil, document) {
+			if finding.RuleID() != "a11y-img-missing-alt" {
+				continue
+			}
+			found = true
+			if (finding.String("contextualReason") != "") != example.contextual {
+				t.Errorf("wrong context for %s %s", example.file, example.source)
+			}
+		}
+		if !found {
+			t.Errorf("lost image finding for %s", example.source)
+		}
+	}
+}
 
 func shownFindings(fileSystem map[string]string, file string, source string) int {
 	document := template.TemplateDocument(file, source, template.DialectVue, nil)

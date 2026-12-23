@@ -93,6 +93,8 @@ type MarkupElement struct {
 	RepeatedStateChild *MarkupElement
 	// FocusRepeatsClick: the click only sets state that its sole nested text field also sets on focus.
 	FocusRepeatsClick bool
+	// A class assigns this audio ref a source and switches between play and pause.
+	PlaybackChoice bool `json:"-"`
 	// MayContainLabels: the subtree can render a label whose target is not statically known.
 	MayContainLabels bool
 	// ScopedNames are the template-local variable names in scope on this element (e.g. `{#each}`, `{@const}`,
@@ -119,6 +121,8 @@ type MarkupDocument struct {
 	// StandaloneHtml: the template parser identified standalone HTML markup.
 	StandaloneHtml  bool
 	ComponentStyles bool
+	// ImageResponse marks a Next.js route whose only JSX is rendered to pixels.
+	ImageResponse bool `json:"-"`
 	// ScopedDisplay is nil when the TS leaves it undefined.
 	ScopedDisplay *ScopedDisplay
 	// Roots are the top-level elements; each element carries its children.

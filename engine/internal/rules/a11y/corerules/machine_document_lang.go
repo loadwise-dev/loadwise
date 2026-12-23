@@ -13,11 +13,34 @@ var verificationBody = regexp.MustCompile(`(?i)^\s*(?:<!doctype\s+html>\s*)?<htm
 var backgroundBootstrap = regexp.MustCompile(`(?i)^\s*(?:<!doctype\s+html>\s*)?<html>\s*<head>\s*(?:<meta\s+[^<>]+>\s*)*<script>\s*(?:global|window|globalThis)\.isBackground\s*=\s*true\s*;[^<]*</script>\s*</head>\s*<body>\s*</body>\s*</html>\s*$`)
 var moduleLoader = regexp.MustCompile(`(?i)^\s*(?:<!doctype\s+html>\s*)?<html>\s*<body>\s*<script\s+type=["']module["']\s+src=["'](?:\./)?([\w.-]+\.m?js)["']\s*>\s*</script>\s*</body>\s*</html>\s*$`)
 
+var redirectShell = regexp.MustCompile(`(?i)^\s*(?:<!doctype\s+html>\s*)?<html>\s*<head>\s*(?:<meta\s+[^<>]+>\s*)*<title>[^<>]*</title>\s*<script(?:\s+type=["']text/javascript["'])?>([^<]*)</script>\s*</head>\s*<body>\s*</body>\s*</html>\s*$`)
+var routeReplacement = regexp.MustCompile(`^\s*(?://[^\n]*\n\s*)*` +
+	`(?:(?:var|const|let)\s+\w+\s*=\s*(?:window\.location\.origin\.endsWith\(["']\.github\.io["']\)\s*\?\s*\d+\s*:\s*)?\d+\s*;?\s*)?` +
+	`(?:var|const|let)\s+(\w+)\s*=\s*window\.location\s*;?\s*(\w+)\.replace\(\s*(\w+)\.protocol\s*\+([^;{}]+)\+\s*(\w+)\.hash\s*\)\s*;?\s*$`)
+
+// Static hosting fallbacks move the requested path into a query string.
+// Verify the redirect uses the location binding, not just a string replacement.
+func redirectsRoute(text string) bool {
+	shell := redirectShell.FindStringSubmatch(text)
+	if shell == nil || !strings.Contains(shell[1], "spa-github-pages") {
+		return false
+	}
+	call := routeReplacement.FindStringSubmatch(shell[1])
+	if call == nil || call[1] != call[2] || call[1] != call[3] || call[1] != call[5] {
+		return false
+	}
+	return strings.Contains(call[4], call[1]+".pathname") && strings.Contains(call[4], "/?/")
+}
+
 // Match the entire shell for machine-only documents. Even a single visible
 // fallback message can require a language for screen readers.
 func machineDocumentLangReason(fs vfs.FS, document *template.MarkupDocument) string {
 	file := tspath.NormalizeSlashes(document.File)
-	if strings.Contains(tspath.GetBaseFileName(file), "_") {
+	base := tspath.GetBaseFileName(file)
+	if base == "404.html" && redirectsRoute(document.Text) {
+		return "This empty routing fallback redirects to a single-page app. Check the language on the destination page."
+	}
+	if strings.Contains(base, "_") {
 		if marker := verificationBody.FindStringSubmatch(document.Text); marker != nil && strings.HasSuffix(file, "_"+marker[1]+".html") {
 			return "This document contains only a site verification marker matching its filename."
 		}

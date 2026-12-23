@@ -968,6 +968,8 @@ func inputMissingAutocomplete(element *template.MarkupElement, context *RuleCont
 		result.Set("contextualReason", "This test form uses a mock profile. Check whether it expects a visitor’s own information.")
 	} else if editsOtherContact(element, context) {
 		result.Set("contextualReason", "This form appears to edit another person’s contact details. Check whose information the field expects before enabling autocomplete.")
+	} else if reason := nonPersonalInputReason(element, context); reason != "" {
+		result.Set("contextualReason", reason)
 	}
 	return []*rule.Finding{result}
 }
@@ -1096,7 +1098,7 @@ func CheckMarkupInFileSystem(fileSystem vfs.FS, document *template.MarkupDocumen
 			findings = append(findings, coreautofocus.SkippedHeadingFindings(document, root)...)
 		}
 	}
-	bitmapTemplate := len(findings) > 0 && isBitmapTemplate(fileSystem, document.File)
+	bitmapTemplate := len(findings) > 0 && (document.ImageResponse || isBitmapTemplate(fileSystem, document.File))
 	for _, result := range findings {
 		if bitmapTemplate {
 			result.Set("contextualReason", "This component is rendered to an image, so its markup never reaches a screen reader.")

@@ -627,6 +627,10 @@ func translateElement(
 		Line:                   line,
 		Column:                 column,
 	}
+	if tagName == "audio" && ast.IsJsxSelfClosingElement(opening) && template.HasAttribute(element, "autoplay") &&
+		!hasSpreadAttributes && !template.HasAttribute(element, "src") && !template.HasAttribute(element, "srcobject") {
+		element.PlaybackChoice = audioPlaybackChoice(sourceFile, opening)
+	}
 	if repeatsState && firstChildIndex < len(nested) {
 		element.RepeatedStateChild = nested[firstChildIndex]
 	}
@@ -763,6 +767,64 @@ func collectElements(sink *elementSink, node *ast.Node, isConditional bool, isTe
 	})
 }
 
+func importsImageResponse(statement *ast.Node) bool {
+	if !ast.IsImportDeclaration(statement) || !ast.IsStringLiteral(statement.ModuleSpecifier()) || statement.ModuleSpecifier().Text() != "next/og" {
+		return false
+	}
+	clause := statement.ImportClause()
+	if clause == nil || clause.IsTypeOnly() {
+		return false
+	}
+	bindings := clause.AsImportClause().NamedBindings
+	if bindings == nil || !ast.IsNamedImports(bindings) {
+		return false
+	}
+	for _, binding := range bindings.Elements() {
+		if !binding.IsTypeOnly() && binding.PropertyName() == nil && binding.Name().Text() == "ImageResponse" {
+			return true
+		}
+	}
+	return false
+}
+
+// A file can export a regular component alongside an image. Require a
+// single JSX root passed directly to the framework's image constructor.
+func nextImageResponse(file string, source *ast.SourceFile) bool {
+	if !strings.HasSuffix(file, "-image.tsx") && !strings.HasSuffix(file, "-image.jsx") {
+		return false
+	}
+	switch file[strings.LastIndexAny(file, `/\`)+1:] {
+	case "opengraph-image.tsx", "opengraph-image.jsx", "twitter-image.tsx", "twitter-image.jsx":
+	default:
+		return false
+	}
+	// An additional declaration or parameter could shadow the import.
+	if strings.Count(source.Text(), "ImageResponse") != 2 {
+		return false
+	}
+	imported := false
+	for _, statement := range tsx.Statements(source.AsNode()) {
+		if !imported {
+			imported = importsImageResponse(statement)
+			continue
+		}
+		if !ast.IsFunctionDeclaration(statement) || !tsx.HasModifier(statement, ast.KindDefaultKeyword) || statement.Body() == nil {
+			continue
+		}
+		body := tsx.Statements(statement.Body())
+		if len(body) == 0 || !ast.IsReturnStatement(body[len(body)-1]) {
+			return false
+		}
+		result := tsx.SkipParentheses(body[len(body)-1].Expression())
+		if result == nil || !ast.IsNewExpression(result) || !ast.IsIdentifier(result.Expression()) || result.Expression().Text() != "ImageResponse" {
+			return false
+		}
+		args := tsx.Arguments(result)
+		return len(args) > 0 && isElementNode(tsx.SkipParentheses(args[0]))
+	}
+	return false
+}
+
 // jsxDocument: checker and componentElements may be nil (the optional parameters).
 func jsxDocument(
 	sourceFile *ast.SourceFile,
@@ -775,7 +837,10 @@ func jsxDocument(
 		sourceFile: sourceFile, into: &roots, checker: typeChecker, componentElements: componentElements,
 		renderSlots: &renderSlotCache{},
 	}, sourceFile.AsNode(), false, false)
-	return &template.MarkupDocument{File: file, SourcePath: sourceFile.FileName(), Roots: roots, Text: sourceFile.Text()}
+	return &template.MarkupDocument{
+		File: file, SourcePath: sourceFile.FileName(), Roots: roots, Text: sourceFile.Text(),
+		ImageResponse: len(roots) == 1 && nextImageResponse(file, sourceFile),
+	}
 }
 
 func init() {
