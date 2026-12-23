@@ -76,3 +76,45 @@ func TestAVueBackdropNeedsAnotherWayToClose(t *testing.T) {
 		}
 	}
 }
+
+func TestVueWrapperAndControlShareAnAction(t *testing.T) {
+	const open = `<div @click="options.active = !options.active">`
+	const close = `</div>`
+	const pick = `pick($event.currentTarget.id)`
+	for source, want := range map[string]string{
+		open + `<NcSwitch :checked="options.active" />` + close:                                                       "contextual",
+		`<div v-on:click="on=!on"><Checkbox v-bind:checked="on" /></div>`:                                             "contextual",
+		open + `<NcButton @click.stop="options.active = !options.active" />` + close:                                  "contextual",
+		`<div @click="toggle(row)"><span><FormCheckbox @click.stop @update:model-value="toggle(row)" /></span></div>`: "contextual",
+		open + `<span inert><NcSwitch :checked="options.active" /></span>` + close:                                    "shown",
+		`<div @click="save"><Checkbox @click.stop @update:model-value.once="save" /></div>`:                           "shown",
+		`<div id="a" @click="` + pick + `"><button id="b" @click.stop="` + pick + `">B</button></div>`:                "shown",
+		open + `<NcSwitch :checked="options.active" loading />` + close:                                               "shown",
+		open + `<NcSwitch :checked="options.active" v-bind="props" />` + close:                                        "shown",
+		open + `<NcSwitch :checked="options.active" style="display:none" />` + close:                                  "shown",
+		open + `<span hidden><NcSwitch :checked="options.active" /></span>` + close:                                   "shown",
+		open + `<NcSwitch :checked="options.active" @keydown.prevent="save" />` + close:                               "shown",
+		open + `<NcButton @click.stop="options.active = !options.active" @change="save" />` + close:                   "shown",
+		open + `<NcButton @click.stop="options.active = !options.active" :disabled="busy" />` + close:                 "shown",
+		`<div @click.prevent="on=!on"><Checkbox :checked="on" /></div>`:                                               "shown",
+		`<div @click="on=!on" @click.capture="audit"><Checkbox :checked="on" /></div>`:                                "shown",
+		open + `<NcSwitch :checked="options.other" />` + close:                                                        "shown",
+		open + `<NcSwitch checked="options.active" />` + close:                                                        "shown",
+		open + `<NcSwitch v-model:checked="options.active" />` + close:                                                "shown",
+		open + `<NcSwitch :checked="options.active" v-if="busy" />` + close:                                           "shown",
+		open + `<NcSwitch :checked="options.active" v-show="busy" />` + close:                                         "shown",
+		open + `<NcSwitch :checked="options.active" disabled />` + close:                                              "shown",
+		open + `<NcSwitch :checked="options.active" tabindex="-1" />` + close:                                         "shown",
+		open + `<NcSwitch :checked="options.active" @click.stop />` + close:                                           "shown",
+		open + `<NcSwitch :checked="options.active" @update:checked="save" />` + close:                                "shown",
+		open + `<NcButton @click.stop="save" />` + close:                                                              "shown",
+		`<div @click.self="on=!on"><Checkbox :checked="on" /></div>`:                                                  "shown",
+		`<div @click="on=!on; save()"><Checkbox :checked="on" /></div>`:                                               "shown",
+		`<div @click="toggle(row)"><FormCheckbox @click.stop @update:model-value="toggle(other)" /></div>`:            "shown",
+	} {
+		document := template.TemplateDocument("row.vue", source, template.DialectVue, nil)
+		if got := clickableVerdict(document); got != want {
+			t.Errorf("%s: %s, want %s", source, got, want)
+		}
+	}
+}

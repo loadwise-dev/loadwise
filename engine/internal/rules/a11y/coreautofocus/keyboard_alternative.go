@@ -52,16 +52,21 @@ func isNamedButton(context *RuleContext) func(*template.MarkupElement) bool {
 	}
 }
 
-// holdsOwnedControl reports whether the wrapper holds a matching control with no action of its own, which a keyboard
-// user reaches. A component in between may handle the keys itself and an element with a click handler may stop the
-// click, so neither is looked through.
 func holdsOwnedControl(parent *template.MarkupElement, ancestors []*template.MarkupElement, matches func(*template.MarkupElement) bool) bool {
+	return holdsReachableControl(parent, ancestors, matches, func(control *template.MarkupElement) bool {
+		return !hasAnyAttribute(control, ownActionNames)
+	})
+}
+
+// A component in between may handle the keys itself and an element with a click handler
+// may stop the click, so neither is looked through.
+func holdsReachableControl(parent *template.MarkupElement, ancestors []*template.MarkupElement, matches, offersAction func(*template.MarkupElement) bool) bool {
 	for _, child := range parent.Children {
-		if child.IsConditional || template.IsPossiblyHidden(child) || styleMayHide(child) {
+		if child.IsConditional || template.IsPossiblyHidden(child) || styleMayHide(child) || template.HasAttribute(child, "inert") {
 			continue
 		}
 		if matches(child) {
-			if !child.HasSpreadAttributes && !hasAnyAttribute(child, ownActionNames) && canDelegateActivation(child, ancestors) {
+			if !child.HasSpreadAttributes && canDelegateActivation(child, ancestors) && offersAction(child) {
 				return true
 			}
 			continue
@@ -69,7 +74,7 @@ func holdsOwnedControl(parent *template.MarkupElement, ancestors []*template.Mar
 		// A slot's content is only the fallback for what the parent passes in. A tooltip only renders its trigger.
 		if (child.IsIntrinsic || tooltipName.MatchString(child.TagName)) && child.TagName != "slot" &&
 			!template.HasAttribute(child, "onclick") &&
-			holdsOwnedControl(child, append(ancestors[:len(ancestors):len(ancestors)], child), matches) {
+			holdsReachableControl(child, append(ancestors[:len(ancestors):len(ancestors)], child), matches, offersAction) {
 			return true
 		}
 	}
@@ -399,6 +404,80 @@ func clickOnlyHandling(element *template.MarkupElement, context *RuleContext) st
 	return ""
 }
 
+var vueClick = regexp.MustCompile(`^(?:@|v-on:)click\s*=`)
+var vueStoppedClick = regexp.MustCompile(`^(?:@|v-on:)click\.stop(?:\s|=|/?>)`)
+var vueModelUpdate = regexp.MustCompile(`^(?:@|v-on:)update:model-value\s*=`)
+var vueEventReference = regexp.MustCompile(`\$event\b`)
+var vueChecked = regexp.MustCompile(`^(?::|v-bind:)checked\s*=`)
+var toggleAssignment = regexp.MustCompile(`^([\w$.]+)\s*=\s*!\s*([\w$.]+)\s*;?$`)
+
+func vueControl(element *template.MarkupElement) bool {
+	return isButton(element) || strings.HasSuffix(element.TagName, "Checkbox") || strings.HasSuffix(element.TagName, "Switch")
+}
+
+// Vue's normalized attributes omit modifiers and treat v-model:checked like :checked.
+// Read the directives as written to avoid assuming a guarded click or a second update will work.
+func sharesVueAction(element *template.MarkupElement, ancestors []*template.MarkupElement, document *template.MarkupDocument) bool {
+	if !strings.HasSuffix(document.File, ".vue") {
+		return false
+	}
+	click := template.AttributeNamed(element, "onclick")
+	if click == nil || hasOtherEvent(element, click) || !vueClick.MatchString(template.TextFrom(document, click.Line, click.Column)) {
+		return false
+	}
+	handler := strings.TrimSpace(template.WrittenValue(document, click))
+	// Identical expressions can act on different elements through $event.currentTarget.
+	if handler == "" || vueEventReference.MatchString(handler) {
+		return false
+	}
+	return holdsReachableControl(element, ancestors, vueControl, func(control *template.MarkupElement) bool {
+		if hasAnyAttribute(control, []string{"loading", "readonly", "href", "to"}) {
+			return false
+		}
+		childClick := template.AttributeNamed(control, "onclick")
+		if childClick != nil {
+			return repeatsVueAction(control, childClick, handler, document)
+		}
+		return !isButton(control) && reflectsVueToggle(control, handler, document)
+	})
+}
+
+func repeatsVueAction(control *template.MarkupElement, click *template.MarkupAttribute, handler string, document *template.MarkupDocument) bool {
+	// The child stops propagation so the wrapper cannot undo the same action.
+	if !vueStoppedClick.MatchString(template.TextFrom(document, click.Line, click.Column)) {
+		return false
+	}
+	action := click
+	if click.NonActivating && strings.HasSuffix(control.TagName, "Checkbox") {
+		action = template.AttributeNamed(control, "onupdate:model-value")
+		if action == nil || !vueModelUpdate.MatchString(template.TextFrom(document, action.Line, action.Column)) {
+			return false
+		}
+	}
+	return !hasOtherEvent(control, click, action) && strings.TrimSpace(template.WrittenValue(document, action)) == handler
+}
+
+func hasOtherEvent(control *template.MarkupElement, allowed ...*template.MarkupAttribute) bool {
+	for _, attribute := range control.Attributes {
+		if strings.HasPrefix(attribute.Name, "on") && !slices.Contains(allowed, attribute) {
+			return true
+		}
+	}
+	return false
+}
+
+func reflectsVueToggle(control *template.MarkupElement, handler string, document *template.MarkupDocument) bool {
+	if hasOtherEvent(control) {
+		return false
+	}
+	checked := template.AttributeNamed(control, "checked")
+	if checked == nil || !vueChecked.MatchString(template.TextFrom(document, checked.Line, checked.Column)) {
+		return false
+	}
+	toggle := toggleAssignment.FindStringSubmatch(handler)
+	return toggle != nil && toggle[1] == toggle[2] && toggle[1] == strings.TrimSpace(template.WrittenValue(document, checked))
+}
+
 // otherKeyboardPath says why the keyboard may already reach what clicking the element does, "" when the source shows
 // no such way.
 func otherKeyboardPath(element *template.MarkupElement, context *RuleContext) string {
@@ -406,6 +485,8 @@ func otherKeyboardPath(element *template.MarkupElement, context *RuleContext) st
 	switch {
 	case holdsOwnedControl(element, ancestors, isNamedButton(context)):
 		return "The wrapper holds a button without a handler of its own, whose keyboard activation reaches the wrapper."
+	case sharesVueAction(element, ancestors, context.Document):
+		return "A control inside the wrapper repeats its action or reflects the same toggle."
 	case forwardsToLink(element, ancestors, context):
 		return "The handler only clicks the link inside the wrapper, which keyboard users can reach."
 	case delegatesInnerLinks(element, context.Document):
