@@ -345,7 +345,7 @@ func reportSyncHash(node, name *ast.Node, label string, hash syncHashAdvice, con
 		return
 	}
 	context.Report(name, passwordHashRule,
-		"`"+label+"."+name.Text()+"` blocks the event loop for the whole hash ("+hash.cost+"), stalling every other request. Use `"+hash.replacement+"`.",
+		"`"+label+"."+name.Text()+"` "+blockingImpact(name.Text(), hash.cost)+". Use `"+hash.replacement+"`.",
 		"", nil)
 }
 

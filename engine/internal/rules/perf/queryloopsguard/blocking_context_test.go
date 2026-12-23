@@ -67,6 +67,12 @@ export function single() { return matches() }`
 	const source = `import { run, build, dispatch, single, Item } from "./helper"
 import * as worker from "bcrypt"
 declare const input: string
+async function standalone() { return worker.genSaltSync(10) }
+async function paired(req) {
+  const setup = worker.genSaltSync(10)
+  return worker.hashSync(req.input, setup)
+}
+async function check(req) { return worker.compareSync(req.input, input) }
 async function endpoint(req) { return run(req.input) }
 async function create(item: Item) { return dispatch(item) }
 async function compare(value: string) { return dispatch(value) }
@@ -107,11 +113,16 @@ function adapter() {
 			t.Errorf("expected only the captured batch initialization to be contextual, %s found %t reason %q", key, found, report.ContextualReason)
 		}
 	}
-	if setup := reports["run.genSaltSync"].Message; !strings.Contains(setup, "setup") || strings.Contains(setup, bcryptCost) {
-		t.Errorf("incorrect setup advice: %s", setup)
+	for _, key := range []string{"run.genSaltSync", "standalone.genSaltSync", "paired.genSaltSync"} {
+		setup := reports[key].Message
+		if !strings.Contains(setup, "setup") || strings.Contains(setup, bcryptCost) || !strings.Contains(setup, "await worker.genSalt(") {
+			t.Errorf("incorrect setup advice for %s: %s", key, setup)
+		}
 	}
-	if !strings.Contains(reports["run.hashSync"].Message, bcryptCost) {
-		t.Error("lost advice for direct work on the request path")
+	for _, key := range []string{"run.hashSync", "paired.hashSync", "check.compareSync"} {
+		if !strings.Contains(reports[key].Message, bcryptCost) {
+			t.Errorf("lost advice for %s on the request path", key)
+		}
 	}
 	for _, key := range []string{"create.dispatch", "compare.dispatch"} {
 		report := reports[key]
