@@ -26,12 +26,15 @@ func TestScanGCSettings(t *testing.T) {
 		{7 * gib, checkEngines, defaultGCPercent, 6 * gib},
 		{4 * gib, checkEngines, defaultGCPercent, 3 * gib},
 		{2 * gib, checkEngines, defaultGCPercent, gib},
-		{gib / 2, checkEngines, defaultGCPercent, gib},
+		{3 * gib / 2, checkEngines, defaultGCPercent, gib},
+		{gib, checkEngines, defaultGCPercent, 3 * gib / 4},
+		{gib / 2, checkEngines, defaultGCPercent, 3 * gib / 8},
 		{8 * gib, concurrentEngines, defaultGCPercent, 4.5 * gib},
 		{4 * gib, concurrentEngines, defaultGCPercent, 1.5 * gib},
 		{3 * gib, concurrentEngines, defaultGCPercent, gib},
 		{2 * gib, concurrentEngines, defaultGCPercent, gib},
-		{gib, concurrentEngines, defaultGCPercent, gib},
+		{gib, concurrentEngines, defaultGCPercent, 3 * gib / 4},
+		{gib / 2, concurrentEngines, defaultGCPercent, 3 * gib / 8},
 	}
 	for _, c := range cases {
 		percent, limit := scanGCSettings(c.total, c.engines)

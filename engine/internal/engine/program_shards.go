@@ -164,7 +164,7 @@ type fileResult struct {
 	claims []any
 	// scanned is the file's name when it counts as scanned.
 	scanned string
-	// tooling is every schema tooling function the shard's program had proven by the end of this file.
+	// tooling holds schema functions first proven by this file in its shard.
 	tooling []toolingFunction
 }
 
@@ -307,7 +307,7 @@ func (r *scanRun) analyzeInputs(loaded *loadedProgram, inputs []programInput) ([
 	hits := inShardsWithin(loaded, inputs, programShardBudget(r.programsAtOnce()), func(program *rule.Program, index int) {
 		results[index] = r.analyzeInput(program, inputs[index])
 		if loaded.job.EnablesSchemaTooling {
-			results[index].tooling = toolingFunctionsOf(program)
+			results[index].tooling = takeToolingFunctions(program)
 		}
 	})
 	return results, hits

@@ -340,6 +340,9 @@ func joinParts(parts []*finishedOutcome) *finishedOutcome {
 		joined.flowSkips += part.flowSkips
 		joined.emailRoutes = append(joined.emailRoutes, part.emailRoutes...)
 		joined.modelUsage = append(joined.modelUsage, part.modelUsage...)
+		joined.schemaUses = append(joined.schemaUses, part.schemaUses...)
+		joined.toolingFunctions = append(joined.toolingFunctions, part.toolingFunctions...)
+		joined.taintTotals.add(part.taintTotals)
 	}
 	slices.SortStableFunc(joined.findings, coresyntaxast.CompareFindings)
 	joined.unresolved = unresolved.Values()
@@ -377,21 +380,7 @@ func (run *sourceRun) executePending(jobs []*programJob) {
 		}
 		finished[job.index] = run.failedProgram(job, failure)
 	}
-	results := map[int]*finishedOutcome{}
-	next := 0
-	for _, job := range jobs {
-		if next < len(planned) && planned[next] == job {
-			results[job.index] = finished[job.index]
-			next++
-			continue
-		}
-		var parts []*finishedOutcome
-		for next < len(planned) && !slices.Contains(jobs, planned[next]) {
-			parts = append(parts, finished[planned[next].index])
-			next++
-		}
-		results[job.index] = joinParts(parts)
-	}
+	results := joinPlannedOutcomes(jobs, planned, finished)
 	inserted := 0
 	for _, job := range jobs {
 		outcome := results[job.index]
@@ -403,6 +392,30 @@ func (run *sourceRun) executePending(jobs []*programJob) {
 		}
 		inserted += run.mergeOutcome(outcome, job, inserted)
 	}
+}
+
+func joinPlannedOutcomes(jobs, planned []*programJob, finished map[int]*finishedOutcome) map[int]*finishedOutcome {
+	if len(jobs) == len(planned) {
+		return finished
+	}
+	results := make(map[int]*finishedOutcome, len(jobs))
+	next := 0
+	for _, job := range jobs {
+		if planned[next] == job {
+			results[job.index] = finished[job.index]
+			next++
+			continue
+		}
+		// Adjacent jobs can both split. Their parts partition each job's inputs in order.
+		var parts []*finishedOutcome
+		for remaining := len(job.inputs); remaining > 0; {
+			parts = append(parts, finished[planned[next].index])
+			remaining -= len(planned[next].inputs)
+			next++
+		}
+		results[job.index] = joinParts(parts)
+	}
+	return results
 }
 
 // failedProgram is the outcome of a program that failed: it is named as skipped, by its config or its first file.

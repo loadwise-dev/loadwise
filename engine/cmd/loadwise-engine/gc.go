@@ -96,12 +96,13 @@ func scanGCSettings(total uint64, engines int) (percent int, limit int64) {
 		}
 		return scanGCPercent, int64(min(total/2, total-memoryReserve) / uint64(engines))
 	}
+	if total <= memoryReserve {
+		// In a small cgroup even the usual floor can exhaust the entire allowance.
+		return defaultGCPercent, int64(min(minimumMemoryLimit, total*3/4))
+	}
 	if engines == checkEngines {
 		reserve := max(singleCheckReserve, total/8)
-		return defaultGCPercent, int64(max(total-min(total, reserve), minimumMemoryLimit))
-	}
-	if total <= memoryReserve {
-		return defaultGCPercent, minimumMemoryLimit
+		return defaultGCPercent, int64(total - reserve)
 	}
 	return defaultGCPercent, int64(max((total-memoryReserve)/4*3, minimumMemoryLimit))
 }

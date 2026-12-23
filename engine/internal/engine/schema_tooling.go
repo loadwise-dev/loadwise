@@ -47,15 +47,22 @@ func schemaUseKey(file string) string {
 // toolingFunction is a function the program proved to run only in schema tooling.
 type toolingFunction struct{ file, name string }
 
-func toolingFunctionsOf(program *rule.Program) []toolingFunction {
-	functions := []toolingFunction{}
-	byFile := schema.SchemaInventory(program).ToolingFunctions
+// Keep new proofs with the input that first produced them. A single snapshot at shard
+// completion would reorder records when the inputs of different shards interleave.
+func takeToolingFunctions(program *rule.Program) []toolingFunction {
+	inventory := schema.SchemaInventory(program)
+	byFile := inventory.ToolingFunctions
+	if byFile.Len() == 0 {
+		return nil
+	}
+	functions := make([]toolingFunction, 0, byFile.Len())
 	for _, file := range byFile.Keys() {
 		names, _ := byFile.Get(file)
 		for _, name := range names.Values() {
 			functions = append(functions, toolingFunction{file, name})
 		}
 	}
+	inventory.ToolingFunctions = jskit.NewMap[string, *jskit.Set[string]]()
 	return functions
 }
 
