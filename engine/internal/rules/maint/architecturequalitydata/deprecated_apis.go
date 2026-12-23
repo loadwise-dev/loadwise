@@ -544,7 +544,12 @@ func CheckDeprecatedApis(sourceFile *ast.SourceFile, file string) []*rule.Findin
 		}
 		for _, entry := range memberBindingList {
 			if callsMember(node, entry.deprecated, entry.bindings, context) && (entry.deprecated.when == nil || entry.deprecated.when(node)) {
-				findings = append(findings, deprecatedApisFindingAt(sourceFile, file, node, entry.deprecated.message))
+				finding := deprecatedApisFindingAt(sourceFile, file, node, entry.deprecated.message)
+				if entry.deprecated.member == "parse" && browserURLImport(sourceFile, node, bindings) {
+					finding.Set("contextualReason", "This UI function reads window.location. A browser bundle may resolve the bare url import to a shim.").
+						Set("message", "Check which module provides url.parse() in this browser bundle. The Node deprecation applies only to the built-in implementation.")
+				}
+				findings = append(findings, finding)
 			}
 		}
 	})

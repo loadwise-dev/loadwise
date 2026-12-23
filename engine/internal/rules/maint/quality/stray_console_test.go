@@ -1,0 +1,194 @@
+package quality
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
+)
+
+func TestStrayConsoleDesktopReporterAndStartup(t *testing.T) {
+	const desktop = "desktop/src/"
+	const electron = `{"main":"lib/electron-main.js","devDependencies":{"electron":"1"}}`
+	const message = "console.log(status);"
+	const desktopClass = "export class Settings { update() { console.log(`Applying settings for ${locale}`); } }"
+	const reporter = "import type {Reporter} from '@playwright/test/reporter'; "
+	const onEnd = "class Summary implements Reporter { async onEnd() { " + message + " } }"
+	const banner = "console.info(`[${new Date().toISOString()}] Service ready`);"
+	for _, sample := range []struct {
+		folder, manifest, code string
+		contextual             bool
+	}{
+		{desktop, electron, desktopClass, true},
+		{desktop, electron, "class Settings { update() { console.log(data); } }", false},
+		{desktop, "{}", desktopClass, false},
+		{desktop, `{"dependencies":{"electron":"1","express":"1"}}`, desktopClass, false},
+		{"service/src/", electron, desktopClass, false},
+		{desktop, electron, "app.get('/', () => { " + message + " });", false},
+		{desktop, electron, "class Requests { handle() { console.debug(error); } }", false},
+		{"src/", "{}", reporter + onEnd, true},
+		{"src/", "{}", "import type {Reporter as Sink} from '@playwright/test/reporter'; class Summary implements Sink { onEnd() { " + message + " } }", true},
+		{"src/", "{}", reporter + "class Summary implements Reporter { onEnd() { defer(() => { " + message + " }); } }", false},
+		{"src/", "{}", onEnd, false},
+		{"src/", "{}", reporter + "class Server { onEnd() { " + message + " } }", false},
+		{"src/", "{}", reporter + "class Summary implements Reporter { request() { " + message + " } }", false},
+		{"src/", "{}", "if (enabled) { try { " + banner + " } catch {} }", true},
+		{"src/", "{}", "app.get('/', () => { " + banner + " });", false},
+		{"src/", "{}", "const Date = mock; " + banner, false},
+		{"src/", "{}", "import {logger} from './logger'; " + banner, false},
+		{"src/", "{}", "console.info(`[${new Date().toISOString()}] ${details}`);", false},
+		{"src/", "{}", "console.info('Service ready');", false},
+	} {
+		file := sample.folder + "app.ts"
+		text := "import 'node:path'; " + sample.code
+		manifest := "/repo/" + strings.TrimSuffix(sample.folder, "src/") + "package.json"
+		path := "/repo/" + file
+		files := vfstest.FromMap(map[string]string{manifest: sample.manifest, path: text}, true)
+		got := CheckStrayConsole(files, parseTypeScript(text, path), file, ConsolePolicy{})
+		if len(got) != 1 || (got[0].String("contextualReason") != "") != sample.contextual {
+			t.Errorf("%s: got %d findings, want one with contextual=%v", sample.code, len(got), sample.contextual)
+		}
+	}
+}
+
+func TestStrayConsoleTestServerAndTerminalOutput(t *testing.T) {
+	const server = "test-server/setup.ts"
+	const main = "src/server.ts"
+	const testEnv = "process.env.NODE_ENV = 'test'; "
+	const coverage = "import {Provider} from '@vitest/coverage-v8/dist/provider.js'; "
+	const message = "console.log('ready');"
+	const errorReport = "provider.finish = () => console.error(err);"
+	const newline = "if (options.progress && tty) process.stdout.write('\\n'); "
+	const progress = "if (options.progress) { console.log(summary); }"
+	for _, sample := range []struct {
+		file, code string
+		contextual bool
+	}{
+		{server, testEnv + message, true},
+		{server, coverage + errorReport, true},
+		{server, "import type {Provider} from '@vitest/coverage-v8'; " + message, false},
+		{server, "const process = mock; " + testEnv + message, false},
+		{server, "function test(){" + testEnv + "}" + message, false},
+		{server, "process.env.NODE_ENV === 'test'; " + message, false},
+		{main, testEnv + message, false},
+		{main, coverage + message, false},
+		{main, newline + progress, true},
+		{main, "function finish(){if (flags.enabled && terminal) { process.stdout.write('\\n'); } if (flags.enabled) { console.log(summary); }}", true},
+		{main, "const process = mock; " + newline + progress, false},
+		{main, newline + "if (other.progress) console.log(summary);", false},
+		{main, newline + "save(); " + progress, false},
+		{main, newline + "if (options.other) console.log(summary);", false},
+		{main, newline + "if (options.progress) return; else console.log(summary);", false},
+		{main, newline + "if (options.progress) setTimeout(() => console.log(summary));", false},
+		{main, "if (options.progress && tty) save(); " + progress, false},
+		{main, progress, false},
+		{main, "console.log('');", false},
+		{main, "console.log('');" + message, true},
+		{main, "console.log('', body);" + message, false},
+	} {
+		text := "import 'node:http'; import {logger} from './logger'; " + sample.code
+		path := "/repo/" + sample.file
+		files := vfstest.FromMap(map[string]string{"/repo/package.json": "{}", path: text}, true)
+		got := CheckStrayConsole(files, parseTypeScript(text, path), sample.file, ConsolePolicy{})
+		if len(got) == 0 || (got[0].String("contextualReason") != "") != sample.contextual {
+			t.Errorf("%s %s: want contextual=%v", sample.file, sample.code, sample.contextual)
+		}
+	}
+}
+
+func TestStrayConsoleSharedDebugAliasesAreLocal(t *testing.T) {
+	const path = "/repo/src/worker.ts"
+	const declaration = "var verbose = process.env.DEBUG === '1'; "
+	const calls = "if (verbose) { console.log(a); console.log(b); } if (verbose) console.log(c);"
+	const text = "import 'node:http'; function first() { " + declaration + calls +
+		" } function second() { " + declaration + "verbose = enabled; " + calls + " }"
+	files := vfstest.FromMap(map[string]string{"/repo/package.json": "{}", path: text}, true)
+	got := CheckStrayConsole(files, parseTypeScript(text, path), "src/worker.ts", ConsolePolicy{})
+	if len(got) != 6 {
+		t.Fatalf("got %d findings, want six", len(got))
+	}
+	for i, finding := range got {
+		if (finding.String("contextualReason") == debugConsoleReason) != (i < 3) {
+			t.Errorf("only the unmodified alias should qualify, got unexpected result at call %d", i+1)
+		}
+	}
+}
+
+func TestStrayConsoleOperatorAndTestOutput(t *testing.T) {
+	const cli = "import args from 'arg'; "
+	const runner = "import {expect} from 'vitest'; "
+	const call = "console.log('checking package');"
+	const migration = "console.log('Applying migrations');"
+	const apply = "await db.migrate.latest();"
+	for _, sample := range []struct {
+		file, code string
+		report     bool
+	}{
+		{"tooling/build.ts", cli + "function build(){ " + call + " } build();", false},
+		{"tooling/build.ts", cli + "export interface Options {} " + call, false},
+		{"tooling/build.ts", cli + "const build = () => { console.log(`Building ${name}`); }; build();", false},
+		{"tooling/build.ts", cli + "app.get('/', () => { " + call + " });", true},
+		{"tooling/build.ts", cli + "console.error(err);", true},
+		{"tooling/build.ts", "export function handle(){ " + call + " }", true},
+		{"tooling/build.ts", cli + "export function handle(){ " + call + " }", true},
+		{"src/tooling-service.ts", cli + call, true},
+		{"src/utils/tests.ts", runner + "export function check(){ " + call + " }", false},
+		{"src/utils/tests.ts", "import type {Test} from 'vitest'; " + call, true},
+		{"src/utils/tests.ts", call, true},
+		{"src/requests.ts", runner + call, true},
+		{"src/database.ts", "async function upgrade(){ " + migration + apply + " }", false},
+		{"src/database.ts", "async function upgrade(){ " + call + apply + " }", true},
+		{"src/database.ts", "async function upgrade(){ " + migration + "await db.latest(); }", true},
+		{"src/database.ts", "async function upgrade(){ " + migration + "save(); " + apply + " }", true},
+		{"src/database.ts", "async function upgrade(){ console.log('Migration payload', body); " + apply + " }", true},
+	} {
+		path := "/repo/" + sample.file
+		text := "import 'node:http'; " + sample.code
+		files := vfstest.FromMap(map[string]string{"/repo/package.json": "{}", path: text}, true)
+		got := CheckStrayConsole(files, parseTypeScript(text, path), sample.file, ConsolePolicy{})
+		if len(got) != 1 || (got[0].String("contextualReason") == "") != sample.report {
+			t.Errorf("%s %s: got %d findings, want one with default visibility %v", sample.file, sample.code, len(got), sample.report)
+		}
+	}
+}
+
+func TestStrayConsoleBehindExplicitDebugSwitch(t *testing.T) {
+	const path = "/repo/src/route.ts"
+	const flag = "process.env.DEBUG === 'true'"
+	const declaration = "var verbose = " + flag + "; "
+	const guardedCall = "if (verbose) console.log(message);"
+	for _, sample := range []struct {
+		body       string
+		contextual bool
+	}{
+		{"if (" + flag + ") console.log(message);", true},
+		{"if (process.env.DEBUG === '1') { console.debug(message); }", true},
+		{declaration + "await read(); " + guardedCall, true},
+		{"const verbose = " + flag + "; " + guardedCall, true},
+		{"const debug = true; if (debug) console.log(message);", false},
+		{"if (enabled && !skip(message)) console.log(message);", false},
+		{"if (process.env.DEBUG === 'false') console.log(message);", false},
+		{"if (process.env.DEBUG) console.log(message);", false},
+		{"if (" + flag + ") register(() => console.log(message));", false},
+		{"if (" + flag + " || enabled) console.log(message);", false},
+		{"if (" + flag + ") run(); else console.log(message);", false},
+		{"const process = local; " + declaration + guardedCall, false},
+		{declaration + "verbose = true; " + guardedCall, false},
+		{declaration + "({verbose} = settings); " + guardedCall, false},
+		{declaration + "var verbose = enabled; " + guardedCall, false},
+		{declaration + "set(() => { verbose = true }); " + guardedCall, false},
+		{declaration + "function inner(verbose) { " + guardedCall + " }", false},
+		{declaration + "if (verbose) run(); console.log(message);", false},
+	} {
+		text := "import 'node:http'; async function handle() { " + sample.body + " }"
+		files := vfstest.FromMap(map[string]string{"/repo/package.json": "{}", path: text}, true)
+		got := CheckStrayConsole(files, parseTypeScript(text, path), "src/route.ts", ConsolePolicy{})
+		if len(got) != 1 {
+			t.Errorf("%s: got %d findings, want one", sample.body, len(got))
+			continue
+		}
+		if reason := got[0].String("contextualReason"); (reason != "") != sample.contextual {
+			t.Errorf("%s: got reason %q, want contextual=%v", sample.body, reason, sample.contextual)
+		}
+	}
+}

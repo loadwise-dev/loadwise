@@ -29,6 +29,7 @@ type functionScope struct {
 	hasTraversalLeaf bool
 	traversalOnly    bool
 	loops            int
+	nonLoopBranches  int
 	// Set for @maintainabilityQuery methods and the arrows they invoke: the writes seen so far. nil is undefined.
 	writes map[*ast.Node]bool
 }
@@ -242,16 +243,28 @@ func AnalyzeFunctions(sourceFile *ast.SourceFile, relativePath string, limits *F
 			}
 		})
 		if inner.maxDepth >= nestingLimit && inner.deepest != nil {
-			contextualReason := ""
-			if inner.hasTraversalLeaf && inner.traversalOnly && inner.complexity < branchComplexityLimit {
-				contextualReason = "The deepest nested loop branches retain an extreme value or enqueue an unseen item, with optional iteration guards."
+			contextualReason, suggestion := "", ""
+			message := "Control flow reaches " + strconv.Itoa(inner.maxDepth) + " nested levels. "
+			// Top-level bailouts don't change the decisions inside the traversal.
+			if (limits == nil || limits.MaxDepth == nil) && inner.maxDepth == nestingLimit &&
+				inner.nonLoopBranches-inner.guards == 1 && inner.complexity < branchComplexityLimit {
+				contextualReason = guardDepthContext(inner.deepest, body)
 			}
-			suggestion, _ := nestingAdvice(inner.deepest, sourceFile)
+			if contextualReason != "" {
+				message += contextualReason
+				suggestion = "Keep the guard next to the loop operation. Revisit the nesting if the branch gains more work."
+			} else {
+				if inner.hasTraversalLeaf && inner.traversalOnly && inner.complexity < branchComplexityLimit {
+					contextualReason = "The deepest nested loop branches retain an extreme value or enqueue an unseen item, with optional iteration guards."
+				}
+				suggestion, _ = nestingAdvice(inner.deepest, sourceFile)
+				message += "Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+			}
 			report(
 				findingSite{
 					node:    inner.deepest,
 					ruleId:  "deep-control-flow",
-					message: "Control flow reaches " + strconv.Itoa(inner.maxDepth) + " nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+					message: message,
 				},
 				contextualReason,
 				suggestion,
@@ -372,6 +385,9 @@ func AnalyzeFunctions(sourceFile *ast.SourceFile, relativePath string, limits *F
 
 	visitNestedStatement := func(node *ast.Node, nestedBody *ast.Node, scope *functionScope, depth int) {
 		scope.complexity++
+		if !ast.IsIterationStatement(node, false) {
+			scope.nonLoopBranches++
+		}
 		nestedDepth := depth + 1
 		classifyNestedTraversal(nestedDepth, scope, node, nestingLimit)
 		if nestedDepth > scope.maxDepth {

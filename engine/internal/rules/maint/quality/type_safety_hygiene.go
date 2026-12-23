@@ -29,6 +29,8 @@ var (
 	// The last line of a block comment can put a `*` gutter before the directive.
 	blockSuppressionDirective = jsre.MustCompile(`^\s*(?:[/*]+\s*)?@ts-(ignore|expect-error|nocheck)\b(.*)$`, "s")
 	invalidTestCaseReason     = jsre.MustCompile(`^\s*\/\/\s*invalid:(.*)$`, "i")
+	expectedFailureWords      = jsre.MustCompile(`\b(?:errors?|fails?|rejects?)\b`, "i")
+	invalidInputWords         = jsre.MustCompile(`\b(?:unknown|wrong|unexpected|invalid|extra|missing|unsupported) (?:props?|property|properties|fields?|keys?|generics?|arguments?)\b`, "i")
 	wordCharacter             = jsre.MustCompile(`[\p{L}\p{N}]`, "u")
 	watchedDirective          = jsre.MustCompile(`@ts-(?:ignore|expect-error|nocheck)`, "")
 	canonicalInteger          = jsre.MustCompile(`^(?:0|[1-9]\d*)$`, "")
@@ -928,6 +930,57 @@ func hasWatchedDirective(text string) bool {
 	return strings.Contains(text, "@ts-") && watchedDirective.Test(text)
 }
 
+// A negative test can explain the expected error above the directive or above
+// the call whose argument contains the suppressed property.
+func describesInvalidCall(sourceFile *ast.SourceFile, comments []ast.CommentRange, index int) bool {
+	if index == 0 || !startsItsLine(sourceFile, comments[index].Pos()) {
+		return false
+	}
+	last := comments[index-1]
+	if !startsItsLine(sourceFile, last.Pos()) || !invalidInputWords.Test(sourceFile.Text()[last.Pos():last.End()]) {
+		return false
+	}
+	for current := index - 1; current >= 0; current-- {
+		above := comments[current]
+		if current < index-1 && (!startsItsLine(sourceFile, above.Pos()) ||
+			tsx.ECMALine(sourceFile, above.End())+1 != tsx.ECMALine(sourceFile, comments[current+1].Pos())) {
+			break
+		}
+		text := sourceFile.Text()[above.Pos():above.End()]
+		if hasWatchedDirective(text) {
+			break
+		}
+		if expectedFailureWords.Test(text) {
+			nextLine := tsx.ECMALine(sourceFile, last.End()) + 1
+			position := comments[index].Pos()
+			return tsx.ECMALine(sourceFile, position) == nextLine || suppressedCallProperty(sourceFile, position, nextLine)
+		}
+	}
+	return false
+}
+
+func suppressedCallProperty(sourceFile *ast.SourceFile, position, callLine int) bool {
+	var visit func(*ast.Node) bool
+	visit = func(node *ast.Node) bool {
+		if node.Pos() > position || node.End() <= position {
+			return false
+		}
+		if !ast.IsPropertyAssignment(node) || tsx.Start(sourceFile, node) <= position {
+			return node.ForEachChild(visit)
+		}
+		parent := node.Parent
+		for ast.IsObjectLiteralExpression(parent) || ast.IsPropertyAssignment(parent) {
+			parent = parent.Parent
+		}
+		if !ast.IsCallExpression(parent) {
+			return false
+		}
+		start := tsx.Start(sourceFile, parent)
+		return startsItsLine(sourceFile, start) && tsx.ECMALine(sourceFile, start) == callLine
+	}
+	return sourceFile.AsNode().ForEachChild(visit)
+}
+
 func checkSuppressionReasons(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string) []*rule.Finding {
 	findings := []*rule.Finding{}
 	comments := maintanalysis.CommentRangesOf(sourceFile)
@@ -940,6 +993,9 @@ func checkSuppressionReasons(fileSystem vfs.FS, sourceFile *ast.SourceFile, file
 			continue
 		}
 		if hasTypeReasonAbove(sourceFile, comments, index, directive) {
+			continue
+		}
+		if directive == "expect-error" && describesInvalidCall(sourceFile, comments, index) && isTestFile(fileSystem, sourceFile, file) {
 			continue
 		}
 		findings = append(findings, findingAt(sourceFile, file, commentRange.Pos(), "ts-suppression-without-reason",

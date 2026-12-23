@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/frontendlifecycle"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -18,6 +19,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -30,6 +32,8 @@ var consoleMethods = map[string]bool{"log": true, "info": true, "debug": true, "
 var stderrMethods = map[string]bool{"warn": true, "error": true, "trace": true}
 
 var (
+	testModulePath   = jsre.MustCompile(`(?:^|/)tests?\.[cm]?[jt]sx?$`, "i")
+	migrationMessage = jsre.MustCompile(`\bmigrat(?:e|ing|ions?)\b`, "i")
 	// Files that are run once by hand or by a tool, where printing is the point. Matched against the
 	// project-relative path the scan reports, so directories above the project root never count.
 	nonProductionPath = jsre.MustCompile(`(?:^|\/)(?:seeds?|seeders?|migrations?|scripts?|bin|cli|commands?|tools?|dev-?env|bench|benchmarks?|examples?|playground|stories)\/|(?:^|\/)(?:[\w.-]*[.-])?(?:migrations?|migrate)\.[cm]?[jt]s$|(?:^|\/)(?:[\w.]+-)?migrations?-(?:runner|scripts?)\/|(?:^|\/)benchmarks?\.[cm]?[jt]sx?$|\.stories\.[cm]?[jt]sx?$|\.config\.[cm]?[jt]sx?$|\.d\.[cm]?ts$`, "i")
@@ -417,6 +421,73 @@ func isInDevGuard(hoisted hoistedBindingCache, node *ast.Node, sourceFile *ast.S
 	return false
 }
 
+// DEBUG can also be enabled in production. Keep the diagnostic in --all-findings.
+const debugConsoleReason = "This console call runs only when process.env.DEBUG explicitly enables diagnostics."
+
+func explicitDebugSwitch(hoisted hoistedBindingCache, node *ast.Node) bool {
+	if !ast.IsBinaryExpression(node) {
+		return false
+	}
+	comparison := node.AsBinaryExpression()
+	if comparison.OperatorToken.Kind != ast.KindEqualsEqualsEqualsToken || !ast.IsStringLiteral(comparison.Right) {
+		return false
+	}
+	flag := comparison.Left
+	return (comparison.Right.Text() == "true" || comparison.Right.Text() == "1") &&
+		ast.IsPropertyAccessExpression(flag) && flag.Name().Text() == "DEBUG" &&
+		isProcessMember(flag.Expression(), "env") && !hasLocalBinding(hoisted, flag, "process", nil)
+}
+
+// Include writes in closures and redeclarations of a function-scoped var.
+func hasOtherWrites(scope, name *ast.Node) bool {
+	return maintanalysis.SearchNodes(scope, func(node *ast.Node) model.WalkStep {
+		if node != name && ast.IsIdentifier(node) && node.Text() == name.Text() && ast.IsWriteAccessForReference(node) {
+			return model.WalkStepStop
+		}
+		return model.WalkStepContinue
+	})
+}
+
+// Limit aliases to a preceding declaration in the same function body or module.
+func debugSwitchAlias(hoisted hoistedBindingCache, aliases map[*ast.Node]bool, scope, identifier *ast.Node) bool {
+	if !ast.IsSourceFile(scope) && !(ast.IsBlock(scope) && ast.IsFunctionLike(scope.Parent)) {
+		return false
+	}
+	for _, statement := range tsx.Statements(scope) {
+		if statement.End() > identifier.Pos() || !ast.IsVariableStatement(statement) {
+			continue
+		}
+		for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
+			name := declaration.Name()
+			if !ast.IsIdentifier(name) || name.Text() != identifier.Text() || declaration.Initializer() == nil {
+				continue
+			}
+			// Shared guards should scan the scope for writes only once per declaration.
+			if stable, known := aliases[declaration]; known {
+				return stable
+			}
+			if explicitDebugSwitch(hoisted, unwrapParentheses(declaration.Initializer())) {
+				aliases[declaration] = !hasOtherWrites(scope, name)
+				return aliases[declaration]
+			}
+		}
+	}
+	return false
+}
+
+func isDebugConsole(hoisted hoistedBindingCache, aliases map[*ast.Node]bool, node *ast.Node) bool {
+	for child, parent := node, node.Parent; parent != nil && !ast.IsFunctionLike(parent); child, parent = parent, parent.Parent {
+		if !ast.IsIfStatement(parent) || parent.AsIfStatement().ThenStatement != child {
+			continue
+		}
+		condition := unwrapParentheses(parent.Expression())
+		if explicitDebugSwitch(hoisted, condition) || (ast.IsIdentifier(condition) && debugSwitchAlias(hoisted, aliases, parent.Parent, condition)) {
+			return true
+		}
+	}
+	return false
+}
+
 func isInsideLoggerImplementationOrBoundary(node *ast.Node) bool {
 	for current := tsx.Parent(node); current != nil; current = tsx.Parent(current) {
 		name := loggerCandidateName(current)
@@ -655,19 +726,161 @@ func hasNonServerBehaviour(hoisted hoistedBindingCache, sourceFile *ast.SourceFi
 	return found
 }
 
-// A console call directly followed by `process.exit(...)`, or `console.error` followed by `throw`, reports why
-// the program is stopping.
-func isFailFastReport(node *ast.Node, method string) bool {
+func nextConsoleStatement(node *ast.Node) *ast.Node {
 	statement := tsx.Parent(node)
 	if !ast.IsExpressionStatement(statement) || (!ast.IsBlock(tsx.Parent(statement)) && !ast.IsSourceFile(tsx.Parent(statement))) {
-		return false
+		return nil
 	}
 	siblings := tsx.Statements(tsx.Parent(statement))
 	next := slices.Index(siblings, statement) + 1
-	if next >= len(siblings) {
+	if next <= 0 || next >= len(siblings) {
+		return nil
+	}
+	return siblings[next]
+}
+
+func isMigrationProgress(node, next *ast.Node) bool {
+	args := tsx.Arguments(node)
+	if len(args) != 1 || !ast.IsStringLiteralLike(args[0]) || !migrationMessage.Test(args[0].Text()) ||
+		next == nil || !ast.IsExpressionStatement(next) || !ast.IsAwaitExpression(next.Expression()) {
 		return false
 	}
-	return isProcessExitStatement(siblings[next]) || (method == "error" && ast.IsThrowStatement(siblings[next]))
+	call := next.Expression().Expression()
+	if !ast.IsCallExpression(call) || !ast.IsPropertyAccessExpression(call.Expression()) {
+		return false
+	}
+	method := call.Expression()
+	group := method.Expression()
+	return ast.IsPropertyAccessExpression(group) && group.Name().Text() == "migrate" &&
+		(method.Name().Text() == "latest" || method.Name().Text() == "rollback")
+}
+
+func isConsoleSpacer(hoisted hoistedBindingCache, node, next *ast.Node) bool {
+	args := tsx.Arguments(node)
+	if len(args) != 1 || !ast.IsStringLiteralLike(args[0]) || args[0].Text() != "" ||
+		next == nil || !ast.IsExpressionStatement(next) {
+		return false
+	}
+	method, ok := consoleMethodOf(hoisted, next.Expression())
+	return ok && method == "log"
+}
+
+// A module can announce startup with a timestamp. Keep dynamic payloads
+// and function bodies (including request callbacks) visible by default.
+func timestampedStartupInfo(hoisted hoistedBindingCache, sourceFile *ast.SourceFile, node *ast.Node) bool {
+	args := tsx.Arguments(node)
+	if len(args) != 1 || !ast.IsTemplateExpression(args[0]) || tsx.FindAncestor(node, ast.IsFunctionLike) != nil {
+		return false
+	}
+	template := args[0].AsTemplateExpression()
+	if template.Head.Text() != "[" || len(template.TemplateSpans.Nodes) != 1 {
+		return false
+	}
+	span := template.TemplateSpans.Nodes[0].AsTemplateSpan()
+	return strings.HasPrefix(span.Literal.Text(), "] ") && word.Test(span.Literal.Text()) &&
+		tsx.Text(sourceFile, span.Expression) == "new Date().toISOString()" &&
+		!hasLocalBinding(hoisted, node, "Date", nil)
+}
+
+func electronDesktopPackage(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string) bool {
+	if !strings.Contains("/"+file, "/desktop/") {
+		return false
+	}
+	dir := tspath.GetDirectoryPath(system.NormalizeSlashes(sourceFile.FileName()))
+	return remembered(fileSystem, "electron-desktop", dir, func(fs vfs.FS, directory string) bool {
+		root, found := frontendlifecycle.NearestPackageRoot(fs, directory)
+		if !found || tspath.GetBaseFileName(root) != "desktop" {
+			return false
+		}
+		dependencies := frontendlifecycle.ManifestDependencies(fs, root)
+		return dependencies.Has("electron") && !dependencies.Has("express") && !dependencies.Has("fastify") &&
+			!dependencies.Has("koa") && !dependencies.Has("hono") && !dependencies.Has("@nestjs/core")
+	})
+}
+
+func playwrightReporterName(sourceFile *ast.SourceFile) string {
+	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
+		if !ast.IsImportDeclaration(statement) || !ast.IsStringLiteral(statement.ModuleSpecifier()) ||
+			statement.ModuleSpecifier().Text() != "@playwright/test/reporter" || statement.ImportClause() == nil {
+			continue
+		}
+		names := statement.ImportClause().AsImportClause().NamedBindings
+		if names == nil || !ast.IsNamedImports(names) {
+			continue
+		}
+		for _, imported := range names.Elements() {
+			if imported.PropertyNameOrName().Text() == "Reporter" {
+				return imported.Name().Text()
+			}
+		}
+	}
+	return ""
+}
+
+func playwrightReportOutput(sourceFile *ast.SourceFile, method *ast.Node) bool {
+	if !ast.IsIdentifier(method.Name()) || method.Name().Text() != "onEnd" {
+		return false
+	}
+	clauses := method.Parent.ClassLikeData().HeritageClauses
+	if clauses == nil {
+		return false
+	}
+	reporter := playwrightReporterName(sourceFile)
+	for _, clause := range clauses.Nodes {
+		heritage := clause.AsHeritageClause()
+		if heritage.Token == ast.KindImplementsKeyword && slices.ContainsFunc(heritage.Types.Nodes, func(base *ast.Node) bool {
+			return ast.IsIdentifier(base.Expression()) && base.Expression().Text() == reporter
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+// Terminal progress renderers finish a line before printing the summary.
+// Require both adjacent branches to share the same switch.
+func isTerminalSummary(hoisted hoistedBindingCache, node *ast.Node) bool {
+	body := node.Parent
+	if !ast.IsExpressionStatement(body) {
+		return false
+	}
+	if ast.IsBlock(body.Parent) {
+		body = body.Parent
+		if len(tsx.Statements(body)) != 1 {
+			return false
+		}
+	}
+	guard := body.Parent
+	if !ast.IsIfStatement(guard) || guard.AsIfStatement().ThenStatement != body ||
+		!(ast.IsBlock(guard.Parent) || ast.IsSourceFile(guard.Parent)) || !ast.IsPropertyAccessExpression(guard.Expression()) {
+		return false
+	}
+	statements := tsx.Statements(guard.Parent)
+	index := slices.Index(statements, guard)
+	if index <= 0 || !ast.IsIfStatement(statements[index-1]) {
+		return false
+	}
+	previous := statements[index-1].AsIfStatement()
+	if previous.ElseStatement != nil || !ast.IsBinaryExpression(previous.Expression) ||
+		previous.Expression.AsBinaryExpression().OperatorToken.Kind != ast.KindAmpersandAmpersandToken {
+		return false
+	}
+	left := previous.Expression.AsBinaryExpression().Left
+	flag := guard.Expression()
+	if !ast.IsPropertyAccessExpression(left) || left.Name().Text() != flag.Name().Text() ||
+		!ast.IsIdentifier(left.Expression()) || !ast.IsIdentifier(flag.Expression()) || left.Expression().Text() != flag.Expression().Text() {
+		return false
+	}
+	write := previous.ThenStatement
+	if ast.IsBlock(write) && len(tsx.Statements(write)) == 1 {
+		write = tsx.Statements(write)[0]
+	}
+	if !ast.IsExpressionStatement(write) || !ast.IsCallExpression(write.Expression()) {
+		return false
+	}
+	method, args := write.Expression().Expression(), tsx.Arguments(write.Expression())
+	return ast.IsPropertyAccessExpression(method) && method.Name().Text() == "write" && isProcessMember(method.Expression(), "stdout") &&
+		!hasLocalBinding(hoisted, method, "process", nil) && len(args) == 1 && ast.IsStringLiteralLike(args[0]) && args[0].Text() == "\n"
 }
 
 func messageFor(method string) string {
@@ -885,8 +1098,64 @@ func isReportable(hoisted hoistedBindingCache, node *ast.Node, sourceFile *ast.S
 		!isInDevGuard(hoisted, node, sourceFile) &&
 		!isInsideLoggerImplementationOrBoundary(node) &&
 		!isInsideLogWrapper(node) &&
-		!(method == "error" && (isLastResortReport(node, sourceFile) || isCentralErrorHandler(node))) &&
-		!isFailFastReport(node, method)
+		!(method == "error" && (isLastResortReport(node, sourceFile) || isCentralErrorHandler(node)))
+}
+
+const testServerReason = "This test server configures a test environment or coverage provider. Its output may belong to the test runner."
+
+func setsTestEnvironment(hoisted hoistedBindingCache, statement *ast.Node) bool {
+	if !ast.IsExpressionStatement(statement) || !ast.IsBinaryExpression(statement.Expression()) {
+		return false
+	}
+	assignment := statement.Expression().AsBinaryExpression()
+	target := assignment.Left
+	return assignment.OperatorToken.Kind == ast.KindEqualsToken && ast.IsStringLiteral(assignment.Right) && assignment.Right.Text() == "test" &&
+		ast.IsPropertyAccessExpression(target) && target.Name().Text() == "NODE_ENV" && isProcessMember(target.Expression(), "env") &&
+		!hasLocalBinding(hoisted, target, "process", nil)
+}
+
+// A server can have a tests endpoint or a tooling service. Require runtime
+// evidence too before treating output as non-server.
+func consoleUtilityReason(hoisted hoistedBindingCache, sourceFile *ast.SourceFile, file string) string {
+	isTest := testModulePath.Test(file)
+	isTestServer := strings.Contains("/"+file, "/test-server/")
+	isTool := strings.Contains("/"+file, "/tooling/")
+	if !isTest && !isTool && !isTestServer {
+		return ""
+	}
+	parser := false
+	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
+		if isTestServer && setsTestEnvironment(hoisted, statement) {
+			return testServerReason
+		}
+		if isTool && (ast.IsExportDeclaration(statement) || ast.IsExportAssignment(statement) ||
+			(tsx.HasModifier(statement, ast.KindExportKeyword) && !ast.IsInterfaceDeclaration(statement) && !ast.IsTypeAliasDeclaration(statement))) {
+			isTool = false
+		}
+		if !ast.IsImportDeclaration(statement) || !ast.IsStringLiteral(statement.ModuleSpecifier()) {
+			continue
+		}
+		clause := statement.ImportClause()
+		if clause == nil || clause.IsTypeOnly() || len(valueBindingNames(clause)) == 0 {
+			continue
+		}
+		module := statement.ModuleSpecifier().Text()
+		if isTestServer && strings.HasPrefix(module, "@vitest/coverage-") {
+			return testServerReason
+		}
+		switch module {
+		case "vitest", "node:test", "@jest/globals", "mocha":
+			if isTest {
+				return "This test helper imports a test runner and may print assertion diagnostics."
+			}
+		case "arg", "commander", "minimist", "yargs":
+			parser = true
+		}
+	}
+	if parser && isTool {
+		return "This tooling script imports a command-line parser and may print progress for the operator."
+	}
+	return ""
 }
 
 // ConsolePolicy is what decides which console calls count. AllowedMethods is nil for the default empty list;
@@ -925,6 +1194,10 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 	isDisabled := maintanalysis.EslintDisabledLines(sourceFile, maintanalysis.NO_CONSOLE_RULES, false)
 	oxlintExceptions := oxlintConsoleExceptions(sourceFile)
 	isTooling := architecture.ToolingConsoleContext(fileSystem, sourceFile)
+	utilityReason := consoleUtilityReason(hoisted, sourceFile, normalized)
+	desktop := sync.OnceValue(func() bool { return electronDesktopPackage(fileSystem, sourceFile, normalized) })
+	hasDebugFlag := strings.Contains(sourceFile.Text(), "DEBUG")
+	debugAliases := map[*ast.Node]bool{}
 	lacksLogger := sync.OnceValue(func() bool {
 		return !importsLogger(sourceFile) && lacksProjectLogger(fileSystem, sourceFile.FileName())
 	})
@@ -934,13 +1207,42 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 		if !ok || slices.Contains(policy.AllowedMethods, method) || !isReportable(hoisted, node, sourceFile, method) {
 			return
 		}
+		// A console call before process.exit or console.error before throw reports why the program is stopping.
+		next := nextConsoleStatement(node)
+		if next != nil && (isProcessExitStatement(next) || (method == "error" && ast.IsThrowStatement(next))) {
+			return
+		}
 		line, character := tsx.ECMALineAndCharacter(sourceFile, tsx.Start(sourceFile, node))
 		if isDisabled(line+1) || oxlintExceptions[line+1] || isTooling(node) {
 			return
 		}
 		finding := rule.NewFinding(file, line+1, character+1, "stray-console", messageFor(method))
-		if problemReportMethods[method] && LoggerReplacementOf(sourceFile, node) == nil && lacksLogger() {
+		if utilityReason == testServerReason {
+			finding.Set("contextualReason", utilityReason)
+		} else if method == "info" && timestampedStartupInfo(hoisted, sourceFile, node) && !importsLogger(sourceFile) {
+			finding.Set("contextualReason", "This module prints a timestamped status message during startup.")
+		} else if method == "log" && isConsoleSpacer(hoisted, node, next) {
+			finding.Set("contextualReason", "This empty line separates console output.")
+		} else if method == "log" && isTerminalSummary(hoisted, node) {
+			finding.Set("contextualReason", "The same switch controls this message and a preceding terminal newline.")
+		} else if hasDebugFlag && isDebugConsole(hoisted, debugAliases, node) {
+			finding.Set("contextualReason", debugConsoleReason)
+		} else if (method == "log" || method == "info") && isMigrationProgress(node, next) {
+			finding.Set("contextualReason", "This static message announces a database migration immediately before the awaited migration call.")
+		} else if utilityReason != "" && (method == "log" || method == "info") {
+			if owner := tsx.FindAncestor(node, ast.IsFunctionLike); owner == nil || ast.IsFunctionDeclaration(owner) || ast.IsVariableDeclaration(owner.Parent) {
+				finding.Set("contextualReason", utilityReason)
+			}
+		} else if problemReportMethods[method] && LoggerReplacementOf(sourceFile, node) == nil && lacksLogger() {
 			finding.Set("contextualReason", noLoggerReason)
+		} else if method == "log" {
+			if owner := tsx.FindAncestor(node, ast.IsFunctionLike); owner != nil && ast.IsMethodDeclaration(owner) && ast.IsClassLike(owner.Parent) {
+				if playwrightReportOutput(sourceFile, owner) {
+					finding.Set("contextualReason", "A Playwright reporter can write its final report to standard output.")
+				} else if args := tsx.Arguments(node); desktop() && len(args) == 1 && addsWords(args[0]) {
+					finding.Set("contextualReason", "This method belongs to an Electron desktop package and may print application diagnostics.")
+				}
+			}
 		}
 		findings = append(findings, finding)
 	})

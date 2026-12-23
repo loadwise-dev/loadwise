@@ -2,6 +2,7 @@ package quality
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -17,11 +18,25 @@ var typeProblemWords = jsre.MustCompile(`(?<!@)\b(?:typings?|typescript|tsc|ts-i
 var lintDirectiveComment = jsre.MustCompile(`^\/[/*]+\s*(?:eslint|oxlint|biome|prettier|tslint)\b`, "")
 
 var (
-	taskComment   = jsre.MustCompile(`^\/[/*]+\s*(?:TODO|FIXME)\b`, "i")
-	apiProblem    = jsre.MustCompile(`\b(?:(?:event|method|property|parameter|overload) is (?:not supported|unsupported)|type needs? to (?:be )?changed?|migrate \w+ type)\b`, "i")
-	missingMember = jsre.MustCompile(`\b(?:is|are|appears? to be) missing\b`, "i")
-	wordSeparator = jsre.MustCompile(`[^\w$]+`, "")
+	taskComment      = jsre.MustCompile(`^\/[/*]+\s*@?(?:TODO|FIXME)\b`, "i")
+	untypedModule    = jsre.MustCompile(`\b([\w-]+)\s+(?:typ(?:e)?able|is untyped)\b`, "i")
+	missingTypeInput = jsre.MustCompile(`\bno (?:file|module|source) to type[- ]?check\b`, "i")
+	fileSeparator    = jsre.MustCompile(`[^\w$.-]+`, "")
+	apiProblem       = jsre.MustCompile(`\b(?:(?:event|method|property|parameter|overload) is (?:not supported|unsupported)|type needs? to (?:be )?changed?|migrate \w+ type)\b`, "i")
+	missingMember    = jsre.MustCompile(`\b(?:is|are|appears? to be) missing\b`, "i")
+	wordSeparator    = jsre.MustCompile(`[^\w$]+`, "")
 )
+
+func importPathOnLine(sourceFile *ast.SourceFile, line int) string {
+	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
+		if ast.IsImportDeclaration(statement) && tsx.ECMALine(sourceFile, tsx.Start(sourceFile, statement)) == line {
+			if module := statement.ModuleSpecifier(); ast.IsStringLiteral(module) {
+				return module.Text()
+			}
+		}
+	}
+	return ""
+}
 
 // A missing value could be a runtime issue. Require the note to name a member accessed on the suppressed line.
 func taskExplainsSuppression(sourceFile *ast.SourceFile, position int, text string) bool {
@@ -33,7 +48,14 @@ func taskExplainsSuppression(sourceFile *ast.SourceFile, position int, text stri
 	}
 	starts := sourceFile.ECMALineMap()
 	next := tsx.ECMALine(sourceFile, position) + 1
-	if !missingMember.Test(text) || next >= len(starts) {
+	if next >= len(starts) {
+		return false
+	}
+	if match := untypedModule.Exec(text); match != nil {
+		name, _ := match.Group(1)
+		return slices.Contains(strings.Split(importPathOnLine(sourceFile, next), "/"), name)
+	}
+	if !missingMember.Test(text) {
 		return false
 	}
 	end := len(sourceFile.Text())
@@ -63,6 +85,7 @@ func accessesNamedMember(sourceFile *ast.SourceFile, start, end int, words []str
 // hasTypeReasonAbove reads the comment lines that end right above comments[index], up to the first line of code or
 // blank line.
 func hasTypeReasonAbove(sourceFile *ast.SourceFile, comments []ast.CommentRange, index int, directive string) bool {
+	var missingFile string
 	for current := index; current > 0; current-- {
 		above := comments[current-1]
 		if !startsItsLine(sourceFile, comments[current].Pos()) || !startsItsLine(sourceFile, above.Pos()) ||
@@ -74,6 +97,14 @@ func hasTypeReasonAbove(sourceFile *ast.SourceFile, comments []ast.CommentRange,
 			return false
 		}
 		if !lintDirectiveComment.Test(text) && typeProblemWords.Test(text) {
+			return true
+		}
+		// A generated file can be named before the sentence explaining its absence.
+		if current == index && directive != "nocheck" && missingTypeInput.Test(text) {
+			module := importPathOnLine(sourceFile, tsx.ECMALine(sourceFile, comments[index].End())+1)
+			missingFile = module[strings.LastIndexByte(module, '/')+1:]
+		}
+		if missingFile != "" && slices.Contains(fileSeparator.Split(text), missingFile) {
 			return true
 		}
 		if current == index && directive != "nocheck" && taskExplainsSuppression(sourceFile, comments[index].End(), text) {
