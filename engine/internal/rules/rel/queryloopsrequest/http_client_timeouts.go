@@ -14,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -23,6 +24,8 @@ import (
 type BindingResolver func(identifier *ast.Node) *model.ModuleBinding
 
 const ruleID = "http-call-without-timeout"
+
+const ofetchLibrary model.HttpLibrary = "ofetch"
 
 // Node's `timeout` option and 'timeout' event only notify; the request waits until it is destroyed.
 const emitOnlyLimit = "timeout"
@@ -69,6 +72,13 @@ func describeFunction(call, receiver *ast.Node, binding *model.ModuleBinding) *m
 	}
 	exported := *binding.Exported
 	switch binding.Module {
+	case "ofetch":
+		if exported == "ofetch" {
+			return &model.HttpCallDescription{
+				Library: ofetchLibrary, Receiver: receiver, OptionsIndex: 1,
+				LimitKeys: []string{"timeout", "signal"}, LimitProperty: "timeout",
+			}
+		}
 	case "got":
 		// import got from 'got', import { got } from 'got' (v12+) and require('got').
 		if exported == "default" || exported == "got" || exported == "*" {
@@ -109,6 +119,13 @@ func describeMethod(call, receiver *ast.Node, binding *model.ModuleBinding, meth
 		return nil
 	}
 	switch binding.Module {
+	case "axios":
+		if method == "create" {
+			return &model.HttpCallDescription{
+				Library: model.HttpLibraryAxios, Receiver: receiver, OptionsIndex: 0,
+				LimitKeys: []string{"timeout", "signal"}, LimitProperty: "timeout",
+			}
+		}
 	case "undici":
 		if method == "fetch" || method == "request" {
 			return undiciCall(receiver, method)
@@ -372,7 +389,45 @@ func nodeHttpLacksLimit(call *ast.Node, target *model.HttpCallDescription, typeC
 	return !requestSetsTimeout(call, typeChecker)
 }
 
+// Report the factory once, only when a request actually relies on its defaults.
+// A defaults assignment, interceptor or escaped instance can change the limits.
+func axiosInstanceLacksLimit(factory *ast.Node, target *model.HttpCallDescription, context *rule.Context) bool {
+	if options := astkit.Argument(factory, 0); options != nil {
+		config := sharedmisc.UnwrapExpression(options)
+		if !ast.IsObjectLiteralExpression(config) || slices.ContainsFunc(config.Properties(), ast.IsSpreadAssignment) ||
+			!literalLacksLimit(config, target.LimitKeys) {
+			return false
+		}
+	}
+	if requestsql.HasPriorAxiosTimeout(factory, target.Receiver, context.Checker) {
+		return false
+	}
+	unbounded := false
+	for _, use := range clientUses(factory, context.Checker) {
+		call := tsx.Parent(use)
+		if ast.IsPropertyAccessExpression(call) || ast.IsElementAccessExpression(call) {
+			call = tsx.Parent(call)
+		}
+		if !ast.IsCallExpression(call) || len(tsx.Arguments(call)) == 0 || slices.ContainsFunc(tsx.Arguments(call), ast.IsSpreadElement) {
+			return false
+		}
+		request := DescribeCall(call, func(receiver *ast.Node) bool { return receiver == use }, func(argument *ast.Node) bool {
+			return isUrlArgument(argument, context.Checker)
+		})
+		if request == nil || request.Library != model.HttpLibraryAxios {
+			return false
+		}
+		if optionsLackLimit(call, request, context) {
+			unbounded = true
+		}
+	}
+	return unbounded
+}
+
 func lacksLimitFor(call *ast.Node, target *model.HttpCallDescription, context *rule.Context) bool {
+	if target.Library == model.HttpLibraryAxios {
+		return axiosInstanceLacksLimit(call, target, context)
+	}
 	if target.Library == model.HttpLibrarySuperagent {
 		return superagentLacksLimit(call)
 	}
@@ -385,6 +440,11 @@ func lacksLimitFor(call *ast.Node, target *model.HttpCallDescription, context *r
 func message(target *model.HttpCallDescription) string {
 	const consequence = "so a slow or hung upstream holds this request (and its socket), and a few stuck calls can exhaust the server."
 	switch target.Library {
+	case model.HttpLibraryAxios:
+		return "This `axios.create` instance has no timeout and a request relies on its defaults, " + consequence + " " +
+			"Set `timeout` on the instance or provide a deadline on each request."
+	case ofetchLibrary:
+		return "This `ofetch` call has no deadline, " + consequence + " Pass a suitable `timeout` in milliseconds or an abort signal."
 	case model.HttpLibraryGot:
 		return "`got` call has no timeout (got waits indefinitely by default), " + consequence + " " +
 			"Pass `timeout: { request: 10_000 }` (pick a limit that fits this API) or set it once with `got.extend({ timeout })`. Skip it only for long-lived streams."
@@ -408,7 +468,8 @@ func Check(node *ast.Node, context *rule.Context) {
 	target := DescribeTimeoutCall(node, func(identifier *ast.Node) *model.ModuleBinding {
 		return coresyntaxast.ResolveImportedBinding(identifier, context.Checker, nil)
 	})
-	if target == nil || len(tsx.Arguments(node)) == 0 || slices.ContainsFunc(tsx.Arguments(node), ast.IsSpreadElement) {
+	if target == nil || (len(tsx.Arguments(node)) == 0 && target.Library != model.HttpLibraryAxios) ||
+		slices.ContainsFunc(tsx.Arguments(node), ast.IsSpreadElement) {
 		return
 	}
 	sourceFile := ast.GetSourceFileOfNode(node)

@@ -4,12 +4,100 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+type clientTestFS struct {
+	vfs.FS
+	program *rule.Program
+}
+
+func (files clientTestFS) LoadwiseScan() *rule.Scan       { return files.program.Scan }
+func (files clientTestFS) LoadwiseProgram() *rule.Program { return files.program }
+
+func TestClientTimeoutsWithLocalInstances(t *testing.T) {
+	const source = `
+import axios from 'axios';
+import {ofetch as read} from 'ofetch';
+declare const options: any, signal: any, addTimeout: Function;
+const api = axios.create({ baseURL: 'https://example.test' });
+api.get('/one');
+api.post('/two', {});
+const plain = axios.create();
+plain.get('/unbounded');
+const bounded = axios.create({ timeout: 500 });
+bounded.get('/three');
+const aborted = axios.create({ signal });
+aborted.get('/four');
+const dynamic = axios.create({ ...options });
+dynamic.get('/five');
+const spread = axios.create({ ...{ baseURL: 'https://example.test' } });
+spread.get('/spread');
+const unknown = axios.create({});
+unknown.get('/dynamic', options);
+const intercepted = axios.create({});
+intercepted.interceptors.request.use(addTimeout);
+intercepted.get('/configured');
+const inherited = axios.create({});
+inherited.defaults.timeout = 500;
+inherited.get('/six');
+const explicit = axios.create({});
+explicit.get('/seven', {signal});
+explicit.post('/eight', {}, {timeout: 500});
+const unused = axios.create({});
+export const shared = axios.create({});
+shared.get('/nine');
+const local = { create: (opts: {}) => ({get(url: string) {}}) };
+const other = local.create({});
+other.get('/ten');
+read('https://example.test');
+read('https://example.test', {timeout: 500});
+read('https://example.test', {signal});
+read('https://example.test', options);
+function ofetch(url: string) {}
+ofetch('https://example.test');
+axios.defaults.timeout = 500;
+const inheritedGlobal = axios.create({});
+inheritedGlobal.get('/eleven');`
+	project := testprogram.New(t, map[string]string{
+		"orders.ts": source,
+		"node_modules/axios/index.d.ts": `
+			export interface AxiosInstance {
+				get(url: string, opts?: object): Promise<void>;
+				post(url: string, body: object, opts?: object): Promise<void>;
+				defaults: { timeout: number };
+				interceptors: { request: { use(handler: Function): void } };
+			}
+			export interface AxiosStatic extends AxiosInstance { create(options?: object): AxiosInstance; }
+			declare const axios: AxiosStatic; export default axios;`,
+		"node_modules/ofetch/index.d.ts": "export declare function ofetch(url: string, options?: object): Promise<void>",
+	})
+	file := project.File(t, "orders.ts")
+	project.Engine.FS = clientTestFS{project.FS, project.Engine}
+	project.Engine.Scan.FS = project.Engine.FS
+	context := rule.NewContext(project.Engine.Scan, project.Engine, file, "rel")
+	var got []string
+	context.Reporter = func(_ *rule.Context, report rule.Report) {
+		got = append(got, testprogram.Text(file, report.Node))
+	}
+	for _, node := range tsx.Preorder(file) {
+		if ast.IsCallExpression(node) {
+			HttpTimeoutsCheck(node, context)
+			Check(node, context)
+		}
+	}
+	want := []string{"axios.create({ baseURL: 'https://example.test' })", "axios.create()", "read('https://example.test')"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
 
 func parseClientSource(source string) *ast.SourceFile {
 	const name = "/client.ts"
