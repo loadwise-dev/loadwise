@@ -367,10 +367,11 @@ var (
 		`DROP\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+EXISTS\s+)?([¤"\w.]+(?:\s*,\s*[¤"\w.]+)*)`), "gi")
 	dropConstraintPattern = jsre.MustCompile(backtickPattern(
 		`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?([¤"\w.]+)\s+DROP\s+(CONSTRAINT|KEY)\s+(?:IF\s+EXISTS\s+)?([¤"\w]+)`), "gi")
-	// `DROP TABLE [IF EXISTS] a, "s"."b"` and the `dropTable('a')` helpers of knex, Sequelize and
-	// TypeORM take the table's indexes with it.
+	// Dropping a table or materialized view takes its indexes with it, even if
+	// the same migration recreates the relation under the same name.
 	dropTablePattern = jsre.MustCompile(backtickPattern(
-		`DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([¤"\w.]+(?:\s*,\s*[¤"\w.]+)*)`), "gi")
+		`DROP\s+(?:TABLE|MATERIALIZED\s+VIEW)\s+(?:IF\s+EXISTS\s+)?([¤"\w.]+(?:\s*,\s*[¤"\w.]+)*)`), "gi")
+	quotedViewDrop       = jsre.MustCompile(`DROP\s+MATERIALIZED\s+VIEW\s`, "i")
 	dropTableCallPattern = jsre.MustCompile(backtickPattern(`\b(?:dropTable|dropTableIfExists)\(\s*['"¤]([\w.]+)['"¤]`), "g")
 	renameTablePattern   = jsre.MustCompile(backtickPattern(
 		`ALTER\s+TABLE\s+(?:ONLY\s+)?(?:IF\s+EXISTS\s+)?([¤"\w.]+)\s+RENAME\s+(?:TO|AS)\s+([¤"\w.]+)`), "gi")
@@ -493,6 +494,10 @@ func blanked(text string) string {
 // comment.
 func withoutComments(text string, filename string) string {
 	sql := strings.HasSuffix(filename, ".sql")
+	return stripMigrationComments(text, sql, sql)
+}
+
+func stripMigrationComments(text string, sql, rollbackDirectives bool) string {
 	lineComment := "//"
 	if sql {
 		lineComment = "--"
@@ -509,7 +514,7 @@ func withoutComments(text string, filename string) string {
 				end = position + newline
 			}
 			// Read whole-line rollback directives while comments and strings are still distinct.
-			if sql &&
+			if rollbackDirectives &&
 				gooseRollbackDirective.Test(text[position:end]) &&
 				jskit.Trim(text[strings.LastIndex(text[:position], "\n")+1:position]) == "" {
 				return result.String()
@@ -536,7 +541,21 @@ func withoutComments(text string, filename string) string {
 				multiline = literalModeMultiline
 			}
 			end = stringLiteralEnd(text, position, multiline)
-			result.WriteString(text[position:end])
+			literal := text[position:end]
+			// A code string can contain a SQL statement. Inside that SQL,
+			// quoted values and comments can describe a DROP without running it.
+			const shortestQuotedDrop = "'DROP MATERIALIZED VIEW x'"
+			if sql && character == '\'' && len(literal) >= len(shortestQuotedDrop) && quotedViewDrop.Test(literal) {
+				result.WriteString(blanked(literal))
+			} else if !sql && len(literal) > 1 && literal[len(literal)-1] == character &&
+				(strings.Contains(literal, "--") || strings.Contains(literal, "/*") || strings.Contains(literal[1:len(literal)-1], "'")) &&
+				dropTablePattern.Test(literal) {
+				result.WriteByte(character)
+				result.WriteString(stripMigrationComments(literal[1:len(literal)-1], true, false))
+				result.WriteByte(character)
+			} else {
+				result.WriteString(literal)
+			}
 			position = end
 			continue
 		}

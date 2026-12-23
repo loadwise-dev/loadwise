@@ -8,6 +8,8 @@ type PrismaSchema struct {
 	Prisma8 bool
 	// BuilderFile is the editable TypeScript source of an emitted contract.
 	BuilderFile string
+	// Keystone can generate one file alongside hand-written Prisma models.
+	KeystoneFiles map[string]bool
 	// Dialect and Provider are nil when undefined.
 	Dialect               *string
 	Provider              *string

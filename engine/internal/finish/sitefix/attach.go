@@ -64,6 +64,9 @@ func AttachSource(findings []*jsv.Object, loader Loader, registry Registry, opti
 		if version, ok := finding.Int("prismaVersion"); ok && version == 8 {
 			continue
 		}
+		if finding.Str("schemaGenerator") == "Keystone" {
+			continue
+		}
 		if file := finding.Str("file"); attempts[file] < MaxFixesPerFile {
 			attempts[file]++
 			next <- index

@@ -636,6 +636,10 @@ func prismaFindings(scan *rule.Scan, schema *model.PrismaSchema) []*rule.Finding
 			if schema.Prisma8 {
 				finding.Set("prismaVersion", 8).Set("suggestion", "Check the indexes in the emitted contract before removing the redundant declaration from its source and regenerating the contract.")
 			}
+			if schema.KeystoneFiles[found.index.file] {
+				finding.Set("message", capitalized(indexLabel(found.index))+" on `"+table.Name+"` is covered by "+indexLabel(found.covering)+" in the generated schema.")
+				keystoneIndexAdvice(finding)
+			}
 			findings = append(findings, finding)
 		}
 	}

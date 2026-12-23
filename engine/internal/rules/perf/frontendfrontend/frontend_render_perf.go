@@ -418,6 +418,109 @@ type localComponent struct {
 	name *ast.Node
 }
 
+func reactMemoCall(call *ast.Node, typeChecker *checker.Checker) bool {
+	if call == nil || !ast.IsCallExpression(call) {
+		return false
+	}
+	args := tsx.Arguments(call)
+	if len(args) != 2 || !ast.IsArrayLiteralExpression(args[1]) {
+		return false
+	}
+	name, ok := collections.ImportedName(call.Expression(), typeChecker, collections.REACT_MODULES)
+	return ok && name == "useMemo"
+}
+
+// Only props and already memoized locals are candidates for stable dependencies.
+func memoInput(node *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsIdentifier(node) {
+		return false
+	}
+	declarations := referencedDeclarations(node, typeChecker)
+	if len(declarations) != 1 {
+		return false
+	}
+	declaration := declarations[0]
+	if ast.IsBindingElement(declaration) && declaration.Initializer() == nil && declaration.AsBindingElement().DotDotDotToken == nil {
+		declaration = tsx.Parent(tsx.Parent(declaration))
+	}
+	return (ast.IsParameterDeclaration(declaration) && declaration.AsParameterDeclaration().DotDotDotToken == nil && declaration.Initializer() == nil) ||
+		(ast.IsVariableDeclaration(declaration) && reactMemoCall(declaration.Initializer(), typeChecker))
+}
+
+// projectComponents finds the declarations behind a tag. A package's own components are left out because
+// their declaration files do not show whether they hold state.
+func projectComponents(tag *ast.Node, typeChecker *checker.Checker) []*ast.Node {
+	var components []*ast.Node
+	for _, declaration := range referencedDeclarations(tag, typeChecker) {
+		if ast.IsImportSpecifier(declaration) || ast.IsImportClause(declaration) {
+			target := typeChecker.GetAliasedSymbol(declaration.Symbol())
+			if target == nil {
+				continue
+			}
+			components = append(components, target.Declarations...)
+			continue
+		}
+		components = append(components, declaration)
+	}
+	return slices.DeleteFunc(components, func(component *ast.Node) bool {
+		return ast.GetSourceFileOfNode(component).IsDeclarationFile
+	})
+}
+
+func mayKeepLocalState(component *ast.Node, typeChecker *checker.Checker) bool {
+	if component.Body() == nil {
+		return true
+	}
+	stateful := false
+	visited := map[*ast.Node]bool{component: true}
+	pending := []*ast.Node{component.Body()}
+	for len(pending) > 0 && !stateful {
+		current := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		collections.WalkAll(current, func(node *ast.Node) {
+			if ast.IsCallExpression(node) || ast.IsClassLike(node) {
+				stateful = true
+			}
+			if !ast.IsJsxOpeningElement(node) && !ast.IsJsxSelfClosingElement(node) || !ast.IsIdentifier(node.TagName()) {
+				return
+			}
+			stateful = stateful || collections.IsFormControl(node.TagName().Text())
+			for _, child := range projectComponents(node.TagName(), typeChecker) {
+				if !visited[child] {
+					visited[child] = true
+					pending = append(pending, child)
+				}
+			}
+		})
+	}
+	return stateful
+}
+
+// useMemo reuses the element itself. Changing dependencies can still reset hooks or form controls.
+func memoizedElement(tag, component *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsJsxSelfClosingElement(tag) {
+		return false
+	}
+	parent := tsx.Parent(tag)
+	if !ast.IsReturnStatement(parent) && !ast.IsArrowFunction(parent) {
+		return false
+	}
+	callback := enclosingFunction(tag)
+	if callback == nil || !reactMemoCall(tsx.Parent(callback), typeChecker) {
+		return false
+	}
+	args := tsx.Arguments(tsx.Parent(callback))
+	if args[0] != callback {
+		return false
+	}
+	for _, dependency := range args[1].Elements() {
+		if !memoInput(dependency, typeChecker) {
+			return false
+		}
+	}
+	return !mayKeepLocalState(component, typeChecker)
+}
+
 func collectRenderedComponents(outer functionNode, typeChecker *checker.Checker) map[*ast.Node]bool {
 	rendered := map[*ast.Node]bool{}
 	if !isComponent(outer, typeChecker) || !returnsJsx(outer, typeChecker) {
@@ -461,7 +564,7 @@ func collectRenderedComponents(outer functionNode, typeChecker *checker.Checker)
 				if !known || binding.name.Text() != node.Text() || binding.name == node {
 					continue
 				}
-				if rendersTag {
+				if rendersTag && !memoizedElement(parent, binding.fn, typeChecker) {
 					rendered[declaration] = true
 				}
 				if !queued[binding.fn] {
