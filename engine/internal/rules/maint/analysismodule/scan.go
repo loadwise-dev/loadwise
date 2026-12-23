@@ -9,7 +9,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -44,7 +43,7 @@ type ScanHost struct {
 	Polyglot             model.PolyglotAnalysis
 	CreateResolver       func(root string, files []string, declarations []string) model.ModuleResolver
 	CreateFileResolver   func(root string, files []string) (model.ModuleResolver, func(string) model.ModuleResolver)
-	LanguageOf           func(extension string) (string, bool)
+	LanguageOf           func(file string) (string, bool)
 	RecordUnparsedFile   func(skippedFiles *[]model.SkippedFile, filename string, failures []model.UnparsedError, describe func(index int) (model.SkippedFile, string))
 	NoteFlowSkips        func(skippedFiles []model.SkippedFile)
 
@@ -306,7 +305,7 @@ func isAnalyzableSource(file string) bool {
 }
 
 func isOtherSource(host ScanHost, file string) bool {
-	_, isLanguage := host.LanguageOf(jskit.ToLowerCase(nodepath.Posix.Extname(file)))
+	_, isLanguage := host.LanguageOf(file)
 	return isLanguage
 }
 
@@ -329,7 +328,7 @@ func sourceCoverage(host ScanHost, input model.SourceCoverageInput) model.Source
 		languageCounts.Set(language, count+1)
 	}
 	for _, file := range other {
-		language, _ := host.LanguageOf(jskit.ToLowerCase(nodepath.Posix.Extname(file)))
+		language, _ := host.LanguageOf(file)
 		count, _ := languageCounts.Get(language)
 		languageCounts.Set(language, count+1)
 	}

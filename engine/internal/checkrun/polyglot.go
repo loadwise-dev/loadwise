@@ -10,7 +10,8 @@ import (
 func polyglotScan(packageRoot string) func(plan.PolyglotRequest) (plan.PolyglotResult, error) {
 	return func(request plan.PolyglotRequest) (plan.PolyglotResult, error) {
 		result, err := polyglot.Analyze(polyglot.Request{Root: request.Root, Files: request.Files,
-			PackageRoot: packageRoot, ParameterLimit: request.ParameterLimit, SkipHidden: request.SkipHidden})
+			HeaderLanguages: request.HeaderLanguages,
+			PackageRoot:     packageRoot, ParameterLimit: request.ParameterLimit, SkipHidden: request.SkipHidden})
 		return plan.PolyglotResult{Analysis: result.Analysis, Notes: result.Notes, Unsupported: result.Unsupported}, err
 	}
 }

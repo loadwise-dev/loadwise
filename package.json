@@ -86,6 +86,7 @@
     "integrations/zed/src/",
     "agent/",
     "polyglot/maintainability/sgconfig.yml",
+    "polyglot/maintainability/sgconfig-cpp-headers.yml",
     "polyglot/performance/",
     "polyglot/reliability/",
     "polyglot/security/",

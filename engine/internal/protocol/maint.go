@@ -20,7 +20,9 @@ type MaintRequest struct {
 		InScope            map[string]bool
 	}
 	Languages map[string]string
-	Polyglot  struct {
+	// HeaderLanguages overrides Languages for the `.h` files that are not C; "" is a language the scan does not read.
+	HeaderLanguages map[string]string
+	Polyglot        struct {
 		Findings   []json.RawMessage
 		Unparsable []model.UnparsableFile
 	}

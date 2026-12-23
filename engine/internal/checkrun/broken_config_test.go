@@ -149,3 +149,26 @@ func TestNamedConfigWithoutItsBaseFails(t *testing.T) {
 		})
 	}
 }
+
+// The planner and maintainability both read a config, and a missing base of it is noted once.
+func TestMissingBaseIsNotedOnce(t *testing.T) {
+	packageRoot, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, base := range []string{"./.nuxt/tsconfig.json", "./.wxt/tsconfig", "@org/tsconfig/base.json"} {
+		project := writeProject(t, map[string]string{"package.json": `{"name":"fixture"}`,
+			"tsconfig.json": `{"extends":"` + base + `","include":["src"]}`, "src/a.ts": brokenSource})
+		t.Chdir(project)
+		for _, argv := range [][]string{{}, {"--json"}, {"--only", "maint"}, {"--only", "perf"}} {
+			result, err := Run(Options{Cwd: project, Argv: append([]string{"check"}, argv...), PackageRoot: packageRoot,
+				Getenv: modeEnvironment(t.TempDir())})
+			if err != nil {
+				t.Fatal(argv, err)
+			}
+			if count := strings.Count(result.Stderr, "until it is installed."); count != 1 {
+				t.Errorf("%s %v: %d notes, want one:\n%s", base, argv, count, result.Stderr)
+			}
+		}
+	}
+}

@@ -10,7 +10,8 @@ import (
 )
 
 // missingBaseNoteBody is check.ts's missingBaseNote up to its line end, anchored where a line starts.
-var missingBaseNoteBody = regexp.MustCompile(`^Note: (?:[^\r\n]+\(\d+,\d+\) )?File '([^'\r\n]+)' not found\. Checked with this config's own settings( and JSX enabled)? until it is installed\.`)
+// A generated base that cannot be read is one too, and both may name the command that generates it.
+var missingBaseNoteBody = regexp.MustCompile(`^Note: (?:[^\r\n]+\(\d+,\d+\) )?(?:File '([^'\r\n]+)' not found|Cannot read file '([^'\r\n]+)')\. Checked with this config's own settings( and JSX enabled)? until it is installed\.(?: Run [^\r\n]+)?`)
 
 // missingBaseNote is one match of missingBaseNote in a text.
 type missingBaseNote struct {
@@ -44,8 +45,9 @@ func missingBaseNotes(text string) []missingBaseNote {
 		notes = append(notes, missingBaseNote{
 			start: start,
 			end:   end,
-			base:  text[start+match[2] : start+match[3]],
-			jsx:   match[4] >= 0,
+			// Only one of the two quoted names matched.
+			base: text[start+max(match[2], match[4]) : start+max(match[3], match[5])],
+			jsx:  match[6] >= 0,
 		})
 		from = end
 	}

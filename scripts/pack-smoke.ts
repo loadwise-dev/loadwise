@@ -91,6 +91,7 @@ const EXPECTED_CHECK_POLYGLOT_RULE = 'deep-control-flow';
 
 const POLYGLOT_RULE_FILES = [
   'polyglot/maintainability/sgconfig.yml',
+  'polyglot/maintainability/sgconfig-cpp-headers.yml',
   ...['performance', 'reliability', 'security'].flatMap((pillar) => [
     `polyglot/${pillar}/sgconfig.yml`,
     `polyglot/${pillar}/rules/python.yml`,

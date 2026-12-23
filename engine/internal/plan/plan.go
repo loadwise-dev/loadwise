@@ -92,9 +92,11 @@ type RootOwners func(entries []workspace.ScanEntry, parse func(config string) (*
 // PolyglotRequest is what analyzePolyglot reads: the project, its non-JavaScript sources (project-relative, forward
 // slashes) and the long-parameter-list limit of each.
 type PolyglotRequest struct {
-	Root           string
-	Files          []string
-	ParameterLimit func(file string) float64
+	Root  string
+	Files []string
+	// HeaderLanguages names the language of each `.h` file among Files that is not C.
+	HeaderLanguages map[string]string
+	ParameterLimit  func(file string) float64
 	// SkipHidden leaves unscanned what could only give findings the report hides.
 	SkipHidden bool
 }

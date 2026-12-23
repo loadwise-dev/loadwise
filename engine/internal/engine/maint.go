@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
@@ -247,8 +248,11 @@ func scanMaintWithPolicyAndParses(program *rule.Program, request protocol.MaintR
 		CreateResolver: func(root string, files, declarations []string) model.ModuleResolver {
 			return maintinputs.CreateResolver(fileSystem, root, files, declarations, broken.record)
 		},
-		LanguageOf: func(extension string) (string, bool) {
-			language, found := request.Languages[extension]
+		LanguageOf: func(file string) (string, bool) {
+			if language, header := request.HeaderLanguages[file]; header {
+				return language, language != ""
+			}
+			language, found := request.Languages[jskit.ToLowerCase(nodepath.Posix.Extname(file))]
 			return language, found
 		},
 		RecordUnparsedFile: func(files *[]model.SkippedFile, filename string, failures []model.UnparsedError, describe func(int) (model.SkippedFile, string)) {

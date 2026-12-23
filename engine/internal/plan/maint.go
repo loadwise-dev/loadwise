@@ -3,8 +3,10 @@ package plan
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -200,7 +202,6 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 	if err != nil {
 		return nil, &Error{Message: err.Error(), ExitCode: invalidInputCode}
 	}
-	inventory = withoutObjectiveCHeaders(root, inventory)
 	run.notes = append(run.notes, coverage.Notes...)
 	// scanChangedFiles of scan-changed.ts: a change this large takes the full scan, which keeps every rule.
 	if len(changedFiles) >= lwconfig.MaintainabilityParallelFrom {
@@ -228,6 +229,11 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 	}
 
 	started = time.Now()
+	headers := headerLanguages(root, otherSources)
+	otherSources = slices.DeleteFunc(otherSources, func(file string) bool {
+		language, other := headers[file]
+		return other && language == unreadHeader
+	})
 	polyglot := json.RawMessage(emptyPolyglot)
 	polyglotToken := ""
 	if analyze != nil && (options.Engine == nil || len(otherSources) > 0) {
@@ -235,8 +241,9 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		if err != nil {
 			return nil, asError(err)
 		}
-		request := PolyglotRequest{Root: root, Files: otherSources, ParameterLimit: limit,
-			SkipHidden: lwconfig.SkipsHiddenRules(check, getenv) && !check.Values.Watch}
+		request := PolyglotRequest{Root: root, Files: otherSources, HeaderLanguages: headers,
+			ParameterLimit: limit,
+			SkipHidden:     lwconfig.SkipsHiddenRules(check, getenv) && !check.Values.Watch}
 		if options.Engine != nil && options.HoldPolyglot != nil {
 			run.pending = startPolyglot(analyze, request)
 			polyglotToken = nextPolyglotToken()
@@ -308,6 +315,15 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 			w.str(language[1])
 		}
 		w.endObject()
+		if len(headers) > 0 {
+			w.key("headerLanguages")
+			w.beginObject()
+			for _, file := range slices.Sorted(maps.Keys(headers)) {
+				w.key(file)
+				w.str(headers[file])
+			}
+			w.endObject()
+		}
 		if changedFiles != nil {
 			w.key("changedFiles")
 			w.strings(changedFiles)

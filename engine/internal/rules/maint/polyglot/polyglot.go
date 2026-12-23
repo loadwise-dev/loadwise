@@ -65,6 +65,8 @@ var compatibilityCandidates = map[string]bool{
 type Request struct {
 	Root  string
 	Files []string
+	// HeaderLanguages names the language of each `.h` file among Files that is not C.
+	HeaderLanguages map[string]string
 	// PackageRoot is the Loadwise package, which holds polyglot/maintainability/sgconfig.yml and node_modules.
 	PackageRoot string
 	// ParameterLimit is the long-parameter-list limit for a file.
@@ -152,17 +154,45 @@ type earlyRetry struct {
 	matches []*match
 }
 
-// Analyze is analyzePolyglot for a full scan (duplicates included).
-func Analyze(request Request) (Result, error) {
+// languages is how this request picks the language of each file: by name, else by extension.
+func (request Request) languages() (func(file string) *language, error) {
 	languages, err := loadLanguages()
 	if err != nil {
-		return Result{}, err
+		return nil, err
 	}
-	byExtension := map[string]*language{}
+	byName, byExtension := map[string]*language{}, map[string]*language{}
 	for index := range languages {
+		byName[languages[index].Name] = &languages[index]
 		for _, extension := range languages[index].Extensions {
 			byExtension[extension] = &languages[index]
 		}
+	}
+	return func(file string) *language {
+		if name := request.HeaderLanguages[file]; name != "" {
+			return byName[name]
+		}
+		return byExtension[jskit.ToLowerCase(jskit.NodeExtname(file))]
+	}, nil
+}
+
+func ruleConfig(packageRoot, name string) string {
+	return filepath.Join(packageRoot, "polyglot", "maintainability", name)
+}
+
+// configFor is the ast-grep configuration that parses a language's files. ast-grep picks a file's parser by its
+// name, so the C++ configuration reads `.h` as C++ and is used for C++ files only.
+func (s *scan) configFor(languageName string) string {
+	if languageName == "C++" {
+		return ruleConfig(s.request.PackageRoot, "sgconfig-cpp-headers.yml")
+	}
+	return s.config
+}
+
+// Analyze is analyzePolyglot for a full scan (duplicates included).
+func Analyze(request Request) (Result, error) {
+	languageOf, err := request.languages()
+	if err != nil {
+		return Result{}, err
 	}
 	type group struct {
 		language *language
@@ -176,7 +206,7 @@ func Analyze(request Request) (Result, error) {
 			continue
 		}
 		seen[file] = true
-		language := byExtension[jskit.ToLowerCase(jskit.NodeExtname(file))]
+		language := languageOf(file)
 		if language == nil {
 			return Result{}, errors.New("Unsupported non-JavaScript extension: " + file)
 		}
@@ -199,7 +229,7 @@ func Analyze(request Request) (Result, error) {
 		ctx:        ctx,
 		request:    request,
 		binary:     binary,
-		config:     filepath.Join(request.PackageRoot, "polyglot", "maintainability", "sgconfig.yml"),
+		config:     ruleConfig(request.PackageRoot, "sgconfig.yml"),
 		duplicates: newDuplicateIndex(),
 	}
 	if request.ParameterLimit == nil {
@@ -216,7 +246,7 @@ func Analyze(request Request) (Result, error) {
 	}
 	var jobs []*batchJob
 	for _, group := range groups {
-		args := []string{"scan", "--config", s.config, "--inline-rules", group.language.Rules, "--custom-languages",
+		args := []string{"scan", "--config", s.configFor(group.language.Name), "--inline-rules", group.language.Rules, "--custom-languages",
 			"ignore", "--json=stream", "--inspect=entity", "--"}
 		used := 0
 		for _, argument := range append([]string{binary}, args...) {
@@ -350,13 +380,7 @@ type languageCount struct {
 
 // languageCounts lists each scanned language with its distinct file count, in first-seen order.
 func (s *scan) languageCounts() []languageCount {
-	languages, _ := loadLanguages()
-	byExtension := map[string]string{}
-	for _, language := range languages {
-		for _, extension := range language.Extensions {
-			byExtension[extension] = language.Name
-		}
-	}
+	languageOf, _ := s.request.languages()
 	var counts []languageCount
 	index := map[string]int{}
 	seen := map[string]bool{}
@@ -365,7 +389,7 @@ func (s *scan) languageCounts() []languageCount {
 			continue
 		}
 		seen[file] = true
-		name := byExtension[jskit.ToLowerCase(jskit.NodeExtname(file))]
+		name := languageOf(file).Name
 		if position, found := index[name]; found {
 			counts[position].count++
 			continue
