@@ -32,3 +32,32 @@ func TestArgumentsOnlyForwardedThroughApplyIsNotReported(t *testing.T) {
 		}
 	}
 }
+
+func TestCompatibilityShimArguments(t *testing.T) {
+	const header = "// Compatibility shims from an upstream library\n"
+	const forwarding = "return await handler(...arguments);"
+	for _, sample := range []struct {
+		prefix, body string
+		want         int
+	}{
+		{header, forwarding, 0},
+		{"", forwarding, 1},
+		{"const text = 'compatibility shim'; ", forwarding, 1},
+		{header, forwarding + " inspect(arguments[0]);", 1},
+		{header, "return handler(prefix, ...arguments);", 1},
+		{header, "debug(...arguments);", 1},
+		{header, "return handler(arguments);", 1},
+	} {
+		text := sample.prefix + "function wrap(handler) { return async function () { " + sample.body + " } }"
+		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/p/a.mjs", Path: tspath.Path("/p/a.mjs")}, text, core.ScriptKindJS)
+		got := 0
+		for _, finding := range checkModernSyntax(source, "a.mjs", nil) {
+			if finding.RuleID() == "arguments-object" {
+				got++
+			}
+		}
+		if got != sample.want {
+			t.Errorf("%q: got %d findings, want %d", text, got, sample.want)
+		}
+	}
+}

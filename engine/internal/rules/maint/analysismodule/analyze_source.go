@@ -212,7 +212,9 @@ func (parsed *parsedSource) finish(fileSystem vfs.FS, file string, resolve model
 	findings = append(findings, quality.CheckStrayConsole(fileSystem, source, file, quality.ConsolePolicy{
 		Options: optionsOrEmpty, AllowedMethods: allowedConsoleMethods, ScanResolver: resolve.Resolve,
 	})...)
+	hygieneStart := len(findings)
 	findings = append(findings, facts.HygieneFindings...)
+	architecturequalitydata.ContextualizePunycodeImport(fileSystem, source, findings[hygieneStart:])
 	findings = append(findings, architecturequalitydata.CheckModernSyntaxWith(fileSystem, isolatedChecker, source, file, resolve.Resolve)...)
 	analysis.ContextualizeEmittedStyle(source, findings)
 	analysis.ContextualizeVendoredModule(fileSystem, source, parsed.root, file, findings)

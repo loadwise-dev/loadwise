@@ -15,6 +15,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -24,8 +25,9 @@ var (
 	// `.mjs`, `.cjs`, `.mts` and `.cts` files always get their own scope, so a top-level `var` is not a global.
 	ownScopeFile = jsre.MustCompile(`\.[cm][jt]s$`, "i")
 	// Build output checked into the source tree, such as a Tauri plugin's `dist-js/index.cjs`.
-	buildOutputPath = jsre.MustCompile(`(?:^|\/)dist(?:-[\w-]+)?\/`, "i")
-	mjsSuffix       = jsre.MustCompile(`\.mjs$`, "")
+	buildOutputPath   = jsre.MustCompile(`(?:^|\/)dist(?:-[\w-]+)?\/`, "i")
+	mjsSuffix         = jsre.MustCompile(`\.mjs$`, "")
+	compatibilityShim = jsre.MustCompile(`\bcompatibility shims?\b`, "i")
 )
 
 const (
@@ -447,9 +449,31 @@ func isReportableVar(node *ast.Node, sourceFile *ast.SourceFile, scope reportabl
 	return !scope.varDisabled(line+1) && lineLengthAt(sourceFile, line) <= minifiedLineLength
 }
 
+// Match only direct pass-through returns in files explicitly identified as shims.
+func forwardsShimArguments(node *ast.Node, source *ast.SourceFile) bool {
+	spread := node.Parent
+	if !ast.IsSpreadElement(spread) || !ast.IsCallExpression(spread.Parent) || len(tsx.Arguments(spread.Parent)) != 1 {
+		return false
+	}
+	parent := spread.Parent.Parent
+	if ast.IsAwaitExpression(parent) {
+		parent = parent.Parent
+	}
+	if !ast.IsReturnStatement(parent) {
+		return false
+	}
+	text := source.Text()
+	for comment := range scanner.GetLeadingCommentRanges(nil, text, 0) {
+		if compatibilityShim.Test(text[comment.Pos():comment.End()]) {
+			return true
+		}
+	}
+	return false
+}
+
 // `// eslint-disable-next-line prefer-rest-params` keeps a deliberate use, and minified lines are not edited by hand.
 func isReportableArguments(node *ast.Node, sourceFile *ast.SourceFile, restParamsDisabled func(line int) bool) bool {
-	if isQueuedArguments(node) {
+	if isQueuedArguments(node) || forwardsShimArguments(node, sourceFile) {
 		return false
 	}
 	line, _ := tsx.ECMALineAndCharacter(sourceFile, tsx.Start(sourceFile, node))

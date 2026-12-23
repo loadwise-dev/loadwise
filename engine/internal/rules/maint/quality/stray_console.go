@@ -488,6 +488,31 @@ func isDebugConsole(hoisted hoistedBindingCache, aliases map[*ast.Node]bool, nod
 	return false
 }
 
+// A dedicated <topic>_log wrapper forwards its parameters only when the
+// corresponding logging switch is on. Keep other logging in its body visible.
+func switchedLogWrapper(node *ast.Node) bool {
+	wrapper := tsx.FindAncestor(node, ast.IsFunctionLike)
+	if wrapper == nil || !ast.IsFunctionDeclaration(wrapper) || wrapper.Name() == nil {
+		return false
+	}
+	topic, matched := strings.CutSuffix(wrapper.Name().Text(), "_log")
+	if !matched || topic == "" || len(tsx.Arguments(node)) == 0 {
+		return false
+	}
+	for _, argument := range tsx.Arguments(node) {
+		if !ast.IsIdentifier(argument) || !hasParameterNamed(wrapper, argument.Text()) {
+			return false
+		}
+	}
+	for child, parent := node, node.Parent; parent != wrapper; child, parent = parent, parent.Parent {
+		if ast.IsIfStatement(parent) && parent.AsIfStatement().ThenStatement == child &&
+			ast.IsIdentifier(parent.Expression()) && parent.Expression().Text() == "log_"+topic+"_enabled" {
+			return true
+		}
+	}
+	return false
+}
+
 func isInsideLoggerImplementationOrBoundary(node *ast.Node) bool {
 	for current := tsx.Parent(node); current != nil; current = tsx.Parent(current) {
 		name := loggerCandidateName(current)
@@ -780,6 +805,46 @@ func timestampedStartupInfo(hoisted hoistedBindingCache, sourceFile *ast.SourceF
 	return strings.HasPrefix(span.Literal.Text(), "] ") && word.Test(span.Literal.Text()) &&
 		tsx.Text(sourceFile, span.Expression) == "new Date().toISOString()" &&
 		!hasLocalBinding(hoisted, node, "Date", nil)
+}
+
+func electronSwitchLog(hoisted hoistedBindingCache, source *ast.SourceFile, node, next *ast.Node) bool {
+	if next == nil || !ast.IsExpressionStatement(next) || !ast.IsCallExpression(next.Expression()) {
+		return false
+	}
+	call := next.Expression()
+	args := tsx.Arguments(call)
+	if len(args) != 2 || !ast.IsIdentifier(args[1]) || !ast.IsPropertyAccessExpression(call.Expression()) ||
+		call.Expression().Name().Text() != "appendSwitch" || tsx.FindAncestor(node, ast.IsFunctionLike) != nil {
+		return false
+	}
+	group := call.Expression().Expression()
+	if !ast.IsPropertyAccessExpression(group) || group.Name().Text() != "commandLine" || !ast.IsIdentifier(group.Expression()) {
+		return false
+	}
+	value := args[1].Text()
+	reportsValue := slices.ContainsFunc(tsx.Arguments(node), func(argument *ast.Node) bool {
+		return ast.IsTemplateExpression(argument) && slices.ContainsFunc(argument.AsTemplateExpression().TemplateSpans.Nodes, func(span *ast.Node) bool {
+			expression := span.AsTemplateSpan().Expression
+			return ast.IsIdentifier(expression) && expression.Text() == value
+		})
+	})
+	app := group.Expression().Text()
+	if !reportsValue || hasLocalBinding(hoisted, node, app, source.AsNode()) {
+		return false
+	}
+	for _, statement := range tsx.Statements(source.AsNode()) {
+		if !ast.IsImportDeclaration(statement) || !ast.IsStringLiteral(statement.ModuleSpecifier()) ||
+			statement.ModuleSpecifier().Text() != "electron" || statement.ImportClause() == nil || statement.ImportClause().IsTypeOnly() {
+			continue
+		}
+		names := statement.ImportClause().AsImportClause().NamedBindings
+		if names != nil && ast.IsNamedImports(names) && slices.ContainsFunc(names.Elements(), func(imported *ast.Node) bool {
+			return !imported.IsTypeOnly() && imported.PropertyNameOrName().Text() == "app" && imported.Name().Text() == app
+		}) {
+			return true
+		}
+	}
+	return false
 }
 
 func electronDesktopPackage(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string) bool {
@@ -1227,6 +1292,10 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 			finding.Set("contextualReason", "The same switch controls this message and a preceding terminal newline.")
 		} else if hasDebugFlag && isDebugConsole(hoisted, debugAliases, node) {
 			finding.Set("contextualReason", debugConsoleReason)
+		} else if method == "log" && switchedLogWrapper(node) {
+			finding.Set("contextualReason", "This logging wrapper forwards its parameters under a matching logging switch.")
+		} else if method == "log" && electronSwitchLog(hoisted, sourceFile, node, next) {
+			finding.Set("contextualReason", "This startup message reports a command-line switch value immediately before Electron applies it.")
 		} else if (method == "log" || method == "info") && isMigrationProgress(node, next) {
 			finding.Set("contextualReason", "This static message announces a database migration immediately before the awaited migration call.")
 		} else if utilityReason != "" && (method == "log" || method == "info") {

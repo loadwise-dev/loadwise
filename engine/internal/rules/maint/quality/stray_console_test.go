@@ -15,6 +15,9 @@ func TestStrayConsoleDesktopReporterAndStartup(t *testing.T) {
 	const reporter = "import type {Reporter} from '@playwright/test/reporter'; "
 	const onEnd = "class Summary implements Reporter { async onEnd() { " + message + " } }"
 	const banner = "console.info(`[${new Date().toISOString()}] Service ready`);"
+	const appImport = "import {app} from 'electron'; "
+	const switchLog = "console.log(prefix, `Using mode ${mode}`); "
+	const switchCall = "app.commandLine.appendSwitch('mode', mode);"
 	for _, sample := range []struct {
 		folder, manifest, code string
 		contextual             bool
@@ -38,6 +41,20 @@ func TestStrayConsoleDesktopReporterAndStartup(t *testing.T) {
 		{"src/", "{}", "import {logger} from './logger'; " + banner, false},
 		{"src/", "{}", "console.info(`[${new Date().toISOString()}] ${details}`);", false},
 		{"src/", "{}", "console.info('Service ready');", false},
+		{"src/", "{}", appImport + "if (mode) {" + switchLog + switchCall + "}", true},
+		{"src/", "{}", "import type {app} from 'electron'; " + switchLog + switchCall, false},
+		{"src/", "{}", "import {app} from './server'; " + switchLog + switchCall, false},
+		{"src/", "{}", appImport + "{const app = fake; " + switchLog + switchCall + "}", false},
+		{"src/", "{}", appImport + "function run() {" + switchLog + switchCall + "}", false},
+		{"src/", "{}", appImport + "console.log(data); " + switchCall, false},
+		{"src/", "{}", appImport + switchLog + "app.commandLine.appendSwitch('file', file);", false},
+		{"src/", "{}", "function query_log(sql, args) { if (log_query_enabled) if (!args) console.log(sql); }", true},
+		{"src/", "{}", "function query_log(sql, args) { if (log_query_enabled) console.log(sql, args); }", true},
+		{"src/", "{}", "function query_log(sql) { console.log(sql); }", false},
+		{"src/", "{}", "function query_log(sql) { if (log_other_enabled) console.log(sql); }", false},
+		{"src/", "{}", "function query_log(sql) { if (log_query_enabled) return; else console.log(sql); }", false},
+		{"src/", "{}", "function query_log(sql) { if (log_query_enabled) console.log('oops', sql); }", false},
+		{"src/", "{}", "function query_log(sql) { if (log_query_enabled) later(() => console.log(sql)); }", false},
 	} {
 		file := sample.folder + "app.ts"
 		text := "import 'node:path'; " + sample.code
