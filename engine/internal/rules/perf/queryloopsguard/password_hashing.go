@@ -320,7 +320,7 @@ func reportThroughHelper(node, name *ast.Node, ruleID string, hash syncHashAdvic
 	}
 	helperName := declarationName(helper)
 	context.Report(name, ruleID,
-		"`"+name.Text()+"` runs inside the sync helper `"+helperName+"`, which "+callerDescription(caller)+" calls on a request path, so it blocks the event loop for the whole hash ("+hash.cost+"), stalling every other request. Make `"+helperName+"` async with `"+hash.replacement+"` and await it at each caller.",
+		"`"+name.Text()+"` runs inside the sync helper `"+helperName+"`, which "+callerDescription(caller)+" calls on a request path, so it "+blockingImpact(name.Text(), hash.cost)+". Make `"+helperName+"` async with `"+hash.replacement+"` and await it at each caller.",
 		"", nil)
 }
 
@@ -407,16 +407,17 @@ func checkHashReachedThroughCallee(node, name *ast.Node, context *model.Performa
 			continue
 		}
 		route := "`" + name.Text() + "` -> `" + strings.Join(hash.Via, "` -> `") + "`"
-		reason := ""
+		operation := blockingOperation(hash, summary)
+		invocation, impact, reason := blockingCallContext(node, context.Checker, operation)
 		if len(hash.Via) > maxDefaultHelperHops || !summary.Complete {
 			reason = "The sync hash sits several helpers below this request-path call, or the call chain was cut short, so confirm every helper runs on the request path before making them async."
 		}
-		replacement := asyncReplacements(hash.Fact.Label)
+		replacement := asyncReplacements(operation)
 		if replacement == "" {
 			replacement = "undefined"
 		}
 		context.Report(name, passwordHashRule,
-			"`"+name.Text()+"()` runs on a request path and reaches `"+hash.Fact.Label+"` through "+route+", which blocks the event loop for the whole hash ("+bcryptCost+"), stalling every other request. Make the helpers async with `"+replacement+"` and await each of them.",
+			"`"+name.Text()+"()` "+invocation+" and reaches `"+operation+"` through "+route+", which "+impact+". Make the helpers async with `"+replacement+"` and await each of them.",
 			reason, nil)
 		return
 	}

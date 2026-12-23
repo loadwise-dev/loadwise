@@ -1,0 +1,73 @@
+package queryloopsguard
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
+)
+
+func TestBlockingHelperContexts(t *testing.T) {
+	const helper = `import * as worker from "bcrypt"
+declare const input: string
+export function run(value: string): string {
+  const setup = worker.genSaltSync()
+  return worker.hashSync(value, setup)
+}
+export function build(): string { return run(input) }`
+	const source = `import { run, build } from "./helper"
+import * as worker from "bcrypt"
+declare const input: string
+async function endpoint(req) { return run(req.input) }
+async function service(options: { value?: string } = {}) { if (input) return options.value ?? build() }
+function adapter() {
+  let cached: string | undefined
+  let reset, forRequest, direct, updated
+  return {
+    async batch(item) { if (item) { cached ??= build(); return cached } },
+    async perItem(item) { let local; if (item) local ??= build() },
+    async retry(item) { if (item) reset ??= build(); reset = undefined },
+    async route(request) { if (request) forRequest ??= build() },
+    async cpu(item) { if (item) direct ??= worker.hashSync(input) },
+    async loop(items) { for (const item of items) if (item) updated ??= build() },
+    async ordinary(item) { if (item) return build() }
+  }
+}`
+	project := testprogram.New(t, map[string]string{"service.ts": source, "helper.ts": helper})
+	reports := map[string]rule.Report{}
+	for _, fileName := range []string{"helper.ts", "service.ts"} {
+		file := project.File(t, fileName)
+		context := &model.PerformanceRuleContext{Context: rule.NewContext(project.Engine.Scan, project.Engine, file, "performance")}
+		context.Reporter = func(_ *rule.Context, report rule.Report) {
+			owner := tsx.FindAncestor(report.Node, ast.IsFunctionLike)
+			reports[declarationName(owner)+"."+report.Node.Text()] = report
+		}
+		for _, node := range tsx.Preorder(file) {
+			if ast.IsCallExpression(node) {
+				CheckPasswordHashing(node, context)
+			}
+		}
+	}
+	for _, key := range []string{"run.genSaltSync", "run.hashSync", "service.build", "batch.build", "perItem.build",
+		"retry.build", "route.build", "cpu.hashSync", "loop.build", "ordinary.build"} {
+		report, found := reports[key]
+		if !found || (report.ContextualReason != "") != (key == "batch.build") {
+			t.Errorf("expected only the captured batch initialization to be contextual, %s found %t reason %q", key, found, report.ContextualReason)
+		}
+	}
+	if setup := reports["run.genSaltSync"].Message; !strings.Contains(setup, "setup") || strings.Contains(setup, bcryptCost) {
+		t.Errorf("incorrect setup advice: %s", setup)
+	}
+	if !strings.Contains(reports["run.hashSync"].Message, bcryptCost) {
+		t.Error("lost advice for direct work on the request path")
+	}
+	for _, report := range []rule.Report{reports["service.build"], reports["batch.build"]} {
+		if !strings.Contains(report.Message, "runs only when") || strings.Contains(report.Message, "request") || !strings.Contains(report.Message, "hashSync") {
+			t.Errorf("expected conditional advice for reached CPU work: %s", report.Message)
+		}
+	}
+}
