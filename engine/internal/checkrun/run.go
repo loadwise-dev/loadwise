@@ -6,6 +6,7 @@
 package checkrun
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,6 +43,8 @@ type Options struct {
 	StdoutTTY, StderrTTY bool
 	// StdoutColumns is process.stdout.columns when stdout is a terminal (0 uses the default width).
 	StdoutColumns int
+	// reuseSession is set only for a read-only second pass of the same check.
+	reuseSession *engine.Session
 	// Only tests set these, to fail a part of a run: answers changes what the engine answers, finishing runs before a
 	// checker's report is finished.
 	answers   func(*protocol.Request, []*protocol.Reply) []*protocol.Reply
@@ -96,6 +99,7 @@ type Context struct {
 	maintRuns sync.Map
 	// dependencyLookups are the --online lookups under way, by folder.
 	dependencyLookups sync.Map
+	lookupContext     context.Context
 	// deadline and expired are the opt-in time limit of the check.
 	deadline <-chan time.Time
 	expired  func() error
@@ -239,6 +243,10 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*che
 		getenv = os.Getenv
 	}
 	setup := newScanContext(options, getenv)
+	// Planning can start helpers before a timeout or an error stops the check.
+	lookupContext, stopLookups := context.WithCancel(context.Background())
+	defer stopLookups()
+	setup.context.lookupContext = lookupContext
 	context, session, verdicts := setup.context, setup.context.Session, setup.verdicts
 	type planned struct {
 		plan *plan.Plan
@@ -323,8 +331,11 @@ type scanSetup struct {
 }
 
 func newScanContext(options Options, getenv func(string) string) scanSetup {
-	session := engine.NewSession()
-	session.SetOmitInputs(true)
+	session := options.reuseSession
+	if session == nil {
+		session = engine.NewSession()
+		session.SetOmitInputs(true)
+	}
 	var engineMutex sync.Mutex
 	var maintTime, programTime time.Duration
 	run := func(request []byte) ([]*protocol.Reply, error) {

@@ -39,6 +39,7 @@ func main() {
 		encoded, _ := json.Marshal(engine.Hello())
 		fmt.Println(string(encoded))
 	case "scan":
+		avoidPowerThrottling()
 		tuneGC(concurrentEngines)
 		request := &protocol.Request{}
 		if err := json.NewDecoder(os.Stdin).Decode(request); err != nil {
@@ -48,6 +49,7 @@ func main() {
 			fail(err)
 		}
 	case "serve":
+		avoidPowerThrottling()
 		tuneGC(concurrentEngines)
 		if err := engine.Serve(os.Stdin, os.Stdout); err != nil {
 			fail(err)

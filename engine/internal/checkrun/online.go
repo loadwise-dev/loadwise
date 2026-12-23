@@ -4,12 +4,14 @@ package checkrun
 // scan. Its report joins the security report before ids, filters, baseline and exit code.
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
@@ -24,6 +26,25 @@ import (
 
 // dependencyHelperVariable holds the launcher's command for lib/security/deps/report-helper.js, as a JSON array.
 const dependencyHelperVariable = "LOADWISE_DEPENDENCY_HELPER"
+
+// Match the launcher's per-stream child output limit.
+const dependencyOutputLimit = 64 << 20
+
+// Keep draining after the limit so the helper cannot block on a full pipe.
+type dependencyOutput struct {
+	content  strings.Builder
+	limit    int
+	overflow bool
+}
+
+func (output *dependencyOutput) Write(chunk []byte) (int, error) {
+	room := output.limit - output.content.Len()
+	if len(chunk) > room {
+		output.overflow = true
+	}
+	output.content.Write(chunk[:min(len(chunk), room)])
+	return len(chunk), nil
+}
 
 // dependencyScan is what the helper answered for a folder.
 type dependencyScan struct {
@@ -49,11 +70,10 @@ func (c *Context) startSourceExtras(argv []string, source *workspace.Source) pla
 
 // dependencyLookupOf is the one lookup of a folder, started on first use.
 func (c *Context) dependencyLookupOf(directory string) dependencyLookup {
-	if started, ok := c.dependencyLookups.Load(directory); ok {
-		return started.(dependencyLookup)
-	}
-	started, _ := c.dependencyLookups.LoadOrStore(directory, c.startDependencyLookup(directory))
-	return started.(dependencyLookup)
+	start, _ := c.dependencyLookups.LoadOrStore(directory, sync.OnceValue(func() dependencyLookup {
+		return c.startDependencyLookup(directory)
+	}))
+	return start.(func() dependencyLookup)()
 }
 
 func (c *Context) startDependencyLookup(directory string) dependencyLookup {
@@ -68,10 +88,18 @@ func (c *Context) startDependencyLookup(directory string) dependencyLookup {
 	}
 	// The helper asks the network, so this check's result is never stored for replay (internal/replay).
 	observed.Taint("the dependency helper ran")
-	helper := exec.Command(command[0], append(command[1:], directory)...)
+	ctx := c.lookupContext
+	if ctx == nil {
+		// Standalone checkers have no shared check deadline.
+		ctx = context.Background()
+	}
+	helper := exec.CommandContext(ctx, command[0], append(command[1:], directory)...)
+	// A descendant may keep the output pipes open after the helper exits.
+	helper.WaitDelay = time.Second
 	helper.Dir = c.Options.Cwd
 	system.HideWindow(helper)
-	var stdout, stderr bytes.Buffer
+	stdout := dependencyOutput{limit: dependencyOutputLimit}
+	stderr := dependencyOutput{limit: dependencyOutputLimit}
 	helper.Stdout, helper.Stderr = &stdout, &stderr
 	// The helper exits when this pipe closes, which the system does however this process ends.
 	if _, err := helper.StdinPipe(); err != nil {
@@ -87,14 +115,17 @@ func (c *Context) startDependencyLookup(directory string) dependencyLookup {
 	go func() {
 		defer close(done)
 		err := helper.Wait()
+		if stdout.overflow || stderr.overflow {
+			err = errors.New("the helper exceeded its output limit")
+		}
 		if err == nil {
-			scan, err = parseDependencyScan(stdout.String())
+			scan, err = parseDependencyScan(stdout.content.String())
 		}
 		if err != nil {
-			scan = c.failedLookup(err, stderr.String())
+			scan = c.failedLookup(err, stderr.content.String())
 			return
 		}
-		scan.notes = stderr.String()
+		scan.notes = stderr.content.String()
 		c.reportLookupCrash(scan)
 	}()
 	return func() (*dependencyScan, error) {

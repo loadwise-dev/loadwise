@@ -16,6 +16,7 @@ import (
 // lasting about its input, so such a check is not stored.
 func (s *scan) start(command *exec.Cmd) error {
 	observed.Subtree(filepath.Dir(s.config))
+	hideWindow(command)
 	err := command.Start()
 	if err != nil {
 		observed.Taint("ast-grep did not start: " + err.Error())
