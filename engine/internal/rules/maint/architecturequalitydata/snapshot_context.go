@@ -268,7 +268,7 @@ func SourceContext(known ProjectSources, finding *rule.Finding) (string, bool) {
 	snapshots, generated, bundles := known.Archived, known.Generated, known.Bundles
 	ruleId := finding.RuleID()
 	file := finding.File()
-	if ruleId == "unused-export" && known.Notices != nil && known.Notices.Has(file) {
+	if (ruleId == "unused-export" || ruleId == "unreferenced-file") && known.Notices != nil && known.Notices.Has(file) {
 		return GeneratedSourceReason, true
 	}
 	if ruleId == "unused-export" && analysis.PinnedForkExport(fileSystem, root, file) {

@@ -12,6 +12,90 @@ import (
 var libraryVersion = regexp.MustCompile(`^/\*!\s*\*\s*([\w$]+) JavaScript Library v\d+\.\d+\.\d+\b`)
 var importShim = regexp.MustCompile(`^this\.([\w$]+)ImportScript\s*=\s*function\(\)\s*\{\s*\};`)
 var browserifyEntry = regexp.MustCompile(`\}\]\},\{\},\[\d+\]\)\s*\(\d+\)\s*\}\);$`)
+var editorRelease = regexp.MustCompile(`^/\*\*\s*\* TinyMCE version \d+\.\d+\.\d+ \(\d{4}-\d{2}-\d{2}\)\s*\*/\s*\(function \(\) \{\s*'use strict';`)
+var pluginManager = regexp.MustCompile(`var ([\w$]+) = tinymce\.util\.Tools\.resolve\('tinymce\.PluginManager'\);`)
+
+// Check both ends of a single IIFE. A copied version banner or a local script
+// concatenated with a release is insufficient to classify the whole module.
+func browserRelease(source *ast.SourceFile, header string) bool {
+	if (!strings.HasPrefix(header, "(() => {") && !strings.HasPrefix(header, "/**")) || !singleScriptExpression(source) {
+		return false
+	}
+	statements := source.Statements.Nodes
+	call := statements[len(statements)-1].Expression()
+	if !ast.IsCallExpression(call) || len(tsx.Arguments(call)) != 0 {
+		return false
+	}
+	text := source.Text()
+	tail := strings.TrimSpace(text[max(0, len(text)-generatedHeaderLength):])
+	factory := ast.SkipParentheses(call.Expression())
+	if ast.IsArrowFunction(factory) && strings.HasPrefix(header, "(() => {") {
+		return strings.Contains(header, "var __defProp = Object.defineProperty;") &&
+			strings.Contains(header, "var __spreadProps = ") && strings.Contains(header, "// bazel-out/") &&
+			strings.Contains(header, "/bin/packages/service-worker/worker/src/") &&
+			strings.Contains(tail, "/bin/packages/service-worker/worker/main.mjs") &&
+			strings.Contains(tail, "new Driver(scope, adapter, new CacheDatabase(adapter));") &&
+			strings.Contains(tail, "@license") && strings.Contains(tail, "https://angular.io/license")
+	}
+	if !ast.IsFunctionExpression(factory) || !strings.HasPrefix(header, "/**") || !editorRelease.MatchString(header) {
+		return false
+	}
+	if manager := pluginManager.FindStringSubmatch(header); manager != nil {
+		return strings.Contains(tail, manager[1]+".add('") && strings.Contains(tail, "Plugin();") && strings.HasSuffix(tail, "})();")
+	}
+	return strings.Contains(tail, "window.tinyMCE = tinymce;") && strings.Contains(tail, "module.exports = tinymce;") &&
+		strings.Contains(tail, "exportToWindowGlobal(") && strings.Contains(tail, "exportToModuleLoaders(") && strings.HasSuffix(tail, "})();")
+}
+
+// A modified Ace worker may contain local logic. Only the file size belongs
+// to the assembled worker, and only when every module uses the Ace loader.
+func assembledAceWorker(source *ast.SourceFile, header string) bool {
+	statements := source.Statements.Nodes
+	const firstModule = 2
+	if len(statements) <= firstModule || !strings.HasPrefix(header, "/") || !strings.Contains(header, "node_modules/ace-builds/") ||
+		!strings.Contains(leadingComments(header), `modified version of "node_modules/ace-builds/`) ||
+		!strings.Contains(header, "window.ace = window;") ||
+		tsx.Text(source, statements[0]) != `"no use strict";` ||
+		!ast.IsExpressionStatement(statements[1]) || ast.IsCommaExpression(statements[1].Expression()) ||
+		!strings.HasPrefix(tsx.Text(source, statements[1]), "!(function(window)") {
+		return false
+	}
+	mirror, worker := false, false
+	for _, statement := range statements[firstModule:] {
+		if !ast.IsExpressionStatement(statement) || !ast.IsCallExpression(statement.Expression()) {
+			return false
+		}
+		call := statement.Expression()
+		args := tsx.Arguments(call)
+		if tsx.Text(source, call.Expression()) != "ace.define" || len(args) != 3 ||
+			!ast.IsStringLiteral(args[0]) || !strings.HasPrefix(args[0].Text(), "ace/") ||
+			!ast.IsArrayLiteralExpression(args[1]) || !ast.IsFunctionExpression(args[2]) {
+			return false
+		}
+		name := args[0].Text()
+		mirror = mirror || name == "ace/worker/mirror"
+		worker = worker || strings.HasPrefix(name, "ace/mode/") && strings.HasSuffix(name, "_worker")
+	}
+	return mirror && worker
+}
+
+var esbuildHelper = regexp.MustCompile(`^var __(?:create|defProp|getOwnPropDesc|getOwnPropNames|getProtoOf|hasOwnProp) = Object\.[\w.]+;$|^var __(?:defNormalProp|commonJS|copyProps|toESM|publicField) = \([\w, ]+\) => `)
+
+// The source following esbuild's own helpers can be handwritten. Bound the
+// exception to helper declarations before the first bundled dependency.
+func esbuildHelperBoundary(header string) int {
+	if !strings.HasPrefix(header, "var __create = Object.create;") {
+		return 0
+	}
+	prelude, rest, found := strings.Cut(header, "// node_modules/")
+	if !found || !strings.Contains(rest, " = __commonJS({") ||
+		!strings.Contains(prelude, "var __getOwnPropNames = Object.getOwnPropertyNames;") ||
+		!strings.Contains(prelude, "var __commonJS = (cb, mod) => function __require()") ||
+		!strings.Contains(prelude, "var __toESM = (mod, isNodeMode, target) =>") {
+		return 0
+	}
+	return len(prelude)
+}
 
 // Browserify's standalone loader can rename require to _dereq_. A release
 // banner alone is insufficient for a handwritten UMD module.
@@ -78,6 +162,12 @@ func compiledLibraryStatement(source *ast.SourceFile, finding *rule.Finding, mod
 // A concatenated distribution can contain local extensions. Only annotate
 // statements belonging to its module loader or compiled runtime.
 func contextualizeCompiledLibrary(source *ast.SourceFile, header string, findings []*rule.Finding) {
+	if !javaScriptName.Test(source.FileName()) {
+		return
+	}
+	release := browserRelease(source, header)
+	helpers := esbuildHelperBoundary(header)
+	worker := assembledAceWorker(source, header)
 	wrapped := wrappedDistribution(source, header)
 	modulePrefix := ""
 	if shim := importShim.FindStringSubmatch(header); shim != nil &&
@@ -85,14 +175,36 @@ func contextualizeCompiledLibrary(source *ast.SourceFile, header string, finding
 		modulePrefix = shim[1] + ".define("
 	}
 	closure := hasCompiledClosureRuntime(source, header)
-	if (!wrapped && modulePrefix == "" && !closure) || !javaScriptName.Test(source.FileName()) {
+	if !wrapped && modulePrefix == "" && !closure && !release && helpers == 0 && !worker {
 		return
 	}
 	for _, finding := range findings {
-		if finding.String("contextualReason") != "" || (finding.RuleID() != "high-branch-complexity" && finding.RuleID() != "deep-control-flow") {
+		if finding.String("contextualReason") != "" {
 			continue
 		}
-		if !wrapped && !compiledLibraryStatement(source, finding, modulePrefix, closure) {
+		switch finding.RuleID() {
+		case "large-module":
+			if !worker {
+				continue
+			}
+		case "long-parameter-list":
+			if !release {
+				continue
+			}
+		case "var-declaration":
+			if helpers == 0 {
+				continue
+			}
+			statement, pos := containingStatement(source, finding)
+			if statement == nil || statement.End() > helpers || !ast.IsVariableStatement(statement) ||
+				tsx.Start(source, statement) != pos || !esbuildHelper.MatchString(tsx.Text(source, statement)) {
+				continue
+			}
+		case "high-branch-complexity", "deep-control-flow":
+			if !release && !wrapped && !compiledLibraryStatement(source, finding, modulePrefix, closure) {
+				continue
+			}
+		default:
 			continue
 		}
 		finding.Set("contextualReason", "This code is part of a compiled library. Review its original source before editing the distribution.")

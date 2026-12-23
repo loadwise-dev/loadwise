@@ -438,8 +438,47 @@ func TestGeneratedNoticeMustBeInALeadingComment(t *testing.T) {
 	}
 }
 
+func TestNCCSourceMapHelper(t *testing.T) {
+	const name = "/out/sourcemap-register.cjs"
+	const bundle = `(() => {
+  var e = { 12: e => { e.exports = new Buffer(10); }, 25: e => { e.exports = require("source-map-support"); } };
+  function __webpack_require__(n) { return e[n]; }
+  __webpack_require__.ab = __dirname + '/';
+  var n = {};
+  __webpack_require__(25).install();
+  module.exports = n;
+})();`
+	for _, sample := range []struct {
+		file, text string
+		want       bool
+	}{
+		{name, bundle, true},
+		{"/sourcemap-register.js", strings.ReplaceAll(bundle, "\n", "\r\n"), true},
+		{"/app.cjs", bundle, false},
+		{name, "require('source-map-support').install();\nnew Buffer(10);", false},
+		{name, strings.Replace(bundle, ".install()", ".start()", 1), false},
+		{name, strings.Replace(bundle, "function __webpack_require__", "function load", 1), false},
+		{name, bundle + "\nnew Buffer(10);", false},
+		{name, "const demo = `" + bundle + "`;", false},
+	} {
+		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: sample.file, Path: tspath.Path(sample.file)}, sample.text, core.ScriptKindJS)
+		for _, id := range []string{"deprecated-node-api", "unreachable-code"} {
+			finding := rule.NewFinding(sample.file, 2, 1, id, "")
+			ContextualizeEmittedStyle(source, []*rule.Finding{finding})
+			if (finding.String("contextualReason") != "") != (sample.want && id == "deprecated-node-api") {
+				t.Errorf("%s %.60q: unexpected classification for %s", sample.file, sample.text, id)
+			}
+		}
+	}
+}
+
 func TestGenerationInstructions(t *testing.T) {
 	for header, want := range map[string]bool{
+		"// Generated file, do not edit.":                                                             true,
+		"/* GENERATED FILE. DO NOT EDIT! */":                                                          true,
+		"// Generated file, do not edit the adjacent schema.":                                         false,
+		"const example = '// Generated file, do not edit.';":                                          false,
+		"export const local = 1;\n// Generated file, do not edit.":                                    false,
 		"/**\n * ! Do not edit manually\n * * The file has been auto-generated using ClientTool\n */": true,
 		"/** Do not edit manually. Regenerate the example from our docs. */":                          false,
 		"/** Do not edit manually. The schema has been auto-generated using ClientTool. */":           false,
