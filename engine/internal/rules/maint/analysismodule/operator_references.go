@@ -80,6 +80,15 @@ func spanTarget(span string, fenced bool) (target string, invoked bool, consider
 	return "", true, true
 }
 
+func markdownFence(line string) *jsre.Match {
+	// Inline spans commonly contain backticks away from the start of a line.
+	start := strings.TrimLeft(line, " ")
+	if !strings.HasPrefix(start, "```") && !strings.HasPrefix(start, "~~~") {
+		return nil
+	}
+	return fenceDelimiter.Exec(line)
+}
+
 func collectMarkdown(text string, directory string, known *jskit.Set[string], commands *jskit.Set[string], mentions *jskit.Set[string]) {
 	fence := ""
 	shell := false
@@ -92,7 +101,7 @@ func collectMarkdown(text string, directory string, known *jskit.Set[string], co
 		if terminated {
 			line = strings.TrimSuffix(line, "\r")
 		}
-		if delimiter := fenceDelimiter.Exec(line); delimiter != nil {
+		if delimiter := markdownFence(line); delimiter != nil {
 			info := jskit.Trim(line[len(delimiter.Groups[0]):])
 			marker, _ := delimiter.Group(1)
 			if fence == "" {
@@ -106,6 +115,12 @@ func collectMarkdown(text string, directory string, known *jskit.Set[string], co
 		// Later lines may be heredoc contents or run in a different directory.
 		if fence != "" && shellBreakout.Test(line) {
 			shell = false
+		}
+		// Every sourcePath suffix contains lowercase js or ts after a dot.
+		// Process fences and shell state first, even on lines without a path.
+		_, afterDot, dotted := strings.Cut(line, ".")
+		if !dotted || (!strings.Contains(afterDot, "js") && !strings.Contains(afterDot, "ts")) {
+			continue
 		}
 		spans := []string{}
 		if fence == "" {
