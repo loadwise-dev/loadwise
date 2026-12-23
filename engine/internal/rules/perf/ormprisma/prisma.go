@@ -217,6 +217,9 @@ func crossesAwait(call, owner *ast.Node) bool {
 func readsResultLength(awaited *ast.Node) bool {
 	receiver := sharedmisc.OutermostExpression(awaited)
 	access := tsx.Parent(receiver)
+	if ast.IsVariableDeclaration(access) && tsx.Unreparse(access.Initializer()) == receiver {
+		return queryloopsquery.ReturnedLength(access) != nil
+	}
 	return ast.IsPropertyAccessExpression(access) && tsx.Unreparse(access.Expression()) == receiver && access.Name().Text() == "length" &&
 		!ast.IsAssignmentTarget(access) && !ast.IsDeleteExpression(tsx.Parent(sharedmisc.OutermostExpression(access))) && !queryloopsquery.IsDiscardedValue(access)
 }
@@ -400,6 +403,7 @@ func updatesByGroup(call *ast.Node, owner model.RepeatOwner, context *rule.Conte
 type prismaLoopQuery struct {
 	call, access *ast.Node
 	operation    string
+	prisma8      bool
 	untypedOwner *ast.Node
 	owner        model.RepeatOwner
 }
@@ -451,6 +455,9 @@ func reportPrismaLoopQuery(query prismaLoopQuery, context *rule.Context) {
 		}
 	}
 	advice := repeatedOperationAdvice(operation)
+	if query.prisma8 {
+		advice = "Use one set-based query when item ordering, per-row results and transaction semantics allow it."
+	}
 	if provenInput && singleRowWrite(operation) {
 		advice = "Review a set-based write only if it preserves later operations that need each returned row, their order and item-specific failure handling."
 	}
@@ -480,6 +487,12 @@ func reportPrismaLoopQuery(query prismaLoopQuery, context *rule.Context) {
 			details = confirmed.Extra
 		}
 	}
+	if query.prisma8 {
+		if details == nil {
+			details = rule.NewObject()
+		}
+		details.Set("prismaVersion", 8)
+	}
 	context.Report(query.access.Name(), "prisma-query-in-loop", "Prisma "+operation+"() runs once per iteration, adding a round trip per item. "+advice, reviewReason, details)
 }
 
@@ -499,22 +512,46 @@ func CheckPrismaCall(call *ast.Node, context *rule.Context) {
 		}
 		return
 	}
-	if !readOperation(operation) && !singleRowWrite(operation) && operation != "deleteMany" && operation != "updateMany" {
+	if operation == "build" {
+		return
+	}
+	query, prisma8 := perfanalysis.Prisma8Call(call, context.Checker)
+	if prisma8 && !query.Runs {
+		return
+	}
+	if !prisma8 && !readOperation(operation) && !singleRowWrite(operation) && operation != "deleteMany" && operation != "updateMany" {
 		return
 	}
 
 	var awaited *ast.Node
-	if operation == "findMany" {
+	var firstFromAll bool
+	if prisma8 && operation == "all" && query.Limit == nil && !query.Windowed {
+		awaited = queryloopsquery.AwaitedResult(call)
+		if chained := queryloopsquery.ChainedMethod(call); chained != nil {
+			switch tsx.Unreparse(chained.Expression()).Name().Text() {
+			case "first", "firstOrThrow":
+				firstFromAll = true
+			case "toArray":
+				awaited = queryloopsquery.AwaitedResult(chained)
+			}
+		}
+	} else if operation == "findMany" {
 		awaited = queryloopsquery.AwaitedResult(call)
 	}
 	readsCount := awaited != nil && readsResultLength(awaited) && hasOnlyOptions(call, "where")
-	readsFirst := awaited != nil && queryloopsquery.FirstElementRead(awaited) != nil && hasOnlyOptions(call, "where", "orderBy", "select", "include", "omit")
+	readsFirst := firstFromAll || (awaited != nil && queryloopsquery.FirstElementRead(awaited) != nil && hasOnlyOptions(call, "where", "orderBy", "select", "include", "omit"))
 	testsExistence := operation == "count" && countForExistence(call)
 	var clientSide *queryloopsquery.ClientSideQueryResult
 	if awaited != nil {
 		clientSide = queryloopsquery.ClientSideQuery(awaited, context.Checker)
 	}
 	canPushDown := clientSide != nil && projectsField(call, clientSide.Field)
+	if prisma8 && canPushDown {
+		canPushDown = clientSide.Method.Text() == "filter" && (query.Projection == nil ||
+			slices.ContainsFunc(tsx.Arguments(query.Projection), func(field *ast.Node) bool {
+				return ast.IsStringLiteralLike(field) && field.Text() == clientSide.Field
+			}))
+	}
 	repeatOwner := collections.FindRepeatOwner(call, context.Checker)
 	var untypedOwner *ast.Node
 	if repeatOwner == nil {
@@ -524,18 +561,29 @@ func CheckPrismaCall(call *ast.Node, context *rule.Context) {
 	// Same-tick findUnique calls can share Prisma's dataloader: callbacks run synchronously up to
 	// their first await, so only an await before the call, or a sequential await in a loop, defeats it.
 	mayBatch := strings.HasPrefix(operation, "findUnique") && repeatOwner != nil && !crossesAwait(call, repeatOwner)
-	inLoop := repeatOwner != nil && !mayBatch && ConsumesPrismaQuery(call, context.Checker)
+	inLoop := repeatOwner != nil && !mayBatch && (prisma8 || ConsumesPrismaQuery(call, context.Checker))
 	if !readsCount && !readsFirst && !testsExistence && !canPushDown && !inLoop {
 		return
 	}
 
 	fileSystem := prismaFileSystem(context)
-	modelName, _ := PrismaModelName(fileSystem, access.Name(), context.Checker)
-	if modelName == "" {
-		return
+	modelName := query.Model
+	if !prisma8 {
+		modelName, _ = PrismaModelName(fileSystem, access.Name(), context.Checker)
+		if modelName == "" {
+			return
+		}
+	}
+	reportMaterialization := func(node *ast.Node, id, legacy, current string) {
+		if prisma8 {
+			context.Report(node, id, current, "", rule.NewObject().Set("prismaVersion", 8))
+		} else {
+			context.Report(node, id, legacy, "", nil)
+		}
 	}
 	if readsCount {
-		context.Report(access.Name(), "prisma-count-materialization", "findMany() loads every matching row only to read its length. Use `prisma.model.count({ where })` with the same filter.", "", nil)
+		reportMaterialization(access.Name(), "prisma-count-materialization", "findMany() loads every matching row only to read its length. Use `prisma.model.count({ where })` with the same filter.",
+			"all() loads every matching row only to read its length. Use `aggregate(a => ({ total: a.count() }))` with the same filter.")
 	}
 	if testsExistence {
 		// The fix selects this field; the finding carries it because the fix builder cannot resolve the model itself.
@@ -543,21 +591,23 @@ func CheckPrismaCall(call *ast.Node, context *rule.Context) {
 		context.Report(access.Name(), "prisma-count-for-existence", "This count() comparison only checks whether any row exists. Use `findFirst` on the same delegate with the same `where` and a small scalar projection, then check whether the result is null.", "", details)
 	}
 	if readsFirst {
-		context.Report(access.Name(), "prisma-first-materialization", "findMany() loads every matching row but only the first is read. Use `findFirst({ where, orderBy, select })` with a deterministic orderBy; it returns null (not undefined) when empty.", "", nil)
+		reportMaterialization(access.Name(), "prisma-first-materialization", "findMany() loads every matching row but only the first is read. Use `findFirst({ where, orderBy, select })` with a deterministic orderBy; it returns null (not undefined) when empty.",
+			"all() loads every matching row but only the first is read. Call `first()` directly on the collection with deterministic ordering and preserve empty-result handling.")
 	}
 	if canPushDown {
 		if clientSide.Method.Text() == "filter" {
-			context.Report(clientSide.Method, "prisma-filter-materialization", "findMany() loads rows that JavaScript then filters by one field. Move the test into the query with `where: { AND: [where, { field: value }] }`; check NULL handling and comparison semantics.", "", nil)
+			reportMaterialization(clientSide.Method, "prisma-filter-materialization", "findMany() loads rows that JavaScript then filters by one field. Move the test into the query with `where: { AND: [where, { field: value }] }`; check NULL handling and comparison semantics.",
+				"all() loads rows that JavaScript then filters by one field. Move the predicate into `where(...)` before `all()`, preserving existing filters and null handling.")
 		} else {
 			context.Report(clientSide.Method, "prisma-top-k-materialization", "findMany() loads all rows that JavaScript then sorts and truncates. Use `"+topKQueryAdvice(clientSide.Direction)+"` in the query; keep NULL ordering and tie behavior.", "", nil)
 		}
 	}
 	if inLoop && !ormorm.IsSequentialByDesign(call, repeatOwner) && queryloopsquery.ShouldReportLoopQuery(call, context.Checker, model.LoopQueryOptions{Family: "Prisma", Method: operation, Owner: repeatOwner}) {
-		if operation == "updateMany" && updatesByGroup(call, repeatOwner, context) {
+		if !prisma8 && operation == "updateMany" && updatesByGroup(call, repeatOwner, context) {
 			context.Report(access.Name(), "prisma-query-in-loop", "Prisma updateMany() writes a group of IDs in one statement per map key.", "The loop already groups IDs by the value being written. Review round trips if the number of distinct groups grows with the input.", nil)
 			return
 		}
-		reportPrismaLoopQuery(prismaLoopQuery{call: call, access: access, operation: operation, untypedOwner: untypedOwner, owner: repeatOwner}, context)
+		reportPrismaLoopQuery(prismaLoopQuery{call: call, access: access, operation: operation, prisma8: prisma8, untypedOwner: untypedOwner, owner: repeatOwner}, context)
 	}
 }
 

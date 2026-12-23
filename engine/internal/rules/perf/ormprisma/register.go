@@ -14,7 +14,7 @@ func init() {
 	rule.RegisterDirect(rule.Direct{
 		Checker: "perf", Entry: "checkSchemaFile", Unit: unitID,
 		Run: func(call *rule.DirectCall) ([]*rule.Finding, error) {
-			return checkSchemaFile(&rule.Context{Scan: call.Scan}, call.Root), nil
+			return checkSchemaFile(&rule.Context{Scan: call.Scan, Program: call.Program}, call.Root), nil
 		},
 	})
 	// Site fixes run in Node, after the schema findings compared by the fixture runner.
@@ -51,6 +51,6 @@ func replayRedundantSchemaIndexes(call *rule.DirectCall) ([]*rule.Finding, error
 			return nil, err
 		}
 	}
-	context := &rule.Context{Scan: call.Scan}
+	context := &rule.Context{Scan: call.Scan, Program: call.Program}
 	return checkRedundantSchemaIndexes(context, call.Root, schemaIndexOptions{dialect: options.Dialect}), nil
 }

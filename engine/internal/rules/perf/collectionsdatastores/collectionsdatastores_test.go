@@ -303,7 +303,14 @@ func TestDriverTables(t *testing.T) {
 	if drivers["@mikro-orm/mongodb"] != mikroOrmDriver || drivers["pg"] != pgDriver {
 		t.Error("shared driver specs")
 	}
-	if len(drivers) != 24+len(mikroOrmPackages) {
+	prismaRuntimes := []string{"postgres", "sqlite", "mysql", "mariadb"}
+	for _, dialect := range prismaRuntimes {
+		driver := drivers["@prisma/orm-"+dialect+"/runtime"]
+		if driver == nil || !driver.factory || !driver.defaultExport || driver.members[0] != dialect {
+			t.Errorf("missing Prisma runtime factory for %s", dialect)
+		}
+	}
+	if len(drivers) != 24+len(prismaRuntimes)+len(mikroOrmPackages) {
 		t.Errorf("driver count %d", len(drivers))
 	}
 }

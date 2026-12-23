@@ -47,6 +47,7 @@ type sourceLocation struct {
 }
 
 var (
+	prismaConfigFiles           = []string{"prisma.config.ts", "prisma.config.mts", "prisma.config.js", "prisma.config.mjs"}
 	configuredSchemaPathPattern = jsre.MustCompile("\\bschema\\s*:\\s*['\"`]([^'\"`]+)['\"`]", "")
 	attributePattern            = jsre.MustCompile(`@(@?)([\w.]+)`, "g")
 	namedArgumentPattern        = jsre.MustCompile(`^(\w+)\s*:([\s\S]*)$`, "")
@@ -219,6 +220,16 @@ func readIndexKey(item string) *model.SchemaIndexKey {
 		return nil
 	}
 	key := &model.SchemaIndexKey{Column: match.Groups[1]}
+	if key.Column == "sort" && match.Groups[2] != "" {
+		order := readArguments(match.Groups[2]).positional
+		if len(order) > 0 {
+			key.Column = order[0]
+			if len(order) > 1 {
+				key.Direction = jskit.ToLowerCase(order[1])
+			}
+			return key
+		}
+	}
 	named := readArguments(match.Groups[2]).named
 	if direction := named["sort"]; direction != "" {
 		key.Direction = jskit.ToLowerCase(direction)
@@ -357,7 +368,7 @@ func blockIndex(attribute prismaAttribute, location sourceLocation) *model.Schem
 	if !ok {
 		method = "BTree"
 	}
-	method = jskit.ToLowerCase(method)
+	method = jskit.ToLowerCase(strings.Trim(method, "\""))
 	switch method {
 	case "btree", "hash", "gin", "gist", "spgist", "brin":
 	default:
@@ -368,7 +379,8 @@ func blockIndex(attribute prismaAttribute, location sourceLocation) *model.Schem
 		mapped = arguments.named["name"]
 	}
 	name, _ := unquote(mapped)
-	index := schemamodel.CreateIndex(schemamodel.IndexInit{Name: name, Keys: keys, Unique: attribute.name != "index", Primary: attribute.name == "id", Method: method, Predicate: readPredicate(arguments.named["where"]), File: location.file, Line: &location.line})
+	unique := attribute.name != "index" || arguments.named["unique"] == "true"
+	index := schemamodel.CreateIndex(schemamodel.IndexInit{Name: name, Keys: keys, Unique: unique, Primary: attribute.name == "id", Method: method, Predicate: readPredicate(arguments.named["where"]), File: location.file, Line: &location.line})
 	return &index
 }
 
@@ -492,6 +504,14 @@ func buildModel(block schemaBlock, schema *model.PrismaSchema) *model.SchemaTabl
 	for _, relation := range relations {
 		fieldNames := listItems(relation["fields"])
 		references := listItems(relation["references"])
+		if schema.Prisma8 {
+			if index := relation["index"]; len(fieldNames) == len(references) && (index == "" || index == "true") {
+				addRelationIndex(table, fieldNames)
+			}
+			if relation["constraint"] == "false" {
+				continue
+			}
+		}
 		for position, fieldName := range fieldNames {
 			if column, ok := table.Columns.Get(fieldName); ok && position < len(references) && references[position] != "" {
 				column.ForeignKey = &model.ColumnForeignKey{Table: relation["type"], Column: references[position], Position: &position}
@@ -558,6 +578,13 @@ func parsePrismaSchema(sources []schemaSource) *model.PrismaSchema {
 		blocks = append(blocks, readBlocks(source)...)
 	}
 	schema := &model.PrismaSchema{Models: jskit.NewMap[string, *model.SchemaTable](), Views: jskit.NewSet[string](), Enums: jskit.NewSet[string]()}
+	for _, source := range sources {
+		if isPrismaContract(source.text) {
+			schema.Prisma8 = true
+			setContractDialect(schema, contractCapabilityPattern.FindStringSubmatch(source.text))
+			break
+		}
+	}
 	providerDialects := map[string]string{"postgresql": "postgres", "postgres": "postgres", "cockroachdb": "postgres", "mysql": "mysql", "sqlite": "sqlite", "sqlserver": "sqlserver", "mongodb": "mongo"}
 	for _, block := range blocks {
 		switch block.kind {
@@ -619,13 +646,16 @@ func prismaFilesIn(fileSystem vfs.FS, directory string) []string {
 // The schema path a prisma.config file names, such as defineConfig({ schema: 'prisma/schema' }).
 // The file is read as text and never executed.
 func configuredSchemaPath(fileSystem vfs.FS, root string) string {
-	for _, configFile := range []string{"prisma.config.ts", "prisma.config.mts", "prisma.config.js", "prisma.config.mjs"} {
+	for _, configFile := range prismaConfigFiles {
 		text, ok := fileSystem.ReadFile(tspath.CombinePaths(root, configFile))
 		if !ok {
 			continue
 		}
 		if configured := configuredSchemaPathPattern.Exec(text); configured != nil {
 			return tspath.ResolvePath(root, configured.Groups[1])
+		}
+		if path := contractSourcePath(text); path != "" {
+			return tspath.ResolvePath(root, path)
 		}
 	}
 	return ""
@@ -655,7 +685,7 @@ func findPrismaSchemaFiles(fileSystem vfs.FS, root string) []string {
 			}
 		}
 	}
-	return nil
+	return defaultContractFiles(fileSystem, root)
 }
 
 // LoadPrismaSchema is loadPrismaSchema; nil where TypeScript returns undefined.
@@ -667,14 +697,24 @@ func LoadPrismaSchema(fileSystem vfs.FS, root string) *model.PrismaSchema {
 		}
 	}
 	var sources []schemaSource
+	var schema *model.PrismaSchema
 	for _, file := range findPrismaSchemaFiles(fileSystem, root) {
 		if text, ok := fileSystem.ReadFile(file); ok {
+			if strings.HasSuffix(file, ".ts") {
+				schema = loadEmittedContract(fileSystem, root, file, text)
+				break
+			}
 			sources = append(sources, schemaSource{file: file, text: strings.TrimPrefix(text, "\uFEFF")})
+		} else {
+			schemamodel.ReportSchemaSkip(underInventory(fileSystem), file, "Could not read the Prisma schema. Its models were skipped.")
 		}
 	}
-	var schema *model.PrismaSchema
 	if len(sources) > 0 {
 		schema = parsePrismaSchema(sources)
+		if schema.Prisma8 && schema.Dialect == nil {
+			config := contractConfig(fileSystem, root, sources[0].file)
+			setContractDialect(schema, configCapabilityPattern.FindStringSubmatch(config))
+		}
 	}
 	if inventory != nil {
 		inventory.schemas.Set(root, schema)
@@ -702,6 +742,10 @@ func checkSchemaFile(context *rule.Context, root string) []*rule.Finding {
 			link := perfmisc.DeclarationLinkIn(context.Scan.CurrentDirectory, table)
 			related := rule.NewObject().Set("file", link.File).Set("line", link.Line).Set("column", link.Column).Set("message", link.Message)
 			located.Set("suggestion", finding.Suggestion).Set("related", []*rule.Object{related})
+			if schema.Prisma8 {
+				located.Set("message", "No index starts with the foreign key `"+table.Name+"."+column.Name+"` in the Prisma 8 contract. PostgreSQL may scan the referencing table when a referenced row changes.")
+				located.Set("prismaVersion", 8).Set("suggestion", "Restore the default relation index or declare a covering index in the contract source, then regenerate the contract.")
+			}
 			if finding.ContextualReason != nil && *finding.ContextualReason != "" {
 				located.Set("contextualReason", *finding.ContextualReason)
 			}

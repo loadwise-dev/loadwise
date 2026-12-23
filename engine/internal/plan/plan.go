@@ -14,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
@@ -143,7 +144,7 @@ type Options struct {
 }
 
 // SchemaFindings waits for the schema file checks a source child started.
-type SchemaFindings func() ([]*rule.Finding, error)
+type SchemaFindings func() ([]*rule.Finding, []model.SkippedFile, error)
 
 // Build plans `loadwise <argv>` run in cwd with the environment env (nil reads the process environment), with the
 // default Options.
@@ -171,6 +172,12 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 	}
 	if err := supported(check); err != nil {
 		return nil, err
+	}
+	// A bad selector invalidates the whole request, before concurrent checkers start.
+	if len(check.Values.Workspace) != 0 {
+		if _, err := workspace.SelectedDirectoriesFrom(cwd, check.Directory, check.Values.Workspace); err != nil {
+			return nil, checkError(&lwconfig.Error{Message: err.Error(), Usage: true})
+		}
 	}
 	if options.Admit != nil {
 		if err := options.Admit(check); err != nil {

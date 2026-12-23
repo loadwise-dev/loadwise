@@ -1,7 +1,6 @@
 package ormresolverslibrary
 
 import (
-	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -12,10 +11,6 @@ import (
 func isLogicalOperator(kind ast.Kind) bool {
 	return kind == ast.KindAmpersandAmpersandToken || kind == ast.KindBarBarToken
 }
-
-// identifierCounts is the WeakMap<Block, Map<string, number>> of the TS. The tally is a pure function of the block, so
-// the memo may compute it twice.
-var identifierCounts rule.Memo[*ast.Node, map[string]int]
 
 func isNullish(expression *ast.Node) bool {
 	value := ast.SkipOuterExpressions(expression, ast.OEKAll)
@@ -80,22 +75,7 @@ func usedOnlyInNextCondition(declaration *ast.Node) bool {
 	if condition == nil || !ast.IsIdentifier(condition) || condition.Text() != declaration.Name().Text() {
 		return false
 	}
-	// Include closures and shorthand object properties. A same-spelled identifier in another scope
-	// can only prevent a suggestion. Count once per block to avoid rescans for consecutive queries.
-	counts := identifierCounts.Get(block, func() map[string]int {
-		tally := map[string]int{}
-		var count func(node *ast.Node)
-		count = func(node *ast.Node) {
-			if ast.IsIdentifier(node) {
-				tally[node.Text()]++
-			}
-			tsx.ForEachChild(node, count)
-		}
-		count(block)
-		return tally
-	})
-	_, hasEval := counts["eval"]
-	return counts[condition.Text()] == 2 && !hasEval
+	return queryloopsquery.SingleUseInBlock(block, condition.Text())
 }
 
 // ExistenceUse reads how a result is used to test existence. call is a CallExpression, awaited an AwaitExpression (nil
@@ -156,6 +136,9 @@ func LengthRead(awaited *ast.Node) *ast.Node {
 	}
 	expression := sharedmisc.OutermostExpression(awaited)
 	access := tsx.Parent(expression)
+	if ast.IsVariableDeclaration(access) && tsx.Unreparse(access.Initializer()) == expression {
+		return queryloopsquery.ReturnedLength(access)
+	}
 	if !ast.IsPropertyAccessExpression(access) || tsx.Unreparse(access.Expression()) != expression || access.Name().Text() != "length" {
 		return nil
 	}

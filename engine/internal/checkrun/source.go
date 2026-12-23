@@ -87,6 +87,7 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		}
 	}
 	namesFiles := c.check.Standalone != nil && c.check.Standalone.NamedFiles
+	var schemaSkipped []model.SkippedFile
 	if !securityAlone && !namesFiles &&
 		slices.ContainsFunc(commands, func(command string) bool { return command != "a11y" }) {
 		projects := []string{project}
@@ -95,11 +96,11 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		}
 		schemaScan := scan.SchemaFindings
 		if schemaScan == nil {
-			schemaScan = func() ([]*rule.Finding, error) { return c.prismaSchemaFindings(projects) }
+			schemaScan = func() ([]*rule.Finding, []model.SkippedFile, error) { return c.prismaSchemaFindings(projects) }
 		}
 		var schemaFindings []*rule.Finding
 		if err := c.guard(func() (err error) {
-			schemaFindings, err = schemaScan()
+			schemaFindings, schemaSkipped, err = schemaScan()
 			return err
 		}); err != nil {
 			skipped := model.SkippedFile{File: project, Reason: "Internal error: " + err.Error()}
@@ -162,6 +163,12 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 			return err
 		}); failed[index] != nil {
 			continue
+		}
+		if command == "perf" && len(schemaSkipped) > 0 {
+			appendSkippedFiles(report, skippedFileValues(schemaSkipped))
+			for _, skipped := range schemaSkipped {
+				notes = append(notes, text.TerminalSafe("Note: "+skipped.File+": "+skipped.Reason))
+			}
 		}
 		if command == "sec" {
 			notes = append(notes, dependencies.addTo(report, securityAlone)...)

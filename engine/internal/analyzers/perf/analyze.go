@@ -3,6 +3,8 @@
 package perf
 
 import (
+	"strings"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontext"
@@ -96,6 +98,13 @@ func analyzeFile(context *rule.Context) {
 		return
 	}
 	context.Reporter = report
+	const mongo = "@prisma/orm-mongo"
+	for _, dependency := range context.File.Imports() {
+		if specifier := dependency.Text(); specifier == mongo || strings.HasPrefix(specifier, mongo+"/") {
+			context.Program.NoteOnce("prisma8-mongo", "Note: Prisma 8 MongoDB queries (@prisma/orm-mongo) are not checked by the Prisma performance rules.")
+			break
+		}
+	}
 	runFullFileRules := !analyzers.IsTestSourceIn(context, context.FileName())
 	checksBlocks := context.Scan.Policy.Has("parallelReads") && rule.HasEntries(HookBlock)
 	var visit func(node *ast.Node)

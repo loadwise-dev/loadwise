@@ -18,6 +18,10 @@ var dependencyFields = []string{"dependencies", "devDependencies", "peerDependen
 // Packages whose rules identify clients through resolved types; unresolved, those rules cannot fire.
 var typeResolvedPackages = map[string]bool{
 	"@prisma/client":       true,
+	"@prisma/orm-postgres": true,
+	"@prisma/orm-sqlite":   true,
+	"@prisma/orm-mysql":    true,
+	"@prisma/orm-mariadb":  true,
 	"typeorm":              true,
 	"@n8n/typeorm":         true,
 	"drizzle-orm":          true,
@@ -32,7 +36,8 @@ var typeResolvedPackages = map[string]bool{
 	"sequelize-typescript": true,
 }
 
-func isTypeResolvedPackage(packageName string) bool {
+// IsTypeResolvedPackage keeps unresolved imports and uninstalled manifest dependencies in sync.
+func IsTypeResolvedPackage(packageName string) bool {
 	return typeResolvedPackages[packageName] || strings.HasPrefix(packageName, "@mikro-orm/")
 }
 
@@ -135,7 +140,7 @@ func collectUninstalledDependencies(
 		for _, name := range manifestDependencyNames(fileSystem, path.Join(current, "package.json")) {
 			if workspaceDirectory := workspacePackages[name]; workspaceDirectory != "" {
 				pending = append(pending, workspaceDirectory)
-			} else if isTypeResolvedPackage(name) && !isInstalled(fileSystem, name, current) {
+			} else if IsTypeResolvedPackage(name) && !isInstalled(fileSystem, name, current) {
 				uninstalled.Add(name)
 			}
 		}

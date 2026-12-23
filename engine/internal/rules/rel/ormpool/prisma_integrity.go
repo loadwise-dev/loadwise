@@ -8,6 +8,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopstransaction"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -86,54 +88,105 @@ func hasPrismaModelName(context *rule.Context, name *ast.Node) bool {
 }
 
 func checkTransaction(call *ast.Node, method *ast.Node, context *rule.Context) {
-	var callback *ast.Node
-	if argument := astkit.Argument(call, 0); argument != nil {
-		callback = skipOuterExpressions(argument)
+	argument := astkit.Argument(call, 0)
+	if argument == nil {
+		return
 	}
-	if callback == nil ||
-		(!ast.IsArrowFunction(callback) && !ast.IsFunctionExpression(callback)) ||
-		!IsPrismaTransactionMethod(method.Name(), context.Checker) {
+	callback := skipOuterExpressions(argument)
+	if !ast.IsArrowFunction(callback) && !ast.IsFunctionExpression(callback) {
+		return
+	}
+	modern := method.Name().Text() == "transaction"
+	if modern {
+		if !perfanalysis.Prisma8Transaction(call, context.Checker) {
+			return
+		}
+	} else if !IsPrismaTransactionMethod(method.Name(), context.Checker) {
 		return
 	}
 	client := tsx.Unreparse(method.Expression())
-	callbackBody := callback.Body()
-	var visit func(node *ast.Node)
+	message := "This call uses the outer Prisma client inside a transaction callback, so it runs outside the transaction and is not rolled back with it. Call it on the callback client, for example `tx.order.create(...)`."
+	var details *rule.Object
+	if modern {
+		message = "This call uses the outer Prisma client inside a transaction callback, so it runs outside that transaction. Use the callback client for the query."
+		details = rule.NewObject().Set("prismaVersion", 8)
+	}
+	var visit func(*ast.Node)
 	visit = func(node *ast.Node) {
 		if ast.IsClassLike(node) {
 			return
 		}
 		if ast.IsFunctionLike(node) {
-			// Parameter defaults run only when the argument is missing, so only the body is followed.
-			if (ast.IsArrowFunction(node) || ast.IsFunctionExpression(node)) && runsImmediately(node, context.Checker) {
+			if runsImmediately(node, context.Checker) {
 				visit(node.Body())
 			}
 			return
 		}
-		if ast.IsCallExpression(node) && ast.IsPropertyAccessExpression(tsx.Unreparse(node.Expression())) {
-			queryMethod := tsx.Unreparse(node.Expression())
-			delegate := tsx.Unreparse(queryMethod.Expression())
-			if ast.IsPropertyAccessExpression(delegate) && sameReference(client, delegate.Expression(), context.Checker) {
-				result := sharedmisc.OutermostExpression(node)
-				// The transaction adopts the callback result even when the callback is synchronous. A
-				// nested callback's return value is only consumed when consumesPrismaQuery sees it used.
-				resultParent := tsx.Parent(result)
-				returned := isSlot(result, callbackBody) ||
-					(ast.IsReturnStatement(resultParent) && tsx.FindAncestor(resultParent, ast.IsFunctionLike) == callback)
-				if (returned || ormprisma.ConsumesPrismaQuery(node, context.Checker)) &&
-					hasPrismaModelName(context, queryMethod.Name()) {
-					context.Report(
-						queryMethod.Name(),
-						"prisma-transaction-client-escape",
-						"This call uses the outer Prisma client inside a transaction callback, so it runs outside the transaction and is not rolled back with it. Call it on the callback client, for example `tx.order.create(...)`.",
-						"",
-						nil,
-					)
-				}
+		if ast.IsCallExpression(node) {
+			callee := tsx.Unreparse(node.Expression())
+			if ast.IsPropertyAccessExpression(callee) && outsideQuery(node, client, callback, modern, context) {
+				context.Report(callee.Name(), "prisma-transaction-client-escape", message, "", details)
+			} else if ast.IsIdentifier(callee) && helperWritesOutside(node, client, callback, modern, context) {
+				context.Report(callee, "prisma-transaction-client-escape", "`"+callee.Text()+"` writes using the outer Prisma client, so the write runs outside this transaction. Pass the callback client into the helper and use it for the write.", "", details)
 			}
 		}
 		tsx.ForEachChild(node, visit)
 	}
-	visit(callbackBody)
+	visit(callback.Body())
+}
+
+func outsideQuery(call, client, callback *ast.Node, modern bool, context *rule.Context) bool {
+	// Transactions adopt their callback result even for a synchronous callback.
+	result := sharedmisc.OutermostExpression(call)
+	parent := tsx.Parent(result)
+	returned := isSlot(result, callback.Body()) || (ast.IsReturnStatement(parent) && tsx.FindAncestor(parent, ast.IsFunctionLike) == callback)
+	if modern {
+		query, ok := perfanalysis.Prisma8Call(call, context.Checker)
+		return ok && query.Operation != "build" && query.Client != nil && (query.Runs || returned) &&
+			sameReference(client, query.Client, context.Checker)
+	}
+	method := tsx.Unreparse(call.Expression())
+	delegate := tsx.Unreparse(method.Expression())
+	return ast.IsPropertyAccessExpression(delegate) && sameReference(client, delegate.Expression(), context.Checker) &&
+		(returned || ormprisma.ConsumesPrismaQuery(call, context.Checker)) && hasPrismaModelName(context, method.Name())
+}
+
+// Follow a single awaited file-level function. Its writes must use the very
+// same binding as the transaction receiver, not a parameter or another client.
+func helperWritesOutside(call, client, callback *ast.Node, modern bool, context *rule.Context) bool {
+	if !ast.IsIdentifier(client) || (!queryloopstransaction.IsAwaited(call) && !queryloopstransaction.IsReturned(call)) {
+		return false
+	}
+	if parameters := tsx.Parameters(callback); len(parameters) > 0 {
+		for _, argument := range tsx.Arguments(call) {
+			if sameReference(argument, parameters[0].Name(), context.Checker) {
+				return false
+			}
+		}
+	}
+	helper := astkit.ResolvedDeclaration(call, context.Checker)
+	if helper == nil || !ast.IsFunctionDeclaration(helper) || helper.Parent != context.File.AsNode() || helper.Body() == nil || helper.BodyData().AsteriskToken != nil {
+		return false
+	}
+	var writes func(*ast.Node) bool
+	writes = func(node *ast.Node) bool {
+		if ast.IsFunctionLike(node) || ast.IsClassLike(node) {
+			return false
+		}
+		if ast.IsCallExpression(node) {
+			method := tsx.Unreparse(node.Expression())
+			if ast.IsPropertyAccessExpression(method) {
+				switch method.Name().Text() {
+				case "create", "createMany", "createManyAndReturn", "upsert", "update", "updateMany", "updateManyAndReturn", "updateFirst", "updateAll", "updateAndCount", "delete", "deleteMany", "deleteFirst", "deleteAll", "deleteAndCount":
+					if outsideQuery(node, client, helper, modern, context) {
+						return true
+					}
+				}
+			}
+		}
+		return tsx.ForEachChildUntil(node, writes)
+	}
+	return writes(helper.Body())
 }
 
 // Computed keys, duplicate names and spreads can override any apparent guard. Returns the KeyedProperty
@@ -171,6 +224,10 @@ func fieldInitializer(field *ast.Node) *ast.Node {
 // rowKeyOf returns nil when there is no row key.
 func rowKeyOf(options *ast.Node, typeChecker *checker.Checker) *rowKey {
 	where := fieldInitializer(ObjectField(options, "where"))
+	return rowKeyFromFilter(where, typeChecker)
+}
+
+func rowKeyFromFilter(where *ast.Node, typeChecker *checker.Checker) *rowKey {
 	if where == nil || !ast.IsObjectLiteralExpression(where) || len(where.Properties()) != 1 {
 		return nil
 	}
@@ -220,14 +277,22 @@ func writeStatement(call *ast.Node) *ast.Node {
 	return nil
 }
 
-func isNullGuard(statement *ast.Node, binding *ast.Node, typeChecker *checker.Checker) bool {
+func isExitGuard(statement *ast.Node, binding *ast.Node, field string, typeChecker *checker.Checker) bool {
 	if !ast.IsIfStatement(statement) || statement.AsIfStatement().ElseStatement != nil {
 		return false
 	}
 	condition := skipOuterExpressions(statement.Expression())
-	if !ast.IsPrefixUnaryExpression(condition) ||
-		condition.AsPrefixUnaryExpression().Operator != ast.KindExclamationToken ||
-		!sameReference(condition.AsPrefixUnaryExpression().Operand, binding, typeChecker) {
+	// A stock check may follow the null check. Do not cross arbitrary calls or assignments.
+	if ast.IsBinaryExpression(condition) && condition.AsBinaryExpression().OperatorToken.Kind == ast.KindBarBarToken {
+		if !stockComparison(skipOuterExpressions(condition.AsBinaryExpression().Right), binding, field, typeChecker) {
+			return false
+		}
+		condition = skipOuterExpressions(condition.AsBinaryExpression().Left)
+	}
+	if !(ast.IsPrefixUnaryExpression(condition) &&
+		condition.AsPrefixUnaryExpression().Operator == ast.KindExclamationToken &&
+		sameReference(condition.AsPrefixUnaryExpression().Operand, binding, typeChecker)) &&
+		!stockComparison(condition, binding, field, typeChecker) {
 		return false
 	}
 	branch := statement.AsIfStatement().ThenStatement
@@ -236,6 +301,22 @@ func isNullGuard(statement *ast.Node, binding *ast.Node, typeChecker *checker.Ch
 		exit = tsx.Statements(branch)[0]
 	}
 	return ast.IsReturnStatement(exit) || ast.IsThrowStatement(exit)
+}
+
+func stockComparison(condition, binding *ast.Node, field string, typeChecker *checker.Checker) bool {
+	if !ast.IsBinaryExpression(condition) {
+		return false
+	}
+	comparison := condition.AsBinaryExpression()
+	switch comparison.OperatorToken.Kind {
+	case ast.KindLessThanToken, ast.KindLessThanEqualsToken, ast.KindGreaterThanToken, ast.KindGreaterThanEqualsToken:
+	default:
+		return false
+	}
+	access := skipOuterExpressions(comparison.Left)
+	amount := skipOuterExpressions(comparison.Right)
+	return ast.IsPropertyAccessExpression(access) && access.Name().Text() == field &&
+		sameReference(access.Expression(), binding, typeChecker) && (ast.IsIdentifier(amount) || ast.IsNumericLiteral(amount))
 }
 
 func guardedBySerializable(update *ast.Node, delegate *ast.Node, typeChecker *checker.Checker) bool {
@@ -281,13 +362,14 @@ func statementsOf(node *ast.Node) ([]*ast.Node, bool) {
 	return nil, false
 }
 
-func readThatSupplied(
-	field *ast.Node,
-	delegate *ast.Node,
-	write *ast.Node,
-	key *rowKey,
-	context *rule.Context,
-) bool {
+type prismaUpdate struct {
+	statement *ast.Node
+	delegate  *ast.Node
+	key       *rowKey
+	prisma8   bool
+}
+
+func (update prismaUpdate) readThatSupplied(field *ast.Node, context *rule.Context) bool {
 	typeChecker := context.Checker
 	value := skipOuterExpressions(field.Initializer())
 	if !ast.IsBinaryExpression(value) || !arithmetic(value.AsBinaryExpression().OperatorToken.Kind) {
@@ -316,17 +398,17 @@ func readThatSupplied(
 			continue
 		}
 		declaration := binding.Parent.Parent
-		if !ast.IsVariableStatement(declaration) || declaration.Parent != write.Parent {
+		if !ast.IsVariableStatement(declaration) || declaration.Parent != update.statement.Parent {
 			continue
 		}
-		if declaration.End() != write.Pos() {
-			statements, ok := statementsOf(write.Parent)
+		if declaration.End() != update.statement.Pos() {
+			statements, ok := statementsOf(update.statement.Parent)
 			if !ok {
 				continue
 			}
 			readIndex := slices.Index(statements, declaration)
-			if readIndex+2 >= len(statements) || readIndex+2 < 0 || statements[readIndex+2] != write ||
-				!isNullGuard(statements[readIndex+1], binding.Name(), typeChecker) {
+			if readIndex+2 >= len(statements) || readIndex+2 < 0 || statements[readIndex+2] != update.statement ||
+				!isExitGuard(statements[readIndex+1], binding.Name(), field.Name().Text(), typeChecker) {
 				continue
 			}
 		}
@@ -339,17 +421,24 @@ func readThatSupplied(
 			continue
 		}
 		readMethod := tsx.Unreparse(read.Expression())
-		if readMethod.Name().Text() != "findUnique" && readMethod.Name().Text() != "findUniqueOrThrow" {
-			continue
+		var original *rowKey
+		if update.prisma8 {
+			query, ok := perfanalysis.Prisma8Call(read, typeChecker)
+			if !ok || query.Locked || (query.Operation != "first" && query.Operation != "firstOrThrow") ||
+				query.Collection == nil || !sameReference(query.Collection, update.delegate, typeChecker) {
+				continue
+			}
+			original = rowKeyFromFilter(query.Filter, typeChecker)
+		} else {
+			if (readMethod.Name().Text() != "findUnique" && readMethod.Name().Text() != "findUniqueOrThrow") ||
+				!sameReference(readMethod.Expression(), update.delegate, typeChecker) || !hasPrismaModelName(context, readMethod.Name()) {
+				continue
+			}
+			original = rowKeyOf(astkit.Argument(read, 0), typeChecker)
 		}
-		if !sameReference(readMethod.Expression(), delegate, typeChecker) {
-			continue
-		}
-		original := rowKeyOf(astkit.Argument(read, 0), typeChecker)
 		if original != nil &&
-			original.name == key.name &&
-			original.value == key.value &&
-			hasPrismaModelName(context, readMethod.Name()) &&
+			original.name == update.key.name &&
+			original.value == update.key.value &&
 			typeChecker.GetTypeAtLocation(access).Flags()&(checker.TypeFlagsNumberLike|checker.TypeFlagsBigIntLike) != 0 {
 			return true
 		}
@@ -362,15 +451,20 @@ func CheckPrismaIntegrity(call *ast.Node, context *rule.Context) {
 	if !ast.IsPropertyAccessExpression(method) {
 		return
 	}
-	if method.Name().Text() == "$transaction" {
+	if method.Name().Text() == "$transaction" || method.Name().Text() == "transaction" {
 		checkTransaction(call, method, context)
 		return
 	}
-	if method.Name().Text() != "update" || !ast.IsPropertyAccessExpression(tsx.Unreparse(method.Expression())) {
+	modern := method.Name().Text() == "updateFirst"
+	delegate := tsx.Unreparse(method.Expression())
+	if !modern && (method.Name().Text() != "update" || !ast.IsPropertyAccessExpression(delegate)) {
 		return
 	}
 	options := astkit.Argument(call, 0)
-	data := fieldInitializer(ObjectField(options, "data"))
+	data := options
+	if !modern {
+		data = fieldInitializer(ObjectField(options, "data"))
+	}
 	if data == nil || !ast.IsObjectLiteralExpression(data) {
 		return
 	}
@@ -386,26 +480,44 @@ func CheckPrismaIntegrity(call *ast.Node, context *rule.Context) {
 		return
 	}
 	typeChecker := context.Checker
-	key := rowKeyOf(options, typeChecker)
 	write := writeStatement(call)
-	if key == nil ||
-		write == nil ||
-		!ormprisma.ConsumesPrismaQuery(call, typeChecker) ||
-		!hasPrismaModelName(context, method.Name()) ||
-		guardedBySerializable(call, tsx.Unreparse(method.Expression()), typeChecker) {
+	if write == nil {
 		return
 	}
+	var key *rowKey
+	var details *rule.Object
+	message := "This update writes a value computed from an earlier read of the same row, so concurrent requests can overwrite each other. Use an atomic update such as `data: { count: { increment: 1 } }`, or check a version field and retry on conflict."
+	if modern {
+		query, ok := perfanalysis.Prisma8Call(call, typeChecker)
+		if !ok || !query.Runs || query.Collection == nil || query.Client == nil {
+			return
+		}
+		delegate = query.Collection
+		key = rowKeyFromFilter(query.Filter, typeChecker)
+		if key == nil {
+			return
+		}
+		message = "This update writes a value computed from an earlier read of the same row, so concurrent requests can overwrite each other. Use an atomic update, lock the row when reading it in a transaction where supported, or check a version field and retry on conflict."
+		details = rule.NewObject().Set("prismaVersion", 8)
+	} else {
+		key = rowKeyOf(options, typeChecker)
+		if key == nil || !ormprisma.ConsumesPrismaQuery(call, typeChecker) ||
+			!hasPrismaModelName(context, method.Name()) || guardedBySerializable(call, delegate, typeChecker) {
+			return
+		}
+	}
+	update := prismaUpdate{statement: write, delegate: delegate, key: key, prisma8: modern}
 	for _, field := range calculated {
 		if ObjectField(data, field.Name().Text()) != field {
 			continue
 		}
-		if readThatSupplied(field, tsx.Unreparse(method.Expression()), write, key, context) {
+		if update.readThatSupplied(field, context) {
 			context.Report(
 				field.Name(),
 				"prisma-read-modify-write",
-				"This update writes a value computed from an earlier read of the same row, so concurrent requests can overwrite each other. Use an atomic update such as `data: { count: { increment: 1 } }`, or check a version field and retry on conflict.",
+				message,
 				"",
-				nil,
+				details,
 			)
 		}
 	}

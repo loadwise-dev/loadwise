@@ -13,6 +13,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -23,6 +24,14 @@ type scanCarrier struct {
 	vfs.FS
 	scan    *rule.Scan
 	program *rule.Program
+	skipped []model.SkippedFile
+}
+
+func (carrier *scanCarrier) ReportSchemaSkip(file, reason string) {
+	skip := model.SkippedFile{File: carrier.scan.RelativeToWorkingDirectory(file), Reason: reason}
+	if !slices.Contains(carrier.skipped, skip) {
+		carrier.skipped = append(carrier.skipped, skip)
+	}
 }
 
 func (carrier *scanCarrier) LoadwiseScan() *rule.Scan       { return carrier.scan }
@@ -57,6 +66,7 @@ func (c *Context) startSchemaScan(argv []string, source *workspace.Source) plan.
 		projects = source.Workspace.Configs
 	}
 	var findings []*rule.Finding
+	var skipped []model.SkippedFile
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -65,23 +75,22 @@ func (c *Context) startSchemaScan(argv []string, source *workspace.Source) plan.
 				err = fmt.Errorf("the Prisma schema checks panicked: %v", recovered)
 			}
 		}()
-		findings, err = c.prismaSchemaFindings(projects)
+		findings, skipped, err = c.prismaSchemaFindings(projects)
 	}()
-	return func() ([]*rule.Finding, error) {
+	return func() ([]*rule.Finding, []model.SkippedFile, error) {
 		<-done
-		return findings, err
+		return findings, skipped, err
 	}
 }
 
 // prismaSchemaFindings is appendPrismaSchemaFindings of lib/performance/cli/prisma-schema-findings.ts: the redundant
 // indexes of every project root's schema and migrations, then the foreign keys of its schema.prisma. A changed-line
-// scope keeps the redundant indexes of changed files, and reads the schema of a root only when a Prisma file under it
-// changed.
-func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, error) {
+// scope keeps the redundant indexes of changed files and checks foreign keys only for changed schema sources.
+func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, []model.SkippedFile, error) {
 	redundant := rule.DirectFor("perf", "checkRedundantSchemaIndexes")
 	schemaFile := rule.DirectFor("perf", "checkSchemaFile")
 	if redundant == nil || schemaFile == nil {
-		return nil, errors.New("The Prisma schema checks failed: this engine does not register them.")
+		return nil, nil, errors.New("The Prisma schema checks failed: this engine does not register them.")
 	}
 	baseFS := vfs.FS(observed.FS())
 	if c.Session != nil {
@@ -125,12 +134,12 @@ func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, erro
 	for _, root := range roots.Values() {
 		options, err := json.Marshal(map[string]string{"dialect": schema.ProjectDialect(carrier, root)})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		found, err := redundant.Run(&rule.DirectCall{Scan: carrier.scan, Program: carrier.program, Root: root,
 			Arguments: map[string]json.RawMessage{"options": options}})
 		if err != nil {
-			return nil, fmt.Errorf("The Prisma schema checks failed: %w", err)
+			return nil, nil, fmt.Errorf("The Prisma schema checks failed: %w", err)
 		}
 		for _, finding := range found {
 			if scope != nil && (finding.File() == "" || !scope.isChanged(c.Env.Resolve(finding.File()))) {
@@ -143,16 +152,20 @@ func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, erro
 		}
 	}
 	for _, root := range roots.Values() {
-		if scope != nil && !scope.hasPrismaFileUnder(c.Env.Resolve(root)) {
-			continue
+		if scope != nil {
+			// The index pass has already resolved this root's configured builder.
+			loaded, _ := schema.SchemaInventory(carrier.program).Schemas.Get(root)
+			if !scope.includesPrismaSchema(c.Env.Resolve(root), loaded) {
+				continue
+			}
 		}
 		found, err := schemaFile.Run(&rule.DirectCall{Scan: carrier.scan, Program: carrier.program, Root: root})
 		if err != nil {
-			return nil, fmt.Errorf("The Prisma schema checks failed: %w", err)
+			return nil, nil, fmt.Errorf("The Prisma schema checks failed: %w", err)
 		}
 		findings = append(findings, found...)
 	}
-	return findings, nil
+	return findings, carrier.skipped, nil
 }
 
 // changedFiles are the files of a changed-line scope, keyed by system.FileKey.
@@ -163,6 +176,13 @@ type changedFiles struct {
 func (scope *changedFiles) isChanged(file string) bool {
 	_, changed := scope.lines[system.FileKey(file)]
 	return changed
+}
+
+func (scope *changedFiles) includesPrismaSchema(root string, loaded *model.PrismaSchema) bool {
+	if loaded != nil && loaded.BuilderFile != "" {
+		return scope.isChanged(loaded.BuilderFile)
+	}
+	return scope.hasPrismaFileUnder(root)
 }
 
 func (scope *changedFiles) hasPrismaFileUnder(root string) bool {

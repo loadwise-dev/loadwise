@@ -126,6 +126,15 @@ func buildDrivers() map[string]*driverSpec {
 			members: []string{"Database"}, declarations: []string{"better-sqlite3", "@types/better-sqlite3"}, defaultExport: true,
 		},
 	}
+	for _, dialect := range []string{"postgres", "sqlite", "mysql", "mariadb"} {
+		module := "@prisma/orm-" + dialect
+		declarations := []string{module}
+		if dialect == "mariadb" {
+			// MariaDB's exported factory uses the MySQL client factory type.
+			declarations = append(declarations, "@prisma/orm-mysql")
+		}
+		table[module+"/runtime"] = &driverSpec{members: []string{dialect}, declarations: declarations, defaultExport: true, factory: true}
+	}
 	for _, name := range mikroOrmPackages {
 		table[name] = mikroOrmDriver
 	}
@@ -206,6 +215,10 @@ func directCreation(target *ast.Node, typeChecker *checker.Checker) *createdDriv
 		return nil
 	}
 	driver := drivers[imported.Module]
+	if driver == nil && imported.Exported != nil && *imported.Exported == "PrismaClient" {
+		// Prisma 7 emits a project-local client. verifiedDriver checks the generator's declaration.
+		driver = drivers["@prisma/client"]
+	}
 	if driver == nil || driver.staticMethod != "" {
 		return nil
 	}

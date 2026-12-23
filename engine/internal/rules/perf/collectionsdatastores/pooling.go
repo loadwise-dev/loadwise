@@ -5,10 +5,12 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/coreresource"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -40,6 +42,9 @@ func containsDriverLiteral(node *ast.Node) bool {
 func mayLoadDriver(context *rule.Context) bool {
 	return driverFiles.InFile(context, func() bool {
 		text := context.Text
+		if strings.Contains(text, "PrismaClient") {
+			return true
+		}
 		// drivers is only searched, so its map order cannot reach a finding.
 		for name := range drivers {
 			for _, quote := range []string{"'", "\"", "`"} {
@@ -52,6 +57,21 @@ func mayLoadDriver(context *rule.Context) bool {
 	})
 }
 
+func nestRouteOwner(method *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	for _, decorator := range perfanalysis.DecoratorsOf(method) {
+		call := perfanalysis.DecoratorCall(decorator)
+		if call == nil {
+			continue
+		}
+		member := coresyntaxast.ImportedMember(call.Callee, typeChecker)
+		if member != nil && member.Module == "@nestjs/common" && member.Exported != nil &&
+			routeMethods[strings.ToLower(*member.Exported)] {
+			return method
+		}
+	}
+	return nil
+}
+
 func requestHandlerOwner(node *ast.Node, context *rule.Context) *ast.Node {
 	for current := tsx.Parent(node); current != nil; current = tsx.Parent(current) {
 		if ast.IsPropertyDeclaration(current) {
@@ -60,46 +80,81 @@ func requestHandlerOwner(node *ast.Node, context *rule.Context) *ast.Node {
 		if !ast.IsFunctionLike(current) {
 			continue
 		}
-		if !ast.IsArrowFunction(current) && !ast.IsFunctionExpression(current) {
-			return nil
+		if ast.IsMethodDeclaration(current) {
+			return nestRouteOwner(current, context.Checker)
 		}
-		if ast.IsFunctionExpression(current) && current.BodyData().AsteriskToken != nil {
+		if (!ast.IsArrowFunction(current) && !ast.IsFunctionExpression(current) && !ast.IsFunctionDeclaration(current)) ||
+			current.BodyData().AsteriskToken != nil {
 			return nil
 		}
 		handler := sharedmisc.OutermostExpression(current)
-		registration := tsx.Parent(handler)
-		if !ast.IsCallExpression(registration) {
-			return nil
-		}
-		registrationArguments := astkit.Arguments(registration)
-		if len(registrationArguments) == 0 || registrationArguments[len(registrationArguments)-1] != handler {
-			return nil
-		}
-		callee := sharedmisc.UnwrapExpression(expressionOf(registration))
-		imported := coresyntaxast.ImportedMember(callee, context.Checker)
-		if imported != nil && imported.Exported != nil && *imported.Exported == "createServer" && httpModules[imported.Module] && len(registrationArguments) <= 2 {
+		if registeredRequestHandler(handler, context) {
 			return current
 		}
-		if !ast.IsPropertyAccessExpression(callee) && !ast.IsElementAccessExpression(callee) {
+		declaration := current
+		if ast.IsVariableDeclaration(handler.Parent) && coresyntaxast.IsImmutableVariable(handler.Parent) {
+			declaration = handler.Parent
+		} else if !ast.IsFunctionDeclaration(current) {
 			return nil
 		}
-		method, hasMethod := coresyntaxast.StaticMemberName(callee)
-		if !hasMethod || !routeMethods[method] || len(registrationArguments) < 2 {
+		name := declaration.Name()
+		if name == nil || !ast.IsIdentifier(name) {
 			return nil
 		}
-		router := expressionOf(callee)
-		if isPackageType(
-			context,
-			router,
-			[]string{"@types/express", "@types/express-serve-static-core", "express-serve-static-core"},
-			[]string{"Express", "Application", "Router", "IRouter"},
-		) ||
-			isPackageType(context, router, []string{"fastify"}, []string{"FastifyInstance"}) {
+		if nextRouteExport(declaration, name.Text(), context.FileName()) {
 			return current
+		}
+		for _, reference := range coresyntaxast.ReferencesOf(name, context.File.AsNode(), context.Checker) {
+			if registeredRequestHandler(sharedmisc.OutermostExpression(reference), context) {
+				return current
+			}
 		}
 		return nil
 	}
 	return nil
+}
+
+func nextRouteExport(declaration *ast.Node, name, path string) bool {
+	if !strings.Contains(path, "/app/") || !(strings.HasSuffix(path, "/route.ts") || strings.HasSuffix(path, "/route.js")) {
+		return false
+	}
+	switch name {
+	case "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS":
+		return ast.GetCombinedModifierFlags(declaration)&(ast.ModifierFlagsExport|ast.ModifierFlagsDefault) == ast.ModifierFlagsExport
+	}
+	return false
+}
+
+func registeredRequestHandler(handler *ast.Node, context *rule.Context) bool {
+	registration := tsx.Parent(handler)
+	if !ast.IsCallExpression(registration) {
+		return false
+	}
+	registrationArguments := astkit.Arguments(registration)
+	if len(registrationArguments) == 0 || registrationArguments[len(registrationArguments)-1] != handler {
+		return false
+	}
+	callee := sharedmisc.UnwrapExpression(expressionOf(registration))
+	imported := coresyntaxast.ImportedMember(callee, context.Checker)
+	if imported != nil && imported.Exported != nil && *imported.Exported == "createServer" && httpModules[imported.Module] && len(registrationArguments) <= 2 {
+		return true
+	}
+	if !ast.IsPropertyAccessExpression(callee) && !ast.IsElementAccessExpression(callee) {
+		return false
+	}
+	method, hasMethod := coresyntaxast.StaticMemberName(callee)
+	if !hasMethod || !routeMethods[method] || len(registrationArguments) < 2 {
+		return false
+	}
+	router := expressionOf(callee)
+	return isPackageType(
+		context,
+		router,
+		[]string{"@types/express", "@types/express-serve-static-core", "express-serve-static-core"},
+		[]string{"Express", "Application", "Router", "IRouter"},
+	) ||
+		isPackageType(context, router, []string{"fastify"}, []string{"FastifyInstance"}) ||
+		isPackageType(context, router, []string{"hono"}, []string{"Hono", "HonoBase"})
 }
 
 func guardsSharedBinding(
@@ -250,6 +305,12 @@ func containsKind(kinds []ast.Kind, kind ast.Kind) bool {
 }
 
 func verifiedDriver(target *ast.Node, driver *driverSpec, typeChecker *checker.Checker) bool {
+	if driver == drivers["@prisma/client"] {
+		declaration := aliasedDeclaration(target, typeChecker)
+		if declaration != nil && ormprisma.IsGeneratedPrismaFile(ast.GetSourceFileOfNode(declaration)) {
+			return true
+		}
+	}
 	typ := typeChecker.GetTypeAtLocation(target)
 	candidates := []*checker.Type{typ}
 	if typ.Flags()&checker.TypeFlagsIntersection != 0 {
@@ -329,11 +390,15 @@ func CheckPoolCreation(node *ast.Node, context *rule.Context) {
 		!verifiedDriver(sharedmisc.UnwrapExpression(created.creator), created.driver, context.Checker) {
 		return
 	}
+	var details *rule.Object
+	if created.driver.factory && strings.HasPrefix(created.module, "@prisma/orm-") {
+		details = rule.NewObject().Set("prismaVersion", 8)
+	}
 	context.Report(
 		node,
 		"pool-created-per-request-or-item",
 		created.module+"."+created.name+" creates a new client or pool on a repeated path, paying connection setup each time and risking connection exhaustion. Create it once at module scope and reuse it; close it at shutdown.",
 		"",
-		nil,
+		details,
 	)
 }

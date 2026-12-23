@@ -27,6 +27,14 @@ type MigrationScan struct {
 	Tables       *jskit.Map[string, *model.MigrationTableEntry]
 	Live         []model.LiveIndex
 	OpaqueTables *jskit.Set[string]
+	unreadable   []string
+}
+
+// ReportSchemaSkip forwards a known input failure to the schema scan's coverage report.
+func ReportSchemaSkip(files vfs.FS, file, reason string) {
+	if reporter, ok := files.(interface{ ReportSchemaSkip(string, string) }); ok {
+		reporter.ReportSchemaSkip(file, reason)
+	}
 }
 
 // Dirent is the part of node's fs.Dirent the migration scan reads. ParentPath and Path are nil when the Node version
@@ -591,9 +599,10 @@ func decodeUTF8(raw []byte) string {
 
 // migrationRead is one migration's events, or why it has none.
 type migrationRead struct {
-	events   []migrationEvent
-	isolated bool
-	skipped  bool
+	events     []migrationEvent
+	isolated   bool
+	skipped    bool
+	unreadable bool
 	// failure is what reading or analyzing the file panicked with; the scan stops at that file.
 	failure any
 }
@@ -840,8 +849,7 @@ func readMigration(fileSystem vfs.FS, filename string) (file migrationRead) {
 	// every offset of an event counts it.
 	raw, readable := rule.ReadFileBytes(fileSystem, filename)
 	if !readable {
-		// readFileSync throws; the file's analysis stops there.
-		return migrationRead{failure: fmt.Errorf("cannot read migration file %s", filename)}
+		return migrationRead{unreadable: true}
 	}
 	source := decodeUTF8(raw)
 	events := migrationEvents(source, filename)
@@ -854,10 +862,15 @@ func scanMigrations(fileSystem vfs.FS, root string) *MigrationScan {
 	postgres := postgresHistories{}
 	// Indexes in creation order; a later drop removes those with its name.
 	live := []model.LiveIndex{}
+	var unreadable []string
 	opaqueTables := jskit.NewSet[string]()
 	for index, file := range readMigrations(fileSystem, files) {
 		if file.failure != nil {
 			panic(file.failure)
+		}
+		if file.unreadable {
+			unreadable = append(unreadable, files[index])
+			continue
 		}
 		if file.skipped {
 			continue
@@ -890,7 +903,7 @@ func scanMigrations(fileSystem vfs.FS, root string) *MigrationScan {
 	for _, table := range opaqueTables.Values() {
 		entryFor(tables, table).Opaque = true
 	}
-	return &MigrationScan{Tables: tables, Live: live, OpaqueTables: opaqueTables}
+	return &MigrationScan{Tables: tables, Live: live, OpaqueTables: opaqueTables, unreadable: unreadable}
 }
 
 func migrationScan(context *rule.Context, root string) *MigrationScan {
@@ -933,5 +946,9 @@ func MigrationIndexes(context *rule.Context, root string) *jskit.Map[string, *mo
 // read.
 func MigrationDeclarations(context *rule.Context, root string) model.MigrationDeclarations {
 	scan := migrationScan(context, root)
+	// A concurrent program may have populated the cache before this scan.
+	for _, file := range scan.unreadable {
+		ReportSchemaSkip(context.FS(), file, "Could not read the migration file. Index coverage is incomplete.")
+	}
 	return model.MigrationDeclarations{Indexes: scan.Live, OpaqueTables: scan.OpaqueTables}
 }

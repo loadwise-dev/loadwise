@@ -624,9 +624,18 @@ func prismaFindings(scan *rule.Scan, schema *model.PrismaSchema) []*rule.Finding
 			if found.index.file == "" || found.index.line == nil {
 				continue
 			}
+			// Prisma 8 omits unnamed plain indexes identical to a unique key
+			// when emitting a PSL contract. The JSON form is already physical.
+			if schema.Prisma8 && strings.HasSuffix(found.index.file, ".prisma") && found.index.name == "" &&
+				!found.index.unique && found.covering.unique && len(found.index.keys) == len(found.covering.keys) {
+				continue
+			}
 			message, details := findingParts(found, tableLabel{table.Name, table.DbName, table.Orm}, table.Dialect)
 			finding := rule.NewFinding(scan.RelativeToWorkingDirectory(found.index.file), *found.index.line, 1, redundantIndexRuleID, message)
 			finding.Assign(details)
+			if schema.Prisma8 {
+				finding.Set("prismaVersion", 8).Set("suggestion", "Check the indexes in the emitted contract before removing the redundant declaration from its source and regenerating the contract.")
+			}
 			findings = append(findings, finding)
 		}
 	}

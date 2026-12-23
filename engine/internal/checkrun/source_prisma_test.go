@@ -3,8 +3,47 @@ package checkrun
 import (
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/changes"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
+
+func TestPrisma8ChangedBuilder(t *testing.T) {
+	const builder = "app/models.ts"
+	const emitted = `{"formatVersion":1,"targetFamily":"sql","target":"postgres",
+	"domain":{"namespaces":{"public":{"models":{"Post":{"storage":{"namespaceId":"public","table":"posts",
+	"fields":{"authorId":{"column":"author_id"}}}}}}}},
+	"storage":{"namespaces":{"public":{"entries":{"table":{"posts":{
+	"columns":{"author_id":{"dataType":"pg/int4"}},
+	"foreignKeys":[{"source":{"columns":["author_id"]},"target":{"tableName":"User","columns":["id"]}}]
+	}}}}}}}`
+	project := writeProject(t, map[string]string{
+		"package.json":      "{}",
+		"tsconfig.json":     "{}",
+		"prisma.config.ts":  "export default definePrismaConfig({ orm: ormConfig({ contract: './app/models.ts' }) })",
+		builder:             "Post: model('Post', {})",
+		"app/contract.json": emitted,
+	})
+	context := &Context{Env: newEnv(project, nil), Plan: &plan.Plan{}, check: &lwconfig.CheckOptions{}}
+	context.check.Values.Staged = true
+	for _, changed := range []string{builder, "app/contract.ts", "other/models.ts", "app/contract.json", "app/other.prisma"} {
+		context.Plan.ChangedLines = &plan.ChangedScope{Source: map[string][]changes.LineRange{
+			system.FileKey(context.Env.Resolve(changed)): {{Start: 1, End: 1}},
+		}}
+		findings, skipped, err := context.prismaSchemaFindings([]string{"tsconfig.json"})
+		if err != nil || len(skipped) != 0 {
+			t.Fatalf("%s: skipped %v, error %v", changed, skipped, err)
+		}
+		if changed == builder {
+			if len(findings) != 1 || findings[0].File() != builder || findings[0].RuleID() != "index-missing-foreign-key" {
+				t.Errorf("expected one foreign key finding on changed builder, got %v", findings)
+			}
+		} else if len(findings) > 0 {
+			t.Errorf("%s: unexpected builder findings %v", changed, findings)
+		}
+	}
+}
 
 func TestNestedProjectMigrationFindings(t *testing.T) {
 	const migration = `export class Rebuild {
@@ -27,9 +66,12 @@ func TestNestedProjectMigrationFindings(t *testing.T) {
 	const root = "configs/tsconfig.json"
 	const nested = "api/tsconfig.json"
 	for _, projects := range [][]string{{nested}, {root}, {root, nested}, {nested, root}} {
-		findings, err := context.prismaSchemaFindings(projects)
+		findings, skipped, err := context.prismaSchemaFindings(projects)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if len(skipped) != 0 {
+			t.Fatalf("unexpected skipped files: %v", skipped)
 		}
 		counts := make(map[string]int)
 		for _, finding := range findings {
