@@ -64,6 +64,74 @@ func TestHasMinifiedLine(t *testing.T) {
 	}
 }
 
+func TestLongJSONScriptLine(t *testing.T) {
+	payload := `{"description":"` + strings.Repeat("x", minifiedLineLength) + `"}`
+	const open = `<script type="application/json" id="state">`
+	const closeTag = "</script>"
+	const file = "/app/snapshot.html"
+	for _, line := range []string{
+		open + payload + closeTag,
+		"  <SCRIPT id='state' type='application/json'>[" + payload + "]</SCRIPT>\r",
+	} {
+		source := line + "\n" + `<img src="cover.png">`
+		result := analyzeTemplateFile(vfstest.FromMap(map[string]string{file: source}, true), file, source, nil)
+		if result.skipReason != "" || len(result.findings) != 1 || result.findings[0].RuleID() != "a11y-img-missing-alt" || result.findings[0].Line() != 2 {
+			t.Errorf("expected only the line 2 missing alt, got %d findings, skip %q", len(result.findings), result.skipReason)
+		}
+	}
+	longMarkup := strings.Repeat("<span></span>", 450)
+	for label, source := range map[string]string{
+		"unclosed":           open + payload,
+		"early closer":       open + payload + "</SCRIPT>" + longMarkup + closeTag,
+		"trailing markup":    open + payload + closeTag + longMarkup,
+		"later minification": open + payload + closeTag + "\n" + longMarkup,
+		"ordinary script":    "<script>" + payload + closeTag,
+		"lookalike type":     `<script data-type="application/json">` + payload + closeTag,
+		"markup in body":     open + longMarkup + closeTag,
+		"unclosed attribute": `<script type="application/json>` + payload + closeTag,
+		"oversize opener":    `<script type="application/json" ` + strings.Repeat("x", minifiedLineLength) + ">" + payload + closeTag,
+	} {
+		if !hasMinifiedLine(source) {
+			t.Errorf("%s should retain the long-line guard", label)
+		}
+	}
+}
+
+func TestLongTemplateLinesKeepAccessibilityFindings(t *testing.T) {
+	const missingAlt = `<img src="cover.png">`
+	path := `<svg><path d="` + strings.Repeat("M10 20", 1100) + `"/></svg>`
+	image := `<link rel="icon" href='data:image/png;base64,` + strings.Repeat("A", 6000) + `'>`
+	longLine := strings.Repeat("<span></span>", 450)
+	for _, sample := range []struct {
+		file, source string
+	}{
+		{"icon.vue", "<template>" + path + "\n" + missingAlt + "</template>"},
+		{"list.VUE", "<template>" + longLine + missingAlt + "</template>"},
+		{"list.svelte", longLine + missingAlt},
+		{"icon.html", path + "\n" + missingAlt},
+		{"favicon.html", image + "\n" + missingAlt},
+	} {
+		file := "/app/" + sample.file
+		result := analyzeTemplateFile(vfstest.FromMap(map[string]string{file: sample.source}, true), file, sample.source, nil)
+		found := false
+		for _, finding := range result.findings {
+			found = found || finding.RuleID() == "a11y-img-missing-alt"
+		}
+		if !found || result.skipReason != "" {
+			t.Errorf("%s: missing alt reported = %v, skip reason %q", file, found, result.skipReason)
+		}
+	}
+	file := "/app/bundle.html"
+	result := analyzeTemplateFile(vfstest.FromMap(map[string]string{file: longLine}, true), file, longLine, nil)
+	if result.skipReason == "" {
+		t.Error("minified HTML needs a skip reason")
+	}
+	generated := "<!-- @generated -->\n<template>" + path + missingAlt + "</template>"
+	if !isSkippedMarkup("generated.vue", generated) || !isSkippedMarkup("bundle.min.html", missingAlt) {
+		t.Error("generated files and explicitly minified assets should stay excluded")
+	}
+}
+
 func TestExtname(t *testing.T) {
 	cases := map[string]string{
 		"/a/b/page.Vue": ".Vue",

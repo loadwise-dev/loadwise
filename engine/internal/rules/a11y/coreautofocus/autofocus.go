@@ -99,10 +99,7 @@ func isAutofocusControl(element *template.MarkupElement) bool {
 }
 
 func CompetingAutofocusFindings(document *template.MarkupDocument) []*rule.Finding {
-	if !document.StandaloneHtml || !autofocusWord.Test(document.Text) || template.ServerTemplateMarker.Test(document.Text) {
-		return []*rule.Finding{}
-	}
-	if len(document.Roots) != 1 {
+	if !document.StandaloneHtml || len(document.Roots) != 1 {
 		return []*rule.Finding{}
 	}
 	root := document.Roots[0]
@@ -117,6 +114,9 @@ func CompetingAutofocusFindings(document *template.MarkupDocument) []*rule.Findi
 		}
 	}
 	if body == nil || hasManagedVisibilityOrFocus(root) {
+		return []*rule.Finding{}
+	}
+	if !autofocusWord.Test(document.Text) || template.ServerTemplateMarker.Test(document.Text) {
 		return []*rule.Finding{}
 	}
 	findings := []*rule.Finding{}

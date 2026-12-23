@@ -2,6 +2,7 @@ package template
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -29,7 +30,7 @@ func FormAndLabelTargets(document *MarkupDocument) FormContext {
 	labelledIds := jskit.NewSet[string]()
 	hasDynamicLabelFor := false
 	hasOpaqueLabels := false
-	mayIncludeThymeleafFragments := document.StandaloneHtml && thymeleafMarker.Test(document.Text)
+	mayIncludeThymeleafFragments := document.StandaloneHtml && (strings.Contains(document.Text, "th:") || thymeleafMarker.Test(document.Text))
 	var visit func(element *MarkupElement)
 	visit = func(element *MarkupElement) {
 		if element.TagName == "template" {

@@ -54,7 +54,7 @@ func HasDocumentStylesheet(document *template.MarkupDocument) bool {
 	if document.ComponentStyles {
 		return true
 	}
-	if !styleOrLinkTag.Test(document.Text) {
+	if !strings.Contains(document.Text, "<style>") && !styleOrLinkTag.Test(document.Text) {
 		return false
 	}
 	for _, element := range template.WalkElements(document.Roots) {
@@ -66,7 +66,7 @@ func HasDocumentStylesheet(document *template.MarkupDocument) bool {
 }
 
 func HasPageScriptingOrStyles(document *template.MarkupDocument) bool {
-	if !scriptStyleLinkOrHandlerText.Test(document.Text) {
+	if !strings.Contains(document.Text, "<script>") && !scriptStyleLinkOrHandlerText.Test(document.Text) {
 		return false
 	}
 	for _, element := range template.WalkElements(document.Roots) {

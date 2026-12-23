@@ -2,6 +2,7 @@
 package coreautofocustemplate
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -19,7 +20,8 @@ import (
 
 const unitID = "R-a11y-core-autofocus-template"
 
-// A line this long is a bundler's output, not hand-written markup.
+// A long line of markup can indicate bundler output. Ignore quoted
+// attribute values such as embedded images and SVG path data.
 const minifiedLineLength = 5000
 const generatedHeaderLength = 2048
 const maxSiblingScriptCount = 50
@@ -52,6 +54,25 @@ type ComponentBindings struct {
 	SkipReason string
 }
 
+var quotedMarkupAttribute = regexp.MustCompile(`((?:^|[ \t])[\w:.-]+[ \t]*=[ \t]*)(?:"[^"]*"|'[^']*')`)
+
+const quotedScriptAttributes = `(?:[ \t]+[\w:.-]+[ \t]*=[ \t]*(?:"[^"<>]*"|'[^'<>]*'))*`
+
+var jsonScriptOpening = regexp.MustCompile(`(?i)^<script` + quotedScriptAttributes +
+	`[ \t]+type[ \t]*=[ \t]*(?:"application/json"|'application/json')` + quotedScriptAttributes + `[ \t]*$`)
+
+// A serialized state block can be much longer than the surrounding HTML.
+// Require a whole line and no interior '<' so we never ignore markup after an early closer.
+func isJSONScriptLine(line string) bool {
+	const closing = "</script>"
+	line = strings.TrimSpace(line)
+	if len(line) < len(closing) || !strings.EqualFold(line[len(line)-len(closing):], closing) {
+		return false
+	}
+	opening, body, found := strings.Cut(line[:len(line)-len(closing)], ">")
+	return found && len(opening) < minifiedLineLength && jsonScriptOpening.MatchString(opening) && !strings.Contains(body, "<")
+}
+
 func hasMinifiedLine(text string) bool {
 	lineStart := 0
 	for lineStart < len(text) {
@@ -61,8 +82,11 @@ func hasMinifiedLine(text string) bool {
 			lineEnd = lineStart + newline
 		}
 		// A line of at most minifiedLineLength bytes has at most that many UTF-16 units.
-		if lineEnd-lineStart > minifiedLineLength && jskit.Length(text[lineStart:lineEnd]) > minifiedLineLength {
-			return true
+		if lineEnd-lineStart > minifiedLineLength && !isJSONScriptLine(text[lineStart:lineEnd]) {
+			markup := quotedMarkupAttribute.ReplaceAllString(text[lineStart:lineEnd], "$1")
+			if len(markup) > minifiedLineLength && jskit.Length(markup) > minifiedLineLength {
+				return true
+			}
 		}
 		lineStart = lineEnd + 1
 	}
@@ -70,7 +94,7 @@ func hasMinifiedLine(text string) bool {
 }
 
 func isSkippedMarkup(file string, text string) bool {
-	if sharedmisc.IsVendoredMinified(file) || minifiedMarkupPattern.Test(file) || hasMinifiedLine(text) {
+	if sharedmisc.IsVendoredMinified(file) || minifiedMarkupPattern.Test(file) {
 		return true
 	}
 	header := jskit.Slice(text, 0, generatedHeaderLength)
@@ -488,6 +512,10 @@ func analyzeTemplateFile(fileSystem vfs.FS, file string, text string, parsed *te
 	if isSkippedMarkup(file, text) {
 		return templateAnalysis{findings: []*rule.Finding{}}
 	}
+	extension := jskit.ToLowerCase(extname(file))
+	if extension != ".vue" && extension != ".svelte" && hasMinifiedLine(text) {
+		return templateAnalysis{findings: []*rule.Finding{}, skipReason: "markup appears minified (line exceeds 5,000 characters outside quoted attributes)"}
+	}
 	if template.JinjaHtmlFile.Test(file) {
 		markup, ok := template.MaskJinja(text)
 		if !ok {
@@ -497,7 +525,7 @@ func analyzeTemplateFile(fileSystem vfs.FS, file string, text string, parsed *te
 		masked.Text = text
 		return templateAnalysis{findings: WithReviewedReasons(text, corerules.CheckMarkupInFileSystem(fileSystem, masked))}
 	}
-	if jskit.ToLowerCase(extname(file)) == ".astro" {
+	if extension == ".astro" {
 		astro := template.AstroDocument(fileSystem, file, text)
 		if astro == nil {
 			return templateAnalysis{findings: []*rule.Finding{}, skipReason: "Astro compiler could not parse the static template"}

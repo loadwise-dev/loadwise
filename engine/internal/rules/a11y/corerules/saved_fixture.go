@@ -16,6 +16,111 @@ import (
 
 type savedFixtureKey struct{}
 
+const exportHeaderBytes = 2048
+
+// Word formatting can be pasted into an authored page. Require the page
+// stylesheet and a single exported section inside a language-tagged body.
+func isWordExport(document *template.MarkupDocument) bool {
+	if !strings.Contains(document.Text[:min(exportHeaderBytes, len(document.Text))], ".MsoNormal") ||
+		!strings.Contains(document.Text, "@page WordSection1") || !strings.Contains(document.Text, "div.WordSection1") {
+		return false
+	}
+	taggedSection := false
+	for _, element := range template.WalkElements(document.Roots) {
+		switch element.TagName {
+		case "script", "button", "input", "form", "select", "textarea", "iframe":
+			return false
+		case "body":
+			lang, _ := template.StaticAttributeText(element, "lang")
+			taggedSection = template.WellFormedLanguageTag(lang) && len(element.Children) == 1 &&
+				element.Children[0].TagName == "div" && template.IsStaticValue(element.Children[0], "class", "wordsection1")
+		}
+	}
+	return taggedSection
+}
+
+type notebookDemoKey struct{}
+
+func notebookCell(element *template.MarkupElement) bool {
+	return element.TagName == "marimo-island" && template.HasAttribute(element, "data-app-id") &&
+		template.HasAttribute(element, "data-cell-id") && template.HasAttribute(element, "data-reactive")
+}
+
+// A page can embed individual notebook cells alongside authored content.
+// Only identify exported demos with a runtime and serialized source cells.
+func isNotebookDemo(document *template.MarkupDocument) bool {
+	if !strings.Contains(document.File, "demo") {
+		return false
+	}
+	return document.Memo(notebookDemoKey{}, func() any {
+		file := tspath.NormalizeSlashes(document.File)
+		switch tspath.GetBaseFileName(tspath.GetDirectoryPath(file)) {
+		case "demo", "demos", "__demo__":
+		default:
+			return false
+		}
+		if publishedPagePath.MatchString(file) || !strings.Contains(document.Text[:min(exportHeaderBytes, len(document.Text))], "/@marimo-team/islands@") {
+			return false
+		}
+		var loader, shell, source bool
+		for _, element := range template.WalkElements(document.Roots) {
+			switch element.TagName {
+			case "body":
+				shell = len(element.Children) > 0 && notebookCell(element.Children[0])
+			case "script":
+				src, _ := template.StaticAttributeText(element, "src")
+				loader = loader || strings.Contains(src, "/@marimo-team/islands@") && strings.HasSuffix(src, "/dist/main.js")
+			case "marimo-island":
+				if !notebookCell(element) {
+					continue
+				}
+				for _, child := range element.Children {
+					if child.TagName == "marimo-cell-code" && template.HasAttribute(child, "hidden") {
+						source = true
+					}
+				}
+			}
+		}
+		return loader && shell && source
+	}).(bool)
+}
+
+// Plots can be exported inside an authored page. Only contextualize the
+// page language when the body consists entirely of exported cells. The
+// element model omits direct text, so check the gaps between cells too.
+func notebookOnlyBody(document *template.MarkupDocument, html *template.MarkupElement) bool {
+	_, remaining, found := strings.Cut(document.Text, "<body>")
+	if !found {
+		return false
+	}
+	for _, body := range html.Children {
+		if body.TagName != "body" {
+			continue
+		}
+		for _, cell := range body.Children {
+			if !notebookCell(cell) || !strings.HasPrefix(strings.TrimLeft(remaining, " \t\r\n"), "<marimo-island") {
+				return false
+			}
+			_, remaining, found = strings.Cut(remaining, "</marimo-island>")
+			if !found {
+				return false
+			}
+		}
+		return len(body.Children) > 0 && strings.HasPrefix(strings.TrimSpace(remaining), "</body>")
+	}
+	return false
+}
+
+func isNotebookPlot(document *template.MarkupDocument, element *template.MarkupElement, ancestors []*template.MarkupElement) bool {
+	if !document.StandaloneHtml || len(ancestors) < 2 || ancestors[len(ancestors)-1].TagName != "marimo-cell-output" {
+		return false
+	}
+	cell := ancestors[len(ancestors)-2]
+	src, _ := template.StaticAttributeText(element, "src")
+	return notebookCell(cell) &&
+		strings.HasPrefix(src, "data:image/png;base64,") && isNotebookDemo(document)
+}
+
 var publishedPagePath = regexp.MustCompile(`(?i)(?:^|/)(?:public|static|wwwroot|www|pages|routes)/`)
 var bundledPluginPath = regexp.MustCompile(`(?:^|/)(?:public|static|wwwroot|www)/(?:[^/]+/)+plugins/[^/]+/(.+)$`)
 var pluginNotice = regexp.MustCompile(`(?is)^\s*(?:<!doctype\s[^>]*>\s*)?<!--\s*copyright\b.*\blicen[cs](?:e|ing)\b`)

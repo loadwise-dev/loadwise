@@ -283,7 +283,11 @@ func imgMissingAlt(element *template.MarkupElement, context *RuleContext) []*rul
 	if element.TagName == "area" {
 		message = "This image-map link has no alternative text. Add alt text that describes its destination."
 	}
-	return []*rule.Finding{finding(document, element.Line, element.Column, "a11y-img-missing-alt", message)}
+	result := finding(document, element.Line, element.Column, "a11y-img-missing-alt", message)
+	if element.TagName == "img" && isNotebookPlot(document, element, ancestors) {
+		result.Set("contextualReason", "This image is a notebook cell output in a generated demo. Check the cell that produced it before editing the HTML.")
+	}
+	return []*rule.Finding{result}
 }
 
 // Only a button with its own click handler that the source shows inside a form (or tied to one by its form attribute)
@@ -589,6 +593,13 @@ func htmlMissingLang(fileSystem vfs.FS) ElementRule {
 				"The <html> element has no lang, so screen readers guess the language and may read the page with the wrong pronunciation. Add lang with the page language, such as lang=\"en\".",
 			)
 			markHtmlFixture(fileSystem, document, result)
+			if result.String("contextualReason") == "" && document.StandaloneHtml {
+				if isWordExport(document) {
+					result.Set("contextualReason", "This looks like a Word export with a language on the body. Check whether the source document should be updated instead.")
+				} else if isNotebookDemo(document) && notebookOnlyBody(document, element) {
+					result.Set("contextualReason", "This appears to be a generated notebook demo. Check the export template before editing the page language.")
+				}
+			}
 			if result.String("contextualReason") == "" && document.StandaloneHtml && emptyRedirectPage(document, element) {
 				result.Set("contextualReason", "This empty page redirects immediately. Check the language on the destination page.")
 			}
@@ -1078,7 +1089,7 @@ func CheckMarkupInFileSystem(fileSystem vfs.FS, document *template.MarkupDocumen
 	if documentIds != nil && !coreautofocus.HasInlineEventHandlers(document) {
 		context.MediaDocumentIds = documentIds
 	}
-	context.IsStaticHtml = plainHtmlFile.Test(document.File) && !htmlScript.Test(document.Text)
+	context.IsStaticHtml = plainHtmlFile.Test(document.File) && !strings.Contains(document.Text, "<script>") && !htmlScript.Test(document.Text)
 	context.HasStylesheet = coreautofocus.HasDocumentStylesheet(document)
 	context.StaticMediaDocument = document.StandaloneHtml &&
 		plainHtmlFile.Test(document.File) &&
