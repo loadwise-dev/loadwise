@@ -7,6 +7,7 @@ import (
 	pathpkg "path"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -206,21 +207,60 @@ func ListFilesWithoutGit(fileSystem vfs.FS, root string, options InventoryOption
 // lstat per file. The result is the same as the per-file lookup, which this port reads from one cached listing per
 // directory, so the batch is not ported.
 
-// entryNamed finds name in a listing sorted by direntsOf. Every file of a listing is looked up in it, so a scan of the
-// listing per lookup would be quadratic in the size of a directory.
-func entryNamed(entries []DirEntry, name string, caseSensitive bool) (DirEntry, bool) {
-	position, found := slices.BinarySearchFunc(entries, name, func(entry DirEntry, name string) int { return jskit.CompareStrings(entry.Name, name) })
+type directoryLookup struct {
+	entries    []DirEntry
+	caseProbes int
+	folded     map[string]int
+}
+
+// Match strings.EqualFold, including classes with more than two spellings.
+func foldedEntryName(name string) string {
+	return strings.Map(func(letter rune) rune {
+		for {
+			next := unicode.SimpleFold(letter)
+			if next <= letter {
+				// Keep lowercase ASCII keys unchanged so strings.Map reuses the input.
+				if next >= 'A' && next <= 'Z' {
+					return next + ('a' - 'A')
+				}
+				return next
+			}
+			letter = next
+		}
+	}, name)
+}
+
+func (listing *directoryLookup) entryNamed(name string, caseSensitive bool) (DirEntry, bool) {
+	position, found := slices.BinarySearchFunc(listing.entries, name, func(entry DirEntry, name string) int { return jskit.CompareStrings(entry.Name, name) })
 	if found {
-		return entries[position], true
+		return listing.entries[position], true
 	}
-	if !caseSensitive {
-		for _, entry := range entries {
+	if caseSensitive {
+		return DirEntry{}, false
+	}
+	// Exact hits are typical. Don't build a second index for isolated misses.
+	const linearCaseProbes = 8
+	listing.caseProbes++
+	if listing.caseProbes <= linearCaseProbes {
+		for _, entry := range listing.entries {
 			if strings.EqualFold(entry.Name, name) {
 				return entry, true
 			}
 		}
+		return DirEntry{}, false
 	}
-	return DirEntry{}, false
+	if listing.folded == nil {
+		listing.folded = make(map[string]int, len(listing.entries))
+		// The linear fallback chooses the first match in sorted order.
+		for index := len(listing.entries) - 1; index >= 0; index-- {
+			listing.folded[foldedEntryName(listing.entries[index].Name)] = index
+		}
+	}
+	position, found = listing.folded[foldedEntryName(name)]
+	if !found {
+		return DirEntry{}, false
+	}
+	return listing.entries[position], true
 }
 
 // lstatKind is what `fs.lstatSync` tells about a path.
@@ -241,7 +281,7 @@ func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt
 		exclusions[strings.TrimSuffix(pathpkg.Clean(NormalizeSlashes(value)), "/")] = true
 	}
 	folders := map[string]bool{".": true}
-	listings := map[string][]DirEntry{}
+	listings := map[string]*directoryLookup{}
 	isIgnored := options.IsIgnored
 	if isIgnored == nil {
 		isIgnored = func(string, bool) bool { return false }
@@ -254,10 +294,10 @@ func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt
 		parent := pathpkg.Dir(absolute)
 		entries, listed := listings[parent]
 		if !listed {
-			entries = direntsOf(fileSystem.GetAccessibleEntries(parent))
+			entries = &directoryLookup{entries: direntsOf(fileSystem.GetAccessibleEntries(parent))}
 			listings[parent] = entries
 		}
-		entry, found := entryNamed(entries, pathpkg.Base(absolute), fileSystem.UseCaseSensitiveFileNames())
+		entry, found := entries.entryNamed(pathpkg.Base(absolute), fileSystem.UseCaseSensitiveFileNames())
 		switch {
 		case !found:
 			return lstatMissing

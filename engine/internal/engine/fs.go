@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"io"
 	"io/fs"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -56,11 +57,12 @@ func (fileSystem *scanFS) LoadwiseMigrationCache() *schema.MigrationCache {
 }
 
 type fileContent struct {
-	once   sync.Once
-	text   string
-	raw    []byte
-	ok     bool
-	digest string
+	once       sync.Once
+	text       string
+	raw        []byte
+	ok         bool
+	digestOnce sync.Once
+	digest     string
 	// failure is the code Node names for the error of reading the file (rule.FailureCode), set when ok is false on a
 	// disk file system.
 	failure string
@@ -116,30 +118,46 @@ func (fileSystem *scanFS) ReadFileBytes(path string) ([]byte, bool) {
 	return []byte(content.text), content.ok
 }
 
+// Only disk separators are interchangeable. Preserve case, including on
+// systems that support per-directory case sensitivity.
+func (fileSystem *scanFS) diskKey(path string) string {
+	if fileSystem.onDisk {
+		return filepath.ToSlash(path)
+	}
+	return path
+}
+
 func (fileSystem *scanFS) content(path string) *fileContent {
-	loaded, found := fileSystem.contents.Load(path)
+	fileSystem.watch.file(path)
+	key := fileSystem.diskKey(path)
+	loaded, found := fileSystem.contents.Load(key)
 	if !found {
-		loaded, _ = fileSystem.contents.LoadOrStore(path, &fileContent{})
+		loaded, _ = fileSystem.contents.LoadOrStore(key, &fileContent{})
 	}
 	content := loaded.(*fileContent)
-	content.once.Do(func() {
-		fileSystem.watch.file(path)
-		isBundled := bundled.IsBundled(path)
-		if fileSystem.onDisk && !isBundled {
-			content.readDisk(path)
-		} else {
-			content.text, content.ok = fileSystem.FS.ReadFile(path)
-		}
-		if content.ok && !fileSystem.omitInputs && !isBundled {
+	fileSystem.loadContent(path, content)
+	// A sibling request may have populated the shared cache without needing a digest.
+	if !fileSystem.omitInputs && content.ok && !bundled.IsBundled(path) {
+		content.digestOnce.Do(func() {
 			raw := content.raw
 			if raw == nil {
 				raw = []byte(content.text)
 			}
 			sum := sha256.Sum256(raw)
 			content.digest = hex.EncodeToString(sum[:])
+		})
+	}
+	return content
+}
+
+func (fileSystem *scanFS) loadContent(path string, content *fileContent) {
+	content.once.Do(func() {
+		if fileSystem.onDisk && !bundled.IsBundled(path) {
+			content.readDisk(path)
+		} else {
+			content.text, content.ok = fileSystem.FS.ReadFile(path)
 		}
 	})
-	return content
 }
 
 // Match osvfs's bound on blocking reads when the compiler loads many roots concurrently.
@@ -221,8 +239,10 @@ func (content *fileContent) readDisk(path string) {
 // Stat answers a file the scan read on disk from the metadata of that read's handle, the same snapshot as its bytes:
 // the maintainability scan stats every source it reads, and on Windows a path stat costs about as much as the read.
 func (fileSystem *scanFS) Stat(path string) vfs.FileInfo {
-	if _, read := fileSystem.contents.Load(path); read {
-		if info := fileSystem.content(path).info; info != nil {
+	if loaded, read := fileSystem.contents.Load(fileSystem.diskKey(path)); read {
+		content := loaded.(*fileContent)
+		fileSystem.loadContent(path, content)
+		if info := content.info; info != nil {
 			fileSystem.watch.file(path)
 			return info
 		}
@@ -257,9 +277,10 @@ func (fileSystem *scanFS) entryName(name string) string {
 
 // listingOf returns the listing of a directory, empty when the directory does not exist.
 func (fileSystem *scanFS) listingOf(directory string) *directoryListing {
-	loaded, found := fileSystem.listings.Load(directory)
+	key := fileSystem.diskKey(directory)
+	loaded, found := fileSystem.listings.Load(key)
 	if !found {
-		loaded, _ = fileSystem.listings.LoadOrStore(directory, &directoryListing{})
+		loaded, _ = fileSystem.listings.LoadOrStore(key, &directoryListing{})
 	}
 	listing := loaded.(*directoryListing)
 	listing.once.Do(func() {
@@ -389,6 +410,7 @@ type resolvedPath struct {
 }
 
 func (fileSystem *scanFS) Realpath(path string) string {
+	// Keep the requested spelling: a failed realpath returns its input unchanged.
 	known, ok := fileSystem.realpaths.Load(path)
 	if !ok {
 		known, _ = fileSystem.realpaths.LoadOrStore(path, &resolvedPath{})
@@ -400,13 +422,15 @@ func (fileSystem *scanFS) Realpath(path string) string {
 			entry.done = true
 			return
 		}
-		entry.resolved = fileSystem.observedFS.Realpath(path)
+		entry.resolved = fileSystem.FS.Realpath(path)
 		entry.done = true
 	})
 	if !entry.done {
 		// The resolution panicked (a path that is not rooted). Every caller meets that panic itself, as before.
 		return fileSystem.observedFS.Realpath(path)
 	}
+	fileSystem.watch.probe(path)
+	fileSystem.watch.probe(entry.resolved)
 	return entry.resolved
 }
 

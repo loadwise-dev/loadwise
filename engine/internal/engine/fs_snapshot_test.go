@@ -117,3 +117,76 @@ func TestVirtualScriptsRespectHostCaseSensitivity(t *testing.T) {
 		t.Errorf("case-insensitive lookup of %s = %q, ok = %v", lower, text, ok)
 	}
 }
+
+func TestCachedRequestsRespectInputMode(t *testing.T) {
+	const path = "/repo/source.ts"
+	const missing = "/repo/missing.ts"
+	const resolved = "/repo/other.ts"
+	shared := newScanFS(vfstest.FromMap(map[string]string{path: "original", resolved: "other"}, true))
+	shared.omitInputs = true
+	shared.ReadFile(path)
+	shared.ReadFile(missing)
+	shared.Realpath(resolved)
+	if shared.content(path).digest != "" {
+		t.Fatal("untracked request calculated a digest")
+	}
+	tracked := shared.sibling()
+	tracked.omitInputs = false
+	tracked.watch = &inputWatch{}
+	job := newJobFS(tracked, nil)
+	job.ReadFileBytes(path)
+	job.ReadFileOrFailure(missing)
+	job.Realpath(resolved)
+	sum := sha256.Sum256([]byte("original"))
+	inputs := job.inputs()
+	if len(inputs.Files) != 2 || inputs.Files[0] != [2]string{missing, ""} || inputs.Files[1] != [2]string{path, hex.EncodeToString(sum[:])} {
+		t.Errorf("cached inputs = %+v", inputs)
+	}
+	seen := tracked.watch.snapshot()
+	if len(seen.Files) != 2 || seen.Files[0] != missing || seen.Files[1] != path || len(seen.Probes) != 1 || seen.Probes[0] != resolved {
+		t.Errorf("cached observations = %+v", seen)
+	}
+}
+
+func TestDiskCacheSharesNativeSeparators(t *testing.T) {
+	if filepath.Separator == '/' {
+		t.Skip("no separate native separator")
+	}
+	directory := t.TempDir()
+	native := filepath.Join(directory, "source.ts")
+	slash := filepath.ToSlash(native)
+	const original = "\xef\xbb\xbfsource"
+	if err := os.WriteFile(native, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	shared := newDiskScanFS()
+	shared.omitInputs = true
+	shared.ReadFile(native)
+	shared.GetAccessibleEntries(directory)
+	if err := os.WriteFile(native, []byte("changed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "later.ts"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tracked := shared.sibling()
+	tracked.omitInputs = false
+	job := newJobFS(tracked, nil)
+	if info := job.Stat(slash); info == nil || info.Size() != int64(len(original)) {
+		t.Errorf("stat returned %v", info)
+	}
+	if raw, ok := job.ReadFileBytes(slash); !ok || string(raw) != original {
+		t.Errorf("cached bytes = %q", raw)
+	}
+	if entries := job.GetAccessibleEntries(filepath.ToSlash(directory)); len(entries.Files) != 1 {
+		t.Errorf("listing changed: %v", entries.Files)
+	}
+	sum := sha256.Sum256([]byte(original))
+	if inputs := job.inputs(); len(inputs.Files) != 1 || inputs.Files[0] != [2]string{slash, hex.EncodeToString(sum[:])} {
+		t.Errorf("cached bytes input = %+v", inputs)
+	}
+	fresh := newDiskScanFS()
+	if text, ok := fresh.ReadFile(slash); !ok || text != "changed" || len(fresh.GetAccessibleEntries(directory).Files) != 2 {
+		t.Error("a new scan reused the previous snapshot")
+	}
+}
