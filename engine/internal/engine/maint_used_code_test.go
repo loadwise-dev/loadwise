@@ -163,6 +163,33 @@ func TestUsedCodeIsNotReportedUnused(t *testing.T) {
 			want: []string{"client/context.ts#neverUsed", "client/forgotten.ts"},
 		},
 		{
+			name: "an import of declarations loads the script beside them",
+			project: map[string]string{
+				"package.json":        `{"private":true}`,
+				"src/main.ts":         "import init, { Session } from './static';\nimport type { Shape } from './typed';\nimport { barrel } from './barrel';\nconst required = require('./required.js');\nconst lazy = () => import('./lazy.mjs');\nimport './App.vue';\nconsole.log(init, Session, barrel, required, lazy);",
+				"src/static.js":       "export default function init() {}\nexport class Session {}\nexport const neverUsed = 1;",
+				"src/static.d.ts":     "export default function init(): void;\nexport class Session {}\nexport const neverUsed: number;",
+				"src/typed.js":        "export const Shape = 1;",
+				"src/typed.d.ts":      "export type Shape = number;",
+				"src/barrel.ts":       "export { barrel } from './reexported';",
+				"src/reexported.jsx":  "export const barrel = 1;",
+				"src/reexported.d.ts": "export const barrel: number;",
+				"src/required.cjs":    "exports.value = 1;",
+				"src/required.d.cts":  "export const value: number;",
+				"src/required.js":     "export const value = 1;",
+				"src/required.d.ts":   "export const value: number;",
+				"src/lazy.mjs":        "export const value = 1;",
+				"src/lazy.d.mts":      "export const value: number;",
+				"src/App.vue":         "<script setup>\nimport { shown } from './shown';\n</script>",
+				"src/shown.js":        "export const shown = 1;",
+				"src/shown.d.ts":      "export const shown: number;",
+				// Declarations nothing imports use nothing, not even their own script.
+				"src/forgotten.js":   "export const forgotten = 1;",
+				"src/forgotten.d.ts": "export * from './forgotten';\nexport const forgotten: number;",
+			},
+			want: []string{"src/forgotten.js", "src/required.cjs", "src/static.js#neverUsed"},
+		},
+		{
 			name: "shadcn kit exports are hidden, not dropped",
 			project: map[string]string{
 				"package.json":              `{"private":true}`,

@@ -31,6 +31,8 @@ import (
 
 var moduleExtension = regexp.MustCompile(`(?i)\.[cm]?[jt]sx?$`)
 
+var declarationName = regexp.MustCompile(`(?i)\.d(\.[cm]?)ts$`)
+
 type resolutionHost struct {
 	fs     vfs.FS
 	folder string
@@ -598,6 +600,23 @@ func (project *projectResolver) resolveWith(settings *resolutionSettings, specif
 		return "", false
 	}
 	target := resolved.ResolvedFileName
+	if local, ok := project.indexedTarget(target); ok {
+		return local, true
+	}
+	if local, ok := project.describedScript(target, filename); ok {
+		return local, true
+	}
+	if onUnscanned != nil {
+		location := model.UnscannedLocationProject
+		if strings.Contains(target, "/node_modules/") {
+			location = model.UnscannedLocationPackage
+		}
+		onUnscanned(location)
+	}
+	return "", false
+}
+
+func (project *projectResolver) indexedTarget(target string) (string, bool) {
 	if local, ok := project.indexed[project.key(target)]; ok {
 		return local, true
 	}
@@ -606,12 +625,25 @@ func (project *projectResolver) resolveWith(settings *resolutionSettings, specif
 			return local, true
 		}
 	}
-	if onUnscanned != nil {
-		location := model.UnscannedLocationProject
-		if strings.Contains(target, "/node_modules/") {
-			location = model.UnscannedLocationPackage
+	return "", false
+}
+
+// describedScript is the JavaScript file beside a declaration file, which an import of the declarations loads at run
+// time. One declaration file naming another loads nothing.
+func (project *projectResolver) describedScript(target, importer string) (string, bool) {
+	parts := declarationName.FindStringSubmatch(target)
+	if parts == nil || declarationName.MatchString(importer) {
+		return "", false
+	}
+	stem := strings.TrimSuffix(target, parts[0])
+	extensions := []string{parts[1] + "js"}
+	if parts[1] == "." {
+		extensions = append(extensions, ".jsx")
+	}
+	for _, extension := range extensions {
+		if local, ok := project.indexedTarget(stem + extension); ok {
+			return local, true
 		}
-		onUnscanned(location)
 	}
 	return "", false
 }
