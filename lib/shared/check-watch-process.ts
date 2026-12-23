@@ -6,7 +6,7 @@ import { errorCode } from './system/error-code.js';
 
 // Descendants must stay in the worker's process group so a forced stop reaches the entire scan.
 const checkerGroupVariable = 'LOADWISE_CHECKER_GROUP';
-// Each scan of a watch runs every rule, so its hidden findings stay counted (a default check leaves some unrun).
+// Explicit opt-in to count even hidden findings, otherwise watches follow ordinary check selection.
 const runHiddenRulesVariable = 'LOADWISE_INTERNAL_RUN_HIDDEN_RULES';
 const shutdownMilliseconds = 3000;
 const groupPollMilliseconds = 100;
@@ -66,7 +66,8 @@ async function stopWatchWorker(worker: ChildProcess, immediate = false): Promise
   // The worker can exit before its pipes close. Never send taskkill a potentially recycled PID.
   if (worker.exitCode !== null || worker.signalCode !== null)
     return expectedWatchExit(worker.exitCode, worker.signalCode);
-  return killWindowsTree(worker.pid);
+  // A normal exit can race taskkill and leave it no process to stop.
+  return (await killWindowsTree(worker.pid)) || expectedWatchExit(worker.exitCode, worker.signalCode);
 }
 
 async function verifyClosedWatchWorker(pid: number | undefined, expectedExit: boolean): Promise<boolean> {

@@ -134,7 +134,8 @@ async function exerciseWatch(context: TestContext, explicit: boolean) {
   const filename = explicit ? rawPolicyName : 'app/' + policyName;
   const contentsFor = explicit ? rawPolicyFor : policyFor;
   write(filename, contentsFor('Ledger'));
-  const args = [bin, 'perf', '--watch', '--json', '-p', 'app'];
+  // A heap-size respawn would leave the watcher in a grandchild without the IPC disconnect signal.
+  const args = ['--max-old-space-size=512', bin, 'perf', '--watch', '--json', '-p', 'app'];
   const setRegExpLevel = (level: 'off' | 'warn', ignore: string[] = []) =>
     write('app/' + policyName, JSON.stringify({ rules: { ...optIn.rules, [regExpRule]: level }, ignore }));
   if (explicit) {
@@ -145,8 +146,13 @@ async function exerciseWatch(context: TestContext, explicit: boolean) {
     );
     setRegExpLevel('off');
   }
-  const child = spawn(process.execPath, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-  const closed = once(child, 'close');
+  const child = spawn(process.execPath, args, {
+    cwd: root,
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+    windowsHide: true,
+  });
+  assert.ok(child.stdout && child.stderr);
+  const exited = once(child, 'exit');
   const combined = new PassThrough();
   child.stdout.pipe(combined, { end: false });
   child.stderr.pipe(combined, { end: false });
@@ -172,7 +178,9 @@ async function exerciseWatch(context: TestContext, explicit: boolean) {
   async function expectSnapshot(expected: Location[], transition: string, timeoutMs = watchTransitionTimeout) {
     const line = await nextLine(transition, timeoutMs);
     assert.ok(line.startsWith('{'), line);
-    assert.deepEqual(locations(parseReport(line)), expected);
+    const report = parseReport(line);
+    assert.ok(Array.isArray(report.findings), transition + ': ' + line);
+    assert.deepEqual(locations(report), expected);
   }
   try {
     await expectSnapshot([expectedProject[0]], 'initial startup', watchStartupTimeout);
@@ -212,8 +220,8 @@ async function exerciseWatch(context: TestContext, explicit: boolean) {
     write(filename, contentsFor('Invoice'));
     await expectSnapshot([expectedProject[0]], 'restoring the deleted policy');
   } finally {
-    if (child.exitCode === null && child.signalCode === null) child.kill();
-    await closed;
+    if (child.connected) child.disconnect();
+    await exited;
     reader.close();
   }
 }

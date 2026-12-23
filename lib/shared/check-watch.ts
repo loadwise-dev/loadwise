@@ -8,7 +8,6 @@ import { watchCheckInputs } from './check-watch-inputs.js';
 import {
   checkerGroupVariable,
   expectedWatchExit,
-  runHiddenRulesVariable,
   stopWatchWorker,
   verifyClosedWatchWorker,
 } from './check-watch-process.js';
@@ -37,6 +36,7 @@ interface Scanner {
 }
 
 const settleMilliseconds = 150;
+const maximumWaitMilliseconds = 2000;
 const editorTimeoutMinutes = 10;
 const editorTimeoutMilliseconds = editorTimeoutMinutes * 60 * 1000;
 const maximumReportChars = 64 * 1024 * 1024;
@@ -61,6 +61,9 @@ function watchCheck({
   const engine = scanEngine(scanner, args);
   return new Promise((resolve) => {
     let debounce: NodeJS.Timeout | undefined;
+    let maximumWait: NodeJS.Timeout | undefined;
+    let superseded = false;
+    let allowCompletion = false;
     let worker: ChildProcess | undefined;
     let dirty = false;
     let closing = false;
@@ -90,18 +93,36 @@ function watchCheck({
       if (closing) return;
       closing = true;
       if (dirty || worker) exitCode = 2;
-      if (debounce) clearTimeout(debounce);
+      clearPendingScan();
       refreshListener?.close();
       inputs.close();
       if (!worker) return finish();
       stopScan(worker);
     }
 
+    function clearPendingScan(): void {
+      clearTimeout(debounce);
+      clearTimeout(maximumWait);
+      debounce = maximumWait = undefined;
+    }
+
+    function refresh(): void {
+      clearPendingScan();
+      if (closing || stopping) return;
+      if (!worker) return scan();
+      if (allowCompletion) return;
+      // Wait for the entire tree to stop before starting the replacement.
+      superseded = true;
+      stopScan(worker, true);
+    }
+
     function rerun(): void {
+      if (closing) return;
       dirty = true;
-      if (closing || worker) return;
-      if (debounce) clearTimeout(debounce);
-      debounce = setTimeout(() => scan(), settleMilliseconds);
+      if (stopping || (worker && allowCompletion)) return;
+      clearTimeout(debounce);
+      debounce = setTimeout(refresh, settleMilliseconds);
+      maximumWait ??= setTimeout(refresh, maximumWaitMilliseconds);
     }
 
     function printWatchError(message: string): void {
@@ -110,9 +131,26 @@ function watchCheck({
       else console.error(terminalSafe(message));
     }
 
-    function scan(): void {
+    function publishReport(code: number | null, stdout: string): void {
+      if (format === 'editor') {
+        // An interrupted or incomplete scan must not clear previous findings.
+        if (exitCode === 2) printWatchError('Loadwise scan did not complete. See the task output for details.');
+        else process.stdout.write(editorScanStart + '\n' + stdout + editorScanEnd + '\n');
+      } else if (format === 'json' && (!scanner || stdout.trim())) {
+        try {
+          console.log(JSON.stringify(JSON.parse(stdout)));
+        } catch {
+          printWatchError(`Check exited with status ${code} without a JSON report. See stderr for details.`);
+        }
+      }
+    }
+
+    function scan(replacement = false): void {
       if (closing || worker) return;
       dirty = false;
+      superseded = false;
+      // Sustained edits should not cancel every scan before any report arrives.
+      allowCompletion = replacement;
       const inherited = inheritedConfigFiles?.() ?? [];
       inputs.updateDependencies([...dependencyFiles, ...inherited, ...nextEnvAncestorDependencies(directory)]);
       let stdout = '';
@@ -126,7 +164,6 @@ function watchCheck({
           ...engine.env,
           LOADWISE_AGENT: '0',
           [checkerGroupVariable]: '1',
-          [runHiddenRulesVariable]: '1',
           ...(format === 'editor' ? { [skipEditorRefreshVariable]: '1' } : {}),
         }),
       });
@@ -149,22 +186,12 @@ function watchCheck({
           return closing ? finish() : close();
         }
         if (closing) return finish();
+        if (superseded) return scan(true);
         exitCode = code === 0 || code === 1 ? code : 2;
         if (errorMessage) printWatchError(errorMessage);
-        else if (format === 'editor') {
-          // Publish complete snapshots only. An interrupted or incomplete scan must not clear previous findings.
-          if (exitCode === 2) printWatchError('Loadwise scan did not complete. See the task output for details.');
-          else {
-            process.stdout.write(editorScanStart + '\n' + stdout + editorScanEnd + '\n');
-          }
-        } else if (format === 'json' && (!scanner || stdout.trim())) {
-          try {
-            console.log(JSON.stringify(JSON.parse(stdout)));
-          } catch {
-            printWatchError(`Check exited with status ${code} without a JSON report. See stderr for details.`);
-          }
-        }
-        if (dirty) rerun();
+        else publishReport(code, stdout);
+        if (format === 'text') console.log('-- Watching for changes. Press Ctrl+C to stop. --');
+        if (dirty && !debounce) rerun();
       };
       onStopFailed = () => complete(false, null);
       const deadline =
@@ -176,9 +203,12 @@ function watchCheck({
             }, editorTimeoutMilliseconds)
           : undefined;
       child.stdout?.setEncoding('utf8').on('data', (text: string) => {
-        if (settled || closing || errorMessage) return;
-        if (format === 'text') process.stdout.write(text);
-        else if (stdout.length + text.length <= maximumReportChars) stdout += text;
+        if (settled || closing || superseded || errorMessage) return;
+        if (format === 'text') {
+          // Never interrupt a report already being streamed to the terminal.
+          allowCompletion = true;
+          process.stdout.write(text);
+        } else if (stdout.length + text.length <= maximumReportChars) stdout += text;
         else {
           errorMessage = 'Watch report exceeded the output limit.';
           stopScan(child, true);

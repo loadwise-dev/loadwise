@@ -342,10 +342,12 @@ test(
     });
     const lines = readline.createInterface({ input: child.stdout });
     const stream = withoutRepeats(lines);
-    async function report() {
+    async function report(expectError = false) {
       const line = await stream.next();
       assert.equal(line.done, false, stderr);
-      return JSON.parse(line.value);
+      const snapshot = JSON.parse(line.value);
+      if (!expectError) assert.equal(snapshot.watchError, undefined, stderr);
+      return snapshot;
     }
     assert.deepEqual(
       (await report()).accessibility.findings.map(({ file }: { file: string }) => file),
@@ -364,7 +366,7 @@ test(
     assert.ok(changedSelection.maintainability, JSON.stringify(changedSelection));
     assert.equal(changedSelection.accessibility, undefined);
     fs.writeFileSync(path.join(root, 'loadwise.config.json'), '{"checkers":');
-    assert.match((await report()).watchError, /without a JSON report/);
+    assert.match((await report(true)).watchError, /without a JSON report/);
     fs.writeFileSync(path.join(root, 'loadwise.config.json'), '{"checkers":["a11y"]}');
     assert.deepEqual((await report()).accessibility.findings, []);
     child.disconnect();
@@ -547,6 +549,45 @@ test('both redirected output files are excluded from tree and dependency refresh
   assert.equal(refreshes, 1);
 });
 
+test('watch ignores generated output while retaining source folders and explicitly tracked files', (context) => {
+  const root = tempProject(context, { 'app/package.json': '{}', 'dist/config.json': '{}' });
+  type Change = (event: string, file: string | null) => void;
+  const callbacks: { change?: Change; poll?: (current: fs.Stats, previous: fs.Stats) => void } = {};
+  context.mock.method(fs, 'watch', (folder: string, options: Change | fs.WatchOptions, listener?: Change) => {
+    if (folder === root) callbacks.change = typeof options === 'function' ? options : listener;
+    return Object.assign(new EventEmitter(), { close() {} });
+  });
+  context.mock.method(fs, 'watchFile', (_file: string, _options: unknown, listener: typeof callbacks.poll) => {
+    callbacks.poll = listener;
+  });
+  context.mock.method(fs, 'unwatchFile', () => {});
+  const config = path.join(root, 'dist', 'config.json');
+  let changes = 0;
+  const inputs = watchCheckInputs(root, [config], () => changes++, assert.ifError);
+  context.after(() => inputs.close());
+  assert.ok(callbacks.change && callbacks.poll);
+  if (process.platform === 'win32') {
+    // Opening a workspace can trigger directory metadata notifications without an edit.
+    callbacks.change('change', 'app');
+    assert.equal(changes, 0);
+    callbacks.change('rename', 'app');
+    assert.equal(changes, 1);
+    changes = 0;
+  }
+  for (const file of ['.next/trace', 'dist/app.js', 'coverage/index.html', 'app/build/generated.ts'])
+    callbacks.change('change', file);
+  assert.equal(changes, 0);
+  callbacks.change('change', 'src/dist/util.ts');
+  callbacks.change('change', 'src/build/output.ts');
+  callbacks.change('change', 'src/venv/index.py');
+  callbacks.change('change', 'src/index.ts');
+  callbacks.change('change', 'loadwise.config.json');
+  assert.equal(changes, 5);
+  const stats = fs.statSync(config);
+  callbacks.poll(stats, stats);
+  assert.equal(changes, 6);
+});
+
 test('watch keeps stop-signal handlers installed until its active worker closes', async (context) => {
   const root = tempProject(context, { 'source.ts': 'export const data = 1;' });
   const worker = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
@@ -603,6 +644,31 @@ test(
       assert.equal(terminate.mock.callCount(), 0);
     } finally {
       terminate.mock.restore();
+      syncBuiltinESMExports();
+    }
+  },
+);
+
+test(
+  'a Windows worker can exit normally while the stop request is in flight',
+  { skip: process.platform !== 'win32' },
+  async (context) => {
+    const worker = Object.assign(new childProcess.ChildProcess(), { pid: -1 });
+    const { launch } = mockWatchLaunch(
+      context,
+      () => assert.fail('unexpected worker'),
+      () => 1,
+    );
+    syncBuiltinESMExports();
+    try {
+      for (const code of [0, 1, 2, 99, null]) {
+        Object.assign(worker, { exitCode: null });
+        const stopped = stopWatchWorker(worker);
+        Object.assign(worker, { exitCode: code });
+        assert.equal(await stopped, code !== null && code !== 99);
+      }
+    } finally {
+      launch.mock.restore();
       syncBuiltinESMExports();
     }
   },
@@ -775,6 +841,84 @@ async function enableMockTimers(context: TestContext): Promise<void> {
   await settle(() => warned, 5);
 }
 
+async function simulatedWatch(context: TestContext, format: 'text' | 'json') {
+  const root = tempProject(context);
+  withEnvironment(context, { LOADWISE_ENGINE_BINARY: process.execPath });
+  await enableMockTimers(context);
+  type Change = (event: string, file: string) => void;
+  let changed: Change = () => assert.fail('No source watcher');
+  context.mock.method(fs, 'watch', (folder: string, options: Change | fs.WatchOptions, listener?: Change) => {
+    if (folder === root) changed = typeof options === 'function' ? options : (listener ?? changed);
+    return Object.assign(new EventEmitter(), { close() {} });
+  });
+  const workers: (EventEmitter & { stdout: PassThrough })[] = [];
+  const launch = context.mock.method(childProcess, 'spawn', () => {
+    const child = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
+    workers.push(child);
+    return child;
+  });
+  syncBuiltinESMExports();
+  const previous = new Set(process.rawListeners('SIGTERM'));
+  const stopped = watchCheck({ directory: root, args: [], format, dependencyFiles: [] });
+  const stop = process.rawListeners('SIGTERM').find((handler) => !previous.has(handler));
+  assert.ok(stop);
+  context.after(async () => {
+    stop.call(process, 'SIGTERM');
+    workers.at(-1)?.emit('close', null);
+    await stopped;
+    launch.mock.restore();
+    syncBuiltinESMExports();
+  });
+  return {
+    workers,
+    edit: () => changed('change', 'source.ts'),
+    finish: async (code: number | null) => {
+      workers.at(-1)?.emit('close', code);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    },
+  };
+}
+
+test('watch replaces a superseded scan but lets its replacement deliver a snapshot during churn', async (context) => {
+  const reports = context.mock.method(console, 'log', () => {});
+  const { workers, edit, finish } = await simulatedWatch(context, 'json');
+  edit();
+  context.mock.timers.tick(150);
+  await finish(null);
+  assert.equal(reports.mock.callCount(), 0);
+  assert.equal(workers.length, 2);
+  edit();
+  context.mock.timers.tick(150);
+  workers[1].stdout.write('{"latest":true}');
+  await finish(0);
+  assert.equal(reports.mock.calls[0].arguments[0], '{"latest":true}');
+  context.mock.timers.tick(150);
+  assert.equal(workers.length, 3);
+});
+
+test('continuous edits cannot postpone a watch scan beyond two seconds', async (context) => {
+  context.mock.method(console, 'log', () => {});
+  const { workers, edit, finish } = await simulatedWatch(context, 'json');
+  workers[0].stdout.write('{}');
+  await finish(0);
+  for (let index = 0; index < 20; index++) {
+    edit();
+    context.mock.timers.tick(100);
+  }
+  assert.equal(workers.length, 2);
+});
+
+test('text watch marks the end of every report and explains how to stop', async (context) => {
+  const output = context.mock.method(console, 'log', () => {});
+  const { edit, finish } = await simulatedWatch(context, 'text');
+  await finish(0);
+  edit();
+  context.mock.timers.tick(150);
+  await finish(1);
+  assert.equal(output.mock.callCount(), 2);
+  for (const call of output.mock.calls) assert.match(String(call.arguments[0]), /Watching for changes.*Ctrl[+]C/);
+});
+
 async function verifyEditorWatchTimeout(context: TestContext, platformName: 'linux' | 'win32', queuedChange: boolean) {
   const root = tempProject(context, { 'source.ts': 'export const count = 1;' });
   // The pretended platform names the engine file differently from this machine's build.
@@ -847,8 +991,9 @@ async function verifyEditorWatchTimeout(context: TestContext, platformName: 'lin
     const close = process.rawListeners('SIGTERM').find((listener) => !signals.has(listener));
     assert.ok(close);
     try {
-      if (queuedChange) recorded.changed('change', 'source.ts');
       context.mock.timers.tick(10 * 60 * 1000);
+      // Queue a save while the timed-out worker is stopping. An earlier save would cancel it first.
+      if (queuedChange) recorded.changed('change', 'source.ts');
       await settle(() => errors.mock.calls.length > 0);
       assert.equal(killed, true);
       assert.ok(process.rawListeners('SIGTERM').includes(close));
@@ -974,6 +1119,9 @@ test('the pruned watcher skips inaccessible children but still fails on an unrea
 
 test('pruned watcher registers ordinary directories including newly created ones', (context) => {
   const root = tempProject(context, {
+    '.next/trace': '',
+    'dist/asset.js': '',
+    'coverage/index.html': '',
     'src/page.html': '<p>Page</p>',
     'src/node_modules/package/index.js': '',
     '.git/refs/head': '',

@@ -29,18 +29,18 @@ func SkipsHiddenRules(options *CheckOptions, getenv func(string) string) bool {
 	values := options.Values
 	// A scan for fixes runs every rule, as scanForFixes does; a standalone checker does too.
 	return options.Standalone == nil && options.FixSelection == nil && !options.Runs &&
-		(options.Format == "text" || options.Format == "json") &&
+		(options.Format == "text" || options.Format == "json" || options.Format == "editor") &&
 		!values.IncludeContextual && !values.Confidence && !values.Review && !values.ReportUnusedDismissals &&
 		(values.FailOn == nil || *values.FailOn != "contract") &&
 		options.Baseline.Baseline == nil && options.Baseline.WriteBaseline == nil &&
-		getenv(editorScanVariable) != "1" && getenv(runHiddenRulesVariable) != "1"
+		getenv(runHiddenRulesVariable) != "1"
 }
 
 // SkipRules is request.skipRules of a source checker child of check (selectSkippedRules and skipFilter): the
 // unrunnable hidden rules sorted, or nil when the child runs every rule. The child checks the same config, so the
 // check settings answer mayShowHiddenRule.
 func SkipRules(settings *Settings, options *CheckOptions, getenv func(string) string) []string {
-	if !SkipsHiddenRules(options, getenv) || options.Values.Watch {
+	if !SkipsHiddenRules(options, getenv) {
 		return nil
 	}
 	rules := unrunnableHiddenRules(settings.MayShowHiddenRule)

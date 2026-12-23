@@ -2,11 +2,11 @@ import fs from 'node:fs';
 import type { FSWatcher, Stats } from 'node:fs';
 import path from 'node:path';
 import { debuglog } from 'node:util';
+import { ignoredFolders, isBuildOutputFolder, isIgnoredProjectFolder } from './system/build-output.js';
 import { errorCode } from './system/error-code.js';
 import { terminalSafe } from './system/terminal-safe.js';
 
 const filePollMilliseconds = 250;
-const ignoredDirectories = new Set(['.git', 'node_modules']);
 const debug = debuglog('loadwise');
 
 type WatchHandle = { close(): void };
@@ -24,8 +24,13 @@ function watchWithErrors(watcher: FSWatcher, failed: (error: Error) => void): Wa
   };
 }
 
-function isIgnoredPath(file: string): boolean {
-  return file.split(/[\\/]/).some((segment) => ignoredDirectories.has(segment));
+function isIgnoredPath(root: string, file: string): boolean {
+  let relative = '';
+  for (const segment of path.relative(root, file).split(path.sep)) {
+    relative = relative ? relative + '/' + segment : segment;
+    if (isIgnoredProjectFolder(root, relative)) return true;
+  }
+  return false;
 }
 
 // Linux's recursive watcher walks and registers ignored subtrees before it filters any events.
@@ -35,6 +40,12 @@ function watchPrunedDirectory(
   failed: (error: Error) => void,
 ): WatchHandle {
   const watchers = new Map<string, WatchHandle>();
+
+  // A nested build folder can become source when its sibling manifest is removed. Filter its events
+  // against the live layout, but only prune directories whose classification cannot change.
+  function pruned(folder: string, name: string): boolean {
+    return ignoredFolders.has(name) || (folder === root && isBuildOutputFolder(root, name));
+  }
 
   function remove(directory: string): void {
     const prefix = directory.endsWith(path.sep) ? directory : directory + path.sep;
@@ -52,7 +63,7 @@ function watchPrunedDirectory(
       try {
         const watcher = fs.watch(folder, (event, file) => {
           const target = file === null ? null : path.join(folder, file);
-          if (target !== null && isIgnoredPath(path.relative(root, target))) return;
+          if (file !== null && pruned(folder, file)) return;
           try {
             if (event === 'rename' && target !== null) {
               if (watchers.has(target)) remove(target);
@@ -65,7 +76,7 @@ function watchPrunedDirectory(
         });
         watchers.set(folder, watchWithErrors(watcher, failed));
         for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
-          if (entry.isDirectory() && !ignoredDirectories.has(entry.name)) pending.push(path.join(folder, entry.name));
+          if (entry.isDirectory() && !pruned(folder, entry.name)) pending.push(path.join(folder, entry.name));
         }
       } catch (error) {
         remove(folder);
@@ -114,9 +125,17 @@ function watchCheckInputs(
       return false;
     }
   }
-  function changed(file: string | null): void {
-    if (file !== null && (isIgnoredPath(path.relative(directory, file)) || polls.has(key(file)) || isWatchOutput(file)))
-      return;
+  function changed(file: string | null, event?: string): void {
+    if (file !== null && (isIgnoredPath(directory, file) || polls.has(key(file)) || isWatchOutput(file))) return;
+    // Windows also reports a directory's metadata when a scanner opens it. Keep rename events
+    // for additions and removals, and rescan if the path can no longer be inspected.
+    if (process.platform === 'win32' && event === 'change' && file !== null) {
+      try {
+        if (fs.lstatSync(file, { throwIfNoEntry: false })?.isDirectory()) return;
+      } catch {
+        // An unreadable path may still be an edited input.
+      }
+    }
     rerun();
   }
 
@@ -124,8 +143,8 @@ function watchCheckInputs(
   if (process.platform === 'linux') {
     tree = watchPrunedDirectory(directory, changed, failed);
   } else {
-    const watcher = fs.watch(directory, { recursive: true }, (_event, file) => {
-      changed(file === null ? null : path.join(directory, file));
+    const watcher = fs.watch(directory, { recursive: true }, (event, file) => {
+      changed(file === null ? null : path.join(directory, file), event);
     });
     tree = watchWithErrors(watcher, failed);
   }
