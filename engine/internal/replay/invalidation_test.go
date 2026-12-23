@@ -319,18 +319,13 @@ func TestABusyFolderAboveTheProjectDoesNotPreventStoring(t *testing.T) {
 	sim := newSimulation(t)
 	read := sim.typicalCheck()
 	busy := filepath.Dir(sim.project)
-	stored := false
-	for attempt := 0; attempt < storeAttempts && !stored; attempt++ {
-		_, note := sim.run(func() {
-			read()
-			sim.write(filepath.Join(busy, "noise.txt"), time.Now().String())
-			sim.remove(filepath.Join(busy, "noise.txt"))
-		})
-		stored = note == ""
-	}
-	if !stored {
-		t.Fatal("the result was never stored while the folder above the project kept changing")
-	}
+	// The first Begin creates the cache next to the busy folder. Let that change settle
+	// while keeping the folder itself busy on every attempt.
+	sim.mustStore(func() {
+		read()
+		sim.write(filepath.Join(busy, "noise.txt"), time.Now().String())
+		sim.remove(filepath.Join(busy, "noise.txt"))
+	})
 	sim.mustReplay(read)
 }
 

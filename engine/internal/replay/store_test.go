@@ -151,6 +151,13 @@ func keyVariations(sim *simulation) map[string]func(t *testing.T, check *Check) 
 }
 
 func TestACheckStartedDifferentlyHasItsOwnResult(t *testing.T) {
+	// A terminal or agent can already set the values the variations introduce.
+	for _, name := range []string{
+		"NO_COLOR", "FORCE_COLOR", "TERM", "CODEX_TOOL_CALL_ID", "LOADWISE_AGENT",
+		"LOADWISE_SOMETHING_NEW", "REPLAY_TEST_UNKNOWN", maxEntriesVariable,
+	} {
+		t.Setenv(name, "")
+	}
 	sim := newSimulation(t)
 	sim.check.Argv = []string{"check", "--only", "sec"}
 	sim.mkdir(sim.path("src"))
