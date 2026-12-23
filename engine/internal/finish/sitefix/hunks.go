@@ -51,23 +51,34 @@ func (c Change) Object() *jsv.Object {
 // ApplyEdits is fix-hunks applyEdits: the old span is replaced before inserting at its start, and insertions at one
 // position keep their input order.
 func ApplyEdits(text string, edits []Edit) string {
-	order := make([]int, len(edits))
-	for index := range order {
-		order[index] = index
+	if len(edits) == 0 {
+		return text
 	}
-	slices.SortStableFunc(order, func(left, right int) int {
-		a, b := edits[left], edits[right]
-		if a.Start != b.Start {
-			return b.Start - a.Start
+	sorted := orderedEdits(edits)
+	size, previous := len(text), 0
+	for _, edit := range sorted {
+		if edit.Start < previous || edit.Start > edit.End || edit.End > len(text) {
+			return applyOverlappingOrClampedEdits(text, sorted)
 		}
-		if a.End != b.End {
-			return b.End - a.End
-		}
-		return right - left
-	})
+		size += len(edit.NewText) - (edit.End - edit.Start)
+		previous = edit.End
+	}
+	var output strings.Builder
+	output.Grow(size)
+	from := 0
+	for _, edit := range sorted {
+		output.WriteString(text[from:edit.Start])
+		output.WriteString(edit.NewText)
+		from = edit.End
+	}
+	output.WriteString(text[from:])
+	return output.String()
+}
+
+// Overlapping and out-of-bounds edits address the result of the later edits, not the original text.
+func applyOverlappingOrClampedEdits(text string, sorted []Edit) string {
 	result := text
-	for _, index := range order {
-		edit := edits[index]
+	for _, edit := range slices.Backward(sorted) {
 		// Offsets past the text clamp, as String.prototype.slice does.
 		start, end := min(max(edit.Start, 0), len(result)), min(max(edit.End, 0), len(result))
 		result = result[:start] + edit.NewText + result[end:]
@@ -75,7 +86,7 @@ func ApplyEdits(text string, edits []Edit) string {
 	return result
 }
 
-func overlapping(edits []Edit) bool {
+func orderedEdits(edits []Edit) []Edit {
 	sorted := slices.Clone(edits)
 	slices.SortStableFunc(sorted, func(left, right Edit) int {
 		if left.Start != right.Start {
@@ -83,6 +94,11 @@ func overlapping(edits []Edit) bool {
 		}
 		return left.End - right.End
 	})
+	return sorted
+}
+
+func overlapping(edits []Edit) bool {
+	sorted := orderedEdits(edits)
 	for index := 1; index < len(sorted); index++ {
 		if sorted[index].Start < sorted[index-1].End {
 			return true

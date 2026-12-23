@@ -924,7 +924,7 @@ func resolveFrom(folder string, target string) string {
 	if filepath.IsAbs(target) {
 		return target
 	}
-	if os.IsPathSeparator(target[0]) {
+	if target != "" && os.IsPathSeparator(target[0]) {
 		return filepath.VolumeName(folder) + target
 	}
 	return filepath.Join(folder, target)
@@ -1028,11 +1028,14 @@ func sqlMigrationsFolder(packageRoot string) string {
 
 // migrationFolders keeps the folder found per package root for one run, so a project with many index findings is walked
 // once.
-type migrationFolders = rule.Memo[string, string]
+type migrationFolders struct {
+	kit rule.Memo[string, bool]
+	sql rule.Memo[string, string]
+}
 
 func drizzleMigrationNote(dir string, findingMsg string, folders *migrationFolders) string {
 	packageRoot := packageRootOf(dir)
-	folder := folders.Get(packageRoot, func() string { return sqlMigrationsFolder(packageRoot) })
+	folder := folders.sql.Get(packageRoot, func() string { return sqlMigrationsFolder(packageRoot) })
 	if folder == "" {
 		return "This project has no drizzle-kit migrations folder, so write the migration that creates this index by hand."
 	}
@@ -1124,8 +1127,8 @@ func drizzleIndexFix(entry *sitefix.File, decl *declarationLink, finding *jsv.Ob
 	for _, redundant := range redundantDrizzleIndexes(elements, keys) {
 		notes = append(notes, "The new index starts with `"+keys[0]+"`, so `"+redundant+"` becomes redundant; drop it in the same migration once the plan confirms.")
 	}
-	if entry.Absolute != "" && !drizzleKitMigrations(filepath.Dir(entry.Absolute)) {
-		notes = append(notes, drizzleMigrationNote(filepath.Dir(entry.Absolute), finding.Str("message"), folders))
+	if dir := filepath.Dir(entry.Absolute); entry.Absolute != "" && !folders.kit.Get(dir, func() bool { return drizzleKitMigrations(dir) }) {
+		notes = append(notes, drizzleMigrationNote(dir, finding.Str("message"), folders))
 	}
 	return &sitefix.Result{
 		Targets:        []sitefix.Target{{File: decl.file, Edits: []sitefix.Edit{{Start: start, End: start, NewText: text}}}},

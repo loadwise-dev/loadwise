@@ -365,7 +365,7 @@ func schemaTextOf(root string) string {
 			}
 			data, err := observed.ReadFile(filepath.Join(root, schemaFolder, entry.Name()))
 			if err != nil {
-				break
+				continue
 			}
 			texts = append(texts, string(data))
 		}

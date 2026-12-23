@@ -90,10 +90,17 @@ func InnermostNodeAt(source *ast.SourceFile, offset int) *ast.Node {
 	var found *ast.Node
 	var visit func(node *ast.Node)
 	visit = func(node *ast.Node) {
-		if Start(source, node) <= offset && offset < node.End() {
-			found = node
-			tsx.ForEachChild(node, visit)
+		if offset < node.Pos() || offset >= node.End() || offset < Start(source, node) {
+			return
 		}
+		found = node
+		tsx.ForEachChildUntil(node, func(child *ast.Node) bool {
+			if child.Pos() > offset {
+				return true
+			}
+			visit(child)
+			return false
+		})
 	}
 	visit(source.AsNode())
 	return found

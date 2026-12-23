@@ -2,6 +2,7 @@ package sitefix
 
 import (
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 
@@ -348,34 +349,79 @@ func (c *Comments) Remember(fix *jsv.Object, file string, row int) {
 }
 
 type changedRowRange struct {
-	finding    *jsv.Object
-	key        string
+	file       string
 	start, end int
 }
 
-// changedRowsByFile is every row range the fixes change in each file, without their why-comments.
-func changedRowsByFile(findings []*jsv.Object) map[string][]changedRowRange {
-	changedRows := map[string][]changedRowRange{}
-	for _, finding := range findings {
+// Distinct changes count once, even when multiple findings propose the same edit.
+// A row is covered by ranges starting at or before it minus the ones already ended.
+type changedRows struct {
+	starts, ends []int
+}
+
+type indexedFix struct {
+	stripped *jsv.Object
+	own      []changedRowRange
+}
+
+func indexFixes(findings []*jsv.Object) ([]indexedFix, map[string]*changedRows) {
+	fixes := make([]indexedFix, len(findings))
+	files := map[string]*changedRows{}
+	seen := map[string]int{}
+	for index, finding := range findings {
 		fix := finding.Object("fix")
 		if fix == nil {
 			continue
 		}
-		for _, change := range changeObjects(WithoutWhyComment(fix, finding.Str("ruleId"))) {
+		current := &fixes[index]
+		current.stripped = WithoutWhyComment(fix, finding.Str("ruleId"))
+		for _, change := range changeObjects(current.stripped) {
 			if create, _ := change.Bool("create"); create {
 				continue
 			}
+			key := jsv.MustStringify(change, 0)
+			previous, exists := seen[key]
+			if exists && previous == index {
+				continue
+			}
+			seen[key] = index
 			line, _ := change.Int("line")
 			file := change.Str("file")
-			changedRows[file] = append(changedRows[file], changedRowRange{
-				finding: finding,
-				key:     jsv.MustStringify(change, 0),
-				start:   line - 1,
-				end:     line - 1 + strings.Count(change.Str("before"), "\n") + 1,
-			})
+			span := changedRowRange{file: file, start: line - 1, end: line + strings.Count(change.Str("before"), "\n")}
+			current.own = append(current.own, span)
+			if exists {
+				continue
+			}
+			rows := files[file]
+			if rows == nil {
+				rows = &changedRows{}
+				files[file] = rows
+			}
+			rows.starts = append(rows.starts, span.start)
+			rows.ends = append(rows.ends, span.end)
 		}
 	}
-	return changedRows
+	for _, rows := range files {
+		slices.Sort(rows.starts)
+		slices.Sort(rows.ends)
+	}
+	return fixes, files
+}
+
+func (rows *changedRows) overlapsOther(anchor commentAnchor, own []changedRowRange) bool {
+	if rows == nil {
+		return false
+	}
+	firstAfter := func(points []int) int {
+		return sort.Search(len(points), func(index int) bool { return points[index] > anchor.row })
+	}
+	count := firstAfter(rows.starts) - firstAfter(rows.ends)
+	for _, span := range own {
+		if span.file == anchor.file && span.start <= anchor.row && anchor.row < span.end {
+			count--
+		}
+	}
+	return count > 0
 }
 
 func keySet(keys []string) map[string]bool {
@@ -389,13 +435,16 @@ func keySet(keys []string) map[string]bool {
 // DropConflicting is fix-presentation dropConflictingComments: when a fix's comment would go above a row that an
 // earlier fix already comments with a different change, or whose code another fix changes differently, the later fix
 // keeps its edits without the comment. Identical commented changes stay, as they apply once.
-//
-// The JavaScript checks each anchor against every changed range of its file, quadratic in the fixes of one file; the
-// ranges here are scanned the same way, which is cheap at the few fixes a file has.
 func (c *Comments) DropConflicting(findings []*jsv.Object) {
-	changedRows := changedRowsByFile(findings)
+	c.mutex.Lock()
+	hasComments := len(c.anchors) > 0
+	c.mutex.Unlock()
+	if !hasComments {
+		return
+	}
+	fixes, files := indexFixes(findings)
 	commentedChanges := map[commentAnchor]map[string]bool{}
-	for _, finding := range findings {
+	for index, finding := range findings {
 		fix := finding.Object("fix")
 		if fix == nil {
 			continue
@@ -414,15 +463,9 @@ func (c *Comments) DropConflicting(findings []*jsv.Object) {
 				withComment = append(withComment, jsv.MustStringify(change, 0))
 			}
 		}
-		own := map[string]bool{}
-		for _, change := range changeObjects(WithoutWhyComment(fix, ruleID)) {
-			own[jsv.MustStringify(change, 0)] = true
-		}
 		conflict := false
 		for _, anchor := range anchors {
-			overlapsOther := slices.ContainsFunc(changedRows[anchor.file], func(changed changedRowRange) bool {
-				return changed.finding != finding && !own[changed.key] && changed.start <= anchor.row && anchor.row < changed.end
-			})
+			overlapsOther := files[anchor.file].overlapsOther(anchor, fixes[index].own)
 			earlier, seen := commentedChanges[anchor]
 			if overlapsOther || (seen && !allIn(withComment, earlier)) {
 				conflict = true
@@ -430,7 +473,7 @@ func (c *Comments) DropConflicting(findings []*jsv.Object) {
 			}
 		}
 		if conflict {
-			finding.Set("fix", WithoutWhyComment(fix, ruleID))
+			finding.Set("fix", fixes[index].stripped)
 			continue
 		}
 		for _, anchor := range anchors {
