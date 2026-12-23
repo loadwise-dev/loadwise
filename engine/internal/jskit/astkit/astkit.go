@@ -3,6 +3,8 @@
 package astkit
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -25,16 +27,27 @@ func RawArgument(call *ast.Node, index int) *ast.Node {
 }
 
 // Arguments is call.arguments with the casts typescript-go synthesizes from JSDoc looked through; nil when empty.
+// Treat the result as read-only: ordinary calls share the parser's argument list.
 func Arguments(call *ast.Node) []*ast.Node {
 	arguments := tsx.Arguments(call)
 	if len(arguments) == 0 {
 		return nil
 	}
-	unwrapped := make([]*ast.Node, len(arguments))
+	var unwrapped []*ast.Node
 	for index, argument := range arguments {
-		unwrapped[index] = tsx.Unreparse(argument)
+		value := tsx.Unreparse(argument)
+		if value == argument {
+			continue
+		}
+		if unwrapped == nil {
+			unwrapped = slices.Clone(arguments)
+		}
+		unwrapped[index] = value
 	}
-	return unwrapped
+	if unwrapped != nil {
+		return unwrapped
+	}
+	return slices.Clip(arguments)
 }
 
 // ValueDeclaration is checker.getSymbolAtLocation(node)?.valueDeclaration; an alias is not followed.

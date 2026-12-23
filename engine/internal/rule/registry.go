@@ -98,9 +98,9 @@ func RegisterAnalyzer(analyzer Analyzer) {
 	ordered = nil
 }
 
+// AnalyzerFor reads the registry after package initialization. As with Entries,
+// registrations must finish before concurrent analysis begins.
 func AnalyzerFor(pillar string) *Analyzer {
-	registryMutex.Lock()
-	defer registryMutex.Unlock()
 	return analyzers[pillar]
 }
 

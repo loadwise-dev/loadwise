@@ -332,7 +332,7 @@ const (
 // Each set of positions and its transitions are cached as they are met (a lazily built DFA), so a repeated match
 // costs about one map lookup per character. The caches are guarded by a mutex because programs run in parallel.
 type GlobPattern struct {
-	mutex             sync.Mutex
+	mutex             sync.RWMutex
 	states            []globState
 	steps             map[string]*globStep
 	initial           *globStep
@@ -350,9 +350,36 @@ func newGlobPattern(nodes []*globNode) *GlobPattern {
 // unicode flag reads them. They are decoded as they are read: one pattern is tested against every file of a project,
 // and converting each name first was most of that cost.
 func (pattern *GlobPattern) Test(text string) bool {
+	pattern.mutex.RLock()
+	current := pattern.initial
+	for offset, character := range text {
+		if len(current.states) == 0 {
+			break
+		}
+		var next *globStep
+		if character > 0xFFFF {
+			high, low := utf16.EncodeRune(character)
+			if middle := current.next[uint16(high)]; middle != nil {
+				next = middle.next[uint16(low)]
+			}
+		} else {
+			next = current.next[uint16(character)]
+		}
+		if next == nil {
+			// Cached steps never move. Resume at this step under the write
+			// lock and recheck transitions another writer may have added.
+			pattern.mutex.RUnlock()
+			return pattern.matchFrom(current, text[offset:])
+		}
+		current = next
+	}
+	pattern.mutex.RUnlock()
+	return current.accepting
+}
+
+func (pattern *GlobPattern) matchFrom(current *globStep, text string) bool {
 	pattern.mutex.Lock()
 	defer pattern.mutex.Unlock()
-	current := pattern.initial
 	for _, character := range text {
 		if len(current.states) == 0 {
 			break

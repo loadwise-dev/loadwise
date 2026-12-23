@@ -98,10 +98,20 @@ func UTF16Offset(text string, byteOffset int) int {
 // ByteOffset converts a JavaScript offset to a byte offset. An offset inside a surrogate pair maps to the start of
 // that character; one past the end maps to len(text).
 func ByteOffset(text string, utf16Offset int) int {
+	if utf16Offset >= len(text) {
+		return len(text)
+	}
+	index, _ := byteOffsetAndUnits(text, utf16Offset)
+	return index
+}
+
+// byteOffsetAndUnits also reports the units consumed, which can be one short
+// when the requested offset splits a surrogate pair.
+func byteOffsetAndUnits(text string, utf16Offset int) (int, int) {
 	units := 0
 	for index := 0; index < len(text); {
 		if units >= utf16Offset {
-			return index
+			return index, units
 		}
 		if text[index] < utf8.RuneSelf {
 			units++
@@ -110,41 +120,36 @@ func ByteOffset(text string, utf16Offset int) int {
 		}
 		character, size := utf8.DecodeRuneInString(text[index:])
 		if character >= 0x10000 {
-			units += 2
-			if units > utf16Offset {
-				return index
+			if units+1 == utf16Offset {
+				return index, units
 			}
+			units += 2
 		} else {
 			units++
 		}
 		index += size
 	}
-	return len(text)
+	return len(text), units
 }
 
 // Slice is text.slice(start, end) with JavaScript offsets; negative offsets count from the end, as in JavaScript.
 // Pass end < 0 only for a real negative index; use SliceFrom for `text.slice(start)`.
 func Slice(text string, start int, end int) string {
-	if start >= 0 && end >= 0 {
-		// Offsets past the end map to len(text), as clamping to the length would. Both are measured from the start
-		// of the text: an offset inside a surrogate pair maps to that character's start.
-		if start >= end {
-			return ""
+	if start < 0 || end < 0 {
+		length := UTF16Len(text)
+		if start < 0 {
+			start = max(0, length+start)
 		}
-		return text[ByteOffset(text, start):ByteOffset(text, end)]
-	}
-	length := UTF16Len(text)
-	clamp := func(offset int) int {
-		if offset < 0 {
-			offset += length
+		if end < 0 {
+			end = max(0, length+end)
 		}
-		return min(max(offset, 0), length)
 	}
-	from, to := clamp(start), clamp(end)
-	if from >= to {
+	if start >= end || start >= len(text) {
 		return ""
 	}
-	return text[ByteOffset(text, from):ByteOffset(text, to)]
+	startByte, units := byteOffsetAndUnits(text, start)
+	suffix := text[startByte:]
+	return suffix[:ByteOffset(suffix, end-units)]
 }
 
 // SliceFrom is text.slice(start).

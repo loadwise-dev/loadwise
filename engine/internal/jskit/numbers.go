@@ -312,9 +312,13 @@ func ToNumber(text string) (float64, bool) {
 		return 0, true
 	}
 	if len(text) > 2 && text[0] == '0' {
-		radix := map[byte]int{'x': 16, 'X': 16, 'o': 8, 'O': 8, 'b': 2, 'B': 2}[text[1]]
-		if radix != 0 {
-			return parseRadixDigits(text[2:], radix)
+		switch text[1] {
+		case 'x', 'X':
+			return parseRadixDigits(text[2:], 16)
+		case 'o', 'O':
+			return parseRadixDigits(text[2:], 8)
+		case 'b', 'B':
+			return parseRadixDigits(text[2:], 2)
 		}
 	}
 	signLength := 0

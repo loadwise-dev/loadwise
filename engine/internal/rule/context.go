@@ -196,6 +196,7 @@ type Context struct {
 	newlineStarts []int
 	state         map[any]any
 	guards        map[*Entry]bool
+	nodeEntries   map[Hook][]*Entry
 	analyzer      any
 }
 
@@ -379,11 +380,29 @@ func (s *Scan) Skip(ruleIDs []string) {
 
 // RunNode calls every entry of a node hook in dispatch order.
 func (c *Context) RunNode(hook Hook, node *ast.Node) {
-	for _, entry := range Entries(hook) {
+	if active, known := c.nodeEntries[hook]; known {
+		for _, entry := range active {
+			entry.Node(c, node)
+		}
+		return
+	}
+	// Run the first node in order: a guard can observe state left by an earlier entry.
+	// The scan filters and guard verdicts are fixed for the rest of this file.
+	entries := Entries(hook)
+	if len(entries) == 0 {
+		return
+	}
+	active := make([]*Entry, 0, len(entries))
+	for _, entry := range entries {
 		if c.Enabled(entry) {
+			active = append(active, entry)
 			entry.Node(c, node)
 		}
 	}
+	if c.nodeEntries == nil {
+		c.nodeEntries = make(map[Hook][]*Entry)
+	}
+	c.nodeEntries[hook] = active
 }
 
 // RunFile calls every entry of a file hook in dispatch order.
