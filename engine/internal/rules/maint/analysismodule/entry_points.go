@@ -952,6 +952,11 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 			}
 		}
 		scripts := valuesOf(valueOf(manifest, "scripts"))
+		if dependencyNames.Has("react-scripts") {
+			if setup := reactScriptsTestSetup(directory, manifest, scripts, inventoryFiles); known.Has(setup) {
+				explicit[setup] = true
+			}
+		}
 		if dependencyNames.Has("webpack-dev-server") {
 			for _, source := range webpackLauncherEntries(fileSystem, root, directory, scripts, known) {
 				explicit[source] = true
@@ -1202,6 +1207,20 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 			htmlPages = append(htmlPages, file)
 			return
 		}
+		if name == ".spectral.yaml" || name == ".spectral.yml" {
+			for _, entry := range spectralFunctions(readSmallFile(fileSystem, root, file)) {
+				addKnownEntry(nodepath.Posix.Join(directory, entry))
+			}
+			return
+		}
+		if stem, shell := strings.CutSuffix(name, ".sh"); shell {
+			target, local := localScript(stem+".js", directory, known)
+			if local && target == nodepath.Posix.Join(directory, stem+".js") &&
+				mochaRunsSibling(readSmallFile(fileSystem, root, file), stem+".js") {
+				explicit[target] = true
+			}
+			return
+		}
 		if mochaConfigYaml.Test(name) {
 			text := ""
 			if contents := readFile(fileSystem, platformJoin(root, file)); contents != nil {
@@ -1424,4 +1443,23 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 			return privateApplications[nearestPackage(file)]
 		},
 	}
+}
+
+func reactScriptsTestSetup(directory string, manifest jsonObject, scripts []any, inventory map[string]bool) string {
+	if jest, ok := asJSONObject(valueOf(manifest, "jest")); ok && jest.Has("setupFilesAfterEnv") {
+		return ""
+	}
+	for _, script := range scripts {
+		if script != "react-scripts test" {
+			continue
+		}
+		// CRA resolves exactly one setup file in moduleFileExtensions order.
+		for _, extension := range []string{"web.mjs", "mjs", "web.js", "js", "web.ts", "ts", "web.tsx", "tsx", "json", "web.jsx", "jsx"} {
+			file := nodepath.Posix.Join(directory, "src/setupTests."+extension)
+			if inventory[file] {
+				return file
+			}
+		}
+	}
+	return ""
 }

@@ -9,6 +9,49 @@ import (
 
 // The entry point cases.
 
+func TestAdjacentMochaShellSpec(t *testing.T) {
+	const launcher = "db/vendor/test.sh"
+	files := []string{"db/vendor/test.js", "db/vendor/unused.js"}
+	inventory := append([]string{launcher}, files...)
+	contents := map[string]string{launcher: "#!/bin/bash\nexport MODE=ci\nnpx mocha ./test.js\n"}
+	assertEntryPoints(t, "/project", contents, inventory, files, files[:1], files[1:])
+	for _, script := range []string{"# npx mocha ./test.js", "echo mocha ./test.js", "cd ..\nnpx mocha ./test.js",
+		"cat <<EOF\nnpx mocha ./test.js\nEOF", "mocha ./other.js", "echo '\nmocha ./test.js\n'", "exit 0\nmocha ./test.js"} {
+		contents[launcher] = script
+		assertEntryPoints(t, "/project", contents, inventory, files, nil, files)
+	}
+	contents[launcher] = "mocha ./test.js"
+	// The working directory is ambiguous if a root file also fits the command.
+	assertEntryPoints(t, "/project", contents, append(inventory, "test.js"), append(files, "test.js"), nil, files)
+}
+
+func TestSpectralFunctions(t *testing.T) {
+	const config = "api/.spectral.yaml"
+	files := []string{"api/validators/checkVerb.js", "api/validators/stale.js", "api/validators/checkVerb.ts", "validators/checkVerb.js"}
+	inventory := append([]string{config}, files...)
+	contents := map[string]string{config: "extends: [[spectral:oas, all]]\nfunctionsDir: './validators'\nfunctions: [checkVerb]\n"}
+	assertEntryPoints(t, "/project", contents, inventory, files, files[:1], files[1:])
+	for _, invalid := range []string{"functionsDir: './validators'\n# functions: [checkVerb]",
+		"functionsDir: './validators'\nfunctions: [../validators/checkVerb]", "functionsDir: '../validators'\nfunctions: [checkVerb]"} {
+		contents[config] = invalid
+		assertEntryPoints(t, "/project", contents, inventory, files, nil, files)
+	}
+}
+
+func TestReactScriptsTestSetup(t *testing.T) {
+	const manifest = "web/package.json"
+	files := []string{"web/src/setupTests.ts", "web/src/setupTests.tsx", "web/src/lib/setupTests.ts", "other/src/setupTests.ts"}
+	inventory := append([]string{manifest}, files...)
+	const app = `{"dependencies":{"react-scripts":"3.4.1"},"scripts":{"test":"react-scripts test"}}`
+	contents := map[string]string{manifest: app}
+	assertEntryPoints(t, "/project", contents, inventory, files, files[:1], files[1:])
+	for _, other := range []string{strings.Replace(app, "scripts test", "scripts build", 1),
+		`{"scripts":{"test":"react-scripts test"}}`, `{"devDependencies":{"react-scripts":"5"},"scripts":{"test":"react-scripts test"},"jest":{"setupFilesAfterEnv":[]}}`} {
+		contents[manifest] = other
+		assertEntryPoints(t, "/project", contents, inventory, files, nil, files)
+	}
+}
+
 func assertEntryPoints(t *testing.T, root string, contents map[string]string, inventory, sourceFiles, entries, others []string) {
 	t.Helper()
 	files := map[string]string{}

@@ -33,6 +33,32 @@ func isQuote(character byte) bool {
 	return character == '\'' || character == '"'
 }
 
+// Adjacent launchers are evidence only for a literal, standalone invocation.
+func mochaRunsSibling(script, name string) bool {
+	command := "mocha ./" + name
+	if !strings.Contains(script, command) {
+		return false
+	}
+	for raw := range strings.SplitSeq(script, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasSuffix(line, "\\") || shellBreakout.Test(line) ||
+			strings.Count(line, "'")%2 != 0 || strings.Count(line, `"`)%2 != 0 {
+			return false
+		}
+		switch strings.Fields(line)[0] {
+		case "exit", "return", "exec":
+			return false
+		}
+		if strings.TrimPrefix(line, "npx ") == command {
+			return true
+		}
+	}
+	return false
+}
+
 // withoutOuterQuotes is `value.replaceAll(/^['"]|['"]$/g, ”)`: one quote off each end.
 func withoutOuterQuotes(value string) string {
 	start, end := 0, len(value)
