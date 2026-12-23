@@ -1224,7 +1224,7 @@ func checkReactBugs(context *rule.Context, file string, projectJsxImportSource s
 		checkStateMutations(context, file, &findings)
 	}
 	// Plain .js files are parsed with JSX too, so components in them need the same check.
-	if fileWithJsx.Test(file) && !usesKeylessJsx(context.File, projectJsxImportSource) && !usesServerJSX(context, projectJsxImportSource) {
+	if fileWithJsx.Test(file) && !usesKeylessJsx(context.File, projectJsxImportSource) && !usesAlternativeJSXRenderer(context, projectJsxImportSource) {
 		checkListKeys(context, file, projectJsxImportSource, &findings)
 	}
 	return findings

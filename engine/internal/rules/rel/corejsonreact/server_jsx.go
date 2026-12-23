@@ -75,12 +75,11 @@ func isEmailComponent(tag *ast.Node, typeChecker *checker.Checker) bool {
 	return !ast.IsTypeOnlyImportDeclaration(binding) && ast.IsStringLiteral(module) && module.Text() == "@react-email/components"
 }
 
-// HTML renderers serialize the list once. Client-side renderers still reconcile
-// by key, even if another part of the file also renders server HTML.
-func usesServerJSX(context *rule.Context, project string) bool {
+// Identify the JSX renderer before applying React's list-key diagnostics.
+func usesAlternativeJSXRenderer(context *rule.Context, project string) bool {
 	file := context.File
 	if project == "" && ast.GetPragmaFromSourceFile(file, "jsximportsource") == nil {
-		return usesStringFactory(context)
+		return usesAlternativeClassicFactory(context)
 	}
 	runtime := ast.GetJSXImplicitImportBase(&core.CompilerOptions{JsxImportSource: project}, file)
 	if runtime == "" || runtime == "react" || runtime == "preact" || runtime == "hono/jsx/dom" || isClientComponent(file) {
@@ -96,9 +95,9 @@ func usesServerJSX(context *rule.Context, project string) bool {
 	return hono && wrapsHonoRuntime(context, runtime)
 }
 
-// With classic JSX a serializer receives every prop, so adding a key can
-// change the output. Require a resolved string result, not a factory name.
-func usesStringFactory(context *rule.Context) bool {
+// Classic JSX can delegate to a serializer or a different virtual DOM.
+// Require the resolved implementation rather than a factory name.
+func usesAlternativeClassicFactory(context *rule.Context) bool {
 	if context.Program == nil || context.Program.Options == nil || context.Checker == nil {
 		return false
 	}
@@ -117,12 +116,12 @@ func usesStringFactory(context *rule.Context) bool {
 		ast.IsTypeOnlyImportDeclaration(binding.Declarations[0]) {
 		return false
 	}
-	target := context.Checker.GetAliasedSymbol(binding)
-	if target == nil || len(target.Declarations) != 1 {
+	factory := classicFactoryDeclaration(context.Checker.GetAliasedSymbol(binding))
+	if factory == nil {
 		return false
 	}
-	factory := target.Declarations[0]
-	if !ast.IsFunctionDeclaration(factory) || factory.Body() == nil || factory.Type() == nil || factory.Type().Kind != ast.KindStringKeyword {
+	serializes := factory.Type() != nil && factory.Type().Kind == ast.KindStringKeyword
+	if !serializes && !wrapsSnabbdomFactory(factory, context.Checker) {
 		return false
 	}
 	// A nested binding may replace the configured factory at the JSX site.
@@ -135,6 +134,34 @@ func usesStringFactory(context *rule.Context) bool {
 		return shadowed
 	}, nil)
 	return found && !shadowed
+}
+
+// A JSX factory can merge with a namespace declaring JSX.Element and
+// JSX.IntrinsicElements. Only ignore declarations erased from the output.
+func classicFactoryDeclaration(target *ast.Symbol) *ast.Node {
+	if target == nil || target.ValueDeclaration == nil {
+		return nil
+	}
+	factory := target.ValueDeclaration
+	if !ast.IsFunctionDeclaration(factory) || factory.Body() == nil {
+		return nil
+	}
+	for _, declaration := range target.Declarations {
+		if declaration != factory && (!ast.IsModuleDeclaration(declaration) ||
+			ast.GetModuleInstanceState(declaration) != ast.ModuleInstanceStateNonInstantiated) {
+			return nil
+		}
+	}
+	return factory
+}
+
+func wrapsSnabbdomFactory(factory *ast.Node, typeChecker *checker.Checker) bool {
+	statements := factory.Body().Statements()
+	if len(statements) != 1 || !ast.IsReturnStatement(statements[0]) {
+		return false
+	}
+	result := statements[0].Expression()
+	return result != nil && callsImportedJSXFactory(result, "snabbdom", typeChecker)
 }
 
 // A renderer path can be an alias. Only follow the compiler's existing JSX
@@ -196,10 +223,10 @@ func honoFactory(exports *ast.Symbol, name string, typeChecker *checker.Checker)
 		return false
 	}
 	results := returnedFrom(declaration.Initializer())
-	return len(results) == 1 && callsHonoFactory(results[0], typeChecker)
+	return len(results) == 1 && callsImportedJSXFactory(results[0], honoRuntime, typeChecker)
 }
 
-func callsHonoFactory(result *ast.Node, typeChecker *checker.Checker) bool {
+func callsImportedJSXFactory(result *ast.Node, runtime string, typeChecker *checker.Checker) bool {
 	if !ast.IsCallExpression(result) || !ast.IsIdentifier(result.Expression()) {
 		return false
 	}
@@ -213,7 +240,7 @@ func callsHonoFactory(result *ast.Node, typeChecker *checker.Checker) bool {
 	}
 	clause := imported.Parent.Parent
 	module := clause.Parent.ModuleSpecifier()
-	return !clause.IsTypeOnly() && ast.IsStringLiteral(module) && module.Text() == honoRuntime
+	return !clause.IsTypeOnly() && ast.IsStringLiteral(module) && module.Text() == runtime
 }
 
 func rendererImports(file *ast.SourceFile) (hono, keyed bool) {

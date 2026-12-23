@@ -12,6 +12,8 @@ fixable: manual
 
 An element or `<>...</>` fragment returned from `.map()` on an array has no `key` prop, so React cannot track items when the list changes. Not reported for `Children.map`, Solid, Vue or Qwik files, or elements with a spread attribute.
 
+For classic JSX, Loadwise skips this check when it can trace the configured `jsxFactory` to an imported function that directly returns a call to `jsx` from `snabbdom`. An unresolved factory or a React import in the same file prevents this exemption.
+
 An array can hold cells that a component reads one at a time. When Loadwise can trace that use to indexed reads inside individually keyed elements, it keeps the finding in `--all-findings`. The same applies when the receiving component maps each item directly into its own keyed wrapper. Rendering the array itself still needs keys.
 
 This rule is shown by default: labelled sites from projects Loadwise was not tuned on admitted it. See [Rules hidden by default](/false-positives#rules-hidden-by-default).

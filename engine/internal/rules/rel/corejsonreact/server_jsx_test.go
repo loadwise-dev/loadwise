@@ -90,6 +90,49 @@ func TestClassicStringJSXFactory(t *testing.T) {
 	}
 }
 
+func TestSnabbdomListFactory(t *testing.T) {
+	const imported = "import { jsx } from './view';"
+	const list = "export const List = (items: any) => items.map(item => <li>{item.name}</li>);"
+	const factory = "import { jsx as render } from 'snabbdom';"
+	const wrapper = "export function jsx(tag: string, props: any, ...children: any[]) { return render(tag, props, ...children) }"
+	const adapter = factory + wrapper
+	const jsxTypes = "export namespace jsx { export namespace JSX { export type Element = object; export type IntrinsicElements = Record<string, object> } }"
+	for _, sample := range []struct {
+		name, source, implementation string
+		wantFinding                  bool
+	}{
+		{"barrel", imported + list, adapter, false},
+		{"merged JSX types", imported + list, adapter + jsxTypes, false},
+		{"runtime namespace", imported + list, adapter + "export namespace jsx { export const enabled = true }", true},
+		{"React with JSX types", imported + list, "import { jsx as render } from 'react/jsx-runtime';" + wrapper + jsxTypes, true},
+		{"React renderer", imported + list, "import { jsx as render } from 'react/jsx-runtime';" + wrapper, true},
+		{"unresolved", imported + list, "", true},
+		{"mixed file", "import React from 'react';" + imported + list, adapter, true},
+		{"type import", imported + list, "import type { jsx as render } from 'snabbdom';" + wrapper, true},
+		{"different function", imported + list, "import { h as render } from 'snabbdom';" + wrapper, true},
+		{"automatic", "/** @jsxRuntime automatic */\n" + imported + list, adapter, true},
+		{"shadowed factory", imported + "export function List(items: any, jsx: any) { return items.map(item => <li/>) }", adapter, true},
+		{"mixed renderer", imported + list, factory + "export function jsx(tag: string) { if (tag) return render(tag); return null }", true},
+	} {
+		context := reactProjectContext(t, "/list.tsx", map[string]string{
+			"/list.tsx":        sample.source,
+			"/view/index.ts":   "export * from './adapter';",
+			"/view/adapter.ts": sample.implementation,
+		})
+		context.Program.Options.Jsx = core.JsxEmitReact
+		context.Program.Options.JsxFactory = "jsx"
+		found := false
+		for _, finding := range checkReactBugs(context, "list.tsx", "") {
+			if finding.RuleID() == "react-list-missing-key" {
+				found = true
+			}
+		}
+		if found != sample.wantFinding {
+			t.Errorf("%s: finding=%v, want %v", sample.name, found, sample.wantFinding)
+		}
+	}
+}
+
 func TestServerJSXListKeys(t *testing.T) {
 	const items = "export function List(items: any) { return items.map(item => <li>{item.name}</li>) }"
 	const renderer = "import {renderToString} from 'hono/jsx/dom/server';"
