@@ -114,11 +114,41 @@ func styledFilePicker(element *template.MarkupElement, document *template.Markup
 	return false
 }
 
-// An email text box in an invitation form could also be the sender's own
-// login. Require the message and outbound action within the same form.
+// A separate password form can share a page with an invitation form.
+// Require a recipient binding and outbound action. An id or spread could
+// associate an external password input with this form.
+func controlledInvitation(form *template.MarkupElement) bool {
+	submit := template.AttributeNamed(form, "onsubmit")
+	if submit == nil || form.HasSpreadAttributes || template.HasAttribute(form, "id") {
+		return false
+	}
+	switch strings.TrimPrefix(submit.HandlerText, "this.") {
+	case "invite", "sendInvite", "sendInvitation", "inviteUser":
+		for _, control := range template.WalkElements(form.Children) {
+			if control.TagName != "input" {
+				continue
+			}
+			kind, known := template.StaticAttributeText(control, "type")
+			if control.HasSpreadAttributes || !known || strings.EqualFold(kind, "password") {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
 func sendsInvitation(element *template.MarkupElement, context *RuleContext) bool {
-	if !template.IsStaticValue(element, "type", "text") || !template.IsStaticValue(element, "name", "email") ||
-		template.HasAttribute(element, "form") {
+	email := template.IsStaticValue(element, "type", "email")
+	if email {
+		value := template.AttributeNamed(element, "value")
+		if value == nil || (value.Value.ValueField != "inviteEmail" && value.Value.ValueField != "invitationEmail") {
+			return false
+		}
+	} else if !template.IsStaticValue(element, "type", "text") || !template.IsStaticValue(element, "name", "email") {
+		return false
+	}
+	if template.HasAttribute(element, "form") {
 		return false
 	}
 	for index := len(context.Ancestors) - 1; index >= 0; index-- {
@@ -126,6 +156,10 @@ func sendsInvitation(element *template.MarkupElement, context *RuleContext) bool
 		if form.TagName != "form" {
 			continue
 		}
+		if email {
+			return controlledInvitation(form)
+		}
+		// For a plain text box require the message and outbound action in the same form.
 		id, _ := template.StaticAttributeText(form, "id")
 		if !inviteName.Test(id) {
 			return false

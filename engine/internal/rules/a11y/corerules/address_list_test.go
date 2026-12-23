@@ -136,6 +136,33 @@ func TestTextAddressInvitation(t *testing.T) {
 	}
 }
 
+func TestControlledInvitationAddress(t *testing.T) {
+	const field = `<input type="email" value={inviteEmail} onInput={updateEmail} />`
+	const form = `<form onSubmit={this.invite}>`
+	const password = `<input type="password" />`
+	for _, sample := range []struct {
+		source     string
+		contextual bool
+	}{
+		{form + "<div>" + field + "</div></form>", true},
+		{`<form onSubmit={sendInvitation}>` + strings.Replace(field, "inviteEmail", "invitationEmail", 1) + "</form>", true},
+		{`<form onSubmit={acceptInvite}>` + field + "</form>", false},
+		{`<form onSubmit={requestInvite}>` + field + "</form>", false},
+		{`<form onSubmit={resetPassword}>` + field + "</form>", false},
+		{`<form onSubmit={login}>` + field + "</form>", false},
+		{form + field + `<input type="text" {...props} /></form>`, false},
+		{form + field + "<div>" + password + "</div></form>", false},
+		{form + field + `<input type={kind} /></form>`, false},
+		{form + `<input type="email" value={email} onInput={updateEmail} /></form>`, false},
+		{form + `<input type="email" value={inviteEmail} onInput={updateEmail} form="login" /></form>`, false},
+		{form + "</form><form>" + field + "</form>", false},
+		{`<form id="account" onSubmit={this.invite}>` + field + `</form><input type="password" form="account" />`, false},
+	} {
+		source := `<div>` + sample.source + `<form id="login">` + password + "</form></div>"
+		checkAddressPurpose(t, "Manage.tsx", source, sample.contextual)
+	}
+}
+
 func checkAddressPurpose(t *testing.T, filename, source string, contextual bool) {
 	t.Helper()
 	var document *template.MarkupDocument
