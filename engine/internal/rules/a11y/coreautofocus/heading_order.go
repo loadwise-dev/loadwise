@@ -1,6 +1,7 @@
 package coreautofocus
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 
 var headingTag = jsre.MustCompile(`^h([1-6])$`, "")
 var headingAriaLevel = jsre.MustCompile(`^[1-6]$`, "")
+var typeDocParameterHeading = regexp.MustCompile(`^<h4>[^<]+</h4>\s*<ul class="tsd-type-parameter-list">`)
 var whitespaceRun = jsre.MustCompile(`\s+`, "")
 
 const defaultHeadingLevel = 2
@@ -118,6 +120,11 @@ func isTypeDocDeclaration(document *template.MarkupDocument, element *template.M
 	}
 	heading := template.TextFrom(document, element.Line, element.Column)
 	before := document.Text[:len(document.Text)-len(heading)]
+	// Generated parameter headings are localized. Identify the surrounding
+	// panel and parameter list instead of relying on the heading text.
+	if strings.HasSuffix(strings.TrimSpace(before), `<section class="tsd-panel">`) {
+		return typeDocParameterHeading.MatchString(heading)
+	}
 	return strings.HasSuffix(before, `<div class="tsd-type-declaration">`) &&
 		strings.HasPrefix(heading, `<h4>Type declaration</h4><ul class="tsd-parameters">`)
 }
