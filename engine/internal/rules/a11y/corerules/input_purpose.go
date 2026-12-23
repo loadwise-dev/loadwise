@@ -79,6 +79,75 @@ func triggeredScopedPicker(element *template.MarkupElement, document *template.M
 	return !strings.Contains(rest, "."+class) && !pickerOverride.MatchString(rest)
 }
 
+var hiddenPickerStyle = regexp.MustCompile(`(?m)^\s*(\w+)\s*:\s*\{\s*(?:visibility\s*:\s*['"]hidden['"]|display\s*:\s*['"]none['"])\s*,?\s*\}`)
+
+// A class called "hidden" or a negative tab index alone cannot prove that
+// the picker is hidden. Require a local style and an independent trigger.
+func styledFilePicker(element *template.MarkupElement, document *template.MarkupDocument) bool {
+	if element.TagName != "input" || !template.IsStaticValue(element, "type", "file") ||
+		template.HasAttribute(element, "style") || !template.HasAttribute(element, "tabindex") {
+		return false
+	}
+	binding := template.AttributeNamed(element, "class")
+	if binding == nil || binding.Value.Kind != dynamicValueKind {
+		return false
+	}
+	written := func(name string) string {
+		return strings.TrimSpace(template.WrittenValue(document, template.AttributeNamed(element, name)))
+	}
+	ref := written("ref")
+	class, bound := strings.CutPrefix(written("class"), "classes.")
+	if !bound || ref == "" || written("tabindex") != "-1" {
+		return false
+	}
+	_, definition, defined := strings.Cut(document.Text, "useStyles = makeStyles(")
+	styles, component, used := strings.Cut(definition, "{ classes } = useStyles()")
+	before, _, clicked := strings.Cut(component, ref+".current?.click()")
+	if !defined || !used || !clicked || handlerPrefix.MatchString(before) {
+		return false
+	}
+	for _, style := range hiddenPickerStyle.FindAllStringSubmatch(styles, -1) {
+		if style[1] == class {
+			return strings.Count(styles, class+":") == 1
+		}
+	}
+	return false
+}
+
+// An email text box in an invitation form could also be the sender's own
+// login. Require the message and outbound action within the same form.
+func sendsInvitation(element *template.MarkupElement, context *RuleContext) bool {
+	if !template.IsStaticValue(element, "type", "text") || !template.IsStaticValue(element, "name", "email") ||
+		template.HasAttribute(element, "form") {
+		return false
+	}
+	for index := len(context.Ancestors) - 1; index >= 0; index-- {
+		form := context.Ancestors[index]
+		if form.TagName != "form" {
+			continue
+		}
+		id, _ := template.StaticAttributeText(form, "id")
+		if !inviteName.Test(id) {
+			return false
+		}
+		var message, send bool
+		for _, control := range form.Children {
+			if template.HasAttribute(control, "form") {
+				continue
+			}
+			if control.TagName == "textarea" && template.IsStaticValue(control, "name", "message") {
+				message = true
+			}
+			if control.TagName == "input" && template.IsStaticValue(control, "type", "submit") {
+				label, _ := template.StaticAttributeText(control, "value")
+				send = strings.HasPrefix(strings.ToLower(label), "send ") && inviteName.Test(label)
+			}
+		}
+		return message && send && !passwordInput.Test(context.Document.Text)
+	}
+	return false
+}
+
 // Require a dedicated action next to the only field, rather than treating
 // every address next to a button as somebody else's.
 func addressAction(element *template.MarkupElement, context *RuleContext) string {

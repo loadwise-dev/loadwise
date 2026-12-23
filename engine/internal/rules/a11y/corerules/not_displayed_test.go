@@ -82,6 +82,50 @@ func TestScopedFilePickerBehindTrigger(t *testing.T) {
 	}
 }
 
+func TestHiddenPickerWithLocalStyles(t *testing.T) {
+	const source = `
+const useStyles = makeStyles()(() => ({
+  picker: { visibility: 'hidden' },
+  field: { display: 'flex' }
+}));
+function Sharing() {
+  const { classes } = useStyles();
+  const open = () => fileRef.current?.click();
+  return <input className = { classes.picker } ref = { fileRef } tabIndex = { -1 } type = 'file' />;
+}`
+	for _, sample := range []struct {
+		view       string
+		contextual bool
+	}{
+		{source, true},
+		{strings.Replace(source, "visibility: 'hidden'", "display: 'none'", 1), true},
+		{strings.Replace(source, "hidden", "visible", 1), false},
+		{strings.Replace(source, "classes.picker", "classes.field", 1), false},
+		{strings.Replace(source, "fileRef.current", "otherRef.current", 1), false},
+		{strings.Replace(source, "fileRef.current", "profileRef.current", 1), false},
+		{strings.Replace(source, "classes } = useStyles", "classes } = useOtherStyles", 1), false},
+		{strings.Replace(source, "{ classes.picker }", `"classes.picker"`, 1), false},
+		{strings.Replace(source, "-1", "0", 1), false},
+		{strings.Replace(source, "<input", `<input style={{visibility: "visible"}}`, 1), false},
+		{strings.Replace(source, "field:", "picker:", 1), false},
+	} {
+		file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/share.tsx"}, sample.view, core.ScriptKindTSX)
+		document := a11ycore.JSXDocument(file, "share.tsx")
+		found := false
+		for _, finding := range corerules.CheckMarkupInFileSystem(nil, document) {
+			if finding.RuleID() == "a11y-missing-form-label" {
+				found = true
+				if (finding.String("contextualReason") != "") != sample.contextual {
+					t.Errorf("unexpected context in %s", sample.view)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("lost label finding in %s", sample.view)
+		}
+	}
+}
+
 func TestSettingFieldsAndScriptFedVideos(t *testing.T) {
 	for source, want := range map[string]bool{
 		`<input type="email" bind:value={adminConfig.ADMIN_EMAIL} />`: false,

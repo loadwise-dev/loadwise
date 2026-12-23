@@ -116,6 +116,26 @@ func TestAngularContactPurpose(t *testing.T) {
 	}
 }
 
+func TestTextAddressInvitation(t *testing.T) {
+	const field = `<div><input type="text" name="email"></div>`
+	const message = `<textarea name="message"></textarea>`
+	const form = `<form id="inviteForm">`
+	const send = `<input type="submit" value="Send invitations">`
+	for _, sample := range []struct {
+		source     string
+		contextual bool
+	}{
+		{form + field + message + send + "</form>", true},
+		{form + field + send + "</form>", false},
+		{form + field + message + `<input type="password">` + send + "</form>", false},
+		{form + field + "</form><form>" + message + send + "</form>", false},
+		{form + field + message + `<input type="submit" value="Accept invitation"></form>`, false},
+		{"<form>" + field + message + send + "</form>", false},
+	} {
+		checkAddressPurpose(t, "invite.html", sample.source, sample.contextual)
+	}
+}
+
 func checkAddressPurpose(t *testing.T, filename, source string, contextual bool) {
 	t.Helper()
 	var document *template.MarkupDocument

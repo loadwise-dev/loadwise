@@ -496,6 +496,8 @@ func missingFormLabel(element *template.MarkupElement, context *RuleContext) []*
 		result.Set("contextualReason", "Scoped CSS hides this file input. Check that its visible trigger has an accessible name.")
 	} else if triggeredScopedPicker(element, context.Document) {
 		result.Set("contextualReason", "Scoped CSS appears to hide this file input. Check whether another style shows it and whether the trigger has an accessible name.")
+	} else if styledFilePicker(element, context.Document) {
+		result.Set("contextualReason", "Local styles appear to hide this file input. Check whether its separate trigger has an accessible name.")
 	} else if element.TagName == "input" && template.IsStaticValue(element, "type", "file") &&
 		template.HasHiddenInlineStyle(element, false, template.HiddenStyleSelf) {
 		result.Set("contextualReason", "Inline styles hide this file input. Check whether a stylesheet makes it visible and whether its trigger has an accessible name.")
@@ -949,7 +951,7 @@ func inputMissingAutocomplete(element *template.MarkupElement, context *RuleCont
 	)
 	if template.IsMessageAddress(element) || editsRecipientList(element, context.Ancestors) {
 		result.Set("contextualReason", "The field appears to address a message. Check whether it asks for the visitor’s own email.")
-	} else if isInvitationAddress(element, context) {
+	} else if isInvitationAddress(element, context) || sendsInvitation(element, context) {
 		result.Set("contextualReason", "The field appears to invite somebody else. Check whether it asks for the visitor’s own email.")
 	} else if reason := addressAction(element, context); reason != "" {
 		result.Set("contextualReason", reason)

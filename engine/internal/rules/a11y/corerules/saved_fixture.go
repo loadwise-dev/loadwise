@@ -17,6 +17,8 @@ import (
 type savedFixtureKey struct{}
 
 var publishedPagePath = regexp.MustCompile(`(?i)(?:^|/)(?:public|static|wwwroot|www|pages|routes)/`)
+var bundledPluginPath = regexp.MustCompile(`(?:^|/)(?:public|static|wwwroot|www)/(?:[^/]+/)+plugins/[^/]+/(.+)$`)
+var pluginNotice = regexp.MustCompile(`(?is)^\s*(?:<!doctype\s[^>]*>\s*)?<!--\s*copyright\b.*\blicen[cs](?:e|ing)\b`)
 var generatedEmailPath = regexp.MustCompile(`(?i)(?:^|/)generated[-_]html/[^/]+$`)
 var mjmlColumn = regexp.MustCompile(`^mj-column-(?:per|px)-\d+(?:-\d+)?\s+mj-outlook-group-fix$`)
 var fixtureTestFile = regexp.MustCompile(`\.(?:test|spec)\.[cm]?[jt]s$`)
@@ -35,6 +37,9 @@ func savedHtmlFixtureReason(fileSystem vfs.FS, document *template.MarkupDocument
 	}
 	return document.Memo(savedFixtureKey{}, func() any {
 		if publishedPagePath.MatchString(scopedPath) {
+			if strings.Contains(scopedPath, "/plugins/") && bundledPluginPage(fileSystem, document, scopedPath) {
+				return "This page appears to ship with a third-party plugin. Check the upstream package before editing the bundled HTML."
+			}
 			return ""
 		}
 		// Hand-authored emails can use Outlook fixes, too. Require the output
@@ -63,6 +68,27 @@ func savedHtmlFixtureReason(fileSystem vfs.FS, document *template.MarkupDocument
 		}
 		return ""
 	}).(string)
+}
+
+// Public pages can be application code. Require a leading license notice,
+// a separately licensed plugin and the enclosing library's distribution script.
+func bundledPluginPage(fileSystem vfs.FS, document *template.MarkupDocument, scopedPath string) bool {
+	match := bundledPluginPath.FindStringSubmatch(scopedPath)
+	if match == nil {
+		return false
+	}
+	notice, _, closed := strings.Cut(document.Text, "-->")
+	if !closed || !pluginNotice.MatchString(notice) {
+		return false
+	}
+	plugin, ok := strings.CutSuffix(tspath.NormalizePath(document.File), "/"+match[1])
+	if !ok {
+		return false
+	}
+	library := tspath.GetDirectoryPath(tspath.GetDirectoryPath(plugin))
+	return fileSystem.FileExists(tspath.CombinePaths(library, tspath.GetBaseFileName(library)+".js")) &&
+		fileSystem.FileExists(tspath.CombinePaths(plugin, "plugin.js")) &&
+		(fileSystem.FileExists(tspath.CombinePaths(plugin, "LICENSE.md")) || fileSystem.FileExists(tspath.CombinePaths(plugin, "LICENSE")))
 }
 
 func creditedSample(document *template.MarkupDocument) bool {

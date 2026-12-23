@@ -9,6 +9,49 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
+func TestBundledPluginPageRequiresProvenance(t *testing.T) {
+	const notice = "<!-- Copyright (c) 2021, Example Tools. See LICENSE for details. -->"
+	const legacy = "<!DOCTYPE HTML PUBLIC \"Example\">\r\n<!--\r\nCopyright (c) 2010, Example Tools.\r\nFor licensing see terms.\r\n-->"
+	const page = "<html><body></body></html>"
+	const base = "/app/public/editor"
+	for _, scenario := range []struct {
+		name, root, markup, missing string
+		contextual                  bool
+	}{
+		{"bundled dialog", base, legacy + page, "", true},
+		{"static asset", "/app/static/js/editor", notice + page, "", true},
+		{"local dialog", base, page, "", false},
+		{"credit only", base, "<!-- Copyright Example Tools -->" + page, "", false},
+		{"license outside notice", base, "<!-- Copyright Example Tools --><!-- LICENSE -->" + page, "", false},
+		{"notice in body", base, "<html><body>" + notice + "</body></html>", "", false},
+		{"local source", "/app/src/editor", notice + page, "", false},
+		{"unbundled", base, notice + page, "editor.js", false},
+		{"no plugin", base, notice + page, "plugin.js", false},
+		{"no license", base, notice + page, "LICENSE.md", false},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			plugin := scenario.root + "/plugins/format"
+			name := plugin + "/dialogs/options.html"
+			content := map[string]string{"/app/package.json": "{}", name: scenario.markup}
+			for _, asset := range []string{scenario.root + "/editor.js", plugin + "/plugin.js", plugin + "/LICENSE.md"} {
+				if path.Base(asset) != scenario.missing {
+					content[asset] = "asset"
+				}
+			}
+			document := template.TemplateDocument(name, scenario.markup, template.DialectHTML, nil)
+			for _, finding := range CheckMarkupInFileSystem(vfstest.FromMap(content, true), document) {
+				if finding.RuleID() == "a11y-html-missing-lang" {
+					if reason := finding.String("contextualReason"); (reason != "") != scenario.contextual {
+						t.Errorf("contextual reason %q, want contextual %v", reason, scenario.contextual)
+					}
+					return
+				}
+			}
+			t.Fatal("lost the language finding")
+		})
+	}
+}
+
 func TestScriptHtmlSamplesRequireActiveTestReader(t *testing.T) {
 	const title = "<title>Typography test page</title>"
 	const credit = "<p>Adapted from the international type archive.</p>"
