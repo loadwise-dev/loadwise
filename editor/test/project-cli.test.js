@@ -81,6 +81,10 @@ test('follows the bundled server version and explains each rejected installation
   assert.equal(await select('0.11.4'), undefined);
   assert.match(messages.pop(), /0\.12\.3 is newer than the bundled server 0\.11\.4/);
 
+  const releaseCandidate = `${releaseVersion.split('-')[0]}-test.1`;
+  const candidate = await installFixture(root, { version: releaseCandidate });
+  assert.equal(await select(releaseCandidate), candidate, 'a prerelease matches the server of the same version');
+
   await installFixture(root, { version: '0.5.1' });
   assert.equal(await select('0.11.0'), undefined);
   assert.match(messages.pop(), /older than 0\.6\.0/);

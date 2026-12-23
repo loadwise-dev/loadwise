@@ -41,7 +41,8 @@ function compatibleRange(bundledVersion) {
 
 function versionIncompatibility(version, bundledVersion) {
   const range = compatibleRange(bundledVersion);
-  if (version === compatiblePrerelease || semver.satisfies(version, range)) return;
+  // A range never matches a prerelease, so a release candidate project is compared with its own server by name.
+  if (version === bundledVersion || version === compatiblePrerelease || semver.satisfies(version, range)) return;
   return semver.gt(version, bundledVersion)
     ? `version ${version} is newer than the bundled server ${bundledVersion}`
     : `version ${version} is older than ${oldestCompatible} or a prerelease`;

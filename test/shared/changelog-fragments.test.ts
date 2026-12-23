@@ -305,3 +305,15 @@ test('release-fragments guard verifies unfolded fragments, release heading, and 
   assert.match(errors, /missing the "## \[0\.9\.0\]"/);
   assert.match(errors, /still has entries under "## \[Unreleased\]"/);
 });
+
+test('keeps a later paragraph of an entry inside its bullet, with a blank line before the next entry', (context) => {
+  const root = project(context, {
+    'a-long.md': fragmentText('Fixed', 'First paragraph.\n\nSecond paragraph.'),
+    'b-short.md': fragmentText('Fixed', 'Next entry.'),
+  });
+
+  foldFragments(root);
+
+  const changelog = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
+  assert.ok(changelog.includes('- First paragraph.\n\n  Second paragraph.\n\n- Next entry.\n'), changelog);
+});
