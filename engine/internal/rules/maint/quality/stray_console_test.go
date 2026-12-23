@@ -178,7 +178,10 @@ func TestStrayConsoleSharedDebugAliasesAreLocal(t *testing.T) {
 func TestStrayConsoleOperatorAndTestOutput(t *testing.T) {
 	const cli = "import args from 'arg'; "
 	const runner = "import {expect} from 'vitest'; "
+	const container = "import {PostgreSqlContainer} from '@testcontainers/postgresql'; "
+	const nodeTest = "import {it} from 'node:test'; "
 	const call = "console.log('checking package');"
+	const testCase = "it('checks metadata', async () => { " + call + " });"
 	const migration = "console.log('Applying migrations');"
 	const apply = "await db.migrate.latest();"
 	for _, sample := range []struct {
@@ -197,6 +200,19 @@ func TestStrayConsoleOperatorAndTestOutput(t *testing.T) {
 		{"src/utils/tests.ts", "import type {Test} from 'vitest'; " + call, true},
 		{"src/utils/tests.ts", call, true},
 		{"src/requests.ts", runner + call, true},
+		{"playwright-e2e/setup.ts", container + "export const start = async () => { " + call + " }", false},
+		{"browser-e2e/setup.ts", "import {GenericContainer} from 'testcontainers'; " + call, false},
+		{"playwright-e2e/setup.ts", "import type {Container} from 'testcontainers'; " + call, true},
+		{"playwright-e2e/setup.ts", container + "app.get('/', () => { " + call + " });", true},
+		{"src/client-e2e-service/setup.ts", container + call, true},
+		{"src/setup.ts", container + call, true},
+		{"src/reader.integ.mts", nodeTest + testCase, false},
+		{"src/reader.integ.mts", "import {test} from 'node:test'; test('works', () => { " + call + " });", false},
+		{"src/reader.integ.mts", runner + "import {it} from './service'; " + testCase, true},
+		{"src/reader.integ.mts", "import type {TestContext} from 'node:test'; " + call, true},
+		{"src/reader.integ.mts", nodeTest + "function service(it) { " + testCase + " }", true},
+		{"src/reader.integ.mts", nodeTest + "app.get('/', () => { " + call + " });", true},
+		{"src/reader.ts", nodeTest + testCase, true},
 		{"src/database.ts", "async function upgrade(){ " + migration + apply + " }", false},
 		{"src/database.ts", "async function upgrade(){ " + call + apply + " }", true},
 		{"src/database.ts", "async function upgrade(){ " + migration + "await db.latest(); }", true},

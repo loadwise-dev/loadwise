@@ -32,7 +32,7 @@ var consoleMethods = map[string]bool{"log": true, "info": true, "debug": true, "
 var stderrMethods = map[string]bool{"warn": true, "error": true, "trace": true}
 
 var (
-	testModulePath   = jsre.MustCompile(`(?:^|/)tests?\.[cm]?[jt]sx?$`, "i")
+	testModulePath   = jsre.MustCompile(`(?:(?:^|/)tests?|\.integ)\.[cm]?[jt]sx?$`, "i")
 	testExamplePath  = jsre.MustCompile(`(?:^|/)[\w-]+-tests/(?:[^/]+/)*[\w-]+[-_]examples?/`, "i")
 	portBanner       = jsre.MustCompile(`\b(?:server|listening)\b.*\bport\s*:?\s*$`, "i")
 	migrationMessage = jsre.MustCompile(`\bmigrat(?:e|ing|ions?)\b`, "i")
@@ -1246,6 +1246,17 @@ func isReportable(hoisted hoistedBindingCache, node *ast.Node, sourceFile *ast.S
 }
 
 const testServerReason = "This test server configures a test environment or coverage provider. Its output may belong to the test runner."
+const testRunnerReason = "This test helper imports a test runner and may print assertion diagnostics."
+
+func nodeTestCallback(hoisted hoistedBindingCache, source *ast.SourceFile, owner *ast.Node) bool {
+	if !ast.IsCallExpression(owner.Parent) || !ast.IsIdentifier(owner.Parent.Expression()) {
+		return false
+	}
+	callee := owner.Parent.Expression()
+	name := callee.Text()
+	return (name == "it" || name == "test") && namedConsoleImport(source, "node:test", name, name) &&
+		!hasLocalBinding(hoisted, callee, name, source.AsNode())
+}
 
 func setsTestEnvironment(hoisted hoistedBindingCache, statement *ast.Node) bool {
 	if !ast.IsExpressionStatement(statement) || !ast.IsBinaryExpression(statement.Expression()) {
@@ -1264,8 +1275,9 @@ func consoleUtilityReason(hoisted hoistedBindingCache, sourceFile *ast.SourceFil
 	isTest := testModulePath.Test(file)
 	isExample := strings.Contains(file, "-tests/") && testExamplePath.Test(file)
 	isTestServer := strings.Contains("/"+file, "/test-server/")
+	isEndToEnd := strings.Contains(file, "-e2e/")
 	isTool := strings.Contains("/"+file, "/tooling/")
-	if !isTest && !isTool && !isTestServer && !isExample {
+	if !isTest && !isTool && !isTestServer && !isExample && !isEndToEnd {
 		return ""
 	}
 	parser := false
@@ -1288,6 +1300,9 @@ func consoleUtilityReason(hoisted hoistedBindingCache, sourceFile *ast.SourceFil
 		if isTestServer && strings.HasPrefix(module, "@vitest/coverage-") {
 			return testServerReason
 		}
+		if isEndToEnd && (module == "testcontainers" || strings.HasPrefix(module, "@testcontainers/")) {
+			return "This end-to-end test helper imports Testcontainers and may print setup progress."
+		}
 		switch module {
 		case "node:assert", "node:assert/strict":
 			if isExample {
@@ -1295,7 +1310,7 @@ func consoleUtilityReason(hoisted hoistedBindingCache, sourceFile *ast.SourceFil
 			}
 		case "vitest", "node:test", "@jest/globals", "mocha":
 			if isTest {
-				return "This test helper imports a test runner and may print assertion diagnostics."
+				return testRunnerReason
 			}
 		case "arg", "commander", "minimist", "yargs":
 			parser = true
@@ -1386,7 +1401,9 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 		} else if (method == "log" || method == "info") && isMigrationProgress(node, next) {
 			finding.Set("contextualReason", "This static message announces a database migration immediately before the awaited migration call.")
 		} else if utilityReason != "" && (method == "log" || method == "info") {
-			if owner := tsx.FindAncestor(node, ast.IsFunctionLike); owner == nil || ast.IsFunctionDeclaration(owner) || ast.IsVariableDeclaration(owner.Parent) {
+			owner := tsx.FindAncestor(node, ast.IsFunctionLike)
+			if owner == nil || ast.IsFunctionDeclaration(owner) || ast.IsVariableDeclaration(owner.Parent) ||
+				(utilityReason == testRunnerReason && nodeTestCallback(hoisted, sourceFile, owner)) {
 				finding.Set("contextualReason", utilityReason)
 			}
 		} else if problemReportMethods[method] && !hasLoggerImport() && replacementForConsoleMethod(hoisted, sourceFile, node, method) == nil && lacksLogger() {
