@@ -102,6 +102,25 @@ func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, erro
 	if values := c.check.Values; (values.Staged || values.ChangedSince != nil) && c.Plan.ChangedLines.Source != nil {
 		scope = &changedFiles{c.Plan.ChangedLines.Source}
 	}
+	// Both a workspace root and a nested package can discover the same
+	// migration. Keep distinct indexes and dialect-specific advice at one site.
+	type indexReport struct {
+		file, ruleID, message, suggestion, redundant, covering string
+		line, column                                           int
+	}
+	reportedBy := make(map[indexReport]string)
+	reportedElsewhere := func(root string, finding *rule.Finding) bool {
+		key := indexReport{
+			file: finding.File(), line: finding.Line(), column: finding.Column(), ruleID: finding.RuleID(),
+			message: finding.String("message"), suggestion: finding.String("suggestion"),
+			redundant: finding.String("redundantIndex"), covering: finding.String("coveringIndex"),
+		}
+		if previous, seen := reportedBy[key]; seen {
+			return previous != root
+		}
+		reportedBy[key] = root
+		return false
+	}
 	var findings []*rule.Finding
 	for _, root := range roots.Values() {
 		options, err := json.Marshal(map[string]string{"dialect": schema.ProjectDialect(carrier, root)})
@@ -114,9 +133,13 @@ func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, erro
 			return nil, fmt.Errorf("The Prisma schema checks failed: %w", err)
 		}
 		for _, finding := range found {
-			if scope == nil || finding.File() != "" && scope.isChanged(c.Env.Resolve(finding.File())) {
-				findings = append(findings, finding)
+			if scope != nil && (finding.File() == "" || !scope.isChanged(c.Env.Resolve(finding.File()))) {
+				continue
 			}
+			if roots.Len() > 1 && reportedElsewhere(root, finding) {
+				continue
+			}
+			findings = append(findings, finding)
 		}
 	}
 	for _, root := range roots.Values() {
