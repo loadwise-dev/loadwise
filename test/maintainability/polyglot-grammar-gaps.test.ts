@@ -40,16 +40,27 @@ test(
     const method = deepGo('(store *Store) Read[T Item]').replace('new(total * 2)', '&total');
     const { findings, skipped } = scan(context, {
       'method.go': method,
+      'slice.go': method
+        .replace('[T Item]', '[S ~[]T, T any]')
+        .replace('return &total', 'return new([]int{3, 4}[total])'),
+      'generic.go': method.replace('[T Item]', '[R Row[T], T any]').replace('return &total', 'return new(total)'),
       'receiver.go': 'package main\nfunc (d Deps) Get[H Handle](k ModuleKey) (H, bool) { return h, true }',
       'keyword.go': method.replace('[T Item]', '[T return]'),
       'broken.go': method.replace('return &total', 'return 1 +'),
       'constraint.go': method.replace('[T Item]', '[T 2]'),
+      'missing.go': method.replace('[T Item]', '[S ~[]T, T]'),
     });
-    assert.deepEqual(skipped.map((issue) => issue.file).sort(), ['broken.go', 'constraint.go', 'keyword.go']);
-    assert.deepEqual(
-      findings.map(({ file, line, ruleId }) => [file, line, ruleId]),
-      [['method.go', 7, 'deep-control-flow']],
-    );
+    assert.deepEqual(skipped.map((issue) => issue.file).sort(), [
+      'broken.go',
+      'constraint.go',
+      'keyword.go',
+      'missing.go',
+    ]);
+    assert.deepEqual(findings.map(({ file, line, ruleId }) => [file, line, ruleId]).sort(), [
+      ['generic.go', 7, 'deep-control-flow'],
+      ['method.go', 7, 'deep-control-flow'],
+      ['slice.go', 7, 'deep-control-flow'],
+    ]);
   },
 );
 
@@ -126,13 +137,60 @@ test('duplicate Go bodies compare their original new(expr) text', nativeOnly, (c
   assert.deepEqual([duplicates[0].file, ...relatedFilesOf(duplicates[0])], ['first.go', 'second.go']);
 });
 
-test('a Go composite-literal new argument stays unparsable rather than misread', nativeOnly, (context) => {
+test('Go new accepts slice values and rejects malformed literals', nativeOnly, (context) => {
   const { skipped } = scan(context, {
     'literal.go': 'package main\n\nfunc names() *[]string { return new([]string{"a"}) }\n',
+    'empty.go': 'package main\n\nfunc names() *[]string { return new([]string{}) }\n',
+    'broken.go': 'package main\n\nfunc names() *[]string { return new([]string{"a",,"b"}) }\n',
   });
   assert.deepEqual(
     skipped.map(({ file }) => file),
-    ['literal.go'],
+    ['broken.go'],
+  );
+});
+
+test('C++ Windows callbacks retain body findings and report invalid bodies', nativeOnly, (context) => {
+  const callback = [
+    '#include <windows.h>',
+    'BOOL WINAPI Dispatch(DWORD eventCode) {',
+    '  if (eventCode) {',
+    '    if (eventCode) {',
+    '      if (eventCode) {',
+    '        if (eventCode) { return TRUE; }',
+    '      }',
+    '    }',
+    '  }',
+    '  return FALSE;',
+    '}',
+  ].join('\n');
+  const { findings, skipped } = scan(context, {
+    'callback.cpp': callback,
+    'broken.cpp': callback.replace('return TRUE;', 'return 1 + ;'),
+  });
+  assert.deepEqual(
+    skipped.map(({ file }) => file),
+    ['broken.cpp'],
+  );
+  assert.deepEqual(
+    findings.map(({ file, line, ruleId }) => [file, line, ruleId]),
+    [['callback.cpp', 6, 'deep-control-flow']],
+  );
+});
+
+test('PHP quoted NUL bytes preserve body findings and leave real parse errors visible', nativeOnly, (context) => {
+  const source =
+    "<?php\nfunction read($ok) {\n  $v = 'a\0member\0b';\n  if ($ok) { if ($ok) { if ($ok) { if ($ok) { return $v; } } } }\n}\n";
+  const { skipped, findings } = scan(context, {
+    'string.php': source,
+    'broken.php': source.replace('return $v;', 'return 1 +* 2;'),
+  });
+  assert.deepEqual(
+    skipped.map(({ file }) => file),
+    ['broken.php'],
+  );
+  assert.deepEqual(
+    findings.map(({ file, line, ruleId }) => [file, line, ruleId]),
+    [['string.php', 4, 'deep-control-flow']],
   );
 });
 

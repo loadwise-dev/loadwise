@@ -48,10 +48,7 @@ var (
 	kotlinAnnotationName    = regexp.MustCompile(`^@[A-Za-z_][\w.]*`)
 	cTypeofAddress          = regexp.MustCompile(`^(` + latin1Space + `*\(` + latin1Space + `*)&` + latin1Space + `*[A-Za-z_]\w*` +
 		latin1Space + `*\)`)
-	goGenericMethod          = regexp.MustCompile(`^func[ \t]+\([A-Za-z_]\w*[ \t]+\*?[A-Za-z_]\w*\)[ \t]+[A-Za-z_]\w*(\[([A-Za-z_]\w*)[ \t]+([A-Za-z_]\w*)\])`)
-	goGenericMethodCandidate = regexp.MustCompile(`(?m)^func[ \t]+\([A-Za-z_]\w*[ \t]+\*?[A-Za-z_]\w*\)[ \t]+[A-Za-z_]\w*\[[A-Za-z_]\w*[ \t]+[A-Za-z_]\w*\][ \t]*\(`)
-	goGenericMethodTail      = regexp.MustCompile(`^[ \t]*\(`)
-	goReserved               = wordSet("break default func interface select case defer go map struct chan else goto package " +
+	goReserved = wordSet("break default func interface select case defer go map struct chan else goto package " +
 		"switch const fallthrough if range type continue for import return var")
 	assignmentFollows = regexp.MustCompile(`^` + latin1Space + `*=`)
 )
@@ -65,6 +62,11 @@ var grammarGapCandidates = map[string]map[string]any{
 const csharpMissingAssignmentValue = `{"id":"polyglot-parse-error-csharp-missing-rhs","language":"CSharp",` +
 	`"severity":"warning","message":"The assignment is missing its right-hand expression.",` +
 	`"rule":{"kind":"assignment_expression","not":{"has":{"field":"right","regex":"\\S"}}}}`
+
+// A missing operand can produce a zero-width identifier instead of an ERROR node.
+const cppMissingIdentifier = `{"id":"polyglot-parse-error-cpp-missing-name","language":"Cpp",` +
+	`"severity":"warning","message":"The expression is missing an identifier.",` +
+	`"rule":{"kind":"identifier","regex":"^$"}}`
 
 func wordSet(words string) map[string]bool {
 	set := map[string]bool{}
@@ -127,15 +129,30 @@ func readRetrySource(filename string, language string) ([]byte, error) {
 	return source, nil
 }
 
-func (s *scan) retryCompatibility(rules string, filename string, evidence []*match) ([]*match, error) {
-	language := ""
+func retryLanguage(evidence []*match) string {
 	for _, parsed := range evidence {
-		if isSyntaxError(parsed) {
-			language = parsed.Language
-			break
+		if !isSyntaxError(parsed) {
+			continue
+		}
+		switch parsed.Language {
+		case "Cpp":
+			if parsed.Text == "WINAPI" {
+				return parsed.Language
+			}
+		case "Java", "CSharp", "Php":
+			return parsed.Language
+		default:
+			if grammarGapCandidates[parsed.Language] != nil {
+				return parsed.Language
+			}
 		}
 	}
-	if language != "Java" && language != "CSharp" && language != "Php" && grammarGapCandidates[language] == nil {
+	return ""
+}
+
+func (s *scan) retryCompatibility(rules string, filename string, evidence []*match) ([]*match, error) {
+	language := retryLanguage(evidence)
+	if language == "" {
 		return nil, nil
 	}
 	original, err := readRetrySource(filename, language)
@@ -182,6 +199,8 @@ func (s *scan) retryCompatibility(rules string, filename string, evidence []*mat
 	inlineRules := rules
 	if language == "CSharp" {
 		inlineRules += "\n---\n" + csharpMissingAssignmentValue
+	} else if language == "Cpp" {
+		inlineRules += "\n---\n" + cppMissingIdentifier
 	}
 	for range maxRetryRounds {
 		input := applyRewrites(language, pending, source)
@@ -263,6 +282,9 @@ func withOriginalText(matches []*match, original []byte) []*match {
 // applyRewrites returns source with every rewrite the evidence supports, or nil when none applies or the evidence is
 // stale.
 func applyRewrites(language string, evidence []*match, source []byte) []byte {
+	if language == "Cpp" {
+		return maskWindowsCallingConvention(evidence, source)
+	}
 	input := bytes.Clone(source)
 	changed := false
 	for _, parsed := range evidence {
@@ -323,7 +345,7 @@ func rewriteGrammarGap(parsed *match, original []byte, input []byte) bool {
 		}
 		rest := following[len(open):]
 		if first, _ := utf8.DecodeRuneInString(rest); rest == "" || !isLatin1Space(first) {
-			if goTypeOnlyArgument.MatchString(rest) {
+			if goTypeOnlyArgument.MatchString(rest) && !goSliceLiteralArgument.MatchString(rest) {
 				return false
 			}
 		}
@@ -349,32 +371,6 @@ func rewriteGrammarGap(parsed *match, original []byte, input []byte) bool {
 
 func isLatin1Space(character rune) bool {
 	return character == ' ' || (character >= '\t' && character <= '\r') || character == 0xa0
-}
-
-// maskGoMethodParameter masks a single plain [Name Constraint] method type parameter (Go 1.27) when the parser
-// rejected one of those two identifiers.
-func maskGoMethodParameter(parsed *match, original []byte, input []byte) bool {
-	start := parsed.Range.ByteOffset.Start
-	line := start - parsed.Range.Start.Column
-	if line < 0 || start-line >= maxRewriteLookaheadBytes {
-		return false
-	}
-	text := latin1(original, line, line+maxRewriteLookaheadBytes)
-	signature := goGenericMethod.FindStringSubmatch(text)
-	if signature == nil || !goGenericMethodTail.MatchString(text[len(signature[0]):]) {
-		return false
-	}
-	name, constraint := signature[2], signature[3]
-	if goReserved[name] || goReserved[constraint] {
-		return false
-	}
-	end := line + runeCount(signature[0])
-	begin := end - runeCount(signature[1])
-	if !(start == begin+1 && parsed.Text == name) && !(start == end-1-runeCount(constraint) && parsed.Text == constraint) {
-		return false
-	}
-	fill(input, ' ', begin, end)
-	return true
 }
 
 func isASCIIWhitespace(value byte) bool {
@@ -475,8 +471,7 @@ func phpHeredocEnd(source []byte, body int, identifier string) int {
 	return len(source)
 }
 
-// maskPhpTemplate reads a PHP template as plain PHP, keeping every line and byte offset; nil when the file has no
-// inline text to mask.
+// maskPhpTemplate reads a PHP template as plain PHP, keeping every line and byte offset.
 func maskPhpTemplate(source []byte) []byte {
 	input := bytes.Clone(source)
 	masked := false
@@ -523,7 +518,11 @@ func maskPhpTemplate(source []byte) []byte {
 			character := source[index]
 			switch {
 			case character == '\'' || character == '"' || character == '`':
-				index = phpStringEnd(source, index)
+				end := phpStringEnd(source, index)
+				if maskPHPStringNuls(input[index:end]) {
+					masked = true
+				}
+				index = end
 			case character == '/' && at(index+1) == '*':
 				if close := indexFrom(source, "*/", index+2); close == -1 {
 					index = len(source)
@@ -767,14 +766,13 @@ func (s *scan) retryCompatibilityBatch(rules string, jobs []compatRetryJob) map[
 	var fallback []compatRetryJob
 
 	for _, job := range jobs {
-		language := ""
-		for _, parsed := range job.evidence {
-			if isSyntaxError(parsed) {
-				language = parsed.Language
-				break
-			}
+		language := retryLanguage(job.evidence)
+		if language == "Cpp" {
+			// Retrying from stdin keeps C++ headers on the C++ parser, even for .h files.
+			fallback = append(fallback, job)
+			continue
 		}
-		if language != "Java" && language != "CSharp" && language != "Php" && grammarGapCandidates[language] == nil {
+		if language == "" {
 			out[job.file] = retryResult{}
 			continue
 		}
