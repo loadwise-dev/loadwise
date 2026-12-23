@@ -322,7 +322,7 @@ func unreachableCode(node *ast.Node) *hit {
 		return nil
 	}
 	run := unreachableRun(statements)
-	if run == nil {
+	if run == nil || dartAsyncRemainder(node, run) {
 		return nil
 	}
 	found := &hit{
