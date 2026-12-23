@@ -20,7 +20,7 @@ import { findRepositoryRoot } from '../formats/finding-location.js';
 import { findProjectRoot } from '../nearest-project-root.js';
 import { realTarget } from '../system/real-target.js';
 import type { checkerHistory } from './fix-history.js';
-import { createWriteTracker, withoutComments } from './fix-presentation.js';
+import { createWriteTracker, withoutComments, withoutWhyComment } from './fix-presentation.js';
 import type { Finding, FindingFix, FixChange, SkippedFile } from '../types.js';
 import { checkerHistory as checkerHistoryFixHistory } from './fix-history.js';
 import { printTerminalLine, terminalSafe } from '../system/terminal-safe.js';
@@ -184,10 +184,14 @@ function printRelocations(relocated: readonly RelocatedChange[] | undefined): vo
   for (const change of relocated ?? []) printTerminalLine(relocationNote(change));
 }
 
-// Applies the finding's fix and returns why it could not be applied, or undefined once it is. Two
-// findings can share one change, such as a helper or a Set; once an earlier id made it, its
-// original lines are gone, so the later id is recognised by its identical changes instead of by the
-// file.
+// Two findings can propose the same rewrite with the explanation above different lines.
+// Compare the entire original edit list, including locations, before rebasing any lines.
+function rewriteKey(ruleId: string, fix: FindingFix): string {
+  if (fix.sourceSnapshot || fix.comment) return JSON.stringify([fix.sourceSnapshot, fix.changes]);
+  const changes = withoutWhyComment(fix, ruleId).changes;
+  return JSON.stringify(changes.length ? changes : fix.changes);
+}
+
 function chosenFixFailure(
   finding: Finding | undefined,
   appliedChanges: Set<string>,
@@ -197,7 +201,7 @@ function chosenFixFailure(
 ): FixOutcome {
   if (!finding) return { error: 'unknown id' };
   if (!finding.fix) return { error: 'no automatic fix; this finding needs a manual change' };
-  const changes = JSON.stringify(finding.fix.changes);
+  const changes = rewriteKey(finding.ruleId, finding.fix);
   if (appliedChanges.has(changes)) return { error: alreadyAppliedError };
   const outcome = applyTracked(finding, finding.fix, tracker, capture, files);
   if (!outcome.error) {
@@ -298,6 +302,7 @@ function applyChosenFixes(
 
 interface AutomaticSummary {
   readonly applied: number;
+  readonly alreadyApplied: number;
   readonly failed: number;
   readonly fixable: number;
   readonly findings: readonly Finding[];
@@ -305,11 +310,20 @@ interface AutomaticSummary {
   readonly deferredReview: number;
 }
 
-function printAutomaticSummary({ applied, failed, fixable, findings, all, deferredReview }: AutomaticSummary): void {
+function printAutomaticSummary({
+  applied,
+  alreadyApplied,
+  failed,
+  fixable,
+  findings,
+  all,
+  deferredReview,
+}: AutomaticSummary): void {
   const review = all ? deferredReview + findings.filter((finding: Finding) => needsFixReview(finding.fix)).length : 0;
   const manual = findings.length - fixable - review;
   console.log(
     `\nApplied ${applied} of ${fixable} automatic fix(es)` +
+      (alreadyApplied ? `, ${alreadyApplied} already applied by another` : '') +
       (failed ? `, ${failed} could not be applied` : '') +
       (review ? `; ${review} fix(es) require individual review` : '') +
       (manual ? `; ${manual} finding(s) need a manual change.` : '.'),
@@ -322,9 +336,11 @@ async function applyInteractiveFixLoop(
   tracker: WriteTracker,
   history: FixHistory,
   files: ReturnType<typeof fileAccessFor>,
-): Promise<{ applied: Finding[]; failed: FixFailure[] }> {
+): Promise<{ applied: Finding[]; alreadyApplied: string[]; failed: FixFailure[] }> {
   let applyRest = all;
   const applied: Finding[] = [];
+  const alreadyApplied: string[] = [];
+  const appliedChanges = new Set<string>();
   const failed: FixFailure[] = [];
   for (const [index, finding] of fixable.entries()) {
     printFix(finding, index + 1, fixable.length);
@@ -335,12 +351,19 @@ async function applyInteractiveFixLoop(
       if (choice === 'n') continue;
       if (choice === 'a') applyRest = true;
     }
+    const changes = rewriteKey(finding.ruleId, finding.fix);
+    if (appliedChanges.has(changes)) {
+      alreadyApplied.push(finding.id);
+      console.log('  Already applied by an earlier fix in this run.');
+      continue;
+    }
     const capture = captureFor(tracker, history);
     const result = applyTracked(finding, finding.fix, tracker, capture, files);
     if (result.error) {
       failed.push({ id: finding.id, reason: result.error });
       printTerminalLine('  Skipped: ' + result.error + '.');
     } else {
+      appliedChanges.add(changes);
       applied.push(finding);
       printRelocations(result.relocated);
       capture.commit();
@@ -348,7 +371,7 @@ async function applyInteractiveFixLoop(
       console.log('  Applied.');
     }
   }
-  return { applied, failed };
+  return { applied, alreadyApplied, failed };
 }
 
 async function applyFixes(
@@ -379,11 +402,12 @@ async function applyFixes(
     throw new CliUsageError('--fix asks before each change; use --fix --yes without a terminal.');
   const history = checkerHistoryFixHistory(project, process.cwd(), checker);
   const files = fileAccessFor(roots);
-  const { applied, failed } = await applyInteractiveFixLoop(fixable, all, tracker, history, files);
+  const { applied, alreadyApplied, failed } = await applyInteractiveFixLoop(fixable, all, tracker, history, files);
   if (format !== false && applied.length) tracker.format(project ?? process.cwd());
-  history?.finish([], failed, findings.concat(withheld), deferredReview);
+  history?.finish(alreadyApplied, failed, findings.concat(withheld), deferredReview);
   printAutomaticSummary({
     applied: applied.length,
+    alreadyApplied: alreadyApplied.length,
     failed: failed.length,
     fixable: fixable.length,
     findings,
