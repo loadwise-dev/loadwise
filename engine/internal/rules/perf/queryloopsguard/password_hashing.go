@@ -13,6 +13,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -121,8 +122,22 @@ func requestPathOwner(call *ast.Node) *ast.Node {
 	return nil
 }
 
-func runsOnRequestPath(call *ast.Node) bool {
-	return requestPathOwner(call) != nil
+func runsOnRequestPath(call *ast.Node, context *model.PerformanceRuleContext) bool {
+	owner := requestPathOwner(call)
+	if owner == nil {
+		return false
+	}
+	// A server's listen callback runs at startup. Check only the immediate
+	// owner so a route registered inside the callback still reports.
+	registration := owner.Parent
+	if !ast.IsCallExpression(registration) || !ast.IsPropertyAccessExpression(registration.Expression()) ||
+		registration.Expression().Name().Text() != "listen" {
+		return true
+	}
+	arguments := tsx.Arguments(registration)
+	return len(arguments) < 2 || arguments[len(arguments)-1] != owner ||
+		tsx.FindAncestor(call, ast.IsFunctionLike) != owner ||
+		requestsql.StartedServerFramework(context.FS(), registration, context.Checker) == nil
 }
 
 // The module an import or require binds the call's root identifier to, for projects whose package
@@ -261,7 +276,7 @@ func findRequestPathCaller(helper *ast.Node, context *model.PerformanceRuleConte
 			}
 			if ast.IsCallExpression(node) {
 				called := passwordHashingCalledName(tsx.Unreparse(node.Expression()))
-				if called != nil && called.Text() == name && runsOnRequestPath(node) {
+				if called != nil && called.Text() == name && runsOnRequestPath(node, context) {
 					signature := context.Checker.GetResolvedSignature(node)
 					if signature != nil && isSameDeclaration(signature.Declaration(), helper) {
 						caller = node
@@ -325,7 +340,7 @@ func reportThroughHelper(node, name *ast.Node, ruleID string, hash syncHashAdvic
 }
 
 func reportSyncHash(node, name *ast.Node, label string, hash syncHashAdvice, context *model.PerformanceRuleContext) {
-	if !runsOnRequestPath(node) {
+	if !runsOnRequestPath(node, context) {
 		reportThroughHelper(node, name, passwordHashRule, hash, context)
 		return
 	}
@@ -379,7 +394,7 @@ func checkArgon2Call(node, name *ast.Node, context *model.PerformanceRuleContext
 func checkCryptoHashCall(node, name *ast.Node, context *model.PerformanceRuleContext) {
 	expression := tsx.Unreparse(node.Expression())
 	importedFrom, found := importedModule(expression, context.Checker)
-	if runsOnRequestPath(node) || !found || (importedFrom != "crypto" && importedFrom != "node:crypto") {
+	if runsOnRequestPath(node, context) || !found || (importedFrom != "crypto" && importedFrom != "node:crypto") {
 		return
 	}
 	label := passwordHashingReceiverLabel(expression, "crypto")
@@ -395,7 +410,7 @@ func checkCryptoHashCall(node, name *ast.Node, context *model.PerformanceRuleCon
 // A request-path call to a project function that reaches a sync bcrypt call through further
 // helpers. A direct call inside the callee is reported at the bcrypt call itself, by reportThroughHelper.
 func checkHashReachedThroughCallee(node, name *ast.Node, context *model.PerformanceRuleContext) {
-	if context.Program == nil || !programHasSyncHash(context.Program) || !runsOnRequestPath(node) {
+	if context.Program == nil || !programHasSyncHash(context.Program) || !runsOnRequestPath(node, context) {
 		return
 	}
 	summary := FunctionSummaries(context.Program.TS).SummaryOfCall(node)

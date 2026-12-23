@@ -60,7 +60,7 @@ func TestPasswordHashRequestPath(t *testing.T) {
 	} {
 		call := passwordHashTestCall(t, example.source)
 		description := ""
-		if runsOnRequestPath(call) {
+		if requestPathOwner(call) != nil {
 			description = callerDescription(call)
 		}
 		helper := ""

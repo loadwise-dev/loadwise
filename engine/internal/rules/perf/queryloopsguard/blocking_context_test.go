@@ -1,6 +1,7 @@
 package queryloopsguard
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,6 +11,43 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+func TestBlockingServerStartup(t *testing.T) {
+	const helper = `import * as worker from "bcrypt"
+function prepare(input: string) { return worker.hashSync(input, 10) }
+export function initialize(input: string) { return prepare(input) }`
+	const source = `import { initialize } from "./helper"
+import * as worker from "bcrypt"
+const express = require("express")
+const app = express()
+declare const input: string
+app.listen(3001, async () => {
+  await initialize(input)
+  worker.hashSync(input, 10)
+  app.post("/inside", async (req, res) => res.send(initialize(req.body)))
+  app.get("/inner", (_, res) => res.send(initialize(input)))
+})
+app.get("/boot", async (_, res) => res.send(await initialize(input)))
+app.post("/direct", (req, res) => res.send(worker.hashSync(req.body, 10)))
+const other = { listen(port, handler) {} }
+other.listen(3001, async () => initialize(input))
+`
+	project := testprogram.New(t, map[string]string{"server.ts": source, "helper.ts": helper})
+	file := project.File(t, "server.ts")
+	context := &model.PerformanceRuleContext{Context: rule.NewContext(project.Engine.Scan, project.Engine, file, "performance")}
+	var lines []int
+	context.Reporter = func(_ *rule.Context, report rule.Report) {
+		lines = append(lines, tsx.ECMALine(file, tsx.Start(file, report.Node))+1)
+	}
+	for _, node := range tsx.Preorder(file) {
+		if ast.IsCallExpression(node) {
+			CheckPasswordHashing(node, context)
+		}
+	}
+	if !slices.Equal(lines, []int{9, 10, 12, 13, 15}) {
+		t.Errorf("expected only request handlers and the unrelated listener, got lines %v", lines)
+	}
+}
 
 func TestBlockingHelperContexts(t *testing.T) {
 	const helper = `import * as worker from "bcrypt"
