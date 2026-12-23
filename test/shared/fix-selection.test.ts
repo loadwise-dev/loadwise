@@ -28,7 +28,7 @@ const nested = [
   'module.exports = { pick };',
 ].join('\n');
 
-function fixture(context: TestContext) {
+function fixture(context: TestContext, performanceSource = slow) {
   const root = tempDirectory(context, 'loadwise-fix-selection-');
   fs.mkdirSync(path.join(root, 'maintainability,security'));
   const files = {
@@ -36,7 +36,7 @@ function fixture(context: TestContext) {
     'loadwise.config.json': reviewFirstOptInConfig,
     'tsconfig.json': '{"files":["slow.ts","validation.ts"]}',
     'node_modules/@nestjs/common/index.d.ts': 'export declare class ValidationPipe { constructor(options?: object); }',
-    'slow.ts': slow,
+    'slow.ts': performanceSource,
     'nested.cjs': nested,
     'validation.ts': validation,
   };
@@ -179,6 +179,29 @@ test('a rule filter without a checker list scans only the checker that owns the 
   assert.match(preview.stdout, /^Checkers: perf$/m);
   assert.match(preview.stdout, /perf\/array-repeated-membership/);
   assert.equal(project.read('slow.ts'), slow);
+});
+
+test('a reviewed safe fix retains its safety tier but still needs individual approval', (context) => {
+  const reviewed = slow.replace(
+    '  return names.reduce',
+    '  // loadwise-reviewed reduce-copy-accumulator -- small fixture\n  return names.reduce',
+  );
+  const project = fixture(context, reviewed);
+  const options = ['--only', 'perf', '--rule', 'reduce-copy-accumulator', '--all-findings', '--json'];
+  const bulk = project.run(...options, '--all', '--unsafe-fixes');
+  assert.equal(bulk.status, 0, bulk.stderr);
+  const { applied, pendingReview } = JSON.parse(bulk.stdout);
+  assert.deepEqual(applied, []);
+  assert.equal(project.read('slow.ts'), reviewed);
+  assert.equal(pendingReview.length, 1);
+  const [{ id, fix }] = pendingReview;
+  assert.equal(fix.safety, 'safe');
+  assert.equal(Boolean(fix.requiresReview), false);
+  assert.equal(fix.requiresExplicitSelection, true);
+  const selected = project.run(...options, '--id', id);
+  assert.equal(selected.status, 0, selected.stderr);
+  assert.equal(JSON.parse(selected.stdout).applied[0].id, id);
+  assert.match(project.read('slow.ts'), /labels\.push\(name\)/);
 });
 
 test('fixes carry a safety tier; --apply writes safe fixes and --unsafe-fixes also writes unsafe ones', (context) => {

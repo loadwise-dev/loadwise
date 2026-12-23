@@ -35,7 +35,7 @@ function holdDoubtfulFixes(findings: Finding[], directory: string): { findings: 
   return {
     findings: findings.map((finding) => {
       if (!finding.fix || !isDoubtful(finding)) return finding;
-      const waiting = { ...finding, fix: { ...finding.fix, requiresReview: true, requiresExplicitSelection: true } };
+      const waiting = { ...finding, fix: { ...finding.fix, requiresExplicitSelection: true } };
       held.add(waiting);
       return waiting;
     }),
