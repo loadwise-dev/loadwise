@@ -22,7 +22,7 @@ func runChecker(args []string) {
 	if err != nil {
 		failUnexpectedly(err, options.Argv)
 	}
-	os.Stdout.WriteString(result.Stdout)
+	writeReport(result.Stdout)
 	writeStderr(result.Stderr)
 	result.Launcher.Send(os.Getenv)
 	os.Exit(result.Code)

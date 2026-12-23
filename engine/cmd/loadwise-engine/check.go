@@ -74,7 +74,9 @@ func runCheckArguments(argv []string) {
 	if stored := attempt.Stored(); stored != nil {
 		printStored(options, stored, started)
 	}
+	stopProgress := startCheckProgress(options, os.Stderr, 2*time.Second)
 	result, err := recovered(checkrun.Run, options)
+	stopProgress()
 	var failure *plan.Error
 	switch {
 	case errors.As(err, &failure):
@@ -84,7 +86,7 @@ func runCheckArguments(argv []string) {
 	case err != nil:
 		failUnexpectedly(err, options.Argv)
 	}
-	os.Stdout.WriteString(result.Stdout)
+	writeReport(result.Stdout)
 	writeStderr(result.Stderr)
 	result.Launcher.Send(os.Getenv)
 	storeReplay(attempt, result)

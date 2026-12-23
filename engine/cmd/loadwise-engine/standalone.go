@@ -32,7 +32,7 @@ func runWhole(name, args []string, command func() commandResult) {
 // endCommand prints the result of `loadwise <name...> <args>` and exits, adding the agent review prompt the Node CLI
 // adds after a command that ran.
 func endCommand(name []string, args []string, result commandResult) {
-	os.Stdout.WriteString(result.Stdout)
+	writeReport(result.Stdout)
 	writeStderr(result.Stderr)
 	if !result.Threw {
 		if prompt := checkrun.ReviewPrompt(append(name, args...)); prompt != "" {
@@ -40,6 +40,13 @@ func endCommand(name []string, args []string, result commandResult) {
 		}
 	}
 	os.Exit(result.Code)
+}
+
+func writeReport(text string) {
+	if _, err := os.Stdout.WriteString(text); err != nil {
+		writeStderr("Loadwise could not write its report: " + err.Error() + "\n")
+		os.Exit(usageExitCode)
+	}
 }
 
 func workingDirectory() string {

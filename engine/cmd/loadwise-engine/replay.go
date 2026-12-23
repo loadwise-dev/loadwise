@@ -45,7 +45,7 @@ func printStored(options checkrun.Options, stored *replay.Stored, started time.T
 			observed.Stderr(effect.Argument)
 		}
 	}
-	os.Stdout.WriteString(stored.Stdout)
+	writeReport(stored.Stdout)
 	writeStderr(stored.Stderr)
 	for _, effect := range stored.Effects {
 		switch effect.Name {
