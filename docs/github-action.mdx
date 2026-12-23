@@ -107,7 +107,7 @@ jobs:
 
 The `push` trigger scans the whole project on the default branch. It also saves the action's runtime cache where other pull requests can restore it. Install your dependencies before the action, so the compiler resolves your imports and ORM types. See [False positives and known limitations](/false-positives#cross-file-analysis-has-limits).
 
-Leave `fail-on` empty to use each checker's own threshold. Set `fail-on: contract` to fail only on declared contract violations, or `fail-on: all` to fail on any displayed finding. Under either threshold, findings of rules set to `"warn"` and contextual findings, including those `include-contextual` lists, never fail the run, and displayed findings of rules set to `"error"` always do.
+Leave `fail-on` empty to use each checker's own threshold. Contextual findings, including [shared dismissals](/false-positives#share-editor-dismissals), never fail the run, even with `include-contextual: true`. For the remaining findings, a rule set to `"warn"` never fails the run and a rule set to `"error"` always does. For rules without a level override, `fail-on: contract` counts declared contract violations and `fail-on: all` counts all remaining findings.
 
 ### Upload SARIF to code scanning
 
