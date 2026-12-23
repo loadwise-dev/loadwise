@@ -10,6 +10,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 
@@ -435,6 +436,22 @@ func runsAsWidget(function functionNode) bool {
 	return false
 }
 
+// Solid tracks reactive expressions without rerunning the parent. A library
+// import alone does not identify the JSX runtime, and mixed files are ambiguous.
+func usesSolidJSX(file *ast.SourceFile, options *core.CompilerOptions) bool {
+	if options == nil || ast.GetJSXImplicitImportBase(options, file) != "solid-js" {
+		return false
+	}
+	for _, specifier := range file.Imports() {
+		module, _, _ := strings.Cut(specifier.Text(), "/")
+		switch module {
+		case "react", "react-dom", "react-native", "preact":
+			return false
+		}
+	}
+	return true
+}
+
 func CheckComponentInComponent(fn *ast.Node, context *rule.Context) {
 	typeChecker := context.Checker
 	name, hasName := declaredName(fn, typeChecker)
@@ -444,6 +461,9 @@ func CheckComponentInComponent(fn *ast.Node, context *rule.Context) {
 	}
 	outer := enclosingFunction(fn)
 	if outer == nil || !renderedComponents(outer, context)[declaration] || runsAsWidget(outer) {
+		return
+	}
+	if context.Program != nil && usesSolidJSX(context.File, context.Program.Options) {
 		return
 	}
 	owner := declarationOf(outer, typeChecker)
