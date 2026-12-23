@@ -578,6 +578,7 @@ func unusedFunctionFindings(sourceFile *ast.SourceFile, file string, options *co
 	if facts.hasJsx {
 		jsxFactories = maintanalysis.JsxFactoryNames(sourceFile, options, facts.hasJsxFragment)
 	}
+	probes := typeProbeFunctions(sourceFile)
 	findings := []*rule.Finding{}
 	for _, declaration := range facts.functionDeclarations {
 		name := declaration.Name()
@@ -593,8 +594,10 @@ func unusedFunctionFindings(sourceFile *ast.SourceFile, file string, options *co
 			continue
 		}
 		line, column := locationOf(sourceFile, name)
-		findings = append(findings, rule.NewFinding(file, line, column, "unused-local-function",
-			"'"+name.Text()+"' is a local function with no references. Remove the declaration if it is not needed."))
+		finding := rule.NewFinding(file, line, column, "unused-local-function",
+			"'"+name.Text()+"' is a local function with no references. Remove the declaration if it is not needed.")
+		finding.SetIf(probes[declaration], "contextualReason", typeProbeReason)
+		findings = append(findings, finding)
 	}
 	return findings
 }
