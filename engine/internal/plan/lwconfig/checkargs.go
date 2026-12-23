@@ -3,7 +3,6 @@ package lwconfig
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -169,11 +168,11 @@ func explainCheckOptionError(options *CheckOptions, err error) (*CheckOptions, e
 	}
 	match := unknownLongOption.FindStringSubmatch(parseError.message)
 	if match == nil {
-		return nil, &Error{Message: parseError.message, Usage: parseError.code == "ERR_PARSE_ARGS_INVALID_OPTION_VALUE"}
+		return nil, usageError(parseError.message)
 	}
 	typed := match[1]
 	if slices.Contains(registry().FixOptionNames, typed) {
-		return nil, newError("Unknown option --" + typed + " for check. Run loadwise fix --help for preview and edit options.")
+		return nil, usageError("Unknown option --" + typed + " for check. Run loadwise fix --help for preview and edit options.")
 	}
 	names := []string{}
 	for _, option := range registry().CheckOptions {
@@ -184,7 +183,7 @@ func explainCheckOptionError(options *CheckOptions, err error) (*CheckOptions, e
 	if suggestion, found := system.NearestMatch(typed, names); found {
 		didYouMean = " Did you mean --" + suggestion + "?"
 	}
-	return nil, newError("Unknown option --" + typed + "." + didYouMean + " Run loadwise check --help for the options.")
+	return nil, usageError("Unknown option --" + typed + "." + didYouMean + " Run loadwise check --help for the options.")
 }
 
 // ParseCheckArgs is parseCheckArgs of lib/shared/check-args.ts: args are the arguments after `check`. Parse errors
@@ -279,7 +278,7 @@ func rejectFixFlag(args []string) error {
 	if flag < 0 || (separator >= 0 && flag > separator) {
 		return nil
 	}
-	return newError("check never changes source files. Run `loadwise fix` to preview automatic edits or `loadwise fix --apply` to apply them. Carry over the project directory, --only checker selection, --config, workspace and Git scope. Use the per-finding commands for more specialized scan filters.")
+	return usageError("check never changes source files. Run `loadwise fix` to preview automatic edits or `loadwise fix --apply` to apply them. Carry over the project directory, --only checker selection, --config, workspace and Git scope. Use the per-finding commands for more specialized scan filters.")
 }
 
 var jsonFile = regexp.MustCompile(`(?i)\.json$`)
@@ -310,7 +309,7 @@ func extractBaselineFlags(args []string) ([]string, BaselineOptions, error) {
 		case strings.HasPrefix(argument, flag+"="):
 			file := argument[len(flag)+1:]
 			if file == "" {
-				return nil, options, newError(flag + " requires a file path.")
+				return nil, options, usageError(flag + " requires a file path.")
 			}
 			*target = &BaselineFlag{File: &file}
 		case index+1 < len(args) && jsonFile.MatchString(args[index+1]) && !strings.HasPrefix(args[index+1], "-"):
@@ -325,11 +324,16 @@ func extractBaselineFlags(args []string) ([]string, BaselineOptions, error) {
 }
 
 func validateFilterFlags(values *CheckValues) error {
+	for _, selector := range values.Workspace {
+		if jsTrim(selector) == "" {
+			return usageError("--workspace needs a name.")
+		}
+	}
 	if values.FailOn != nil && *values.FailOn != "all" && *values.FailOn != "contract" {
-		return newError("--fail-on must be all or contract.")
+		return usageError("--fail-on must be all or contract.")
 	}
 	if values.MinImpact != nil && !slices.Contains(impactLevels, *values.MinImpact) {
-		return newError("--min-impact must be one of " + strings.Join(impactLevels, ", ") + ".")
+		return usageError("--min-impact must be one of " + strings.Join(impactLevels, ", ") + ".")
 	}
 	if values.ReportUnusedDismissals {
 		if err := RequireFullScan(values, "--report-unused-dismissals"); err != nil {
@@ -337,10 +341,10 @@ func validateFilterFlags(values *CheckValues) error {
 		}
 	}
 	if values.Uncommitted && (values.Staged || values.ChangedSince != nil) {
-		return newError("Choose one of --uncommitted, --staged, or --changed-since.")
+		return usageError("Choose one of --uncommitted, --staged, or --changed-since.")
 	}
 	if values.Staged && values.ChangedSince != nil {
-		return newError("Choose either --staged or --changed-since.")
+		return usageError("Choose either --staged or --changed-since.")
 	}
 	return nil
 }
@@ -357,10 +361,10 @@ func RequireFullScan(values *CheckValues, purpose string) error {
 func resolveCheckFormat(values *CheckValues) (string, error) {
 	json := values.JSON || ((values.Review || values.Confidence) && values.Format == nil)
 	if values.Format != nil && !slices.Contains(checkFormats, *values.Format) {
-		return "", newError("--format must be " + strings.Join(checkFormats, ", ") + ".")
+		return "", usageError("--format must be " + strings.Join(checkFormats, ", ") + ".")
 	}
 	if json && values.Format != nil && *values.Format != "json" {
-		return "", newError("--json cannot be combined with --format " + *values.Format + ".")
+		return "", usageError("--json cannot be combined with --format " + *values.Format + ".")
 	}
 	format := "text"
 	if values.Format != nil {
@@ -369,10 +373,10 @@ func resolveCheckFormat(values *CheckValues) (string, error) {
 		format = "json"
 	}
 	if values.Confidence && format != "json" {
-		return "", newError("--confidence requires JSON output.")
+		return "", usageError("--confidence requires JSON output.")
 	}
 	if values.Review && format == "text" {
-		return "", newError("--review cannot be combined with --format text. Use JSON or a rendered format such as markdown.")
+		return "", usageError("--review cannot be combined with --format text. Use JSON or a rendered format such as markdown.")
 	}
 	return format, nil
 }
@@ -382,10 +386,10 @@ func validateWatch(values *CheckValues, format string, baseline BaselineOptions)
 		return nil
 	}
 	if values.Review || values.Staged || values.Uncommitted || values.ChangedSince != nil || baseline.WriteBaseline != nil {
-		return newError("--watch cannot be combined with --review, --write-baseline, or Git change filters.")
+		return usageError("--watch cannot be combined with --review, --write-baseline, or Git change filters.")
 	}
 	if format != "text" && format != "json" && format != "editor" {
-		return newError("--watch supports text, JSON, and editor output.")
+		return usageError("--watch supports text, JSON, and editor output.")
 	}
 	return nil
 }
@@ -399,37 +403,14 @@ func resolveProjectDirectory(positional *string, cwd string) (string, error) {
 	info, err := observed.Stat(directory)
 	if err != nil {
 		if positional != nil {
-			return "", newError("No such project directory: " + *positional)
+			return "", usageError("No such project directory: " + *positional)
 		}
-		return "", newError("No such project directory: " + directory)
+		return "", usageError("No such project directory: " + directory)
 	}
 	if !info.IsDir() {
-		return "", newError("Expected a project directory.")
+		return "", usageError("Expected a project directory. Pass the folder containing the file or use loadwise check --changed-since <ref> for changed lines.")
 	}
 	return directory, nil
-}
-
-type gitResult struct {
-	status         int
-	stdout, stderr string
-}
-
-// spawnGit runs git; runGit records its answer.
-func spawnGit(directory string, args ...string) (gitResult, error) {
-	executable := system.GitExecutable(directory)
-	if executable == "" {
-		return gitResult{}, newError(missingGit)
-	}
-	command := exec.Command(executable, args...)
-	command.Dir = directory
-	var stdout, stderr strings.Builder
-	command.Stdout, command.Stderr = &stdout, &stderr
-	err := command.Run()
-	var exit *exec.ExitError
-	if err != nil && !errors.As(err, &exit) {
-		return gitResult{}, newError(err.Error())
-	}
-	return gitResult{status: command.ProcessState.ExitCode(), stdout: stdout.String(), stderr: stderr.String()}, nil
 }
 
 var lineBreak = regexp.MustCompile(`\r?\n`)
@@ -439,10 +420,10 @@ func requireWorkTree(directory, flag string) error {
 	if err != nil {
 		return err
 	}
-	if jsTrim(inside.stdout) == "true" {
+	if jsTrim(inside.Stdout) == "true" {
 		return nil
 	}
-	reason := lineBreak.Split(jsTrim(inside.stderr), 2)[0]
+	reason := lineBreak.Split(jsTrim(inside.Stderr), 2)[0]
 	if reason != "" {
 		reason = " (" + reason + ")"
 	}
@@ -466,8 +447,8 @@ func applyGitScope(directory string, values *CheckValues) error {
 	if err != nil {
 		return err
 	}
-	if head.status != 0 {
-		return newError("--uncommitted requires a Git repository with an existing HEAD commit.")
+	if !head.OK {
+		return usageError("--uncommitted requires a Git repository with an existing HEAD commit.")
 	}
 	since := "HEAD"
 	values.ChangedSince = &since
@@ -476,10 +457,10 @@ func applyGitScope(directory string, values *CheckValues) error {
 
 func validateBaselineOptions(baseline BaselineOptions, values *CheckValues) error {
 	if baseline.Baseline != nil && baseline.WriteBaseline != nil {
-		return newError("Choose either --baseline or --write-baseline.")
+		return usageError("Choose either --baseline or --write-baseline.")
 	}
 	if baseline.WriteBaseline != nil && (values.Staged || values.ChangedSince != nil) {
-		return newError("--write-baseline records every finding; it cannot be combined with --staged, --uncommitted, or --changed-since.")
+		return usageError("--write-baseline records every finding; it cannot be combined with --staged, --uncommitted, or --changed-since.")
 	}
 	return nil
 }
@@ -504,7 +485,7 @@ func (o *CheckOptions) selectCheckers() error {
 // SelectPillars is selectPillars of lib/shared/reporting/pillars.ts: the checker names --only and --skip select.
 func SelectPillars(only, skip *string) ([]string, error) {
 	if only != nil && skip != nil {
-		return nil, newError("Choose either --only or --skip.")
+		return nil, usageError("Choose either --only or --skip.")
 	}
 	if only != nil {
 		chosen, err := namesIn(*only, "--only")
@@ -512,7 +493,7 @@ func SelectPillars(only, skip *string) ([]string, error) {
 			return nil, err
 		}
 		if len(chosen) == 0 {
-			return nil, newError("--only needs at least one name.")
+			return nil, usageError("--only needs at least one name.")
 		}
 		return slices.DeleteFunc(slices.Clone(CheckerNames), func(name string) bool { return !chosen[name] }), nil
 	}
@@ -525,7 +506,7 @@ func SelectPillars(only, skip *string) ([]string, error) {
 	}
 	selected := slices.DeleteFunc(slices.Clone(CheckerNames), func(name string) bool { return skipped[name] })
 	if len(selected) == 0 {
-		return nil, newError("--skip leaves nothing to check.")
+		return nil, usageError("--skip leaves nothing to check.")
 	}
 	return selected, nil
 }
@@ -543,7 +524,7 @@ func namesIn(list, flag string) (map[string]bool, error) {
 		}
 		if index < 0 {
 			quoted := strings.NewReplacer("\u0085", " ", "\u2028", " ", "\u2029", " ").Replace(jskit.JSONStringify(selector))
-			return nil, newError("Unknown " + flag + " name " + quoted + "; use " + strings.Join(CheckerNames, ", ") + ".")
+			return nil, usageError("Unknown " + flag + " name " + quoted + "; use " + strings.Join(CheckerNames, ", ") + ".")
 		}
 		names[CheckerNames[index]] = true
 	}

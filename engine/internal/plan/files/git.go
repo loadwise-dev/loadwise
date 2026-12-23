@@ -36,12 +36,7 @@ func spawnGit(directory string, args []string, limit int) gitResult {
 	if executable == "" {
 		return gitResult{status: -1, err: &nodeError{code: "ENOENT", syscall: "spawn", path: "git"}, notFound: true}
 	}
-	arguments := []string{"--no-optional-locks", "-c", "core.fsmonitor=false"}
-	if args[0] != "rev-parse" {
-		arguments = append(arguments, "-c", "core.hooksPath="+hooksPath())
-	}
-	arguments = append(append(arguments, "-C", directory), args...)
-	command := exec.Command(executable, arguments...)
+	command := system.GitInventoryCommand(executable, directory, hooksPath(), args, false)
 	hideWindow(command)
 	stdout := &cappedBuffer{limit: limit}
 	stderr := &cappedBuffer{limit: limit}
@@ -70,9 +65,8 @@ func explainFailure(directory string, result gitResult) gitResult {
 	// This second question is not recorded, so the failed check is not stored for replay (internal/replay).
 	observed.Taint("a failed git listing was explained")
 	executable := system.GitExecutable(directory)
-	command := exec.Command(executable, "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath="+hooksPath(),
-		"-C", directory, "config", "--local", "--includes", "-z", "--list")
-	command.Env = append(os.Environ(), "LC_ALL=C")
+	args := []string{"config", "--local", "--includes", "-z", "--list"}
+	command := system.GitInventoryCommand(executable, directory, hooksPath(), args, true)
 	hideWindow(command)
 	var stderr bytes.Buffer
 	command.Stderr = &stderr

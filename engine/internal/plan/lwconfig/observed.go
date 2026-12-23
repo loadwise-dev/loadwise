@@ -1,41 +1,24 @@
 package lwconfig
 
 import (
-	"errors"
 	"os/exec"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
-// gitRunner names this package's git queries in a check's record of what it read (internal/observed), so that
-// internal/replay can ask git again and compare.
-const gitRunner = "plan/lwconfig"
-
-func init() {
-	observed.RegisterRunner(gitRunner, func(directory string, args []string, _ string) observed.Answer {
-		return gitAnswer(spawnGit(directory, args...))
-	})
-}
-
-// runGit is spawnGit, recording the answer.
-func runGit(directory string, args ...string) (gitResult, error) {
-	observed.Asking(gitRunner, directory, args, "")
-	result, err := spawnGit(directory, args...)
-	observed.Asked(gitRunner, directory, args, "", gitAnswer(result, err))
-	return result, err
-}
-
-func gitAnswer(result gitResult, err error) observed.Answer {
-	if err == nil {
-		return observed.Answer{Status: result.status, Stdout: result.stdout, Stderr: result.stderr}
+// Scope checks run before the scan. RunGit applies repository settings and
+// records the query once for replay, including lookups that resolve HEAD.
+func runGit(directory string, args ...string) (system.GitResult, error) {
+	defer scanservice.EnableGit()()
+	result := system.RunGit(directory, args, system.GitRunOptions{UseCwd: true})
+	if result.NotFound {
+		return result, newError(missingGit)
 	}
-	answer := observed.Answer{Status: -1, Stderr: err.Error()}
-	// spawnGit reports a start failure as a plain message; only a missing git is a state that repeats.
-	var failure *Error
-	if !errors.As(err, &failure) || failure.Message != missingGit {
-		answer.Failure = err.Error()
+	if result.Error != nil {
+		return result, newError(result.Error.Error())
 	}
-	return answer
+	return result, nil
 }
 
 // missingGit is how os/exec reports a git that is not on PATH.

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -31,7 +32,14 @@ func repositoryQuery(args []string) bool {
 	return true
 }
 
-// The inventory calls always start with their subcommand.
+// GitInventoryCommand prepares the file planner's read-only listing and config
+// queries. Object and working-tree queries need the full RunGit config probe.
+func GitInventoryCommand(executable, directory, hooksPath string, args []string, probe bool) *exec.Cmd {
+	command := exec.Command(executable, gitArguments(directory, hooksPath, args, nil, false)...)
+	command.Env = gitEnvironment(probe)
+	return command
+}
+
 func gitArguments(directory, hooksPath string, args, overrides []string, useCwd bool) []string {
 	result := []string{"--no-optional-locks", "-c", "core.fsmonitor=false"}
 	if len(args) == 0 || args[0] != revParse {
@@ -40,6 +48,18 @@ func gitArguments(directory, hooksPath string, args, overrides []string, useCwd 
 	result = append(result, overrides...)
 	if !useCwd {
 		result = append(result, "-C", directory)
+	}
+	// Changed-line diffs supply -c pairs before their subcommand.
+	for len(args) >= 2 && args[0] == "-c" {
+		result = append(result, args[:2]...)
+		args = args[2:]
+	}
+	if len(args) > 0 {
+		switch args[0] {
+		case "diff", "diff-files", "diff-index", "status":
+			result = append(result, args[0], "--ignore-submodules=all")
+			args = args[1:]
+		}
 	}
 	return append(result, args...)
 }

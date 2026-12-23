@@ -31,7 +31,7 @@ func TestTheGitOfADependencyIsNeverStarted(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", binaries)
-	if _, err := spawnGit(t.TempDir(), "--version"); err == nil || err.Error() != missingGit {
+	if _, err := runGit(t.TempDir(), "--version"); err == nil || err.Error() != missingGit {
 		t.Fatalf("got %v, want %q", err, missingGit)
 	}
 }

@@ -57,6 +57,12 @@ func TestCheckRecordedReportsCallsAndReferencesThroughAliases(t *testing.T) {
 		"internal/sample/read.go:13 osvfs.FS")
 }
 
+func TestCheckRecordedReportsGitInventoryCommandOutsidePlanner(t *testing.T) {
+	const source = "package sample\nimport git \"" + ModulePath + "/internal/shared/system\"\nvar command = git.GitInventoryCommand\n"
+	found, _ := syntheticViolations(t, "internal/sample", map[string]string{"git.go": source}, allowedUnrecorded)
+	expectFound(t, found, "internal/sample/git.go:3 system.GitInventoryCommand")
+}
+
 func TestCheckRecordedReportsDotImports(t *testing.T) {
 	found, _ := syntheticViolations(t, "internal/sample", map[string]string{"dot.go": "package sample\n\nimport . \"os\"\n"}, nil)
 	expectFound(t, found, "internal/sample/dot.go:3 os")

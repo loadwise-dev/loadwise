@@ -27,7 +27,15 @@ func TestGitInventoryArguments(t *testing.T) {
 	t.Setenv("WP_TEST_DATABASE_URL", "test")
 	t.Setenv("LC_ALL", "example")
 	for _, probe := range []bool{false, true} {
-		environment := gitEnvironment(probe)
+		args := []string{"ls-files", "--cached"}
+		if probe {
+			args = []string{"config", "--local", "--list"}
+		}
+		command := GitInventoryCommand(filepath.Join(t.TempDir(), "git"), "checkout", "engine", args, probe)
+		environment := command.Env
+		if !slices.Equal(command.Args[1:], gitArguments("checkout", "engine", args, nil, false)) {
+			t.Errorf("unexpected inventory arguments %q", command.Args)
+		}
 		if slices.Contains(environment, "WP_TEST_DATABASE_URL=test") {
 			t.Fatal("connection variable passed to git")
 		}
@@ -56,6 +64,41 @@ func TestGitInventoryArguments(t *testing.T) {
 		if actual := gitArguments("checkout", "engine", args, nil, false); !slices.Equal(expected, actual) {
 			t.Errorf("got %q want %q", actual, expected)
 		}
+	}
+}
+
+func TestGitWorkingTreeArguments(t *testing.T) {
+	for _, command := range []string{"diff", "diff-files", "diff-index", "status"} {
+		for _, prefix := range [][]string{nil, {"-c", "core.quotepath=false", "-c", "diff.noprefix=false"}} {
+			args := append(slices.Clone(prefix), command, "--", "status")
+			original := slices.Clone(args)
+			got := gitArguments("checkout", "engine", args, nil, false)
+			want := []string{"-C", "checkout"}
+			want = append(want, prefix...)
+			want = append(want, command, "--ignore-submodules=all", "--", "status")
+			if len(got) < len(want) || !slices.Equal(got[len(got)-len(want):], want) || !slices.Equal(args, original) {
+				t.Errorf("%q produced %q, want suffix %q without changing the input", original, got, want)
+			}
+		}
+	}
+	args := []string{"ls-files", "--", "diff"}
+	if got := gitArguments("checkout", "engine", args, nil, true); slices.Contains(got, "--ignore-submodules=all") {
+		t.Errorf("treated a file name as a command: %q", got)
+	}
+}
+
+func TestGitHeadQueryRequiresConfig(t *testing.T) {
+	args := []string{"rev-parse", "--verify", "--quiet", "HEAD^{commit}"}
+	if repositoryQuery(args) {
+		t.Fatal("object resolution needs the repository settings")
+	}
+	overrides, err := (&gitConfig{partial: true}).overrides()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := gitArguments("checkout", "engine", args, overrides, true)
+	if index := slices.Index(got, noLazyFetch); index < 0 || index >= slices.Index(got, revParse) {
+		t.Errorf("expected partial clone option before rev-parse: %q", got)
 	}
 }
 

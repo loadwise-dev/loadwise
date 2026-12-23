@@ -34,6 +34,8 @@ var unrecordedUses = map[string][]string{
 	compilerPackage + "nativepath": {"Realpath", "IsSymlinkOrReparsePoint"},
 	// The recorder's own way around itself, for a cache that records each answer it gives.
 	ModulePath + "/internal/observed": {"UnrecordedFS"},
+	// This constructor returns a raw command. Its caller must record the answer.
+	ModulePath + "/internal/shared/system": {"GitInventoryCommand"},
 }
 
 var systemCalls = []string{"Open", "Openat", "CreateFile", "Stat", "Lstat", "Fstatat", "Access", "Readlink",
@@ -164,14 +166,14 @@ var allowedUnrecorded = []Allowance{
 	{"internal/plan/files/directories.go", "os.Open", "readEntries reads a listing once for users that depend on it to different degrees; Read, Sorted, Known, RegularFile and PlainEntry record what each hands out, and a failed read is recorded with observed.Opened"},
 	{"internal/plan/files/fsinfo_windows.go", "syscall.CreateFile", "openForQuery records the path and outcome with observed.Looked"},
 	{"internal/engine/fs.go", "observed.UnrecordedFS", "the session answers existence probes from listings it reads once, and records each probe with its answer (observed.File, observed.Directory, observed.Found)"},
-	{"internal/plan/files/git.go", "exec.Command", "spawnGit is called only by the recording runGit and its replay runner (observed.go); explainFailure taints the record before its own question"},
-	{"internal/plan/lwconfig/checkargs.go", "exec.Command", "spawnGit, called only by the recording runGit and its replay runner (observed.go)"},
+	{"internal/plan/files/git.go", "system.GitInventoryCommand", "spawnGit is called only by the recording runGit and its replay runner (observed.go); explainFailure taints the record before its own question"},
 	{"internal/rules/maint/polyglot/compatibility.go", "exec.CommandContext", astGrepReason},
 	{"internal/rules/maint/polyglot/large_go.go", "exec.CommandContext", astGrepReason},
 	{"internal/rules/maint/polyglot/polyglot.go", "exec.CommandContext", astGrepReason},
 	{"internal/rules/maint/polyglot/large_go.go", "time.Now", budgetReason},
 	{"internal/rules/maint/polyglot/polyglot.go", "time.Now", budgetReason},
-	{"internal/shared/system/git.go", "exec.CommandContext", "spawnGit, reached only through runGit, whose callers are RunGitNarrowed (behind RunGit) and its replay runner (git_observed.go)"},
+	{"internal/shared/system/git_config.go", "exec.Command", "GitInventoryCommand only prepares the command. The gate checks its callers separately"},
+	{"internal/shared/system/git.go", "exec.CommandContext", "runGit runs the config probes and query together. RunGitNarrowed records the answer and its replay runner repeats runGit (git_observed.go)"},
 	{"internal/shared/system/git_windows.go", "exec.CommandContext", "the PowerShell cleanup after a git run that ended in an error; such an answer keeps the check from being stored"},
 	{"internal/shared/system/git.go", "time.Now", "when a git run started, used only by that cleanup to tell the processes the run left behind"},
 	{"internal/shared/system/git_windows.go", "time.Now", "when a git run ended, used only by that cleanup"},
