@@ -78,7 +78,8 @@ Other platforms, such as FreeBSD, 32-bit ARM Linux or 32-bit Windows, have no en
 
 - Remove `--engine js`, `--engine native` and `--native`.
 - Remove `LOADWISE_ENGINE=js` and `LOADWISE_GO_CHECK=0`. They no longer select the old engine. Keep `LOADWISE_ENGINE_BINARY` if you supply your own binary.
-- Remove `LOADWISE_SCAN_CACHE_DEBUG` and `LOADWISE_SCAN_CACHE_MAX_ENTRIES`. They do nothing now.
+- Remove `LOADWISE_SCAN_CACHE_DEBUG`. It no longer has any effect.
+- If you enable [local replay](#scan-time-and-memory) with `LOADWISE_REPLAY=1`, `LOADWISE_SCAN_CACHE_MAX_ENTRIES` still limits how many results Loadwise keeps. Use a positive whole number written in digits only. Loadwise caps valid numbers at 1,000. An unset value, zero, invalid input or a number too large to parse restores the default of 20.
 - Replace any Node.js heap limit you set for scans with an [engine memory limit](#scan-time-and-memory).
 - `LOADWISE_CHECKER_TIMEOUT_MS` now limits the whole check, not each checker. Raise it if you set it for one checker.
 
@@ -93,6 +94,8 @@ Your `loadwise.config.json` keeps working. If you want the performance, reliabil
 A `tsconfig.json` option that TypeScript has removed, such as `suppressImplicitAnyIndexErrors` or `preserveValueImports`, no longer stops a scan.
 
 ### Baselines and dismissals
+
+Review any existing `.loadwise/dismissed.json` files before upgrading. The CLI, CI, GitHub Action and MCP now honor [shared editor dismissals](/false-positives#share-editor-dismissals). Matching findings no longer fail a check. Run `npx loadwise check --all-findings` to see them.
 
 Loadwise reads existing baselines, `loadwise-reviewed` comments and review history. An older verdict without a source fingerprint can still appear in history, but you may need to review the finding again. In a workspace outside Git, run reviews from the package that owns the file so the scanner can find its history.
 
