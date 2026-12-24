@@ -27,6 +27,8 @@ var (
 	// name-1.9.4, name@2.0.1, name_v1.2.3-min
 	releasedName = regexp.MustCompile(`(?i)^([a-z][\w.-]*?)[-_@.]v?(\d+(?:\.\d+)+)(?:[-_.]?(?:alpha|beta|rc|src|source|dist|min|custom|release|stable|final|all|full|debug|packed|pack|build|bundle|umd|esm|module)[\w.]*)*$`)
 	bareRelease  = regexp.MustCompile(`^v?\d+\.\d+\.\d+$`)
+	// statement-2024.01.15 is named after a day.
+	namedDay = regexp.MustCompile(`^(?:19|20)\d\d\.\d{1,2}\.\d{1,2}$`)
 	// Numbers in these folders count fixtures, steps or releases of the project itself.
 	ownVersionFolder = regexp.MustCompile(`(?i)(?:^|/)(?:tests?|__\w+__|specs?|e2e|fixtures?|examples?|samples?|templates?|migrations?|upgrades?|updates?|releases?|changelogs?|docs?|versions?)/`)
 	// A folder of numbered steps or of this project's own releases, not of a library.
@@ -117,10 +119,14 @@ func (copies *Judge) isReleasedFolder(folder string) bool {
 	}
 	if match := releasedName.FindStringSubmatch(name); match != nil {
 		// Two numbers also name a revision of the project's own page, such as checkout-v2.1.
-		return strings.Count(match[2], ".") > 1 && copies.namesLibrary(match[1])
+		return isLibraryRelease(match[2]) && copies.namesLibrary(match[1])
 	}
 	// prettier/1.15.1/ among the served libraries.
-	return bareRelease.MatchString(name) && libraryPath.MatchString(path.Dir(parent)+"/") && copies.namesLibrary(path.Base(parent))
+	return bareRelease.MatchString(name) && isLibraryRelease(name) && libraryPath.MatchString(path.Dir(parent)+"/") && copies.namesLibrary(path.Base(parent))
+}
+
+func isLibraryRelease(number string) bool {
+	return strings.Count(number, ".") > 1 && !namedDay.MatchString(number)
 }
 
 // releasedFile covers fast-csv@4.3.6.js, a file that a project names after the release it downloaded.
@@ -129,14 +135,15 @@ func (copies *Judge) releasedFile(file string) string {
 		return ""
 	}
 	match := releasedName.FindStringSubmatch(strings.TrimSuffix(path.Base(file), path.Ext(file)))
-	if match == nil || strings.Count(match[2], ".") < 2 || !copies.namesLibrary(match[1]) {
+	if match == nil || !isLibraryRelease(match[2]) || !copies.namesLibrary(match[1]) {
 		return ""
 	}
 	return releaseReason
 }
 
 // hasForeignManifest needs the package and its repository to carry the same name, which is not this project's, and a
-// licence or a folder for libraries. A package that the project's own team moved here has neither.
+// licence or a place inside a folder for libraries. A package that the project's own team moved here has neither, and an
+// assets folder with a manifest is itself the front end.
 func (copies *Judge) hasForeignManifest(folder string) bool {
 	for _, file := range copies.identity().manifests[folder] {
 		var manifest struct {
@@ -169,7 +176,7 @@ func (copies *Judge) hasForeignManifest(folder string) bool {
 		if manifest.Private || copies.isWorkspace(folder) || !copies.namesLibrary(repository) || copies.identity().owns(strings.ToLower(match[1])) {
 			continue
 		}
-		if productName(path.Base(manifest.Name)) == productName(repository) && (libraryPath.MatchString(folder+"/") || copies.hasLicenseFile(folder)) {
+		if productName(path.Base(manifest.Name)) == productName(repository) && (libraryPath.MatchString(path.Dir(folder)+"/") || copies.hasLicenseFile(folder)) {
 			return true
 		}
 	}
@@ -250,18 +257,54 @@ func (copies *Judge) isIndependent(root, unit string) bool {
 	if independent, checked := copies.independent[unit]; checked {
 		return independent
 	}
-	independent, read := true, 0
-	for _, file := range copies.inventory() {
-		if file != unit && !strings.HasPrefix(file, unit+"/") {
-			continue
-		}
-		if read++; read > maxUnitFiles || copies.usesProject(root, file) || usesPackageNamed(copies.text(file), path.Base(unit)) {
-			independent = read > maxUnitFiles
-			break
-		}
+	files := copies.filesBelow(unit)
+	if len(files) == 0 {
+		files = []string{unit}
 	}
+	independent := copies.hasLibrarySign(root, unit, files) && !slices.ContainsFunc(files[:min(len(files), maxUnitFiles)], func(file string) bool {
+		return copies.usesProject(root, file) || usesPackageNamed(copies.text(file), path.Base(unit))
+	})
 	copies.independent[unit] = independent
 	return independent
+}
+
+// filesBelow searches a sorted inventory, because a folder for third-party code can hold thousands of libraries.
+func (copies *Judge) filesBelow(folder string) []string {
+	if copies.sorted == nil {
+		copies.sorted = slices.Sorted(slices.Values(copies.inventory()))
+	}
+	start, _ := slices.BinarySearch(copies.sorted, folder+"/")
+	// The character after the slash sorts behind every file of the folder.
+	end, _ := slices.BinarySearch(copies.sorted, folder+"0")
+	return copies.sorted[start:end]
+}
+
+// A module wrapper that only libraries need, because they do not know how they are loaded.
+var universalModule = regexp.MustCompile(`typeof (?:exports|define)\b`)
+
+var namesOriginal = regexp.MustCompile(`(?i)\b(?:copy of|(?:copied|taken|vendored) from)\b`)
+
+// hasLibrarySign asks for more than the name of the folder: the project's own wrapper around a service, which imports
+// nothing or only a framework, sits there too.
+func (copies *Judge) hasLibrarySign(root, unit string, files []string) bool {
+	if len(files) > 1 || copies.hasForeignLicense(root, true) || len(copies.identity().manifests[unit]) > 0 {
+		return true
+	}
+	file := files[0]
+	if copies.files.FileExists(copies.root+"/"+strings.TrimSuffix(file, path.Ext(file))+".min.js") || copies.isListedAsForeign(root, file) {
+		return true
+	}
+	text := copies.text(file)
+	notice := strings.Join(fileComments(file, text), "\n")
+	return licenseWord.MatchString(notice) || releaseNumber.MatchString(notice) || namesOriginal.MatchString(notice) || universalModule.MatchString(firstBytes(text, markedBytes))
+}
+
+// isListedAsForeign reads the README of the folder: it names the file and links the repository of another project.
+func (copies *Judge) isListedAsForeign(root, file string) bool {
+	text := copies.text(root + "/README.md")
+	return strings.Contains(text, path.Base(file)) && slices.ContainsFunc(hostedSource.FindAllStringSubmatch(text, -1), func(match []string) bool {
+		return !copies.identity().owns(strings.ToLower(match[1]))
+	})
 }
 
 // usesPackageNamed recognises third-party/stripe/charge.ts, which the project wrote around the package stripe.

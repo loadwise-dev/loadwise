@@ -77,6 +77,16 @@ func TestDuplicatesAcrossInstalls(t *testing.T) {
 		{"no manifests", "", "admin/total.js", "store/total.js", map[string]string{}},
 		{"starter that people copy", separateReason, "templates/basic/total.ts", "src/total.ts",
 			map[string]string{"yarn.lock": lock, "package.json": `{"name":"create-shop"}`, "templates/basic/package.json": `{"name":"my-shop"}`}},
+		{"workspace package named templates", "", "packages/api/total.ts", "packages/templates/total.ts",
+			map[string]string{"yarn.lock": lock, "package.json": `{"name":"shop","workspaces":["packages/*"]}`, "packages/api/package.json": `{"name":"@a/api","dependencies":{"@a/templates":"workspace:*"}}`, "packages/templates/package.json": `{"name":"@a/templates"}`}},
+		{"package named templates that another one uses", "", "api/total.ts", "templates/total.ts",
+			map[string]string{"yarn.lock": lock, "api/package.json": `{"name":"@a/api","dependencies":{"@a/templates":"1.0.0"}}`, "templates/package.json": `{"name":"@a/templates"}`}},
+		{"package made from a template with its name", separateReason, "sdk/total.ts", "tools/template/total.ts",
+			map[string]string{"yarn.lock": lock, "cli/package.json": `{"name":"cli","dependencies":{"@a/sdk":"1.0.0"}}`, "sdk/package.json": `{"name":"@a/sdk"}`, "tools/template/package.json": `{"name":"@a/sdk"}`}},
+		{"application that installs the folder of the other", "", "web/total.ts", "common/total.ts",
+			map[string]string{"web/package.json": `{"name":"web","dependencies":{"shared":"file:../common"}}`, "web/yarn.lock": lock, "common/package.json": `{"name":"kit"}`, "common/yarn.lock": lock}},
+		{"application that installs a folder without a name", "", "web/total.ts", "common/total.ts",
+			map[string]string{"web/package.json": `{"name":"web","dependencies":{"shared":"file:../common"}}`, "web/yarn.lock": lock, "common/package.json": `{}`, "common/yarn.lock": lock}},
 		{"plugins that use the files around them", "", "plugins/a/test.js", "plugins/b/test.js",
 			map[string]string{"plugins/a/package.json": `{}`, "plugins/a/yarn.lock": lock, "plugins/a/test.js": "require('../../test/utils')", "plugins/b/package.json": `{}`, "plugins/b/yarn.lock": lock}},
 		{"applications that install one local folder", "", "admin/src/total.ts", "store/src/total.ts",
@@ -143,6 +153,25 @@ func TestDuplicatesOnUnrelatedTypes(t *testing.T) {
 	}
 }
 
+func TestDuplicatesThatCallDifferentHelpers(t *testing.T) {
+	source := func(folder, imported, body string) string {
+		return "package " + folder + ";\n\nimport " + imported + ";\n\nclass " + folder + " {\n  String clean(String name) {\n" + body + "  }\n}\n"
+	}
+	for body, want := range map[string]string{
+		"    return StringUtils.trim(name);\n":                                 "",
+		"    Cleaner cleaner = Cleaner.of(name);\n    return cleaner.run();\n": typesReason,
+	} {
+		helper := "StringUtils"
+		if want != "" {
+			helper = "Cleaner"
+		}
+		project := map[string]string{"cart/A.java": source("cart", "org.lang."+helper, body), "order/B.java": source("order", "org.lang3."+helper, body)}
+		if reason := groupReasonFor(project, site{"cart/A.java", 6}, site{"order/B.java", 6}); reason != want {
+			t.Errorf("%s: got %q", helper, reason)
+		}
+	}
+}
+
 func TestDuplicatesWithDifferentParameters(t *testing.T) {
 	const body = " {\n    if (context == null) {\n      return null;\n    }\n    return super.visit(context);\n  }\n}\n"
 	for _, test := range []struct{ name, first, second, want string }{
@@ -154,6 +183,7 @@ func TestDuplicatesWithDifferentParameters(t *testing.T) {
 		{"collection types", "Void visit(List<Item> context)", "Void visit(Collection<Item> context)", ""},
 		{"platform types", "Void visit(String context)", "Void visit(Integer context)", ""},
 		{"platform types without a common parent", "Void visit(IntConsumer context)", "Void visit(DoubleConsumer context)", typesReason},
+		{"two exceptions", "Void visit(IOException context)", "Void visit(SQLException context)", ""},
 		{"lists of different types", "Void visit(List<Cart> context)", "Void visit(List<Order> context)", typesReason},
 		{"type parameters", "<T> Void visit(List<T> context)", "<E> Void visit(List<E> context)", ""},
 		{"value from a field", "Void visit()", "Void visit(Item context)", ""},

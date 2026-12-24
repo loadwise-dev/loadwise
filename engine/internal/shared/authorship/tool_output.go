@@ -36,7 +36,7 @@ func (copies *Judge) toolOutput(file string) string {
 	switch {
 	case stated != "":
 		return stated
-	case isPage(file) && copies.isCompiledMail(copies.text(file)):
+	case isPage(file) && copies.isToolPage(copies.text(file)):
 		return generatorReason
 	case isPlainScript(file) && copies.hasSourceTwin(file):
 		return twinReason
@@ -57,7 +57,7 @@ func carriesNotice(file string) bool {
 
 // folderOutput judges the path alone.
 func folderOutput(file string) string {
-	if carriesNotice(file) && (generatedFolder.MatchString(file) || builtFolder.MatchString(file) || generatedName.MatchString(file)) {
+	if carriesNotice(file) && (generatedFolder.MatchString(file) || builtFolder.MatchString(file) || generatedName.MatchString(file) && !eventFolder.MatchString(file)) {
 		return folderReason
 	}
 	return ""

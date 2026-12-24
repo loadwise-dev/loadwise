@@ -88,10 +88,48 @@ func namesJoinedSources(text string) bool {
 		return true
 	}
 	names := make(map[string]bool)
-	for _, match := range joinedSource.FindAllStringSubmatch(text, -1) {
-		names[match[1]] = true
+	markers := joinedSource.FindAllStringSubmatchIndex(text, -1)
+	for index, marker := range markers {
+		end := len(text)
+		if index+1 < len(markers) {
+			end = markers[index+1][0]
+		}
+		if decoratedMarker.MatchString(text[marker[0]:marker[1]]) || holdsSource(text[marker[1]:end]) {
+			names[moduleStem(text[marker[2]:marker[3]])] = true
+		}
 	}
-	return len(names) >= minJoinedSources
+	return len(names) >= minJoinedSources && !loadsOneOf(text, names)
+}
+
+// A person also writes "// users.js" above the line that loads the file.
+var decoratedMarker = regexp.MustCompile(`(?i)[*=#-]{2,}[ \t]*[\w.@/-]+\.\w+|^\W*(?:file|begin|start|source)\b`)
+
+// Fewer lines below a name are a section of a hand-written file.
+const minSourceLines = 5
+
+func holdsSource(body string) bool {
+	lines := 0
+	for line := range strings.Lines(body) {
+		if strings.TrimSpace(line) != "" {
+			lines++
+		}
+	}
+	return lines >= minSourceLines
+}
+
+func moduleStem(file string) string {
+	name := path.Base(file)
+	return strings.TrimSuffix(name, path.Ext(name))
+}
+
+// The text of a joined file is there already, so nothing loads it. Only its comments still show an import.
+func loadsOneOf(text string, stems map[string]bool) bool {
+	return slices.ContainsFunc(quotedImport.FindAllStringSubmatchIndex(text, -1), func(match []int) bool {
+		module := text[match[2]:match[3]]
+		line := strings.TrimSpace(text[strings.LastIndexByte(text[:match[0]], '\n')+1 : match[1]])
+		inComment := strings.HasPrefix(line, "*") || strings.HasPrefix(line, "//") || strings.HasPrefix(line, "/*")
+		return !inComment && strings.HasPrefix(module, ".") && (stems[path.Base(module)] || stems[moduleStem(module)])
+	})
 }
 
 const (
@@ -127,7 +165,9 @@ var (
 	generatedFolder = regexp.MustCompile(`(?i)(?:^|/)_*(?:auto[-_]?)?generated_*(?:[-_](?:api|apis|client|clients|code|fetch|types?|sources?|src|sdk|graphql|gql|proto|protos|models?|schemas?|rest|openapi))?/|/(?:api|rest|graphql|proto|openapi|client|types|code)[-_]?generated/|/generated(?:api|types|client|sources|ipc)/`)
 	// Folders that a site builder, a framework or a coverage tool names itself.
 	builtFolder   = regexp.MustCompile(`(?:^|/)(?:_site|\.next|\.nuxt|\.output|\.svelte-kit|\.docusaurus|\.vitepress/(?:dist|cache)|\.astro|\.keystone|storybook-static|__sapper__|\.nyc_output|htmlcov|lcov-report)/`)
-	generatedName = regexp.MustCompile(`(?i)(?:^|/)(?:[^/]+[._])?generated\.\w+$|/[^/]+\.gen\.[cm]?[jt]sx?$`)
+	generatedName = regexp.MustCompile(`(?i)(?:^|/)(?:[^/]+\.)?generated\.\w+$|/[^/]+\.gen\.[cm]?[jt]sx?$`)
+	// Files here are named after what happened: invoice.generated.ts handles the event.
+	eventFolder = regexp.MustCompile(`(?i)(?:^|/)(?:events?|emails?|mailers?|templates?|listeners?|handlers?)/`)
 )
 
 // Bundlers put a content hash in a name; a date or a word is not one.

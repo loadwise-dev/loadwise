@@ -79,7 +79,7 @@ func (copies *Judge) canShare(sites []site) bool {
 			return true
 		}
 		folders[installed.folder] = true
-		if scaffoldFolder.MatchString(installed.folder + "/") {
+		if copies.isScaffold(installed.folder) {
 			continue
 		}
 		if roots[installed.root] {
@@ -93,6 +93,32 @@ func (copies *Judge) canShare(sites []site) bool {
 		return false
 	}
 	return slices.ContainsFunc(apart, copies.reachesOut) || areConnected(packages)
+}
+
+// isScaffold excludes a package that the project itself uses, such as the mail texts in packages/templates.
+func (copies *Judge) isScaffold(folder string) bool {
+	return scaffoldFolder.MatchString(folder+"/") && !copies.isWorkspace(folder) && !copies.isUsedPackage(folder)
+}
+
+// isUsedPackage tells whether a package outside the scaffolds depends on the one in folder, and not on a package made from
+// it that carries the same name.
+func (copies *Judge) isUsedPackage(folder string) bool {
+	name := copies.manifestOf(folder, nodeProject).name
+	if name == "" {
+		return false
+	}
+	used := false
+	for other := range copies.identity().manifests {
+		if scaffoldFolder.MatchString(other + "/") {
+			continue
+		}
+		manifest := copies.manifestOf(other, nodeProject)
+		if manifest.name == name {
+			return false
+		}
+		used = used || manifest.mentions[name]
+	}
+	return used
 }
 
 // reachesOut recognises a file that its neighbours use, or that uses them, although each installs its own packages.

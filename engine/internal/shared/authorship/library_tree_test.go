@@ -2,8 +2,11 @@ package authorship
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
 const plainCode = "var state = 1;\n"
@@ -28,6 +31,8 @@ func TestLibraryFolders(t *testing.T) {
 		{"release in the folder", "web/lib/Gridly-1.9.4/demo/index.html", "<p>x</p>", nil, releaseReason},
 		{"release folder below the library's name", "web/public/gridly/1.15.1/standalone.js", plainCode, nil, releaseReason},
 		{"revision of an own page", "web/static/checkout-v2.1/checkout.js", plainCode, nil, ""},
+		{"folder named after a day", "web/exports/statement-2024.01.15/view.js", plainCode, nil, ""},
+		{"file named after a day", "web/exports/statement-2024.01.15.js", plainCode, nil, ""},
 		{"release in the file name", "client/kits/gridly@4.3.6.js", plainCode, nil, releaseReason},
 		{"own notice below a release name", "client/kits/gridly@4.3.6.js", houseNotice + plainCode, nil, ""},
 		{"own release folder", "web/lib/harbor-shop-1.9.4/index.html", "<p>x</p>", nil, ""},
@@ -52,6 +57,12 @@ func TestLibraryFolders(t *testing.T) {
 
 func TestThirdPartyFolders(t *testing.T) {
 	for _, test := range []struct{ name, file, text, want string }{
+		{"library with a licence notice", "src/third-party/backoff.js", "/* Released under the MIT licence */\n" + plainCode, thirdPartyReason},
+		{"library named as the original", "src/third-party/backoff.js", "// A copy of the backoff package with one repair\n" + plainCode, thirdPartyReason},
+		{"library with a module wrapper", "src/third-party/backoff.js", "if (typeof define === 'function') define(make);\n", thirdPartyReason},
+		{"own component that uses a framework", "src/third-party/NewsletterForm.tsx", "import { useState } from 'react'\n", ""},
+		{"own wrapper without imports", "src/third-party/intercom.js", "window.Intercom('boot');\n", ""},
+		{"own wrapper in a folder", "src/third-party/chat/intercom.js", "window.Intercom('boot');\n", ""},
 		{"library", "src/_thirdparty/socket/backoff.js", "import { wait } from './wait.js'\n", thirdPartyReason},
 		{"Python library", "tools/_vendor/files/pool.py", "from asyncio import wait\n", thirdPartyReason},
 		{"relative import of the project", "src/thirdParty/billing/client.ts", "import { cart } from '../../cart'\n", ""},
@@ -63,7 +74,67 @@ func TestThirdPartyFolders(t *testing.T) {
 		{"own notice", "src/third_party/bridge.ts", houseNotice, ""},
 		{"ambiguous folder", "src/external/client.ts", "call();", ""},
 	} {
-		project := withFiles(houseProject(test.file, test.text), map[string]string{"src/store/cart.ts": "export const cart = 1;"})
+		project := withFiles(houseProject(test.file, test.text), map[string]string{
+			"src/store/cart.ts": "export const cart = 1;", "src/_thirdparty/socket/wait.js": plainCode, "tools/_vendor/files/queue.py": "size = 1\n",
+		})
+		if reason := reasonFor(t, project, test.file); reason != test.want {
+			t.Errorf("%s: got %q", test.name, reason)
+		}
+	}
+}
+
+func TestThirdPartyReleases(t *testing.T) {
+	const file = "src/third-party/backoff/index.js"
+	for sign, want := range map[string]string{
+		"src/third-party/backoff/LICENSE": upstreamReason, "src/third-party/LICENSE": thirdPartyReason, "src/third-party/backoff/package.json": thirdPartyReason,
+		"src/third-party/backoff/index.min.js": thirdPartyReason, "src/third-party/backoff-extra/index.js": "",
+	} {
+		if reason := reasonFor(t, withFiles(houseProject(file, plainCode), map[string]string{sign: "{}"}), file); reason != want {
+			t.Errorf("%s: got %q", sign, reason)
+		}
+	}
+}
+
+func TestThirdPartyReadme(t *testing.T) {
+	const file = "src/third-party/decode.js"
+	for readme, want := range map[string]string{
+		"From [Tern](https://github.com/adamoss/tern):\n- decode.js\n": thirdPartyReason,
+		"From [Tern](https://github.com/adamoss/tern):\n- draw.js\n":   "",
+		"See https://github.com/harbor-trading/shop for decode.js\n":   "",
+	} {
+		if reason := reasonFor(t, withFiles(houseProject(file, plainCode), map[string]string{"src/third-party/README.md": readme}), file); reason != want {
+			t.Errorf("%q: got %q", readme, reason)
+		}
+	}
+}
+
+func TestFilesBelow(t *testing.T) {
+	inventory := []string{"lib/a/two.js", "lib/a.js", "lib/a-b/one.js", "lib/a/one.js", "lib/a0/one.js", "lib/a/deep/one.js"}
+	judge := NewJudge(vfstest.FromMap(map[string]string{}, true), "/shop", func() []string { return inventory })
+	if got := judge.filesBelow("lib/a"); !slices.Equal(got, []string{"lib/a/deep/one.js", "lib/a/one.js", "lib/a/two.js"}) {
+		t.Errorf("got %q", got)
+	}
+	if inventory[0] != "lib/a/two.js" {
+		t.Error("the inventory of the caller changed its order")
+	}
+}
+
+// Nothing at the root of a Phoenix or Rails application names the project; the manifest of its front end does.
+func TestFrontEndWithoutRootManifest(t *testing.T) {
+	const manifest = `{"name":"storefront","repository":"https://github.com/harbor-trading/storefront"}`
+	library := map[string]string{"assets/vendor/gridly/package.json": `{"name":"gridly","repository":"https://github.com/adamoss/gridly"}`, "assets/vendor/gridly/draw.js": plainCode}
+	for _, test := range []struct {
+		name, file, want string
+		files            map[string]string
+	}{
+		{"assets folder", "assets/js/app.js", "", map[string]string{"assets/package.json": manifest}},
+		{"licensed client folder", "client/src/app.js", "", map[string]string{"client/package.json": manifest, "client/LICENSE": "MIT"}},
+		{"root manifest without a name", "client/src/app.js", "", map[string]string{"package.json": "{}", "client/package.json": manifest, "client/LICENSE": "MIT"}},
+		{"library beside the front end", "assets/vendor/gridly/draw.js", manifestReason, map[string]string{"assets/package.json": manifest}},
+		{"library without a front end", "assets/vendor/gridly/draw.js", manifestReason, nil},
+		{"assets folder of a named project", "assets/js/app.js", "", map[string]string{"package.json": `{"name":"quay"}`, "assets/package.json": manifest}},
+	} {
+		project := withFiles(withFiles(map[string]string{"lib/shop.ex": "x", test.file: plainCode}, library), test.files)
 		if reason := reasonFor(t, project, test.file); reason != test.want {
 			t.Errorf("%s: got %q", test.name, reason)
 		}

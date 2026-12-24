@@ -35,6 +35,7 @@ type Judge struct {
 	root    string
 	list    func() []string
 	listed  []string
+	sorted  []string
 	reasons map[string]string
 	// What the text of a file says about the tool that wrote it.
 	stated  map[string]string

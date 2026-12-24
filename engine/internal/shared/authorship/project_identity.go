@@ -110,7 +110,8 @@ func (copies *Judge) identity() *projectIdentity {
 	identity := &projectIdentity{names: make(map[string]bool), census: make(map[string]int), confined: make(map[string]string), dependencies: make(map[string]bool), manifests: make(map[string][]string)}
 	copies.project = identity
 	identity.addName(path.Base(copies.root))
-	identity.addManifest(copies.text("package.json"))
+	identity.addDependencies(copies.text("package.json"))
+	named := identity.addManifest(copies.text("package.json"))
 	if module := goModule.FindStringSubmatch(copies.text("go.mod")); module != nil {
 		identity.addName(path.Base(module[1]))
 		identity.addName(path.Base(path.Dir(module[1])))
@@ -130,6 +131,11 @@ func (copies *Judge) identity() *projectIdentity {
 				scripts = append(scripts, file)
 				break
 			}
+		}
+	}
+	if !named {
+		for _, file := range identity.topManifests() {
+			identity.addManifest(copies.text(file))
 		}
 	}
 	for _, name := range rootLicenses {
@@ -200,13 +206,28 @@ func (identity *projectIdentity) addName(name string) {
 	}
 }
 
-func (identity *projectIdentity) addManifest(text string) {
-	var manifest struct {
-		Name, Homepage     string
-		Author, Repository json.RawMessage
-
-		Dependencies, DevDependencies map[string]any
+// topManifests returns the package manifests nearest to the root. An application in another language keeps the one of its
+// front end in assets/ or client/, and nothing at the root says so.
+func (identity *projectIdentity) topManifests() []string {
+	top, depth := []string{}, 0
+	for folder := range identity.manifests {
+		file := folder + "/package.json"
+		if folder == "." || !slices.Contains(identity.manifests[folder], file) || libraryPath.MatchString(path.Dir(folder)+"/") {
+			continue
+		}
+		level := strings.Count(file, "/")
+		if len(top) == 0 || level < depth {
+			top, depth = nil, level
+		}
+		if level == depth {
+			top = append(top, file)
+		}
 	}
+	return top
+}
+
+func (identity *projectIdentity) addDependencies(text string) {
+	var manifest struct{ Dependencies, DevDependencies map[string]any }
 	if json.Unmarshal([]byte(text), &manifest) != nil {
 		return
 	}
@@ -214,6 +235,17 @@ func (identity *projectIdentity) addManifest(text string) {
 		for name := range installed {
 			identity.dependencies[productName(path.Base(name))] = true
 		}
+	}
+}
+
+// addManifest tells whether the manifest names the project.
+func (identity *projectIdentity) addManifest(text string) bool {
+	var manifest struct {
+		Name, Homepage     string
+		Author, Repository json.RawMessage
+	}
+	if json.Unmarshal([]byte(text), &manifest) != nil {
+		return false
 	}
 	identity.addName(manifest.Name)
 	identity.addName(stringOrField(manifest.Author, "name"))
@@ -224,6 +256,7 @@ func (identity *projectIdentity) addManifest(text string) {
 	if host := homepageHost.FindStringSubmatch(manifest.Homepage); host != nil {
 		identity.addName(host[1])
 	}
+	return manifest.Name != ""
 }
 
 func stringOrField(value json.RawMessage, field string) string {

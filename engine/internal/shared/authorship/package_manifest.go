@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // packageManifest is what the manifests of one folder say about the packages around it.
 type packageManifest struct {
-	name string
+	// The folder is "." at the root of the project.
+	folder, name string
 	// Every name that the package can depend on.
 	mentions map[string]bool
 	// The packages of this project that it installs: a folder, or a name in its workspace.
@@ -26,6 +28,7 @@ func (copies *Judge) manifestOf(folder string, project *ecosystem) *packageManif
 	known := copies.manifests[key]
 	if known == nil {
 		known = copies.readManifest(folder, project)
+		known.folder = path.Clean(folder)
 		copies.manifests[key] = known
 	}
 	return known
@@ -113,7 +116,7 @@ func areConnected(packages []*packageManifest) bool {
 		}
 		for _, other := range packages {
 			// An application that began as a copy of the other can still carry its name.
-			if other.name != "" && other.name != user.name && user.mentions[other.name] {
+			if other.name != "" && other.name != user.name && user.mentions[other.name] || slices.Contains(user.local, other.folder) {
 				return true
 			}
 		}

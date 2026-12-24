@@ -11,7 +11,9 @@ var (
 	javaPackage  = regexp.MustCompile(`(?m)^package\s+([\w.]+)\s*;`)
 	javaImport   = regexp.MustCompile(`(?m)^import\s+((?:\w+\.)+)([A-Z]\w*)\s*;`)
 	javaTypeName = regexp.MustCompile(`(?:^|[^.\w"])([A-Z]\w*)\b`)
-	javaLiteral  = regexp.MustCompile(`"(?:[^"\\\n]|\\.)*"|//[^\n]*`)
+	// StringUtils.trim(name) calls a helper, whichever library has it. The function does not work on such a type.
+	staticCall  = regexp.MustCompile(`^\s*\.\s*\w+\s*\(`)
+	javaLiteral = regexp.MustCompile(`"(?:[^"\\\n]|\\.)*"|//[^\n]*`)
 	// An annotation such as @Nullable does not change which values a function accepts.
 	javaAnnotation = regexp.MustCompile(`@[\w.]+(?:\s*\((?:[^()]|\([^()]*\))*\))?`)
 )
@@ -82,7 +84,8 @@ func parameterTypes(function string, imported map[string]string) string {
 	}
 	names := slices.DeleteFunc(namedType.FindAllString(list[1], -1), func(name string) bool {
 		outer, _, _ := strings.Cut(name, ".")
-		return isPlatformType(outer, imported)
+		// One function that takes an Exception accepts both.
+		return isPlatformType(outer, imported) || strings.HasSuffix(outer, "Exception") || strings.HasSuffix(outer, "Error")
 	})
 	return strings.Join(names, " ")
 }
@@ -102,10 +105,13 @@ func differ(first, second map[string]string) bool {
 	return false
 }
 
+// typeNames leaves out a name that only calls static methods.
 func typeNames(code string) []string {
 	names := []string{}
-	for _, match := range javaTypeName.FindAllStringSubmatch(code, -1) {
-		names = append(names, match[1])
+	for _, match := range javaTypeName.FindAllStringSubmatchIndex(code, -1) {
+		if !staticCall.MatchString(code[match[3]:]) {
+			names = append(names, code[match[2]:match[3]])
+		}
 	}
 	return names
 }
