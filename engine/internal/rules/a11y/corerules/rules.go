@@ -10,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocus"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontext"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
@@ -342,6 +343,10 @@ func buttonMissingType(element *template.MarkupElement, context *RuleContext) []
 		result.Set("contextualReason", "The function the button calls cancels the default action, so the click does not submit the form.")
 		return []*rule.Finding{result}
 	}
+	if reason := buttonTypeReason(click, context); reason != "" {
+		result.Set("contextualReason", reason)
+		return []*rule.Finding{result}
+	}
 	buttonId, _ := template.StaticAttributeText(element, "id")
 	if form != nil &&
 		template.HasAttribute(form, "formgroup") &&
@@ -533,6 +538,8 @@ func missingFormLabel(element *template.MarkupElement, context *RuleContext) []*
 	} else if element.TagName == "input" && template.IsStaticValue(element, "type", "file") &&
 		template.HasHiddenInlineStyle(element, false, template.HiddenStyleSelf) {
 		result.Set("contextualReason", "Inline styles hide this file input. Check whether a stylesheet makes it visible and whether its trigger has an accessible name.")
+	} else if reason := formLabelProxyReason(element, context); reason != "" {
+		result.Set("contextualReason", reason)
 	}
 	return []*rule.Finding{result}
 }
@@ -575,6 +582,9 @@ func scopedDocumentPath(fileSystem vfs.FS, file string) string {
 
 // unservedPageReason says why the page is likely not one that visitors open, or "" when nothing does.
 func unservedPageReason(fileSystem vfs.FS, file string, scopedPath string) string {
+	if reason := reportcontext.MarkupSpecimenReason(fileSystem, file, scopedPath); reason != "" {
+		return reason
+	}
 	switch kind := sharedmisc.TestPathKindOf(scopedPath); {
 	case kind == sharedmisc.TestPathFixture || kind == sharedmisc.TestPathTestDirectory || testPageName.Test(scopedPath):
 		return "HTML fixture for tests; verify whether this document is served to users."

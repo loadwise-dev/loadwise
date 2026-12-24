@@ -518,7 +518,17 @@ func otherKeyboardPath(element *template.MarkupElement, context *RuleContext) st
 		return "A nearby button in the same template row toggles the same property."
 	case hasDelegatedKeys(element, context.Ancestors):
 		return "The element is a Tab stop and a container above it handles keys."
-	case repeatsElsewhere(element, context):
+	case repeatsAncestorKeys(element, context):
+		return "A Tab stop around the element runs the same action on Enter or Space."
+	case holdsSharedConditionButton(element, context, ancestors):
+		return "The wrapper acts only while it holds a button without a handler of its own, whose keyboard activation reaches the wrapper."
+	case marksOwnersCursor(element, context.Document):
+		return "The list is told which option is current, so whoever owns that index can move it with the keyboard."
+	case movesFocusToField(element, context.Document):
+		return "The handler only moves focus to the field inside, which the Tab key already does."
+	case servesOnlyControls(handlerBody(context, clickHandlerName(element, context.Document))):
+		return "The handler ignores clicks outside links and buttons, which a keyboard already activates."
+	case repeatsElsewhere(element, context) || repeatsInsideRow(element, context):
 		return "A keyboard-accessible control nearby makes the same call."
 	case forwardsClick(element, context, ancestors):
 		return "The handler only clicks a control inside the element, which keyboard users can reach."

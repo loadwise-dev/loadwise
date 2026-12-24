@@ -167,8 +167,8 @@ func repeatsElsewhere(element *template.MarkupElement, context *RuleContext) boo
 		if control == element || !isShownWith(control, document) {
 			return false
 		}
-		if isKeyboardControl(control, ancestors) &&
-			slices.ContainsFunc(keyboardActivationNames, func(name string) bool {
+		if isKeyboardControl(withoutComputedTabindex(control), ancestors) &&
+			slices.ContainsFunc(activationNamesOf(control), func(name string) bool {
 				attribute := template.AttributeNamed(control, name)
 				if attribute == nil || guardedVueClick.MatchString(template.TextFrom(document, attribute.Line, attribute.Column)) {
 					return false
@@ -176,7 +176,7 @@ func repeatsElsewhere(element *template.MarkupElement, context *RuleContext) boo
 				written := handlerSource(document, attribute)
 				// A button inside the element that lets the click bubble would run a toggle twice.
 				return handlerCalls(written) == calls && !loopsApart(context, control, ancestors, element, calls) &&
-					(!inside || !togglingCall.MatchString(calls) || strings.Contains(written, "stopPropagation"))
+					(!inside || !togglingCall.MatchString(calls) || strings.Contains(written, "stopPropagation") || stopsOwnClick(control, document))
 			}) {
 			return true
 		}
@@ -203,6 +203,34 @@ func repeatsElsewhere(element *template.MarkupElement, context *RuleContext) boo
 	return !isScriptFile(document.File) && slices.ContainsFunc(document.Roots, func(root *template.MarkupElement) bool {
 		return !slices.Contains(ancestors, root) && !root.IsConditional && offers(root, nil, false)
 	})
+}
+
+// Space changes a checkbox or radio button, so its change handler runs from the keyboard too.
+func activationNamesOf(control *template.MarkupElement) []string {
+	kind, _ := template.StaticAttributeText(control, "type")
+	if control.TagName == "input" && (kind == "checkbox" || kind == "radio") {
+		return append([]string{"onchange"}, keyboardActivationNames...)
+	}
+	return keyboardActivationNames
+}
+
+// stopsOwnClick: the control keeps its click from the wrapper, so the action its change handler runs runs once.
+func stopsOwnClick(control *template.MarkupElement, document *template.MarkupDocument) bool {
+	click := template.AttributeNamed(control, "onclick")
+	return click != nil && template.HasAttribute(control, "onchange") && eventOnlyStatement.MatchString(strings.TrimPrefix(handlerSource(document, click), "$event => "))
+}
+
+// A computed tabindex on a button is a roving Tab stop: the list moves it to the current row.
+func withoutComputedTabindex(control *template.MarkupElement) *template.MarkupElement {
+	tabindex := template.AttributeNamed(control, "tabindex")
+	if !isButton(control) || tabindex == nil || tabindex.Value.Kind != template.MarkupValueDynamic {
+		return control
+	}
+	reachable := *control
+	reachable.Attributes = slices.DeleteFunc(slices.Clone(control.Attributes), func(attribute *template.MarkupAttribute) bool {
+		return attribute == tabindex
+	})
+	return &reachable
 }
 
 var templateLoop = regexp.MustCompile(`\s(?:v-for|x-for|\*ngFor|ng-repeat)\s*=\s*(?:"([^"]*)"|'([^']*)')`)

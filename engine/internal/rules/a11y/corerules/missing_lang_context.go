@@ -31,6 +31,7 @@ var textAttribute = regexp.MustCompile(`(?i)\s(?:alt|title|placeholder|aria-labe
 var bodyStart = regexp.MustCompile(`(?i)<body\b`)
 var scriptNamesLanguage = regexp.MustCompile(`\.lang\b|["']lang["']`)
 var scriptTag = regexp.MustCompile(`(?i)<script\b`)
+var mountPoint = regexp.MustCompile(`<(?:[a-z][a-z0-9]*-[a-z0-9-]*(?:\s[^<>]*)?|div\s[^<>]*\bid=["'](?:root|app)["'][^<>]*)>\s*</`)
 var externalScript = regexp.MustCompile(`(?i)<script\b[^<>]*\ssrc\s*=`)
 
 // hasNoPageText is true when the markup itself holds nothing a screen reader would pronounce below the head.
@@ -59,7 +60,8 @@ func textlessPageReason(fileSystem vfs.FS, document *template.MarkupDocument) st
 		!scriptNamesLanguage.MatchString(text) {
 		return "This page has no title and no text of its own. Check whether anyone reads it before adding a language."
 	}
-	if scriptTag.MatchString(text) && packageSetsDocumentLanguage(fileSystem, document.File) {
+	// A build may inject the bundle, leaving only the element the application mounts into.
+	if (scriptTag.MatchString(text) || mountPoint.MatchString(text)) && packageSetsDocumentLanguage(fileSystem, document.File) {
 		return "The application code of this package sets the document language when it renders this page."
 	}
 	return ""

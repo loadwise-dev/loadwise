@@ -218,7 +218,9 @@ func ButtonMissingName(element *template.MarkupElement, context *RuleContext) []
 		"a11y-button-missing-name",
 		"This button has no accessible name. Add text or a label that describes its action.",
 	)
-	if buttonHasTranslation(element, context) {
+	if reason := buttonNamedElsewhere(element, context); reason != "" {
+		result.Set("contextualReason", reason)
+	} else if buttonHasTranslation(element, context) {
 		result.Set("contextualReason", "A translation exists for this empty button. Verify that localization supplies its accessible name when rendered.")
 	}
 	return []*rule.Finding{result}

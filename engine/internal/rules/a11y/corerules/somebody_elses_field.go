@@ -68,6 +68,9 @@ const (
 )
 
 func somebodyElsesFieldReason(element *template.MarkupElement, context *RuleContext) string {
+	if reason := autocompleteElsewhereReason(element, context); reason != "" {
+		return reason
+	}
 	document := context.Document
 	form := enclosingForm(context.Ancestors)
 	path := words(projectPath(context))
