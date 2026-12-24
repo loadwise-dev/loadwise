@@ -308,6 +308,7 @@ func findingParts(found redundantIndex, table tableLabel, dialect string) (strin
 	relation := "is a leading prefix of"
 	cost := "so it serves no lookup the longer index cannot and only adds write cost and memory."
 	advice := "Drop the shorter index."
+	contextualReason := ""
 	if len(index.keys) == len(covering.keys) {
 		relation = "duplicates"
 		cost = "so this one only adds write cost and memory."
@@ -331,6 +332,7 @@ func findingParts(found redundantIndex, table tableLabel, dialect string) (strin
 		covering.primary && covering.line != nil && index.line != nil && *covering.line == *index.line {
 		message = comparison + ". Remove the redundant `unique: true` option from the model. PostgreSQL may use one index for both constraints, so check for a separate index before writing a migration."
 		suggestion = ""
+		contextualReason = "PostgreSQL builds one index for a column that is both primary key and unique, so the option may cost nothing."
 	} else if index.possibleRename || covering.possibleRename || index.conditionalRebuild || covering.conditionalRebuild {
 		message = "In the migration history, " + indexLabel(index) + " on `" + table.name + "` " + relation + " " + indexLabel(covering) + "."
 		if index.possibleRename || covering.possibleRename {
@@ -347,10 +349,21 @@ func findingParts(found redundantIndex, table tableLabel, dialect string) (strin
 		suggestion = "Confirm the database dialect and check for dependent constraints before writing a migration."
 	}
 	// The fix's comment names the removed index and the one that replaces it.
+	if index.testDump {
+		contextualReason = "This generated test schema may differ from the deployed database."
+	} else if isRollbackScript(index.file) {
+		contextualReason = "A rollback script restores an earlier schema, so it is not where the current indexes are decided."
+	}
 	details := rule.NewObject().SetIf(suggestion != "", "suggestion", suggestion).
-		SetIf(index.testDump, "contextualReason", "This generated test schema may differ from the deployed database.").
+		SetIf(contextualReason != "", "contextualReason", contextualReason).
 		Set("redundantIndex", indexLabel(index)).Set("coveringIndex", indexLabel(covering))
 	return message, details
+}
+
+// Migration tools that pair files name the undoing half `down.sql` or `*.down.sql`.
+func isRollbackScript(file string) bool {
+	name := jskit.ToLowerCase(tspath.GetBaseFileName(file))
+	return name == "down.sql" || strings.HasSuffix(name, ".down.sql")
 }
 
 // The first node that starts on line inside container: the outermost one, so a decorator or a

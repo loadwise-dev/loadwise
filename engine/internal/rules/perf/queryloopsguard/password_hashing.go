@@ -346,7 +346,66 @@ func reportSyncHash(node, name *ast.Node, label string, hash syncHashAdvice, con
 	}
 	context.Report(name, passwordHashRule,
 		"`"+label+"."+name.Text()+"` "+blockingImpact(name.Text(), hash.cost)+". Use `"+hash.replacement+"`.",
-		"", nil)
+		harmlessHashReason(node, name.Text(), context), nil)
+}
+
+// Why a direct sync call costs no other request anything, or nothing when it may.
+func harmlessHashReason(node *ast.Node, operation string, context *model.PerformanceRuleContext) string {
+	if operation == "genSaltSync" && saltsReportedHash(node) {
+		return "Generating the salt is cheap; the blocking work is the `hashSync` call that uses it, reported on its own."
+	}
+	if asksAtTerminal(requestPathOwner(node), ast.GetSourceFileOfNode(node)) {
+		return "This function asks the person at the terminal for input, so no other request waits on the hash."
+	}
+	return ""
+}
+
+// Whether this salt goes straight into a `hashSync` in the same function.
+func saltsReportedHash(salt *ast.Node) bool {
+	declaration := salt.Parent
+	if !ast.IsVariableDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) {
+		return false
+	}
+	owner := tsx.FindAncestor(declaration, ast.IsFunctionLike)
+	if owner == nil {
+		return false
+	}
+	var hashesIt func(*ast.Node) bool
+	hashesIt = func(node *ast.Node) bool {
+		if ast.IsCallExpression(node) {
+			called := passwordHashingCalledName(tsx.Unreparse(node.Expression()))
+			arguments := tsx.Arguments(node)
+			if called != nil && called.Text() == "hashSync" && len(arguments) > 1 &&
+				ast.IsIdentifier(arguments[1]) && arguments[1].Text() == declaration.Name().Text() {
+				return true
+			}
+		}
+		return node.ForEachChild(hashesIt)
+	}
+	return owner.ForEachChild(hashesIt)
+}
+
+var terminalPromptModules = []string{"inquirer", "prompts", "enquirer", "@clack/prompts", "readline", "node:readline", "readline/promises", "node:readline/promises", "readline-sync"}
+
+// An interactive command line flow: its file loads a terminal prompt library and the function
+// making the call prompts. A request handler never waits on a terminal.
+func asksAtTerminal(owner *ast.Node, file *ast.SourceFile) bool {
+	if owner == nil || isRequestHandler(owner) || !slices.ContainsFunc(file.Imports(), func(module *ast.Node) bool {
+		return slices.Contains(terminalPromptModules, module.Text()) || strings.HasPrefix(module.Text(), "@inquirer/")
+	}) {
+		return false
+	}
+	var prompts func(*ast.Node) bool
+	prompts = func(node *ast.Node) bool {
+		if ast.IsCallExpression(node) {
+			called := passwordHashingCalledName(tsx.Unreparse(node.Expression()))
+			if called != nil && (called.Text() == "prompt" || called.Text() == "question") {
+				return true
+			}
+		}
+		return node.ForEachChild(prompts)
+	}
+	return owner.ForEachChild(prompts)
 }
 
 // The async twin of the same binding with the same arguments, for both property and named imports.
