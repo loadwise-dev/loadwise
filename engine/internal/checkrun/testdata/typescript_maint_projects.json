@@ -161,7 +161,7 @@
 "ruleId": "unreferenced-file",
 "line": 1,
 "column": 1,
-"contextual": false,
+"contextual": true,
 "changes": []
 },
 {
@@ -887,7 +887,7 @@
 "ruleId": "unreferenced-file",
 "line": 1,
 "column": 1,
-"contextual": false,
+"contextual": true,
 "changes": []
 },
 {

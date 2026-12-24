@@ -60,7 +60,11 @@ func packageReach(project scannedProject, inventory []string) func() rootunused.
 		}
 		// A package can use what another one installs, so a name that any of them declares is a dependency.
 		declares := func(specifier string) bool {
-			name, _, _ := strings.Cut(specifier, "/")
+			name, rest, _ := strings.Cut(specifier, "/")
+			if strings.HasPrefix(name, "@") {
+				inScope, _, _ := strings.Cut(rest, "/")
+				name += "/" + inScope
+			}
 			return declared[name] || declared["@types/"+name]
 		}
 		return rootunused.PackageReach{PackageOf: packageOf, Loads: loads, Declares: declares}

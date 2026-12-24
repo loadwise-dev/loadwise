@@ -92,11 +92,17 @@ func mentionDocuments(inventory []string, candidates []*mentionCandidate) []stri
 	})
 }
 
+// toolScript is a program without an extension, such as bin/import-orders. The scan does not read its imports.
+var toolScript = regexp.MustCompile(`(?:^|/)(?:bin|scripts?|tools)/[\w-]+$`)
+
 func mentionSourceOf(file string) mentionSource {
 	name := nodepath.Posix.Basename(file)
 	kind := mentionSourceByExtension[strings.ToLower(nodepath.Posix.Extname(name))]
 	if kind == noMentions && (buildFileNames[name] || strings.Contains(name, "Dockerfile")) {
 		kind = configMentions
+	}
+	if kind == noMentions && toolScript.MatchString(file) {
+		kind = scriptMentions
 	}
 	if kind == noMentions || isListing(name) || inGeneratedFolder(file) {
 		return noMentions

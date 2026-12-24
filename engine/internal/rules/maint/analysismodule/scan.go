@@ -660,9 +660,9 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	})
 	authorship.NewJudge(fileSystem, root, func() []string { return inventory }).Contextualize(findings, host.WorkerLimit)
 	explainImplicitUse(project, inventory, findings)
+	explainHostExports(project, inventory, findings)
 	if len(enabledRules(options, "unreferenced-file")) > 0 {
-		explainMentionedFiles(project, inventory, findings)
-		explainLoadedByPlace(project, inventory, findings)
+		explainUnusedFiles(project, inventory, usages, findings)
 	}
 	result := model.SourceScan{
 		SourceCoverage: sourceCoverage(host, model.SourceCoverageInput{

@@ -109,7 +109,7 @@ func TestUsedCodeIsNotReportedUnused(t *testing.T) {
 				"components/share.android.ts":  "export const share = 1;",
 				"components/lonely.ios.ts":     "export const lonely = 1;",
 			},
-			want: []string{"components/Button.ios.tsx#onlyIos", "components/lonely.ios.ts", "plugins/forgotten.js"},
+			want: []string{"components/Button.ios.tsx#onlyIos", "components/lonely.ios.ts", "plugins/forgotten.js (context)"},
 		},
 		{
 			name: "moduleSuffixes resolving a plain import to a platform file",

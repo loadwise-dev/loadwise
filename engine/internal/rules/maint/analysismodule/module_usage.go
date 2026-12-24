@@ -90,7 +90,8 @@ func destructuredImportNames(call *ast.Node) model.ImportedNames {
 		return all
 	}
 	declaration := parent
-	if dynamic {
+	awaitsActual := parent != nil && ast.IsAwaitExpression(parent) && loadsActualModule(call.Expression())
+	if dynamic || awaitsActual {
 		declaration = tsx.Parent(parent)
 	}
 	if declaration == nil || !ast.IsVariableDeclaration(declaration) || !ast.IsObjectBindingPattern(declaration.Name()) {
@@ -570,6 +571,15 @@ func addReferencedFileImports(sourceFile *ast.SourceFile, file string, resolve m
 	}
 }
 
+// loadsActualModule is jest.requireActual or vi.importActual, which load the real module beside a mock.
+func loadsActualModule(callee *ast.Node) bool {
+	if !ast.IsPropertyAccessExpression(callee) || !ast.IsIdentifier(callee.Expression()) {
+		return false
+	}
+	name, runner := callee.Name().Text(), callee.Expression().Text()
+	return name == "requireActual" && runner == "jest" || name == "importActual" && (runner == "vi" || runner == "vitest")
+}
+
 // collectModuleUsage reads what one file exports and which names of which resolved project files it uses.
 // resolver.OptionsFor may be nil.
 func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.ModuleResolver) model.ModuleUsage {
@@ -898,10 +908,17 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 			ast.IsIdentifier(tsx.Unreparse(callee.Expression())) &&
 			tsx.Unreparse(callee.Expression()).Text() == "require" &&
 			!architecture.IsLoaderShadowed(tsx.Unreparse(callee.Expression()))
+		arguments := tsx.Arguments(node)
+		if len(arguments) > 0 && ast.IsStringLiteralLike(arguments[0]) && loadsActualModule(callee) {
+			// Only what a test takes by name is used. A mock spreads the rest over its own exports.
+			if names := destructuredImportNames(node); !names.All {
+				addImport(arguments[0], names, false, true, nil)
+			}
+			return
+		}
 		if !loader && !isRequireResolve {
 			return
 		}
-		arguments := tsx.Arguments(node)
 		if len(arguments) == 0 {
 			return
 		}

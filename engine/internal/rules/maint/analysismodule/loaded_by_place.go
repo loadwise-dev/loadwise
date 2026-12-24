@@ -98,11 +98,20 @@ var (
 // unused as a component.
 func offersOnlyDocuments(source *ast.SourceFile) bool {
 	found := false
+	documents := map[string]bool{}
 	for _, statement := range source.Statements.Nodes {
+		if ast.IsExportAssignment(statement) && ast.IsIdentifier(statement.Expression()) && documents[statement.Expression().Text()] {
+			continue
+		}
 		if ast.IsExportAssignment(statement) || ast.IsClassDeclaration(statement) || ast.IsFunctionDeclaration(statement) {
 			return false
 		}
-		found = found || holdsDocument(statement)
+		if holdsDocument(statement) {
+			found = true
+			for _, name := range declaredNames(statement) {
+				documents[name] = true
+			}
+		}
 		if tsx.HasModifier(statement, ast.KindExportKeyword) && ast.IsVariableStatement(statement) && !holdsDocument(statement) {
 			return false
 		}
@@ -110,7 +119,7 @@ func offersOnlyDocuments(source *ast.SourceFile) bool {
 	return found
 }
 
-var documentGenerator = regexp.MustCompile(`(?:^|/)\.?(?:graphql[.-]?)?codegen[\w.-]*\.(?:[cm]?[jt]s|ya?ml|json)$`)
+var documentGenerator = regexp.MustCompile(`(?:^|/)\.?(?:(?:graphql|gql)[._-]?)?code[._-]?gen(?:erator)?[\w.-]*\.(?:[cm]?[jt]s|ya?ml|json)$`)
 
 // pluginFolder holds what a host loads by the names in its configuration, each with the hooks that it wants.
 var pluginFolder = regexp.MustCompile(`(?:^|/)plugins/(?:[^/]+/)?\*$`)
@@ -409,7 +418,11 @@ func canBeLoadedByName(source *ast.SourceFile) bool {
 		}
 		return true
 	})
-	return hasValue && !maintanalysis.SearchNodes(source.AsNode(), func(node *ast.Node) model.WalkStep {
+	return hasValue && !holdsMarkup(source)
+}
+
+func holdsMarkup(source *ast.SourceFile) bool {
+	return maintanalysis.SearchNodes(source.AsNode(), func(node *ast.Node) model.WalkStep {
 		if ast.IsJsxOpeningLikeElement(node) || ast.IsJsxFragment(node) {
 			return model.WalkStepStop
 		}

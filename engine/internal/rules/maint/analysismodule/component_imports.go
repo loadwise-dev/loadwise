@@ -30,6 +30,7 @@ func checkUnusedModules(project scannedProject, files projectFiles, options mode
 	input.SiblingUsages = append(input.SiblingUsages, webpackImports(project, files, input)...)
 	findings := rootunused.CheckUnusedModules(input)
 	markComponentKitExports(project, files.inventory, findings)
+	explainUnresolvedImports(input, findings)
 	return findings
 }
 
@@ -150,6 +151,10 @@ func parseComponent(fileSystem vfs.FS, absolute string) *ast.SourceFile {
 	if err != nil {
 		return nil
 	}
+	return parseComponentText(absolute, text)
+}
+
+func parseComponentText(absolute string, text string) *ast.SourceFile {
 	if strings.HasSuffix(absolute, ".md") {
 		// Ignore Markdown examples in fences. Only a leading component script supplies imports.
 		leading := strings.TrimSpace(text)

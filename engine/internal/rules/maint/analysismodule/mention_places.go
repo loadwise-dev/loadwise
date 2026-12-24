@@ -92,8 +92,15 @@ var testFile = regexp.MustCompile(`\.(?:test|spec)\.|(?:^|/)__tests__/|_test\.\w
 
 var schemeBefore = regexp.MustCompile("[\"'`]([a-z][a-z0-9+-]*):$")
 
+// rootFolder is how Jest writes the folder of the project in a path.
+const rootFolder = "<rootDir>"
+
 // withoutScheme reads resource://shop/lib/errors.mjs as shop/lib/errors.mjs. What the web serves is not of the project.
 func (document *mentionDocument) withoutScheme(reference pathReference) pathReference {
+	if path, fromRoot := strings.CutPrefix(reference.path, "/"); fromRoot && strings.HasSuffix(document.text[:reference.start], rootFolder) {
+		reference.path, reference.start = path, reference.start-len(rootFolder)
+		return reference
+	}
 	if !strings.HasPrefix(reference.path, "//") {
 		return reference
 	}
@@ -125,7 +132,7 @@ func (document *mentionDocument) refersTo(candidate *mentionCandidate, reference
 	}
 	if relative && reference.importing == moduleImport && document.kind == scriptMentions {
 		// The scan resolves these. What it missed is in syntax it cannot read, such as export Name from './name'.
-		return fromBefore.MatchString(document.text[max(0, reference.start-20):reference.start]) && document.isRelativePathOf(candidate, reference.path)
+		return (toolScript.MatchString(document.file) || fromBefore.MatchString(document.text[max(0, reference.start-20):reference.start])) && document.isRelativePathOf(candidate, reference.path)
 	}
 	name := nodepath.Posix.Basename(reference.path)
 	if slices.Contains(candidate.names, name) {
@@ -204,6 +211,9 @@ func (document *mentionDocument) refersToModule(candidate *mentionCandidate, ref
 		return reference.path == candidate.stem && candidate.distinctive && document.kind != documentMentions &&
 			listStart.MatchString(listKey(document.before(reference.start-1))) && document.namesFolder(candidate)
 	}
+	if candidate.stem == "index" {
+		reference.path = strings.TrimSuffix(reference.path, "/index")
+	}
 	if candidate.stem == "index" && reference.importing != moduleImport && !folderIsPackage.MatchString(document.file) {
 		// Elsewhere a folder is the files in it and not its index.
 		return false
@@ -219,7 +229,8 @@ func (document *mentionDocument) refersToModule(candidate *mentionCandidate, ref
 		reference.importing == moduleImport && !isProjectAlias(strings.Split(reference.path, "/"), segments, candidate) {
 		return false
 	}
-	return candidate.distinctive || reference.importing == moduleImport || document.kind == configMentions || segments > 2
+	return candidate.distinctive || reference.importing == moduleImport || document.kind == configMentions || segments > 2 ||
+		bundlerConfig.MatchString(nodepath.Posix.Basename(document.file))
 }
 
 var folderIsPackage = regexp.MustCompile(`(?:^|/)(?:package|[tj]sconfig[\w.-]*)\.json$`)

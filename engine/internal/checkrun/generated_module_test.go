@@ -11,9 +11,9 @@ func TestUnreferencedGeneratedFilesStayInAllFindings(t *testing.T) {
 		"package.json":      `{"private":true}`,
 		"src/main.ts":       "import './used';",
 		"src/used.ts":       "export const used = true;",
-		"src/layout.ts":     "// Generated file, do not edit.\nexport const layout = { KeyA: 65 };",
-		"src/manual.ts":     "export const layout = { KeyB: 66 };",
-		"src/manual.gen.ts": "export const layout = { KeyC: 67 };",
+		"src/layout.ts":     "// Generated file, do not edit.\nexport const keyboardRows = { KeyA: 65 };",
+		"src/manual.ts":     "export const keyboardRows = { KeyB: 66 };",
+		"src/manual.gen.ts": "export const keyboardRows = { KeyC: 67 };",
 		"src/example.ts":    "export const banner = '// Generated file, do not edit.';",
 	})
 	for _, mode := range []string{"default", "--all-findings"} {

@@ -16,8 +16,9 @@ const toolFolderReason = "This file is in a hidden folder, which belongs to the 
 
 // explainMentionedFiles gives an unreferenced file its context when something other than an import names it: a build
 // file, a configuration, a template, a worker or script loader, a command, or a list of names joined into a path. The
-// texts are read only when such a finding is left, and only once for all of them.
-func explainMentionedFiles(project scannedProject, inventory []string, findings []*rule.Finding) {
+// texts are read only when such a finding is left, and only once for all of them, so the search for the names of proofs
+// is part of the same walk.
+func explainMentionedFiles(project scannedProject, inventory []string, findings []*rule.Finding, proofs []*disuseProof) {
 	var candidates []*mentionCandidate
 	for _, finding := range findings {
 		if finding.RuleID() != "unreferenced-file" || finding.String("contextualReason") != "" {
@@ -32,13 +33,21 @@ func explainMentionedFiles(project scannedProject, inventory []string, findings 
 	if len(candidates) == 0 {
 		return
 	}
-	search := newMentionSearch(inventory, candidates)
+	search, names := newMentionSearch(inventory, candidates), newNameSearch(proofs)
 	documents := append(mentionDocuments(inventory, candidates), configsNamedByScripts(project, inventory)...)
-	found := make([][]fileMention, len(documents))
+	found, written := make([][]fileMention, len(documents)), make([][]writtenName, len(documents))
 	parallel.For(len(documents), project.host.WorkerLimit, func(index int) {
 		text := readSmallFile(project.fileSystem, project.root, documents[index])
 		found[index] = search.mentionsIn(documents[index], text)
+		written[index] = names.namesIn(documents[index], text)
 	})
+	for index, uses := range written {
+		for _, use := range uses {
+			for _, proof := range names.proofs[use.name] {
+				proof.addUse(documents[index], use)
+			}
+		}
+	}
 	for _, mentions := range found {
 		for _, mention := range mentions {
 			if finding := mention.candidate.finding; finding.String("contextualReason") == "" {
@@ -271,6 +280,8 @@ type mentionDocument struct {
 	text     string
 	kind     mentionSource
 	mentions []fileMention
+	// holdsQuery is whether a script holds a GraphQL query, whose fields look like calls.
+	holdsQuery bool
 }
 
 func (document *mentionDocument) has(candidate *mentionCandidate) bool {

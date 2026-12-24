@@ -22,7 +22,7 @@ func explained(target string, texts map[string]string) string {
 	}
 	jskit.SortStrings(inventory)
 	finding := rule.NewFinding(target, 1, 1, "unreferenced-file", "message")
-	explainMentionedFiles(scannedProject{root: "/repo", fileSystem: vfstest.FromMap(onDisk, true)}, inventory, []*rule.Finding{finding})
+	explainMentionedFiles(scannedProject{root: "/repo", fileSystem: vfstest.FromMap(onDisk, true)}, inventory, []*rule.Finding{finding}, nil)
 	return finding.String("contextualReason")
 }
 
@@ -198,12 +198,12 @@ func TestMentionsAreReadOnlyForFindings(t *testing.T) {
 	inventory := []string{"a.yml", "src/lost-file.ts", "yarn.lock"}
 	known := rule.NewFinding("src/lost-file.ts", 1, 1, "unreferenced-file", "message")
 	known.Set("contextualReason", "Known.")
-	explainMentionedFiles(project, inventory, []*rule.Finding{known, rule.NewFinding("src/lost-file.ts", 1, 1, "unused-export", "message")})
+	explainMentionedFiles(project, inventory, []*rule.Finding{known, rule.NewFinding("src/lost-file.ts", 1, 1, "unused-export", "message")}, nil)
 	if len(files.reads) != 0 || known.String("contextualReason") != "Known." {
 		t.Fatalf("read %v, reason %q", files.reads, known.String("contextualReason"))
 	}
 	lost := rule.NewFinding("src/lost-file.ts", 1, 1, "unreferenced-file", "message")
-	explainMentionedFiles(project, inventory, []*rule.Finding{lost})
+	explainMentionedFiles(project, inventory, []*rule.Finding{lost}, nil)
 	if lost.String("contextualReason") == "" || files.reads["/repo/a.yml"] != 1 || files.reads["/repo/yarn.lock"] != 0 {
 		t.Fatalf("read %v, reason %q", files.reads, lost.String("contextualReason"))
 	}

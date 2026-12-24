@@ -90,7 +90,7 @@ func TestConfigNamedByAScriptOutsideTheInventory(t *testing.T) {
 		rule.NewFinding("views/forgotten.js", 1, 1, "unreferenced-file", "message"),
 	}
 	project := scannedProject{root: "/repo", fileSystem: vfstest.FromMap(onDisk, true)}
-	explainMentionedFiles(project, []string{"package.json", "views/start.js", "views/forgotten.js"}, findings)
+	explainMentionedFiles(project, []string{"package.json", "views/start.js", "views/forgotten.js"}, findings, nil)
 	if findings[0].String("contextualReason") == "" || findings[1].String("contextualReason") != "" {
 		t.Errorf("reasons = %q, %q", findings[0].String("contextualReason"), findings[1].String("contextualReason"))
 	}
