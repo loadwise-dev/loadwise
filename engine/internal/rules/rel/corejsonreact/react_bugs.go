@@ -877,10 +877,30 @@ func listKeyMessage(fragment, neutral bool) string {
 	return "This list item has no `key` prop, so React cannot tell the items apart and can reuse the wrong state or DOM when the list changes. Add a stable `key` from the item."
 }
 
+// unreconciledReason explains why no list of this file is reconciled between renders, or returns "".
+func unreconciledReason(context *rule.Context, project string) string {
+	if reason := jsxruntime.ForeignReason(context, project); reason != "" {
+		return reason
+	}
+	options := jsxruntime.Options(context)
+	switch {
+	case usesStringRenderedFactory(context, options):
+		return "This file's JSX factory renders to strings, so no list is reconciled."
+	case usesAlternativeClassicFactory(context, options):
+		return "This package compiles its JSX with `" + options.JsxFactory + "`, which does not create React elements."
+	case project == "" || isClientComponent(context.File):
+		return ""
+	}
+	if _, keyed := rendererImports(context.File); !keyed && wrapsHonoRuntime(context, project) {
+		return "This file's JSX runtime wraps Hono's, which renders to strings, so no list is reconciled."
+	}
+	return ""
+}
+
 func checkListKeys(context *rule.Context, file, project string, findings *[]*rule.Finding) {
-	var neutral, checkedRuntime, emailPreview, stringRendered bool
+	var neutral, checkedRuntime, emailPreview bool
 	var vueOptions *ast.Node
-	var foreignReason string
+	var runtimeReason string
 	reported := make(map[*ast.Node]int)
 	relmisc.WalkNodes(context.File.AsNode(), func(node *ast.Node) bool {
 		if !ast.IsCallExpression(node) {
@@ -920,8 +940,7 @@ func checkListKeys(context *rule.Context, file, project string, findings *[]*rul
 					emailPreview = strings.Contains(context.Text, "PreviewProps") &&
 						strings.Contains(context.Text, "@react-email/components") && !isClientComponent(context.File)
 				}
-				stringRendered = usesStringRenderedFactory(context)
-				foreignReason = jsxruntime.ForeignReason(context, project)
+				runtimeReason = unreconciledReason(context, project)
 				checkedRuntime = true
 			}
 			if vueOptions != nil && inVueRender(node, vueOptions) {
@@ -937,10 +956,8 @@ func checkListKeys(context *rule.Context, file, project string, findings *[]*rul
 			}
 			itemReason := reason
 			switch {
-			case foreignReason != "":
-				itemReason = foreignReason
-			case stringRendered:
-				itemReason = "This file's JSX factory renders to strings, so no list is reconciled."
+			case runtimeReason != "":
+				itemReason = runtimeReason
 			case itemReason == "" && at == item && followsNeverCheck(item):
 				itemReason = "An assignment to `never` shows the compiler proves this branch cannot run."
 			}

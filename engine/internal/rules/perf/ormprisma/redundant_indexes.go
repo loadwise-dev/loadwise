@@ -55,10 +55,16 @@ type comparableIndex struct {
 	constraint bool
 	table      string
 	dialect    string
-	at         int
-	testDump   bool
+	// history is the migrations folder, or its part for one database engine, that a migration index belongs to.
+	history  string
+	at       int
+	testDump bool
 
 	possibleRename, conditionalRebuild bool
+	// unprovenEngine marks a script that may be for one of several database engines.
+	unprovenEngine bool
+	// searchPath is the schema that the script selected before the index, or "".
+	searchPath string
 }
 
 type redundantIndex struct {
@@ -180,7 +186,8 @@ func isCoveredBy(index comparableIndex, indexPosition int, covering comparableIn
 	return rankDifference > 0 || (rankDifference == 0 && coveringPosition < indexPosition)
 }
 
-// The highest-ranked replacement is named, so a primary key wins over a unique index with the same keys.
+// The highest-ranked replacement is named, so a primary key wins over a unique index with the same keys. One that is
+// known to be on the same table wins over any other.
 func redundantIndexes(indexes []comparableIndex) []redundantIndex {
 	var found []redundantIndex
 	for position, index := range indexes {
@@ -190,7 +197,7 @@ func redundantIndexes(indexes []comparableIndex) []redundantIndex {
 		var covering *comparableIndex
 		for candidatePosition, candidate := range indexes {
 			if candidatePosition != position && isCoveredBy(index, position, candidate, candidatePosition) &&
-				(covering == nil || keepRank(candidate) > keepRank(*covering)) {
+				(covering == nil || isBetterReplacement(index, candidate, *covering)) {
 				covering = &indexes[candidatePosition]
 			}
 		}
@@ -199,6 +206,14 @@ func redundantIndexes(indexes []comparableIndex) []redundantIndex {
 		}
 	}
 	return found
+}
+
+func isBetterReplacement(index, candidate, current comparableIndex) bool {
+	doubted, currentDoubted := doubtSameTable(index, candidate, "") != "", doubtSameTable(index, current, "") != ""
+	if doubted != currentDoubted {
+		return currentDoubted
+	}
+	return keepRank(candidate) > keepRank(current)
 }
 
 func keyLabel(key comparableKey) string {
@@ -253,7 +268,11 @@ func capitalized(text string) string {
 // PostgreSQL drops a plain index CONCURRENTLY so writes to the table keep going; a constraint's
 // index goes with its constraint. MySQL drops either kind through ALTER TABLE.
 func dropSuggestion(index comparableIndex, tableName, dialect string) string {
-	if index.name == "" || dialect == "mongo" || dialect == "sqlserver" || dialect == "h2" {
+	if index.name == "" {
+		return ""
+	}
+	switch dialect {
+	case "mongo", "sqlserver", "h2", "hsqldb", "oracle", "db2", "derby", "cockroach":
 		return ""
 	}
 	quote := "\""
@@ -353,6 +372,8 @@ func findingParts(found redundantIndex, table tableLabel, dialect string) (strin
 		contextualReason = "This generated test schema may differ from the deployed database."
 	} else if isRollbackScript(index.file) {
 		contextualReason = "A rollback script restores an earlier schema, so it is not where the current indexes are decided."
+	} else if table.orm == model.SchemaOrmSQL {
+		contextualReason = doubtSameTable(index, covering, dialect)
 	}
 	details := rule.NewObject().SetIf(suggestion != "", "suggestion", suggestion).
 		SetIf(contextualReason != "", "contextualReason", contextualReason).
@@ -674,8 +695,9 @@ func migrationIndex(declaration model.LiveIndex) comparableIndex {
 	if declaration.Partial {
 		predicate = "partial"
 	}
-	dialect := ""
+	dialect, history := "", ""
 	if declaration.Directory != nil {
+		history = *declaration.Directory
 		dialect = schema.MigrationDialect(*declaration.Directory)
 		if dialect == "" {
 			// Some packages keep each history under <dialect>/migrations.
@@ -685,7 +707,7 @@ func migrationIndex(declaration model.LiveIndex) comparableIndex {
 	return comparableIndex{
 		name: declaration.Spelling, keys: keys, unique: declaration.Unique, primary: declaration.Primary,
 		method: method, predicate: predicate, unreadable: !declaration.PlainKeys, file: declaration.File,
-		constraint: declaration.Constraint, table: declaration.Table, at: declaration.At, dialect: dialect,
+		constraint: declaration.Constraint, table: declaration.Table, at: declaration.At, dialect: dialect, history: history,
 		possibleRename: declaration.PossibleRename, conditionalRebuild: declaration.ConditionalRebuild,
 	}
 }
@@ -703,13 +725,10 @@ func groupByTable(declarations []model.LiveIndex, skippedTables *jskit.Set[strin
 		if skippedTables.Has(table) {
 			continue
 		}
-		directory := "undefined"
-		if declaration.Directory != nil {
-			directory = *declaration.Directory
-		}
-		key := directory + "\n" + table
+		index := migrationIndex(declaration)
+		key := index.history + "\n" + table
 		group, _ := groups.Get(key)
-		groups.Set(key, append(group, migrationIndex(declaration)))
+		groups.Set(key, append(group, index))
 	}
 	return groups.Values()
 }
@@ -772,9 +791,41 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 		}
 		return dialects[index.file]
 	}
+	pathChanges := make(map[string][]pathChange)
+	selectsSchemas := func(group []comparableIndex) bool {
+		selected := false
+		for position := range group {
+			index := &group[position]
+			changes, read := pathChanges[index.file]
+			if !read {
+				changes = searchPathChanges(migrationText(context, texts, index.file))
+				pathChanges[index.file] = changes
+			}
+			index.searchPath = searchPathAt(changes, index.at)
+			selected = selected || index.searchPath != ""
+		}
+		return selected
+	}
 	var findings []*rule.Finding
+	shared := histories(declarations.Indexes)
+	unprovenEngines := schema.UnprovenEngineScripts(context, root)
 	for _, group := range groupByTable(declarations.Indexes, skippedTables) {
-		for _, found := range redundantIndexes(group) {
+		for position := range group {
+			group[position].unprovenEngine = unprovenEngines[group[position].file]
+		}
+		redundant := redundantIndexes(group)
+		// The search path decides which replacement is sure, so it is read before the final choice.
+		if len(redundant) > 0 && selectsSchemas(group) {
+			redundant = redundantIndexes(group)
+		}
+		for _, found := range redundant {
+			site := siteOf(found.index)
+			if addHistory(shared.found, found.index) {
+				continue
+			}
+			if len(shared.live[site]) > 1 {
+				found.index.dialect = ""
+			}
 			index := found.index
 			text := migrationText(context, texts, index.file)
 			found.index.testDump = generatedTestDump(found, text)
@@ -784,8 +835,10 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 			finding := rule.NewFinding(context.Scan.RelativeToWorkingDirectory(index.file), line, column, redundantIndexRuleID, message)
 			finding.Assign(details)
 			findings = append(findings, finding)
+			shared.findings[site] = finding
 		}
 	}
+	shared.explainPartialCoverage()
 	return findings
 }
 

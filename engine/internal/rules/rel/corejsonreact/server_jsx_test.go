@@ -192,3 +192,34 @@ func TestServerJSXListKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestWrappedHonoRuntimeInBrowserFiles(t *testing.T) {
+	const list = "/** @jsxImportSource ./renderer */\nexport function List(items: any) { return items.map(item => <li>{item.name}</li>) }"
+	for _, sample := range []struct {
+		source     string
+		contextual bool
+	}{
+		{list, true},
+		{list + "\nimport { cache } from './cache';", true},
+		{"'use client';\n" + list, false},
+		{list + "\nimport React from 'react';", false},
+		{list + "\nimport { createRoot } from 'react-dom/client';", false},
+		{list + "\nimport { render } from 'hono/jsx/dom';", false},
+		{list + "\nimport { createRoot } from 'hono/jsx/dom/client';", false},
+	} {
+		const filename = "/list.tsx"
+		context := reactProjectContext(t, filename, map[string]string{
+			filename:                   sample.source,
+			"/renderer/jsx-runtime.ts": "export { jsx, jsxs, Fragment } from 'hono/jsx/jsx-runtime';",
+		})
+		var flags []bool
+		for _, finding := range checkReactBugs(context, "list.tsx", "./renderer") {
+			if finding.RuleID() == "react-list-missing-key" {
+				flags = append(flags, finding.String("contextualReason") != "")
+			}
+		}
+		if len(flags) != 1 || flags[0] != sample.contextual {
+			t.Errorf("for %q got contextual flags %v, want [%v]", sample.source, flags, sample.contextual)
+		}
+	}
+}

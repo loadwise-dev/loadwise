@@ -28,6 +28,8 @@ type MigrationScan struct {
 	Live         []model.LiveIndex
 	OpaqueTables *jskit.Set[string]
 	unreadable   []string
+	// unprovenEngines are the scripts that may run on one of several database engines only.
+	unprovenEngines map[string]bool
 }
 
 // ReportSchemaSkip forwards a known input failure to the schema scan's coverage report.
@@ -311,95 +313,30 @@ func compareReplayOrder(left string, right string) int {
 	return jskit.LocaleCompareNumeric(left, right)
 }
 
-// MigrationDialect identifies a database-specific migration directory.
+// MigrationDialect identifies the SQL dialect of a database-specific migration directory.
 func MigrationDialect(directory string) string {
-	switch strings.ToLower(path.Base(directory)) {
-	case "postgres", "postgresql", "pg":
-		return "postgres"
-	case "mysql", "mariadb":
-		return "mysql"
-	case "sqlite", "sqlite3":
-		return "sqlite"
-	case "sqlserver", "mssql":
-		return "sqlserver"
-	case "h2":
-		return "h2"
+	if engine := databaseEngine(path.Base(directory)); engine != "mariadb" {
+		return engine
 	}
-	return ""
+	return "mysql"
 }
 
-// A pair like init_pg.sql and init_mysql.sql defines alternative histories.
-// A lone suffix is not enough to split a normal sequence of migrations.
-func siblingDumpDialects(files []string) map[string]string {
-	type dump struct {
-		file, dialect string
-	}
-	groups := make(map[string][]dump)
-	for _, file := range files {
-		if !strings.HasSuffix(file, ".sql") {
-			continue
-		}
-		stem := strings.TrimSuffix(path.Base(file), ".sql")
-		separator := strings.LastIndexAny(stem, "_.-")
-		if separator <= 0 {
-			continue
-		}
-		if dialect := MigrationDialect(stem[separator+1:]); dialect != "" {
-			prefix := path.Join(path.Dir(file), stem[:separator])
-			groups[prefix] = append(groups[prefix], dump{file, dialect})
-		}
-	}
-	dialects := make(map[string]string)
-	for _, group := range groups {
-		if slices.ContainsFunc(group, func(item dump) bool { return item.dialect != group[0].dialect }) {
-			for _, item := range group {
-				dialects[item.file] = item.dialect
-			}
-		}
-	}
-	return dialects
-}
-
-func migrationFiles(fileSystem vfs.FS, directories []string) (files, owners, changelogs []string) {
-	owners = directories
+func migrationFiles(fileSystem vfs.FS, directories []string) (files []string, byDirectory map[string][]string, changelogs []string) {
+	byDirectory = make(map[string][]string, len(directories))
 	for _, directory := range directories {
 		inDirectory := []string{}
-		var databases []string
 		for _, entry := range entriesOf(fileSystem, directory) {
-			if entry.IsDir && DirentFolder(entry) == directory && MigrationDialect(entry.Name) != "" {
-				databases = append(databases, joinPath(directory, entry.Name))
-			}
 			if entry.IsFile && migrationFile.Test(entry.Name) && !strings.HasSuffix(entry.Name, ".d.ts") {
 				inDirectory = append(inDirectory, joinPath(DirentFolder(entry), entry.Name))
 			} else if entry.IsFile && (strings.HasSuffix(entry.Name, ".yaml") || strings.HasSuffix(entry.Name, ".yml")) {
 				changelogs = append(changelogs, joinPath(DirentFolder(entry), entry.Name))
 			}
 		}
-		// Sibling database folders define alternative histories. Ordinary version
-		// folders and projects with a single database keep one replay order.
-		if len(databases) > 1 {
-			owners = append(owners, databases...)
-		}
 		jskit.SortStable(inDirectory, compareReplayOrder)
+		byDirectory[directory] = inDirectory
 		files = append(files, inDirectory...)
 	}
-	return files, owners, changelogs
-}
-
-// The innermost migrations folder holding a file; tables with the same name in different folders
-// are unrelated. The result is nil where TypeScript returns undefined.
-func owningDirectory(directories []string, filename string) *string {
-	inside := []string{}
-	for _, directory := range directories {
-		if system.IsPathInside(directory, filename) {
-			inside = append(inside, directory)
-		}
-	}
-	jskit.SortStable(inside, func(left, right string) int { return jskit.Length(right) - jskit.Length(left) })
-	if len(inside) == 0 {
-		return nil
-	}
-	return &inside[0]
+	return files, byDirectory, changelogs
 }
 
 func indexIncludesColumn(index model.LiveIndex, columns []string) bool {
@@ -599,6 +536,7 @@ func decodeUTF8(raw []byte) string {
 
 // migrationRead is one migration's events, or why it has none.
 type migrationRead struct {
+	tables     scriptTables
 	events     []migrationEvent
 	isolated   bool
 	skipped    bool
@@ -852,19 +790,28 @@ func readMigration(fileSystem vfs.FS, filename string) (file migrationRead) {
 		return migrationRead{unreadable: true}
 	}
 	source := decodeUTF8(raw)
-	events := migrationEvents(source, filename)
-	return migrationRead{events: events, isolated: isolatedMigrationFixture(source, filename, events)}
+	text := migrationText(source, filename)
+	events := eventsOf(text, filename)
+	return migrationRead{tables: scriptTablesIn(text, filename, events), events: events, isolated: isolatedMigrationFixture(source, filename, events)}
 }
 
 func scanMigrations(fileSystem vfs.FS, root string) *MigrationScan {
-	files, directories, changelogs := migrationFiles(fileSystem, migrationDirectories(fileSystem, root))
-	dumpDialects := siblingDumpDialects(files)
+	directories := migrationDirectories(fileSystem, root)
+	files, byDirectory, changelogs := migrationFiles(fileSystem, directories)
+	reads := readMigrations(fileSystem, files)
+	histories, created := newEngineHistories(), make(map[string]scriptTables, len(files))
+	for position, read := range reads {
+		created[files[position]] = read.tables
+	}
+	for _, directory := range directories {
+		histories.add(directory, byDirectory[directory], created)
+	}
 	postgres := postgresHistories{}
 	// Indexes in creation order; a later drop removes those with its name.
 	live := []model.LiveIndex{}
 	var unreadable []string
 	opaqueTables := jskit.NewSet[string]()
-	for index, file := range readMigrations(fileSystem, files) {
+	for index, file := range reads {
 		if file.failure != nil {
 			panic(file.failure)
 		}
@@ -876,25 +823,23 @@ func scanMigrations(fileSystem vfs.FS, root string) *MigrationScan {
 			continue
 		}
 		filename := files[index]
-		directory := owningDirectory(directories, filename)
-		if dialect := dumpDialects[filename]; dialect != "" && directory != nil {
-			owner := joinPath(*directory, dialect)
-			directory = &owner
-		}
+		owners := histories.ownersOf(directories, filename)
 		if file.isolated {
-			directory = &filename
+			owners = []*string{&filename}
 		}
 		for _, event := range file.events {
-			owner := directory
+			eventOwners := owners
 			if event.historyOwner != nil {
-				owner = event.historyOwner
+				eventOwners = []*string{event.historyOwner}
 			}
-			event.postgres = postgres.applies(fileSystem, root, filename, owner, event)
-			live = applyMigrationEvent(live, event, filename, owner, opaqueTables)
+			for _, owner := range eventOwners {
+				event.postgres = postgres.applies(fileSystem, root, filename, owner, event)
+				live = applyMigrationEvent(live, event, filename, owner, opaqueTables)
+			}
 		}
 	}
-	if len(dumpDialects) > 0 && len(changelogs) > 0 && len(live) > 0 {
-		live = filterLiquibaseDrops(fileSystem, changelogs, live)
+	if len(histories.ofFile) > 0 && len(changelogs) > 0 && len(live) > 0 {
+		live = filterLiquibaseDrops(fileSystem, changelogs, histories.ofFile, live)
 	}
 	tables := jskit.NewMap[string, *model.MigrationTableEntry]()
 	for _, index := range live {
@@ -903,7 +848,7 @@ func scanMigrations(fileSystem vfs.FS, root string) *MigrationScan {
 	for _, table := range opaqueTables.Values() {
 		entryFor(tables, table).Opaque = true
 	}
-	return &MigrationScan{Tables: tables, Live: live, OpaqueTables: opaqueTables, unreadable: unreadable}
+	return &MigrationScan{Tables: tables, Live: live, OpaqueTables: opaqueTables, unreadable: unreadable, unprovenEngines: histories.unproven}
 }
 
 func migrationScan(context *rule.Context, root string) *MigrationScan {
@@ -939,6 +884,12 @@ func migrationScan(context *rule.Context, root string) *MigrationScan {
 // being trusted blindly. It takes the context for the scan's inventory and the file system.
 func MigrationIndexes(context *rule.Context, root string) *jskit.Map[string, *model.MigrationTableEntry] {
 	return migrationScan(context, root).Tables
+}
+
+// UnprovenEngineScripts are the migrations named like alternatives for several database engines, in a folder where the
+// names may also describe what each step is about.
+func UnprovenEngineScripts(context *rule.Context, root string) map[string]bool {
+	return migrationScan(context, root).unprovenEngines
 }
 
 // MigrationDeclarations is migrationDeclarations: the indexes still live after every migration, each with its file and

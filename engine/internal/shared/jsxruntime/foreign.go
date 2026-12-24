@@ -40,16 +40,14 @@ func ForeignReason(context *rule.Context, project string) string {
 // configuredModule is the module the compiler takes this file's JSX from: the automatic runtime's import source,
 // or else the import behind the classic factory named by a pragma or tsconfig.
 func configuredModule(context *rule.Context, project string) string {
-	options := core.CompilerOptions{}
-	if context.Program != nil && context.Program.Options != nil {
-		configured := context.Program.Options
-		options.Jsx, options.JsxFactory, options.JsxImportSource = configured.Jsx, configured.JsxFactory, configured.JsxImportSource
-	}
+	options := Options(context)
 	if project != "" {
+		// The package's options are remembered for its other files, so change a copy.
+		options = jsxOptions(options)
 		options.JsxImportSource = project
 	}
 	file := context.File
-	if runtime := ast.GetJSXImplicitImportBase(&options, file); runtime != "" {
+	if runtime := ast.GetJSXImplicitImportBase(options, file); runtime != "" {
 		return runtime
 	}
 	factory := ast.GetPragmaArgument(ast.GetPragmaFromSourceFile(file, "jsx"), "factory")

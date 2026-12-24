@@ -12,14 +12,14 @@ import (
 
 // Only a forward change in the same changelog can invalidate a SQL seed. A
 // similarly named file or a rollback is not evidence of the final schema.
-func filterLiquibaseDrops(fileSystem vfs.FS, changelogs []string, live []model.LiveIndex) []model.LiveIndex {
+func filterLiquibaseDrops(fileSystem vfs.FS, changelogs []string, engines map[string]string, live []model.LiveIndex) []model.LiveIndex {
 	seeds := map[string]*liquibaseSeed{}
 	for i := range live {
 		index := &live[i]
 		if index.Directory == nil || !strings.HasSuffix(index.File, ".sql") {
 			continue
 		}
-		dialect := MigrationDialect(*index.Directory)
+		dialect := MigrationDialect(engines[index.File])
 		if dialect == "" {
 			continue
 		}

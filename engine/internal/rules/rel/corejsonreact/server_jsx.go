@@ -79,7 +79,10 @@ func isEmailComponent(tag *ast.Node, typeChecker *checker.Checker) bool {
 func usesAlternativeJSXRenderer(context *rule.Context, project string) bool {
 	file := context.File
 	if project == "" && ast.GetPragmaFromSourceFile(file, "jsximportsource") == nil {
-		return usesAlternativeClassicFactory(context)
+		if context.Program == nil || context.Program.Options == nil {
+			return false
+		}
+		return usesAlternativeClassicFactory(context, context.Program.Options)
 	}
 	runtime := ast.GetJSXImplicitImportBase(&core.CompilerOptions{JsxImportSource: project}, file)
 	if runtime == "" || runtime == "react" || runtime == "preact" || runtime == "hono/jsx/dom" || isClientComponent(file) {
@@ -97,11 +100,10 @@ func usesAlternativeJSXRenderer(context *rule.Context, project string) bool {
 
 // Classic JSX can delegate to a serializer or a different virtual DOM.
 // Require the resolved implementation rather than a factory name.
-func usesAlternativeClassicFactory(context *rule.Context) bool {
-	if context.Program == nil || context.Program.Options == nil || context.Checker == nil {
+func usesAlternativeClassicFactory(context *rule.Context, options *core.CompilerOptions) bool {
+	if context.Checker == nil {
 		return false
 	}
-	options := context.Program.Options
 	file := context.File
 	if options.Jsx != core.JsxEmitReact || options.JsxFactory == "" || ast.GetPragmaFromSourceFile(file, "jsx") != nil ||
 		ast.GetPragmaFromSourceFile(file, "jsxruntime") != nil || isClientComponent(file) {
@@ -251,11 +253,11 @@ func rendererImports(file *ast.SourceFile) (hono, keyed bool) {
 		case "react", "react-dom", "react-native", "preact":
 			return false, true
 		}
-		switch module {
-		case "hono/jsx/dom":
-			return false, true
-		case "hono/jsx", "hono/jsx/dom/server":
+		switch {
+		case module == "hono/jsx" || module == "hono/jsx/dom/server":
 			hono = true
+		case module == "hono/jsx/dom" || strings.HasPrefix(module, "hono/jsx/dom/"):
+			return false, true
 		}
 	}
 	return hono, false

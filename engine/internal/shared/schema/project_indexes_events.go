@@ -1236,7 +1236,14 @@ func withoutInlineSnapshots(source, filename string) string {
 // migrationEvents is migrationEvents: one migration file's index creates and drops in text order, leaving out its
 // rollback step.
 func migrationEvents(source string, filename string) []migrationEvent {
-	text := withoutComments(withoutInlineSnapshots(source, filename), filename)
+	return eventsOf(migrationText(source, filename), filename)
+}
+
+func migrationText(source, filename string) string {
+	return withoutComments(withoutInlineSnapshots(source, filename), filename)
+}
+
+func eventsOf(text, filename string) []migrationEvent {
 	rollback := rollbackRange(text, filename)
 	inRollback := func(event migrationEvent) bool {
 		return rollback != nil && event.at >= rollback.start && event.at < rollback.end

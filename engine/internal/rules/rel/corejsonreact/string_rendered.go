@@ -17,11 +17,10 @@ const factoryAliasDepth = 3
 
 // A namespaced classic factory such as `App.h` that leads to a module which
 // renders to strings produces markup that is never reconciled.
-func usesStringRenderedFactory(context *rule.Context) bool {
-	if context.Program == nil || context.Program.Options == nil || context.Checker == nil {
+func usesStringRenderedFactory(context *rule.Context, options *core.CompilerOptions) bool {
+	if context.Checker == nil {
 		return false
 	}
-	options := context.Program.Options
 	root, member, dotted := strings.Cut(options.JsxFactory, ".")
 	if options.Jsx != core.JsxEmitReact || !dotted || root == "React" || isClientComponent(context.File) ||
 		ast.GetPragmaFromSourceFile(context.File, "jsx") != nil {
