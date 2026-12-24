@@ -90,7 +90,7 @@ func TestExecutionContextOfPackagesWithABin(t *testing.T) {
 			t.Errorf("%s: %s", test.name, got)
 		}
 	}
-	if !sharedmisc.IsVendoredMinified("app/assets/vendor/chart/raphael-min.js") || sharedmisc.IsVendoredMinified("src/utils/chart.ts") {
+	if !sharedmisc.IsVendoredMinified("app/assets/vendor/chart/raphael-min.js") || !sharedmisc.IsVendoredMinified("web/main.dart.js") || sharedmisc.IsVendoredMinified("src/utils/chart.ts") {
 		t.Error("vendored minified paths")
 	}
 }

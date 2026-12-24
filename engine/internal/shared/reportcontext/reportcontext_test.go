@@ -48,6 +48,8 @@ func TestIsVendoredMinified(t *testing.T) {
 		"src/vendor/lib.js":   true,
 		"vendor/lib.js":       true,
 		"src/lib.min.js":      true,
+		"web/main.dart.js":    true,
+		"src/dart.js":         false,
 		"src/lib-min.mjs":     true,
 		"src/vendors/lib.js":  false,
 		"src/lib.minify.js":   false,

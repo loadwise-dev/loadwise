@@ -107,7 +107,7 @@ func TestPosixPaths(t *testing.T) {
 			t.Errorf("normalizeExclusion(%q) = %q, want %q", value, got, want)
 		}
 	}
-	for path, want := range map[string]bool{"a.min.js": true, "A.MIN.CJS": true, "x.map": true, "x.min.ts": false, "min.js": false, "a.min.mjs": true, "b.css.map": true,
+	for path, want := range map[string]bool{"a.min.js": true, "web/main.dart.js": true, "src/dart.js": false, "A.MIN.CJS": true, "x.map": true, "x.min.ts": false, "min.js": false, "a.min.mjs": true, "b.css.map": true,
 		".pnp.cjs": true, "packages/web/.pnp.loader.mjs": true, ".pnp.js": true, "a.pnp.cjs": false, "pnp.cjs": false} {
 		if generatedFile(path) != want {
 			t.Errorf("generatedFile(%q) != %v", path, want)

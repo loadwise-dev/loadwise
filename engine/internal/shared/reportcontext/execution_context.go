@@ -17,7 +17,7 @@ var (
 	// The DefinitelyTyped layout: a package's type tests sit beside its declarations.
 	typeTestFile = regexp.MustCompile(`(?i)(?:^|/)types/tests\.ts$`)
 
-	vendoredMinified = regexp.MustCompile(`(?i)(?:(?:^|/)vendor/)|(?:[.-]min\.[cm]?js$)`)
+	vendoredMinified = regexp.MustCompile(`(?i)(?:(?:^|/)vendor/)|(?:(?:[.-]min|\.dart)\.[cm]?js$)`)
 )
 
 // testPathKind names the kind of test a path relative to its project is, or "".

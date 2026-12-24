@@ -57,7 +57,7 @@ func generatedFile(path string) bool {
 	if strings.HasSuffix(lower, ".map") {
 		return true
 	}
-	for _, suffix := range []string{".min.js", ".min.cjs", ".min.mjs", ".min.css"} {
+	for _, suffix := range []string{".min.js", ".min.cjs", ".min.mjs", ".min.css", ".dart.js"} {
 		if strings.HasSuffix(lower, suffix) {
 			return true
 		}

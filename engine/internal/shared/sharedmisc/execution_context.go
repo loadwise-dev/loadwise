@@ -170,7 +170,7 @@ var (
 	createPackagePattern     = jsre.MustCompile(`^(?:packages\/(?:@[^/]+\/)?)?create-[\w-]+\/`, "i")
 	browserPathPattern       = jsre.MustCompile(`(?:^|\/)(?:client-only|frontend|components|hooks|composables|views|apps\/(?:admin|dashboard)[^/]*)\/`, "i")
 	serverRoutePattern       = jsre.MustCompile(`(?:^|\/)(?:app\/.*\/route|pages\/api\/.*)\.[cm]?[jt]s$`, "i")
-	vendoredMinifiedPattern  = jsre.MustCompile(`(?:(?:^|\/)vendor\/)|(?:[.-]min\.[cm]?js$)`, "i")
+	vendoredMinifiedPattern  = jsre.MustCompile(`(?:(?:^|\/)vendor\/)|(?:(?:[.-]min|\.dart)\.[cm]?js$)`, "i")
 	serverPackageDependency  = jsre.MustCompile(`^(?:express|fastify|koa|hono|@nestjs\/|next|pg|prisma|@prisma\/|typeorm|drizzle-orm|mongoose|sequelize|@mikro-orm\/|@trpc\/server)$`, "")
 	uiPackageDependency      = jsre.MustCompile(`^(?:react|react-dom|vue|svelte|preact|solid-js|@angular\/core)$`, "")
 	jsxExtensionPattern      = jsre.MustCompile(`\.[jt]sx$`, "i")
