@@ -16,6 +16,7 @@ import (
 
 // A config written for a newer TypeScript than the pinned compiler must not stop a scan: a compiler option or
 // option value the compiler does not know is replaced or ignored, and reported in Parsed.Ignored instead of Errors.
+// The same goes for an option that belongs on the command line.
 
 var yearLibraryPattern = regexp.MustCompile(`^es(\d{4})(\..+)?$`)
 
@@ -30,7 +31,8 @@ func IgnoredNote(diagnostic *Diagnostic) (key, line string) {
 // IsIgnoredNote reports a line IgnoredNote wrote.
 func IsIgnoredNote(line string) bool {
 	return strings.HasPrefix(line, "Note: ") &&
-		(strings.Contains(line, "' for compiler option '") || strings.Contains(line, "Unknown compiler option '") && strings.HasSuffix(line, " Ignored."))
+		(strings.Contains(line, "' for compiler option '") || strings.HasSuffix(line, " Ignored.") &&
+			(strings.Contains(line, "Unknown compiler option '") || strings.Contains(line, "' can only be specified on command line.")))
 }
 
 // IgnoredBy are the Parsed.Ignored of a config on a compiler file system, for readers that parse with the compiler.
@@ -60,7 +62,7 @@ func LostBasesBy(config string, fileSystem vfs.FS, currentDirectory string) []Br
 // Tolerated reports a compiler diagnostic about an option or option value Loadwise ignores.
 func Tolerated(diagnostic *ast.Diagnostic) bool {
 	switch int(diagnostic.Code()) {
-	case diagnosticUnknownCompilerOption.code, diagnosticUnknownCompilerOptionDidYou.code:
+	case diagnosticUnknownCompilerOption.code, diagnosticUnknownCompilerOptionDidYou.code, diagnosticCommandLineOnly.code:
 		return true
 	case diagnosticArgumentMustBe.code:
 		// Without a file it is not about a config's value.
@@ -145,7 +147,7 @@ func (host optionsHost) absolute(path string) string {
 	return tspath.GetNormalizedAbsolutePath(path, host.currentDirectory)
 }
 
-// ignoreOption records an unknown compiler option.
+// ignoreOption records a compiler option that is unknown, or that only says how to run the compiler, such as `watch`.
 func (parse *parser) ignoreOption(diagnostic *Diagnostic) {
 	diagnostic.Text += " Ignored."
 	parse.ignored = append(parse.ignored, diagnostic)

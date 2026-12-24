@@ -263,7 +263,7 @@ func (parse *parser) convertJSONOption(option *optionDeclaration, value any, sou
 		if source.property != nil {
 			name = source.property.name
 		}
-		parse.errors = append(parse.errors, nodeDiagnostic(source.file, name, diagnosticCommandLineOnly, option.Name))
+		parse.ignoreOption(nodeDiagnostic(source.file, name, diagnosticCommandLineOnly, option.Name))
 		return Undefined
 	}
 	if !isCompilerOptionsValue(option, value) {

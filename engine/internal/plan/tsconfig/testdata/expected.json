@@ -274,14 +274,6 @@
     "length": 1
    },
    {
-    "code": 6266,
-    "category": 1,
-    "text": "Option 'watch' can only be specified on command line.",
-    "file": "<root>\\invalid\\tsconfig.json",
-    "start": 203,
-    "length": 7
-   },
-   {
     "code": 5024,
     "category": 1,
     "text": "Compiler option 'include' requires a value of type Array.",
