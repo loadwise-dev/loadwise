@@ -14,3 +14,7 @@ section: Changed
 - Reliability: lists without keys follow the JSX settings of the package's own `tsconfig.json` when the scan starts at the workspace root.
 - Maintainability: unused functions that a block of commented-out code calls, and files that a page's template or a generator's documents name, are only shown with `--all-findings`.
 - Accessibility: clicks on a row or card that repeat what a button or link inside it does, and viewport tags that a later tag on the page replaces, are only shown with `--all-findings`.
+- Accessibility: a click that a Vue Router link around the element already follows, or that a checkbox or radio button of a component library inside it repeats, is only shown with `--all-findings`. Findings in snapshot pages that a test writes are treated as findings in generated files.
+- Maintainability: a console call that only runs when no logger was given, and files that a folder loader such as `@fastify/autoload` loads by path, are only shown with `--all-findings`.
+- Performance: a password hash inside a React component, and a nested component used only in `useMemo` with an empty dependency list, are only shown with `--all-findings`. Migrations that rename a table through `renameTable` are followed.
+- Reliability: `export {}` after a `return` or `throw` is no longer reported as unreachable code. A list without keys in a Vue project's JSX no longer names React.

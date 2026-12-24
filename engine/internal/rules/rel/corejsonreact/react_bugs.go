@@ -940,6 +940,7 @@ func checkListKeys(context *rule.Context, file, project string, findings *[]*rul
 					emailPreview = strings.Contains(context.Text, "PreviewProps") &&
 						strings.Contains(context.Text, "@react-email/components") && !isClientComponent(context.File)
 				}
+				neutral = neutral || jsxruntime.CompilesForVue(context, project)
 				runtimeReason = unreconciledReason(context, project)
 				checkedRuntime = true
 			}

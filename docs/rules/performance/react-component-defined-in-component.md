@@ -18,7 +18,7 @@ Static email HTML has no mounted tree to update. In a project scan, Loadwise kee
 
 The React remount warning does not apply when the TypeScript configuration or JSX pragma selects `solid-js`. Files that also import React or Preact still receive the check.
 
-A component that only renders on the server is only shown with `--all-findings`, because nothing is remounted there. The same applies to a component declared in the `setup` function of a Vue component, which runs once for each instance, and when the pragma or TypeScript configuration takes JSX from another library and the project does not depend on React.
+A component that only renders on the server is only shown with `--all-findings`, because nothing is remounted there. The same applies to a component declared in the `setup` function of a Vue component, which runs once for each instance, and when the pragma or TypeScript configuration takes JSX from another library and the project does not depend on React. It also applies to JSX that a Vue 2 project compiles, and to a component that is only used inside `useMemo` with an empty dependency list.
 
 This rule is shown by default: labelled sites from projects Loadwise was not tuned on admitted it. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 

@@ -262,11 +262,20 @@ func exitWord(statement *ast.Node) string {
 	return "continue"
 }
 
+// `export {}` only makes TypeScript treat the file as a module.
+func isModuleMarker(statement *ast.Node) bool {
+	if !ast.IsExportDeclaration(statement) || statement.ModuleSpecifier() != nil {
+		return false
+	}
+	clause := statement.AsExportDeclaration().ExportClause
+	return clause != nil && ast.IsNamedExports(clause) && len(clause.Elements()) == 0
+}
+
 func isHoistedOrTypeOnly(statement *ast.Node) bool {
 	if statement.Kind == ast.KindFunctionDeclaration || statement.Kind == ast.KindInterfaceDeclaration {
 		return true
 	}
-	if statement.Kind == ast.KindTypeAliasDeclaration || statement.Kind == ast.KindEmptyStatement {
+	if statement.Kind == ast.KindTypeAliasDeclaration || statement.Kind == ast.KindEmptyStatement || isModuleMarker(statement) {
 		return true
 	}
 	if statement.Kind != ast.KindVariableStatement {

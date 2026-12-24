@@ -351,6 +351,9 @@ func reportSyncHash(node, name *ast.Node, label string, hash syncHashAdvice, con
 
 // Why a direct sync call costs no other request anything, or nothing when it may.
 func harmlessHashReason(node *ast.Node, operation string, context *model.PerformanceRuleContext) string {
+	if runsInStatefulComponent(requestPathOwner(node), context.Checker) {
+		return "This runs in a React component that keeps state, so it blocks only the screen of the person using it and no other request waits on the hash."
+	}
 	if operation == "genSaltSync" && saltsReportedHash(node) {
 		return "Generating the salt is cheap; the blocking work is the `hashSync` call that uses it, reported on its own."
 	}

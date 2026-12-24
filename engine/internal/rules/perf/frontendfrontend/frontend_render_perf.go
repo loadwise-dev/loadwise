@@ -666,6 +666,12 @@ func CheckComponentInComponent(fn *ast.Node, context *rule.Context) {
 			project = context.Program.Options.JsxImportSource
 		}
 		reason = jsxruntime.ForeignReason(context, project)
+		if reason == "" {
+			reason = jsxruntime.Vue2Reason(context, project)
+		}
+	}
+	if reason == "" {
+		reason = firstRenderReason(declaration, outer, typeChecker)
 	}
 	context.Report(
 		declaration,

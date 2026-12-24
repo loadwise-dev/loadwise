@@ -373,7 +373,9 @@ var (
 		`DROP\s+(?:TABLE|MATERIALIZED\s+VIEW)\s+(?:IF\s+EXISTS\s+)?([¤"\w.]+(?:\s*,\s*[¤"\w.]+)*)`), "gi")
 	quotedViewDrop       = jsre.MustCompile(`DROP\s+MATERIALIZED\s+VIEW\s`, "i")
 	dropTableCallPattern = jsre.MustCompile(backtickPattern(`\b(?:dropTable|dropTableIfExists)\(\s*['"¤]([\w.]+)['"¤]`), "g")
-	renameTablePattern   = jsre.MustCompile(backtickPattern(
+	// knex, Sequelize and TypeORM `renameTable('old', 'new')`.
+	renameTableCallPattern = jsre.MustCompile(backtickPattern(`\brenameTable\(\s*['"¤]([\w.]+)['"¤]\s*,\s*['"¤]([\w.]+)['"¤]`), "g")
+	renameTablePattern     = jsre.MustCompile(backtickPattern(
 		`ALTER\s+TABLE\s+(?:ONLY\s+)?(?:IF\s+EXISTS\s+)?([¤"\w.]+)\s+RENAME\s+(?:TO|AS)\s+([¤"\w.]+)`), "gi")
 	renameColumnOrConstraintPattern = jsre.MustCompile(backtickPattern(
 		`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?([¤"\w.]+)\s+RENAME\s+(COLUMN|CONSTRAINT)\s+([¤"\w]+)\s+TO\s+([¤"\w]+)`), "gi")
@@ -393,10 +395,10 @@ var (
 	// [...])`; the receiver is required because knex's `dropColumns('a', 'b')` names columns only.
 	queryRunnerDropColumnPattern = jsre.MustCompile(backtickPattern(`\bqueryRunner\s*\.\s*dropColumns?\(\s*['"¤]([\w.]+)['"¤]\s*,`), "g")
 	columnNameOption             = jsre.MustCompile(backtickPattern(`\bname\s*:\s*['"¤](\w+)['"¤]`), "g")
-	// The start of a code migration's step: `down(`, `async down(`, `down: async (` or `exports.down =
-	// function`.
-	rollbackStart = jsre.MustCompile(`\bdown\s*(?:\(|[:=]\s*(?:async\b|function\b|\())`, "")
-	forwardStart  = jsre.MustCompile(`\bup\s*(?:\(|[:=]\s*(?:async\b|function\b|\())`, "")
+	// The start of a code migration's step: `down(`, `async down(`, `down: async (`, `down: db =>` or
+	// `exports.down = function`.
+	rollbackStart = jsre.MustCompile(`\bdown\s*(?:\(|[:=]\s*(?:async\b|function\b|\(|\w+\s*=>))`, "")
+	forwardStart  = jsre.MustCompile(`\bup\s*(?:\(|[:=]\s*(?:async\b|function\b|\(|\w+\s*=>))`, "")
 
 	// Patterns the TypeScript writes inline.
 	gooseRollbackDirective = jsre.MustCompile(`^--[ \t]*(?:\+goose[ \t]+down|migrate:down)\b`, "i")
@@ -959,6 +961,9 @@ func tableEvents(text string) []migrationEvent {
 	}
 	for _, match := range renameTablePattern.All(text) {
 		events = append(events, migrationEvent{at: match.Index, rename: &migrationRename{from: TableKey(group(match, 1)), to: withoutTemplateEnd(group(match, 2))}})
+	}
+	for _, match := range renameTableCallPattern.All(text) {
+		events = append(events, migrationEvent{at: match.Index, rename: &migrationRename{from: TableKey(group(match, 1)), to: group(match, 2)}})
 	}
 	for _, match := range renameColumnOrConstraintPattern.All(text) {
 		events = append(events, migrationEvent{at: match.Index, rename: &migrationRename{

@@ -31,7 +31,7 @@ func ForeignReason(context *rule.Context, project string) string {
 	if packageName == "" || slices.Contains(reactLikePackages, packageName) || module == "hono/jsx/dom" {
 		return ""
 	}
-	if importsReactByPath(context.File) || !declaresOnlyForeign(context, packageName) {
+	if importsByPath(context.File, reactLikePackages) || !declaresOnlyForeign(context, packageName) {
 		return ""
 	}
 	return "This file's JSX comes from `" + packageName + "` and the project does not depend on React, so React's reconciliation does not apply."
@@ -85,12 +85,12 @@ func importedModule(declaration *ast.Node) string {
 	return ""
 }
 
-// importsReactByPath catches platforms that re-export React under their own package, such as
+// importsByPath also catches platforms that re-export React under their own package, such as
 // `@host/core/shared/react`, which no manifest entry shows.
-func importsReactByPath(file *ast.SourceFile) bool {
+func importsByPath(file *ast.SourceFile, packages []string) bool {
 	return slices.ContainsFunc(file.Imports(), func(specifier *ast.Node) bool {
 		return slices.ContainsFunc(strings.Split(specifier.Text(), "/"), func(segment string) bool {
-			return slices.Contains(reactLikePackages, segment)
+			return slices.Contains(packages, segment)
 		})
 	})
 }
