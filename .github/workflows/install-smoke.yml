@@ -208,6 +208,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Its hang on a missing program shows only on Node 22.
+      - name: Test the install smoke script
+        run: node --test scripts/go-engine/install-smoke.test.mjs
       # The image carries Yarn 1 as `yarn` below Node 26; installing into a folder of our own works on both.
       - name: Install pnpm and both Yarns
         run: |

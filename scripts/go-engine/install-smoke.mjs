@@ -156,19 +156,19 @@ function run(command, { cwd, env }) {
     args = [];
   }
   return new Promise((resolve) => {
-    const child = spawn(executable, args, {
-      cwd,
-      env,
-      shell,
-      windowsHide: true,
-      timeout: commandTimeout,
-    });
+    const child = spawn(executable, args, { cwd, env, shell, windowsHide: true });
+    // Not spawn's own `timeout`: when a program is missing, Node 22 leaves that timer running and the process waits for it.
+    const timer = setTimeout(() => child.kill(), commandTimeout);
+    const finish = (result) => {
+      clearTimeout(timer);
+      resolve(result);
+    };
     let stdout = '';
     let stderr = '';
     child.stdout.setEncoding('utf8').on('data', (chunk) => (stdout += chunk));
     child.stderr.setEncoding('utf8').on('data', (chunk) => (stderr += chunk));
-    child.on('error', (error) => resolve({ status: null, stdout, stderr: stderr + error.message }));
-    child.on('close', (status) => resolve({ status, stdout, stderr }));
+    child.on('error', (error) => finish({ status: null, stdout, stderr: stderr + error.message }));
+    child.on('close', (status) => finish({ status, stdout, stderr }));
   });
 }
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -97,6 +98,21 @@ test('the smoke command preserves literal path arguments', async (context) => {
     assert.equal(status, 0, stderr);
     assert.deepEqual(JSON.parse(stdout), args);
   }
+});
+
+// Only Node 22 fails here with spawn's own `timeout` option, so the Alpine jobs run this file too.
+test('looking for a missing program does not keep the process waiting', () => {
+  const script = `import { run } from ${JSON.stringify(new URL('install-smoke.mjs', import.meta.url).href)};
+    // The .exe name makes Windows start it directly too, without a shell.
+    const { status } = await run(['loadwise-no-such-program.exe'], { cwd: process.cwd(), env: process.env });
+    console.log(status);`;
+  const { status, signal, stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
+    encoding: 'utf8',
+    timeout: 20_000,
+  });
+  assert.equal(signal, null, 'the process was still waiting after 20 seconds');
+  assert.equal(status, 0, stderr);
+  assert.equal(stdout.trim(), 'null');
 });
 
 // Yarn's Plug'n'Play keeps a package inside its zip unless the package asks otherwise, and the Go engine, a native
