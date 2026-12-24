@@ -3,8 +3,8 @@ package corerules
 import (
 	"regexp"
 	"slices"
-	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocus"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
@@ -26,40 +26,32 @@ func undisplayedByStyleObject(element *template.MarkupElement, context *RuleCont
 // A write that exposes the element again: removing aria-hidden, or setting anything but a literal "true".
 const exposingWrite = `\??\.(?:removeAttribute\(\s*["']aria-hidden["']|setAttribute\(\s*["']aria-hidden["']\s*,\s*(?:[^"'t\s]|["']false|t[^r])|ariaHidden\s*=\s*(?:["']false|null))`
 
-var exposingWritePattern = regexp.MustCompile(exposingWrite)
+var exposes = regexp.MustCompile(`^` + exposingWrite)
+var exposedVariable = regexp.MustCompile(`(?:^|[^\w$.])([A-Za-z_$][\w$]*)\??\.(?:removeAttribute|setAttribute|ariaHidden)`)
+var containerLookup = regexp.MustCompile(`(?:([A-Za-z_$][\w$]*)\s*=\s*(?:document\.)?)?` +
+	`(?:getElementById\(\s*["']|querySelector\(\s*["']#)([^"'\n]*)["']\s*\)`)
+
+type exposedIdsKey struct{}
+
+// idsExposedByScript holds the ids of the elements that the script of the same file exposes again.
+func idsExposedByScript(document *template.MarkupDocument) map[string]bool {
+	return document.Memo(exposedIdsKey{}, func() any {
+		return coreautofocus.IdsChanged(document.Text, containerLookup, exposedVariable, exposes)
+	}).(map[string]bool)
+}
 
 // scriptToggledReason reads the script of the same file: a container it looks up by id and exposes again is hidden
 // from assistive technology only while it is closed.
 func scriptToggledReason(element *template.MarkupElement, context *RuleContext) string {
-	text := context.Document.Text
-	if !strings.Contains(text, "aria-hidden") && !strings.Contains(text, "ariaHidden") {
-		return ""
-	}
-	if !exposingWritePattern.MatchString(text) {
-		return ""
-	}
+	exposed := idsExposedByScript(context.Document)
 	for _, container := range append(slices.Clone(context.Ancestors), element) {
 		if !hasStaticAriaHidden(container) {
 			continue
 		}
 		id, _ := template.StaticAttributeText(container, "id")
-		if id == "" || !scriptExposes(text, id) {
+		if id == "" || !exposed[id] {
 			return ""
 		}
 	}
 	return "A script in this file shows this container and updates its aria-hidden. Check that its controls are out of the tab order while it is closed."
-}
-
-func scriptExposes(text, id string) bool {
-	quoted := regexp.QuoteMeta(id)
-	lookup := `(?:getElementById\(\s*["']` + quoted + `["']\s*\)|querySelector\(\s*["']#` + quoted + `["']\s*\))`
-	if regexp.MustCompile(lookup + exposingWrite).MatchString(text) {
-		return true
-	}
-	for _, binding := range regexp.MustCompile(`([A-Za-z_$][\w$]*)\s*=\s*(?:document\.)?`+lookup).FindAllStringSubmatch(text, -1) {
-		if regexp.MustCompile(`(?:^|[^\w$.])` + regexp.QuoteMeta(binding[1]) + exposingWrite).MatchString(text) {
-			return true
-		}
-	}
-	return false
 }

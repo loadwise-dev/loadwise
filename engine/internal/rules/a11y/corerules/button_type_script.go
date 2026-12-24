@@ -90,7 +90,16 @@ var leavesEarly = regexp.MustCompile(`\b(?:return|throw|await|yield)\b`)
 // the top level, with nothing before it that could leave the function.
 func alwaysCancels(body, event string) bool {
 	depth, statement := 0, true
+	// codeEnd is where the last code before the current position ends, leaving out blanks and comments.
+	codeEnd := 0
 	for index := 0; index < len(body); index++ {
+		if end := commentEnd(body, index); end > index {
+			index = end - 1
+			continue
+		}
+		if !strings.ContainsRune(" \t\r\n", rune(body[index])) {
+			codeEnd = index + 1
+		}
 		switch character := body[index]; character {
 		case '{', '(', '[':
 			depth++
@@ -101,8 +110,15 @@ func alwaysCancels(body, event string) bool {
 				return false
 			}
 			statement = character == '}'
-		case ';', '\n':
+		case ';':
 			statement = true
+		case '\n':
+			statement = statement || !continuesOnNextLine(body[:codeEnd])
+		case '\'', '"', '`':
+			// A quoted `//` is not a comment.
+			index = quotedEnd(body, index) - 1
+			codeEnd = index + 1
+			statement = false
 		case ' ', '\t', '\r':
 		default:
 			if depth == 0 && statement {
@@ -112,6 +128,66 @@ func alwaysCancels(body, event string) bool {
 				}
 			}
 			statement = false
+		}
+	}
+	return false
+}
+
+// commentEnd is where the comment starting at the index ends, or the index itself when none starts there.
+func commentEnd(body string, index int) int {
+	switch {
+	case strings.HasPrefix(body[index:], "//"):
+		if length := strings.IndexByte(body[index:], '\n'); length >= 0 {
+			return index + length
+		}
+		return len(body)
+	case strings.HasPrefix(body[index:], "/*"):
+		if length := strings.Index(body[index+2:], "*/"); length >= 0 {
+			return index + length + 4
+		}
+		return len(body)
+	}
+	return index
+}
+
+// quotedEnd is where the string opened at the index ends. A quote with no partner on its line, as in a regular
+// expression, is one ordinary character.
+func quotedEnd(body string, index int) int {
+	quote := body[index]
+	for end := index + 1; end < len(body); end++ {
+		switch body[end] {
+		case '\\':
+			end++
+		case quote:
+			return end + 1
+		case '\n':
+			if quote != '`' {
+				return index + 1
+			}
+		}
+	}
+	return index + 1
+}
+
+var wantsStatement = regexp.MustCompile(`(?:\belse|\bdo|&&|\|\||[=?:,.*/%&|^~!<>]|(?:^|[^+])\+|(?:^|[^-])-)$`)
+var conditionKeyword = regexp.MustCompile(`\b(?:if|while|for(?:\s+await)?)\s*$`)
+
+// continuesOnNextLine says whether the code so far still needs its next part: a line break after `if (locked)`, `else`
+// or an operator does not start a statement of its own.
+func continuesOnNextLine(code string) bool {
+	if !strings.HasSuffix(code, ")") {
+		return wantsStatement.MatchString(code)
+	}
+	open := 0
+	for index := len(code) - 1; index >= 0; index-- {
+		switch code[index] {
+		case ')':
+			open++
+		case '(':
+			open--
+		}
+		if open == 0 {
+			return conditionKeyword.MatchString(code[:index])
 		}
 	}
 	return false

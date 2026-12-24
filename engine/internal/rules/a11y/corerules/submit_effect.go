@@ -34,7 +34,7 @@ func submitEffectReason(element, form *template.MarkupElement, click *template.M
 		}
 		return ""
 	}
-	if onlyCancels(handlerText(document, submit), document) {
+	if onlyCancels(submit, document) {
 		return noSubmitEffectReason
 	}
 	if runsTwice(form, click, document) && mayCancelBoth(submit, click, document) {
@@ -174,23 +174,33 @@ func angularCancelsSubmit(form *template.MarkupElement, click *template.MarkupAt
 	return angular && !template.HasAttribute(form, "ngnoform")
 }
 
-var cancelStatement = regexp.MustCompile(`^(?:[\w$]+\??\.(?:preventDefault|stopPropagation)\(\)|return(?:\s+false)?|undefined|null)?$`)
+var idleStatement = regexp.MustCompile(`^(?:[\w$]+\??\.(?:preventDefault|stopPropagation)\(\)|return(?:\s+false)?|undefined|null)?$`)
+var cancelCall = regexp.MustCompile(`\.preventDefault\(\)$`)
+var returnFalse = regexp.MustCompile(`^return\s+false$`)
 var emptyingArrow = regexp.MustCompile(`^(?:async\s+)?(?:\([^()]*\)|[\w$]+)\s*=>\s*`)
 
-// onlyCancels accepts a submit handler that does nothing but keep the browser from posting: a bare Vue
-// `@submit.prevent`, `(e) => e.preventDefault()`, or a function of the file with only that in its body.
-func onlyCancels(action string, document *template.MarkupDocument) bool {
-	if body := localFunctionBody(action, document); body != "" {
+// onlyCancels accepts a submit handler that keeps the browser from posting and does nothing else: a bare Vue
+// `@submit.prevent`, `(e) => e.preventDefault()`, or a function of the file with only that in its body. An empty
+// handler does not cancel, so the browser still posts the form.
+func onlyCancels(submit *template.MarkupAttribute, document *template.MarkupDocument) bool {
+	action := handlerText(document, submit)
+	// The value of a plain HTML attribute is itself the code that runs, and only there does `return false` cancel.
+	inline := submit.Value.Kind == staticValueKind
+	if body := localFunctionBody(action, document); body != "" && !inline {
 		action = body
 	}
 	action = emptyingArrow.ReplaceAllString(action, "")
 	action = strings.Trim(strings.TrimSpace(action), "{} \t\r\n")
+	// Angular's ngSubmit always cancels the browser's own submit.
+	cancels := submit.PreventsDefault || submit.Name == "onngsubmit"
 	for _, statement := range strings.FieldsFunc(action, func(character rune) bool { return character == ';' || character == '\n' }) {
-		if !cancelStatement.MatchString(strings.TrimSpace(statement)) {
+		statement = strings.TrimSpace(statement)
+		if !idleStatement.MatchString(statement) {
 			return false
 		}
+		cancels = cancels || cancelCall.MatchString(statement) || inline && returnFalse.MatchString(statement)
 	}
-	return true
+	return cancels
 }
 
 // localFunctionBody is the body of the one-level function the name refers to, or "" for any other handler and for a

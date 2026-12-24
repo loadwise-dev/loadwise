@@ -8,9 +8,13 @@ var (
 	// Names such as `embed-tests` and `test_files`. A speed test or a blood test can be a product.
 	testPageDirectory = regexp.MustCompile(`(?i)(?:^|/)(?:tests?|specs?|__tests?__|__testonly__|fixtures?|(?:embed|e2e|integration|unit|smoke|site|browser|visual|regression|performance|manual|ui|component|system|functional|acceptance|playwright|cypress)[-_]tests?|tests?[-_](?:files?|resources?|data|assets|pages?|cases?|apps?|sites?|fixtures?|support))/`)
 	// Below these folders a name is part of an address or a feature, as in app/tests/[id]/page.tsx.
-	screenDirectory = regexp.MustCompile(`(?i)(?:^|/)(?:app|pages|routes|views|screens|features|modules)/(?:[^/]+/)*$`)
-	sourceTests     = regexp.MustCompile(`(?i)(?:^|/)(?:src/tests?|__tests?__|__testonly__)/`)
-	mockupPage      = regexp.MustCompile(`(?i)(?:^|/)(?:(?:[\w-]+[-_])?(?:mock-?ups?|prototypes?|wireframes?)/|docs?/(?:[^/]+/)*(?:designs?|plans?)/).*\.html?$|(?:^|[/_-])(?:mock-?up|mock|wireframe)\.html?$`)
+	// Below a component folder only `fixtures`, `test` and `specs` are also product words: sports fixtures, a quiz, product
+	// specifications. Other names there, such as `tests`, keep meaning tests.
+	screenDirectory = regexp.MustCompile(`(?i)(?:^|/)(?:(?:app|pages|routes|views|screens|features|modules)/(?:[^/]+/)*|(?:components|ui|widgets|sections|layouts|containers|blocks)/(?:[^/]+/)*(?:fixtures|test|specs)/)$`)
+	// A file named as a test stays one in such a folder, and so does the index.html that web component tests open.
+	testFileName = regexp.MustCompile(`(?i)(?:(?:[._-](?:test|spec)|\.(?:e2e|cy|fixtures?))\.[cm]?[jt]sx?|(?:^|/)(?:fixtures?\.[cm]?[jt]sx?|index\.html?))$`)
+	sourceTests  = regexp.MustCompile(`(?i)(?:^|/)(?:src/tests?|__tests?__|__testonly__)/`)
+	mockupPage   = regexp.MustCompile(`(?i)(?:^|/)(?:(?:[\w-]+[-_])?(?:mock-?ups?|prototypes?|wireframes?)/|docs?/(?:[^/]+/)*(?:designs?|plans?)/).*\.html?$|(?:^|[/_-])(?:mock-?up|mock|wireframe)\.html?$`)
 )
 
 // DemonstrationReason says why a file shows or tests markup instead of serving people, or "". The path is relative to
@@ -30,5 +34,9 @@ func DemonstrationReason(file string) string {
 
 func inTestFolder(file string) bool {
 	folder := testPageDirectory.FindStringIndex(file)
-	return folder != nil && (!screenDirectory.MatchString(file[:folder[0]+1]) || sourceTests.MatchString(file))
+	if folder == nil {
+		return false
+	}
+	productFolder := screenDirectory.MatchString(file[:folder[1]]) && !testFileName.MatchString(file)
+	return !productFolder || sourceTests.MatchString(file)
 }

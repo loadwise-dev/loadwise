@@ -1,6 +1,7 @@
 package coreautofocus
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -110,39 +111,35 @@ func sliderArrowSelectors(document *template.MarkupDocument) []string {
 
 var namingProperties = []string{"textContent", "innerText", "title", "ariaLabel"}
 var nameProperties = `\??\.(?:` + strings.Join(namingProperties, "|") + `)\s*=[^=]`
+var givesName = regexp.MustCompile(`^` + nameProperties)
+var namedVariable = regexp.MustCompile(`([\w$]+)\??\.(?:` + strings.Join(namingProperties, "|") + `)\s*=`)
 
-// mentionsNamingProperty is a cheap test that spares most files the patterns built for each button.
-func mentionsNamingProperty(source string) bool {
-	return slices.ContainsFunc(namingProperties, func(property string) bool { return strings.Contains(source, "."+property) })
+// Many pages shorten getElementById to a function of their own, such as `$`.
+var idLookup = regexp.MustCompile(`(?:([\w$]+)\s*[:=]\s*(?:document\.)?)?[\w$]+\(\s*['"]([^'"\n]*)['"]\s*\)`)
+
+type namedIdsKey struct{}
+
+// idsNamedByScript holds the ids, or `#id` selectors, of the elements that the page or its component script names.
+func idsNamedByScript(context *RuleContext) map[string]bool {
+	return context.Document.Memo(namedIdsKey{}, func() any {
+		ids := IdsChanged(context.Document.Text, idLookup, namedVariable, givesName)
+		maps.Copy(ids, IdsChanged(ComponentScript(context), idLookup, namedVariable, givesName))
+		return ids
+	}).(map[string]bool)
 }
 
 // scriptWritesName finds the script variable that holds the button, by its id or its template reference, and an
 // assignment of its name.
 func scriptWritesName(element *template.MarkupElement, context *RuleContext) bool {
 	if id, found := template.StaticAttributeText(element, "id"); found && id != "" {
-		return writesNameById(context.Document.Text, id) || writesNameById(ComponentScript(context), id)
+		ids := idsNamedByScript(context)
+		return ids[id] || ids["#"+id]
 	}
 	reference := templateReference.FindStringSubmatch(angularOpeningTag.FindString(template.TextFrom(context.Document, element.Line, element.Column)))
 	return reference != nil && writesNameByReference(ComponentScript(context), reference[1])
 }
 
 var templateReference = regexp.MustCompile(`\s#([A-Za-z_$][\w$]*)[\s=/>]`)
-
-func writesNameById(source, id string) bool {
-	if !strings.Contains(source, id) || !mentionsNamingProperty(source) {
-		return false
-	}
-	quoted := regexp.QuoteMeta(id)
-	direct := regexp.MustCompile(`[\w$]+\(\s*['"]#?` + quoted + `['"]\s*\)` + nameProperties)
-	if direct.MatchString(source) {
-		return true
-	}
-	// Many pages shorten getElementById to a function of their own, such as `$`.
-	held := regexp.MustCompile(`([\w$]+)\s*[:=]\s*(?:document\.)?[\w$]+\(\s*['"]#?` + quoted + `['"]\s*\)`)
-	return slices.ContainsFunc(held.FindAllStringSubmatch(source, -1), func(variable []string) bool {
-		return regexp.MustCompile(`(?:^|[^\w$])` + regexp.QuoteMeta(variable[1]) + nameProperties).MatchString(source)
-	})
-}
 
 func writesNameByReference(source, reference string) bool {
 	property := regexp.MustCompile(`ViewChild\(\s*['"]` + regexp.QuoteMeta(reference) + `['"][^\n]*\)\s*(?:(?:private|public|protected|readonly)\s+)*([\w$]+)`).FindStringSubmatch(source)

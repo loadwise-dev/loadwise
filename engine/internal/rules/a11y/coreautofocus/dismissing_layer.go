@@ -33,7 +33,9 @@ var ownAreaGuard = regexp.MustCompile(
 		`\.target\s*===?\s*(?:this\b|[\w$.]+(?:Ref|\.\$el|\.current|\.value|\.nativeElement)\b)|` +
 		`\.target\s*!==?\s*[\w$.]*currentTarget\s*\)\s*(?:\{\s*)?return\b|is\w*(?:Background|Backdrop|Outside|Blank|Empty)\w*\(`)
 var innerPartGuard = regexp.MustCompile(`\.target\)?\.(?:closest|contains|classList)`)
-var selfModifier = regexp.MustCompile(`^(?:@|v-on:)click[\w.]*\.self\b|^on:click[|\w]*\|self\b`)
+
+// One `^` for both spellings: with one in each, Go searches the whole rest of the page.
+var selfModifier = regexp.MustCompile(`^(?:(?:@|v-on:)click[\w.]*\.self|on:click[|\w]*\|self)\b`)
 
 // dismissesLayer says why the element is a backdrop whose click a keyboard user does not need, or "". A focusable
 // backdrop would only add a Tab stop without a purpose, so the way to close the overlay belongs in the overlay.
@@ -58,7 +60,7 @@ func dismissesLayer(element *template.MarkupElement, context *RuleContext) strin
 	switch {
 	case offersAnotherClose(element, handler, context):
 		return dismissingLayerReason
-	case empty && isOwnersHandler(handler, document) && standsAlone(element, document):
+	case empty && standsAlone(element, document) && isOwnersHandler(handler, document):
 		return forwardedBackdropReason
 	}
 	return ""
@@ -186,12 +188,18 @@ func styledAsLayer(element *template.MarkupElement, context *RuleContext) bool {
 		names = template.WrittenValue(context.Document, class)
 	}
 	return slices.ContainsFunc(classWord.FindAllString(names, -1), func(name string) bool {
-		if !strings.Contains(styles, "."+name) {
-			return false
-		}
-		rule := regexp.MustCompile(`\.` + regexp.QuoteMeta(name) + `\s*(?:,[^{}]*)?\{([^{}]*)`).FindStringSubmatch(styles)
-		return rule != nil && fixedStyle.MatchString(rule[1]) && edgeStyle.MatchString(rule[1])
+		return context.Document.Memo(layerClassKey{name}, func() any { return isLayerClass(styles, name) }).(bool)
 	})
+}
+
+type layerClassKey struct{ name string }
+
+func isLayerClass(styles, name string) bool {
+	if !strings.Contains(styles, "."+name) {
+		return false
+	}
+	rule := regexp.MustCompile(`\.` + regexp.QuoteMeta(name) + `\s*(?:,[^{}]*)?\{([^{}]*)`).FindStringSubmatch(styles)
+	return rule != nil && fixedStyle.MatchString(rule[1]) && edgeStyle.MatchString(rule[1])
 }
 
 // namedBody is the body of the function a handler names or only calls, "" for an inline handler.
@@ -252,7 +260,7 @@ var overlayComponent = regexp.MustCompile(`(?:Dialog|Modal|Drawer|Sheet|Popover)
 func offersAnotherClose(layer *template.MarkupElement, handler string, context *RuleContext) bool {
 	document := context.Document
 	closes := closingOf(handler, context)
-	if escapeCloses(document.Text, closes) || escapeCloses(ComponentScript(context), closes) {
+	if escapeCloses(context, closes) {
 		return true
 	}
 	var search func(elements, ancestors []*template.MarkupElement) bool
@@ -277,18 +285,34 @@ var listensForKeys = regexp.MustCompile(`(?i)key(?:down|up|press)|hotkey|useKey|
 // How far after the key's name the closing call may stand in a key handler.
 const escapeReach = 300
 
-// escapeCloses reports that a key handler names Escape and then runs what the layer's click runs.
-func escapeCloses(source string, layer closing) bool {
+type escapeHandlersKey struct{}
+
+// escapeHandlers is the code after each mention of the Escape key in the file and its component script, found once
+// per document because every layer asks for it.
+func escapeHandlers(context *RuleContext) []string {
+	return context.Document.Memo(escapeHandlersKey{}, func() any {
+		return append(codeAfterEscape(context.Document.Text), codeAfterEscape(ComponentScript(context))...)
+	}).([]string)
+}
+
+func codeAfterEscape(source string) []string {
 	if !listensForKeys.MatchString(source) {
-		return false
+		return nil
 	}
+	var handlers []string
 	for _, key := range escapeWords.FindAllStringIndex(source, -1) {
 		after, _, _ := strings.Cut(source[key[0]:min(key[0]+escapeReach, len(source))], "break")
-		if layer.state != nil && layer.state.MatchString(after) || slices.ContainsFunc(layer.calls, func(name string) bool { return mentionsName(after, name) }) {
-			return true
-		}
+		handlers = append(handlers, after)
 	}
-	return false
+	return handlers
+}
+
+// escapeCloses reports that a key handler names Escape and then runs what the layer's click runs.
+func escapeCloses(context *RuleContext, layer closing) bool {
+	return slices.ContainsFunc(escapeHandlers(context), func(after string) bool {
+		return layer.state != nil && layer.state.MatchString(after) ||
+			slices.ContainsFunc(layer.calls, func(name string) bool { return mentionsName(after, name) })
+	})
 }
 
 // closing is what a layer's click does: the functions it runs and the state it switches off.

@@ -28,12 +28,31 @@ func ComponentScript(context *RuleContext) string {
 	}).(string)
 }
 
+// A method or function whose body starts on the same line.
+var methodHeader = regexp.MustCompile(`(?m)^([ \t]*)(?:(?:public|protected|private|async|function|export)\s+)*` +
+	`([A-Za-z_$][\w$]*)\s*(?::\s*(?:async\s*)?)?(?:function\s*)?\([^\n]*\{\s*$`)
+
+type methodHeadersKey struct{ source string }
+
+// methodHeaders maps each name to the first method or function a script declares under it, found once per script.
+func methodHeaders(document *template.MarkupDocument, source string) map[string][]int {
+	return document.Memo(methodHeadersKey{source}, func() any {
+		headers := map[string][]int{}
+		for _, header := range methodHeader.FindAllStringSubmatchIndex(source, -1) {
+			name := source[header[4]:header[5]]
+			if _, known := headers[name]; !known {
+				headers[name] = header
+			}
+		}
+		return headers
+	}).(map[string][]int)
+}
+
 // methodBody is the text of the method or function a script declares under the name, up to the first closing brace
 // indented like the declaration.
-func methodBody(source, name string) string {
-	header := regexp.MustCompile(`(?m)^([ \t]*)(?:(?:public|protected|private|async|function|export)\s+)*` +
-		regexp.QuoteMeta(name) + `\s*(?::\s*(?:async\s*)?)?(?:function\s*)?\([^\n]*\{\s*$`).FindStringSubmatchIndex(source)
-	if header == nil {
+func methodBody(document *template.MarkupDocument, source, name string) string {
+	header, found := methodHeaders(document, source)[name]
+	if !found {
 		return ""
 	}
 	body, _, _ := strings.Cut(source[header[0]:], "\n"+source[header[2]:header[3]]+"}")
@@ -52,10 +71,10 @@ func handlerBody(context *RuleContext, name string) string {
 		if body := declaredBody(context.Document, name); body != "" {
 			return body
 		}
-		if body := methodBody(context.Document.Text, name); body != "" {
+		if body := methodBody(context.Document, context.Document.Text, name); body != "" {
 			return body
 		}
-		return methodBody(ComponentScript(context), name)
+		return methodBody(context.Document, ComponentScript(context), name)
 	}).(string)
 }
 

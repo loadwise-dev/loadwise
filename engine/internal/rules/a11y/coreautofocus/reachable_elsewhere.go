@@ -79,8 +79,12 @@ func repeatsAncestorKeys(element *template.MarkupElement, context *RuleContext) 
 // child has no handler of its own: the button exists exactly when the wrapper acts, and its click reaches it.
 func holdsSharedConditionButton(element *template.MarkupElement, context *RuleContext, ancestors []*template.MarkupElement) bool {
 	document := context.Document
+	buttons := slices.DeleteFunc(slices.Clone(element.Children), func(child *template.MarkupElement) bool {
+		return !isButton(child) || child.HasSpreadAttributes || hasAnyAttribute(child, ownActionNames) || !canDelegateActivation(child, ancestors)
+	})
 	name := clickHandlerName(element, document)
-	if name == "" {
+	// Few elements hold such a button, and the search below reads the whole page.
+	if name == "" || len(buttons) == 0 {
 		return false
 	}
 	condition := regexp.MustCompile(`\bconst\s+` + regexp.QuoteMeta(name) + `\s*=\s*([\w$]+)\s*\?[^;\n]*:\s*undefined\b`).FindStringSubmatch(document.Text)
@@ -88,11 +92,8 @@ func holdsSharedConditionButton(element *template.MarkupElement, context *RuleCo
 		return false
 	}
 	guard := regexp.MustCompile(`\{\s*` + regexp.QuoteMeta(condition[1]) + `\s*&&\s*\(?\s*$`)
-	return slices.ContainsFunc(element.Children, func(child *template.MarkupElement) bool {
-		if !isButton(child) || child.HasSpreadAttributes || hasAnyAttribute(child, ownActionNames) || !canDelegateActivation(child, ancestors) {
-			return false
-		}
-		before := len(document.Text) - len(template.TextFrom(document, child.Line, child.Column))
+	return slices.ContainsFunc(buttons, func(button *template.MarkupElement) bool {
+		before := len(document.Text) - len(template.TextFrom(document, button.Line, button.Column))
 		return guard.MatchString(document.Text[max(before-len(condition[1])-guardLead, 0):before])
 	})
 }

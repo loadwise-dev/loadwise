@@ -16,7 +16,7 @@ A handler that always cancels the default action is not reported, because the bu
 
 When the button calls a function of the page's script or of its Angular component class that always cancels the default action, the finding is only shown with `--all-findings`.
 
-A finding is also only shown with `--all-findings` when the default type does no harm: submitting the form runs nothing that the file shows, the click and the submit event get the same function from another file, which may cancel the click, or the button runs the main action of an Angular form and is its first submit button. When both events run the same function of this file without cancelling, one click runs it twice, and the finding says so. A secondary button such as Cancel or Edit is still reported, because pressing Enter in a field can activate it.
+A finding is also only shown with `--all-findings` when the default type does no harm: the submit handler only cancels the submission, the click and the submit event get the same function from another file, which may cancel the click, or the button runs the main action of an Angular form and is its first submit button. When both events run the same function of this file without cancelling, one click runs it twice, and the finding says so. A secondary button such as Cancel or Edit is still reported, because pressing Enter in a field can activate it.
 
 ## How to review or fix
 
