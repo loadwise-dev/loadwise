@@ -20,6 +20,8 @@ The same applies when the handler shows no action of its own: it only stops prop
 
 It also applies when a keyboard control in the same component makes the same call with the same arguments, when the handler only clicks a control inside the element, when a component inside it renders a plain native button, and when a click on the background only clears a selection. The same call in a different list does not count, because it acts on another item.
 
+A backdrop that only closes an overlay, a message that a click dismisses, a component that only wraps content its caller supplies, and a handler whose name says that it reacts to a click outside or passes the click on are only shown with `--all-findings` too. Check that Escape, a button or the wrapped control does the same.
+
 ## How to review or fix
 
 Review whether a `<button>` or `<a>` can replace the element, or whether it needs a role, `tabIndex` and key handler. Check for delegated handlers before making changes. A JSX click handler that only stops propagation adds no action. A key handler that only stops propagation or calls `preventDefault()` cannot activate the control.

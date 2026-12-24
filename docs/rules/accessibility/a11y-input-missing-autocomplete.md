@@ -16,6 +16,8 @@ An input that already holds data, such as a field in a settings or admin form, i
 
 A field that appears to ask about somebody else is only shown with `--all-findings`: its path, form, label or title names another person or thing, such as a team member, an invitation, a device or a mail server. Sign-in, registration, checkout, first-run setup and the visitor's own profile or account pages are still reported, and so is a field with no sign either way. A field that the component fills from a stored record is treated the same way unless the code names the record as the visitor's own.
 
+A field is shown by default only when something near it says that it asks for the visitor's own details, such as a sign-in, registration, checkout, contact or profile form.
+
 ## How to review or fix
 
 For a single static HTML or JSX email input whose type, name and explicit label agree, Loadwise can preview an email token. Verify that the field collects the current user's own address before applying the fix by ID. In the editor, choose **Review fix** to see the ownership check and confirm the edit. Bulk runs keep this edit pending review. Existing tokens and input values are preserved.

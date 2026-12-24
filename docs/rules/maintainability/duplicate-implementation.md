@@ -16,6 +16,8 @@ In a completely scanned private JavaScript or TypeScript application, documented
 
 When a duplicate pair consists of a JavaScript source file and its compiler output, Loadwise can keep the finding in `--all-findings`. For example, `dist-lib/api.js` must be in the configured output directory and its source map must point back to `lib/api.js` alone. A third matching implementation still needs review.
 
+A group is also only shown with `--all-findings` when there is no second implementation to maintain or no place for a shared one: at most one of the copies is written in this project and the rest are library copies or build output, the copies belong to projects that install separately and do not depend on each other, they sit in examples that must run on their own, each works on types of its own, or a comment beside the code says that it is copied on purpose.
+
 ## Inline fix
 
 Keeps one top-level function and makes each other copy delegate to it, adding an import where needed. Applied only when every name the copies use resolves to the same binding.

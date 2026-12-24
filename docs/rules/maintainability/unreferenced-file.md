@@ -17,6 +17,8 @@ A file that something other than an import names is only shown with `--all-findi
 
 Three more kinds are only shown with `--all-findings`: a file that exports nothing and does its work when a page, command or tool loads it, a file with a comment that says what loads it, and a file in a place where nearly no file is ever imported, which suggests that something loads them by folder or name.
 
+A missing import alone does not show that a file is dead, so a finding is shown by default only when the file has named exports and nothing suggests that it is loaded some other way. A file is only shown with `--all-findings` when it runs statements besides its declarations, when it has only an unnamed or default export in a folder that something could load as a whole, when a comment says that it passes on exports for other projects, or when an import that Loadwise cannot resolve probably means this file.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

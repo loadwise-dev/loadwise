@@ -16,6 +16,8 @@ A plain `.html` file under a test directory or a fixture path is reported as con
 
 A page is also contextual when it has no title and no text of its own, when the code of its package sets the document language, when it is in a demo, generated or end-to-end test folder, when a package script writes into its folder, when the page's own script sets the language, or when a script in the same folder renders the page to an image.
 
+The same goes for a page that a build or another project wrote, a page whose body holds nothing but scripts, a splash screen, a page laid out for printing, a page that redirects as soon as it loads, a benchmark page, and a copy of a published license.
+
 Flagged:
 
 ```html

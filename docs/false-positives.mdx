@@ -201,6 +201,8 @@ The performance, reliability, maintainability and accessibility checkers show a 
 - its folder or file name carries a library's release number, or it sits in a third-party folder and uses nothing of the project
 - Docusaurus copied it into `versioned_docs`
 
+Compiled Dart (`*.dart.js`) is not scanned at all, like minified files.
+
 A licence header alone is not enough, and a header that says the code was adapted or modified keeps the finding. An [unreferenced file](/rules/maintainability/unreferenced-file) that only looks like build output is still reported, because leftover output can be deleted.
 
 Look for the contextual reason before editing generated output. An unrelated cast in the same module or a duplicate shared by two local implementations can still need a fix.

@@ -15,6 +15,8 @@ An export no scanned file imports. Static, type-only, `require()`, literal dynam
 
 Unused exports in the `ui` folder that a `components.json` names are only shown with `--all-findings`: component kits such as shadcn/ui generate exports a project may not use yet.
 
+Some exports are read without an import and are only shown with `--all-findings`: the ones Node reads itself, GraphQL documents that a code generator collects, an unnamed default export in a file whose other exports are used, default exports in a folder that a package script hands to a tool, test data, and exports with a comment that says they stay on purpose.
+
 Review each unused export in a mock module separately. An intentional fixture and obsolete test data can live in the same file. A test importing one fixture does not establish that it needs the other exports.
 
 When a leading comment marks the file as generated, use `--all-findings` to inspect its unused exports. Change the generator settings if you want to remove one. A folder named `generated` alone does not establish that the generator owns an export.
