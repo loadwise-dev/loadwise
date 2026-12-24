@@ -145,6 +145,11 @@ var deprecatedMembers = []deprecatedMember{
 	},
 }
 
+// PhantomJS and CasperJS run their own programs, where `require('fs')` is not Node's module.
+var phantomProgram = jsre.MustCompile("\\bphantom\\.exit\\s*\\(|\\brequire\\s*\\(\\s*['\"`](?:webpage|casper)['\"`]", "")
+
+const phantomReason = "This is a PhantomJS or CasperJS program, whose modules are its own and not Node's."
+
 // A file naming none of the deprecated APIs cannot hold a finding, so it is never walked.
 func mentionsWatchedName(text string) bool {
 	if strings.Contains(text, bufferName) {
@@ -660,5 +665,10 @@ func CheckDeprecatedApisIn(sourceFile *ast.SourceFile, file string, generated bo
 			}
 		}
 	})
+	if len(findings) > 0 && phantomProgram.Test(sourceFile.Text()) {
+		for _, finding := range findings {
+			finding.Set("contextualReason", phantomReason)
+		}
+	}
 	return findings
 }

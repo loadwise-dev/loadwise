@@ -1,6 +1,7 @@
 package analysismodule
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,7 +32,7 @@ func explainMentionedFiles(project scannedProject, inventory []string, findings 
 		return
 	}
 	search := newMentionSearch(inventory, candidates)
-	documents := mentionDocuments(inventory, candidates)
+	documents := append(mentionDocuments(inventory, candidates), configsNamedByScripts(project, inventory)...)
 	found := make([][]fileMention, len(documents))
 	forEachInParallel(len(documents), project.host.WorkerLimit, func(index int) {
 		text := readSmallFile(project.fileSystem, project.root, documents[index])
@@ -45,6 +46,28 @@ func explainMentionedFiles(project scannedProject, inventory []string, findings 
 			}
 		}
 	}
+}
+
+var configFlag = regexp.MustCompile(`(?:^|\s)(?:--config|-c)(?:\s+|=)["']?([\w./-]+\.(?:[cm]?[jt]s|json))\b`)
+
+// configsNamedByScripts are the configuration files that package scripts start a tool with and that the inventory leaves
+// out, such as build/webpack.client.js in a folder named like build output.
+func configsNamedByScripts(project scannedProject, inventory []string) []string {
+	listed := map[string]bool{}
+	for _, file := range inventory {
+		listed[file] = true
+	}
+	var configs []string
+	for folder, command := range packageCommands(project, inventory) {
+		for _, match := range configFlag.FindAllStringSubmatch(command, -1) {
+			config := nodepath.Posix.Join(folder, match[1])
+			if !listed[config] && !strings.HasPrefix(config, "..") && !inGeneratedFolder(config) {
+				listed[config] = true
+				configs = append(configs, config)
+			}
+		}
+	}
+	return configs
 }
 
 func inHiddenFolder(file string) bool {

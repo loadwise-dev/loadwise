@@ -12,7 +12,7 @@ fixable: manual
 
 `@ts-ignore`, `@ts-expect-error` or `@ts-nocheck` with no explanation. A reason can follow the directive, appear earlier in the same block comment or describe the type problem in a comment directly above it.
 
-For `@ts-ignore` and `@ts-expect-error`, Loadwise also recognizes specific `TODO` and `FIXME` notes immediately above the directive. For example, `// TODO: displayName is missing` explains a suppression on `user.displayName`. A generic `// TODO: fix later` still triggers a finding.
+For `@ts-ignore` and `@ts-expect-error`, Loadwise also recognizes specific `TODO` and `FIXME` notes immediately above the directive. For example, `// TODO: displayName is missing` explains a suppression on `user.displayName`. A generic `// TODO: fix later` still triggers a finding. A `FIXME: type ...` note and a comment that quotes the compiler error count too, also when a lint directive stands between the comment and the suppression.
 
 In tests, a `// invalid: <reason>` comment immediately above `@ts-expect-error` also explains an intentionally invalid case. A directive nested in a commented-out line is ignored. Declaration files, fixtures, docs, examples, generated and vendored code are skipped.
 

@@ -12,7 +12,7 @@ import (
 
 // A comment above a suppression usually describes the code. Only one that talks about types explains the suppression.
 // `@ts-ignore` itself is a directive in code that was commented out.
-var typeProblemWords = jsre.MustCompile(`(?<!@)\b(?:typings?|typescript|tsc|ts-ignore|ts-expect-error|types? (?:errors?|definitions?|declarations?|inference|mismatch(?:es)?|(?:is|are) (?:wrong|missing|incorrect|incomplete|outdated)))\b`, "i")
+var typeProblemWords = jsre.MustCompile(`(?<!@)\b(?:typings?|typescript|tsc|ts-ignore|ts-expect-error|types? (?:errors?|definitions?|declarations?|inference|mismatch(?:es)?|(?:is|are) (?:wrong|missing|incorrect|incomplete|outdated))|(?:is not assignable to|does not exist on type|implicitly has an? ['"]?any['"]? type|object is possibly)|TS\d{4,5}|TS (?:does(?: not|n't)|can(?:not|'t)|won't|fails|infers|complains|thinks))\b`, "i")
 
 // A lint directive names rules such as `@typescript-eslint/ban-ts-comment`, which says nothing about the type problem.
 var lintDirectiveComment = jsre.MustCompile(`^\/[/*]+\s*(?:eslint|oxlint|biome|prettier|tslint)\b`, "")
@@ -20,6 +20,7 @@ var lintDirectiveComment = jsre.MustCompile(`^\/[/*]+\s*(?:eslint|oxlint|biome|p
 var (
 	unexportedType   = jsre.MustCompile(`\b(?:enum|type|interface) is not exported\b`, "i")
 	taskComment      = jsre.MustCompile(`^\/[/*]+\s*@?(?:TODO|FIXME)\b`, "i")
+	typingTask       = jsre.MustCompile(`^\/[/*]+\s*@?(?:TODO|FIXME)\b\W*(?:\([^)]*\)\W*)?(?:(?:fix|add|correct|improve)\s+)?(?:type|types|typing|typings)(?:[\s.:,!]|$)`, "i")
 	untypedModule    = jsre.MustCompile(`\b([\w-]+)\s+(?:typ(?:e)?able|is untyped)\b`, "i")
 	missingTypeInput = jsre.MustCompile(`\bno (?:file|module|source) to type[- ]?check\b`, "i")
 	fileSeparator    = jsre.MustCompile(`[^\w$.-]+`, "")
@@ -44,7 +45,7 @@ func taskExplainsSuppression(sourceFile *ast.SourceFile, position int, text stri
 	if !taskComment.Test(text) {
 		return false
 	}
-	if apiProblem.Test(text) {
+	if typingTask.Test(text) || apiProblem.Test(text) {
 		return true
 	}
 	starts := sourceFile.ECMALineMap()
@@ -84,13 +85,15 @@ func accessesNamedMember(sourceFile *ast.SourceFile, start, end int, words []str
 }
 
 // hasTypeReasonAbove reads the comment lines that end right above comments[index], up to the first line of code or
-// blank line.
+// blank line. A blank line before a documentation comment does not end them: that block belongs to the declaration.
 func hasTypeReasonAbove(sourceFile *ast.SourceFile, comments []ast.CommentRange, index int, directive string) bool {
 	var missingFile string
+	// Lint directives between a note and the suppression say nothing, so the note is still the one right above.
+	onlyLintBelow := true
 	for current := index; current > 0; current-- {
 		above := comments[current-1]
 		if !startsItsLine(sourceFile, comments[current].Pos()) || !startsItsLine(sourceFile, above.Pos()) ||
-			tsx.ECMALine(sourceFile, above.End()) != tsx.ECMALine(sourceFile, comments[current].Pos())-1 {
+			!endsRightAbove(sourceFile, above, comments[current]) {
 			return false
 		}
 		text := sourceFile.Text()[above.Pos():above.End()]
@@ -108,11 +111,17 @@ func hasTypeReasonAbove(sourceFile *ast.SourceFile, comments []ast.CommentRange,
 		if missingFile != "" && slices.Contains(fileSeparator.Split(text), missingFile) {
 			return true
 		}
-		if current == index && directive != "nocheck" && taskExplainsSuppression(sourceFile, comments[index].End(), text) {
+		if onlyLintBelow && directive != "nocheck" && taskExplainsSuppression(sourceFile, comments[index].End(), text) {
 			return true
 		}
+		onlyLintBelow = onlyLintBelow && lintDirectiveComment.Test(text)
 	}
 	return false
+}
+
+func endsRightAbove(sourceFile *ast.SourceFile, above, below ast.CommentRange) bool {
+	gap := tsx.ECMALine(sourceFile, below.Pos()) - tsx.ECMALine(sourceFile, above.End())
+	return gap == 1 || gap == 2 && strings.HasPrefix(sourceFile.Text()[below.Pos():below.End()], "/**")
 }
 
 func startsItsLine(sourceFile *ast.SourceFile, position int) bool {

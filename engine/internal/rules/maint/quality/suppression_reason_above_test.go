@@ -105,3 +105,26 @@ func TestACommentAboutTypesAboveASuppressionIsItsReason(t *testing.T) {
 		"// The type definition is wrong here\ncall();\n// @ts-ignore\ncall();":                                                       {3},
 	})
 }
+
+func TestTypingTaskAndDiagnosticExplainSuppression(t *testing.T) {
+	const directive = "// @ts-ignore\nconst { modes } = read(context);"
+	const lint = "// eslint-disable-next-line @typescript-eslint/ban-ts-comment\n"
+	const documented = "/** @type {Loader} */\n"
+	expectHygieneLines(t, "ts-suppression-without-reason", map[string][]int{
+		"// FIXME: type context\n" + lint + directive:                                 {},
+		"// TODO: add types once the package ships them\n" + directive:                {},
+		"// TODO(sam): fix typing\n" + lint + lint + directive:                        {},
+		"// TODO: type-check later\n" + directive:                                     {2},
+		"// TODO: support other file kinds\n" + lint + directive:                      {3},
+		"// FIXME: type context\n// more work\n" + directive:                          {3},
+		"// \"Argument of type 'null' is not assignable to\n// Row[]\"\n" + directive: {},
+		"// Object is possibly undefined here\n" + directive:                          {},
+		"// TS2339 on the test double\n" + directive:                                  {},
+		"// The value is not assigned yet\n" + directive:                              {2},
+		"// TypeScript infers the wrong one\n\n" + documented + directive:             {},
+		"// TS can't see the field here\n" + directive:                                {},
+		"// Sorted by ts, newest first\n" + directive:                                 {2},
+		"// TypeScript infers the wrong one\n\n\n" + documented + directive:           {5},
+		"// TypeScript infers the wrong one\n\n" + directive:                          {3},
+	})
+}

@@ -18,8 +18,9 @@ const (
 
 var generatorFolder = regexp.MustCompile(`(?i)(?:^|/)(?:_*generated_*)/`)
 
-// explainImplicitUse gives unused files and exports their context when a folder says who uses them: a generator that
-// writes every file it can, or Nuxt, which imports what some folders export wherever it is named.
+// explainImplicitUse gives unused files and exports their context when a folder or name says who uses them: a generator
+// that writes every file it can, Nuxt, which imports what some folders export wherever it is named, translation bundles
+// that a host loads by locale, and tests that a runner picks up by name.
 func explainImplicitUse(project scannedProject, inventory []string, findings []*rule.Finding) {
 	var unused []*rule.Finding
 	for _, finding := range findings {
@@ -36,6 +37,7 @@ func explainImplicitUse(project scannedProject, inventory []string, findings []*
 	if len(unused) == 0 {
 		return
 	}
+	explainPickedUpByName(project, inventory, unused)
 	var folders []importedFolder
 	for _, file := range inventory {
 		if strings.Contains(file, "nuxt.config.") && nuxtConfigName.MatchString(nodepath.Posix.Basename(file)) {
