@@ -179,6 +179,11 @@ var identifier = regexp.MustCompile(`^[A-Za-z_$][\w$]*$`)
 // A tag that closes itself, or is closed with only blank space inside.
 var emptyTag = regexp.MustCompile(`^<[\w.-]+(?:[^<>"'{}/]|/[^>]|"[^"]*"|'[^']*'|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|=>)*?(?:/>|>\s*</)`)
 
+// IsWrittenEmpty reports that nothing, not even text, stands between the tags.
+func IsWrittenEmpty(element *template.MarkupElement, document *template.MarkupDocument) bool {
+	return writtenEmpty(element, document)
+}
+
 func writtenEmpty(element *template.MarkupElement, document *template.MarkupDocument) bool {
 	return len(element.Children) == 0 && emptyTag.MatchString(template.TextFrom(document, element.Line, element.Column))
 }

@@ -18,9 +18,42 @@ func buttonNamedElsewhere(element *template.MarkupElement, context *RuleContext)
 		return "This hidden button is out of the Tab order and only receives the form's Enter submission."
 	case scriptWritesName(element, context):
 		return "The script of this component writes the button's text or title when it runs."
+	case receivesContent(element, context.Document):
+		return "The button is handed over empty and receives its text from the component or translation it is given to."
+	case slices.ContainsFunc(element.Attributes, func(attribute *template.MarkupAttribute) bool {
+		return localizedNameAttribute.MatchString(attribute.Name)
+	}):
+		return "A localization attribute on the button supplies its title or label when the page is translated."
 	}
 	return ""
 }
+
+var localizedNameAttribute = regexp.MustCompile(`^data-(?:[\w-]*-)?(?:l10n|i18n|locali[sz]ation|locali[sz]e|translate)-(?:title|label|aria-label|text|content)$`)
+
+// A value of an object (`{ link: <button /> }`) or of a render prop, written before an element.
+var objectValue = regexp.MustCompile(`[\w$'"]\s*:\s*\(?\s*$`)
+var renderValue = regexp.MustCompile(`\brender\s*(?:=\s*\{?|:)\s*\(?\s*$`)
+
+// `open ? null : <button />` renders the button as it stands.
+var otherBranch = regexp.MustCompile(`\?[^?:{},;]*:\s*\(?\s*$`)
+
+// Functions and components that put translated words inside the elements they are given by name.
+var fillsElements = regexp.MustCompile(`createInterpolateElement|interpolateComponents|\bcomponents(?:=\{|\s*:)|<Trans\b`)
+
+// The room the property name and a comment above the element take.
+const contentLead = 200
+
+// receivesContent accepts an empty button that is passed on as data, not rendered as it stands.
+func receivesContent(element *template.MarkupElement, document *template.MarkupDocument) bool {
+	if len(element.Children) > 0 || !isScriptFile(document.File) {
+		return false
+	}
+	end := len(document.Text) - len(template.TextFrom(document, element.Line, element.Column))
+	before := lineComment.ReplaceAllString(document.Text[max(end-contentLead, 0):end], "")
+	return renderValue.MatchString(before) || objectValue.MatchString(before) && !otherBranch.MatchString(before) && fillsElements.MatchString(document.Text)
+}
+
+var lineComment = regexp.MustCompile(`(?m)//[^\n]*$`)
 
 var templateOutlet = regexp.MustCompile(`ngTemplateOutlet\]?\s*(?:=\s*["'])?\s*([A-Za-z_$][\w$]*)`)
 var templateText = regexp.MustCompile(`\{\{[^}]*\}\}|>[^<>{}]*[A-Za-z][^<>{}]*<`)

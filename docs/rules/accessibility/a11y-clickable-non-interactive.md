@@ -12,7 +12,7 @@ fixable: manual
 
 An element such as a `<div>` has a click action without an apparent keyboard equivalent. For `role="button"`, the rule checks for both a Tab stop and a keyboard activation handler.
 
-These findings are only shown with `--all-findings` when the file shows another way to do the same from the keyboard: the element holds a named button without a handler of its own, its handler only follows the link inside it, it serves the links of injected HTML, or it is an empty full-screen backdrop and the file has an Escape handler or another close control. The same goes for a row whose own checkbox or button does the same, and for an element inside a Tab stop that runs the same function on Enter or Space.
+These findings are only shown with `--all-findings` when the file shows another way to do the same from the keyboard: the element holds a named button without a handler of its own, its handler only follows the link inside it, it serves the links of injected HTML, or it is a backdrop that only closes something and the file has an Escape handler or another close control. An empty backdrop that hands the click to its owner, a handler that only stops the click, and a click that only focuses a field are treated the same way. The same goes for a row whose own checkbox or button does the same, and for an element inside a Tab stop that runs the same function on Enter or Space.
 
 In Vue, a wrapper also gets a lower-confidence finding when a control inside stops the click and performs the same action, or when a switch or checkbox with no handler is bound through `:checked` to the exact field the wrapper toggles. Check that the component renders a keyboard control and that activating it toggles the field once.
 

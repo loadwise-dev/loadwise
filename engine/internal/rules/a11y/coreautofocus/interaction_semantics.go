@@ -1,6 +1,8 @@
 package coreautofocus
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -152,13 +154,31 @@ func PlaceholderLinkAction(element *template.MarkupElement, context *RuleContext
 	if href != "" && !noOpLinkDestination.Test(href) && !(href == "#" && template.IsStaticValue(element, "role", "button")) {
 		return []*rule.Finding{}
 	}
-	return []*rule.Finding{
-		template.Finding(document, template.LineColumn{Line: element.Line, Column: element.Column},
-			"a11y-placeholder-link-action",
-			"This anchor has a click handler but no usable destination. Use a native button for an action or give the link a real destination for navigation.",
-		),
+	result := template.Finding(document, template.LineColumn{Line: element.Line, Column: element.Column},
+		"a11y-placeholder-link-action",
+		"This anchor has a click handler but no usable destination. Use a native button for an action or give the link a real destination for navigation.",
+	)
+	if actsAsButton(element, document) {
+		result.Set("contextualReason", "The anchor already has the button role, a Tab stop and a handler for the Space key, so it is announced and works as a button.")
 	}
+	return []*rule.Finding{result}
 }
+
+// actsAsButton accepts an anchor without an href that spells out everything a button does.
+func actsAsButton(element *template.MarkupElement, document *template.MarkupDocument) bool {
+	return template.IsStaticValue(element, "role", "button") && IsKnownTabStop(element, nil) &&
+		slices.ContainsFunc(element.Attributes, func(attribute *template.MarkupAttribute) bool {
+			if !template.KeyboardHandlerNames.Has(attribute.Name) {
+				return false
+			}
+			written := template.TextFrom(document, attribute.Line, attribute.Column)
+			name, _, _ := strings.Cut(written[:min(len(written), longestTag)], "=")
+			return spaceKey.MatchString(name + " " + factsOf(document, handlerSource(document, attribute)).body)
+		})
+}
+
+// A button answers Space as well as Enter. A handler for Enter alone is still a problem worth showing.
+var spaceKey = regexp.MustCompile(`['"\x60] ['"\x60]|(?i:\bspace(?:bar)?\b)|\b(?:keyCode|which)\s*===?\s*32\b`)
 
 func checkedStateMayBeHidden(element *template.MarkupElement) bool {
 	return template.IsPossiblyHidden(element) || template.HasAttribute(element, "inert")
@@ -461,6 +481,24 @@ var lintDirective = jsre.MustCompile(`^\s*(?:\/\/|\/\*+|<!--|\{\s*\/\*)\s*(?:(?:
 var lintDirectiveMention = jsre.MustCompile(`(?:eslint|oxlint)-(?:disable|enable)|biome-ignore`, "")
 var lintEnableEnd = jsre.MustCompile(`^(?:\*\/|--!?>|\}|\s)*$`, "")
 
+// opensComment leaves out a glob such as "image/*".
+func opensComment(line string) bool {
+	return strings.HasPrefix(strings.TrimLeft(line, " \t{"), "/*")
+}
+
+// continuesComment reports that the lines end inside a block comment.
+func continuesComment(before []string) bool {
+	for index := len(before) - 1; index >= 0; index-- {
+		if strings.Contains(before[index], "*/") {
+			return false
+		}
+		if strings.Contains(before[index], "/*") {
+			return true
+		}
+	}
+	return false
+}
+
 // An eslint, oxlint or biome comment above the element that names one of the click-without-key rules: someone
 // already weighed this exact pattern, but the source cannot show whether the keyboard path they relied on exists.
 func suppressedByLintDirective(document *template.MarkupDocument, elementLine int) bool {
@@ -474,7 +512,15 @@ func suppressedByLintDirective(document *template.MarkupDocument, elementLine in
 	}
 	rangeOpen := false
 	nextLineSuppressed := false
-	for _, line := range lines {
+	for index, line := range lines {
+		// A comment can name its rules on the lines that follow.
+		if opensComment(line) {
+			for next := index + 1; next < min(len(lines), index+1+longestComment) && !strings.Contains(line, "*/"); next++ {
+				line = strings.TrimSuffix(line, "\r") + " " + lines[next]
+			}
+		} else if nextLineSuppressed && continuesComment(lines[:index]) {
+			continue
+		}
 		directive := lintDirective.Exec(strings.TrimSuffix(line, "\r"))
 		if directive == nil {
 			nextLineSuppressed = false
@@ -499,6 +545,8 @@ func suppressedByLintDirective(document *template.MarkupDocument, elementLine in
 	}
 	return rangeOpen || nextLineSuppressed
 }
+
+const lintDirectiveReason = "A lint directive above this element disables the matching click-without-key rule; confirm the keyboard path it relies on."
 
 type lintMentionKey struct{}
 
@@ -612,6 +660,10 @@ func ClickableNonInteractive(element *template.MarkupElement, context *RuleConte
 		if len(findings) == 1 && len(clicks) == 1 && !clicks[0].CapturePhase &&
 			IsKnownTabStop(element, ancestors) && focusesSelf(clicks[0]) {
 			findings[0].Set("contextualReason", "The handler only focuses the button itself, which Tab already does.")
+		} else if len(findings) == 1 {
+			if reason := customButtonAlternative(element, context); reason != "" {
+				findings[0].Set("contextualReason", reason)
+			}
 		}
 		return findings
 	}
@@ -639,8 +691,10 @@ func ClickableNonInteractive(element *template.MarkupElement, context *RuleConte
 	} else if len(clicks) == 1 && repeatsChildKeys(element, context, clicks[0]) {
 		plain.Set("contextualReason", "Whenever the row enables its click action, its child becomes a focusable button that runs the same action on Enter or Space.")
 	} else if suppressedByLintDirective(document, element.Line) {
-		plain.Set("contextualReason", "A lint directive above this element disables the matching click-without-key rule; confirm the keyboard path it relies on.")
+		plain.Set("contextualReason", lintDirectiveReason)
 	} else if reason := otherKeyboardPath(element, context); reason != "" {
+		plain.Set("contextualReason", reason)
+	} else if reason := redundantClick(element, context); reason != "" {
 		plain.Set("contextualReason", reason)
 	}
 	return []*rule.Finding{plain}

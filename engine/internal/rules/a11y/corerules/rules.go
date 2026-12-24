@@ -144,6 +144,8 @@ func ariaHiddenFocus(element *template.MarkupElement, context *RuleContext) []*r
 		result.Set("contextualReason", reason)
 	} else if reason := scriptToggledReason(element, context); reason != "" {
 		result.Set("contextualReason", reason)
+	} else if reason := deliberateFocusReason(element, context); reason != "" {
+		result.Set("contextualReason", reason)
 	}
 	return []*rule.Finding{result}
 }
@@ -290,6 +292,10 @@ func imgMissingAlt(element *template.MarkupElement, context *RuleContext) []*rul
 	result := finding(document, element.Line, element.Column, "a11y-img-missing-alt", message)
 	if element.TagName == "img" && isNotebookPlot(document, element, ancestors) {
 		result.Set("contextualReason", "This image is a notebook cell output in a generated demo. Check the cell that produced it before editing the HTML.")
+	} else if declaresAsset(context) {
+		result.Set("contextualReason", "The surrounding custom element loads this file as an asset and does not show it as page content.")
+	} else if reason := suppliedByParentReason(element, context); reason != "" {
+		result.Set("contextualReason", reason)
 	}
 	return []*rule.Finding{result}
 }
@@ -538,6 +544,8 @@ func missingFormLabel(element *template.MarkupElement, context *RuleContext) []*
 	} else if element.TagName == "input" && template.IsStaticValue(element, "type", "file") &&
 		template.HasHiddenInlineStyle(element, false, template.HiddenStyleSelf) {
 		result.Set("contextualReason", "Inline styles hide this file input. Check whether a stylesheet makes it visible and whether its trigger has an accessible name.")
+	} else if reason := hiddenStandInReason(element, context.Document); reason != "" {
+		result.Set("contextualReason", reason)
 	} else if reason := formLabelProxyReason(element, context); reason != "" {
 		result.Set("contextualReason", reason)
 	}
@@ -734,15 +742,17 @@ func iframeMissingTitle(element *template.MarkupElement, context *RuleContext) [
 		hiddenInNoscript {
 		return nil
 	}
-	return []*rule.Finding{
-		finding(
-			document,
-			element.Line,
-			element.Column,
-			"a11y-iframe-missing-title",
-			"This <iframe> has no title, so screen readers cannot tell users what it contains. Add a title that describes the embedded content.",
-		),
+	result := finding(
+		document,
+		element.Line,
+		element.Column,
+		"a11y-iframe-missing-title",
+		"This <iframe> has no title, so screen readers cannot tell users what it contains. Add a title that describes the embedded content.",
+	)
+	if reason := suppliedByParentReason(element, context); reason != "" {
+		result.Set("contextualReason", reason)
 	}
+	return []*rule.Finding{result}
 }
 
 func positiveTabindex(element *template.MarkupElement, context *RuleContext) []*rule.Finding {
@@ -758,15 +768,17 @@ func positiveTabindex(element *template.MarkupElement, context *RuleContext) []*
 	if parsed, ok := jskit.ParseInt(text, 10); ok && parsed <= 0 {
 		return nil
 	}
-	return []*rule.Finding{
-		finding(
-			document,
-			tabindex.Line,
-			tabindex.Column,
-			"a11y-positive-tabindex",
-			"tabindex=\""+text+"\" moves this element ahead of the natural keyboard order, so Tab jumps around the page. Use tabIndex 0 or -1 and order the elements in the markup instead.",
-		),
+	result := finding(
+		document,
+		tabindex.Line,
+		tabindex.Column,
+		"a11y-positive-tabindex",
+		"tabindex=\""+text+"\" moves this element ahead of the natural keyboard order, so Tab jumps around the page. Use tabIndex 0 or -1 and order the elements in the markup instead.",
+	)
+	if reason := copiedViewerReason(document); reason != "" {
+		result.Set("contextualReason", reason)
 	}
+	return []*rule.Finding{result}
 }
 
 func viewportDirectives(content string) map[string]string {
@@ -1161,6 +1173,7 @@ func CheckMarkupInFileSystem(fileSystem vfs.FS, document *template.MarkupDocumen
 		if result.String("contextualReason") == "" {
 			markHtmlFixture(fileSystem, document, result)
 		}
+		markPageAudience(context, result)
 	}
 	return findings
 }

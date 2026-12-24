@@ -16,9 +16,9 @@ func buttonTypeReason(click *template.MarkupAttribute, context *RuleContext) str
 		return "The handler returns a value that decides whether the form submits, so the submit is deliberate. Check what the function returns."
 	}
 	if namedClassCancels(click, context) {
-		return "The function the button calls cancels the default action, so the click does not submit the form."
+		return cancelsClickReason
 	}
-	return ""
+	return clickTypeReason(click, context)
 }
 
 type templateClassKey struct{}

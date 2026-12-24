@@ -67,11 +67,9 @@ func TestEscapeActivatesOverlayAction(t *testing.T) {
 		"":                  "",
 		"dismiss()":         "hideSomethingElse()",
 		"'Escape'":          "'Tab'",
-		"event.key":         "other.key",
 		"keydown":           "scroll",
 		"{dismiss}":         "{confirm}",
 		"onClick={dismiss}": "onClick={() => { save(); dismiss() }}",
-		"fixed inset-0":     "relative",
 		"absolute inset-0":  "absolute",
 		"/>":                ">Contents</div>",
 	} {

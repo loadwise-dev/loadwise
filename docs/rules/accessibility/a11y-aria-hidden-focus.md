@@ -14,7 +14,7 @@ A native keyboard control or a normally non-interactive element with a static no
 
 An element that a class takes off the page is skipped: a `hidden` or `d-none` utility with no class that shows it again, or a CSS-module class whose only rule is `display: none`. Plain and server-rendered HTML pages are read as written, because scripts often remove such classes.
 
-A closed Bootstrap or MicroModal dialog, and a container that a script in the same file shows by updating its `aria-hidden`, are only shown with `--all-findings`. An element whose `css` or `sx` object sets `display: 'none'` is skipped.
+A closed Bootstrap or MicroModal dialog, and a container that a script in the same file shows by updating its `aria-hidden`, are only shown with `--all-findings`. So is a focus guard without content whose focus handler moves focus on. An element whose `css` or `sx` object sets `display: 'none'` is skipped.
 
 ## How to review or fix
 

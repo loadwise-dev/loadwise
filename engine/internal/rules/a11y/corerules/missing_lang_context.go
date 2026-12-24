@@ -22,8 +22,8 @@ const (
 	maxLanguageDirectory = 8
 )
 
-// Comments, scripts, styles and the title are not page content.
-var invisibleMarkup = regexp.MustCompile(`(?is)<!--.*?-->|<script\b.*?</script\s*>|<style\b.*?</style\s*>|<title\b.*?</title\s*>`)
+// Comments, scripts, styles and the title are not page content, nor is the notice an application shows without scripts.
+var invisibleMarkup = regexp.MustCompile(`(?is)<!--.*?-->|<script\b.*?</script\s*>|<style\b.*?</style\s*>|<title\b.*?</title\s*>|<noscript\b.*?</noscript\s*>`)
 var markupTag = regexp.MustCompile(`(?s)<[^<>"']*(?:(?:"[^"]*"|'[^']*')[^<>"']*)*>`)
 
 // An attribute that names something, or that a server or client template fills with text.
@@ -220,8 +220,38 @@ func unreadDocumentReason(fileSystem vfs.FS, document *template.MarkupDocument) 
 	if reason := textlessPageReason(fileSystem, document); reason != "" {
 		return reason
 	}
+	if pageScriptSetsLanguage(fileSystem, document) {
+		return "A script this page loads sets the document language."
+	}
 	if writtenByPackageScript(fileSystem, document.File) {
 		return "A package script writes into this folder. Change the generator or its template instead of this output."
 	}
 	return ""
+}
+
+const maxPageScripts = 20
+
+// pageScriptSetsLanguage reads the page's own script files, not libraries or other sites'.
+func pageScriptSetsLanguage(fileSystem vfs.FS, document *template.MarkupDocument) bool {
+	if fileSystem == nil || !isAbsolutePath(document.File) {
+		return false
+	}
+	directory := tspath.GetDirectoryPath(tspath.NormalizePath(document.File))
+	read := 0
+	for _, element := range template.WalkElements(document.Roots) {
+		source, _ := template.StaticAttributeText(element, "src")
+		source, _, _ = strings.Cut(source, "?")
+		if element.TagName != "script" || !strings.HasSuffix(source, ".js") || strings.HasSuffix(source, ".min.js") || strings.Contains(source, "//") {
+			continue
+		}
+		if read++; read > maxPageScripts {
+			return false
+		}
+		path := tspath.NormalizePath(tspath.CombinePaths(directory, strings.TrimPrefix(source, "/")))
+		text, err := system.ReadBoundedSource(fileSystem, path, "Page script")
+		if err == nil && writesDocumentLanguage(text) {
+			return true
+		}
+	}
+	return false
 }

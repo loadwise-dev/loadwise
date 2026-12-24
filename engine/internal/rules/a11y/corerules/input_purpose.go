@@ -299,12 +299,13 @@ func angularAddressPurpose(element *template.MarkupElement, context *RuleContext
 
 var mockProfile = regexp.MustCompile(`\bconst\s+\[(\w+),\s*\w+\]\s*=\s*(?:React\.)?useState(?:<\w+>)?\(\s*(?:\w*Mock|mock\w*)(?:\(\))?\s*\)`)
 
+func inTestbed(file string) bool {
+	return strings.Contains("/"+strings.ReplaceAll(file, `\`, "/"), "/testbed/")
+}
+
 func editsMockProfile(element *template.MarkupElement, document *template.MarkupDocument) bool {
-	if !strings.Contains(document.File, "testbed") {
-		return false
-	}
-	file := "/" + strings.ReplaceAll(document.File, `\`, "/")
-	if !strings.Contains(file, "/testbed/") {
+	// In a workspace the file is named from its own package, so only the source path shows that the package is a testbed.
+	if !inTestbed(document.File) && !inTestbed(document.SourcePath) {
 		return false
 	}
 	value := template.WrittenValue(document, template.AttributeNamed(element, "value"))

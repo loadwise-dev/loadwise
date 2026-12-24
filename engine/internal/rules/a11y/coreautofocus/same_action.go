@@ -14,11 +14,23 @@ var callStatement = regexp.MustCompile(`^\$?[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]
 var assignStatement = regexp.MustCompile(`^[A-Za-z_$][\w$.]*\s*=\s*[^=>]`)
 var eventOnlyStatement = regexp.MustCompile(`^(?:[\w$]+\.(?:nativeEvent\.)?(?:stopPropagation|stopImmediatePropagation|preventDefault)\(\)|return)$`)
 
+// Which modifier key is held is the same question for every element the click can land on.
+var heldModifier = regexp.MustCompile(`(?:\$?[A-Za-z_][\w$]*)\.((?:shift|ctrl|meta|alt)Key)\b`)
+
+// `off ? undefined : save`, `on ? save : undefined` and `on && save` run save or nothing.
+var onlyWhile = regexp.MustCompile(`^!?[\w$.]+\s*(?:\?\s*(?:undefined|null)\s*:\s*([\w$.]+)|\?\s*([\w$.]+)\s*:\s*(?:undefined|null)|&&\s*([\w$.]+))$`)
+
+// `if (event.target.closest("a, button")) return` leaves the click to a control inside; the rest runs as written.
+var innerControlGuard = regexp.MustCompile(`^if\s*\(\s*\(*[\w$]+\.target\b[^;{}]*\.closest\([^()]*\)\s*\)\s*(?:return;?|\{\s*return;?\s*\})$`)
+
 // handlerCalls is what a click handler does, written one way for `save`, `() => save()` and
 // `(e) => { e.stopPropagation(); save() }`, so two handlers compare by what they call. It is "" when the handler does
 // anything else or passes on its own event, which would act on a different element.
 func handlerCalls(handler string) string {
 	handler = strings.ReplaceAll(strings.TrimSpace(handler), "?.", ".")
+	if either := onlyWhile.FindStringSubmatch(handler); either != nil {
+		handler = either[1] + either[2] + either[3]
+	}
 	if reference.MatchString(handler) {
 		return handler + "()"
 	}
@@ -43,9 +55,10 @@ func handlerCalls(handler string) string {
 	var calls []string
 	for _, statement := range topLevelStatements(handler) {
 		statement = strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(statement, "return "), "void "), "await ")
-		if eventOnlyStatement.MatchString(statement) {
+		if eventOnlyStatement.MatchString(statement) || innerControlGuard.MatchString(statement) {
 			continue
 		}
+		statement = heldModifier.ReplaceAllString(statement, "$$held.$1")
 		if !callStatement.MatchString(statement) && !assignStatement.MatchString(statement) {
 			return ""
 		}
@@ -162,12 +175,14 @@ func repeatsElsewhere(element *template.MarkupElement, context *RuleContext) boo
 	if calls == "" || fillsContainer(element) {
 		return false
 	}
+	handler := handlerSource(document, template.AttributeNamed(element, "onclick"))
+	action := handler + declaredBody(document, handler)
 	var search func(parent *template.MarkupElement, ancestors []*template.MarkupElement, inside bool) bool
 	offers := func(control *template.MarkupElement, ancestors []*template.MarkupElement, inside bool) bool {
 		if control == element || !isShownWith(control, document) {
 			return false
 		}
-		if isKeyboardControl(withoutComputedTabindex(control), ancestors) &&
+		if isKeyboardControl(withoutComputedTabindex(withoutSharedDisabled(control, action, document)), ancestors) &&
 			slices.ContainsFunc(activationNamesOf(control), func(name string) bool {
 				attribute := template.AttributeNamed(control, name)
 				if attribute == nil || guardedVueClick.MatchString(template.TextFrom(document, attribute.Line, attribute.Column)) {
@@ -293,6 +308,22 @@ func withoutComputedDisabled(control *template.MarkupElement) *template.MarkupEl
 		return attribute.Name == "disabled"
 	})
 	return &enabled
+}
+
+var disabledFlag = regexp.MustCompile(`^!?\s*([A-Za-z_$][\w$]*)$`)
+
+// withoutSharedDisabled looks past `disabled={!ready}` when the other handler checks `ready` too: both then work, or do
+// nothing, together.
+func withoutSharedDisabled(control *template.MarkupElement, action string, document *template.MarkupDocument) *template.MarkupElement {
+	disabled := template.AttributeNamed(control, "disabled")
+	if disabled == nil || disabled.Value.Kind != template.MarkupValueDynamic {
+		return control
+	}
+	flag := disabledFlag.FindStringSubmatch(strings.TrimSpace(template.WrittenValue(document, disabled)))
+	if flag == nil || !regexp.MustCompile(`(?:\bif\s*\(|^)\s*!?\s*`+regexp.QuoteMeta(flag[1])+`\s*(?:\)|\?|&&)`).MatchString(action) {
+		return control
+	}
+	return withoutComputedDisabled(control)
 }
 
 // holdsRenderedButton accepts a wrapper around a component that renders a native button of its own: activating that
