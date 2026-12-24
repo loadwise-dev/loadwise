@@ -22,6 +22,8 @@ type SourceScan struct {
 	Settings *lwconfig.Settings
 	// Pillars are the analyzers of the scan (sharedAnalyzers), in order.
 	Pillars []string
+	// Listing answers with the working tree's listing the planner already made, or nil without a clean one.
+	Listing model.GitEntrySource
 	// Skipped is true when the child scanned no program (markup only); the fields of the ScanResult are then unset.
 	Skipped bool
 

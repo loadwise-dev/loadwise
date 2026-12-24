@@ -189,6 +189,16 @@ Before you submit, replace the placeholder with a minimal, anonymized repro of a
 
 Some maintainability findings point to code you would change in a generator or an upstream project. Loadwise keeps those findings available with `--all-findings`. Examples include a serialized GraphQL document cast to `DocumentNode`, style issues in emitted JavaScript or WebAssembly bindings, and duplicate groups that rely on an attributed upstream copy.
 
+The performance, reliability, maintainability and accessibility checkers show a finding only with `--all-findings` when its file is a copy or build output. Security findings are not affected. A file counts as one when:
+
+- it ends with its own source map, or holds several named AMD modules
+- a script or generator configuration in the project writes it
+- the page links the tool that generated it, for example "Generated using TypeDoc", and has no template tags
+- it credits another project and its release, name or vendor folder agrees, or it says it was taken from another project's address
+- it sits in a vendor folder that has another author's licence or several downloaded builds
+
+A licence header alone is not enough, and a header that says the code was adapted or modified keeps the finding.
+
 Look for the contextual reason before editing generated output. An unrelated cast in the same module or a duplicate shared by two local implementations can still need a fix.
 
 ## Known limitations

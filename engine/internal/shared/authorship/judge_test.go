@@ -1,12 +1,10 @@
-package analysis
+package authorship
 
 import (
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/rule"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
@@ -20,7 +18,7 @@ func reasonFor(t *testing.T, project map[string]string, file string) string {
 		disk["/shop/"+name] = text
 		inventory = append(inventory, name)
 	}
-	return newCopiedFiles(vfstest.FromMap(disk, true), "/shop", inventory).reason(file)
+	return NewJudge(vfstest.FromMap(disk, true), "/shop", func() []string { return inventory }).Reason(file)
 }
 
 const houseNotice = "/*\n * Copyright (c) 2021 Harbor Trading Ltd.\n * Licensed under the MIT licence.\n */\n"
@@ -140,62 +138,6 @@ func TestOwnSourceMap(t *testing.T) {
 	if reason := reasonFor(t, houseProject("lib/view.ts", mapped), "lib/view.ts"); reason != "" {
 		t.Errorf("TypeScript source: got %q", reason)
 	}
-}
-
-func TestDuplicateCopies(t *testing.T) {
-	const library = "/* Copyright (c) 2015 Ada Moss */"
-	files := vfstest.FromMap(map[string]string{
-		"/shop/vendor/one.js": library, "/shop/vendor/two.js": library, "/shop/src/own.js": "own();",
-	}, true)
-	for _, test := range []struct {
-		sites []string
-		want  bool
-	}{
-		{[]string{"vendor/one.js", "vendor/two.js"}, true},
-		{[]string{"vendor/one.js", "src/own.js"}, false},
-		{[]string{"src/own.js", "vendor/one.js", "vendor/two.js"}, false},
-	} {
-		index := CreateDuplicateIndexOn(files)
-		for _, site := range test.sites {
-			index.AddExtracted(site, sharedImplementation())
-		}
-		findings := index.Findings()
-		ContextualizeCopies(files, "/shop", test.sites, findings)
-		if len(findings) != 1 || (findings[0].String("contextualReason") != "") != test.want {
-			t.Errorf("%v: want contextual %v", test.sites, test.want)
-		}
-	}
-}
-
-func TestContextualizeCopiesScope(t *testing.T) {
-	project := map[string]string{"/shop/vendor/one.js": "/* Copyright (c) 2015 Ada Moss */", "/shop/src/own.js": "own();"}
-	files := vfstest.FromMap(project, true)
-	inventory := []string{"vendor/one.js", "src/own.js", "missing.js"}
-	findings := findingsAt("var-declaration", "vendor/one.js", "src/own.js", "missing.js")
-	findings = append(findings, findingsAt("circular-dependency", "vendor/one.js")...)
-	findings = append(findings, findingsAt("var-declaration", "vendor/one.js")...)
-	findings[4].Set("contextualReason", "Earlier evidence.")
-	ContextualizeCopies(files, `\shop\`, inventory, findings)
-	want := []string{upstreamReason, "", "", "", "Earlier evidence."}
-	for index, finding := range findings {
-		if got := finding.String("contextualReason"); got != want[index] {
-			t.Errorf("%s in %s: got %q", finding.RuleID(), finding.File(), got)
-		}
-	}
-	ContextualizeCopies(nil, "/shop", inventory, findings)
-	ContextualizeCopies(files, "", inventory, findings)
-}
-
-func findingsAt(id string, files ...string) []*rule.Finding {
-	findings := []*rule.Finding{}
-	for _, file := range files {
-		findings = append(findings, rule.NewFinding(file, 1, 1, id, ""))
-	}
-	return findings
-}
-
-func sharedImplementation() *model.ExtractedImplementations {
-	return &model.ExtractedImplementations{Implementations: []model.Implementation{{Key: "shared", Line: 1, Column: 1}}}
 }
 
 func TestLineStartComments(t *testing.T) {

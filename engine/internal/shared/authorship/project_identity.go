@@ -1,4 +1,4 @@
-package analysis
+package authorship
 
 import (
 	"encoding/json"
@@ -92,7 +92,7 @@ const (
 	minIdentityWord = 4
 )
 
-func (copies *copiedFiles) identity() *projectIdentity {
+func (copies *Judge) identity() *projectIdentity {
 	if copies.project != nil {
 		return copies.project
 	}
@@ -102,7 +102,7 @@ func (copies *copiedFiles) identity() *projectIdentity {
 	identity.addManifest(copies.text("package.json"))
 	listed := make(map[string]bool)
 	scripts := []string{}
-	for _, file := range copies.inventory {
+	for _, file := range copies.inventory() {
 		if !strings.Contains(file, "/") {
 			listed[file] = true
 		}

@@ -155,11 +155,16 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	reportNotes := make([][]string, len(commands))
 	// failed are the checkers whose report could not be made; the others are reported.
 	failed := make([]error, len(commands))
+	copies := c.copyJudge(scan)
 	for index, command := range commands {
 		var report *jsv.Object
 		var notes []string
 		if failed[index] = c.guard(func() (err error) {
 			report, notes, err = c.pillarReport(scan, result, command, taintCoverage, securityFiles)
+			// The security checker reports what a project ships, wherever it came from.
+			if err == nil && command != "sec" {
+				c.markCopies(copies, scan.Source.Directory, report)
+			}
 			return err
 		}); failed[index] != nil {
 			continue

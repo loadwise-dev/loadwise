@@ -1,8 +1,9 @@
-package analysis
+package authorship
 
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -21,9 +22,13 @@ var (
 	pluginTitle   = regexp.MustCompile(`(?i)^[\s/*!#]*([\w.$-]+)\s+(?:plug-?in|extension|add-?on)\b`)
 	licenseWord   = regexp.MustCompile(`(?i)\blicen[cs]ed?\b|\bMIT\b|\bBSD\b|\bcopyright\b`)
 	apacheVersion = regexp.MustCompile(`(?i)licen[cs]e,?\s+version\s+\d(?:\.\d)?`)
-	// The BSD clauses mention derived products in every unmodified copy.
-	bsdClause = regexp.MustCompile(`(?i)derived\s+from[\s*/]+this\s+software`)
-	localWork = regexp.MustCompile(`(?i)\b(?:adapt(?:ed|ation)|modified\s+(?:from|by|for|to|version)|modifications?\s+(?:by|copyright|made)|(?:is|are|was)\s+modified|based\s+(?:up)?on|derived\s+from|portions?\s+of|inspir\w+|customi[sz]ed|rewritten|reworked|ported\s+(?:from|to)|drop-in|replacement\s+for|contains\s+code|follows?\b|credits?\b|references?\b|see\b[^\n]{0,20}https?:|similar\s+to)`)
+	// A header that says where the code was copied from, not merely where an idea came from.
+	copiedFrom = regexp.MustCompile(`(?i)\b(?:taken|copied|vendored)\s+(?:verbatim\s+|directly\s+)?from\s+(?:the\s+)?<?https?://`)
+	// A licence granted by a named author is a notice even without the word copyright.
+	licensedAuthor = regexp.MustCompile(`\bby[ \t]+(\p{Lu}[\w.]+(?:[ \t]+\p{Lu}[\w.]+)?)[ \t]+under[ \t]+(?:the[ \t]+)?(?:MIT|BSD|Apache|GPL|LGPL)\b`)
+	// Every unmodified copy of these licences speaks of derived products or portions.
+	licenseClause = regexp.MustCompile(`(?i)derived\s+from[\s*/]+this\s+software|substantial[\s*/]+portions[\s*/]+of`)
+	localWork     = regexp.MustCompile(`(?i)\b(?:adapt(?:ed|ation)|modified\s+(?:from|by|for|to|version)|modifications?\s+(?:by|copyright|made)|(?:is|are|was)\s+modified|based\s+(?:up)?on|derived\s+from|portions?\s+of|inspir\w+|customi[sz]ed|rewritten|reworked|ported\s+(?:from|to)|drop-in|replacement\s+for|contains\s+code|follows\b|credits?\b|references?\b|see\b[^\n]{0,20}https?:|similar\s+to)`)
 	// foo-1.2.3.js, foo@2.0/ and dated snapshots name the release they hold.
 	releaseName = regexp.MustCompile(`(?i)[a-z][\w.]*[-_@.]v?\d+\.\d+|[a-z][\w.]*[-_]\d{4}-\d\d-\d\d`)
 	vendorPath  = regexp.MustCompile(`(?i)(?:^|/)(?:vendors?|vendored|third[-_]?party|3rd[-_]?party|externals?|bower_components)/`)
@@ -94,14 +99,48 @@ func lineLength(text string) int {
 	return len(text)
 }
 
+// saysCopied joins the header's comments: the notice and the source address are often written apart. A project's
+// licence can name the holder of code it includes, so only the holder of most headers counts as this project.
+func (copies *Judge) saysCopied(comments []string) bool {
+	header := strings.Join(comments, "\n")
+	// Text searches cost far less than the pattern, which most headers cannot match.
+	if !strings.Contains(header, "://") || !containsAny(strings.ToLower(header), copyVerbs) || !copiedFrom.MatchString(header) || localWork.MatchString(licenseClause.ReplaceAllString(header, "")) {
+		return false
+	}
+	identity := copies.identity()
+	for _, match := range hostedSource.FindAllStringSubmatch(header, -1) {
+		if identity.names[productName(match[2])] {
+			return false
+		}
+	}
+	holders := holderNames(header)
+	for _, holder := range holders {
+		if identity.isHouse(identity.census[holder]) {
+			return false
+		}
+	}
+	return len(holders) > 0
+}
+
+var copyVerbs = []string{"taken", "copied", "vendored", "lifted"}
+
+func containsAny(text string, words []string) bool {
+	return slices.ContainsFunc(words, func(word string) bool { return strings.Contains(text, word) })
+}
+
 // isUpstream needs two independent signals: an attribution to somebody else,
 // and a location or release that identifies the attributed library. A licence
 // header alone is on every file of many projects.
-func (copies *copiedFiles) isUpstream(file, text string) bool {
-	if isPlainScript(file) && copies.inLicensedFolder(file) {
+func (copies *Judge) isUpstream(file, text string) bool {
+	// TypeScript under a library folder is often a workspace of this project; under a vendor folder it is not.
+	if (isPlainScript(file) || vendorPath.MatchString(file)) && copies.inLicensedFolder(file) {
 		return true
 	}
-	for _, comment := range headerComments(text) {
+	comments := headerComments(text)
+	if copies.saysCopied(comments) {
+		return true
+	}
+	for _, comment := range comments {
 		if copies.namesUpstream(file, comment) {
 			return true
 		}
@@ -119,7 +158,7 @@ type attribution struct {
 
 // attribution returns nil for a comment that names nobody else. Projects repeat
 // one header in thousands of files, so each distinct comment is read once.
-func (copies *copiedFiles) attribution(comment string) *attribution {
+func (copies *Judge) attribution(comment string) *attribution {
 	known, checked := copies.attributions[comment]
 	if !checked {
 		known = copies.readAttribution(comment)
@@ -128,11 +167,11 @@ func (copies *copiedFiles) attribution(comment string) *attribution {
 	return known
 }
 
-func (copies *copiedFiles) readAttribution(comment string) *attribution {
+func (copies *Judge) readAttribution(comment string) *attribution {
 	if !licenseWord.MatchString(comment) && !hostedSource.MatchString(comment) {
 		return nil
 	}
-	comment = bsdClause.ReplaceAllString(comment, "")
+	comment = licenseClause.ReplaceAllString(comment, "")
 	if localWork.MatchString(comment) {
 		return nil
 	}
@@ -142,7 +181,11 @@ func (copies *copiedFiles) readAttribution(comment string) *attribution {
 		return nil
 	}
 	read := &attribution{comment: comment, repositories: make(map[string]bool)}
-	for _, holder := range holderNames(comment) {
+	holders := holderNames(comment)
+	for _, author := range licensedAuthor.FindAllStringSubmatch(comment, -1) {
+		holders = append(holders, strings.ToLower(author[1]))
+	}
+	for _, holder := range holders {
 		if identity.owns(holder) {
 			return nil
 		}
@@ -161,7 +204,7 @@ func (copies *copiedFiles) readAttribution(comment string) *attribution {
 	return read
 }
 
-func (copies *copiedFiles) namesUpstream(file, header string) bool {
+func (copies *Judge) namesUpstream(file, header string) bool {
 	origin := copies.attribution(header)
 	if origin == nil {
 		return false
@@ -214,7 +257,7 @@ func commentTitle(comment string) string {
 
 // locationNames are the file name and its two closest folders, without names
 // that say nothing about a library or that belong to this project.
-func (copies *copiedFiles) locationNames(file string) []string {
+func (copies *Judge) locationNames(file string) []string {
 	segments := strings.Split(file, "/")
 	names := []string{}
 	for _, segment := range segments[max(0, len(segments)-3):] {
@@ -238,19 +281,20 @@ func matchesAny(names []string, known map[string]bool) bool {
 // A library folder that keeps its author's licence next to the code is a copy
 // as a whole. Workspace packages also carry licences, so the folder must sit
 // where a site keeps third-party scripts.
-func (copies *copiedFiles) inLicensedFolder(file string) bool {
+func (copies *Judge) inLicensedFolder(file string) bool {
 	for folder := path.Dir(file); folder != "." && folder != "/"; folder = path.Dir(folder) {
 		if !libraryPath.MatchString(path.Dir(folder) + "/") {
 			return false
 		}
-		if copies.hasForeignLicense(folder) {
+		if copies.hasForeignLicense(folder, vendorPath.MatchString(folder+"/")) {
 			return true
 		}
 	}
 	return false
 }
 
-func (copies *copiedFiles) hasForeignLicense(folder string) bool {
+// In a vendor folder a licence that names nobody, such as the text of the Apache licence, still marks the library.
+func (copies *Judge) hasForeignLicense(folder string, vendored bool) bool {
 	if foreign, checked := copies.licensed[folder]; checked {
 		return foreign
 	}
@@ -260,7 +304,7 @@ func (copies *copiedFiles) hasForeignLicense(folder string) bool {
 			continue
 		}
 		holders := licenseHolders(copies.text(folder + "/" + name))
-		foreign = len(holders) > 0
+		foreign = vendored || len(holders) > 0
 		for _, holder := range holders {
 			foreign = foreign && !copies.identity().owns(holder)
 		}

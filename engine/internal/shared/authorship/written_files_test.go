@@ -1,4 +1,4 @@
-package analysis
+package authorship
 
 import "testing"
 

@@ -1,4 +1,4 @@
-package analysis
+package authorship
 
 import (
 	"path"
@@ -25,11 +25,27 @@ func producerKind(file string) (config, script bool) {
 		config = generatorConfig.MatchString(name)
 	}
 	extension := path.Ext(name)
+	if extension == ".sh" {
+		return config, shellGenerator.MatchString(name)
+	}
 	if !isPlainScript(name) && extension != ".ts" && extension != ".mts" && extension != ".cts" {
 		return config, false
 	}
 	stem := name[:len(name)-len(extension)+1]
 	return config, slices.ContainsFunc(producerWords, func(word string) bool { return strings.Contains(stem, word) })
+}
+
+var (
+	shellGenerator = regexp.MustCompile(`generat|(?:^|[-_.])gen(?:[-_.])`)
+	shellWrite     = regexp.MustCompile(`(?m)(?:>>?|\btouch)[ \t]+["']?((?:[\w@.-]+/)+[\w@.-]+\.[cm]?[jt]sx?)\b`)
+)
+
+func shellOutputs(script string) []string {
+	outputs := []string{}
+	for _, match := range shellWrite.FindAllStringSubmatch(script, -1) {
+		outputs = append(outputs, path.Clean(match[1]))
+	}
+	return outputs
 }
 
 // A test of a generator writes the same names into a scratch folder.
@@ -68,6 +84,8 @@ func findWrittenFiles(inventory []string, read func(file string) string) *writte
 		switch extension := path.Ext(file); {
 		case manifest:
 			written.add(file, commandOutputs(text))
+		case extension == ".sh":
+			written.add(file, shellOutputs(text))
 		case config && (extension == ".yml" || extension == ".yaml" || extension == ".graphqlrc"):
 			written.add(file, yamlTargets(text))
 		default:

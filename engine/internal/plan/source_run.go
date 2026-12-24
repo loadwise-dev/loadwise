@@ -33,7 +33,8 @@ import (
 // checkWithPillars (cli-scan.ts), and the a11y markup scan its report reads.
 func (run *sourceRun) execute() (scan *SourceScan) {
 	source := run.source
-	scan = &SourceScan{Source: source, Settings: run.check.Settings, Pillars: run.pillars, AnalyzerSkips: map[string][]model.SkippedFile{}}
+	scan = &SourceScan{Source: source, Settings: run.check.Settings, Pillars: run.pillars, AnalyzerSkips: map[string][]model.SkippedFile{},
+		Listing: run.knownListings}
 	run.result = scan
 	run.noteKeys = map[string]bool{}
 	scan.NoteKeys = run.noteKeys
