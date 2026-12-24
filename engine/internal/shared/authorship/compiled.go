@@ -80,7 +80,13 @@ var joinedSource = regexp.MustCompile(`(?mi)^(?://|/\*)[ \t/*=#-]*(?:(?:file|beg
 
 const minJoinedSources = 3
 
+// The Closure compiler numbers the files it joins.
+var numberedSource = regexp.MustCompile(`(?m)^// Input \d+$`)
+
 func namesJoinedSources(text string) bool {
+	if strings.HasPrefix(text, "// Input 0") && len(numberedSource.FindAllStringIndex(strings.ReplaceAll(text, "\r\n", "\n"), minJoinedSources)) == minJoinedSources {
+		return true
+	}
 	names := make(map[string]bool)
 	for _, match := range joinedSource.FindAllStringSubmatch(text, -1) {
 		names[match[1]] = true

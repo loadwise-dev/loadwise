@@ -127,7 +127,7 @@ func TestVerdictByRule(t *testing.T) {
 		{"var-declaration", "missing.js", nil, false},
 		{"unreferenced-file", "vendor/one.js", nil, true},
 		{"duplicate-implementation", "vendor/one.js", []string{"vendor/two.js"}, true},
-		{"duplicate-implementation", "vendor/one.js", []string{"src/own.js"}, false},
+		{"duplicate-implementation", "vendor/one.js", []string{"src/own.js"}, true},
 		{"dependency-cycle", "vendor/one.js", nil, true},
 		{"dependency-cycle", "src/own.js", []string{"vendor/one.js"}, false},
 	} {

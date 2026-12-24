@@ -23,7 +23,7 @@ const (
 )
 
 // A finding of these rules names a group of files, and the project can change it while it authors any of them.
-var needsEveryFile = map[string]bool{"duplicate-implementation": true, "dependency-cycle": true}
+var needsEveryFile = map[string]bool{duplicateRule: true, "dependency-cycle": true}
 
 // The fix of this rule deletes the file. That is right for leftover tool output too, but not for part of a library.
 const deletionRule = "unreferenced-file"
@@ -49,6 +49,16 @@ type Judge struct {
 	folders     map[string]string
 	independent map[string]bool
 	importPaths map[string]bool
+	entries     map[string][]string
+	copied      map[string]map[string]bool
+	// Keyed by file name, nil until read.
+	vendored   map[string][]string
+	attributes *linguistRules
+	recent     []recentFile
+	// Keyed by file.
+	installations map[string]installation
+	beyond        map[string]bool
+	manifests     map[packageKey]*packageManifest
 	// Keyed by the text of a header comment.
 	attributions map[string]*attribution
 }
@@ -63,7 +73,9 @@ func NewJudge(files vfs.FS, root string, list func() []string) *Judge {
 		files: files, root: strings.TrimSuffix(strings.ReplaceAll(root, "\\", "/"), "/"), list: list,
 		reasons: make(map[string]string), stated: make(map[string]string), origins: make(map[string]string), licensed: make(map[string]bool), vendorDumps: make(map[string]bool),
 		folders: make(map[string]string), independent: make(map[string]bool), importPaths: make(map[string]bool),
-		attributions: make(map[string]*attribution),
+		entries: make(map[string][]string), copied: make(map[string]map[string]bool),
+		attributions:  make(map[string]*attribution),
+		installations: make(map[string]installation), beyond: make(map[string]bool), manifests: make(map[packageKey]*packageManifest),
 	}
 }
 
@@ -86,6 +98,13 @@ func (copies *Judge) Verdict(ruleID, file string, related []string) string {
 	if ruleID == deletionRule {
 		return copies.copyReason(file)
 	}
+	if ruleID == duplicateRule {
+		sites := []site{{file: file}}
+		for _, other := range related {
+			sites = append(sites, site{file: other})
+		}
+		return copies.duplicateReason(sites)
+	}
 	if !needsEveryFile[ruleID] {
 		return copies.Reason(file)
 	}
@@ -106,6 +125,12 @@ func (copies *Judge) Contextualize(findings []*rule.Finding, workers int) {
 	open := slices.DeleteFunc(slices.Clone(findings), func(finding *rule.Finding) bool { return finding.String("contextualReason") != "" })
 	copies.readStatements(open, workers)
 	for _, finding := range open {
+		if finding.RuleID() == duplicateRule {
+			if reason := copies.duplicateReason(append([]site{{finding.File(), finding.Line()}}, relatedSites(finding)...)); reason != "" {
+				finding.Set("contextualReason", reason)
+			}
+			continue
+		}
 		var related []string
 		if needsEveryFile[finding.RuleID()] {
 			related = relatedFiles(finding)
@@ -119,11 +144,21 @@ func (copies *Judge) Contextualize(findings []*rule.Finding, workers int) {
 // readStatements reads ahead what the judgement of most files needs. The rest depends on other files and runs in order.
 func (copies *Judge) readStatements(findings []*rule.Finding, workers int) {
 	files := []string{}
-	for _, finding := range findings {
-		file := finding.File()
-		if _, listed := copies.stated[file]; finding.RuleID() != deletionRule && !listed && folderOutput(file) == "" {
+	add := func(file string) {
+		if _, listed := copies.stated[file]; !listed && folderOutput(file) == "" {
 			copies.stated[file] = ""
 			files = append(files, file)
+		}
+	}
+	for _, finding := range findings {
+		if finding.RuleID() == deletionRule {
+			continue
+		}
+		add(finding.File())
+		if finding.RuleID() == duplicateRule {
+			for _, place := range relatedSites(finding) {
+				add(place.file)
+			}
 		}
 	}
 	reasons := make([]string, len(files))
@@ -134,26 +169,43 @@ func (copies *Judge) readStatements(findings []*rule.Finding, workers int) {
 }
 
 func relatedFiles(finding *rule.Finding) []string {
-	sites := []string{}
+	files := []string{}
+	for _, place := range relatedSites(finding) {
+		files = append(files, place.file)
+	}
+	return files
+}
+
+func relatedSites(finding *rule.Finding) []site {
+	sites := []site{}
 	related, _ := finding.Get("related")
 	switch entries := related.(type) {
 	case []any:
 		for _, entry := range entries {
-			switch site := entry.(type) {
+			switch location := entry.(type) {
 			case *rule.Object:
-				sites = append(sites, site.String("file"))
+				sites = append(sites, objectSite(location))
 			case *rule.Finding:
-				sites = append(sites, site.File())
+				sites = append(sites, site{location.File(), location.Line()})
 			default:
-				sites = append(sites, "")
+				sites = append(sites, site{})
 			}
 		}
 	case []*rule.Object:
-		for _, site := range entries {
-			sites = append(sites, site.String("file"))
+		for _, location := range entries {
+			sites = append(sites, objectSite(location))
+		}
+	// The findings of the languages that ast-grep reads.
+	case []*rule.Finding:
+		for _, location := range entries {
+			sites = append(sites, site{location.File(), location.Line()})
 		}
 	}
 	return sites
+}
+
+func objectSite(location *rule.Object) site {
+	return site{location.String("file"), location.Int("line")}
 }
 
 func (copies *Judge) text(file string) string {
@@ -204,7 +256,7 @@ func (copies *Judge) findOrigin(file string) string {
 	if (isPlainScript(file) || isPage(file)) && copies.inVendorDump(file, text) {
 		return vendorReason
 	}
-	return ""
+	return copies.marksForeign(file, text)
 }
 
 func isPage(file string) bool {

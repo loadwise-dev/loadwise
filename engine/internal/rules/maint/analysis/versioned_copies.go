@@ -46,6 +46,11 @@ func withoutVersion(file string) (path string, version string) {
 			*fileName = strings.ReplaceAll(*fileName, folder, versionPlaceholder)
 		}
 	}
+	// A schema folder can hold one file for each version: actor/v1.ts and actor/v2.ts.
+	if stem, extension, _ := strings.Cut(*fileName, "."); versionFolder.Test(stem) {
+		versions = append(versions, stem)
+		*fileName = versionPlaceholder + "." + extension
+	}
 	*fileName = versionFilePart.Replace(*fileName, func(match *jsre.Match) string {
 		part, _ := match.Group(1)
 		versions = append(versions, part)

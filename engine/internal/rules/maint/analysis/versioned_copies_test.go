@@ -36,3 +36,14 @@ func TestCopiesInSeparateVersionsAreContextual(t *testing.T) {
 		}
 	}
 }
+
+func TestFilesNamedAfterTheirVersion(t *testing.T) {
+	first, version := withoutVersion("schemas/actor/v1.ts")
+	second, other := withoutVersion("schemas/actor/v2.ts")
+	if first != second || version != "v1" || other != "v2" {
+		t.Errorf("got %q %q and %q %q", first, version, second, other)
+	}
+	if path, version := withoutVersion("schemas/actor/v1-helpers.ts"); path != "schemas/actor/v1-helpers.ts" || version != "" {
+		t.Errorf("got %q %q", path, version)
+	}
+}
