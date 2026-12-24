@@ -39,6 +39,7 @@ func explainImplicitUse(project scannedProject, inventory []string, findings []*
 		return
 	}
 	explainPickedUpByName(project, inventory, unused)
+	explainHandedFolders(project, inventory, unused)
 	var folders, pluginFolders []importedFolder
 	for _, file := range inventory {
 		if strings.Contains(file, "nuxt.config.") && nuxtConfigName.MatchString(nodepath.Posix.Basename(file)) {

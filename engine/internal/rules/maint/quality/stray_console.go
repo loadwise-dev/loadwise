@@ -1375,6 +1375,8 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 			finding.Set("contextualReason", utilityReason)
 		} else if reason := fileReason(); reason != "" {
 			finding.Set("contextualReason", reason)
+		} else if isLoggerFallback(sourceFile, node) {
+			finding.Set("contextualReason", loggerFallbackReason)
 		} else if (method == "log" || method == "info") && (isListenBanner(node) || announcesAddress(node)) {
 			finding.Set("contextualReason", listenBannerReason)
 		} else if method == "info" && timestampedStartupInfo(hoisted, sourceFile, node) && !hasLoggerImport() {
