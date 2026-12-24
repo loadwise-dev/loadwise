@@ -17,6 +17,7 @@ import (
 const (
 	registeredHandlerReason = "Nothing in its package calls this function by name: it is only registered or passed on as a value. Whoever holds it decides the parameters and their order."
 	exposedCommandReason    = "An attribute exposes this function to a framework that generates the call, and nothing else in this file calls it."
+	importedInterfaceReason = "The comment on this method says it implements an interface of an imported package, which fixes the parameters and their order."
 	overriddenMethodReason  = "This method overrides one of its base class, which fixes the parameters and their order."
 )
 
@@ -42,6 +43,9 @@ var (
 func (s *scan) dictatedParameters(file, extension, before, after string) string {
 	switch extension {
 	case ".go":
+		if s.implementsImportedInterface(file, before) {
+			return importedInterfaceReason
+		}
 		if s.onlyPassedAsValue(file, before) {
 			return registeredHandlerReason
 		}
@@ -52,6 +56,70 @@ func (s *scan) dictatedParameters(file, extension, before, after string) string 
 	case ".rs":
 		if exposedByRustAttribute(before) && !calledInRustFile(before, after) {
 			return exposedCommandReason
+		}
+	}
+	return ""
+}
+
+var (
+	goMethodName = regexp.MustCompile(`\bfunc\s*\([^)]*\)\s*(\w+)\s*$`)
+	// The comment line starts with the statement, with at most the method's own name before it.
+	implementedInterface = regexp.MustCompile(`^//\s*(?:(\w+)\s+)?[Ii]mplements\s+(?:the\s+)?\[?\*?(\w+)\.[A-Z]\w*\]?`)
+	majorVersion         = regexp.MustCompile(`^v\d+$`)
+	goModulePath         = regexp.MustCompile(`(?m)^module\s+"?([^\s"]+)`)
+)
+
+// implementsImportedInterface reads the comment right above a method, such as `// X implements the [op.Y] interface`.
+func (s *scan) implementsImportedInterface(file, before string) bool {
+	method := goMethodName.FindStringSubmatch(lastLine(before))
+	if method == nil {
+		return false
+	}
+	for end := strings.LastIndexByte(before, '\n'); end >= 0; end = strings.LastIndexByte(before[:end], '\n') {
+		line := strings.TrimSpace(lastLine(before[:end]))
+		if !strings.HasPrefix(line, "//") {
+			return false
+		}
+		if found := implementedInterface.FindStringSubmatch(line); found != nil && (found[1] == "" || found[1] == method[1]) {
+			return s.isOutsideModule(file, importedGoPath(before, found[2]))
+		}
+	}
+	return false
+}
+
+// isOutsideModule is whether the package is not one of the project's own, whose interfaces it can change.
+func (s *scan) isOutsideModule(file, importPath string) bool {
+	if importPath == "" || strings.Contains("/"+importPath+"/", "/internal/") {
+		return false
+	}
+	for folder := path.Dir(file); ; folder = path.Dir(folder) {
+		content, err := observed.ReadFile(filepath.Join(s.request.Root, filepath.FromSlash(folder), "go.mod"))
+		if module := goModulePath.FindSubmatch(content); err == nil && module != nil {
+			return importPath != string(module[1]) && !strings.HasPrefix(importPath, string(module[1])+"/")
+		}
+		if folder == "." || folder == "/" {
+			return false
+		}
+	}
+}
+
+// importedGoPath is the path of the package that the file imports under the name, as an alias or as its last part.
+func importedGoPath(source, name string) string {
+	parsed, err := parser.ParseFile(token.NewFileSet(), "", source, parser.ImportsOnly)
+	if parsed == nil || err != nil {
+		return ""
+	}
+	for _, imported := range parsed.Imports {
+		importPath := strings.Trim(imported.Path.Value, `"`)
+		local := path.Base(importPath)
+		if majorVersion.MatchString(local) {
+			local = path.Base(path.Dir(importPath))
+		}
+		if imported.Name != nil {
+			local = imported.Name.Name
+		}
+		if local == name {
+			return importPath
 		}
 	}
 	return ""

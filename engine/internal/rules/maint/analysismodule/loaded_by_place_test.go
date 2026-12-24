@@ -77,5 +77,10 @@ func TestDocumentsThatAGeneratorReads(t *testing.T) {
 	const component = "import gql from 'tag'\nexport const Order = () => <hr/>\nconst FIND = gql`query { order { id } }`\n"
 	expectReasons(t, map[string]string{"src/order.query.ts": query, "src/order.tsx": component, "codegen-main.ts": "export default {}\n"},
 		map[string]string{"src/order.query.ts": documentReason, "src/order.tsx": ""})
+	expectReasons(t, map[string]string{
+		"src/call.ts":     "import { gql } from 'client';\nexport default gql(`query Order { order { id } }`);\n",
+		"src/fragment.ts": "import { gql } from 'client';\nconst Part = gql(`fragment Part on User { id }`);\nexport default Part;\n",
+		"src/made.ts":     "import { make } from 'client';\nexport default make(`query Order { order { id } }`);\n", "codegen.ts": "export default {}\n",
+	}, map[string]string{"src/call.ts": documentReason, "src/fragment.ts": documentReason, "src/made.ts": ""})
 	expectReasons(t, map[string]string{"src/order.query.ts": query}, map[string]string{"src/order.query.ts": ""})
 }

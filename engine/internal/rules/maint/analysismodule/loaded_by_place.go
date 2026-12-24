@@ -46,7 +46,7 @@ func explainLoadedByPlace(project scannedProject, inventory []string, findings [
 		return
 	}
 	places, copies := placesLoadedByName(inventory, unreferenced), usedCopiesOf(inventory, unreferenced)
-	generatesFromDocuments := slices.ContainsFunc(inventory, func(file string) bool { return documentGenerator.MatchString(file) })
+	documents := readGeneratorDocuments(project, inventory)
 	reasons, offered := make([]string, len(open)), make([][]string, len(open))
 	parallel.For(len(open), project.host.WorkerLimit, func(index int) {
 		file := open[index].File()
@@ -69,7 +69,7 @@ func explainLoadedByPlace(project scannedProject, inventory []string, findings [
 			}
 		case callsItsOwnFunction(source):
 			reasons[index] = runsItselfReason
-		case generatesFromDocuments && offersOnlyDocuments(source):
+		case documents.cover(file) && offersOnlyDocuments(source):
 			reasons[index] = documentReason
 		case slices.ContainsFunc(placesOf(file), func(place string) bool { return places[place] }) && canBeLoadedByName(source):
 			offered[index] = exportedNames(source)
@@ -101,6 +101,10 @@ func offersOnlyDocuments(source *ast.SourceFile) bool {
 	documents := map[string]bool{}
 	for _, statement := range source.Statements.Nodes {
 		if ast.IsExportAssignment(statement) && ast.IsIdentifier(statement.Expression()) && documents[statement.Expression().Text()] {
+			continue
+		}
+		if ast.IsExportAssignment(statement) && isDocumentCall(statement.Expression()) {
+			found = true
 			continue
 		}
 		if ast.IsExportAssignment(statement) || ast.IsClassDeclaration(statement) || ast.IsFunctionDeclaration(statement) {
@@ -365,9 +369,23 @@ func saysWhatLoadsIt(text string) bool {
 	return comment != "" && !strings.Contains(strings.ToLower(comment), "compat")
 }
 
-// holdsDocument is a query in a tagged template, which a code generator reads from the file.
+// isDocumentCall is `gql(`query { … }`)`, the form that typed document generators read.
+func isDocumentCall(expression *ast.Node) bool {
+	if !ast.IsCallExpression(expression) || len(expression.Arguments()) != 1 {
+		return false
+	}
+	callee := expression.Expression()
+	text := expression.Arguments()[0]
+	return ast.IsIdentifier(callee) && (callee.Text() == "gql" || callee.Text() == "graphql") &&
+		(ast.IsNoSubstitutionTemplateLiteral(text) || ast.IsTemplateExpression(text))
+}
+
+// holdsDocument is a query in a tagged template or a document call, which a code generator reads from the file.
 func holdsDocument(statement *ast.Node) bool {
 	return maintanalysis.SearchNodes(statement, func(node *ast.Node) model.WalkStep {
+		if isDocumentCall(node) {
+			return model.WalkStepStop
+		}
 		if ast.IsTaggedTemplateExpression(node) {
 			if tag := node.AsTaggedTemplateExpression().Tag; ast.IsIdentifier(tag) && (tag.Text() == "gql" || tag.Text() == "graphql") {
 				return model.WalkStepStop

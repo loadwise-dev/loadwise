@@ -44,3 +44,17 @@ func TestEmptyObjectContexts(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyPropsOfATypeArgumentStayVisible(t *testing.T) {
+	files := vfstest.FromMap(map[string]string{"/project/package.json": "{}"}, true)
+	source := parseTypeScript("export type Card = React.FC<{ header: {}; footer: {} }>;", "/project/src/types.ts")
+	findings := checkEscapeCandidates(files, source, "src/types.ts")
+	if len(findings) != 2 {
+		t.Fatalf("expected two unsafe-wide-type findings, got %v", findings)
+	}
+	for _, finding := range findings {
+		if reason := finding.String("contextualReason"); reason != "" {
+			t.Errorf("line %d is hidden: %s", finding.Line(), reason)
+		}
+	}
+}

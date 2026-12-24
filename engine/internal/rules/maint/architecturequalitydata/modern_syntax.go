@@ -746,7 +746,7 @@ func checkModernSyntaxCandidates(
 	})
 	if len(wrappers) > 0 && !declaresName(sourceFile, promiseName, []string{}) {
 		for _, node := range wrappers {
-			findings = append(findings, modernSyntaxFindingAt(sourceFile, file, node, promiseWrapperRule, ""))
+			findings = append(findings, modernSyntaxFindingAt(sourceFile, file, node, promiseWrapperRule, queuedCommandContext(node)))
 		}
 	}
 	if argumentsOwners.Len() > 0 && !declaresName(sourceFile, argumentsName, []string{}) {

@@ -580,6 +580,8 @@ func unusedFunctionFindings(sourceFile *ast.SourceFile, file string, options *co
 	}
 	probes := typeProbeFunctions(sourceFile)
 	findings := []*rule.Finding{}
+	var comments []string
+	commentsRead := false
 	for _, declaration := range facts.functionDeclarations {
 		name := declaration.Name()
 		if name == nil || strings.HasPrefix(name.Text(), "_") {
@@ -597,6 +599,10 @@ func unusedFunctionFindings(sourceFile *ast.SourceFile, file string, options *co
 		finding := rule.NewFinding(file, line, column, "unused-local-function",
 			"'"+name.Text()+"' is a local function with no references. Remove the declaration if it is not needed.")
 		finding.SetIf(probes[declaration], "contextualReason", typeProbeReason)
+		if !commentsRead {
+			comments, commentsRead = blockComments(sourceFile), true
+		}
+		finding.SetIf(!probes[declaration] && calledInComments(comments, name.Text()), "contextualReason", commentedCallReason)
 		findings = append(findings, finding)
 	}
 	return findings

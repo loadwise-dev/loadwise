@@ -28,8 +28,9 @@ const (
 var mentionSourceByExtension = extensionTable(map[mentionSource]string{
 	scriptMentions: "js jsx ts tsx mjs cjs mts cts vue svelte astro coffee",
 	configMentions: "json json5 jsonc yml yaml toml xml gradle kts tf hcl bzl bazel mk cmake ini cfg conf properties " +
-		"sh bash zsh ps1 bat cmd py rb rake gemspec php cs java kt go rs ex exs webmanifest",
-	templateMentions: "html htm xhtml hbs handlebars erb haml slim ejs pug jade twig liquid njk mustache cshtml jsp ftl phtml tmpl tpl j2 jinja gohtml aspx",
+		"sh bash zsh ps1 bat cmd clj cljs cljc py rb rake gemspec php cs java kt go rs ex exs webmanifest",
+	templateMentions: "html htm xhtml hbs handlebars erb haml slim ejs pug jade twig liquid njk mustache cshtml jsp ftl phtml tmpl tpl j2 jinja gohtml aspx " +
+		"vm vtl ftlh ftlx jspf tag tagx razor templ gotmpl gsp peb pebble latte mako marko hamlc mst",
 	documentMentions: "md mdx",
 	styleMentions:    "css",
 })

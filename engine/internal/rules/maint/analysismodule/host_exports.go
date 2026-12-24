@@ -19,6 +19,7 @@ const (
 	unnamedDefaultReason = "This default export has no name and other exports of the file are in use, so a tool or a host may load it by the path of the file. Check that before removing it."
 	folderCommandReason  = "A package script gives the folder of this file to a tool, which can load the default export of each file in it."
 	documentExportReason = "This GraphQL document is read by the code generator of the project, so it is used without an import."
+	typeAssertionReason  = "This type only makes the compiler check its argument, so nothing is meant to import it. Exporting it keeps it from being reported as unused inside the file."
 	moduleExportsName    = "module.exports"
 	linesAboveExport     = 3
 	defaultExportName    = "default"
@@ -45,11 +46,11 @@ func explainHostExports(project scannedProject, inventory []string, findings []*
 	if len(files) == 0 {
 		return
 	}
-	generates := slices.ContainsFunc(inventory, func(file string) bool { return documentGenerator.MatchString(file) })
+	documents := readGeneratorDocuments(project, inventory)
 	givenToTools := foldersGivenToTools(project, inventory)
 	parallel.For(len(files), project.host.WorkerLimit, func(index int) {
 		file := files[index]
-		module := exportingModule{project: project, file: file, generates: generates, inToolFolder: slices.ContainsFunc(givenToTools, func(folder string) bool {
+		module := exportingModule{project: project, file: file, generates: documents.cover(file), inToolFolder: slices.ContainsFunc(givenToTools, func(folder string) bool {
 			return nodepath.Posix.Dirname(file) == folder
 		})}
 		module.lines = strings.Split(readSmallFile(project.fileSystem, project.root, file), "\n")
@@ -84,6 +85,8 @@ func (module *exportingModule) reasonFor(finding *rule.Finding) string {
 		return unnamedDefaultReason
 	case name != defaultExportName && module.generates && module.isDocument(name):
 		return documentExportReason
+	case name != defaultExportName && module.assertsType(name):
+		return typeAssertionReason
 	}
 	return ""
 }
@@ -131,7 +134,7 @@ func (module *exportingModule) defaultsToUnnamedFunction() bool {
 }
 
 func (module *exportingModule) isDocument(name string) bool {
-	return (module.contains("gql`") || module.contains("graphql`")) && slices.ContainsFunc(module.statements(), func(statement *ast.Node) bool {
+	return slices.ContainsFunc([]string{"gql`", "graphql`", "gql(", "graphql("}, module.contains) && slices.ContainsFunc(module.statements(), func(statement *ast.Node) bool {
 		return slices.Contains(declaredNames(statement), name) && ast.IsVariableStatement(statement) && holdsDocument(statement)
 	})
 }
@@ -149,4 +152,44 @@ func foldersGivenToTools(project scannedProject, inventory []string) []string {
 		}
 	}
 	return folders
+}
+
+// assertsType finds `export type Checked = Assert<Exclude<Keys, keyof typeof handlers>>`, where the file declares
+// `type Assert<T extends never> = T`: compiling it is the whole use.
+func (module *exportingModule) assertsType(name string) bool {
+	if !module.contains("extends never") {
+		return false
+	}
+	assertions := map[string]bool{}
+	for _, statement := range module.statements() {
+		if ast.IsTypeAliasDeclaration(statement) && isAssertionAlias(statement) {
+			assertions[statement.Name().Text()] = true
+		}
+	}
+	return slices.ContainsFunc(module.statements(), func(statement *ast.Node) bool {
+		if !ast.IsTypeAliasDeclaration(statement) || statement.Name().Text() != name {
+			return false
+		}
+		checked := statement.Type()
+		return ast.IsTypeReferenceNode(checked) && ast.IsIdentifier(checked.AsTypeReferenceNode().TypeName) &&
+			assertions[checked.AsTypeReferenceNode().TypeName.Text()]
+	})
+}
+
+// isAssertionAlias is `type Assert<T extends never> = T`, or one with `true` or `never` as its body.
+func isAssertionAlias(statement *ast.Node) bool {
+	parameters := statement.TypeParameters()
+	if len(parameters) != 1 {
+		return false
+	}
+	parameter := parameters[0].AsTypeParameterDeclaration()
+	if parameter.DefaultType != nil || parameter.Constraint == nil || parameter.Constraint.Kind != ast.KindNeverKeyword {
+		return false
+	}
+	body := statement.Type()
+	if ast.IsTypeReferenceNode(body) {
+		name := body.AsTypeReferenceNode().TypeName
+		return ast.IsIdentifier(name) && name.Text() == parameters[0].Name().Text()
+	}
+	return body.Kind == ast.KindNeverKeyword || ast.IsLiteralTypeNode(body) && body.AsLiteralTypeNode().Literal.Kind == ast.KindTrueKeyword
 }

@@ -38,6 +38,10 @@ func TestExportsThatAHostUses(t *testing.T) {
 		"other folder":             {"mails/lib/hello.tsx", "export const Hello = 1\nexport default Hello", "default", 2, previews, ""},
 		"generated from":           {"orders.ts", query, "FIND", 2, generator, documentExportReason},
 		"no generator":             {"orders.ts", query, "FIND", 2, nil, ""},
+		"type assertion":           {"actions.ts", "type Assert<T extends never> = T\nexport type Checked = Assert<Exclude<Keys, Known>>", "Checked", 2, nil, typeAssertionReason},
+		"type of a generic":        {"actions.ts", "type Box<T extends never> = T\nexport type Checked = Other<Keys>", "Checked", 2, nil, ""},
+		"assertion with two":       {"actions.ts", "type Pick<T extends never, U> = T\nexport type Checked = Pick<Keys, Known>", "Checked", 2, nil, ""},
+		"document call":            {"orders.ts", "import gql from 'tag'\nexport const FIND = gql(`query { order { id } }`)\n", "FIND", 2, generator, documentExportReason},
 		"beside a document":        {"orders.ts", query + "export const total = 1", "total", 3, generator, ""},
 	} {
 		onDisk, inventory := map[string]string{"/repo/" + example.file: example.text}, []string{example.file}

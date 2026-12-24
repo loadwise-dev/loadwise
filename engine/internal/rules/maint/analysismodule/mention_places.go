@@ -206,7 +206,13 @@ func (document *mentionDocument) refersToModule(candidate *mentionCandidate, ref
 		segments := sharedSegments(reference.path, candidate.module)
 		return segments > 2 && segments == strings.Count(reference.path, "/") && document.isClosestMatch(candidate, segments)
 	}
-	if !document.isWholeValue(reference) || strings.HasPrefix(reference.path, "/") || document.isPlainKey(reference) {
+	// ClojureScript writes a script of the project from the root of its classpath, with a leading slash, and follows
+	// it with `:refer`, which is no key.
+	inClojure := clojureScript.MatchString(document.file) && document.inRequireVector(reference)
+	if inClojure {
+		reference.path = strings.TrimPrefix(reference.path, "/")
+	}
+	if !document.isWholeValue(reference) || strings.HasPrefix(reference.path, "/") || !inClojure && document.isPlainKey(reference) {
 		return false
 	}
 	if !strings.Contains(strings.Trim(reference.path, "./"), "/") {
@@ -237,6 +243,16 @@ func (document *mentionDocument) refersToModule(candidate *mentionCandidate, ref
 	}
 	return candidate.distinctive || reference.importing == moduleImport || document.kind == configMentions || segments > 2 ||
 		bundlerConfig.MatchString(nodepath.Posix.Basename(document.file))
+}
+
+var clojureScript = regexp.MustCompile(`\.clj[sc]$`)
+
+var requireOption = regexp.MustCompile(`^"\s+:(?:as|refer|default|rename)\b`)
+
+// inRequireVector is `["/components/menu" :refer [Menu]]`. Elsewhere a string with a leading slash is an address.
+func (document *mentionDocument) inRequireVector(reference pathReference) bool {
+	return strings.HasSuffix(document.text[:reference.start], `["`) &&
+		requireOption.MatchString(document.text[reference.end:min(len(document.text), reference.end+20)])
 }
 
 var folderIsPackage = regexp.MustCompile(`(?:^|/)(?:package|[tj]sconfig[\w.-]*)\.json$`)

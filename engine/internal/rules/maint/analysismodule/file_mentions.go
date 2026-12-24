@@ -224,6 +224,7 @@ var wordBytes = func() (table [256]bool) {
 
 // mentionsIn returns the first mention of each candidate in the text of file.
 func (search *mentionSearch) mentionsIn(file string, text string) []fileMention {
+	text = withoutTemplateComments(file, text)
 	document := &mentionDocument{search: search, file: file, folder: nodepath.Posix.Dirname(file), text: text, kind: mentionSourceOf(file)}
 	if !search.mayName(text) && !bundlerConfig.MatchString(nodepath.Posix.Basename(file)) && !strings.Contains(text, "glob") {
 		document.checkFilledPaths()
@@ -281,7 +282,9 @@ type mentionDocument struct {
 	kind     mentionSource
 	mentions []fileMention
 	// holdsQuery is whether a script holds a GraphQL query, whose fields look like calls.
-	holdsQuery bool
+	holdsQuery   bool
+	examples     pageExamples
+	examplesRead bool
 }
 
 func (document *mentionDocument) has(candidate *mentionCandidate) bool {
@@ -305,6 +308,9 @@ func (document *mentionDocument) names(candidate *mentionCandidate, start, end i
 	if document.namesLoader(candidate, from, to) {
 		return !document.inComment(from)
 	}
+	if needsQuotedPath(document.file) && !document.inQuotesOrAttribute(from) {
+		return false
+	}
 	written := strings.TrimRight(document.text[from:to], "./")
 	if !candidate.canBe(nodepath.Posix.Basename(written)) ||
 		document.kind == scriptMentions && !strings.Contains(written, "/") && !document.startsValue(from) {
@@ -317,9 +323,7 @@ func (document *mentionDocument) names(candidate *mentionCandidate, start, end i
 		return false
 	}
 	if document.kind == documentMentions {
-		// The scan resolves the other imports of an MDX page. This one starts at the root of its site.
-		return document.inCommand(from) ||
-			reference.importing == moduleImport && strings.HasPrefix(written, "/") && strings.HasSuffix(document.file, ".mdx")
+		return document.inCommand(from) || reference.importing == moduleImport && document.importsFromSite(written) && !document.inExample(from)
 	}
 	return !document.inComment(from) && !document.inExclusion(from)
 }
@@ -338,4 +342,10 @@ func (document *mentionDocument) pathAround(start, end int) (int, int) {
 		end++
 	}
 	return start, end
+}
+
+// importsFromSite is an import that the scan does not resolve because it starts at the root of a site. A site generator
+// reads `@site/` in a .md page too.
+func (document *mentionDocument) importsFromSite(written string) bool {
+	return strings.HasPrefix(written, "@site/") || strings.HasPrefix(written, "/") && strings.HasSuffix(document.file, ".mdx")
 }
