@@ -119,7 +119,7 @@ jobs:
         run: go vet ./...
       - name: Keep the compiled packages
         if: steps.go.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/prepare-go-tests/keep
         with:
           path: ${{ steps.go.outputs.cache-path }}
           key: ${{ steps.go.outputs.cache-key }}
@@ -162,7 +162,7 @@ jobs:
         run: bash .github/actions/prepare-go-tests/go-test.sh
       - name: Keep the compiled packages
         if: ${{ !cancelled() && matrix.shard == 'rest' && steps.tests.outputs.compiled == 'true' && steps.go.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/prepare-go-tests/keep
         with:
           path: ${{ steps.go.outputs.cache-path }}
           key: ${{ steps.go.outputs.cache-key }}
@@ -204,7 +204,7 @@ jobs:
       # checkrun links nearly the whole engine, so its compiled packages serve both shards.
       - name: Keep the compiled packages
         if: ${{ !cancelled() && matrix.shard == 'checkrun' && steps.tests.outputs.compiled == 'true' && steps.go.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/prepare-go-tests/keep
         with:
           path: ${{ steps.go.outputs.cache-path }}
           key: ${{ steps.go.outputs.cache-key }}

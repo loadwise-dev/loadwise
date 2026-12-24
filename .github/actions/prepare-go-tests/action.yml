@@ -1,7 +1,7 @@
 name: Prepare the Go tests
 description: >-
   Installs Node and Go, prepares the pinned compiler and PostgreSQL parser, and restores the packages an earlier run
-  compiled. A job that saves them again passes the outputs to actions/cache/save.
+  compiled. A job that saves them again passes the outputs to ./.github/actions/prepare-go-tests/keep.
 inputs:
   cache:
     description: >-
@@ -34,6 +34,7 @@ runs:
       shell: bash
       run: |
         echo "GOCACHE=$RUNNER_TEMP/go-build-cache" >> "$GITHUB_ENV"
+        echo "GO_CACHE_RESTORED_AT=$(date +%s)" >> "$GITHUB_ENV"
         printf 'cached<<END\n%s\n%s\nEND\n' "$RUNNER_TEMP/go-build-cache" '~/go/pkg/mod/cache/download' >> "$GITHUB_OUTPUT"
     # The compiler sources are not in go.sum: a new pin or overlay needs a new cache entry.
     - id: packages
