@@ -34,7 +34,9 @@ var (
 	licenceGiver = regexp.MustCompile(`(?:MIT|BSD|Apache|GPL|LGPL)[ \t]+licen[cs]e[ \t]+by[ \t]+(\p{Lu}[\w.]+(?:[ \t]+\p{Lu}[\w.]+)?)`)
 	// Every unmodified copy of these licences speaks of derived products or portions.
 	licenseClause = regexp.MustCompile(`(?i)derived\s+from[\s*/]+this\s+software|substantial[\s*/]+portions[\s*/]+of`)
-	localWork     = regexp.MustCompile(`(?i)\b(?:adapt(?:ed|ation)|modified\s+(?:from|by|for|to|version)|modifications?\s+(?:by|copyright|made)|(?:is|are|was)\s+modified|based\s+(?:up)?on|derived\s+from|portions?\s+of|inspir\w+|customi[sz]ed|rewritten|reworked|ported\s+(?:from|to)|drop-in|replacement\s+for|contains\s+code|follows\b|credits?\b|references?\b|see\b[^\n]{0,20}https?:|similar\s+to)`)
+	localWork     = regexp.MustCompile(`(?i)\b(?:adapt(?:ed|ation)|modified\b|our\s+(?:own\s+)?(?:fixes|changes)\b|edit\s+(?:[\w']+\s+){0,3}?(?:here|directly|freely)\b|modifications?\s+(?:by|copyright|made)|(?:is|are|was)\s+modified|based\s+(?:up)?on|derived\s+from|portions?\s+of|inspir\w+|customi[sz]ed|rewrote|rewritten|reworked|ported\s+(?:from|to)|drop-in|replacement\s+for|contains\s+code|follows\b|credits?\b|references?\b|see\b[^\n]{0,20}https?:|similar\s+to)`)
+	// The same words about a file that nobody changed, a date, or what a licence permits.
+	untouchedWork = regexp.MustCompile(`(?i)\b(?:(?:not|never|last|date|be|or)[\s*/:-]+(?:been\s+)?modified|(?:not|don['’]t|never)\s+(?:\w+\s+)?edit)\b`)
 	// What a library says about its own history, which does not make the copy a local work.
 	lineage = regexp.MustCompile(`(?i)\b(?:based\s+(?:up)?on|inspir\w+|portions?\s+of|contains\s+code|drop-in|replacement\s+for|follows\b|credits?\b|references?\b|see\b[^\n]{0,20}https?:|similar\s+to)`)
 	// The licence notice of an application names its contributors in the same way.
@@ -43,9 +45,9 @@ var (
 	revisionName = regexp.MustCompile(`\$Id:?\s+([\w.-]+?)(?:,v)?\s`)
 	// foo-1.2.3.js, foo@2.0/ and dated snapshots name the release they hold.
 	releaseName = regexp.MustCompile(`(?i)[a-z][\w.]*[-_@.]v?\d+\.\d+|[a-z][\w.]*[-_]\d{4}-\d\d-\d\d`)
-	vendorPath  = regexp.MustCompile(`(?i)(?:^|/)[_.]*(?:vendors?|vendored|third[-_]?party|3rd[-_]?party|externals?|bower_components)/`)
+	vendorPath  = regexp.MustCompile(`(?i)(?:^|/)[_.]*(?:vendors?|vendored|third[-_]?party|3(?:rd[-_]?)?party|externals?|bower_components)/`)
 	// Weaker than a vendor folder: only used together with a separate licence.
-	libraryPath = regexp.MustCompile(`(?i)(?:^|/)[_.]*(?:vendors?|vendored|third[-_]?party|3rd[-_]?party|externals?|libs?|public|static|assets|javascripts)/`)
+	libraryPath = regexp.MustCompile(`(?i)(?:^|/)[_.]*(?:vendors?|vendored|third[-_]?party|3(?:rd[-_]?)?party|externals?|libs?|public|static|assets|javascripts)/`)
 	// Where a site keeps the scripts it serves or did not write. The lib folder of a Node project holds its own sources.
 	servedLibrary = regexp.MustCompile(`(?i)(?:^|/)(?:libs|public|static|javascripts|webapp|(?:src|js|javascripts?|app|web|www|client|frontend|scripts)/(?:[^/]+/)*lib)/`)
 	// The part of those folders that does not hold a site's own scripts too.
@@ -168,12 +170,17 @@ func lineLength(text string) int {
 	return len(text)
 }
 
+// isLocalWork tells whether a text says that somebody changed the code after copying it.
+func isLocalWork(text string) bool {
+	return localWork.MatchString(text) && localWork.MatchString(untouchedWork.ReplaceAllString(text, ""))
+}
+
 // saysCopied joins the header's comments: the notice and the source address are often written apart. A project's
 // licence can name the holder of code it includes, so only the holder of most headers counts as this project.
 func (copies *Judge) saysCopied(comments []string) bool {
 	header := strings.Join(comments, "\n")
 	// Text searches cost far less than the pattern, which most headers cannot match.
-	if !strings.Contains(header, "://") || !containsAny(strings.ToLower(header), copyVerbs) || !copiedFrom.MatchString(header) || localWork.MatchString(licenseClause.ReplaceAllString(header, "")) {
+	if !strings.Contains(header, "://") || !containsAny(strings.ToLower(header), copyVerbs) || !copiedFrom.MatchString(header) || isLocalWork(licenseClause.ReplaceAllString(header, "")) {
 		return false
 	}
 	identity := copies.identity()
@@ -245,7 +252,7 @@ func (copies *Judge) readAttribution(comment string) *attribution {
 	}
 	comment = licenseClause.ReplaceAllString(comment, "")
 	release := releaseNumber.MatchString(apacheVersion.ReplaceAllString(comment, ""))
-	if localWork.MatchString(comment) && !(release && isBanner(comment) && !localWork.MatchString(lineage.ReplaceAllString(comment, ""))) {
+	if isLocalWork(comment) && !(release && isBanner(comment) && !isLocalWork(lineage.ReplaceAllString(comment, ""))) {
 		return nil
 	}
 	identity := copies.identity()

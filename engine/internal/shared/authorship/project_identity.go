@@ -198,7 +198,10 @@ func (identity *projectIdentity) confine(holder string, files []string) {
 }
 
 func (identity *projectIdentity) addName(name string) {
-	identity.names[productName(name)] = true
+	// Nothing is left of "JS Foundation", so an empty name would make its libraries the project's own.
+	if product := productName(name); product != "" {
+		identity.names[product] = true
+	}
 	for _, word := range holderWords(name) {
 		if len(word) >= minIdentityWord {
 			identity.names[word] = true

@@ -95,7 +95,7 @@ func isJoinedBundle(text string) bool {
 	return strings.Contains(text, "define(") && len(namedModule.FindAllStringIndex(text, joinedModules)) == joinedModules
 }
 
-var vendorRoot = regexp.MustCompile(`(?i)^(?:[^\n]*?/)??(?:vendors?|vendored|third[-_]?party|3rd[-_]?party|externals?|bower_components)/`)
+var vendorRoot = regexp.MustCompile(`(?i)^(?:[^\n]*?/)??(?:vendors?|vendored|third[-_]?party|3(?:rd[-_]?)?party|externals?|bower_components)/`)
 
 // Distributed builds in this many folders show that a vendor folder holds downloaded libraries, and is not a name for
 // the project's own integrations with outside services.

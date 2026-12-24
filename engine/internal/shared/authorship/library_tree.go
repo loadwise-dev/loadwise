@@ -23,7 +23,7 @@ const (
 var (
 	installFolders = wordSet("bower_components jspm_packages node_modules")
 	// The words say that somebody else wrote the code, although some projects keep their own integrations here.
-	thirdPartyFolder = regexp.MustCompile(`(?i)^[_.]*(?:third[-_]?party|3rd[-_]?party|vendored)[_.]*$|^_vendor$`)
+	thirdPartyFolder = regexp.MustCompile(`(?i)^[_.]*(?:third[-_]?party|3(?:rd[-_]?)?party|vendored)[_.]*$|^_vendor$`)
 	// name-1.9.4, name@2.0.1, name_v1.2.3-min
 	releasedName = regexp.MustCompile(`(?i)^([a-z][\w.-]*?)[-_@.]v?(\d+(?:\.\d+)+)(?:[-_.]?(?:alpha|beta|rc|src|source|dist|min|custom|release|stable|final|all|full|debug|packed|pack|build|bundle|umd|esm|module)[\w.]*)*$`)
 	bareRelease  = regexp.MustCompile(`^v?\d+\.\d+\.\d+$`)
@@ -43,6 +43,9 @@ func (copies *Judge) copiedFolder(file, text string) string {
 	reason := copies.folderReason(path.Dir(file))
 	if reason == installedReason || reason == snapshotReason {
 		return reason
+	}
+	if reason == "" && copies.carriesDocumentedNotice(file, text) {
+		reason = documentsReason
 	}
 	if reason == "" {
 		reason = copies.releasedFile(file)
@@ -96,7 +99,7 @@ func (copies *Judge) judgeFolder(folder string) string {
 	case copies.hasLibraryMain(folder):
 		return mainReason
 	}
-	return ""
+	return copies.documentedOrigin(folder)
 }
 
 func isDocusaurusSnapshot(folder string) bool {

@@ -50,8 +50,11 @@ type Judge struct {
 	folders     map[string]string
 	independent map[string]bool
 	importPaths map[string]bool
-	entries     map[string][]string
-	copied      map[string]map[string]bool
+	unserved    map[string]bool
+	// The holders of the licence in a folder that also holds the readme of a library.
+	documented map[string][]string
+	entries    map[string][]string
+	copied     map[string]map[string]bool
 	// Keyed by file name, nil until read.
 	vendored   map[string][]string
 	attributes *linguistRules
@@ -73,7 +76,7 @@ func NewJudge(files vfs.FS, root string, list func() []string) *Judge {
 	return &Judge{
 		files: files, root: strings.TrimSuffix(strings.ReplaceAll(root, "\\", "/"), "/"), list: list,
 		reasons: make(map[string]string), stated: make(map[string]string), origins: make(map[string]string), licensed: make(map[string]bool), vendorDumps: make(map[string]bool),
-		folders: make(map[string]string), independent: make(map[string]bool), importPaths: make(map[string]bool),
+		folders: make(map[string]string), independent: make(map[string]bool), importPaths: make(map[string]bool), unserved: make(map[string]bool), documented: make(map[string][]string),
 		entries: make(map[string][]string), copied: make(map[string]map[string]bool),
 		attributions:  make(map[string]*attribution),
 		installations: make(map[string]installation), beyond: make(map[string]bool), manifests: make(map[packageKey]*packageManifest),
@@ -230,7 +233,10 @@ func (copies *Judge) classify(file string) string {
 	if reason := copies.toolOutput(file); reason != "" {
 		return reason
 	}
-	return copies.copyReason(file)
+	if reason := copies.copyReason(file); reason != "" || !isPage(file) {
+		return reason
+	}
+	return copies.unservedPage(file, copies.text(file))
 }
 
 // copyReason returns why file belongs to a library that somebody else maintains, or "".

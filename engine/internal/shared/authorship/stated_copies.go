@@ -48,7 +48,7 @@ func (rules *linguistRules) marks(file string) bool {
 var (
 	linguistMark = regexp.MustCompile(`^\s*([^\s#]\S*)\s(?:.*\s)?(-?)linguist-(?:vendored|generated)(?:=(\w+))?(?:\s|$)`)
 	// The names of a folder of libraries, where a pattern for all its files says what the name says.
-	libraryFolder = regexp.MustCompile(`(?i)(?:^|/)[_.]*(?:vendors?|vendored|third[-_]?party|3rd[-_]?party|externals?|libs?)/\*$`)
+	libraryFolder = regexp.MustCompile(`(?i)(?:^|/)[_.]*(?:vendors?|vendored|third[-_]?party|3(?:rd[-_]?)?party|externals?|libs?)/\*$`)
 )
 
 // Projects mark whole languages and folders to correct the statistics that GitHub shows, their own code included. Only
