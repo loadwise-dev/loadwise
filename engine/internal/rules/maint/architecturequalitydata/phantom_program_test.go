@@ -11,10 +11,10 @@ import (
 func TestPhantomProgramsUseTheirOwnModules(t *testing.T) {
 	const call = "const fs = require('fs');\nif (fs.exists(path)) fs.remove(path);\n"
 	for text, hidden := range map[string]bool{
-		"const page = require('webpage').create();\n" + call:    true,
-		"const casper = require(\"casper\").create();\n" + call: true,
-		call + "phantom.exit(0);\n":                             true,
-		call:                                                    false,
+		"const page = require('webpage').create();\n" + call:        true,
+		"const casper = require(\"casper\").create();\n" + call:     true,
+		call + "phantom.exit(0);\n":                                 true,
+		call:                                                        false,
 		call + "// runs under phantom\nrequire('webpage-tools');\n": false,
 	} {
 		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/p/script.js", Path: "/p/script.js"}, text, core.ScriptKindJS)
