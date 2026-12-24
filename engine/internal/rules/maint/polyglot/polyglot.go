@@ -141,6 +141,8 @@ type scan struct {
 	unparsable []unparsableFile
 	duplicates *duplicateIndex
 	notes      []string
+	// goPackages holds the sources of the Go folders whose long parameter lists were looked into.
+	goPackages map[string][]string
 	// largeGoDeadline is the shared time budget of oversized Go retries, set by the first one.
 	largeGoOnce     sync.Once
 	largeGoDeadline time.Time

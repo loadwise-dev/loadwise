@@ -719,8 +719,8 @@ func checkModernSyntaxCandidates(
 	isTest := sync.OnceValue(func() bool {
 		return testPathKindOfSource(fileSystem, sourceFile, file) != sharedmisc.TestPathNone
 	})
-	varDisabled := maintanalysis.EslintDisabledLines(sourceFile, noVarRules, false)
-	restParamsDisabled := maintanalysis.EslintDisabledLines(sourceFile, preferRestParamsRules, false)
+	varDisabled := maintanalysis.EslintDisabledLines(sourceFile, noVarRules, true)
+	restParamsDisabled := maintanalysis.EslintDisabledLines(sourceFile, preferRestParamsRules, true)
 	findings := []*rule.Finding{}
 	wrappers := []*ast.Node{}
 	argumentsOwners := jskit.NewMap[*ast.Node, *ast.Node]()
@@ -751,7 +751,7 @@ func checkModernSyntaxCandidates(
 	}
 	if argumentsOwners.Len() > 0 && !declaresName(sourceFile, argumentsName, []string{}) {
 		for _, node := range argumentsOwners.Values() {
-			findings = append(findings, modernSyntaxFindingAt(sourceFile, file, node, argumentsRule, ""))
+			findings = append(findings, modernSyntaxFindingAt(sourceFile, file, node, argumentsRule, deliberateArgumentsContext(node)))
 		}
 	}
 	findings = append(findings, checkNodeCallbackApis(isolatedChecker, sourceFile, file)...)

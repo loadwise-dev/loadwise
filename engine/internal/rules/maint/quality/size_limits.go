@@ -540,6 +540,9 @@ func CheckSizeLimitsIn(probe analysis.TestProbe, sourceFile *ast.SourceFile, fil
 			if reason == "" {
 				reason = angularInjectionContext(node)
 			}
+			if reason == "" {
+				reason = dictatedSignatureContext(sourceFile, node)
+			}
 			report(
 				architecturequalitydata.FunctionAnchor(node, tsx.Parent(node)),
 				"long-parameter-list",

@@ -213,6 +213,8 @@ func fileContextReason(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 		return toolScriptReason
 	case isOperatorProgram(sourceFile):
 		return programReason
+	case lacksServerProof(fileSystem, sourceFile, file):
+		return noServerProofReason
 	}
 	return ""
 }

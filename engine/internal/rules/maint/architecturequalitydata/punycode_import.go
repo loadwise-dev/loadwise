@@ -1,6 +1,7 @@
 package architecturequalitydata
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -21,6 +22,9 @@ func ContextualizePunycodeImport(files vfs.FS, source *ast.SourceFile, findings 
 		return
 	}
 	filename := system.NormalizeSlashes(source.FileName())
+	if contextualizeBundledPunycode(files, source, filename, findings) {
+		return
+	}
 	var imported *ast.Node
 	react := false
 	for _, statement := range tsx.Statements(source.AsNode()) {
@@ -77,6 +81,25 @@ func ContextualizePunycodeImport(files vfs.FS, source *ast.SourceFile, findings 
 				Set("message", "Check how the bundle resolves punycode. The Node deprecation applies only to the built-in module.")
 		}
 	}
+}
+
+func contextualizeBundledPunycode(files vfs.FS, source *ast.SourceFile, filename string, findings []*rule.Finding) bool {
+	if !slices.ContainsFunc(findings, reportsPunycode) || !bundledIntoExtension(files, source, filename) {
+		return false
+	}
+	for index, finding := range findings {
+		if reportsPunycode(finding) && finding.String("contextualReason") == "" {
+			// The finding can come from the cache, so the manifest's answer goes on a copy.
+			contextual := *finding
+			contextual.Object = *finding.Object.Clone()
+			findings[index] = contextual.Set("contextualReason", bundledPunycodeReason)
+		}
+	}
+	return true
+}
+
+func reportsPunycode(finding *rule.Finding) bool {
+	return finding.RuleID() == "deprecated-node-api" && finding.String("message") == punycodeMessage
 }
 
 // Vite also supports server rendering. Only contextualize an import when

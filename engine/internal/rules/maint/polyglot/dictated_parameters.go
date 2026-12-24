@@ -1,0 +1,257 @@
+package polyglot
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+)
+
+const (
+	registeredHandlerReason = "Nothing in its package calls this function by name: it is only registered or passed on as a value. Whoever holds it decides the parameters and their order."
+	exposedCommandReason    = "An attribute exposes this function to a framework that generates the call, so no Rust code passes these arguments by position."
+	overriddenMethodReason  = "This method overrides one of its base class, which fixes the parameters and their order."
+)
+
+var (
+	goFunctionName   = regexp.MustCompile(`\bfunc\s*(\([^)]*\)\s*)?(\w+)\s*$`)
+	assignedVariable = regexp.MustCompile(`^\s*(?:var\s+)?\w+\s*:?=\s*(?:\w+\.)?$`)
+	// The keyword among the modifiers of the declaration that ends the text, after its attributes. A comment never matches:
+	// its line starts with a slash or a star, or a closing star and slash follow it.
+	csharpOverride = regexp.MustCompile(`(?m)^\s*(?:\[[^\]]*\]\s*)*(?:[a-z]+\s+)*override\s[^/;{}]*\z`)
+	rustAttribute  = regexp.MustCompile(`^#\[\s*(?:\w+::)*(\w+)`)
+	// Attributes that register the function with a framework: Tauri commands, Python and Dart bindings, web routes,
+	// GraphQL fields, UI components and AI tools.
+	// wasm_bindgen and napi are not among them, because JavaScript callers pass the arguments by position.
+	registeringRustAttributes = map[string]bool{"command": true, "pyfunction": true, "frb": true, "get": true, "post": true,
+		"put": true, "patch": true, "delete": true, "head": true, "options": true, "route": true, "handler": true,
+		"graphql": true, "component": true, "tool": true}
+)
+
+// dictatedParameters is the reason a signature is not its author's to regroup, or "". `before` is the source up to
+// the parameter list.
+func (s *scan) dictatedParameters(file, extension, before string) string {
+	switch extension {
+	case ".go":
+		if s.onlyPassedAsValue(file, before) {
+			return registeredHandlerReason
+		}
+	case ".cs":
+		if csharpOverride.MatchString(linesOfDeclaration(before)) {
+			return overriddenMethodReason
+		}
+	case ".rs":
+		if exposedByRustAttribute(before) {
+			return exposedCommandReason
+		}
+	}
+	return ""
+}
+
+// onlyPassedAsValue looks for the function's name through its package folder: a router table, a map or a callback
+// argument names it without calling it. Other packages can call an exported function, so only unexported ones qualify.
+func (s *scan) onlyPassedAsValue(file, before string) bool {
+	declaration := goFunctionName.FindStringSubmatch(lastLine(before))
+	if declaration == nil {
+		return false
+	}
+	isMethod, name := declaration[1] != "", declaration[2]
+	if ast.IsExported(name) {
+		return false
+	}
+	word := regexp.MustCompile(`\b` + name + `\b`)
+	passed := false
+	sources := s.goPackageSources(path.Dir(file))
+	for _, source := range sources {
+		if !strings.Contains(source, name) {
+			continue
+		}
+		for _, found := range word.FindAllStringIndex(source, -1) {
+			use := goReferenceAt(source, found[0], found[1], isMethod)
+			if use == goCall {
+				return false
+			}
+			passed = passed || use == goValue
+		}
+	}
+	return passed && !calledByOwnFunction(sources, name, isMethod)
+}
+
+// calledByOwnFunction finds `retry(putBranch)` where the package's own `retry` calls the function it is given: the
+// package then decides the parameters after all.
+func calledByOwnFunction(sources []string, name string, isMethod bool) bool {
+	for _, source := range sources {
+		if !strings.Contains(source, name) {
+			continue
+		}
+		for _, call := range goNodes[*ast.CallExpr](source) {
+			position := slices.IndexFunc(call.Args, func(argument ast.Expr) bool {
+				return goNameOf(argument) == name && isGoSelector(argument) == isMethod
+			})
+			if position >= 0 && callsItsParameter(sources, call.Fun, position) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// callsItsParameter is whether a function of the package calls the parameter at a position.
+func callsItsParameter(sources []string, called ast.Expr, position int) bool {
+	function := goNameOf(called)
+	if function == "" {
+		return false
+	}
+	for _, source := range sources {
+		if !strings.Contains(source, function) {
+			continue
+		}
+		for _, declaration := range goNodes[*ast.FuncDecl](source) {
+			isMethod := declaration.Recv != nil
+			if declaration.Name.Name == function && isMethod == isGoSelector(called) && declaration.Body != nil && callsName(declaration.Body, parameterNameAt(declaration, position)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func callsName(body ast.Node, name string) bool {
+	found := false
+	ast.Inspect(body, func(node ast.Node) bool {
+		call, isCall := node.(*ast.CallExpr)
+		found = found || isCall && name != "" && !isGoSelector(call.Fun) && goNameOf(call.Fun) == name
+		return !found
+	})
+	return found
+}
+
+func parameterNameAt(declaration *ast.FuncDecl, position int) string {
+	for _, field := range declaration.Type.Params.List {
+		for _, name := range field.Names {
+			if position == 0 {
+				return name.Name
+			}
+			position--
+		}
+	}
+	return ""
+}
+
+// goNodes are the nodes of one kind in a Go file, none when the file does not parse.
+func goNodes[Kind ast.Node](source string) []Kind {
+	parsed, err := parser.ParseFile(token.NewFileSet(), "", source, parser.SkipObjectResolution)
+	if err != nil {
+		return nil
+	}
+	var nodes []Kind
+	ast.Inspect(parsed, func(node ast.Node) bool {
+		if wanted, matches := node.(Kind); matches {
+			nodes = append(nodes, wanted)
+		}
+		return true
+	})
+	return nodes
+}
+
+// goNameOf is `run` for both `run` and `s.run`.
+func goNameOf(expression ast.Expr) string {
+	switch named := expression.(type) {
+	case *ast.Ident:
+		return named.Name
+	case *ast.SelectorExpr:
+		return named.Sel.Name
+	}
+	return ""
+}
+
+func isGoSelector(expression ast.Expr) bool {
+	_, isSelector := expression.(*ast.SelectorExpr)
+	return isSelector
+}
+
+type goReference int
+
+const (
+	goUnrelated goReference = iota
+	goCall
+	goValue
+)
+
+func goReferenceAt(source string, start, end int, isMethod bool) goReference {
+	line := source[strings.LastIndexByte(source[:start], '\n')+1 : start]
+	if strings.Contains(line, "//") || strings.Count(line, `"`)%2 == 1 || strings.HasPrefix(line, "func ") && goFunctionName.MatchString(line+source[start:end]) {
+		return goUnrelated
+	}
+	if strings.HasSuffix(line, ".") != isMethod {
+		return goUnrelated
+	}
+	rest := strings.TrimLeft(source[end:], " \t")
+	switch {
+	case rest == "" || strings.HasPrefix(rest, ":"):
+		return goUnrelated
+	case rest[0] == '(' || rest[0] == '[':
+		return goCall
+	case assignedVariable.MatchString(line):
+		// The project calls the variable itself, so the signature is its own.
+		return goCall
+	case strings.IndexByte(",)}\r\n;", rest[0]) >= 0:
+		return goValue
+	}
+	return goUnrelated
+}
+
+// goPackageSources are the package's own files, without tests: a test may call a handler that nothing else calls.
+func (s *scan) goPackageSources(folder string) []string {
+	if known, found := s.goPackages[folder]; found {
+		return known
+	}
+	var sources []string
+	for _, file := range s.request.Files {
+		if path.Dir(file) != folder || !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		if content, err := observed.ReadFile(filepath.Join(s.request.Root, filepath.FromSlash(file))); err == nil {
+			sources = append(sources, string(content))
+		}
+	}
+	if s.goPackages == nil {
+		s.goPackages = map[string][]string{}
+	}
+	s.goPackages[folder] = sources
+	return sources
+}
+
+// exposedByRustAttribute reads the attribute lines right above the function.
+func exposedByRustAttribute(before string) bool {
+	for end := strings.LastIndexByte(before, '\n'); end >= 0; end = strings.LastIndexByte(before[:end], '\n') {
+		line := strings.TrimSpace(lastLine(before[:end]))
+		if strings.HasPrefix(line, "//") {
+			continue
+		}
+		attribute := rustAttribute.FindStringSubmatch(line)
+		if attribute == nil {
+			return false
+		}
+		if registeringRustAttributes[attribute[1]] {
+			return true
+		}
+	}
+	return false
+}
+
+// linesOfDeclaration starts at the line where the statement or member before the declaration ends.
+func linesOfDeclaration(before string) string {
+	previousEnd := strings.LastIndexAny(before, "{};") + 1
+	return before[strings.LastIndexByte(before[:previousEnd], '\n')+1:]
+}
+
+func lastLine(text string) string {
+	return text[strings.LastIndexByte(text, '\n')+1:]
+}

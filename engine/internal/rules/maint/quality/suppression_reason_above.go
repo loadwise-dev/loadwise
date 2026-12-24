@@ -17,6 +17,19 @@ var typeProblemWords = jsre.MustCompile(`(?<!@)\b(?:typings?|untyped|inferring|t
 // A lint directive names rules such as `@typescript-eslint/ban-ts-comment`, which says nothing about the type problem.
 var lintDirectiveComment = jsre.MustCompile(`^\/[/*]+\s*(?:eslint|oxlint|biome|prettier|tslint)\b`, "")
 
+// Other ways to say that the declarations are wrong or absent, or that the code breaks a type on purpose.
+var typeGapWords = jsre.MustCompile(`\b(?:lacks?|without|has no|have no|no|missing) (?:proper |correct |official )?(?:types?|typings?)\b(?!\s*=)|@types\/|\btypes? (?:is |are )?not (?:yet )?(?:exported|compatible|available|up to date)\b|\bnot (?:exist )?(?:in|part of) (?:the )?(?:interface|types?|public api|official api)\b|\b(?:private|protected|read-?only|internal) (?:member|method|property|field|api)\b|\b(?:suppress(?:es)?|ignore|silence) (?:this|the) (?:type )?error\b|\bremove (?:the|this) (?:ts-)?(?:ignore|nocheck|expect-error)\b|\bcannot assign to\b|\bexcessively deep\b|\brefine types?\b|\btype this file\b|\bundocumented\b`, "i")
+
+// A note such as `TODO: resolve ts-ignore` repeats that there is a suppression without saying why.
+var bareSuppressionTask = jsre.MustCompile(`^\/[/*]+\s*@?(?:TODO|FIXME)\b[\s:]*(?:resolve|fix|remove|address)\s+(?:the |this )?@?ts-[\w-]+[\s.*/]*$`, "i")
+
+// maxReasonDistance keeps a reason inside the suppressed expression near its directive.
+const maxReasonDistance = 3
+
+func mentionsTypeProblem(text string) bool {
+	return typeProblemWords.Test(text) || typeGapWords.Test(text)
+}
+
 var (
 	unexportedType   = jsre.MustCompile(`\b(?:enum|type|interface) is not exported\b`, "i")
 	taskComment      = jsre.MustCompile(`^\/[/*]+\s*@?(?:TODO|FIXME)\b`, "i")
@@ -100,7 +113,7 @@ func hasTypeReasonAbove(sourceFile *ast.SourceFile, comments []ast.CommentRange,
 		if _, _, isSuppression := suppressionReason(text); isSuppression {
 			return false
 		}
-		if explainsBannedComment(text) || !lintDirectiveComment.Test(text) && (typeProblemWords.Test(text) || unexportedType.Test(text)) {
+		if explainsBannedComment(text) || !lintDirectiveComment.Test(text) && (mentionsTypeProblem(text) || unexportedType.Test(text)) {
 			return true
 		}
 		// A generated file can be named before the sentence explaining its absence.
@@ -135,16 +148,29 @@ func explainsBannedComment(text string) bool {
 	return word.Test(reason) && (strings.Contains(text[:len(text)-len(reason)], "ban-ts-comment") || typeProblemWords.Test(reason))
 }
 
-// hasTypeReasonBelow is whether the comment on the next line goes on to explain the suppression.
+// hasTypeReasonBelow is whether a comment on the next line, at the end of the suppressed line or further inside the
+// suppressed statement goes on to explain the suppression.
 func hasTypeReasonBelow(sourceFile *ast.SourceFile, comments []ast.CommentRange, index int) bool {
-	if index+1 >= len(comments) || !startsItsLine(sourceFile, comments[index].Pos()) || !startsItsLine(sourceFile, comments[index+1].Pos()) {
+	if !startsItsLine(sourceFile, comments[index].Pos()) {
 		return false
 	}
-	below := comments[index+1]
-	text := sourceFile.Text()[below.Pos():below.End()]
-	_, _, isSuppression := suppressionReason(text)
-	return !isSuppression && tsx.ECMALine(sourceFile, below.Pos())-tsx.ECMALine(sourceFile, comments[index].End()) == 1 &&
-		!lintDirectiveComment.Test(text) && typeProblemWords.Test(text)
+	end := comments[index].End()
+	directiveLine := tsx.ECMALine(sourceFile, end)
+	for _, below := range comments[index+1:] {
+		distance := tsx.ECMALine(sourceFile, below.Pos()) - directiveLine
+		text := sourceFile.Text()[below.Pos():below.End()]
+		if _, _, isSuppression := suppressionReason(text); isSuppression || distance > maxReasonDistance {
+			return false
+		}
+		// A statement end or a blank line in between puts the comment outside the suppressed statement.
+		if between := strings.ReplaceAll(sourceFile.Text()[end:below.Pos()], "\r", ""); strings.Contains(between, ";\n") || strings.Contains(between, "\n\n") {
+			return false
+		}
+		if distance > 0 && !lintDirectiveComment.Test(text) && !bareSuppressionTask.Test(text) && mentionsTypeProblem(text) {
+			return true
+		}
+	}
+	return false
 }
 
 func endsRightAbove(sourceFile *ast.SourceFile, above, below ast.CommentRange) bool {

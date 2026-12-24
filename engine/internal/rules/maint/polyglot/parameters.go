@@ -22,7 +22,9 @@ var (
 	// FastAPI fills `Depends(...)` and `Security(...)` parameters, whatever function declares them.
 	injectedPythonParameter = regexp.MustCompile(`\b(?:Depends|Security)` + jsSpace + `*\(`)
 	// Java annotations (`@RequestParam`) and C# attributes (`[FromQuery]`) hand the parameter to a framework.
-	javaInjectedParameter   = regexp.MustCompile(`@(?:\w+\.)*(?:RequestParam|RequestHeader|PathVariable|RequestBody|CookieValue|RequestPart|ModelAttribute|RequestAttribute|SessionAttribute|Autowired|Value|PathParam|QueryParam|HeaderParam|FormParam|CookieParam|Context)\b`)
+	javaInjectedParameter = regexp.MustCompile(`@(?:\w+\.)*(?:RequestParam|RequestHeader|PathVariable|RequestBody|CookieValue|RequestPart|ModelAttribute|RequestAttribute|SessionAttribute|Autowired|Value|PathParam|QueryParam|HeaderParam|FormParam|CookieParam|Context|Argument|InputArgument)\b`)
+	// Axum, actix-web and Rocket fill these extractors from the request.
+	rustInjectedParameter   = regexp.MustCompile(`:\s*(?:\w+::)*(?:State|Path|Query|Json|Form|Extension|TypedHeader|ReqData)\s*<`)
 	csharpInjectedParameter = regexp.MustCompile(`\[` + jsSpace + `*(?:\w+\.)*(?:FromQuery|FromRoute|FromBody|FromForm|FromHeader|FromServices|FromKeyedServices|AsParameters)(?:Attribute)?\b`)
 )
 
@@ -32,6 +34,8 @@ func isCallerSuppliedSlot(extension string, slot *match) bool {
 		return !javaInjectedParameter.MatchString(slot.Text)
 	case ".cs":
 		return !csharpInjectedParameter.MatchString(slot.Text)
+	case ".rs":
+		return !rustInjectedParameter.MatchString(slot.Text)
 	case ".py":
 		return !injectedPythonParameter.MatchString(slot.Text)
 	}
@@ -206,11 +210,13 @@ func (s *scan) recordParameterLists(file string, matches []*match) error {
 	}
 	counts := countSlotsPerSignature(signatures, slots)
 	var candidates []finding
+	offsets := map[[2]int]int{}
 	for index, signature := range signatures {
 		count := counts[index]
 		if float64(count) <= limit {
 			continue
 		}
+		offsets[[2]int{signature.Range.Start.Line + 1, signature.Range.Start.Column + 1}] = signature.Range.ByteOffset.Start
 		candidates = append(candidates, finding{File: file, Line: signature.Range.Start.Line + 1,
 			Column: signature.Range.Start.Column + 1, RuleID: "long-parameter-list",
 			Message: "This function takes " + strconv.Itoa(count) + " parameters (limit " + jskit.NumberToString(limit) +
@@ -243,8 +249,21 @@ func (s *scan) recordParameterLists(file string, matches []*match) error {
 	if err != nil {
 		return err
 	}
-	if !generated {
-		s.findings = append(s.findings, candidates...)
+	if generated {
+		return nil
 	}
+	if extension == ".go" || extension == ".rs" || extension == ".cs" {
+		content, err := observed.ReadFile(absolute)
+		if err != nil {
+			return err
+		}
+		source := string(content)
+		for index, candidate := range candidates {
+			if offset := offsets[[2]int{candidate.Line, candidate.Column}]; offset <= len(source) {
+				candidates[index].ContextualReason = s.dictatedParameters(file, extension, source[:offset])
+			}
+		}
+	}
+	s.findings = append(s.findings, candidates...)
 	return nil
 }
