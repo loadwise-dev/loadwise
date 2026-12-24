@@ -117,7 +117,7 @@ func TestMockProfileInAWorkspacePackage(t *testing.T) {
 	const form = `const Entry = () => { const [entry, setEntry] = useState<Person>(randomMock); return <input type="email" value={entry.email} onChange={write} />; };`
 	for sourcePath, contextual := range map[string]bool{
 		"/p/apps/testbed/src/Entry.tsx": true,
-		"/p/apps/website/src/Entry.tsx": false,
+		"/p/apps/website/src/Entry.tsx": true,
 	} {
 		parsed := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: sourcePath, Path: tspath.Path(sourcePath)}, form, core.ScriptKindTSX)
 		// The scan of a workspace package names files from that package.

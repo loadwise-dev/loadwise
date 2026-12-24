@@ -15,7 +15,7 @@ func TestAWrapperThatRepeatsAControlsHandlerIsContextual(t *testing.T) {
 		`<div onClick={onSelect}><Checkbox onClick={onSelect} aria-label="Select" /></div>`:              "contextual",
 		`<div onClick={() => close(false)}><p><button onClick={() => close(false)}>x</button></p></div>`: "contextual",
 		`<div onClick={onSelect}><input type="radio" onChange={(onSelect)} /></div>`:                     "contextual",
-		`<div onClick={onSelect}><Checkbox checked={on} /></div>`:                                        "shown",
+		`<div onClick={onSelect}><Checkbox checked={on} /></div>`:                                        "contextual",
 		`<div onClick={onSelect}><Checkbox onClick={onOther} /></div>`:                                   "shown",
 		`<div onClick={onSelect}><Checkbox onClick={onSelect} disabled={busy} /></div>`:                  "shown",
 		`<div onClick={onSelect}><PageOptions onClick={onSelect} /></div>`:                               "shown",

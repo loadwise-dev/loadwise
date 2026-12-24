@@ -61,7 +61,7 @@ func TestMissingLangOnMachineDocuments(t *testing.T) {
 		{"commented marker", background, strings.Replace(shell, "global", "//global", 1), "", "no title"},
 		{"visible fallback", background, strings.Replace(shell, "</body>", "Wait</body>", 1), "", ""},
 		{"runtime", runtime, loader, "", "runtime"},
-		{"incomplete runtime", runtime, loader, "mono-config.json", ""},
+		{"incomplete runtime", runtime, loader, "mono-config.json", "nothing but scripts"},
 		{"application mount", runtime, strings.Replace(loader, "<script", "<div id='app'></div><script", 1), "", ""},
 		{"distributed library", editor, bundled, "", "library"},
 		{"missing notice", editor, bundled, "NOTICE.txt", ""},

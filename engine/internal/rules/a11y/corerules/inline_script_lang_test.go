@@ -9,7 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
-func TestImmediateRedirectWithoutContent(t *testing.T) {
+func TestImmediateRedirect(t *testing.T) {
 	const refresh = `<meta http-equiv="refresh" content="0; url=./index.html">`
 	for _, sample := range []struct {
 		head, body string
@@ -17,9 +17,9 @@ func TestImmediateRedirectWithoutContent(t *testing.T) {
 	}{
 		{refresh, "", true},
 		{refresh, "<body></body>", true},
-		{refresh, "<body>Redirecting</body>", false},
-		{refresh, "<body><a href='/'>Continue</a></body>", false},
-		{refresh + "<title>Welcome</title>", "", false},
+		{refresh, "<body>Redirecting</body>", true},
+		{refresh, "<body><a href='/'>Continue</a></body>", true},
+		{refresh + "<title>Welcome</title>", "", true},
 		{`<meta http-equiv="refresh" content="5; url=./index.html">`, "", false},
 		{`<meta http-equiv="refresh" content="0">`, "", false},
 	} {

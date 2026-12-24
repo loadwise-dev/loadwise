@@ -40,18 +40,23 @@ func methodBody(source, name string) string {
 	return body
 }
 
-// handlerBody is what a named handler does, declared in the template's own file or in its component script.
+type handlerBodyKey struct{ name string }
+
+// handlerBody is what a named handler does, declared in the template's own file or in its component script. Several
+// checks of one element ask for it, and each search reads the whole file.
 func handlerBody(context *RuleContext, name string) string {
 	if name == "" {
 		return ""
 	}
-	if body := declaredBody(context.Document, name); body != "" {
-		return body
-	}
-	if body := methodBody(context.Document.Text, name); body != "" {
-		return body
-	}
-	return methodBody(ComponentScript(context), name)
+	return context.Document.Memo(handlerBodyKey{name}, func() any {
+		if body := declaredBody(context.Document, name); body != "" {
+			return body
+		}
+		if body := methodBody(context.Document.Text, name); body != "" {
+			return body
+		}
+		return methodBody(ComponentScript(context), name)
+	}).(string)
 }
 
 var namedHandler = regexp.MustCompile(`^(?:this\.)?([A-Za-z_$][\w$]*)(?:\(\s*(?:\$event)?\s*\))?$`)

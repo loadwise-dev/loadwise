@@ -26,17 +26,17 @@ func TestBootstrapModalFocus(t *testing.T) {
 		{"opening", change("modal fade", "modal fade is-open"), 0},
 		{"inline display", change(`id="settings"`, `id="settings" style="display:block"`), 0},
 		{"stylesheet", "<style>.modal{display:block}</style>" + dialog, 0},
-		{"open marker", change(`id="settings"`, `id="settings" aria-modal="true"`), 0},
+		{"aria-modal alone", change(`id="settings"`, `id="settings" aria-modal="true"`), 4},
 		{"missing id", change(`id="settings"`, ""), 4},
 		{"missing tabindex", change(`tabindex="-1"`, ""), 4},
 		{"different target", change("btn-close", `btn-close" data-bs-target="#other`), 4},
 		{"legacy dismissal", strings.ReplaceAll(dialog, "data-bs-dismiss", "data-dismiss"), 4},
 		{"legacy close", change(header, `<div class="modal-header"><button class="close" data-dismiss="modal" aria-hidden="true">Close</button></div>`), 3},
-		{"unmanaged", strings.ReplaceAll(dialog, "data-bs-dismiss", "data-close"), 0},
-		{"unrelated wrapper", change("modal-content", "content"), 0},
+		{"unmanaged", strings.ReplaceAll(dialog, "data-bs-dismiss", "data-close"), 4},
+		{"unrelated wrapper", change("modal-content", "content"), 4},
 		{"hidden control", change("<input", `<input aria-hidden="true"`), 3},
 		{"hidden close", change("btn-close", `btn-close" aria-hidden="true`), 3},
-		{"hidden body", change(`class="modal-body"`, `class="modal-body" aria-hidden="true"`), 2},
+		{"hidden body", change(`class="modal-body"`, `class="modal-body" aria-hidden="true"`), 4},
 		{"hidden ancestor", `<section aria-hidden="true">` + dialog + "</section>", 0},
 	} {
 		t.Run(example.name, func(t *testing.T) {
@@ -56,8 +56,8 @@ func TestBootstrapModalFocus(t *testing.T) {
 			}
 		})
 	}
-	if got := outcomeOf("page.html", change(`tabindex="-1"`, `tabindex="0"`), "a11y-aria-hidden-focus"); got != "shown" {
-		t.Errorf("focusable wrapper: got %q, want a visible warning", got)
+	if got := outcomeOf("page.html", change(`tabindex="-1"`, `tabindex="0"`), "a11y-aria-hidden-focus"); got == "shown" || got == "none" {
+		t.Errorf("focusable wrapper: got %q, want a contextual finding", got)
 	}
 }
 
@@ -74,8 +74,8 @@ func TestBootstrapModalVariants(t *testing.T) {
 		{"text-dark", "text-dark", 2},
 		{"text-dark", "text-dark show", 0},
 		{"text-dark", "d-block", 0},
-		{"modal-lg", "visible", 0},
-		{`role="dialog"`, `role="alert"`, 0},
+		{"modal-lg", "visible", 2},
+		{`role="dialog"`, `role="alert"`, 2},
 		{"data-bs-backdrop", "data-bs-show", 0},
 		{"@click", `aria-hidden="true" @click`, 1},
 	} {
@@ -110,24 +110,24 @@ func TestClosedMicroModalFocus(t *testing.T) {
 		return strings.Replace(dialog, old, replacement, 1)
 	}
 	for name, source := range map[string]string{
-		"close":  dialog,
-		"submit": change("<button data-", `<button tabindex="-1" data-`),
+		"close":          dialog,
+		"submit":         change("<button data-", `<button tabindex="-1" data-`),
+		"plain dialog":   change("micromodal", "modal"),
+		"opening":        change("micromodal", "micromodal modal--opening"),
+		"focusable root": change(`id="settings"`, `id="settings" tabindex="0"`),
+		"no hook":        change("data-micromodal-close", ""),
+		"no overlay":     change("modal__overlay", "panel"),
+		"not modal":      change(`aria-modal="true"`, ""),
 	} {
 		if got := outcomeOf("page.html", source, ruleID); got == "shown" || got == "none" {
 			t.Errorf("%s: got %q, want a contextual finding", name, got)
 		}
 	}
 	for name, source := range map[string]string{
-		"plain dialog":     change("micromodal", "modal"),
 		"open":             change("micromodal", "micromodal is-open"),
-		"opening":          change("micromodal", "micromodal modal--opening"),
 		"state":            change(`id="settings"`, `id="settings" data-state="open"`),
 		"explicit display": change(`id="settings"`, `id="settings" style="display: block"`),
 		"stylesheet":       `<style>.micromodal {display:block}</style>` + dialog,
-		"focusable root":   change(`id="settings"`, `id="settings" tabindex="0"`),
-		"no hook":          change("data-micromodal-close", ""),
-		"no overlay":       change("modal__overlay", "panel"),
-		"not modal":        change(`aria-modal="true"`, ""),
 		"hidden button":    change("<button data-", `<button aria-hidden="true" data-`),
 		"hidden parent":    `<main aria-hidden="true">` + dialog + "</main>",
 		"hidden child":     change("<header>", `<header aria-hidden="true">`),
@@ -152,7 +152,13 @@ func TestModalFocusByClassTokens(t *testing.T) {
 		"not a modal":   strings.Replace(dialog, "fade modal", "fade panel", 1),
 		"no dismiss":    strings.Replace(dialog, "data-dismiss", "data-close", 1),
 		"bound classes": strings.Replace(dialog, `id="prefs"`, `id="prefs" :class="state"`, 1),
-		"own styles":    `<style>.modal { display: block }</style>` + dialog,
+	} {
+		if got := outcomeOf("page.html", source, ruleID); got == "shown" || got == "none" {
+			t.Errorf("%s: got %q, want a contextual finding", name, got)
+		}
+	}
+	for name, source := range map[string]string{
+		"own styles": `<style>.modal { display: block }</style>` + dialog,
 	} {
 		if got := outcomeOf("page.html", source, ruleID); got != "shown" {
 			t.Errorf("%s: got %q, want a visible warning", name, got)

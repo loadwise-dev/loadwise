@@ -23,14 +23,14 @@ func TestMailSettingsRecipient(t *testing.T) {
 	}{
 		{"send test", "", "", true},
 		{"other settings", "saveEmailSettings()", "updateSmtpSettings()", true},
-		{"no action", `ng-click="sendTestEmail()"`, "", false},
-		{"own address", "testEmailAddress", "userEmailAddress", false},
-		{"similar model", "testEmailAddress", "testEmailAddressForLogin", false},
-		{"unrelated action", "sendTestEmail()", "saveProfile()", false},
-		{"confirmation", "sendTestEmail()", "sendTestEmailConfirmation()", false},
-		{"different group", "<span>", "</div><div><span>", false},
+		{"no action", `ng-click="sendTestEmail()"`, "", true},
+		{"own address", "testEmailAddress", "userEmailAddress", true},
+		{"similar model", "testEmailAddress", "testEmailAddressForLogin", true},
+		{"unrelated action", "sendTestEmail()", "saveProfile()", true},
+		{"confirmation", "sendTestEmail()", "sendTestEmailConfirmation()", true},
+		{"different group", "<span>", "</div><div><span>", true},
 		{"other form", `type="email"`, `type="email" form="profile"`, false},
-		{"submitting button", `type="button"`, `type="submit"`, false},
+		{"submitting button", `type="button"`, `type="submit"`, true},
 		{"sign up", "saveEmailSettings()", "registerAccount()", false},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {

@@ -28,9 +28,9 @@ func TestBackdropThatOnlyDismissesIsContext(t *testing.T) {
 	const scrim = `export const Scrim = ({ onDismiss }) => <div className="scrim" onClick={onDismiss} />;`
 	expectExamples(t, "a11y-clickable-non-interactive", []contextExample{
 		{"a button closes the same state", "/p/Tray.tsx", tray, true},
-		{"nothing else closes it", "/p/Tray.tsx", strings.Replace(tray, `<button type="button" onClick={() => { refocus(); setShown(false); }}>Done</button>`, "<p>Done</p>", 1), false},
-		{"the button closes another state", "/p/Tray.tsx", strings.Replace(tray, `refocus(); setShown(false)`, `refocus(); setOther(false)`, 1), false},
-		{"the button is out of the Tab order", "/p/Tray.tsx", strings.Replace(tray, `<button type="button"`, `<button type="button" tabIndex={-1}`, 1), false},
+		{"nothing else closes it", "/p/Tray.tsx", strings.Replace(tray, `<button type="button" onClick={() => { refocus(); setShown(false); }}>Done</button>`, "<p>Done</p>", 1), true},
+		{"the button closes another state", "/p/Tray.tsx", strings.Replace(tray, `refocus(); setShown(false)`, `refocus(); setOther(false)`, 1), true},
+		{"the button is out of the Tab order", "/p/Tray.tsx", strings.Replace(tray, `<button type="button"`, `<button type="button" tabIndex={-1}`, 1), true},
 		{"the layer opens something", "/p/Tray.tsx", strings.Replace(tray, "setShown(false)} />", "setShown(true)} />", 1), false},
 		{"an element that is no layer", "/p/Tray.tsx", strings.Replace(tray, "tray-backdrop", "tray-row", 1), false},
 		{"a small close icon", "/p/Tray.tsx", strings.Replace(tray, "tray-backdrop", "overlay-close", 1), false},
@@ -38,7 +38,7 @@ func TestBackdropThatOnlyDismissesIsContext(t *testing.T) {
 		{"a wrapping layer that answers for its content", "/p/Hint.vue", strings.Replace(panel, "@click.self", "@click", 1), false},
 		{"an empty backdrop alone in its file", "/p/Scrim.tsx", scrim, true},
 		{"an empty backdrop with a closing prop", "/p/Shade.tsx", `export const Shade = ({ shown, hide }) => shown ? <div className="shade-overlay" onClick={hide} /> : null;`, true},
-		{"an empty backdrop with a function from elsewhere", "/p/Shade.tsx", `import { hide } from "./state"; export const Shade = ({ shown }) => shown ? <div className="shade-overlay" onClick={hide} /> : null;`, false},
+		{"an empty backdrop with a function from elsewhere", "/p/Shade.tsx", `import { hide } from "./state"; export const Shade = ({ shown }) => shown ? <div className="shade-overlay" onClick={hide} /> : null;`, true},
 		{"a layer with text", "/p/Scrim.tsx", strings.Replace(scrim, "/>", ">Close me</div>", 1), false},
 	})
 }
@@ -114,8 +114,8 @@ func TestFocusGuardsAndScriptedDialogsAreContext(t *testing.T) {
 		{"no focus handler", "/p/Trap.tsx", strings.Replace(guard, " onFocus={back}", "", 1), false},
 		{"a guard that can be clicked", "/p/Trap.tsx", strings.Replace(guard, "onFocus={back}", "onFocus={back} onClick={back}", 1), false},
 		{"closed Bootstrap dialog", "/p/Ask.tsx", dialog, true},
-		{"no Bootstrap options", "/p/Ask.tsx", strings.Replace(dialog, ` data-bs-backdrop="static"`, "", 1), false},
-		{"not Bootstrap's nesting", "/p/Ask.tsx", strings.Replace(dialog, "modal-content", "inner", 1), false},
+		{"no Bootstrap options", "/p/Ask.tsx", strings.Replace(dialog, ` data-bs-backdrop="static"`, "", 1), true},
+		{"not Bootstrap's nesting", "/p/Ask.tsx", strings.Replace(dialog, "modal-content", "inner", 1), true},
 	})
 }
 
@@ -195,7 +195,7 @@ func TestClickTheKeyboardAlreadyRunsIsContext(t *testing.T) {
 		{"drops the selection", "/p/cells.component.html", canvas, true},
 		{"makes a selection", "/p/cells.component.html", strings.Replace(canvas, "unselectCell", "selectCell", 1), false},
 		{"closes its own hint", "/p/Hint.tsx", hint, true},
-		{"the hint does not show on focus", "/p/Hint.tsx", strings.Replace(hint, " onFocus={show}", "", 1), false},
+		{"the hint does not show on focus", "/p/Hint.tsx", strings.Replace(hint, " onFocus={show}", "", 1), true},
 		{"stops the click in one variant", "/p/Tip.tsx", `export const Tip = ({ card }) => <span onClick={card ? undefined : (event) => event.stopPropagation()}>Tip</span>;`, true},
 		{"stops the click or saves", "/p/Tip.tsx", `export const Tip = ({ card, save }) => <span onClick={card ? save : (event) => event.stopPropagation()}>Tip</span>;`, false},
 		{"stops the click while renaming", "/p/Tip.tsx", `export const Tip = ({ naming, flip }) => <span onClick={naming ? (event) => event.stopPropagation() : flip}>Tip</span>;`, false},

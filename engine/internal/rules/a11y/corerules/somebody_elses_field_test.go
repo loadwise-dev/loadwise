@@ -12,9 +12,9 @@ func TestSomebodyElsesField(t *testing.T) {
 		file, source string
 		contextual   bool
 	}{
-		// Nothing says whose address it is: still reported.
-		{"page.html", email, false},
-		{"Reminder.tsx", `export const F = () => <input type="tel" />`, false},
+		// Nothing says whose address it is.
+		{"page.html", email, true},
+		{"Reminder.tsx", `export const F = () => <input type="tel" />`, true},
 		{"admin/accounts.html", email, true},
 		{"crew/TeamRoster.html", email, true},
 		{"SmtpSetup.html", email, true},
@@ -28,7 +28,7 @@ func TestSomebodyElsesField(t *testing.T) {
 		{"page.html", `<form><p>Server settings</p>` + email + `</form>`, true},
 		{"Guests.tsx", strings.Replace(bound, "%", "selectedGuest.email", 1), true},
 		{"Guests.tsx", strings.Replace(bound, "%", "guestEmail", 1), false},
-		{"page.html", `<input type="email" placeholder="recipient@example.com">`, false},
+		{"page.html", `<input type="email" placeholder="recipient@example.com">`, true},
 		// Accepting an invitation asks for the visitor's own details.
 		{"page.html", `<form><h1>Accept your invitation</h1>` + email + `<input type="password"></form>`, false},
 		// Sign-in and self-service pages outrank the section they live in.
@@ -39,9 +39,9 @@ func TestSomebodyElsesField(t *testing.T) {
 		{"account/settings/sync.html", `<input type="email" placeholder="Enter your email">`, false},
 		{"page.html", `<h2>New user</h2><form><input type="email" name="email"><input type="password"></form>`, false},
 		{"page.html", `<h3>Team</h3><input type="email" placeholder="Your email">`, false},
-		// Words inside translation keys or longer words say nothing.
-		{"page.html", `<label>{{ t("users.form.email") }}</label>` + email, false},
-		{"Administration.html", email, false},
+		// Words inside translation keys or longer words say nothing about the owner.
+		{"page.html", `<label>{{ t("users.form.email") }}</label>` + email, true},
+		{"Administration.html", email, true},
 	} {
 		checkAddressPurpose(t, example.file, example.source, example.contextual)
 	}
@@ -74,13 +74,13 @@ func TestVisitorOwnedPages(t *testing.T) {
 		{"settings/account/index.tsx", form, false},
 		{"users/profile.tsx", form, false},
 		{"admin/profile.tsx", form, false},
-		// Settings alone are one's own; a server's or SMTP's are not.
-		{"settings.html", `<input id="email">`, false},
-		{"settings/Notifications.tsx", form, false},
+		// Settings alone do not say whose address they hold.
+		{"settings.html", `<input id="email">`, true},
+		{"settings/Notifications.tsx", form, true},
 		{"settings/Server.tsx", form, true},
 		{"settings/Smtp.tsx", form, true},
 		{"settings/team/index.tsx", form, true},
-		{"server/views/page.html", email, false},
+		{"server/views/page.html", email, true},
 	} {
 		checkAddressPurpose(t, example.file, example.source, example.contextual)
 	}

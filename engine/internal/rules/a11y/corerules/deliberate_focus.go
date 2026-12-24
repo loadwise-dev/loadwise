@@ -23,7 +23,14 @@ func deliberateFocusReason(element *template.MarkupElement, context *RuleContext
 // isFocusSentinel accepts an element that holds nothing, offers no action and reacts only to receiving focus.
 func isFocusSentinel(element *template.MarkupElement, document *template.MarkupDocument) bool {
 	return (element.TagName == "div" || element.TagName == "span") && coreautofocus.IsWrittenEmpty(element, document) &&
-		template.HasAttribute(element, "onfocus") && !template.HasAttribute(element, "onclick")
+		handlesEvent(element, "focus") && !handlesEvent(element, "click")
+}
+
+// handlesEvent also knows the directives a template library writes in a plain HTML file, which the parser keeps as written.
+func handlesEvent(element *template.MarkupElement, event string) bool {
+	return slices.ContainsFunc([]string{"on", "on:", "@", "v-on:", "x-on:"}, func(prefix string) bool {
+		return template.HasAttribute(element, prefix+event)
+	})
 }
 
 // scriptedBootstrapModal covers the dialog without a data-bs-dismiss button. Its tabindex, its data-bs options and the

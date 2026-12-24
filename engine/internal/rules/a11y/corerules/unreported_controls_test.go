@@ -86,7 +86,7 @@ func TestInvitationEmailFieldsAreContextual(t *testing.T) {
 		{"InviteMembers.html", `<input type="email">`, false},
 		{"profile.html", `<input type="email">`, true},
 		{"accept.html", email + `<input type="password" autocomplete="new-password">`, true},
-		{"invite.html", `<input type="text" name="firstName">`, true},
+		{"invite.html", `<input type="text" name="firstName">`, false},
 	} {
 		got := outcomeOf(testCase.file, testCase.source, "a11y-input-missing-autocomplete")
 		if got == "none" || (got == "shown") != testCase.wantShown {

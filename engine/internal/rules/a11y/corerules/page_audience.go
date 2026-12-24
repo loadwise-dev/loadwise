@@ -10,6 +10,8 @@ import (
 
 // The rules about what a page presents. The rules about controls people operate keep their own judgement.
 var presentationRules = map[string]bool{
+	"a11y-button-missing-name":        true,
+	"a11y-clickable-non-interactive":  true,
 	"a11y-heading-level-skipped":      true,
 	"a11y-html-invalid-lang":          true,
 	"a11y-html-missing-lang":          true,
@@ -30,6 +32,9 @@ type pageAudienceKey struct{}
 func pageAudienceReason(context *RuleContext) string {
 	return context.Document.Memo(pageAudienceKey{}, func() any {
 		if reason := reportcontext.DemonstrationReason(projectPath(context)); reason != "" {
+			return reason
+		}
+		if reason := writtenByToolReason(context.Document, projectPath(context)); reason != "" {
 			return reason
 		}
 		if backgroundDocument(context.Document) {

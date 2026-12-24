@@ -1,0 +1,235 @@
+package corerules
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
+)
+
+// Directives whose host element gets type="button" from the library itself.
+var typeSettingDirectives = []string{"mat-dialog-close", "matdialogclose"}
+
+func setsOwnType(button *template.MarkupElement) bool {
+	return slices.ContainsFunc(typeSettingDirectives, func(name string) bool { return template.HasAttribute(button, name) })
+}
+
+const noSubmitEffectReason = "Submitting this form runs nothing the file shows, so the missing type has no visible effect. Check whether a handler is attached elsewhere."
+
+// submitEffectReason says why a click on the typeless button does nothing beyond its own handler, or "". The missing
+// type only matters when submitting the form visibly does something else.
+func submitEffectReason(element, form *template.MarkupElement, click *template.MarkupAttribute, context *RuleContext) string {
+	document := context.Document
+	if setsOwnType(element) {
+		return "The dialog directive on this button sets type=\"button\" itself."
+	}
+	if form == nil || template.HasAttribute(element, "formaction") || form.HasSpreadAttributes {
+		return ""
+	}
+	submit := submitHandler(form)
+	if submit == nil {
+		if angularCancelsSubmit(form, click, document) && isDefaultButton(form, click) && isMainAction(element, click, document) {
+			return "This looks like the form's first submit button and its main action, which the default submit type fits. Check that Angular handles this form, so the page does not reload, and that Enter should run the action."
+		}
+		return ""
+	}
+	if onlyCancels(handlerText(document, submit), document) {
+		return noSubmitEffectReason
+	}
+	if runsTwice(form, click, document) && mayCancelBoth(submit, click, document) {
+		return "The click and the form's submit handler use the same function, which this file does not show. A submit handler normally cancels the event it receives, and then the click does not submit the form. Check that it calls preventDefault."
+	}
+	return ""
+}
+
+const runsTwiceMessage = "This <button> has no type, so a click also submits its form, and the click handler and the form's submit handler run the same function: one click can run it twice. Remove the click handler and let the form's submit handler do the work."
+
+// runsTwice: the click runs a function, and the submit it causes runs the same one with the same arguments.
+func runsTwice(form *template.MarkupElement, click *template.MarkupAttribute, document *template.MarkupDocument) bool {
+	submit := submitHandler(form)
+	if submit == nil || form.HasSpreadAttributes {
+		return false
+	}
+	call := onlyCall(handlerText(document, submit))
+	return call != "" && call == onlyCall(handlerText(document, click))
+}
+
+func submitHandler(form *template.MarkupElement) *template.MarkupAttribute {
+	for _, name := range []string{"onngsubmit", "onsubmit"} {
+		if submit := template.AttributeNamed(form, name); submit != nil {
+			return submit
+		}
+	}
+	return nil
+}
+
+func handlerText(document *template.MarkupDocument, handler *template.MarkupAttribute) string {
+	if handler.HandlerText != "" {
+		return strings.TrimSpace(handler.HandlerText)
+	}
+	return strings.TrimSpace(template.WrittenValue(document, handler))
+}
+
+const enterRunsClickMessage = "This <button> has a click handler but no type, so it can become the form's default button, and pressing Enter in a field of this form can activate it. Add type=\"button\" when the handler is all it should do, or type=\"submit\" when it is the form's main action."
+
+// mayCancelBoth: a function from elsewhere that receives both events has to cancel the submit, or the browser would load
+// a new page, and so it cancels the click as well. A form that cancels the submit itself proves nothing about it.
+func mayCancelBoth(submit, click *template.MarkupAttribute, document *template.MarkupDocument) bool {
+	if submit.PreventsDefault || !receivesEvent(submit, document) || !receivesEvent(click, document) {
+		return false
+	}
+	name := functionReference.FindStringSubmatch(handlerText(document, click))
+	return name == nil || !declaresFunction(name[1], document.Text)
+}
+
+// receivesEvent is true for a handler given by name, and for one that another function makes, as in
+// `onClick={handleSubmit(save)}`.
+func receivesEvent(handler *template.MarkupAttribute, document *template.MarkupDocument) bool {
+	written := handlerText(document, handler)
+	return handlerName.MatchString(written) || handler.HandlerText != "" && !strings.Contains(written, "=>")
+}
+
+func declaresFunction(name, source string) bool {
+	quoted := regexp.QuoteMeta(name)
+	const parameters = `\s*(?:async\s*)?(?:function\b|\(|[\w$]+\s*=>)`
+	return regexp.MustCompile(`(?m)\bfunction\s+` + quoted + `\s*[(<]` +
+		`|\b(?:const|let|var)\s+` + quoted + `\s*=\s*(?:(?:React\.)?useCallback\()?` + parameters +
+		`|^[ \t]*(?:(?:public|private|protected|readonly|async)\s+)*` + quoted + `\s*(?:=` + parameters + `|\([^()]*\)\s*\{)`).MatchString(source)
+}
+
+// enterRunsClick: Angular keeps the page from being posted, but Enter still clicks the form's first submit button.
+func enterRunsClick(form *template.MarkupElement, click *template.MarkupAttribute, document *template.MarkupDocument) bool {
+	return !form.HasSpreadAttributes && submitHandler(form) == nil && angularCancelsSubmit(form, click, document) && isDefaultButton(form, click)
+}
+
+// isDefaultButton is true when the click handler sits on the form's first submit button, the one Enter activates.
+func isDefaultButton(form *template.MarkupElement, click *template.MarkupAttribute) bool {
+	for _, control := range template.WalkElements(form.Children) {
+		if maySubmit(control) {
+			return slices.Contains(control.Attributes, click)
+		}
+	}
+	return false
+}
+
+// maySubmit counts a computed type as a submit button, because its value is unknown.
+func maySubmit(control *template.MarkupElement) bool {
+	kind := template.AttributeNamed(control, "type")
+	switch control.TagName {
+	case "input":
+		return template.IsStaticValue(control, "type", "submit") || template.IsStaticValue(control, "type", "image")
+	case "button":
+		return kind == nil && !setsOwnType(control) || kind != nil && !template.IsStaticValue(control, "type", "button") && !template.IsStaticValue(control, "type", "reset")
+	}
+	return false
+}
+
+var calledName = regexp.MustCompile(`([A-Za-z_$][\w$]*)\s*\(`)
+var eventPrefix = regexp.MustCompile(`^(?:on|handle)([A-Z])`)
+
+// Words that end a form, at the start of a function name or a label.
+const mainVerbs = `submit|save|log[ _-]?in|sign[ _-]?(?:in|up)|register|create|import|rename|send|search|apply|confirm|transform|update`
+
+var mainFunction = regexp.MustCompile(`^(?:(?i:` + mainVerbs + `))(?:[A-Z_$\d]|$)`)
+var mainLabel = regexp.MustCompile(`^(?i:` + mainVerbs + `)(?:[^A-Za-z]|$)`)
+
+// Functions that do something beside the form's purpose, whatever the button says: "Import" may only open a dialog.
+var sideFunction = regexp.MustCompile(`^(?i:cancel|close|dismiss|discard|reset|clear|edit|toggle|open|show|hide|prev|next|back|go|to[A-Z]|return|export|download|add|remove|delete|refresh|reload|change|select|visit)`)
+
+// isMainAction decides from the first function the click calls, then from the label, whether Enter should run it.
+func isMainAction(button *template.MarkupElement, click *template.MarkupAttribute, document *template.MarkupDocument) bool {
+	called := calledName.FindStringSubmatch(handlerText(document, click))
+	if called == nil {
+		return false
+	}
+	name := eventPrefix.ReplaceAllString(called[1], "$1")
+	if mainFunction.MatchString(name) {
+		return true
+	}
+	return !sideFunction.MatchString(name) && mainLabel.MatchString(buttonLabel(button, document))
+}
+
+var writtenTag = regexp.MustCompile(`<(?:[^<>"']|"[^"]*"|'[^']*')*>`)
+var translationKey = regexp.MustCompile(`['"]([\w-]+(?:\.[\w-]+)*)['"]\s*\|`)
+
+// buttonLabel is the text in the button, or the last part of the translation key that stands for it.
+func buttonLabel(button *template.MarkupElement, document *template.MarkupDocument) string {
+	written, _, closed := strings.Cut(template.TextFrom(document, button.Line, button.Column), "</button")
+	if !closed {
+		return ""
+	}
+	label := strings.TrimSpace(writtenTag.ReplaceAllString(written, " "))
+	if key := translationKey.FindStringSubmatch(label); key != nil {
+		return key[1][strings.LastIndexByte(key[1], '.')+1:]
+	}
+	return label
+}
+
+// angularCancelsSubmit: NgForm and FormGroupDirective sit on every form of a module that imports Angular's forms and
+// return false from the submit event. A form opts out with ngNoForm.
+func angularCancelsSubmit(form *template.MarkupElement, click *template.MarkupAttribute, document *template.MarkupDocument) bool {
+	written := template.TextFrom(document, click.Line, click.Column)
+	angular := strings.HasPrefix(written, "(click)") || strings.HasPrefix(written, "on-click")
+	return angular && !template.HasAttribute(form, "ngnoform")
+}
+
+var cancelStatement = regexp.MustCompile(`^(?:[\w$]+\??\.(?:preventDefault|stopPropagation)\(\)|return(?:\s+false)?|undefined|null)?$`)
+var emptyingArrow = regexp.MustCompile(`^(?:async\s+)?(?:\([^()]*\)|[\w$]+)\s*=>\s*`)
+
+// onlyCancels accepts a submit handler that does nothing but keep the browser from posting: a bare Vue
+// `@submit.prevent`, `(e) => e.preventDefault()`, or a function of the file with only that in its body.
+func onlyCancels(action string, document *template.MarkupDocument) bool {
+	if body := localFunctionBody(action, document); body != "" {
+		action = body
+	}
+	action = emptyingArrow.ReplaceAllString(action, "")
+	action = strings.Trim(strings.TrimSpace(action), "{} \t\r\n")
+	for _, statement := range strings.FieldsFunc(action, func(character rune) bool { return character == ';' || character == '\n' }) {
+		if !cancelStatement.MatchString(strings.TrimSpace(statement)) {
+			return false
+		}
+	}
+	return true
+}
+
+// localFunctionBody is the body of the one-level function the name refers to, or "" for any other handler and for a
+// name the file declares more than once, because the text does not show which one the form uses.
+func localFunctionBody(action string, document *template.MarkupDocument) string {
+	name := functionReference.FindStringSubmatch(action)
+	if name == nil {
+		return ""
+	}
+	quoted := regexp.QuoteMeta(name[1])
+	declared := regexp.MustCompile(`\b(?:function\s+` + quoted + `\s*\([^()]*\)|(?:const|let)\s+` + quoted +
+		`\s*=\s*(?:\([^()]*\)|[\w$]+)\s*=>)[^{};]*(\{[^{}]*\})`)
+	found := declared.FindStringSubmatch(document.Text)
+	if found == nil || countDeclarations(quoted, document.Text) > 1 {
+		return ""
+	}
+	return found[1]
+}
+
+// countDeclarations counts functions, variables, class members and destructured properties of the name, but not the
+// use in `onSubmit={name}`.
+func countDeclarations(quotedName, source string) int {
+	declaration := regexp.MustCompile(`(?m)\b(?:function|const|let|var)\s+` + quotedName + `(?:[^\w$]|$)` +
+		`|^[ \t]*(?:(?:public|private|protected|readonly|static|async)\s+)*` + quotedName + `\s*(?:=[^=]|\([^()]*\)\s*\{)` +
+		`|[^=\s]\s*[{,]\s*` + quotedName + `\s*(?:=[^=>][^,{}]*)?[,}]`)
+	return len(declaration.FindAllStringIndex(source, -1))
+}
+
+var handlerName = regexp.MustCompile(`^[\w$]+(?:\??\.[\w$]+)*$`)
+var singleCall = regexp.MustCompile(`^(?:(?:async\s+)?(?:\([^()]*\)|[\w$]+)\s*=>\s*)?\{?\s*(?:(?:[\w$]+\.preventDefault\(\)|return|void|await)\s*;?\s*)*([\w$]+(?:\??\.[\w$]+)*)\s*\(([^;]*)\)\s*;?\s*\}?$`)
+
+// onlyCall is the one call a handler makes, arguments included, or "". A handler given by name is a call without any.
+func onlyCall(action string) string {
+	if handlerName.MatchString(action) {
+		return action + "()"
+	}
+	call := singleCall.FindStringSubmatch(action)
+	if call == nil {
+		return ""
+	}
+	return call[1] + "(" + strings.TrimSpace(call[2]) + ")"
+}

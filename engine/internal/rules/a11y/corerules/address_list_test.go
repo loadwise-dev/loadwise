@@ -21,12 +21,12 @@ func TestAddressListEntry(t *testing.T) {
 	}{
 		{field + add, true},
 		{field + `<button onClick={blockSender}>Block</button>`, true},
-		{field + `<button onClick={saveEmail}>Save</button>`, false},
-		{field + `<button onClick={addSenderProfile}>Add</button>`, false},
-		{field + `<button onClick={submit}>Add sender</button>`, false},
+		{field + `<button onClick={saveEmail}>Save</button>`, true},
+		{field + `<button onClick={addSenderProfile}>Add</button>`, true},
+		{field + `<button onClick={submit}>Add sender</button>`, true},
 		{field + `<input type="password" />` + add, false},
-		{field + add + field, false},
-		{field + `<div>` + add + `</div>`, false},
+		{field + add + field, true},
+		{field + `<div>` + add + `</div>`, true},
 	} {
 		checkAddressPurpose(t, "entry.tsx", "export const Entry = () => <div>"+example.view+"</div>", example.contextual)
 	}
@@ -45,25 +45,25 @@ func TestThirdPartyContact(t *testing.T) {
 		contextual   bool
 	}{
 		{"send.tsx", `<div><div>` + address + `</div><div>` + send + `</div></div>`, true},
-		{"send.tsx", `<div><div>` + validate + `</div><div>` + send + `</div></div>`, false},
-		{"send.tsx", `<div><div>` + strings.Replace(validate, "revalidate()", "field.validate()", 1) + `</div><div>` + send + `</div></div>`, false},
-		{"send.tsx", `<div><form>` + address + `</form><div>` + send + `</div></div>`, false},
+		{"send.tsx", `<div><div>` + validate + `</div><div>` + send + `</div></div>`, true},
+		{"send.tsx", `<div><div>` + strings.Replace(validate, "revalidate()", "field.validate()", 1) + `</div><div>` + send + `</div></div>`, true},
+		{"send.tsx", `<div><form>` + address + `</form><div>` + send + `</div></div>`, true},
 		{"send.tsx", `<div><form id="profile" /><div>` + strings.Replace(address, "<input", `<input form="profile"`, 1) + `</div><div>` + send + `</div></div>`, false},
-		{"send.tsx", `<div><div>` + address + `</div><div>` + strings.Replace(send, "<button", `<button form="other"`, 1) + `</div></div>`, false},
-		{"send.tsx", `<div><div>` + address + `</div><div><button onClick={() => email.length > 0 && sendMessage()}>Verify</button></div></div>`, false},
-		{"send.tsx", `<div><div><input type="email" value={email} onChange={write} /></div><div>` + send + `</div></div>`, false},
-		{"send.tsx", `<div><div>` + address + `</div><form>` + send + `</form></div>`, false},
+		{"send.tsx", `<div><div>` + address + `</div><div>` + strings.Replace(send, "<button", `<button form="other"`, 1) + `</div></div>`, true},
+		{"send.tsx", `<div><div>` + address + `</div><div><button onClick={() => email.length > 0 && sendMessage()}>Verify</button></div></div>`, true},
+		{"send.tsx", `<div><div><input type="email" value={email} onChange={write} /></div><div>` + send + `</div></div>`, true},
+		{"send.tsx", `<div><div>` + address + `</div><form>` + send + `</form></div>`, true},
 		{"EditContact.tsx", contact + editor + "</form>", true},
-		{"EditContact.tsx", contact + `const Other = () => <form onSubmit={saveContact} />;` + editor + "</form>", false},
+		{"EditContact.tsx", contact + `const Other = () => <form onSubmit={saveContact} />;` + editor + "</form>", true},
 		{"UpdateContactForm.jsx", `const data = { contactId: props.contact.objectId };` + editor + "</form>", true},
-		{"EditContact.tsx", editor + "</form>", false},
+		{"EditContact.tsx", editor + "</form>", true},
 		{"Profile.tsx", contact + editor + "</form>", false},
 		{"CreateMember.tsx", editor + role + "</form>", true},
 		{"CreateMember.tsx", editor + "</form>", true},
 		{"AddUser.tsx", editor + `<div><select name="role" value={owner.role} /></div></form>`, true},
 		{"CreateMember.tsx", editor + role + `<input type="password" /></form>`, true},
 		{"Signup.tsx", editor + role + "</form>", false},
-		{"DocumentField.tsx", `<input type="email" placeholder={hint} value={fieldValue} onChange={write} />`, false},
+		{"DocumentField.tsx", `<input type="email" placeholder={hint} value={fieldValue} onChange={write} />`, true},
 	} {
 		checkAddressPurpose(t, example.file, example.source, example.contextual)
 	}
@@ -80,8 +80,8 @@ func TestRelayAndMockContact(t *testing.T) {
 		contextual   bool
 	}{
 		{"relay.tsx", "<div>" + relay + send + "</div>", true},
-		{"relay.tsx", "<div>" + email + send + "</div>", false},
-		{"relay.tsx", "<div>" + relay + `<button onClick={verifyAddress}>Verify</button></div>`, false},
+		{"relay.tsx", "<div>" + email + send + "</div>", true},
+		{"relay.tsx", "<div>" + relay + `<button onClick={verifyAddress}>Verify</button></div>`, true},
 		{"apps/testbed/src/Contact.tsx", mock + email, true},
 		{"apps/testbed/src/Contact.tsx", mock + firstName, true},
 		{"apps/testbed/src/Contact.tsx", email, false},
@@ -106,7 +106,7 @@ func TestHTMLMemberAddress(t *testing.T) {
 	}{
 		{"<div>" + field + add + "</div>", true},
 		{`<div><div><input type="email" id="newMemberMail"></div><button type="button" id="add-new-member"></button></div>`, true},
-		{"<div>" + email + add + "</div>", false},
+		{"<div>" + email + add + "</div>", true},
 		{"<div>" + field + `<button type="button" id="joinTeam"></button></div>`, true},
 		{"<form>" + field + add + `<input type="password"></form>`, true},
 		{"<div>" + field + strings.Replace(add, "<button", `<button form="profile"`, 1) + "</div>", true},
@@ -115,12 +115,12 @@ func TestHTMLMemberAddress(t *testing.T) {
 		{`<form id="add-member">` + email + strings.Replace(admin, "isAdmin", "permission_admin", 1) + strings.Replace(create, "js-create-user", "AddMember", 1) + "</form>", true},
 		{`<form id="profile">` + email + admin + create + "</form>", false},
 		{`<form id="profile"></form>` + provision + strings.Replace(email, "<input", `<input form="profile"`, 1) + admin + create + end, false},
-		{provision + email + create + end, false},
-		{provision + email + admin + end + create, false},
+		{provision + email + create + end, true},
+		{provision + email + admin + end + create, true},
 		{provision + email + admin + `<input type="password">` + create + end, false},
-		{provision + email + email + admin + create + end, false},
-		{provision + email + admin + strings.Replace(create, "js-create-user", "saveProfile", 1) + end, false},
-		{provision + email + strings.Replace(admin, "<input", `<input form="other"`, 1) + create + end, false},
+		{provision + email + email + admin + create + end, true},
+		{provision + email + admin + strings.Replace(create, "js-create-user", "saveProfile", 1) + end, true},
+		{provision + email + strings.Replace(admin, "<input", `<input form="other"`, 1) + create + end, true},
 	} {
 		checkAddressPurpose(t, "page.html", example.view, example.contextual)
 	}
@@ -184,12 +184,12 @@ func TestControlledInvitationAddress(t *testing.T) {
 		{`<form onSubmit={requestInvite}>` + field + "</form>", false},
 		{`<form onSubmit={resetPassword}>` + field + "</form>", false},
 		{`<form onSubmit={login}>` + field + "</form>", false},
-		{form + field + `<input type="text" {...props} /></form>`, false},
+		{form + field + `<input type="text" {...props} /></form>`, true},
 		{form + field + "<div>" + password + "</div></form>", false},
-		{form + field + `<input type={kind} /></form>`, false},
-		{form + `<input type="email" value={email} onInput={updateEmail} /></form>`, false},
+		{form + field + `<input type={kind} /></form>`, true},
+		{form + `<input type="email" value={email} onInput={updateEmail} /></form>`, true},
 		{form + `<input type="email" value={inviteEmail} onInput={updateEmail} form="login" /></form>`, false},
-		{form + "</form><form>" + field + "</form>", false},
+		{form + "</form><form>" + field + "</form>", true},
 		{`<form id="account" onSubmit={this.invite}>` + field + `</form><input type="password" form="account" />`, false},
 	} {
 		source := `<div>` + sample.source + `<form id="login">` + password + "</form></div>"

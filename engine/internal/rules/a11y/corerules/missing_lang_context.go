@@ -69,6 +69,9 @@ func textlessPageReason(fileSystem vfs.FS, document *template.MarkupDocument) st
 
 var documentLanguageWrite = regexp.MustCompile(`documentElement[?!]?\.lang\s*=[^=]|` +
 	`documentElement[?!]?\.setAttribute\(\s*["'\x60]lang["'\x60]|` +
+	`\bhtml(?:El|Element|Tag|Node|Root)?[?!]?\.lang\s*=[^=]|` +
+	`(?:querySelector\(\s*["'\x60]html["'\x60]\s*\)|getElementsByTagName\(\s*["'\x60]html["'\x60]\s*\)\[0\]|\bhtml(?:El|Element|Tag)?)[?!]*\.(?:lang\s*=[^=]|setAttribute\(\s*["'\x60]lang["'\x60])|` +
+	`\$\(\s*["'\x60](?:html|:root)["'\x60]\s*\)\.(?:attr|prop)\(\s*(?:\{\s*)?["'\x60]?lang\b|` +
 	`\bhtmlAttrs\s*:\s*\{[^{}]*\blang\b|` +
 	`<Helmet\b[^<>]*>(?:[^<]|<[^h/]|</[^H])*<html\s[^<>]*\blang=`)
 
@@ -125,14 +128,29 @@ func isLanguageSource(name string) bool {
 	})
 }
 
-// searchLanguageWrite reads the package's src folder; complete is false when something there could not be read.
+// Folders where application code lives, by convention; the page of a shell is often in or beside one of them.
+var applicationFolders = []string{"src", "app", "client", "lib", "frontend", "renderer", "resources/js", "imports"}
+
+// searchLanguageWrite reads the package's application folders; complete is false when something there could not be read.
 func searchLanguageWrite(fileSystem vfs.FS, directory string) (found, complete bool) {
-	root := tspath.CombinePaths(directory, "src")
-	complete = true
-	if !fileSystem.DirectoryExists(root) {
-		return false, true
-	}
 	remaining := maxLanguageSources
+	complete = true
+	for _, folder := range applicationFolders {
+		root := tspath.CombinePaths(directory, folder)
+		if !fileSystem.DirectoryExists(root) {
+			continue
+		}
+		foundHere, completeHere := searchLanguageFolder(fileSystem, root, &remaining)
+		complete = complete && completeHere
+		if foundHere {
+			return true, complete
+		}
+	}
+	return false, complete
+}
+
+func searchLanguageFolder(fileSystem vfs.FS, root string, remaining *int) (found, complete bool) {
+	complete = true
 	err := fileSystem.WalkDir(root, func(path string, entry vfs.DirEntry, err error) error {
 		switch {
 		case err != nil:
@@ -142,8 +160,8 @@ func searchLanguageWrite(fileSystem vfs.FS, directory string) (found, complete b
 			if entry.Name() == "node_modules" || depth > maxLanguageDirectory {
 				return fs.SkipDir
 			}
-		case remaining > 0 && isLanguageSource(entry.Name()):
-			remaining--
+		case *remaining > 0 && isLanguageSource(entry.Name()):
+			*remaining--
 			source, err := system.ReadBoundedSource(fileSystem, path, "Document language source")
 			// A source over the size limit is left out on every attempt.
 			var oversized *system.RangeError
@@ -159,7 +177,8 @@ func searchLanguageWrite(fileSystem vfs.FS, directory string) (found, complete b
 }
 
 func writesDocumentLanguage(source string) bool {
-	return (strings.Contains(source, "documentElement") || strings.Contains(source, "htmlAttrs") || strings.Contains(source, "<Helmet")) &&
+	return (strings.Contains(source, "documentElement") || strings.Contains(source, "htmlAttrs") || strings.Contains(source, "<Helmet") ||
+		strings.Contains(source, "lang") && strings.Contains(source, "html")) &&
 		documentLanguageWrite.MatchString(source)
 }
 
@@ -217,8 +236,20 @@ func unreadDocumentReason(fileSystem vfs.FS, document *template.MarkupDocument) 
 	if toolOwnedPath.MatchString(scopedDocumentPath(fileSystem, document.File)) {
 		return "This page is in a demo, generated or end-to-end test folder. Check whether anyone reads it or whether a tool writes it."
 	}
+	if refreshesAtOnce.MatchString(document.Text) {
+		return "This page redirects as soon as it loads. Check the language of the destination page."
+	}
 	if reason := textlessPageReason(fileSystem, document); reason != "" {
 		return reason
+	}
+	if reason := unpublishedPageReason(document, scopedDocumentPath(fileSystem, document.File)); reason != "" {
+		return reason
+	}
+	if serverFillsHead(document.Text) {
+		return "The server writes content into the head of this shell. Check whether that content sets the document language."
+	}
+	if loadsOwnScript(document) && mountPoint.MatchString(document.Text) && packageSetsDocumentLanguage(fileSystem, document.File) {
+		return "The application code of this package sets the document language when it renders this page."
 	}
 	if pageScriptSetsLanguage(fileSystem, document) {
 		return "A script this page loads sets the document language."

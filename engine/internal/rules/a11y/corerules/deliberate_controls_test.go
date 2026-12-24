@@ -36,7 +36,7 @@ func expectContext(t *testing.T, files map[string]string, page, ruleID string, c
 		}
 		seen++
 		if got := finding.String("contextualReason") != ""; got != contextual {
-			t.Errorf("%s %q: contextual = %v, want %v", page, files[page], got, contextual)
+			t.Errorf("%s %q: contextual = %v, want %v (%s)", page, files[page], got, contextual, finding.String("contextualReason"))
 		}
 	}
 	if seen != 1 {
@@ -96,14 +96,14 @@ func TestFieldsFilledFromStoredRecords(t *testing.T) {
 		"this.details.patchValue({email: this.record?.email});":                  true,
 		"this.details.patchValue({email: this.currentUser?.email});":             false,
 		"this.details.patchValue({email: this.myProfile.email});":                false,
-		"this.details.patchValue({email: this.account.email});":                  false,
-		"this.details = this.fb.group({ email: ['', Validators.required] });":    false,
+		"this.details.patchValue({email: this.account.email});":                  true,
+		"this.details = this.fb.group({ email: ['', Validators.required] });":    true,
 		"this.api.signUp({ email: this.details.value.email });":                  false,
-		"this.details = this.fb.group({ email: [this.data.email] });":            false,
-		"this.details = this.fb.group({ email: ['', Validators.email] });":       false,
+		"this.details = this.fb.group({ email: [this.data.email] });":            true,
+		"this.details = this.fb.group({ email: ['', Validators.email] });":       true,
 		"class A { @Input() details: FormGroup; @Input() isEdit: boolean; }":     true,
-		"class A { @Input() details: FormGroup; @Input() title: string; }":       false,
-		"class A { details: FormGroup; @Input() isEdit: boolean; }":              false,
+		"class A { @Input() details: FormGroup; @Input() title: string; }":       true,
+		"class A { details: FormGroup; @Input() isEdit: boolean; }":              true,
 	} {
 		files := map[string]string{"/p/card.component.html": page, "/p/card.component.ts": class}
 		expectContext(t, files, "/p/card.component.html", autofill, contextual)

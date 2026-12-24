@@ -19,17 +19,40 @@ var mutedFromCode = regexp.MustCompile(`(?i)video\w*(?:\??\.(?:current|value|nat
 func mediaAutoplay(element *template.MarkupElement, context *RuleContext) []*rule.Finding {
 	findings := coreautofocus.MediaAutoplay(element, context)
 	for _, result := range findings {
-		if result.String("contextualReason") != "" || !isScriptFed(element, context.Document) {
+		if result.String("contextualReason") != "" {
 			continue
 		}
 		script := context.Document.Text + "\n" + coreautofocus.ComponentScript(context)
-		if previewsSilentCamera(script) {
+		if hasScriptedPlayback(element, script) {
+			result.Set("contextualReason", "The script of this component starts, pauses or feeds this player. Check that playback starts on request and that people can stop it.")
+		} else if !isScriptFed(element, context.Document) {
+			continue
+		} else if previewsSilentCamera(script) {
 			result.Set("contextualReason", "The script of this component asks for a camera stream without sound, which this video appears to preview.")
 		} else if mutedFromCode.MatchString(script) {
 			result.Set("contextualReason", "The script of this component mutes the video it feeds.")
 		}
 	}
 	return findings
+}
+
+var playbackCall = regexp.MustCompile(`\.(?:play|pause)\(\s*\)|\b(?:toggle|stop|pause)Play(?:back|ing)?\b`)
+var streamAssignment = regexp.MustCompile(`\.srcObject\s*=[^=]`)
+
+// hasScriptedPlayback: a script holds the player and runs it, so whether it starts by itself is not decided in the
+// markup. An audio element without a source stays silent until a script hands it a stream.
+func hasScriptedPlayback(element *template.MarkupElement, script string) bool {
+	isHeld := slices.ContainsFunc(element.Attributes, func(attribute *template.MarkupAttribute) bool {
+		return attribute.Name == "id" || attribute.Name == "ref" || attribute.Name == "bind:this"
+	})
+	if !isHeld {
+		return false
+	}
+	// A source written in the markup plays as soon as the page loads, whatever the script does later.
+	if source := template.AttributeNamed(element, "src"); source != nil {
+		return source.Value.Kind == dynamicValueKind && playbackCall.MatchString(script)
+	}
+	return element.TagName == "audio" && len(element.Children) == 0 && streamAssignment.MatchString(script)
 }
 
 // A video that a script feeds has no source of its own in the markup.

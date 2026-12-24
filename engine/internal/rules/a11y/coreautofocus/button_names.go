@@ -16,6 +16,8 @@ func buttonNamedElsewhere(element *template.MarkupElement, context *RuleContext)
 		return "The button renders a template of this file that outputs text."
 	case isImplicitSubmitter(element):
 		return "This hidden button is out of the Tab order and only receives the form's Enter submission."
+	case isSliderArrow(element, context.Document):
+		return "A slider receives this button as its next or previous control. Check that its accessibility module, which names it, is on."
 	case scriptWritesName(element, context):
 		return "The script of this component writes the button's text or title when it runs."
 	case receivesContent(element, context.Document):
@@ -77,7 +79,42 @@ func isImplicitSubmitter(element *template.MarkupElement) bool {
 	return kind == "submit" && tabindex == "-1" && classes["hidden"] && len(element.Children) == 0
 }
 
-const nameProperties = `\??\.(?:textContent|innerText|title|ariaLabel)\s*=[^=]`
+var sliderArrow = regexp.MustCompile(`(?i)(?:navigation-(?:next|prev)-el\s*=|\b(?:next|prev)El['"]?\s*:)\s*\{?\s*['"\x60]([#.][\w-]+)`)
+
+// isSliderArrow: slider libraries take their arrow buttons by selector and label them when they start.
+func isSliderArrow(element *template.MarkupElement, document *template.MarkupDocument) bool {
+	arrows := sliderArrowSelectors(document)
+	if len(arrows) == 0 {
+		return false
+	}
+	id, _ := template.StaticAttributeText(element, "id")
+	class, _ := template.StaticAttributeText(element, "class")
+	return slices.ContainsFunc(arrows, func(selector string) bool {
+		name := selector[1:]
+		return selector[0] == '#' && name == id || selector[0] == '.' && slices.Contains(strings.Fields(class), name)
+	})
+}
+
+type sliderArrowsKey struct{}
+
+// sliderArrowSelectors is read once per document, because pages can hold many buttons without a name.
+func sliderArrowSelectors(document *template.MarkupDocument) []string {
+	return document.Memo(sliderArrowsKey{}, func() any {
+		var selectors []string
+		for _, arrow := range sliderArrow.FindAllStringSubmatch(document.Text, -1) {
+			selectors = append(selectors, arrow[1])
+		}
+		return selectors
+	}).([]string)
+}
+
+var namingProperties = []string{"textContent", "innerText", "title", "ariaLabel"}
+var nameProperties = `\??\.(?:` + strings.Join(namingProperties, "|") + `)\s*=[^=]`
+
+// mentionsNamingProperty is a cheap test that spares most files the patterns built for each button.
+func mentionsNamingProperty(source string) bool {
+	return slices.ContainsFunc(namingProperties, func(property string) bool { return strings.Contains(source, "."+property) })
+}
 
 // scriptWritesName finds the script variable that holds the button, by its id or its template reference, and an
 // assignment of its name.
@@ -92,11 +129,16 @@ func scriptWritesName(element *template.MarkupElement, context *RuleContext) boo
 var templateReference = regexp.MustCompile(`\s#([A-Za-z_$][\w$]*)[\s=/>]`)
 
 func writesNameById(source, id string) bool {
-	if !strings.Contains(source, id) {
+	if !strings.Contains(source, id) || !mentionsNamingProperty(source) {
 		return false
 	}
 	quoted := regexp.QuoteMeta(id)
-	held := regexp.MustCompile(`([\w$]+)\s*[:=]\s*document\.(?:getElementById\(\s*['"]` + quoted + `['"]|querySelector\(\s*['"]#` + quoted + `['"])\s*\)`)
+	direct := regexp.MustCompile(`[\w$]+\(\s*['"]#?` + quoted + `['"]\s*\)` + nameProperties)
+	if direct.MatchString(source) {
+		return true
+	}
+	// Many pages shorten getElementById to a function of their own, such as `$`.
+	held := regexp.MustCompile(`([\w$]+)\s*[:=]\s*(?:document\.)?[\w$]+\(\s*['"]#?` + quoted + `['"]\s*\)`)
 	return slices.ContainsFunc(held.FindAllStringSubmatch(source, -1), func(variable []string) bool {
 		return regexp.MustCompile(`(?:^|[^\w$])` + regexp.QuoteMeta(variable[1]) + nameProperties).MatchString(source)
 	})

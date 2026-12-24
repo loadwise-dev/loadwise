@@ -93,35 +93,39 @@ func isNameByte(character byte) bool {
 // topLevelStatements splits at the `;` and line breaks that stand outside every bracket and string.
 func topLevelStatements(body string) []string {
 	var statements []string
-	depth, start, quote := 0, 0, byte(0)
-	add := func(end int) {
-		if statement := strings.TrimSpace(body[start:end]); statement != "" {
+	for _, part := range splitOutsideBrackets(body, ";\n") {
+		if statement := strings.TrimSpace(part); statement != "" {
 			statements = append(statements, statement)
 		}
-		start = end + 1
 	}
-	for index := 0; index < len(body); index++ {
-		switch character := body[index]; {
+	return statements
+}
+
+// splitOutsideBrackets cuts the code at the separators that stand outside every bracket and string.
+func splitOutsideBrackets(code, separators string) []string {
+	var parts []string
+	depth, start, quote := 0, 0, byte(0)
+	for index := 0; index < len(code); index++ {
+		character := code[index]
+		switch {
 		case quote != 0:
 			if character == '\\' {
 				index++
 			} else if character == quote {
 				quote = 0
 			}
-		case character == '\'' || character == '"' || character == '`':
+		case depth == 0 && strings.IndexByte(separators, character) >= 0:
+			parts = append(parts, code[start:index])
+			start = index + 1
+		case strings.IndexByte("'\"`", character) >= 0:
 			quote = character
-		case character == '(' || character == '[' || character == '{':
+		case strings.IndexByte("([{", character) >= 0:
 			depth++
-		case character == ')' || character == ']' || character == '}':
+		case strings.IndexByte(")]}", character) >= 0:
 			depth--
-		case depth == 0 && (character == ';' || character == '\n'):
-			add(index)
 		}
 	}
-	if start < len(body) {
-		add(len(body))
-	}
-	return statements
+	return append(parts, code[start:])
 }
 
 // Events a keyboard raises on a native control or on the components that render one.

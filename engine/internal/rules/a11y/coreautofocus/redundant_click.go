@@ -136,7 +136,7 @@ func closesAfterControls(element *template.MarkupElement, context *RuleContext) 
 }
 
 func holdsOnlyControls(parent *template.MarkupElement, ancestors []*template.MarkupElement, document *template.MarkupDocument) bool {
-	return startsWithChild(parent, document) && !slices.ContainsFunc(parent.Children, func(child *template.MarkupElement) bool {
+	return startsWithChild(parent, document) && !rendersOtherContent(parent, document) && !slices.ContainsFunc(parent.Children, func(child *template.MarkupElement) bool {
 		if child.TagName == "button" || child.TagName == "a" {
 			return !isReachableControl(child, ancestors)
 		}

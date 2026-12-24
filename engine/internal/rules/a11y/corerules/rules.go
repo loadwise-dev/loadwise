@@ -146,6 +146,8 @@ func ariaHiddenFocus(element *template.MarkupElement, context *RuleContext) []*r
 		result.Set("contextualReason", reason)
 	} else if reason := deliberateFocusReason(element, context); reason != "" {
 		result.Set("contextualReason", reason)
+	} else if reason := unprovenDisplayReason(element, context); reason != "" {
+		result.Set("contextualReason", reason)
 	}
 	return []*rule.Finding{result}
 }
@@ -324,7 +326,6 @@ func buttonMissingType(element *template.MarkupElement, context *RuleContext) []
 	for _, ancestor := range ancestors {
 		if ancestor.TagName == "form" {
 			form = ancestor
-			break
 		}
 	}
 	if !template.HasAttribute(element, "form") {
@@ -352,6 +353,18 @@ func buttonMissingType(element *template.MarkupElement, context *RuleContext) []
 	if reason := buttonTypeReason(click, context); reason != "" {
 		result.Set("contextualReason", reason)
 		return []*rule.Finding{result}
+	}
+	if !template.HasAttribute(element, "form") {
+		if reason := submitEffectReason(element, form, click, context); reason != "" {
+			result.Set("contextualReason", reason)
+			return []*rule.Finding{result}
+		}
+		if enterRunsClick(form, click, document) {
+			result.Set("message", enterRunsClickMessage)
+		}
+		if runsTwice(form, click, document) {
+			result.Set("message", runsTwiceMessage)
+		}
 	}
 	buttonId, _ := template.StaticAttributeText(element, "id")
 	if form != nil &&
@@ -547,6 +560,8 @@ func missingFormLabel(element *template.MarkupElement, context *RuleContext) []*
 	} else if reason := hiddenStandInReason(element, context.Document); reason != "" {
 		result.Set("contextualReason", reason)
 	} else if reason := formLabelProxyReason(element, context); reason != "" {
+		result.Set("contextualReason", reason)
+	} else if reason := unusableFieldReason(element, context.Document); reason != "" {
 		result.Set("contextualReason", reason)
 	}
 	return []*rule.Finding{result}
@@ -821,15 +836,17 @@ func viewportZoomDisabled(element *template.MarkupElement, context *RuleContext)
 	if !restricted {
 		return nil
 	}
-	return []*rule.Finding{
-		finding(
-			document,
-			element.Line,
-			element.Column,
-			"a11y-viewport-zoom-disabled",
-			"The viewport meta tag sets "+restriction+", which can limit pinch zoom in the document where it is rendered. Remove it, or allow a maximum-scale of at least 2.",
-		),
+	result := finding(
+		document,
+		element.Line,
+		element.Column,
+		"a11y-viewport-zoom-disabled",
+		"The viewport meta tag sets "+restriction+", which can limit pinch zoom in the document where it is rendered. Remove it, or allow a maximum-scale of at least 2.",
+	)
+	if reason := framedPageReason(context); reason != "" {
+		result.Set("contextualReason", reason)
 	}
+	return []*rule.Finding{result}
 }
 
 // isLinkTextTrailingPunctuation is linkTextTrailingPunctuation, /[\s.,;:!?>→»…-]/, for one UTF-16 code unit: an
@@ -1037,6 +1054,8 @@ func inputMissingAutocomplete(element *template.MarkupElement, context *RuleCont
 		result.Set("contextualReason", "This form appears to edit another person’s contact details. Check whose information the field expects before enabling autocomplete.")
 	} else if reason := somebodyElsesFieldReason(element, context); reason != "" {
 		result.Set("contextualReason", reason)
+	} else if !asksVisitor(element, context) {
+		result.Set("contextualReason", "Nothing near the field says it asks for the visitor's own details. Check whose information it expects before enabling autocomplete.")
 	}
 	return []*rule.Finding{result}
 }

@@ -75,7 +75,7 @@ test('reviewed accessibility fixes wait for --only, then apply exactly the chose
   const files = {
     'tab.html': '<button type="button" tabindex="3">Menu</button>',
     'zoom.html': '<meta name="viewport" content="width=device-width, user-scalable=no">',
-    'card.ts': `import { Component } from '@angular/core';\n@Component({ template: "<form><button (click)='save()'>Save</button></form>" })\nexport class Card {}\n`,
+    'card.ts': `import { Component } from '@angular/core';\n@Component({ template: "<form><button (click)='cancel()'>Cancel</button></form>" })\nexport class Card {}\n`,
   };
   const root = tempProject(context, files);
   const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8');

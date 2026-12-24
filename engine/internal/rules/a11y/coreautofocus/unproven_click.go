@@ -1,0 +1,398 @@
+package coreautofocus
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+)
+
+// unprovenClick covers clicks that no other check explained but whose element is not shown to be the control: the
+// keyboard may reach the action through content the element holds, or the element only reacts to what happens in it.
+func unprovenClick(element *template.MarkupElement, context *RuleContext) string {
+	document := context.Document
+	handler := strings.TrimSpace(handlerSource(document, template.AttributeNamed(element, "onclick")))
+	content := writtenContent(element, document)
+	closes := closesSomething(handler, context, false)
+	switch {
+	case onlyCallersContent.MatchString(content) && drawsNothing(element, document) && !isOwnersHandler(handler, document):
+		return "The element only wraps content its caller supplies. Check whether that content is a control, whose keyboard activation reaches the wrapper."
+	case closes && onlyCallersContent.MatchString(content):
+		return "The element closes an overlay after its content is used. Check whether that content is a link or button, whose keyboard activation reaches it."
+	case closes && !parametersMatter(handler) && controlsFill(element, context):
+		return "The element closes an overlay after one of the links or buttons in it is used. Their keyboard activation reaches it too."
+	case closes && closesWithDialog(handler, context) && !smallControlName.MatchString(ownNames(element, document)):
+		return "The dialog around the element receives the same closing function, so Escape closes it too."
+	case rootOfLayerComponent(element, handler, context):
+		return "This component is a backdrop that hands the click to its owner. Check that the owner offers Escape or a close button."
+	case forwardingName.MatchString(clickHandlerName(element, document)):
+		return "The handler's name says it passes the click on to another control. Check that the keyboard reaches that control."
+	case outsideClick.MatchString(clickHandlerName(element, document)):
+		return "The handler's name says it reacts to a click outside of something. Check that Escape or a button does the same."
+	case closes && namesLayer(element, document) && !smallControlName.MatchString(ownNames(element, document)) && !showsText(element, document):
+		return "The element looks like the backdrop of an overlay. Check that the overlay also closes with Escape or a button."
+	case closes && namesNotice(element, document):
+		return "Clicking the message only dismisses it. Check that it also goes away by itself or has a close button."
+	case hasAnyAttribute(element, rawHtmlAttributes) && passesEvent.MatchString(handler) && handlerBody(context, clickHandlerName(element, document)) == "":
+		return "The handler receives the click on injected HTML, so it can serve the links inside, which keyboard users reach."
+	case factsOf(document, handlerBody(context, clickHandlerName(element, document))).onlyStops && handlerBody(context, clickHandlerName(element, document)) != "":
+		return "The handler only keeps the click from travelling further."
+	case selectsRow(handler) && holdsChoice(element, document):
+		return "The element holds a checkbox or switch, and the click appears to change the same selection."
+	case wrapsPageLink(element, handler, document):
+		return "The element holds nothing but a link into the same page, whose keyboard activation reaches the element."
+	case holdsUnhandledButton(element, document):
+		return "The element holds a button without a handler of its own, whose keyboard activation reaches the element."
+	case leadsWhereLinkLeads(element, handler, context):
+		return "A link inside the element names the same destination as the click."
+	}
+	return ""
+}
+
+// The whole content is what a caller passes in: children, a slot, projected content or a render callback.
+var onlyCallersContent = regexp.MustCompile(`^(?s:\{\s*(?:(?:this\.)?props\.)?children\s*\}|\{\s*(?:(?:this\.)?props\.)?render\w*\(.*\)\s*\}|` +
+	`\{@render\s+[\w$.]+(?:\?\.)?\([^{}]*\)\s*\}|<slot(?:\s[^<>]*)?(?:/>|>\s*</slot>)|<ng-content(?:\s[^<>]*)?(?:/>|>\s*</ng-content>))$`)
+
+// writtenContent is the source between the element's tags, without comments; "" when the closing tag is not found.
+func writtenContent(element *template.MarkupElement, document *template.MarkupDocument) string {
+	source := template.TextFrom(document, element.Line, element.Column)
+	start, end := contentBounds(source, element.TagName)
+	return strings.TrimSpace(comment.ReplaceAllString(source[start:end], ""))
+}
+
+// contentBounds are the offsets between the tags of the element the source starts with, both 0 when it has no closing tag.
+func contentBounds(source, tagName string) (int, int) {
+	start := contentStart(source)
+	if start == 0 || strings.HasSuffix(source[:start], "/>") {
+		return 0, 0
+	}
+	depth := 1
+	for position := start; position < len(source); {
+		next := strings.IndexByte(source[position:], '<')
+		if next < 0 {
+			return 0, 0
+		}
+		position += next
+		tag, closing := strings.CutPrefix(source[position+1:], "/")
+		if rest, same := strings.CutPrefix(tag, tagName); same && (rest == "" || !isNameByte(rest[0]) && rest[0] != '-') {
+			if !closing {
+				depth++
+			} else if depth--; depth == 0 {
+				return start, position
+			}
+		}
+		position++
+	}
+	return 0, 0
+}
+
+var backdropName = regexp.MustCompile(`(?i)backdrop|overlay|scrim|\bmask\b|click-?(?:away|outside)|(?:^|[\s_-])shade\b`)
+var outsideClick = regexp.MustCompile(`(?i)click\w*(?:outside|backdrop|overlay|away)|(?:outside|backdrop|overlay)\w*click`)
+var noticeName = regexp.MustCompile(`(?i)toast|snack-?bar|notification|(?:^|[\s_-])alert\b`)
+
+var forwardingName = regexp.MustCompile(`^(?:forward|delegate|proxy)[A-Z]`)
+var transparentClass = regexp.MustCompile(`(?i)trigger|^(?:contents|inline-block|inline-flex|inline|flex|block|w-full| )+$`)
+
+// drawsNothing: a wrapper without a look of its own leaves the control to its content. A styled one is the control.
+func drawsNothing(element *template.MarkupElement, document *template.MarkupDocument) bool {
+	if style := template.AttributeNamed(element, "style"); style != nil && !strings.Contains(template.WrittenValue(document, style), "contents") {
+		return false
+	}
+	if !template.HasAttribute(element, "class") {
+		return true
+	}
+	class, written := template.StaticAttributeText(element, "class")
+	return written && transparentClass.MatchString(class)
+}
+
+// wrapsPageLink accepts an item around a single link into the same page, such as a tab: the link's own activation
+// reaches the item. A link that leads away is another action than the click.
+func wrapsPageLink(element *template.MarkupElement, handler string, document *template.MarkupDocument) bool {
+	if len(element.Children) != 1 || element.Children[0].TagName != "a" || navigates.MatchString(handler) {
+		return false
+	}
+	link := element.Children[0]
+	content := writtenContent(element, document)
+	destination := strings.Trim(template.WrittenValue(document, template.AttributeNamed(link, "href")), "{}\"'`")
+	return strings.HasPrefix(content, "<a") && strings.HasSuffix(content, "</a>") && len(destination) > 1 && destination[0] == '#' &&
+		!hasAnyAttribute(link, []string{"onclick", "tabindex"})
+}
+
+var calledFirst = regexp.MustCompile(`^[\w$]+`)
+
+// parametersMatter: a default value can run something else, and a parameter named like the called function replaces it.
+func parametersMatter(handler string) bool {
+	parameters, body, arrow := strings.Cut(handler, "=>")
+	if !arrow {
+		return false
+	}
+	called := calledFirst.FindString(strings.TrimLeft(body, " {\r\n\t"))
+	return strings.Contains(parameters, "=") || called != "" && mentionsName(parameters, called)
+}
+
+// controlsFill: every part of the element is or holds a button or link, so a click on anything else means nothing.
+func controlsFill(element *template.MarkupElement, context *RuleContext) bool {
+	document := context.Document
+	content := writtenContent(element, document)
+	if content == "" || !strings.ContainsAny(content[:1], "<{") || !strings.ContainsAny(content[len(content)-1:], ">}") {
+		return false
+	}
+	ancestors := append(slices.Clone(context.Ancestors), element)
+	return len(element.Children) > 0 && !rendersOtherContent(element, document) &&
+		!slices.ContainsFunc(element.Children, func(child *template.MarkupElement) bool { return !holdsUsableControl(child, ancestors) })
+}
+
+func holdsUsableControl(element *template.MarkupElement, ancestors []*template.MarkupElement) bool {
+	if isUsableControl(element) && !disabledByFieldset(ancestors) {
+		return true
+	}
+	inside := append(slices.Clone(ancestors), element)
+	return slices.ContainsFunc(element.Children, func(child *template.MarkupElement) bool { return holdsUsableControl(child, inside) })
+}
+
+// An expression with something to render; Svelte's blocks and a written space render nothing themselves.
+var renderedExpression = regexp.MustCompile(`\{\s*[^\s{}#/:@"'][^{}]*\}`)
+
+// rendersOtherContent: an expression between the child elements can draw anything, so the children are not all there is.
+func rendersOtherContent(element *template.MarkupElement, document *template.MarkupDocument) bool {
+	source := template.TextFrom(document, element.Line, element.Column)
+	position, end := contentBounds(source, element.TagName)
+	for _, child := range element.Children {
+		childSource := template.TextFrom(document, child.Line, child.Column)
+		start := len(source) - len(childSource)
+		if start < position || start > end {
+			continue
+		}
+		if renderedExpression.MatchString(comment.ReplaceAllString(source[position:start], "")) {
+			return true
+		}
+		_, childEnd := contentBounds(childSource, child.TagName)
+		position = start + max(childEnd, contentStart(childSource))
+	}
+	return position < end && renderedExpression.MatchString(comment.ReplaceAllString(source[position:end], ""))
+}
+
+func isUsableControl(element *template.MarkupElement) bool {
+	return isButtonOrLink(element) && !template.IsPossiblyHidden(element) && !styleMayHide(element) &&
+		!hasAnyAttribute(element, []string{"disabled", "aria-disabled", "hidden", "inert", "tabindex"})
+}
+
+// closesWithDialog looks for a dialog component around the element that is handed the same closing function.
+func closesWithDialog(handler string, context *RuleContext) bool {
+	calls := handlerCalls(handler)
+	return calls != "" && slices.ContainsFunc(context.Ancestors, func(ancestor *template.MarkupElement) bool {
+		return overlayComponent.MatchString(ancestor.TagName) && slices.ContainsFunc(ancestor.Attributes, func(attribute *template.MarkupAttribute) bool {
+			return strings.HasPrefix(attribute.Name, "on") && handlerCalls(handlerSource(context.Document, attribute)) == calls
+		})
+	})
+}
+
+// rootOfLayerComponent accepts the only element of a file named after a backdrop, when its owner decides what a click does.
+func rootOfLayerComponent(element *template.MarkupElement, handler string, context *RuleContext) bool {
+	document := context.Document
+	return len(context.Ancestors) == 0 && len(document.Roots) == 1 && isEmptyLayer(element, document) &&
+		backdropName.MatchString(tspath.GetBaseFileName(tspath.NormalizeSlashes(document.File))) && isOwnersHandler(handler, document)
+}
+
+func namesLayer(element *template.MarkupElement, document *template.MarkupDocument) bool {
+	return backdropName.MatchString(ownNames(element, document))
+}
+
+func showsText(element *template.MarkupElement, document *template.MarkupDocument) bool {
+	return len(element.Children) == 0 && !element.HasOnlyElementChildren && !writtenEmpty(element, document) || element.StaticText != nil && strings.TrimSpace(*element.StaticText) != ""
+}
+
+func namesNotice(element *template.MarkupElement, document *template.MarkupDocument) bool {
+	return noticeName.MatchString(ownNames(element, document))
+}
+
+func ownNames(element *template.MarkupElement, document *template.MarkupDocument) string {
+	var names []string
+	for _, name := range []string{"class", "id"} {
+		if attribute := template.AttributeNamed(element, name); attribute != nil {
+			names = append(names, attribute.Value.Text, template.WrittenValue(document, attribute))
+		}
+	}
+	return strings.Join(names, " ")
+}
+
+var passesEvent = regexp.MustCompile(`\(\s*\$event\s*\)|^\(?\s*(?:e|ev|evt|event)\b[^=]*=>`)
+var selectionName = regexp.MustCompile(`(?i)(?:toggle|select|check)\w*\s*(?:\(|$)|\bchecked\s*=|(?:selected|checked)\w*\s*=`)
+
+// Rows also expand, open or lead somewhere, which a checkbox in them does not do.
+var disclosureName = regexp.MustCompile(`(?i)expand|collaps|open|visib|show|drawer|menu|details|accordion`)
+var choiceName = regexp.MustCompile(`(?:Checkbox|CheckBox|Radio|RadioButton|Switch|-checkbox|-radio|-radio-button|-switch|-slide-toggle)$`)
+
+// Checking out and checking in are errands of their own, not the state of a checkbox.
+var checkOutOrIn = regexp.MustCompile(`[cC]heck_?(?:[oO]ut|[iI]n)([^a-z]|$)`)
+
+func changesSelection(handler string) bool {
+	return selectionName.MatchString(checkOutOrIn.ReplaceAllString(handler, "$1"))
+}
+
+func selectsRow(handler string) bool {
+	return changesSelection(handler) && !disclosureName.MatchString(handler) && !navigates.MatchString(handler)
+}
+
+// holdsChoice looks for a checkbox, radio button or switch, native or a component by its usual name.
+func holdsChoice(element *template.MarkupElement, document *template.MarkupDocument) bool {
+	return slices.ContainsFunc(template.WalkElements(element.Children), func(child *template.MarkupElement) bool {
+		return (choiceName.MatchString(child.TagName) || keyboardInput(child)) && !template.HasAttribute(child, "disabled") &&
+			!outOfKeyboardReach(child, document) && !clicksElsewhere(child, document)
+	})
+}
+
+// outOfKeyboardReach: rows often draw a checkbox only to show their state.
+func outOfKeyboardReach(choice *template.MarkupElement, document *template.MarkupDocument) bool {
+	return strings.Contains(template.WrittenValue(document, template.AttributeNamed(choice, "tabindex")), "-1") ||
+		displayNoneClass.MatchString(ownNames(choice, document)) || template.IsPossiblyHidden(choice)
+}
+
+var displayNoneClass = regexp.MustCompile(`(?:^|[\s"'])hidden(?:$|[\s"'])`)
+
+// clicksElsewhere is true for a choice that says it does something other than selecting.
+func clicksElsewhere(choice *template.MarkupElement, document *template.MarkupDocument) bool {
+	reportsChange := false
+	for _, attribute := range choice.Attributes {
+		change := changeEvent.MatchString(attribute.Name)
+		if (change || strings.HasPrefix(attribute.Name, "onupdate:")) && !changesSelection(handlerSource(document, attribute)) {
+			return true
+		}
+		reportsChange = reportsChange || change
+	}
+	// A choice that keeps its click to itself reports the change through its own event.
+	click := template.AttributeNamed(choice, "onclick")
+	return click != nil && !reportsChange && !changesSelection(handlerSource(document, click))
+}
+
+var changeEvent = regexp.MustCompile(`^on(?:checked|value)?change$`)
+
+// holdsUnhandledButton accepts a named button that renders whenever the element does and has nothing to do on its own:
+// letting the click reach the element is the only use it can have.
+func holdsUnhandledButton(element *template.MarkupElement, document *template.MarkupDocument) bool {
+	if !slices.ContainsFunc(template.WalkElements(element.Children), func(child *template.MarkupElement) bool {
+		return isUnhandledButton(child, element, false, document)
+	}) {
+		return false
+	}
+	alone := withoutOuterBlocks(element, document)
+	return alone != nil && offersUnhandledButton(alone, alone, false, document)
+}
+
+// offersUnhandledButton searches the parts that nothing in the element can leave out.
+func offersUnhandledButton(part, element *template.MarkupElement, inForm bool, document *template.MarkupDocument) bool {
+	return slices.ContainsFunc(part.Children, func(child *template.MarkupElement) bool {
+		return !child.IsConditional && !template.IsPossiblyHidden(child) && (isUnhandledButton(child, element, inForm, document) ||
+			offersUnhandledButton(child, element, inForm || child.TagName == "form", document))
+	})
+}
+
+func isUnhandledButton(button, element *template.MarkupElement, inForm bool, document *template.MarkupDocument) bool {
+	return (button.TagName == "button" || plainButtonName.MatchString(button.TagName)) &&
+		!button.HasSpreadAttributes && !writtenEmpty(button, document) &&
+		!hasAnyAttribute(button, []string{"href", "to", "disabled", "routerlink", "tabindex"}) &&
+		!hasAnyAttribute(button, declaredActions) && !submitsForm(button, inForm) &&
+		!slices.ContainsFunc(button.Attributes, func(attribute *template.MarkupAttribute) bool { return strings.HasPrefix(attribute.Name, "on") }) &&
+		!opensOverlay(button, element)
+}
+
+// Attributes that make a button open, close or submit something without a handler.
+var declaredActions = []string{"data-bs-toggle", "data-toggle", "data-bs-dismiss", "data-dismiss", "popovertarget", "commandfor", "form"}
+
+// submitsForm: a button in a form of the element submits it unless its type says otherwise.
+func submitsForm(button *template.MarkupElement, inForm bool) bool {
+	return template.IsStaticValue(button, "type", "submit") || template.IsStaticValue(button, "htmltype", "submit") ||
+		inForm && !template.IsStaticValue(button, "type", "button") && !template.IsStaticValue(button, "htmltype", "button")
+}
+
+// withoutOuterBlocks returns the element with only its own conditions. A Svelte or Angular block marks everything in it
+// conditional, however deep, so there the element is read again without the blocks around it.
+func withoutOuterBlocks(element *template.MarkupElement, document *template.MarkupDocument) *template.MarkupElement {
+	dialect := template.DialectAngular
+	switch {
+	case !element.IsConditional:
+		return element
+	case strings.HasSuffix(document.File, ".svelte"):
+		dialect = template.DialectSvelte
+	case !strings.HasSuffix(document.File, ".html") && !strings.HasSuffix(document.File, ".ts"):
+		return element
+	}
+	start := len(document.Text) - len(template.TextFrom(document, element.Line, element.Column))
+	roots := template.TemplateDocument(document.File, document.Text, dialect, &template.TemplateDocumentOptions{Start: start}).Roots
+	// Positions in an inline template with escapes can point past the element.
+	if len(roots) == 0 {
+		return nil
+	}
+	return roots[0]
+}
+
+// opensOverlay: a menu or popover trigger around the button gives it an action of its own.
+func opensOverlay(button, element *template.MarkupElement) bool {
+	return slices.ContainsFunc(template.WalkElements(element.Children), func(wrapper *template.MarkupElement) bool {
+		return (!wrapper.IsIntrinsic || wrapper.TagName == "slot") && wrapper != button && slices.Contains(template.WalkElements(wrapper.Children), button) &&
+			!tooltipName.MatchString(wrapper.TagName)
+	})
+}
+
+var navigates = regexp.MustCompile(`(?i)\b(?:navigate\w*|push|replace|go_?to\w*|open\w*|visit\w*|redirect\w*|assign)\s*\(|location(?:\.href)?\s*=`)
+
+// leadsWhereLinkLeads accepts a card or row that navigates to the very address of a link in it. An address that only
+// shares a record with the link, such as its edit page, is another destination.
+func leadsWhereLinkLeads(element *template.MarkupElement, handler string, context *RuleContext) bool {
+	action := handler + "\n" + handlerBody(context, clickHandlerName(element, context.Document))
+	destinations := navigationTargets(action)
+	return len(destinations) > 0 && slices.ContainsFunc(template.WalkElements(element.Children), func(link *template.MarkupElement) bool {
+		if isButton(link) || !isButtonOrLink(link) || template.IsStaticValue(link, "tabindex", "-1") || template.HasAttribute(link, "onclick") {
+			return false
+		}
+		destination := template.AttributeNamed(link, "href")
+		if destination == nil {
+			destination = template.AttributeNamed(link, "to")
+		}
+		if destination == nil {
+			return false
+		}
+		target := template.WrittenValue(context.Document, destination)
+		computed := destination.Value.Kind == template.MarkupValueDynamic || strings.Contains(target, "{{")
+		return computed && slices.Contains(destinations, normalizedAddress(target))
+	})
+}
+
+// navigationTargets are the addresses the code navigates to: the first argument of each call, or the assigned value.
+func navigationTargets(action string) []string {
+	var targets []string
+	for _, match := range navigates.FindAllStringIndex(action, -1) {
+		ends := ",)"
+		if action[match[1]-1] == '=' {
+			ends = ",;\n)}"
+		}
+		if target := normalizedAddress(splitOutsideBrackets(action[match[1]:], ends)[0]); target != "" {
+			targets = append(targets, target)
+		}
+	}
+	return targets
+}
+
+var stringLiteral = regexp.MustCompile("^(?:'[^']*'|\"[^\"]*\"|`[^`]*`)$")
+
+// Addresses and values between braces, which markup writes without quotes.
+var writtenAddress = regexp.MustCompile(`^(?:[/#.{]|https?:)`)
+var addressNoise = strings.NewReplacer("${", "{", "{{", "{", "}}", "}", "?.", ".", " ", "", "\t", "", "\r", "", "\n", "")
+
+// normalizedAddress writes `/orders/${order.id}`, '/orders/' + order.id and /orders/{{ order.id }} one way.
+func normalizedAddress(written string) string {
+	var address strings.Builder
+	for _, part := range splitOutsideBrackets(written, "+") {
+		switch part = strings.TrimSpace(part); {
+		case stringLiteral.MatchString(part):
+			address.WriteString(part[1 : len(part)-1])
+		case part == "" || writtenAddress.MatchString(part):
+			address.WriteString(part)
+		default:
+			address.WriteString("{" + part + "}")
+		}
+	}
+	return strings.TrimSuffix(addressNoise.Replace(address.String()), "/")
+}
