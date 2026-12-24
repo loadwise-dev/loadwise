@@ -674,6 +674,33 @@ test(
   },
 );
 
+test(
+  'a Windows worker whose exit is reported after the stop request ended has stopped',
+  { skip: process.platform !== 'win32' },
+  async (context) => {
+    const { launch } = mockWatchLaunch(
+      context,
+      () => assert.fail('unexpected worker'),
+      () => 128,
+    );
+    syncBuiltinESMExports();
+    try {
+      for (const exitCode of [0, 1, 99]) {
+        const worker = Object.assign(new childProcess.ChildProcess(), { pid: -1 });
+        const stopped = stopWatchWorker(worker);
+        while (worker.listenerCount('exit') === 0) await delay(1);
+        Object.assign(worker, { exitCode });
+        worker.emit('exit', exitCode, null);
+        assert.equal(await stopped, exitCode !== 99);
+        assert.equal(worker.listenerCount('exit'), 0);
+      }
+    } finally {
+      launch.mock.restore();
+      syncBuiltinESMExports();
+    }
+  },
+);
+
 test('watch closes its inputs when editor registration fails', async (context) => {
   const directory = tempProject(context, {});
   const close = context.mock.fn();
@@ -1073,6 +1100,9 @@ test('editor watch exits and reports failure when a timed-out worker cannot be k
   try {
     const stopped = watchCheck({ args: [], directory: root, format: 'editor', dependencyFiles: [] });
     context.mock.timers.tick(10 * 60 * 1000);
+    // Once the stop request has failed, watch gives the worker a moment to report its exit.
+    await new Promise((resolve) => setImmediate(resolve));
+    context.mock.timers.tick(3000);
     assert.equal(await stopped, 2);
     assert.deepEqual(killSignals, ['SIGKILL']);
     assert.equal(unreffed, true);

@@ -60,14 +60,29 @@ function expectedWatchExit(code: number | null, signal: NodeJS.Signals | null): 
   return signal === null && (code === 0 || code === 1 || code === 2);
 }
 
+function exitReported(worker: ChildProcess): Promise<void> {
+  if (worker.exitCode !== null || worker.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = (): void => {
+      clearTimeout(limit);
+      worker.off('exit', finish);
+      resolve();
+    };
+    const limit = setTimeout(finish, shutdownMilliseconds);
+    worker.once('exit', finish);
+  });
+}
+
 async function stopWatchWorker(worker: ChildProcess, immediate = false): Promise<boolean> {
   if (worker.pid === undefined) return true;
   if (process.platform !== 'win32') return stopProcessGroup(worker.pid, immediate);
   // The worker can exit before its pipes close. Never send taskkill a potentially recycled PID.
   if (worker.exitCode !== null || worker.signalCode !== null)
     return expectedWatchExit(worker.exitCode, worker.signalCode);
-  // A normal exit can race taskkill and leave it no process to stop.
-  return (await killWindowsTree(worker.pid)) || expectedWatchExit(worker.exitCode, worker.signalCode);
+  if (await killWindowsTree(worker.pid)) return true;
+  // A normal exit can race taskkill and leave it no process to stop. A busy machine reports that exit late.
+  await exitReported(worker);
+  return expectedWatchExit(worker.exitCode, worker.signalCode);
 }
 
 async function verifyClosedWatchWorker(pid: number | undefined, expectedExit: boolean): Promise<boolean> {

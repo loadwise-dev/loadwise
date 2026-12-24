@@ -160,7 +160,7 @@ async function exerciseWatch(context: TestContext, explicit: boolean) {
   // Bound each read so a missing file watcher cannot leave a test child running.
   const reader = createInterface({ input: combined, crlfDelay: Infinity });
   const lines = reader[Symbol.asyncIterator]();
-  async function nextLine(transition: string, timeoutMs = watchTransitionTimeout) {
+  async function readLine(transition: string, timeoutMs: number) {
     let timeout: NodeJS.Timeout | undefined;
     try {
       const result = await Promise.race([
@@ -174,6 +174,14 @@ async function exerciseWatch(context: TestContext, explicit: boolean) {
     } finally {
       clearTimeout(timeout);
     }
+  }
+  // A late file event replaces a scan that has already printed its message, and the next scan prints it again.
+  let lastMessage: string | undefined;
+  async function nextLine(transition: string, timeoutMs = watchTransitionTimeout) {
+    let line = await readLine(transition, timeoutMs);
+    while (line === lastMessage) line = await readLine(transition, timeoutMs);
+    lastMessage = line.startsWith('{') ? undefined : line;
+    return line;
   }
   async function expectSnapshot(expected: Location[], transition: string, timeoutMs = watchTransitionTimeout) {
     const line = await nextLine(transition, timeoutMs);
