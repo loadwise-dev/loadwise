@@ -18,33 +18,6 @@ func listMethodCall(receiver *ast.Node, method string) *ast.Node {
 	return member.Parent
 }
 
-// A private helper can build children for several lists. Any escaping reference
-// or direct rendering of the returned array requires the ordinary key warning.
-func returnedIntoKeyedWrappers(call *ast.Node, typeChecker *checker.Checker) bool {
-	statement := call.Parent
-	if !ast.IsReturnStatement(statement) || !ast.IsBlock(statement.Parent) {
-		return false
-	}
-	helper := statement.Parent.Parent
-	if !ast.IsFunctionDeclaration(helper) || helper.Name() == nil || !ast.IsSourceFile(helper.Parent) ||
-		!ast.IsExternalModule(helper.Parent.AsSourceFile()) || ast.HasSyntacticModifier(helper, ast.ModifierFlagsExport) ||
-		singleReturn(helper) != call {
-		return false
-	}
-	uses := coresyntaxast.ReferencesOf(helper.Name(), helper.Parent, typeChecker)
-	for _, use := range uses {
-		invocation := use.Parent
-		if !ast.IsCallExpression(invocation) || invocation.Expression() != use {
-			return false
-		}
-		mapper := listMethodCall(invocation, "map")
-		if mapper == nil || !wrapsEachItem(inlineMapper(mapper), typeChecker) {
-			return false
-		}
-	}
-	return len(uses) > 0
-}
-
 // A pairwise reduction with no initializer leaves either one original element
 // or a tree of fixed children. Neither case renders the mapped array.
 func reducesToPair(call *ast.Node) bool {
@@ -256,11 +229,21 @@ func singleWrappedChild(uses []*ast.Node, wrapper *ast.Node) bool {
 		if !ast.IsJsxExpression(parent) || parent.AsJsxExpression().DotDotDotToken != nil {
 			return false
 		}
-		if parent.Parent == wrapper {
+		switch {
+		case parent.Parent == wrapper || passedInside(parent.Parent, wrapper):
 			child = true
-		} else if !ast.IsJsxAttribute(parent.Parent) {
+		case !ast.IsJsxAttribute(parent.Parent):
 			return false
 		}
 	}
 	return child
+}
+
+// An element handed to one prop of a nested component is still a single node.
+func passedInside(attribute, wrapper *ast.Node) bool {
+	if !ast.IsJsxAttribute(attribute) {
+		return false
+	}
+	element := attribute.Parent.Parent
+	return element != wrapper.AsJsxElement().OpeningElement && tsx.FindAncestor(element, func(node *ast.Node) bool { return node == wrapper }) != nil
 }

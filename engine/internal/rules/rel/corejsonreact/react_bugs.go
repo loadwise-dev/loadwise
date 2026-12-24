@@ -611,15 +611,12 @@ func listKeyContextReason(call *ast.Node, typeChecker *checker.Checker) string {
 			return wrapped
 		}
 		uses := receivingPropUses(container, typeChecker)
-		if wrapsEachItem(soleRenderingMapper(uses, typeChecker), typeChecker) {
-			return wrapped
-		}
 		if len(uses) > 0 && !slices.ContainsFunc(uses, func(use *ast.Node) bool { return !isKeyedSlot(use) }) {
 			return indexed
 		}
 	}
-	if returnedIntoKeyedWrappers(call, typeChecker) {
-		return "Every caller wraps each returned item in its own keyed element."
+	if everyConsumerWrapsItems(call, typeChecker) {
+		return "Every consumer of this array wraps each item in its own keyed element."
 	}
 	if reducesToPair(call) {
 		return "The reducer combines the items into one fragment with separate children."
@@ -649,8 +646,12 @@ func wrapsEachItem(mapper *ast.Node, typeChecker *checker.Checker) bool {
 	if item == nil {
 		return false
 	}
-	wrapper := singleReturn(mapper)
-	if wrapper == nil || !ast.IsJsxElement(wrapper) || !hasExplicitKey(wrapper) {
+	returned := returnedFrom(mapper)
+	if len(returned) != 1 {
+		return false
+	}
+	wrapper := returned[0]
+	if !ast.IsJsxElement(wrapper) || !hasExplicitKey(wrapper) {
 		return false
 	}
 	uses := coresyntaxast.ReferencesOf(item, mapper, typeChecker)
@@ -668,6 +669,26 @@ func inlineMapper(call *ast.Node) *ast.Node {
 	return args[0]
 }
 
+// A component may be exposed as a member of an object, as in `<Menu.Sub>`.
+func componentSymbol(tag *ast.Node, typeChecker *checker.Checker) *ast.Symbol {
+	symbol := dealiased(typeChecker.GetSymbolAtLocation(tag), typeChecker)
+	if symbol == nil || len(symbol.Declarations) != 1 {
+		return symbol
+	}
+	member := symbol.Declarations[0]
+	if !ast.IsPropertyAssignment(member) || !ast.IsIdentifier(member.Initializer()) {
+		return symbol
+	}
+	return dealiased(typeChecker.GetSymbolAtLocation(member.Initializer()), typeChecker)
+}
+
+func dealiased(symbol *ast.Symbol, typeChecker *checker.Checker) *ast.Symbol {
+	if symbol != nil && symbol.Flags&ast.SymbolFlagsAlias != 0 {
+		return typeChecker.GetAliasedSymbol(symbol)
+	}
+	return symbol
+}
+
 func receivingPropUses(container *ast.Node, typeChecker *checker.Checker) []*ast.Node {
 	if container == nil || !ast.IsJsxExpression(container) || !ast.IsJsxAttribute(container.Parent) {
 		return nil
@@ -675,10 +696,7 @@ func receivingPropUses(container *ast.Node, typeChecker *checker.Checker) []*ast
 	attribute := container.Parent
 	prop := attribute.Name()
 	tag := attribute.Parent.Parent.TagName()
-	symbol := typeChecker.GetSymbolAtLocation(tag)
-	if symbol != nil && symbol.Flags&ast.SymbolFlagsAlias != 0 {
-		symbol = typeChecker.GetAliasedSymbol(symbol)
-	}
+	symbol := componentSymbol(tag, typeChecker)
 	if symbol == nil || len(symbol.Declarations) != 1 {
 		return nil
 	}
@@ -859,7 +877,7 @@ func listKeyMessage(fragment, neutral bool) string {
 }
 
 func checkListKeys(context *rule.Context, file, project string, findings *[]*rule.Finding) {
-	var neutral, checkedRuntime, emailPreview bool
+	var neutral, checkedRuntime, emailPreview, stringRendered bool
 	var vueOptions *ast.Node
 	reported := make(map[*ast.Node]int)
 	relmisc.WalkNodes(context.File.AsNode(), func(node *ast.Node) bool {
@@ -900,6 +918,7 @@ func checkListKeys(context *rule.Context, file, project string, findings *[]*rul
 					emailPreview = strings.Contains(context.Text, "PreviewProps") &&
 						strings.Contains(context.Text, "@react-email/components") && !isClientComponent(context.File)
 				}
+				stringRendered = usesStringRenderedFactory(context)
 				checkedRuntime = true
 			}
 			if vueOptions != nil && inVueRender(node, vueOptions) {
@@ -914,6 +933,12 @@ func checkListKeys(context *rule.Context, file, project string, findings *[]*rul
 				checkedConsumers = true
 			}
 			itemReason := reason
+			switch {
+			case stringRendered:
+				itemReason = "This file's JSX factory renders to strings, so no list is reconciled."
+			case itemReason == "" && at == item && followsNeverCheck(item):
+				itemReason = "An assignment to `never` shows the compiler proves this branch cannot run."
+			}
 			if emailPreview && itemReason == "" && at == item && staticEmailRow(context, node, item) {
 				message = "This React Email list item has no `key` prop. A stable key from the item can prevent warnings in the template preview."
 				itemReason = "This row is part of a React Email template. A delivered email does not reconcile list items."
