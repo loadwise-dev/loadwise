@@ -7,7 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
-var refreshesAtOnce = regexp.MustCompile(`(?i)<meta\s[^<>]*http-equiv=["']?refresh["']?\s[^<>]*content=["']?\s*0\s*[;,]`)
+var refreshesAtOnce = regexp.MustCompile(`(?i)<meta\s[^<>]*http-equiv=["']?refresh["']?\s[^<>]*content=["']?\s*0\s*[;,:]`)
 
 // A variable that stands alone between the tags of the head can hold any markup or script.
 var headVariable = regexp.MustCompile(`(?m)^\s*(?:\{\{-?\s*\.?[A-Za-z][\w.]*\s*-?\}\}|<%[-=]\s*[\w.]+\s*%>)\s*$`)
@@ -27,6 +27,17 @@ var imageText = regexp.MustCompile(`(?i)\s(?:alt|title)\s*=\s*(?:"[^"]*"|'[^']*'
 
 // Browser extensions and downloads run code in pages with these names, which never come to the front.
 var unseenPath = regexp.MustCompile(`(?i)(?:^|[/_.-])(?:offscreen|background|sandbox)(?:/index)?\.html?$`)
+
+// Files a service fetches: probes that time a content network, and proofs that a site belongs to its owner. A proof holds
+// a token, and an article about verification has more to say.
+var machineReadPath = regexp.MustCompile(`(?i)(?:^|/)(?:(?:akamai-)?(?:sureroute|sla)-test-object|[\w.-]*(?:domain|site)-verification)\.html?$`)
+
+const maxProofWords = 3
+
+// PurgeCSS reads sample markup to learn which styles a site uses. A folder that holds samples says of what in its name;
+// one named after the tool alone can be about it, as can any on a documentation site.
+var purgeInputPath = regexp.MustCompile(`(?i)(?:^|/)purge-?css[_-][\w-]+/`)
+var documentationPath = regexp.MustCompile(`(?i)(?:^|[/_-])(?:docs?|documentation|website|site|guides?)[/_-]`)
 var benchmarkPath = regexp.MustCompile(`(?i)(?:^|/)(?:bench|benchmarks?)/`)
 var legalTextName = regexp.MustCompile(`(?i)<title[^<>]*>[^<]*\b(?:public|software|apache) licen[cs]e\b|<pre>\s*Apache License\s+Version`)
 
@@ -49,6 +60,8 @@ func unpublishedPageReason(document *template.MarkupDocument, scopedPath string)
 		return "The name of this page says a script opens it out of sight. Check whether anyone reads it."
 	case benchmarkPath.MatchString(scopedPath):
 		return "This page belongs to a benchmark, which a program opens."
+	case machineReadPath.MatchString(scopedPath) && len(wordsOf(visibleMarkup(text))) <= maxProofWords:
+		return "The name of this page says a service fetches it. Check whether anyone reads it."
 	case developmentNote.MatchString(text):
 		return "A comment says this page is not part of the released product."
 	}

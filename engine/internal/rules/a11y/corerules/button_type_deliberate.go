@@ -12,6 +12,9 @@ var returnedCall = regexp.MustCompile(`^\s*return\s+!?[A-Za-z_$][\w$.]*\(`)
 
 // buttonTypeReason says why the click's effect on the form is already decided by the code, or "".
 func buttonTypeReason(click *template.MarkupAttribute, context *RuleContext) string {
+	if reason := inlineCancelReason(click, context); reason != "" {
+		return reason
+	}
 	if click.HandlerText == "" && returnedCall.MatchString(template.WrittenValue(context.Document, click)) {
 		return "The handler returns a value that decides whether the form submits, so the submit is deliberate. Check what the function returns."
 	}

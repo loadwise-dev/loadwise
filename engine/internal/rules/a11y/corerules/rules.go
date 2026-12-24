@@ -615,6 +615,8 @@ func unservedPageReason(fileSystem vfs.FS, file string, scopedPath string) strin
 		return "Page for end-to-end tests; verify whether this document is served to users."
 	case maintanalysis.IsVendoredSourcePath(scopedPath) || vendoredAssetPath.Test(scopedPath):
 		return "Third-party page copied into the project; its markup is its authors' to change."
+	case purgeInputPath.MatchString(scopedPath) && !documentationPath.MatchString(scopedPath):
+		return "The folder says this page is input for a tool that removes unused styles. Check whether anyone opens it."
 	}
 	return ""
 }
@@ -844,6 +846,8 @@ func viewportZoomDisabled(element *template.MarkupElement, context *RuleContext)
 		"The viewport meta tag sets "+restriction+", which can limit pinch zoom in the document where it is rendered. Remove it, or allow a maximum-scale of at least 2.",
 	)
 	if reason := framedPageReason(context); reason != "" {
+		result.Set("contextualReason", reason)
+	} else if reason := replacedViewportReason(element, context); reason != "" {
 		result.Set("contextualReason", reason)
 	}
 	return []*rule.Finding{result}
@@ -1116,7 +1120,10 @@ func newElementRules(fileSystem vfs.FS) []ElementRule {
 func checkElement(element *template.MarkupElement, context *RuleContext, elementRules []ElementRule, stack *[]*template.MarkupElement, findings *[]*rule.Finding) {
 	if !context.IsJinja || (!element.HasSpreadAttributes && !hasServerTemplateMarkerName(element)) {
 		for _, elementRule := range elementRules {
-			*findings = append(*findings, elementRule(element, context)...)
+			for _, result := range elementRule(element, context) {
+				explainTemplateMarkup(result, element, context)
+				*findings = append(*findings, result)
+			}
 		}
 	}
 	*stack = append(*stack, element)

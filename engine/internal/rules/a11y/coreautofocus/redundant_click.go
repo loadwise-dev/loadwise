@@ -171,6 +171,9 @@ func repeatsNearbyLink(element *template.MarkupElement, context *RuleContext) bo
 		return false
 	}
 	body := factsOf(context.Document, handlerSource(context.Document, template.AttributeNamed(element, "onclick"))).body
+	if !navigationStart.MatchString(body) {
+		return false
+	}
 	for depth := len(context.Ancestors) - 1; depth >= 0; depth-- {
 		around := *context.Ancestors[depth]
 		around.Children = slices.DeleteFunc(slices.Clone(around.Children), func(child *template.MarkupElement) bool { return child.IsConditional })
@@ -270,5 +273,8 @@ func customButtonAlternative(element *template.MarkupElement, context *RuleConte
 	if isEmptyLayer(element, context.Document) {
 		return dismissesLayer(element, context)
 	}
-	return ""
+	if focusesField(element, context) {
+		return "The handler only moves focus to a field, which the Tab key already does."
+	}
+	return repeatedAction(element, strings.TrimSpace(handlerSource(context.Document, template.AttributeNamed(element, "onclick"))), context)
 }

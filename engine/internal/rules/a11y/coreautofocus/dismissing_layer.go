@@ -27,6 +27,9 @@ var switchedOff = regexp.MustCompile(`\bset[A-Z]\w*\(\s*(?:false|null|undefined|
 var flipped = regexp.MustCompile(`(?i)toggle|=\s*!|\(\s*!|=>\s*!`)
 var switchedOn = regexp.MustCompile(`\(\s*true\s*\)|=\s*true\b`)
 
+// `if (!this.state.open) setState({ open: true })` asks for the state and opens.
+var raisedFlag = regexp.MustCompile(`:\s*true\b`)
+
 // The layer answers only clicks that land on itself, or stands around a panel that keeps its own clicks.
 var ownAreaGuard = regexp.MustCompile(
 	`([\w$]+)\.target\s*(?:as\s+\w+\)?\s*)?===?\s*([\w$]+)\.currentTarget\b|([\w$]+)\.currentTarget\s*===?\s*([\w$]+)\.target\b|` +
@@ -218,10 +221,13 @@ var singleCall = regexp.MustCompile(`^(?:\(?[\w$\s,:.<>]*\)?\s*=>\s*)?(?:void\s+
 
 var comment = regexp.MustCompile(`(?m)(?:^|\s)//[^\n]*$|/\*[^*]*\*/`)
 
+// Sound or video that a closing function stops belongs to what it closes.
+var stoppingCall = regexp.MustCompile(`\bstop(?:All)?(?:Sound|Audio|Video|Music|Playback)s?\(`)
+
 // closesSomething reports that the handler closes, hides or clears and does nothing that reads as another action. An
 // empty layer over the screen exists only while something is open, so a toggle closes it too.
 func closesSomething(handler string, context *RuleContext, empty bool) bool {
-	body := namedBody(context, handler)
+	body := stoppingCall.ReplaceAllString(namedBody(context, handler), "")
 	handler = strings.ReplaceAll(comment.ReplaceAllString(handler, ""), "closest", "")
 	if switchedOn.MatchString(handler) || otherAction.MatchString(handler) || otherAction.MatchString(functionHeader.ReplaceAllString(body, "")) {
 		return false
@@ -230,7 +236,7 @@ func closesSomething(handler string, context *RuleContext, empty bool) bool {
 		return true
 	}
 	return switchedOff.MatchString(body) && !switchedOn.MatchString(body) ||
-		empty && (flipped.MatchString(handler) || flipped.MatchString(body))
+		empty && (flipped.MatchString(handler) || flipped.MatchString(body) && !raisedFlag.MatchString(body))
 }
 
 var ownersHandler = regexp.MustCompile(`^(?:\(\s*\)\s*=>\s*)?(?:this\.)?(?:props\??\.)?on[A-Za-z]\w*(?:\??\.)?(?:\(\s*\))?;?$`)
@@ -263,20 +269,17 @@ func offersAnotherClose(layer *template.MarkupElement, handler string, context *
 	if escapeCloses(context, closes) {
 		return true
 	}
-	var search func(elements, ancestors []*template.MarkupElement) bool
-	search = func(elements, ancestors []*template.MarkupElement) bool {
-		return slices.ContainsFunc(elements, func(control *template.MarkupElement) bool {
-			if control == layer && len(control.Children) == 0 || control != layer && !isShownWith(control, document) ||
-				excludesBranch(layer, control, document) || insideInertTemplate(layer, control, document) {
-				return false
-			}
-			if control != layer && (receivesCloser(control, closes, context) || closesFromKeyboard(control, ancestors, closes, context)) {
-				return true
-			}
-			return search(control.Children, append(ancestors[:len(ancestors):len(ancestors)], control))
-		})
+	rendersApart := func(step *template.MarkupElement) bool {
+		return excludesBranch(layer, step, document) || insideInertTemplate(layer, step, document)
 	}
-	return search(document.Roots, nil)
+	controls := closingControlsOf(context)
+	compared := controls.compared(closes, document)
+	return slices.ContainsFunc(controls.candidates(closes), func(action *closingAction) bool {
+		return action.closes(compared) && slices.ContainsFunc(action.controls, func(candidate *closingControl) bool {
+			return candidate.control != layer && candidate.isShownBeside(layer) &&
+				!rendersApart(candidate.control) && !slices.ContainsFunc(candidate.path, rendersApart)
+		})
+	})
 }
 
 var escapeWords = regexp.MustCompile(`['"]Esc(?:ape)?['"]|\.esc(?:ape)?\b|\buseEscape\w*|\bonEscape\w*`)
@@ -320,12 +323,17 @@ type closing struct {
 	handler string
 	calls   []string
 	state   *regexp.Regexp
+	// states are the names of the states it switches off.
+	states []string
+	// clears finds code that can switch off the state the handler itself switches off, nil when it names none.
+	clears       *regexp.Regexp
+	handlerCalls string
 }
 
 func closingOf(handler string, context *RuleContext) closing {
 	handler = strings.TrimSpace(handler)
 	body := namedBody(context, handler)
-	layer := closing{handler: handler}
+	layer := closing{handler: handler, handlerCalls: handlerCalls(handler)}
 	if name := namedHandler.FindStringSubmatch(handler); name != nil {
 		layer.calls = append(layer.calls, name[1])
 	}
@@ -335,8 +343,18 @@ func closingOf(handler string, context *RuleContext) closing {
 		}
 	}
 	if match := clearedName.FindStringSubmatch(handler + "\n" + body); match != nil {
+		layer.states = append(layer.states, match[1]+match[2]+match[3])
 		state := regexp.QuoteMeta(match[1] + match[2] + match[3])
 		layer.state = regexp.MustCompile(`(?:\bset|\btoggle)` + state + `(?:$|\(\s*(?:[^\st)]|t[^r]|\)))|(?:^|[^\w$])` + state + `(?:\.value)?\s*=\s*(?:[^=\st]|t[^r])`)
+	}
+	if cleared := clearedState.FindStringSubmatch(handler); cleared != nil {
+		layer.states = append(layer.states, cleared[1]+cleared[2])
+		// The control must be able to clear the state, so one that only sets it to true opens the layer instead.
+		change := `\b` + regexp.QuoteMeta(cleared[2]) + `(?:\.value)?\s*=\s*(?:[^=\st]|t[^r])`
+		if cleared[1] != "" {
+			change = `\bset` + cleared[1] + `\(\s*(?:[^\st]|t[^r])`
+		}
+		layer.clears = regexp.MustCompile(change)
 	}
 	return layer
 }
@@ -360,67 +378,32 @@ func insideInertTemplate(layer, control *template.MarkupElement, document *templ
 	return len(from) > len(to) && strings.Contains(from[:len(from)-len(to)], "<template>")
 }
 
-// receivesCloser accepts a component that is told how to close, or that changes the same state.
-func receivesCloser(control *template.MarkupElement, layer closing, context *RuleContext) bool {
-	if control.IsIntrinsic {
-		return false
-	}
-	isOverlay := overlayComponent.MatchString(control.TagName)
-	return slices.ContainsFunc(control.Attributes, func(attribute *template.MarkupAttribute) bool {
-		closes := closerPassedOn.MatchString(attribute.Name)
-		if isOverlay && closes {
-			return true
-		}
-		return (closes || strings.HasPrefix(attribute.Name, "on")) &&
-			!guardedVueClick.MatchString(template.TextFrom(context.Document, attribute.Line, attribute.Column)) &&
-			layer.repeats(handlerSource(context.Document, attribute), context)
-	})
-}
-
-// closesFromKeyboard accepts a native control that Tab reaches and that closes the same thing.
-func closesFromKeyboard(control *template.MarkupElement, ancestors []*template.MarkupElement, layer closing, context *RuleContext) bool {
-	document := context.Document
+// isReachableCloser accepts a native control that Tab reaches and that a plain click activates.
+func isReachableCloser(control *template.MarkupElement, ancestors []*template.MarkupElement, document *template.MarkupDocument) bool {
 	click := template.AttributeNamed(control, "onclick")
 	if !control.IsIntrinsic || click == nil || guardedVueClick.MatchString(template.TextFrom(document, click.Line, click.Column)) {
 		return false
 	}
 	switch control.TagName {
 	case "button", "a":
-		if !independentControl(withoutComputedTabindex(withoutComputedDisabled(control)), ancestors) {
-			return false
-		}
+		return independentControl(withoutComputedTabindex(withoutComputedDisabled(control)), ancestors)
 	case "input", "select", "textarea":
-		if !canDelegateActivation(control, ancestors) {
-			return false
-		}
-	default:
-		return false
+		return canDelegateActivation(control, ancestors)
 	}
-	return closesSame(control, layer.handler, document) || layer.repeats(handlerSource(document, click), context)
+	return false
 }
 
 // standsAlone reports that the file is only the backdrop: it shows no control and no other click, so what the overlay
 // holds, and how it closes, is written elsewhere.
 func standsAlone(layer *template.MarkupElement, document *template.MarkupDocument) bool {
-	return !slices.ContainsFunc(template.WalkElements(document.Roots), func(other *template.MarkupElement) bool {
-		return other != layer && other.IsIntrinsic && (TabbableControls[other.TagName] || other.TagName == "a" || template.HasAttribute(other, "onclick"))
-	})
+	usable := document.Memo(usableElementsKey{}, func() any {
+		return slices.DeleteFunc(template.WalkElements(document.Roots), func(element *template.MarkupElement) bool {
+			return !element.IsIntrinsic || !TabbableControls[element.TagName] && element.TagName != "a" && !template.HasAttribute(element, "onclick")
+		})
+	}).([]*template.MarkupElement)
+	return !slices.ContainsFunc(usable, func(other *template.MarkupElement) bool { return other != layer })
 }
+
+type usableElementsKey struct{}
 
 var clearedName = regexp.MustCompile(`\bset([A-Z]\w*)\(|([A-Za-z_$][\w$]*)(?:\.value)?\s*=\s*(?:false|null|undefined|!|''|"")|toggle([A-Z]\w*)\(`)
-
-// repeats reports that another handler is the layer's own, runs one of its closing functions, or changes the same
-// state to anything but true.
-func (layer closing) repeats(written string, context *RuleContext) bool {
-	written = strings.TrimSpace(written)
-	if written == "" {
-		return false
-	}
-	calls := handlerCalls(written)
-	if written == layer.handler || calls != "" && calls == handlerCalls(layer.handler) {
-		return true
-	}
-	body := namedBody(context, written)
-	return layer.state != nil && (layer.state.MatchString(written) || layer.state.MatchString(body)) ||
-		slices.ContainsFunc(layer.calls, func(name string) bool { return mentionsName(written, name) || mentionsName(body, name) })
-}

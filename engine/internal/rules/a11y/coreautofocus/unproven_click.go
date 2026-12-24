@@ -25,6 +25,8 @@ func unprovenClick(element *template.MarkupElement, context *RuleContext) string
 		return "The element closes an overlay after one of the links or buttons in it is used. Their keyboard activation reaches it too."
 	case closes && closesWithDialog(handler, context) && !smallControlName.MatchString(ownNames(element, document)):
 		return "The dialog around the element receives the same closing function, so Escape closes it too."
+	case onlyCallersContent.MatchString(content) && isNamedOverlay(ownNames(element, document)) && isOwnersHandler(handler, document):
+		return "This component is an overlay around its caller's content that hands the click to its owner. Check that the owner offers Escape or a close button."
 	case rootOfLayerComponent(element, handler, context):
 		return "This component is a backdrop that hands the click to its owner. Check that the owner offers Escape or a close button."
 	case forwardingName.MatchString(clickHandlerName(element, document)):
@@ -48,7 +50,7 @@ func unprovenClick(element *template.MarkupElement, context *RuleContext) string
 	case leadsWhereLinkLeads(element, handler, context):
 		return "A link inside the element names the same destination as the click."
 	}
-	return ""
+	return repeatedAction(element, handler, context)
 }
 
 // The whole content is what a caller passes in: children, a slot, projected content or a render callback.
@@ -95,9 +97,12 @@ var noticeName = regexp.MustCompile(`(?i)toast|snack-?bar|notification|(?:^|[\s_
 var forwardingName = regexp.MustCompile(`^(?:forward|delegate|proxy)[A-Z]`)
 var transparentClass = regexp.MustCompile(`(?i)trigger|^(?:contents|inline-block|inline-flex|inline|flex|block|w-full| )+$`)
 
+// A style that only sizes and places the element leaves it invisible.
+var onlyPlaces = regexp.MustCompile(`^[{\s]*(?:['"]?(?:(?:min|max)-?)?(?:width|height|display|position|flex|margin|text-?align)(?:-?(?:left|right|top|bottom|grow|shrink))?['"]?\s*:\s*[^;:,]+[;,]?\s*)+\}?$`)
+
 // drawsNothing: a wrapper without a look of its own leaves the control to its content. A styled one is the control.
 func drawsNothing(element *template.MarkupElement, document *template.MarkupDocument) bool {
-	if style := template.AttributeNamed(element, "style"); style != nil && !strings.Contains(template.WrittenValue(document, style), "contents") {
+	if style := template.AttributeNamed(element, "style"); style != nil && !onlyPlaces.MatchString(template.WrittenValue(document, style)) {
 		return false
 	}
 	if !template.HasAttribute(element, "class") {
@@ -198,6 +203,15 @@ func rootOfLayerComponent(element *template.MarkupElement, handler string, conte
 
 func namesLayer(element *template.MarkupElement, document *template.MarkupDocument) bool {
 	return backdropName.MatchString(ownNames(element, document))
+}
+
+// A utility that only colours or blurs the element, such as `backdrop-blur` or `bg-overlay`.
+var paintUtility = regexp.MustCompile(`(?:[\w-]+:)*(?:bg|text|border|ring|shadow|fill)-[\w/[\].-]*`)
+
+// isNamedOverlay leaves out utilities and controls that share the words, such as `overlay-button`.
+func isNamedOverlay(names string) bool {
+	names = paintUtility.ReplaceAllString(layerUtility.ReplaceAllString(names, " "), " ")
+	return backdropName.MatchString(names) && !smallControlName.MatchString(names)
 }
 
 func showsText(element *template.MarkupElement, document *template.MarkupDocument) bool {
@@ -307,8 +321,10 @@ func submitsForm(button *template.MarkupElement, inForm bool) bool {
 		inForm && !template.IsStaticValue(button, "type", "button") && !template.IsStaticValue(button, "htmltype", "button")
 }
 
+type withoutOuterBlocksKey struct{ element *template.MarkupElement }
+
 // withoutOuterBlocks returns the element with only its own conditions. A Svelte or Angular block marks everything in it
-// conditional, however deep, so there the element is read again without the blocks around it.
+// conditional, however deep, so there the element is read again without the blocks around it, once for all checks.
 func withoutOuterBlocks(element *template.MarkupElement, document *template.MarkupDocument) *template.MarkupElement {
 	dialect := template.DialectAngular
 	switch {
@@ -319,13 +335,45 @@ func withoutOuterBlocks(element *template.MarkupElement, document *template.Mark
 	case !strings.HasSuffix(document.File, ".html") && !strings.HasSuffix(document.File, ".ts"):
 		return element
 	}
-	start := len(document.Text) - len(template.TextFrom(document, element.Line, element.Column))
+	return document.Memo(withoutOuterBlocksKey{element}, func() any { return readAlone(element, document, dialect) }).(*template.MarkupElement)
+}
+
+// readAlone parses the source up to the element's closing tag as a text of its own, because the parser measures the
+// lines of the whole text it is given. That closing tag may only stand in a comment or a string, so a result with other
+// parts than the element has is dropped and the rest of the file is read instead.
+func readAlone(element *template.MarkupElement, document *template.MarkupDocument, dialect template.TemplateDialect) *template.MarkupElement {
+	source := template.TextFrom(document, element.Line, element.Column)
+	if _, closing := contentBounds(source, element.TagName); closing > 0 {
+		end := closing + strings.IndexByte(source[closing:], '>') + 1
+		roots := template.TemplateDocument(document.File, source[:end], dialect, nil).Roots
+		if len(roots) > 0 && len(template.WalkElements(roots[0].Children)) == len(template.WalkElements(element.Children)) {
+			moveTo(element.Line, element.Column, roots[:1])
+			return roots[0]
+		}
+	}
+	start := len(document.Text) - len(source)
 	roots := template.TemplateDocument(document.File, document.Text, dialect, &template.TemplateDocumentOptions{Start: start}).Roots
 	// Positions in an inline template with escapes can point past the element.
 	if len(roots) == 0 {
 		return nil
 	}
 	return roots[0]
+}
+
+// moveTo turns positions in a piece of the file into positions in the file, where the piece starts at the line and column.
+func moveTo(line, column int, pieces []*template.MarkupElement) {
+	move := func(ownLine, ownColumn *int) {
+		if *ownLine == 1 {
+			*ownColumn += column - 1
+		}
+		*ownLine += line - 1
+	}
+	for _, element := range template.WalkElements(pieces) {
+		move(&element.Line, &element.Column)
+		for _, attribute := range element.Attributes {
+			move(&attribute.Line, &attribute.Column)
+		}
+	}
 }
 
 // opensOverlay: a menu or popover trigger around the button gives it an action of its own.
@@ -338,41 +386,61 @@ func opensOverlay(button, element *template.MarkupElement) bool {
 
 var navigates = regexp.MustCompile(`(?i)\b(?:navigate\w*|push|replace|go_?to\w*|open\w*|visit\w*|redirect\w*|assign)\s*\(|location(?:\.href)?\s*=`)
 
-// leadsWhereLinkLeads accepts a card or row that navigates to the very address of a link in it. An address that only
-// shares a record with the link, such as its edit page, is another destination.
+// leadsWhereLinkLeads accepts a card or row that does nothing but navigate to the very address of a link in it. An
+// address that only shares a record with the link, such as its edit page, is another destination.
 func leadsWhereLinkLeads(element *template.MarkupElement, handler string, context *RuleContext) bool {
-	action := handler + "\n" + handlerBody(context, clickHandlerName(element, context.Document))
-	destinations := navigationTargets(action)
-	return len(destinations) > 0 && slices.ContainsFunc(template.WalkElements(element.Children), func(link *template.MarkupElement) bool {
-		if isButton(link) || !isButtonOrLink(link) || template.IsStaticValue(link, "tabindex", "-1") || template.HasAttribute(link, "onclick") {
-			return false
-		}
-		destination := template.AttributeNamed(link, "href")
-		if destination == nil {
-			destination = template.AttributeNamed(link, "to")
-		}
-		if destination == nil {
-			return false
-		}
-		target := template.WrittenValue(context.Document, destination)
-		computed := destination.Value.Kind == template.MarkupValueDynamic || strings.Contains(target, "{{")
-		return computed && slices.Contains(destinations, normalizedAddress(target))
+	document := context.Document
+	isRouteLink := func(part *template.MarkupElement) bool { return !isButton(part) && isButtonOrLink(part) }
+	if !slices.ContainsFunc(template.WalkElements(element.Children), isRouteLink) {
+		return false
+	}
+	destination := onlyDestination(ownStatements(handler, context))
+	if destination == "" {
+		return false
+	}
+	alone := withoutOuterBlocks(element, document)
+	return alone != nil && rendersInside(alone, context.Ancestors, document, func(link *template.MarkupElement, path []*template.MarkupElement) bool {
+		return isRouteLink(link) && !link.HasSpreadAttributes && !hasAnyAttribute(link, changesDestination) && canDelegateActivation(link, path) &&
+			computedDestination(link, document) == destination
 	})
 }
 
-// navigationTargets are the addresses the code navigates to: the first argument of each call, or the assigned value.
-func navigationTargets(action string) []string {
-	var targets []string
-	for _, match := range navigates.FindAllStringIndex(action, -1) {
-		ends := ",)"
-		if action[match[1]-1] == '=' {
-			ends = ",;\n)}"
-		}
-		if target := normalizedAddress(splitOutsideBrackets(action[match[1]:], ends)[0]); target != "" {
-			targets = append(targets, target)
+// What makes a link do more, or lead elsewhere, than its address says.
+var changesDestination = []string{"onclick", "state", "search", "query", "queryparams", "fragment"}
+
+// computedDestination is the address of a link whose address depends on the record, "" for any other.
+func computedDestination(link *template.MarkupElement, document *template.MarkupDocument) string {
+	for _, name := range []string{"href", "to", "routerlink"} {
+		if destination := template.AttributeNamed(link, name); destination != nil {
+			target := template.WrittenValue(document, destination)
+			if destination.Value.Kind == template.MarkupValueDynamic || strings.Contains(target, "{{") {
+				return normalizedAddress(target)
+			}
+			return ""
 		}
 	}
-	return targets
+	return ""
+}
+
+var onlyNavigates = regexp.MustCompile(`^(?:(?:return|void|await)\s+)*(?:[\w$]+\??\.)*(?i:navigate\w*|push|replace|go_?to\w*|open\w*|visit\w*|redirect\w*|assign)\((?s:(.*))\)$|` +
+	`^(?:window\.)?location(?:\.href)?\s*=\s*([^=].*)$`)
+
+// onlyDestination is the address the only statement navigates to, "" when there is anything else to it: another
+// statement, a condition, or an argument such as a router's state or query.
+func onlyDestination(statements []string) string {
+	if len(statements) != 1 {
+		return ""
+	}
+	navigation := onlyNavigates.FindStringSubmatch(statements[0])
+	if navigation == nil || len(splitOutsideBrackets(navigation[1], ")")) > 1 {
+		return ""
+	}
+	arguments := splitOutsideBrackets(navigation[1]+navigation[2], ",")
+	// `window.open(address, '_blank')` only says where to show the page.
+	if slices.ContainsFunc(arguments[1:], func(argument string) bool { return !stringLiteral.MatchString(strings.TrimSpace(argument)) }) {
+		return ""
+	}
+	return normalizedAddress(arguments[0])
 }
 
 var stringLiteral = regexp.MustCompile("^(?:'[^']*'|\"[^\"]*\"|`[^`]*`)$")

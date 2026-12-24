@@ -11,8 +11,8 @@ import (
 var buttonComponentName = regexp.MustCompile(`(?:Button|Btn|-button|-btn)(?:Base)?$`)
 
 // A button component under its own name, such as `Button`, `VBtn` or `el-button`. A longer prefix (`CopyButton`,
-// `CloseButton`) names an action the component performs itself.
-var plainButtonName = regexp.MustCompile(`^(?:[A-Z][a-z0-9]?|N8n|[a-z]{1,3}-)?(?:Button|Btn|button|btn)(?:Base)?$`)
+// `CloseButton`) names an action the component performs itself, but one that names a look (`PlainButton`) does not.
+var plainButtonName = regexp.MustCompile(`^(?:(?:Plain|Base|Basic|Raw|Styled|Icon|Text|Primary|Secondary|Ghost|Outline|Flat|Round)|[A-Z][a-z0-9]?|N8n|[a-z]{1,3}-)?(?:Button|Btn|button|btn)(?:Base)?$`)
 var tooltipName = regexp.MustCompile(`(?:Tooltip|-tooltip)$`)
 var linkComponentName = regexp.MustCompile(`^(?:Link|NuxtLink|RouterLink|nuxt-link|router-link)$`)
 
@@ -26,7 +26,7 @@ func isButtonOrLink(element *template.MarkupElement) bool {
 	if isButton(element) {
 		return true
 	}
-	hasDestination := template.HasAttribute(element, "href") || template.HasAttribute(element, "to")
+	hasDestination := template.HasAttribute(element, "href") || template.HasAttribute(element, "to") || template.HasAttribute(element, "routerlink")
 	if element.TagName == "a" || linkComponentName.MatchString(element.TagName) {
 		return hasDestination && !template.HasAttribute(element, "custom")
 	}
@@ -188,6 +188,12 @@ func writtenEmpty(element *template.MarkupElement, document *template.MarkupDocu
 	return len(element.Children) == 0 && emptyTag.MatchString(template.TextFrom(document, element.Line, element.Column))
 }
 
+type escapeHandlingKey struct{}
+
+func handlesEscape(document *template.MarkupDocument) bool {
+	return document.Memo(escapeHandlingKey{}, func() any { return escapeKeyHandling.MatchString(document.Text) }).(bool)
+}
+
 // isClosableBackdrop accepts an empty screen-wide layer that closes something on click when the file shows another
 // way to close it: an Escape handler, or a control a keyboard user can reach.
 func isClosableBackdrop(element *template.MarkupElement, context *RuleContext) bool {
@@ -197,17 +203,18 @@ func isClosableBackdrop(element *template.MarkupElement, context *RuleContext) b
 	if !writtenEmpty(element, context.Document) {
 		return false
 	}
-	if escapeKeyHandling.MatchString(context.Document.Text) {
+	if handlesEscape(context.Document) {
 		return true
 	}
 	handler := handlerSource(context.Document, template.AttributeNamed(element, "onclick"))
-	for _, control := range template.WalkElements(context.Document.Roots) {
-		if control != element && isButtonOrLink(control) && !template.IsPossiblyHidden(control) &&
-			closesSame(control, handler, context.Document) {
-			return true
-		}
-	}
-	return false
+	closes := closingOf(handler, context)
+	controls := closingControlsOf(context)
+	compared := controls.compared(closes, context.Document)
+	return slices.ContainsFunc(controls.candidates(closes), func(action *closingAction) bool {
+		return action.closesSame(compared) && slices.ContainsFunc(action.controls, func(candidate *closingControl) bool {
+			return candidate.control != element && isButtonOrLink(candidate.control) && !template.IsPossiblyHidden(candidate.control)
+		})
+	})
 }
 
 // handlerSource is the handler's expression. The parser keeps it for JSX only, so a template's is read where the
@@ -222,36 +229,11 @@ func handlerSource(document *template.MarkupDocument, attribute *template.Markup
 	return template.WrittenValue(document, attribute)
 }
 
-// closesSame reports whether the control says it closes, repeats the backdrop's handler, or changes the state the
-// backdrop clears, itself or through a function the file declares.
-func closesSame(control *template.MarkupElement, backdropHandler string, document *template.MarkupDocument) bool {
-	for _, name := range []string{"aria-label", "title"} {
-		if label := template.AttributeNamed(control, name); label != nil &&
-			closingWord.MatchString(label.Value.Text+handlerSource(document, label)) {
-			return true
-		}
-	}
-	handler := handlerSource(document, template.AttributeNamed(control, "onclick"))
-	if handler == "" || backdropHandler == "" {
-		return false
-	}
-	if handler == backdropHandler || closingWord.MatchString(handler) {
-		return true
-	}
-	cleared := clearedState.FindStringSubmatch(backdropHandler)
-	if cleared == nil {
-		return false
-	}
-	// The control must be able to clear the state, so one that only sets it to true opens the layer instead.
-	change := `\b` + regexp.QuoteMeta(cleared[2]) + `(?:\.value)?\s*=\s*(?:[^=\st]|t[^r])`
-	if cleared[1] != "" {
-		change = `\bset` + cleared[1] + `\(\s*(?:[^\st]|t[^r])`
-	}
-	if identifier.MatchString(handler) {
-		change = `\b(?:const|let|function)\s+` + regexp.QuoteMeta(handler) + `\b[^;}]*?` + change
-		return regexp.MustCompile(change).MatchString(document.Text)
-	}
-	return regexp.MustCompile(change).MatchString(handler)
+func closesByName(control *template.MarkupElement, document *template.MarkupDocument) bool {
+	return slices.ContainsFunc([]string{"aria-label", "title"}, func(name string) bool {
+		label := template.AttributeNamed(control, name)
+		return label != nil && closingWord.MatchString(label.Value.Text+handlerSource(document, label))
+	})
 }
 
 var functionCall = regexp.MustCompile(`([A-Za-z_$][\w$]*)\s*(?:\?\.)?\(`)

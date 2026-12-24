@@ -36,15 +36,21 @@ var externalScript = regexp.MustCompile(`(?i)<script\b[^<>]*\ssrc\s*=`)
 
 // hasNoPageText is true when the markup itself holds nothing a screen reader would pronounce below the head.
 func hasNoPageText(text string) bool {
+	visible := visibleMarkup(text)
+	return !textAttribute.MatchString(visible) && len(wordsOf(visible)) == 0
+}
+
+// visibleMarkup is the body, or the whole text of a page without one, less the parts that are not page content.
+func visibleMarkup(text string) string {
 	visible := invisibleMarkup.ReplaceAllString(text, " ")
 	if start := bodyStart.FindStringIndex(visible); start != nil {
-		visible = visible[start[0]:]
+		return visible[start[0]:]
 	}
-	if textAttribute.MatchString(visible) {
-		return false
-	}
-	visible = markupTag.ReplaceAllString(visible, " ")
-	return strings.TrimSpace(strings.ReplaceAll(visible, "&nbsp;", " ")) == ""
+	return visible
+}
+
+func wordsOf(markup string) []string {
+	return strings.Fields(strings.ReplaceAll(markupTag.ReplaceAllString(markup, " "), "&nbsp;", " "))
 }
 
 // textlessPageReason covers pages with nothing to pronounce in their markup: untitled rigs and stubs, and application
@@ -235,6 +241,9 @@ var toolOwnedPath = regexp.MustCompile(`(?i)(?:^|/)(?:__demos?__|__generated__|_
 func unreadDocumentReason(fileSystem vfs.FS, document *template.MarkupDocument) string {
 	if toolOwnedPath.MatchString(scopedDocumentPath(fileSystem, document.File)) {
 		return "This page is in a demo, generated or end-to-end test folder. Check whether anyone reads it or whether a tool writes it."
+	}
+	if partsNameTheirLanguage(document) {
+		return "Each part of this page names its own language. Check the title and any text a script adds."
 	}
 	if refreshesAtOnce.MatchString(document.Text) {
 		return "This page redirects as soon as it loads. Check the language of the destination page."

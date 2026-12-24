@@ -15,7 +15,8 @@ func repeatedByKeys(element *template.MarkupElement, context *RuleContext) strin
 	handler := handlerSource(document, template.AttributeNamed(element, "onclick"))
 	ancestors := append(context.Ancestors[:len(context.Ancestors):len(context.Ancestors)], element)
 	switch {
-	case namedStop.MatchString(strings.TrimSpace(handler)) || stopsSometimes(factsOf(document, handler).body):
+	case namedStop.MatchString(strings.TrimSpace(handler)) || stopsSometimes(factsOf(document, handler).body) ||
+		stopsSometimes(declaredName.ReplaceAllString(onlyBody(context, clickHandlerName(element, document)), "")):
 		return "The handler only keeps the click from travelling further."
 	case dropsSelection(element, handler, document):
 		return "The handler only clears the selection made in the content it surrounds."
@@ -24,13 +25,13 @@ func repeatedByKeys(element *template.MarkupElement, context *RuleContext) strin
 	case answeredByParent(element, context):
 		return "The Tab stop directly around the element has a key handler of its own. Check that it runs the same action."
 	// React Aria's TooltipTrigger only connects the two parts and renders nothing itself.
-	case !strings.Contains(document.Text, `"react-aria-components"`) && !strings.Contains(document.Text, `'react-aria-components'`) &&
+	case !usesReactAria(document) &&
 		holdsOwnedControl(element, ancestors, rendersTrigger):
 		return "The trigger inside the element renders a button, whose keyboard activation reaches the element."
 	case panelRepeats(element, handler, document):
 		return "A button in the panel inside runs the same function."
-	case focusRuns(element, handler, document):
-		return "Focusing the element runs the same action, and Tab reaches it."
+	case focusRuns(element, handler, context):
+		return "Focus runs the same action, and Tab reaches the element or what it holds."
 	case closesAroundContent(element, handler, context):
 		return "The wrapper only closes the overlay after something inside it was used. Keyboard activation of its content reaches it too."
 	case disabledInline(element, document):
@@ -41,14 +42,28 @@ func repeatedByKeys(element *template.MarkupElement, context *RuleContext) strin
 	return ""
 }
 
+type reactAriaKey struct{}
+
+func usesReactAria(document *template.MarkupDocument) bool {
+	return document.Memo(reactAriaKey{}, func() any {
+		return strings.Contains(document.Text, `"react-aria-components"`) || strings.Contains(document.Text, `'react-aria-components'`)
+	}).(bool)
+}
+
 var namedStop = regexp.MustCompile(`^(?:\(?\s*([\w$]+)\s*(?::[^()=]*)?\)?\s*=>\s*)?(?:this\.)?(?:stop|prevent)(?:Event)?(?:Prop|Propagation|Bubbling|Bubble)(?:\(\s*[\w$]*\s*\))?\s*;?$`)
+
+// The name of a function that only answers yes or no.
+var question = regexp.MustCompile(`^(?:is|has|can)[A-Z]`)
+
+// The start of a function, method or class field, up to its parameters.
+var declaredName = regexp.MustCompile(`^\s*(?:(?:public|protected|private|async|export|function|const|let)\s+)*[\w$]+\s*(?:=\s*)?`)
 
 // stopsSometimes accepts a handler that decides whether to stop the click and does nothing else.
 func stopsSometimes(body string) bool {
 	body = functionHeader.ReplaceAllString(localDeclaration.ReplaceAllString(comment.ReplaceAllString(body, ""), ""), "")
 	body = strings.ReplaceAll(body, "!(", "(")
-	return stopsOnlyEvents(body) && !assignment.MatchString(strings.ReplaceAll(body, "=>", "")) &&
-		!slices.ContainsFunc(functionCall.FindAllStringSubmatch(body, -1), func(call []string) bool { return !neutralCalls[call[1]] }) &&
+	return stopsOnlyEvents(body) && !strings.Contains(body, "++") && !strings.Contains(body, "--") && !assignment.MatchString(strings.ReplaceAll(body, "=>", "")) &&
+		!slices.ContainsFunc(functionCall.FindAllStringSubmatch(body, -1), func(call []string) bool { return !neutralCalls[call[1]] && !question.MatchString(call[1]) }) &&
 		!otherReference.MatchString(strings.ReplaceAll(body, "undefined", ""))
 }
 
@@ -133,13 +148,31 @@ func panelRepeats(element *template.MarkupElement, handler string, document *tem
 	})
 }
 
-func focusRuns(element *template.MarkupElement, handler string, document *template.MarkupDocument) bool {
+func focusRuns(element *template.MarkupElement, handler string, context *RuleContext) bool {
+	document := context.Document
 	focus, tabindex := template.AttributeNamed(element, "onfocus"), template.AttributeNamed(element, "tabindex")
+	// Focus entering anything inside the element raises focusin on the element itself.
+	if entered := template.AttributeNamed(element, "onfocusin"); entered != nil && handler != "" && handlerSource(document, entered) == handler &&
+		receivesFocus(element, context) {
+		return true
+	}
 	if focus == nil || tabindex == nil || strings.HasPrefix(strings.TrimSpace(tabindex.Value.Text), "-") {
 		return false
 	}
 	focusing, calls := handlerSource(document, focus), handlerCalls(handler)
 	return handler != "" && focusing == handler || calls != "" && calls == handlerCalls(focusing)
+}
+
+// receivesFocus: the element is a Tab stop or always shows one inside.
+func receivesFocus(element *template.MarkupElement, context *RuleContext) bool {
+	isTabStop := func(part *template.MarkupElement, path []*template.MarkupElement) bool {
+		if template.HasAttribute(part, "tabindex") && !TabbableControls[part.TagName] {
+			return IsKnownTabStop(part, path)
+		}
+		return (TabbableControls[part.TagName] || isButtonOrLink(part)) && !template.IsStaticValue(part, "type", "hidden") && canDelegateActivation(part, path)
+	}
+	return template.HasAttribute(element, "tabindex") && isTabStop(element, context.Ancestors) ||
+		rendersInside(element, context.Ancestors, context.Document, isTabStop)
 }
 
 var passedContent = regexp.MustCompile(`^\s*(?:\{\s*(?:(?:this\.)?props\.)?children\s*\}|<slot\s*/>|<slot>\s*</slot>|<ng-content\s*/>|<ng-content>\s*</ng-content>)\s*</`)

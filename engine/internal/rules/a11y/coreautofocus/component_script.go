@@ -28,9 +28,9 @@ func ComponentScript(context *RuleContext) string {
 	}).(string)
 }
 
-// A method or function whose body starts on the same line.
+// A method, function or class field holding one, whose body starts on the same line.
 var methodHeader = regexp.MustCompile(`(?m)^([ \t]*)(?:(?:public|protected|private|async|function|export)\s+)*` +
-	`([A-Za-z_$][\w$]*)\s*(?::\s*(?:async\s*)?)?(?:function\s*)?\([^\n]*\{\s*$`)
+	`([A-Za-z_$][\w$]*)\s*(?:[:=]\s*(?:async\s*)?)?(?:function\s*)?\([^\n]*\{\s*$`)
 
 type methodHeadersKey struct{ source string }
 

@@ -109,14 +109,20 @@ func marksOwnersCursor(element *template.MarkupElement, document *template.Marku
 	if !element.IsConditional || !isScriptFile(document.File) || (element.TagName != "li" && element.TagName != "div") {
 		return false
 	}
-	cursor := keyboardCursor.FindStringSubmatch(document.Text)
+	return document.Memo(ownersCursorKey{}, func() any { return receivesCursor(document.Text) }).(bool)
+}
+
+type ownersCursorKey struct{}
+
+func receivesCursor(source string) bool {
+	cursor := keyboardCursor.FindStringSubmatch(source)
 	if cursor == nil {
 		return false
 	}
 	name := regexp.QuoteMeta(cursor[1])
 	// Destructured from the props, not kept in this component's own state.
 	received := regexp.MustCompile(`(?s)\{[^{}=;]*\b` + name + `\b[^{}=;]*\}\s*(?:=\s*(?:this\.)?props\b|(?::\s*[\w$.]+)?\s*\)\s*(?:=>|\{))`)
-	return received.MatchString(document.Text)
+	return received.MatchString(source)
 }
 
 // repeatsInsideRow reads an Angular row on its own: a surrounding `@if` or `@for` marks every control in it

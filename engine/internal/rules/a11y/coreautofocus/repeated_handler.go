@@ -1,6 +1,8 @@
 package coreautofocus
 
 import (
+	"strings"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
@@ -20,7 +22,7 @@ func repeatsNestedControl(wrapper *template.MarkupElement, ancestors []*template
 	if click == nil || click.HandlerText == "" {
 		return false
 	}
-	return holdsControlWithHandler(wrapper, click.HandlerText, append(append([]*template.MarkupElement{}, ancestors...), wrapper))
+	return holdsControlWithHandler(wrapper, onOneLine(click.HandlerText), append(append([]*template.MarkupElement{}, ancestors...), wrapper))
 }
 
 func holdsControlWithHandler(parent *template.MarkupElement, handler string, ancestors []*template.MarkupElement) bool {
@@ -49,9 +51,14 @@ func isReachableControl(element *template.MarkupElement, ancestors []*template.M
 	return nativeControlTags[element.TagName] || controlComponentName.Test(element.TagName)
 }
 
+// onOneLine drops the line breaks and indentation, which differ between a wrapper and what it holds.
+func onOneLine(handler string) string {
+	return strings.Join(strings.Fields(handler), " ")
+}
+
 func activatesWith(control *template.MarkupElement, handler string) bool {
 	for _, name := range activationHandlerNames {
-		if attribute := template.AttributeNamed(control, name); attribute != nil && attribute.HandlerText == handler {
+		if attribute := template.AttributeNamed(control, name); attribute != nil && onOneLine(attribute.HandlerText) == handler {
 			return true
 		}
 	}

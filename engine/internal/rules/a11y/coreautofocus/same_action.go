@@ -20,6 +20,9 @@ var heldModifier = regexp.MustCompile(`(?:\$?[A-Za-z_][\w$]*)\.((?:shift|ctrl|me
 // `off ? undefined : save`, `on ? save : undefined` and `on && save` run save or nothing.
 var onlyWhile = regexp.MustCompile(`^!?[\w$.]+\s*(?:\?\s*(?:undefined|null)\s*:\s*([\w$.]+)|\?\s*([\w$.]+)\s*:\s*(?:undefined|null)|&&\s*([\w$.]+))$`)
 
+// `off ? null : (open = !open)`, `$event ? toggle(row) : null` and `on && toggle()` run the action or nothing.
+var guardedAction = regexp.MustCompile(`^!?[\w$.]+\s*(?:\?\s*(?:undefined|null)\s*:|&&)\s*(?:\(([^()]*(?:\([^()]*\)[^()]*)*)\)|([\w$.]+\(.*\)))\s*;?$|^!?[\w$.]+\s*\?\s*([\w$.]+\(.*\))\s*:\s*(?:undefined|null)\s*;?$`)
+
 // `if (event.target.closest("a, button")) return` leaves the click to a control inside; the rest runs as written.
 var innerControlGuard = regexp.MustCompile(`^if\s*\(\s*\(*[\w$]+\.target\b[^;{}]*\.closest\([^()]*\)\s*\)\s*(?:return;?|\{\s*return;?\s*\})$`)
 
@@ -68,6 +71,22 @@ func handlerCalls(handler string) string {
 		calls = append(calls, strings.Join(strings.Fields(statement), " "))
 	}
 	return strings.Join(calls, ";")
+}
+
+// guardedCalls is handlerCalls for a handler that may ask for a state first, with that question as it is written. The
+// event a component sends along is always there, so `$event ? toggle(row) : null` asks nothing.
+func guardedCalls(handler string) (calls, guard string) {
+	handler = strings.ReplaceAll(strings.TrimSpace(handler), "?.", ".")
+	guarded := guardedAction.FindStringSubmatch(handler)
+	if guarded == nil {
+		return handlerCalls(handler), ""
+	}
+	action := guarded[1] + guarded[2] + guarded[3]
+	guard = strings.Join(strings.Fields(strings.Replace(handler, action, "", 1)), "")
+	if strings.HasPrefix(guard, "$event?") {
+		guard = ""
+	}
+	return handlerCalls(action), guard
 }
 
 func mentionsName(statement, name string) bool {
@@ -166,71 +185,22 @@ func isKeyboardControl(control *template.MarkupElement, ancestors []*template.Ma
 		return true
 	}
 	// Btn-named components and compound menu items such as `Menu.Item` render native controls too.
-	return (isButton(control) || strings.HasSuffix(control.TagName, "Menu.Item")) &&
+	return (isButton(control) || isChoiceComponent(control) || strings.HasSuffix(control.TagName, "Menu.Item")) &&
 		!control.HasSpreadAttributes && canDelegateActivation(control, ancestors)
-}
-
-// repeatsElsewhere accepts a click whose calls a keyboard-reachable control nearby makes too: inside the element, in
-// a row or panel around it, or anywhere in the component.
-func repeatsElsewhere(element *template.MarkupElement, context *RuleContext) bool {
-	document := context.Document
-	calls := handlerCalls(handlerSource(document, template.AttributeNamed(element, "onclick")))
-	// An overlay that fills its container is judged with the other backdrops, which need more evidence.
-	if calls == "" || fillsContainer(element) {
-		return false
-	}
-	handler := handlerSource(document, template.AttributeNamed(element, "onclick"))
-	action := handler + declaredBody(document, handler)
-	var search func(parent *template.MarkupElement, ancestors []*template.MarkupElement, inside bool) bool
-	offers := func(control *template.MarkupElement, ancestors []*template.MarkupElement, inside bool) bool {
-		if control == element || !isShownWith(control, document) {
-			return false
-		}
-		if isKeyboardControl(withoutComputedTabindex(withoutSharedDisabled(control, action, document)), ancestors) &&
-			slices.ContainsFunc(activationNamesOf(control), func(name string) bool {
-				attribute := template.AttributeNamed(control, name)
-				if attribute == nil || guardedVueClick.MatchString(template.TextFrom(document, attribute.Line, attribute.Column)) {
-					return false
-				}
-				written := handlerSource(document, attribute)
-				// A button inside the element that lets the click bubble would run a toggle twice.
-				return handlerCalls(written) == calls && !loopsApart(context, control, ancestors, element, calls) &&
-					(!inside || !togglingCall.MatchString(calls) || strings.Contains(written, "stopPropagation") || stopsOwnClick(control, document))
-			}) {
-			return true
-		}
-		return search(control, append(ancestors[:len(ancestors):len(ancestors)], control), inside)
-	}
-	search = func(parent *template.MarkupElement, ancestors []*template.MarkupElement, inside bool) bool {
-		for _, child := range parent.Children {
-			if isUnguarded(child, parent, inside) && offers(child, ancestors, inside) {
-				return true
-			}
-		}
-		return false
-	}
-	ancestors := context.Ancestors
-	if search(element, append(ancestors[:len(ancestors):len(ancestors)], element), true) {
-		return true
-	}
-	for depth := len(ancestors) - 1; depth >= 0; depth-- {
-		if search(ancestors[depth], ancestors[:depth+1], false) {
-			return true
-		}
-	}
-	// A template is one component, so its other root elements share the handler's scope. JSX roots need not.
-	return !isScriptFile(document.File) && slices.ContainsFunc(document.Roots, func(root *template.MarkupElement) bool {
-		return !slices.Contains(ancestors, root) && !root.IsConditional && offers(root, nil, false)
-	})
 }
 
 // Space changes a checkbox or radio button, so its change handler runs from the keyboard too.
 func activationNamesOf(control *template.MarkupElement) []string {
 	kind, _ := template.StaticAttributeText(control, "type")
-	if control.TagName == "input" && (kind == "checkbox" || kind == "radio") {
+	if control.TagName == "input" && (kind == "checkbox" || kind == "radio") || isChoiceComponent(control) {
 		return append([]string{"onchange"}, keyboardActivationNames...)
 	}
 	return keyboardActivationNames
+}
+
+// isChoiceComponent accepts a checkbox, radio button or switch of a component library.
+func isChoiceComponent(control *template.MarkupElement) bool {
+	return !control.IsIntrinsic && choiceName.MatchString(control.TagName)
 }
 
 // stopsOwnClick: the control keeps its click from the wrapper, so the action its change handler runs runs once.
@@ -269,13 +239,21 @@ func loopsApart(context *RuleContext, control *template.MarkupElement, controlAn
 		shared++
 	}
 	return slices.ContainsFunc(append(controlPath[shared:], elementPath[shared:]...), func(step *template.MarkupElement) bool {
-		loop := templateLoop.FindStringSubmatch(angularOpeningTag.FindString(template.TextFrom(context.Document, step.Line, step.Column)))
-		if loop == nil {
-			return false
-		}
-		bound := loopSource.Split(loop[1]+loop[2], 2)[0]
-		return slices.ContainsFunc(loopName.FindAllString(bound, -1), func(name string) bool { return mentionsName(calls, name) })
+		return slices.ContainsFunc(loopNames(step, context.Document), func(name string) bool { return mentionsName(calls, name) })
 	})
+}
+
+type loopNamesKey struct{ element *template.MarkupElement }
+
+// loopNames are the names a template loop on the element binds.
+func loopNames(element *template.MarkupElement, document *template.MarkupDocument) []string {
+	return document.Memo(loopNamesKey{element}, func() any {
+		loop := templateLoop.FindStringSubmatch(angularOpeningTag.FindString(template.TextFrom(document, element.Line, element.Column)))
+		if loop == nil {
+			return []string(nil)
+		}
+		return loopName.FindAllString(loopSource.Split(loop[1]+loop[2], 2)[0], -1)
+	}).([]string)
 }
 
 func isScriptFile(file string) bool {
