@@ -49,6 +49,8 @@ func TestStrayConsoleNeedsProofOfAServer(t *testing.T) {
 		{"Bun server", "index.ts", tooling, "console.log(data); Bun.serve({ fetch });", false},
 		{"Deno server", "index.ts", tooling, "console.log(data); Deno.serve(fetch);", false},
 		{"other serve method", "index.ts", tooling, "console.log(data); tennis.serve(ball);", true},
+		{"entry that starts an imported server", "index.ts", tooling, "import { startServer as boot } from './app'; console.log(data); await boot();", false},
+		{"test configuration with an echo server", "karma.conf.js", tooling, "const { createEchoServer } = require('./support/echo-server'); createEchoServer(9966).then(() => console.log(data));", true},
 		{"no dependencies listed", "src/load.ts", "{}", helper, false},
 	} {
 		path := "/repo/" + sample.file

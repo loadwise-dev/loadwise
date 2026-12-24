@@ -50,10 +50,10 @@ func (search *nameSearch) namesIn(file string, text string) []writtenName {
 	var found []writtenName
 	var ownNames map[string]bool
 	settled := map[string]bool{}
-	commentedUntil := 0
+	comments := commentWalk{document: document}
 	for position := 0; position < len(text); {
 		if !wordBytes[text[position]] {
-			position = document.afterCommentBlock(position)
+			position = comments.next(position)
 			continue
 		}
 		start := position
@@ -64,12 +64,7 @@ func (search *nameSearch) namesIn(file string, text string) []writtenName {
 			continue
 		}
 		name := text[start:position]
-		if search.proofs[name] == nil || settled[name] || start < commentedUntil || !document.usesName(name, start, position) {
-			continue
-		}
-		if document.inComment(start) {
-			// The rest of the line is in the comment too. Looking at it once keeps a long line cheap.
-			commentedUntil = document.lineEnd(start)
+		if search.proofs[name] == nil || settled[name] || !document.usesName(name, start, position) || comments.covers(start) {
 			continue
 		}
 		settled[name] = true
@@ -135,6 +130,37 @@ func (document *mentionDocument) lineEnd(position int) int {
 	return len(document.text)
 }
 
+// commentWalk follows the comments of a text while its words are read from start to end.
+type commentWalk struct {
+	document *mentionDocument
+	// codeFrom is where the last closed comment block ended. What the line holds before that says nothing about the rest.
+	codeFrom int
+	// commentedUntil is the end of the last line found to be commented. Looking at a line once keeps a long one cheap.
+	commentedUntil int
+}
+
+// next is the position to read after one that holds no word: behind the comment block that opens there, if any.
+func (walk *commentWalk) next(position int) int {
+	next := walk.document.afterCommentBlock(position)
+	if next > position+1 && !walk.covers(position) {
+		walk.codeFrom = next
+	}
+	return next
+}
+
+// covers is whether a line comment, or a block that is still open, holds the position.
+func (walk *commentWalk) covers(position int) bool {
+	if position < walk.commentedUntil {
+		return true
+	}
+	unread := walk.document.text[walk.codeFrom:position]
+	if !walk.document.opensComment(unread[strings.LastIndexByte(unread, '\n')+1:]) {
+		return false
+	}
+	walk.commentedUntil = walk.document.lineEnd(position)
+	return true
+}
+
 // afterCommentBlock is the position after the comment that opens at position, or the next one when none does.
 func (document *mentionDocument) afterCommentBlock(position int) int {
 	if document.kind != scriptMentions && document.kind != templateMentions {
@@ -143,7 +169,7 @@ func (document *mentionDocument) afterCommentBlock(position int) int {
 	text := document.text[position:]
 	closing := ""
 	switch {
-	case strings.HasPrefix(text, "<!--"):
+	case strings.HasPrefix(text, "<!--") && document.holdsMarkup():
 		closing = "-->"
 	case strings.HasPrefix(text, "/*") && (position == 0 || strings.IndexByte(" \t\n({;,", document.text[position-1]) >= 0):
 		// A pattern such as `src/*` also holds the start of a comment, so that has to follow a space or a bracket.

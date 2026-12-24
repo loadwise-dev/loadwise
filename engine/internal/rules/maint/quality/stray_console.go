@@ -1385,8 +1385,8 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 			finding.Set("contextualReason", "The same switch controls this message and a preceding terminal newline.")
 		} else if hasDebugFlag && isDebugConsole(hoisted, debugAliases, node) {
 			finding.Set("contextualReason", debugConsoleReason)
-		} else if isSwitchedDiagnostic(node) {
-			finding.Set("contextualReason", diagnosticReason)
+		} else if reason := switchedOutputReason(node); reason != "" {
+			finding.Set("contextualReason", reason)
 		} else if method == "log" && switchedLogWrapper(node) {
 			finding.Set("contextualReason", "This logging wrapper forwards its parameters under a matching logging switch.")
 		} else if method == "log" && announcesServerPort(sourceFile, node, next) {

@@ -3,6 +3,7 @@ package polyglot
 import (
 	"go/ast"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"path"
 	"path/filepath"
@@ -15,7 +16,7 @@ import (
 
 const (
 	registeredHandlerReason = "Nothing in its package calls this function by name: it is only registered or passed on as a value. Whoever holds it decides the parameters and their order."
-	exposedCommandReason    = "An attribute exposes this function to a framework that generates the call, so no Rust code passes these arguments by position."
+	exposedCommandReason    = "An attribute exposes this function to a framework that generates the call, and nothing else in this file calls it."
 	overriddenMethodReason  = "This method overrides one of its base class, which fixes the parameters and their order."
 )
 
@@ -24,19 +25,21 @@ var (
 	assignedVariable = regexp.MustCompile(`^\s*(?:var\s+)?\w+\s*:?=\s*(?:\w+\.)?$`)
 	// The keyword among the modifiers of the declaration that ends the text, after its attributes. A comment never matches:
 	// its line starts with a slash or a star, or a closing star and slash follow it.
-	csharpOverride = regexp.MustCompile(`(?m)^\s*(?:\[[^\]]*\]\s*)*(?:[a-z]+\s+)*override\s[^/;{}]*\z`)
-	rustAttribute  = regexp.MustCompile(`^#\[\s*(?:\w+::)*(\w+)`)
-	// Attributes that register the function with a framework: Tauri commands, Python and Dart bindings, web routes,
-	// GraphQL fields, UI components and AI tools.
-	// wasm_bindgen and napi are not among them, because JavaScript callers pass the arguments by position.
-	registeringRustAttributes = map[string]bool{"command": true, "pyfunction": true, "frb": true, "get": true, "post": true,
-		"put": true, "patch": true, "delete": true, "head": true, "options": true, "route": true, "handler": true,
+	csharpOverride   = regexp.MustCompile(`(?m)^\s*(?:\[[^\]]*\]\s*)*(?:[a-z]+\s+)*override\s[^/;{}]*\z`)
+	rustAttribute    = regexp.MustCompile(`^#\[\s*(?:\w+::)*(\w+)`)
+	rustFunctionName = regexp.MustCompile(`(?s)^.*\bfn\s+(\w+)`)
+	// Attributes that register the function with a framework: Tauri commands, Dart bindings, web routes, GraphQL fields,
+	// UI components and AI tools.
+	// wasm_bindgen, napi and pyfunction are not among them, because JavaScript and Python callers pass the arguments by
+	// position.
+	registeringRustAttributes = map[string]bool{"command": true, "frb": true, "get": true, "post": true, "put": true,
+		"patch": true, "delete": true, "head": true, "options": true, "route": true, "handler": true,
 		"graphql": true, "component": true, "tool": true}
 )
 
 // dictatedParameters is the reason a signature is not its author's to regroup, or "". `before` is the source up to
-// the parameter list.
-func (s *scan) dictatedParameters(file, extension, before string) string {
+// the parameter list, `after` the rest of it.
+func (s *scan) dictatedParameters(file, extension, before, after string) string {
 	switch extension {
 	case ".go":
 		if s.onlyPassedAsValue(file, before) {
@@ -47,7 +50,7 @@ func (s *scan) dictatedParameters(file, extension, before string) string {
 			return overriddenMethodReason
 		}
 	case ".rs":
-		if exposedByRustAttribute(before) {
+		if exposedByRustAttribute(before) && !calledInRustFile(before, after) {
 			return exposedCommandReason
 		}
 	}
@@ -65,22 +68,39 @@ func (s *scan) onlyPassedAsValue(file, before string) bool {
 	if ast.IsExported(name) {
 		return false
 	}
-	word := regexp.MustCompile(`\b` + name + `\b`)
 	passed := false
 	sources := s.goPackageSources(path.Dir(file))
 	for _, source := range sources {
 		if !strings.Contains(source, name) {
 			continue
 		}
-		for _, found := range word.FindAllStringIndex(source, -1) {
-			use := goReferenceAt(source, found[0], found[1], isMethod)
+		for _, start := range goIdentifierOffsets(source, name) {
+			use := goReferenceAt(source, start, start+len(name), isMethod)
 			if use == goCall {
 				return false
 			}
 			passed = passed || use == goValue
 		}
 	}
-	return passed && !calledByOwnFunction(sources, name, isMethod)
+	return passed && !calledByOwnFunction(sources, name, isMethod) && !calledWhereStored(sources, name, isMethod)
+}
+
+// goIdentifierOffsets is where the code of a Go file has the name. Comments and strings are not code.
+func goIdentifierOffsets(source, name string) []int {
+	files := token.NewFileSet()
+	file := files.AddFile("", files.Base(), len(source))
+	var words scanner.Scanner
+	words.Init(file, []byte(source), nil, 0)
+	var offsets []int
+	for {
+		position, kind, text := words.Scan()
+		if kind == token.EOF {
+			return offsets
+		}
+		if kind == token.IDENT && text == name {
+			offsets = append(offsets, file.Offset(position))
+		}
+	}
 }
 
 // calledByOwnFunction finds `retry(putBranch)` where the package's own `retry` calls the function it is given: the
@@ -146,8 +166,8 @@ func parameterNameAt(declaration *ast.FuncDecl, position int) string {
 
 // goNodes are the nodes of one kind in a Go file, none when the file does not parse.
 func goNodes[Kind ast.Node](source string) []Kind {
-	parsed, err := parser.ParseFile(token.NewFileSet(), "", source, parser.SkipObjectResolution)
-	if err != nil {
+	parsed := parsedGo(source)
+	if parsed == nil {
 		return nil
 	}
 	var nodes []Kind
@@ -158,6 +178,15 @@ func goNodes[Kind ast.Node](source string) []Kind {
 		return true
 	})
 	return nodes
+}
+
+// parsedGo is nil when the file does not parse.
+func parsedGo(source string) *ast.File {
+	parsed, err := parser.ParseFile(token.NewFileSet(), "", source, parser.SkipObjectResolution)
+	if err != nil {
+		return nil
+	}
+	return parsed
 }
 
 // goNameOf is `run` for both `run` and `s.run`.
@@ -186,7 +215,7 @@ const (
 
 func goReferenceAt(source string, start, end int, isMethod bool) goReference {
 	line := source[strings.LastIndexByte(source[:start], '\n')+1 : start]
-	if strings.Contains(line, "//") || strings.Count(line, `"`)%2 == 1 || strings.HasPrefix(line, "func ") && goFunctionName.MatchString(line+source[start:end]) {
+	if strings.HasPrefix(line, "func ") && goFunctionName.MatchString(line+source[start:end]) {
 		return goUnrelated
 	}
 	if strings.HasSuffix(line, ".") != isMethod {
@@ -240,6 +269,25 @@ func exposedByRustAttribute(before string) bool {
 			return false
 		}
 		if registeringRustAttributes[attribute[1]] {
+			return true
+		}
+	}
+	return false
+}
+
+// calledInRustFile finds `open(…)`, `self.open(…)` and `Self::open(…)`. The function of another module or value that has
+// the same name, as in `File::open(…)`, is not this one.
+func calledInRustFile(before, after string) bool {
+	declaration := rustFunctionName.FindStringSubmatch(before)
+	if declaration == nil {
+		return false
+	}
+	// The group finds a declaration `fn get(` or an attribute `#[get(`, which are no calls.
+	call := regexp.MustCompile(`(?:^|[^\w.:]|\bself\.|\b[sS]elf::)(\bfn\s+|#\[\s*)?` + declaration[1] + `\s*(?:::<[^()]*>\s*)?\(`)
+	source := before + after
+	for _, found := range call.FindAllStringSubmatchIndex(source, -1) {
+		line := strings.TrimSpace(lastLine(source[:found[1]]))
+		if found[2] < 0 && !strings.HasPrefix(line, "//") {
 			return true
 		}
 	}

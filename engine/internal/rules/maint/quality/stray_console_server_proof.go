@@ -52,7 +52,7 @@ func lacksServerProof(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string
 	if importable && (serviceFolder.MatchString(file) || importsPackage(sourceFile, isDatabasePackage)) {
 		return false
 	}
-	return !belongsToService(fileSystem, sourceFile, importable) && !handlesRequests(sourceFile)
+	return !belongsToService(fileSystem, sourceFile, importable) && !handlesRequests(sourceFile) && !startsService(sourceFile)
 }
 
 // belongsToService is true for an importable module of a package built on a service framework, for a desktop

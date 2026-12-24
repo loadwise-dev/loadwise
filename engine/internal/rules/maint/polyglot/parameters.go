@@ -260,7 +260,7 @@ func (s *scan) recordParameterLists(file string, matches []*match) error {
 		source := string(content)
 		for index, candidate := range candidates {
 			if offset := offsets[[2]int{candidate.Line, candidate.Column}]; offset <= len(source) {
-				candidates[index].ContextualReason = s.dictatedParameters(file, extension, source[:offset])
+				candidates[index].ContextualReason = s.dictatedParameters(file, extension, source[:offset], source[offset:])
 			}
 		}
 	}

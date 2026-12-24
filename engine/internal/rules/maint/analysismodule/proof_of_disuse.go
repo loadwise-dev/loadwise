@@ -192,7 +192,9 @@ func (folder folderUse) readByImports() bool {
 }
 
 func foldersOfImports(inventory []string, usages []model.ModuleUsage) map[string]*folderUse {
-	folders, imported := map[string]*folderUse{}, map[string]bool{}
+	folders := map[string]*folderUse{}
+	// Only a counted script may count as imported. An imported component or data file would cancel out an unused script.
+	unimported := map[string]bool{}
 	folderOf := func(file string) *folderUse {
 		name := nodepath.Posix.Dirname(file)
 		if folders[name] == nil {
@@ -204,12 +206,13 @@ func foldersOfImports(inventory []string, usages []model.ModuleUsage) map[string
 		if isAnalyzableSource(file) {
 			if folder := folderOf(file); !besideProduct(file) {
 				folder.scripts++
+				unimported[file] = true
 			}
 		}
 	}
 	add := func(file string) {
-		if !imported[file] && file != "" {
-			imported[file] = true
+		if unimported[file] {
+			delete(unimported, file)
 			folderOf(file).imported++
 		}
 	}

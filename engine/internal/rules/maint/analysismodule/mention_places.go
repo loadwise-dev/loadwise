@@ -8,6 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/rootunused"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 )
 
 type importKind int
@@ -109,6 +110,11 @@ func (document *mentionDocument) withoutScheme(reference pathReference) pathRefe
 		reference.path, reference.ownScheme = strings.TrimLeft(reference.path, "/"), true
 	}
 	return reference
+}
+
+// holdsMarkup is false for plain scripts, where `<!--` is only ever part of a string.
+func (document *mentionDocument) holdsMarkup() bool {
+	return document.kind != scriptMentions || sharedmisc.IsImporterFile(document.file)
 }
 
 func (document *mentionDocument) isCoffeeScript() bool {
@@ -389,9 +395,13 @@ func (document *mentionDocument) lineBefore(position int) string {
 
 // inComment reads only the line of the position, which finds line comments and starred blocks.
 func (document *mentionDocument) inComment(position int) bool {
-	line := document.lineBefore(position)
+	return document.opensComment(document.lineBefore(position))
+}
+
+// opensComment is whether what follows this start of a line is in a comment.
+func (document *mentionDocument) opensComment(line string) bool {
 	start := strings.TrimSpace(line)
-	if strings.Contains(line, "<!--") || strings.Contains(line, "{{!") || strings.Contains(line, "<%#") {
+	if document.holdsMarkup() && strings.Contains(line, "<!--") || strings.Contains(line, "{{!") || strings.Contains(line, "<%#") {
 		return true
 	}
 	if strings.HasPrefix(start, "//") || strings.HasPrefix(start, "/*") || start == "*" || strings.HasPrefix(start, "* ") || strings.Contains(line, " // ") {

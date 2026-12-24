@@ -75,6 +75,45 @@ func TestStrayConsoleRecognisesWhatTheFileIs(t *testing.T) {
 		{"src/pack.ts", "writeFileSync('rows.json', rows()); app.listen(80); console.log('wrote rows');", false},
 		{"src/pack.ts", "export const pack = () => { writeFileSync('rows.json', rows()); console.log('wrote rows'); };", false},
 		{"src/web.ts", "app.get('/', () => console.log(request));", false},
+		// A message about an order is not a server's banner.
+		{"src/web.ts", "function ship(order) { console.log(`order ${order.id} shipped on ${address}`); }", false},
+		{"src/web.ts", "function ship(order) { console.log('order shipped on ' + address); }", false},
+		{"src/web.ts", "function pay(order) { console.log('retrying the payment on ' + returnUrl); }", false},
+		{"src/web.ts", "function pay(order) { console.log(`payment started, customer returns at ${callbackUrl}`); }", false},
+		{"src/web.ts", "function pay(order) { console.log(`payment service started, customer returns at ${callbackUrl}`); }", false},
+		{"src/web.ts", "function startOrder(order) { console.log(`Server running at ${url}`); }", false},
+		{"src/web.ts", "const startServer = async () => { console.log(`Server running at ${url}`); };", true},
+		{"src/web.ts", "async function up() { await app.listen(port); console.log(`Application is running on ${url}`); }", true},
+		{"src/web.ts", "function onListening() { console.log('Listening on ' + port); }", true},
+		{"src/web.ts", "(async () => { console.log(`Server running at ${url}`); })();", true},
+		{"src/web.ts", "server.listen().then(({ url }) => { console.log(`Server ready at ${url}`); });", true},
+		{"src/web.ts", "orders.each((url) => { console.log(`Server ready at ${url}`); });", false},
+		{"src/web.ts", "console.log(`render coordinator on :${PORT}`);", true},
+		{"src/web.ts", "function ship(order) { console.log(`order shipped on :${port}`); }", false},
+		// A switch that the file has on, or that names what is off.
+		{"src/web.ts", "const config = { debug: true }; if (config.debug) console.log(job);", false},
+		{"src/web.ts", "const DEBUG = 1; if (DEBUG) console.log(job);", false},
+		{"src/web.ts", "const debug = options.debug ?? true; if (debug) console.log(job);", false},
+		{"src/web.ts", "function save(job, debug = true) { if (debug) console.log(job); }", false},
+		{"src/web.ts", "function save(job, { verbose = true }) { if (verbose) console.log(job); }", false},
+		{"src/web.ts", "class Jobs { debug = true; save(job) { if (this.debug) console.log(job); } }", false},
+		{"src/web.ts", "const silent = false; if (!silent) console.log(job);", false},
+		{"src/web.ts", "if (noDebug) console.log(job);", false},
+		{"src/web.ts", "if (!disableDebug) console.log(job);", false},
+		{"src/web.ts", "const config = { debug: false }; if (config.debug) console.log(job);", true},
+		{"src/web.ts", "const DEBUG = 0; if (DEBUG) console.log(job);", true},
+		{"src/web.ts", "connect({ debug: true }); if (options.debug) console.log(job);", true},
+		{"src/web.ts", "if (args.v) options.verbose = true; if (options.verbose) console.log(job);", true},
+		{"src/web.ts", "if (!(debug || verbose)) return; console.log(job);", false},
+		// A file that brings up a server does not end.
+		{"src/pack.ts", "import {startServer as boot} from './app'; execSync('migrate'); await boot(); console.log('up');", false},
+		{"src/pack.ts", "import {main} from './server/index.js'; execSync('migrate'); main().catch(report); console.log('up');", false},
+		{"src/pack.ts", "const {startServer: boot} = require('./app'); execSync('migrate'); boot(); console.log('up');", false},
+		{"src/pack.ts", "import express from 'express'; execSync('migrate'); mount(express); console.log('up');", false},
+		{"src/pack.ts", "execSync('migrate'); await bot.launch(); console.log('up');", false},
+		{"src/pack.ts", "execSync('migrate'); const browser = await chromium.launch(); console.log('up');", true},
+		{"src/pack.ts", "execSync('migrate'); report(await timer.start()); console.log('done');", true},
+		{"src/pack.ts", "import {main} from './report'; execSync('migrate'); await main(); console.log('done');", true},
 	} {
 		path := "/repo/" + sample.file
 		text := "import 'node:http'; import {logger} from './logger'; " + sample.code
@@ -82,6 +121,18 @@ func TestStrayConsoleRecognisesWhatTheFileIs(t *testing.T) {
 		got := CheckStrayConsole(files, parseTypeScript(text, path), sample.file, ConsolePolicy{})
 		if len(got) != 1 || (got[0].String("contextualReason") != "") != sample.contextual {
 			t.Errorf("%s %s: got %d findings, want one with contextual=%v", sample.file, sample.code, len(got), sample.contextual)
+		}
+	}
+}
+
+func TestStrayConsoleSaysWhichSwitchHidesAMessage(t *testing.T) {
+	const path = "/repo/src/web.ts"
+	for condition, want := range map[string]string{"options.debug": diagnosticReason, "!options.silent": silenceReason, "!(quiet || late)": silenceReason} {
+		text := "import 'node:http'; if (" + condition + ") console.log(job);"
+		files := vfstest.FromMap(map[string]string{path: text}, true)
+		got := CheckStrayConsole(files, parseTypeScript(text, path), "src/web.ts", ConsolePolicy{})
+		if len(got) != 1 || got[0].String("contextualReason") != want {
+			t.Errorf("%s: got %v, want %q", condition, got, want)
 		}
 	}
 }

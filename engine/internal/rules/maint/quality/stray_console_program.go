@@ -12,10 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-const (
-	programReason    = "This program does its work and ends, and nothing can import it, so its output is for whoever runs it."
-	diagnosticReason = "This message is printed only when a debug, verbose or development switch turns it on."
-)
+const programReason = "This program does its work and ends, and nothing can import it, so its output is for whoever runs it."
 
 var (
 	promptModules = jskit.NewSet("inquirer", "@inquirer/prompts", "@clack/prompts", "prompts", "enquirer", "readline", "node:readline", "readline/promises", "node:readline/promises", "commander", "yargs", "minimist", "arg", "cac", "meow", "ora")
@@ -26,8 +23,13 @@ var (
 	operatorObjects = jskit.NewSet("fs", "fsp", "fsPromises", "promises", "child_process", "childProcess", "shell", "sh")
 	// Calls that keep a process alive: then its console is a service's log.
 	servingCalls = jskit.NewSet("listen", "serve", "createServer", "express", "fastify", "Fastify", "Hono", "Koa", "Elysia", "Server", "WebSocketServer", "setInterval", "schedule", "scheduleJob", "CronJob", "Worker", "Queue", "subscribe", "consume", "whenReady", "addEventListener", "create", "startServer", "spawn", "fork")
+	// A script calls other servers with these, and one that starts its own has a serving call.
+	httpModules = jskit.NewSet("http", "node:http", "http2", "node:http2")
 	// Calls that answer requests or events with the function they are given.
 	handlerCalls = jskit.NewSet("get", "post", "put", "patch", "delete", "use", "all", "on", "route")
+	// Methods that bring up a server or a bot: `await bot.launch()`.
+	launchMethods = jskit.NewSet("launch", "login", "start", "bootstrap")
+	servingWords  = jskit.NewSet("server", "app", "bootstrap", "listen")
 )
 
 func calledName(call *ast.Node) string {
@@ -60,7 +62,8 @@ func loopsForever(node *ast.Node) bool {
 // isOperatorProgram is a module without exports that asks for input, writes files or runs commands, and that starts
 // nothing that keeps running.
 func isOperatorProgram(sourceFile *ast.SourceFile) bool {
-	if exportsSomething(sourceFile) || strings.Contains(sourceFile.Text(), "module.exports") {
+	if exportsSomething(sourceFile) || strings.Contains(sourceFile.Text(), "module.exports") ||
+		importsPackage(sourceFile, isServerFramework) || startsService(sourceFile) {
 		return false
 	}
 	servesOperator := slices.ContainsFunc(tsx.Statements(sourceFile.AsNode()), func(statement *ast.Node) bool {
@@ -83,141 +86,111 @@ func isOperatorProgram(sourceFile *ast.SourceFile) bool {
 	return servesOperator && !keepsRunning
 }
 
-var (
-	diagnosticWords = jskit.NewSet("debug", "debugging", "verbose")
-	devWords        = jskit.NewSet("dev", "development")
-	quietWords      = jskit.NewSet("silent", "quiet")
-	switchWords     = jskit.NewSet("is", "in", "enable", "enabled", "should", "use", "log", "logs", "logging", "show", "print", "mode", "env", "environment", "build", "flag", "node", "app")
-)
-
-// diagnosticSwitch is whether a condition is a switch for diagnostics by its name, such as isDev, this.debug or
-// options.verbose. inverted is a switch that turns output off, such as silent.
-func diagnosticSwitch(condition *ast.Node) (isSwitch bool, inverted bool) {
-	condition = unwrapParentheses(condition)
-	if ast.IsPrefixUnaryExpression(condition) && condition.AsPrefixUnaryExpression().Operator == ast.KindExclamationToken {
-		isSwitch, inverted = diagnosticSwitch(tsx.Unreparse(condition.AsPrefixUnaryExpression().Operand))
-		return isSwitch, !inverted
-	}
-	if ast.IsCallExpression(condition) && len(tsx.Arguments(condition)) == 0 {
-		condition = tsx.Unreparse(condition.Expression())
-	}
-	name := ""
-	if ast.IsIdentifier(condition) {
-		if name = condition.Text(); isSetToTrue(condition) {
-			return false, false
-		}
-	} else if ast.IsPropertyAccessExpression(condition) {
-		name = condition.Name().Text()
-	}
-	words := nameWords(name)
-	if slices.ContainsFunc(words, diagnosticWords.Has) {
-		return true, false
-	}
-	namesOnly := func(marker *jskit.Set[string]) bool {
-		return slices.ContainsFunc(words, marker.Has) &&
-			!slices.ContainsFunc(words, func(word string) bool { return !marker.Has(word) && !switchWords.Has(word) })
-	}
-	return namesOnly(devWords) || namesOnly(quietWords), namesOnly(quietWords)
+func isServerFramework(module string) bool {
+	return isServicePackage(module) && !httpModules.Has(module)
 }
 
-// isSetToTrue is whether the file itself turns the switch on, as in `const debug = true`.
-func isSetToTrue(name *ast.Node) bool {
-	return maintanalysis.SearchNodes(ast.GetSourceFileOfNode(name).AsNode(), func(node *ast.Node) model.WalkStep {
-		var target, value *ast.Node
-		if ast.IsVariableDeclaration(node) {
-			target, value = node.Name(), node.Initializer()
-		} else if ast.IsAssignmentExpression(node, true) {
-			target, value = node.AsBinaryExpression().Left, node.AsBinaryExpression().Right
+// startsService is whether a file starts something that stays up but is defined elsewhere: `await bot.launch()`, or
+// `await boot()` with startServer imported as boot.
+func startsService(sourceFile *ast.SourceFile) bool {
+	starters := importedServerStarters(sourceFile)
+	return maintanalysis.SearchNodes(sourceFile.AsNode(), func(node *ast.Node) model.WalkStep {
+		if !ast.IsCallExpression(node) || !isRunForEffect(node) {
+			return model.WalkStepContinue
 		}
-		if value != nil && value.Kind == ast.KindTrueKeyword && ast.IsIdentifier(target) && target.Text() == name.Text() {
+		callee := tsx.Unreparse(node.Expression())
+		if ast.IsIdentifier(callee) && starters.Has(callee.Text()) ||
+			ast.IsPropertyAccessExpression(callee) && launchMethods.Has(callee.Name().Text()) {
 			return model.WalkStepStop
 		}
 		return model.WalkStepContinue
 	})
 }
 
-// turnsOnDiagnostics is whether a condition holds only when a switch for diagnostics is on, or off for a false one.
-func turnsOnDiagnostics(condition *ast.Node, holds bool) bool {
-	condition = unwrapParentheses(condition)
-	if ast.IsBinaryExpression(condition) {
-		binary := condition.AsBinaryExpression()
-		joined := ast.KindAmpersandAmpersandToken
-		if !holds {
-			joined = ast.KindBarBarToken
-		}
-		return binary.OperatorToken.Kind == joined &&
-			(turnsOnDiagnostics(tsx.Unreparse(binary.Left), holds) || turnsOnDiagnostics(tsx.Unreparse(binary.Right), holds))
+// isRunForEffect is whether nothing keeps the result of a call. A script keeps what it starts, to stop it later:
+// `const browser = await chromium.launch()`.
+func isRunForEffect(call *ast.Node) bool {
+	child, parent := call, tsx.Parent(call)
+	for ast.IsAwaitExpression(parent) || ast.IsVoidExpression(parent) || ast.IsPropertyAccessExpression(parent) ||
+		ast.IsCallExpression(parent) && parent.Expression() == child {
+		child, parent = parent, tsx.Parent(parent)
 	}
-	isSwitch, inverted := diagnosticSwitch(condition)
-	return isSwitch && inverted != holds
+	return ast.IsExpressionStatement(parent)
 }
 
-// isSwitchedDiagnostic is whether a console call runs only behind such a switch: around it, or in a return before it.
-func isSwitchedDiagnostic(node *ast.Node) bool {
-	for child, parent := node, tsx.Parent(node); parent != nil; child, parent = parent, tsx.Parent(parent) {
-		switch {
-		case ast.IsIfStatement(parent) && child != tsx.Unreparse(parent.Expression()):
-			if turnsOnDiagnostics(tsx.Unreparse(parent.Expression()), child == parent.AsIfStatement().ThenStatement) {
-				return true
-			}
-		case ast.IsBinaryExpression(parent) && child == parent.AsBinaryExpression().Right &&
-			parent.AsBinaryExpression().OperatorToken.Kind == ast.KindAmpersandAmpersandToken:
-			if turnsOnDiagnostics(tsx.Unreparse(parent.AsBinaryExpression().Left), true) {
-				return true
-			}
-		case ast.IsBlock(parent):
-			if leavesWithoutDiagnostics(parent, child) {
-				return true
-			}
+// importedServerStarters holds the local names of functions from the project's own modules that bring up a server,
+// judged by the original name or by the module.
+func importedServerStarters(sourceFile *ast.SourceFile) *jskit.Set[string] {
+	starters := jskit.NewSet[string]()
+	for _, binding := range moduleBindings(sourceFile) {
+		if isOwnModule(binding.module) && (namesServerStart(binding.original) || isServerModule(binding.module)) {
+			starters.Add(binding.local)
 		}
 	}
-	return false
+	return starters
 }
 
-// leavesWithoutDiagnostics: `if (!debug) return;` before the statement.
-func leavesWithoutDiagnostics(block, before *ast.Node) bool {
-	for _, statement := range tsx.Statements(block) {
-		if statement == before {
-			return false
+type moduleBinding struct{ module, original, local string }
+
+// moduleBindings lists the names a file imports or requires.
+func moduleBindings(sourceFile *ast.SourceFile) []moduleBinding {
+	bindings := []moduleBinding{}
+	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
+		if ast.IsImportDeclaration(statement) && ast.IsStringLiteral(statement.ModuleSpecifier()) && statement.ImportClause() != nil {
+			module, clause := statement.ModuleSpecifier().Text(), statement.ImportClause()
+			bindings = append(bindings, namesTakenFrom(module, clause.Name())...)
+			bindings = append(bindings, namesTakenFrom(module, clause.AsImportClause().NamedBindings)...)
 		}
-		if !ast.IsIfStatement(statement) || statement.AsIfStatement().ElseStatement != nil {
+		if !ast.IsVariableStatement(statement) {
 			continue
 		}
-		then := statement.AsIfStatement().ThenStatement
-		if ast.IsBlock(then) && len(tsx.Statements(then)) == 1 {
-			then = tsx.Statements(then)[0]
-		}
-		if ast.IsReturnStatement(then) && turnsOnDiagnostics(tsx.Unreparse(statement.Expression()), false) {
-			return true
+		for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
+			if module := requiredPackage(declaration.Initializer()); module != "" {
+				bindings = append(bindings, namesTakenFrom(module, declaration.Name())...)
+			}
 		}
 	}
-	return false
+	return bindings
 }
 
-var (
-	servingMessage = jsre.MustCompile(`\b(?:listening|running|started|serving)\b[^.!?]*\b(?:on|at)\b|\b(?:server|app|api|service|worker|site|ui|docs|dashboard|playground|graphql)\b[^.!?]*\b(?:ready|available|live)\b[^.!?]*\b(?:on|at)\b|\bon :?$`, "i")
-	failureMessage = jsre.MustCompile(`\b(?:fail(?:ed|ure)?|errors?|not|cannot|unable)\b`, "i")
-	addressWords   = jskit.NewSet("port", "host", "hostname", "address", "url", "origin")
-)
-
-// announcesAddress is a message that a server is up and where: it says so and prints a port, host or address. One that
-// reads a request is about that request.
-func announcesAddress(node *ast.Node) bool {
-	message, whole, printsAddress, readsRequest := "", "", false, false
-	for _, argument := range tsx.Arguments(node) {
-		maintanalysis.WalkNodes(argument, func(part *ast.Node) {
-			switch {
-			case ast.IsStringLiteralLike(part) || ast.IsTemplateHead(part) || ast.IsTemplateMiddle(part) || ast.IsTemplateTail(part):
-				whole += part.Text()
-				if !printsAddress {
-					message += part.Text()
-				}
-			case ast.IsIdentifier(part):
-				readsRequest = readsRequest || part.Text() == "req" || part.Text() == "request"
-				words := nameWords(part.Text())
-				printsAddress = printsAddress || len(words) > 0 && addressWords.Has(words[len(words)-1])
-			}
-		})
+// namesTakenFrom reads `name`, `{ original as local }` or `{ original: local }`.
+func namesTakenFrom(module string, names *ast.Node) []moduleBinding {
+	if names == nil {
+		return nil
 	}
-	return printsAddress && !readsRequest && servingMessage.Test(message) && !failureMessage.Test(whole)
+	if ast.IsIdentifier(names) {
+		return []moduleBinding{{module, names.Text(), names.Text()}}
+	}
+	if !ast.IsNamedImports(names) && !ast.IsObjectBindingPattern(names) {
+		return nil
+	}
+	bindings := []moduleBinding{}
+	for _, element := range names.Elements() {
+		if ast.IsIdentifier(element.Name()) {
+			bindings = append(bindings, moduleBinding{module, element.PropertyNameOrName().Text(), element.Name().Text()})
+		}
+	}
+	return bindings
+}
+
+func isOwnModule(module string) bool {
+	return startsWithAny(module, []string{".", "@/", "~/", "#"})
+}
+
+// namesServerStart accepts startServer and bootstrap, but not main or run: a script has those too.
+func namesServerStart(name string) bool {
+	return isStartupName(name) && slices.ContainsFunc(nameWords(name), servingWords.Has)
+}
+
+// isServerModule is `./server`, `./http-server.js` or `./server/index.js`, but not `./server/seed`, and not a
+// test's `./echo-server`.
+func isServerModule(module string) bool {
+	segments := strings.Split(module, "/")
+	last := len(segments) - 1
+	name := fileExtension.Replace(segments[last], func(*jsre.Match) string { return "" })
+	if name == "index" && last > 0 {
+		name = segments[last-1]
+	}
+	words := nameWords(name)
+	return slices.Contains(words, "server") && !slices.ContainsFunc(words, func(word string) bool { return !startupNouns.Has(word) })
 }

@@ -141,6 +141,13 @@ func TestNamesWrittenElsewhere(t *testing.T) {
 		"comment, then a use":   {"src/menu.js", "// openOrderPanel()\n/* openOrderPanel()\n */ openOrderPanel()", true},
 		"unclosed comment":      {"src/menu.js", "/* start\nopenOrderPanel()", false},
 		"pattern with a star":   {"src/menu.js", "load('src/*')\nopenOrderPanel()", true},
+		"closed comment before": {"src/menu.js", "/*! shop v1 */(function(){var a=1;openOrderPanel()})()", true},
+		"closed page comment":   {"public/orders.html", "<!-- run --><script>openOrderPanel()</script>", true},
+		"after closed comments": {"src/menu.js", "/* a */ run(); /* b */ // openOrderPanel()", false},
+		"block in a comment":    {"src/menu.js", "// run /* a */ openOrderPanel()", false},
+		"page comment in text":  {"src/menu.js", "write('<!--')\nopenOrderPanel()", true},
+		"text on the same line": {"src/menu.js", "write('<!--');openOrderPanel()", true},
+		"component comment":     {"src/Menu.vue", "<template>\n<!--\n<OrderPanel />\n-->\n</template>", false},
 		"prose":                 {"README.md", "`OrderPanel` shows the orders.", false},
 	} {
 		texts := map[string]string{target: "export const OrderPanel = () => <hr />\nexport function openOrderPanel() {}", example.by: example.text}
@@ -160,6 +167,8 @@ func TestManyUsesThatDoNotCount(t *testing.T) {
 		"line comment":    "run(); // " + strings.Repeat("openOrderPanel(value); ", uses),
 		"comments":        strings.Repeat("// openOrderPanel(value)\n", uses),
 		"comment blocks":  strings.Repeat("/* openOrderPanel(value) */\n", uses),
+		"blocks in line":  strings.Repeat("/* openOrderPanel(value) */ ", uses),
+		"blocks after //": "// " + strings.Repeat("/* a */ openOrderPanel(value) ", uses),
 		"with a query":    strings.Repeat("openOrderPanel(value)\n", uses) + "gql`{ id }`",
 	} {
 		search := newNameSearch([]*disuseProof{{names: []string{"openOrderPanel"}}})
@@ -244,6 +253,8 @@ func TestFoldersReadByImports(t *testing.T) {
 	}{
 		"others imported":  {"lib/paging.js", "", []string{"lib/paging.js", "lib/a.js", "lib/b.js", "lib/c.js"}, usages("lib/a.js", "lib/b.js", "lib/c.js", "lib/a.js"), nil},
 		"one imported":     {"lib/paging.js", unnamedExportReason, []string{"lib/paging.js", "lib/a.js", "lib/b.js", "lib/c.js"}, usages("lib/a.js"), nil},
+		"others are data":  {"lib/paging.js", unnamedExportReason, []string{"lib/paging.js", "lib/a.js", "lib/b.js", "lib/A.vue", "lib/b.json"}, usages("lib/a.js", "lib/A.vue", "lib/b.json"), nil},
+		"only data":        {"lib/paging.js", unnamedExportReason, []string{"lib/paging.js", "lib/a.js", "lib/A.vue", "lib/b.json", "lib/c.json"}, usages("lib/A.vue", "lib/b.json", "lib/c.json"), nil},
 		"name of a host":   {"lib/config.js", unnamedExportReason, []string{"lib/config.js", "lib/a.js", "lib/b.js", "lib/c.js"}, usages("lib/a.js", "lib/b.js", "lib/c.js"), nil},
 		"index":            {"lib/index.js", unnamedExportReason, []string{"lib/index.js", "lib/a.js", "lib/b.js", "lib/c.js"}, usages("lib/a.js", "lib/b.js", "lib/c.js"), nil},
 		"renamed default":  {"types/lot.js", "", []string{"types/lot.js", "types/base.js"}, usages("types/base.js"), nil},
