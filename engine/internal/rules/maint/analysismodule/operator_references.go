@@ -1,15 +1,14 @@
 package analysismodule
 
 import (
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
@@ -193,7 +192,7 @@ func operatorReferences(fileSystem vfs.FS, root string, inventory []string, know
 		return (config || markdownFile.Test(file) || containerFile.Test(name)) && !containsSegment(file, "node_modules")
 	})
 	perDocument := make([]documentReferences, len(documents))
-	forEachInParallel(len(documents), workers, func(index int) {
+	parallel.For(len(documents), workers, func(index int) {
 		perDocument[index] = readDocumentReferences(fileSystem, root, documents[index], known)
 	})
 	commands := jskit.NewSet[string]()
@@ -231,31 +230,6 @@ func operatorReferences(fileSystem vfs.FS, root string, inventory []string, know
 func addAll(target *jskit.Set[string], source *jskit.Set[string]) {
 	for _, value := range source.Values() {
 		target.Add(value)
-	}
-}
-
-// forEachInParallel runs work(0..count-1) on up to `workers` goroutines. A panic of work reaches the caller, the one of
-// the lowest index first, as a serial loop would report it.
-func forEachInParallel(count int, workers int, work func(index int)) {
-	workers = max(1, min(workers, runtime.GOMAXPROCS(0), count))
-	failures := make([]any, count)
-	var next atomic.Int64
-	var wait sync.WaitGroup
-	for range workers {
-		wait.Go(func() {
-			for index := int(next.Add(1)) - 1; index < count; index = int(next.Add(1)) - 1 {
-				func() {
-					defer func() { failures[index] = recover() }()
-					work(index)
-				}()
-			}
-		})
-	}
-	wait.Wait()
-	for _, failure := range failures {
-		if failure != nil {
-			panic(failure)
-		}
 	}
 }
 

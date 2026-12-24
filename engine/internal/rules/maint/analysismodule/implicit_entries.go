@@ -11,7 +11,12 @@ import (
 // other exports and helpers in the same directory still get checked.
 func platformFunctionImports(files projectFiles, usages []model.ModuleUsage) []model.ModuleImport {
 	netlify := slices.Contains(files.inventory, "netlify.toml")
-	vercel := slices.Contains(files.inventory, "vercel.json")
+	var vercelFolders []string
+	for _, file := range files.inventory {
+		if folder, found := strings.CutSuffix(file, "vercel.json"); found && (folder == "" || strings.HasSuffix(folder, "/")) {
+			vercelFolders = append(vercelFolders, folder)
+		}
+	}
 	var imports []model.ModuleImport
 	for index, file := range files.jsFiles {
 		if name, found := strings.CutPrefix(file, "supabase/functions/"); found {
@@ -22,7 +27,8 @@ func platformFunctionImports(files projectFiles, usages []model.ModuleUsage) []m
 		}
 		name, found := strings.CutPrefix(file, "netlify/functions/")
 		netlifyEntry := found && !strings.Contains(name, "/")
-		if !(netlifyEntry || vercel && strings.HasPrefix(file, "api/")) || !(strings.HasSuffix(file, ".ts") || strings.HasSuffix(file, ".js")) {
+		vercelEntry := slices.ContainsFunc(vercelFolders, func(folder string) bool { return strings.HasPrefix(file, folder+"api/") })
+		if !(netlifyEntry || vercelEntry) || !(strings.HasSuffix(file, ".ts") || strings.HasSuffix(file, ".js")) {
 			continue
 		}
 		if netlifyEntry && netlify && slices.ContainsFunc(usages[index].Exports, isCommonJSHandler) {

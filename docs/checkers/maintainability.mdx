@@ -59,7 +59,7 @@ JS and TS use the TypeScript parser. The optional ast-grep executable supplies p
 
 Some generated code sits inside files that pass discovery. Use `--all-findings` to review complexity warnings in recognized JSweet classes, line-wrapped bundles and patched library copies. A JSweet class can share a file with hand-written code that still gets the usual checks.
 
-Findings whose fix would edit a [copied or generated file](/false-positives#generated-and-copied-code) are also only shown with `--all-findings`. A duplicate or a dependency cycle is only hidden when every file in the group qualifies, and an unreferenced file is still reported.
+Findings whose fix would edit a [copied or generated file](/false-positives#generated-and-copied-code) are also only shown with `--all-findings`. A duplicate or a dependency cycle is only hidden when every file in the group qualifies, and an [unreferenced file](/rules/maintainability/unreferenced-file) that is only build output is still reported.
 
 ### Native parser limits
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -80,9 +81,19 @@ type projectIdentity struct {
 	names  map[string]bool
 	census map[string]int
 	sample int
+	// Folders named after the holder whose files they hold, with that name.
+	confined map[string]string
+	// The packages that the root manifest installs.
+	dependencies map[string]bool
+	// The package manifests of every folder.
+	manifests map[string][]string
 }
 
 var rootLicenses = []string{"LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "LICENCE.md", "LICENCE.txt", "COPYING", "license", "license.md", "license.txt"}
+
+var manifestNames = wordSet(".bower.json bower.json package.json component.json composer.json")
+
+var goModule = regexp.MustCompile(`(?m)^module\s+"?([^"\s]+?)(?:/v\d+)?"?\s*$`)
 
 const (
 	// Enough headers to tell a project-wide notice from a few copied files.
@@ -96,18 +107,26 @@ func (copies *Judge) identity() *projectIdentity {
 	if copies.project != nil {
 		return copies.project
 	}
-	identity := &projectIdentity{names: make(map[string]bool), census: make(map[string]int)}
+	identity := &projectIdentity{names: make(map[string]bool), census: make(map[string]int), confined: make(map[string]string), dependencies: make(map[string]bool), manifests: make(map[string][]string)}
 	copies.project = identity
 	identity.addName(path.Base(copies.root))
 	identity.addManifest(copies.text("package.json"))
+	if module := goModule.FindStringSubmatch(copies.text("go.mod")); module != nil {
+		identity.addName(path.Base(module[1]))
+		identity.addName(path.Base(path.Dir(module[1])))
+	}
 	listed := make(map[string]bool)
 	scripts := []string{}
 	for _, file := range copies.inventory() {
 		if !strings.Contains(file, "/") {
 			listed[file] = true
 		}
+		if strings.HasSuffix(file, ".json") && manifestNames[path.Base(file)] {
+			identity.manifests[path.Dir(file)] = append(identity.manifests[path.Dir(file)], file)
+		}
 		for _, extension := range scriptExtensions {
-			if strings.HasSuffix(file, extension) {
+			// The notices in a vendor folder are not the project's, however many there are.
+			if strings.HasSuffix(file, extension) && !vendorPath.MatchString(file) {
 				scripts = append(scripts, file)
 				break
 			}
@@ -120,6 +139,7 @@ func (copies *Judge) identity() *projectIdentity {
 			}
 		}
 	}
+	sites := make(map[string][]string)
 	step := max(1, len(scripts)/censusFiles)
 	for index := 0; index < len(scripts); index += step {
 		identity.sample++
@@ -128,10 +148,47 @@ func (copies *Judge) identity() *projectIdentity {
 			if !counted[holder] {
 				counted[holder] = true
 				identity.census[holder]++
+				sites[holder] = append(sites[holder], scripts[index])
 			}
 		}
 	}
+	for holder, files := range sites {
+		identity.confine(holder, files)
+	}
 	return identity
+}
+
+// Code that a project writes itself also sits in a folder named after its company.
+var sourceFolder = regexp.MustCompile(`(?i)(?:^|/)(?:src|packages?|apps?|modules?|crates|internal|cmd|pkg|services?|java|main|sources?|projects|plugins|extensions|addons)/`)
+
+// confine takes a holder out of the census when its files sit in folders for libraries, or nearly all in one folder that
+// is named after it, while the project has files elsewhere: a large library can outnumber the project that copied it.
+func (identity *projectIdentity) confine(holder string, files []string) {
+	if len(files) < minHouseFiles || identity.sample-len(files) < minHouseFiles || identity.names[productName(holder)] || identity.ownsWord(holder) {
+		return
+	}
+	if !slices.ContainsFunc(files, func(file string) bool { return !scriptLibrary.MatchString(file) }) {
+		delete(identity.census, holder)
+		return
+	}
+	name := productName(holder)
+	for folder := path.Dir(files[0]); folder != "." && folder != "/"; folder = path.Dir(folder) {
+		if productName(path.Base(folder)) != name || sourceFolder.MatchString(folder+"/") {
+			continue
+		}
+		elsewhere := 0
+		for _, file := range files {
+			if !strings.HasPrefix(file, folder+"/") {
+				elsewhere++
+			}
+		}
+		// A second, smaller copy can sit elsewhere.
+		if elsewhere*houseShare <= len(files) {
+			identity.confined[folder] = name
+			delete(identity.census, holder)
+		}
+		return
+	}
 }
 
 func (identity *projectIdentity) addName(name string) {
@@ -147,9 +204,16 @@ func (identity *projectIdentity) addManifest(text string) {
 	var manifest struct {
 		Name, Homepage     string
 		Author, Repository json.RawMessage
+
+		Dependencies, DevDependencies map[string]any
 	}
 	if json.Unmarshal([]byte(text), &manifest) != nil {
 		return
+	}
+	for _, installed := range []map[string]any{manifest.Dependencies, manifest.DevDependencies} {
+		for name := range installed {
+			identity.dependencies[productName(path.Base(name))] = true
+		}
 	}
 	identity.addName(manifest.Name)
 	identity.addName(stringOrField(manifest.Author, "name"))

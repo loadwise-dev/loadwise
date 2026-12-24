@@ -1375,7 +1375,7 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 			finding.Set("contextualReason", utilityReason)
 		} else if reason := fileReason(); reason != "" {
 			finding.Set("contextualReason", reason)
-		} else if (method == "log" || method == "info") && isListenBanner(node) {
+		} else if (method == "log" || method == "info") && (isListenBanner(node) || announcesAddress(node)) {
 			finding.Set("contextualReason", listenBannerReason)
 		} else if method == "info" && timestampedStartupInfo(hoisted, sourceFile, node) && !hasLoggerImport() {
 			finding.Set("contextualReason", "This module prints a timestamped status message during startup.")
@@ -1385,6 +1385,8 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 			finding.Set("contextualReason", "The same switch controls this message and a preceding terminal newline.")
 		} else if hasDebugFlag && isDebugConsole(hoisted, debugAliases, node) {
 			finding.Set("contextualReason", debugConsoleReason)
+		} else if isSwitchedDiagnostic(node) {
+			finding.Set("contextualReason", diagnosticReason)
 		} else if method == "log" && switchedLogWrapper(node) {
 			finding.Set("contextualReason", "This logging wrapper forwards its parameters under a matching logging switch.")
 		} else if method == "log" && announcesServerPort(sourceFile, node, next) {

@@ -537,6 +537,9 @@ func CheckSizeLimitsIn(probe analysis.TestProbe, sourceFile *ast.SourceFile, fil
 			if limitValues.LongParameterCount == DefaultLimits.LongParameterCount {
 				reason = computedCallbackContext(sourceFile, node)
 			}
+			if reason == "" {
+				reason = angularInjectionContext(node)
+			}
 			report(
 				architecturequalitydata.FunctionAnchor(node, tsx.Parent(node)),
 				"long-parameter-list",

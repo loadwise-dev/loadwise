@@ -8,7 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
-var pythonDebuggerExempt = regexp.MustCompile(`(?i)(?:^|/)(?:tests?|testing|scripts?|tools?|debug|dev|examples|fixtures)/|_test\.py$|(?:^|/)(?:test_[^/]*|__main__|conftest|debug)\.py$`)
+var pythonDebuggerExempt = regexp.MustCompile(`(?i)(?:^|/)(?:tests?|testing|scripts?|tools?|debug|dev|examples|fixtures)/|_test\.py$|(?:^|/)(?:test_[^/]*|__main__|conftest|debug|(?:[^/]*_)?i?pdb)\.py$`)
 
 // hasLocalPdb reports whether a pdb module beside the file or in a package ancestor can shadow the standard one.
 // Different launch styles put either the script directory or a package ancestor on sys.path.
@@ -71,6 +71,7 @@ func (s *scan) addPythonDebuggerFindings(file string, matches []*match) {
 		}
 		possibleShadows[parsed.Text] = true
 	}
+	var lines []string
 	for _, call := range calls {
 		name := call.Text
 		offset := call.Range.ByteOffset.Start
@@ -92,10 +93,40 @@ func (s *scan) addPythonDebuggerFindings(file string, matches []*match) {
 		}) {
 			continue
 		}
+		if lines == nil {
+			source, _ := observed.ReadFile(filepath.Join(s.request.Root, filepath.FromSlash(file)))
+			lines = strings.Split(string(source), "\n")
+		}
+		if isDebuggerSwitchedOn(lines, call.Range.Start.Line) {
+			continue
+		}
 		s.findings = append(s.findings, finding{File: file, Line: call.Range.Start.Line + 1,
 			Column: call.Range.Start.Column + 1, RuleID: "python-interactive-debugger",
 			Message: "This Python call enters an interactive debugger and can pause production work."})
 	}
+}
+
+var debuggerSwitch = regexp.MustCompile(`(?i)^(?:el)?if\s+(?:[\w.]+\.)?_*(?:is_|use_|enable_)?(?:interactive|debug|pdb|debugger|breakpoint)\w*\s*:`)
+
+// isDebuggerSwitchedOn is whether a call is in the block of a condition that asks for the debugger by name, such as
+// `if interactive:`. Blocks are read from the indentation above the call.
+func isDebuggerSwitchedOn(lines []string, call int) bool {
+	if call >= len(lines) {
+		return false
+	}
+	indentation := func(line string) int { return len(line) - len(strings.TrimLeft(line, " \t")) }
+	depth := indentation(lines[call])
+	for index := call - 1; index >= 0 && depth > 0; index-- {
+		code := strings.TrimSpace(lines[index])
+		if code == "" || strings.HasPrefix(code, "#") || indentation(lines[index]) >= depth {
+			continue
+		}
+		if debuggerSwitch.MatchString(code) {
+			return true
+		}
+		depth = indentation(lines[index])
+	}
+	return false
 }
 
 func containsMatch(matches []*match, test func(*match) bool) bool {

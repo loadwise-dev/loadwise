@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/rootunused"
 )
@@ -34,7 +35,7 @@ func explainMentionedFiles(project scannedProject, inventory []string, findings 
 	search := newMentionSearch(inventory, candidates)
 	documents := append(mentionDocuments(inventory, candidates), configsNamedByScripts(project, inventory)...)
 	found := make([][]fileMention, len(documents))
-	forEachInParallel(len(documents), project.host.WorkerLimit, func(index int) {
+	parallel.For(len(documents), project.host.WorkerLimit, func(index int) {
 		text := readSmallFile(project.fileSystem, project.root, documents[index])
 		found[index] = search.mentionsIn(documents[index], text)
 	})
@@ -215,7 +216,7 @@ var wordBytes = func() (table [256]bool) {
 // mentionsIn returns the first mention of each candidate in the text of file.
 func (search *mentionSearch) mentionsIn(file string, text string) []fileMention {
 	document := &mentionDocument{search: search, file: file, folder: nodepath.Posix.Dirname(file), text: text, kind: mentionSourceOf(file)}
-	if !search.mayName(text) && !bundlerConfig.MatchString(nodepath.Posix.Basename(file)) {
+	if !search.mayName(text) && !bundlerConfig.MatchString(nodepath.Posix.Basename(file)) && !strings.Contains(text, "glob") {
 		document.checkFilledPaths()
 		return document.mentions
 	}
@@ -287,12 +288,20 @@ func (document *mentionDocument) names(candidate *mentionCandidate, start, end i
 		return !document.inComment(start)
 	}
 	from, to := document.pathAround(start, end)
+	if document.kind == styleMentions && !styleScript.MatchString(document.lineBefore(from)) {
+		return false
+	}
+	if document.namesLoader(candidate, from, to) {
+		return !document.inComment(from)
+	}
 	written := strings.TrimRight(document.text[from:to], "./")
 	if !candidate.canBe(nodepath.Posix.Basename(written)) ||
 		document.kind == scriptMentions && !strings.Contains(written, "/") && !document.startsValue(from) {
 		return false
 	}
-	reference := pathReference{path: document.joinedFolders(from) + written, start: from, end: from + len(written), importing: document.importedAt(from)}
+	folders := document.joinedFolders(from)
+	reference := pathReference{path: folders + written, start: from, end: from + len(written), importing: document.importedAt(from), joined: folders != ""}
+	reference = document.withoutScheme(reference)
 	if reference.importing == mockedImport || !document.refersTo(candidate, reference) {
 		return false
 	}
@@ -303,6 +312,8 @@ func (document *mentionDocument) names(candidate *mentionCandidate, start, end i
 	}
 	return !document.inComment(from) && !document.inExclusion(from)
 }
+
+var styleScript = regexp.MustCompile(`^\s*@(?:plugin|config)\s+["']$`)
 
 func isPathByte(character byte) bool {
 	return wordBytes[character] || character == '/' || character == '.' || character == '@' || character == '~' || character == '+'

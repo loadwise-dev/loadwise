@@ -15,6 +15,8 @@ A source file nothing imports that is not an entry point. Static, type-only, `re
 
 A file that something other than an import names is only shown with `--all-findings`, and the finding says which line names it: a build file, a workflow, a configuration, a template tag, a worker or script loader, or a command in the documentation. Comments, mocks, exclusion lists, lockfiles and changelogs do not count. Files in `generated` folders and in hidden folders such as `.github` are treated the same way, because the tool that owns the folder writes or reads them. So are translation files that sit in a folder of files named by locale, and test files that a runner picks up by name or by a pattern in a package script.
 
+Three more kinds are only shown with `--all-findings`: a file that exports nothing and does its work when a page, command or tool loads it, a file with a comment that says what loads it, and a file in a place where nearly no file is ever imported, which suggests that something loads them by folder or name.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

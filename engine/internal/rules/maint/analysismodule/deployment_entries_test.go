@@ -59,12 +59,13 @@ func TestPlatformFunctionDiscovery(t *testing.T) {
 	sources := map[string]string{
 		"api/hello.ts":                        "export default function handler() {}",
 		"api/helper.ts":                       "export const left = 1",
+		"site/api/hello.ts":                   "export default function handler() {}",
 		"netlify/functions/f.ts":              "export default () => 1",
 		"netlify/functions/shared.ts":         "export const left = 1",
 		"supabase/functions/g/index.ts":       "export {}",
 		"supabase/functions/_shared/index.ts": "export {}",
 	}
-	files := projectFiles{inventory: []string{"vercel.json"}}
+	files := projectFiles{inventory: []string{"vercel.json", "site/vercel.json"}}
 	var usages []model.ModuleUsage
 	for file, source := range sources {
 		files.jsFiles = append(files.jsFiles, file)
@@ -102,4 +103,15 @@ export default defineConfig({test:{environment:"./src/env.ts"}})`
 	assertEntryPoints(t, "/project", contents, inventory, files, files[1:3], []string{"bench/run.bench.ts", "src/env.ts", "src/spare.ts"})
 	contents["vitest.config.ts"] = `const unused = {environment: "./src/env.ts"};export default {test:{environment:"node"}}`
 	assertEntryPoints(t, "/project", contents, inventory, files, files[1:3], []string{"src/env.ts"})
+}
+
+func TestVercelFunctionsAreBesideTheirConfiguration(t *testing.T) {
+	const file = "site/api/hello.ts"
+	usage := collectModuleUsage(createSourceFile("/project/"+file, "export default function handler() {}"), file, model.ModuleResolver{})
+	for config, want := range map[string]int{"site/vercel.json": 1, "vercel.json": 0, "other/vercel.json": 0, "site/old-vercel.json": 0} {
+		files := projectFiles{inventory: []string{config}, jsFiles: []string{file}}
+		if imports := platformFunctionImports(files, []model.ModuleUsage{usage}); len(imports) != want {
+			t.Errorf("%s: %d entries, want %d", config, len(imports), want)
+		}
+	}
 }

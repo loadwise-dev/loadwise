@@ -128,3 +128,16 @@ func TestTypingTaskAndDiagnosticExplainSuppression(t *testing.T) {
 		"// TypeScript infers the wrong one\n\n" + directive:                          {3},
 	})
 }
+
+func TestReasonInLintDirectiveOrOnNextLine(t *testing.T) {
+	const suppressed = "// @ts-ignore\nsave(form.rows);"
+	expectHygieneLines(t, "ts-suppression-without-reason", map[string][]int{
+		"// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- rows is readonly in the library\n" + suppressed: {},
+		"/* oxlint-disable no-console -- this file is untyped for now */\n" + suppressed:                                  {},
+		"// @ts-ignore\n// problem with inferring the row kind\nsave(form.rows);":                                         {},
+		"// eslint-disable-next-line no-console -- printed on purpose\n" + suppressed:                                     {2},
+		"// eslint-disable-next-line @typescript-eslint/ban-ts-comment --\n" + suppressed:                                 {2},
+		"// @ts-ignore\n// saves the rows\nsave(form.rows);":                                                              {1},
+		"// @ts-ignore\n\n// typings are kept here\nsave(form.rows);":                                                     {1},
+	})
+}

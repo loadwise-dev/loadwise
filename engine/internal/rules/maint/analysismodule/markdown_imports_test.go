@@ -32,7 +32,7 @@ func TestNearbyMDXImports(t *testing.T) {
 		"/repo/guide/_components/Badge.jsx": "export default function Badge() {}",
 		"/repo/ui/spare.tsx":                "export const spare = 2",
 		"/repo/ui/card.mdx":                 "import { Docs } from 'kit'\nimport { Demo } from './card.tools';\n\n<Demo/>\n",
-		"/repo/guide/start/intro.mdx":       "---\r\ntitle: Intro\r\n---\r\n\r\nimport Badge from '../_components/Badge'\r\n\r\n# Intro <Badge/>",
+		"/repo/guide/start/first/intro.mdx": "---\r\ntitle: Intro\r\n---\r\n\r\nimport Badge from '../../_components/Badge'\r\n\r\n# Intro <Badge/>",
 		"/repo/ui/sample.mdx":               "~~~js\nimport { spare } from './spare'\n~~~",
 		"/repo/ui/invalid.mdx":              "import prose like this from './spare'",
 		"/repo/ui/code.mdx":                 "    import { spare } from './spare'",

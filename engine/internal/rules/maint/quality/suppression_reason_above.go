@@ -12,7 +12,7 @@ import (
 
 // A comment above a suppression usually describes the code. Only one that talks about types explains the suppression.
 // `@ts-ignore` itself is a directive in code that was commented out.
-var typeProblemWords = jsre.MustCompile(`(?<!@)\b(?:typings?|typescript|tsc|ts-ignore|ts-expect-error|types? (?:errors?|definitions?|declarations?|inference|mismatch(?:es)?|(?:is|are) (?:wrong|missing|incorrect|incomplete|outdated))|(?:is not assignable to|does not exist on type|implicitly has an? ['"]?any['"]? type|object is possibly)|TS\d{4,5}|TS (?:does(?: not|n't)|can(?:not|'t)|won't|fails|infers|complains|thinks))\b`, "i")
+var typeProblemWords = jsre.MustCompile(`(?<!@)\b(?:typings?|untyped|inferring|typescript|tsc|ts-ignore|ts-expect-error|types? (?:errors?|definitions?|declarations?|inference|mismatch(?:es)?|(?:is|are) (?:wrong|missing|incorrect|incomplete|outdated))|(?:is not assignable to|does not exist on type|implicitly has an? ['"]?any['"]? type|object is possibly)|TS\d{4,5}|TS (?:does(?: not|n't)|can(?:not|'t)|won't|fails|infers|complains|thinks))\b`, "i")
 
 // A lint directive names rules such as `@typescript-eslint/ban-ts-comment`, which says nothing about the type problem.
 var lintDirectiveComment = jsre.MustCompile(`^\/[/*]+\s*(?:eslint|oxlint|biome|prettier|tslint)\b`, "")
@@ -100,7 +100,7 @@ func hasTypeReasonAbove(sourceFile *ast.SourceFile, comments []ast.CommentRange,
 		if _, _, isSuppression := suppressionReason(text); isSuppression {
 			return false
 		}
-		if !lintDirectiveComment.Test(text) && (typeProblemWords.Test(text) || unexportedType.Test(text)) {
+		if explainsBannedComment(text) || !lintDirectiveComment.Test(text) && (typeProblemWords.Test(text) || unexportedType.Test(text)) {
 			return true
 		}
 		// A generated file can be named before the sentence explaining its absence.
@@ -117,6 +117,34 @@ func hasTypeReasonAbove(sourceFile *ast.SourceFile, comments []ast.CommentRange,
 		onlyLintBelow = onlyLintBelow && lintDirectiveComment.Test(text)
 	}
 	return false
+}
+
+var lintReason = jsre.MustCompile(`\s--+\s+(\S.*)$`, "s")
+
+// explainsBannedComment is a lint directive that allows the suppression below it, or that calls the code untyped, and
+// says why after two dashes.
+func explainsBannedComment(text string) bool {
+	if !lintDirectiveComment.Test(text) {
+		return false
+	}
+	match := lintReason.Exec(text)
+	if match == nil {
+		return false
+	}
+	reason, _ := match.Group(1)
+	return word.Test(reason) && (strings.Contains(text[:len(text)-len(reason)], "ban-ts-comment") || typeProblemWords.Test(reason))
+}
+
+// hasTypeReasonBelow is whether the comment on the next line goes on to explain the suppression.
+func hasTypeReasonBelow(sourceFile *ast.SourceFile, comments []ast.CommentRange, index int) bool {
+	if index+1 >= len(comments) || !startsItsLine(sourceFile, comments[index].Pos()) || !startsItsLine(sourceFile, comments[index+1].Pos()) {
+		return false
+	}
+	below := comments[index+1]
+	text := sourceFile.Text()[below.Pos():below.End()]
+	_, _, isSuppression := suppressionReason(text)
+	return !isSuppression && tsx.ECMALine(sourceFile, below.Pos())-tsx.ECMALine(sourceFile, comments[index].End()) == 1 &&
+		!lintDirectiveComment.Test(text) && typeProblemWords.Test(text)
 }
 
 func endsRightAbove(sourceFile *ast.SourceFile, above, below ast.CommentRange) bool {

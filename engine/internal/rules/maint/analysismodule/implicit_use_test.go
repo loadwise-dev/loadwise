@@ -103,3 +103,30 @@ export default defineNuxtConfig({
 		t.Errorf("another rule: reason = %q", reason)
 	}
 }
+
+func TestImportPluginFolders(t *testing.T) {
+	const options = `({ dirs: ['./src/hooks', "src/stores/**", '!src/old'], presets: ['react'] })`
+	plugin := map[string]string{"web/vite.config.ts": `import AutoImport from 'unplugin-auto-import/vite'
+export default { plugins: [AutoImport` + options + `] }`}
+	unimport := map[string]string{"web/vite.config.ts": `import unimport from "unimport/unplugin"
+export default { plugins: [unimport.vite` + options + `] }`}
+	other := map[string]string{"web/vite.config.ts": `import scan from 'folder-scan'
+export default { plugins: [scan` + options + `] }`}
+	for _, example := range []struct {
+		file     string
+		texts    map[string]string
+		imported bool
+	}{
+		{"web/src/hooks/useCart.ts", plugin, true},
+		{"web/src/hooks/useCart.ts", unimport, true},
+		{"web/src/stores/deep/cart.ts", plugin, true},
+		{"web/src/hooks/deep/useCart.ts", plugin, false},
+		{"web/src/old/useCart.ts", plugin, false},
+		{"src/hooks/useCart.ts", plugin, false},
+		{"web/src/hooks/useCart.ts", other, false},
+	} {
+		if reason := implicitReason("unreferenced-file", example.file, example.texts); (reason == importPluginReason) != example.imported {
+			t.Errorf("%s: reason = %q", example.file, reason)
+		}
+	}
+}

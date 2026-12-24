@@ -21,14 +21,17 @@ const (
 	templateMentions
 	// documentMentions are prose. Naming a file there is not using it, but a command that runs it is.
 	documentMentions
+	// styleMentions are style sheets, which name the scripts that Tailwind loads.
+	styleMentions
 )
 
 var mentionSourceByExtension = extensionTable(map[mentionSource]string{
-	scriptMentions: "js jsx ts tsx mjs cjs mts cts vue svelte astro",
+	scriptMentions: "js jsx ts tsx mjs cjs mts cts vue svelte astro coffee",
 	configMentions: "json json5 jsonc yml yaml toml xml gradle kts tf hcl bzl bazel mk cmake ini cfg conf properties " +
 		"sh bash zsh ps1 bat cmd py rb rake gemspec php cs java kt go rs ex exs webmanifest",
-	templateMentions: "html htm hbs handlebars erb haml slim ejs pug jade twig liquid njk mustache cshtml jsp ftl phtml tmpl tpl j2 jinja gohtml aspx",
+	templateMentions: "html htm xhtml hbs handlebars erb haml slim ejs pug jade twig liquid njk mustache cshtml jsp ftl phtml tmpl tpl j2 jinja gohtml aspx",
 	documentMentions: "md mdx",
+	styleMentions:    "css",
 })
 
 func extensionTable(byKind map[mentionSource]string) map[string]mentionSource {

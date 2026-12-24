@@ -24,6 +24,10 @@ type pathReference struct {
 	path       string
 	start, end int
 	importing  importKind
+	// ownScheme is an address such as resource://shop/, under which an application serves its own files.
+	ownScheme bool
+	// joined is whether the path was put together from the arguments of a call.
+	joined bool
 }
 
 // lookBehind bounds how far before a path its statement or list is read.
@@ -35,6 +39,9 @@ func (document *mentionDocument) before(position int) string {
 
 var importBefore = regexp.MustCompile("(?:\\bfrom|\\bimport|\\b(?:import|require)\\s*\\()\\s*[\"'`]$")
 var fromBefore = regexp.MustCompile(`\bfrom\s*["']$`)
+
+// actualBefore loads the real module, although a mock may be what it is for.
+var actualBefore = regexp.MustCompile("\\b(?:require|import)Actual(?:<[^()]*>)?\\s*\\(\\s*[\"'`]$")
 var mockBefore = regexp.MustCompile("\\b(?:jest|vi|vitest|mock|td|proxyquire)\\b[\\w.<>]*\\s*\\(\\s*(?:import\\s*\\(\\s*)?[\"'`]$")
 
 func (document *mentionDocument) importedAt(position int) importKind {
@@ -48,6 +55,8 @@ func (document *mentionDocument) importedAt(position int) importKind {
 		return notImported
 	}
 	switch {
+	case actualBefore.MatchString(near):
+		return moduleImport
 	case mockBefore.MatchString(near):
 		return mockedImport
 	case importBefore.MatchString(near):
@@ -81,20 +90,42 @@ func (document *mentionDocument) joinedFolders(position int) string {
 
 var testFile = regexp.MustCompile(`\.(?:test|spec)\.|(?:^|/)__tests__/|_test\.\w+$`)
 
+var schemeBefore = regexp.MustCompile("[\"'`]([a-z][a-z0-9+-]*):$")
+
+// withoutScheme reads resource://shop/lib/errors.mjs as shop/lib/errors.mjs. What the web serves is not of the project.
+func (document *mentionDocument) withoutScheme(reference pathReference) pathReference {
+	if !strings.HasPrefix(reference.path, "//") {
+		return reference
+	}
+	scheme := schemeBefore.FindStringSubmatch(document.text[max(0, reference.start-30):reference.start])
+	if scheme != nil && !strings.HasPrefix(scheme[1], "http") && !strings.HasPrefix(scheme[1], "ws") && scheme[1] != "ftp" {
+		reference.path, reference.ownScheme = strings.TrimLeft(reference.path, "/"), true
+	}
+	return reference
+}
+
+func (document *mentionDocument) isCoffeeScript() bool {
+	return strings.HasSuffix(document.file, ".coffee")
+}
+
+// namesLoader is whether the text runs the file as a webpack loader: import text from '!price-loader!./prices.yaml'.
+func (document *mentionDocument) namesLoader(candidate *mentionCandidate, from, to int) bool {
+	return document.kind == scriptMentions && candidate.distinctive && from > 0 && to < len(document.text) && document.text[to] == '!' &&
+		strings.IndexByte("\"'`!", document.text[from-1]) >= 0 && document.text[from:to] == candidate.stem
+}
+
 // refersTo is whether the path means the candidate and not another file.
 func (document *mentionDocument) refersTo(candidate *mentionCandidate, reference pathReference) bool {
 	if strings.HasPrefix(reference.path, "//") || document.beforeLineNumber(reference.end) {
 		return false
 	}
 	relative := strings.HasPrefix(reference.path, ".")
+	if relative && document.kind == scriptMentions && loaderBefore.MatchString(document.text[max(0, reference.start-60):reference.start]) {
+		return document.isRelativePathOf(candidate, reference.path)
+	}
 	if relative && reference.importing == moduleImport && document.kind == scriptMentions {
 		// The scan resolves these. What it missed is in syntax it cannot read, such as export Name from './name'.
-		full := nodepath.Posix.Join(document.folder, reference.path)
-		if !fromBefore.MatchString(document.text[max(0, reference.start-20):reference.start]) {
-			return false
-		}
-		return full == candidate.module && !candidate.sharesModule ||
-			nodepath.Posix.Dirname(full) == candidate.folder && slices.Contains(candidate.names, nodepath.Posix.Basename(full))
+		return fromBefore.MatchString(document.text[max(0, reference.start-20):reference.start]) && document.isRelativePathOf(candidate, reference.path)
 	}
 	name := nodepath.Posix.Basename(reference.path)
 	if slices.Contains(candidate.names, name) {
@@ -108,6 +139,15 @@ func (document *mentionDocument) refersTo(candidate *mentionCandidate, reference
 	return document.refersToModule(candidate, reference, relative)
 }
 
+// loaderBefore is a bundler's loader in front of the path of an import, such as `web-worker:./sum` or `raw-loader!./sum`.
+var loaderBefore = regexp.MustCompile("[\"'`](?:[\\w-]+:|[\\w!?=&.,/-]*!)$")
+
+func (document *mentionDocument) isRelativePathOf(candidate *mentionCandidate, path string) bool {
+	full := nodepath.Posix.Join(document.folder, path)
+	return full == candidate.module && !candidate.sharesModule ||
+		nodepath.Posix.Dirname(full) == candidate.folder && slices.Contains(candidate.names, nodepath.Posix.Basename(full))
+}
+
 var sourceExtensionAtEnd = regexp.MustCompile(`\.[cm]?[jt]sx?$`)
 var exportName = regexp.MustCompile(`^\.[A-Za-z_]\w*$`)
 var lineNumber = regexp.MustCompile(`^:\d`)
@@ -118,22 +158,24 @@ func (document *mentionDocument) beforeLineNumber(end int) bool {
 }
 
 func (document *mentionDocument) refersToFile(candidate *mentionCandidate, reference pathReference, relative bool) bool {
-	if document.kind == scriptMentions && !document.startsValue(reference.start) && !document.inCommand(reference.start) {
+	if document.kind == scriptMentions && !reference.ownScheme && !document.startsValue(reference.start) && !document.inCommand(reference.start) {
 		return false
 	}
 	target := strings.TrimSuffix(candidate.file, nodepath.Posix.Basename(candidate.file)) + nodepath.Posix.Basename(reference.path)
 	if resolved, exact := document.resolve(reference.path, candidate, target); resolved {
 		return exact && (strings.Contains(strings.Trim(reference.path, "./"), "/") || document.standsAlone(reference))
 	}
-	if relative {
+	if relative && !reference.joined {
 		return false
 	}
+	// From a compiled script, path.join(__dirname, '..', …) climbs out of the build folder too.
+	reference.path = strings.TrimLeft(reference.path, "./")
 	segments := sharedSegments(reference.path, target)
 	if inForeignFolders(reference.path, segments) {
 		return false
 	}
 	if segments < 2 {
-		return candidate.distinctive && document.standsAlone(reference) && document.isClosestMatch(candidate, 1)
+		return !relative && (reference.ownScheme || candidate.distinctive && document.standsAlone(reference)) && document.isClosestMatch(candidate, 1)
 	}
 	if testFile.MatchString(document.file) {
 		// Tests write project files of their own, with the usual paths.
@@ -151,10 +193,14 @@ func (document *mentionDocument) refersToModule(candidate *mentionCandidate, ref
 		segments := sharedSegments(reference.path, candidate.module)
 		return segments > 2 && segments == strings.Count(reference.path, "/") && document.isClosestMatch(candidate, segments)
 	}
-	if !document.isWholeValue(reference) || strings.HasPrefix(reference.path, "/") || keyEnd.MatchString(document.text[reference.end:min(len(document.text), reference.end+4)]) {
+	if !document.isWholeValue(reference) || strings.HasPrefix(reference.path, "/") || document.isPlainKey(reference) {
 		return false
 	}
 	if !strings.Contains(strings.Trim(reference.path, "./"), "/") {
+		if document.isCoffeeScript() && reference.importing == moduleImport {
+			// The scan does not read CoffeeScript, which often imports from a root folder of the bundler.
+			return reference.path == candidate.stem && candidate.distinctive
+		}
 		return reference.path == candidate.stem && candidate.distinctive && document.kind != documentMentions &&
 			listStart.MatchString(listKey(document.before(reference.start-1))) && document.namesFolder(candidate)
 	}
@@ -204,7 +250,13 @@ func inForeignFolders(path string, matched int) bool {
 	return len(strings.Split(strings.Trim(path, "/"), "/"))-matched > maxForeignFolders
 }
 
-// keyEnd: a key such as a package in a dependency list is a name and not a path.
+// isPlainKey: a key such as a package in a dependency list is a name and not a path. Settings written in JavaScript do
+// switch plugins on by their path, as in 'core/bounce': true.
+func (document *mentionDocument) isPlainKey(reference pathReference) bool {
+	return (document.kind != scriptMentions || !strings.Contains(reference.path, "/")) &&
+		keyEnd.MatchString(document.text[reference.end:min(len(document.text), reference.end+4)])
+}
+
 var keyEnd = regexp.MustCompile(`^["']\s*:`)
 
 // resolve reads the path from the folder of its document and then from each folder above it, as tools started there
@@ -334,7 +386,7 @@ func (document *mentionDocument) inComment(position int) bool {
 	if strings.HasPrefix(start, "//") || strings.HasPrefix(start, "/*") || start == "*" || strings.HasPrefix(start, "* ") || strings.Contains(line, " // ") {
 		return true
 	}
-	return document.kind == configMentions && (strings.HasPrefix(start, "#") || strings.Contains(line, " # "))
+	return (document.kind == configMentions || document.isCoffeeScript()) && (strings.HasPrefix(start, "#") || strings.Contains(line, " # "))
 }
 
 var runnerBefore = regexp.MustCompile(`(?:^|[\s"'` + "`" + `;&|(])(?:node|nodejs|bun|deno|tsx|ts-node|babel-node|npx|pnpx|bunx|k6|mocha|jest|vitest|playwright|electron|zx)(?:\s+[\w@./:=-]+)*\s+(?:\./)?$`)
@@ -467,21 +519,53 @@ var bundlerConfig = regexp.MustCompile(`(?i)(?:webpack|rspack|rollup|rolldown|ts
 
 // checkEntryPattern reads a pattern such as src/jobs/*.ts in the configuration of a bundler, which lists its entries.
 func (document *mentionDocument) checkEntryPattern(star int) {
-	if star > 1 && document.text[star-1] == '/' && isPathByte(document.text[star-2]) && bundlerConfig.MatchString(nodepath.Posix.Basename(document.file)) && !document.inExclusion(star) {
+	if star > 1 && document.text[star-1] == '/' && isPathByte(document.text[star-2]) &&
+		(bundlerConfig.MatchString(nodepath.Posix.Basename(document.file)) || document.inGlobCall(star)) && !document.inExclusion(star) {
 		document.addFilled(star, star+1)
 	}
+}
+
+var globCallBefore = regexp.MustCompile("\\b(?:glob|globSync|globby|globbySync|fg|fastGlob)(?:\\.\\w+)?\\s*\\(\\s*(?:\\[[^\\]()]*)?[\"'`]$")
+
+// inGlobCall is whether the pattern at star is what a script looks files up with. A test often only checks those files.
+func (document *mentionDocument) inGlobCall(star int) bool {
+	if document.kind != scriptMentions || testFile.MatchString(document.file) || !strings.Contains(document.text, "glob") && !strings.Contains(document.text, "fg") {
+		return false
+	}
+	from, _ := document.pathAround(star, star)
+	return globCallBefore.MatchString(document.before(from))
+}
+
+const maxExtensionList = 60
+
+// tailsAt are the ends a pattern can have after its gap: index.{js,ts} is index.js and index.ts.
+func (document *mentionDocument) tailsAt(after int) []string {
+	_, to := document.pathAround(after, after)
+	tail := document.text[after:to]
+	if !strings.HasSuffix(tail, ".") || to == len(document.text) || document.text[to] != '{' {
+		return []string{tail}
+	}
+	length := strings.IndexByte(document.text[to:min(len(document.text), to+maxExtensionList)], '}')
+	if length < 0 {
+		return nil
+	}
+	var tails []string
+	for _, extension := range strings.Split(document.text[to+1:to+length], ",") {
+		tails = append(tails, tail+strings.TrimSpace(extension))
+	}
+	return tails
 }
 
 // addFilled adds the candidates whose path is the text around a gap with a name in the gap.
 func (document *mentionDocument) addFilled(marker, after int) {
 	from, _ := document.pathAround(marker, marker)
-	_, to := document.pathAround(after, after)
-	head, tail := document.text[from:marker], document.text[after:to]
-	if !sourceExtensionAtEnd.MatchString(tail) || !strings.Contains(head, "/") || head == "/" || document.inComment(from) {
+	head := document.text[from:marker]
+	tails := slices.DeleteFunc(document.tailsAt(after), func(tail string) bool { return !sourceExtensionAtEnd.MatchString(tail) })
+	if len(tails) == 0 || !strings.Contains(head, "/") || head == "/" || document.inComment(from) {
 		return
 	}
 	for _, candidate := range document.search.candidates {
-		if candidate.file != document.file && !document.has(candidate) && document.fills(candidate, head, tail) {
+		if candidate.file != document.file && !document.has(candidate) && slices.ContainsFunc(tails, func(tail string) bool { return document.fills(candidate, head, tail) }) {
 			document.add(candidate, marker)
 		}
 	}

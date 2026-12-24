@@ -15,7 +15,7 @@ import (
 )
 
 // Most docs have no colocated code. Only open MDX pages near JSX/TSX
-// siblings or a shared _components folder one level up.
+// siblings or below the folder of a shared _components folder.
 func nearbyMDX(sources []string) func(string) bool {
 	var adjacent, shared map[string]bool
 	return func(file string) bool {
@@ -36,7 +36,13 @@ func nearbyMDX(sources []string) func(string) bool {
 			}
 		}
 		directory := path.Dir(file)
-		return adjacent[directory] || shared[path.Dir(directory)]
+		if adjacent[directory] || len(shared) == 0 {
+			return adjacent[directory]
+		}
+		for directory != "." && !shared[directory] {
+			directory = path.Dir(directory)
+		}
+		return shared[directory]
 	}
 }
 

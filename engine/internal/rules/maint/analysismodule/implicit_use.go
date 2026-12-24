@@ -14,6 +14,7 @@ import (
 const (
 	generatedFolderReason = "This file is in a folder of generated code. Review the generator before removing it."
 	nuxtReason            = "Nuxt imports the exports of this folder by itself, so they may be used without an import."
+	importPluginReason    = "The bundler configuration imports the exports of this folder by itself, so they may be used without an import."
 )
 
 var generatorFolder = regexp.MustCompile(`(?i)(?:^|/)(?:_*generated_*)/`)
@@ -38,15 +39,20 @@ func explainImplicitUse(project scannedProject, inventory []string, findings []*
 		return
 	}
 	explainPickedUpByName(project, inventory, unused)
-	var folders []importedFolder
+	var folders, pluginFolders []importedFolder
 	for _, file := range inventory {
 		if strings.Contains(file, "nuxt.config.") && nuxtConfigName.MatchString(nodepath.Posix.Basename(file)) {
 			folders = append(folders, nuxtImportFolders(project, file)...)
+		} else if strings.Contains(file, ".config.") && bundlerConfig.MatchString(nodepath.Posix.Basename(file)) {
+			pluginFolders = append(pluginFolders, pluginImportFolders(project, file)...)
 		}
 	}
 	for _, finding := range unused {
-		if slices.ContainsFunc(folders, func(folder importedFolder) bool { return folder.holds(finding.File()) }) {
+		holdsFinding := func(folder importedFolder) bool { return folder.holds(finding.File()) }
+		if slices.ContainsFunc(folders, holdsFinding) {
 			hideUnused(finding, nuxtReason)
+		} else if slices.ContainsFunc(pluginFolders, holdsFinding) {
+			hideUnused(finding, importPluginReason)
 		}
 	}
 }
@@ -70,6 +76,28 @@ type importedFolder struct {
 func (folder importedFolder) holds(file string) bool {
 	member, inside := strings.CutPrefix(file, folder.path+"/")
 	return inside && (folder.deep || !strings.Contains(rootunused.ModulePath(member), "/"))
+}
+
+var importPlugin = regexp.MustCompile(`["'](?:unimport/unplugin|unplugin-auto-import/\w+)["']`)
+var importPluginFolders = regexp.MustCompile(`\bdirs\s*:\s*\[([^\]]*)\]`)
+var quotedEntry = regexp.MustCompile(`["']([^"'\n]+)["']`)
+
+// pluginImportFolders reads the folders that unimport and unplugin-auto-import get their automatic imports from.
+func pluginImportFolders(project scannedProject, configFile string) []importedFolder {
+	text := readSmallFile(project.fileSystem, project.root, configFile)
+	if !importPlugin.MatchString(text) {
+		return nil
+	}
+	root := nodepath.Posix.Dirname(configFile)
+	var folders []importedFolder
+	for _, list := range importPluginFolders.FindAllStringSubmatch(text, -1) {
+		for _, entry := range quotedEntry.FindAllStringSubmatch(list[1], -1) {
+			if folder, known := nuxtFolder(root, root, entry[1]); known && !strings.HasPrefix(entry[1], "!") {
+				folders = append(folders, folder)
+			}
+		}
+	}
+	return folders
 }
 
 var firstNumber = regexp.MustCompile(`\d+`)

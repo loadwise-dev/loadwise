@@ -83,7 +83,8 @@ func TestFrameworkConventionFilesNeedTheFrameworkAsADependency(t *testing.T) {
 		{"@sveltejs/kit", "src/hooks.server.ts"}, {"@sveltejs/kit", "src/hooks.client.ts"}, {"@sveltejs/kit", "src/hooks.ts"},
 		{"@sveltejs/kit", "src/params.ts"}, {"@sveltejs/kit", "src/params/id.js"}, {"astro", "src/content/config.ts"},
 		{"astro", "src/content.config.ts"}, {"astro", "src/middleware.ts"}, {"astro", "src/middleware.js"},
-		{"astro", "src/middleware/index.ts"},
+		{"astro", "src/middleware/index.ts"}, {"config", "config/test.cjs"}, {"config", "config/staging.eu.ts"},
+		{"@analogjs/platform", "src/server/plugins/env.ts"}, {"egg", "app/extend/application.js"}, {"ember-source", "app/app.js"}, {"ember-source", "app/adapters/order.js"}, {"egg", "config/plugin.prod.js"}, {"egg", "config/plugin.js"}, {"thinkjs", "src/extend/think.js"},
 	} {
 		if !isFrameworkConventionFile(conventionFrameworks([]string{test.dependency}), test.file) {
 			t.Errorf("%s is not a %s file", test.file, test.dependency)

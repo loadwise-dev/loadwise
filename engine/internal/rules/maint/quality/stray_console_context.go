@@ -17,7 +17,7 @@ import (
 
 // Files and calls where printing is the point, recognised by what the file is and who runs it, not by its message.
 const (
-	nonProductionNameReason = "The path names a mock, stub, end-to-end, smoke, demo, sample or code generation program, where console output is expected."
+	nonProductionNameReason = "The path names a mock, stub, end-to-end, smoke, demo, sample, fixture or code generation program, where console output is expected."
 	toolScriptReason        = "Only a build, generate or test script of this package runs this file, so printing reports progress to whoever runs it."
 	listenBannerReason      = "This message is printed once, when the server starts listening."
 )
@@ -28,11 +28,13 @@ var (
 	mockFollowers  = jskit.NewSet("server", "servers", "api", "apis", "service", "services", "backend", "app", "data", "test", "tests", "helpers")
 	testFollowers  = jskit.NewSet("test", "tests", "testing", "server", "helpers", "helper", "utils", "setup")
 	demoFollowers  = jskit.NewSet("app", "apps", "server", "project", "projects")
-	nameMarkers    = map[string]*jskit.Set[string]{"mock": mockFollowers, "mocks": mockFollowers, "stub": mockFollowers, "stubs": mockFollowers, "e2e": testFollowers, "smoke": testFollowers, "codegen": testFollowers, "demo": demoFollowers, "demos": demoFollowers, "sample": demoFollowers, "samples": demoFollowers}
+	nameMarkers    = map[string]*jskit.Set[string]{"mock": mockFollowers, "mocks": mockFollowers, "stub": mockFollowers, "stubs": mockFollowers, "e2e": testFollowers, "smoke": testFollowers, "codegen": testFollowers, "demo": demoFollowers, "demos": demoFollowers, "sample": demoFollowers, "samples": demoFollowers, "fixture": testFollowers, "fixtures": testFollowers, "harness": testFollowers}
 	showcaseMarker = jskit.NewSet("demo", "demos", "sample", "samples")
 	// Inside a source tree `demo` and `samples` can be a product feature or a laboratory's records.
 	sourceTreeFolders = jskit.NewSet("src", "app", "lib", "server", "modules", "services", "routes", "api", "features")
-	buildFolders      = jskit.NewSet("buildsrc", "build-tools", "build-scripts", "build-utils", "codegen")
+	buildFolders      = jskit.NewSet("buildsrc", "build-tools", "build-scripts", "build-utils", "codegen", "testdata", "test-data")
+	// Inside a source tree these are screens or endpoints of the product.
+	toolFolders = jskit.NewSet("devtools", "dev-tools")
 
 	toolScriptWords   = jskit.NewSet("generate", "gen", "codegen", "build", "prebuild", "postbuild", "pack", "prepack", "package", "seed", "mock", "stub", "stubs", "test", "e2e", "smoke", "lint", "check", "typecheck", "contract", "contracts", "schema", "docs", "release", "prepare", "preinstall", "postinstall", "copy", "backup", "clean", "setup")
 	anywhereToolWords = jskit.NewSet("mock", "stub", "stubs", "e2e", "smoke", "test")
@@ -70,8 +72,8 @@ func hasNonProductionName(file string) bool {
 	last := len(segments) - 1
 	segments[last] = fileExtension.Replace(segments[last], func(*jsre.Match) string { return "" })
 	inSourceTree := false
-	for _, segment := range segments {
-		if buildFolders.Has(strings.ToLower(segment)) {
+	for position, segment := range segments {
+		if folder := strings.ToLower(segment); buildFolders.Has(folder) || !inSourceTree && toolFolders.Has(folder) {
 			return true
 		}
 		words := nameWords(segment)
@@ -80,7 +82,12 @@ func hasNonProductionName(file string) bool {
 			if !isMarker || (inSourceTree && showcaseMarker.Has(marker)) {
 				continue
 			}
-			if index == len(words)-1 || followers.Has(words[index+1]) {
+			if index == len(words)-1 {
+				return true
+			}
+			// An API tool can offer mock servers: src/mock-server/ is then a feature.
+			isFeature := inSourceTree && position < last && followers == mockFollowers
+			if followers.Has(words[index+1]) && !isFeature {
 				return true
 			}
 		}
@@ -173,6 +180,9 @@ func runsFile(command, root, fileName string) bool {
 // `server.listen(port, () => console.log(...))`, `serve(options, onReady)` and `server.on('listening', ...)` run once.
 func isListenBanner(node *ast.Node) bool {
 	handler := tsx.FindAncestor(node, ast.IsFunctionLike)
+	if handler != nil && (loggerCandidateName(handler) == "onListen" || loggerCandidateName(tsx.Parent(handler)) == "onListen") {
+		return true
+	}
 	if handler == nil || !ast.IsCallExpression(tsx.Parent(handler)) {
 		return false
 	}
@@ -201,6 +211,8 @@ func fileContextReason(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 		return nonProductionNameReason
 	case runByToolScriptOnly(fileSystem, sourceFile):
 		return toolScriptReason
+	case isOperatorProgram(sourceFile):
+		return programReason
 	}
 	return ""
 }

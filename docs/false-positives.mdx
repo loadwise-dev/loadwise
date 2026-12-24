@@ -191,13 +191,17 @@ Some maintainability findings point to code you would change in a generator or a
 
 The performance, reliability, maintainability and accessibility checkers show a finding only with `--all-findings` when its file is a copy or build output. Security findings are not affected. A file counts as one when:
 
-- it ends with its own source map, or holds several named AMD modules
+- the comment at its top says that a tool generated it or that nobody should edit it, unless it also says that people continue from it
+- it sits in a folder for generated code or framework output, such as `__generated__` or `.next`
+- it ends with its own source map, has a content hash in its name, or holds the helper code of a bundler or compiler
 - a script or generator configuration in the project writes it
 - the page links the tool that generated it, for example "Generated using TypeDoc", and has no template tags
 - it credits another project and its release, name or vendor folder agrees, or it says it was taken from another project's address
 - it sits in a vendor folder that has another author's licence or several downloaded builds
+- its folder or file name carries a library's release number, or it sits in a third-party folder and uses nothing of the project
+- Docusaurus copied it into `versioned_docs`
 
-A licence header alone is not enough, and a header that says the code was adapted or modified keeps the finding.
+A licence header alone is not enough, and a header that says the code was adapted or modified keeps the finding. An [unreferenced file](/rules/maintainability/unreferenced-file) that only looks like build output is still reported, because leftover output can be deleted.
 
 Look for the contextual reason before editing generated output. An unrelated cast in the same module or a duplicate shared by two local implementations can still need a fix.
 

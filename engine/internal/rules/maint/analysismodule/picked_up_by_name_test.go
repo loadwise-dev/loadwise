@@ -19,7 +19,9 @@ func unusedReasons(texts map[string]string, unused ...string) map[string]string 
 	for _, file := range unused {
 		findings = append(findings, rule.NewFinding(file, 1, 1, "unreferenced-file", "message"))
 	}
-	explainImplicitUse(scannedProject{root: "/repo", fileSystem: vfstest.FromMap(onDisk, true)}, inventory, findings)
+	project := scannedProject{root: "/repo", fileSystem: vfstest.FromMap(onDisk, true)}
+	explainImplicitUse(project, inventory, findings)
+	explainLoadedByPlace(project, inventory, findings)
 	reasons := map[string]string{}
 	for _, finding := range findings {
 		reasons[finding.File()] = finding.String("contextualReason")
@@ -60,10 +62,10 @@ func TestTestsNamedForARunner(t *testing.T) {
 	suite := "import assert from 'assert'\n\ndescribe('cart', () => {})\n"
 	expectReasons(t, map[string]string{
 		"server/cart.tests.js": suite, "server/cart-tests.ts": "Tinytest.add('cart', () => {})\n", "server/cart.app-tests.js": suite,
-		"server/list.tests.js": "export const list = describeAll(rows)\n", "server/contests.js": suite,
+		"lists/rows.tests.js": "export const list = describeAll(rows)\n",
 	}, map[string]string{
 		"server/cart.tests.js": namedTestReason, "server/cart-tests.ts": namedTestReason, "server/cart.app-tests.js": namedTestReason,
-		"server/list.tests.js": "", "server/contests.js": "",
+		"lists/rows.tests.js": "",
 	})
 }
 

@@ -7,25 +7,26 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 const (
-	emittedReason   = "This file ends with its own source map, so a compiler or bundler wrote it. Review the original source."
+	emittedReason   = "This file carries its own source map or a content hash, so a compiler or bundler wrote it. Review the original source."
 	writtenReason   = "A script or generator configuration in this project writes this file. Review that source instead."
 	upstreamReason  = "This file carries another project's attribution and matches its published name or location. Check upstream before editing the copy."
 	generatorReason = "The page says a tool generated it. Change the source or the generator instead."
-	bundleReason    = "This file holds several named modules, so a build tool joined it. Review the original sources."
+	bundleReason    = "This file holds several named modules or source files, so a build tool joined it. Review the original sources."
 	vendorReason    = "This file sits in a folder of downloaded libraries. Check upstream before editing the copy."
 	groupReason     = "Every file in this group belongs to a library copy or build output. Review the original sources."
 )
 
-// A finding of these rules asks for the file to go, which holds for a copy too.
-var keptInCopies = map[string]bool{"unreferenced-file": true}
-
 // A finding of these rules names a group of files, and the project can change it while it authors any of them.
 var needsEveryFile = map[string]bool{"duplicate-implementation": true, "dependency-cycle": true}
+
+// The fix of this rule deletes the file. That is right for leftover tool output too, but not for part of a library.
+const deletionRule = "unreferenced-file"
 
 // Judge classifies the files of one project. It reads a file only when a finding asks about it, and is not safe for
 // concurrent use.
@@ -35,11 +36,19 @@ type Judge struct {
 	list    func() []string
 	listed  []string
 	reasons map[string]string
+	// What the text of a file says about the tool that wrote it.
+	stated  map[string]string
+	origins map[string]string
 	outputs *writtenFiles
 	project *projectIdentity
+	// The patterns of the project's own packages, nil until read.
+	workspaces []string
 	// Keyed by folder.
 	licensed    map[string]bool
 	vendorDumps map[string]bool
+	folders     map[string]string
+	independent map[string]bool
+	importPaths map[string]bool
 	// Keyed by the text of a header comment.
 	attributions map[string]*attribution
 }
@@ -52,7 +61,8 @@ func NewJudge(files vfs.FS, root string, list func() []string) *Judge {
 	}
 	return &Judge{
 		files: files, root: strings.TrimSuffix(strings.ReplaceAll(root, "\\", "/"), "/"), list: list,
-		reasons: make(map[string]string), licensed: make(map[string]bool), vendorDumps: make(map[string]bool),
+		reasons: make(map[string]string), stated: make(map[string]string), origins: make(map[string]string), licensed: make(map[string]bool), vendorDumps: make(map[string]bool),
+		folders: make(map[string]string), independent: make(map[string]bool), importPaths: make(map[string]bool),
 		attributions: make(map[string]*attribution),
 	}
 }
@@ -70,8 +80,11 @@ func (copies *Judge) inventory() []string {
 // Verdict returns why a finding of ruleID in file is context, or "". related are the other files of a finding about a
 // group. Files are relative to the root. A nil Judge judges nothing.
 func (copies *Judge) Verdict(ruleID, file string, related []string) string {
-	if copies == nil || keptInCopies[ruleID] {
+	if copies == nil {
 		return ""
+	}
+	if ruleID == deletionRule {
+		return copies.copyReason(file)
 	}
 	if !needsEveryFile[ruleID] {
 		return copies.Reason(file)
@@ -84,12 +97,15 @@ func (copies *Judge) Verdict(ruleID, file string, related []string) string {
 	return groupReason
 }
 
-// Contextualize marks the findings in files this project does not author.
-func (copies *Judge) Contextualize(findings []*rule.Finding) {
-	for _, finding := range findings {
-		if copies == nil || finding.String("contextualReason") != "" {
-			continue
-		}
+// Contextualize marks the findings in files this project does not author. It reads the files on up to `workers`
+// goroutines.
+func (copies *Judge) Contextualize(findings []*rule.Finding, workers int) {
+	if copies == nil {
+		return
+	}
+	open := slices.DeleteFunc(slices.Clone(findings), func(finding *rule.Finding) bool { return finding.String("contextualReason") != "" })
+	copies.readStatements(open, workers)
+	for _, finding := range open {
 		var related []string
 		if needsEveryFile[finding.RuleID()] {
 			related = relatedFiles(finding)
@@ -97,6 +113,23 @@ func (copies *Judge) Contextualize(findings []*rule.Finding) {
 		if reason := copies.Verdict(finding.RuleID(), finding.File(), related); reason != "" {
 			finding.Set("contextualReason", reason)
 		}
+	}
+}
+
+// readStatements reads ahead what the judgement of most files needs. The rest depends on other files and runs in order.
+func (copies *Judge) readStatements(findings []*rule.Finding, workers int) {
+	files := []string{}
+	for _, finding := range findings {
+		file := finding.File()
+		if _, listed := copies.stated[file]; finding.RuleID() != deletionRule && !listed && folderOutput(file) == "" {
+			copies.stated[file] = ""
+			files = append(files, file)
+		}
+	}
+	reasons := make([]string, len(files))
+	parallel.For(len(files), workers, func(index int) { reasons[index] = statedOutput(files[index], copies.text(files[index])) })
+	for index, file := range files {
+		copies.stated[file] = reasons[index]
 	}
 }
 
@@ -141,45 +174,42 @@ func (copies *Judge) Reason(file string) string {
 var scriptExtensions = []string{".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts"}
 
 func (copies *Judge) classify(file string) string {
-	switch extension := strings.ToLower(path.Ext(file)); {
-	case extension == ".html" || extension == ".htm":
-		if isGeneratedPage(copies.text(file)) {
-			return generatorReason
-		}
-		return ""
-	case !slices.Contains(scriptExtensions, extension):
+	if reason := copies.toolOutput(file); reason != "" {
+		return reason
+	}
+	return copies.copyReason(file)
+}
+
+// copyReason returns why file belongs to a library that somebody else maintains, or "".
+func (copies *Judge) copyReason(file string) string {
+	known, checked := copies.origins[file]
+	if !checked {
+		known = copies.findOrigin(file)
+		copies.origins[file] = known
+	}
+	return known
+}
+
+func (copies *Judge) findOrigin(file string) string {
+	text := copies.text(file)
+	if text == "" {
 		return ""
 	}
-	text := copies.text(file)
-	switch {
-	case text == "":
-		return ""
-	case isPlainScript(file) && hasOwnSourceMap(text):
-		return emittedReason
-	case isPlainScript(file) && isJoinedBundle(text):
-		return bundleReason
-	case copies.isWritten(file):
-		return writtenReason
-	case copies.isUpstream(file, text):
+	if copies.isUpstream(file, text) {
 		return upstreamReason
-	case isPlainScript(file) && copies.inVendorDump(file, text):
+	}
+	if reason := copies.copiedFolder(file, text); reason != "" {
+		return reason
+	}
+	if (isPlainScript(file) || isPage(file)) && copies.inVendorDump(file, text) {
 		return vendorReason
 	}
 	return ""
 }
 
-func isPlainScript(file string) bool {
-	extension := path.Ext(file)
-	return extension == ".js" || extension == ".mjs" || extension == ".cjs"
-}
-
-// Only a tool appends this trailer. Code after it is a local addition.
-func hasOwnSourceMap(text string) bool {
-	const longestLine = 1024
-	tail := strings.TrimSpace(text[max(0, len(text)-longestLine):])
-	last := tail[strings.LastIndexByte(tail, '\n')+1:]
-	name, found := strings.CutPrefix(last, "//# sourceMappingURL=")
-	return found && strings.HasSuffix(name, ".map") && !strings.ContainsAny(name, " \t'\"`")
+func isPage(file string) bool {
+	extension := strings.ToLower(path.Ext(file))
+	return extension == ".html" || extension == ".htm"
 }
 
 func (copies *Judge) isWritten(file string) bool {

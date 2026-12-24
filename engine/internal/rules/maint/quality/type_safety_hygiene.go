@@ -370,6 +370,40 @@ func isFocusDelegate(scan *testRunnerScan, node *ast.Node) bool {
 	return !adapter.escaped && adapter.onlyReferences == 1 && adapter.skipRunner == node.Expression().Text()
 }
 
+// definesFocusedVariant: `check.only = (title) => { it.only(title, run) }` offers a focused variant of a helper. It
+// focuses nothing while the variant is never used.
+func definesFocusedVariant(node *ast.Node) bool {
+	for function := node.Parent; function != nil; function = function.Parent {
+		if !ast.IsFunctionLike(function) || !ast.IsAssignmentExpression(function.Parent, true) {
+			continue
+		}
+		target := function.Parent.AsBinaryExpression().Left
+		if name, _ := focusedMemberName(target); name != "only" || !ast.IsIdentifier(target.Expression()) {
+			continue
+		}
+		return onlyCalledInFile(target)
+	}
+	return false
+}
+
+// onlyCalledInFile is whether the file declares the receiver of the member and otherwise just calls it, so that no other
+// place can reach the member.
+func onlyCalledInFile(member *ast.Node) bool {
+	declared, escapes := false, false
+	maintanalysis.WalkNodes(ast.GetSourceFileOfNode(member).AsNode(), func(node *ast.Node) {
+		if !ast.IsIdentifier(node) || node.Text() != member.Expression().Text() || node.Parent == member {
+			return
+		}
+		if (ast.IsVariableDeclaration(node.Parent) || ast.IsFunctionDeclaration(node.Parent)) && node.Parent.Name() == node {
+			declared = true
+			escapes = escapes || ast.GetCombinedModifierFlags(node.Parent)&ast.ModifierFlagsExport != 0
+		} else if !ast.IsCallExpression(node.Parent) || node.Parent.Expression() != node {
+			escapes = true
+		}
+	})
+	return declared && !escapes
+}
+
 func isFocusedMember(scan *testRunnerScan, node *ast.Node, runnerNames map[string]bool) bool {
 	if !isMemberAccess(node) {
 		return false
@@ -390,7 +424,7 @@ func isFocusedMember(scan *testRunnerScan, node *ast.Node, runnerNames map[strin
 		// A factory invoked on the spot shows its registration options; a stored or passed one does not.
 		return !isDeadFactory(scan, factory) && !(isInvokedExpression(factory) && isVitestTestUnfocused(scan, node, factory.Parent))
 	}
-	return isInvokedExpression(expression) && !isVitestTestUnfocused(scan, node, expression.Parent) && !isFocusDelegate(scan, node)
+	return isInvokedExpression(expression) && !isVitestTestUnfocused(scan, node, expression.Parent) && !isFocusDelegate(scan, node) && !definesFocusedVariant(node)
 }
 
 func isJasmineFocusedCall(node *ast.Node) bool {
@@ -1111,7 +1145,7 @@ func checkSuppressionReasons(fileSystem vfs.FS, sourceFile *ast.SourceFile, file
 		if directive == "expect-error" && (typeCases[index] || hasInvalidTestCaseReason(fileSystem, sourceFile, file, commentRange.Pos())) {
 			continue
 		}
-		if hasTypeReasonAbove(sourceFile, comments, index, directive) {
+		if hasTypeReasonAbove(sourceFile, comments, index, directive) || hasTypeReasonBelow(sourceFile, comments, index) {
 			continue
 		}
 		if directive == "ignore" && explainsFallthrough(sourceFile, comments, index) {

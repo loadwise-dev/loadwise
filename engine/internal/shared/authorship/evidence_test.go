@@ -125,7 +125,7 @@ func TestVerdictByRule(t *testing.T) {
 		{"query-in-loop", "vendor/one.js", nil, true},
 		{"var-declaration", "src/own.js", nil, false},
 		{"var-declaration", "missing.js", nil, false},
-		{"unreferenced-file", "vendor/one.js", nil, false},
+		{"unreferenced-file", "vendor/one.js", nil, true},
 		{"duplicate-implementation", "vendor/one.js", []string{"vendor/two.js"}, true},
 		{"duplicate-implementation", "vendor/one.js", []string{"src/own.js"}, false},
 		{"dependency-cycle", "vendor/one.js", nil, true},
@@ -136,10 +136,10 @@ func TestVerdictByRule(t *testing.T) {
 		}
 	}
 	var none *Judge
-	none.Contextualize([]*rule.Finding{rule.NewFinding("vendor/one.js", 1, 1, "var-declaration", "")})
+	none.Contextualize([]*rule.Finding{rule.NewFinding("vendor/one.js", 1, 1, "var-declaration", "")}, 1)
 	marked := rule.NewFinding("vendor/one.js", 1, 1, "var-declaration", "")
 	marked.Set("contextualReason", "Earlier evidence.")
-	judge.Contextualize([]*rule.Finding{marked})
+	judge.Contextualize([]*rule.Finding{marked}, 1)
 	if got := marked.String("contextualReason"); got != "Earlier evidence." {
 		t.Errorf("earlier reason: got %q", got)
 	}

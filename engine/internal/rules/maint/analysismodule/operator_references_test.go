@@ -97,16 +97,3 @@ func TestOperatorReferencesKeepInventoryOrderAcrossWorkers(t *testing.T) {
 		t.Fatalf("commands = %v, want %v", got.Commands.Values(), want)
 	}
 }
-
-func TestForEachInParallelReportsTheFirstFailureInOrder(t *testing.T) {
-	defer func() {
-		if failure := recover(); failure != 3 {
-			t.Fatalf("recovered %v, want 3", failure)
-		}
-	}()
-	forEachInParallel(20, 4, func(index int) {
-		if index >= 3 {
-			panic(index)
-		}
-	})
-}

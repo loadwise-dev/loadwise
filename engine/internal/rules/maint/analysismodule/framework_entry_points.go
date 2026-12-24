@@ -22,6 +22,11 @@ var (
 	astroConvention         = jsre.MustCompile(`^src\/(?:middleware(?:\/index)?|content\/config|content\.config|actions\/index)\.[cm]?[jt]s$`, "")
 	nextConvention          = jsre.MustCompile(`^(?:src\/)?(?:proxy|instrumentation-client|mdx-components)\.[jt]sx?$`, "")
 	nextIntlConvention      = jsre.MustCompile(`^(?:src\/)?i18n\/request\.[jt]sx?$`, "")
+	nodeConfigConvention    = jsre.MustCompile(`^config\/[\w.-]+\.[cm]?[jt]s$`, "")
+	analogConvention        = jsre.MustCompile(`^src\/server\/(?:routes|middleware|plugins)\/`, "")
+	eggConvention           = jsre.MustCompile(`^app\/(?:extend|service|controller|middleware|schedule)\/|^config\/(?:config|plugin)(?:\.\w+)?\.[jt]s$`, "")
+	thinkConvention         = jsre.MustCompile(`^src\/(?:extend|logic|service)\/`, "")
+	emberConvention         = jsre.MustCompile(`^app\/(?:(?:app|router)|(?:adapters|controllers|initializers|instance-initializers|models|routes|serializers|services|transforms)\/.+)\.[jt]s$`, "")
 	tanstackStartConvention = jsre.MustCompile(`^src\/(?:router|start|client|server)\.[jt]sx?$`, "")
 	// expo-router makes a route of every file under app/.
 	expoRouterConvention = jsre.MustCompile(`^(?:src\/)?app\/`, "")
@@ -43,6 +48,16 @@ func frameworkConvention(name string) *jsre.Regexp {
 		return nextIntlConvention
 	case "@tanstack/react-start":
 		return tanstackStartConvention
+	case "config":
+		return nodeConfigConvention
+	case "ember-source":
+		return emberConvention
+	case "egg":
+		return eggConvention
+	case "thinkjs":
+		return thinkConvention
+	case "@analogjs/platform":
+		return analogConvention
 	case "expo-router":
 		return expoRouterConvention
 	case "vitest":
