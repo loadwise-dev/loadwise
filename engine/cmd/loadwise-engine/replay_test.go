@@ -665,7 +665,13 @@ func TestAnotherEngineBuildDoesNotReplayAnOlderResult(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(fixture.engine), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(fixture.engine, binary, 0o755); err != nil {
+		// Windows can hold the file of a program for a moment after the program has ended.
+		err := os.WriteFile(fixture.engine, binary, 0o755)
+		for deadline := time.Now().Add(10 * time.Second); err != nil && time.Now().Before(deadline); {
+			time.Sleep(50 * time.Millisecond)
+			err = os.WriteFile(fixture.engine, binary, 0o755)
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
 	}
