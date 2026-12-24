@@ -36,6 +36,8 @@ func (copies *Judge) toolOutput(file string) string {
 	switch {
 	case stated != "":
 		return stated
+	case copies.isExpectedOutput(file):
+		return expectedReason
 	case isPage(file) && copies.isToolPage(copies.text(file)):
 		return generatorReason
 	case isPlainScript(file) && copies.hasSourceTwin(file):

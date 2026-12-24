@@ -129,7 +129,7 @@ var calledName = regexp.MustCompile(`([A-Za-z_$][\w$]*)\s*\(`)
 var eventPrefix = regexp.MustCompile(`^(?:on|handle)([A-Z])`)
 
 // Words that end a form, at the start of a function name or a label.
-const mainVerbs = `submit|save|log[ _-]?in|sign[ _-]?(?:in|up)|register|create|import|rename|send|search|apply|confirm|transform|update`
+const mainVerbs = `submit|save|log[ _-]?in|sign[ _-]?(?:in|up)|register|create|import|rename|send|search|apply|confirm|transform|update|ok|okay|finish`
 
 var mainFunction = regexp.MustCompile(`^(?:(?i:` + mainVerbs + `))(?:[A-Z_$\d]|$)`)
 var mainLabel = regexp.MustCompile(`^(?i:` + mainVerbs + `)(?:[^A-Za-z]|$)`)

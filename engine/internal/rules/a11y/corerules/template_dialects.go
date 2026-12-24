@@ -64,6 +64,8 @@ func templateMarkupReason(ruleID string, element *template.MarkupElement, contex
 	case suppliesAny(element, attributesThatSettle[ruleID], context.Document),
 		slices.Contains(textRules, ruleID) && hasContentBinding(element):
 		return suppliedByTemplateReason
+	case slices.Contains(textRules, ruleID) && namedByLocalisationScript(element, context):
+		return localisedTextReason
 	case ruleID == "a11y-html-missing-lang":
 		return unrenderedWrapperReason(element, context)
 	case replacedAtRunTime(element, context):

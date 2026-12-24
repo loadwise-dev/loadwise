@@ -210,7 +210,7 @@ func flipsInnerCheckbox(element *template.MarkupElement, context *RuleContext) b
 	})
 }
 
-var focusedField = regexp.MustCompile(`(?i)(?:input|textarea|field|search|select|combobox)[\w$]*(?:\.current|\.value|\.nativeElement|\(\))?\??(?:\.commands|\.view)?\??\.focus\(`)
+var focusedField = regexp.MustCompile(`(?i)(?:input|textarea|field|search|select|combobox)[\w$]*(?:\??\.current|\??\.value|\??\.nativeElement|\(\))?\??(?:\.commands|\.view)?\??\.focus\(`)
 
 // startsWithChild reports that nothing but markup stands between the element's own tag and its first child.
 func startsWithChild(parent *template.MarkupElement, document *template.MarkupDocument) bool {

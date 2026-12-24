@@ -12,7 +12,7 @@ var arrowHead = regexp.MustCompile(`^(?:async\s+)?(?:\(([^()]*)\)|([\w$]+))\s*=>
 var reference = regexp.MustCompile(`^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$`)
 var callStatement = regexp.MustCompile(`^\$?[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:\.)?\((?s).*\)$`)
 var assignStatement = regexp.MustCompile(`^[A-Za-z_$][\w$.]*\s*=\s*[^=>]`)
-var eventOnlyStatement = regexp.MustCompile(`^(?:[\w$]+\.(?:nativeEvent\.)?(?:stopPropagation|stopImmediatePropagation|preventDefault)\(\)|return)$`)
+var eventOnlyStatement = regexp.MustCompile(`^(?:[\w$]+\.(?:nativeEvent\.)?(?:stopPropagation|stopImmediatePropagation|preventDefault)\(\)|return|(?:return\s+)?(?:false|true|undefined))$`)
 
 // Which modifier key is held is the same question for every element the click can land on.
 var heldModifier = regexp.MustCompile(`(?:\$?[A-Za-z_][\w$]*)\.((?:shift|ctrl|meta|alt)Key)\b`)
@@ -301,11 +301,34 @@ func withoutSharedDisabled(control *template.MarkupElement, action string, docum
 	if disabled == nil || disabled.Value.Kind != template.MarkupValueDynamic {
 		return control
 	}
-	flag := disabledFlag.FindStringSubmatch(strings.TrimSpace(template.WrittenValue(document, disabled)))
-	if flag == nil || !regexp.MustCompile(`(?:\bif\s*\(|^)\s*!?\s*`+regexp.QuoteMeta(flag[1])+`\s*(?:\)|\?|&&)`).MatchString(action) {
+	written := strings.TrimSpace(template.WrittenValue(document, disabled))
+	flag := disabledFlag.FindStringSubmatch(written)
+	if flag == nil || !runsOnlyWhile(action, flag[1], strings.HasPrefix(written, "!")) {
 		return control
 	}
 	return withoutComputedDisabled(control)
+}
+
+var nothing = `(?:undefined|null|void 0|false)`
+var givesUp = regexp.MustCompile(`^\{?\s*return[ \t]*(?:[;}\n]|$|` + nothing + `)`)
+var nothingFirst = regexp.MustCompile(`^` + nothing + `\s*:`)
+var nothingLast = regexp.MustCompile(`:\s*` + nothing + `[\s;)}]*$`)
+
+// runsOnlyWhile is true when the action first asks for the flag and goes on only while the flag has the wanted value.
+func runsOnlyWhile(action, flag string, wanted bool) bool {
+	asked := regexp.MustCompile(`(?s)(?:\bif\s*\(|^)\s*(!?)\s*(?:props\.|this\.)?` + regexp.QuoteMeta(flag) + `\s*(\)|\?|&&)\s*(.*)`).
+		FindStringSubmatch(strings.TrimSpace(action[len(arrowHead.FindString(action)):]))
+	if asked == nil {
+		return false
+	}
+	negated, separator, rest := asked[1] == "!", asked[2], asked[3]
+	switch {
+	case separator == ")" && givesUp.MatchString(rest), separator == "?" && nothingFirst.MatchString(rest):
+		return negated == wanted
+	case separator == "?" && !nothingLast.MatchString(rest):
+		return false
+	}
+	return negated != wanted
 }
 
 // holdsRenderedButton accepts a wrapper around a component that renders a native button of its own: activating that

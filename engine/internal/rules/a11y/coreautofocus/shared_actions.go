@@ -51,12 +51,19 @@ func keyboardOffers(document *template.MarkupDocument) map[string][]*keyboardOff
 	}).(map[string][]*keyboardOffer)
 }
 
+// Names a project's own button component gives the event it sends for its button's click.
+var buttonEvents = []string{"onbuttonclick", "onclicked", "onbtnclick", "onpressed"}
+
 func addOffers(offers map[string][]*keyboardOffer, document *template.MarkupDocument, offer keyboardOffer) {
 	control := offer.control
 	if !nativeControlTags[control.TagName] && control.IsIntrinsic {
 		return
 	}
-	names := slices.DeleteFunc(slices.Clone(activationNamesOf(control)), func(name string) bool { return !template.HasAttribute(control, name) })
+	names := activationNamesOf(control)
+	if isButton(control) && !control.IsIntrinsic {
+		names = append(slices.Clone(names), buttonEvents...)
+	}
+	names = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !template.HasAttribute(control, name) })
 	if len(names) == 0 {
 		return
 	}

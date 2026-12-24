@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
@@ -20,6 +21,10 @@ func repeatedAction(element *template.MarkupElement, handler string, context *Ru
 		return "The element holds a radio button or checkbox without a handler of its own. Choosing it from the keyboard sends the click to the element."
 	case ownerAnswersKeys(handler, context):
 		return "The component around the element is a Tab stop and runs the same function on Enter or Space."
+	case holdsLibraryChoice(element, handler, context):
+		return "The element holds a radio button or checkbox component without a handler of its own. Choosing it from the keyboard clicks the element too, unless the component keeps its click to itself."
+	case followsItsLink(handler, context):
+		return "Vue Router wraps the element in a link to the same page, because the router-link around it has no custom prop."
 	case containerClick.MatchString(handler):
 		return "This is the form field's own container, whose handler only moves focus to the field inside."
 	}
@@ -68,6 +73,50 @@ func holdsSilentChoice(element *template.MarkupElement, handler string, context 
 		return drawsState(choice) && !choice.HasSpreadAttributes && !hasAnyAttribute(choice, ownActionNames) &&
 			!outOfKeyboardReach(choice, document) && canDelegateActivation(choice, path) &&
 			!slices.ContainsFunc(path[len(context.Ancestors)+1:], mayStopClick)
+	})
+}
+
+// holdsLibraryChoice is holdsSilentChoice for the checkbox, radio button or switch of a React library, whose click
+// bubbles through the components. The click must set a state or be the owner's to decide: any other function may do
+// something the choice only happens to stand beside.
+func holdsLibraryChoice(element *template.MarkupElement, handler string, context *RuleContext) bool {
+	document := context.Document
+	click := template.AttributeNamed(element, "onclick")
+	if navigates.MatchString(handler) || disclosureName.MatchString(handler) || readsTarget.MatchString(handler+namedBody(context, handler)) ||
+		guardedVueClick.MatchString(template.TextFrom(document, click.Line, click.Column)) {
+		return false
+	}
+	called, _, _ := strings.Cut(calledWithoutFlags(handler), "(")
+	if !isScriptFile(document.File) || !isOwnersHandler(handler, document) && !setsState.MatchString(called) {
+		return false
+	}
+	return rendersInside(element, context.Ancestors, document, func(choice *template.MarkupElement, path []*template.MarkupElement) bool {
+		return isChoiceComponent(choice) && comesFromPackage(choice, context) && template.HasAttribute(choice, "checked") && !choice.HasSpreadAttributes &&
+			!hasAnyAttribute(choice, ownActionNames) && !hasAnyAttribute(choice, []string{"readonly", "oncheckedchange", "onvaluechange", "onupdate"}) &&
+			!outOfKeyboardReach(choice, document) && canDelegateActivation(withoutSharedDisabled(choice, handler, document), path) &&
+			!slices.ContainsFunc(path[len(context.Ancestors)+1:], mayStopClick)
+	})
+}
+
+// comesFromPackage is whether the component is imported from a package that a manifest above the file declares. A
+// component of the project itself may be a picture of a checkbox that the keyboard cannot reach.
+func comesFromPackage(component *template.MarkupElement, context *RuleContext) bool {
+	document := context.Document
+	name, _, _ := strings.Cut(component.TagName, ".")
+	if context.FileSystem == nil || !identifier.MatchString(name) {
+		return false
+	}
+	imported := regexp.MustCompile(`(?m)^import\s[^;'"]*\b` + regexp.QuoteMeta(name) + `\b[^;'"]*\sfrom\s+['"]([^'"]+)['"]`).FindStringSubmatch(document.Text)
+	if imported == nil {
+		return false
+	}
+	file := document.File
+	if document.SourcePath != "" {
+		file = document.SourcePath
+	}
+	return secexposure.NearestManifestAnswer(context.FileSystem, file, func(manifest secexposure.Manifest, _ string) (bool, bool) {
+		_, declared := secexposure.DeclaredRange(manifest, system.PackageNameOf(imported[1]))
+		return declared, declared
 	})
 }
 

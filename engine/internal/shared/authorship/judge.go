@@ -4,6 +4,7 @@ package authorship
 
 import (
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -65,6 +66,8 @@ type Judge struct {
 	manifests     map[packageKey]*packageManifest
 	// Keyed by the text of a header comment.
 	attributions map[string]*attribution
+	// What the tests directly in a folder name their file snapshots.
+	snapshots map[string][]*regexp.Regexp
 }
 
 // NewJudge returns nil without a project to judge. list names the project's files relative to root and runs at most
@@ -79,6 +82,7 @@ func NewJudge(files vfs.FS, root string, list func() []string) *Judge {
 		folders: make(map[string]string), independent: make(map[string]bool), importPaths: make(map[string]bool), unserved: make(map[string]bool), documented: make(map[string][]string),
 		entries: make(map[string][]string), copied: make(map[string]map[string]bool),
 		attributions:  make(map[string]*attribution),
+		snapshots:     make(map[string][]*regexp.Regexp),
 		installations: make(map[string]installation), beyond: make(map[string]bool), manifests: make(map[packageKey]*packageManifest),
 	}
 }

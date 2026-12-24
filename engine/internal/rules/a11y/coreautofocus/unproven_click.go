@@ -41,7 +41,7 @@ func unprovenClick(element *template.MarkupElement, context *RuleContext) string
 		return "The handler receives the click on injected HTML, so it can serve the links inside, which keyboard users reach."
 	case factsOf(document, handlerBody(context, clickHandlerName(element, document))).onlyStops && handlerBody(context, clickHandlerName(element, document)) != "":
 		return "The handler only keeps the click from travelling further."
-	case selectsRow(handler) && holdsChoice(element, document):
+	case selectsRow(handler) && holdsChoice(element, handler+namedBody(context, handler), document):
 		return "The element holds a checkbox or switch, and the click appears to change the same selection."
 	case wrapsPageLink(element, handler, document):
 		return "The element holds nothing but a link into the same page, whose keyboard activation reaches the element."
@@ -251,11 +251,21 @@ func selectsRow(handler string) bool {
 }
 
 // holdsChoice looks for a checkbox, radio button or switch, native or a component by its usual name.
-func holdsChoice(element *template.MarkupElement, document *template.MarkupDocument) bool {
+func holdsChoice(element *template.MarkupElement, action string, document *template.MarkupDocument) bool {
 	return slices.ContainsFunc(template.WalkElements(element.Children), func(child *template.MarkupElement) bool {
-		return (choiceName.MatchString(child.TagName) || keyboardInput(child)) && !template.HasAttribute(child, "disabled") &&
+		return (choiceName.MatchString(child.TagName) || keyboardInput(child) || isChoiceField(child)) &&
+			!template.HasAttribute(withoutSharedDisabled(child, action, document), "disabled") &&
 			!outOfKeyboardReach(child, document) && !clicksElsewhere(child, document)
 	})
+}
+
+// A plain v-model is read as a value.
+var choiceState = []string{"checked", "modelvalue", "value"}
+
+// isChoiceField accepts a general form component told to be a checkbox, such as `<FormControl type="checkbox">`. Only
+// one that is given a state is a control: `<FieldIcon type="checkbox">` is a picture.
+func isChoiceField(field *template.MarkupElement) bool {
+	return !field.IsIntrinsic && hasAnyAttribute(field, choiceState) && (template.IsStaticValue(field, "type", "checkbox") || template.IsStaticValue(field, "type", "radio"))
 }
 
 // outOfKeyboardReach: rows often draw a checkbox only to show their state.
@@ -270,7 +280,7 @@ var displayNoneClass = regexp.MustCompile(`(?:^|[\s"'])hidden(?:$|[\s"'])`)
 func clicksElsewhere(choice *template.MarkupElement, document *template.MarkupDocument) bool {
 	reportsChange := false
 	for _, attribute := range choice.Attributes {
-		change := changeEvent.MatchString(attribute.Name)
+		change := changeEvent.MatchString(attribute.Name) && !doesNothing.MatchString(strings.TrimSpace(handlerSource(document, attribute)))
 		if (change || strings.HasPrefix(attribute.Name, "onupdate:")) && !changesSelection(handlerSource(document, attribute)) {
 			return true
 		}
@@ -280,6 +290,9 @@ func clicksElsewhere(choice *template.MarkupElement, document *template.MarkupDo
 	click := template.AttributeNamed(choice, "onclick")
 	return click != nil && !reportsChange && !changesSelection(handlerSource(document, click))
 }
+
+// React asks for a change handler on a controlled checkbox, so one that leaves the work to the row gets an empty one.
+var doesNothing = regexp.MustCompile(`^\([^()]*\)\s*=>\s*(?:\{\s*\}|null|undefined|void 0)$`)
 
 var changeEvent = regexp.MustCompile(`^on(?:checked|value)?change$`)
 
@@ -306,10 +319,26 @@ func offersUnhandledButton(part, element *template.MarkupElement, inForm bool, d
 func isUnhandledButton(button, element *template.MarkupElement, inForm bool, document *template.MarkupDocument) bool {
 	return (button.TagName == "button" || plainButtonName.MatchString(button.TagName)) &&
 		!button.HasSpreadAttributes && !writtenEmpty(button, document) &&
-		!hasAnyAttribute(button, []string{"href", "to", "disabled", "routerlink", "tabindex"}) &&
+		!hasAnyAttribute(button, []string{"href", "to", "routerlink", "tabindex"}) && turnedOffTogether(button, element, document) &&
 		!hasAnyAttribute(button, declaredActions) && !submitsForm(button, inForm) &&
 		!slices.ContainsFunc(button.Attributes, func(attribute *template.MarkupAttribute) bool { return strings.HasPrefix(attribute.Name, "on") }) &&
 		!opensOverlay(button, element)
+}
+
+// turnedOffTogether: a button that can be disabled only stands in for the element when the same state also turns the
+// element's click off. Otherwise the click may be there to explain why the button is disabled.
+func turnedOffTogether(button, element *template.MarkupElement, document *template.MarkupDocument) bool {
+	disabled := template.AttributeNamed(button, "disabled")
+	if disabled == nil {
+		return true
+	}
+	action := handlerSource(document, template.AttributeNamed(element, "onclick"))
+	if !template.HasAttribute(withoutSharedDisabled(button, action, document), "disabled") {
+		return true
+	}
+	flag := disabledFlag.FindString(strings.TrimSpace(template.WrittenValue(document, disabled)))
+	class := strings.Join(strings.Fields(template.WrittenValue(document, template.AttributeNamed(element, "class"))), " ")
+	return flag != "" && regexp.MustCompile(`(?:^|[^\w$.!])`+regexp.QuoteMeta(flag)+` (?:\?|&&) ["'`+"`]"+`pointer-events-none\b`).MatchString(class)
 }
 
 // Attributes that make a button open, close or submit something without a handler.

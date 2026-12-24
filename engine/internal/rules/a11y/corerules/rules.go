@@ -909,15 +909,17 @@ func linkTextNotDescriptive(element *template.MarkupElement, context *RuleContex
 	if !genericLinkTexts[text] {
 		return nil
 	}
-	return []*rule.Finding{
-		finding(
-			document,
-			element.Line,
-			element.Column,
-			"a11y-link-text-not-descriptive",
-			"The link text \""+text+"\" says nothing about where the link goes, and screen reader users often browse a list of links out of context. Use text that names the destination, or add an aria-label.",
-		),
+	result := finding(
+		document,
+		element.Line,
+		element.Column,
+		"a11y-link-text-not-descriptive",
+		"The link text \""+text+"\" says nothing about where the link goes, and screen reader users often browse a list of links out of context. Use text that names the destination, or add an aria-label.",
+	)
+	if isIndexEntry(element, document) {
+		result.Set("contextualReason", indexedNameReason)
 	}
+	return []*rule.Finding{result}
 }
 
 // `cc-number` keeps its hyphen; every other name is compared without separators so `given_name` and `givenName` match.

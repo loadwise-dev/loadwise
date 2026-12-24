@@ -97,11 +97,24 @@ func nearestPackage(fileSystem vfs.FS, file string) string {
 	return ""
 }
 
-var packageLanguageKey = rule.NewKey[*sync.Map]("a11y.package-document-language") // package directory -> bool
+// sourceEvidence is something a package's own code may do; its key holds the answer per package directory.
+type sourceEvidence struct {
+	key     *rule.Key[*sync.Map]
+	matches func(source string) bool
+}
 
-// packageSetsDocumentLanguage walks a package's sources once per scan where programs may share what they read, since
-// many pages of one package ask. An answer reached past a failed listing or read is not shared.
+var documentLanguageEvidence = sourceEvidence{
+	key:     rule.NewKey[*sync.Map]("a11y.package-document-language"),
+	matches: writesDocumentLanguage,
+}
+
 func packageSetsDocumentLanguage(fileSystem vfs.FS, file string) bool {
+	return packageSourcesShow(fileSystem, file, documentLanguageEvidence)
+}
+
+// packageSourcesShow walks a package's sources once per scan where programs may share what they read, since
+// many pages of one package ask. An answer reached past a failed listing or read is not shared.
+func packageSourcesShow(fileSystem vfs.FS, file string, evidence sourceEvidence) bool {
 	if fileSystem == nil || !isAbsolutePath(file) {
 		return false
 	}
@@ -111,14 +124,14 @@ func packageSetsDocumentLanguage(fileSystem vfs.FS, file string) bool {
 	}
 	carrier, ok := fileSystem.(interface{ LoadwiseScan() *rule.Scan })
 	if !ok || carrier.LoadwiseScan() == nil || !carrier.LoadwiseScan().SharesDiskAnswers {
-		found, _ := searchLanguageWrite(fileSystem, directory)
+		found, _ := searchPackageSources(fileSystem, directory, evidence.matches)
 		return found
 	}
-	shared := packageLanguageKey.InScan(carrier.LoadwiseScan(), func() *sync.Map { return &sync.Map{} })
+	shared := evidence.key.InScan(carrier.LoadwiseScan(), func() *sync.Map { return &sync.Map{} })
 	if known, ok := shared.Load(directory); ok {
 		return known.(bool)
 	}
-	found, complete := searchLanguageWrite(fileSystem, directory)
+	found, complete := searchPackageSources(fileSystem, directory, evidence.matches)
 	if complete {
 		shared.Store(directory, found)
 	}
@@ -137,8 +150,8 @@ func isLanguageSource(name string) bool {
 // Folders where application code lives, by convention; the page of a shell is often in or beside one of them.
 var applicationFolders = []string{"src", "app", "client", "lib", "frontend", "renderer", "resources/js", "imports"}
 
-// searchLanguageWrite reads the package's application folders; complete is false when something there could not be read.
-func searchLanguageWrite(fileSystem vfs.FS, directory string) (found, complete bool) {
+// searchPackageSources reads the package's application folders; complete is false when something there could not be read.
+func searchPackageSources(fileSystem vfs.FS, directory string, matches func(string) bool) (found, complete bool) {
 	remaining := maxLanguageSources
 	complete = true
 	for _, folder := range applicationFolders {
@@ -146,7 +159,7 @@ func searchLanguageWrite(fileSystem vfs.FS, directory string) (found, complete b
 		if !fileSystem.DirectoryExists(root) {
 			continue
 		}
-		foundHere, completeHere := searchLanguageFolder(fileSystem, root, &remaining)
+		foundHere, completeHere := searchSourceFolder(fileSystem, root, &remaining, matches)
 		complete = complete && completeHere
 		if foundHere {
 			return true, complete
@@ -155,7 +168,7 @@ func searchLanguageWrite(fileSystem vfs.FS, directory string) (found, complete b
 	return false, complete
 }
 
-func searchLanguageFolder(fileSystem vfs.FS, root string, remaining *int) (found, complete bool) {
+func searchSourceFolder(fileSystem vfs.FS, root string, remaining *int, matches func(string) bool) (found, complete bool) {
 	complete = true
 	err := fileSystem.WalkDir(root, func(path string, entry vfs.DirEntry, err error) error {
 		switch {
@@ -172,7 +185,7 @@ func searchLanguageFolder(fileSystem vfs.FS, root string, remaining *int) (found
 			// A source over the size limit is left out on every attempt.
 			var oversized *system.RangeError
 			complete = complete && (err == nil || errors.As(err, &oversized))
-			if err == nil && writesDocumentLanguage(source) {
+			if err == nil && matches(source) {
 				found = true
 				return fs.SkipAll
 			}
