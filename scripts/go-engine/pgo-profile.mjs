@@ -19,7 +19,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { embedLibpgQuery, engineRoot, goCommand, repositoryRoot, run } from './common.mjs';
 
-const defaultRepos = ['twenty', 'rallly', 'juice-shop', 'umami', 'documenso', 'cal.com', 'directus', 'NodeGoat'];
+// Each must scan completely: juice-shop holds files that do not parse on purpose, so its scan exits 2.
+const defaultRepos = ['twenty', 'rallly', 'outline', 'umami', 'documenso', 'cal.com', 'directus', 'NodeGoat'];
 const checkers = 'perf,rel,maint,sec,a11y';
 const modes = [[], ['--all-findings']];
 const mainPackage = path.join(engineRoot, 'cmd', 'loadwise-engine');
