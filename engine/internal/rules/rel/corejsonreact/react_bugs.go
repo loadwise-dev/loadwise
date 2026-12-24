@@ -17,6 +17,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/jsxruntime"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/loggerconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -879,6 +880,7 @@ func listKeyMessage(fragment, neutral bool) string {
 func checkListKeys(context *rule.Context, file, project string, findings *[]*rule.Finding) {
 	var neutral, checkedRuntime, emailPreview, stringRendered bool
 	var vueOptions *ast.Node
+	var foreignReason string
 	reported := make(map[*ast.Node]int)
 	relmisc.WalkNodes(context.File.AsNode(), func(node *ast.Node) bool {
 		if !ast.IsCallExpression(node) {
@@ -919,6 +921,7 @@ func checkListKeys(context *rule.Context, file, project string, findings *[]*rul
 						strings.Contains(context.Text, "@react-email/components") && !isClientComponent(context.File)
 				}
 				stringRendered = usesStringRenderedFactory(context)
+				foreignReason = jsxruntime.ForeignReason(context, project)
 				checkedRuntime = true
 			}
 			if vueOptions != nil && inVueRender(node, vueOptions) {
@@ -934,6 +937,8 @@ func checkListKeys(context *rule.Context, file, project string, findings *[]*rul
 			}
 			itemReason := reason
 			switch {
+			case foreignReason != "":
+				itemReason = foreignReason
 			case stringRendered:
 				itemReason = "This file's JSX factory renders to strings, so no list is reconciled."
 			case itemReason == "" && at == item && followsNeverCheck(item):

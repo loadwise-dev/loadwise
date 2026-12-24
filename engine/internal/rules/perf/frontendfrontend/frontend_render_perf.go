@@ -19,6 +19,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/jsxruntime"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -652,6 +653,19 @@ func CheckComponentInComponent(fn *ast.Node, context *rule.Context) {
 	reason := ""
 	if owner != nil && (ast.IsVariableDeclaration(owner) || ast.IsFunctionDeclaration(owner)) {
 		reason, _ = collections.StaticEmailReason(owner, context)
+	}
+	if reason == "" {
+		reason = serverOnlyReason(outer, context)
+	}
+	if reason == "" {
+		reason = vueSetupReason(outer)
+	}
+	if reason == "" {
+		project := ""
+		if context.Program != nil && context.Program.Options != nil {
+			project = context.Program.Options.JsxImportSource
+		}
+		reason = jsxruntime.ForeignReason(context, project)
 	}
 	context.Report(
 		declaration,
