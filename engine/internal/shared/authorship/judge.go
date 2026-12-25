@@ -74,6 +74,8 @@ type Judge struct {
 	notices map[string][]noticedFile
 	// What the tests directly in a folder name their file snapshots.
 	snapshots map[string][]*regexp.Regexp
+	// The entries of the project's lint and format ignore files, nil until read.
+	ignoredEntries *ignoreEntries
 }
 
 // NewJudge returns nil without a project to judge. list names the project's files relative to root and runs at most
@@ -274,6 +276,9 @@ func (copies *Judge) findOrigin(file string) string {
 	}
 	if (isPlainScript(file) || isPage(file)) && copies.inVendorDump(file, text) {
 		return vendorReason
+	}
+	if (isPlainScript(file) || isPage(file)) && copies.inIgnoredVendor(file, text) {
+		return ignoredVendorReason
 	}
 	return copies.marksForeign(file, text)
 }
