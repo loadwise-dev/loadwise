@@ -16,8 +16,10 @@ type componentCode struct {
 	variables map[string][]*ast.Node
 	// members are the class members, and the `methods` of a Vue options object.
 	members map[string][]*ast.Node
-	imports map[string]importedComponent
-	classes int
+	// assigned are the values written to `this.name`, as a constructor binds its methods.
+	assigned map[string][]*ast.Node
+	imports  map[string]importedComponent
+	classes  int
 	// parsed is false for a script with a syntax error, whose names say nothing.
 	parsed bool
 }
@@ -31,7 +33,7 @@ type componentCodeKey struct{}
 // codeOf parses the component's script once per document, and only when a click handler mentions focus.
 func codeOf(context *RuleContext) *componentCode {
 	return context.Document.Memo(componentCodeKey{}, func() any {
-		code := &componentCode{variables: map[string][]*ast.Node{}, members: map[string][]*ast.Node{}, imports: map[string]importedComponent{}}
+		code := &componentCode{variables: map[string][]*ast.Node{}, members: map[string][]*ast.Node{}, assigned: map[string][]*ast.Node{}, imports: map[string]importedComponent{}}
 		if file := componentFile(context); file != nil {
 			code.parsed = true
 			tsx.ForEachDescendant(file.AsNode(), code.declare)
@@ -43,6 +45,9 @@ func codeOf(context *RuleContext) *componentCode {
 func componentFile(context *RuleContext) *ast.SourceFile {
 	name, source, kind := context.Document.File, context.Document.Text, core.ScriptKindTSX
 	switch {
+	// A type assertion such as `<T>value` is a syntax error when read as TSX.
+	case strings.HasSuffix(name, ".ts"):
+		kind = core.ScriptKindTS
 	case strings.HasSuffix(name, ".html"):
 		source, kind = ComponentScript(context), core.ScriptKindTS
 	case !isScriptFile(name):
@@ -78,11 +83,29 @@ func (code *componentCode) declare(node *ast.Node) {
 		for _, member := range node.Members() {
 			addDeclaration(code.members, member)
 		}
+	case ast.IsBinaryExpression(node) && node.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken:
+		code.declareAssigned(node.AsBinaryExpression())
 	case ast.IsPropertyAssignment(node) && declaredIdentifier(node) == "methods" && ast.IsObjectLiteralExpression(node.Initializer()):
 		for _, method := range node.Initializer().Properties() {
 			addDeclaration(code.members, method)
 		}
 	}
+}
+
+func (code *componentCode) declareAssigned(assignment *ast.BinaryExpression) {
+	target := assignment.Left
+	if ast.IsPropertyAccessExpression(target) && target.Expression().Kind == ast.KindThisKeyword {
+		name := target.Name().Text()
+		code.assigned[name] = append(code.assigned[name], assignment.Right)
+	}
+}
+
+// method is the function `this.name` calls: a class member, or the one function ever assigned to that name.
+func (code *componentCode) method(name string) *ast.Node {
+	if len(code.members[name]) == 0 && len(code.assigned[name]) == 1 {
+		return memoizedFunction(bareExpression(code.assigned[name][0]))
+	}
+	return functionOf(code.members[name])
 }
 
 func addDeclaration(declarations map[string][]*ast.Node, node *ast.Node) {

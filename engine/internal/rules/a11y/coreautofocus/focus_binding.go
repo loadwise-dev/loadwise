@@ -91,7 +91,8 @@ func (finder *bindingFinder) visit(elements, ancestors []*template.MarkupElement
 				finder.found = append(finder.found, focusBinding{target, element, ancestors})
 			}
 		}
-		if !isScriptFile(finder.context.Document.File) {
+		// A .ts file holds no JSX, so its markup is an Angular inline template.
+		if file := finder.context.Document.File; !isScriptFile(file) || strings.HasSuffix(file, ".ts") {
 			for _, name := range writtenReference.FindAllStringSubmatch(ownTag(element, finder.context.Document), -1) {
 				finder.found = append(finder.found, focusBinding{focusTarget{focusedRef, name[1] + name[2]}, element, ancestors})
 			}

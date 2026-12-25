@@ -98,7 +98,7 @@ func (reader *focusReader) namedFunction(expression *ast.Node) *ast.Node {
 		}
 		return nil
 	case ast.IsPropertyAccessExpression(expression) && expression.Expression().Kind == ast.KindThisKeyword && reader.code.classes <= 1:
-		return functionOf(reader.code.members[expression.Name().Text()])
+		return reader.code.method(expression.Name().Text())
 	}
 	return memoizedFunction(expression)
 }
@@ -280,6 +280,8 @@ func (reader *focusReader) isLocal(name string) bool {
 // boundName writes a name the way the markup binds it.
 func (reader *focusReader) boundName(name string) string {
 	name = strings.TrimPrefix(name, "this.$refs.")
+	// React's string refs.
+	name = strings.TrimPrefix(name, "this.refs.")
 	name = strings.TrimPrefix(name, "$refs.")
 	if member, isMember := strings.CutPrefix(name, "this."); isMember {
 		if queried := queriedReference(reader.code.members[member]); queried != "" {

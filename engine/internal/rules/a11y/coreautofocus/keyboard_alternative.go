@@ -518,6 +518,8 @@ func otherKeyboardPath(element *template.MarkupElement, context *RuleContext) st
 	switch {
 	case holdsOwnedControl(element, ancestors, isNamedButton(context)):
 		return "The wrapper holds a button without a handler of its own, whose keyboard activation reaches the wrapper."
+	case holdsGuardedButton(element, context):
+		return "The handler acts only while the button inside the wrapper is enabled, and keyboard activation of that button reaches the wrapper."
 	case sharesVueAction(element, ancestors, context.Document):
 		return "A control inside the wrapper repeats its action or reflects the same toggle."
 	case repeatsInnerButtonBranches(element, context):
