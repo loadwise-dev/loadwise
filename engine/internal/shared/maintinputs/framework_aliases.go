@@ -1,7 +1,8 @@
 package maintinputs
 
 // SvelteKit, Nuxt and WXT define their default import aliases in a generated tsconfig, which a fresh
-// clone and most CI jobs lack. These are the documented defaults, used when ordinary resolution fails.
+// clone and most CI jobs lack. Meteor resolves an import that starts with `/` from the application root without any
+// config. These are the documented defaults, used when ordinary resolution fails.
 
 import (
 	"encoding/json"
@@ -27,7 +28,7 @@ var configExtensions = []string{"js", "ts", "mjs", "mts", "cjs", "cts"}
 // Nuxt 4 keeps the sources in app/, and falls back to the package root without any of these.
 var nuxtAppMarkers = []string{"app.vue", "pages", "components", "composables", "layouts", "plugins", "utils"}
 
-// packageAliases is nil for a folder whose package depends on none of the frameworks.
+// packageAliases is nil for a folder whose package depends on none of the frameworks and lies in no Meteor application.
 func (project *projectResolver) packageAliases(folder string) *frameworkAliases {
 	if known, ok := project.aliases[folder]; ok {
 		return known
@@ -39,7 +40,38 @@ func (project *projectResolver) packageAliases(folder string) *frameworkAliases 
 	} else if parent != folder {
 		aliases = project.packageAliases(parent)
 	}
+	if project.isMeteorApp(folder) || project.isMeteorPackage(folder) {
+		aliases = withMeteorRoot(aliases, folder)
+	}
 	project.aliases[folder] = aliases
+	return aliases
+}
+
+// meteorMarkers are the files every Meteor application keeps in its `.meteor` folder.
+var meteorMarkers = []string{".meteor/release", ".meteor/packages"}
+
+func (project *projectResolver) isMeteorApp(folder string) bool {
+	for _, marker := range meteorMarkers {
+		if project.fs.FileExists(tspath.CombinePaths(folder, marker)) {
+			return true
+		}
+	}
+	return false
+}
+
+// isMeteorPackage tells a Meteor package, inside which a `/` specifier starts at the package instead of the application.
+func (project *projectResolver) isMeteorPackage(folder string) bool {
+	describe, found := project.fs.ReadFile(tspath.CombinePaths(folder, "package.js"))
+	return found && strings.Contains(describe, "Package.describe(")
+}
+
+// withMeteorRoot adds the application root for `/` specifiers to a copy, since a parent folder's aliases are shared.
+func withMeteorRoot(inherited *frameworkAliases, root string) *frameworkAliases {
+	aliases := collections.NewOrderedMapWithSizeHint[string, []string](1)
+	if inherited != nil {
+		aliases = inherited.Clone()
+	}
+	aliases.Set("/*", []string{root + "/*"})
 	return aliases
 }
 
