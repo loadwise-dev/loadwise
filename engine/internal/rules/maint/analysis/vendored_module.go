@@ -488,6 +488,7 @@ func withModuleReason(finding *rule.Finding, reason string) *rule.Finding {
 func ContextualizeVendoredModule(files vfs.FS, source *ast.SourceFile, root, file string, findings []*rule.Finding) {
 	contextualizeKnownModule(files, source, root, file, findings)
 	contextualizeForeignCopy(files, source, root, file, findings)
+	contextualizeUpstreamRelease(files, source, root, file, findings)
 	contextualizeForeignPackage(files, root, file, findings)
 }
 
