@@ -8,6 +8,7 @@ import { terminalSafe } from '../system/terminal-safe.js';
 import { isPureImportChange, parseImportChanges } from './fix-imports.js';
 import { leftoverTemporaryFiles, leftoverTemporaryNote, typeCheckSkippedNote } from './fix-run-notes.js';
 import { checkStagedTypes, startTypeCheckRun } from './fix-typecheck.js';
+import { halves, splitByTypeErrors } from './fix-type-split.js';
 import { changeKey, matchingChange, showFormattedChanges, stageFixes, withoutByteOrderMark } from './fix-staging.js';
 import type { StagedHistory } from './fix-typecheck.js';
 import { projectFileAccess, writeFixUpdates } from './project-file-access.js';
@@ -19,14 +20,9 @@ import {
 } from './fix-source-snapshot.js';
 import { isProjectConfigurationFile, isProjectMembershipFile } from './fix-project-membership.js';
 import type { Finding, FixChange, FixSourceSnapshot } from '../types.js';
-import type { FileUpdate, FixableFinding, UpdateHunk } from '../types/fix-run.js';
+import type { FileUpdate, FixableFinding, RefusedFinding, UpdateHunk } from '../types/fix-run.js';
 
 const MAX_FIX_PASSES = 4;
-
-interface RefusedFinding {
-  finding: Finding;
-  reason: string;
-}
 
 interface AppliedFileEdits {
   before: string[];
@@ -391,7 +387,8 @@ function recordStagedUpdates(
 }
 
 // Earlier-file diagnostics have no current file to attribute them to. Check each addition against
-// the accepted subset so independent fixes survive and an unsafe combination cannot pass.
+// the accepted subset so independent fixes survive and an unsafe combination cannot pass. A refused
+// part is halved until the fix that causes the error is alone.
 function splitEarlierTypeError(
   findings: readonly FixableFinding[],
   { directory, virtualFiles, uncheckedFiles, typeCheckRun }: SinglePassInput,
@@ -406,24 +403,57 @@ function splitEarlierTypeError(
     run: typeCheckRun,
     unchecked: uncheckedFiles,
   };
-  for (const finding of findings) {
-    const candidate = [...kept, finding];
+  const waiting = halves(findings);
+  for (let part = waiting.shift(); part; part = waiting.shift()) {
+    const candidate = [...kept, ...part];
     let reason: string | undefined;
     try {
       const staged = stageFixes(candidate, directory, virtualFiles);
-      const ownFiles = new Set(finding.fix.changes.map((change) => realTarget(path.resolve(directory, change.file))));
+      const ownFiles = new Set(
+        part.flatMap(({ fix }) => fix.changes.map((change) => realTarget(path.resolve(directory, change.file)))),
+      );
       reason = checkStagedTypes(directory, staged, history, ownFiles) ?? staged.refusals.values().next().value;
     } catch (error) {
       if (errorCode(error)) throw error;
       reason = errorMessage(error);
     }
-    if (reason) refused.push({ finding, reason });
-    else kept.push(finding);
+    if (!reason) kept.push(...part);
+    else if (part.length === 1) refused.push({ finding: part[0], reason });
+    else waiting.unshift(...halves(part));
   }
   // Without an attributed refusal, avoid retrying the same failing batch.
   return refused.length
     ? { kept, refused }
     : { kept: [], refused: findings.map((finding) => ({ finding, reason: earlierError })) };
+}
+
+// The refused files stay watched, so an error that a fix elsewhere causes in one of them is not lost with its own fixes.
+function splitTypeRefusals(
+  findings: readonly FixableFinding[],
+  input: SinglePassInput,
+  refusals: ReadonlyMap<string, string>,
+  watchedFiles: ReadonlyMap<string, string>,
+): Split {
+  const { directory, virtualFiles, uncheckedFiles, typeCheckRun } = input;
+  const history: StagedHistory = { virtualFiles, watchedFiles, run: typeCheckRun, unchecked: uncheckedFiles };
+  const byFileKey = (reasons: ReadonlyMap<string, string>) =>
+    new Map([...reasons].map(([file, reason]) => [fileKey(file), reason]));
+  const split = splitByTypeErrors(findings, byFileKey(refusals), {
+    filesOf: (finding) => finding.fix.changes.map((change) => targetKey(directory, change.file)),
+    check: (candidates) => {
+      try {
+        const staged = stageFixes(candidates, directory, virtualFiles);
+        if (staged.refusals.size || checkStagedTypes(directory, staged, history)) return undefined;
+        return byFileKey(staged.refusals);
+      } catch (error) {
+        if (errorCode(error)) throw error;
+        // Some fixes can only be staged together, such as imports merged with those of another fix.
+        return undefined;
+      }
+    },
+  });
+  const [firstReason] = refusals.values();
+  return split ?? splitEarlierTypeError(findings, input, firstReason, watchedFiles);
 }
 
 function watchFirstEdits(
@@ -455,12 +485,19 @@ function runSinglePass(input: SinglePassInput): {
   for (;;) {
     const staged = stageFixes(remaining, directory, virtualFiles);
     const { updates, refusals, hunksByFile } = staged;
+    // Fixes that cannot be staged leave first, so that every refusal after this is a type error.
+    if (refusals.size) {
+      const split = splitRefusedFiles(remaining, directory, staged, virtualFiles);
+      refused.push(...split.refused);
+      remaining = split.kept;
+      continue;
+    }
     const earlierError = verifyTypes && updates.length ? checkStagedTypes(directory, staged, history) : undefined;
     if (refusals.size || earlierError) {
-      if (earlierError) watchFirstEdits(updates, virtualFiles, watchedFiles);
+      watchFirstEdits(updates, virtualFiles, watchedFiles);
       const split = earlierError
         ? splitEarlierTypeError(remaining, input, earlierError, watchedFiles)
-        : splitRefusedFiles(remaining, directory, staged, virtualFiles);
+        : splitTypeRefusals(remaining, input, refusals, watchedFiles);
       refused.push(...split.refused);
       remaining = split.kept;
       continue;

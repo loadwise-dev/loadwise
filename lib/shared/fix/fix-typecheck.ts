@@ -55,7 +55,7 @@ export function introducedTypeErrors(
     refusals.set(
       file,
       describeRefusal?.(file, diagnostic) ??
-        `${file}: the fix would introduce a type error (${diagnostic}), so the file was not changed`,
+        `${file}: the fix would introduce a type error (${diagnostic}), so it was not applied`,
     );
   }
   return refusals;

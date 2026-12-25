@@ -111,3 +111,19 @@ test('maint --fix --yes holds a doubtful finding for --only', async (context) =>
   applyChosenFixes([judged('judged.ts')], ['judged.ts'], root, { format: false });
   assert.equal(fs.readFileSync(path.join(root, 'judged.ts'), 'utf8'), 'let total = 1;\n');
 });
+
+test('maint --fix without a terminal asks only when there is a fix to approve', (context) => {
+  const clean = tempProject(context, {
+    'package.json': '{"name":"fixture-clean-app","private":true,"type":"module"}',
+    'src/index.mjs': 'const one = 1;\nconsole.log(one);\n',
+  });
+  const nothing = loadwise(clean, 'maint', '--fix');
+  assert.equal(nothing.status, 0, nothing.stderr);
+
+  const root = project(context);
+  const asked = loadwise(root, 'maint', '--fix');
+  assert.equal(asked.status, 2, asked.stdout);
+  assert.match(asked.stderr, /use --fix --yes without a terminal/);
+  assert.doesNotMatch(asked.stderr, /Unexpected Loadwise error/);
+  assert.deepEqual(changedFiles(root), []);
+});

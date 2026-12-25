@@ -1,7 +1,8 @@
 // The scan `loadwise fix` takes its findings and edits from. The Go engine answers it as `check --runs`: each
 // checker's JSON report, as the checker children of `loadwise check` print them, and what the folder's layout says
 // about fixing it (engine/internal/checkrun/runs.go).
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import type { Readable } from 'node:stream';
 import path from 'node:path';
 import { parseCheckArgs } from '../check-args.js';
 import { checkerGroupVariable } from '../check-watch-process.js';
@@ -79,18 +80,26 @@ function startEngine(args: readonly string[], variables: NodeJS.ProcessEnv = {})
 function captureEngine({ binary, args, env }: GoCheck): Promise<EngineOutput> {
   return new Promise((resolve, reject) => {
     const detached = process.platform !== 'win32' && process.env[checkerGroupVariable] !== '1';
-    const engine = spawn(binary, args, {
-      detached,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-      env: childEnvironment({ ...env, [checkerGroupVariable]: '1' }),
-    });
+    const failToStart = (error: NodeJS.ErrnoException) => reject(new CliUsageError(engineStartFailure(error)));
+    let engine: ChildProcessByStdio<null, Readable, Readable>;
+    try {
+      engine = spawn(binary, args, {
+        detached,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+        env: childEnvironment({ ...env, [checkerGroupVariable]: '1' }),
+      });
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      failToStart(error);
+      return;
+    }
     trackCheckerChild(engine, detached);
     const stdout: string[] = [];
     const stderr: string[] = [];
     engine.stdout.setEncoding('utf8').on('data', (chunk: string) => stdout.push(chunk));
     engine.stderr.setEncoding('utf8').on('data', (chunk: string) => stderr.push(chunk));
-    engine.on('error', (error) => reject(new CliUsageError(engineStartFailure(error))));
+    engine.on('error', failToStart);
     engine.on('close', (code, signal) => {
       if (code === null)
         reject(new CliUsageError(signal === 'SIGKILL' ? killedMessage : `The scan was stopped by ${signal}.`));

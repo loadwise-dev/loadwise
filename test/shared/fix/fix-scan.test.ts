@@ -65,6 +65,27 @@ test('fix scans register the child for signal cleanup until its output closes', 
   }
 });
 
+test('a fix scan whose engine cannot start at once reports the start failure', async (context) => {
+  const previous = process.env.LOADWISE_ENGINE_BINARY;
+  process.env.LOADWISE_ENGINE_BINARY = process.execPath;
+  context.mock.method(childProcess, 'spawn', () => {
+    throw Object.assign(new Error('spawn UNKNOWN'), { code: 'UNKNOWN' });
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(startEngine(['check', '--runs']), {
+      name: 'CliUsageError',
+      message:
+        'Loadwise could not start its scan engine: spawn UNKNOWN. The file may be missing, damaged or blocked by security software: install loadwise again, or allow the file.',
+    });
+  } finally {
+    if (previous === undefined) delete process.env.LOADWISE_ENGINE_BINARY;
+    else process.env.LOADWISE_ENGINE_BINARY = previous;
+    context.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+});
+
 test('the engine scans for fixes in one process', async (context) => {
   const root = project(context);
   const engine = await scanWith(context, { scopeArgs: [root] });

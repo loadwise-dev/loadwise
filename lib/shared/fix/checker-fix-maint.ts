@@ -18,6 +18,7 @@ import { checkerHistory } from './fix-history.js';
 import type * as FixHistory from './fix-history.js';
 import { printTerminalLine } from '../system/terminal-safe.js';
 import { errorMessage } from '../system/error-code.js';
+import { CliUsageError } from '../system/sentry.js';
 
 type WriteTracker = ReturnType<typeof createWriteTracker>;
 type CheckerHistory = NonNullable<ReturnType<typeof FixHistory.checkerHistory>>;
@@ -345,12 +346,13 @@ async function applyFixes(
 ): Promise<number> {
   // An unattended run leaves a doubtful finding's edit to `--only` or an individual approval.
   const findings = all ? holdDoubtfulFixes(reported, root).findings : reported;
-  if (!all && !process.stdin.isTTY)
-    throw new Error('--fix asks before each change; use --fix --yes without a terminal.');
   const history = checkerHistory(root, root, 'maint');
   const fixable = findings.filter(
     (finding): finding is FixableFinding => Boolean(finding.fix) && (!all || !needsFixReview(finding.fix)),
   );
+  // With nothing to apply there is no question to ask, so a clean project passes without a terminal.
+  if (!all && fixable.length && !process.stdin.isTTY)
+    throw new CliUsageError('--fix asks before each change; use --fix --yes without a terminal.');
   const files = projectFileAccess([root]);
   withoutComments(findings, comments);
   const tracker = createWriteTracker();
