@@ -34,10 +34,11 @@ func repositoryQuery(args []string) bool {
 }
 
 // GitInventoryCommand prepares the file planner's read-only listing and config
-// queries. Object and working-tree queries need the full RunGit config probe.
+// queries, for RunInventoryCommand. Object and working-tree queries need the full RunGit config probe.
 func GitInventoryCommand(executable, directory, hooksPath string, args []string, probe bool) *exec.Cmd {
 	command := exec.Command(executable, gitArguments(directory, hooksPath, args, nil, false)...)
 	command.Env = gitEnvironment(probe)
+	command.WaitDelay = gitPipeGrace
 	return command
 }
 

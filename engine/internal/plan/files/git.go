@@ -44,12 +44,14 @@ func spawnGit(directory string, args []string, limit int) gitResult {
 	stdout := &cappedBuffer{limit: limit}
 	stderr := &cappedBuffer{limit: limit}
 	command.Stdout, command.Stderr = stdout, stderr
-	err := command.Run()
+	err := system.RunInventoryCommand(command)
 	result := gitResult{status: -1, stdout: system.DecodeUTF8(stdout.contents.Bytes()), stderr: system.DecodeUTF8(stderr.contents.Bytes())}
 	var exit *exec.ExitError
 	switch {
 	case stdout.overflow || stderr.overflow:
 		result.err = &nodeError{code: "ENOBUFS", syscall: "spawnSync", path: executable}
+	case errors.Is(err, system.ErrGitTimeout):
+		result.err = err
 	case err == nil || errors.As(err, &exit):
 		result.status = command.ProcessState.ExitCode()
 		if result.status < 0 {
@@ -79,7 +81,7 @@ func explainFailure(directory string, result gitResult) gitResult {
 	hideWindow(command)
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
-	err := command.Run()
+	err := system.RunInventoryCommand(command)
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {
 		return result

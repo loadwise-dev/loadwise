@@ -30,6 +30,14 @@ func TestARepositoryOfAnotherOwnerPassesOnGitsAdvice(t *testing.T) {
 	commitProject(t, project, modeCase{Files: mistakeFiles})
 	// Git's own tests pretend with this variable that someone else owns every repository.
 	t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+	// Machines such as GitHub's Linux runners trust every repository (safe.directory=*) in their system or user
+	// configuration, which Git would otherwise honour here.
+	emptyConfig := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(emptyConfig, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", emptyConfig)
 	for _, scope := range gitScopes {
 		result := runMode(t, project, append([]string{"--only", "perf,rel,maint"}, scope...))
 		assertOneSentence(t, result, "Git refuses to read this repository because another user owns it. If you trust it, run `git config --global --add safe.directory ")

@@ -23,16 +23,29 @@ func gitProject(t *testing.T) string {
 	return root
 }
 
+// The file inventory's first questions to Git, which it asks on every system: where `ls-files` runs depends on
+// whether the inventory can read the index itself.
+var inventoryQueries = []string{"rev-parse", "config"}
+
 func TestACheckWithATimedOutGitIsIncomplete(t *testing.T) {
-	root := gitProject(t)
-	gittest.StallGit(t, gittest.OpenOutput, "ls-files")
-	result := containedRun(t, root, nil, Options{}, "--only", "rel,maint", "--json")
-	wants(t, result, []string{`"_coverage"`, `"status": "incomplete"`}, []string{incompleteAfterTimeout})
-	if count := strings.Count(result.Stderr, incompleteAfterTimeout); count != 1 {
-		t.Errorf("the note is there %d times:\n%s", count, result.Stderr)
-	}
-	if strings.Contains(result.Stderr, "Unexpected Loadwise error") {
-		t.Errorf("a slow git is reported as a fault of Loadwise:\n%s", result.Stderr)
+	for _, subcommand := range inventoryQueries {
+		t.Run(subcommand, func(t *testing.T) {
+			root := gitProject(t)
+			// A setting the inventory's config query asks for, so that it ends with status 0 on every system (Windows
+			// sets core.ignorecase): Go reports a held output only after a successful exit.
+			if output, err := exec.Command("git", "-C", root, "config", "core.sparseCheckout", "false").CombinedOutput(); err != nil {
+				t.Fatalf("git config: %v: %s", err, output)
+			}
+			gittest.StallGit(t, gittest.OpenOutput, subcommand)
+			result := containedRun(t, root, nil, Options{}, "--only", "rel,maint", "--json")
+			wants(t, result, []string{`"_coverage"`, `"status": "incomplete"`}, []string{incompleteAfterTimeout})
+			if count := strings.Count(result.Stderr, incompleteAfterTimeout); count != 1 {
+				t.Errorf("the note is there %d times:\n%s", count, result.Stderr)
+			}
+			if strings.Contains(result.Stderr, "Unexpected Loadwise error") {
+				t.Errorf("a slow git is reported as a fault of Loadwise:\n%s", result.Stderr)
+			}
+		})
 	}
 }
 

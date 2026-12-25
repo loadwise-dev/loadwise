@@ -1,6 +1,7 @@
 package files
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 // listingOverrides are the environment variables that change where Git finds the repository, its index or how it
@@ -38,6 +40,12 @@ func nativeListing(directory string, tree *WorkingTree) (gitResult, bool) {
 		config = runGit(directory, []string{"config", "-z", "--get-regexp", `^(core\.(excludesfile|ignorecase|sparsecheckout|precomposeunicode)|extensions\.objectformat)$`}, defaultGitBuffer)
 	})
 	group.Wait()
+	// A Git that timed out would most likely stall the full listing too; the check already reports itself incomplete.
+	for _, query := range []gitResult{top, config} {
+		if errors.Is(query.err, system.ErrGitTimeout) {
+			return query, true
+		}
+	}
 	if top.status != 0 {
 		// Not a repository, or Git is missing: the full listing fails the same way.
 		return top, top.notFound || notARepository(top.stderr)

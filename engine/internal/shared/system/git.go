@@ -255,6 +255,21 @@ func StoppedGit(err error) error {
 	return fmt.Errorf("git was stopped before it finished (%w)", err)
 }
 
+// RunInventoryCommand runs a GitInventoryCommand. A git that ended but left its output open is a timeout, noted for
+// the check as RunGit's are: the file planner reads a failed query as "Git cannot list this", which would otherwise
+// leave files out of a scan that reports itself complete.
+func RunInventoryCommand(command *exec.Cmd) error {
+	started := time.Now()
+	err := command.Run()
+	if !errors.Is(err, exec.ErrWaitDelay) {
+		return err
+	}
+	timedOut := unfinishedGitError(context.Background(), err, 0)
+	noteGitTimeout(timedOut)
+	cleanupGit(command, started)
+	return timedOut
+}
+
 // SilentFailure is the reason for a git that ended with an error status and no message, "" for any other result. Git
 // itself always names the problem, except where it was asked to be quiet.
 func (result GitResult) SilentFailure() string {
