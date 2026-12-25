@@ -33,6 +33,11 @@ var iconNote = regexp.MustCompile(`(?i)icon`)
 // Other sites' addresses hold ids too, so only the project's own files count.
 var hashedAsset = regexp.MustCompile(`(?i)<(?:script|link)\b[^<>]*\s(?:src|href)=["']?/?[^/"'<>\s:][^"'<>\s:]*[-.]([0-9a-f]{8,})(?:\.min)?(?:\.chunk)?\.(?:js|css)\b`)
 
+// A generator that writes a template or a content file marks it in that language's comment or in the front matter. The
+// words must be about the whole file and stand at its start, since a comment further down can mean one block. They do
+// not reach past the end of the comment or into markup.
+var generatedFileNotice = regexp.MustCompile(`(?i)^\s*(?:<!--|\{#|\{\{!-*|<%(?:#|--)|\{%\s*comment\s*%\}|---[ \t]*\r?\n)[^\n<>}]*?\bthis (?:(?:page|file|document) is (?:an )?auto(?:matically)?[- ]?generated|is an auto(?:matically)?[- ]?generated (?:page|file|document))\b[^\n<>}]*\bdo not (?:edit|modify)\b`)
+
 // The folder of a released third-party package carries the library's name and its version.
 var releasedFolder = regexp.MustCompile(`(?i)^([a-z][\w.]*)[-_.]v?\d+\.\d+(?:\.\d+)?$`)
 
@@ -61,6 +66,8 @@ func writtenByToolReason(document *template.MarkupDocument, scopedPath string) s
 		return ""
 	case notesPageGenerator(text[:min(generatorHeaderBytes, len(text))]) || footerNote.MatchString(text):
 		return "The page names the tool that generated it. Change the generator or its template instead."
+	case generatedFileNotice.MatchString(text[:min(generatorHeaderBytes, len(text))]):
+		return "A notice at the top says this file is generated and must not be edited. Change its source instead."
 	case loadsHashedAsset(text):
 		return "The page loads files named by their content hash, so a build wrote it. Change the source page instead."
 	// Pages with embedded images have long lines too.

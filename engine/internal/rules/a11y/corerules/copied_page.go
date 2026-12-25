@@ -57,6 +57,9 @@ func copiedLibraryPageReason(context *RuleContext) string {
 	if inPublisherFolder(context, root) && !publisherProject(context, root) && !belongsToPublisher(context) {
 		return publisherFolderReason
 	}
+	if inVendoredLibrary(context, root) {
+		return vendoredLibraryReason
+	}
 	read := func(name string) string { return sharedmisc.ReadDistributionMetadata(context.FileSystem, name) }
 	relative, inside := strings.CutPrefix(tspath.NormalizePath(document.File), root+"/")
 	if root != "" && inside && maintanalysis.ForeignPackageRoot(read, root, relative) != "" {
