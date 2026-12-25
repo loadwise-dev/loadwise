@@ -1,7 +1,11 @@
 package maintanalysis
 
 import (
+	"encoding/json"
+	"io/fs"
 	"math"
+	"path"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -251,4 +255,103 @@ func sliceBytes(text string, start int, end int) string {
 		return ""
 	}
 	return text[start:end]
+}
+
+// A library copied into an application keeps its composer.json and licence. The manifest alone does not say whose it is:
+// applications keep the name of the skeleton they started from, and local packages carry vendors of their own. So the
+// copy must name other authors than the application's manifest does, and the application must not load or replace it
+// as a package of its own.
+type composerManifest struct {
+	Name         string
+	Authors      []struct{ Name string }
+	Replace      map[string]any
+	Repositories any
+}
+
+const maxLibraryDepth = 8
+
+var licenceFiles = []string{"LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYING"}
+
+// ForeignPackageRoot is the folder, relative to root, of the separately licensed composer package of other authors that
+// holds file, or "". read returns the text of a small file at an absolute path, "" when it is missing.
+func ForeignPackageRoot(read func(name string) string, root, file string) string {
+	if !fs.ValidPath(file) || strings.ContainsAny(file, ":\\") {
+		return ""
+	}
+	root = strings.TrimSuffix(strings.ReplaceAll(root, "\\", "/"), "/")
+	for folder, depth := path.Dir(file), 0; folder != "." && depth < maxLibraryDepth; folder, depth = path.Dir(folder), depth+1 {
+		manifest := read(path.Join(root, folder, "composer.json"))
+		if manifest == "" {
+			continue
+		}
+		if isForeignPackage(read, root, folder, manifest) {
+			return folder
+		}
+		return ""
+	}
+	return ""
+}
+
+func isForeignPackage(read func(name string) string, root, folder, manifest string) bool {
+	library, readLibrary := parseComposer(manifest)
+	project, readProject := parseComposer(read(path.Join(root, "composer.json")))
+	if !readLibrary || !readProject || !slices.ContainsFunc(licenceFiles, func(name string) bool { return read(path.Join(root, folder, name)) != "" }) {
+		return false
+	}
+	vendor, _, scoped := strings.Cut(library.Name, "/")
+	projectVendor, _, projectScoped := strings.Cut(project.Name, "/")
+	if _, replaced := project.Replace[library.Name]; !scoped || !projectScoped || replaced || strings.EqualFold(vendor, projectVendor) {
+		return false
+	}
+	return otherAuthors(library, project) && !slices.ContainsFunc(pathRepositories(project.Repositories), func(local string) bool {
+		return folder == local || strings.HasPrefix(folder, local+"/")
+	})
+}
+
+func parseComposer(text string) (composerManifest, bool) {
+	var manifest composerManifest
+	return manifest, text != "" && json.Unmarshal([]byte(text), &manifest) == nil
+}
+
+// otherAuthors needs authors on both sides: without them the manifests do not say who wrote either.
+func otherAuthors(library, project composerManifest) bool {
+	projectAuthors := map[string]bool{}
+	for _, author := range project.Authors {
+		if name := strings.ToLower(strings.Join(strings.Fields(author.Name), " ")); name != "" {
+			projectAuthors[name] = true
+		}
+	}
+	named := false
+	for _, author := range library.Authors {
+		name := strings.ToLower(strings.Join(strings.Fields(author.Name), " "))
+		if projectAuthors[name] {
+			return false
+		}
+		named = named || name != ""
+	}
+	return named && len(projectAuthors) > 0
+}
+
+// pathRepositories lists the local folders the project installs as packages; a wildcard covers the folder before it.
+func pathRepositories(repositories any) []string {
+	var entries []any
+	switch value := repositories.(type) {
+	case []any:
+		entries = value
+	case map[string]any:
+		for _, entry := range value {
+			entries = append(entries, entry)
+		}
+	}
+	folders := []string{}
+	for _, entry := range entries {
+		repository, ok := entry.(map[string]any)
+		url, hasURL := repository["url"].(string)
+		if !ok || !hasURL || repository["type"] != "path" {
+			continue
+		}
+		local, _, _ := strings.Cut(url, "*")
+		folders = append(folders, path.Clean(strings.TrimSuffix(strings.TrimPrefix(local, "./"), "/")))
+	}
+	return folders
 }

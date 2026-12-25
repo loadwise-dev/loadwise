@@ -1206,6 +1206,7 @@ func CheckMarkupInFileSystem(fileSystem vfs.FS, document *template.MarkupDocumen
 			markHtmlFixture(fileSystem, document, result)
 		}
 		markPageAudience(context, result)
+		markCopiedPage(context, result)
 	}
 	return findings
 }

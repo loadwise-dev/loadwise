@@ -129,10 +129,11 @@ func TestFocusGuardsAndScriptedDialogsAreContext(t *testing.T) {
 }
 
 func TestCopiedPdfViewerTabOrderIsContext(t *testing.T) {
-	const viewer = `<!DOCTYPE html><html lang="en"><head><title>PDF</title></head><body><div id="outerContainer"><div id="sidebarContainer"></div><div id="mainContainer"><button id="find" title="Find" tabindex="12">Find</button><div id="viewerContainer"></div></div></div></body></html>`
+	const viewer = `<!DOCTYPE html><html lang="en"><head><title>PDF</title></head><body><div id="outerContainer"><div id="sidebarContainer"></div><div id="mainContainer"><div id="toolbarContainer"></div><div id="secondaryToolbar"></div><div id="findbar"></div><button id="find" title="Find" tabindex="12">Find</button><div id="viewerContainer"></div></div></div></body></html>`
 	expectExamples(t, "a11y-positive-tabindex", []contextExample{
 		{"viewer page", "/p/viewer.html", viewer, true},
 		{"a page with one of the ids", "/p/viewer.html", strings.Replace(viewer, "outerContainer", "page", 1), false},
+		{"a page with the main ids but not the toolbars", "/p/viewer.html", strings.Replace(viewer, `<div id="toolbarContainer"></div><div id="secondaryToolbar"></div><div id="findbar"></div>`, "", 1), false},
 	})
 }
 

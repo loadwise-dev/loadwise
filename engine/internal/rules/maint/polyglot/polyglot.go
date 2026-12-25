@@ -16,14 +16,18 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 )
 
 //go:embed rules.json
@@ -150,6 +154,9 @@ type scan struct {
 	largeGoEarly map[string]*earlyRetry
 	// headers holds the generatedHeader of each file asked about, by absolute path.
 	headers sync.Map
+	// packageFiles holds the composer.json and licence texts read for markForeignPackage, by absolute path: every file
+	// of a folder asks about the same ones.
+	packageFiles sync.Map
 }
 
 // earlyRetry is one retryLargeGo started speculatively; a file ast-grep does not skip as too large ignores it.
@@ -790,6 +797,7 @@ func (s *scan) recordFileMatchesWithRetry(language *language, file string, match
 	if err := s.markGenerated(language, file, s.findings[recordedBefore:]); err != nil {
 		return err
 	}
+	s.markForeignPackage(file, s.findings[recordedBefore:])
 	if language.Name == "Python" && debuggerEvidenceComplete {
 		s.addPythonDebuggerFindings(file, matches)
 	}
@@ -812,6 +820,34 @@ func (s *scan) markGenerated(language *language, file string, findings []finding
 		findings[index].ContextualReason = architecturequalitydata.GeneratedSourceReason
 	}
 	return nil
+}
+
+// foreignPackageReason matches the JavaScript scan's reason for files of a separately licensed composer package.
+const foreignPackageReason = "This file belongs to a separately licensed package whose composer.json names another vendor and other authors than the project's. Check upstream before editing the copy."
+
+// markForeignPackage gives the findings of a file inside another vendor's composer package the reason the JavaScript
+// scan gives, so a vendored PHP library is treated like a vendored JavaScript one.
+func (s *scan) markForeignPackage(file string, findings []finding) {
+	isOpen := func(candidate finding) bool { return candidate.ContextualReason == "" }
+	if !slices.ContainsFunc(findings, isOpen) {
+		return
+	}
+	read := func(name string) string {
+		if text, known := s.packageFiles.Load(name); known {
+			return text.(string)
+		}
+		text := sharedmisc.ReadDistributionMetadata(observed.FS(), name)
+		s.packageFiles.Store(name, text)
+		return text
+	}
+	if maintanalysis.ForeignPackageRoot(read, filepath.ToSlash(s.request.Root), file) == "" {
+		return
+	}
+	for index := range findings {
+		if isOpen(findings[index]) {
+			findings[index].ContextualReason = foreignPackageReason
+		}
+	}
 }
 
 func (s *scan) isGenerated(language *language, file string) (bool, error) {

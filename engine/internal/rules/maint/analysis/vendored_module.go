@@ -5,10 +5,12 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
@@ -486,6 +488,25 @@ func withModuleReason(finding *rule.Finding, reason string) *rule.Finding {
 func ContextualizeVendoredModule(files vfs.FS, source *ast.SourceFile, root, file string, findings []*rule.Finding) {
 	contextualizeKnownModule(files, source, root, file, findings)
 	contextualizeForeignCopy(files, source, root, file, findings)
+	contextualizeForeignPackage(files, root, file, findings)
+}
+
+const foreignPackageReason = "This file belongs to a separately licensed package whose composer.json names another vendor and other authors than the project's. Check upstream before editing the copy."
+
+func contextualizeForeignPackage(files vfs.FS, root, file string, findings []*rule.Finding) {
+	isOpen := func(finding *rule.Finding) bool { return finding.String("contextualReason") == "" }
+	if files == nil || root == "" || !slices.ContainsFunc(findings, isOpen) {
+		return
+	}
+	read := func(name string) string { return moduleMetadata(files, name) }
+	if maintanalysis.ForeignPackageRoot(read, root, file) == "" {
+		return
+	}
+	for index, finding := range findings {
+		if isOpen(finding) {
+			findings[index] = withModuleReason(finding, foreignPackageReason)
+		}
+	}
 }
 
 func contextualizeKnownModule(files vfs.FS, source *ast.SourceFile, root, file string, findings []*rule.Finding) {

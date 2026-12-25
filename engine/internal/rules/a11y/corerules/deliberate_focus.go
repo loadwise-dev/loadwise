@@ -64,15 +64,24 @@ func writtenModal(root *template.MarkupElement, document *template.MarkupDocumen
 	})
 }
 
-// The parts of the viewer page that ships with PDF.js. Copies keep these ids, which its scripts look up.
-var pdfViewerIDs = []string{`id="outerContainer"`, `id="sidebarContainer"`, `id="mainContainer"`, `id="viewerContainer"`}
+// The parts of the viewer page that ships with PDF.js. Copies keep these ids, which its scripts look up, all of
+// them together so a page that borrows a few ids is not taken for a copy. Recent releases
+// dropped the sidebar container; the print container is there in old and new ones.
+var pdfViewerIDs = []string{
+	`id="outerContainer"`, `id="mainContainer"`, `id="viewerContainer"`,
+	`id="toolbarContainer"`, `id="findbar"`, `id="secondaryToolbar"`,
+}
+var pdfViewerPanels = []string{`id="sidebarContainer"`, `id="printContainer"`}
 
 type pdfViewerKey struct{}
 
-// copiedViewerReason covers the PDF.js viewer, whose tab order its authors number throughout.
+// copiedViewerReason covers the PDF.js viewer, whose tab order its authors number throughout. A server template can
+// hold the copy too, so the page only has to be an HTML file.
 func copiedViewerReason(document *template.MarkupDocument) string {
 	copied := document.Memo(pdfViewerKey{}, func() any {
-		return document.StandaloneHtml && !slices.ContainsFunc(pdfViewerIDs, func(id string) bool { return !strings.Contains(document.Text, id) })
+		hasID := func(id string) bool { return strings.Contains(document.Text, id) }
+		return plainHtmlFile.Test(document.File) && !slices.ContainsFunc(pdfViewerIDs, func(id string) bool { return !hasID(id) }) &&
+			slices.ContainsFunc(pdfViewerPanels, hasID)
 	}).(bool)
 	if copied {
 		return "This is a copy of the PDF.js viewer page, whose markup and tab order come from that project."
