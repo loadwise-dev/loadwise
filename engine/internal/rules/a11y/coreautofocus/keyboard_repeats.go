@@ -22,6 +22,10 @@ func repeatedByKeys(element *template.MarkupElement, context *RuleContext) strin
 		return "The handler only clears the selection made in the content it surrounds."
 	case hidesHoverHelp(element, handler):
 		return "The handler only closes what hovering or focusing the element shows."
+	case isMenuItemBody(element, context):
+		return "Headless UI's menu item passes keyboard activation on to this element as a click."
+	case repeatsFieldEnter(element, context):
+		return "Pressing Enter in a text field next to the element runs the same function."
 	case answeredByParent(element, context):
 		return "The Tab stop directly around the element has a key handler of its own. Check that it runs the same action."
 	// React Aria's TooltipTrigger only connects the two parts and renders nothing itself.

@@ -21,6 +21,8 @@ func repeatedAction(element *template.MarkupElement, handler string, context *Ru
 		return "The element holds a radio button or checkbox without a handler of its own. Choosing it from the keyboard sends the click to the element."
 	case ownerAnswersKeys(handler, context):
 		return "The component around the element is a Tab stop and runs the same function on Enter or Space."
+	case repeatsRadioChoice(element, handler, context):
+		return "The click only selects the option that the radio button inside the element already selects from the keyboard."
 	case holdsLibraryChoice(element, handler, context):
 		return "The element holds a radio button or checkbox component without a handler of its own. Choosing it from the keyboard clicks the element too, unless the component keeps its click to itself."
 	case followsItsLink(handler, context):
