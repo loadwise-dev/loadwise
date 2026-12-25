@@ -23,3 +23,4 @@ section: Changed
 - Maintainability: a file-wide `oxlint-disable no-console`, the development branch of Electron's `app.isPackaged`, an `electron-builder` configuration file and the output methods of a logger under another name no longer count as leftover console output.
 - Maintainability: duplicates in two packages that both run with a package of the same repository are shown by default, since they can share the code there. `tsconfig-base.json` and other `tsconfig` base files are checked for strict mode.
 - Reliability and performance: server code in a `tools` or `scripts` folder is no longer taken for browser code, so its findings are reported again.
+- `react-list-missing-key` no longer shows by default for JSX compiled by another virtual DOM, such as Mithril, Hyperapp or Snabbdom, through a classic factory like `h`. Those libraries do not create React elements, and the finding keeps a reason that says so.

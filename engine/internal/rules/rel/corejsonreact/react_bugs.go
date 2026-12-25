@@ -888,6 +888,11 @@ func unreconciledReason(context *rule.Context, project string) string {
 		return "This file's JSX factory renders to strings, so no list is reconciled."
 	case usesAlternativeClassicFactory(context, options):
 		return "This package compiles its JSX with `" + options.JsxFactory + "`, which does not create React elements."
+	}
+	if module := otherVirtualDOMFactory(context.File, options); module != "" {
+		return "This file compiles its JSX with a factory from `" + module + "`, which does not create React elements and compares a list without keys item by item."
+	}
+	switch {
 	case project == "" || isClientComponent(context.File):
 		return ""
 	}
