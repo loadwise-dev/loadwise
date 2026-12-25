@@ -7,7 +7,7 @@
   "dependencies": {
     "@sequelize/core": "7.0.0-alpha.48",
     "knex": "3.3.0",
-    "kysely": "0.29.9",
+    "kysely": "0.29.10",
     "mongoose": "9.13.5",
     "sequelize": "6.37.8",
     "typeorm": "1.1.4"
