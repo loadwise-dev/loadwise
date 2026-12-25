@@ -643,7 +643,7 @@ func CheckDeprecatedApisIn(sourceFile *ast.SourceFile, file string, generated bo
 	context := callBindingContext{unshadowedRequire: unshadowedRequire, changedModules: changedBuiltinModules(bindings, unshadowedRequire)}
 	findings := []*rule.Finding{}
 	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
-		if !bufferShadowed && isBufferConstruction(node) && !isLegacyBufferFallback(node) {
+		if !bufferShadowed && isBufferConstruction(node) && !isLegacyBufferFallback(node) && !inMissingFactoryBranch(node) {
 			findings = append(findings, deprecatedApisFindingAt(sourceFile, file, node, bufferMessage))
 		}
 		if module, found := runtimeModuleName(node, unshadowedRequire); found && module != "" {
