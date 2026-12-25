@@ -33,3 +33,7 @@ section: Changed
 - Maintainability: files that any `drizzle-kit` configuration names as its schema count as used.
 - Maintainability: `new Buffer` in the branch that runs only when `Buffer.from`, `Buffer.alloc` or `Buffer.allocUnsafe` is missing is no longer reported as a deprecated call.
 - Plain scripts and pages in a served vendor folder (such as `js/vendor/`) or a `third_party` folder that the project's `.eslintignore`, `.prettierignore` or `.jshintignore` names by its path are treated as copied code, and their findings are only shown with `--all-findings`. Files with the project's own copyright notice stay visible.
+- Accessibility: an empty button that a script of the same page finds by its id and names as the page loads is only shown with `--all-findings`. It stays reported when the script may skip the write, writes an empty value or removes the name again.
+- Accessibility: Polymer's `aria-label$="[[text]]"` and `alt$="[[text]]"` are read as the attributes they set, and no longer as misspelled or missing ones.
+- Accessibility: a click that only selects the radio button inside the element, runs what Enter runs in the text field beside it, or sits on the child of a Headless UI menu item is only shown with `--all-findings`.
+- `react-list-missing-key` no longer shows by default for elements passed as the `actions` of an Ant Design `Card`, which wraps each one in its own keyed list item.
