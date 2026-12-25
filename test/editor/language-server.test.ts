@@ -901,6 +901,7 @@ test('a corrected config clears its diagnostic even when the scan stays incomple
   await until(() => client.diagnostics.get(uri)?.length === 1, 'the config diagnostic');
   edit('{}');
   await until(() => client.diagnostics.get(uri)?.length === 0, 'the corrected config');
+  assert.equal(client.diagnostics.get(source)?.length, 1);
 });
 
 test('deleting a folder clears diagnostics for its children with one delete notification', async (context) => {

@@ -286,7 +286,7 @@ function repositoryRefusal(detail: string): string | undefined {
   if (trustCommand) {
     return `Git refuses to read this repository because another user owns it. If you trust it, run \`${trustCommand}\`, then run Loadwise again.`;
   }
-  const problem = unreadableRepositoryPattern.exec(detail)?.[1].replace(/[ \r.]+$/, '');
+  const problem = unreadableRepositoryPattern.exec(detail)?.[1].trimEnd().replace(/\.$/, '');
   if (problem === undefined) return undefined;
   return `Git cannot read this repository: ${problem}. Run \`git status\` in it, fix what Git reports, then run Loadwise again.`;
 }
