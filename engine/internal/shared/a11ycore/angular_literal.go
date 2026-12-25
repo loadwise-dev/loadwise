@@ -125,7 +125,10 @@ func angularLiteralDocument(file string, sourceFile *ast.SourceFile, literal *as
 		zeroBasedLine, character := tsx.ECMALineAndCharacter(sourceFile, sourceOffsets[cookedOffset])
 		return template.LineColumn{Line: zeroBasedLine + 1, Column: character + 1}
 	}
-	return template.MappedAngularDocument(file, literal.Text(), positionAt)
+	document := template.MappedAngularDocument(file, literal.Text(), positionAt)
+	// The positions are those of the source file, so the text that rules read at them must be too.
+	document.Text = sourceFile.Text()
+	return document
 }
 
 // highSurrogateEscapeBefore reports whether the escape before escapes[index] is a high surrogate that ends where
