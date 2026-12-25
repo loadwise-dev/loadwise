@@ -1,0 +1,230 @@
+End only the flow walk that reaches the depth limit, instead of disabling flow analysis for every later file, count
+the remembered type of a loop at the depth its walk would reach, so that the order of the questions does not matter, and
+skip the analysis in functions with too many branches for it. A reference that is not analyzed keeps a declared type that
+is no union, which no flow changes. Nothing sets flowAnalysisDisabled any more; checkBlock still saves and restores it.
+
+diff --git a/internal/checker/checker.go b/internal/checker/checker.go
+--- a/internal/checker/checker.go
++++ b/internal/checker/checker.go
+@@ -796,11 +796,12 @@
+ 	lastGetCombinedModifierFlagsResult          ast.ModifierFlags
+ 	freeinferenceState                          *InferenceState
+ 	freeFlowState                               *FlowState
+-	flowLoopCache                               map[FlowLoopKey]*Type
++	flowLoopCache                               map[FlowLoopKey]loopFlowType
+ 	flowLoopStack                               []FlowLoopInfo
+ 	sharedFlows                                 []SharedFlow
+ 	antecedentTypes                             []*Type
+ 	flowAnalysisDisabled                        bool
++	tooBranchedFunctions                        map[*ast.Node]bool
+ 	flowInvocationCount                         int
+ 	flowTypeCache                               map[*ast.Node]*Type
+ 	lastFlowNode                                *ast.FlowNode
+@@ -1052,7 +1053,7 @@
+ 	c.zeroType = c.getNumberLiteralType(0)
+ 	c.zeroBigIntType = c.getBigIntLiteralType(jsnum.PseudoBigInt{})
+ 	c.typeofType = c.getUnionType(core.Map(slices.Sorted(maps.Keys(typeofNEFacts)), c.getStringLiteralType))
+-	c.flowLoopCache = make(map[FlowLoopKey]*Type)
++	c.flowLoopCache = make(map[FlowLoopKey]loopFlowType)
+ 	c.flowNodeReachable = make(map[*ast.FlowNode]bool)
+ 	c.flowNodePostSuper = make(map[*ast.FlowNode]bool)
+ 	c.subtypeRelation = &Relation{}
+diff --git a/internal/checker/flow.go b/internal/checker/flow.go
+--- a/internal/checker/flow.go
++++ b/internal/checker/flow.go
+@@ -37,6 +37,14 @@
+ 	flowType FlowType
+ }
+ 
++// Loadwise: loopFlowType is the type of a reference at a loop, and how much deeper than the loop the walk for it went.
++type loopFlowType struct {
++	t      *Type
++	height int
++}
++
++const flowDepthLimit = 2000
++
+ type FlowState struct {
+ 	reference       *ast.Node
+ 	declaredType    *Type
+@@ -47,6 +55,17 @@
+ 	sharedFlowStart int
+ 	reduceLabels    []*ast.FlowReduceLabelData
+ 	next            *FlowState
++	// Loadwise: this walk reached the depth limit, so the type of its reference is unknown.
++	tooDeep bool
++	// Loadwise: the greatest depth reached since the innermost loop under way was entered.
++	deepest int
++}
++
++// Loadwise: reuse counts a remembered type at the depth its walk would reach from here. Otherwise a reference far below
++// a loop would have a type only after one closer to the loop was asked for.
++func (f *FlowState) reuse(height int) {
++	f.deepest = max(f.deepest, f.depth+height)
++	f.tooDeep = f.tooDeep || f.depth+height > flowDepthLimit
+ }
+ 
+ func (c *Checker) getFlowState() *FlowState {
+@@ -79,15 +98,15 @@
+ }
+ 
+ func (c *Checker) getFlowTypeOfReferenceEx(reference *ast.Node, declaredType *Type, initialType *Type, flowContainer *ast.Node, flowNode *ast.FlowNode) *Type {
+-	if c.flowAnalysisDisabled {
+-		return c.errorType
+-	}
+ 	if flowNode == nil {
+ 		flowNode = getFlowNodeOfNode(reference)
+ 		if flowNode == nil {
+ 			return declaredType
+ 		}
+ 	}
++	if c.isInTooBranchedFunction(reference) {
++		return c.typeWithoutFlow(declaredType)
++	}
+ 	f := c.getFlowState()
+ 	f.reference = reference
+ 	f.declaredType = declaredType
+@@ -97,7 +116,11 @@
+ 	c.flowInvocationCount++
+ 	evolvedType := c.getTypeAtFlowNode(f, flowNode).t
+ 	c.sharedFlows = c.sharedFlows[:f.sharedFlowStart]
++	tooDeep := f.tooDeep
+ 	c.putFlowState(f)
++	if tooDeep {
++		return c.typeWithoutFlow(declaredType)
++	}
+ 	// When the reference is 'x' in an 'x.length', 'x.push(value)', 'x.unshift(value)' or x[n] = value' operation,
+ 	// we give type 'any[]' to 'x' instead of using the type determined by control flow analysis such that operations
+ 	// on empty arrays are possible without implicit any errors and new element types can be inferred without
+@@ -114,18 +137,85 @@
+ 	return resultType
+ }
+ 
++// Loadwise: typeWithoutFlow is the type of a reference whose flow is not analyzed. Assignments and conditions choose
++// among the members of a union, so only a declared type without members holds everywhere. Any other is unknown.
++func (c *Checker) typeWithoutFlow(declaredType *Type) *Type {
++	if declaredType == c.autoType || declaredType == c.autoArrayType || declaredType.flags&(TypeFlagsUnion|TypeFlagsUnknown|TypeFlagsInstantiable) != 0 {
++		return c.errorType
++	}
++	return declaredType
++}
++
++// Loadwise: a function with this many branches of its own, each worth two levels of a walk, is generated and too large
++// for control flow analysis: most walks in it would reach the depth limit or take thousands of steps, for tens of
++// thousands of references. What was asked before makes no difference, since only the source decides.
++const (
++	tooManyBranches = 1000
++	// A shorter function is not counted: only packed code holds that many branches in it, and its walks still end.
++	branchCountLength = 10 * tooManyBranches
++)
++
++func (c *Checker) isInTooBranchedFunction(reference *ast.Node) bool {
++	function := ast.GetContainingFunction(reference)
++	if function == nil || function.End()-function.Pos() < branchCountLength {
++		return false
++	}
++	tooBranched, counted := c.tooBranchedFunctions[function]
++	if !counted {
++		tooBranched = countBranches(function) >= tooManyBranches
++		if c.tooBranchedFunctions == nil {
++			c.tooBranchedFunctions = make(map[*ast.Node]bool)
++		}
++		c.tooBranchedFunctions[function] = tooBranched
++	}
++	return tooBranched
++}
++
++// countBranches leaves out the functions within function, whose flow is their own.
++func countBranches(function *ast.Node) int {
++	branches := 0
++	var visit ast.Visitor
++	visit = func(node *ast.Node) bool {
++		switch {
++		case ast.IsFunctionLike(node):
++			return false
++		case isBranch(node):
++			branches++
++		}
++		return node.ForEachChild(visit)
++	}
++	function.ForEachChild(visit)
++	return branches
++}
++
++func isBranch(node *ast.Node) bool {
++	switch node.Kind {
++	case ast.KindIfStatement, ast.KindConditionalExpression, ast.KindCaseClause:
++		return true
++	case ast.KindBinaryExpression:
++		return ast.IsLogicalOrCoalescingBinaryOperator(node.AsBinaryExpression().OperatorToken.Kind)
++	}
++	return ast.IsIterationStatement(node, false /*lookInLabeledStatements*/)
++}
++
+ func (c *Checker) getTypeAtFlowNode(f *FlowState, flow *ast.FlowNode) FlowType {
+-	if f.depth == 2000 {
+-		// We have made 2000 recursive invocations. To avoid overflowing the call stack we report an error
+-		// and disable further control flow analysis in the containing function or module body.
++	if f.tooDeep {
++		return FlowType{t: c.errorType}
++	}
++	if f.depth == flowDepthLimit {
++		// We have made 2000 recursive invocations. To avoid overflowing the call stack we report an error.
++		// Loadwise: only this walk ends. The rules ask for the types of any file in any order, so disabling the
++		// analysis from here on, as the compiler does until the end of the body it checks, would leave every
++		// later file without types, depending on which files share the checker.
+ 		if tr := c.tracer; tr != nil {
+ 			tr.Instant(tracing.PhaseCheckTypes, "getTypeAtFlowNode_DepthLimit", map[string]any{"depth": f.depth})
+ 		}
+-		c.flowAnalysisDisabled = true
++		f.tooDeep = true
+ 		c.reportFlowControlError(f.reference)
+ 		return FlowType{t: c.errorType}
+ 	}
+ 	f.depth++
++	f.deepest = max(f.deepest, f.depth)
+ 	var sharedFlow *ast.FlowNode
+ 	for {
+ 		flags := flow.Flags
+@@ -1310,10 +1400,14 @@
+ 		return FlowType{t: f.declaredType}
+ 	}
+ 	key := FlowLoopKey{flowNode: flow, refKey: f.refKey}
++	outerDeepest := f.deepest
++	f.deepest = f.depth
++	defer func() { f.deepest = max(f.deepest, outerDeepest) }()
+ 	// If we have previously computed the control flow type for the reference at
+ 	// this flow loop junction, return the cached type.
+-	if cached := c.flowLoopCache[key]; cached != nil {
+-		return FlowType{t: cached}
++	if cached := c.flowLoopCache[key]; cached.t != nil {
++		f.reuse(cached.height)
++		return FlowType{t: cached.t}
+ 	}
+ 	// If this flow loop junction and reference are already being processed, return
+ 	// the union of the types computed for each branch so far, marked as incomplete.
+@@ -1352,8 +1446,9 @@
+ 			// If we see a value appear in the cache it is a sign that control flow analysis
+ 			// was restarted and completed by checkExpressionCached. We can simply pick up
+ 			// the resulting type and bail out.
+-			if cached := c.flowLoopCache[key]; cached != nil {
+-				return FlowType{t: cached}
++			if cached := c.flowLoopCache[key]; cached.t != nil {
++				f.reuse(cached.height)
++				return FlowType{t: cached.t}
+ 			}
+ 		}
+ 		antecedentTypes = core.AppendIfUnique(antecedentTypes, flowType.t)
+@@ -1376,7 +1471,11 @@
+ 	if firstAntecedentType.incomplete {
+ 		return c.newFlowType(result, true /*incomplete*/)
+ 	}
+-	c.flowLoopCache[key] = result
++	if f.tooDeep {
++		// Loadwise: a reference closer to this loop can still have a type.
++		return FlowType{t: c.errorType}
++	}
++	c.flowLoopCache[key] = loopFlowType{t: result, height: f.deepest - f.depth}
+ 	return FlowType{t: result}
+ }
+ 
