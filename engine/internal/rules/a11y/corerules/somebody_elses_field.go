@@ -15,7 +15,7 @@ import (
 // fields are the visitor's.
 
 // These name a thing or a person other than the visitor on any page.
-var otherThingWords = regexp.MustCompile(`\b(?:(?:add|create|edit) (?:a |an )?user|(?:another|this) user|recipients?|invites|invitations|devices?|segments?|smtp|test e ?mail|search (?:input|box|field|bar)|selected|editing|edited)\b`)
+var otherThingWords = regexp.MustCompile(`\b(?:(?:add|create|edit) (?:a |an )?(?:new )?user|(?:another|this) user|recipients?|invites|invitations|devices?|segments?|smtp|test e ?mail|search (?:input|box|field|bar)|selected|editing|edited)\b`)
 
 // These name a section or a role. The visitor can hold the role: a storefront's
 // customer registers, and a member edits their own profile.
