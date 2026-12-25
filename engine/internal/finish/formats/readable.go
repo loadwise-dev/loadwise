@@ -55,13 +55,17 @@ func (r *renderer) summarize(entries []Entry) reportSummary {
 			scanned++
 		}
 	}
+	summary.summary = summaryLine(len(summary.rows), scanned, len(entries))
+	return summary
+}
+
+func summaryLine(findings, ran, selected int) string {
 	plural := "s"
-	if len(summary.rows) == 1 {
+	if findings == 1 {
 		plural = ""
 	}
-	summary.summary = strconv.Itoa(len(summary.rows)) + " finding" + plural + " across " + strconv.Itoa(scanned) + " of " +
-		strconv.Itoa(len(entries)) + " selected checkers."
-	return summary
+	return strconv.Itoa(findings) + " finding" + plural + ". " + strconv.Itoa(ran) + " of " + strconv.Itoa(selected) +
+		" selected checkers ran."
 }
 
 // markdownCell escapes a table cell; "@" and a "#" before a digit become entities so a pull-request comment does not

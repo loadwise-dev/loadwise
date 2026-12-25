@@ -28,7 +28,7 @@ func readGeneratorDocuments(project scannedProject, inventory []string) generato
 	var documents generatorDocuments
 	var packages map[string]bool
 	for _, file := range inventory {
-		if !documentGenerator.MatchString(file) {
+		if !strings.Contains(file, "code") || !documentGenerator.MatchString(file) {
 			continue
 		}
 		if packages == nil {

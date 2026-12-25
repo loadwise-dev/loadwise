@@ -4,10 +4,12 @@ package checkrun
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 )
 
 // failureLines is what a checker process prints for an error it throws (the catch of bin/loadwise.ts).
@@ -26,9 +28,9 @@ type childFailure struct {
 	internal bool
 }
 
-// describe is the failure's message for the checkers of a child.
+// describe is the failure's message for the checkers of a child. A mistake of the user is no failure of a checker.
 func (failure childFailure) describe(commands []string) string {
-	if !failure.internal {
+	if !failure.internal || lwconfig.IsUserMistake(failure.message) {
 		return failure.message
 	}
 	names := make([]string, len(commands))
@@ -59,6 +61,10 @@ func (c *Context) failedChild(commands []string, notes []string, failure childFa
 	reported := !isExpectedCheckerError(message) && reportsCrashes(c.Options.Argv, c.Getenv)
 	if reported {
 		c.crashed.Store(true)
+	}
+	if lwconfig.IsUserMistake(message) {
+		// A note that a part of the scan stopped for this reason would only say it twice.
+		notes = slices.DeleteFunc(slices.Clone(notes), func(note string) bool { return strings.Contains(note, message) })
 	}
 	runs := map[string]*text.ChildRun{}
 	for index, command := range commands {

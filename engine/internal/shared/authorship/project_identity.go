@@ -55,8 +55,12 @@ var copyrightLine = regexp.MustCompile(`(?i)^\W*(?:copyright|\(c\)|©)|(?:copyri
 
 // licenseHolders skips the terms of the licence, which mention copyright too.
 func licenseHolders(license string) []string {
+	return copyrightHolders(firstBytes(license, maxAttributionBytes))
+}
+
+func copyrightHolders(text string) []string {
 	holders := []string{}
-	for line := range strings.Lines(firstBytes(license, maxAttributionBytes)) {
+	for line := range strings.Lines(text) {
 		if copyrightLine.MatchString(line) {
 			holders = append(holders, holderNames(line)...)
 		}
@@ -159,9 +163,35 @@ func (copies *Judge) identity() *projectIdentity {
 		}
 	}
 	for holder, files := range sites {
+		if copies.isLibraryAuthor(holder, files) {
+			delete(identity.census, holder)
+			continue
+		}
 		identity.confine(holder, files)
 	}
 	return identity
+}
+
+// isLibraryAuthor recognises the holder whose files all sit in assets/editor/, where the licence and editor.js name that
+// holder. Such a library can hold most notices of a project that writes none itself.
+func (copies *Judge) isLibraryAuthor(holder string, files []string) bool {
+	if copies.project.ownsWord(holder) {
+		return false
+	}
+	holdsOutside := func(folder string) bool {
+		return slices.ContainsFunc(commentedExtensions, func(extension string) bool { return copies.isHouseOutside(folder, extension, []string{holder}) })
+	}
+	for folder := path.Dir(files[0]); libraryPath.MatchString(path.Dir(folder) + "/"); folder = path.Dir(folder) {
+		if slices.ContainsFunc(files, func(file string) bool { return !strings.HasPrefix(file, folder+"/") }) {
+			continue
+		}
+		if holders, _ := copies.folderLicense(folder); slices.Contains(holders, holder) && copies.mainNamesHolder(folder, copies.filesIn(folder), []string{holder}) && !holdsOutside(folder) {
+			// A site of any size adds plugins of its own to such a library, so the licence does not cover every file.
+			copies.licensed[folder] = false
+			return true
+		}
+	}
+	return false
 }
 
 // Code that a project writes itself also sits in a folder named after its company.

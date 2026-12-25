@@ -66,6 +66,23 @@ func isJsonParse(call *ast.Node) bool {
 	return ast.IsPropertyAccessExpression(callee) && guards.IdentifierNamed(tsx.Unreparse(callee.Expression()), "JSON", nil) && callee.Name().Text() == "parse"
 }
 
+// JSON.parse(JSON.stringify(value)) copies a value the program already holds, so the copy is as trusted as value.
+func clonedValue(node *ast.Node) *ast.Node {
+	if !ast.IsCallExpression(node) || !isJsonParse(node) || len(tsx.Arguments(node)) != 1 {
+		return nil
+	}
+	serialized := ast.SkipOuterExpressions(tsx.Unreparse(tsx.Arguments(node)[0]), ast.OEKAll)
+	if !ast.IsCallExpression(serialized) || len(tsx.Arguments(serialized)) == 0 {
+		return nil
+	}
+	callee := tsx.Unreparse(serialized.Expression())
+	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "stringify" ||
+		!guards.IdentifierNamed(tsx.Unreparse(callee.Expression()), "JSON", nil) {
+		return nil
+	}
+	return tsx.Unreparse(tsx.Arguments(serialized)[0])
+}
+
 // await response.json(): the body of a fetch or Request is untyped until validated.
 func isAwaitedJson(node *ast.Node) bool {
 	if !ast.IsAwaitExpression(node) {
@@ -226,6 +243,9 @@ type boundaryValue struct {
 // const body = req.body. Optional chaining anywhere on the way means the author already guards.
 func boundaryOf(expression *ast.Node, context *rule.Context, aliasDepth int) *boundaryValue {
 	current := ast.SkipOuterExpressions(expression, ast.OEKAll)
+	if original := clonedValue(current); original != nil {
+		return boundaryOf(original, context, aliasDepth)
+	}
 	if root := rootSource(current, context); root != nil {
 		return root
 	}
@@ -356,6 +376,9 @@ func mayReadUntypedInput(expression *ast.Node, maxReads int, mayBeAlias func(str
 	current := expression
 	for reads := 0; ; reads++ {
 		current = ast.SkipOuterExpressions(current, ast.OEKAll)
+		for original := clonedValue(current); original != nil; original = clonedValue(current) {
+			current = ast.SkipOuterExpressions(original, ast.OEKAll)
+		}
 		if isSyntacticRoot(current) {
 			return true
 		}

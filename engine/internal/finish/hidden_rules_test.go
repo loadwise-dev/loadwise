@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/relevidence"
 )
 
 func TestAHiddenRuleSetByAnyConfigLayerOrOverrideRunsAndSecretRulesAlwaysDo(t *testing.T) {
@@ -67,5 +68,35 @@ func TestOnlyRulesWithEveryFindingHiddenAreLeftUnrun(t *testing.T) {
 	shown := NewSettings(&Env{}, SettingsInput{ShowUnprovenRulesVariable: "1"})
 	if unrun := UnrunnableHiddenRules(shown.MayShowHiddenRule); len(unrun) != 0 {
 		t.Errorf("LOADWISE_SHOW_UNPROVEN_RULES leaves %v unrun", unrun)
+	}
+}
+
+func TestAConfirmedStreamCrashShowsAndOtherFindingsOfItsRuleStayHidden(t *testing.T) {
+	const ruleID = "stream-pipe-unhandled-error"
+	if !IsRuleHiddenByDefault(ruleID) {
+		t.Fatalf("%s is not hidden by default", ruleID)
+	}
+	if slices.Contains(UnrunnableHiddenRules(NewSettings(&Env{}, SettingsInput{}).MayShowHiddenRule), ruleID) {
+		t.Errorf("%s is left unrun, so its confirmed findings cannot show", ruleID)
+	}
+	for _, test := range []struct {
+		name, ruleID, confidence, evidence string
+		shown                              bool
+	}{
+		{"proven crash", ruleID, "confirmed", relevidence.ServerCrash, true},
+		{"no proof", ruleID, "", "", false},
+		{"likely", ruleID, "likely", relevidence.ServerCrash, false},
+		{"other evidence", ruleID, "confirmed", "Another reason.", false},
+		{"other rule", "http-call-without-timeout", "confirmed", relevidence.ServerCrash, false},
+	} {
+		finding := jsv.NewObject()
+		finding.Set("ruleId", test.ruleID)
+		if test.confidence != "" {
+			finding.Set("confidence", test.confidence)
+			finding.Set("confidenceReason", test.evidence)
+		}
+		if shown := DefaultHidingReason(finding) == ""; shown != test.shown {
+			t.Errorf("%s: shown = %t, want %t", test.name, shown, test.shown)
+		}
 	}
 }

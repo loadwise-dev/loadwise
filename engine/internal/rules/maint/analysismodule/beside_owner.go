@@ -113,7 +113,7 @@ func startEntryPoints(project scannedProject, files projectFiles, testPaths *ana
 		return func(fileFacts *jskit.Map[string, model.SourceFacts]) model.EntryPoints {
 			return createEntryPoints(entryPointInput{
 				fileSystem: project.fileSystem, root: project.root, inventory: files.inventory, sourceFiles: files.jsFiles,
-				fileFacts: func() *jskit.Map[string, model.SourceFacts] { return fileFacts }, testPaths: testPaths,
+				fileFacts: func() *jskit.Map[string, model.SourceFacts] { return fileFacts }, testPaths: testPaths, configs: project.configs,
 			})
 		}, func() {}
 	}
@@ -130,6 +130,7 @@ func startEntryPoints(project scannedProject, files projectFiles, testPaths *ana
 				return fileFacts
 			},
 			testPaths: testPaths, answersThrough: project.fileSystem,
+			workers: project.host.WorkerLimit, newWorkerFS: project.host.NewWorkerFS, configs: project.configs,
 		})
 	})
 	abandon = sync.OnceFunc(func() { close(analysed) })

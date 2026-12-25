@@ -68,13 +68,25 @@ func localeBundles(inventory []string, unused []*rule.Finding) map[string]bool {
 	bundles := map[string]bool{}
 	for folder, files := range byFolder {
 		// An application often imports its default language and loads the rest.
-		if len(files) >= minimumLocaleBundles && len(files)*5 >= named[folder]*4 {
+		if len(files)*5 >= named[folder]*4 && nameLanguages(files) {
 			for _, file := range files {
 				bundles[file] = true
 			}
 		}
 	}
 	return bundles
+}
+
+// nameLanguages is whether enough of the files, and nearly all of them, start with a real language code. A project may
+// write a few of its own, such as `jp`.
+func nameLanguages(files []string) bool {
+	languages := 0
+	for _, file := range files {
+		if namesLanguage(file) {
+			languages++
+		}
+	}
+	return languages >= minimumLocaleBundles && languages*5 >= len(files)*4
 }
 
 // Linters, formatters and compilers also take patterns, but reading a file there is not using it.
@@ -144,7 +156,7 @@ func packageCommands(project scannedProject, inventory []string) iter.Seq2[strin
 			if nodepath.Posix.Basename(file) != "package.json" {
 				continue
 			}
-			scripts, isObject := asJSONObject(valueOf(readConfig(project.fileSystem, project.root, file), "scripts"))
+			scripts, isObject := asJSONObject(valueOf(project.readConfig(file), "scripts"))
 			if !isObject {
 				continue
 			}

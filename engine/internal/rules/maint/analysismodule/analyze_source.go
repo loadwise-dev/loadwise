@@ -29,10 +29,20 @@ const (
 )
 
 // UnreadableSource identifies a source file that disappeared or became unreadable after inventory.
-type UnreadableSource string
+type UnreadableSource struct {
+	File string
+	// Code is the system's code of the failure, such as EACCES; empty when it is unknown.
+	Code string
+}
 
-func (file UnreadableSource) Error() string {
-	return "Unable to read source: " + string(file)
+func (source UnreadableSource) Error() string {
+	return "Unable to read source: " + source.File
+}
+
+// unreadableSource names a source of root that was just read without success, with the reason.
+func unreadableSource(fileSystem vfs.FS, root, file string) UnreadableSource {
+	_, code := rule.ReadFileOrFailure(fileSystem, platformJoin(root, file))
+	return UnreadableSource{File: file, Code: code}
 }
 
 // ReadSourceFiles returns one entry per input, including files that could not be read.
@@ -110,7 +120,7 @@ type parsedSource struct {
 
 func parseSource(fileSystem vfs.FS, root, file string, text *string, options model.AnalysisOptions) parsedSource {
 	if text == nil {
-		panic(UnreadableSource(file))
+		panic(unreadableSource(fileSystem, root, file))
 	}
 	sourceText := *text
 	disk := model.DiskFacts{Size: len(sourceText)}
@@ -152,9 +162,11 @@ func (parsed *parsedSource) finish(fileSystem vfs.FS, file string, resolve model
 	source, disk, isolatedChecker := parsed.source, parsed.disk, parsed.isolatedChecker
 	sourceText := source.Text()
 	if len(parsed.parseErrors) > 0 {
+		usage := collectModuleUsage(source, file, resolve)
+		usage.Unparsed = true
 		return &model.UnparsableSource{
 			ParseErrors: parsed.parseErrors,
-			Usage:       collectModuleUsage(source, file, resolve),
+			Usage:       usage,
 			Facts:       factsOfSource(source, sourceText, disk, options.IndexIdentifiers),
 		}, nil
 	}
@@ -184,7 +196,7 @@ func (parsed *parsedSource) finish(fileSystem vfs.FS, file string, resolve model
 	usage := collectModuleUsage(source, file, resolve)
 	// Bundled output loads files by computed paths that say nothing about the project's own code.
 	if facts.Generated {
-		usage.DynamicUnresolved = []model.DynamicLoadSite{}
+		usage.DynamicUnresolved, usage.NamedLoads = []model.DynamicLoadSite{}, nil
 	}
 	optionsOrEmpty := compilerOptions
 	if optionsOrEmpty == nil {
@@ -211,6 +223,7 @@ func (parsed *parsedSource) finish(fileSystem vfs.FS, file string, resolve model
 	}
 	findings = append(findings, quality.CheckStrayConsole(fileSystem, source, file, quality.ConsolePolicy{
 		Options: optionsOrEmpty, AllowedMethods: allowedConsoleMethods, ScanResolver: resolve.Resolve,
+		LoggerFiles: options.LoggerFiles,
 	})...)
 	hygieneStart := len(findings)
 	findings = append(findings, facts.HygieneFindings...)

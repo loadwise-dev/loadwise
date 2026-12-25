@@ -32,6 +32,9 @@ type Workspace struct {
 	StandaloneScope []string
 	// Packages name each package and its folder relative to the working directory.
 	Packages []Directory
+	// scriptsLeftOut is true when some sources belong to no inferred package or project, and componentsLeftOut when some
+	// of those are JSX files.
+	scriptsLeftOut, componentsLeftOut bool
 }
 
 type selection struct {
@@ -256,22 +259,29 @@ func (p *planner) conventionalTarget(directory string, rootConfig string) *Works
 		return nil
 	}
 	inferred := p.inferredProjects(directory, nil)
-	if len(inferred.projects) == 0 {
+	if len(inferred.projects) == 0 && len(inferred.standalone) == 0 {
 		return nil
 	}
 	projectFolders := []string{}
 	for _, project := range inferred.projects {
 		projectFolders = append(projectFolders, relativePosix(directory, project.Directory.Directory))
 	}
-	loose := p.configlessCoverage(directory, func(root string, exclude []string) []string {
+	coverage := p.configlessCoverage(directory, func(root string, exclude []string) []string {
 		return p.listFiles(root, append(slices.Clone(exclude), projectFolders...))
 	})
 	skippedSources := []string{}
 	standaloneFiles := inferred.standalone
-	if loose != nil {
-		skippedSources, standaloneFiles = loose.skippedSources, loose.sources
+	if coverage != nil {
+		skippedSources, standaloneFiles = coverage.skippedSources, coverage.sources
 	}
-	p.noteInferredProjects(directory, projectFolders, inferred.omitted)
+	if len(projectFolders) > 0 {
+		p.noteInferredProjects(directory, projectFolders, inferred.omitted)
+	}
+	loose := p.checkableScripts(directory, inferred.loose)
+	if len(loose) > 0 {
+		p.note(terminalSafe("Note: " + directory + " has no tsconfig.json or jsconfig.json; left out " + scriptCount(loose) +
+			", outside its packages and nested projects. Add a tsconfig.json to check them."))
+	}
 	p.noteConfiglessCoverage(directory, skippedSources)
 	target := &Workspace{
 		Directory:       directory,
@@ -282,6 +292,9 @@ func (p *planner) conventionalTarget(directory string, rootConfig string) *Works
 		SkippedSources:  skippedSources,
 		StandaloneScope: []string{},
 		Packages:        []Directory{},
+
+		scriptsLeftOut:    len(loose) > 0,
+		componentsLeftOut: slices.ContainsFunc(loose, frontendJSX.MatchString),
 	}
 	for _, project := range inferred.projects {
 		target.Configs = append(target.Configs, project.Directory.Directory)

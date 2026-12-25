@@ -92,7 +92,22 @@ func forwardsToLink(element *template.MarkupElement, ancestors []*template.Marku
 	return queriesAnchor.MatchString(body) && clicksIt.MatchString(body) && holdsOwnedControl(element, ancestors, isLink)
 }
 
-var servesAnchors = regexp.MustCompile(`closest(?:\?\.)?\(\s*['"](?:a\b|:any-link)|(?:tagName|nodeName)\s*[!=]==?\s*['"]A['"]|HTMLAnchorElement|(?i:link|anchor)`)
+// The handler asks whether the click landed on a link. A class or variable with "link" in its name can be on any tag.
+var servesAnchors = regexp.MustCompile(`(?:closest|matches)(?:\?\.)?(?:<[^<>()]*>)?\(\s*['"](?:a(?:$|[^\w-])|:any-link)|` +
+	`(?:tagName|nodeName)(?:\??\.to(?:Lower|Upper)Case\(\))?\s*[!=]==?\s*['"][aA]['"]|HTMLAnchorElement`)
+
+// openLink and onAnchorClick follow a link. copyLink and openLinkMenu do something with any click.
+var followsAnchors = regexp.MustCompile(`(?i)(?:^on|open|follow|visit|handle|click|intercept|delegate)\w*(?:link|anchor)s?$|(?:link|anchor)\w*click`)
+
+const leavesHandler = `\s*\)\s*(?:\{\s*)?return\s*(?:[;}\n]|$)`
+
+// A condition without a "not", so the handler returns when the click did land on a link.
+var returnsOnAnchor = regexp.MustCompile(`if\s*\([^!;{}]*(?:` + servesAnchors.String() + `)[^!;{}]*` + leavesHandler)
+
+// The same condition about a click that did not land on one: `tagName !== 'A'`, `closest('a') === null`.
+var asksForNoAnchor = regexp.MustCompile(`(?:tagName|nodeName)[^!=]*!=|(?:closest|matches)(?:\?\.)?(?:<[^<>()]*>)?\([^()]*\)\s*===?\s*(?:null|undefined|false)\b`)
+var foundAnchor = regexp.MustCompile(`(?:const|let)\s+([\w$]+)\s*=[^=;]*(?:` + servesAnchors.String() + `)`)
+var returnsOnFound = regexp.MustCompile(`if\s*\(\s*([\w$]+)` + leavesHandler)
 
 type declarationsKey struct{}
 
@@ -142,12 +157,26 @@ func isWholeDeclaration(line string) bool {
 
 // delegatesInnerLinks accepts the handler of a block of injected HTML that serves clicks on the anchors in it.
 // Injected HTML alone is not enough: the same element may copy, zoom or start editing on any click.
-func delegatesInnerLinks(element *template.MarkupElement, document *template.MarkupDocument) bool {
+func delegatesInnerLinks(element *template.MarkupElement, context *RuleContext) bool {
 	if !hasAnyAttribute(element, rawHtmlAttributes) {
 		return false
 	}
-	handler := handlerSource(document, template.AttributeNamed(element, "onclick"))
-	return servesAnchors.MatchString(handler) || servesAnchors.MatchString(declaredBody(document, handler))
+	handler, name := handlerSource(context.Document, template.AttributeNamed(element, "onclick")), clickHandlerName(element, context.Document)
+	// The name of a function written elsewhere is all there is to go by.
+	if name != "" && handlerBody(context, name) == "" {
+		return followsAnchors.MatchString(name)
+	}
+	body := handler + declaredBody(context.Document, name)
+	return servesAnchors.MatchString(body) && !leavesAnchors(body)
+}
+
+// leavesAnchors: the handler returns for a click on a link, so what it does is for all other clicks.
+func leavesAnchors(body string) bool {
+	if slices.ContainsFunc(returnsOnAnchor.FindAllString(body, -1), func(condition string) bool { return !asksForNoAnchor.MatchString(condition) }) {
+		return true
+	}
+	lookup, found := foundAnchor.FindStringSubmatch(body), returnsOnFound.FindStringSubmatch(body)
+	return lookup != nil && found != nil && lookup[1] == found[1]
 }
 
 var classPrefix = regexp.MustCompile(`^(?:uno-|tw-)`)
@@ -493,7 +522,7 @@ func otherKeyboardPath(element *template.MarkupElement, context *RuleContext) st
 		return "A control inside the wrapper repeats its action or reflects the same toggle."
 	case forwardsToLink(element, ancestors, context):
 		return "The handler only clicks the link inside the wrapper, which keyboard users can reach."
-	case delegatesInnerLinks(element, context.Document):
+	case delegatesInnerLinks(element, context):
 		return "The handler serves the clicks of the links inside the injected HTML."
 	case isClosableBackdrop(element, context):
 		return "The element is an empty screen-wide backdrop and the file shows another close control or an Escape handler."

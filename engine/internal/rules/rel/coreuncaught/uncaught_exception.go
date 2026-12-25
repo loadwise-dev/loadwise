@@ -138,6 +138,45 @@ func isShutdownCall(call *ast.Node, context *rule.Context) bool {
 	return false
 }
 
+// Written in the handler itself, `server.close()` is its way to shut down. In a helper the same words mostly close a
+// file, a dialog or a tracer, so only an exit on any object or a function named after the end of the process counts.
+func namesProcessEnd(call *ast.Node) bool {
+	isFunction := ast.IsIdentifier(sharedmisc.UnwrapExpression(call.Expression()))
+	words := nameWords(calleeName(call))
+	if slices.Contains(words, "on") || slices.Contains(words, "before") {
+		return false
+	}
+	return slices.ContainsFunc(words, func(word string) bool {
+		switch word {
+		case "exit":
+			return true
+		case "shutdown", "terminate", "abort", "crash":
+			return isFunction
+		}
+		return false
+	})
+}
+
+// runsOnEveryCall reports code of a helper that no branch, loop or catch clause guards. A helper that exits only for
+// some errors leaves the process running after the others.
+func runsOnEveryCall(node *ast.Node) bool {
+	for child, parent := node, tsx.Parent(node); parent != nil; child, parent = parent, tsx.Parent(parent) {
+		if ast.IsFunctionLike(child) && !ast.IsCallExpression(parent) {
+			return true
+		}
+		switch parent.Kind {
+		case ast.KindIfStatement, ast.KindConditionalExpression, ast.KindCaseClause, ast.KindDefaultClause, ast.KindCatchClause,
+			ast.KindForStatement, ast.KindForInStatement, ast.KindForOfStatement, ast.KindWhileStatement:
+			return false
+		case ast.KindBinaryExpression:
+			if ast.IsLogicalOrCoalescingBinaryOperator(parent.AsBinaryExpression().OperatorToken.Kind) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // isAbortController reports whether receiver is the platform's AbortController.
 func isAbortController(receiver *ast.Node, context *rule.Context) bool {
 	if ast.IsNewExpression(receiver) && coresyntaxast.IsUnshadowedGlobal(tsx.Unreparse(receiver.Expression()), "AbortController", context.Checker) {
@@ -262,7 +301,7 @@ func functionOf(declaration *ast.Node) *ast.Node {
 	return nil
 }
 
-// Read helpers written inside the handler at their call site so that rethrows count.
+// Read helpers of the handler's own file at their call site, so that an exit or a rethrow inside them counts.
 func localFunction(expression, handler *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	callee := sharedmisc.UnwrapExpression(expression)
 	if !ast.IsIdentifier(callee) {
@@ -273,7 +312,7 @@ func localFunction(expression, handler *ast.Node, typeChecker *checker.Checker) 
 		return nil
 	}
 	target := functionOf(symbol.ValueDeclaration)
-	if target != nil && coreresource.Within(target, handler) {
+	if target != nil && ast.GetSourceFileOfNode(target) == ast.GetSourceFileOfNode(handler) {
 		return target
 	}
 	return nil
@@ -423,7 +462,11 @@ func endsOrRethrows(handler *ast.Node, context *rule.Context) (result, known boo
 		runsLater, scheduler = callerRunsLater, callerScheduler
 	}
 	recordExitCodeWrite := func(assignment *ast.Node) {
-		exitCodeRetained = !clearsExitCode(assignment, typeChecker)
+		setsStatus := !clearsExitCode(assignment, typeChecker)
+		if setsStatus && !coreresource.Within(assignment, handler) && !runsOnEveryCall(assignment) {
+			return
+		}
+		exitCodeRetained = setsStatus
 		if exitCodeRetained {
 			setsStatusLater = setsStatusLater || runsLater
 		} else if drainingQueue {
@@ -492,14 +535,14 @@ func endsOrRethrows(handler *ast.Node, context *rule.Context) (result, known boo
 			return
 		}
 		switch {
-		case ast.IsThrowStatement(node) && !swallowed:
+		case ast.IsThrowStatement(node) && !swallowed && (coreresource.Within(node, handler) || runsOnEveryCall(node)):
 			ends = true
 		case isExitCodeAssignment(node, typeChecker):
 			visit(tsx.Unreparse(node.AsBinaryExpression().Right), swallowed, true)
 			if !ends {
 				recordExitCodeWrite(node)
 			}
-		case ast.IsCallExpression(node) && isShutdownCall(node, context):
+		case ast.IsCallExpression(node) && isShutdownCall(node, context) && (coreresource.Within(node, handler) || namesProcessEnd(node) && runsOnEveryCall(node)):
 			ends = true
 		case ast.IsTryStatement(node):
 			statement := node.AsTryStatement()

@@ -15,7 +15,7 @@ var templateReference = regexp.MustCompile(`\s#([A-Za-z_$][\w$]*)`)
 // somewhere else.
 func formLabelProxyReason(element *template.MarkupElement, context *RuleContext) string {
 	switch {
-	case forwardsCallerAttributes(element, context):
+	case forwardsCallerAttributes(element, context) && !declaresNamingProp(context.Document.Text):
 		return "Vue passes the caller's attributes to this component's only root element, so the label belongs where the component is used. Check the callers."
 	case openedByScript(element, context.Document):
 		return "Script opens this file picker through a separate control. Check that the visible trigger has an accessible name."
@@ -35,7 +35,8 @@ func forwardsCallerAttributes(element *template.MarkupElement, context *RuleCont
 	if len(roots) == 1 && roots[0].TagName == "template" {
 		roots = roots[0].Children
 	}
-	return len(roots) == 1 && roots[0] == element && !keepsAttributes.MatchString(context.Document.Text)
+	return len(roots) == 1 && roots[0] == element && !keepsAttributes.MatchString(context.Document.Text) &&
+		!isRepeatedOrBesideText(element, context.Document)
 }
 
 // bindsCallerModel reports a control bound to `modelValue` or to what defineModel or useVModel returned. A control

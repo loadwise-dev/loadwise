@@ -1,10 +1,15 @@
 package analysismodule
 
 import (
+	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 const maxHtmlEntryBytes = 1024 * 1024
@@ -75,7 +80,7 @@ func xmlSectionEnd(text string, start int) (int, bool) {
 }
 
 // Markup inside raw text such as inline JavaScript or a textarea is not parsed as HTML.
-func skipRawText(input *jsre.Input, text string, name string, offset int) int {
+func skipRawText(prepared func() *jsre.Input, text string, name string, offset int) int {
 	endTag, isRawText := rawTextEndTags[name]
 	if !isRawText || !rawTextTags[name] {
 		return offset
@@ -83,6 +88,10 @@ func skipRawText(input *jsre.Input, text string, name string, offset int) int {
 	if offset > len(text) {
 		return len(text)
 	}
+	if end, decided := plainRawTextEnd(text, name, offset); decided {
+		return end
+	}
+	input := prepared()
 	if match := endTag.ExecInput(input, offset); match != nil {
 		return match.End()
 	}
@@ -110,15 +119,6 @@ func nextMarkup(text string, from int) int {
 	return -1
 }
 
-// stickyElement is `element.exec(text)` with lastIndex at start and the sticky flag.
-func stickyElement(input *jsre.Input, start int) *jsre.Match {
-	match := elementPattern.ExecInput(input, start)
-	if match == nil || match.Index != start {
-		return nil
-	}
-	return match
-}
-
 // htmlPage is what the tags read so far say about a document's scripts.
 type htmlPage struct {
 	entries []string
@@ -126,16 +126,13 @@ type htmlPage struct {
 }
 
 // readTag records one tag and returns where the markup resumes; false ends the reading.
-func (page *htmlPage) readTag(input *jsre.Input, text string, tag *jsre.Match) (int, bool) {
-	next := tag.End()
-	closing, _ := tag.Group(1)
-	tagName, hasTagName := tag.Group(2)
-	attributes, _ := tag.Group(3)
-	if !hasTagName || tagName == "" {
+func (page *htmlPage) readTag(prepared func() *jsre.Input, text string, tag *pageElement) (int, bool) {
+	next, attributes := tag.end, tag.attributes
+	if tag.name == "" {
 		return next, true
 	}
-	name := jskit.ToLowerCase(tagName)
-	if closing != "" {
+	name := jskit.ToLowerCase(tag.name)
+	if tag.closing {
 		if len(page.inert) > 0 && page.inert[len(page.inert)-1] == name {
 			page.inert = page.inert[:len(page.inert)-1]
 		}
@@ -161,23 +158,65 @@ func (page *htmlPage) readTag(input *jsre.Input, text string, tag *jsre.Match) (
 			page.entries = append(page.entries, src)
 		}
 	}
-	return skipRawText(input, text, name, next), true
+	return skipRawText(prepared, text, name, next), true
 }
+
+// Finding the script tags of a page is most of the work of the entry points in a project with many pages.
+const minimumPagesForWorkers = 16
+
+// pageScripts is the script sources of each page, read in parallel where the host has workers.
+func pageScripts(input entryPointInput, pages []string) [][]string {
+	scripts := make([][]string, len(pages))
+	workers := min(input.workers, len(pages))
+	if input.newWorkerFS == nil || workers < 2 || len(pages) < minimumPagesForWorkers {
+		for index, page := range pages {
+			scripts[index] = scriptsOfPage(input.fileSystem, platformJoin(input.root, page))
+		}
+		return scripts
+	}
+	idle := make(chan vfs.FS, workers)
+	for range workers {
+		idle <- input.newWorkerFS()
+	}
+	parallel.For(len(pages), workers, func(index int) {
+		fileSystem := <-idle
+		defer func() { idle <- fileSystem }()
+		scripts[index] = scriptsOfPage(fileSystem, platformJoin(input.root, pages[index]))
+	})
+	return scripts
+}
+
+func scriptsOfPage(fileSystem vfs.FS, absolute string) []string {
+	system.PreloadRegularFile(fileSystem, absolute, maxHtmlEntryBytes)
+	size, _ := fileSizeOf(fileSystem, absolute)
+	if size == 0 || size > maxHtmlEntryBytes {
+		return nil
+	}
+	contents := readFile(fileSystem, absolute)
+	if contents == nil || !scriptTag.MatchString(*contents) {
+		return nil
+	}
+	return htmlScriptEntries(*contents)
+}
+
+// scriptTag passes every page elementPattern can find a script with attributes in: `\s` of JavaScript also matches a
+// no-break space or a vertical tab, which `\s` of Go does not.
+var scriptTag = regexp.MustCompile(`(?i)<script[^>]`)
 
 // htmlScriptEntries takes the TS default `text = ”`.
 func htmlScriptEntries(text string) []string {
 	page := htmlPage{entries: []string{}, inert: []string{}}
-	// Every tag is matched against the same text, so it is decoded once.
-	input := jsre.NewInput(text)
+	// Every tag is matched against the same text, so it is decoded once, and only for a page that needs the engine.
+	prepared := sync.OnceValue(func() *jsre.Input { return jsre.NewInput(text) })
 	for start := nextMarkup(text, 0); start != -1; start = nextMarkup(text, start+1) {
 		next, isSection := xmlSectionEnd(text, start)
 		if !isSection {
-			tag := stickyElement(input, start)
+			tag := elementAt(prepared, text, start)
 			if tag == nil {
 				return []string{}
 			}
 			var more bool
-			next, more = page.readTag(input, text, tag)
+			next, more = page.readTag(prepared, text, tag)
 			if !more {
 				break
 			}

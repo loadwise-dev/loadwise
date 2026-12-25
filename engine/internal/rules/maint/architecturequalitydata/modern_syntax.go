@@ -1,6 +1,7 @@
 package architecturequalitydata
 
 import (
+	"cmp"
 	"strings"
 	"sync"
 
@@ -721,6 +722,7 @@ func checkModernSyntaxCandidates(
 	})
 	varDisabled := maintanalysis.EslintDisabledLines(sourceFile, noVarRules, true)
 	restParamsDisabled := maintanalysis.EslintDisabledLines(sourceFile, preferRestParamsRules, true)
+	lint := lintSettingsOf(fileSystem, sourceFile, file)
 	findings := []*rule.Finding{}
 	wrappers := []*ast.Node{}
 	argumentsOwners := jskit.NewMap[*ast.Node, *ast.Node]()
@@ -735,7 +737,8 @@ func checkModernSyntaxCandidates(
 			return
 		}
 		if isFunctionScopedVar(node) && isReportableVar(node, sourceFile, reportableVarScope{fileScope: scope, isTest: isTest(), varDisabled: varDisabled}) {
-			findings = append(findings, modernSyntaxFindingAt(sourceFile, file, node, varRule, emittedArrowContext(node, sourceFile, file, resolve)))
+			findings = append(findings, modernSyntaxFindingAt(sourceFile, file, node, varRule,
+				cmp.Or(emittedArrowContext(node, sourceFile, file, resolve), lint.switchedOffReason(noVarRules[0]))))
 		}
 		if isArgumentsReference(node) && !isForwardedThroughApply(node, isTest) && isReportableArguments(node, sourceFile, restParamsDisabled) {
 			owner := argumentsOwner(node)
@@ -751,7 +754,8 @@ func checkModernSyntaxCandidates(
 	}
 	if argumentsOwners.Len() > 0 && !declaresName(sourceFile, argumentsName, []string{}) {
 		for _, node := range argumentsOwners.Values() {
-			findings = append(findings, modernSyntaxFindingAt(sourceFile, file, node, argumentsRule, deliberateArgumentsContext(node)))
+			findings = append(findings, modernSyntaxFindingAt(sourceFile, file, node, argumentsRule,
+				cmp.Or(deliberateArgumentsContext(node), forwardedArgumentsContext(argumentsOwner(node)), lint.switchedOffReason(preferRestParamsRules[0]))))
 		}
 	}
 	findings = append(findings, checkNodeCallbackApis(isolatedChecker, sourceFile, file)...)

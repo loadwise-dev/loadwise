@@ -46,41 +46,123 @@ func nearbyMDX(sources []string) func(string) bool {
 	}
 }
 
-var mdxRelativeImport = regexp.MustCompile(`^import[ \t]+(?:[\w$*,{} \t]+[ \t]from[ \t]+)?(?:"\.\.?/[^"\\]+"|'\.\.?/[^'\\]+')[ \t]*;?[ \t]*$`)
+// mdxRelativeImport is an import of a project file, also from the root of a Docusaurus site.
+var mdxRelativeImport = regexp.MustCompile(`^import[ \t]+(?:[\w$*,{} \t]+[ \t]from[ \t]+)?(?:"(?:\.\.?|@site)/[^"\\]+"|'(?:\.\.?|@site)/[^'\\]+')[ \t]*;?[ \t]*$`)
 
-// Read the leading ESM block only. Examples in the document body (including
+// Read the leading ESM blocks only. Examples in the document body (including
 // fenced or indented code) are not consumers.
 func mdxScript(text string) string {
-	text = strings.TrimPrefix(text, "\uFEFF")
-	start, body, _ := strings.Cut(text, "\n")
-	if strings.TrimSuffix(start, "\r") == "---" {
-		text = body
-		for {
-			line, rest, ok := strings.Cut(text, "\n")
-			if !ok {
-				return ""
-			}
-			text = rest
-			if strings.TrimSuffix(line, "\r") == "---" {
-				break
-			}
-		}
+	return mdxImports(text, false)
+}
+
+// compiledMDXScript also reads the imports after other content, which a page may have when a compiler is known to read it.
+func compiledMDXScript(text string) string {
+	return mdxImports(text, true)
+}
+
+func mdxImports(text string, wholePage bool) string {
+	text = throughLastImport(withoutFrontMatter(strings.TrimPrefix(text, "\uFEFF")))
+	if text == "" {
+		return ""
 	}
+	lines := strings.Split(text, "\n")
 	var script strings.Builder
-	for raw := range strings.SplitSeq(text, "\n") {
-		line := strings.TrimRight(raw, " \t\r")
-		if line == "" {
-			continue
+	// An import can not interrupt a paragraph. Code that starts with an import or export ends at a blank line.
+	startsBlock, inCode := true, false
+	for len(lines) > 0 {
+		line := strings.TrimRight(lines[0], " \t\r")
+		length := 1
+		switch {
+		case line == "":
+			startsBlock, inCode = true, false
+		case strings.HasPrefix(line, "{/*"):
+			length = linesUntil(lines, func(line string) bool { return strings.Contains(line, "*/}") })
+		case startsBlock && strings.HasPrefix(line, "export "):
+			inCode = true
+		case startsBlock && (strings.HasPrefix(line, "import ") || strings.HasPrefix(line, "import\t")):
+			inCode = true
+			length = linesUntil(lines, func(line string) bool { return line == "" || strings.ContainsAny(line, `"'`) })
+			if statement := joinedLines(lines[:length]); mdxRelativeImport.MatchString(statement) {
+				script.WriteString(statement)
+				script.WriteByte('\n')
+			}
+		case inCode:
+			// The rest of an export, or a comment between two imports.
+		case !wholePage:
+			return script.String()
+		default:
+			startsBlock = strings.HasPrefix(line, "#")
+			if fence := openingFence.FindStringSubmatch(line); fence != nil {
+				length = 1 + linesUntil(lines[1:], func(line string) bool { return closesFence(line, fence[1]+fence[2]) })
+				startsBlock = true
+			}
 		}
-		if !strings.HasPrefix(line, "import ") && !strings.HasPrefix(line, "import\t") {
-			break
-		}
-		if mdxRelativeImport.MatchString(line) {
-			script.WriteString(line)
-			script.WriteByte('\n')
-		}
+		lines = lines[length:]
 	}
 	return script.String()
+}
+
+// throughLastImport leaves out what follows the last line that starts with an import, through the line with the end of
+// that statement. Most pages hold their imports at the top, or none.
+func throughLastImport(text string) string {
+	last := strings.LastIndex(text, "\nimport") + 1
+	if last == 0 && !strings.HasPrefix(text, "import") {
+		return ""
+	}
+	specifier := strings.IndexAny(text[last:], `"'`)
+	if specifier < 0 {
+		return text
+	}
+	if end := strings.IndexByte(text[last+specifier:], '\n'); end >= 0 {
+		return text[:last+specifier+end]
+	}
+	return text
+}
+
+// openingFence is the mark that opens a code block, also as the start of a list item. More backticks later in the line
+// make it code within a paragraph.
+var openingFence = regexp.MustCompile("^[ \t]*(?:(?:[-*+]|[0-9]+[.)])[ \t]+)*(?:(`{3,})[^`]*|(~{3,}).*)$")
+
+// closesFence is whether a line only repeats the mark that opened a code block, at least as often.
+func closesFence(line, fence string) bool {
+	line = strings.TrimSpace(line)
+	return strings.HasPrefix(line, fence) && strings.Trim(line, fence[:1]) == ""
+}
+
+// withoutFrontMatter is empty when the front matter never ends.
+func withoutFrontMatter(text string) string {
+	start, body, _ := strings.Cut(text, "\n")
+	if strings.TrimSuffix(start, "\r") != "---" {
+		return text
+	}
+	for {
+		line, rest, more := strings.Cut(body, "\n")
+		if !more {
+			return ""
+		}
+		if strings.TrimSuffix(line, "\r") == "---" {
+			return rest
+		}
+		body = rest
+	}
+}
+
+// linesUntil counts the lines up to and including the first that ends a block, or all of them.
+func linesUntil(lines []string, ends func(line string) bool) int {
+	for index, line := range lines {
+		if ends(strings.TrimRight(line, " \t\r")) {
+			return index + 1
+		}
+	}
+	return len(lines)
+}
+
+func joinedLines(lines []string) string {
+	trimmed := make([]string, len(lines))
+	for index, line := range lines {
+		trimmed[index] = strings.TrimRight(line, " \t\r")
+	}
+	return strings.Join(trimmed, " ")
 }
 
 // Markdown becomes executable only in projects that configure it as a

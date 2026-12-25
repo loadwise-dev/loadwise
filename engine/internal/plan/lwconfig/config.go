@@ -195,17 +195,21 @@ func ParseConfigFile(filename, source string) (*Loaded, error) {
 	return parseLocalConfig(parsed, nil)
 }
 
-// readConfigFile is fs.readFileSync(filename, 'utf8') with Node's error text.
+// readConfigFile is fs.readFileSync(filename, 'utf8') with Node's error text, except for what the user mistook for a file.
 func readConfigFile(filename string) (string, error) {
 	contents, err := observed.ReadFile(filename)
 	if err == nil {
 		return string(contents), nil
 	}
-	if errors.Is(err, fs.ErrNotExist) {
+	// A path below a file is ENOENT on Windows and ENOTDIR elsewhere.
+	if errors.Is(err, fs.ErrNotExist) || system.ErrorCode(err) == "ENOTDIR" {
 		return "", newError("Cannot find config file " + filename)
 	}
 	if info, statErr := observed.Stat(filename); statErr == nil && info.IsDir() {
-		return "", newError("EISDIR: illegal operation on a directory, read")
+		return "", usageError("The Loadwise config path is a folder: " + filename + ". Name a JSON config file, such as loadwise.config.json.")
+	}
+	if problem := system.ReadProblem(err); problem != "" {
+		return "", usageError("Cannot read the config file " + filename + ": " + problem)
 	}
 	return "", newError(err.Error())
 }

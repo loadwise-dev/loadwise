@@ -25,12 +25,12 @@ const markedBytes = 512 * 1024
 
 // toolOutput returns why a tool wrote the file, or "".
 func (copies *Judge) toolOutput(file string) string {
-	if reason := folderOutput(file); reason != "" {
+	if reason := copies.locatedOutput(file); reason != "" {
 		return reason
 	}
 	stated, read := copies.stated[file]
 	if !read {
-		stated = statedOutput(file, copies.text(file))
+		stated = statedOutput(file, copies.recentText(file))
 		copies.stated[file] = stated
 	}
 	switch {
@@ -38,7 +38,7 @@ func (copies *Judge) toolOutput(file string) string {
 		return stated
 	case copies.isExpectedOutput(file):
 		return expectedReason
-	case isPage(file) && copies.isToolPage(copies.text(file)):
+	case isPage(file) && copies.isToolPage(copies.recentText(file)):
 		return generatorReason
 	case isPlainScript(file) && copies.hasSourceTwin(file):
 		return twinReason
@@ -55,6 +55,17 @@ func isScript(file string) bool {
 // carriesNotice tells whether a file of this language can say that a tool wrote it.
 func carriesNotice(file string) bool {
 	return isPage(file) || isScript(file) || slices.Contains(commentedExtensions, strings.ToLower(path.Ext(file)))
+}
+
+// locatedOutput judges what the folders of file prove, before anything reads the file.
+func (copies *Judge) locatedOutput(file string) string {
+	if reason := folderOutput(file); reason != "" {
+		return reason
+	}
+	if copies.inSiteSnapshot(file) {
+		return siteSnapshotReason
+	}
+	return ""
 }
 
 // folderOutput judges the path alone.

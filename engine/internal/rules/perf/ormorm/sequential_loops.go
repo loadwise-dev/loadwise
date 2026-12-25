@@ -791,7 +791,7 @@ func LoopReviewReason(call *ast.Node, owner model.RepeatOwner, checker *checker.
 	if ruleID == "orm-query-in-loop" && rewritesPositions(call, owner) {
 		return new("Each row is written to a position derived from its place in the loop or its current position (a renumber or shift). Under a unique index the order of these writes matters, so a set-based rewrite must keep the same phases, for example one `UPDATE ... FROM (VALUES ...)` per phase.")
 	}
-	if collections.IsolatesEachItem(call, owner) {
+	if collections.IsolatesEachItem(call, owner, checker) {
 		return new("The loop can handle a failure for one item and move on. A batched version must preserve which failures let processing continue, for example by validating in bulk first or using a savepoint per item. " + reviewAdvice)
 	}
 	if combinator, _ := collections.PromiseCombinatorOf(owner, checker); combinator == "allSettled" {

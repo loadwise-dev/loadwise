@@ -44,6 +44,7 @@ Use either --only or --skip with comma-separated checker names.
 Checkers: perf, rel, maint, sec, a11y. Full names work too.
 The default baseline path is loadwise-baseline.json.
 
-Exit codes: 0 passed, 1 findings met the threshold, 2 incomplete scan or invalid input.
+Exit codes: 0 passed, 1 findings met the threshold, 2 a checker failed, a file was skipped, or the input was wrong.
+A checker skipped because there is no tsconfig.json or jsconfig.json does not change the exit code.
 Keep the same directory, checker selection and Git filters when previewing fixes.
 Use loadwise fix --help for fix options.`

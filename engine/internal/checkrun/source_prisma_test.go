@@ -31,7 +31,7 @@ func TestPrisma8ChangedBuilder(t *testing.T) {
 		context.Plan.ChangedLines = &plan.ChangedScope{Source: map[string][]changes.LineRange{
 			system.FileKey(context.Env.Resolve(changed)): {{Start: 1, End: 1}},
 		}}
-		findings, skipped, err := context.prismaSchemaFindings([]string{"tsconfig.json"})
+		findings, skipped, err := context.prismaSchemaFindings(context.projectRoots([]string{"tsconfig.json"}))
 		if err != nil || len(skipped) != 0 {
 			t.Fatalf("%s: skipped %v, error %v", changed, skipped, err)
 		}
@@ -66,7 +66,7 @@ func TestNestedProjectMigrationFindings(t *testing.T) {
 	const root = "configs/tsconfig.json"
 	const nested = "api/tsconfig.json"
 	for _, projects := range [][]string{{nested}, {root}, {root, nested}, {nested, root}} {
-		findings, skipped, err := context.prismaSchemaFindings(projects)
+		findings, skipped, err := context.prismaSchemaFindings(context.projectRoots(projects))
 		if err != nil {
 			t.Fatal(err)
 		}

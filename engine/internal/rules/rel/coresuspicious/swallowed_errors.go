@@ -30,6 +30,7 @@ var (
 const (
 	parsedValueUseReason    = "A call or constructor in the try block uses the parsed value, so it can fail on its own and the fallback would hide that; confirm that is intended."
 	outcomeFlagShadowReason = "Without type information a later read of the flag may be a different variable with the same name; confirm the code after the try reads this flag."
+	missingValueEvidence    = "When the try block fails, the variable it should have set stays undefined, and the next use of it reads a property, so the code still ends in a TypeError that says nothing about the real cause."
 	emptyCatchMessage       = "This catch block is empty."
 	loggingCatchMessage     = "This catch block only logs the error and the code after it continues."
 )
@@ -566,6 +567,9 @@ func parseFallbackExemption(context *rule.Context, tryBlock *ast.Node) *corereso
 		if feedsParser != nil {
 			return false
 		}
+		if cannotFail(context, node) {
+			return false
+		}
 		if usesParsed(node) {
 			usesParsedValue = true
 		} else {
@@ -580,6 +584,23 @@ func parseFallbackExemption(context *rule.Context, tryBlock *ast.Node) *corereso
 		return &coreresource2.Exemption{ContextualReason: parsedValueUseReason}
 	}
 	return &coreresource2.Exemption{}
+}
+
+// The shared reason for a try block that parses says the logged failure may only mean that no valid value was
+// supplied. Beside an await or a call that has nothing to do with the parse, the failure can be that call's.
+// Neither that nor any other excuse for going on holds when the code then fails on the missing value.
+func loggedFailureReason(context *rule.Context, clause *ast.Node) string {
+	if failsOnMissingValue(context, tsx.Parent(clause)) {
+		return ""
+	}
+	tryBlock, _, _ := tryParts(tsx.Parent(clause))
+	if containsParser(tryBlock) {
+		if exemption := parseFallbackExemption(context, tryBlock); containsAwait(tryBlock) || exemption == nil || exemption.ContextualReason != "" {
+			return ""
+		}
+	}
+	reason, _ := coreresource2.LoggedFailureContext(clause, context.Checker)
+	return reason
 }
 
 func containsAwait(tryBlock *ast.Node) bool {
@@ -883,7 +904,7 @@ func swallowKind(context *rule.Context, clause *ast.Node) (result swallow, ok bo
 	}
 	if everyStatement(statements, coreresource2.IsLoggingCall) && continuesAfter(tryStatement) && !coreresource2.LogExplainsFallback(statements) {
 		if exemptionReason == "" {
-			exemptionReason, _ = coreresource2.LoggedFailureContext(clause, context.Checker)
+			exemptionReason = loggedFailureReason(context, clause)
 		}
 		return swallow{kind: swallowLogs, contextualReason: exemptionReason}, true
 	}
@@ -958,5 +979,8 @@ func catchFinding(context *rule.Context, clause *ast.Node, file string, result s
 	}
 	finding := rule.NewFinding(file, line+1, character+1, "swallowed-error", message+coreresource2.Advice)
 	finding.Set("contextualReason", reasonValue(result.contextualReason))
+	if result.contextualReason == "" && failsOnMissingValue(context, tsx.Parent(clause)) {
+		finding.Set("confidence", "confirmed").Set("confidenceReason", missingValueEvidence)
+	}
 	return finding
 }

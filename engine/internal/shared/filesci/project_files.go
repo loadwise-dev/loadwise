@@ -1,6 +1,7 @@
 package filesci
 
 import (
+	"errors"
 	"path"
 	"slices"
 	"strings"
@@ -56,10 +57,23 @@ func succeeded(run system.GitResult) bool {
 	return run.Status != nil && *run.Status == 0
 }
 
+// unanswered is the error of a git that was started and did not run to its end. Only a git that answered, or that is
+// missing, says that the folder is outside a repository.
+func unanswered(run system.GitResult) error {
+	if run.NotFound {
+		return nil
+	}
+	if silent := run.SilentFailure(); silent != "" {
+		return errors.New(silent)
+	}
+	return run.Error
+}
+
 // Paths are listed relative to `directory`, so they stay in the spelling the caller used for it. Files Git records
 // as symbolic links are left out, as the scan skips links on disk, even where the checkout wrote them as plain files.
 // ok is false where the TS returns undefined. textFromIndex is that of model.ProjectFiles.
-func gitFiles(directory string, pathspec string, includeUntracked bool) (files []string, textFromIndex bool, ok bool) {
+// err is for a git that did not run to its end.
+func gitFiles(directory string, pathspec string, includeUntracked bool) (files []string, textFromIndex bool, ok bool, err error) {
 	untracked := []string{}
 	if includeUntracked {
 		untracked = []string{"--others", "--exclude-standard"}
@@ -67,7 +81,7 @@ func gitFiles(directory string, pathspec string, includeUntracked bool) (files [
 	args := append([]string{"ls-files", "-s", "-v", "-z", "--cached"}, untracked...)
 	run := git(directory, append(args, "--", pathspec))
 	if !succeeded(run) {
-		return nil, false, false
+		return nil, false, false, unanswered(run)
 	}
 	parsed := system.ParsedWorkingTree(run.Stdout)
 	files = []string{}
@@ -76,7 +90,7 @@ func gitFiles(directory string, pathspec string, includeUntracked bool) (files [
 			files = append(files, tspath.GetNormalizedAbsolutePath(name, directory))
 		}
 	}
-	return files, readsTextFromIndex(run.Stdout), true
+	return files, readsTextFromIndex(run.Stdout), true, nil
 }
 
 // `ls-files -v` tags a skip-worktree entry S and puts the tag of an assume-unchanged one in lower case.
@@ -91,16 +105,16 @@ func readsTextFromIndex(listing string) bool {
 
 // The git top-level when it is a different folder than `root`, spelled relative to `root`. The second result is false
 // where the TS returns undefined.
-func enclosingTopLevel(root string) (string, bool) {
+func enclosingTopLevel(root string) (string, bool, error) {
 	run := git(root, []string{"rev-parse", "--show-cdup"})
 	upward := ""
 	if succeeded(run) {
 		upward = jskit.Trim(run.Stdout)
 	}
 	if upward == "" {
-		return "", false
+		return "", false, unanswered(run)
 	}
-	return tspath.GetNormalizedAbsolutePath(upward, root), true
+	return tspath.GetNormalizedAbsolutePath(upward, root), true, nil
 }
 
 func isSkippedFolder(fileSystem vfs.FS, root string, relativeFolder string) bool {
@@ -188,14 +202,24 @@ func containsDirectory(fileSystem vfs.FS, root string, directory string) bool {
 // its Dockerfile and compose files in. The file system is the scan's (the TS uses node:fs); includeUntracked is false
 // for the TS default.
 func ListProjectFiles(fileSystem vfs.FS, root string, isIgnored model.PathPredicate, includeUntracked bool) model.ProjectFiles {
-	files, textFromIndex, listed := gitFiles(root, ".", includeUntracked)
+	files, textFromIndex, listed, err := gitFiles(root, ".", includeUntracked)
+	if err != nil {
+		return model.ProjectFiles{Failure: err}
+	}
 	if !listed {
 		return model.ProjectFiles{Files: walk(fileSystem, root, root, []string{}, isIgnored), Tracked: false, TopLevelFiles: []string{}}
 	}
-	top, hasTop := enclosingTopLevel(root)
+	top, hasTop, err := enclosingTopLevel(root)
+	if err != nil {
+		return model.ProjectFiles{Failure: err}
+	}
 	topLevelFiles := []string{}
 	if hasTop {
-		if listedTop, _, ok := gitFiles(top, ":(glob)*", includeUntracked); ok {
+		listedTop, _, ok, err := gitFiles(top, ":(glob)*", includeUntracked)
+		if err != nil {
+			return model.ProjectFiles{Failure: err}
+		}
+		if ok {
 			topLevelFiles = listedTop
 		}
 	}

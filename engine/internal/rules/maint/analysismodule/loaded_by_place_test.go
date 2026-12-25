@@ -84,3 +84,13 @@ func TestDocumentsThatAGeneratorReads(t *testing.T) {
 	}, map[string]string{"src/call.ts": documentReason, "src/fragment.ts": documentReason, "src/made.ts": ""})
 	expectReasons(t, map[string]string{"src/order.query.ts": query}, map[string]string{"src/order.query.ts": ""})
 }
+
+func TestTestNamedLikeItsSubjectIsNoCopy(t *testing.T) {
+	const subject = "const { rows } = require('./rows')\n"
+	expectReasons(t, map[string]string{
+		"src/jobs/nightly.js":  "exports.nightly = 1\n",
+		"src/main.js":          "require('./jobs/nightly')\n",
+		"unit/jobs/nightly.js": subject + "describe('nightly', () => {})\n",
+		"web/jobs/nightly.js":  subject + "start(rows)\n",
+	}, map[string]string{"unit/jobs/nightly.js": startsItselfReason, "web/jobs/nightly.js": ""})
+}

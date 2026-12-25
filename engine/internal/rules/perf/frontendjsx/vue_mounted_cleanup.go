@@ -135,6 +135,7 @@ type acquiredLeak struct {
 	node      *ast.Node
 	leak      *frontendlifecycle.Leak
 	firstCall int
+	proof     *rule.Object
 }
 
 // The first later acquisition that writes its handle over the earlier one in the same block.
@@ -156,8 +157,10 @@ func overwritingLeak(later []*acquiredLeak, earlier *acquiredLeak, typeChecker *
 	return nil
 }
 
-// unmatchedVueLeak returns nil for the TS undefined.
-func unmatchedVueLeak(callback *ast.Node, typeChecker *checker.Checker, getTeardowns func() []frontendlifecycle.TeardownBody) *acquiredLeak {
+// unmatchedVueLeak is the first interval that nothing can clear, else the first without a release, else nil.
+func unmatchedVueLeak(callback *ast.Node, context *rule.Context, getTeardowns func() []frontendlifecycle.TeardownBody) *acquiredLeak {
+	typeChecker := context.Checker
+	var firstUnproven *acquiredLeak
 	// Invoked helpers can be declared after their call sites, so compare traversal order.
 	acquired := []*acquiredLeak{}
 	calls := []*ast.Node{}
@@ -194,21 +197,24 @@ func unmatchedVueLeak(callback *ast.Node, typeChecker *checker.Checker, getTeard
 		if released {
 			continue
 		}
-		if overwritten != nil {
+		mayRelease := overwritten == nil && slices.ContainsFunc(teardowns, func(body frontendlifecycle.TeardownBody) bool {
+			return frontendlifecycle.TeardownMayRelease(body, typeChecker, leak.Release, matches)
+		})
+		if mayRelease {
+			continue
+		}
+		// A listener is no proof here: page layouts, which live as long as the page, often leave theirs in place.
+		if leak.Reason == "" && leak.Release == "clearInterval" {
+			entry.proof = LeakProof(node, leak, context)
+		}
+		if entry.proof != nil {
 			return entry
 		}
-		mayRelease := false
-		for _, body := range teardowns {
-			if frontendlifecycle.TeardownMayRelease(body, typeChecker, leak.Release, matches) {
-				mayRelease = true
-				break
-			}
-		}
-		if !mayRelease {
-			return entry
+		if firstUnproven == nil {
+			firstUnproven = entry
 		}
 	}
-	return nil
+	return firstUnproven
 }
 
 func CheckVueMounted(call *ast.Node, context *rule.Context) {
@@ -223,7 +229,7 @@ func CheckVueMounted(call *ast.Node, context *rule.Context) {
 	if !collections.IsVueImport(call.Expression(), context.Checker, "onMounted") {
 		return
 	}
-	unmatched := unmatchedVueLeak(callback, context.Checker, func() []frontendlifecycle.TeardownBody {
+	unmatched := unmatchedVueLeak(callback, context, func() []frontendlifecycle.TeardownBody {
 		return scopeUnmountBodies(enclosingScope(call), context.Checker)
 	})
 	if unmatched == nil {
@@ -235,7 +241,7 @@ func CheckVueMounted(call *ast.Node, context *rule.Context) {
 		"vue-watch-missing-cleanup",
 		"`onMounted` registers `"+leak.Label+"` without an apparent unmount cleanup, leaking resources when the Vue component unmounts. Release it with `onUnmounted` or `onScopeDispose`.",
 		leak.Reason,
-		nil,
+		unmatched.proof,
 	)
 }
 
@@ -265,7 +271,7 @@ func CheckVueOptionsMounted(call *ast.Node, context *rule.Context) {
 	if body == nil || tsx.Parent(mounted) != options {
 		return
 	}
-	unmatched := unmatchedVueLeak(body, context.Checker, func() []frontendlifecycle.TeardownBody {
+	unmatched := unmatchedVueLeak(body, context, func() []frontendlifecycle.TeardownBody {
 		return frontendlifecycle.TeardownBodies(effective, context.Checker)
 	})
 	if unmatched == nil {
@@ -277,6 +283,6 @@ func CheckVueOptionsMounted(call *ast.Node, context *rule.Context) {
 		"vue-watch-missing-cleanup",
 		"`mounted` registers `"+leak.Label+"` without a `beforeUnmount` or `unmounted` hook that releases it, leaking resources when the Vue component unmounts. Release it in `beforeUnmount`.",
 		leak.Reason,
-		nil,
+		unmatched.proof,
 	)
 }

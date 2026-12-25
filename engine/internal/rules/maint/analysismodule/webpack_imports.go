@@ -17,7 +17,7 @@ import (
 // Apply it only within a single package and follow its explicit extension order.
 func webpackImports(project scannedProject, files projectFiles, input rootunused.UnusedModulesInput) []model.ModuleImport {
 	const config = "webpack.config.js"
-	if !slices.Contains(files.jsFiles, config) || !declaresDependency(readConfig(project.fileSystem, project.root, "package.json"), "webpack") {
+	if !slices.Contains(files.jsFiles, config) || !declaresDependency(project.readConfig("package.json"), "webpack") {
 		return nil
 	}
 	text := readSmallFile(project.fileSystem, project.root, config)

@@ -706,7 +706,7 @@
   },
   "code": 2,
   "stdout": "",
-  "stderr": "EISDIR: illegal operation on a directory, read\n"
+  "stderr": "The migration baseline path is a folder: <root>/loadwise.migrations-baseline.json. Pass --baseline with the path of a JSON file.\n"
  },
  {
   "name": "baseline named empty",
@@ -720,7 +720,7 @@
   },
   "code": 2,
   "stdout": "",
-  "stderr": "EISDIR: illegal operation on a directory, read\n"
+  "stderr": "The migration baseline path is a folder: <root>. Pass --baseline with the path of a JSON file.\n"
  },
  {
   "name": "baseline named missing",

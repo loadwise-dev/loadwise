@@ -56,18 +56,19 @@ func explainUnusedFiles(project scannedProject, inventory []string, usages []mod
 			small = append(small, proof)
 		}
 	}
+	project.scripts = &rule.Memo[string, *ast.SourceFile]{}
 	weighAll(project, small)
-	explainMentionedFiles(project, inventory, findings, small)
+	documents := explainMentionedFiles(project, inventory, findings, small)
 	explainLoadedByPlace(project, inventory, findings)
 	large = slices.DeleteFunc(large, func(proof *disuseProof) bool { return proof.finding.String("contextualReason") != "" })
 	weighAll(project, large)
 	large = slices.DeleteFunc(large, func(proof *disuseProof) bool { return len(proof.names) == 0 })
 	if len(large) > 0 {
-		unexplained := make([]*rule.Finding, len(large))
+		folders := make([]string, len(large))
 		for index, proof := range large {
-			unexplained[index] = proof.finding
+			folders[index] = nodepath.Posix.Dirname(proof.finding.File())
 		}
-		explainMentionedFiles(project, inventory, unexplained, large)
+		explainWrittenNames(project, documents.near(folders), large)
 	}
 	explainWithoutProof(proofs)
 }
@@ -77,7 +78,7 @@ func weighAll(project scannedProject, proofs []*disuseProof) {
 	parallel.For(len(proofs), project.host.WorkerLimit, func(index int) {
 		proof := proofs[index]
 		file := proof.finding.File()
-		if source := parseScript(project.fileSystem, platformJoin(project.root, file)); source != nil {
+		if source := project.parseScript(file); source != nil {
 			proof.weigh(file, source)
 		}
 	})
@@ -94,10 +95,15 @@ func proofsOfDisuse(inventory []string, usages []model.ModuleUsage, findings []*
 	if len(proofs) == 0 {
 		return nil
 	}
-	folders := foldersOfImports(inventory, usages)
+	folders := map[string]*folderUse{}
 	for _, proof := range proofs {
-		proof.folder = folders[nodepath.Posix.Dirname(proof.finding.File())]
+		name := nodepath.Posix.Dirname(proof.finding.File())
+		if folders[name] == nil {
+			folders[name] = &folderUse{}
+		}
+		proof.folder = folders[name]
 	}
+	countImports(folders, inventory, usages)
 	return proofs
 }
 
@@ -191,29 +197,20 @@ func (folder folderUse) readByImports() bool {
 	return folder.imported > 0 && folder.imported >= importedForEachOther*(folder.scripts-folder.imported)
 }
 
-func foldersOfImports(inventory []string, usages []model.ModuleUsage) map[string]*folderUse {
-	folders := map[string]*folderUse{}
+// countImports counts the scripts of the given folders. The other folders of the project are of no interest.
+func countImports(folders map[string]*folderUse, inventory []string, usages []model.ModuleUsage) {
 	// Only a counted script may count as imported. An imported component or data file would cancel out an unused script.
 	unimported := map[string]bool{}
-	folderOf := func(file string) *folderUse {
-		name := nodepath.Posix.Dirname(file)
-		if folders[name] == nil {
-			folders[name] = &folderUse{}
-		}
-		return folders[name]
-	}
 	for _, file := range inventory {
-		if isAnalyzableSource(file) {
-			if folder := folderOf(file); !besideProduct(file) {
-				folder.scripts++
-				unimported[file] = true
-			}
+		if folder := folders[nodepath.Posix.Dirname(file)]; folder != nil && isAnalyzableSource(file) && !besideProduct(file) {
+			folder.scripts++
+			unimported[file] = true
 		}
 	}
 	add := func(file string) {
 		if unimported[file] {
 			delete(unimported, file)
-			folderOf(file).imported++
+			folders[nodepath.Posix.Dirname(file)].imported++
 		}
 	}
 	for _, usage := range usages {
@@ -224,7 +221,6 @@ func foldersOfImports(inventory []string, usages []model.ModuleUsage) map[string
 			add(reexport.To)
 		}
 	}
-	return folders
 }
 
 var deliberateBarrel = regexp.MustCompile(`(?im)^\s*(?://|/?\*).*\b(?:external(?:ly)?|consumers?|do not import|shared with|don't import|public (?:api|interface|entry)|shim|(?:entry|import) ?points?)\b`)
@@ -278,7 +274,7 @@ func runsOnLoad(source *ast.SourceFile) bool {
 			if !ast.IsCallExpression(called) {
 				return false
 			}
-			if preparesLibrary(called) {
+			if preparesLibrary(called) || registersTestHook(called) {
 				return false
 			}
 			for ast.IsCallExpression(called) || ast.IsPropertyAccessExpression(called) {
@@ -298,6 +294,14 @@ func preparesLibrary(call *ast.Node) bool {
 		return name == "use" || name == "extend"
 	}
 	return ast.IsIdentifier(called) && called.Text() == "require"
+}
+
+var testHook = regexp.MustCompile(`^(?:before|after)(?:Each|All)$`)
+
+// registersTestHook is a call such as afterEach(reset). Only a running test has these functions, so a file that calls
+// one is no program that a command starts by its path.
+func registersTestHook(call *ast.Node) bool {
+	return ast.IsIdentifier(call.Expression()) && testHook.MatchString(call.Expression().Text())
 }
 
 // declaredNames are the names a statement declares at the top of a module.

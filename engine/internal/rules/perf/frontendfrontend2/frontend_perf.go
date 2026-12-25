@@ -221,16 +221,29 @@ func checkReactEffect(call *ast.Node, context *rule.Context) {
 			}) {
 			return
 		}
+		release := newEffectRelease(effect.Body, node, leak, context.Checker)
+		cleanupResult := release.byReturnedCleanup()
+		if cleanupResult == releasesResource {
+			return
+		}
 		reason := leak.Reason
 		if reason == "" {
 			reason = oneShotPageEventReason(node, call)
+		}
+		if reason == "" && cleanupResult == unseenCleanup {
+			reason = unseenCleanupReason
+		}
+		var proof *rule.Object
+		// An effect that runs once per mount piles nothing up in a component that mounts once.
+		if reason == "" && (mayRepeat(call, context.Checker) || release.cleansUpSomethingElse()) {
+			proof = frontendjsx.LeakProof(node, leak, context)
 		}
 		context.Report(
 			node,
 			"react-missing-cleanup",
 			"`"+effect.Hook+"` allocates `"+leak.Label+"` without matching teardown. Return a cleanup callback that disposes this resource.",
 			reason,
-			nil,
+			proof,
 		)
 	})
 	collections.WalkAll(effect.Body, func(node *ast.Node) {

@@ -231,6 +231,10 @@ type packageProfile struct {
 	hasNext        bool
 	hasServerDeps  bool
 	hasUIDeps      bool
+	// hasPageRenderer: a dependency draws into a browser page.
+	hasPageRenderer bool
+	// hasBrowserEntry: the manifest maps a module for browser bundles, so the package is more than its commands.
+	hasBrowserEntry bool
 }
 
 type workspaceFileScope struct {
@@ -260,7 +264,8 @@ type executionFiles struct {
 	profiles            map[string]*packageProfile
 	relatives           map[string]string
 	// contexts caches the classification per source file, apart for a call with and without a program.
-	contexts [2]map[*ast.SourceFile]*ExecutionContext
+	contexts        [2]map[*ast.SourceFile]*ExecutionContext
+	browserEvidence map[*ast.SourceFile]browserEvidence
 }
 
 var executionFilesKey = rule.NewKey[*executionFiles]("sharedmisc.execution-files")
@@ -289,6 +294,7 @@ func newExecutionFiles(fileSystem vfs.FS, currentDirectory string) *executionFil
 		profiles:            map[string]*packageProfile{},
 		relatives:           map[string]string{},
 		contexts:            [2]map[*ast.SourceFile]*ExecutionContext{{}, {}},
+		browserEvidence:     map[*ast.SourceFile]browserEvidence{},
 	}
 }
 
@@ -699,10 +705,13 @@ func (files *executionFiles) readManifest(root string, manifest map[string]jsonR
 	profile.toolingEntries = files.packageToolingEntries(root, scripts)
 	dependencyNames := append(jsonObjectEntries(manifest["dependencies"]).Keys(), jsonObjectEntries(manifest["peerDependencies"]).Keys()...)
 	profile.hasNext = jsonObjectEntries(manifest["devDependencies"]).Has("next")
+	browserEntry, hasBrowserEntry := jsonString(manifest["browser"])
+	profile.hasBrowserEntry = hasBrowserEntry && browserEntry != "" || jsonObjectEntries(manifest["browser"]).Len() > 0
 	for _, name := range dependencyNames {
 		profile.hasNext = profile.hasNext || name == "next"
 		profile.hasServerDeps = profile.hasServerDeps || serverPackageDependency.Test(name)
 		profile.hasUIDeps = profile.hasUIDeps || uiPackageDependency.Test(name)
+		profile.hasPageRenderer = profile.hasPageRenderer || pageRendererPackage.Test(name)
 	}
 }
 
@@ -755,6 +764,10 @@ func importSpecifiers(sourceFile *ast.SourceFile) []string {
 
 // HasUseClientDirective reports whether the file starts with a 'use client' directive.
 func HasUseClientDirective(sourceFile *ast.SourceFile) bool {
+	return hasDirective(sourceFile, "use client")
+}
+
+func hasDirective(sourceFile *ast.SourceFile, directive string) bool {
 	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
 		if statement.Kind != ast.KindExpressionStatement {
 			return false
@@ -763,7 +776,7 @@ func HasUseClientDirective(sourceFile *ast.SourceFile) bool {
 		if expression.Kind != ast.KindStringLiteral {
 			return false
 		}
-		if expression.Text() == "use client" {
+		if expression.Text() == directive {
 			return true
 		}
 	}
@@ -840,6 +853,8 @@ func firstLine(text string) string {
 	return strings.TrimSuffix(text[:end], "\r")
 }
 
+const cliManifestReason = "CLI-only package manifest"
+
 func (files *executionFiles) classifyTestOrCli(
 	sourceFile *ast.SourceFile,
 	relative string,
@@ -857,17 +872,28 @@ func (files *executionFiles) classifyTestOrCli(
 	if files.isPackageBinEntry(sourceFile.FileName(), profile) {
 		reasons = append(reasons, "package.json bin entry")
 	}
+	startsProcess := len(reasons) > 0
 	if profile != nil && profile.hasBin && !profile.hasServerDeps {
-		reasons = append(reasons, "CLI-only package manifest")
+		reasons = append(reasons, cliManifestReason)
 	}
 	if cliToolingPathPattern.Test(relative) || cliToolingPathPattern.Test(scope.scopedPath) ||
 		createPackagePattern.Test(scope.scopedPath) {
 		reasons = append(reasons, "cli/tooling path")
 	}
-	if len(reasons) > 0 {
-		return &ExecutionContext{Runtime: RuntimeCLITooling, Reasons: reasons}
+	if len(reasons) == 0 {
+		return nil
 	}
-	return nil
+	if !startsProcess {
+		evidence := files.browserEvidenceOf(sourceFile, relative, profile)
+		if evidence.reason != "" {
+			return &ExecutionContext{Runtime: RuntimeBrowser, Reasons: []string{evidence.reason}}
+		}
+		// The manifest alone does not say which of its commands and browser modules this file belongs to.
+		if len(reasons) == 1 && reasons[0] == cliManifestReason && profile.hasBrowserEntry && !evidence.usesProcess {
+			return nil
+		}
+	}
+	return &ExecutionContext{Runtime: RuntimeCLITooling, Reasons: reasons}
 }
 
 func classifyBrowserOrServer(

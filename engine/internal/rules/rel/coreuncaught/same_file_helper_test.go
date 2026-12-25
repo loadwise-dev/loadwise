@@ -1,0 +1,58 @@
+package coreuncaught
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
+)
+
+func TestUncaughtHandlerThatExitsInHelper(t *testing.T) {
+	project := testprogram.New(t, map[string]string{"main.ts": `declare const app: any, log: any;
+process.on("uncaughtException", (error: Error) => { leave(error) });
+process.on("uncaughtException", (error: Error) => { record(error) });
+process.on("uncaughtException", (error: Error) => { append(error) });
+function append(error: Error) { log.write(error); log.close() }
+function leave(error: Error) { log(error); Promise.resolve().finally(() => app.exit(1)) }
+function record(error: Error) { log(error) }
+`})
+	context := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, "main.ts"), "rel")
+	CheckUncaughtException(context)
+	var lines []int
+	for _, finding := range context.Findings() {
+		lines = append(lines, finding.Line())
+	}
+	if want := []int{3, 4}; !slices.Equal(lines, want) {
+		t.Errorf("reported lines = %v, want %v", lines, want)
+	}
+}
+
+func TestUncaughtHelperThatExitsOnlySometimes(t *testing.T) {
+	project := testprogram.New(t, map[string]string{"main.ts": `declare const log: any, database: any, tracer: any;
+process.on("uncaughtException", (error: Error) => { exitsForOneCode(error) });
+process.on("uncaughtException", (error: Error) => { checksArgument(error) });
+process.on("uncaughtException", (error: Error) => { exitsWhenLogFails(error) });
+process.on("uncaughtException", (error: Error) => { subscribes() });
+process.on("uncaughtException", (error: Error) => { flushes() });
+process.on("uncaughtException", (error: Error) => { exitsOnce(error) });
+process.on("uncaughtException", (error: Error) => { closesFirst() });
+function exitsForOneCode(error: any) { log(error); if (error.code === "EADDRINUSE") process.exit(1) }
+function checksArgument(error: any) { if (!error) throw new Error("no error"); log(error) }
+function exitsWhenLogFails(error: any) { try { log(error) } catch { process.exit(1) } }
+function subscribes() { database.onServerExit(log) }
+function flushes() { tracer.shutdown() }
+let ending = false;
+function exitsOnce(error: any) { if (ending) return; ending = true; log(error); process.exit(1) }
+async function closesFirst() { try { await database.close() } finally { process.exit(1) } }
+`})
+	context := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, "main.ts"), "rel")
+	CheckUncaughtException(context)
+	var lines []int
+	for _, finding := range context.Findings() {
+		lines = append(lines, finding.Line())
+	}
+	if want := []int{2, 3, 4, 5, 6}; !slices.Equal(lines, want) {
+		t.Errorf("reported lines = %v, want %v", lines, want)
+	}
+}

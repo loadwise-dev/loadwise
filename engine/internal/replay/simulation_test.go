@@ -145,8 +145,13 @@ func (sim *simulation) run(read func()) (replayed *Stored, note string) {
 func (sim *simulation) mustStore(read func()) {
 	sim.t.Helper()
 	refusals := map[string]int{}
+	givenUp := false
 	for range storeAttempts {
 		replayed, note := sim.run(read)
+		if replayed != nil && givenUp {
+			// On a busy machine an earlier attempt was given up and then finished storing by itself.
+			return
+		}
 		if replayed != nil {
 			sim.t.Fatal("the check was replayed, want it to run")
 		}
@@ -155,6 +160,7 @@ func (sim *simulation) mustStore(read func()) {
 		}
 		// Any refusal may pass: a virus scanner holding the new entry is one, as is a stamp still too fresh.
 		refusals[note]++
+		givenUp = givenUp || strings.Contains(note, overBudget)
 		time.Sleep(freshMargin)
 	}
 	sim.t.Fatalf("the result was never stored: %v", refusals)

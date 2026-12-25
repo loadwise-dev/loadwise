@@ -13,6 +13,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
@@ -84,8 +85,8 @@ func (run *sourceRun) execute() (scan *SourceScan) {
 			run.note(line)
 		}
 		scan.AccessibilityMarkup.Notes = nil
-		// An editor reports a project's templates even without a source file.
-		if run.getenv("LOADWISE_EDITOR_SCAN") == "1" && hasMarkupCoverage(scan.AccessibilityMarkup) {
+		// A check and an editor report a project's templates even without a source file.
+		if (run.check.Standalone == nil || run.getenv("LOADWISE_EDITOR_SCAN") == "1") && hasMarkupCoverage(scan.AccessibilityMarkup) {
 			run.allowNoSources = true
 		}
 	}
@@ -325,8 +326,15 @@ func (run *sourceRun) recordDirectorySkips() {
 		}
 		file := run.relativeToWorkingDirectory(path)
 		reason := "Could not list directory (" + failures[path] + ")"
-		coveragenotes.RecordSkippedFile(childSink{run}, run.skipped, model.SkippedFile{File: file, Reason: reason},
-			system.TerminalSafe(file+": "+reason+". Skipped this directory."))
+		skipped := model.SkippedFile{File: file, Reason: reason}
+		if coveragenotes.IsSkippedFileRecorded(run.skipped, skipped) {
+			continue
+		}
+		run.skipped.Entries = append(run.skipped.Entries, skipped)
+		// The markup inventory may have named the directory already.
+		if note := files.SkippedDirectoryNote(file, reason); !slices.Contains(*run.notes, note) {
+			run.note(note)
+		}
 	}
 }
 

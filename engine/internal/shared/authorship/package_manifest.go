@@ -14,6 +14,10 @@ type packageManifest struct {
 	folder, name string
 	// Every name that the package can depend on.
 	mentions map[string]bool
+	// The Node packages that its own code runs with, without the tools it is built with.
+	runtime map[string]any
+	// npm refuses to publish a private package.
+	private bool
 	// The packages of this project that it installs: a folder, or a name in its workspace.
 	local []string
 }
@@ -62,10 +66,11 @@ func (copies *Judge) readManifest(folder string, project *ecosystem) *packageMan
 func (copies *Judge) readNodeManifest(folder string) *packageManifest {
 	var listed struct {
 		Name                                                                  string
+		Private                                                               bool
 		Dependencies, DevDependencies, PeerDependencies, OptionalDependencies map[string]any
 	}
 	json.Unmarshal([]byte(copies.text(path.Join(folder, "package.json"))), &listed)
-	manifest := &packageManifest{name: listed.Name, mentions: make(map[string]bool)}
+	manifest := &packageManifest{name: listed.Name, mentions: make(map[string]bool), runtime: listed.Dependencies, private: listed.Private}
 	for _, installed := range []map[string]any{listed.Dependencies, listed.DevDependencies, listed.PeerDependencies, listed.OptionalDependencies} {
 		for name, version := range installed {
 			manifest.mentions[name] = true
@@ -122,6 +127,52 @@ func areConnected(packages []*packageManifest) bool {
 		}
 	}
 	return false
+}
+
+// A package in such a folder shows others how to begin and leaves the project as a copy, whatever it installs. Unlike
+// scaffoldFolder this accepts the word as a part of the name, as in shop-template or examples-v2.
+var copiedOutFolder = regexp.MustCompile(`(?i)(?:^|[/_.-])(?:templates?|starters?|boilerplates?|scaffolds?|examples?|samples?|demos?)[/_.-]`)
+
+// standsAlone is true for the folder of a library copy, a starter, an example or a test fixture.
+func standsAlone(folder string) bool {
+	folder += "/"
+	return vendorPath.MatchString(folder) || copiedOutFolder.MatchString(folder) || testTooling.MatchString(folder)
+}
+
+// useProjectPackage tells whether two of the packages run with one that this project publishes. A shared function can
+// be published with it.
+func (copies *Judge) useProjectPackage(packages []*packageManifest) bool {
+	used := make(map[string]bool)
+	for _, user := range packages {
+		if standsAlone(user.folder) {
+			continue
+		}
+		for name := range user.runtime {
+			if used[name] && copies.publishedPackages()[name] {
+				return true
+			}
+			used[name] = true
+		}
+	}
+	return false
+}
+
+// publishedPackages are the names of the Node packages that this project can publish. A private application can carry
+// the name of the library it is built on, and a name that two folders carry does not say which one is installed.
+func (copies *Judge) publishedPackages() map[string]bool {
+	if copies.published != nil {
+		return copies.published
+	}
+	copies.published = make(map[string]bool)
+	for folder := range copies.identity().manifests {
+		if standsAlone(folder) {
+			continue
+		}
+		manifest := copies.manifestOf(folder, nodeProject)
+		_, carried := copies.published[manifest.name]
+		copies.published[manifest.name] = !carried && !manifest.private
+	}
+	return copies.published
 }
 
 func isNameCharacter(character rune) bool {

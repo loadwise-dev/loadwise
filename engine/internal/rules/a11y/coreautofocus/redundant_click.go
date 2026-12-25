@@ -22,12 +22,16 @@ func redundantClick(element *template.MarkupElement, context *RuleContext) strin
 		return "The element holds only buttons and links, and a click on it closes the menu they are in. Their keyboard activation reaches it too."
 	case repeatsNearbyLink(element, context):
 		return "The handler goes where a link in the same item already leads."
+	case submitsItsForm(element, context):
+		return "The form around the element runs the same function on submit, and the keyboard submits that form."
 	case focusesItself(element, context):
 		return "The handler only focuses the element itself, which the Tab key already does."
 	case flipsInnerCheckbox(element, context):
 		return "The checkbox inside runs the same function when it changes, and it answers the Space key."
 	case focusesField(element, context):
 		return "The handler only moves focus to a field, which the Tab key already does."
+	case focusesTabStop(element, context):
+		return "The handler only moves focus, which the Tab key already does."
 	}
 	if reason := repeatedByKeys(element, context); reason != "" {
 		return reason

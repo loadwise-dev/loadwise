@@ -59,8 +59,8 @@ func TestParseArgsErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"--unknown-flag"}, "Unknown option '--unknown-flag'. To specify"},
-		{[]string{"-hx"}, "Unknown option '-x'. To specify"},
+		{[]string{"--unknown-flag"}, "Unknown option --unknown-flag. Run loadwise rel migrations --help"},
+		{[]string{"-hx"}, "Unknown option -x. Run loadwise rel migrations --help"},
 		{[]string{"--json=1"}, "Option '--json' does not take an argument\n"},
 		{[]string{"--baseline"}, "Option '--baseline <value>' argument missing\n"},
 		{[]string{"--write-baseline", "--baseline", "--json"}, "Option '--baseline' argument is ambiguous.\n"},

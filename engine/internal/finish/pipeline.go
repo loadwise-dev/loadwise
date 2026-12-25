@@ -193,6 +193,7 @@ func (e *Env) FinishSourcePillar(run SourceRun) Outcome {
 	}
 	output := run.Output
 	output.Baseline, output.ChangedLines = baseline, run.ChangedLines
+	output.ReviewPlace = e.reviewPlace(e.Cwd)
 	outcome.Stdout, outcome.Signals = text.SourcePillarOutput(result, output)
 	switch {
 	case hasSkippedFiles(result):
@@ -234,6 +235,7 @@ func (e *Env) FinishSecurity(run SourceRun) Outcome {
 	}
 	output := run.Output
 	output.Baseline, output.ChangedLines, output.Incomplete = baseline, run.ChangedLines, incomplete
+	output.ReviewPlace = e.reviewPlace(e.Cwd)
 	outcome.Stdout, outcome.Signals = text.SecurityOutput(result, output)
 	switch {
 	case incomplete != "":
@@ -340,6 +342,7 @@ func (e *Env) FinishMaint(run MaintRun) Outcome {
 	}
 	output := run.Output
 	output.Baseline, output.ChangedLines = baseline, run.ChangedLines
+	output.ReviewPlace = e.reviewPlace(run.Root)
 	outcome.Stdout, outcome.Signals = text.MaintOutput(report, output)
 	switch {
 	case hasSkippedFiles(report):

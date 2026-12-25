@@ -57,6 +57,7 @@ func (run *maintRun) answer(options Options, planned *maintPlanned) {
 		return
 	case answer.Kind == "error":
 		scan.Failure = answer.Message
+		scan.NothingToCheck = answer.Message == model.NoSupportedSources && !run.missedSources(planned)
 		scan.Unsupported = "a maint scan the engine failed (" + answer.Message + ")"
 		return
 	}

@@ -47,6 +47,9 @@ type DynamicLoadSite struct {
 	// UnresolvedPattern is set when a literal pattern call could not be followed; `Directory` then bounds the files it
 	// may load.
 	UnresolvedPattern *string
+	// Paths are what the load can name, as architecture.LoadedPaths gives them: none when it takes no project file, and
+	// nil when they were not read.
+	Paths []string
 }
 
 type UncertainTypeImport struct {
@@ -74,6 +77,8 @@ type ExportedName struct {
 	NeedsCompiler        bool
 	UsedInModule         bool
 	GeneratedType        bool `json:",omitempty"`
+	// TypeOnly is an interface or a type alias, which no code can reach at run time.
+	TypeOnly bool `json:",omitempty"`
 }
 
 // DeclarationUsage is a declaration file's usage; it carries only the import side, so the export-side members of
@@ -96,4 +101,18 @@ type ModuleUsage struct {
 	// ThenReadsModule: an exported `then` reads `this`, which an awaited `import()` binds to the whole module
 	// namespace.
 	ThenReadsModule bool
+	// NamedLoads are the dynamic loads whose path starts with a name, which can be of a package, a folder or an alias, and
+	// those of a loader that the project has itself. They say nothing about the packages that are used.
+	NamedLoads []DynamicLoadSite
+	// OnlyTypes is a file without a statement that runs, so loading it does nothing.
+	OnlyTypes bool
+	// Unparsed is a file with syntax errors: what could be read of it counts as usage, but nothing is reported in it.
+	Unparsed bool
+	// FilePatterns are the texts of the file that match script files by path, such as `server/entity/**/*.ts`.
+	FilePatterns []FilePattern
+}
+
+type FilePattern struct {
+	Line    int
+	Pattern string
 }

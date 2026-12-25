@@ -16,6 +16,8 @@ type TrackedDirectory struct {
 
 // ProjectFiles are the files of a project for the file checks.
 type ProjectFiles struct {
+	// Failure is why git did not run to its end, so that nothing is known about the files; nil otherwise.
+	Failure error
 	// Files are absolute paths.
 	Files []string
 	// Tracked says whether the files come from git.

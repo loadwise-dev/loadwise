@@ -18,15 +18,14 @@ import (
 
 const httpTimeoutsRule = "http-call-without-timeout"
 
+const handlerCallEvidence = "This call runs inside a request handler, so an upstream that is slow to answer keeps the incoming request waiting as well."
+
 var (
 	clientExtensions    = jsre.MustCompile(`\.[jt]sx$`, "i")
 	clientOnlyDirectory = jsre.MustCompile(`/client-only/`, "")
-	// Narrower than a CLI path: a command-line client that calls a server can still hang on it.
-	toolingPath   = jsre.MustCompile(`(?:(?:^|/)(?:scripts?|tools?|tooling)/)|(?:(?:^|/)[\w.-]*(?:release|generator)[\w.-]*/)`, "")
-	sdkPath       = jsre.MustCompile(`(?:^|/)(?:[\w.-]+-)?sdk/`, "")
-	loopbackUrl   = jsre.MustCompile(`^https?://(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)`, "i")
-	timerDeadline = jsre.MustCompile(`\b(?:setTimeout|AbortSignal\.timeout)\(`, "")
-	clientFiles   = rule.NewKey[bool]("queryloopsrequest.clientFiles")
+	loopbackUrl         = jsre.MustCompile(`^https?://(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)`, "i")
+	timerDeadline       = jsre.MustCompile(`\b(?:setTimeout|AbortSignal\.timeout)\(`, "")
+	clientFiles         = rule.NewKey[bool]("queryloopsrequest.clientFiles")
 )
 
 const (
@@ -451,12 +450,9 @@ func firstUrlText(call *ast.Node) string {
 }
 
 func contextualReason(call *ast.Node, evidence timeoutEvidence, context *rule.Context) string {
-	fileName := requestnode.RootRelativePath(context.FS(), ast.GetSourceFileOfNode(call).FileName())
 	switch {
-	case toolingPath.Test(fileName) || requestnode.IsOneOffTaskFile(call, fileName):
+	case runsAsScript(call, context):
 		return "Runs in a script or release tool rather than a request path; assess only if it shares a process with request handling."
-	case sdkPath.Test(fileName):
-		return "Client SDK code that usually runs in the browser; assess only if it is also used from a server."
 	case evidence.raced:
 		return "The surrounding Promise.race stops the caller waiting, but the request itself is not aborted and keeps its socket until the upstream answers."
 	case evidence.browserOptions:
@@ -532,7 +528,12 @@ func HttpTimeoutsCheck(node *ast.Node, context *rule.Context) {
 		}
 		evidence.browserOptions = fetch && hasBrowserOnlyOption(literal)
 	}
-	context.Report(node, httpTimeoutsRule, httpTimeoutsMessage(target), contextualReason(node, evidence, context), nil)
+	reason := contextualReason(node, evidence, context)
+	var details *rule.Object
+	if reason == "" && holdsUserRequest(node, target.Library, context) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", handlerCallEvidence)
+	}
+	context.Report(node, httpTimeoutsRule, httpTimeoutsMessage(target), reason, details)
 }
 
 func isAwsSdkClient(node *ast.Node, context *rule.Context) bool {

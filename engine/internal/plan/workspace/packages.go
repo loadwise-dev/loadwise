@@ -286,6 +286,25 @@ func (p *planner) manifestName(manifest string, root string, directory string) s
 	return relative(root, directory)
 }
 
+// memberName is manifestName for a declared package nobody selected by name. A manifest that cannot be read must not stop
+// the check of the other packages, so it is noted and then taken for an empty one.
+func (p *planner) memberName(manifest string, root string, directory string) (name string) {
+	if message, failed := thrownMessage(func() { name = p.manifestName(manifest, root, directory) }); failed {
+		p.noteUnreadableManifest(directory, message)
+		p.fs.manifests[manifest] = manifestResult{}
+		return relative(root, directory)
+	}
+	return name
+}
+
+func (p *planner) noteUnreadableManifest(directory, message string) {
+	if p.unreadableManifests[directory] {
+		return
+	}
+	p.unreadableManifests[directory] = true
+	p.note(terminalSafe("Note: " + strings.TrimSuffix(message, ".") + "; package imports that need it were not resolved."))
+}
+
 func (p *planner) discoverResolvedWorkspaces(root string) workspaceList {
 	resolve := p.defaultResolve(root)
 	list := workspaceList{}
@@ -299,7 +318,7 @@ func (p *planner) discoverResolvedWorkspaces(root string) workspaceList {
 		if !ok {
 			continue
 		}
-		name := p.manifestName(manifest, root, directory)
+		name := p.memberName(manifest, root, directory)
 		if config := p.projectConfig(directory, resolve); config != "" {
 			list.packages = append(list.packages, Package{Directory{name, directory}, config})
 		} else {
@@ -605,7 +624,7 @@ func (p *planner) findPackagesAround(directory string) ([][2]string, string) {
 		var patterns []string
 		if p.fs.isFile(joinPath(current, "package.json")) || p.fs.isFile(joinPath(current, "pnpm-workspace.yaml")) ||
 			p.fs.isFile(joinPath(current, "lerna.json")) {
-			patterns = p.workspacePatterns(current, nil)
+			patterns = p.namingPatterns(current)
 		}
 		if len(patterns) > 0 {
 			packages, ok := p.packagesByRoot[current]
@@ -619,6 +638,28 @@ func (p *planner) findPackagesAround(directory string) ([][2]string, string) {
 			return [][2]string{}, ""
 		}
 	}
+}
+
+// namingPatterns are the workspace patterns of a folder around a scanned config. They only name packages for imports, so
+// a manifest that cannot be read is noted, unless it is the scanned folder's own.
+func (p *planner) namingPatterns(directory string) (patterns []string) {
+	message, failed := thrownMessage(func() { patterns = p.workspacePatterns(directory, nil) })
+	if !failed {
+		return patterns
+	}
+	if directory == p.scannedFolder() {
+		throw(message)
+	}
+	p.noteUnreadableManifest(directory, message)
+	return nil
+}
+
+func (p *planner) scannedFolder() string {
+	project := resolveFrom(p.cwd, p.options.Project)
+	if p.fs.isFile(project) {
+		return filepath.Dir(project)
+	}
+	return project
 }
 
 func (p *planner) packagesByName(root string, patterns []string) [][2]string {

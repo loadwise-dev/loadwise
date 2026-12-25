@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -17,7 +16,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/secfiles"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 )
 
@@ -36,11 +34,6 @@ var dockerfileOptions = []lwconfig.Option{
 	{Name: "include-contextual", Type: "boolean"},
 	{Name: "loadwise-config", Type: "string"},
 }
-
-var unknownLongOption = regexp.MustCompile(`^Unknown option '--([^'=]+)`)
-
-// The long options the usage text mentions, in its order, which an unknown option is compared with.
-var dockerfileOptionNames = []string{"format", "json", "min-impact", "all-findings", "loadwise-config"}
 
 func runDockerfile(args []string) {
 	runWhole([]string{"sec", "dockerfile"}, args, func() commandResult {
@@ -76,27 +69,13 @@ func dockerfileFailure(err error) commandResult {
 	if configError, isConfigError := errors.AsType[*lwconfig.Error](err); isConfigError {
 		failure = configError
 	}
-	if match := unknownLongOption.FindStringSubmatch(failure.Message); match != nil {
-		failure = &lwconfig.Error{Message: unknownDockerfileOption(match[1])}
-	} else if strings.HasPrefix(failure.Message, "Unknown option '") {
-		// An unknown short option is a usage error, with no hint about crash reports.
-		failure = &lwconfig.Error{Message: failure.Message, Usage: true}
-	}
 	return commandResult{Stderr: failure.Stderr(), Code: lwconfig.InvalidInputCode, Threw: true}
-}
-
-func unknownDockerfileOption(typed string) string {
-	suggestion := ""
-	if name, found := system.NearestMatch(typed, dockerfileOptionNames); found {
-		suggestion = " Did you mean --" + name + "?"
-	}
-	return "Unknown option --" + typed + "." + suggestion + " Run loadwise sec dockerfile --help for the options."
 }
 
 func checkDockerfiles(cwd string, args []string, notes *[]string) (commandResult, error) {
 	values, err := lwconfig.ParseArgs(args, dockerfileOptions)
 	if err != nil {
-		return commandResult{}, err
+		return commandResult{}, lwconfig.NameUnknownOption(err, "sec dockerfile", dockerfileUsage)
 	}
 	if values.Booleans["help"] {
 		return commandResult{Stdout: dockerfileUsage}, nil
@@ -114,7 +93,7 @@ func checkDockerfiles(cwd string, args []string, notes *[]string) (commandResult
 		return commandResult{}, errors.New("--min-impact must be one of " + strings.Join(impactLevels, ", ") + ".")
 	}
 	if len(values.Positionals) == 0 {
-		return commandResult{}, errors.New("Pass at least one Dockerfile.")
+		return commandResult{}, lwconfig.NewUsageError("Pass at least one Dockerfile.")
 	}
 	var explicit *string
 	if config, given := values.Strings["loadwise-config"]; given {

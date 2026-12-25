@@ -3,6 +3,7 @@ package corerules
 import (
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocus"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
@@ -36,6 +37,10 @@ type exposedIdsKey struct{}
 // idsExposedByScript holds the ids of the elements that the script of the same file exposes again.
 func idsExposedByScript(document *template.MarkupDocument) map[string]bool {
 	return document.Memo(exposedIdsKey{}, func() any {
+		// Every match of containerLookup holds one of these; most pages hold neither.
+		if !strings.Contains(document.Text, "getElementById(") && !strings.Contains(document.Text, "querySelector(") {
+			return map[string]bool{}
+		}
 		return coreautofocus.IdsChanged(document.Text, containerLookup, exposedVariable, exposes)
 	}).(map[string]bool)
 }

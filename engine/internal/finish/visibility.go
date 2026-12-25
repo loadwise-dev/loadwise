@@ -5,6 +5,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/data"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/relevidence"
 )
 
 func rules() *data.Rules { return &data.Get().Rules }
@@ -35,6 +36,9 @@ func isFactualConfirmation(finding *jsv.Object) bool {
 		return true
 	}
 	reason := finding.Get("confidenceReason")
+	if evidence := relevidence.ShownWhenConfirmed[ruleID]; evidence != "" {
+		return reason == evidence
+	}
 	return slices.Contains(tables.SecretRules, ruleID) &&
 		(reason == tables.ProviderTokenEvidence || reason == tables.CompletePrivateKeyEvidence)
 }
@@ -69,7 +73,8 @@ func UnrunnableHiddenRules(mayShowHiddenRule func(string) bool) []string {
 	for _, ruleID := range tables.ConfiguredRuleIDs {
 		pillar := tables.PillarOf(ruleID)
 		if pillar == "" || !slices.Contains(tables.StrictPillars, pillar) || !IsRuleHiddenByDefault(ruleID) ||
-			slices.Contains(tables.SecretRules, ruleID) || ruleID == tables.DependencyRule || mayShowHiddenRule(ruleID) {
+			slices.Contains(tables.SecretRules, ruleID) || ruleID == tables.DependencyRule ||
+			relevidence.ShownWhenConfirmed[ruleID] != "" || mayShowHiddenRule(ruleID) {
 			continue
 		}
 		unrunnable = append(unrunnable, ruleID)

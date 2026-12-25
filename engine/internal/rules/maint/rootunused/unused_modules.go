@@ -89,6 +89,11 @@ type PackageReach struct {
 	PackageOf func(file string) string
 	Loads     func(importer string, target string) bool
 	Declares  func(specifier string) bool
+	// Uses is whether a package has another one among its dependencies, or among theirs. It may be nil.
+	Uses func(name string, used string) bool
+	// OfLocalPackage is the path below a package that a manifest names by its folder, such as file:../common/dist. It
+	// may be nil.
+	OfLocalPackage func(specifier string) (string, bool)
 }
 
 // importBatch is the interface ImportBatch.
@@ -373,21 +378,6 @@ func CreateWorkspaceResolver(fileSet map[string]bool, workspacePackages *jskit.M
 	return WorkspaceResolver{ResolveSpecifier: resolveSpecifier, IncompleteDirectories: incompleteDirectories}
 }
 
-// dynamicSite is the `{ file, site }` pair of the TS.
-type dynamicSite struct {
-	file string
-	site model.DynamicLoadSite
-}
-
-// addFirstPerDirectory keeps the first unresolved path seen for each directory.
-func addFirstPerDirectory(unresolvedPaths *jskit.Map[string, architecture.UnresolvedProjectPath], missingPaths []architecture.UnresolvedProjectPath) {
-	for _, missing := range missingPaths {
-		if !unresolvedPaths.Has(missing.Directory) {
-			unresolvedPaths.Set(missing.Directory, missing)
-		}
-	}
-}
-
 // reexportedNames is what a re-export takes from its source module.
 func reexportedNames(item model.ModuleReexport) model.ImportedNames {
 	if item.Pairs == nil {
@@ -462,7 +452,7 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 			index.markImport(model.ModuleImport{To: to, Names: unresolved.Names})
 		}
 	}
-	unresolvedPaths := jskit.NewMap[string, architecture.UnresolvedProjectPath]()
+	unresolvedImports := newUnresolvedReach()
 	isWorkspacePackage := func(specifier string) bool {
 		_, resolved := workspace.ResolveSpecifier(specifier)
 		return resolved
@@ -481,7 +471,7 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 		}
 		markImports(importBatch{imports: usage.Imports, unresolved: usage.Unresolved})
 		if !isToolingFile(file) {
-			addFirstPerDirectory(unresolvedPaths, architecture.UnresolvedProjectPaths(file, usage.Unresolved, isWorkspacePackage))
+			unresolvedImports.add(file, usage.Unresolved, isWorkspacePackage)
 		}
 		for _, reexport := range usage.Reexports {
 			referenced[reexport.To] = true
@@ -498,6 +488,7 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 	if packages != nil {
 		packages = sync.OnceValue(input.PackageReach)
 		markImports(importBatch{imports: sourceRootImports(importers, importerUsages, files, packages)})
+		unresolvedImports.addNamedFolders(importers, importerUsages, files, packages)
 	}
 	// A declaration file's re-exports are consumed by whoever reads the declarations, so they use the
 	// whole module.
@@ -538,48 +529,35 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 
 	dynamicSites := []dynamicSite{}
 	for position, file := range importers {
-		if isToolingFile(file) {
+		usage := &importerUsages[position]
+		if len(usage.DynamicUnresolved)+len(usage.NamedLoads) == 0 {
 			continue
 		}
-		for _, site := range importerUsages[position].DynamicUnresolved {
-			if site.FileMatch == nil {
-				dynamicSites = append(dynamicSites, dynamicSite{file: file, site: site})
+		isTool := isToolingFile(file)
+		for _, site := range slices.Concat(usage.DynamicUnresolved, usage.NamedLoads) {
+			// The paths of a tool say something only when they were read.
+			if site.FileMatch == nil && (!isTool || site.Paths != nil) {
+				dynamicSites = append(dynamicSites, dynamicSite{file: file, site: site, tool: isTool})
 			}
 		}
 	}
-	unboundedSiteFor := unboundedSites(dynamicSites, packages)
+	dynamicLoads := newDynamicReach(dynamicSites, &loadPlaces{files: files, workspaces: input.WorkspacePackages, packages: packages}, packages)
 
-	contextFor := func(file string) (string, bool) {
+	// Code that runs cannot take a type, so a dynamic load says nothing about one.
+	contextFor := func(file string, isType bool) (string, bool) {
 		if input.UnreadableImporter != "" {
 			return "The imports of " + input.UnreadableImporter + " could not be read, so usage may be missing.", true
 		}
 		if operatorScripts != nil && operatorScripts.ConfiguredBy[file] != "" {
 			return "The configuration in " + operatorScripts.ConfiguredBy[file] + " refers to this file. Check whether it runs without an import.", true
 		}
-		reaching := unboundedSiteFor(file)
-		if reaching == nil {
-			for position := range dynamicSites {
-				// The TS concatenates site.directory, so an absolute load without a prefix reads as "undefined".
-				directory := "undefined"
-				if dynamicSites[position].site.Directory != nil {
-					directory = *dynamicSites[position].site.Directory
-				}
-				if (dynamicSites[position].site.Directory != nil && directory == ".") || strings.HasPrefix(file, directory+"/") {
-					reaching = &dynamicSites[position]
-					break
-				}
+		if !isType {
+			if site := dynamicLoads.of(file); site != nil {
+				return site.reason(), true
 			}
 		}
-		if reaching != nil && reaching.site.UnresolvedPattern != nil {
-			return "The pattern `" + *reaching.site.UnresolvedPattern + "` (" + reaching.file + ":" + strconv.Itoa(reaching.site.Line) + ") could not be matched against project files, so files here may be loaded by it.", true
-		}
-		if reaching != nil {
-			return "A non-literal import or require (" + reaching.file + ":" + strconv.Itoa(reaching.site.Line) + ") can load files here, so this may be loaded dynamically.", true
-		}
-		for _, missing := range unresolvedPaths.Values() {
-			if missing.Directory == "." || strings.HasPrefix(file, missing.Directory+"/") {
-				return architecture.UnresolvedReason(missing), true
-			}
+		if missing, found := unresolvedImports.of(file); found {
+			return architecture.UnresolvedReason(missing), true
 		}
 		for _, directory := range workspace.IncompleteDirectories.Values() {
 			if strings.HasPrefix(file, directory+"/") {
@@ -589,30 +567,58 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 		return "", false
 	}
 
+	type context struct {
+		reason       string
+		found, known bool
+	}
+	patterns := patternUses(importers, importerUsages, isToolingFile)
 	findings := []*rule.Finding{}
+	var unusedValues []*rule.Finding
 	for position, file := range files {
 		usage := &usages[position]
 		frameworkEntry := input.FrameworkExports[file] != nil
-		if (!frameworkEntry && isEntryPoint(file)) || usage.Executable || usage.ExportEquals {
+		if (!frameworkEntry && isEntryPoint(file)) || usage.Executable || usage.ExportEquals || usage.Unparsed {
 			continue
 		}
-		contextualReason, hasContext := contextFor(file)
-		hasContext = hasContext && contextualReason != ""
 		runtimeName := sourceExtension.ReplaceAllString(file, "")
 		unknownRuntimeConsumer := missingRuntimeFiles[everything] ||
 			missingRuntimeFiles[named(posixBasename(runtimeName))] ||
 			missingRuntimeFiles[named(lastTwoSegments(runtimeName))]
 		if !referenced[file] {
+			contextualReason, hasContext := contextFor(file, usage.OnlyTypes)
+			if missing, found := unresolvedImports.ofUnusedFile(file, usage.Exports); found && !hasContext {
+				contextualReason, hasContext = architecture.UnresolvedReason(missing), true
+			}
+			if !hasContext {
+				contextualReason, hasContext = reasonOfPattern(file, patterns, packages)
+			}
 			finding := rule.NewFinding(file, 1, 1, "unreferenced-file",
 				"No scanned file imports this module. Check deployment commands, framework discovery and manual scripts before removing it. For a tool entry point, check its package.json or nest-cli.json configuration.")
 			finding.SetIf(hasContext, "contextualReason", contextualReason)
 			findings = append(findings, finding)
 			continue
 		}
+		// All exports of a file have one of these two.
+		var ofValues, ofTypes context
+		contextOf := func(isType bool) (string, bool) {
+			shared := &ofValues
+			if isType {
+				shared = &ofTypes
+			}
+			if !shared.known {
+				shared.reason, shared.found = contextFor(file, isType)
+				shared.known = true
+			}
+			return shared.reason, shared.found
+		}
 		reported := map[string]bool{}
 		exportsByName := map[string]*model.ExportedName{}
+		valueNames := map[string]bool{}
 		for exportPosition := range usage.Exports {
 			exportsByName[usage.Exports[exportPosition].Name] = &usage.Exports[exportPosition]
+			if !usage.Exports[exportPosition].TypeOnly {
+				valueNames[usage.Exports[exportPosition].Name] = true
+			}
 		}
 		// A type named in the signature of a used export is needed by whoever calls that export.
 		var exposedByUsedExport func(exported *model.ExportedName, visited map[string]bool) bool
@@ -637,11 +643,14 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 			if reported[exported.Name] || index.isUsed(file, exported.Name) {
 				continue
 			}
+			contextualReason, hasContext := contextOf(exported.TypeOnly && !valueNames[exported.Name])
+			missing, isMissing := unresolvedImports.ofNamedFolder(file, exported.Name)
 			var fix *MakePrivateFix
 			if exported.MakePrivate != nil &&
 				!frameworkEntry &&
 				!exported.GeneratedType &&
 				!hasContext &&
+				!isMissing &&
 				!(exported.Runtime && unknownRuntimeConsumer) &&
 				input.IsPrivateApplication != nil && input.IsPrivateApplication(file) &&
 				!exposed.isUsed(file, exported.Name) &&
@@ -669,13 +678,18 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 			}
 			finding.SetIf(hasContext, "contextualReason", contextualReason)
 			finding.SetIf(keywordOnly, "contextualReason", "This module uses the declaration, so only its export keyword is unused.")
+			finding.SetIf(isMissing && !hasContext && !keywordOnly, "contextualReason", architecture.UnresolvedReason(missing))
 			finding.SetIf(exported.GeneratedType && !hasContext, "contextualReason", "GraphQL Code Generator emits this type. Review its configuration before removing the export.")
 			findings = append(findings, finding)
+			if valueNames[exported.Name] {
+				unusedValues = append(unusedValues, finding)
+			}
 			if fix != nil && !exported.NeedsCompiler && exported.NamedList != nil {
 				fix.listEntry = exported
 			}
 		}
 	}
+	explainRepeatedNames(unusedValues)
 	return findings
 }
 
@@ -683,40 +697,29 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 // kind often says so in the last word of its name.
 var outsideProduct = regexp.MustCompile(`(?i)(?:^|/)(?:[\w.-]+[-.])?_*(?:examples?|samples?|demos?|playgrounds?|fixtures?|tests?|e2e|bench|benchmarks?|docs?)_*/`)
 
-// unboundedSites finds the first dynamic load that names no folder and can reach a file. Such a load can be of any file,
-// except that one outside the product only reaches its own package and those it depends on.
-func unboundedSites(sites []dynamicSite, reach func() PackageReach) func(file string) *dynamicSite {
-	limited := []*dynamicSite{}
-	var unlimited *dynamicSite
-	for position := range sites {
-		site := &sites[position]
-		if site.site.Directory != nil || site.site.Absolute {
+// conventionFiles is how many files have to leave the same export unused before that is the way the project writes them.
+const conventionFiles = 30
+
+// explainRepeatedNames gives context to a name that many files export for nobody, such as the parts of a store that every
+// store module exports, or tests that a runner collects. The findings are those of values: only an import takes a type.
+func explainRepeatedNames(findings []*rule.Finding) {
+	byName := map[string][]*rule.Finding{}
+	for _, finding := range findings {
+		name := finding.String("exportName")
+		if name != "" && name != "default" && finding.String("contextualReason") == "" {
+			byName[name] = append(byName[name], finding)
+		}
+	}
+	for name, repeated := range byName {
+		if len(repeated) < conventionFiles {
 			continue
 		}
-		if reach == nil || !outsideProduct.MatchString(site.file) {
-			unlimited = site
-			break
+		reason := strconv.Itoa(len(repeated)) + " files of this project export `" + name + "` without an import of it, so exporting that name is a convention here. Check what it is for before removing one."
+		for _, finding := range repeated {
+			finding.Set("contextualReason", reason)
+			finding.Delete("fix")
+			finding.Delete("suggestedRecipe")
 		}
-		limited = append(limited, site)
-	}
-	if len(limited) == 0 || unlimited != nil {
-		return func(string) *dynamicSite { return unlimited }
-	}
-	packages := reach()
-	firstByPackage := map[string]*dynamicSite{}
-	return func(file string) *dynamicSite {
-		owner := packages.PackageOf(file)
-		site, known := firstByPackage[owner]
-		if !known {
-			position := slices.IndexFunc(limited, func(site *dynamicSite) bool {
-				return packages.Loads(packages.PackageOf(site.file), owner)
-			})
-			if position >= 0 {
-				site = limited[position]
-			}
-			firstByPackage[owner] = site
-		}
-		return site
 	}
 }
 

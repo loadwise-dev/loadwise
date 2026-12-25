@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/asyncasync"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/relevidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
@@ -49,7 +50,10 @@ const parseMessage = "`JSON.parse` throws on malformed input, and this value com
 var streamFactory = jsre.MustCompile(`^(?:create\w*Stream|createGzip|createGunzip|createDeflate|createInflate|createDeflateRaw|createInflateRaw|createUnzip|createBrotliCompress|createBrotliDecompress|createCipheriv|createDecipheriv|createHash|createHmac)$`, "")
 var streamName = jsre.MustCompile(`stream$|^(?:readable|writable|duplex|transform|gzip|gunzip|upstream)$`, "i")
 var requestStreamName = jsre.MustCompile(`^(?:req|request|res|response|reply)$`, "")
-var errorListenerMethods = map[string]bool{"on": true, "once": true, "addListener": true, "prependListener": true}
+var errorListenerMethods = map[string]bool{"on": true, "once": true, "addListener": true, "prependListener": true, "prependOnceListener": true}
+
+// Other stream methods that return the stream itself.
+var chainedStreamMethods = map[string]bool{"setEncoding": true, "setMaxListeners": true, "pause": true, "resume": true}
 var completionHelpers = map[string]bool{"pipeline": true, "finished": true, "eos": true, "pump": true, "endOfStream": true}
 var observableTypes = jsre.MustCompile(`^(?:Observable|Subscribable|Subject|BehaviorSubject|ReplaySubject|AsyncSubject|ConnectableObservable)$`, "")
 var nodeTypesPackages = []string{"@types/node"}
@@ -158,12 +162,15 @@ const (
 // 'clear' when the code shows a Node stream, 'name' when only its name suggests one, "" for undefined.
 func streamEvidence(node *ast.Node, context *rule.Context) streamEvidenceKind {
 	value := sharedmisc.UnwrapExpression(node)
-	if isStreamFactoryCall(value) || isRequestStream(value) || isNodeType(value, context) {
+	if isStreamFactoryCall(value) || isRequestStream(value) || isNodeType(value, context) || opensNodeStream(value, context) {
 		return streamEvidenceClear
 	}
 	if ast.IsIdentifier(value) {
 		initializer := localInitializer(value)
 		if initializer != nil && (isStreamFactoryCall(initializer) || isMethodCall(initializer, pipeMethod)) {
+			return streamEvidenceClear
+		}
+		if holdsAssignedStream(value, context) || isListenerStream(value) {
 			return streamEvidenceClear
 		}
 		if streamName.Test(value.Text()) {
@@ -189,11 +196,8 @@ func hasStreamPipeArguments(call *ast.Node) bool {
 	return ast.IsObjectLiteralExpression(sharedmisc.UnwrapExpression(tsx.Unreparse(arguments[1])))
 }
 
+// The shape of the call is read first: it settles nearly every RxJS pipe without resolving the receiver's type.
 func looksLikeOperatorPipe(call *ast.Node, context *rule.Context) bool {
-	receiver := tsx.Unreparse(tsx.Unreparse(call.Expression()).Expression())
-	if observableTypes.Test(typeSymbolName(receiver, context)) {
-		return true
-	}
 	if !hasStreamPipeArguments(call) {
 		return true
 	}
@@ -203,14 +207,18 @@ func looksLikeOperatorPipe(call *ast.Node, context *rule.Context) bool {
 		return true
 	}
 	// `obs.pipe(map(...))`: operators are plain function calls; stream factories are the exception.
-	return ast.IsCallExpression(value) && ast.IsIdentifier(tsx.Unreparse(value.Expression())) && !isStreamFactoryCall(value)
+	if ast.IsCallExpression(value) && ast.IsIdentifier(tsx.Unreparse(value.Expression())) && !isStreamFactoryCall(value) {
+		return true
+	}
+	receiver := tsx.Unreparse(tsx.Unreparse(call.Expression()).Expression())
+	return observableTypes.Test(typeSymbolName(receiver, context))
 }
 
 // Listener registration returns the emitter, but pipe returns the destination.
 func streamValue(expression *ast.Node) *ast.Node {
 	current := sharedmisc.UnwrapExpression(expression)
 	for ast.IsCallExpression(current) {
-		if isMethodCall(current, errorListenerMethods) {
+		if isMethodCall(current, errorListenerMethods) || isMethodCall(current, chainedStreamMethods) {
 			current = sharedmisc.UnwrapExpression(tsx.Unreparse(tsx.Unreparse(current.Expression()).Expression()))
 		} else if arguments := tsx.Arguments(current); isMethodCall(current, pipeMethod) && len(arguments) > 0 {
 			current = sharedmisc.UnwrapExpression(tsx.Unreparse(arguments[0]))
@@ -250,7 +258,8 @@ func isErrorListener(call *ast.Node) bool {
 	return ast.IsStringLiteralLike(event) && event.Text() == "error"
 }
 
-func hasErrorHandling(call *ast.Node, streams []*ast.Node, typeChecker *checker.Checker) bool {
+// unheardStreams lists the streams of a pipe chain that nothing listens to for errors, in chain order.
+func unheardStreams(call *ast.Node, streams []*ast.Node, typeChecker *checker.Checker) []*ast.Node {
 	unhandled := jskit.NewSet(streams...)
 	var alias *ast.Node
 	if parent := tsx.Parent(call); ast.IsVariableDeclaration(parent) && ast.IsIdentifier(parent.Name()) {
@@ -271,8 +280,17 @@ func hasErrorHandling(call *ast.Node, streams []*ast.Node, typeChecker *checker.
 		helper, _ := coresyntaxast.CalleeName(node, nil)
 		arguments := tsx.Arguments(node)
 		if !completionHelpers[helper] {
+			if waitsForEvent(helper, arguments) {
+				handled(tsx.Unreparse(arguments[0]))
+			}
+			for _, index := range listenedParameters(node, typeChecker) {
+				handled(tsx.Unreparse(arguments[index]))
+			}
 			if isErrorListener(node) {
 				handled(tsx.Unreparse(tsx.Unreparse(node.Expression()).Expression()))
+				if holder := listenerHolder(node); holder != nil {
+					handled(holder)
+				}
 			}
 			return
 		}
@@ -295,7 +313,7 @@ func hasErrorHandling(call *ast.Node, streams []*ast.Node, typeChecker *checker.
 	}
 	var visit func(node *ast.Node)
 	visit = func(node *ast.Node) {
-		if unhandled.Len() == 0 || ast.IsFunctionLike(node) {
+		if unhandled.Len() == 0 || ast.IsFunctionLike(node) && !isPromiseExecutor(node) {
 			return
 		}
 		if ast.IsCallExpression(node) {
@@ -304,7 +322,17 @@ func hasErrorHandling(call *ast.Node, streams []*ast.Node, typeChecker *checker.
 		tsx.ForEachChild(node, visit)
 	}
 	visit(perfmisc.FunctionBody(call))
-	return unhandled.Len() == 0
+	// The pipe may run in a callback of the function that opened the streams and put the listeners on them. A stream
+	// reached through this can be another object there.
+	for owner := coresyntaxast.EnclosingFunction(call); owner != nil && unhandled.Len() > 0; owner = coresyntaxast.EnclosingFunction(owner) {
+		for _, stream := range unhandled.Values() {
+			if readsThis(stream) {
+				return unhandled.Values()
+			}
+		}
+		visit(perfmisc.FunctionBody(owner))
+	}
+	return unhandled.Values()
 }
 
 // completionReason returns "" where the TS returns undefined.
@@ -378,10 +406,8 @@ func checkPipe(node *ast.Node, context *rule.Context) {
 	if ast.IsPropertyAccessExpression(parent) && parent.Name().Text() == "pipe" && ast.IsCallExpression(tsx.Parent(parent)) {
 		return
 	}
-	if sharedmisc.ClassifyExecutionContextOf(context, context.File, context.Program.TS).Runtime == sharedmisc.RuntimeTestFixture {
-		return
-	}
-	if looksLikeOperatorPipe(node, context) {
+	if looksLikeOperatorPipe(node, context) ||
+		sharedmisc.ClassifyExecutionContextOf(context, context.File, context.Program.TS).Runtime == sharedmisc.RuntimeTestFixture {
 		return
 	}
 	source, stages := pipeStages(node)
@@ -403,14 +429,19 @@ func checkPipe(node *ast.Node, context *rule.Context) {
 	if !hasEvidence {
 		return
 	}
-	if hasErrorHandling(node, streams, context.Checker) {
+	unheard := unheardStreams(node, streams, context.Checker)
+	if len(unheard) == 0 {
 		return
 	}
 	reason := "Only the names suggest these are Node streams; skip this if `.pipe()` belongs to another library."
 	if hasClearEvidence {
 		reason = completionReason(source)
 	}
-	context.Report(node, pipeRule, pipeMessage, reason, nil)
+	var details *rule.Object
+	if reason == "" && endsServerOnError(node, streams[len(streams)-1], unheard, context) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", relevidence.ServerCrash)
+	}
+	context.Report(node, pipeRule, pipeMessage, reason, details)
 }
 
 // ---- json-parse-unguarded ----
@@ -677,6 +708,11 @@ func Check(node *ast.Node, context *rule.Context) {
 		return
 	}
 	checkPipe(node, context)
-	checkJsonParse(node, context)
-	asyncasync.CheckRequestNumber(node, context)
+	// A default scan runs the entry for the pipe rule alone.
+	if !context.Scan.SkipRules[parseRule] {
+		checkJsonParse(node, context)
+	}
+	if !context.Scan.SkipRules["request-number-unvalidated"] {
+		asyncasync.CheckRequestNumber(node, context)
+	}
 }

@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocustemplate"
@@ -137,6 +139,44 @@ func (input markupInput) analyze(run *KindRun, file string) (findings []*rule.Fi
 	return append(accessibility, findings...), skip, nil
 }
 
+// markupOutcome is what scanning one file found. The files are scanned together and reported in order.
+type markupOutcome struct {
+	findings []*rule.Finding
+	skip     string
+	err      error
+	notes    []rule.Note
+	// fatal ends the scan with an error, panicked with the panic of a defect.
+	fatal    error
+	panicked any
+}
+
+// scanFile analyzes one file, keeping its notes apart from those of the files scanned beside it.
+func (input markupInput) scanFile(run *KindRun, file string) (outcome markupOutcome) {
+	files, onKindFS := run.FS.(*kindFS)
+	if strings.EqualFold(path.Ext(file), ".astro") {
+		// Node supplied the source and parse tree, so this path never reaches the disk reader.
+		if onKindFS {
+			files.watch.file(file)
+		}
+		_, failed := input.AstroErrors[file]
+		_, sent := input.AstroSources[file]
+		_, parsed := scanservice.ParsedDocument(run.Scan, "astro", file)
+		if !failed && (!sent || !parsed) {
+			outcome.fatal = fmt.Errorf("missing Astro input for %s", file)
+			return outcome
+		}
+	}
+	fileRun := *run
+	if onKindFS {
+		fileRun.Program = &rule.Program{Scan: run.Scan, FS: files.scanFS}
+		fileRun.FS = &kindFS{scanFS: files.scanFS, program: fileRun.Program}
+		defer func() { outcome.notes = fileRun.Program.TakeKeyedNotes() }()
+	}
+	defer func() { outcome.panicked = recover() }()
+	outcome.findings, outcome.skip, outcome.err = input.analyze(&fileRun, file)
+	return outcome
+}
+
 func runMarkup(run *KindRun, payload json.RawMessage) (any, error) {
 	var input markupInput
 	if err := json.Unmarshal(payload, &input); err != nil {
@@ -148,21 +188,21 @@ func runMarkup(run *KindRun, payload json.RawMessage) (any, error) {
 	}
 	result := markupResult{Findings: []*rule.Finding{}}
 	skips := &coveragenotes.SkippedFiles{}
-	for _, file := range input.Files {
-		if strings.EqualFold(path.Ext(file), ".astro") {
-			// Node supplied the source and parse tree, so this path never reaches the disk reader.
-			if files, ok := run.FS.(*kindFS); ok {
-				files.watch.file(file)
-			}
-			_, failed := input.AstroErrors[file]
-			_, sent := input.AstroSources[file]
-			_, parsed := scanservice.ParsedDocument(run.Scan, "astro", file)
-			if !failed && (!sent || !parsed) {
-				return nil, fmt.Errorf("missing Astro input for %s", file)
-			}
+	outcomes := make([]markupOutcome, len(input.Files))
+	parallel.For(len(input.Files), runtime.GOMAXPROCS(0), func(index int) {
+		outcomes[index] = input.scanFile(run, input.Files[index])
+	})
+	for index, file := range input.Files {
+		outcome := &outcomes[index]
+		if outcome.fatal != nil {
+			return nil, outcome.fatal
 		}
+		if outcome.panicked != nil {
+			panic(outcome.panicked)
+		}
+		run.Program.AddNotes(outcome.notes)
 		relative := system.RelativePosix(run.Scan.CurrentDirectory, file)
-		findings, skip, err := input.analyze(run, file)
+		findings, skip, err := outcome.findings, outcome.skip, outcome.err
 		if err != nil || skip != "" {
 			note := fmt.Sprintf("The %s analysis of %s was skipped (%s).", checker, relative, skip)
 			if err != nil {

@@ -15,6 +15,8 @@ import (
 
 // StandaloneSource is the command line of `loadwise perf`, `rel`, `sec` or `a11y`.
 type StandaloneSource struct {
+	// IsIgnored is whether the settings of the project folder ignore a file, for the notes discovery prints before Configure.
+	IsIgnored func(file string) bool
 	// Command is perf, rel, sec or a11y.
 	Command string
 	// Project is -p, "." without it.
@@ -36,15 +38,17 @@ func (options Options) BuildStandaloneSource(cwd string, command []string, check
 	if err != nil {
 		return nil, err
 	}
-	tree := files.NewWorkingTree()
+	tree := options.workingTree()
 	discovery := workspace.Options{
 		Project:     request.Project,
 		Workspaces:  check.Values.Workspace,
 		Files:       request.Named,
 		Policy:      check.Standalone.PolicyFile,
 		Fix:         check.Standalone.Fix,
-		Lister:      &lister{tree: tree, source: files.WorkspaceSource(check.Directory, tree)},
+		Lister:      &lister{cwd: cwd, tree: tree, source: files.WorkspaceSource(check.Directory, tree)},
 		Directories: tree.Directories(),
+		IsChanged:   check.IsChangedFile,
+		IsIgnored:   request.IsIgnored,
 	}
 	discovery.DeferPrograms = options.Engine != nil && !check.Standalone.ProgramsOnly
 	if check.Values.Config != nil {
@@ -98,7 +102,7 @@ func (run *sourceRun) programsOnly() bool {
 func (options Options) BuildStandaloneMaint(check *lwconfig.CheckOptions, directory, root string,
 	getenv func(string) string) *Plan {
 	plan := &Plan{Check: check, Directory: check.Directory}
-	tree := files.NewWorkingTree()
+	tree := options.workingTree()
 	run := startMaint(options, check, root, tree, getenv)
 	child := Child{Pillars: []string{"maint"}, Argv: []string{"maint", directory}}
 	run.finish(&child, &plan.Timings)

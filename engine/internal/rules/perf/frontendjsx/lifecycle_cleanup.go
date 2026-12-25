@@ -156,6 +156,25 @@ func mayReleaseThrough(reference *ast.Node, release string) bool {
 	return !(ast.IsPropertyAccessExpression(parent) && tsx.Unreparse(parent.Expression()) == reference && parent.Name().Text() != release)
 }
 
+func calledMethod(reference *ast.Node) string {
+	parent := tsx.Parent(reference)
+	if !ast.IsPropertyAccessExpression(parent) || tsx.Unreparse(parent.Expression()) != reference {
+		return ""
+	}
+	return parent.Name().Text()
+}
+
+// repeats: the reference sits in a loop or in the callback of an array method.
+func repeats(reference *ast.Node) bool {
+	return tsx.FindAncestor(reference, func(ancestor *ast.Node) bool {
+		if !ast.IsCallExpression(ancestor) {
+			return coresyntaxast.IsLoopStatement(ancestor)
+		}
+		method, _ := collections.CalleeName(ancestor)
+		return method == "forEach" || method == "map"
+	}) != nil
+}
+
 // `this.timer` or `this['timer']`; ok is false for the TS undefined.
 func thisMember(node *ast.Node) (string, bool) {
 	if ast.IsPropertyAccessExpression(node) {
@@ -173,7 +192,8 @@ func handleMayBeReleased(binding *handle, leak *frontendlifecycle.Leak, scopes [
 	if binding.kind == handleDiscarded {
 		return false
 	}
-	released := false
+	released, stopsWatching := false, false
+	watched := 0
 	for _, scope := range scopes {
 		collections.WalkAll(scope, func(node *ast.Node) {
 			if released {
@@ -189,12 +209,23 @@ func handleMayBeReleased(binding *handle, leak *frontendlifecycle.Leak, scopes [
 				member, ok := thisMember(node)
 				isReference = ok && member == binding.name
 			}
-			if isReference && mayReleaseThrough(node, leak.Release) {
-				released = true
+			if !isReference {
+				return
+			}
+			released = mayReleaseThrough(node, leak.Release)
+			switch calledMethod(node) {
+			case "unobserve":
+				stopsWatching = true
+			case "observe":
+				watched++
+				if repeats(node) {
+					watched++
+				}
 			}
 		})
 	}
-	return released
+	// An observer that stops watching its only element holds nothing more.
+	return released || leak.Release == "disconnect" && stopsWatching && watched == 1
 }
 
 // `const unsubscribe = store.subscribe(...)`: Svelte stores hand back the unsubscriber as a function.

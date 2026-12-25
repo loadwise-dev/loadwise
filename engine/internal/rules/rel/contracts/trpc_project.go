@@ -217,9 +217,8 @@ func (f *formatRun) trpcFindings() []*rule.Finding {
 
 // mightUseTrpc is false only where no baseline source can import initTRPC from @trpc/server.
 func (run *comparisonRun) mightUseTrpc() bool {
-	limit := gitOutputLimit
-	result := system.RunGit(run.directory, []string{"grep", "-l", "-z", "-F", "-e", "@trpc/server", "-e", "initTRPC", "-e", `\u`,
-		run.base, "--", "*.ts", ":(exclude,glob,icase)**/node_modules/**"}, system.GitRunOptions{UseCwd: true, MaxBuffer: &limit})
+	result := run.query(run.directory, []string{"grep", "-l", "-z", "-F", "-e", "@trpc/server", "-e", "initTRPC", "-e", `\u`,
+		run.base, "--", "*.ts", ":(exclude,glob,icase)**/node_modules/**"}, nil)
 	if !result.OK {
 		// grep exits 1 for no matches. A Git failure must not be treated as proof of absence.
 		return result.Status == nil || *result.Status != 1 || result.Stderr != ""

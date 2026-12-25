@@ -24,7 +24,7 @@ func componentKitFolders(project scannedProject, inventory []string) []string {
 		if nodepath.Posix.Basename(file) != "components.json" {
 			continue
 		}
-		aliases, isObject := asJSONObject(valueOf(readConfig(project.fileSystem, project.root, file), "aliases"))
+		aliases, isObject := asJSONObject(valueOf(project.readConfig(file), "aliases"))
 		if !isObject {
 			continue
 		}

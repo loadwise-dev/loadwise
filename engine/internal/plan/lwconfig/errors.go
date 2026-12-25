@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 // InvalidInputCode is the exit code of `loadwise check` when it cannot run: invalid flags, a missing directory, an
@@ -36,7 +37,9 @@ func (e *Error) Stderr() string {
 		return e.Message + "\n"
 	}
 	text := terminalSafe(e.Message) + "\n"
-	if !e.Usage && !expectedCliError().Test(strings.TrimSpace(terminalSafe(e.Message))) {
+	// A git that is too slow is no fault of Loadwise.
+	expected := e.Usage || IsUserMistake(e.Message) || strings.Contains(e.Message, system.ErrGitTimeout.Error())
+	if !expected && !expectedCliError().Test(strings.TrimSpace(terminalSafe(e.Message))) {
 		text += unexpectedErrorNote + "\n"
 	}
 	return text

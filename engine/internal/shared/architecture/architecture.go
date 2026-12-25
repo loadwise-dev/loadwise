@@ -3,6 +3,7 @@ package architecture
 import (
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -21,6 +22,7 @@ type loaderReference struct {
 	kind    model.ImportKind
 	// constEnumNames is nil when the TS field is undefined; an empty non-nil slice is the TS `[]`.
 	constEnumNames []string
+	typesOnly      bool
 }
 
 // An import whose bindings are only loaded if one of them is read at run time.
@@ -35,6 +37,7 @@ type importCollections struct {
 	references []loaderReference
 	candidates map[string]bool
 	imports    []importRecord
+	kept       []keptImport
 	used       map[string]bool
 }
 
@@ -355,9 +358,13 @@ func collectReexport(statement *ast.Node, preserveImports bool, references *[]lo
 	declaration := statement.AsExportDeclaration()
 	clause := declaration.ExportClause
 	if declaration.ModuleSpecifier != nil && ast.IsStringLiteralLike(declaration.ModuleSpecifier) {
-		if preserveImports || clause == nil || !ast.IsNamedExports(clause) ||
-			anyNode(clause.Elements(), func(item *ast.Node) bool { return !item.IsTypeOnly() }) {
-			*references = append(*references, loaderReference{literal: declaration.ModuleSpecifier, kind: model.ImportKindEager})
+		exportsValues := clause == nil || !ast.IsNamedExports(clause) ||
+			anyNode(clause.Elements(), func(item *ast.Node) bool { return !item.IsTypeOnly() })
+		if preserveImports || exportsValues {
+			*references = append(*references, loaderReference{
+				literal: declaration.ModuleSpecifier, kind: model.ImportKindEager,
+				typesOnly: !exportsValues && len(clause.Elements()) > 0,
+			})
 		}
 	} else if clause != nil && ast.IsNamedExports(clause) {
 		for _, item := range clause.Elements() {
@@ -373,6 +380,10 @@ func collectImportDeclarations(sourceFile *ast.SourceFile, preserveImports bool,
 		if ast.IsImportDeclaration(statement) && ast.IsStringLiteralLike(statement.ModuleSpecifier()) {
 			importClause := statement.ImportClause()
 			if importClause != nil && importClause.IsTypeOnly() {
+				continue
+			}
+			if preserveImports && importClause != nil && !scriptFileName.MatchString(sourceFile.FileName()) {
+				collections.addKeptImport(statement)
 				continue
 			}
 			if preserveImports || importClause == nil {
@@ -580,12 +591,16 @@ func CollectEdges(sourceFile *ast.SourceFile, file string, resolve model.Specifi
 			if anyNode(declaredImportNames(node), func(name *ast.Node) bool { return name != nil && name.Text() == "require" }) {
 				addShadow("require", sourceFile.AsNode())
 			}
+			if preserveImports {
+				collections.readAliasedNamespace(node)
+			}
 			return
 		}
 		if ast.IsExportDeclaration(node) {
 			return
 		}
-		if compilerOptions.EmitDecoratorMetadata == core.TSTrue {
+		// Other tools than the compiler read the types of decorated members too, and need the imports kept for that.
+		if preserveImports || compilerOptions.EmitDecoratorMetadata == core.TSTrue {
 			target := metadataUsed
 			if deferred {
 				target = deferredUsed
@@ -652,11 +667,9 @@ func CollectEdges(sourceFile *ast.SourceFile, file string, resolve model.Specifi
 			visit(node, deferred)
 		}
 	}
+	uses = slices.DeleteFunc(uses, func(use nameUse) bool { return shadowed(use.name, use.node) })
 	nonMemberReads := map[string]bool{}
 	for _, use := range uses {
-		if shadowed(use.name, use.node) {
-			continue
-		}
 		if use.deferred {
 			deferredUsed[use.name] = true
 		} else {
@@ -669,6 +682,7 @@ func CollectEdges(sourceFile *ast.SourceFile, file string, resolve model.Specifi
 	read := func(binding string) bool {
 		return used[binding] || deferredUsed[binding] || metadataUsed[binding]
 	}
+	collections.markTypesOnly(read)
 	// A binding read only inside function bodies (for example a TypeORM entity callback) is not
 	// evaluated while the module loads, so it cannot close a load-time cycle.
 	for _, item := range collections.imports {
@@ -699,11 +713,11 @@ func resolveEdges(sourceFile *ast.SourceFile, file string, resolve model.Specifi
 	forwardReferences := nestForwardReferences(sourceFile, resolve)
 	for _, reference := range references {
 		target, resolved := resolve(reference.literal.Text(), sourceFile.FileName(), reference.literal, nil)
-		if !resolved || target == "" {
+		if !resolved || target == "" || target == file && namesPackage(sourceFile, reference.literal) {
 			continue
 		}
 		line, character := tsx.ECMALineAndCharacter(sourceFile, tsx.Start(sourceFile, reference.literal))
-		edge := model.ModuleEdge{From: file, To: target, Line: line + 1, Column: character + 1, Kind: reference.kind}
+		edge := model.ModuleEdge{From: file, To: target, Line: line + 1, Column: character + 1, Kind: reference.kind, TypesOnly: reference.typesOnly}
 		if reference.constEnumNames != nil {
 			edge.ConstEnumNames = reference.constEnumNames
 		}

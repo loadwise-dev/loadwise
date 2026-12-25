@@ -113,6 +113,10 @@ func (p *planner) frontendCandidates(root string) Listing {
 		if err != nil {
 			known.err = err.Error()
 		}
+		// The source checkers report no unreadable folder in a changed-lines scan either.
+		if p.options.IsChanged != nil || p.options.Flags.Staged || p.options.Flags.ChangedSince != nil {
+			known.listing.SkippedFiles, known.listing.Notes = nil, nil
+		}
 		p.frontendListings[resolved] = known
 	}
 	if known.err != "" {
@@ -125,6 +129,14 @@ func (p *planner) frontendCandidates(root string) Listing {
 		}
 	}
 	return known.listing
+}
+
+// noteUnreadableFolders names the folders a skipped checker could not look for a config or sources in, for a run whose
+// other checkers do not list them.
+func (p *planner) noteUnreadableFolders(directory string) {
+	if message, failed := thrownMessage(func() { p.frontendCandidates(directory) }); failed {
+		p.note(terminalSafe("Note: could not list " + directory + ": " + message))
+	}
 }
 
 func (p *planner) mayHavePerfMarkup(root string) bool {

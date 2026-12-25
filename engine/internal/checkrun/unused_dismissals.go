@@ -10,11 +10,13 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reviewcomment"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
@@ -34,10 +36,10 @@ type unusedDismissal struct {
 func (dismissal unusedDismissal) message() string {
 	rule := dismissal.dismissedRule
 	if dismissal.target != "" {
-		return "This entry no longer dismisses a " + rule + " finding in " + text.TerminalSafe(dismissal.target) +
+		return "This entry no longer dismisses any " + rule + " finding in " + text.TerminalSafe(dismissal.target) +
 			". Remove it from .loadwise/dismissed.json."
 	}
-	return "This `loadwise-reviewed " + rule + "` comment no longer dismisses a " + rule +
+	return "This `loadwise-reviewed " + rule + "` comment no longer dismisses any " + rule +
 		" finding on the next line. Remove it, or move it back above the flagged line."
 }
 
@@ -123,6 +125,8 @@ func (c *Context) scanUnusedDismissals() (*dismissalReport, error) {
 	for index, checker := range checkers(check.Selected) {
 		run := second.runs[index]
 		if run != nil && run.NotApplicable == "" && run.Code != 0 && run.Code != thresholdMetCode {
+			// The report is dropped, and with it the only other word about what the scan left out.
+			writeSkippedNotes(&stderr, second.runs)
 			stderr.WriteString(failureLines("The " + checker.Title + " scan did not complete (exit code " +
 				strconv.Itoa(run.Code) + "). Unused dismissals were not checked."))
 			return nil, &abortedCheck{stderr: stderr.String()}
@@ -148,7 +152,10 @@ func (c *Context) scanUnusedDismissals() (*dismissalReport, error) {
 			}
 		}
 	}
-	unused := second.context.findUnusedDismissals(pillars, sites)
+	unused, err := second.context.findUnusedDismissals(pillars, sites)
+	if err != nil {
+		return nil, err
+	}
 	return &dismissalReport{unused: unused, stderr: stderr.String(), warnings: second.context.Env.Dismissals.Warnings()}, nil
 }
 
@@ -177,20 +184,23 @@ func (c *Context) sourceCoverageGap() (string, error) {
 }
 
 // dismissalFiles is projectFiles: Git's listing, so ignored folders stay out, or a plain walk outside a checkout.
-func (c *Context) dismissalFiles() []string {
+func (c *Context) dismissalFiles() ([]string, error) {
 	directory := c.check.Directory
 	defer scanservice.EnableGit()()
 	files, listed := system.ListNonLinkFiles(directory)
 	if !listed {
-		files, _ = system.ListFiles(c.Session.FS(), system.NormalizeSlashes(directory), system.InventoryOptions{})
+		var err error
+		if files, err = system.ListFiles(c.Session.FS(), system.NormalizeSlashes(directory), system.InventoryOptions{}); err != nil {
+			return nil, err
+		}
 	}
 	for index, file := range files {
 		files[index] = c.Env.Path.Resolve(c.Env.Cwd, directory, file)
 	}
-	return files
+	return files, nil
 }
 
-func (c *Context) findUnusedDismissals(pillars []string, sites []reportedSite) []unusedDismissal {
+func (c *Context) findUnusedDismissals(pillars []string, sites []reportedSite) ([]unusedDismissal, error) {
 	check := c.check
 	sitesByFile := map[string][]reportedSite{}
 	for _, site := range sites {
@@ -205,13 +215,18 @@ func (c *Context) findUnusedDismissals(pillars []string, sites []reportedSite) [
 		return pillar != "" && slices.Contains(pillars, pillar) && !slices.Contains(check.Values.Ignore, rule) &&
 			check.Settings.MayEnableRule(rule) && check.Settings.IsRuleEnabled(rule, check.Directory, file)
 	}
-	for _, file := range c.dismissalFiles() {
+	files, err := c.dismissalFiles()
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range files {
 		relative := c.Env.RelativePosix(check.Directory, file)
 		if strings.HasSuffix("/"+relative, "/.loadwise/dismissed.json") {
 			c.Env.Dismissals.LoadDirectory(c.Env.Path.Dirname(c.Env.Path.Dirname(file)))
 			continue
 		}
-		if !dismissalSourceFile.MatchString(file) || dismissalDeclarationFile.MatchString(file) ||
+		isSource := dismissalSourceFile.MatchString(file) && !dismissalDeclarationFile.MatchString(file)
+		if !isSource && !reviewcomment.IsMarkupFile(file) ||
 			// Tests are treated differently by many rules, so a comment there cannot be judged from the scan alone.
 			sharedmisc.TestPathKindInProject(c.Session.FS(), relative, nil) != "" ||
 			check.Settings.IsIgnored(check.Directory, file, false) {
@@ -228,9 +243,8 @@ func (c *Context) findUnusedDismissals(pillars []string, sites []reportedSite) [
 			if !enabled(rule, file) {
 				continue
 			}
-			// A file-level finding is reported on line 1, where the comment is line 1 itself.
 			used := slices.ContainsFunc(sitesByFile[file], func(site reportedSite) bool {
-				return site.ruleID == rule && (site.line == float64(directive.Line+1) || (directive.Line == 1 && site.line == 1))
+				return site.ruleID == rule && finish.ReviewCovers(directive, int(site.line))
 			})
 			if !used {
 				unused = append(unused, unusedDismissal{dismissedRule: rule, file: relative, line: directive.Line})
@@ -249,5 +263,5 @@ func (c *Context) findUnusedDismissals(pillars []string, sites []reportedSite) [
 		}
 		return left.line - right.line
 	})
-	return unused
+	return unused, nil
 }

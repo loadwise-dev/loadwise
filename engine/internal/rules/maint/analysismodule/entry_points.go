@@ -807,6 +807,10 @@ type entryPointInput struct {
 	testPaths *analysis.TestPaths
 	// answersThrough is the file system of the functions the owner asks later; nil keeps fileSystem.
 	answersThrough vfs.FS
+	// workers read the HTML pages, each through a file system of its own; without them the pages are read one by one.
+	workers     int
+	newWorkerFS func() vfs.FS
+	configs     *configCache
 }
 
 // createEntryPoints: `inventory` is every project-relative file; `sourceFiles` the analysed ones. Configuration files
@@ -907,7 +911,7 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 	var addConfigPaths func(directory string, entries []string, loadsFolder bool)
 
 	addManifest := func(directory string, file string) {
-		manifest := readConfig(fileSystem, root, file)
+		manifest := input.configs.read(fileSystem, root, file)
 		hasEntryKey := false
 		for _, key := range packageEntryKeys {
 			if manifest.Has(key) {
@@ -1004,6 +1008,11 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 				explicit[source] = true
 			}
 		}
+		for _, file := range storybookConfigFiles(directory, scripts) {
+			if known.Has(file) {
+				explicit[file] = true
+			}
+		}
 		addDockerScriptEntries(directory, scripts)
 		// Mocha and Jest also read their options from package.json instead of a config file.
 		for _, script := range scripts {
@@ -1033,18 +1042,9 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 
 	// Electron Vite serves root-relative URLs from the renderer root for its HTML inputs.
 	rendererRoots := map[string]string{}
-	addHtmlScripts := func(file string, directory string) {
-		absolute := platformJoin(root, file)
-		size, _ := fileSizeOf(fileSystem, absolute)
-		if size == 0 || size > maxHtmlEntryBytes {
-			return
-		}
-		text := ""
-		if contents := readFile(fileSystem, absolute); contents != nil {
-			text = *contents
-		}
-		for _, src := range htmlScriptEntries(text) {
-			base := directory
+	addHtmlScripts := func(file string, scripts []string) {
+		for _, src := range scripts {
+			base := nodepath.Posix.Dirname(file)
 			if strings.HasPrefix(src, "/") {
 				if renderer := rendererRoots[file]; renderer != "" {
 					base = renderer
@@ -1124,7 +1124,7 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 	addConfigFiles := func(file string, directory string) {
 		var paths []string
 		if jsonConfigFile.Test(file) {
-			paths = jsonConfigFilePaths(readConfig(fileSystem, root, file))
+			paths = jsonConfigFilePaths(input.configs.read(fileSystem, root, file))
 		} else {
 			absolute := platformJoin(root, file)
 			sourceFile := parseScript(fileSystem, absolute)
@@ -1254,8 +1254,33 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 			addEntries(directory, commandPaths(stringValues(readConfig(fileSystem, root, file))))
 			return
 		}
+		if dashboardManifest(name) {
+			for _, entry := range dashboardPluginEntries(readConfig(fileSystem, root, file)) {
+				addEntry(directory, entry)
+			}
+			return
+		}
 		if name == "nest-cli.json" {
 			addEntries(directory, nestEntryPaths(readConfig(fileSystem, root, file)))
+			return
+		}
+		if angularPackageConfig.Test(name) {
+			// Only code of this repository uses a private library, so its unused exports are still unused.
+			if !privateApplications[nearestPackage(file)] {
+				addKnownEntry(nodepath.Posix.Join(directory, angularPackageEntry(readConfig(fileSystem, root, file))))
+			}
+			return
+		}
+		if docusaurusConfig.Test(name) {
+			for _, module := range docusaurusModules(createSourceFile(platformJoin(root, file), readSmallFile(fileSystem, root, file))) {
+				addKnownEntry(moduleFile(nodepath.Posix.Join(directory, module), known))
+			}
+			return
+		}
+		if linterPluginLists[name] != nil {
+			for _, module := range linterPluginPaths(name, readConfig(fileSystem, root, file)) {
+				addKnownEntry(moduleFile(nodepath.Posix.Join(directory, module), known))
+			}
 			return
 		}
 		if tsconfigName.Test(name) {
@@ -1356,8 +1381,8 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 			addFileEntries(file)
 		}
 	}
-	for _, file := range htmlPages {
-		addHtmlScripts(file, nodepath.Posix.Dirname(file))
+	for index, scripts := range pageScripts(input, htmlPages) {
+		addHtmlScripts(htmlPages[index], scripts)
 	}
 
 	var fileFacts *jskit.Map[string, model.SourceFacts]
@@ -1594,7 +1619,8 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 			frameworks != nil && frameworks.Has("next") && nextAppRoute.Test(packageRelative(file))) {
 			return true
 		}
-		return isFrameworkConventionFile(frameworks, packageRelative(file))
+		return isFrameworkConventionFile(frameworks, packageRelative(file)) ||
+			frameworks != nil && frameworks.Has("next") && inNextSite(file, inventoryFiles)
 	}
 	return model.EntryPoints{
 		IsEntryPoint: func(file string) bool {

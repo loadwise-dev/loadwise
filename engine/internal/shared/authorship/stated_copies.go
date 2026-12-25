@@ -111,8 +111,8 @@ func (copies *Judge) besideCopied(folder string) map[string]bool {
 		if read++; read > maxBesidePages {
 			break
 		}
-		text := firstBytes(copies.text(path.Join(folder, name)), besideBytes)
-		if lower := strings.ToLower(text); !containsAny(lower, []string{"unmodified", "unchanged", "verbatim", "without"}) {
+		text := firstBytes(copies.recentText(path.Join(folder, name)), besideBytes)
+		if lower := strings.ToLower(text); !containsAny(lower, []string{"unmodified", "unchanged", "verbatim", "without"}) || !mentionsCopy(lower) {
 			continue
 		}
 		for _, statement := range unchangedCopy.FindAllStringSubmatchIndex(text, -1) {

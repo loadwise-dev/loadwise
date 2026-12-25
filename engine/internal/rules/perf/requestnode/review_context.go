@@ -11,12 +11,11 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontext"
 	requesthelpers "github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reviewcomment"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/astnav"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -24,39 +23,19 @@ import (
 
 const unitID = "R-perf-request-node"
 
-var ReviewMarkers = []string{"loadwise-reviewed"}
-var directive = jsre.MustCompile(`^[\t ]*\/\/[\t ]+loadwise-reviewed[\t ]+([a-z][a-z0-9-]*)[\t ]+--[\t ]+(\S[^\r\n]*)$`, "")
-
+// ReviewedReason is the reason a review comment gives for a rule's finding on a line, or "". The line is 0-based.
 func ReviewedReason(source *ast.SourceFile, line int, ruleID string) string {
-	if line == 0 || reportcontext.ReviewProtected(ruleID) {
+	return ReviewedReasonIn(reviewcomment.Directives(source), line, ruleID)
+}
+
+// ReviewedReasonIn is ReviewedReason for the review comments already read from the file.
+func ReviewedReasonIn(reviews []reviewcomment.Comment, line int, ruleID string) string {
+	if reportcontext.ReviewProtected(ruleID) {
 		return ""
 	}
-	starts := source.ECMALineMap()
-	text := source.Text()
-	if line < 0 || line > len(starts) {
-		return ""
-	}
-	end := len(text)
-	if line < len(starts) {
-		end = int(starts[line])
-	}
-	previous := jskit.TrimEnd(text[starts[line-1]:end])
-	match := directive.Exec(previous)
-	if match == nil {
-		return ""
-	}
-	matchedID, _ := match.Group(1)
-	if matchedID != ruleID {
-		return ""
-	}
-	// Template text, JSX, and a line inside a block comment can look like a directive.
-	// Only a standalone line comment in the compiler's leading trivia is authoritative.
-	offset := int(starts[line-1]) + strings.Index(previous, "//")
-	token := astnav.GetTokenAtPosition(source, offset)
-	for comment := range scanner.GetLeadingCommentRanges(nil, text, token.Pos()) {
-		if comment.Pos() == offset && comment.Kind == ast.KindSingleLineCommentTrivia {
-			reason, _ := match.Group(2)
-			return "Reviewed in source: " + reason
+	for _, review := range reviews {
+		if review.RuleID == ruleID && review.Dismisses(line+1) {
+			return "Reviewed in source: " + review.Reason
 		}
 	}
 	return ""
@@ -348,9 +327,10 @@ func IsSeedSource(fileSystem vfs.FS, file string) bool {
 // (a require.main === module guard, or a top-level main() that sets the exit status).
 func IsToolingSource(context *rule.Context, source *ast.SourceFile) bool {
 	relative := reviewPaths(context)(source.FileName(), false)
-	return toolingDirectoryPattern.Test(relative) ||
+	isInToolingFolder := toolingDirectoryPattern.Test(relative) ||
 		// A tooling package such as packages/scripts has its own package.json, which hides the folder name.
-		toolingDirectoryPattern.Test(requesthelpers.RootRelativePath(context.FS(), source.FileName())) ||
+		toolingDirectoryPattern.Test(requesthelpers.RootRelativePath(context.FS(), source.FileName()))
+	return isInToolingFolder && !sharedmisc.RunsInPage(context, source) ||
 		databaseScriptPattern.Test(relative) ||
 		migrationScriptPattern.Test(relative) ||
 		(requesthelpers.PrivateProcessEntries(source).Len() > 0 && !exportsFromModule(context, source))
@@ -515,7 +495,7 @@ func setupSourceContext(context *rule.Context, ruleID string, source *ast.Source
 		return "Runs in CLI or developer tooling rather than a request path."
 	}
 	if ruleID == "await-before-early-exit" && runtime == sharedmisc.RuntimeBrowser {
-		return "Runs in a browser UI hook rather than a server request path."
+		return "Runs in browser code rather than on a server request path."
 	}
 	if seedSourcePattern.Test(reviewPaths(context)(file, false)) {
 		return SEED_REASON
@@ -568,8 +548,9 @@ func lookupSourceContext(context *rule.Context, node *ast.Node, source *ast.Sour
 	if seedSourcePattern.Test(reviewPaths(context)(file, false)) {
 		return "Seed or demo-data setup runs outside request paths. Review if the data set can grow large."
 	}
+	isInToolingFolder := lookupToolingDirectoryPattern.Test(requesthelpers.RootRelativePath(context.FS(), file))
 	if IsToolingSource(context, source) || runtime == sharedmisc.RuntimeCLITooling ||
-		lookupToolingDirectoryPattern.Test(requesthelpers.RootRelativePath(context.FS(), file)) {
+		isInToolingFolder && !sharedmisc.RunsInPage(context, source) {
 		return "Lookup in operator or container tooling that runs once rather than on a request path. Review if the data set can grow large."
 	}
 	return ""

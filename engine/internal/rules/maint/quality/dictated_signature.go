@@ -28,6 +28,7 @@ var (
 		"did-start-navigation", "did-redirect-navigation", "console-message")
 	// Names under which dependency injectors read the list of what a function asks for.
 	dependencyListNames = jskit.NewSet("deps", "dependencies", "inject", "$inject")
+	moduleLoaders       = jskit.NewSet("define", "require", "requirejs")
 )
 
 // dictatedSignatureContext is for a function whose parameters somebody else decides: a base class, the constructor
@@ -109,17 +110,42 @@ func listensToEvent(node *ast.Node) bool {
 }
 
 // matchesDependencyList finds one entry for each parameter: `define(['a', 'b'], function (a, b) {})`,
-// `select(a, b, c, (a, b, c) => {})` or `Panel.deps = [A, B, C]`.
+// `select(a, b, c, (a, b, c) => {})`, `createSelector([a, b], (a, b) => {})` or `Panel.deps = [A, B, C]`.
 func matchesDependencyList(source *ast.SourceFile, node *ast.Node) bool {
 	count := len(tsx.Parameters(node))
 	if isInlineFunction(node) && ast.IsCallExpression(tsx.Parent(node)) {
-		arguments := tsx.Arguments(tsx.Parent(node))
-		index := slices.Index(arguments, node)
-		if index > 0 && index == len(arguments)-1 {
-			return index == count && combinesInputs(tsx.Parent(node).Expression()) && !slices.ContainsFunc(arguments, ast.IsSpreadElement) || listsDependencies(arguments[index-1], count) && !slices.ContainsFunc(arguments[index-1].Elements(), isNotModuleName)
-		}
+		return receivesListedValues(source, tsx.Parent(node), node, count)
 	}
 	return ast.IsFunctionDeclaration(node) && node.Name() != nil && hasDependencyProperty(source, node.Name().Text(), count)
+}
+
+func receivesListedValues(source *ast.SourceFile, call *ast.Node, function *ast.Node, count int) bool {
+	callee, arguments := call.Expression(), tsx.Arguments(call)
+	index := slices.Index(arguments, function)
+	if index <= 0 {
+		return false
+	}
+	isListed := listsDependencies(arguments[index-1], count)
+	if isListed && index == 1 && ast.IsIdentifier(callee) && strings.HasSuffix(callee.Text(), "Selector") {
+		return true // options may follow the function
+	}
+	if index != len(arguments)-1 {
+		return false
+	}
+	return index == count && combinesInputs(callee) && !slices.ContainsFunc(arguments, ast.IsSpreadElement) ||
+		listsModules(source, callee, arguments[index-1], count)
+}
+
+// listsModules is for a list of module names before the function. A module loader passes one module for each entry and
+// drops the rest, so `define(['a', 'b', 'css!page'], function (a, b) {})` still names both parameters. For another
+// function a longer list proves nothing, also when the file declares its own `define`.
+func listsModules(source *ast.SourceFile, callee, list *ast.Node, count int) bool {
+	if !ast.IsArrayLiteralExpression(list) || slices.ContainsFunc(list.Elements(), isNotModuleName) {
+		return false
+	}
+	extraEntries := len(list.Elements()) - count
+	return extraEntries == 0 ||
+		extraEntries > 0 && ast.IsIdentifier(callee) && moduleLoaders.Has(callee.Text()) && !declaresName(source, callee.Text())
 }
 
 // combinesInputs leaves out `files.add(a, b, c, function (error, file, size) {})`, where equal counts are a coincidence.

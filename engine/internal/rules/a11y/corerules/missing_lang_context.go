@@ -67,8 +67,8 @@ func textlessPageReason(fileSystem vfs.FS, document *template.MarkupDocument) st
 		return "This page has no title and no text of its own. Check whether anyone reads it before adding a language."
 	}
 	// A build may inject the bundle, leaving only the element the application mounts into.
-	if (scriptTag.MatchString(text) || mountPoint.MatchString(text)) && packageSetsDocumentLanguage(fileSystem, document.File) {
-		return "The application code of this package sets the document language when it renders this page."
+	if scriptTag.MatchString(text) || mountPoint.MatchString(text) {
+		return packageLanguageReason(fileSystem, document)
 	}
 	return ""
 }
@@ -198,7 +198,7 @@ func searchSourceFolder(fileSystem vfs.FS, root string, remaining *int, matches 
 func writesDocumentLanguage(source string) bool {
 	return (strings.Contains(source, "documentElement") || strings.Contains(source, "htmlAttrs") || strings.Contains(source, "<Helmet") ||
 		strings.Contains(source, "lang") && strings.Contains(source, "html")) &&
-		documentLanguageWrite.MatchString(source)
+		documentLanguageWrite.MatchString(source) && documentLanguageWrite.MatchString(withoutComments(source))
 }
 
 var outputFlag = regexp.MustCompile(`(?:^|\s)(?:-o|-d|--out|--output|--out-dir|--outDir|--output-dir|--dest|--destination)[=\s]+["']?([^\s"'&|;]+)`)
@@ -268,10 +268,12 @@ func unreadDocumentReason(fileSystem vfs.FS, document *template.MarkupDocument) 
 		return reason
 	}
 	if serverFillsHead(document.Text) {
-		return "The server writes content into the head of this shell. Check whether that content sets the document language."
+		return "A template variable fills part of the head of this page. Check whether that content sets the document language."
 	}
-	if loadsOwnScript(document) && mountPoint.MatchString(document.Text) && packageSetsDocumentLanguage(fileSystem, document.File) {
-		return "The application code of this package sets the document language when it renders this page."
+	if loadsOwnScript(document) && mountPoint.MatchString(document.Text) {
+		if reason := packageLanguageReason(fileSystem, document); reason != "" {
+			return reason
+		}
 	}
 	if pageScriptSetsLanguage(fileSystem, document) {
 		return "A script this page loads sets the document language."

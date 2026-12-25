@@ -8,10 +8,12 @@
 package text
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reviewcomment"
 )
 
 // jsString is String(value), as a template literal interpolates it.
@@ -116,10 +118,20 @@ type Signals struct {
 	Text              bool
 	FindingCount      int
 	HasAutomaticFixes bool
+	// ReviewPlaces are the places of findings where a `//` comment would not work.
+	ReviewPlaces []reviewcomment.Place
 }
 
-func textSignals(findings []*jsv.Object) Signals {
+func textSignals(findings []*jsv.Object, placeOf func(*jsv.Object) reviewcomment.Place) Signals {
 	signals := Signals{Text: true, FindingCount: len(findings)}
+	if placeOf != nil {
+		for _, finding := range findings {
+			place := placeOf(finding)
+			if place != reviewcomment.Statement && !slices.Contains(signals.ReviewPlaces, place) {
+				signals.ReviewPlaces = append(signals.ReviewPlaces, place)
+			}
+		}
+	}
 	for _, finding := range findings {
 		fix := objectOf(finding.Get("fix"))
 		changes, _ := field(fix, "changes").([]any)

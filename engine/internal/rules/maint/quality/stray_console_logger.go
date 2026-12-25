@@ -2,6 +2,7 @@ package quality
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -10,7 +11,9 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/frontendlifecycle"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
@@ -34,23 +37,33 @@ var (
 	loggerModuleExtensions = []string{".ts", ".js", "/index.ts", "/index.js"}
 )
 
-var projectLoggerKey = rule.NewKey[*sync.Map]("quality.project-logger") // question and directory -> bool
+var (
+	loggerFile    = regexp.MustCompile(`(?i)/(?:logger|logging)(?:\.server)?(?:/index)?\.[cm]?[jt]s$`)
+	loggerFolder  = regexp.MustCompile(`(?i)/(?:logger|logging)(?:\.server)?$`)
+	offeredLogger = regexp.MustCompile(`\bexport\s+(?:default\s+)?(?:const|let|function|class)\s+(?:log|logger|Logger|(?:create|make|get)Logger)\b|\bexport\s+default\s+logger\b|\bmodule\.exports\s*=\s*logger\b|\bexports\.(?:log|logger)\s*=|\bexport\s*\{[^}]*\blogger\b`)
+	// requestLogger is a middleware that is itself called logger: `export const logger = async (req, res, next) =>`.
+	requestLogger   = regexp.MustCompile(`\blogger\s*(?:=\s*(?:async\s*)?(?:function\s*\w*\s*)?)?\(\s*_?(?:req|request|ctx|context|c)\b`)
+	unloadedFolders = jskit.NewSet("node_modules", "dist", "build", "out", "coverage")
+)
 
-// remembered answers a question about a directory once per scan, where programs may share what they read: many files
-// share a folder, and expanding the workspace globs of a root is slow.
+var projectLoggerKey = rule.NewKey[*sync.Map]("quality.project-logger") // question and directory -> func() bool
+
+// remembered answers a question about a directory once per scan, or once per program where programs may not share what
+// they read: many files share a folder, and listing a package or expanding the globs of a workspace is slow.
 func remembered(fileSystem vfs.FS, question string, directory string, answer func(vfs.FS, string) bool) bool {
-	carrier, ok := fileSystem.(interface{ LoadwiseScan() *rule.Scan })
-	if !ok || carrier.LoadwiseScan() == nil || !carrier.LoadwiseScan().SharesDiskAnswers {
+	newAnswers := func() *sync.Map { return &sync.Map{} }
+	var answers *sync.Map
+	if carrier, ok := fileSystem.(interface{ LoadwiseScan() *rule.Scan }); ok && carrier.LoadwiseScan() != nil && carrier.LoadwiseScan().SharesDiskAnswers {
+		answers = projectLoggerKey.InScan(carrier.LoadwiseScan(), newAnswers)
+	} else if program := rule.ProgramOfFS(fileSystem); program != nil {
+		answers = projectLoggerKey.InProgram(program, newAnswers)
+	} else {
 		return answer(fileSystem, directory)
 	}
-	answers := projectLoggerKey.InScan(carrier.LoadwiseScan(), func() *sync.Map { return &sync.Map{} })
 	key := question + "\x00" + directory
-	if known, found := answers.Load(key); found {
-		return known.(bool)
-	}
-	fresh := answer(fileSystem, directory)
-	answers.Store(key, fresh)
-	return fresh
+	// Workers that ask together wait for one search instead of each listing the package.
+	known, _ := answers.LoadOrStore(key, sync.OnceValue(func() bool { return answer(fileSystem, directory) }))
+	return known.(func() bool)()
 }
 
 // importsLogger covers a wrapper kept outside the usual folders, which the file at hand already uses.
@@ -63,14 +76,27 @@ func importsLogger(sourceFile *ast.SourceFile) bool {
 
 // lacksProjectLogger is true only for a file whose project lists dependencies and finds no logger in the package, the
 // packages above it or their workspace. A project that lists no dependencies tells nothing, so it is false.
-func lacksProjectLogger(fileSystem vfs.FS, fileName string) bool {
+func lacksProjectLogger(fileSystem vfs.FS, fileName string, listed *model.LoggerFiles) bool {
 	directory := tspath.GetDirectoryPath(system.NormalizeSlashes(fileName))
-	return remembered(fileSystem, "lacking", directory, searchProjectLogger)
+	return remembered(fileSystem, inventoryQuestion("lacking", listed), directory, func(files vfs.FS, folder string) bool {
+		return searchProjectLogger(files, folder, listed)
+	})
+}
+
+// inventoryQuestion keeps the answers of scans with different roots apart, because each has its own inventory.
+func inventoryQuestion(question string, listed *model.LoggerFiles) string {
+	if listed == nil {
+		return question
+	}
+	return question + "\x00" + listed.Root
 }
 
 // searchProjectLogger walks up to the project's outermost folder: true when dependencies were seen and no logger was.
-func searchProjectLogger(fileSystem vfs.FS, directory string) bool {
+func searchProjectLogger(fileSystem vfs.FS, directory string, listed *model.LoggerFiles) bool {
 	sawDependencies := false
+	// Only the package of the file itself is searched in full: a private logger of another package is out of reach.
+	searchFiles := func(files vfs.FS, root string) bool { return hasLoggerFile(files, root, listed) }
+	leftPackage := false
 	outermost := outermostFolder(fileSystem, directory)
 	for {
 		if hasLoggerModule(fileSystem, directory) {
@@ -78,9 +104,10 @@ func searchProjectLogger(fileSystem vfs.FS, directory string) bool {
 		}
 		if fileSystem.FileExists(tspath.CombinePaths(directory, "package.json")) {
 			sawDependencies = sawDependencies || frontendlifecycle.ManifestDependencies(fileSystem, directory).Len() > 0
-			if remembered(fileSystem, "workspace", directory, workspaceHasLogger) {
+			if remembered(fileSystem, "workspace", directory, workspaceHasLogger) || !leftPackage && remembered(fileSystem, inventoryQuestion("logger-file", listed), directory, searchFiles) {
 				return false
 			}
+			leftPackage = true
 		}
 		parent := tspath.GetDirectoryPath(directory)
 		if parent == directory || directory == outermost {
@@ -124,6 +151,98 @@ func hasLoggerModule(fileSystem vfs.FS, directory string) bool {
 			})
 		})
 	})
+}
+
+// hasLoggerFile finds a logger kept in any other folder of a package. A file of that name can also be a middleware that
+// logs requests or a set of types, so it has to offer a logger. One in a test or a script is not the project's.
+func hasLoggerFile(fileSystem vfs.FS, root string, listed *model.LoggerFiles) bool {
+	relative := func(file string) string { return strings.TrimPrefix(file, root+"/") }
+	return slices.ContainsFunc(loggerFiles(fileSystem, root, listed), func(file string) bool {
+		if !belongsToPackage(fileSystem, root, file) || frontendPath.Test(relative(file)) || nonProductionPath.Test(relative(file)) ||
+			sharedmisc.TestPathKindInProject(fileSystem, file, relative) != sharedmisc.TestPathNone {
+			return false
+		}
+		text, _ := fileSystem.ReadFile(file)
+		return offeredLogger.MatchString(text) && !requestLogger.MatchString(text)
+	})
+}
+
+// ListLoggerFiles picks the files named as a logger from the inventory of a scan, once for all its files.
+func ListLoggerFiles(root string, inventory []string) *model.LoggerFiles {
+	listed := &model.LoggerFiles{Root: strings.TrimSuffix(system.NormalizeSlashes(root), "/")}
+	for _, file := range inventory {
+		if path := listed.Root + "/" + file; loggerFile.MatchString(path) {
+			listed.Files = append(listed.Files, path)
+		}
+	}
+	return listed
+}
+
+// loggerFiles takes the inventory's word for the scanned folder: a search of the disk would also enter the folders the
+// project ignores, and make a stored scan depend on every log file written there.
+func loggerFiles(fileSystem vfs.FS, root string, listed *model.LoggerFiles) []string {
+	if listed == nil {
+		return usualLoggerFiles(fileSystem, root, func(string) bool { return false })
+	}
+	isListed := func(folder string) bool { return strings.HasPrefix(folder+"/", listed.Root+"/") }
+	if isListed(root) {
+		return listed.Files
+	}
+	return append(usualLoggerFiles(fileSystem, root, isListed), listed.Files...)
+}
+
+// usualLoggerFiles looks where a package outside the inventory most likely keeps its logger: the usual folders and the
+// folders directly in src. Nothing tells which other folders are ignored, so it does not search them.
+func usualLoggerFiles(fileSystem vfs.FS, root string, isListed func(folder string) bool) []string {
+	files := []string{}
+	list := func(folder string) (folders []string) {
+		if isListed(folder) {
+			return nil
+		}
+		entries := fileSystem.GetAccessibleEntries(folder)
+		isLink := func(name string) bool { _, linked := entries.Symlinks[name]; return linked }
+		for _, name := range entries.Files {
+			if file := tspath.CombinePaths(folder, name); !isLink(name) && loggerFile.MatchString(file) {
+				files = append(files, file)
+			}
+		}
+		for _, name := range entries.Directories {
+			if !isLink(name) && isLoadedFolder(name) {
+				folders = append(folders, tspath.CombinePaths(folder, name))
+			}
+		}
+		return folders
+	}
+	candidates := list(tspath.CombinePaths(root, "src"))
+	for _, folder := range loggerModuleFolders {
+		candidates = append(candidates, tspath.CombinePaths(root, folder))
+	}
+	for _, candidate := range candidates {
+		for _, folder := range list(candidate) {
+			if loggerFolder.MatchString(folder) {
+				list(folder)
+			}
+		}
+	}
+	return files
+}
+
+func isLoadedFolder(name string) bool {
+	return !unloadedFolders.Has(name) && !strings.HasPrefix(name, ".")
+}
+
+// belongsToPackage leaves out the files of nested packages, which are projects of their own, and of folders that hold
+// no source.
+func belongsToPackage(fileSystem vfs.FS, root string, file string) bool {
+	if !strings.HasPrefix(file, root+"/") {
+		return false
+	}
+	for folder := tspath.GetDirectoryPath(file); len(folder) > len(root); folder = tspath.GetDirectoryPath(folder) {
+		if !isLoadedFolder(tspath.GetBaseFileName(folder)) || fileSystem.FileExists(tspath.CombinePaths(folder, "package.json")) {
+			return false
+		}
+	}
+	return true
 }
 
 // workspaceHasLogger looks at a package and at every package it declares as a workspace member.

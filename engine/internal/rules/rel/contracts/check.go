@@ -50,6 +50,9 @@ type comparisonRun struct {
 	includes     func(string) bool
 	report       *Report
 	cache        readCache
+	// unanswered is the first failure of a git that did not run to its end, which says nothing about the file it was
+	// asked for.
+	unanswered error
 }
 
 // Check compares the working tree of directory with the merge base of ref and HEAD. includes is false for the
@@ -122,6 +125,9 @@ func Check(directory string, ref string, includes func(file string) bool) (*Repo
 	for _, file := range slices.Concat(documents, controllers) {
 		delete(typescript.compared, file)
 	}
+	if run.unanswered != nil {
+		run.skip("The API contracts were not fully compared: " + run.unanswered.Error())
+	}
 	run.report.ScannedFiles = len(documents) + compared + len(controllers) + len(typescript.compared)
 	return run.report, nil
 }
@@ -180,15 +186,35 @@ func (run *comparisonRun) typescriptSources(projectFiles []string) (sources []st
 }
 
 func (run *comparisonRun) git(directory string, args ...string) (string, bool) {
-	limit := gitOutputLimit
-	result := system.RunGit(directory, args, system.GitRunOptions{UseCwd: true, MaxBuffer: &limit})
+	result := run.query(directory, args, nil)
 	return result.Stdout, result.OK
+}
+
+// query runs git, with input as its standard input when it is given, and remembers a run without an answer.
+func (run *comparisonRun) query(directory string, args []string, input *string) system.GitResult {
+	limit := gitOutputLimit
+	result := system.RunGit(directory, args, system.GitRunOptions{UseCwd: true, MaxBuffer: &limit, Input: input})
+	if run.unanswered == nil {
+		run.unanswered = unanswered(result)
+	}
+	return result
+}
+
+// unanswered is the failure of a git that did not run to its end. Asked to be quiet, git ends with 1 for no. A file
+// over the output limit is left out by name, and a missing git is reported by the first query.
+func unanswered(result system.GitResult) error {
+	if result.NotFound || errors.Is(result.Error, system.ErrGitOutputLimit) {
+		return nil
+	}
+	if silent := result.SilentFailure(); silent != "" && *result.Status != 1 {
+		return errors.New(silent)
+	}
+	return result.Error
 }
 
 // gitOutput is gitOutputOrThrow of lib/shared/system/git.ts.
 func (run *comparisonRun) gitOutput(directory string, args ...string) (string, error) {
-	limit := gitOutputLimit
-	result := system.RunGit(directory, args, system.GitRunOptions{UseCwd: true, MaxBuffer: &limit})
+	result := run.query(directory, args, nil)
 	switch {
 	case result.Error != nil:
 		return "", result.Error
@@ -210,6 +236,9 @@ func (run *comparisonRun) mergeBaseSince() (string, error) {
 	var base string
 	if ok {
 		base, ok = run.git(top, "merge-base", "--end-of-options", strings.TrimSpace(resolved), "HEAD")
+	}
+	if run.unanswered != nil {
+		return "", run.unanswered
 	}
 	if !ok {
 		return "", errors.New("Cannot resolve git ref `" + run.ref + "` or its merge base with HEAD. In a shallow CI clone, fetch full history " +

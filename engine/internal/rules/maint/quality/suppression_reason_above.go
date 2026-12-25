@@ -11,8 +11,8 @@ import (
 )
 
 // A comment above a suppression usually describes the code. Only one that talks about types explains the suppression.
-// `@ts-ignore` itself is a directive in code that was commented out.
-var typeProblemWords = jsre.MustCompile(`(?<!@)\b(?:typings?|untyped|inferring|typescript|tsc|ts-ignore|ts-expect-error|types? (?:errors?|definitions?|declarations?|inference|mismatch(?:es)?|(?:is|are) (?:wrong|missing|incorrect|incomplete|outdated))|(?:is not assignable to|does not exist on type|implicitly has an? ['"]?any['"]? type|object is possibly)|TS\d{4,5}|TS (?:does(?: not|n't)|can(?:not|'t)|won't|fails|infers|complains|thinks))\b`, "i")
+// `@ts-ignore` itself is a directive in code that was commented out. "Fix TS errors" says no more than the suppression.
+var typeProblemWords = jsre.MustCompile(`(?<!@)\b(?:typings?|untyped|inferring|typescript|tsc|ts-ignore|ts-expect-error|types? (?:errors?|definitions?|declarations?|inference|mismatch(?:es)?|(?:is|are) (?:wrong|missing|incorrect|incomplete|outdated))|(?:is not assignable to|does not exist on type|implicitly has an? ['"]?any['"]? type|object is possibly)|TS\d{4,5}|TS (?:errors?(?=\s+[\w(\/])|incorrectly|wrongly|does(?: not|n't)|can(?:not|'t)|won't|fails|infers|complains|thinks))\b`, "i")
 
 // A lint directive names rules such as `@typescript-eslint/ban-ts-comment`, which says nothing about the type problem.
 var lintDirectiveComment = jsre.MustCompile(`^\/[/*]+\s*(?:eslint|oxlint|biome|prettier|tslint)\b`, "")

@@ -127,6 +127,17 @@ func (p *Program) NoteOnce(key string, line string) {
 	p.notes = append(p.notes, Note{Key: key, Line: line})
 }
 
+// AddNotes appends notes another program took, as if they had been made here.
+func (p *Program) AddNotes(notes []Note) {
+	for _, note := range notes {
+		if note.Key == "" {
+			p.Note(note.Line)
+		} else {
+			p.NoteOnce(note.Key, note.Line)
+		}
+	}
+}
+
 // NoteCount is how many notes the program holds, which places a later note among them.
 func (p *Program) NoteCount() int {
 	return len(p.notes)

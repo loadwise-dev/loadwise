@@ -4,6 +4,7 @@
 package secfiles
 
 import (
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -161,6 +162,10 @@ func ScanProjectFiles(options Options) Result {
 func HasInfrastructureFiles(options Options, root string) bool {
 	s := &scanner{options: options, fileSystem: newCwdFS(options.FS, options.CurrentDirectory)}
 	listed := filesci.ListProjectFiles(s.fileSystem, root, nil, false)
+	if listed.Failure != nil {
+		// The scan of the folder reports the failure.
+		return true
+	}
 	return slices.ContainsFunc(slices.Concat(listed.Files, listed.TopLevelFiles, listed.UnverifiedTrackedFiles), func(file string) bool {
 		if isSkippedFile(file) {
 			return false
@@ -259,6 +264,10 @@ func (s *scanner) filesToRead(root string, unverifiedPaths *jskit.Set[string], l
 		isIgnored = s.options.IsIgnored
 	}
 	listed := filesci.ListProjectFiles(s.fileSystem, root, isIgnored, s.options.IncludeUntracked)
+	if listed.Failure != nil {
+		s.recordUnlistedRoot(cmp.Or(s.reportPath(root), "."), listed.Failure)
+		return nil
+	}
 	isUnchanged := func(file string) bool { return s.options.IsChangedFile != nil && !s.options.IsChangedFile(file) }
 	for _, file := range listed.UnverifiedTrackedFiles {
 		if isSkippedFile(file) || isUnchanged(file) {
@@ -353,6 +362,14 @@ func (s *scanner) recordFileSkip(file string, reason string) {
 	}
 	s.skippedFiles.Set(file, model.SkippedFile{File: file, Reason: reason})
 	s.stderr = append(s.stderr, system.TerminalSafe("Note: "+file+": "+reason))
+}
+
+// recordUnlistedRoot records a root whose files git was stopped from listing, with the note every checker prints for a
+// directory it left out.
+func (s *scanner) recordUnlistedRoot(root string, failure error) {
+	reason := "Could not list the project files (" + failure.Error() + ")"
+	s.skippedFiles.Set(root, model.SkippedFile{File: root, Reason: reason})
+	s.stderr = append(s.stderr, system.TerminalSafe("Note: "+root+": "+reason+". Skipped this directory."))
 }
 
 // readScannedFile is readScannedFile: the file's text, or false for a missing, oversized, binary or unreadable file.

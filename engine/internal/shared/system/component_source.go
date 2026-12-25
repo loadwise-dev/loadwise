@@ -31,12 +31,23 @@ func resolveSourcePath(fileSystem vfs.FS, file string) string {
 	return fileSystem.Realpath(file)
 }
 
+// PreloadRegularFile reads path when the file system knows, without asking the disk, that it is a regular file of at most
+// limit bytes. A caller that checks a file before reading it then opens it once.
+func PreloadRegularFile(fileSystem vfs.FS, path string, limit int64) {
+	if preloader, ok := fileSystem.(interface {
+		PreloadRegularFile(path string, limit int64)
+	}); ok {
+		preloader.PreloadRegularFile(path, limit)
+	}
+}
+
 // ReadBoundedSourceBytes reads a regular file of at most 1 MiB. A source over the limit is an error, unless
 // `readOversized` returns a compact form that fits.
 func ReadBoundedSourceBytes(fileSystem vfs.FS, file string, description string, readOversized OversizedReader) ([]byte, error) {
 	// Follow a link to its target first, so a link to a device, a FIFO or a folder is rejected before it is opened,
 	// while a link to a regular project file reads like the file itself.
 	target := resolveSourcePath(fileSystem, file)
+	PreloadRegularFile(fileSystem, target, MaxComponentSourceBytes)
 	info := fileSystem.Stat(target)
 	if info == nil {
 		return nil, newNodeError("ENOENT", "lstat", target)

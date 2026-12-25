@@ -1,6 +1,7 @@
 package system
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -144,9 +145,18 @@ func probeGit(executable, directory, hooksPath string, timeout *int) ([]string, 
 				}
 			}
 		}
-		detail := strings.TrimSpace(run.Stderr)
+		if errors.Is(run.Error, ErrGitTimeout) {
+			return nil, run.Error
+		}
+		detail := cmp.Or(strings.TrimSpace(run.Stderr), run.SilentFailure())
 		if run.Error != nil {
 			detail = run.Error.Error()
+		}
+		if tooLong := PathTooLongForGit(directory, detail); tooLong != nil {
+			return nil, tooLong
+		}
+		if refusal := RepositoryRefusal(detail); refusal != nil {
+			return nil, refusal
 		}
 		return nil, fmt.Errorf("Could not inspect the repository's git filters. Check Git configuration and permissions: %s", detail)
 	}

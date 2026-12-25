@@ -411,7 +411,7 @@ func invalidRoleFinding(element *template.MarkupElement, context *RuleContext, a
 		"\""+role+"\" is not a WAI-ARIA role, so assistive technology ignores it."+hint,
 	)
 	// The workaround groups text that child elements would otherwise split.
-	if jskit.ToLowerCase(role) == "text" && len(element.Children) > 0 {
+	if jskit.ToLowerCase(role) == "text" && (len(element.Children) > 0 || holdsComputedText(element, document)) {
 		result.Set("contextualReason", "Safari and VoiceOver do read role=\"text\", which is used to keep split text read as one phrase.")
 	}
 	return result
@@ -768,6 +768,8 @@ func iframeMissingTitle(element *template.MarkupElement, context *RuleContext) [
 	)
 	if reason := suppliedByParentReason(element, context); reason != "" {
 		result.Set("contextualReason", reason)
+	} else if frameIsNeverShown(element, document) {
+		result.Set("contextualReason", undisplayedFrameReason)
 	}
 	return []*rule.Finding{result}
 }
@@ -849,6 +851,8 @@ func viewportZoomDisabled(element *template.MarkupElement, context *RuleContext)
 		result.Set("contextualReason", reason)
 	} else if reason := replacedViewportReason(element, context); reason != "" {
 		result.Set("contextualReason", reason)
+	} else if opensInElectron(context) {
+		result.Set("contextualReason", electronPageReason)
 	}
 	return []*rule.Finding{result}
 }

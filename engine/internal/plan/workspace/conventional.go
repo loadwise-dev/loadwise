@@ -129,6 +129,8 @@ type nestedProjects struct {
 	projects   []Package
 	omitted    []string
 	standalone []string
+	// loose are the sources outside every project and package.
+	loose []string
 }
 
 func (p *planner) nestedProjects(root string, list inventory, grouped []string) nestedProjects {
@@ -138,7 +140,7 @@ func (p *planner) nestedProjects(root string, list inventory, grouped []string) 
 	}
 	kinds := map[string]string{}
 	// A root manifest already gets its own configlessCoverage pass.
-	collectSiblings := !p.fs.isFile(joinPath(root, "package.json"))
+	collectPackages := !p.hasSourceManifest(root)
 	folderKind := func(folder string) string {
 		if kind, ok := kinds[folder]; ok {
 			return kind
@@ -148,7 +150,7 @@ func (p *planner) nestedProjects(root string, list inventory, grouped []string) 
 			kind = "ignored"
 		} else if p.lstatProjectConfig(joinPath(root, folder)) != "" {
 			kind = "project"
-		} else if collectSiblings && !strings.Contains(folder, "/") && p.fs.lstatIsFile(joinPath(root, folder, "package.json")) {
+		} else if collectPackages && p.fs.lstatIsFile(joinPath(root, folder, "package.json")) {
 			kind = "package"
 		}
 		kinds[folder] = kind
@@ -156,14 +158,14 @@ func (p *planner) nestedProjects(root string, list inventory, grouped []string) 
 	}
 	found := map[string]bool{}
 	foundOrder := []string{}
-	standalone := []string{}
+	standalone, loose := []string{}, []string{}
 	for _, file := range list(root, groupedFolders) {
 		if !isImplementationSource(file) {
 			continue
 		}
 		segments := strings.Split(file, "/")
 		segments = segments[:len(segments)-1]
-		configless := false
+		configless, owned := false, !collectPackages
 		for depth := 1; depth <= len(segments); depth++ {
 			folder := strings.Join(segments[:depth], "/")
 			kind := folderKind(folder)
@@ -175,15 +177,18 @@ func (p *planner) nestedProjects(root string, list inventory, grouped []string) 
 				continue
 			}
 			// A nested config or ignored directory takes precedence over its package.
-			configless = false
+			configless, owned = false, true
 			if kind == "project" && !found[folder] {
 				found[folder] = true
 				foundOrder = append(foundOrder, folder)
 			}
 			break
 		}
-		if configless {
+		switch {
+		case configless:
 			standalone = append(standalone, joinPath(root, file))
+		case !owned:
+			loose = append(loose, file)
 		}
 	}
 	folders := []string{}
@@ -194,7 +199,7 @@ func (p *planner) nestedProjects(root string, list inventory, grouped []string) 
 		}
 	}
 	sortLocale(folders)
-	result := nestedProjects{projects: []Package{}, omitted: []string{}, standalone: standalone}
+	result := nestedProjects{projects: []Package{}, omitted: []string{}, standalone: standalone, loose: loose}
 	for index, folder := range folders {
 		if index >= maximumNestedProjects {
 			result.omitted = append(result.omitted, folder)
@@ -230,6 +235,8 @@ func (p *planner) inferredProjects(root string, list inventory) nestedProjects {
 	return nested
 }
 
-func (p *planner) conventionalProjects(root string) []Package {
-	return p.inferredProjects(root, nil).projects
+// hasInferredSources is whether a folder without a config has sub-folders the source checkers can read.
+func (p *planner) hasInferredSources(root string) bool {
+	inferred := p.inferredProjects(root, nil)
+	return len(inferred.projects) > 0 || len(inferred.standalone) > 0
 }

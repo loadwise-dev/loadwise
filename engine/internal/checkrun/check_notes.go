@@ -7,6 +7,8 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 )
 
@@ -160,7 +162,8 @@ func dedupeMissingBaseNotes(runs []*text.ChildRun) []*text.ChildRun {
 	return deduped
 }
 
-// Independent checkers can report the same ignored compiler option or TSX fallback.
+// Independent checkers can report the same ignored compiler option, TSX fallback, unreadable file or folder, or mistake of
+// the user.
 func dedupeCompilerNotes(runs []*text.ChildRun) []*text.ChildRun {
 	reported := map[string]bool{}
 	deduped := make([]*text.ChildRun, len(runs))
@@ -172,7 +175,8 @@ func dedupeCompilerNotes(runs []*text.ChildRun) []*text.ChildRun {
 		var stderr strings.Builder
 		for line := range strings.SplitAfterSeq(run.Stderr, "\n") {
 			note := strings.TrimSuffix(line, "\n")
-			if (tsconfig.IsIgnoredNote(note) || strings.HasPrefix(note, engine.TSXNotePrefix)) && alreadyReported(note, reported) {
+			if (tsconfig.IsIgnoredNote(note) || strings.HasPrefix(note, engine.TSXNotePrefix) || files.IsSkippedNote(note) ||
+				lwconfig.IsUserMistake(note)) && alreadyReported(note, reported) {
 				continue
 			}
 			stderr.WriteString(line)

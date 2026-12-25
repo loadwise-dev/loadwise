@@ -16,6 +16,7 @@ type graphEdge struct {
 	line           int
 	column         int
 	nestForwardRef bool
+	typesOnly      bool
 }
 
 type boundaryRule struct {
@@ -170,20 +171,30 @@ func shortestCycle(start int, singleton bool, adjacency [][]*graphEdge, componen
 	return cycle
 }
 
-func cycleDiagnostics(names []string, adjacency [][]*graphEdge, reverse [][]int) []model.LocatedFinding {
+// cycleDiagnostics reports one cycle per component of adjacency, and which files are in one. It leaves out the components
+// with a file in known. every also has the imports that adjacency leaves out.
+func cycleDiagnostics(names []string, adjacency, every [][]*graphEdge, known []bool) ([]model.LocatedFinding, []bool) {
+	reverse := importersOf(adjacency)
 	component, sizes := components(adjacency, reverse)
 	mixed := map[int]bool{}
-	markComponentsWithEagerEdges(adjacency, component, mixed)
+	markComponentsWithEagerEdges(every, component, mixed)
 	reported := map[int]bool{}
+	for node, isKnown := range known {
+		if isKnown {
+			reported[component[node]] = true
+		}
+	}
+	cyclic := make([]bool, len(names))
 	incoming := make([]*graphEdge, len(names))
 	findings := []model.LocatedFinding{}
 	for start := 0; start < len(names); start++ {
 		index := component[start]
+		cyclic[start] = sizes[index] > 1 || hasSelfEdge(adjacency[start], start)
 		if reported[index] {
 			continue
 		}
 		reported[index] = true
-		if sizes[index] == 1 && !hasSelfEdge(adjacency[start], start) {
+		if !cyclic[start] {
 			continue
 		}
 		cycle := shortestCycle(start, sizes[index] == 1, adjacency, component, incoming)
@@ -203,14 +214,14 @@ func cycleDiagnostics(names []string, adjacency [][]*graphEdge, reverse [][]int)
 		}
 		finding.Set("ruleId", "dependency-cycle").
 			Set("message", "Dependency cycle: "+strings.Join(route, " → ")+
-				". Modules in a cycle cannot be loaded, tested or changed independently. Move the code both sides need into a new module that imports neither, or pass the value in as a parameter instead of importing it. A lazy `require()` only hides the cycle.").
+				". Modules in a cycle cannot be loaded, tested or changed independently. "+cycleAdvice(names, cycle)).
 			Set("related", related)
 		if sizes[index] > 1 && !mixed[index] {
 			finding.Set("contextualReason", "Every internal dependency in this component is a Nest module imported solely for a forwardRef callback.")
 		}
 		findings = append(findings, finding)
 	}
-	return findings
+	return findings, cyclic
 }
 
 func hasSelfEdge(edges []*graphEdge, node int) bool {
@@ -274,7 +285,6 @@ func CheckGraph(input GraphInput) []model.LocatedFinding {
 		ids[name] = index
 	}
 	adjacency := make([][]*graphEdge, len(names))
-	reverse := make([][]int, len(names))
 	constEnumSets := map[string]map[string]bool{}
 	if input.ConstEnums != nil {
 		input.ConstEnums.Each(func(file string, members []string) {
@@ -304,8 +314,7 @@ func CheckGraph(input GraphInput) []model.LocatedFinding {
 			continue
 		}
 		if edge.Kind != model.ImportKindDeferred && !inlinedConstEnumImport(edge, constEnumSets) {
-			adjacency[from] = append(adjacency[from], &graphEdge{from: from, to: to, line: edge.Line, column: edge.Column, nestForwardRef: edge.NestForwardRef})
-			reverse[to] = append(reverse[to], from)
+			adjacency[from] = append(adjacency[from], &graphEdge{from: from, to: to, line: edge.Line, column: edge.Column, nestForwardRef: edge.NestForwardRef, typesOnly: edge.TypesOnly})
 		}
 		if from < len(restrictions) && crossesRestriction(restrictions[from], edge.To) {
 			findings = append(findings, rule.NewFinding(edge.From, edge.Line, edge.Column, "folder-boundary",
@@ -324,7 +333,7 @@ func CheckGraph(input GraphInput) []model.LocatedFinding {
 			return left.column - right.column
 		})
 	}
-	findings = append(findings, cycleDiagnostics(names, adjacency, reverse)...)
+	findings = append(findings, allCycleDiagnostics(names, adjacency)...)
 	jskit.SortStable(findings, func(left, right model.LocatedFinding) int {
 		if difference := ids[left.File()] - ids[right.File()]; difference != 0 {
 			return difference

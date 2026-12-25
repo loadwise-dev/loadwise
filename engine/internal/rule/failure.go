@@ -81,3 +81,15 @@ func ReadFileOrFailure(fileSystem vfs.FS, path string) (text string, code string
 	}
 	return "", failureUnknownGoName
 }
+
+type limitedFileSystem interface {
+	LoadFileUpTo(path string, limit int64)
+}
+
+// LoadFileUpTo prepares a caller that asks for the size of a file and then reads it when it is no larger than limit: the
+// engine's file systems answer both from this one open. On Windows asking by path costs as much as the read.
+func LoadFileUpTo(fileSystem vfs.FS, path string, limit int64) {
+	if loader, ok := fileSystem.(limitedFileSystem); ok {
+		loader.LoadFileUpTo(path, limit)
+	}
+}

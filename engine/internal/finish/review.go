@@ -1,21 +1,16 @@
 package finish
 
 import (
-	"math"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
-	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reviewcomment"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
-
-var reviewDirective = jsre.MustCompile(`^[\t ]*\/\/[\t ]+loadwise-reviewed[\t ]+([a-z][a-z0-9-]*)[\t ]+--[\t ]+(\S(?:[^\r\n]*[^\t \r\n])?)[\t ]*$`, "")
 
 var reviewProtectedRules = map[string]bool{
 	"file-placement": true, "folder-boundary": true, "data-access-boundary": true, "query-mutates-state": true,
@@ -26,24 +21,15 @@ var reviewScriptKinds = map[string]core.ScriptKind{
 	".js": core.ScriptKindJS, ".cjs": core.ScriptKindJS, ".mjs": core.ScriptKindJS, ".jsx": core.ScriptKindJSX,
 }
 
-type reviewedSource struct {
-	text       string
-	lines      []string
-	lineStarts []int
-	kind       core.ScriptKind
-	tree       *ast.SourceFile
-}
-
 func (e *Env) reviewScriptKind(file string) (core.ScriptKind, bool) {
 	kind, ok := reviewScriptKinds[strings.ToLower(e.Path.Extname(file))]
 	return kind, ok
 }
 
-// readReviewedSource reads a script file that may hold directives, or is nil for one that cannot; the lines of each
-// file read go to sourceLines.
-func (e *Env) readReviewedSource(root, file string, sourceLines map[string][]string) *reviewedSource {
-	kind, ok := e.reviewScriptKind(file)
-	if !ok {
+// readReviews reads the review comments of a script file, none for one that cannot hold any; the lines of each file
+// read go to sourceLines.
+func (e *Env) readReviews(root, file string, sourceLines map[string][]string) []reviewcomment.Comment {
+	if _, ok := e.reviewScriptKind(file); !ok {
 		return nil
 	}
 	absolute := e.Resolve(root, file)
@@ -51,105 +37,113 @@ func (e *Env) readReviewedSource(root, file string, sourceLines map[string][]str
 	if !readable {
 		return nil
 	}
-	text = strings.TrimPrefix(text, "\uFEFF")
-	lines := strings.Split(text, "\n")
-	sourceLines[absolute] = lines
-	if !strings.Contains(text, "-reviewed") {
-		return nil
-	}
-	entry := &reviewedSource{text: text, lines: lines, kind: kind}
-	offset := 0
-	for _, line := range lines {
-		entry.lineStarts = append(entry.lineStarts, offset)
-		offset += len(line) + 1
-	}
-	return entry
+	sourceLines[absolute] = strings.Split(strings.TrimPrefix(text, "\uFEFF"), "\n")
+	return e.ListReviewDirectives(absolute, text)
 }
 
-// ApplyReviewDirectives is maintainability/cli/review-directive applyReviewDirectives: a `// loadwise-reviewed <rule>
-// -- <reason>` line comment above a finding (or on line 1 for a whole-file finding) makes it contextual. It returns
-// the lines it split, by absolute path, for AssignMaintIDs.
+// ApplyReviewDirectives is maintainability/cli/review-directive applyReviewDirectives: a review comment above a finding,
+// in the JSX opening tag it is on, or on line 1 for a whole-file finding makes it contextual. It returns the lines it
+// split, by absolute path, for AssignMaintIDs.
 func (e *Env) ApplyReviewDirectives(findings []*jsv.Object, root string) map[string][]string {
 	sourceLines := map[string][]string{}
-	files := map[string]*reviewedSource{}
-	load := func(file string) *reviewedSource {
-		if entry, seen := files[file]; seen {
-			return entry
-		}
-		entry := e.readReviewedSource(root, file, sourceLines)
-		files[file] = entry
-		return entry
-	}
+	reviewsByFile := map[string][]reviewcomment.Comment{}
 	for _, finding := range findings {
 		ruleID := JSString(finding.Get("ruleId"))
 		file, isString := finding.Get("file").(string)
-		line, isNumber := finding.Get("line").(float64)
-		if !isString || !isNumber || !(line >= 1) || reviewProtectedRules[ruleID] {
+		line, isNumber := finding.Int("line")
+		if !isString || !isNumber || line < 1 || reviewProtectedRules[ruleID] {
 			continue
 		}
-		if _, ok := e.reviewScriptKind(file); !ok {
-			continue
+		reviews, seen := reviewsByFile[file]
+		if !seen {
+			reviews = e.readReviews(root, file, sourceLines)
+			reviewsByFile[file] = reviews
 		}
-		entry := load(file)
-		directiveLine := max(line-2, 0)
-		if entry == nil || directiveLine != math.Trunc(directiveLine) || directiveLine >= float64(len(entry.lines)) {
-			continue
-		}
-		index := int(directiveLine)
-		previous := strings.TrimSuffix(entry.lines[index], "\r")
-		if previous == "" {
-			continue
-		}
-		match := reviewDirective.Exec(previous)
-		if match == nil {
-			continue
-		}
-		if matched, _ := match.Group(1); matched != ruleID {
-			continue
-		}
-		if entry.tree == nil {
-			entry.tree = e.reviewTree(e.Resolve(root, file), entry.text, entry.kind)
-		}
-		if isLineComment(entry.tree, entry.lineStarts[index]+strings.Index(previous, "//")) {
-			reason, _ := match.Group(2)
-			finding.Set("contextualReason", "Reviewed in source: "+reason)
+		for _, review := range reviews {
+			if review.RuleID == ruleID && ReviewCovers(review, line) {
+				finding.Set("contextualReason", "Reviewed in source: "+review.Reason)
+				break
+			}
 		}
 	}
 	return sourceLines
 }
 
-// ReviewDirective is one `loadwise-reviewed` comment. It dismisses a finding on the next line, or on line 1 when it is
-// line 1.
-type ReviewDirective struct {
-	RuleID string
-	Line   int
+// ReviewCovers reports whether a comment dismisses its rule's findings on a line. A finding about the whole file is
+// reported on line 1, where the comment is line 1 itself.
+func ReviewCovers(review reviewcomment.Comment, line int) bool {
+	return review.Dismisses(line) || line == 1 && review.AtFileTop()
 }
 
-// ListReviewDirectives is listReviewDirectives: the comments ApplyReviewDirectives would honour in a file's text,
-// whether or not a finding sits below them.
-func (e *Env) ListReviewDirectives(file, contents string) []ReviewDirective {
-	kind, ok := e.reviewScriptKind(file)
-	contents = strings.TrimPrefix(contents, "\uFEFF")
-	if !ok || !strings.Contains(contents, "-reviewed") {
+// ListReviewDirectives is listReviewDirectives: the comments the checkers honour in a file's text, whether or not a
+// finding is there.
+func (e *Env) ListReviewDirectives(file, contents string) []reviewcomment.Comment {
+	return reviewcomment.OnlyDirectives(e.reviewComments(file, contents))
+}
+
+// reviewComments lists the review comments of a source file or template, malformed ones included.
+func (e *Env) reviewComments(file, contents string) []reviewcomment.Comment {
+	if !strings.Contains(contents, reviewcomment.Marker) {
 		return nil
 	}
-	var tree *ast.SourceFile
-	var directives []ReviewDirective
-	offset := 0
-	for index, rawLine := range strings.Split(contents, "\n") {
-		line := strings.TrimSuffix(rawLine, "\r")
-		if match := reviewDirective.Exec(line); match != nil {
-			if tree == nil {
-				tree = e.reviewTree(file, contents, kind)
-			}
-			if isLineComment(tree, offset+strings.Index(line, "//")) {
-				ruleID, _ := match.Group(1)
-				directives = append(directives, ReviewDirective{RuleID: ruleID, Line: index + 1})
-			}
-		}
-		offset += len(rawLine) + 1
+	contents = strings.TrimPrefix(contents, "\uFEFF")
+	if kind, isScript := e.reviewScriptKind(file); isScript {
+		return reviewcomment.In(e.reviewTree(file, contents, kind))
 	}
-	return directives
+	if reviewcomment.IsMarkupFile(file) {
+		return reviewcomment.InMarkupFile(file, contents)
+	}
+	return nil
+}
+
+// reviewPlace tells the text reports where a review comment above a finding would stand. base is the folder finding
+// paths are relative to.
+func (e *Env) reviewPlace(base string) func(finding *jsv.Object) reviewcomment.Place {
+	placesByFile := map[string]func(line int) reviewcomment.Place{}
+	return func(finding *jsv.Object) reviewcomment.Place {
+		line, hasLine := finding.Int("line")
+		if !hasLine {
+			return reviewcomment.Statement
+		}
+		file := finding.Str("file")
+		placeAt, seen := placesByFile[file]
+		if !seen {
+			placeAt = e.reviewPlacesOf(e.Resolve(base, file))
+			placesByFile[file] = placeAt
+		}
+		return placeAt(line)
+	}
+}
+
+func (e *Env) reviewPlacesOf(file string) func(line int) reviewcomment.Place {
+	statement := func(int) reviewcomment.Place { return reviewcomment.Statement }
+	kind, isScript := e.reviewScriptKind(file)
+	isMarkup := reviewcomment.IsMarkupFile(file)
+	if !isMarkup && (!isScript || kind == core.ScriptKindTS) || e.Sources == nil {
+		return statement
+	}
+	text, readable := e.Sources.Read(file)
+	text = strings.TrimPrefix(text, "\uFEFF")
+	if isMarkup {
+		inScript := reviewcomment.ScriptLines(file, text)
+		return func(line int) reviewcomment.Place {
+			if inScript(line) {
+				return reviewcomment.Statement
+			}
+			return reviewcomment.Markup
+		}
+	}
+	// Only an element with a closing tag has children, so most scripts need no syntax tree here.
+	if !readable || !strings.Contains(text, "</") {
+		return statement
+	}
+	tree := e.reviewTree(file, text, kind)
+	return func(line int) reviewcomment.Place {
+		if reviewcomment.BetweenChildren(tree, line) {
+			return reviewcomment.Children
+		}
+		return reviewcomment.Statement
+	}
 }
 
 func (e *Env) reviewTree(file, text string, kind core.ScriptKind) *ast.SourceFile {
@@ -170,36 +164,6 @@ func parseWithKind(name, text string, kind core.ScriptKind) *ast.SourceFile {
 	normalized := tspath.NormalizePath(name)
 	options := ast.SourceFileParseOptions{FileName: normalized, Path: tspath.Path(normalized)}
 	return parser.ParseSourceFile(options, text, kind)
-}
-
-// isLineComment: template text, JSX and block comments can look like a directive; only a line comment in a token's
-// leading trivia counts.
-func isLineComment(source *ast.SourceFile, offset int) bool {
-	text := source.Text()
-	var visit func(node *ast.Node) bool
-	visit = func(node *ast.Node) bool {
-		if offset < node.Pos() || offset >= node.End() {
-			return false
-		}
-		if offset < scanner.GetTokenPosOfNode(node, source, false) {
-			for comment := range scanner.GetLeadingCommentRanges(nil, text, node.Pos()) {
-				if comment.Pos() == offset && comment.Kind == ast.KindSingleLineCommentTrivia {
-					return true
-				}
-			}
-			return false
-		}
-		found := false
-		node.ForEachChild(func(child *ast.Node) bool {
-			if tsx.IsReparsed(child) || offset < child.Pos() || offset >= child.End() {
-				return false
-			}
-			found = visit(child)
-			return true
-		})
-		return found
-	}
-	return visit(source.AsNode())
 }
 
 // SortMaintFindings is the maintainability scan's order: file, line, column, then rule, comparing like localeCompare.

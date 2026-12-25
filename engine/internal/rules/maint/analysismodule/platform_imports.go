@@ -61,7 +61,7 @@ func (groups platformGroups) containing(file string) []string {
 
 func dependsOnReactNative(project scannedProject, inventory []string) bool {
 	for _, file := range inventory {
-		if nodepath.Posix.Basename(file) == "package.json" && declaresDependency(readConfig(project.fileSystem, project.root, file), "react-native") {
+		if nodepath.Posix.Basename(file) == "package.json" && declaresDependency(project.readConfig(file), "react-native") {
 			return true
 		}
 	}

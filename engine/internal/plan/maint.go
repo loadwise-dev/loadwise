@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"path"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 // nonJsLanguages is nonJsLanguages of polyglot/maintainability/rules.ts, in its key order.
@@ -123,6 +126,11 @@ type maintPlanned struct {
 	workspaceFolders []string
 	// reusable is scanInGo's reusable: a full listing with no workspace filter, exclude, ignore or unreadable entry.
 	reusable bool
+	// unreadable is a listing that left out folders it could not read.
+	unreadable bool
+	// links are the links the listing passed over, and filtered is one that the settings leave files out of.
+	links    []string
+	filtered bool
 	// previewIdentifiers is the CLI's previewIdentifiers (no --ignore).
 	previewIdentifiers bool
 }
@@ -202,11 +210,17 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 	if err != nil {
 		return nil, &Error{Message: err.Error(), ExitCode: invalidInputCode}
 	}
-	run.notes = append(run.notes, coverage.Notes...)
 	// scanChangedFiles of scan-changed.ts: a change this large takes the full scan, which keeps every rule.
 	if len(changedFiles) >= lwconfig.MaintainabilityParallelFrom {
 		changedFiles = nil
 	}
+	if changedFiles != nil {
+		keepFoldersOf(coverage, root, changedFiles)
+	}
+	if len(workspaceFolders) > 0 {
+		keepFoldersOf(coverage, root, workspaceFolders)
+	}
+	run.notes = append(run.notes, coverage.Notes(check.Cwd)...)
 	changed := map[string]bool{}
 	for _, file := range changedFiles {
 		changed[file] = true
@@ -282,7 +296,7 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		return nil, asError(err)
 	}
 	// A changed-lines scan of fewer files than that stays on one worker.
-	if changedFiles != nil || len(jsFiles) < parallelMaintFromJSFiles {
+	if changedFiles != nil || len(jsFiles)+countPages(inventory) < parallelMaintFromJSFiles {
 		workerLimit = 1
 	}
 	w := &jsonWriter{}
@@ -349,8 +363,22 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		inventory:          inventory,
 		workspaceFolders:   workspaceFolders,
 		reusable:           changedFiles == nil && len(workspaceFolders) == 0 && len(parsed.Exclude) == 0 && !settings.HasIgnore() && len(coverage.SkippedFiles) == 0,
+		unreadable:         len(coverage.SkippedFiles) > 0,
+		links:              coverage.Links,
+		filtered:           len(parsed.Exclude) > 0 || settings.HasIgnore(),
 		previewIdentifiers: previewIdentifiers,
 	}, nil
+}
+
+// keepFoldersOf keeps the unreadable folders that hold or lie in one of the root-relative paths a scan is limited to, its
+// changed files or workspace folders: the scan reports nothing from the others.
+func keepFoldersOf(coverage *files.Coverage, root string, scope []string) {
+	coverage.SkippedFiles = slices.DeleteFunc(coverage.SkippedFiles, func(folder files.SkippedFile) bool {
+		return !slices.ContainsFunc(scope, func(path string) bool {
+			covered := filepath.Join(root, path)
+			return system.IsPathInsideOrEqual(folder.File, covered) || system.IsPathInsideOrEqual(covered, folder.File)
+		})
+	})
 }
 
 // withoutDuplicates is analyzePolyglot with includeDuplicates false, as a changed-lines scan calls it: copies cannot be
@@ -392,6 +420,17 @@ func asError(err error) *Error {
 		return &Error{Message: checkErr.Message, ExitCode: checkErr.ExitCode()}
 	}
 	return &Error{Message: err.Error(), ExitCode: invalidInputCode}
+}
+
+// countPages counts the HTML pages, whose script tags the scan reads to find entry points.
+func countPages(inventory []string) int {
+	pages := 0
+	for _, file := range inventory {
+		if strings.EqualFold(path.Ext(file), ".html") {
+			pages++
+		}
+	}
+	return pages
 }
 
 // readWorkerLimit is readWorkerLimit of maintainability/scan.ts.

@@ -127,6 +127,21 @@ func CatchRepeatsEscapedCall(statement *ast.Node) bool {
 	})
 }
 
+const explicitRejectionReason = "This line rejects on purpose and the catch has a `Promise.reject` of its own, so the caller is probably meant to receive this rejection as it is."
+
+// `return Promise.reject(error)` rejects on purpose. It does no work that a catch could repeat.
+func isExplicitRejection(value *ast.Node, context *rule.Context) bool {
+	if value.Kind != ast.KindCallExpression {
+		return false
+	}
+	access := skipOuterExpressions(expressionOf(value))
+	if access.Kind != ast.KindPropertyAccessExpression || access.Name().Text() != "reject" {
+		return false
+	}
+	receiver := expressionOf(access)
+	return receiver.Kind == ast.KindIdentifier && receiver.Text() == "Promise" && isGlobalPromiseConstructor(receiver, context)
+}
+
 const downstreamRecoveryReason = "The following promise catch calls another operation. If the local catch recovers, adding await can skip that retry or fallback."
 
 func switchAlwaysThrows(statement *ast.Node, tailThrows bool) bool {
@@ -401,6 +416,9 @@ func CheckPromiseReturnEscapesCatch(statement *ast.Node, context *rule.Context) 
 	}
 	if CatchRepeatsEscapedCall(statement) {
 		reason = "The catch runs the same work again as a fallback, so letting this rejection escape is likely deliberate: awaiting it would run that work twice."
+		if isExplicitRejection(value, context) {
+			reason = explicitRejectionReason
+		}
 	} else if HasDownstreamRecovery(statement) {
 		reason = downstreamRecoveryReason
 	}

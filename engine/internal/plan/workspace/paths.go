@@ -159,6 +159,9 @@ func (cache *files) statIfPresent(filename string) fs.FileInfo {
 }
 
 func (cache *files) isFile(filename string) bool {
+	if regular, known := cache.directories.KnownFile(filename); known {
+		return regular
+	}
 	info := cache.statIfPresent(filename)
 	return info != nil && info.Mode().IsRegular()
 }

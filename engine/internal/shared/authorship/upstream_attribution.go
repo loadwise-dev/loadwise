@@ -33,8 +33,10 @@ var (
 	// "Released under the MIT license by Ada Moss" names the author last.
 	licenceGiver = regexp.MustCompile(`(?:MIT|BSD|Apache|GPL|LGPL)[ \t]+licen[cs]e[ \t]+by[ \t]+(\p{Lu}[\w.]+(?:[ \t]+\p{Lu}[\w.]+)?)`)
 	// Every unmodified copy of these licences speaks of derived products or portions.
-	licenseClause = regexp.MustCompile(`(?i)derived\s+from[\s*/]+this\s+software|substantial[\s*/]+portions[\s*/]+of`)
-	localWork     = regexp.MustCompile(`(?i)\b(?:adapt(?:ed|ation)|modified\b|our\s+(?:own\s+)?(?:fixes|changes)\b|edit\s+(?:[\w']+\s+){0,3}?(?:here|directly|freely)\b|modifications?\s+(?:by|copyright|made)|(?:is|are|was)\s+modified|based\s+(?:up)?on|derived\s+from|portions?\s+of|inspir\w+|customi[sz]ed|rewrote|rewritten|reworked|ported\s+(?:from|to)|drop-in|replacement\s+for|contains\s+code|follows\b|credits?\b|references?\b|see\b[^\n]{0,20}https?:|similar\s+to)`)
+	licenseClause = regexp.MustCompile(`(?i)products[\s*/]+derived[\s*/]+from[\s*/]+this[\s*/]+software|substantial[\s*/]+portions[\s*/]+of`)
+	// The GPL notice ends with the address of its terms.
+	licenseAddress = regexp.MustCompile(`(?i)\bif\s+not,[\s*/#]+see[\s*/#]+<?https?://www\.gnu\.org/licenses`)
+	localWork      = regexp.MustCompile(`(?i)\b(?:adapt(?:ed|ation)|modified\b|our\s+(?:own\s+)?(?:fixes|changes)\b|edit\s+(?:[\w']+\s+){0,3}?(?:here|directly|freely)\b|modifications?\s+(?:by|copyright|made)|(?:is|are|was)\s+modified|based\s+(?:up)?on|derived\s+from|portions?\s+of|inspir\w+|customi[sz]ed|rewrote|rewritten|reworked|ported\s+(?:from|to)|drop-in|replacement\s+for|contains\s+code|follows\b|credits?\b|references?\b|see\b[^\n]{0,20}https?:|similar\s+to)`)
 	// The same words about a file that nobody changed, a date, or what a licence permits.
 	untouchedWork = regexp.MustCompile(`(?i)\b(?:(?:not|never|last|date|be|or)[\s*/:-]+(?:been\s+)?modified|(?:not|don['’]t|never)\s+(?:\w+\s+)?edit)\b`)
 	// What a library says about its own history, which does not make the copy a local work.
@@ -107,7 +109,7 @@ func fileComments(file, text string) []string {
 // openingComments stops at the first line of code: below it, the comments of a Go or Java file describe declarations.
 func openingComments(text string) []string {
 	comments := []string{}
-	for rest := strings.TrimSpace(firstBytes(text, maxAttributionBytes)); ; {
+	for rest := strings.TrimSpace(withoutOpeningTag(firstBytes(text, maxAttributionBytes))); ; {
 		found := []string{}
 		if strings.HasPrefix(rest, "/*") || strings.HasPrefix(rest, "//") {
 			found = headerComments(rest)
@@ -118,6 +120,11 @@ func openingComments(text string) []string {
 		comments = append(comments, found[0])
 		rest = strings.TrimSpace(strings.TrimPrefix(strings.ReplaceAll(rest, "\r\n", "\n"), found[0]))
 	}
+}
+
+// withoutOpeningTag drops the tag that every PHP file begins with.
+func withoutOpeningTag(text string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(text, "\ufeff"), "<?php")
 }
 
 func hashComments(header string) []string {
@@ -229,6 +236,9 @@ type attribution struct {
 	comment string
 	foreign bool
 	release bool
+	holders []string
+	// Only the notice of the GPL sounds like local work. Contributors to an application put it above their files too.
+	program bool
 	// A licensed release or project page without a named holder.
 	anonymous    bool
 	repositories map[string]bool
@@ -252,8 +262,12 @@ func (copies *Judge) readAttribution(comment string) *attribution {
 	}
 	comment = licenseClause.ReplaceAllString(comment, "")
 	release := releaseNumber.MatchString(apacheVersion.ReplaceAllString(comment, ""))
+	program := false
 	if isLocalWork(comment) && !(release && isBanner(comment) && !isLocalWork(lineage.ReplaceAllString(comment, ""))) {
-		return nil
+		if comment = licenseAddress.ReplaceAllString(comment, ""); isLocalWork(comment) {
+			return nil
+		}
+		program = true
 	}
 	identity := copies.identity()
 	// One company releases several projects, and a copy of another one is still a copy.
@@ -262,13 +276,14 @@ func (copies *Judge) readAttribution(comment string) *attribution {
 	if !sibling && identity.ownsWord(strings.ToLower(commentTitle(comment))) {
 		return nil
 	}
-	read := &attribution{comment: comment, release: release, repositories: make(map[string]bool)}
+	read := &attribution{comment: comment, release: release, program: program, repositories: make(map[string]bool)}
 	holders := holderNames(comment)
 	for _, pattern := range []*regexp.Regexp{licensedAuthor, licenceGiver} {
 		for _, author := range pattern.FindAllStringSubmatch(comment, -1) {
 			holders = append(holders, strings.ToLower(author[1]))
 		}
 	}
+	read.holders = holders
 	for _, holder := range holders {
 		// In a repository of this owner, somebody else's notice marks a fork that the owner maintains.
 		if identity.owns(holder) != sibling {
@@ -322,11 +337,19 @@ func (copies *Judge) namesUpstream(file, header string) bool {
 	if origin == nil {
 		return false
 	}
-	if releaseName.MatchString(file) {
+	if !isScript(file) && !isPage(file) && copies.isHouseOutside(libraryUnit(file), strings.ToLower(path.Ext(file)), origin.holders) {
+		return false
+	}
+	// PHP applications keep the versions of their own API in such folders.
+	if releaseName.MatchString(file) && !origin.program && path.Ext(file) != ".php" {
 		return true
 	}
 	comment, release := origin.comment, origin.release
 	names := copies.locationNames(file)
+	isHomeRelease := origin.foreign && release && libraryPath.MatchString(file) && matchesAny(names, libraryHomes(origin))
+	if origin.program {
+		return isHomeRelease
+	}
 	if matchesAny(names, origin.repositories) && (isPlainScript(file) || release) {
 		return release && licenseWord.MatchString(comment) || slices.Contains(scriptExtensions, path.Ext(file)) && (release || licenseWord.MatchString(comment))
 	}
@@ -342,7 +365,7 @@ func (copies *Judge) namesUpstream(file, header string) bool {
 	}
 	if !isPlainScript(file) {
 		// A site often starts its own page from another project's example, which keeps the notice.
-		return isPage(file) && (published || scriptLibrary.MatchString(file))
+		return isPage(file) && (published || scriptLibrary.MatchString(file)) || isHomeRelease
 	}
 	if release && isBanner(comment) || published || strings.HasPrefix(path.Base(file), "jquery.") {
 		return true
@@ -395,6 +418,19 @@ func publishedNames(comment string) map[string]bool {
 	return names
 }
 
+// libraryHomes are the names of the sites that a notice links, such as pchart for http://pchart.example. A site named
+// after the holder of the rights is that of a company, which can be the team itself.
+func libraryHomes(origin *attribution) map[string]bool {
+	names := make(map[string]bool)
+	for _, match := range homepageHost.FindAllStringSubmatch(origin.comment, -1) {
+		name := productName(match[1])
+		if !slices.ContainsFunc(origin.holders, func(holder string) bool { return strings.Contains(productName(holder), name) }) {
+			names[name] = true
+		}
+	}
+	return names
+}
+
 func commentTitle(comment string) string {
 	title, _, _ := strings.Cut(strings.TrimLeft(comment, "<-#/*! \t\r\n"), "\n")
 	return title
@@ -440,6 +476,8 @@ func (copies *Judge) inLicensedFolder(file string) bool {
 
 // In a vendor folder a licence that names nobody, such as the text of the Apache licence, still marks the library.
 func (copies *Judge) hasForeignLicense(folder string, vendored bool) bool {
+	// The identity can already settle a folder.
+	copies.identity()
 	if foreign, checked := copies.licensed[folder]; checked {
 		return foreign
 	}

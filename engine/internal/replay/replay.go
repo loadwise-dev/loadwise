@@ -60,6 +60,9 @@ const (
 // a result that is not stored only costs the next check its scan. The tests shorten it.
 var storeBudget = 5 * time.Second
 
+// overBudget opens the note of a store that was given up; its work goes on and may still finish.
+const overBudget = "storing took longer than"
+
 // storableOptions are the check options whose output is a function of the files, the settings and the Git state a
 // manifest covers. Any other option (one that writes a file, asks the network, reads Git history, watches, or one
 // added later) keeps a check from being stored.
@@ -237,7 +240,7 @@ func (attempt *Attempt) Store(outcome Outcome) {
 		attempt.note = done.note
 		attempt.timing = fmt.Sprintf("replay store %v (%s)", time.Since(began).Round(time.Microsecond), done.steps)
 	case <-time.After(storeBudget):
-		attempt.note = fmt.Sprintf("the result was not stored: storing took longer than %v", storeBudget)
+		attempt.note = fmt.Sprintf("the result was not stored: %s %v", overBudget, storeBudget)
 		attempt.timing = "replay store given up"
 	}
 }

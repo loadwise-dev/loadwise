@@ -13,6 +13,7 @@ import (
 // lister answers the listings of discovery with listFiles, sharing one working tree and one repository listing
 // across the folders of a workspace, as the check's probe snapshot and workspaceGitEntries do.
 type lister struct {
+	cwd     string
 	tree    *files.WorkingTree
 	source  files.GitSource
 	mu      sync.Mutex
@@ -42,7 +43,7 @@ func (l *lister) List(request workspace.ListRequest) (workspace.Listing, error) 
 	}
 	listing := workspace.Listing{Files: listed}
 	if coverage != nil {
-		listing.Notes = coverage.Notes
+		listing.Notes = coverage.Notes(l.cwd)
 		for _, skipped := range coverage.SkippedFiles {
 			listing.SkippedFiles = append(listing.SkippedFiles, workspace.SkippedFile{File: skipped.File, Reason: skipped.Reason})
 		}
@@ -55,7 +56,7 @@ func (l *lister) ProbeNotes(request workspace.ListRequest, matches func(file str
 	coverage := &files.Coverage{}
 	// A probe that fails is one the listing before it reports.
 	_, _ = files.SomeFile(request.Dir, matches, request.IsIgnored, coverage, l.tree)
-	return coverage.Notes
+	return coverage.Notes(l.cwd)
 }
 
 // discoveryOptions are the check selections workspace.Discover plans the children for.

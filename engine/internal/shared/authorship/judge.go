@@ -17,7 +17,7 @@ const (
 	emittedReason   = "This file carries its own source map or a content hash, so a compiler or bundler wrote it. Review the original source."
 	writtenReason   = "A script or generator configuration in this project writes this file. Review that source instead."
 	upstreamReason  = "This file carries another project's attribution and matches its published name or location. Check upstream before editing the copy."
-	generatorReason = "The page says a tool generated it. Change the source or the generator instead."
+	generatorReason = "The markup of this page carries the marks of a tool that writes pages. Change the source or the generator instead."
 	bundleReason    = "This file holds several named modules or source files, so a build tool joined it. Review the original sources."
 	vendorReason    = "This file sits in a folder of downloaded libraries. Check upstream before editing the copy."
 	groupReason     = "Every file in this group belongs to a library copy or build output. Review the original sources."
@@ -52,6 +52,8 @@ type Judge struct {
 	independent map[string]bool
 	importPaths map[string]bool
 	unserved    map[string]bool
+	// The versions of a built site, keyed by the folder that holds them.
+	snapshotSites map[string]map[string]bool
 	// The holders of the licence in a folder that also holds the readme of a library.
 	documented map[string][]string
 	entries    map[string][]string
@@ -64,8 +66,12 @@ type Judge struct {
 	installations map[string]installation
 	beyond        map[string]bool
 	manifests     map[packageKey]*packageManifest
+	// Keyed by package name, nil until read.
+	published map[string]bool
 	// Keyed by the text of a header comment.
 	attributions map[string]*attribution
+	// Keyed by file extension.
+	notices map[string][]noticedFile
 	// What the tests directly in a folder name their file snapshots.
 	snapshots map[string][]*regexp.Regexp
 }
@@ -81,7 +87,9 @@ func NewJudge(files vfs.FS, root string, list func() []string) *Judge {
 		reasons: make(map[string]string), stated: make(map[string]string), origins: make(map[string]string), licensed: make(map[string]bool), vendorDumps: make(map[string]bool),
 		folders: make(map[string]string), independent: make(map[string]bool), importPaths: make(map[string]bool), unserved: make(map[string]bool), documented: make(map[string][]string),
 		entries: make(map[string][]string), copied: make(map[string]map[string]bool),
+		snapshotSites: make(map[string]map[string]bool),
 		attributions:  make(map[string]*attribution),
+		notices:       make(map[string][]noticedFile),
 		snapshots:     make(map[string][]*regexp.Regexp),
 		installations: make(map[string]installation), beyond: make(map[string]bool), manifests: make(map[packageKey]*packageManifest),
 	}
@@ -153,7 +161,7 @@ func (copies *Judge) Contextualize(findings []*rule.Finding, workers int) {
 func (copies *Judge) readStatements(findings []*rule.Finding, workers int) {
 	files := []string{}
 	add := func(file string) {
-		if _, listed := copies.stated[file]; !listed && folderOutput(file) == "" {
+		if _, listed := copies.stated[file]; !listed && copies.locatedOutput(file) == "" {
 			copies.stated[file] = ""
 			files = append(files, file)
 		}
@@ -240,7 +248,7 @@ func (copies *Judge) classify(file string) string {
 	if reason := copies.copyReason(file); reason != "" || !isPage(file) {
 		return reason
 	}
-	return copies.unservedPage(file, copies.text(file))
+	return copies.unservedPage(file, copies.recentText(file))
 }
 
 // copyReason returns why file belongs to a library that somebody else maintains, or "".
@@ -254,7 +262,7 @@ func (copies *Judge) copyReason(file string) string {
 }
 
 func (copies *Judge) findOrigin(file string) string {
-	text := copies.text(file)
+	text := copies.recentText(file)
 	if text == "" {
 		return ""
 	}

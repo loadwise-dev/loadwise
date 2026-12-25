@@ -76,37 +76,51 @@ func (directories *Directories) sorted(directory string) ([]fs.DirEntry, bool) {
 	if read == nil {
 		return nil, false
 	}
+	return read.inNameOrder(), true
+}
+
+func (read *directoryRead) inNameOrder() []fs.DirEntry {
 	read.sortedOnce.Do(func() {
 		read.sorted = slices.Clone(read.entries)
 		slices.SortFunc(read.sorted, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
 	})
-	return read.sorted, true
+	return read.sorted
 }
 
 // Known returns the entries of a directory already read successfully, without reading it.
 func (directories *Directories) Known(directory string) ([]fs.DirEntry, bool) {
-	if directories == nil {
+	read := directories.known(directory)
+	if read == nil {
 		return nil, false
+	}
+	observed.Read(directory)
+	return read.entries, true
+}
+
+// known is Known for a caller that records the entries it uses itself; nil when the directory was not read.
+func (directories *Directories) known(directory string) *directoryRead {
+	if directories == nil {
+		return nil
 	}
 	key, ok := directoryKey(directory)
 	if !ok {
-		return nil, false
+		return nil
 	}
 	directories.mu.Lock()
 	read := directories.reads[key]
 	directories.mu.Unlock()
 	if read == nil {
-		return nil, false
+		return nil
 	}
 	select {
 	case <-read.done:
 	default:
-		return nil, false
+		return nil
 	}
-	if read.ok {
-		observed.Read(directory)
+	if !read.ok {
+		return nil
 	}
-	return read.entries, read.ok
+	return read
 }
 
 func (directories *Directories) read(directory string) *directoryRead {
@@ -195,6 +209,49 @@ func (directories *Directories) RegularFile(file string) (regular bool, size int
 		return false, 0, false
 	}
 	return false, 0, true
+}
+
+// KnownFile answers from a directory already read whether file is a regular file, following links, as RegularFile does,
+// but depends on that one name and not on the rest of the folder.
+func (directories *Directories) KnownFile(file string) (regular, known bool) {
+	entry, known := directories.knownEntry(file)
+	if !known {
+		return false, false
+	}
+	if entry == nil {
+		observed.Found(file, false)
+		return false, true
+	}
+	switch mode := entry.Type(); {
+	case mode.IsDir():
+		observed.Directory(file, true)
+		return false, true
+	case mode.IsRegular():
+		observed.File(file, true)
+		return true, true
+	}
+	return false, false
+}
+
+// knownEntry is the entry of path in its folder's listing, when that was read; nil when the listing shows that nothing
+// has that name. known is false when the listing cannot tell. The caller records what it uses.
+func (directories *Directories) knownEntry(path string) (entry fs.DirEntry, known bool) {
+	// filepath.Dir of a path that ends in a separator is the path itself, not the folder above.
+	path = filepath.Clean(path)
+	read := directories.known(filepath.Dir(path))
+	if read == nil {
+		return nil, false
+	}
+	name := filepath.Base(path)
+	entries := read.inNameOrder()
+	index, found := slices.BinarySearchFunc(entries, name, func(entry fs.DirEntry, name string) int {
+		return strings.Compare(entry.Name(), name)
+	})
+	if found {
+		return entries[index], true
+	}
+	respelled := slices.ContainsFunc(entries, func(other fs.DirEntry) bool { return strings.EqualFold(other.Name(), name) })
+	return nil, !respelled && plainName(name)
 }
 
 // plainName reports a name no file system resolves to another entry: ASCII, without short-name, stream or wildcard

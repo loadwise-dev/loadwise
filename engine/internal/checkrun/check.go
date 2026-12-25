@@ -8,6 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
@@ -16,6 +17,8 @@ const (
 	invalidInputCode  = 2
 	thresholdMetCode  = 1
 	noFrontendSources = "no-frontend-sources"
+	// noSupportedSources is a project without a file maintainability reads.
+	noSupportedSources = "no-supported-sources"
 )
 
 // checkerKeys are reportNames of checker-names.ts: each checker's JSON key.
@@ -59,6 +62,7 @@ func (c *Context) checkOutput(runs []*text.ChildRun, dismissals *dismissalReport
 		if err := c.fixFacts(&options, runs, result.Code); err != nil {
 			return nil, err
 		}
+		c.unconfiguredFacts(&options, runs)
 		stdout, stderr := text.CheckText(options, runs, result.Code)
 		result.Stdout = text.ScanScope(options, "") + stdout
 		if dismissals != nil && len(dismissals.unused) > 0 {
@@ -114,15 +118,35 @@ func reviewNotes(selected []text.Checker, runs []*text.ChildRun) []reviewNote {
 func writeNotes(out *strings.Builder, notes []string, runs []*text.ChildRun) {
 	emittedByRuns := map[string]bool{}
 	for _, run := range runs {
-		if run != nil && run.NotApplicable == noFrontendSources && run.Stderr != "" {
-			for _, line := range strings.Split(strings.TrimSuffix(run.Stderr, "\n"), "\n") {
+		if run == nil || run.Stderr == "" {
+			continue
+		}
+		for _, line := range strings.Split(strings.TrimSuffix(run.Stderr, "\n"), "\n") {
+			if run.NotApplicable == noFrontendSources || files.IsSkippedNote(line) {
 				emittedByRuns[line] = true
 			}
 		}
 	}
 	for _, note := range notes {
-		if !emittedByRuns[note] {
-			out.WriteString(note + "\n")
+		if emittedByRuns[note] {
+			continue
+		}
+		emittedByRuns[note] = files.IsSkippedNote(note)
+		out.WriteString(note + "\n")
+	}
+}
+
+// writeSkippedNotes writes the runs' notes about files and folders left out, each once.
+func writeSkippedNotes(out *strings.Builder, runs []*text.ChildRun) {
+	written := map[string]bool{}
+	for _, run := range runs {
+		if run == nil {
+			continue
+		}
+		for line := range strings.Lines(run.Stderr) {
+			if files.IsSkippedNote(strings.TrimSuffix(line, "\n")) && !alreadyReported(line, written) {
+				out.WriteString(line)
+			}
 		}
 	}
 }

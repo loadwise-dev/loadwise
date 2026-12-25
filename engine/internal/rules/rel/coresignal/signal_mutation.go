@@ -465,6 +465,9 @@ func (analysis mutationAnalysis) isReported(change mutation, target ReactiveTarg
 	if owner == nil || isBeforeRender(owner, target, change) {
 		return false
 	}
+	if target.RuleID == litMutation && completesFreshValue(change.site, owner, target, typeChecker) {
+		return false
+	}
 	notified := false
 	followsMutation := func(site *ast.Node) bool {
 		return site.Pos() >= change.site.End() && !inOppositeBranch(change.site, site, owner) && !isUnreachableAfter(site, owner, change.site.End())

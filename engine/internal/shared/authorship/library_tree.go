@@ -384,7 +384,7 @@ func (copies *Judge) hasLibraryMain(folder string) bool {
 			continue
 		}
 		for _, comment := range headerComments(copies.text(file)) {
-			if origin := copies.attribution(comment); origin != nil && origin.foreign {
+			if origin := copies.attribution(comment); origin != nil && origin.foreign && !origin.program {
 				return true
 			}
 		}

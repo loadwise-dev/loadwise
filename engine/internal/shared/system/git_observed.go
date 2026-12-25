@@ -40,7 +40,11 @@ func RunGitNarrowed(directory string, args []string, settings GitRunOptions, ans
 	if settings.Input == nil && observed.Active() {
 		observed.Asking(gitRunner, directory, args, encodeGitOptions(settings))
 	}
-	result := answer(func(narrower []string) GitResult { return runGit(directory, narrower, settings) })
+	result := answer(func(narrower []string) GitResult {
+		asked := runGit(directory, narrower, settings)
+		noteGitTimeout(asked.Error)
+		return asked
+	})
 	if settings.Input != nil {
 		observed.Taint("git read its standard input")
 		return result

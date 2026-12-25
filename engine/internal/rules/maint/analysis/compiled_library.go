@@ -191,6 +191,8 @@ func inJSweetClass(source *ast.SourceFile, finding *rule.Finding) bool {
 	return false
 }
 
+const compiledLibraryReason = "This code is part of a compiled library. Review its original source before editing the distribution."
+
 // A concatenated distribution can contain local extensions. Only annotate
 // statements belonging to its module loader or compiled runtime.
 func contextualizeCompiledLibrary(source *ast.SourceFile, header string, findings []*rule.Finding) {
@@ -208,11 +210,16 @@ func contextualizeCompiledLibrary(source *ast.SourceFile, header string, finding
 	}
 	closure := hasCompiledClosureRuntime(source, header)
 	jsweet := jsweetOutput(source, header)
-	if !wrapped && modulePrefix == "" && !closure && !release && helpers == 0 && !worker && !jsweet {
+	wrapperEnd := compilerWrapperEnd(source)
+	if !wrapped && modulePrefix == "" && !closure && !release && helpers == 0 && !worker && !jsweet && wrapperEnd == 0 {
 		return
 	}
 	for _, finding := range findings {
 		if finding.String("contextualReason") != "" {
+			continue
+		}
+		if inCompilerWrapper(source, finding, wrapperEnd) {
+			finding.Set("contextualReason", compiledLibraryReason)
 			continue
 		}
 		switch finding.RuleID() {
@@ -240,6 +247,6 @@ func contextualizeCompiledLibrary(source *ast.SourceFile, header string, finding
 		default:
 			continue
 		}
-		finding.Set("contextualReason", "This code is part of a compiled library. Review its original source before editing the distribution.")
+		finding.Set("contextualReason", compiledLibraryReason)
 	}
 }

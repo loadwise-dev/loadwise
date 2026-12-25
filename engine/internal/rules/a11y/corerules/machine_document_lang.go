@@ -12,6 +12,12 @@ import (
 var verificationBody = regexp.MustCompile(`(?i)^\s*(?:<!doctype\s+html>\s*)?<html>\s*(?:<head>\s*(?:<meta\s+[^<>]+>\s*)*</head>\s*)?<body>\s*verification:\s*([a-z0-9_-]{12,})\s*</body>\s*</html>\s*$`)
 var moduleLoader = regexp.MustCompile(`(?i)^\s*(?:<!doctype\s+html>\s*)?<html>\s*<body>\s*<script\s+type=["']module["']\s+src=["'](?:\./)?([\w.-]+\.m?js)["']\s*>\s*</script>\s*</body>\s*</html>\s*$`)
 
+// The go command reads such a page to find a repository. A reader can still meet a page that waits before it redirects.
+// Without the go-import entry, a bundler or another window can fill the page, and its language belongs here.
+var metadataOnlyPage = regexp.MustCompile(`(?i)^\s*(?:<!doctype\s+html>\s*)?<html>\s*<head>\s*(?:<meta\s[^<>]+>\s*)+</head>\s*(?:<body>\s*</body>\s*)?</html>\s*$`)
+var namesGoModule = regexp.MustCompile(`(?i)<meta\s+name\s*=\s*["']?go-import\b`)
+var refreshes = regexp.MustCompile(`(?i)http-equiv\s*=\s*["']?refresh`)
+
 var redirectShell = regexp.MustCompile(`(?i)^\s*(?:<!doctype\s+html>\s*)?<html>\s*<head>\s*(?:<meta\s+[^<>]+>\s*)*<title>[^<>]*</title>\s*<script(?:\s+type=["']text/javascript["'])?>([^<]*)</script>\s*</head>\s*<body>\s*</body>\s*</html>\s*$`)
 var routeReplacement = regexp.MustCompile(`^\s*(?://[^\n]*\n\s*)*` +
 	`(?:(?:var|const|let)\s+\w+\s*=\s*(?:window\.location\.origin\.endsWith\(["']\.github\.io["']\)\s*\?\s*\d+\s*:\s*)?\d+\s*;?\s*)?` +
@@ -39,6 +45,9 @@ var translationCatalog = regexp.MustCompile(`^\s*{%\s*load i18n\s*%}\s*{#\s*(?i:
 func machineDocumentLangReason(fs vfs.FS, document *template.MarkupDocument) string {
 	file := tspath.NormalizeSlashes(document.File)
 	base := tspath.GetBaseFileName(file)
+	if metadataOnlyPage.MatchString(document.Text) && namesGoModule.MatchString(document.Text) && !refreshes.MatchString(document.Text) {
+		return "This page only tells the go command where a module's repository is. It has no title, text or script for a reader."
+	}
 	if base == "i18n.html" && translationCatalog.MatchString(document.Text) {
 		return "This file identifies itself as a translation catalog and contains only translation markers."
 	}

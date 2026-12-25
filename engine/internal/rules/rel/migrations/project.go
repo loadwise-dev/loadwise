@@ -90,6 +90,10 @@ func hashMigration(text string) string {
 func readBaseline(fileSystem vfs.FS, baselineFile string) (map[string]string, error) {
 	raw, ok := readText(fileSystem, baselineFile)
 	if !ok {
+		if fileSystem.DirectoryExists(baselineFile) {
+			return nil, &CLIError{Message: "The migration baseline path is a folder: " + filepath.FromSlash(baselineFile) +
+				". Pass --baseline with the path of a JSON file."}
+		}
 		failure := readFailure(fileSystem, baselineFile)
 		if system.ErrorCode(failure) == "ENOENT" {
 			return nil, nil

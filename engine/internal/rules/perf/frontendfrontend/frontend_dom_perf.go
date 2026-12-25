@@ -100,7 +100,7 @@ var elementIterables = jskit.NewSet("Array", "ReadonlyArray", "NodeList", "NodeL
 
 const listenerReason = "Fine when this runs once for the lifetime of the app (bootstrap code); a leak when the function runs per component or per navigation."
 const cheapHandlerReason = "The handler measures no layout, so it may be cheap enough to run on every event; dismiss it if it is."
-const unknownHandlerReason = "The handler body is not visible here, so its cost could not be judged."
+const unknownHandlerReason = "This check could not follow the handler to its body, so its cost could not be judged."
 const lodashNamedReason = "A build-time plugin (babel-plugin-lodash, lodash-webpack-plugin) can rewrite named imports."
 
 // --- DOM
@@ -390,6 +390,9 @@ func resolveHandler(handler *ast.Node, typeChecker *checker.Checker) (function *
 	if ast.IsCallExpression(target) {
 		return nil, handlerWrapped
 	}
+	if ast.IsPropertyAccessExpression(target) {
+		return resolveMemberHandler(target, typeChecker)
+	}
 	if !ast.IsIdentifier(target) {
 		return nil, handlerUnresolved
 	}
@@ -428,23 +431,23 @@ func handlerSchedulesWork(handler *ast.Node, typeChecker *checker.Checker) bool 
 	return schedules
 }
 
-func handlerMeasuresLayout(handler *ast.Node, typeChecker *checker.Checker) bool {
+func handlerMeasuresLayout(parts []*ast.Node, typeChecker *checker.Checker) bool {
 	measures := false
-	collections.WalkAll(handler.Body(), func(node *ast.Node) {
-		if layoutReadOf(node, typeChecker) != nil {
-			measures = true
-		}
-	})
+	for _, part := range parts {
+		collections.WalkAll(part.Body(), func(node *ast.Node) {
+			measures = measures || layoutReadOf(node, typeChecker) != nil
+		})
+	}
 	return measures
 }
 
-func handlerWritesDom(handler *ast.Node, typeChecker *checker.Checker) bool {
+func handlerWritesDom(parts []*ast.Node, typeChecker *checker.Checker) bool {
 	writes := false
-	collections.WalkAll(handler.Body(), func(node *ast.Node) {
-		if isDomWrite(node, typeChecker) {
-			writes = true
-		}
-	})
+	for _, part := range parts {
+		collections.WalkAll(part.Body(), func(node *ast.Node) {
+			writes = writes || isDomWrite(node, typeChecker) || movesOrStylesElement(node, typeChecker)
+		})
+	}
 	return writes
 }
 
@@ -481,10 +484,11 @@ func unthrottledHandlerReason(call *ast.Node, eventName string, passive bool, ty
 	if blockingTouchEvents.Has(eventName) && handlerCallsPreventDefault(handler) {
 		return preventDefaultReason, true
 	}
-	if !handlerMeasuresLayout(handler, typeChecker) {
+	parts := handlerParts(handler, typeChecker)
+	if !handlerMeasuresLayout(parts, typeChecker) {
 		return cheapHandlerReason, true
 	}
-	if !handlerWritesDom(handler, typeChecker) {
+	if !handlerWritesDom(parts, typeChecker) {
 		return stateOnlyHandlerReason, true
 	}
 	if passive {

@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 // GitEntries is GitEntries of types/git-entry-source.ts: the paths Git lists under a directory, relative to it, and
@@ -100,10 +102,17 @@ func (tree *WorkingTree) runListing(directory string) gitResult {
 			return result
 		}
 	}
-	return explainFailure(directory, runGit(directory, listingArguments, listingBuffer))
+	result := explainFailure(directory, runGit(directory, listingArguments, listingBuffer))
+	if result.status == 0 {
+		result.unopened = system.UnopenedDirectories(result.stderr, func() string {
+			return runGit(directory, []string{"rev-parse", "--show-prefix"}, defaultGitBuffer).stdout
+		})
+	}
+	return result
 }
 
-// GitEntries answers from a listing this tree already made, as withSharedWorkingTree's source does.
+// GitEntries answers from a listing this tree already made, as withSharedWorkingTree's source does. A listing that left
+// out folders is not one, because its answer could not say so.
 func (tree *WorkingTree) GitEntries(directory string) (GitEntries, bool) {
 	tree.mu.Lock()
 	entry := tree.listings[filepath.Clean(directory)]
@@ -112,7 +121,7 @@ func (tree *WorkingTree) GitEntries(directory string) (GitEntries, bool) {
 		return GitEntries{}, false
 	}
 	entry.once.Do(func() { entry.result = tree.runListing(directory) })
-	if entry.result.status != 0 {
+	if entry.result.status != 0 || len(entry.result.unopened) > 0 {
 		return GitEntries{}, false
 	}
 	entries, links, complete := workingTreeEntries(entry.result.stdout)

@@ -253,9 +253,16 @@ func (controls *closingControls) compared(layer closing, document *template.Mark
 		compared.running = append(compared.running, controls.touching(layer.state.String(), document, layer.state.MatchString))
 	}
 	for _, name := range layer.calls {
-		compared.running = append(compared.running, controls.touching(name, document, func(code string) bool { return mentionsName(code, name) }))
+		compared.running = append(compared.running, controls.touching(name, document, func(code string) bool { return runsName(code, name) }))
 	}
 	return compared
+}
+
+var quotedText = regexp.MustCompile(`'[^'\n]*'|"[^"\n]*"`)
+
+// runsName leaves out a name that only stands in a string: `emit('did-dismiss')` reports a dismissal and causes none.
+func runsName(code, name string) bool {
+	return mentionsName(code, name) && mentionsName(quotedText.ReplaceAllString(code, "''"), name)
 }
 
 // repeats reports that another handler is the layer's own.

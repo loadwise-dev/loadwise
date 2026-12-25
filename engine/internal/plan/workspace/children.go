@@ -139,7 +139,7 @@ func (p *planner) checkRelative(target string) string {
 var configFlag = regexp.MustCompile(`^--(?:loadwise-config|policy)(?:=|$)`)
 
 func (p *planner) hasConventionalSources(directory string, flags []string) bool {
-	return !slices.ContainsFunc(flags, configFlag.MatchString) && len(p.conventionalProjects(directory)) > 0
+	return !slices.ContainsFunc(flags, configFlag.MatchString) && p.hasInferredSources(directory)
 }
 
 // hasSourceConfig is the condition under which a source checker runs on its folder's programs.
@@ -218,6 +218,7 @@ func (p *planner) sourceChild(command string, directory string) *Child {
 	if p.hasSourceConfig(directory, flags) || command == "perf" && p.mayHavePerfMarkup(directory) {
 		return &Child{Pillars: []string{command}, Argv: p.checkerArgv(command, directory, flags)}
 	}
+	p.noteUnreadableFolders(directory)
 	p.childNote("Note: no tsconfig.json or jsconfig.json in " + directory + p.missingSourcesDetail(directory) +
 		"; skipped the " + titleList([]string{command}) + " checker.")
 	return nil
@@ -305,6 +306,7 @@ func (p *planner) planChildren(directory string, selected []string) (children []
 				}
 				continue
 			}
+			p.noteUnreadableFolders(directory)
 			p.childNote("Note: no tsconfig.json or jsconfig.json in " + directory + p.missingSourcesDetail(directory) +
 				"; skipped the security checker.")
 		}
@@ -360,7 +362,11 @@ func (p *planner) withoutSourceConfig(directory string, shared []string, add fun
 		}
 	}
 	if len(needsConfig) > 0 {
+		p.noteUnreadableFolders(directory)
 		skipped := "the " + titleList(needsConfig) + " checkers"
+		if len(needsConfig) == 1 {
+			skipped = "the " + titleList(needsConfig) + " checker"
+		}
 		if fileSecurity != nil {
 			skipped = "the source checks"
 		}

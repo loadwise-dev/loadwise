@@ -1,9 +1,11 @@
 package analysismodule
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
@@ -46,11 +48,11 @@ func explainLoadedByPlace(project scannedProject, inventory []string, findings [
 		return
 	}
 	places, copies := placesLoadedByName(inventory, unreferenced), usedCopiesOf(inventory, unreferenced)
-	documents := readGeneratorDocuments(project, inventory)
+	documents := sync.OnceValue(func() generatorDocuments { return readGeneratorDocuments(project, inventory) })
 	reasons, offered := make([]string, len(open)), make([][]string, len(open))
 	parallel.For(len(open), project.host.WorkerLimit, func(index int) {
 		file := open[index].File()
-		source := parseScript(project.fileSystem, platformJoin(project.root, file))
+		source := project.parseScript(file)
 		if source == nil || len(source.Statements.Nodes) == 0 {
 			return
 		}
@@ -62,14 +64,14 @@ func explainLoadedByPlace(project scannedProject, inventory []string, findings [
 		case saysWhatLoadsIt(source.Text()):
 			reasons[index] = commentReason
 		case !offersExports(source):
-			if startsItself(source) && !(importsSibling(source) && copies.hasUsed(file)) {
+			if startsItself(source) && (definesTests(source) || !(importsSibling(source) && copies.hasUsed(file))) {
 				reasons[index] = startsItselfReason
 			} else if slices.ContainsFunc(placesOf(file), func(place string) bool { return places[place] && !isFolder(place) }) {
 				reasons[index] = samePlaceReason
 			}
 		case callsItsOwnFunction(source):
 			reasons[index] = runsItselfReason
-		case documents.cover(file) && offersOnlyDocuments(source):
+		case offersOnlyDocuments(source) && documents().cover(file):
 			reasons[index] = documentReason
 		case slices.ContainsFunc(placesOf(file), func(place string) bool { return places[place] }) && canBeLoadedByName(source):
 			offered[index] = exportedNames(source)
@@ -247,31 +249,64 @@ func placesOf(file string) []string {
 func placesLoadedByName(inventory []string, unreferenced []string) map[string]bool {
 	unused, all := map[string]int{}, map[string]int{}
 	for _, file := range unreferenced {
-		countPlaces(unused, file)
+		for _, place := range placesOf(file) {
+			unused[place]++
+		}
 	}
+	maps.DeleteFunc(unused, func(_ string, count int) bool { return count < minimumPlaceGroup })
+	if len(unused) == 0 {
+		return nil
+	}
+	near := newPlaceFilter(unreferenced)
 	for _, file := range inventory {
-		if isAnalyzableSource(file) && !besideProduct(file) {
-			countPlaces(all, file)
+		if !near.mayHold(file) {
+			continue
+		}
+		places := slices.DeleteFunc(placesOf(file), func(place string) bool { return unused[place] == 0 })
+		if len(places) > 0 && isAnalyzableSource(file) && !besideProduct(file) {
+			for _, place := range places {
+				all[place]++
+			}
 		}
 	}
 	loaded := map[string]bool{}
 	for place, count := range unused {
-		if count >= minimumPlaceGroup && count*5 >= all[place]*4 {
+		if count*5 >= all[place]*4 {
 			loaded[place] = true
 		}
 	}
 	return loaded
 }
 
-func countPlaces(counts map[string]int, file string) {
-	for _, place := range placesOf(file) {
-		counts[place]++
+// placeFilter holds the names and folders of some files. A file that shares neither with them is in none of their places,
+// and most of a project is told apart by that without writing its places down.
+type placeFilter struct{ names, folders, folderNames map[string]bool }
+
+func newPlaceFilter(files []string) placeFilter {
+	filter := placeFilter{names: map[string]bool{}, folders: map[string]bool{}, folderNames: map[string]bool{}}
+	for _, file := range files {
+		folder, name := splitPath(file)
+		_, folderName := splitPath(folder)
+		filter.folders[folder], filter.names[name], filter.folderNames[folderName] = true, true, true
 	}
+	return filter
+}
+
+func (filter placeFilter) mayHold(file string) bool {
+	folder, name := splitPath(file)
+	_, folderName := splitPath(folder)
+	return filter.names[name] || filter.folders[folder] || filter.folderNames[folderName]
+}
+
+// splitPath splits a path at its last slash. A file at the root has the empty folder.
+func splitPath(path string) (folder string, name string) {
+	slash := strings.LastIndexByte(path, '/')
+	return path[:max(slash, 0)], path[slash+1:]
 }
 
 // besideProduct is a test or a story, which no module imports whatever the rest of its folder is for.
 func besideProduct(file string) bool {
-	return testFile.MatchString(file) || strings.Contains(file, ".stories.")
+	return isTestFile(file) || strings.Contains(file, ".stories.")
 }
 
 // offersExports is whether an import of the module could use anything of it.
@@ -399,6 +434,20 @@ var siblingImport = regexp.MustCompile(`(?:\brequire\(|\bfrom|\bimport)\s*["']\.
 
 func importsSibling(source *ast.SourceFile) bool { return siblingImport.MatchString(source.Text()) }
 
+// definesTests is whether a runner starts the file. A test often has the name of the file that it tests, without being a
+// copy of it.
+func definesTests(source *ast.SourceFile) bool {
+	return slices.ContainsFunc(source.Statements.Nodes, func(statement *ast.Node) bool {
+		if !ast.IsExpressionStatement(statement) || !ast.IsCallExpression(statement.Expression()) {
+			return false
+		}
+		called := statement.Expression().Expression()
+		return ast.IsIdentifier(called) && testDefinition.MatchString(called.Text())
+	})
+}
+
+var testDefinition = regexp.MustCompile(`^(?:describe|it|test|suite)$`)
+
 // usedCopies holds the files in use by the name of their folder and their own.
 type usedCopies map[string]bool
 
@@ -423,7 +472,9 @@ func (copies usedCopies) hasUsed(file string) bool {
 }
 
 func folderAndName(file string) string {
-	return nodepath.Posix.Basename(nodepath.Posix.Dirname(file)) + "/" + nodepath.Posix.Basename(file)
+	folder, _ := splitPath(file)
+	above, _ := splitPath(folder)
+	return strings.TrimPrefix(file[len(above):], "/")
 }
 
 // canBeLoadedByName is whether the module has something at run time that a loader could take: not only types, and not

@@ -31,6 +31,8 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 	switch {
 	case scan.Err != nil:
 		return c.failedMaint(scan.Stderr, childFailure{message: scan.Err.Message})
+	case scan.NothingToCheck && c.standalone == nil:
+		return c.maintWithoutSources(scan), nil
 	case scan.Unsupported != "":
 		message := cmp.Or(scan.Failure, scan.Unsupported)
 		// An error Node expects is the project's, such as an invalid tsconfig; anything else is a failure of the engine.
@@ -128,9 +130,18 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 	if outcome.Signals.Text {
 		count := outcome.Signals.FindingCount
 		run.FindingCount = &count
+		run.ReviewPlaces = outcome.Signals.ReviewPlaces
 		run.HasAutomaticFixes = outcome.Signals.HasAutomaticFixes
 	}
 	return run, nil
+}
+
+// maintWithoutSources is the maintainability run of a check in a project with no file maintainability reads, such as one
+// of only Vue templates. The other checkers may still apply. `loadwise maint` itself fails there, as nothing else was
+// asked for.
+func (c *Context) maintWithoutSources(scan *plan.MaintScan) *text.ChildRun {
+	note := "Note: no source files for maintainability in " + c.check.Directory + "; skipped the maintainability checker."
+	return &text.ChildRun{Stderr: strings.Join(append(slices.Clone(scan.Stderr), note), "\n") + "\n", NotApplicable: noSupportedSources}
 }
 
 // containedMaint says what the scan's report cannot: that files it lists as skipped failed inside Loadwise.

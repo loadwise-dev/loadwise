@@ -57,9 +57,10 @@ func nameParts(name string) []string {
 	return namePart.FindAllString(strings.ReplaceAll(name, "..", ".dbo."), -1)
 }
 
-// A SET inside a function's definition has no semicolon in front of it and changes nothing for later statements.
-var searchPathChange = regexp.MustCompile("(?i)(?:^|;)(?:\\s|--[^\\n]*\\n|/\\*(?:[^*]|\\*+[^*/])*\\*+/)*" +
-	"(?:RESET\\s+search_path|SET\\s+(?:(?:SESSION|LOCAL)\\s+)?search_path\\s*(?:TO|=)\\s*([^,;]*))")
+// A SET inside a function's definition has no semicolon in front of it and changes nothing for later statements. In a
+// migration written in code, the template literal of a query starts a statement as well.
+var searchPathChange = regexp.MustCompile("(?i)(?:^|[;`])(?:\\s|--[^\\n]*\\n|/\\*(?:[^*]|\\*+[^*/])*\\*+/)*" +
+	"(?:RESET\\s+search_path|SET\\s+(?:(?:SESSION|LOCAL)\\s+)?search_path\\s*(?:TO|=)\\s*([^,;`]*))")
 
 // pathChange is the schema that a script selects for the statements after an offset.
 type pathChange struct {

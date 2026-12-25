@@ -2,8 +2,11 @@ package analysismodule
 
 import (
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -15,64 +18,93 @@ type writtenName struct {
 }
 
 // nameSearch finds where a text uses the name of an export without saying where the name comes from. That is a global
-// of a page, a template or a list of names. It finds the names of all exports in one walk over the words of a text.
-type nameSearch struct {
-	proofs map[string][]*disuseProof
-	// lengths has a bit for the length of each name by its first letter, which nearly every word of a text fails.
-	lengths [256]uint64
+// of a page, a template or a list of names.
+type nameSearch struct{ proofs map[string]*soughtName }
+
+type soughtName struct {
+	proofs  []*disuseProof
+	foundIn firstDocument
 }
 
 func newNameSearch(proofs []*disuseProof) *nameSearch {
-	search := &nameSearch{proofs: map[string][]*disuseProof{}}
+	search := &nameSearch{proofs: map[string]*soughtName{}}
 	for _, proof := range proofs {
 		for _, name := range proof.names {
-			search.add(name, proof)
+			if !isSearchable(name) {
+				continue
+			}
+			if search.proofs[name] == nil {
+				search.proofs[name] = &soughtName{}
+			}
+			search.proofs[name].proofs = append(search.proofs[name].proofs, proof)
 		}
 	}
 	return search
 }
 
-func (search *nameSearch) add(name string, proof *disuseProof) {
-	if name == "" || len(name) > maxWordLength {
-		return
+// foundAt lets the documents after this one skip the name. The file that exports it says nothing about its use.
+func (sought *soughtName) foundAt(document *mentionDocument) {
+	if !slices.ContainsFunc(sought.proofs, func(proof *disuseProof) bool { return proof.finding != nil && proof.finding.File() == document.file }) {
+		sought.foundIn.lower(document.index)
 	}
-	search.proofs[name] = append(search.proofs[name], proof)
-	search.lengths[name[0]] |= 1 << len(name)
 }
 
-// namesIn returns the first use of each name in the text of file.
-func (search *nameSearch) namesIn(file string, text string) []writtenName {
-	document := &mentionDocument{file: file, text: text, kind: mentionSourceOf(file)}
-	if len(search.proofs) == 0 || document.kind == styleMentions || document.kind == documentMentions || testFile.MatchString(file) {
+// addUses gives the proofs the names that the documents use.
+func (search *nameSearch) addUses(documents []string, written [][]writtenName) {
+	for index, uses := range written {
+		for _, use := range uses {
+			for _, proof := range search.proofs[use.name].proofs {
+				proof.addUse(documents[index], use)
+			}
+		}
+	}
+}
+
+// explainWrittenNames looks only for the names of the proofs, in documents whose mentions of files are known.
+func explainWrittenNames(project scannedProject, documents []string, proofs []*disuseProof) {
+	project.root = platformNormalize(project.root)
+	names := newNameSearch(proofs)
+	words, written := newWordTable(nil, names.proofs), make([][]writtenName, len(documents))
+	parallel.For(len(documents), project.host.WorkerLimit, func(index int) {
+		if text := readSmallFile(project.fileSystem, project.root, documents[index]); mayHoldKey(text, names.proofs) {
+			written[index] = names.namesAt(newMentionDocument(index, documents[index], text), words.placesIn(text))
+		}
+	})
+	names.addUses(documents, written)
+}
+
+// namesAt returns the first use of each name in a document. words are the places of at least the names. It leaves out a
+// name that an earlier document uses.
+func (search *nameSearch) namesAt(document *mentionDocument, words []placeToCheck) []writtenName {
+	text := document.text
+	words = slices.DeleteFunc(slices.Clone(words), func(place placeToCheck) bool {
+		sought := search.proofs[text[place.start:place.end]]
+		return sought == nil || sought.foundIn.isBefore(document.index)
+	})
+	if len(words) == 0 || document.kind == styleMentions || document.kind == documentMentions || isTestFile(document.file) {
 		return nil
 	}
 	document.holdsQuery = document.kind == scriptMentions && strings.Contains(text, "gql`")
 	var found []writtenName
 	var ownNames map[string]bool
+	importedNames := sync.OnceValue(document.importedNames)
 	settled := map[string]bool{}
 	comments := commentWalk{document: document}
-	for position := 0; position < len(text); {
-		if !wordBytes[text[position]] {
-			position = comments.next(position)
-			continue
-		}
-		start := position
-		for position < len(text) && wordBytes[text[position]] {
-			position++
-		}
-		if length := position - start; length > maxWordLength || search.lengths[text[start]]&(1<<length) == 0 {
-			continue
-		}
-		name := text[start:position]
-		if search.proofs[name] == nil || settled[name] || !document.usesName(name, start, position) || comments.covers(start) {
+	for _, place := range words {
+		name := text[place.start:place.end]
+		if comments.skips(place.start) || settled[name] || !document.usesName(name, place.start, place.end) || comments.covers(place.start) {
 			continue
 		}
 		settled[name] = true
+		if ownNames[name] || importedNames()[name] {
+			continue
+		}
 		if ownNames == nil {
 			ownNames = document.ownNames()
 		}
 		if !ownNames[name] {
-			found = append(found, writtenName{name: name, line: strings.Count(text[:start], "\n") + 1})
+			found = append(found, writtenName{name: name, line: strings.Count(text[:place.start], "\n") + 1})
+			search.proofs[name].foundAt(document)
 		}
 	}
 	return found
@@ -133,10 +165,24 @@ func (document *mentionDocument) lineEnd(position int) int {
 // commentWalk follows the comments of a text while its words are read from start to end.
 type commentWalk struct {
 	document *mentionDocument
+	// position is how far the text was read.
+	position int
 	// codeFrom is where the last closed comment block ended. What the line holds before that says nothing about the rest.
 	codeFrom int
 	// commentedUntil is the end of the last line found to be commented. Looking at a line once keeps a long one cheap.
 	commentedUntil int
+}
+
+// skips reads up to a word and is whether a closed comment block holds it.
+func (walk *commentWalk) skips(word int) bool {
+	for walk.position < word {
+		if character := walk.document.text[walk.position]; character == '<' || character == '/' {
+			walk.position = walk.next(walk.position)
+		} else {
+			walk.position++
+		}
+	}
+	return walk.position > word
 }
 
 // next is the position to read after one that holds no word: behind the comment block that opens there, if any.
@@ -185,6 +231,37 @@ func (document *mentionDocument) afterCommentBlock(position int) int {
 	return position + openingLength + length + len(closing)
 }
 
+// importedNames are those of the ownNames that the imports of a script give. Most names that a script uses are among
+// them, and only the start of the text has to be parsed for that.
+func (document *mentionDocument) importedNames() map[string]bool {
+	if document.kind != scriptMentions || sharedmisc.IsImporterFile(document.file) {
+		return nil
+	}
+	start := throughLastImport(document.text)
+	if len(start) > len(document.text)/2 {
+		return nil
+	}
+	names := map[string]bool{}
+	for _, statement := range createSourceFile("/"+document.file, start).Statements.Nodes {
+		// Without a module it is not known to be complete.
+		if ast.IsImportDeclaration(statement) && ast.IsStringLiteral(statement.ModuleSpecifier()) {
+			addGivenNames(names, statement)
+		}
+	}
+	return names
+}
+
+func addGivenNames(names map[string]bool, below *ast.Node) {
+	tsx.ForEachDescendant(below, func(node *ast.Node) {
+		if !namingKinds.Has(node.Kind) {
+			return
+		}
+		if name := node.Name(); name != nil && ast.IsIdentifier(name) {
+			names[name.Text()] = true
+		}
+	})
+}
+
 // ownNames are the names that the code in the text declares, imports or takes as a parameter. There they mean something
 // other than the export of a file that the text does not import.
 func (document *mentionDocument) ownNames() map[string]bool {
@@ -206,14 +283,7 @@ func (document *mentionDocument) ownNames() map[string]bool {
 		source = createSourceFile("/"+document.file, document.text)
 	}
 	if source != nil {
-		tsx.ForEachDescendant(source.AsNode(), func(node *ast.Node) {
-			if !namingKinds.Has(node.Kind) {
-				return
-			}
-			if name := node.Name(); name != nil && ast.IsIdentifier(name) {
-				names[name.Text()] = true
-			}
-		})
+		addGivenNames(names, source.AsNode())
 	}
 	return names
 }

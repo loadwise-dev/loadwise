@@ -313,7 +313,7 @@ func (r *renderer) invocationsFor(run *jsv.Object, repository *repositoryPath, e
 		))))
 	}
 	if incomplete {
-		notifications = append(notifications, object(member("level", "error"), member("message", text(r.incompleteReason(entry.Coverage)))))
+		notifications = append(notifications, object(member("level", "error"), member("message", text(r.incompleteReason(entry)))))
 	}
 	run.Set("invocations", []any{object(
 		member("executionSuccessful", !incomplete && len(skipped) == 0),

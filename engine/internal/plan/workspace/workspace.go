@@ -71,6 +71,10 @@ type Options struct {
 	Lister   Lister
 	// IsScanned is the settings' ignore filter for a markup file; nil scans every file.
 	IsScanned func(absolute string) bool
+	// IsIgnored is whether the settings ignore a source file a note would name; nil when IsScanned tells.
+	IsIgnored func(absolute string) bool
+	// IsChanged is whether a changed-lines check reads the file at a real path; nil for a check of every file.
+	IsChanged func(realPath string) bool
 	// HasInfrastructureFiles is lib/security/files hasInfrastructureFiles; nil means none.
 	HasInfrastructureFiles func(directory string) bool
 	// Directories are the check's shared directory reads; nil reads each directory itself.
@@ -93,6 +97,11 @@ type Source struct {
 	// InferredFiles are the sources of a package without a config; nil when it has a config.
 	InferredFiles []string
 	SkipProgram   bool
+	// ScriptsLeftOut is true when no config was found and JavaScript or TypeScript files were left unchecked.
+	ScriptsLeftOut bool
+	// ComponentsLeftOut is true when JSX files were left out beside inferred packages or projects: the scripts sure to
+	// matter to accessibility.
+	ComponentsLeftOut bool
 	// FilesOnly is true for `loadwise sec` alone on a folder without a project config, whose project-file counts
 	// join its report.
 	FilesOnly bool
@@ -146,7 +155,9 @@ type planner struct {
 	packagesByRoot   map[string][][2]string
 	probed           map[string]bool
 	rootByDirectory  map[string]string
-	notes            *[]string
+	// unreadableManifests are the folders whose manifest noteUnreadableManifest has noted.
+	unreadableManifests map[string]bool
+	notes               *[]string
 
 	workspaceBoundaries map[string]bool
 }
@@ -165,6 +176,8 @@ func newPlanner(cwd string, options Options) *planner {
 		packagesByRoot:   map[string][][2]string{},
 		probed:           map[string]bool{},
 		rootByDirectory:  map[string]string{},
+
+		unreadableManifests: map[string]bool{},
 	}
 }
 
@@ -250,10 +263,21 @@ func DiscoverSource(cwd string, options Options, commands []string) (*Source, er
 // workspacePackagesAround of workspaces.ts maps them. It reads each monorepo's packages once, and is not safe for
 // concurrent use.
 func PackagesAround(directories *planfiles.Directories) func(directory string) ([][2]string, error) {
-	p := newPlanner("", Options{Directories: directories})
+	return PackagesAroundScan(directories, "", func(string) {})
+}
+
+// PackagesAroundScan is PackagesAround for a scan of root, whose own manifest must be readable; note receives a line for
+// each other manifest that is not.
+func PackagesAroundScan(directories *planfiles.Directories, root string, note func(line string)) func(directory string) ([][2]string, error) {
+	p := newPlanner(root, Options{Directories: directories})
 	return func(directory string) ([][2]string, error) {
+		notes := []string{}
+		p.notes = &notes
 		var packages [][2]string
 		err := run(func() { packages = p.workspacePackagesAround(directory) })
+		for _, line := range notes {
+			note(line)
+		}
 		return packages, err
 	}
 }
@@ -325,7 +349,13 @@ func (p *planner) planSource(source *Source) {
 	source.SkipProgram = markupOnly && !securityProjectScope || source.FilesOnly && source.InferredFiles == nil ||
 		slices.Equal(commands, []string{"a11y"}) && p.lacksFrontend(source, workspace)
 	if source.SkipProgram {
+		if markupOnly && !securityProjectScope {
+			source.ScriptsLeftOut = p.noteMarkupOnly(input)
+		}
 		return
+	}
+	if workspace != nil {
+		source.ScriptsLeftOut, source.ComponentsLeftOut = workspace.scriptsLeftOut, workspace.componentsLeftOut
 	}
 	switch {
 	case source.InferredFiles != nil:
@@ -352,6 +382,8 @@ func (p *planner) lacksFrontend(source *Source, workspace *Workspace) bool {
 	switch {
 	case len(p.options.Files) > 0:
 		return false
+	case workspace != nil && workspace.ReadOnly && len(workspace.Configs) == 0:
+		return !p.hasFrontendSources(workspace.Directory)
 	case workspace != nil:
 		return !slices.ContainsFunc(workspace.Packages, func(packaged Directory) bool {
 			return p.hasFrontendSources(resolveFrom(p.cwd, packaged.Directory))

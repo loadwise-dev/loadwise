@@ -9,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
@@ -31,6 +32,7 @@ var (
 // readSmallFile: a missing, oversized or unreadable file reads as the empty text, like `ts.sys.getFileSize` giving 0.
 func readSmallFile(fileSystem vfs.FS, root string, file string) string {
 	absolute := platformJoin(root, file)
+	rule.LoadFileUpTo(fileSystem, absolute, maxDocumentBytes)
 	if size, _ := fileSizeOf(fileSystem, absolute); size > maxDocumentBytes {
 		return ""
 	}

@@ -48,6 +48,34 @@ func TestReviewDirectives(t *testing.T) {
 	}
 }
 
+func TestReviewDirectivesInJSX(t *testing.T) {
+	const text = "const card = (\n" +
+		"  <div>\n" +
+		"    {/* loadwise-reviewed stray-console -- kept in the demo */}\n" +
+		"    <Demo run={() => console.log(1)} />\n" +
+		"    // loadwise-reviewed stray-console -- only text\n" +
+		"    <Demo run={() => console.log(2)} />\n" +
+		"    <Demo\n" +
+		"      // loadwise-reviewed stray-console -- on the tag\n" +
+		"      run={() => console.log(3)}\n" +
+		"    />\n" +
+		"  </div>\n" +
+		");\n"
+	env := &Env{Cwd: `C:\repo`, Path: testEnv("").Path, Sources: memorySources{`C:\repo\a.tsx`: text}}
+	for line, want := range map[float64]string{
+		4: "Reviewed in source: kept in the demo", 6: "", 7: "Reviewed in source: on the tag", 9: "Reviewed in source: on the tag",
+	} {
+		finding := jsv.NewObject(jsv.Member{Key: "ruleId", Value: "stray-console"}, jsv.Member{Key: "file", Value: "a.tsx"}, jsv.Member{Key: "line", Value: line})
+		env.ApplyReviewDirectives([]*jsv.Object{finding}, env.Cwd)
+		if got := finding.Str("contextualReason"); got != want {
+			t.Errorf("line %v: %q, want %q", line, got, want)
+		}
+	}
+	if got := env.ListReviewDirectives("a.tsx", text); len(got) != 2 || got[0].Line != 3 || got[1].Line != 8 {
+		t.Errorf("directives %+v", got)
+	}
+}
+
 // The recorded maintainability ids run on findings that were already sorted and reviewed: sorting again keeps them,
 // and reviewing them again restores every review reason.
 func TestReviewDirectivesMatchRecordings(t *testing.T) {

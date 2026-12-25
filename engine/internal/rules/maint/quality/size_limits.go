@@ -449,6 +449,21 @@ func statelessRepositoryContext(classNode *ast.Node) string {
 	return "A repository that keeps no state beyond its injected clients groups independent queries over one data source. Splitting it only helps if the queries serve separate responsibilities."
 }
 
+// largeModuleContext is why a module over the limit may be long on purpose, or "".
+func largeModuleContext(source *ast.SourceFile, file string, lines int, limit int) string {
+	reason := migrationTableContext(source, file, lines, limit)
+	if reason != "" || limit != DefaultLimits.LargeModuleLines {
+		return reason
+	}
+	if reason := literalTableContext(source); reason != "" {
+		return reason
+	}
+	if staticDrawingModule(source, limit) {
+		return staticDrawingReason
+	}
+	return storyModuleContext(source, file, lines, limit)
+}
+
 // CheckSizeLimits reports large modules, large classes and long parameter lists. limits is nil for DefaultLimits;
 // isGenerated is nil when the caller has not decided. It reads the file system (test-path probes), so it takes the
 // leading fileSystem parameter.
@@ -489,10 +504,7 @@ func CheckSizeLimitsIn(probe analysis.TestProbe, sourceFile *ast.SourceFile, fil
 	if lineCount > limitValues.LargeModuleLines {
 		lines := linesOfCode(sourceFile, sourceFile.AsNode())
 		if lines > limitValues.LargeModuleLines {
-			contextualReason := migrationTableContext(sourceFile, file, lines, limitValues.LargeModuleLines)
-			if contextualReason == "" && limitValues.LargeModuleLines == DefaultLimits.LargeModuleLines && literalModule(sourceFile) {
-				contextualReason = "This module exports a single static data table. Keeping its entries together can be intentional."
-			}
+			contextualReason := largeModuleContext(sourceFile, file, lines, limitValues.LargeModuleLines)
 			finding := rule.EmptyFinding()
 			finding.Set("file", file).Set("line", 1).Set("column", 1).Set("ruleId", "large-module")
 			finding.SetIf(contextualReason != "", "contextualReason", contextualReason)
@@ -509,11 +521,15 @@ func CheckSizeLimitsIn(probe analysis.TestProbe, sourceFile *ast.SourceFile, fil
 				anchor = node.Name()
 			}
 			if count > limitValues.LargeClassMembers {
+				reason := statelessRepositoryContext(node)
+				if reason == "" && limitValues.LargeClassMembers == DefaultLimits.LargeClassMembers {
+					reason = simpleMembersContext(sourceFile, node, count)
+				}
 				report(
 					anchor,
 					"large-class",
 					"This class has "+strconv.Itoa(count)+" methods and accessors (limit "+strconv.Itoa(limitValues.LargeClassMembers)+"). A class this wide usually owns several responsibilities. Group the methods that share state into their own classes and have this one delegate to them.",
-					statelessRepositoryContext(node),
+					reason,
 				)
 			} else if limitValues.MaxClassLines != nil {
 				lines := linesOfCode(sourceFile, node)
@@ -542,6 +558,9 @@ func CheckSizeLimitsIn(probe analysis.TestProbe, sourceFile *ast.SourceFile, fil
 			}
 			if reason == "" {
 				reason = dictatedSignatureContext(sourceFile, node)
+			}
+			if reason == "" {
+				reason = fixedCallbackContext(node)
 			}
 			report(
 				architecturequalitydata.FunctionAnchor(node, tsx.Parent(node)),

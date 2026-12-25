@@ -133,6 +133,8 @@ type Options struct {
 	Engine Engine
 	// FS, when set, is shared with the engine session so planning and scanning read each file from disk at most once.
 	FS vfs.FS
+	// ShareDirectories, when set, receives the folders the plan reads, for the engine to list them without the disk.
+	ShareDirectories func(directories *files.Directories)
 	// Admit, when set, refuses a parsed check before any scan starts.
 	Admit func(check *lwconfig.CheckOptions) error
 	// StartSchemaScan, when set, starts the schema file checks of a source child with the argv it runs, beside its
@@ -141,6 +143,15 @@ type Options struct {
 	// StartMaint, when set, receives a maint child as soon as its background scan is planned, before the other
 	// children run; Child.Maint is set.
 	StartMaint func(child Child)
+}
+
+// workingTree is the check's own tree, whose folders the engine may list without reading them again.
+func (options Options) workingTree() *files.WorkingTree {
+	tree := files.NewWorkingTree()
+	if options.ShareDirectories != nil {
+		options.ShareDirectories(tree.Directories())
+	}
+	return tree
 }
 
 // SchemaFindings waits for the schema file checks a source child started.
@@ -201,18 +212,19 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 			return plan, nil
 		}
 	}
-	tree := files.NewWorkingTree()
+	tree := options.workingTree()
 
 	var maint *maintRun
 	if slices.Contains(check.Selected, "maint") && !plan.ChangedLines.skipsMaint() {
 		maint = startMaint(options, check, check.Directory, tree, getenv)
 	}
 
-	lister := &lister{tree: tree, source: files.WorkspaceSource(check.Directory, tree)}
+	lister := &lister{cwd: cwd, tree: tree, source: files.WorkspaceSource(check.Directory, tree)}
 	phase = time.Now()
 	discovery := discoveryOptions(check, lister, getenv)
 	discovery.DeferPrograms = options.Engine != nil
 	discovery.Directories = tree.Directories()
+	discovery.IsChanged = check.IsChangedFile
 	discovery.HasInfrastructureFiles = infrastructureProbe(options.FS, cwd)
 	target, err := workspace.Discover(cwd, discovery)
 	timings.Discovery = time.Since(phase) - lister.elapsed

@@ -5,8 +5,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 const (
@@ -83,8 +81,8 @@ func (run *comparisonRun) batchBlobTexts(files []string) map[string]cachedRead {
 	if len(requested) == 0 {
 		return nil
 	}
-	limit, request := gitOutputLimit, input.String()
-	result := system.RunGit(run.directory, []string{"cat-file", "--batch"}, system.GitRunOptions{UseCwd: true, MaxBuffer: &limit, Input: &request})
+	request := input.String()
+	result := run.query(run.directory, []string{"cat-file", "--batch"}, &request)
 	// The sizes count bytes of the objects, so an output whose bytes were replaced cannot be split.
 	if !result.OK || strings.ContainsRune(result.Stdout, utf8.RuneError) {
 		return nil

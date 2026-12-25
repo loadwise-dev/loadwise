@@ -54,6 +54,14 @@ type AnalysisOptions struct {
 	ParseFile func(fileName string, text string) *ast.SourceFile
 	// NeedsReactInScope, when set, reports that Babel builds the file with the classic JSX runtime.
 	NeedsReactInScope func(fileSystem vfs.FS, fileName string) bool
+	// LoggerFiles, when set, answers from the inventory of the scan where the project may keep a logger.
+	LoggerFiles *LoggerFiles
+}
+
+// LoggerFiles are the full paths of the files in the inventory of Root that are named as a logger.
+type LoggerFiles struct {
+	Root  string
+	Files []string
 }
 
 // UnparsedError is one syntax error: `ParseError` reads "file:line:column message" and `Line` is zero-based.

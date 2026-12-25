@@ -210,7 +210,12 @@ func (run *sourceRun) workspaceFor(directory string) [][2]string {
 		return packages
 	}
 	if run.packagesAround == nil {
-		run.packagesAround = workspace.PackagesAround(run.tree.Directories())
+		run.packagesAround = workspace.PackagesAroundScan(run.tree.Directories(), resolvePath(run.cwd, run.source.Directory), func(line string) {
+			// Discovery may have named the same manifest.
+			if !slices.Contains(*run.notes, line) {
+				run.note(line)
+			}
+		})
 	}
 	packages, err := run.packagesAround(directory)
 	if err != nil {

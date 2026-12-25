@@ -10,8 +10,10 @@ package files
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 // SkippedFile is a path the inventory could not read, with the reason Node reports.
@@ -21,11 +23,38 @@ type SkippedFile struct {
 }
 
 // Coverage collects what a listing left out: whether it passed over a link, and the directories it could not read.
-// Notes holds the `Note:` lines Node prints to stderr for the skipped directories.
 type Coverage struct {
-	SkippedLink  bool
+	SkippedLink bool
+	// Links are the links it passed over, relative to the listed root.
+	Links        []string
 	SkippedFiles []SkippedFile
-	Notes        []string
+}
+
+// Notes are the lines a run in cwd prints for the skipped directories, worded as the source checkers word theirs, so
+// that a check can print each once.
+func (coverage *Coverage) Notes(cwd string) []string {
+	notes := make([]string, len(coverage.SkippedFiles))
+	for index, skipped := range coverage.SkippedFiles {
+		notes[index] = SkippedDirectoryNote(system.RelativePosix(cwd, skipped.File), skipped.Reason)
+	}
+	return notes
+}
+
+// SkippedDirectoryNote is the line for a directory left out for reason.
+func SkippedDirectoryNote(directory, reason string) string {
+	return "Note: " + system.TerminalSafe(directory+": "+reason+skippedDirectoryEnding)
+}
+
+const (
+	skippedDirectoryEnding = ". Skipped this directory."
+	skippedFileEnding      = ". Skipped it."
+)
+
+// IsSkippedNote says whether line names a file or a directory that a scan left out. Every checker of a check that reads
+// it prints that line.
+func IsSkippedNote(line string) bool {
+	return strings.HasPrefix(line, "Note: ") &&
+		(strings.HasSuffix(line, skippedDirectoryEnding) || strings.HasSuffix(line, skippedFileEnding))
 }
 
 // Options are the optional arguments of listFiles.
@@ -68,6 +97,14 @@ func List(root string, opts Options) ([]string, error) {
 // applies no exclusions and no known Git entries.
 func SomeFile(root string, matches func(file string) bool, isIgnored func(file string, subtree bool) bool, coverage *Coverage, shared *WorkingTree) (bool, error) {
 	return newVisitor(root, Options{IsIgnored: isIgnored, Coverage: coverage, Shared: shared}).visit(matches)
+}
+
+// SomeFileOnDisk is SomeFile for a folder whose own Git listing is not to be trusted, such as one an outer repository
+// ignores: it walks the folder itself.
+func SomeFileOnDisk(root string, matches func(file string) bool, shared *WorkingTree) (bool, error) {
+	visitor := newVisitor(root, Options{Shared: shared})
+	visitor.stopAt = matches
+	return visitor.scan(".", false)
 }
 
 func compareStrings(left, right string) int {

@@ -6171,12 +6171,14 @@
       },
       {
         "language": "javascript",
-        "code": "for (const batch of batches) {\n  await dataSource.transaction(manager => writeBatch(manager, batch));\n}",
+        "before": "class BatchImporter {\n  constructor(private readonly dataSource: DataSource) {}\n\n  async saveAll(batches: Batch[]) {\n    for (const batch of batches) {\n      await this.saveBatch(batch);\n    }\n  }\n\n  private async saveBatch(batch: Batch) {\n    await this.dataSource.transaction((manager) => writeBatch(manager, batch));\n  }\n}",
+        "code": "class BatchImporter {\n  constructor(private readonly dataSource: DataSource) {}\n  saveAll(batches: Batch[]) {\n    return this.dataSource.transaction((manager) => writeBatches(manager, batches));\n  }\n}",
         "review": "Consider bounded batch writes only if ordering, per-row failures and rollback behavior can be preserved."
       },
       {
         "language": "typescript",
-        "code": "for (const batch of batches) {\n  await dataSource.transaction(manager => writeBatch(manager, batch));\n}",
+        "before": "class BatchImporter {\n  constructor(private readonly dataSource: DataSource) {}\n\n  async saveAll(batches: Batch[]) {\n    for (const batch of batches) {\n      await this.saveBatch(batch);\n    }\n  }\n\n  private async saveBatch(batch: Batch) {\n    await this.dataSource.transaction((manager) => writeBatch(manager, batch));\n  }\n}",
+        "code": "class BatchImporter {\n  constructor(private readonly dataSource: DataSource) {}\n  saveAll(batches: Batch[]) {\n    return this.dataSource.transaction((manager) => writeBatches(manager, batches));\n  }\n}",
         "review": "Consider bounded batch writes only if ordering, per-row failures and rollback behavior can be preserved."
       },
       {
@@ -7736,7 +7738,7 @@
           "python-fixed-regex-in-loop": "A Python loop repeatedly looks up a fixed pattern in the re.compile cache.",
           "python-n-plus-one-orm-loop": "An ORM query executes inside a Python loop instead of using eager loading or batching.",
           "python-sync-requests-in-async": "A blocking requests HTTP call runs inside a Python async def function.",
-          "python-unbounded-comprehension": "A Python list comprehension materializes an unbounded collection in memory.",
+          "python-unbounded-comprehension": "A list comprehension passed to sum(), any(), all(), min() or max() builds the whole list first.",
           "queue-add-in-loop": "A job queue add runs once per item instead of one addBulk.",
           "react-component-defined-in-component": "A component is declared inside another component and rendered as an element, so it remounts on every render and loses its state and DOM.",
           "react-context-value-recreated": "An inline object or array literal in Context.Provider value creates a new reference on every render.",
@@ -12610,7 +12612,7 @@
       "python-subprocess-shell-true": "// Loadwise python-subprocess-shell-true: subprocess with shell=True or\n// os.system passes input through a shell, risking command injection.",
       "python-swallowed-exception": "// Loadwise python-swallowed-exception: A Python except block only passes, so\n// the failure is dropped silently.",
       "python-sync-requests-in-async": "// Loadwise python-sync-requests-in-async: A blocking requests HTTP call runs\n// inside a Python async def function.",
-      "python-unbounded-comprehension": "// Loadwise python-unbounded-comprehension: A Python list comprehension\n// materializes an unbounded collection in memory.",
+      "python-unbounded-comprehension": "// Loadwise python-unbounded-comprehension: A list comprehension passed to\n// sum(), any(), all(), min() or max() builds the whole list first.",
       "python-unsafe-yaml-load": "// Loadwise python-unsafe-yaml-load: yaml.load or yaml.load_all without\n// SafeLoader or BaseLoader can construct arbitrary Python objects.",
       "query-mutates-state": "// Loadwise query-mutates-state: A method marked @maintainabilityQuery writes\n// through this.",
       "query-runner-not-released": "// Loadwise query-runner-not-released: The runner is released in finally, so an\n// error no longer keeps the pooled connection.",

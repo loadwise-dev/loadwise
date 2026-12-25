@@ -148,6 +148,8 @@ type scan struct {
 	largeGoDeadline time.Time
 	// largeGoEarly holds oversized-Go retries started before the batches report, keyed by file.
 	largeGoEarly map[string]*earlyRetry
+	// headers holds the generatedHeader of each file asked about, by absolute path.
+	headers sync.Map
 }
 
 // earlyRetry is one retryLargeGo started speculatively; a file ast-grep does not skip as too large ignores it.
@@ -309,6 +311,7 @@ func AnalyzeContext(parent context.Context, request Request) (Result, error) {
 			job.output, job.err = s.runBatch(job.language, job.args, job.files)
 			if job.err == nil && ctx.Err() == nil {
 				s.prepareBatchRetries(job.language, job.output)
+				s.readHeaders(job.language, job.output)
 			}
 		}()
 	}
@@ -812,7 +815,7 @@ func (s *scan) markGenerated(language *language, file string, findings []finding
 }
 
 func (s *scan) isGenerated(language *language, file string) (bool, error) {
-	return hasGeneratedHeader(filepath.Join(s.request.Root, filepath.FromSlash(file)), language.Name == "Rust")
+	return s.hasGeneratedHeader(filepath.Join(s.request.Root, filepath.FromSlash(file)), language.Name == "Rust")
 }
 
 // recordDuplicateBodies leaves generated files out: their repeated bodies are the generator's to change.

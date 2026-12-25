@@ -58,7 +58,7 @@ func headerStatement(text string) string {
 			}
 			continue
 		}
-		if !continuedByHand.MatchString(joined) && saysGenerated(comment, joined, index == 0) {
+		if !continuedByHand.MatchString(joined) && saysGenerated(comment, joined, index == 0, isPHP(text)) {
 			return statedReason
 		}
 	}
@@ -96,8 +96,10 @@ func lateNotice(header string) bool {
 	return false
 }
 
-func saysGenerated(lines []string, joined string, opensFile bool) bool {
-	if namesFileAsGenerated(joined) || generatedThing.MatchString(joined) || opensFile && generatedByTool.MatchString(lines[0]) {
+// saysGenerated does not trust a PHP file that calls its class generated: Doctrine writes that above an empty class that
+// the team fills in.
+func saysGenerated(lines []string, joined string, opensFile, isPHP bool) bool {
+	if namesFileAsGenerated(joined) || !isPHP && generatedThing.MatchString(joined) || opensFile && generatedByTool.MatchString(lines[0]) {
 		return true
 	}
 	for index, line := range lines {
@@ -156,7 +158,7 @@ var commentStyles = []struct{ open, end string }{{"/*", "*/"}, {"<!--", "-->"}, 
 // Consecutive line comments are one comment.
 func leadingComments(text string) [][]string {
 	comments := [][]string{}
-	rest := strings.TrimPrefix(text[:min(len(text), headerBytes)], "\ufeff")
+	rest := withoutOpeningTag(firstBytes(text, headerBytes))
 	joinsPrevious := false
 	for {
 		trimmed := strings.TrimLeft(rest, " \t\r\n")
@@ -177,6 +179,10 @@ func leadingComments(text string) [][]string {
 		joinsPrevious = isLine
 		rest = after
 	}
+}
+
+func isPHP(text string) bool {
+	return strings.HasPrefix(strings.TrimPrefix(text, "\ufeff"), "<?php")
 }
 
 func nextComment(text string) (comment, rest string, isLine bool) {

@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -161,20 +163,21 @@ func packageBinary(name string) bool {
 	return strings.Contains(strings.ReplaceAll(name, "\\", "/"), "/node_modules/")
 }
 
+// gitOutput does not embed its buffer: io.Copy would find the buffer's ReadFrom and go around Write, and the limit.
 type gitOutput struct {
-	bytes.Buffer
+	contents bytes.Buffer
 	limit    int
 	cancel   context.CancelFunc
 	overflow bool
 }
 
 func (output *gitOutput) Write(chunk []byte) (int, error) {
-	if len(chunk) > output.limit-output.Len() {
+	if len(chunk) > output.limit-output.contents.Len() {
 		output.overflow = true
 		output.cancel()
-		return 0, errors.New("git output exceeded maxBuffer")
+		return 0, ErrGitOutputLimit
 	}
-	return output.Buffer.Write(chunk)
+	return output.contents.Write(chunk)
 }
 
 func gitEnvironment(probe bool) []string {
@@ -193,8 +196,10 @@ func gitEnvironment(probe bool) []string {
 func spawnGit(executable, directory string, args []string, options GitRunOptions, probe bool) GitResult {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	var timeout time.Duration
 	if options.TimeoutMs != nil && *options.TimeoutMs > 0 {
-		timed, stop := context.WithTimeout(ctx, time.Duration(*options.TimeoutMs)*time.Millisecond)
+		timeout = time.Duration(*options.TimeoutMs) * time.Millisecond
+		timed, stop := context.WithTimeout(ctx, timeout)
 		defer stop()
 		ctx = timed
 	}
@@ -217,27 +222,54 @@ func spawnGit(executable, directory string, args []string, options GitRunOptions
 	HideWindow(command)
 	started := time.Now()
 	err := command.Run()
-	result := GitResult{Stdout: DecodeUTF8(stdout.Bytes()), Stderr: DecodeUTF8(stderr.Bytes())}
+	result := GitResult{Stdout: DecodeUTF8(stdout.contents.Bytes()), Stderr: DecodeUTF8(stderr.contents.Bytes())}
 	var exit *exec.ExitError
 	switch {
 	case stdout.overflow || stderr.overflow:
-		result.Error = errors.New("git output exceeded maxBuffer")
+		result.Error = ErrGitOutputLimit
 	case ctx.Err() != nil && err != nil:
-		result.Error = ctx.Err()
+		result.Error = unfinishedGitError(ctx, err, timeout)
 	case err == nil || errors.As(err, &exit):
 		status := command.ProcessState.ExitCode()
-		if status >= 0 {
-			result.Status = &status
-			result.OK = status == 0
+		if status < 0 {
+			result.Error = StoppedGit(err)
+			break
 		}
+		result.Status = &status
+		result.OK = status == 0
+	case options.UseCwd && workingDirectoryTooLong(err, directory):
+		result.Error = pathTooLongForGit(directory)
 	default:
-		result.Error = err
+		result.Error = unfinishedGitError(ctx, err, timeout)
 		result.NotFound = errors.Is(err, os.ErrNotExist)
 	}
 	if result.Error != nil && command.Process != nil {
 		cleanupGit(command, started)
 	}
 	return result
+}
+
+// StoppedGit is the error of a git that something ended before it answered, such as a signal. It has said nothing about
+// the repository.
+func StoppedGit(err error) error {
+	return fmt.Errorf("git was stopped before it finished (%w)", err)
+}
+
+// SilentFailure is the reason for a git that ended with an error status and no message, "" for any other result. Git
+// itself always names the problem, except where it was asked to be quiet.
+func (result GitResult) SilentFailure() string {
+	if result.Status == nil {
+		return ""
+	}
+	return SilentFailure(*result.Status, result.Stderr)
+}
+
+// SilentFailure is GitResult.SilentFailure for an exit status and what git printed.
+func SilentFailure(status int, stderr string) string {
+	if status == 0 || strings.TrimSpace(stderr) != "" {
+		return ""
+	}
+	return "git stopped with exit code " + strconv.Itoa(status)
 }
 
 // runGit handles the read-only inventory queries of the files and maint scans; RunGit records its answer.
@@ -263,11 +295,11 @@ func runGit(directory string, args []string, options ...GitRunOptions) GitResult
 		}
 	}
 	arguments := gitArguments(directory, hooksPath, args, overrides, settings.UseCwd)
-	result := spawnGit(executable, directory, arguments, settings, false)
+	result := spawnGit(executable, directory, arguments, settings, mayWarnOfDirectories(args))
 	if len(overrides) > 0 && overrides[0] == noLazyFetch && result.Status != nil && *result.Status == gitUsageStatus && strings.Contains(result.Stderr, noLazyFetch) {
 		return GitResult{Error: errors.New("The repository is a partial clone and this git is too old to switch lazy fetching off (it needs git 2.45 or later), so git was not run.")}
 	}
-	return result
+	return refused(result)
 }
 
 // probeFailure answers a failed probe: a missing working directory reads as git being missing.

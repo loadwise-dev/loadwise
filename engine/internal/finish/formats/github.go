@@ -136,7 +136,7 @@ func (r *renderer) formatGithub(entries []Entry) string {
 			annotations = append(annotations, annotation{
 				level:   "warning",
 				rank:    math.Inf(1),
-				command: "::warning title=loadwise::" + escapeData(entry.Pillar+": "+r.incompleteReason(entry.Coverage)),
+				command: "::warning title=loadwise::" + escapeData(entry.Pillar+": "+r.incompleteReason(entry)),
 			})
 		}
 		if entry.Report == nil {

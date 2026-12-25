@@ -383,7 +383,7 @@ func devPolarityOf(hoisted hoistedBindingCache, condition *ast.Node, sourceFile 
 	if devWhenTrue.Test(text) {
 		return devWhenTruePolarity
 	}
-	if devWhenFalse.Test(text) {
+	if devWhenFalse.Test(text) || isElectronPackagedCheck(hoisted, expression, sourceFile) {
 		return devWhenFalsePolarity
 	}
 	return ""
@@ -1231,11 +1231,12 @@ func isBlankLine(node *ast.Node, method string) bool {
 	return fixableMethods(method) != "" && len(tsx.Arguments(node)) == 0
 }
 
-func isReportable(hoisted hoistedBindingCache, node *ast.Node, sourceFile *ast.SourceFile, method string) bool {
+func isReportable(hoisted hoistedBindingCache, levelLoggers levelLoggerCache, node *ast.Node, sourceFile *ast.SourceFile, method string) bool {
 	return !isBlankLine(node, method) &&
 		!isInDevGuard(hoisted, node, sourceFile) &&
 		!isInsideLoggerImplementationOrBoundary(node) &&
 		!isInsideLogWrapper(node) &&
+		!isLevelLoggerOutput(hoisted, levelLoggers, node) &&
 		!(method == "error" && (isLastResortReport(node, sourceFile) || isCentralErrorHandler(node)))
 }
 
@@ -1318,6 +1319,8 @@ type ConsolePolicy struct {
 	Options        *core.CompilerOptions
 	AllowedMethods []string
 	ScanResolver   model.SpecifierResolver
+	// LoggerFiles is nil for a caller without an inventory.
+	LoggerFiles *model.LoggerFiles
 }
 
 // CheckStrayConsole reports console calls in production code. It reads the file system (test-path probes, package files), so it takes the
@@ -1329,6 +1332,7 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 	normalized := system.NormalizeSlashes(file)
 	if sharedmisc.TestPathKindInProject(fileSystem, sourceFile.FileName(), func(string) string { return file }) != sharedmisc.TestPathNone ||
 		nonProductionPath.Test(normalized) ||
+		isElectronBuilderConfig(fileSystem, sourceFile) ||
 		frontendPath.Test(normalized) ||
 		maintanalysis.IsVendoredOrSamplePath(normalized) ||
 		sharedmisc.IsVendoredMinified(file) ||
@@ -1345,20 +1349,21 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 	if hasNonServerBehaviour(hoisted, sourceFile) {
 		return []*rule.Finding{}
 	}
-	isDisabled := maintanalysis.EslintDisabledLines(sourceFile, maintanalysis.NO_CONSOLE_RULES, false)
+	isDisabled := maintanalysis.EslintDisabledLines(sourceFile, maintanalysis.NO_CONSOLE_RULES, true)
 	oxlintExceptions := oxlintConsoleExceptions(sourceFile)
 	isTooling := architecture.ToolingConsoleContext(fileSystem, sourceFile)
 	utilityReason := consoleUtilityReason(hoisted, sourceFile, normalized)
 	desktop := sync.OnceValue(func() bool { return electronDesktopPackage(fileSystem, sourceFile, normalized) })
 	hasDebugFlag := strings.Contains(sourceFile.Text(), "DEBUG")
 	debugAliases := map[*ast.Node]bool{}
+	levelLoggers := levelLoggerCache{}
 	fileReason := sync.OnceValue(func() string { return fileContextReason(fileSystem, sourceFile, normalized) })
 	hasLoggerImport := sync.OnceValue(func() bool { return importsLogger(sourceFile) })
-	lacksLogger := sync.OnceValue(func() bool { return lacksProjectLogger(fileSystem, sourceFile.FileName()) })
+	lacksLogger := sync.OnceValue(func() bool { return lacksProjectLogger(fileSystem, sourceFile.FileName(), policy.LoggerFiles) })
 	findings := []*rule.Finding{}
 	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
 		method, ok := consoleMethodOf(hoisted, node)
-		if !ok || slices.Contains(policy.AllowedMethods, method) || !isReportable(hoisted, node, sourceFile, method) {
+		if !ok || slices.Contains(policy.AllowedMethods, method) || !isReportable(hoisted, levelLoggers, node, sourceFile, method) {
 			return
 		}
 		// A console call before process.exit or console.error before throw reports why the program is stopping.
@@ -1407,6 +1412,8 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 			}
 		} else if problemReportMethods[method] && !hasLoggerImport() && replacementForConsoleMethod(hoisted, sourceFile, node, method) == nil && lacksLogger() {
 			finding.Set("contextualReason", noLoggerReason)
+		} else if method == "error" && isGuardedEntryCatch(node, sourceFile) {
+			finding.Set("contextualReason", guardedEntryReason)
 		} else if method == "log" {
 			if owner := tsx.FindAncestor(node, ast.IsFunctionLike); owner != nil && ast.IsMethodDeclaration(owner) && ast.IsClassLike(owner.Parent) {
 				if playwrightReportOutput(sourceFile, owner) {

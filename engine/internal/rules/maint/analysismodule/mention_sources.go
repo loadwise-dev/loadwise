@@ -79,11 +79,20 @@ func isDataFile(file string) bool {
 // maxConfigDepth is how many folders down configuration of another folder is still expected.
 const maxConfigDepth = 3
 
-// mentionDocuments are the files worth reading: configuration sits near the root or above the files it is about.
-func mentionDocuments(inventory []string, candidates []*mentionCandidate) []string {
+func candidateFolders(candidates []*mentionCandidate) []string {
+	folders := make([]string, len(candidates))
+	for index, candidate := range candidates {
+		folders[index] = candidate.folder
+	}
+	return folders
+}
+
+// mentionDocuments are the files worth reading: configuration sits near the root or above the files it is about, which
+// are in the given folders.
+func mentionDocuments(inventory []string, folders []string) []string {
 	above := map[string]bool{}
-	for _, candidate := range candidates {
-		for folder := candidate.folder; !above[folder]; folder = nodepath.Posix.Dirname(folder) {
+	for _, folder := range folders {
+		for ; !above[folder]; folder = nodepath.Posix.Dirname(folder) {
 			above[folder] = true
 		}
 	}

@@ -39,12 +39,13 @@ func explainImplicitUse(project scannedProject, inventory []string, findings []*
 		return
 	}
 	explainPickedUpByName(project, inventory, unused)
+	explainPublishedByPath(project, inventory, unused)
 	explainHandedFolders(project, inventory, unused)
 	var folders, pluginFolders []importedFolder
 	for _, file := range inventory {
 		if strings.Contains(file, "nuxt.config.") && nuxtConfigName.MatchString(nodepath.Posix.Basename(file)) {
 			folders = append(folders, nuxtImportFolders(project, file)...)
-		} else if strings.Contains(file, ".config.") && bundlerConfig.MatchString(nodepath.Posix.Basename(file)) {
+		} else if strings.Contains(file, ".config.") && isBundlerConfig(file) {
 			pluginFolders = append(pluginFolders, pluginImportFolders(project, file)...)
 		}
 	}
@@ -107,7 +108,7 @@ var firstNumber = regexp.MustCompile(`\d+`)
 // documented ones and the literal entries of imports.dirs.
 func nuxtImportFolders(project scannedProject, configFile string) []importedFolder {
 	root := nodepath.Posix.Dirname(configFile)
-	manifest := readConfig(project.fileSystem, project.root, nodepath.Posix.Join(root, "package.json"))
+	manifest := project.readConfig(nodepath.Posix.Join(root, "package.json"))
 	version := ""
 	for _, section := range []string{"dependencies", "devDependencies"} {
 		if dependencies, isObject := asJSONObject(valueOf(manifest, section)); isObject && version == "" {

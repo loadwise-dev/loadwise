@@ -1,8 +1,10 @@
 package analysismodule
 
 import (
+	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -30,6 +32,9 @@ var (
 	tanstackStartConvention = jsre.MustCompile(`^src\/(?:router|start|client|server)\.[jt]sx?$`, "")
 	// expo-router makes a route of every file under app/.
 	expoRouterConvention = jsre.MustCompile(`^(?:src\/)?app\/`, "")
+	// Docusaurus replaces its own theme components, whose names start with a capital, with files of the same path. A
+	// helper beside them is loaded only when something imports it.
+	docusaurusConvention = jsre.MustCompile(`^src\/theme\/(?:(?:[A-Z]\w*\/)*[A-Z]\w*|(?:[A-Z]\w*\/)+index|prism-include-languages)\.[jt]sx?$`, "")
 	vitestConvention     = jsre.MustCompile(`\.bench\.[cm]?[jt]sx?$`, "")
 )
 
@@ -60,6 +65,8 @@ func frameworkConvention(name string) *jsre.Regexp {
 		return analogConvention
 	case "expo-router":
 		return expoRouterConvention
+	case "@docusaurus/core":
+		return docusaurusConvention
 	case "vitest":
 		return vitestConvention
 	}
@@ -89,6 +96,19 @@ func isFrameworkConventionFile(frameworks *jskit.Set[string], relativeFile strin
 		}
 	}
 	return false
+}
+
+// inNextSite is whether a file has a name that Next.js loads, at the root of a site without a manifest of its own. Next
+// runs on the folder it is given, and only the configuration has to be there.
+func inNextSite(file string, inventory map[string]bool) bool {
+	site := nodepath.Posix.Dirname(file)
+	if nodepath.Posix.Basename(site) == "src" {
+		site = nodepath.Posix.Dirname(site)
+	}
+	name := strings.TrimPrefix(file, site+"/")
+	return nextConvention.Test(name) && slices.ContainsFunc([]string{"js", "mjs", "cjs", "ts", "mts"}, func(extension string) bool {
+		return inventory[nodepath.Posix.Join(site, "next.config."+extension)]
+	})
 }
 
 // Prisma 8 may wrap the ORM configuration in definePrismaConfig({orm: ...}).

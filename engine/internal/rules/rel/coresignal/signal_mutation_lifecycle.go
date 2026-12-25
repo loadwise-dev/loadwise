@@ -7,6 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -87,6 +88,49 @@ func followsSuperUpdate(owner *ast.Node, change mutation) bool {
 		}
 	})
 	return found
+}
+
+// isFreshAssignment reports `this.state = {...}` or `this.state = [...]`: a new reference always passes Lit's
+// identity check, so this statement requests an update.
+func isFreshAssignment(statement *ast.Node, target ReactiveTarget, typeChecker *checker.Checker) bool {
+	if !ast.IsExpressionStatement(statement) {
+		return false
+	}
+	assignment := mutationOuter(statement.Expression())
+	if !ast.IsBinaryExpression(assignment) || assignment.AsBinaryExpression().OperatorToken.Kind != ast.KindEqualsToken {
+		return false
+	}
+	value := mutationOuter(assignment.AsBinaryExpression().Right)
+	return (ast.IsObjectLiteralExpression(value) || ast.IsArrayLiteralExpression(value)) &&
+		declarationNamed(assignment.AsBinaryExpression().Left, typeChecker) == target.Declaration
+}
+
+func pausesAfter(owner *ast.Node, position int) bool {
+	pauses := false
+	collections.WalkSkippingFunctions(owner, func(node *ast.Node) {
+		waits := ast.IsAwaitExpression(node) || ast.IsYieldExpression(node) || ast.IsForOfStatement(node) && node.AsForInOrOfStatement().AwaitModifier != nil
+		pauses = pauses || waits && node.End() > position
+	})
+	return pauses
+}
+
+// `this.state = {...source}; this.state.name = value;`: Lit applies the update that the assignment requested in a
+// microtask, so changes made to the new object in the same synchronous run are rendered with it.
+func completesFreshValue(site, owner *ast.Node, target ReactiveTarget, typeChecker *checker.Checker) bool {
+	for child, parent := site, tsx.Parent(site); parent != nil && child != owner; child, parent = parent, tsx.Parent(parent) {
+		if !ast.IsBlock(parent) {
+			continue
+		}
+		for _, statement := range tsx.Statements(parent) {
+			if statement == child {
+				break
+			}
+			if isFreshAssignment(statement, target, typeChecker) {
+				return !pausesAfter(owner, statement.End())
+			}
+		}
+	}
+	return false
 }
 
 func isBeforeRender(owner *ast.Node, target ReactiveTarget, change mutation) bool {

@@ -484,6 +484,11 @@ func withModuleReason(finding *rule.Finding, reason string) *rule.Finding {
 }
 
 func ContextualizeVendoredModule(files vfs.FS, source *ast.SourceFile, root, file string, findings []*rule.Finding) {
+	contextualizeKnownModule(files, source, root, file, findings)
+	contextualizeForeignCopy(files, source, root, file, findings)
+}
+
+func contextualizeKnownModule(files vfs.FS, source *ast.SourceFile, root, file string, findings []*rule.Finding) {
 	extension := path.Ext(file)
 	if len(findings) == 0 || (extension != ".ts" && extension != ".js" && extension != ".tsx") {
 		return

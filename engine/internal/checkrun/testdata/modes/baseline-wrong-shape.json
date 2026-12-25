@@ -14,6 +14,6 @@
   ],
   "code": 2,
   "stdout": "{\n  \"security\": null,\n  \"_coverage\": {\n    \"security\": {\n      \"status\": \"incomplete\",\n      \"exitCode\": 2\n    }\n  }\n}\n",
-  "stderr": "Baseline must be { \"version\": 1, \"pillars\": { ... } }: <project>\\loadwise-baseline.json\nUnexpected Loadwise error. Prefix the command with --report-crashes (or set LOADWISE_CRASH_REPORTS=1) to send a crash report with Loadwise diagnostic metadata.\nSecurity checker produced no result (exit code 2).\n",
+  "stderr": "Baseline must be { \"version\": 1, \"pillars\": { ... } }: <project>\\loadwise-baseline.json. Fix the file, or delete it and record a new one with --write-baseline.\nSecurity checker produced no result (exit code 2).\n",
   "baseline": ""
 }

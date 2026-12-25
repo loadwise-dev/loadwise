@@ -25,8 +25,9 @@ var developmentNote = regexp.MustCompile(`(?i)\bnot (?:be )?(?:a )?part of the (
 var splashPath = regexp.MustCompile(`(?i)(?:^|[\\/_.-])splash(?:[_.-]?(?:screen|page|window))?\.html?$`)
 var imageText = regexp.MustCompile(`(?i)\s(?:alt|title)\s*=\s*(?:"[^"]*"|'[^']*')`)
 
-// Browser extensions and downloads run code in pages with these names, which never come to the front.
-var unseenPath = regexp.MustCompile(`(?i)(?:^|[/_.-])(?:offscreen|background|sandbox)(?:/index)?\.html?$`)
+// Browser extensions and downloads run code in pages with these names, which never come to the front. A folder called
+// sandbox is as often a playground for developers.
+var unseenPath = regexp.MustCompile(`(?i)(?:^|[/_.-])(?:(?:offscreen|background)(?:/index)?|sandbox)\.html?$`)
 
 // Files a service fetches: probes that time a content network, and proofs that a site belongs to its owner. A proof holds
 // a token, and an article about verification has more to say.

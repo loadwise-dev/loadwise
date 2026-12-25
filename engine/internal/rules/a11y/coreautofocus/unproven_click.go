@@ -19,6 +19,8 @@ func unprovenClick(element *template.MarkupElement, context *RuleContext) string
 	switch {
 	case onlyCallersContent.MatchString(content) && drawsNothing(element, document) && !isOwnersHandler(handler, document):
 		return "The element only wraps content its caller supplies. Check whether that content is a control, whose keyboard activation reaches the wrapper."
+	case drawsNothing(element, document) && isCallersTrigger(content, document):
+		return "The element only wraps the trigger its caller supplies. Check whether that trigger is a control, whose keyboard activation reaches the wrapper."
 	case closes && onlyCallersContent.MatchString(content):
 		return "The element closes an overlay after its content is used. Check whether that content is a link or button, whose keyboard activation reaches it."
 	case closes && !parametersMatter(handler) && controlsFill(element, context):
@@ -37,7 +39,7 @@ func unprovenClick(element *template.MarkupElement, context *RuleContext) string
 		return "The element looks like the backdrop of an overlay. Check that the overlay also closes with Escape or a button."
 	case closes && namesNotice(element, document):
 		return "Clicking the message only dismisses it. Check that it also goes away by itself or has a close button."
-	case hasAnyAttribute(element, rawHtmlAttributes) && passesEvent.MatchString(handler) && handlerBody(context, clickHandlerName(element, document)) == "":
+	case hasAnyAttribute(element, rawHtmlAttributes) && passesEvent.MatchString(handler) && !readsTarget.MatchString(handler) && clickHandlerName(element, document) == "":
 		return "The handler receives the click on injected HTML, so it can serve the links inside, which keyboard users reach."
 	case factsOf(document, handlerBody(context, clickHandlerName(element, document))).onlyStops && handlerBody(context, clickHandlerName(element, document)) != "":
 		return "The handler only keeps the click from travelling further."
@@ -56,6 +58,22 @@ func unprovenClick(element *template.MarkupElement, context *RuleContext) string
 // The whole content is what a caller passes in: children, a slot, projected content or a render callback.
 var onlyCallersContent = regexp.MustCompile(`^(?s:\{\s*(?:(?:this\.)?props\.)?children\s*\}|\{\s*(?:(?:this\.)?props\.)?render\w*\(.*\)\s*\}|` +
 	`\{@render\s+[\w$.]+(?:\?\.)?\([^{}]*\)\s*\}|<slot(?:\s[^<>]*)?(?:/>|>\s*</slot>)|<ng-content(?:\s[^<>]*)?(?:/>|>\s*</ng-content>))$`)
+
+const triggerNames = `(?:trigger|triggerElement|activator|opener)`
+
+var onlyTrigger = regexp.MustCompile(`^\{\s*((?:this\.)?props\.)?(` + triggerNames + `)\s*\}$`)
+var triggerIsElement = regexp.MustCompile(`\b` + triggerNames + `\??\s*:\s*(?:React\.)?(?:ReactNode|ReactElement|ReactChild|JSX\.Element)\b`)
+var triggerIsText = regexp.MustCompile(`\b` + triggerNames + `(?:\??\s*:\s*(?:PropTypes\.)?string\b|\s*=\s*['"\x60])`)
+
+// isCallersTrigger accepts `{props.trigger}`, and `{trigger}` when the file takes it from its caller as an element. The
+// same name can also hold a translated text or an item of a list, such as the trigger of an automation.
+func isCallersTrigger(content string, document *template.MarkupDocument) bool {
+	trigger := onlyTrigger.FindStringSubmatch(content)
+	if trigger == nil || !isScriptFile(document.File) || triggerIsText.MatchString(document.Text) {
+		return false
+	}
+	return trigger[1] != "" || triggerIsElement.MatchString(document.Text) && isReceived(trigger[2], document)
+}
 
 // writtenContent is the source between the element's tags, without comments; "" when the closing tag is not found.
 func writtenContent(element *template.MarkupElement, document *template.MarkupDocument) string {

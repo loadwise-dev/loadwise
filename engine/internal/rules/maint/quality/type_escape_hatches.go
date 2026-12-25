@@ -306,6 +306,9 @@ func isIdiomaticEmptyObject(node *ast.Node) bool {
 		return true
 	}
 	return (ast.IsTypeReferenceNode(parent) ||
+		ast.IsTypeQueryNode(parent) ||
+		ast.IsImportTypeNode(parent) ||
+		ast.IsTaggedTemplateExpression(parent) ||
 		ast.IsExpressionWithTypeArguments(parent) ||
 		ast.IsCallExpression(parent) ||
 		ast.IsNewExpression(parent) ||
@@ -654,6 +657,7 @@ func checkEscapeCandidates(fileSystem vfs.FS, sourceFile *ast.SourceFile, file s
 	exportedNames := exportedLocalNames(sourceFile)
 	anyDisabled := lintDisabledLines(sourceFile, escapeRuleExplicitAny)
 	wideDisabled := lintDisabledLines(sourceFile, escapeRuleUnsafeWideType)
+	support := testSupportOf(fileSystem, sourceFile, file)
 	findings := make([]*rule.Finding, 0, len(candidates))
 	for _, candidate := range candidates {
 		line, character := tsx.ECMALineAndCharacter(sourceFile, tsx.Start(sourceFile, candidate.owner))
@@ -662,6 +666,9 @@ func checkEscapeCandidates(fileSystem vfs.FS, sourceFile *ast.SourceFile, file s
 			disabled = anyDisabled
 		}
 		contextualReason := contextOf(candidate, sourceFile, disabled, exportedNames)
+		if contextualReason == "" {
+			contextualReason = support.reasonFor(candidate.owner)
+		}
 		finding := rule.NewFinding(file, line+1, character+1, string(candidate.ruleID), escapeMessage(candidate))
 		finding.SetIf(contextualReason != "", "contextualReason", contextualReason)
 		findings = append(findings, finding)

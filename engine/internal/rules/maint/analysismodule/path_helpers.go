@@ -38,8 +38,17 @@ func platformIsAbsolute(text string) bool {
 	return root != ""
 }
 
+// isNormal is a quick test that a path is as platformNormalize writes it. Nearly every path of a scan passes.
+func isNormal(text string) bool {
+	return text != "" && text[0] != '.' && !strings.HasSuffix(text, "/") &&
+		strings.IndexByte(text, '\\') < 0 && !strings.Contains(text, "//") && !strings.Contains(text, "/.")
+}
+
 // platformNormalize is path.normalize.
 func platformNormalize(text string) string {
+	if isNormal(text) {
+		return text
+	}
 	text = withForwardSlashes(text)
 	if text == "" {
 		return "."

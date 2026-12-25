@@ -41,7 +41,9 @@ type MaintScan struct {
 	Unsupported string
 	// Failure is the message of a scan the engine failed, with Unsupported.
 	Failure string
-	Timings MaintTimings
+	// NothingToCheck is a failure for lack of sources in a project that has none, and not one whose sources the scan missed.
+	NothingToCheck bool
+	Timings        MaintTimings
 
 	tree *files.WorkingTree
 }

@@ -61,9 +61,9 @@ func TestContractsWordsItsFailuresAsNodeDoes(t *testing.T) {
 	}{
 		{nil, "--changed-since needs a git repository, and git must be on PATH.\n"},
 		{[]string{"src"}, "contracts takes no paths; run it from the project folder.\n"},
-		{[]string{"--nope"}, "Unknown option '--nope'. To specify"},
+		{[]string{"--nope"}, "Unknown option --nope. Run loadwise rel contracts --help"},
 		{[]string{"--min-impact="}, "--min-impact must be one of low, medium, high, critical.\n"},
-		{[]string{"--all-findings"}, "Unknown option '--include-contextual'."},
+		{[]string{"--all-findings"}, "Unknown option --all-findings. Run loadwise rel contracts --help"},
 	}
 	for _, test := range cases {
 		result := contractsCommand(t.TempDir(), test.args)
@@ -91,7 +91,7 @@ func TestDockerfileWordsItsFailuresAsNodeDoes(t *testing.T) {
 		want string
 		hint bool
 	}{
-		{nil, "Pass at least one Dockerfile.\n", true},
+		{nil, "Pass at least one Dockerfile.\n", false},
 		{[]string{"missing/Dockerfile"}, "Expected an existing Dockerfile: " + filepath.Join(root, "missing", "Dockerfile") + "\n", false},
 		{[]string{"--jsn"}, "Unknown option --jsn. Did you mean --json? Run loadwise sec dockerfile --help for the options.\n", false},
 		{[]string{"--format="}, "--format must be text, json, sarif, github.\n", false},

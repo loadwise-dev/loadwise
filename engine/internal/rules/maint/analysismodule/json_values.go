@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
@@ -85,12 +86,29 @@ func stringValues(value any) []string {
 // readConfig is `ts.parseConfigFileTextToJson(file, text).config ?? {}` of the file below root: an empty object when
 // the file is missing or does not hold an object.
 func readConfig(fileSystem vfs.FS, root string, file string) jsonObject {
+	return (*configCache)(nil).read(fileSystem, root, file)
+}
+
+// configCache keeps the parsed configuration of one scan, because many checks read every package.json. Its objects are
+// shared and must not be changed. A nil cache parses each time.
+type configCache struct{ parsed rule.Memo[string, jsonObject] }
+
+// read is readConfig. It asks the file system each time, which records what each part of the scan depends on.
+func (cache *configCache) read(fileSystem vfs.FS, root string, file string) jsonObject {
 	absolute := platformJoin(root, file)
 	text, ok := fileSystem.ReadFile(absolute)
 	if !ok {
 		return &collections.OrderedMap[string, any]{}
 	}
-	return parseConfigObject(absolute, text)
+	parse := func() jsonObject { return parseConfigObject(absolute, text) }
+	if cache == nil {
+		return parse()
+	}
+	return cache.parsed.Get(absolute, parse)
+}
+
+func (project scannedProject) readConfig(file string) jsonObject {
+	return project.configs.read(project.fileSystem, project.root, file)
 }
 
 // parseConfigObject parses JSON with comments and trailing commas as the compiler's config reader does.

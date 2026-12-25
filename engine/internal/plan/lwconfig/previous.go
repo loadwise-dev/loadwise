@@ -33,7 +33,7 @@ func (previous *PreviousConfig) loaded() (*Loaded, error) {
 		DeclarativeRules: previous.DeclarativeRules}, nil
 }
 
-// SettingsFromPrevious is settingsFromConfig of lib/shared/config.ts; a nil config gives the defaults.
+// SettingsFromPrevious is createSettings of lib/shared/config.ts; a nil config gives the defaults.
 func SettingsFromPrevious(previous *PreviousConfig, ignore []string, getenv func(string) string) (*Settings, error) {
 	loaded, err := previous.loaded()
 	if err != nil {

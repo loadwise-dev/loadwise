@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -16,6 +17,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -1160,6 +1162,8 @@ func checkSuppressionReasons(fileSystem vfs.FS, sourceFile *ast.SourceFile, file
 		if directive == "ignore" && explainsReactActFlag(sourceFile, comments, index) && isTestFile(fileSystem, sourceFile, file) {
 			finding.Set("contextualReason", "The preceding comment explains why this test setup sets the React act environment flag.").
 				Set("message", "The comment explains the React warning. Check whether the test globals now declare IS_REACT_ACT_ENVIRONMENT.")
+		} else if directive == "expect-error" && isTestFile(fileSystem, sourceFile, file) && isNegativeTypeCase(sourceFile, commentRange) {
+			finding.Set("contextualReason", negativeTypeCaseReason)
 		}
 		findings = append(findings, finding)
 	}
@@ -1299,6 +1303,10 @@ func checkDoubleTypeAssertions(fileSystem vfs.FS, typeChecker func() *checker.Ch
 		return []*rule.Finding{}
 	}
 	findings := []*rule.Finding{}
+	support := sync.OnceValue(func() *testSupport { return testSupportOf(fileSystem, sourceFile, file) })
+	dependencies := sync.OnceValue(func() map[string]bool {
+		return installedDependencies(fileSystem, tspath.GetDirectoryPath(sourceFile.FileName()))
+	})
 	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
 		if !isDoubleAssertion(node) {
 			return
@@ -1320,6 +1328,10 @@ func checkDoubleTypeAssertions(fileSystem vfs.FS, typeChecker func() *checker.Ch
 			"Casting through `unknown` or `any` to a second type turns the type checker off for this value, so a wrong shape fails at runtime instead. Narrow the value with a type guard or validate it, or fix the declared type.")
 		if generatedDocument(sourceFile, node) {
 			finding.Set("contextualReason", "This serialized GraphQL document is emitted by codegen. Review the generator.")
+		} else if reason := support().reasonFor(node); reason != "" {
+			finding.Set("contextualReason", reason)
+		} else if castIsExplained(sourceFile, node, dependencies) {
+			finding.Set("contextualReason", explainedCastReason)
 		}
 		findings = append(findings, finding)
 	})

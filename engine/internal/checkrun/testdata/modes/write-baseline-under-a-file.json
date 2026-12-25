@@ -12,6 +12,6 @@
   ],
   "code": 2,
   "stdout": "Scope: . (all files)\nCheckers: maint\n\n== Maintainability ==\nNo result: the maintainability checker failed (exit code 2); see the notes below.\n",
-  "stderr": "EEXIST: file already exists, mkdir '<project>\\package.json'\nUnexpected Loadwise error. Prefix the command with --report-crashes (or set LOADWISE_CRASH_REPORTS=1) to send a crash report with Loadwise diagnostic metadata.\n",
+  "stderr": "Cannot write the baseline to <project>\\package.json\\x.json: <project>\\package.json is a file, not a folder. Choose another path.\n",
   "baseline": ""
 }

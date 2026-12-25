@@ -37,6 +37,12 @@ func pageAudienceReason(context *RuleContext) string {
 		if reason := writtenByToolReason(context.Document, projectPath(context)); reason != "" {
 			return reason
 		}
+		if reason := copiedPageReason(context); reason != "" {
+			return reason
+		}
+		if reason := developmentPageReason(context); reason != "" {
+			return reason
+		}
 		if backgroundDocument(context.Document) {
 			return "A comment says this page runs in the background, where nobody sees it."
 		}

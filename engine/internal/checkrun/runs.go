@@ -96,7 +96,7 @@ func (c *Context) runsResult(runs []*text.ChildRun) (*Result, error) {
 	}
 	report := runsReport{Runs: []checkerRun{}, Facts: facts,
 		Notes: append([]string{}, c.Plan.Notes[len(c.check.Notes):]...)}
-	for index, run := range dedupeMissingBaseNotes(runs) {
+	for index, run := range dedupeCompilerNotes(dedupeMissingBaseNotes(runs)) {
 		if run != nil {
 			report.Runs = append(report.Runs, checkerRun{Checker: c.check.Selected[index], Code: run.Code, Stdout: run.Stdout,
 				Stderr: run.Stderr, NotApplicable: run.NotApplicable})

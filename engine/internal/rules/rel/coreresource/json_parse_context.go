@@ -168,7 +168,7 @@ func createJsonParseContext(helpers jsonParseHelpers) jsonParseContext {
 		target := tsx.Unreparse(readArguments[0])
 		fileName := literalFileName(target, 0)
 		if fileName != "" && projectManifestFile.Test(fileName) {
-			return "This parse reads the project's own package.json, which is as trustworthy as the code that ships it, so a malformed file is a deployment fault rather than bad input."
+			return "This parse reads a package.json file, which npm and other package tools must be able to parse too, so a malformed one points to a broken package rather than bad request data."
 		}
 		if strings.HasSuffix(fileName, ".json") && anchorsAtBundledFolder(target, 0) {
 			return "This parse reads a JSON file bundled next to the code, where only a folder name varies, so a malformed file is a deployment fault rather than bad input."

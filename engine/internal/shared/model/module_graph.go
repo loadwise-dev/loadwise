@@ -22,6 +22,8 @@ type ModuleEdge struct {
 	Kind           ImportKind
 	NestForwardRef bool
 	ConstEnumNames []string
+	// TypesOnly marks an import that loads the other file although this file reads no value from it.
+	TypesOnly bool
 }
 
 // FolderBoundary is a folder whose files must not import from the listed folders.

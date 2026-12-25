@@ -2,6 +2,7 @@
 package system
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	pathpkg "path"
@@ -149,6 +150,13 @@ func readChildDirectory(fileSystem vfs.FS, directory string, skippedFiles *[]mod
 	default:
 		return nil, err
 	}
+	recordUnreadableDirectory(fileSystem, directory, code, skippedFiles)
+	return []DirEntry{}, nil
+}
+
+// recordUnreadableDirectory records the directory that an inventory leaves out because of code: in skippedFiles, or for a
+// caller without one, where the scan collects its failures.
+func recordUnreadableDirectory(fileSystem vfs.FS, directory, code string, skippedFiles *[]model.SkippedFile) {
 	directory = nativeNormalize(directory)
 	location := jskit.JSONStringify(directory)
 	if skippedFiles != nil {
@@ -161,7 +169,6 @@ func readChildDirectory(fileSystem vfs.FS, directory string, skippedFiles *[]mod
 			Code: code, Location: location, Consequence: "skipped this directory",
 		})
 	}
-	return []DirEntry{}, nil
 }
 
 // InventoryCoverage is `InventoryOptions['coverage']`.
@@ -359,6 +366,44 @@ func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt
 		return exclusions[relative] || isIgnored(relative, subtree) || generatedFile.Test(relative)
 	}
 
+	var skippedFiles *[]model.SkippedFile
+	if coverage != nil {
+		skippedFiles = coverage.SkippedFiles
+	}
+	// Only the root has to be readable.
+	readFolder := func(relative string) ([]DirEntry, error) {
+		absolute := inventoryPath(directory, relative)
+		if relative == "." {
+			return listDirectory(fileSystem, absolute)
+		}
+		return readChildDirectory(fileSystem, absolute, skippedFiles)
+	}
+	excludedFolder := func(relative string) bool {
+		for folder := relative; folder != "."; folder = pathpkg.Dir(folder) {
+			if exclusions[folder] || ignoredFolder(folder) {
+				return true
+			}
+		}
+		return ignoredPath(relative, true)
+	}
+	// Git lists a folder it cannot open as if it were empty. Reading it records it as a walk does; one that can be read
+	// after all still misses what Git left out.
+	recordUnopened := func(relative string, unopened []string) error {
+		for _, name := range unopened {
+			folder := pathpkg.Join(relative, name)
+			if excludedFolder(folder) {
+				continue
+			}
+			absolute := inventoryPath(directory, folder)
+			if _, err := listDirectory(fileSystem, absolute); err == nil {
+				recordUnreadableDirectory(fileSystem, absolute, UnopenedByGit, skippedFiles)
+			} else if _, err := readFolder(folder); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
 	var scan func(relative string, probeGit bool) (bool, error)
 	addGitEntries := func(relative string, known model.GitEntries) (bool, error) {
 		for _, name := range known.Entries {
@@ -407,26 +452,22 @@ func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt
 			}
 			result := listWorkingTree(absolute)
 			if result.Status != nil && *result.Status == 0 {
+				unopened := UnopenedDirectories(result.Stderr, func() string {
+					return RunGit(absolute, []string{revParse, "--show-prefix"}).Stdout
+				})
+				if err := recordUnopened(relative, unopened); err != nil {
+					return false, err
+				}
 				return addGitEntries(relative, ParsedWorkingTree(result.Stdout))
 			}
 			if ErrorCode(result.Error) != "ENOENT" && !notARepository.Test(result.Stderr) {
 				if result.Error != nil {
 					return false, result.Error
 				}
-				return false, fmt.Errorf("Cannot inventory Git working tree %s: %s", absolute, jskit.Trim(result.Stderr))
+				return false, fmt.Errorf("Cannot inventory Git working tree %s: %s", absolute, cmp.Or(jskit.Trim(result.Stderr), result.SilentFailure()))
 			}
 		}
-		var entries []DirEntry
-		var err error
-		if relative == "." {
-			entries, err = listDirectory(fileSystem, absolute)
-		} else {
-			var skippedFiles *[]model.SkippedFile
-			if coverage != nil {
-				skippedFiles = coverage.SkippedFiles
-			}
-			entries, err = readChildDirectory(fileSystem, absolute, skippedFiles)
-		}
+		entries, err := readFolder(relative)
 		if err != nil {
 			return false, err
 		}

@@ -58,10 +58,10 @@ func baselineClaim(file string) (string, string, error) {
 func refreshBaseline(file string, update func(*jsv.Object) (*jsv.Object, error)) error {
 	target, claim, err := baselineClaim(file)
 	if err != nil {
-		return &baselineError{nodeMessage(err)}
+		return unwritableBaseline(file, err)
 	}
-	if err := makeDirectories(filepath.Dir(target), 0o777); err != nil {
-		return &baselineError{err.Error()}
+	if err := os.MkdirAll(filepath.Dir(target), 0o777); err != nil {
+		return unwritableBaseline(file, err)
 	}
 	owner := ""
 	for attempt := 0; ; attempt++ {
@@ -73,7 +73,7 @@ func refreshBaseline(file string, update func(*jsv.Object) (*jsv.Object, error))
 		time.Sleep(claimRetryDelays[attempt] * time.Millisecond)
 	}
 	if err != nil {
-		return &baselineError{nodeMessage(err)}
+		return unwritableBaseline(file, err)
 	}
 	defer releaseClaim(claim, owner)
 	document, err := readBaseline(file, target)
@@ -85,7 +85,7 @@ func refreshBaseline(file string, update func(*jsv.Object) (*jsv.Object, error))
 		return err
 	}
 	if err := fixwrite.WriteFileAtomic(target, jsv.MustStringify(updated, 2)+"\n", nil); err != nil {
-		return &baselineError{nodeMessage(err)}
+		return unwritableBaseline(file, err)
 	}
 	return nil
 }

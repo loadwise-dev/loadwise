@@ -6,11 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/winrecording"
 )
 
@@ -112,18 +112,9 @@ func neutralPaths(text, project string) string {
 	return strings.ReplaceAll(text, filepath.ToSlash(project), "<project>")
 }
 
-// underAFile is what Node prints on Linux and macOS for a baseline named below a file: resolving the name already fails
-// there, where Windows gets as far as creating the folder.
-var underAFile = strings.NewReplacer(`EEXIST: file already exists, mkdir '<project>/package.json'`,
-	`ENOTDIR: not a directory, realpath '<project>/package.json/x.json'`)
-
 // forThisSystem rewrites the separators of a recorded stream, plain or JSON, for the system the test runs on.
 func forThisSystem(recorded string) string {
-	recorded = winrecording.Paths(winrecording.Paths(recorded, `\\`), `\`)
-	if runtime.GOOS != "windows" {
-		recorded = underAFile.Replace(recorded)
-	}
-	return recorded
+	return winrecording.Paths(winrecording.Paths(recorded, `\\`), `\`)
 }
 
 // Keep the historical Node captures intact. Specify intentional changes only for
@@ -136,7 +127,37 @@ func currentModeOutput(name, recorded string) string {
 	case "changed-no-config", "changed-staged-nothing", "no-sources", "write-baseline-skipped-checker":
 		recorded = strings.Replace(recorded, "== Accessibility ==\n", "Accessibility skipped (no frontend sources).\n", 1)
 	}
-	const hint = "For supported source findings, add // loadwise-reviewed <rule-id> -- <reason> on the line above. To disable a rule, set it to \"off\" in the checker's rules config.\n"
+	switch name {
+	case "markup-without-config", "no-sources":
+		recorded = strings.Replace(recorded, "== Maintainability ==\nNo result: the maintainability checker failed (exit code 2); see the notes below.\n",
+			"Maintainability skipped (no supported sources).\n", 1)
+	}
+	// Each of these folders has no script, so every checker without a run is named with that reason and no advice to add a
+	// config.
+	const noScripts = " skipped (no JavaScript or TypeScript files).\n"
+	switch name {
+	case "changed-no-config":
+		recorded = strings.Replace(recorded, "\n== Reliability ==\n", "\nPerformance"+noScripts+"\n== Reliability ==\n", 1)
+		recorded = strings.Replace(recorded, "\nAccessibility skipped", "\nSecurity"+noScripts+"\nAccessibility skipped", 1)
+	case "file-checks-without-config":
+		recorded = strings.Replace(recorded, "\n== Security ==\n", "\nPerformance"+noScripts+"\n== Security ==\n", 1)
+	case "markup-without-config":
+		recorded = strings.Replace(recorded, "\nMaintainability skipped (no supported sources).\n",
+			"\nReliability"+noScripts+"\nMaintainability skipped (no supported sources).\n\nSecurity"+noScripts, 1)
+	}
+	switch name {
+	case "changed-no-config", "file-checks-without-config", "markup-without-config":
+		recorded = strings.Replace(recorded, "\nTo include the skipped checkers, run loadwise from the folder that holds the tsconfig.json or jsconfig.json, or add one to the project.\n", "", 1)
+	}
+	const lineForm = "For supported source findings, add // loadwise-reviewed <rule-id> -- <reason> on the line above. "
+	otherForm := ""
+	switch name {
+	case "invalid-limits", "unused-dismissals":
+		otherForm = "Between JSX children, write {/* loadwise-reviewed <rule-id> -- <reason> */} instead. "
+	case "markup-without-config":
+		otherForm = "In Vue and HTML templates, write <!-- loadwise-reviewed <rule-id> -- <reason> --> instead. "
+	}
+	hint := lineForm + otherForm + "To disable a rule, set it to \"off\" in the checker's rules config.\n"
 	switch name {
 	case "changed-only-contracts", "changed-rel-contracts", "only-a11y", "unused-dismissals":
 		return strings.Replace(recorded, "\nReview the findings above.", "\n"+hint+"\nReview the findings above.", 1)
@@ -150,6 +171,15 @@ func currentModeStderr(name, recorded string) string {
 	const unknownReviews = "src/c.ts:4: Unknown rule \"n-plus-one\" in loadwise-reviewed comment.\n" +
 		"src/c.ts:9: Unknown rule \"eval-usage\" in loadwise-reviewed comment.\n"
 	switch name {
+	case "markup-without-config", "no-sources":
+		recorded = strings.Replace(recorded, model.NoSupportedSources+"\n",
+			"Note: no source files for maintainability in <project>; skipped the maintainability checker.\n", 1)
+	}
+	switch name {
+	case "file-checks-without-config", "markup-without-config":
+		recorded = strings.Replace(recorded, "in <project>; skipped the", "in <project>, which has no JavaScript or TypeScript sources; skipped the", 1)
+	}
+	switch name {
 	case "baseline-edited-json", "baseline-missing", "baseline", "confidence", "refresh-min-impact",
 		"unused-dismissals-markdown", "unused-dismissals", "write-baseline":
 		return unknownReviews + recorded
@@ -157,6 +187,14 @@ func currentModeStderr(name, recorded string) string {
 		return strings.ReplaceAll(unknownReviews, "src/c.ts", "packages/a/src/c.ts") + recorded
 	case "no-sources", "only-rel-no-sources":
 		return `Note: No inputs were found in config file '<project>/tsconfig.json'. Specified 'include' paths were '["src"]' and 'exclude' paths were '[]'.` + "\n" + recorded
+	}
+	return recorded
+}
+
+// currentModeCode is the exit status of a mode, where maintainability with nothing to check no longer fails the check.
+func currentModeCode(name string, recorded int) int {
+	if name == "markup-without-config" {
+		return thresholdMetCode
 	}
 	return recorded
 }
@@ -182,8 +220,8 @@ func TestCheckModesMatchNode(t *testing.T) {
 				commitProject(t, project, recorded)
 			}
 			result := runMode(t, project, recorded.Args)
-			if result.Code != recorded.Code {
-				t.Errorf("exit code %d, want %d", result.Code, recorded.Code)
+			if want := currentModeCode(name, recorded.Code); result.Code != want {
+				t.Errorf("exit code %d, want %d", result.Code, want)
 			}
 			if difference := firstDifference(neutralPaths(result.Stdout, project), forThisSystem(currentModeOutput(name, recorded.Stdout))); difference != "" {
 				t.Errorf("stdout %s", difference)

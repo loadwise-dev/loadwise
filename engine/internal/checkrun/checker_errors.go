@@ -9,6 +9,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 // expectedErrorMessage is EXPECTED_CLI_ERROR_RE of lib/shared/system/sentry.ts.
@@ -44,7 +45,9 @@ var cliUsageErrorPrefixes = []string{
 }
 
 func isExpectedCheckerError(message string) bool {
-	return cliUsageErrors[message] || expectedErrorMessage.MatchString(strings.TrimSpace(message)) ||
+	// A git that is too slow is no fault of Loadwise.
+	return strings.Contains(message, system.ErrGitTimeout.Error()) || cliUsageErrors[message] || lwconfig.IsUserMistake(message) ||
+		expectedErrorMessage.MatchString(strings.TrimSpace(message)) ||
 		slices.ContainsFunc(cliUsageErrorPrefixes, func(prefix string) bool { return strings.HasPrefix(message, prefix) })
 }
 

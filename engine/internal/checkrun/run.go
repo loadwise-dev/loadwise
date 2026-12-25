@@ -25,8 +25,10 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/third_party/astrocompiler"
 )
@@ -160,6 +162,8 @@ func Run(options Options) (*Result, error) {
 	if lwconfig.HelpRequested(options.Argv, getenv) {
 		return &Result{Stdout: checkUsage + "\n"}, nil
 	}
+	// Only the timeouts of this check count.
+	system.TakeGitTimeouts()
 	var asked *lwconfig.CheckOptions
 	scanned, err := scanCheck(options, func(check *lwconfig.CheckOptions) error {
 		asked = check
@@ -173,6 +177,7 @@ func Run(options Options) (*Result, error) {
 	}
 	context, runs := scanned.context, scanned.runs
 	scanned.notices.add(context.Env.Dismissals)
+	context.failRunsOfTimedOutGit(runs)
 	if internal.runs {
 		if notices := scanned.notices.String(); notices != "" {
 			context.Plan.Notes = append(context.Plan.Notes, strings.Split(strings.TrimSuffix(notices, "\n"), "\n")...)
@@ -200,6 +205,7 @@ func Run(options Options) (*Result, error) {
 	if dismissals != nil {
 		scanned.notices.warnings = append(scanned.notices.warnings, dismissals.warnings...)
 	}
+	context.failRunsOfTimedOutGit(runs)
 	notices := scanned.notices.String()
 	result, err := context.checkOutput(runs, dismissals)
 	var aborted *abortedCheck
@@ -275,7 +281,8 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*che
 			}
 		}()
 		built, err := plan.Options{PackageRoot: options.PackageRoot, Engine: setup.engine, FS: session.FS(),
-			Polyglot: parse, HoldPolyglot: session.HoldPolyglot,
+			ShareDirectories: func(directories *files.Directories) { session.ShareDirectories(directories) },
+			Polyglot:         parse, HoldPolyglot: session.HoldPolyglot,
 			Admit: func(check *lwconfig.CheckOptions) error {
 				if adjust != nil {
 					if err := adjust(check); err != nil {

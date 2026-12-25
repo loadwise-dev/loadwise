@@ -23,7 +23,8 @@ import (
 )
 
 var (
-	tsconfigFile = jsre.MustCompile(`(?:^|\/)tsconfig(?:\.[\w-]+)*\.json$`, "i")
+	// A base can also be named `tsconfig-base.json` or `tsconfig_common.json`.
+	tsconfigFile = jsre.MustCompile(`(?:^|\/)tsconfig(?:[._-][\w-]+)*\.json$`, "i")
 	// Configs that exist to compile tests, tooling or sample projects are allowed to be looser.
 	nonProductionConfig = jsre.MustCompile(`(?:^|[./_-])(?:test|tests|spec|e2e|jest|vitest|cypress|playwright|storybook)(?:[./_-]|$)`, "i")
 	nonProductionFolder = jsre.MustCompile(`(?:^|\/)(?:templates?|boilerplates?|starters?|samples?|(?:example|sample)[-_][^/]+)\/`, "i")
@@ -64,6 +65,7 @@ type typescriptMajorResult struct {
 type scanContext struct {
 	fileSystem     vfs.FS
 	root           string
+	inventory      []string
 	checkedConfigs map[string]bool
 	// Relative `extends` may leave the scanned folder (a workspace package) but not the repository.
 	repositoryRoot   string
@@ -445,13 +447,6 @@ func isScannedProductionTsconfig(context *scanContext, configFile string) bool {
 		isProductionTsconfig(context.fileSystem, context.root, system.RelativePosix(context.root, configFile))
 }
 
-// readTsconfigDirectory is ts.sys.readDirectory(root, ['.json'], ['**/.git', '**/node_modules'], ['**/tsconfig*.json']):
-// the files below root whose base name starts with `tsconfig` and ends with `.json`. A wildcard directory
-// does not match a name that starts with a dot, so those folders are not entered.
-func readTsconfigDirectory(fileSystem vfs.FS, root string) []string {
-	return readConfigDirectory(fileSystem, root, func(name string) bool { return isTsconfigName(fileSystem, name) })
-}
-
 // readConfigDirectory lists the files of root whose name matches, as ts.sys.readDirectory with `**` patterns does.
 func readConfigDirectory(fileSystem vfs.FS, root string, matches func(name string) bool) []string {
 	var found []string
@@ -499,10 +494,11 @@ func extendedConfigs(context *scanContext) map[string]bool {
 		return context.extendedConfigs
 	}
 	targets := map[string]bool{}
-	for _, configFile := range readTsconfigDirectory(context.fileSystem, context.root) {
-		if !isScannedProductionTsconfig(context, resolvePath("", configFile)) {
+	for _, file := range context.inventory {
+		if !isProductionTsconfig(context.fileSystem, context.root, file) {
 			continue
 		}
+		configFile := resolvePath(context.root, file)
 		config := readConfig(context, configFile)
 		if config == nil {
 			continue
@@ -827,8 +823,14 @@ func checkTsconfigGuarded(context *scanContext, file string) (findings []*rule.F
 
 // CheckTsconfigStrictness reports production tsconfig files that disable strict checking.
 func CheckTsconfigStrictness(fileSystem vfs.FS, root string, inventory []string) []*rule.Finding {
+	return CheckTsconfigStrictnessOf(fileSystem, root, inventory, inventory)
+}
+
+// CheckTsconfigStrictnessOf reports only the given files. A config outside them can still extend one of them, so it
+// needs the whole inventory too.
+func CheckTsconfigStrictnessOf(fileSystem vfs.FS, root string, files []string, inventory []string) []*rule.Finding {
 	entries := []string{}
-	for _, file := range inventory {
+	for _, file := range files {
 		if isProductionTsconfig(fileSystem, root, file) {
 			entries = append(entries, file)
 		}
@@ -836,6 +838,7 @@ func CheckTsconfigStrictness(fileSystem vfs.FS, root string, inventory []string)
 	context := &scanContext{
 		fileSystem:       fileSystem,
 		root:             root,
+		inventory:        inventory,
 		checkedConfigs:   map[string]bool{},
 		repositoryRoot:   repositoryRootOf(fileSystem, root),
 		configs:          map[string]*configSource{},

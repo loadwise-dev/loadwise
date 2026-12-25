@@ -38,7 +38,11 @@ var (
 	// A badge, a picture or a comment above the title of a readme.
 	aboveTitle = regexp.MustCompile(`^\s*(?:<|\[!|!\[|$)`)
 	authorLine = regexp.MustCompile(`(?im)^[\s/*#]*@?author\s*:?\s+\S`)
-	homeLine   = regexp.MustCompile(`(?im)^[\s/*#]*(?:project|home ?page|website|url)\s*:\s*https?://(?:www\.)?([\w-]+)\.`)
+	// adamoss.github.io/quaygrid names the owner and the repository as well as github.com/adamoss/quaygrid does.
+	projectPages = regexp.MustCompile(`(?i)https?://([\w-]+)\.github\.(?:io|com)/([\w.-]+)`)
+	// The terms themselves. A team that only credits a library names its licence.
+	licenseTerms = regexp.MustCompile(`(?i)\bpermission\s+is\s+hereby\s+granted\b|\bredistribution\s+and\s+use\b|\bendorse\s[^.]{0,40}\bproducts\s+derived\s+from\s+this\s+software\b`)
+	homeLine     = regexp.MustCompile(`(?im)^[\s/*#]*(?:project|home ?page|website|url)\s*:\s*https?://(?:www\.)?([\w-]+)\.`)
 )
 
 // A folder with one of these is a package that the project builds itself. Its licence and changelog can be the project's.
@@ -88,43 +92,70 @@ func (copies *Judge) licensedOrigin(folder string, files []string, documents []o
 	}
 	hasChangelog := slices.ContainsFunc(files, changelogFile.MatchString)
 	reason := ""
-	if slices.ContainsFunc(documents, func(document originDocument) bool {
+	if !licensed {
+		holders = copies.readmeAuthors(documents)
+	}
+	if !licensed && len(holders) > 0 {
+		reason = documentsReason
+	} else if slices.ContainsFunc(documents, func(document originDocument) bool {
 		return (licensed || hasChangelog && licenseWord.MatchString(document.text)) && copies.namesOutsideLibrary(folder, document, holders)
 	}) {
 		reason = documentsReason
 	} else if len(holders) > 0 && copies.mainNamesHolder(folder, files, holders) {
 		reason = licensedMainReason
 	}
-	if reason == "" || copies.worksWithProject(folder) {
+	if reason == "" {
 		return ""
 	}
-	if reason == documentsReason && !libraryPath.MatchString(path.Dir(folder)+"/") && !vendorPath.MatchString(path.Dir(folder)+"/") {
+	code := copies.codeBelow(folder)
+	isLarge := len(code) > maxLibraryFiles
+	if !isLarge && copies.worksWithProject(folder, code) {
+		return ""
+	}
+	if reason == documentsReason && (isLarge || !libraryPath.MatchString(path.Dir(folder)+"/") && !vendorPath.MatchString(path.Dir(folder)+"/")) {
 		copies.documented[folder] = holders
+		return ""
+	}
+	if isLarge {
 		return ""
 	}
 	return reason
 }
 
-// carriesDocumentedNotice covers a folder that began as somebody's template or plugin outside the folders for libraries.
-// The project adds its own files there, so only those with the notice of the licence's holder are copies.
+// carriesDocumentedNotice covers a folder that began as somebody's template or plugin outside the folders for libraries, and
+// a library too large to read. The project adds its own files there, so only those with the notice of the licence's holder
+// are copies.
 func (copies *Judge) carriesDocumentedNotice(file, text string) bool {
 	for folder := path.Dir(file); folder != "." && folder != "/"; folder = path.Dir(folder) {
 		holders := copies.documented[folder]
-		if len(holders) > 0 && slices.ContainsFunc(holderNames(strings.Join(fileComments(file, text), "\n")), func(holder string) bool { return slices.Contains(holders, holder) }) {
-			return true
+		if len(holders) == 0 {
+			continue
+		}
+		notice := strings.Join(fileComments(file, text), "\n")
+		if slices.ContainsFunc(holderNames(notice), func(holder string) bool { return slices.Contains(holders, holder) }) {
+			return !saysChanged(notice)
 		}
 	}
 	return false
 }
 
+// saysChanged tells whether a notice says that somebody changed the file, apart from what licences and libraries say
+// about themselves.
+func saysChanged(notice string) bool {
+	return isLocalWork(lineage.ReplaceAllString(licenseClause.ReplaceAllString(notice, ""), ""))
+}
+
 // Enough for the libraries that people copy by hand, and quick to read once.
 const maxLibraryFiles = 400
 
-// worksWithProject tells whether the code of a folder uses the project, or the package that the folder is named after. A
-// folder too large to read can do so in any file.
-func (copies *Judge) worksWithProject(folder string) bool {
-	code := slices.DeleteFunc(slices.Clone(copies.filesBelow(folder)), func(file string) bool { return !carriesNotice(file) })
-	return len(code) > maxLibraryFiles || slices.ContainsFunc(code, func(file string) bool {
+// codeBelow returns the files of a folder that can use the project.
+func (copies *Judge) codeBelow(folder string) []string {
+	return slices.DeleteFunc(slices.Clone(copies.filesBelow(folder)), func(file string) bool { return !carriesNotice(file) })
+}
+
+// worksWithProject tells whether the code of a folder uses the project, or the package that the folder is named after.
+func (copies *Judge) worksWithProject(folder string, code []string) bool {
+	return slices.ContainsFunc(code, func(file string) bool {
 		return copies.usesProject(folder, file) || usesPackageNamed(copies.text(file), path.Base(folder))
 	})
 }
@@ -132,6 +163,7 @@ func (copies *Judge) worksWithProject(folder string) bool {
 // saysAdopted tells whether a readme says that the team changed the code. What a library says about its own history does
 // not count.
 func saysAdopted(text string) bool {
+	text = licenseClause.ReplaceAllString(text, "")
 	if field := modificationField.FindStringSubmatch(text); field != nil {
 		if field[1] != "" && !noModification.MatchString(field[1]) {
 			return true
@@ -182,7 +214,7 @@ func readmeTitle(name, text string) string {
 		return ""
 	}
 	for line := range strings.Lines(text) {
-		if title := strings.Trim(line, "#=*`_ \t\n\ufeff"); title != "" && !aboveTitle.MatchString(line) {
+		if title := strings.Trim(line, "#=*/`_ \t\n\ufeff"); title != "" && !aboveTitle.MatchString(line) {
 			return title
 		}
 	}
@@ -192,16 +224,7 @@ func readmeTitle(name, text string) string {
 // namesOutsideLibrary recognises "Quay Grid for editors" above a link to github.com/adamoss/quay-grid. A link to
 // quaygrid.example alone does not tell who wrote the folder, so then a licence or a file has to name the author.
 func (copies *Judge) namesOutsideLibrary(folder string, document originDocument, holders []string) bool {
-	titled, words := make(map[string]bool), ""
-	titleWords := strings.Fields(document.title)
-	for _, word := range titleWords[:min(len(titleWords), maxTitleWords)] {
-		words += word
-		titled[productName(words)] = true
-	}
-	names := func(linked string) bool {
-		name := productName(linked)
-		return len(name) >= minTitleName && titled[name] && copies.namesLibrary(linked)
-	}
+	names := func(linked string) bool { return copies.isTitledAfter(document, linked) }
 	if slices.ContainsFunc(hostedSource.FindAllStringSubmatch(document.text, -1), func(match []string) bool {
 		return names(strings.TrimSuffix(match[2], ".git")) && !copies.identity().owns(strings.ToLower(match[1]))
 	}) {
@@ -210,6 +233,40 @@ func (copies *Judge) namesOutsideLibrary(folder string, document originDocument,
 	return slices.ContainsFunc(homepageHost.FindAllStringSubmatch(document.text, -1), func(match []string) bool {
 		return names(match[1]) && (len(holders) > 0 || copies.hasFileOf(folder, match[1]))
 	})
+}
+
+// isTitledAfter tells whether the first words of a readme's title spell the name of an outside library.
+func (copies *Judge) isTitledAfter(document originDocument, library string) bool {
+	name, words := productName(library), ""
+	titleWords := strings.Fields(document.title)
+	return len(name) >= minTitleName && copies.namesLibrary(library) && slices.ContainsFunc(titleWords[:min(len(titleWords), maxTitleWords)], func(word string) bool {
+		words += word
+		return productName(words) == name
+	})
+}
+
+// readmeAuthors returns whom a readme names that holds the terms of the licence itself: its title names the linked
+// repository, and its copyright the owner of that repository.
+func (copies *Judge) readmeAuthors(documents []originDocument) []string {
+	for _, document := range documents {
+		if !licenseTerms.MatchString(document.text) {
+			continue
+		}
+		holders := copyrightHolders(document.text)
+		links := append(hostedSource.FindAllStringSubmatch(document.text, -1), projectPages.FindAllStringSubmatch(document.text, -1)...)
+		for _, link := range links {
+			if !copies.isTitledAfter(document, strings.TrimSuffix(link[2], ".git")) || copies.identity().owns(strings.ToLower(link[1])) {
+				continue
+			}
+			index := slices.IndexFunc(holders, func(holder string) bool {
+				return productName(holder) == productName(link[1]) && !copies.identity().owns(holder)
+			})
+			if index >= 0 {
+				return holders[index : index+1]
+			}
+		}
+	}
+	return nil
 }
 
 // hasFileOf looks for a header with an author, a licence and the home page of the library as that of the file's project.

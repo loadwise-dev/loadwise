@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/relevidence"
 )
 
 // registry.json holds the rule tables the Node CLI builds from every checker's rule-ids module. It is generated, not
@@ -148,7 +149,7 @@ func unrunnableHiddenRules(mayShowHiddenRule func(ruleID string) bool) []string 
 	for _, ruleID := range registry().ConfiguredRuleIDs {
 		pillar := PillarOfRule(ruleID)
 		if pillar != "" && strictPillars[pillar] && isRuleHiddenByDefault(ruleID) && !secretRules[ruleID] &&
-			ruleID != dependencyRule && !mayShowHiddenRule(ruleID) {
+			ruleID != dependencyRule && relevidence.ShownWhenConfirmed[ruleID] == "" && !mayShowHiddenRule(ruleID) {
 			rules = append(rules, ruleID)
 		}
 	}

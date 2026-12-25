@@ -245,7 +245,7 @@ func (s *scan) recordParameterLists(file string, matches []*match) error {
 	if len(candidates) == 0 {
 		return nil
 	}
-	generated, err := hasGeneratedHeader(absolute, extension == ".rs")
+	generated, err := s.hasGeneratedHeader(absolute, extension == ".rs")
 	if err != nil {
 		return err
 	}
@@ -259,9 +259,15 @@ func (s *scan) recordParameterLists(file string, matches []*match) error {
 		}
 		source := string(content)
 		for index, candidate := range candidates {
-			if offset := offsets[[2]int{candidate.Line, candidate.Column}]; offset <= len(source) {
-				candidates[index].ContextualReason = s.dictatedParameters(file, extension, source[:offset], source[offset:])
+			offset := offsets[[2]int{candidate.Line, candidate.Column}]
+			if offset > len(source) {
+				continue
 			}
+			if extension == ".go" && isWireInjector(source[:offset], source[offset:]) {
+				candidates[index].ContextualReason = wireInjectorReason
+				continue
+			}
+			candidates[index].ContextualReason = s.dictatedParameters(file, extension, source[:offset], source[offset:])
 		}
 	}
 	s.findings = append(s.findings, candidates...)

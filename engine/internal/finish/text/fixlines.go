@@ -8,7 +8,7 @@ import (
 )
 
 // DiffLines is diffLines: the changed lines of before and after with their unchanged context at either end, each
-// marked and indented, the common indentation of the non-blank lines removed.
+// marked and indented, the common indentation of the non-blank lines removed. A very long line is cut around its change.
 func DiffLines(before, after string) []string {
 	removed := strings.Split(before, "\n")
 	added := strings.Split(after, "\n")
@@ -21,19 +21,24 @@ func DiffLines(before, after string) []string {
 		removed[len(removed)-1-suffix] == added[len(added)-1-suffix] {
 		suffix++
 	}
-	type row struct{ marker, line string }
+	type row struct {
+		marker, line string
+		// change is where the line starts to differ from the other side.
+		change int
+	}
 	rows := make([]row, 0, len(removed)+len(added)-prefix-suffix)
 	for _, line := range removed[:prefix] {
-		rows = append(rows, row{"  ", line})
+		rows = append(rows, row{"  ", line, 0})
 	}
-	for _, line := range removed[prefix : len(removed)-suffix] {
-		rows = append(rows, row{"- ", line})
+	removedOnly, addedOnly := removed[prefix:len(removed)-suffix], added[prefix:len(added)-suffix]
+	for index, line := range removedOnly {
+		rows = append(rows, row{"- ", line, changeStart(line, addedOnly, index)})
 	}
-	for _, line := range added[prefix : len(added)-suffix] {
-		rows = append(rows, row{"+ ", line})
+	for index, line := range addedOnly {
+		rows = append(rows, row{"+ ", line, changeStart(line, removedOnly, index)})
 	}
 	for _, line := range removed[len(removed)-suffix:] {
-		rows = append(rows, row{"  ", line})
+		rows = append(rows, row{"  ", line, 0})
 	}
 	// Math.min() of no lines is Infinity, which slices every line to nothing.
 	indentation, anyLine := 0, false
@@ -50,7 +55,7 @@ func DiffLines(before, after string) []string {
 	for index, current := range rows {
 		shown := ""
 		if anyLine {
-			shown = jskit.SliceFrom(current.line, indentation)
+			shown = cutSourceLine(jskit.SliceFrom(current.line, indentation), current.change-indentation)
 		}
 		lines[index] = "    " + current.marker + shown
 	}
@@ -111,7 +116,7 @@ func fixLines(fix *jsv.Object, createFiles bool) []string {
 		if createFiles && truthy(change, "create") {
 			lines = append(lines, "  Fix ("+file+", new file):")
 			for _, line := range strings.Split(jsString(field(change, "after")), "\n") {
-				lines = append(lines, "    + "+line)
+				lines = append(lines, "    + "+cutSourceLine(line, 0))
 			}
 			continue
 		}

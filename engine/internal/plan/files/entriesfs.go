@@ -93,6 +93,65 @@ func (fileSystem *entriesFS) GetAccessibleEntries(path string) vfs.Entries {
 	if !ok {
 		return fileSystem.FS.GetAccessibleEntries(path)
 	}
+	return accessibleEntries(fileSystem.FS, path, entries)
+}
+
+// KnownDirectory reports whether the vfs directory path was already read.
+func (directories *Directories) KnownDirectory(path string) bool {
+	directory, ok := vfsDirectory(path)
+	return ok && directories.known(directory) != nil
+}
+
+// DirectoryExists answers from the listing of the folder above, when that was read, whether the vfs path is a directory;
+// known is false when the listing cannot tell. The caller records what it uses.
+func (directories *Directories) DirectoryExists(path string) (exists, known bool) {
+	directory, ok := vfsDirectory(path)
+	if !ok {
+		return false, false
+	}
+	entry, known := directories.knownEntry(directory)
+	switch {
+	case !known:
+		return false, false
+	case entry == nil || entry.Type().IsRegular():
+		return false, true
+	}
+	return entry.Type().IsDir(), entry.Type().IsDir()
+}
+
+// ListedFileSize is the size the listing of its folder gives a regular file, when that was read; a link is not listed.
+func (directories *Directories) ListedFileSize(path string) (size int64, listed bool) {
+	file, ok := vfsDirectory(path)
+	if !ok {
+		return 0, false
+	}
+	entry, _ := directories.knownEntry(file)
+	if entry == nil || !entry.Type().IsRegular() {
+		return 0, false
+	}
+	info, err := entry.Info()
+	if err != nil {
+		return 0, false
+	}
+	return info.Size(), true
+}
+
+// AccessibleEntries is GetAccessibleEntries of inner, an osvfs-backed file system, from the shared reads; false when the
+// directory cannot be read through them. The caller records what it uses of the entries.
+func (directories *Directories) AccessibleEntries(inner vfs.FS, path string) (vfs.Entries, bool) {
+	directory, ok := vfsDirectory(path)
+	if !ok {
+		return vfs.Entries{}, false
+	}
+	entries, ok := directories.sorted(directory)
+	if !ok {
+		return vfs.Entries{}, false
+	}
+	return accessibleEntries(inner, path, entries), true
+}
+
+// accessibleEntries is what GetAccessibleEntries of inner lists for a directory with these entries.
+func accessibleEntries(inner vfs.FS, path string, entries []fs.DirEntry) vfs.Entries {
 	// The classification is osvfs's own, with its stats of links and reparse points.
 	result := vfs.Entries{Symlinks: map[string]struct{}{}}
 	add := func(name string, mode fs.FileMode, isLink bool) bool {
@@ -121,7 +180,7 @@ func (fileSystem *entriesFS) GetAccessibleEntries(path string) vfs.Entries {
 		default:
 			continue
 		}
-		if stat := fileSystem.FS.Stat(target); stat != nil {
+		if stat := inner.Stat(target); stat != nil {
 			add(entry.Name(), stat.Mode(), true)
 		}
 	}

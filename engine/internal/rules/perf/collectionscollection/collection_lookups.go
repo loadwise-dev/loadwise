@@ -36,7 +36,7 @@ var arrayDerivingMethods = map[string]bool{
 }
 
 const unknownSizeReason = "array size unknown; review if it can hold more than a few dozen items"
-const smallConfigListReason = "The receiver's name suggests a small configuration list; dismiss if it stays a handful of items."
+const smallConfigListReason = "The receiver's name suggests a short list, such as options, filters or roles; dismiss if it stays a handful of items."
 
 var smallConfigListNames = map[string]bool{
 	"filters": true, "options": true, "props": true, "columns": true, "fields": true, "roles": true,

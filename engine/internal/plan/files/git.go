@@ -19,6 +19,8 @@ type gitResult struct {
 	stderr   string
 	err      error
 	notFound bool
+	// unopened are the folders a successful listing left out because Git could not open them, relative to its folder.
+	unopened []string
 }
 
 const (
@@ -31,24 +33,28 @@ var listingArguments = []string{"ls-files", "-s", "-v", "--cached", "--others", 
 
 // spawnGit is runGit of git.ts for the read-only inventory queries; runGit records its answer. The repository config
 // probe is left out: it only adds filter and lazy-fetch overrides, which neither `ls-files` nor `rev-parse` uses.
+// Git answers in English, because its warnings and refusals are read.
 func spawnGit(directory string, args []string, limit int) gitResult {
 	executable := system.GitExecutable(directory)
 	if executable == "" {
 		return gitResult{status: -1, err: &nodeError{code: "ENOENT", syscall: "spawn", path: "git"}, notFound: true}
 	}
-	command := system.GitInventoryCommand(executable, directory, hooksPath(), args, false)
+	command := system.GitInventoryCommand(executable, directory, hooksPath(), args, true)
 	hideWindow(command)
 	stdout := &cappedBuffer{limit: limit}
 	stderr := &cappedBuffer{limit: limit}
 	command.Stdout, command.Stderr = stdout, stderr
 	err := command.Run()
-	result := gitResult{status: -1, stdout: system.DecodeUTF8(stdout.Bytes()), stderr: system.DecodeUTF8(stderr.Bytes())}
+	result := gitResult{status: -1, stdout: system.DecodeUTF8(stdout.contents.Bytes()), stderr: system.DecodeUTF8(stderr.contents.Bytes())}
 	var exit *exec.ExitError
 	switch {
 	case stdout.overflow || stderr.overflow:
 		result.err = &nodeError{code: "ENOBUFS", syscall: "spawnSync", path: executable}
 	case err == nil || errors.As(err, &exit):
 		result.status = command.ProcessState.ExitCode()
+		if result.status < 0 {
+			result.err = system.StoppedGit(err)
+		}
 	default:
 		result.err = newNodeError(err, "spawnSync", executable)
 		result.notFound = errorCode(err) == "ENOENT"
@@ -61,6 +67,9 @@ func spawnGit(directory string, args []string, limit int) gitResult {
 func explainFailure(directory string, result gitResult) gitResult {
 	if result.status == 0 || result.notFound || result.err != nil || notARepository(result.stderr) {
 		return result
+	}
+	if refusal := system.RepositoryRefusal(result.stderr); refusal != nil {
+		return gitResult{status: -1, err: refusal}
 	}
 	// This second question is not recorded, so the failed check is not stored for replay (internal/replay).
 	observed.Taint("a failed git listing was explained")
@@ -80,22 +89,29 @@ func explainFailure(directory string, result gitResult) gitResult {
 	if status == 0 || status == 1 || (status == 128 && message == "fatal: --local can only be used inside a git repository") {
 		return result
 	}
+	if tooLong := system.PathTooLongForGit(directory, message); tooLong != nil {
+		return gitResult{status: -1, err: tooLong}
+	}
+	if refusal := system.RepositoryRefusal(message); refusal != nil {
+		return gitResult{status: -1, err: refusal}
+	}
 	return gitResult{status: -1, err: errors.New("Could not inspect the repository's git filters. Check Git configuration and permissions: " + message)}
 }
 
-// cappedBuffer keeps at most limit bytes and drains the rest, so git never blocks on a full pipe.
+// cappedBuffer keeps at most limit bytes and drains the rest, so git never blocks on a full pipe. It does not
+// embed its buffer: io.Copy would find the buffer's ReadFrom and go around Write, and the limit.
 type cappedBuffer struct {
-	bytes.Buffer
+	contents bytes.Buffer
 	limit    int
 	overflow bool
 }
 
 func (buffer *cappedBuffer) Write(chunk []byte) (int, error) {
-	if buffer.overflow || buffer.Len()+len(chunk) > buffer.limit {
+	if buffer.overflow || buffer.contents.Len()+len(chunk) > buffer.limit {
 		buffer.overflow = true
 		return len(chunk), nil
 	}
-	return buffer.Buffer.Write(chunk)
+	return buffer.contents.Write(chunk)
 }
 
 var hooksPath = sync.OnceValue(func() string {

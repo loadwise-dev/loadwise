@@ -300,7 +300,7 @@ func CreateTransactionLoopCheck(sourceFile *ast.SourceFile, checker *checker.Che
 			return
 		}
 		name := target.Access.Name().Text()
-		isolated := collections.CatchesItemFailure(call, target.Owner)
+		isolated := collections.CatchesItemFailure(call, target.Owner, checker)
 		if target.Library != "TypeORM" {
 			context.Report(target.Access.Name(), "orm-transaction-in-loop", ormresolverslibrary.LoopMessage(name, target.Library, isolated), "", nil)
 			return

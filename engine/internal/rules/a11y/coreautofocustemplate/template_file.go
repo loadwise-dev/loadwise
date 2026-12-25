@@ -4,13 +4,14 @@ package coreautofocustemplate
 import (
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocus"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/corerules"
-	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reviewcomment"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
@@ -33,12 +34,10 @@ var generatorMetaPattern = jsre.MustCompile(`<meta\s+name\s*=\s*["']generator["'
 var minifiedMarkupPattern = jsre.MustCompile(`[.-]min\.html?(?:\.(?:jinja|jinja2|j2))?$`, "i")
 var angularComponentTemplatePattern = jsre.MustCompile(`\.component\.html?$`, "i")
 var openingTagStartPattern = jsre.MustCompile(`^<([A-Za-z][\w-]*)`, "")
-var reviewCommentPattern = jsre.MustCompile(`<!--\s*loadwise-reviewed\s+([a-z][a-z0-9-]*)\s+--\s+(\S.*?)(?<!\s)\s*-->`, "")
 
-// Patterns that langAttribute, hasRawHtmlToken and the review lines compile once.
+// Patterns that langAttribute and hasRawHtmlToken compile once.
 var langAttributePattern = jsre.MustCompile(`([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`+"`"+`]+)))?`, "g")
 var rawHtmlTokenPattern = jsre.MustCompile(`\{\s*@html\b`, "")
-var lineBreakPattern = jsre.MustCompile(`\r?\n`, "")
 
 // VueTemplateOptions is the TS `options?: boolean | TemplateObservers` parameter of readVueTemplate: a boolean sets
 // ReportMalformed, an object sets Observers.
@@ -53,8 +52,6 @@ type ComponentBindings struct {
 	Scripts    []string
 	SkipReason string
 }
-
-var quotedMarkupAttribute = regexp.MustCompile(`((?:^|[ \t])[\w:.-]+[ \t]*=[ \t]*)(?:"[^"]*"|'[^']*')`)
 
 const quotedScriptAttributes = `(?:[ \t]+[\w:.-]+[ \t]*=[ \t]*(?:"[^"<>]*"|'[^'<>]*'))*`
 
@@ -83,7 +80,7 @@ func hasMinifiedLine(text string) bool {
 		}
 		// A line of at most minifiedLineLength bytes has at most that many UTF-16 units.
 		if lineEnd-lineStart > minifiedLineLength && !isJSONScriptLine(text[lineStart:lineEnd]) {
-			markup := quotedMarkupAttribute.ReplaceAllString(text[lineStart:lineEnd], "$1")
+			markup := withoutQuotedValues(text[lineStart:lineEnd])
 			if len(markup) > minifiedLineLength && jskit.Length(markup) > minifiedLineLength {
 				return true
 			}
@@ -106,10 +103,23 @@ type siblingTemplates struct {
 	incomplete       bool
 }
 
-// The TS keeps the sibling scripts of a folder in an AsyncLocalStorage cache (withTemplateUrlCache) so that a folder of
-// many pages reads every script once. The cache only saves reads: every call here reads the folder again and finds the
-// same result.
+var folderTemplatesKey = rule.NewKey[*sync.Map]("a11y.folder-templates") // folder -> func() siblingTemplates
+
+// siblingTemplateUrls reads a folder's scripts once per scan where its files may share what they read (withTemplateUrlCache
+// in the TS), so that a folder of many pages does not parse every script for each.
 func siblingTemplateUrls(fileSystem vfs.FS, directory string) siblingTemplates {
+	carrier, ok := fileSystem.(interface{ LoadwiseScan() *rule.Scan })
+	if !ok || carrier.LoadwiseScan() == nil || !carrier.LoadwiseScan().SharesDiskAnswers {
+		return readSiblingTemplates(fileSystem, directory)
+	}
+	folders := folderTemplatesKey.InScan(carrier.LoadwiseScan(), func() *sync.Map { return &sync.Map{} })
+	read, _ := folders.LoadOrStore(directory, sync.OnceValue(func() siblingTemplates {
+		return readSiblingTemplates(fileSystem, directory)
+	}))
+	return read.(func() siblingTemplates)()
+}
+
+func readSiblingTemplates(fileSystem vfs.FS, directory string) siblingTemplates {
 	stylesByTemplate := jskit.NewMap[string, bool]()
 	if !fileSystem.DirectoryExists(directory) {
 		return siblingTemplates{stylesByTemplate: stylesByTemplate, incomplete: true}
@@ -368,75 +378,32 @@ func MarkupDocument(fileSystem vfs.FS, file string, text string, observers *temp
 	return nil
 }
 
-type markupReview struct {
-	line       int
-	ruleID     string
-	reason     string
-	standalone bool
-}
-
 // WithReviewedReasons returns findings unchanged when no review marker applies.
 func WithReviewedReasons(text string, findings []*rule.Finding) []*rule.Finding {
-	if len(findings) == 0 || !containsReviewMarker(text) {
+	if len(findings) == 0 || !strings.Contains(text, reviewcomment.Marker) {
 		return findings
 	}
-	lines := splitLines(text)
-	comments := map[int]*markupReview{}
-	cached := map[int]bool{}
+	comments := reviewcomment.OnlyDirectives(reviewcomment.InMarkup(text))
 	reportedIDRefReviews := map[int]bool{}
-
-	reviewAt := func(line int) *markupReview {
-		if cached[line] {
-			return comments[line]
-		}
-		source := ""
-		if line-1 >= 0 && line-1 < len(lines) {
-			source = lines[line-1]
-		}
-		var review *markupReview
-		if match := reviewCommentPattern.Exec(source); match != nil {
-			review = &markupReview{
-				line:       line,
-				ruleID:     match.Groups[1],
-				reason:     match.Groups[2],
-				standalone: strings.HasPrefix(jskit.TrimStart(source), "<!--"),
-			}
-		}
-		comments[line] = review
-		cached[line] = true
-		return review
-	}
-
 	reviewed := make([]*rule.Finding, 0, len(findings))
 	for _, finding := range findings {
 		line := 1
 		if value, ok := finding.Get("line"); ok {
 			line = value.(int)
 		}
-		above := reviewAt(line - 1)
-		var aboveStandalone *markupReview
-		if above != nil && above.standalone {
-			aboveStandalone = above
-		}
-		var review *markupReview
-		for _, entry := range []*markupReview{reviewAt(line), aboveStandalone} {
-			if entry != nil && entry.ruleID == finding.RuleID() {
-				review = entry
-				break
-			}
-		}
+		review := reviewcomment.Covering(comments, line, finding.RuleID())
 		if review == nil {
 			reviewed = append(reviewed, finding)
 			continue
 		}
 		isIDRef := finding.RuleID() == "a11y-invalid-id-reference"
-		repeated := isIDRef && reportedIDRefReviews[review.line]
+		repeated := isIDRef && reportedIDRefReviews[review.Line]
 		if isIDRef {
-			reportedIDRefReviews[review.line] = true
+			reportedIDRefReviews[review.Line] = true
 		}
-		contextualReason := "Reviewed in source: " + review.reason
+		contextualReason := "Reviewed in source: " + review.Reason
 		if repeated {
-			contextualReason = "Reviewed in source at line " + jskit.NumberToString(float64(review.line)) + "."
+			contextualReason = "Reviewed in source at line " + jskit.NumberToString(float64(review.Line)) + "."
 		}
 		reviewed = append(reviewed, withContextualReason(finding, contextualReason))
 	}
@@ -450,20 +417,6 @@ func withContextualReason(finding *rule.Finding, contextualReason string) *rule.
 		copied.Plans = finding.Plans.Clone()
 	}
 	return copied.Set("contextualReason", contextualReason)
-}
-
-func containsReviewMarker(text string) bool {
-	for _, marker := range requestnode.ReviewMarkers {
-		if strings.Contains(text, marker) {
-			return true
-		}
-	}
-	return false
-}
-
-// splitLines is `text.split(/\r?\n/)`.
-func splitLines(text string) []string {
-	return lineBreakPattern.Split(text)
 }
 
 type templateAnalysis struct {

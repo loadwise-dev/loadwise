@@ -1,10 +1,8 @@
 package plan
 
 import (
-	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/changes"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
@@ -26,8 +24,6 @@ type ChangedScope struct {
 	MaintErr    error
 	MaintEmpty  bool
 	Notices     []string
-	// ContractRefErr is the stderr line emitted by `rel contracts` when the ref cannot be resolved.
-	ContractRefErr string
 	// Contracts is the `rel contracts` comparison of a --changed-since run, which joins the reliability report.
 	Contracts *contracts.Report
 	// ContractErr is why the contracts could not be compared.
@@ -123,16 +119,8 @@ func prepareChangedLines(check *lwconfig.CheckOptions, hasEngine bool) (*Changed
 
 	// With --changed-since (including --uncommitted), `rel contracts` compares API contracts against the base ref.
 	if !scope.Staged && hasRel && scope.Ref != "" {
-		if scope.SourceErr != nil {
-			if isRefResolutionFailure(scope.SourceErr) {
-				scope.ContractRefErr = fmt.Sprintf(
-					"Cannot resolve git ref `%s` or its merge base with HEAD. In a shallow CI clone, fetch full history (`git fetch --unshallow`, or `fetch-depth: 0` in actions/checkout) and the branch you compare against.",
-					scope.Ref,
-				)
-			} else {
-				scope.compareContracts(check)
-			}
-		} else {
+		// The contracts need the same repository and commit, and the source scan has said what is wrong with them.
+		if scope.SourceErr == nil || !lwconfig.IsUserMistake(scope.SourceErr.Error()) {
 			scope.compareContracts(check)
 		}
 	}
@@ -158,20 +146,6 @@ func (scope *ChangedScope) compareContracts(check *lwconfig.CheckOptions) {
 		scope.Contracts, err = contracts.Check(check.Directory, scope.Ref, includes)
 	}
 	scope.ContractErr = err
-}
-
-func isRefResolutionFailure(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "not a valid object name") ||
-		strings.Contains(msg, "bad revision") ||
-		strings.Contains(msg, "unknown revision") ||
-		strings.Contains(msg, "invalid object name") ||
-		strings.Contains(msg, "bad object") ||
-		strings.Contains(msg, "ambiguous argument") ||
-		strings.Contains(msg, "no merge base")
 }
 
 // UnexpectedErrorHint returns the stderr hint printed by Node on unexpected CLI errors.

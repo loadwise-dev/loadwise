@@ -16,7 +16,8 @@ const branches: readonly (readonly [string, boolean, boolean?])[] = [
   [`if (visible) { ${acquire} ${generator} }`, false],
   [`${acquire} ${generator}`, false],
   [`if (visible) { ${acquire} window.addEventListener(eventName, listener); ${cleanup} }`, false],
-  [`if (visible) { ${acquire} callUnknownFunction(); ${cleanup} }`, false],
+  // The call does not touch the listener, and the cleanup that follows it always runs.
+  [`if (visible) { ${acquire} callUnknownFunction(); ${cleanup} }`, true],
   [`if (visible) { ${acquire} } else { ${cleanup} }`, false],
   [`if (visible) { ${acquire} return unknownCleanup; }`, false],
   [`if (visible) { ${acquire} if (abandon) return; ${cleanup} }`, false],

@@ -124,6 +124,8 @@ type edgeRecord struct {
 	Kind           model.ImportKind `json:"kind,omitempty"`
 	NestForwardRef bool             `json:"nestForwardRef,omitempty"`
 	ConstEnumNames []string         `json:"constEnumNames,omitempty"`
+	// The recorded cases are older than this field.
+	TypesOnly bool `json:"-"`
 }
 
 func edgeRecords(edges []model.ModuleEdge) []edgeRecord {

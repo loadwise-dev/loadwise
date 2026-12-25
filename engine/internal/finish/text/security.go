@@ -22,7 +22,7 @@ func SecurityOutput(result *jsv.Object, options SourceOptions) (string, Signals)
 		}
 		renderStructured(&out, options, result, coverage)
 	case options.ChangedLines:
-		printChangedFindings(findings, options.FixCommand, dismissCommentPrefix, needsFixReview, out.safe)
+		printChangedFindings(findings, options, dismissCommentPrefix, needsFixReview, out.safe)
 	default:
 		printSecuritySummary(result, findings, options, out.safe)
 	}
@@ -35,7 +35,7 @@ func SecurityOutput(result *jsv.Object, options SourceOptions) (string, Signals)
 	if note := warningNote(findings); note != "" && !options.ChangedLines {
 		out.line(note)
 	}
-	return out.String(), textSignals(findings)
+	return out.String(), textSignals(findings, options.ReviewPlace)
 }
 
 func printSecuritySummary(result *jsv.Object, findings []*jsv.Object, options SourceOptions, print func(string)) {

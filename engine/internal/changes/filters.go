@@ -111,8 +111,17 @@ func CollectProjectChangedLines(opts SourceChangeOptions, project string, cwd st
 		directory = target
 	}
 	var repository string
-	if cdup, err := RunGit(directory, []string{"rev-parse", "--show-cdup"}, "--project"); err == nil {
-		trimmed := strings.TrimSpace(cdup)
+	cdup := readGit(directory, []string{"rev-parse", "--show-cdup"})
+	if cdup.Error != nil && !cdup.NotFound {
+		// Without an answer the changes above the folder would go unread.
+		flag := "--changed-since"
+		if opts.Staged {
+			flag = "--staged"
+		}
+		return nil, nil, readFailure(flag, cdup.Error.Error())
+	}
+	if cdup.OK {
+		trimmed := strings.TrimSpace(cdup.Stdout)
 		if trimmed == "" {
 			repository = directory
 		} else {

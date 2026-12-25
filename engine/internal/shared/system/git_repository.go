@@ -2,7 +2,6 @@ package system
 
 import (
 	"errors"
-	"strconv"
 	"strings"
 )
 
@@ -30,8 +29,6 @@ func repositoryFailure(result GitResult) string {
 		return reason
 	case result.Error != nil:
 		return result.Error.Error()
-	case result.Status != nil:
-		return "git stopped with exit code " + strconv.Itoa(*result.Status)
 	}
-	return "git was stopped"
+	return result.SilentFailure()
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/filesindex"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/filesinjection"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reviewcomment"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -16,11 +17,12 @@ import (
 
 // `# loadwise-reviewed <rule-id> -- reason` on the line above a finding, or at the end of its line,
 // for the files whose comments start with # (env files, Dockerfiles, compose files). Jenkinsfiles
-// (Groovy) and Terraform files also accept `//` comments.
+// (Groovy), Terraform and Pug files also accept `//` comments.
 var hashDirective = jsre.MustCompile(`#[\t ]+loadwise-reviewed[\t ]+([a-z][a-z0-9-]*)[\t ]+--[\t ]+(\S[^\r\n]*)$`, "")
 var hashOrSlashDirective = jsre.MustCompile(`(?:#|\/\/)[\t ]+loadwise-reviewed[\t ]+([a-z][a-z0-9-]*)[\t ]+--[\t ]+(\S[^\r\n]*)$`, "")
 var hashComment = jsre.MustCompile(`^[\t ]*#`, "")
 var hashOrSlashComment = jsre.MustCompile(`^[\t ]*(?:#|\/\/)`, "")
+var pugFile = jsre.MustCompile(`\.(?:pug|jade)$`, "i")
 var scriptFileName = jsre.MustCompile(`\.[cm]?[jt]sx?$`, "i")
 
 // ReviewLookup is ReviewLookup: the reviewed reason of one finding, looked up by its line and rule id. nil is
@@ -111,17 +113,33 @@ func FileReviewReason(file string, text string) ReviewLookup {
 		}
 		parseName := tspath.GetNormalizedAbsolutePath(file, "/")
 		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: parseName, Path: tspath.Path(parseName)}, text, scriptKind)
+		reviews := reviewcomment.Directives(source)
 		return func(line int, ruleID string) *string {
-			reason := requestnode.ReviewedReason(source, line-1, ruleID)
+			reason := requestnode.ReviewedReasonIn(reviews, line-1, ruleID)
 			if reason == "" {
 				return nil
 			}
 			return &reason
 		}
 	}
+	hashReason := hashReviewReason(file, text)
+	if !reviewcomment.IsMarkupFile(file) {
+		return hashReason
+	}
+	reviews := reviewcomment.OnlyDirectives(reviewcomment.InMarkupFile(file, text))
+	return func(line int, ruleID string) *string {
+		if review := reviewcomment.Covering(reviews, line, ruleID); review != nil {
+			reason := "Reviewed in source: " + review.Reason
+			return &reason
+		}
+		return hashReason(line, ruleID)
+	}
+}
+
+func hashReviewReason(file, text string) ReviewLookup {
 	lines := jskit.SplitLines(text)
 	syntax := hashComments
-	if filesindex.IsJenkinsfile(file) || filesinjection.IsTerraformFile(file) {
+	if filesindex.IsJenkinsfile(file) || filesinjection.IsTerraformFile(file) || pugFile.Test(file) {
 		syntax = hashOrSlashComments
 	}
 	return func(line int, ruleID string) *string {

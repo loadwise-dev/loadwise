@@ -14,9 +14,14 @@ import (
 
 // Configuration errors affect the project. Read failures only exclude that file.
 func faultOf(failure any, stack string) *model.FailedSource {
-	switch failure.(type) {
+	switch failure := failure.(type) {
 	case UnreadableSource:
-		return &model.FailedSource{Failure: "Could not read source", Unreadable: true}
+		// The source checkers word it the same way, so that a check notes the file once.
+		reason := "Could not read source"
+		if failure.Code != "" {
+			reason += " (" + failure.Code + ")"
+		}
+		return &model.FailedSource{Failure: reason, Unreadable: true}
 	case maintinputs.ConfigError:
 		panic(failure)
 	}

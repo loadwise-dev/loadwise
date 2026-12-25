@@ -55,13 +55,18 @@ func contractsCommand(cwd string, args []string) commandResult {
 }
 
 func compareContractsIn(cwd string, args []string, notes *[]string) (commandResult, error) {
+	typed := args
 	args, err := lwconfig.Preprocess(args, os.Getenv)
 	if err != nil {
 		return commandResult{}, err
 	}
 	values, err := lwconfig.ParseArgs(args, contractsOptions)
 	if err != nil {
-		return commandResult{}, err
+		// Preprocess has replaced this option by its older name.
+		if slices.Contains(typed, "--all-findings") {
+			err = lwconfig.RenameUnknownOption(err, "--include-contextual", "--all-findings")
+		}
+		return commandResult{}, lwconfig.NameUnknownOption(err, "rel contracts", contractsUsage)
 	}
 	if len(values.Positionals) > 0 {
 		return commandResult{}, errors.New("contracts takes no paths; run it from the project folder.")

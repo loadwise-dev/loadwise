@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/changes"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
@@ -20,6 +21,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
@@ -57,9 +59,15 @@ func RunStandalone(options Options) (*Result, error) {
 			return nil, err
 		}
 	}
+	// Only the timeouts of this run count.
+	system.TakeGitTimeouts()
 	result, err := run.run()
 	if err != nil {
 		return run.failure(err)
+	}
+	if notes := timedOutGitNotes(); len(notes) > 0 {
+		result.Stderr += strings.Join(notes, "\n") + "\n"
+		result.Code = invalidInputCode
 	}
 	// A format that cannot be rendered, such as one that cannot resolve the repository.
 	if run.renderFailure != nil {
@@ -177,9 +185,14 @@ func (s *standaloneRun) checkOptions(directory string) *lwconfig.CheckOptions {
 
 func (s *standaloneRun) planOptions() plan.Options {
 	session := s.context.Session
-	return plan.Options{PackageRoot: s.options.PackageRoot, Engine: s.setup.engine, FS: session.FS(),
+	options := plan.Options{PackageRoot: s.options.PackageRoot, Engine: s.setup.engine, FS: session.FS(),
 		Polyglot: polyglotScan(s.options.PackageRoot), HoldPolyglot: session.HoldPolyglot,
 		StartSchemaScan: s.context.startSourceExtras, AstroDocument: astrocompiler.ParseDocument}
+	// A fix edits the project while the session lives.
+	if s.fix == nil {
+		options.ShareDirectories = func(directories *files.Directories) { session.ShareDirectories(directories) }
+	}
+	return options
 }
 
 // changedScope is readChangedScope of cli-output.ts, or changedScope of security/cli.ts.
@@ -278,13 +291,19 @@ func (s *standaloneRun) source() (*Result, error) {
 		}
 		return nil
 	}
+	// A folder whose settings cannot be read fails in configure.
+	folderSettings := sync.OnceValues(func() (*lwconfig.Settings, error) { return s.sourceSettings(input) })
+	isIgnored := func(file string) bool {
+		settings, err := folderSettings()
+		return err == nil && settings.IsIgnored(s.options.Cwd, file, false)
+	}
 	check.Standalone.ProgramsOnly = s.watch != nil
 	options := s.planOptions()
 	if len(named) > 0 {
 		options.StartSchemaScan = nil
 	}
 	built, err := options.BuildStandaloneSource(s.options.Cwd, s.options.Argv, check, plan.StandaloneSource{Command: command, Project: cmp.Or(project, "."),
-		Named: named, Markup: markup, Argv: s.childArgv(), Configure: configure}, s.getenv)
+		Named: named, Markup: markup, Argv: s.childArgv(), Configure: configure, IsIgnored: isIgnored}, s.getenv)
 	if err != nil {
 		if discovered != nil {
 			s.note(discoveryNotes...)

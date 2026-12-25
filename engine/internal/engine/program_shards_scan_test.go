@@ -58,11 +58,12 @@ export const helper = () => missingThing();
 `,
 }
 
-func scanSharded(t *testing.T, root string, checkers int) []protocol.Reply {
+// scanShardedLines scans the named files as one program in a number of shards and returns the reply lines.
+func scanShardedLines(t *testing.T, root string, names []string, checkers int) []string {
 	t.Helper()
 	t.Setenv("LOADWISE_PROGRAM_CHECKERS", strconv.Itoa(checkers))
 	var inputs []string
-	for _, name := range []string{"routes.ts", "db.ts", "loop.ts", "view.tsx", "broken.ts", "helpers.ts", "db.ts"} {
+	for _, name := range names {
 		inputs = append(inputs, filepath.Join(root, name))
 	}
 	request := &protocol.Request{
@@ -81,8 +82,14 @@ func scanSharded(t *testing.T, root string, checkers int) []protocol.Reply {
 	if err := engine.Run(request, &output); err != nil {
 		t.Fatal(err)
 	}
+	return strings.Split(strings.TrimSpace(output.String()), "\n")
+}
+
+func scanSharded(t *testing.T, root string, checkers int) []protocol.Reply {
+	t.Helper()
 	var replies []protocol.Reply
-	for line := range strings.SplitSeq(strings.TrimSpace(output.String()), "\n") {
+	names := []string{"routes.ts", "db.ts", "loop.ts", "view.tsx", "broken.ts", "helpers.ts", "db.ts"}
+	for _, line := range scanShardedLines(t, root, names, checkers) {
 		var reply protocol.Reply
 		if err := json.Unmarshal([]byte(line), &reply); err != nil {
 			t.Fatalf("%v: %s", err, line)

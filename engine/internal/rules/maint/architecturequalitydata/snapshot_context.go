@@ -20,6 +20,11 @@ import (
 // GeneratedSourceReason keeps a finding out of the default report: the generator is what can be changed.
 const GeneratedSourceReason = "This source is marked as generated; review the generator."
 
+const (
+	generatedPathReason = "The name or folder of this file marks it as generated; review the generator."
+	bundledSourceReason = "This source reads as minified or bundled output; review the original source."
+)
+
 // SourceGroups is the object createSourceGroups returns: the generated and bundled files seen so far and the
 // recorder that fills them.
 type SourceGroups struct {
@@ -226,6 +231,19 @@ type ProjectSources struct {
 	PluginTypes map[string]bool
 }
 
+// generatedReason names the evidence. Without a notice in the file, its path or its shape put it in the generated group.
+func (known ProjectSources) generatedReason(file string) string {
+	switch {
+	case known.Notices == nil || known.Notices.Has(file):
+		return GeneratedSourceReason
+	case strings.HasSuffix(strings.ToLower(file), ".min.js"):
+		return bundledSourceReason
+	case sharedmisc.IsGeneratedPath(file):
+		return generatedPathReason
+	}
+	return bundledSourceReason
+}
+
 // The Joplin generator replaces api/ on plugin updates. A directory named api
 // alone is not evidence that the framework owns the types.
 func pluginAPITypes(known ProjectSources, file string) bool {
@@ -309,7 +327,7 @@ func SourceContext(known ProjectSources, finding *rule.Finding) (string, bool) {
 		return "This source appears to be a bundled library with upstream attribution.", true
 	}
 	if generated.Has(file) {
-		return GeneratedSourceReason, true
+		return known.generatedReason(file), true
 	}
 	if snapshots.Has(file) {
 		return "Archived before/after source has a corresponding live project file.", true

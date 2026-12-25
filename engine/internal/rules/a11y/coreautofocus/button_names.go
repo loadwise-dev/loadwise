@@ -110,12 +110,15 @@ func sliderArrowSelectors(document *template.MarkupDocument) []string {
 }
 
 var namingProperties = []string{"textContent", "innerText", "title", "ariaLabel"}
-var nameProperties = `\??\.(?:` + strings.Join(namingProperties, "|") + `)\s*=[^=]`
+
+// An empty label names nothing.
+var labellingCall = `setAttribute\(\s*['"\x60](?:aria-label|title)['"\x60]\s*,\s*(?:[^\s'"\x60]|'[^']|"[^"]|\x60[^\x60])`
+var nameProperties = `\??\.(?:(?:` + strings.Join(namingProperties, "|") + `)\s*=[^=]|` + labellingCall + `)`
 var givesName = regexp.MustCompile(`^` + nameProperties)
-var namedVariable = regexp.MustCompile(`([\w$]+)\??\.(?:` + strings.Join(namingProperties, "|") + `)\s*=`)
+var namedVariable = regexp.MustCompile(`([\w$]+)\??\.(?:(?:` + strings.Join(namingProperties, "|") + `)\s*=|` + labellingCall + `)`)
 
 // Many pages shorten getElementById to a function of their own, such as `$`.
-var idLookup = regexp.MustCompile(`(?:([\w$]+)\s*[:=]\s*(?:document\.)?)?[\w$]+\(\s*['"]([^'"\n]*)['"]\s*\)`)
+var idLookup = regexp.MustCompile(`(?:([\w$]+)\s*[:=]\s*(?:document\.)?)?[\w$]+(?:<[\w$]+>)?\(\s*['"]([^'"\n]*)['"]\s*\)`)
 
 type namedIdsKey struct{}
 

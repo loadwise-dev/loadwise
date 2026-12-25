@@ -67,7 +67,7 @@ func (copies *Judge) installationOf(file string) installation {
 }
 
 // canShare tells whether two of the places can use one shared function: they belong to one package or one workspace, or
-// their packages depend on each other or on the same local package. Without a manifest or a lock file nothing separates them.
+// their packages depend on each other or on the same package of this project. Without a manifest or a lock file nothing separates them.
 func (copies *Judge) canShare(sites []site) bool {
 	project := copies.installationOf(sites[0].file).project
 	folders, roots := make(map[string]bool), make(map[string]bool)
@@ -92,7 +92,7 @@ func (copies *Judge) canShare(sites []site) bool {
 	if len(apart) < 2 {
 		return false
 	}
-	return slices.ContainsFunc(apart, copies.reachesOut) || areConnected(packages)
+	return slices.ContainsFunc(apart, copies.reachesOut) || areConnected(packages) || copies.useProjectPackage(packages)
 }
 
 // isScaffold excludes a package that the project itself uses, such as the mail texts in packages/templates.

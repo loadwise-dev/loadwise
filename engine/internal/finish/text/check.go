@@ -2,12 +2,14 @@ package text
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/data"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reviewcomment"
 )
 
 const (
@@ -16,6 +18,7 @@ const (
 	// noSourceConfigReason is the coverage reason of a source checker skipped for lack of a tsconfig or jsconfig.
 	noSourceConfigReason        = "no-source-config"
 	skippedCheckerNextStep      = "To include the skipped checkers, run loadwise from the folder that holds the tsconfig.json or jsconfig.json, or add one to the project."
+	missingConfigNextStep       = "To include the skipped files, add a tsconfig.json to the project."
 	inferredProjectFixGuidance  = "To apply fixes, select an individual project or declare its workspace in the root manifest."
 	perCheckerBulkFixExpression = `(?m)^Fix all: npx loadwise (?:perf|rel|maint|sec|a11y) [^\r\n]*--fix --only [0-9a-f]{12}(?:-\d+)?(?:,[0-9a-f]{12}(?:-\d+)?)*\r?\n`
 )
@@ -51,10 +54,14 @@ type ChildRun struct {
 	Stdout            string
 	Stderr            string
 	HasAutomaticFixes bool
+	// ReviewPlaces are the places of findings where a `//` comment would not work.
+	ReviewPlaces []reviewcomment.Place
 	// FindingCount is the text report's finding count, nil when the checker sent none.
 	FindingCount *int
-	// NotApplicable is the reason the checker does not apply ("no-frontend-sources"), or "".
+	// NotApplicable is the reason the checker does not apply ("no-frontend-sources", "no-supported-sources"), or "".
 	NotApplicable string
+	// ScriptsLeftOut is true for a report without some JavaScript or TypeScript files, for lack of a configuration.
+	ScriptsLeftOut bool
 }
 
 func checkerFailed(run *ChildRun) bool {
@@ -101,6 +108,30 @@ type CheckOptions struct {
 	CompleteFixCoverage bool
 	// HasProjectConfig is Boolean(projectConfig(directory)): the directory has a tsconfig.json or jsconfig.json.
 	HasProjectConfig bool
+	// HasNoScripts is true when the directory holds no JavaScript or TypeScript file, and HasNoNestedConfig when no
+	// folder below it has a tsconfig.json or jsconfig.json. Only read when a checker or files were skipped.
+	HasNoScripts      bool
+	HasNoNestedConfig bool
+}
+
+// skippedReason is why a checker without a run was skipped.
+func (options CheckOptions) skippedReason() string {
+	if options.HasNoScripts {
+		return "no JavaScript or TypeScript files"
+	}
+	return "no tsconfig.json or jsconfig.json"
+}
+
+// skippedNextStep is how to check what was skipped, or "" when nothing is missing. filesOnly is true when every checker
+// ran and only files were left out.
+func (options CheckOptions) skippedNextStep(filesOnly bool) string {
+	switch {
+	case options.HasProjectConfig || options.HasNoScripts:
+		return ""
+	case filesOnly || options.HasNoNestedConfig:
+		return missingConfigNextStep
+	}
+	return skippedCheckerNextStep
 }
 
 // ScanScope is printScanScope: the optional action line, the scope, and the checkers, ahead of the checkers' output.
@@ -212,9 +243,14 @@ func CheckText(options CheckOptions, runs []*ChildRun, exitCode int) (stdout str
 	for index, checker := range options.Selected {
 		run := runAt(runs, index)
 		if run == nil {
+			if printedSection {
+				out.WriteByte('\n')
+			}
+			printedSection = false
+			out.WriteString(checker.Title + " skipped (" + options.skippedReason() + ").\n")
 			continue
 		}
-		if printedSection {
+		if printedSection || index > 0 && runAt(runs, index-1) == nil {
 			out.WriteByte('\n')
 		}
 		printedSection = true
@@ -227,11 +263,24 @@ func CheckText(options CheckOptions, runs []*ChildRun, exitCode int) (stdout str
 			out.WriteString(StyleSectionHeader(checker.Title, options.Color) + "\n")
 			layout := sectionLayout{hideBulkFix: hasPreview || !complete, columns: options.Columns, color: options.Color}
 			skippedUnproven = writeSection(&out, checker.Title, run, layout) || skippedUnproven
+			if run.ScriptsLeftOut {
+				out.WriteString("Some JavaScript or TypeScript files were not checked (" + options.skippedReason() + ").\n")
+			}
 		}
 		errors.WriteString(TerminalSafe(run.Stderr))
 	}
 	if count > 0 && !options.BaselineWrite {
-		out.WriteString("\nFor supported source findings, add // loadwise-reviewed <rule-id> -- <reason> on the line above. To disable a rule, set it to \"off\" in the checker's rules config.\n")
+		out.WriteString("\nFor supported source findings, add // loadwise-reviewed <rule-id> -- <reason> on the line above. ")
+		for _, other := range []struct {
+			place reviewcomment.Place
+			where string
+		}{{reviewcomment.Children, "Between JSX children"}, {reviewcomment.Markup, "In Vue and HTML templates"}} {
+			needed := func(run *ChildRun) bool { return run != nil && slices.Contains(run.ReviewPlaces, other.place) }
+			if slices.ContainsFunc(runs, needed) {
+				out.WriteString(other.where + ", write " + other.place.Suggest("<rule-id> -- <reason>") + " instead. ")
+			}
+		}
+		out.WriteString("To disable a rule, set it to \"off\" in the checker's rules config.\n")
 	}
 	switch {
 	case hasPreview:
@@ -250,7 +299,7 @@ func CheckText(options CheckOptions, runs []*ChildRun, exitCode int) (stdout str
 		if count == 1 {
 			plural = ""
 		}
-		if !complete {
+		if !complete || slices.ContainsFunc(runs, func(run *ChildRun) bool { return run != nil && run.ScriptsLeftOut }) {
 			scope = " reported (scan incomplete)."
 		}
 		out.WriteString("\nTotal: " + jskit.NumberToString(float64(count)) + " finding" + plural + scope + "\n")
@@ -258,12 +307,14 @@ func CheckText(options CheckOptions, runs []*ChildRun, exitCode int) (stdout str
 	if skippedUnproven {
 		out.WriteString("Unproven rules were not run. Run loadwise check --all-findings to include them.\n")
 	}
-	skipped := false
+	skippedChecker, leftOutFiles := false, false
 	for index := range options.Selected {
-		skipped = skipped || runAt(runs, index) == nil
+		run := runAt(runs, index)
+		skippedChecker = skippedChecker || run == nil
+		leftOutFiles = leftOutFiles || run != nil && run.ScriptsLeftOut
 	}
-	if skipped && !options.HasProjectConfig {
-		out.WriteString("\n" + skippedCheckerNextStep + "\n")
+	if nextStep := options.skippedNextStep(!skippedChecker); (skippedChecker || leftOutFiles) && nextStep != "" {
+		out.WriteString("\n" + nextStep + "\n")
 	}
 	return out.String(), errors.String()
 }
@@ -373,6 +424,9 @@ func CombinedReport(input CombinedInput) *jsv.Object {
 			coverage.Set(checker.JSONKey, jsv.NewObject(
 				jsv.Member{Key: "status", Value: "incomplete"},
 				jsv.Member{Key: "exitCode", Value: float64(max(run.Code, invalidInputCode))}))
+		} else if run.ScriptsLeftOut {
+			coverage.Set(checker.JSONKey, jsv.NewObject(
+				jsv.Member{Key: "status", Value: "incomplete"}, jsv.Member{Key: "reason", Value: noSourceConfigReason}))
 		}
 	}
 	if input.UnusedDismissals != nil {

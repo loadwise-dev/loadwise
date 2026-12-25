@@ -90,13 +90,10 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	var schemaSkipped []model.SkippedFile
 	if !securityAlone && !namesFiles &&
 		slices.ContainsFunc(commands, func(command string) bool { return command != "a11y" }) {
-		projects := []string{project}
-		if workspace != nil {
-			projects = workspace.Configs
-		}
+		roots := c.schemaRoots(project, workspace)
 		schemaScan := scan.SchemaFindings
 		if schemaScan == nil {
-			schemaScan = func() ([]*rule.Finding, []model.SkippedFile, error) { return c.prismaSchemaFindings(projects) }
+			schemaScan = func() ([]*rule.Finding, []model.SkippedFile, error) { return c.prismaSchemaFindings(roots) }
 		}
 		var schemaFindings []*rule.Finding
 		if err := c.guard(func() (err error) {
@@ -248,7 +245,8 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		}
 		switch {
 		case outcome.Failure == nil:
-		case !shared:
+		// A mistake of the user stops every checker alike, so it is told as it is, once (dedupeCompilerNotes).
+		case !shared || lwconfig.IsUserMistake(message):
 			failures.WriteString(failureLines(message))
 		default:
 			failures.WriteString(text.TerminalSafe("The "+reportNames[command]+" checker failed: "+message) + "\n")
@@ -261,10 +259,15 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		if skipped, _ := reports[index].Get("skippedFiles").([]any); len(skipped) > 0 {
 			code = invalidInputExitCode
 		}
-		run := &text.ChildRun{Code: code, Stdout: outcome.Stdout}
+		leftOut := scan.Source.ScriptsLeftOut
+		if command == "a11y" {
+			leftOut = scan.Source.ComponentsLeftOut
+		}
+		run := &text.ChildRun{Code: code, Stdout: outcome.Stdout, ScriptsLeftOut: leftOut}
 		if outcome.Signals.Text {
 			count := outcome.Signals.FindingCount
 			run.FindingCount = &count
+			run.ReviewPlaces = outcome.Signals.ReviewPlaces
 			hasAutomaticFixes = hasAutomaticFixes || outcome.Signals.HasAutomaticFixes
 		}
 		runs[command] = run
@@ -674,6 +677,17 @@ func appendSkippedFiles(report *jsv.Object, added []any) {
 	report.Set("skippedFiles", slices.Concat(existing, added))
 }
 
+// unrecordedSkips are the skipped files that report does not list yet: the source scan and the markup scan each name a
+// folder that neither could read.
+func unrecordedSkips(report *jsv.Object, skipped []any) []any {
+	recorded := map[string]bool{}
+	existing, _ := report.Get("skippedFiles").([]any)
+	for _, entry := range existing {
+		recorded[jsv.MustStringify(entry, 0)] = true
+	}
+	return slices.DeleteFunc(slices.Clone(skipped), func(entry any) bool { return recorded[jsv.MustStringify(entry, 0)] })
+}
+
 // appendMarkupFindings is appendMarkupFindings of cli-markup.ts over the result scanMarkupInGo of engine-markup.ts
 // returns: undefined keys restored and related paths in the platform's spelling.
 func (c *Context) appendMarkupFindings(report *jsv.Object, markup *plan.MarkupResult) error {
@@ -700,7 +714,7 @@ func (c *Context) appendMarkupFindings(report *jsv.Object, markup *plan.MarkupRe
 	}
 	report.Set("findings", items)
 	if skipped, ok := result.Get("skippedFiles").([]any); ok {
-		appendSkippedFiles(report, skipped)
+		appendSkippedFiles(report, unrecordedSkips(report, skipped))
 	}
 	return nil
 }

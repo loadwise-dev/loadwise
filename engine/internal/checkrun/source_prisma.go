@@ -61,10 +61,7 @@ func (c *Context) startSchemaScan(argv []string, source *workspace.Source) plan.
 	if err != nil || values.staged || values.changedSince != "" {
 		return nil
 	}
-	projects := []string{values.project}
-	if source.Workspace != nil {
-		projects = source.Workspace.Configs
-	}
+	roots := c.schemaRoots(values.project, source.Workspace)
 	var findings []*rule.Finding
 	var skipped []model.SkippedFile
 	done := make(chan struct{})
@@ -75,7 +72,7 @@ func (c *Context) startSchemaScan(argv []string, source *workspace.Source) plan.
 				err = fmt.Errorf("the Prisma schema checks panicked: %v", recovered)
 			}
 		}()
-		findings, skipped, err = c.prismaSchemaFindings(projects)
+		findings, skipped, err = c.prismaSchemaFindings(roots)
 	}()
 	return func() ([]*rule.Finding, []model.SkippedFile, error) {
 		<-done
@@ -83,10 +80,32 @@ func (c *Context) startSchemaScan(argv []string, source *workspace.Source) plan.
 	}
 }
 
+// schemaRoots are the folders whose schemas and migrations are checked: the root of each project. Packages without a
+// config are not projects of their own, so a folder that holds only those is checked as a whole, and nothing above it.
+func (c *Context) schemaRoots(project string, packages *workspace.Workspace) *jskit.Set[string] {
+	if packages == nil {
+		return c.projectRoots([]string{project})
+	}
+	if !packages.ReadOnly || len(packages.Configs) > 0 {
+		return c.projectRoots(packages.Configs)
+	}
+	roots := jskit.NewSet[string]()
+	roots.Add(system.NormalizeSlashes(c.Env.Resolve(project)))
+	return roots
+}
+
+func (c *Context) projectRoots(projects []string) *jskit.Set[string] {
+	roots := jskit.NewSet[string]()
+	for _, project := range projects {
+		roots.Add(system.NormalizeSlashes(c.Env.FindProjectRoot(c.Env.Resolve(project))))
+	}
+	return roots
+}
+
 // prismaSchemaFindings is appendPrismaSchemaFindings of lib/performance/cli/prisma-schema-findings.ts: the redundant
 // indexes of every project root's schema and migrations, then the foreign keys of its schema.prisma. A changed-line
 // scope keeps the redundant indexes of changed files and checks foreign keys only for changed schema sources.
-func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, []model.SkippedFile, error) {
+func (c *Context) prismaSchemaFindings(roots *jskit.Set[string]) ([]*rule.Finding, []model.SkippedFile, error) {
 	redundant := rule.DirectFor("perf", "checkRedundantSchemaIndexes")
 	schemaFile := rule.DirectFor("perf", "checkSchemaFile")
 	if redundant == nil || schemaFile == nil {
@@ -102,10 +121,6 @@ func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, []mo
 		carrier.scan.Snapshot = standalone.Snapshot
 	}
 	carrier.program = &rule.Program{Scan: carrier.scan, FS: carrier}
-	roots := jskit.NewSet[string]()
-	for _, project := range projects {
-		roots.Add(system.NormalizeSlashes(c.Env.FindProjectRoot(c.Env.Resolve(project))))
-	}
 	var scope *changedFiles
 	// A full run starts this before the plan is done, so only a changed-lines run may read the plan.
 	if values := c.check.Values; (values.Staged || values.ChangedSince != nil) && c.Plan.ChangedLines.Source != nil {

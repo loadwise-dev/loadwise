@@ -35,6 +35,15 @@ func TestStrayConsoleIsContextualOnlyForProblemReportsWithoutALogger(test *testi
 		{"no dependencies listed", "console.error(error)", map[string]string{"/repo/apps/api/package.json": "{}"}, false},
 		{"imported wrapper", "import { report } from '../helpers/logger'; console.error(error)", nil, false},
 		{"logger in scope", "const logger = makeLogger(); console.error(error)", nil, false},
+		{"logger in another folder", "console.error(error)", map[string]string{"/repo/apps/api/src/config/logger.ts": "export const logger = build();"}, false},
+		{"logger folder", "console.error(error)", map[string]string{"/repo/apps/api/src/config/logger/index.ts": "export default logger;"}, false},
+		{"request logging middleware", "console.error(error)", map[string]string{"/repo/apps/api/src/middleware/logger.ts": "export const requestLogger = (req, res, next) => next();"}, true},
+		{"middleware called logger", "console.error(error)", map[string]string{"/repo/apps/api/src/middleware/logger.ts": "export const logger = async (req, res, next) => next();"}, true},
+		{"logger of the tests", "console.error(error)", map[string]string{"/repo/apps/api/test/helpers/logger.ts": "export const logger = fake();"}, true},
+		{"logger of the scripts", "console.error(error)", map[string]string{"/repo/apps/api/scripts/shared/logger.ts": "export const logger = build();"}, true},
+		{"logger elsewhere in the repository", "console.error(error)", map[string]string{"/repo/infra/deploy/logger.ts": "export const logger = build();"}, true},
+		{"types of a logger", "console.error(error)", map[string]string{"/repo/apps/api/src/types/logger.ts": "export interface Logger {}"}, true},
+		{"logger of a nested package", "console.error(error)", map[string]string{"/repo/apps/api/tools/x/package.json": "{}", "/repo/apps/api/tools/x/config/logger.ts": "export const logger = build();"}, true},
 		{"local module", "console.error(error)", map[string]string{"/repo/apps/api/src/lib/logger.ts": ""}, false},
 	} {
 		text := "import 'node:http';\n" + sample.call + ";"

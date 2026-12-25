@@ -7,6 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/data"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reviewcomment"
 )
 
 // MaintValues are the `loadwise maint` command-line values its report reads. A nil pointer is an absent option.
@@ -40,6 +41,8 @@ type MaintOptions struct {
 	ChangedLines bool
 	// Windows quotes copyable arguments for PowerShell and resolves paths as win32 does.
 	Windows bool
+	// ReviewPlace tells where a review comment above a finding would stand; nil means ordinary code.
+	ReviewPlace func(finding *jsv.Object) reviewcomment.Place
 	// Render renders the other structured formats; nil prints nothing for them.
 	Render Renderer
 }
@@ -68,15 +71,14 @@ func MaintOutput(report *jsv.Object, options MaintOptions) (string, Signals) {
 		}
 		return out.String(), Signals{}
 	case options.ChangedLines:
-		printMaintChangedFindings(findings, MaintFixCommand(options.Directory, options.Values, options.Windows),
-			options.Windows, out.safe)
+		printMaintChangedFindings(findings, options, out.safe)
 		if options.Baseline != nil {
 			out.lines(BaselineNoteLines(*options.Baseline), out.line)
 		}
 	default:
 		printMaintTextReport(&out, report, findings, options)
 	}
-	return out.String(), textSignals(findings)
+	return out.String(), textSignals(findings, options.ReviewPlace)
 }
 
 // MaintFixCommand is the maintainability fixAllCommand: the same directory and policy make `--fix --only` rescan what
@@ -265,15 +267,16 @@ func printMaintTextReport(out *output, report *jsv.Object, findings []*jsv.Objec
 }
 
 // printMaintChangedFindings is the maintainability changed-lines report (also what the git hook prints).
-func printMaintChangedFindings(findings []*jsv.Object, fixCommand string, windows bool, print func(string)) {
+func printMaintChangedFindings(findings []*jsv.Object, options MaintOptions, print func(string)) {
+	fixCommand := MaintFixCommand(options.Directory, options.Values, options.Windows)
 	for _, finding := range findings {
 		print(jsString(finding.Get("file")) + ":" + jsString(finding.Get("line")) + " [" + jsString(finding.Get("ruleId")) +
 			" #" + jsString(finding.Get("id")) + "] " + jsString(finding.Get("impactLevel")) + ": " + jsString(finding.Get("message")))
 		if hasFix(finding) {
 			print("  fix:     " + fixCommand + " --fix --only " + jsString(finding.Get("id")))
 		}
-		if supportsReviewDirective(finding, windows) {
-			print("  dismiss: // loadwise-reviewed " + jsString(finding.Get("ruleId")) + " -- <reason>")
+		if supportsReviewDirective(finding, options.Windows) {
+			print("  dismiss: " + dismissComment(finding, "//", options.ReviewPlace))
 		}
 	}
 	ids := fixableIDs(findings, reviewMarked, hasFix)

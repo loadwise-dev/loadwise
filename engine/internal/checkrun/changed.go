@@ -3,7 +3,6 @@ package checkrun
 import (
 	"os"
 	"slices"
-	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/formats"
@@ -76,7 +75,7 @@ func (c *Context) maintWithoutChanges() *text.ChildRun {
 	case scope == nil:
 		return nil
 	case scope.MaintErr != nil:
-		return &text.ChildRun{Code: invalidInputCode, Stderr: scope.MaintErr.Error() + "\n" + plan.UnexpectedErrorHint() + "\n"}
+		return &text.ChildRun{Code: invalidInputCode, Stderr: failureLines(scope.MaintErr.Error())}
 	case !scope.MaintEmpty:
 		return nil
 	case c.Plan.Check.Format == "text":
@@ -91,7 +90,6 @@ func (c *Context) maintWithoutChanges() *text.ChildRun {
 func (c *Context) changedShortCircuitRuns() ([]*text.ChildRun, error) {
 	check := c.Plan.Check
 	scope := c.Plan.ChangedLines
-	hint := plan.UnexpectedErrorHint()
 	runs := make([]*text.ChildRun, len(check.Selected))
 	firstSource := true
 	for i, pillar := range check.Selected {
@@ -102,18 +100,12 @@ func (c *Context) changedShortCircuitRuns() ([]*text.ChildRun, error) {
 
 		// Source pillars (perf, rel, sec, a11y).
 		if scope.SourceErr != nil {
-			var stderr strings.Builder
+			stderr := ""
 			if firstSource {
-				stderr.WriteString(scope.SourceErr.Error() + "\n" + hint + "\n")
+				stderr = failureLines(scope.SourceErr.Error())
 				firstSource = false
 			}
-			if pillar == "rel" && scope.ContractRefErr != "" {
-				stderr.WriteString(scope.ContractRefErr + "\n")
-			}
-			runs[i] = &text.ChildRun{
-				Code:   invalidInputCode,
-				Stderr: stderr.String(),
-			}
+			runs[i] = &text.ChildRun{Code: invalidInputCode, Stderr: stderr}
 			continue
 		}
 

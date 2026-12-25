@@ -191,7 +191,7 @@ func TestAFileWrittenJustBeforeTheCheckIsNotStoredUntilItsStampCanBeTrusted(t *t
 	file := sim.path("src/app.js")
 	read := func() { observed.ReadFile(file) }
 	// On a busy machine the check can start too long after the write to be "just before it": then it is written again.
-	const attempts = 20
+	const attempts = 400
 	note := ""
 	for attempt := 0; note == "" && attempt < attempts; attempt++ {
 		sim.write("src/app.js", fmt.Sprintf("export const attempt = %d\n", attempt))

@@ -24,10 +24,12 @@ func checkUnusedModules(project scannedProject, files projectFiles, options mode
 	}
 	componentFiles := filterFiles(files.inventory, sharedmisc.IsImporterFile)
 	components().addTo(&input)
-	readNamedComponents(project, files, markdownComponents(project, files, input)).addTo(&input)
+	readNamedComponents(project, files, markdownComponents(project, files, input), nil).addTo(&input)
 	addPlatformImports(project, files, componentFiles, &input)
 	input.SiblingUsages = append(input.SiblingUsages, chromeImports(project, files, input)...)
 	input.SiblingUsages = append(input.SiblingUsages, webpackImports(project, files, input)...)
+	input.SiblingUsages = append(input.SiblingUsages, siteImports(files, input)...)
+	input.SiblingUsages = append(input.SiblingUsages, testEnvironments(project, files)...)
 	findings := rootunused.CheckUnusedModules(input)
 	markComponentKitExports(project, files.inventory, findings)
 	explainUnresolvedImports(input, findings)
@@ -64,19 +66,26 @@ func (imports componentImports) addTo(input *rootunused.UnusedModulesInput) {
 
 // readComponentImports parses the components and resolves what they import.
 func readComponentImports(project scannedProject, files projectFiles) componentImports {
-	nearby := nearbyMDX(files.jsFiles)
+	nearby, compiled := nearbyMDX(files.jsFiles), compiledPage(project, files.inventory)
+	compiledPages := map[string]bool{}
 	componentFiles := filterFiles(files.inventory, func(file string) bool {
+		if compiled(file) {
+			compiledPages[file] = true
+			return true
+		}
 		return sharedmisc.IsImporterFile(file) || nearby(file)
 	})
-	return readNamedComponents(project, files, componentFiles)
+	return readNamedComponents(project, files, componentFiles, compiledPages)
 }
 
-func readNamedComponents(project scannedProject, files projectFiles, componentFiles []string) componentImports {
+// readNamedComponents reads the given components; compiledPages are the MDX pages among them that a compiler is known to
+// read.
+func readNamedComponents(project scannedProject, files projectFiles, componentFiles []string, compiledPages map[string]bool) componentImports {
 	var imports componentImports
 	if len(componentFiles) == 0 {
 		return imports
 	}
-	components := parseComponents(project, componentFiles)
+	components := parseComponents(project, componentFiles, compiledPages)
 	var resolve model.ModuleResolver
 	for index, file := range componentFiles {
 		if components[index].empty {
@@ -102,8 +111,8 @@ func readNamedComponents(project scannedProject, files projectFiles, componentFi
 }
 
 // parseComponents reads and parses in parallel; only resolving the imports needs the one shared resolver.
-func parseComponents(project scannedProject, files []string) []componentSource {
-	parsed := make([]componentSource, len(files))
+func parseComponents(project scannedProject, files []string, compiledPages map[string]bool) []componentSource {
+	root, parsed := platformNormalize(project.root), make([]componentSource, len(files))
 	workers := 1
 	if project.host.NewWorkerFS != nil {
 		workers = max(1, min(project.host.WorkerLimit, len(files)))
@@ -118,7 +127,15 @@ func parseComponents(project scannedProject, files []string) []componentSource {
 		wait.Go(func() {
 			for index := int(next.Add(1)) - 1; index < len(files); index = int(next.Add(1)) - 1 {
 				// A panic leaves source nil, the same as an unreadable component.
-				contain(func() { parsed[index] = readComponent(fileSystem, platformJoin(project.root, files[index])) })
+				contain(func() {
+					var readScript func(text string) string
+					if compiledPages[files[index]] {
+						readScript = compiledMDXScript
+					} else if strings.HasSuffix(files[index], ".mdx") {
+						readScript = mdxScript
+					}
+					parsed[index] = readComponent(fileSystem, platformJoin(root, files[index]), readScript)
+				})
 			}
 		})
 	}
@@ -126,15 +143,23 @@ func parseComponents(project scannedProject, files []string) []componentSource {
 	return parsed
 }
 
-func readComponent(fileSystem vfs.FS, absolute string) componentSource {
-	if !strings.HasSuffix(absolute, ".mdx") {
+// readComponent parses a component, or the imports that mdxScriptOf takes from the text of a page.
+func readComponent(fileSystem vfs.FS, absolute string, mdxScriptOf func(text string) string) componentSource {
+	if mdxScriptOf == nil {
 		return componentSource{source: parseComponent(fileSystem, absolute)}
 	}
-	text, err := system.ReadComponentSource(fileSystem, absolute, "MDX")
-	if err != nil {
+	// A page can be a link. Unlike looking up its target, asking for its size and reading it are cheap, and the search for
+	// mentions finds the text in the cache. A site can have thousands of pages.
+	rule.LoadFileUpTo(fileSystem, absolute, system.MaxComponentSourceBytes)
+	info := fileSystem.Stat(absolute)
+	if info == nil || !info.Mode().IsRegular() || info.Size() > system.MaxComponentSourceBytes {
 		return componentSource{}
 	}
-	script := mdxScript(text)
+	text, read := fileSystem.ReadFile(absolute)
+	if !read {
+		return componentSource{}
+	}
+	script := mdxScriptOf(text)
 	if script == "" {
 		return componentSource{empty: true}
 	}

@@ -12,5 +12,5 @@
  ],
  "code": 2,
  "stdout": "Scope: . (all files)\nCheckers: perf, rel, maint, sec, a11y\n\n== Performance ==\nNo result: the performance checker failed (exit code 2); see the notes below.\n\n== Reliability ==\nNo result: the reliability checker failed (exit code 2); see the notes below.\n\n== Maintainability ==\nNo result: the maintainability checker failed (exit code 2); see the notes below.\n\n== Security ==\nNo result: the security checker failed (exit code 2); see the notes below.\n\n== Accessibility ==\nNo result: the accessibility checker failed (exit code 2); see the notes below.\n\nTotal: 0 findings reported (scan incomplete).\n",
- "stderr": "The performance checker failed: Baseline not found: <project>\\loadwise-baseline.json. Create it with --write-baseline.\nThe reliability checker failed: Baseline not found: <project>\\loadwise-baseline.json. Create it with --write-baseline.\nThe security checker failed: Baseline not found: <project>\\loadwise-baseline.json. Create it with --write-baseline.\nThe accessibility checker failed: Baseline not found: <project>\\loadwise-baseline.json. Create it with --write-baseline.\nBaseline not found: <project>\\loadwise-baseline.json. Create it with --write-baseline.\n"
+ "stderr": "Baseline not found: <project>\\loadwise-baseline.json. Create it with --write-baseline.\n"
 }

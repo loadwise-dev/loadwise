@@ -195,7 +195,7 @@ func (s *scan) startEarlyLargeGo(rules string, files []string) {
 		}
 		early := &earlyRetry{done: make(chan struct{})}
 		s.largeGoEarly[file] = early
-		if s.request.SkipHidden && scanGeneratedHeader(string(content[:min(len(content), maxHeaderBytes)]), false) == headerGenerated {
+		if s.request.SkipHidden && scanGeneratedHeader(string(content[:min(len(content), maxHeaderBytes)]), file, false) == headerGenerated {
 			early.matches = []*match{}
 			close(early.done)
 			continue

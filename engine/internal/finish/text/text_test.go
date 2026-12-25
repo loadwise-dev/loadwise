@@ -175,7 +175,7 @@ func TestCheckTextPreviewAndCoverage(t *testing.T) {
 
 	options.HasProjectConfig = false
 	stdout, _ = CheckText(options, []*ChildRun{nil, runs[1]}, 0)
-	if !strings.HasSuffix(stdout, "\n"+skippedCheckerNextStep+"\n") || strings.Contains(stdout, "Performance") {
+	if !strings.HasSuffix(stdout, "\n"+skippedCheckerNextStep+"\n") || !strings.HasPrefix(stdout, "Performance skipped (no tsconfig.json or jsconfig.json).\n\n== Maintainability ==\n") {
 		t.Errorf("skipped checker not reported:\n%s", stdout)
 	}
 

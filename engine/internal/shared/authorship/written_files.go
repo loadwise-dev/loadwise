@@ -79,8 +79,12 @@ func findWrittenFiles(inventory []string, read func(file string) string) *writte
 		if !config && !manifest && !script || testTooling.MatchString(file) {
 			continue
 		}
-		if seen++; seen > maxProducers {
-			break
+		// A monorepo has more such scripts than the limit. Its manifests name their outputs outright, so all of them count.
+		if script {
+			seen++
+		}
+		if script && seen > maxProducers {
+			continue
 		}
 		text := read(file)
 		if len(text) > maxProducerBytes {

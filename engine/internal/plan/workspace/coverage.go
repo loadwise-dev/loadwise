@@ -4,6 +4,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 )
 
 var (
@@ -66,17 +70,20 @@ type looseCoverage struct {
 	skippedSources []string
 }
 
+// hasSourceManifest: a Deno manifest also marks a source root. Use the ordinary inventory
+// (including member folders), without interpreting it as a tsconfig.
+func (p *planner) hasSourceManifest(directory string) bool {
+	return p.fs.isFile(joinPath(directory, "package.json")) || p.fs.lstatIsFile(joinPath(directory, "deno.json")) ||
+		p.fs.lstatIsFile(joinPath(directory, "deno.jsonc"))
+}
+
 // configlessCoverage infers the sources of a package without its own TypeScript project.
 func (p *planner) configlessCoverage(directory string, list inventory) *looseCoverage {
 	if list == nil {
 		list = p.listFiles
 	}
 	manifestFile := joinPath(directory, "package.json")
-	// A Deno manifest also marks a source root. Use the ordinary inventory
-	// (including member folders), without interpreting it as a tsconfig.
-	hasManifest := p.fs.isFile(manifestFile) || p.fs.lstatIsFile(joinPath(directory, "deno.json")) ||
-		p.fs.lstatIsFile(joinPath(directory, "deno.jsonc"))
-	if !hasManifest || p.projectConfig(directory, nil) != "" {
+	if !p.hasSourceManifest(directory) || p.projectConfig(directory, nil) != "" {
 		return nil
 	}
 	patterns := p.workspacePatterns(directory, nil)
@@ -159,11 +166,16 @@ func (p *planner) hasConfiglessProjects(directory string) bool {
 	return len(coverage.sources) > 0 || len(p.nestedProjectCoverage(directory, coverage.skippedSources).configs) > 0
 }
 
+const noSourcesDetail = ", which has no JavaScript or TypeScript sources"
+
 // missingSourcesDetail is the clause after "no tsconfig.json or jsconfig.json in <folder>".
 func (p *planner) missingSourcesDetail(directory string) string {
-	manifestFile := joinPath(directory, "package.json")
-	if !p.fs.isFile(manifestFile) {
-		return ""
+	if !p.fs.isFile(joinPath(directory, "package.json")) {
+		listing, err := p.lister.List(ListRequest{Dir: directory, CollectSkipped: true})
+		if err != nil || mayHoldSources(listing) {
+			return ""
+		}
+		return noSourcesDetail
 	}
 	if len(p.workspacePatterns(directory, nil)) > 0 {
 		return p.missingWorkspaceSourcesDetail(directory)
@@ -171,7 +183,47 @@ func (p *planner) missingSourcesDetail(directory string) string {
 	if slices.ContainsFunc(p.listFiles(directory, nil), isImplementationSource) {
 		return ", whose sources sit under sub-folders with their own tsconfig.json or jsconfig.json"
 	}
-	return ", which has no JavaScript or TypeScript sources"
+	return noSourcesDetail
+}
+
+// mayHoldSources is false only for a folder that was read in full and has no source.
+func mayHoldSources(listing Listing) bool {
+	return len(listing.SkippedFiles) > 0 || slices.ContainsFunc(listing.Files, isImplementationSource)
+}
+
+// noteMarkupOnly says which scripts a performance check that read only markup left out, and whether there are any.
+func (p *planner) noteMarkupOnly(directory string) bool {
+	scripts := p.checkableScripts(directory, p.listFiles(directory, nil))
+	if len(scripts) == 0 {
+		return false
+	}
+	p.note(terminalSafe("Note: no tsconfig.json or jsconfig.json in " + directory + "; the performance checker read only its markup and left out " +
+		scriptCount(scripts) + ". Add a tsconfig.json to check them."))
+	return true
+}
+
+// checkableScripts are the files a scan with a config would check: not generated, minified, ignored by the settings,
+// unchanged in a changed-lines check or the configuration of a tool.
+func (p *planner) checkableScripts(directory string, files []string) []string {
+	scripts := []string{}
+	realDirectory := directory
+	if p.options.IsChanged != nil {
+		realDirectory = p.fs.realTarget(directory, 0)
+	}
+	for _, file := range files {
+		if isImplementationSource(file) && !isGeneratedPath(file, false) && !sharedmisc.IsVendoredMinified(file) &&
+			!perfanalysis.IsJavaScriptToolConfig(file) &&
+			(p.options.IsScanned == nil || p.options.IsScanned(resolveFrom(directory, file))) &&
+			(p.options.IsIgnored == nil || !p.options.IsIgnored(resolveFrom(directory, file))) &&
+			(p.options.IsChanged == nil || p.options.IsChanged(resolveFrom(realDirectory, file))) {
+			scripts = append(scripts, file)
+		}
+	}
+	return scripts
+}
+
+func scriptCount(scripts []string) string {
+	return strconv.Itoa(len(scripts)) + " JavaScript or TypeScript file(s), such as " + scripts[0]
 }
 
 func (p *planner) missingWorkspaceSourcesDetail(root string) string {

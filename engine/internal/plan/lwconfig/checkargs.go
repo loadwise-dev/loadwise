@@ -423,6 +423,9 @@ func requireWorkTree(directory, flag string) error {
 	if jsTrim(inside.Stdout) == "true" {
 		return nil
 	}
+	if silent := inside.SilentFailure(); silent != "" {
+		return newError(silent + ".")
+	}
 	reason := lineBreak.Split(jsTrim(inside.Stderr), 2)[0]
 	if reason != "" {
 		reason = " (" + reason + ")"
@@ -446,6 +449,10 @@ func applyGitScope(directory string, values *CheckValues) error {
 	head, err := runGit(directory, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 	if err != nil {
 		return err
+	}
+	// Asked to be quiet, git ends with 1 where there is no such commit.
+	if silent := head.SilentFailure(); silent != "" && *head.Status != 1 {
+		return newError(silent + ".")
 	}
 	if !head.OK {
 		return usageError("--uncommitted requires a Git repository with an existing HEAD commit.")

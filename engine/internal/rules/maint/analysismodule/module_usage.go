@@ -1,6 +1,7 @@
 package analysismodule
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 
@@ -580,6 +581,20 @@ func loadsActualModule(callee *ast.Node) bool {
 	return name == "requireActual" && runner == "jest" || name == "importActual" && (runner == "vi" || runner == "vitest")
 }
 
+// scriptPattern is a pattern for the scripts of a named folder, or for those with a kind in their name, such as
+// `**/*.worker.js`.
+var scriptPattern = regexp.MustCompile(`^(?:[\w@./-]*\w/[^\s*]*\*\S*|(?:[\w@./*-]*/)?\*[.-][A-Za-z][\w-]*)(?:\.[cm]?[jt]sx?|\.?\{\S*\})$`)
+
+// isBundlerPattern is whether the text is a pattern of import.meta.glob, whose files are already found.
+func isBundlerPattern(text *ast.Node) bool {
+	node := tsx.Parent(text)
+	if ast.IsArrayLiteralExpression(node) {
+		node = tsx.Parent(node)
+	}
+	return ast.IsCallExpression(node) && ast.IsPropertyAccessExpression(node.Expression()) &&
+		ast.IsMetaProperty(node.Expression().Expression())
+}
+
 // collectModuleUsage reads what one file exports and which names of which resolved project files it uses.
 // resolver.OptionsFor may be nil.
 func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.ModuleResolver) model.ModuleUsage {
@@ -757,6 +772,7 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 		for _, declared := range declaredExports(statement) {
 			exported := exportedAt(declared.name, declared.node)
 			exported.GeneratedType = generatedTypes[statement]
+			exported.TypeOnly = ast.IsInterfaceDeclaration(statement) || ast.IsTypeAliasDeclaration(statement)
 			usage.Exports = append(usage.Exports, exported)
 		}
 	}
@@ -816,6 +832,8 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 
 	// A relative head limits the load to one project folder. Keep absolute heads as separate
 	// evidence from unknown heads, which could load from anywhere in the project.
+	besideFile := nodepath.Posix.Dirname(file)
+	aliasPaths := architecture.TsconfigAliasPaths(resolver, sourceFile.FileName(), file)
 	recordDynamicLoad := func(argument *ast.Node, call *ast.Node) {
 		target := architecture.ResolvedPath(argument)
 		if ast.IsStringLiteralLike(target) {
@@ -828,10 +846,14 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 		head := architecture.SpecifierHead(target)
 		relative := strings.HasPrefix(head, ".")
 		absolute := architecture.IsAbsoluteSpecifierHead(head)
+		site := dynamicSiteAt(call)
+		site.Paths = projectPathsOf(call, argument, file, &besideFile, aliasPaths)
 		if head != "" && !relative && !absolute {
+			if len(site.Paths) > 0 {
+				usage.NamedLoads = append(usage.NamedLoads, site)
+			}
 			return
 		}
-		site := dynamicSiteAt(call)
 		if relative {
 			directory := nodepath.Posix.Dirname(nodepath.Posix.Join(nodepath.Posix.Dirname(file), head+"x"))
 			site.Directory = &directory
@@ -852,7 +874,6 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 		return nil
 	}
 	urls := []*architecture.UrlModule{}
-	aliasPaths := architecture.TsconfigAliasPaths(resolver, sourceFile.FileName(), file)
 	recordWorker := func(node *ast.Node) {
 		if url := architecture.ModuleUsageDynamicUrlModule(node); url != nil {
 			urls = append(urls, url)
@@ -890,8 +911,10 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 		}
 		localFilename := base != nil && ast.IsIdentifier(base) && base.Text() == "__filename" && !architecture.IsLoaderShadowed(base)
 		if factory != nil && (base == nil || (!maintanalysis.IsImportMetaUrl(base) && !localFilename)) {
-			if len(tsx.Arguments(node)) > 0 {
-				usage.DynamicUnresolved = append(usage.DynamicUnresolved, dynamicSiteAt(node))
+			if arguments := tsx.Arguments(node); len(arguments) > 0 {
+				site := dynamicSiteAt(node)
+				site.Paths = projectPathsOf(node, arguments[0], file, nil, aliasPaths)
+				usage.DynamicUnresolved = append(usage.DynamicUnresolved, site)
 			}
 			return
 		}
@@ -917,6 +940,11 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 			return
 		}
 		if !loader && !isRequireResolve {
+			if loadsThroughCallback(callee, arguments) {
+				site := dynamicSiteAt(node)
+				site.Paths = projectPathsOf(node, arguments[0], file, &besideFile, aliasPaths)
+				usage.NamedLoads = append(usage.NamedLoads, site)
+			}
 			return
 		}
 		if len(arguments) == 0 {
@@ -984,6 +1012,10 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 		}
 		if sourceFile.IsDeclarationFile {
 			recordDeclarationReferences(node)
+		}
+		if (ast.IsStringLiteralLike(node) || node.Kind == ast.KindTemplateTail) && strings.Contains(node.Text(), "*") && scriptPattern.MatchString(node.Text()) && !isBundlerPattern(node) {
+			line, _ := position(node)
+			usage.FilePatterns = append(usage.FilePatterns, model.FilePattern{Line: line, Pattern: node.Text()})
 		}
 		if ast.IsNewExpression(node) {
 			recordWorker(node)
@@ -1081,8 +1113,34 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 	if len(urls) > 0 {
 		recordWorkerUrlImports()
 	}
+	usage.OnlyTypes = exportsOnlyTypes(statements, usage.Exports)
 	usage.Unresolved = architecture.WithAliasTargets(usage.Unresolved, aliasPaths)
 	return usage
+}
+
+// loadsThroughCallback is app.loader.require(name, View => …): a loader of its own, called as AMD does, with a name that
+// the text does not hold.
+func loadsThroughCallback(callee *ast.Node, arguments []*ast.Node) bool {
+	return ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == "require" && len(arguments) > 1 &&
+		!ast.IsStringLiteralLike(arguments[0]) && ast.IsFunctionExpressionOrArrowFunction(arguments[1])
+}
+
+// exportsOnlyTypes is whether a file exports types and nothing in it runs. What it exports from another module can be of
+// code.
+func exportsOnlyTypes(statements []*ast.Node, exports []model.ExportedName) bool {
+	if len(exports) == 0 || slices.ContainsFunc(exports, func(exported model.ExportedName) bool { return !exported.TypeOnly }) {
+		return false
+	}
+	return !slices.ContainsFunc(statements, func(statement *ast.Node) bool {
+		switch statement.Kind {
+		case ast.KindImportDeclaration, ast.KindInterfaceDeclaration, ast.KindTypeAliasDeclaration:
+			return false
+		case ast.KindExportDeclaration:
+			exported := statement.AsExportDeclaration()
+			return exported.ModuleSpecifier != nil && !exported.IsTypeOnly
+		}
+		return !tsx.HasModifier(statement, ast.KindDeclareKeyword)
+	})
 }
 
 // nameOf is `'name' in node ? node.name : undefined` for the node kinds that carry a name member.

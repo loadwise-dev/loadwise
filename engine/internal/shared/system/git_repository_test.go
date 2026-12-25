@@ -2,8 +2,43 @@ package system
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
 )
+
+func TestAStoppedGitHasSaidNothingAboutTheRepository(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a process has no signals")
+	}
+	defer scanservice.EnableGit()()
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "git"), []byte("#!/bin/sh\nkill -9 $$\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", folder)
+	directory := t.TempDir()
+	run := RunGit(directory, []string{"rev-parse", "--is-inside-work-tree"})
+	if run.OK || run.NotFound || run.Status != nil || run.Error == nil {
+		t.Errorf("%+v", run)
+	}
+	_, err := RepositoryTop(directory, defaultGitBuffer)
+	if want := "--changed-since could not read the git repository: git was stopped before it finished (signal: killed)"; err == nil || err.Error() != want {
+		t.Errorf("%v, want %s", err, want)
+	}
+}
+
+func TestATimedOutGitHasSaidNothingAboutTheRepository(t *testing.T) {
+	defer scanservice.EnableGit()()
+	timeout := 1
+	run := RunGit(t.TempDir(), []string{"rev-parse", "--is-inside-work-tree"}, GitRunOptions{TimeoutMs: &timeout})
+	if run.OK || run.NotFound || run.Status != nil || run.Error == nil {
+		t.Errorf("%+v", run)
+	}
+}
 
 func TestRepositoryFailureRepeatsGitUnlessThereIsNoRepository(t *testing.T) {
 	refused, crashed := 128, 3

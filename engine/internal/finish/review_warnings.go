@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reviewcomment"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // CheckUnusedSource includes files with no findings when the caller explicitly
@@ -16,7 +16,7 @@ func (d *Dismissals) CheckUnusedSource(file, contents string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.loadDirectory(d.env.Path.Dirname(file))
-	if !d.Editor && strings.Contains(contents, "loadwise-reviewed") {
+	if !d.Editor && strings.Contains(contents, reviewcomment.Marker) {
 		d.warnInvalidReview(file)
 	}
 }
@@ -28,40 +28,29 @@ func (d *Dismissals) warnInvalidReview(file string) {
 		return
 	}
 	d.reviewChecked[file] = true
-	kind, ok := d.env.reviewScriptKind(file)
-	if !ok {
+	if _, isScript := d.env.reviewScriptKind(file); !isScript && !reviewcomment.IsMarkupFile(file) {
 		return
 	}
 	contents, ok := d.env.Sources.Read(file)
-	if !ok || !strings.Contains(contents, "loadwise-reviewed") {
+	if !ok {
 		return
 	}
-	contents = strings.TrimPrefix(contents, "\uFEFF")
-	var tree *ast.SourceFile
-	offset := 0
-	for index, rawLine := range strings.Split(contents, "\n") {
-		line := strings.TrimSuffix(rawLine, "\r")
-		if warning := d.invalidReviewWarning(line); warning != "" {
-			if tree == nil {
-				tree = d.env.reviewTree(file, contents, kind)
-			}
-			if isLineComment(tree, offset+strings.Index(line, "//")) {
-				relative := d.env.RelativePosix(d.env.Cwd, file)
-				d.warnings = append(d.warnings, fmt.Sprintf("%s:%d: %s", relative, index+1, warning))
-			}
+	relative := d.env.RelativePosix(d.env.Cwd, file)
+	for _, review := range d.env.reviewComments(file, contents) {
+		if warning := d.invalidReviewWarning(review); warning != "" {
+			d.warnings = append(d.warnings, fmt.Sprintf("%s:%d: %s", relative, review.Line, warning))
 		}
-		offset += len(rawLine) + 1
 	}
 }
 
-func (d *Dismissals) invalidReviewWarning(line string) string {
-	body, ok := strings.CutPrefix(strings.TrimLeft(line, " \t"), "//")
-	if !ok || !strings.Contains(body, "loadwise-reviewed") {
+func (d *Dismissals) invalidReviewWarning(review reviewcomment.Comment) string {
+	words := strings.Fields(review.Words)
+	if words[0] != reviewcomment.Marker {
 		return ""
 	}
-	words := strings.Fields(body)
-	if len(words) == 0 || words[0] != "loadwise-reviewed" {
-		return ""
+	if review.Place == reviewcomment.Text {
+		return "This review comment is JSX text here, so users see it and it reviews nothing. Use " +
+			review.Place.Suggest("<rule-id> -- <reason>") + " above the finding."
 	}
 	if len(words) > 1 {
 		rule := words[1]
@@ -69,11 +58,11 @@ func (d *Dismissals) invalidReviewWarning(line string) string {
 			return fmt.Sprintf("Unknown rule %q in loadwise-reviewed comment.", rule) + system.DidYouMean(rule, slices.Sorted(maps.Keys(rules().ByRule)))
 		}
 		if len(words) == 2 || len(words) == 3 && words[2] == "--" {
-			return fmt.Sprintf("loadwise-reviewed needs a reason. Use // loadwise-reviewed %s -- <reason> above the finding.", rule)
+			return "loadwise-reviewed needs a reason. Use " + review.Place.Suggest(rule+" -- <reason>") + " above the finding."
 		}
 	}
-	if reviewDirective.Exec(line) == nil {
-		return "Invalid review comment. Use // loadwise-reviewed <rule-id> -- <reason> above the finding."
+	if review.RuleID == "" {
+		return "Invalid review comment. Use " + review.Place.Suggest("<rule-id> -- <reason>") + " above the finding."
 	}
 	return ""
 }

@@ -279,6 +279,7 @@ func (c *Context) dependencyRuns(child *plan.Child) (map[string]*text.ChildRun, 
 	if outcome.Signals.Text {
 		count := outcome.Signals.FindingCount
 		run.FindingCount = &count
+		run.ReviewPlaces = outcome.Signals.ReviewPlaces
 	}
 	return map[string]*text.ChildRun{"sec": run}, nil
 }

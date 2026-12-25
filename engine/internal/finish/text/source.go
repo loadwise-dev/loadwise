@@ -7,6 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/data"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reviewcomment"
 )
 
 // SourceOptions are the values printSourceOutput and printSourceReport read.
@@ -32,6 +33,8 @@ type SourceOptions struct {
 	RepositoryDirectory string
 	// Incomplete is the security dependency-coverage gap, passed to Render as incomplete coverage.
 	Incomplete string
+	// ReviewPlace tells where a review comment above a finding would stand; nil means ordinary code.
+	ReviewPlace func(finding *jsv.Object) reviewcomment.Place
 	// Render renders the other structured formats; nil prints nothing for them.
 	Render Renderer
 }
@@ -47,7 +50,7 @@ func SourcePillarOutput(result *jsv.Object, options SourceOptions) (string, Sign
 	case options.Format != "text":
 		renderStructured(&out, options, result, nil)
 	case options.ChangedLines:
-		printChangedFindings(findings, options.FixCommand, slashComment, reviewMarked, out.safe)
+		printChangedFindings(findings, options, slashComment, reviewMarked, out.safe)
 		if options.Baseline != nil {
 			out.lines(BaselineNoteLines(*options.Baseline), out.line)
 		}
@@ -60,7 +63,7 @@ func SourcePillarOutput(result *jsv.Object, options SourceOptions) (string, Sign
 	if options.Format != "text" {
 		return out.String(), Signals{}
 	}
-	return out.String(), textSignals(findings)
+	return out.String(), textSignals(findings, options.ReviewPlace)
 }
 
 func stringifyReport(report *jsv.Object, watch bool) string {
@@ -194,15 +197,16 @@ func printFixAll(findings []*jsv.Object, fixCommand string, needsReview func(*js
 
 // printChangedFindings is the terse report of changed-lines mode: where each finding is, what it says, then the
 // exact command to fix or dismiss it. dismissPrefix is the comment marker of the finding's file.
-func printChangedFindings(findings []*jsv.Object, fixCommand string, dismissPrefix func(*jsv.Object) string,
+func printChangedFindings(findings []*jsv.Object, options SourceOptions, dismissPrefix func(*jsv.Object) string,
 	needsReview func(*jsv.Object) bool, print func(string)) {
+	fixCommand := options.FixCommand
 	for _, finding := range findings {
 		print(jsString(finding.Get("file")) + ":" + jsString(finding.Get("line")) + " " + FindingLabel(finding) + " " +
 			jsString(finding.Get("impactLevel")) + ": " + jsString(finding.Get("message")))
 		if fixCommand != "" && truthy(finding, "fixable") {
 			print("  fix:     " + fixCommand + " --id " + jsString(finding.Get("id")))
 		}
-		print("  dismiss: " + dismissPrefix(finding) + " loadwise-reviewed " + jsString(finding.Get("ruleId")) + " -- <reason>")
+		print("  dismiss: " + dismissComment(finding, dismissPrefix(finding), options.ReviewPlace))
 	}
 	ids := fixableIDs(findings, needsReview, markedFixable)
 	if fixCommand != "" && len(ids) > 1 {
@@ -217,3 +221,14 @@ func printChangedFindings(findings []*jsv.Object, fixCommand string, dismissPref
 }
 
 func slashComment(*jsv.Object) string { return "//" }
+
+// dismissComment is the review comment that works on the line above the finding.
+func dismissComment(finding *jsv.Object, prefix string, placeOf func(*jsv.Object) reviewcomment.Place) string {
+	words := jsString(finding.Get("ruleId")) + " -- <reason>"
+	if placeOf != nil {
+		if place := placeOf(finding); place != reviewcomment.Statement {
+			return place.Suggest(words)
+		}
+	}
+	return prefix + " " + reviewcomment.Marker + " " + words
+}

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"io/fs"
 	"path/filepath"
@@ -13,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"unicode"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -43,6 +46,8 @@ type scanFS struct {
 	// (internal/observed): each probe answered from a listing is recorded by itself, so that a check depends on the
 	// names it asked about and not on everything else in the folder.
 	listed vfs.FS
+	// shared answers for the folders the check's file inventory has read; nil when not on disk.
+	shared *sharedListings
 }
 
 // LoadwiseScan lets rule.ScanOf find the scan from the file system a rule reads through.
@@ -68,10 +73,14 @@ type fileContent struct {
 	failure string
 	// info is the metadata of the handle the disk read used, set when the read succeeded.
 	info vfs.FileInfo
+	// overLimit is whether the read stopped because the file is larger than asked for.
+	overLimit bool
 }
 
 type directoryListing struct {
-	once            sync.Once
+	once sync.Once
+	// loaded is set once the fields below are, for a reader that does not want to wait for them.
+	loaded          atomic.Bool
 	exists          bool
 	entries         vfs.Entries
 	files           map[string]struct{}
@@ -96,14 +105,15 @@ func newScanFS(inner vfs.FS) *scanFS {
 // sibling is a file system over the same files and caches that serves another scan.
 func (fileSystem *scanFS) sibling() *scanFS {
 	return &scanFS{observedFS: observedFS{FS: fileSystem.FS}, scanCaches: fileSystem.scanCaches, onDisk: fileSystem.onDisk, omitInputs: fileSystem.omitInputs,
-		listed: fileSystem.listed}
+		listed: fileSystem.listed, shared: fileSystem.shared}
 }
 
 // newDiskScanFS is the file system of a real scan.
 func newDiskScanFS() *scanFS {
 	fileSystem := newScanFS(bundled.WrapFS(cachedvfs.From(observed.FS())))
 	fileSystem.onDisk = true
-	fileSystem.listed = bundled.WrapFS(cachedvfs.From(observed.UnrecordedFS()))
+	fileSystem.shared = &sharedListings{FS: bundled.WrapFS(cachedvfs.From(observed.UnrecordedFS()))}
+	fileSystem.listed = fileSystem.shared
 	return fileSystem
 }
 
@@ -153,11 +163,25 @@ func (fileSystem *scanFS) content(path string) *fileContent {
 func (fileSystem *scanFS) loadContent(path string, content *fileContent) {
 	content.once.Do(func() {
 		if fileSystem.onDisk && !bundled.IsBundled(path) {
-			content.readDisk(path)
+			content.readDisk(path, 0)
 		} else {
 			content.text, content.ok = fileSystem.FS.ReadFile(path)
 		}
 	})
+}
+
+// LoadFileUpTo lets rule.LoadFileUpTo put a file that is no larger than limit in the cache with one open, whose handle
+// tells the size. A larger file is left unread.
+func (fileSystem *scanFS) LoadFileUpTo(path string, limit int64) {
+	key := fileSystem.diskKey(path)
+	if _, known := fileSystem.contents.Load(key); known || !fileSystem.onDisk || bundled.IsBundled(path) {
+		return
+	}
+	content := &fileContent{}
+	content.once.Do(func() { content.readDisk(path, limit) })
+	if !content.overLimit {
+		fileSystem.contents.LoadOrStore(key, content)
+	}
 }
 
 // Match osvfs's bound on blocking reads when the compiler loads many roots concurrently.
@@ -172,7 +196,11 @@ type diskRead struct {
 	raw  []byte
 	err  error
 	info fs.FileInfo
+	// limit is the size above which a file is not read, or 0.
+	limit int64
 }
+
+var errOverLimit = errors.New("the file is larger than the limit of the read")
 
 func (read *diskRead) ReadFile(name string) ([]byte, error) {
 	read.raw, read.err = read.readFile(name)
@@ -190,6 +218,9 @@ func (read *diskRead) readFile(name string) ([]byte, error) {
 	info, statErr := file.Stat()
 	if statErr == nil {
 		size = info.Size()
+	}
+	if read.limit > 0 && size > read.limit {
+		return nil, errOverLimit
 	}
 	const minBuffer = 512
 	capacity := 0
@@ -216,7 +247,7 @@ func (read *diskRead) readFile(name string) ([]byte, error) {
 	}
 }
 
-func (content *fileContent) readDisk(path string) {
+func (content *fileContent) readDisk(path string, limit int64) {
 	defer diskReads.Acquire()()
 	// Use the same root as osvfs, including drive and UNC roots. iovfs applies the compiler's BOM and UTF-16
 	// decoding to this one read, so the source and the cache digest always belong to the same snapshot.
@@ -225,8 +256,12 @@ func (content *fileContent) readDisk(path string) {
 	if rootLength == 0 {
 		panic("vfs: path is not absolute: " + path)
 	}
-	read := &diskRead{FS: observed.DirFS(normalized[:rootLength])}
+	read := &diskRead{FS: observed.DirFS(normalized[:rootLength]), limit: limit}
 	content.text, content.ok = iovfs.From(read, true).ReadFile("/" + normalized[rootLength:])
+	if read.err == errOverLimit {
+		content.overLimit = true
+		return
+	}
 	observed.Opened(normalized, read.err)
 	if !content.ok {
 		content.failure = rule.FailureCode(read.err)
@@ -284,7 +319,8 @@ func (fileSystem *scanFS) listingOf(directory string) *directoryListing {
 	}
 	listing := loaded.(*directoryListing)
 	listing.once.Do(func() {
-		if !fileSystem.listed.DirectoryExists(directory) {
+		defer listing.loaded.Store(true)
+		if !fileSystem.isDirectory(directory) {
 			return
 		}
 		listing.exists = true
@@ -308,6 +344,31 @@ func (fileSystem *scanFS) listingOf(directory string) *directoryListing {
 		}
 	})
 	return listing
+}
+
+// isDirectory answers from the parent's listing when that is already read: asking the disk about a folder costs a third
+// of listing it.
+func (fileSystem *scanFS) isDirectory(directory string) bool {
+	if parent, name, ok := splitEntry(directory); ok && fileSystem.onDisk {
+		if known, found := fileSystem.listings.Load(fileSystem.diskKey(parent)); found && known.(*directoryListing).loaded.Load() {
+			listing := known.(*directoryListing)
+			if _, listed := listing.directories[fileSystem.entryName(name)]; listed {
+				return true
+			}
+			// A folder that may not be listed looks empty.
+			if len(listing.nonSymlinkNames) > 0 && hasOneSpelling(name) {
+				return false
+			}
+		}
+	}
+	return fileSystem.listed.DirectoryExists(directory)
+}
+
+// hasOneSpelling is whether a folder lists the name just as it is written here, but for its case. Windows also finds a
+// folder by its short name and ignores dots and spaces at the end, and macOS composes accents in its own way.
+func hasOneSpelling(name string) bool {
+	return !strings.HasSuffix(name, ".") && !strings.HasSuffix(name, " ") &&
+		!strings.ContainsFunc(name, func(character rune) bool { return character == '~' || character > unicode.MaxASCII })
 }
 
 // observedListing is listingOf for a caller that uses the whole listing: the check's record is told of that, or that no
@@ -434,13 +495,21 @@ func (fileSystem *scanFS) Realpath(path string) string {
 	return entry.resolved
 }
 
+// PreloadRegularFile reads a file of at most limit bytes that a folder listing already read shows is a regular file and
+// no link, so that Stat and the read that follow it are answered from one opened handle.
+func (fileSystem *scanFS) PreloadRegularFile(path string, limit int64) {
+	if fileSystem.onDisk && fileSystem.shared.listsFileWithin(path, limit) {
+		fileSystem.content(path)
+	}
+}
+
 // listedRealpath resolves a path that the listing of its folder, already read, shows is not a link: its real path is
 // its folder's real path and the listed name, without asking the disk again.
 func (fileSystem *scanFS) listedRealpath(path string) (string, bool) {
 	if !fileSystem.onDisk || fileSystem.watch != nil || bundled.IsBundled(path) || !tspath.IsRootedDiskPath(path) {
 		return "", false
 	}
-	trimmed := tspath.RemoveTrailingDirectorySeparator(path)
+	trimmed := tspath.RemoveTrailingDirectorySeparator(fileSystem.diskKey(path))
 	if tspath.NormalizePath(trimmed) != trimmed {
 		return "", false
 	}
@@ -448,7 +517,7 @@ func (fileSystem *scanFS) listedRealpath(path string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	if _, listed := fileSystem.listings.Load(directory); !listed {
+	if _, listed := fileSystem.listings.Load(directory); !listed && !fileSystem.shared.knows(directory) {
 		return "", false
 	}
 	listing := fileSystem.listingOf(directory)
@@ -539,6 +608,12 @@ func (fileSystem *jobFS) ReadFileOrFailure(path string) (string, string) {
 	}
 	fileSystem.record(fileSystem.read, path)
 	return fileSystem.scanFS.ReadFileOrFailure(path)
+}
+
+func (fileSystem *jobFS) LoadFileUpTo(path string, limit int64) {
+	if _, virtual := fileSystem.virtualScript(path); !virtual {
+		fileSystem.scanFS.LoadFileUpTo(path, limit)
+	}
 }
 
 func (fileSystem *jobFS) ReadFileBytes(path string) ([]byte, bool) {

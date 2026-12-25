@@ -3,6 +3,7 @@ package changes
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -31,7 +32,7 @@ type Selection struct {
 type ReadOptions struct {
 	Pathspecs            []string
 	KeepUnchangedRenames bool
-	// NoticedRefs, when non-nil, suppresses duplicate no-merge-base stderr notices for the same ref.
+	// NoticedRefs, when non-nil, suppresses duplicate stderr notices for the same ref or unopened folder.
 	NoticedRefs map[string]bool
 }
 
@@ -48,10 +49,10 @@ func failureReason(directory string, result system.GitResult) string {
 	if result.Status != nil && *result.Status == 0 {
 		return ""
 	}
-	reason := strings.TrimSpace(result.Stderr)
-	if reason == "" {
-		reason = "not a git repository?"
+	if silent := result.SilentFailure(); silent != "" {
+		return silent + "."
 	}
+	reason := strings.TrimSpace(result.Stderr)
 	if missingHistoryPattern.MatchString(reason) {
 		return reason + " " + missingHistoryHint
 	}
@@ -69,14 +70,65 @@ func readGit(directory string, args []string) system.GitResult {
 	})
 }
 
+// unresolved asks Git by exit status, since its messages follow the user's language.
+func unresolved(directory, revision string) bool {
+	result := readGit(directory, []string{"rev-parse", "--verify", "--quiet", revision})
+	return result.Status != nil && *result.Status == 1
+}
+
+// branchWithoutCommit is why nothing can be compared before the first commit of a branch. HEAD alone still resolves
+// where it names a commit the repository has lost, which is another problem.
+func branchWithoutCommit(directory, flag string) error {
+	if !unresolved(directory, headRef) {
+		return nil
+	}
+	return errors.New(flag + " could not read git changes: the current branch has no commit yet. Make a first commit, " +
+		"or check the staged files with --staged.")
+}
+
+// missingCommit is why a comparison with ref failed, when Git cannot find its commit or HEAD has none.
+func missingCommit(directory, ref, flag string) error {
+	if err := branchWithoutCommit(directory, flag); err != nil {
+		return err
+	}
+	if !unresolved(directory, ref+"^{commit}") {
+		return nil
+	}
+	return errors.New(flag + " could not read git changes: Git cannot find the commit or branch `" + ref + "`. Check the name, or " +
+		"fetch it first (for example `git fetch origin main`); in GitHub Actions set `fetch-depth: 0` on actions/checkout.")
+}
+
 // RunGit runs a git command with the repository hardening of system.RunGit and formats failures
 // identically to lib/shared/changed-lines.ts runGit.
 func RunGit(directory string, args []string, flag string) (string, error) {
 	result := readGit(directory, args)
 	if reason := failureReason(directory, result); reason != "" {
-		return "", fmt.Errorf("%s could not read git changes: %s", flag, reason)
+		return "", readFailure(flag, reason)
 	}
 	return result.Stdout, nil
+}
+
+func readFailure(flag, reason string) error {
+	return fmt.Errorf("%s could not read git changes: %s", flag, reason)
+}
+
+// unopenedNotices name the folders Git could not open while it looked for new files, each once: a new file in one of
+// them is a change nobody sees.
+func unopenedNotices(directory, stderr string, noticed map[string]bool) []string {
+	var notices []string
+	for _, folder := range system.UnopenedDirectories(stderr, func() string {
+		return readGit(directory, []string{"rev-parse", "--show-prefix"}).Stdout
+	}) {
+		folder = filepath.Join(directory, folder)
+		if noticed[folder] {
+			continue
+		}
+		if noticed != nil {
+			noticed[folder] = true
+		}
+		notices = append(notices, system.TerminalSafe("Note: Git could not open "+folder+", so new files in it were not checked."))
+	}
+	return notices
 }
 
 // ValidatedRef validates a --changed-since ref argument identically to lib/shared/changed-lines.ts.
@@ -108,11 +160,14 @@ func ComparisonBase(directory, ref, flag string, noticed map[string]bool) (strin
 		}
 		return ref, notice, nil
 	}
+	if missing := missingCommit(directory, ref, flag); missing != nil {
+		return "", "", missing
+	}
 	reason := failureReason(directory, result)
 	if reason == "" {
 		reason = "no merge base found."
 	}
-	return "", "", fmt.Errorf("%s could not read git changes: %s", flag, reason)
+	return "", "", readFailure(flag, reason)
 }
 
 // ReadChangedRanges returns changed new-side line ranges relative to directory, plus any stderr
@@ -160,6 +215,12 @@ func ReadChangedRanges(directory string, sel Selection, opts ReadOptions) (Chang
 
 	diffText, err := RunGit(directory, args, flag)
 	if err != nil {
+		// HEAD is compared with unchecked, so only its diff finds out that there is no commit yet.
+		if sel.Since == headRef {
+			if withoutCommit := branchWithoutCommit(directory, flag); withoutCommit != nil {
+				err = withoutCommit
+			}
+		}
 		return Changes{}, notices, err
 	}
 	changes := ParseChangedRanges(diffText)
@@ -168,11 +229,12 @@ func ReadChangedRanges(directory string, sel Selection, opts ReadOptions) (Chang
 	}
 	if !sel.Staged {
 		lsArgs := append([]string{"ls-files", "--others", "--exclude-standard", "-z", "--"}, opts.Pathspecs...)
-		untracked, err := RunGit(directory, lsArgs, flag)
-		if err != nil {
-			return Changes{}, notices, err
+		untracked := readGit(directory, lsArgs)
+		if reason := failureReason(directory, untracked); reason != "" {
+			return Changes{}, notices, readFailure(flag, reason)
 		}
-		for _, file := range strings.Split(untracked, "\x00") {
+		notices = append(notices, unopenedNotices(directory, untracked.Stderr, opts.NoticedRefs)...)
+		for _, file := range strings.Split(untracked.Stdout, "\x00") {
 			if file != "" {
 				setFile(&changes, file, WholeFile())
 			}

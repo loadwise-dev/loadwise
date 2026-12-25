@@ -136,25 +136,23 @@ func (c *Context) writeBaseline(file string, scan baselineScan, report *jsv.Obje
 // readBaseline is readDocument: nil for a missing file. file is the name messages give the baseline.
 func readBaseline(file, target string) (*jsv.Object, error) {
 	raw, err := observed.ReadFile(target)
-	if errors.Is(err, iofs.ErrNotExist) {
+	// A path below a file is ENOENT on Windows and ENOTDIR elsewhere.
+	if errors.Is(err, iofs.ErrNotExist) || system.ErrorCode(err) == "ENOTDIR" {
 		return nil, nil
 	}
 	if err != nil {
-		if info, statErr := observed.Stat(target); statErr == nil && info.IsDir() {
-			return nil, &baselineError{"EISDIR: illegal operation on a directory, read"}
-		}
-		return nil, &baselineError{nodeMessage(err)}
+		return nil, unreadableBaseline(file, err)
 	}
 	// Node decodes invalid UTF-8 to replacement characters and writes them back.
 	contents := strings.TrimPrefix(system.DecodeUTF8(raw), "\uFEFF")
 	parsed, err := jsv.Parse(contents)
 	if err != nil {
-		return nil, &baselineError{"Baseline file contains invalid JSON: " + file}
+		return nil, &baselineError{"Baseline file contains invalid JSON: " + file + recreateBaseline}
 	}
 	if document, ok := parsed.(*jsv.Object); ok && isBaselineDocument(document) {
 		return document, nil
 	}
-	return nil, &baselineError{fmt.Sprintf(`Baseline must be { "version": %d, "pillars": { ... } }: %s`, baselineVersion, file)}
+	return nil, &baselineError{fmt.Sprintf(`Baseline must be { "version": %d, "pillars": { ... } }: %s`, baselineVersion, file) + recreateBaseline}
 }
 
 func isBaselineDocument(document *jsv.Object) bool {

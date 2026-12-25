@@ -3,6 +3,7 @@ package checkrun
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
@@ -69,6 +70,21 @@ func (c *Context) fixFacts(options *text.CheckOptions, runs []*text.ChildRun, ex
 	return nil
 }
 
+// unconfiguredFacts settles what the text report says of the checkers a missing config held back. A folder that cannot be
+// inspected keeps the general wording.
+func (c *Context) unconfiguredFacts(options *text.CheckOptions, runs []*text.ChildRun) {
+	if options.HasProjectConfig || !slices.ContainsFunc(runs, func(run *text.ChildRun) bool { return run == nil || run.ScriptsLeftOut }) {
+		return
+	}
+	folder, err := c.checkFolder(c.Plan.Check.Directory)
+	if err != nil {
+		return
+	}
+	if found, err := folder.Unconfigured(); err == nil {
+		options.HasNoScripts, options.HasNoNestedConfig = !found.Scripts, !found.NestedConfigs
+	}
+}
+
 // usesReadOnlyProjects is usesReadOnlyProjects of check.ts: the source checkers read projects they inferred.
 func (c *Context) usesReadOnlyProjects() (bool, error) {
 	check := c.Plan.Check
@@ -80,8 +96,8 @@ func (c *Context) usesReadOnlyProjects() (bool, error) {
 	return c.hasConventionalProjects(directory)
 }
 
-// hasConventionalProjects is conventionalProjects(directory).length > 0 of lib/shared/conventional-projects.ts for a
-// folder without a tsconfig.json, jsconfig.json or Loadwise config.
+// hasConventionalProjects is whether the source checkers read projects or packages they inferred, for a folder
+// without a tsconfig.json, jsconfig.json or Loadwise config.
 func (c *Context) hasConventionalProjects(directory string) (bool, error) {
 	facts, err := c.checkFolder(directory)
 	return facts.ConventionalProjects, err

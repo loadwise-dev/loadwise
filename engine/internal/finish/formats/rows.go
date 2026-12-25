@@ -94,7 +94,8 @@ func (r *renderer) reportRows(entry Entry) []reportRow {
 }
 
 // incompleteReason explains an incomplete checker run.
-func (r *renderer) incompleteReason(coverage *jsv.Object) string {
+func (r *renderer) incompleteReason(entry Entry) string {
+	coverage := entry.Coverage
 	if exitCode := coverage.Get("exitCode"); !jsv.IsUndefined(exitCode) {
 		return "Incomplete checker run (exit " + jsString(exitCode) + ")."
 	}
@@ -102,6 +103,9 @@ func (r *renderer) incompleteReason(coverage *jsv.Object) string {
 	description, ok := r.tables.IncompleteReasonText[jsString(reason)]
 	if !ok {
 		description = jsString(reason)
+	}
+	if entry.Report != nil {
+		return "Some JavaScript or TypeScript files were not checked: " + description + "."
 	}
 	return "Checker report unavailable: " + description + "."
 }
@@ -120,7 +124,7 @@ func (r *renderer) coverageNotes(entry Entry) []coverageNote {
 	case entry.coverageStatus() == "not-applicable":
 		notes = append(notes, coverageNote{pillar: entry.Pillar, reason: "Not applicable. " + jsString(entry.Coverage.Get("reason")), notApplicable: true})
 	case entry.coverageStatus() == "incomplete":
-		notes = append(notes, coverageNote{pillar: entry.Pillar, reason: r.incompleteReason(entry.Coverage)})
+		notes = append(notes, coverageNote{pillar: entry.Pillar, reason: r.incompleteReason(entry)})
 	case entry.Report == nil:
 		notes = append(notes, coverageNote{pillar: entry.Pillar, reason: "Checker report unavailable."})
 	}

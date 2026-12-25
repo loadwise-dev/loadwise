@@ -143,7 +143,7 @@ var commandOptions = []lwconfig.Option{
 func parseOptions(argv []string) (parsedOptions, error) {
 	values, err := lwconfig.ParseArgs(argv, commandOptions)
 	if err != nil {
-		return parsedOptions{}, err
+		return parsedOptions{}, lwconfig.NameUnknownOption(err, "rel migrations", usageText)
 	}
 	opts := parsedOptions{
 		help:              values.Booleans["help"],
@@ -233,12 +233,17 @@ func runGitStrict(cwd string, args []string) (string, error) {
 	}
 	if !result.OK {
 		if result.Stderr != "" {
-			return "", errors.New(strings.TrimSpace(result.Stderr))
+			return "", gitAnsweredNo(strings.TrimSpace(result.Stderr))
 		}
-		return "", errors.New("git command failed")
+		return "", gitAnsweredNo("git command failed")
 	}
 	return result.Stdout, nil
 }
+
+// gitAnsweredNo is git's own refusal, unlike the error of a git that did not run to its end.
+type gitAnsweredNo string
+
+func (refusal gitAnsweredNo) Error() string { return string(refusal) }
 
 func changedFilesSince(ref string, cwd string) (map[string]bool, error) {
 	if ref == "" || strings.HasPrefix(ref, "-") {
@@ -255,13 +260,19 @@ func changedFilesSince(ref string, cwd string) (map[string]bool, error) {
 			"(`git fetch --unshallow`, or `fetch-depth: 0` in actions/checkout) and the branch you compare against.",
 		ref,
 	)
+	withoutCommit := func(err error) error {
+		if _, answered := err.(gitAnsweredNo); answered {
+			return unresolved
+		}
+		return err
+	}
 	resolvedOut, err := runGitStrict(top, []string{"rev-parse", "--verify", "--quiet", "--end-of-options", ref + "^{commit}"})
 	if err != nil {
-		return nil, unresolved
+		return nil, withoutCommit(err)
 	}
 	baseOut, err := runGitStrict(top, []string{"merge-base", "--end-of-options", strings.TrimSpace(resolvedOut), "HEAD"})
 	if err != nil {
-		return nil, unresolved
+		return nil, withoutCommit(err)
 	}
 	base := strings.TrimSpace(baseOut)
 	diffOut, err := runGitStrict(top, []string{"diff", "--name-status", "-z", "--diff-filter=ACMRT", "--end-of-options", base})

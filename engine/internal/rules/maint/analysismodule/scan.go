@@ -90,6 +90,8 @@ const preparedSourcesPerWorker = 8
 func analyzeFiles(fileSystem vfs.FS, host ScanHost, root string, jsFiles []string, analysisOptions scanAnalysisOptions) []model.SourceAnalysis {
 	analysisOptions.ParseFile = host.ParseFile
 	analysisOptions.NeedsReactInScope = (&maintanalysis.BabelJsx{}).RequiresReactInScope
+	// Joining a path to a root that needs no change is much cheaper, and each file takes several of those paths.
+	root = platformNormalize(root)
 	results := make([]model.SourceAnalysis, len(jsFiles))
 	maxSources := runtime.GOMAXPROCS(0)
 	count := min(host.WorkerLimit, maxSources, len(jsFiles))
@@ -381,6 +383,19 @@ type scannedProject struct {
 	host       ScanHost
 	root       string
 	policy     model.MaintainabilityPolicy
+	configs    *configCache
+	// scripts are the parsed scripts that several checks of one step read. A nil memo parses each time.
+	scripts *rule.Memo[string, *ast.SourceFile]
+}
+
+// parseScript is the syntax tree of a file of the project, or nil when it cannot be read.
+func (project scannedProject) parseScript(file string) *ast.SourceFile {
+	absolute := platformJoin(project.root, file)
+	parse := func() *ast.SourceFile { return parseScript(project.fileSystem, absolute) }
+	if project.scripts == nil {
+		return parse()
+	}
+	return project.scripts.Get(absolute, parse)
 }
 
 // projectFiles is every project-relative file and the two kinds the scan analyses.
@@ -409,7 +424,7 @@ func declarationUsages(project scannedProject, files projectFiles, identifierInd
 		failed := contain(func() {
 			entry := readSourceFile(fileSystem, platformJoin(root, file))
 			if entry.Text == nil {
-				panic(UnreadableSource(file))
+				panic(unreadableSource(fileSystem, root, file))
 			}
 			if identifierIndex != nil && !entry.UTF16 {
 				identifierIndex.Set(file, maintanalysis.IdentifierIndexOf(*entry.Text))
@@ -477,11 +492,8 @@ func detectIgnoredAllSources(project scannedProject, jsFiles []string, otherSour
 	if ignoredAllSources {
 		return true, nil
 	}
-	return false, errors.New(noSupportedSources)
+	return false, errors.New(model.NoSupportedSources)
 }
-
-// noSupportedSources is what a maintainability scan fails with when it has nothing to check.
-const noSupportedSources = "No supported source files or placement rules in this directory. Use --graph for a dependency graph from another language."
 
 func completeRootScope(skippedLink bool, inScope func(file string) bool, policy model.MaintainabilityPolicy) bool {
 	return !skippedLink && inScope == nil && policy.IsIgnored == nil && len(policy.Exclude) == 0
@@ -525,7 +537,7 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 
 	jsFiles := filterFiles(inventory, isAnalyzableSource)
 	otherSources := filterFiles(inventory, func(file string) bool { return isOtherSource(host, file) })
-	project := scannedProject{fileSystem: fileSystem, host: host, root: root, policy: policy}
+	project := scannedProject{fileSystem: fileSystem, host: host, root: root, policy: policy, configs: &configCache{}}
 	files := projectFiles{inventory: inventory, jsFiles: jsFiles, otherSources: otherSources}
 	if host.ChangedFiles != nil {
 		return scanChanged(project, options, files, skippedFiles, completeScope)
@@ -554,6 +566,7 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 			DeclarativeRules: policy.DeclarativeRules,
 			Limits:           &model.AnalysisLimits{SizeLimits: policy.Limits},
 			IndexIdentifiers: identifierIndex != nil,
+			LoggerFiles:      quality.ListLoggerFiles(root, inventory),
 		},
 		limitsFor: policy.LimitsFor,
 		testPaths: &analysis.TestPaths{},
@@ -739,6 +752,7 @@ func scanChanged(project scannedProject, options model.ScanOptions, files projec
 	groups := architecturequalitydata.CreateSourceGroups()
 	babel := &maintanalysis.BabelJsx{}
 	defects := &fileDefects{host: host, skippedFiles: &skipped}
+	loggerFiles := quality.ListLoggerFiles(root, inventory)
 	for index, file := range targets {
 		limits := model.AnalysisLimits{SizeLimits: policy.Limits}
 		if policy.LimitsFor != nil {
@@ -750,7 +764,7 @@ func scanChanged(project scannedProject, options model.ScanOptions, files projec
 			unparsable, analyzed = AnalyzeSource(fileSystem, SourceInput{Root: root, File: file, Text: entries[index].Text}, resolve, model.AnalysisOptions{
 				Disk: &entries[index], Limits: &limits,
 				DataAccess: policy.DataAccess, DeclarativeRules: policy.DeclarativeRules,
-				NeedsReactInScope: babel.RequiresReactInScope,
+				NeedsReactInScope: babel.RequiresReactInScope, LoggerFiles: loggerFiles,
 			})
 		})
 		if failed != nil {
@@ -771,7 +785,7 @@ func scanChanged(project scannedProject, options model.ScanOptions, files projec
 		return model.SourceScan{}, err
 	}
 	findings = append(findings, polyglot.Findings...)
-	findings = append(findings, quality.CheckTsconfigStrictness(fileSystem, root, filterFiles(inventory, changed.Has))...)
+	findings = append(findings, quality.CheckTsconfigStrictnessOf(fileSystem, root, filterFiles(inventory, changed.Has), inventory)...)
 	reportUnparsablePolyglot(host, root, &skipped, polyglot)
 	host.NoteFlowSkips(skipped)
 	dependenciesChecked := completeScope && len(sourceFiles) > 0 && len(skipped) == 0
