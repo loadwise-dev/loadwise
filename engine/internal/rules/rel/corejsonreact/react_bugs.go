@@ -958,6 +958,9 @@ func checkListKeys(context *rule.Context, file, project string, findings *[]*rul
 			}
 			if !checkedConsumers {
 				reason = listKeyContextReason(node, context.Checker)
+				if reason == "" {
+					reason = cardActionsReason(node, context)
+				}
 				checkedConsumers = true
 			}
 			itemReason := reason
