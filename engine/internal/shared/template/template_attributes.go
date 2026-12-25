@@ -494,6 +494,9 @@ func svelteAttribute(name string, rawValue string, isBraced bool, plain func() n
 // htmlAttribute: a plain .html file can still hold Angular, Vue or Alpine bindings (`[alt]`, `:alt`, `x-bind:alt`);
 // reading them with the framework rules avoids reporting an attribute that is only spelled differently.
 func htmlAttribute(name string, rawValue string, plain func() normalizedAttribute) normalizedAttribute {
+	if bound, ok := polymerBoundAttribute(name, rawValue); ok {
+		return dynamicAttribute(bound)
+	}
 	if strings.HasPrefix(name, "[") || strings.HasPrefix(name, "(") || strings.HasPrefix(name, "*") {
 		return angularAttribute(name, rawValue, plain)
 	}
