@@ -223,6 +223,7 @@ func TestClickTheKeyboardAlreadyRunsIsContext(t *testing.T) {
 		{"a note about the keyboard", "/p/Card.svelte", "<!-- Pointer convenience: the title button is the semantic control. -->\n<div on:click={open}><p>Card</p></div>", true},
 		{"a note about a problem", "/p/Card.svelte", "<!-- TODO: add keyboard support -->\n<div on:click={open}><p>Card</p></div>", false},
 		{"empties the selection", "/p/Stage.tsx", "export const Stage = () => {\n  const leave = () => {\n    selectNode(undefined);\n    editingNode.set(null);\n  };\n  return <div onClick={leave}><Canvas /></div>;\n};", true},
+		{"saves before it empties the selection", "/p/Stage.tsx", "export const Stage = () => {\n  const leave = () => save().then(() => {\n    selectNode(undefined);\n  });\n  return <div onClick={leave}><Canvas /></div>;\n};", false},
 		{"empties the selection and saves", "/p/Stage.tsx", "export const Stage = () => {\n  const leave = () => {\n    selectNode(undefined);\n    save();\n  };\n  return <div onClick={leave}><Canvas /></div>;\n};", false},
 		{"a guarded row around the same button", "/p/Log.tsx", guarded, true},
 		{"a guarded row around another button", "/p/Log.tsx", strings.Replace(guarded, "onClick={() => open(row)}", "onClick={() => copy(row)}", 1), false},

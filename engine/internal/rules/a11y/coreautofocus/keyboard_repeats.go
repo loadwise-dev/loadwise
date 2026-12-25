@@ -98,11 +98,10 @@ func dropsSelection(element *template.MarkupElement, handler string, document *t
 }
 
 var emptyingCall = regexp.MustCompile(`^(?i:\$?[\w$.]*(?:select|focus|active|editing)[\w$.]*)\((?:undefined|null|\[\]|''|"")?\);?$`)
-var functionStart = regexp.MustCompile(`^[^{]*=>\s*\{|^\s*(?:async\s+)?function[^{]*\{`)
 
 // emptiesState accepts a declared function whose every statement empties what is selected or being edited.
 func emptiesState(body string) bool {
-	head := functionStart.FindString(body)
+	head := ownBody.FindString(body)
 	if head == "" {
 		return false
 	}
