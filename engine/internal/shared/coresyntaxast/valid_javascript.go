@@ -249,6 +249,11 @@ func missingBindingAlias(source *ast.SourceFile, start int) bool {
 // Loadwise's own refusals of a file (internal/parser/loadwise_limits.go) carry codes the compiler does not use.
 const firstLoadwiseCode = 100_000
 
+// IsLoadwiseRefusal reports whether a diagnostic code is one of Loadwise's refusals rather than a syntax error.
+func IsLoadwiseRefusal(code int) bool {
+	return code >= firstLoadwiseCode
+}
+
 // WithCompilerCode appends the diagnostic's TS code to its message, unless the message is one of Loadwise's refusals.
 func WithCompilerCode(message string, code int32) string {
 	if code >= firstLoadwiseCode {

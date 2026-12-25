@@ -327,6 +327,9 @@ func applyRewrites(language string, evidence []*match, source []byte) []byte {
 			changed = true
 		}
 	}
+	if language == "CSharp" && containsMatch(evidence, isSyntaxError) && maskCSharpAntiConstraints(source, input) {
+		changed = true
+	}
 	if !changed {
 		return nil
 	}

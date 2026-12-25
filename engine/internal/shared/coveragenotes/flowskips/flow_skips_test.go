@@ -2,6 +2,7 @@ package flowskips
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes"
@@ -67,5 +68,38 @@ func TestRecordUnparsedFile(t *testing.T) {
 	NoteFlowSkips(sink, skipped)
 	if len(sink.notes) != 1 || sink.notes[0].line != "Note: 1 Flow-typed file was skipped: Flow syntax is not supported. The JSON report lists them in skippedFiles." {
 		t.Fatalf("flow note %+v", sink.notes)
+	}
+}
+
+func TestRecordUnparsedFileLeavesOutBuiltBundles(t *testing.T) {
+	longLine := "!function(){" + strings.Repeat("var a=1;", 2000) + "}()"
+	environment := &Environment{
+		CurrentDirectory: "/repo",
+		FS: vfstest.FromMap(map[string]string{
+			"/repo/public/js/build/app.js":   "x(;\n",
+			"/repo/public/js/dist/all.js":    "x(;\n",
+			"/repo/public/vendor/pkg/app.js": "x(;\n",
+			"/repo/assets/bundle.js":         "/* banner */\n" + longLine + "\n" + longLine + "(;\n",
+			"/repo/src/broken.js":            "const x = (;\n",
+			"/repo/src/build/broken.js":      "const x = (;\n",
+		}, true),
+	}
+	sink := &recorder{}
+	skipped := &coveragenotes.SkippedFiles{}
+	for _, file := range []string{"public/js/build/app.js", "public/js/dist/all.js", "public/vendor/pkg/app.js", "assets/bundle.js", "src/broken.js", "src/build/broken.js"} {
+		RecordUnparsedFile(environment, sink, skipped, UnparsedFile{Filename: "/repo/" + file, Failures: []SyntaxFailure{{Code: 1109, Line: 0}}, Describe: describeAs(file)})
+	}
+	// A file Loadwise refused stays listed, however long its lines.
+	RecordUnparsedFile(environment, sink, skipped, UnparsedFile{Filename: "/repo/src/deep.js", Failures: []SyntaxFailure{{Code: 100_001, Line: 0}}, Describe: describeAs("src/deep.js")})
+	files := []string{}
+	for _, entry := range skipped.Entries {
+		files = append(files, entry.File)
+	}
+	// A hand-written file that does not parse is still listed, even in a folder named build outside a web root.
+	if !reflect.DeepEqual(files, []string{"src/broken.js", "src/build/broken.js", "src/deep.js"}) {
+		t.Fatalf("listed %v", files)
+	}
+	if len(sink.notes) != 3 {
+		t.Fatalf("notes %+v", sink.notes)
 	}
 }

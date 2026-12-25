@@ -5,6 +5,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -182,13 +183,18 @@ type UnparsedFile struct {
 // RecordUnparsedFile is recordUnparsedFile. A file that does not parse is listed like any skipped file, but the
 // Flow-typed ones share the one note of NoteFlowSkips instead of a note each. A test or fixture file that does not
 // parse is often broken on purpose, such as a fixture for a syntax-error message, so it keeps its note but is not
-// listed: production coverage stays complete.
+// listed: production coverage stays complete. A built bundle is left out like the minified files that do parse: nobody
+// edits it, so a syntax its build accepted says nothing about the project's coverage. A file Loadwise refused, such as
+// one nested past its limit, stays listed: the limit is Loadwise's, not the build's.
 func RecordUnparsedFile(
 	environment *Environment,
 	sink coveragenotes.Sink,
 	skippedFiles *coveragenotes.SkippedFiles,
 	file UnparsedFile,
 ) {
+	if !refused(file.Failures) && sharedmisc.IsMinifiedBundle(file.Describe(0).Skipped.File, environment.readSource(file.Filename)) {
+		return
+	}
 	state := flowStateOf(skippedFiles)
 	ordinary := environment.firstOrdinaryFailure(file.Filename, file.Failures, state.FlowconfigByFolder)
 	described := file.Describe(max(ordinary, 0))
@@ -201,6 +207,15 @@ func RecordUnparsedFile(
 		skippedFiles.Entries = append(skippedFiles.Entries, model.SkippedFile{File: described.Skipped.File, Reason: described.Skipped.Reason})
 		state.Count++
 	}
+}
+
+func refused(failures []SyntaxFailure) bool {
+	for _, failure := range failures {
+		if coresyntaxast.IsLoadwiseRefusal(failure.Code) {
+			return true
+		}
+	}
+	return false
 }
 
 // NoteFlowSkips is noteFlowSkips: the one note of the Flow-typed files skipped, once.

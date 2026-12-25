@@ -100,3 +100,17 @@ func maskWindowsCallingConvention(evidence []*match, source []byte) []byte {
 	}
 	return input
 }
+
+// The C# 13 anti-constraint in a where clause, after the parameter name or another constraint.
+var csharpAntiConstraint = regexp.MustCompile(`\bwhere\s+@?\w+\s*:[^{};=]*?\ballows([ \t]+)ref([ \t]+)struct\b`)
+
+// The bundled C# grammar predates `allows ref struct`. Joining its words into one type name keeps a constraint of the
+// same length and lines, which says nothing more about the body than the anti-constraint did.
+func maskCSharpAntiConstraints(source []byte, input []byte) bool {
+	found := csharpAntiConstraint.FindAllSubmatchIndex(source, -1)
+	for _, span := range found {
+		fill(input, '_', span[2], span[3])
+		fill(input, '_', span[4], span[5])
+	}
+	return len(found) > 0
+}

@@ -93,3 +93,30 @@ func TestWindowsCallingConvention(t *testing.T) {
 		}
 	}
 }
+
+func TestCSharpAntiConstraints(t *testing.T) {
+	syntaxError := match{RuleID: "syntax-error", Text: "allows"}
+	for source, want := range map[string]string{
+		"class C<T> where T : allows ref struct { }":                   "class C<T> where T : allows_ref_struct { }",
+		"class C<T> where T : class, new(), allows  ref\tstruct { }":   "class C<T> where T : class, new(), allows__ref_struct { }",
+		"void M<T, U>() where T : struct where U : allows ref struct;": "void M<T, U>() where T : struct where U : allows_ref_struct;",
+		"interface I<T>\n    where T :\n        allows ref struct { }": "interface I<T>\n    where T :\n        allows_ref_struct { }",
+		// Outside a where clause, or split over lines, the words are left for the parser to reject.
+		"class C : allows ref struct { }":                              "",
+		"class C<T> where T : I { void M() { allows ref struct x; } }": "",
+		"class C<T> where T : allows\nref struct { }":                  "",
+	} {
+		evidence := syntaxError
+		evidence.Range.ByteOffset.Start = strings.Index(source, "allows")
+		evidence.Range.ByteOffset.End = evidence.Range.ByteOffset.Start + len("allows")
+		updated := applyRewrites("CSharp", []*match{&evidence}, []byte(source))
+		if string(updated) != want {
+			t.Errorf("rewrite of %q = %q, want %q", source, updated, want)
+		}
+	}
+	candidate := match{RuleID: csharpCandidateID, Text: "allows"}
+	candidate.Range.ByteOffset.End = len("allows")
+	if applyRewrites("CSharp", []*match{&candidate}, []byte("allows where T : allows ref struct")) != nil {
+		t.Error("a file without a syntax error is not rewritten")
+	}
+}
