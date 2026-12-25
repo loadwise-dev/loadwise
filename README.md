@@ -24,7 +24,7 @@ See [the two files and a batched rewrite](#why-use-it-alongside-an-ai-reviewer) 
 
 > **Pre-1.0.** Rule IDs, CLI flags, the JSON report and the config schema can change in a minor release (see [CHANGELOG.md](https://github.com/loadwise-dev/loadwise/blob/main/CHANGELOG.md)). False-positive reports are the most useful feedback: [open one](https://github.com/loadwise-dev/loadwise/issues/new?template=false-positive.yml).
 
-> **Coming from 0.12?** This branch describes the 0.13 engine. If `npx loadwise --version` still reports 0.12, follow the [source build instructions](CONTRIBUTING.md#prerequisites) to try the changes locally. Read [Upgrade to 0.13](https://loadwise.mintlify.app/guides/upgrade-0.13) before upgrading.
+> **Coming from 0.12?** This README describes Loadwise 0.13. If `npx loadwise --version` reports 0.12, upgrade to 0.13 once npm offers it, or [build from source](CONTRIBUTING.md#prerequisites) to try it before then. Read [Upgrade to 0.13](https://loadwise.mintlify.app/guides/upgrade-0.13) before upgrading.
 
 ## Quick start
 
@@ -205,7 +205,7 @@ Review the diff before writing and run your tests afterwards. A plain `fix` prop
 - Findings without a generated edit are manual. `loadwise fix --handoff` prints them as a Markdown brief.
 - Use the same directory, `--config`, `--workspace` and changed-line filters (`--uncommitted`, `--staged`, `--changed-since <ref>`) for the scan and the fix.
 - `--patch` writes a Git patch without touching files. `--record-reversal` keeps a receipt that `--reverse <run-id>` can preview undoing; only a run recorded this way can be reversed. `--staged` fixes land in the working tree, so run `git add` on them. Prettier is loaded only from inside the project's Git repository, and the type check also refuses an edit that breaks an import or export in another file.
-- To keep an intentional site, put `// loadwise-reviewed <rule-id> -- <reason>` on the line before it.
+- To keep an intentional site, put `// loadwise-reviewed <rule-id> -- <reason>` on the line before it. Between JSX children use `{/* ... */}`, and in templates `<!-- ... -->`.
 
 The [fixes guide](https://loadwise.mintlify.app/commands#fixes) covers recipes, `--json` output, formatting and the review rules in full.
 
@@ -265,7 +265,7 @@ jobs:
 
 Set `strict-coverage: true` to fail with exit code 2 and withhold SARIF when a selected checker lacks a valid report. A checker explicitly marked `not-applicable` counts as covered. The `coverage` output reports `complete` or `incomplete`.
 
-Inputs are `checkers`, `path`, `strict-coverage`, `changed-only`, `base-sha`, `fail-on`, `upload-sarif`, `annotations`, `config`, `baseline`, `workspaces`, `skip`, `min-impact`, `ignore`, `include-contextual` and `online`. Defaults and details are in the [GitHub Action guide](https://loadwise.mintlify.app/github-action). Outside GitHub, `check --format` also writes `sarif`, `gitlab`, `junit`, `checkstyle`, `markdown` and `html` reports.
+Inputs are `checkers`, `path`, `scope`, `count-existing`, `strict-coverage`, `changed-only`, `base-sha`, `fail-on`, `upload-sarif`, `annotations`, `config`, `baseline`, `workspaces`, `skip`, `min-impact`, `ignore`, `include-contextual` and `online`. Defaults and details are in the [GitHub Action guide](https://loadwise.mintlify.app/github-action). Outside GitHub, `check --format` also writes `sarif`, `gitlab`, `junit`, `checkstyle`, `markdown` and `html` reports.
 
 ## Command reference
 
@@ -295,7 +295,7 @@ Run `loadwise <command> --help` for the options of each command. `loadwise` with
 - `--uncommitted`, `--staged` and `--changed-since <git-ref>` limit findings to changed lines; `--changed-since` compares with the merge base of the ref and `HEAD`. Choose one per run.
 - `--concurrency <n|auto|off>` scans independent TypeScript programs in parallel (default `auto`).
 - `--min-impact <level>` filters by impact. `--fail-on contract|all` sets the exit threshold. `--ignore <rule-id>` turns a rule off for one run. `--all-findings` (older name: `--include-contextual`) also shows lower-priority findings with their reasons.
-- Performance, reliability and security use a strict default: they show only the rules that labelled sites from projects Loadwise was not tuned on admit, plus dependency advisories that match the exact locked version and secrets in a known provider token format or complete private keys outside example, demo and test paths. Other findings, including ones a rule marks confirmed, are contextual and never fail the run; set a rule to `"warn"` or `"error"` to show it. A default `check` does not run the rules whose findings it would all hide; `--all-findings` does. See [Rules hidden by default](https://loadwise.mintlify.app/false-positives#rules-hidden-by-default).
+- Performance, reliability and security use a strict default: they show only the rules that labelled sites from projects Loadwise was not tuned on admit, plus dependency advisories that match the exact locked version and secrets in a known provider token format or complete private keys outside example, demo and test paths. A `stream-pipe-unhandled-error` finding marked confirmed also shows, because a failed stream would crash the program. Other findings, including ones a rule marks confirmed, are contextual and never fail the run; set a rule to `"warn"` or `"error"` to show it. A default `check` does not run the rules whose findings it would all hide; `--all-findings` does. See [Rules hidden by default](https://loadwise.mintlify.app/false-positives#rules-hidden-by-default).
 - `loadwise check --confidence` emits JSON with `confidence`, `confidenceReason` and a suggested `verify` step. Use `--all-findings` to see uncertain cases too. The Node API accepts `scan({ confidence: true, includeContextual: true })`. A **confirmed** count exceeds a source limit, **likely** means a rule matched, and **possible** indicates a contextual finding. These categories describe the evidence available to the checker. They do not predict a defect probability, guarantee a safe fix or change the exit status.
 - `--write-baseline [file]` records current findings and `--baseline [file]` reports only new ones. The default file is `loadwise-baseline.json`.
 - `loadwise baseline prune [--dry-run]` removes baseline entries that no longer match a finding.

@@ -13,16 +13,16 @@ related: [rebuild-lookup-in-loop, array-repeated-find]
 
 An array searched with `includes` or `indexOf` inside a loop or array callback. Each call scans the array again, so the work grows with the item count times the array length.
 
-The default scan reports the lookup when the array's size follows the data: a database read, a request payload such as `req.body` or `req.query`, or text split or parsed at run time. When Loadwise cannot tell how large the array is, the finding is contextual and appears only with `--all-findings`. A list named like small configuration (`roles`, `options`, `columns` and similar) is contextual too, unless it comes from one of those data sources.
+When the array's size follows the data (a database read, a request payload such as `req.body` or `req.query`, or text split or parsed at run time), the cost grows with that data. When Loadwise cannot tell how large the array is, or its name suggests small configuration (`roles`, `options`, `columns` and similar) and it comes from none of those sources, the finding is marked lower confidence.
 
-Flagged by default:
+Flagged:
 
 ```typescript
 const allowedIds = idList.split(',');
 const visible = rows.filter((row) => allowedIds.includes(row.id));
 ```
 
-The same `filter` over an `allowedIds: string[]` parameter is contextual, because its size is unknown.
+The same `filter` over an `allowedIds: string[]` parameter is flagged with lower confidence, because its size is unknown.
 
 This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 

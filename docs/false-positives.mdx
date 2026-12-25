@@ -35,12 +35,13 @@ Hidden findings do not count toward the exit code. With `--all-findings`, a find
 The performance, reliability and security checkers use a strict default. Their default output shows only:
 
 - findings of rules that labelled evidence has **admitted**,
-- dependency advisories whose affected versions hold the exact locked version, and
+- dependency advisories whose affected versions hold the exact locked version,
+- `stream-pipe-unhandled-error` findings marked `confirmed`: a request handler pipes a file or network stream and nothing handles its error, so one failed stream crashes the program, and
 - secrets in a known provider token format (for example `AKIA`, `ghp_`, `sk_live_`, `xox`, `AIza`, `npm_` or `sk-proj-`; a Twilio API key SID is an identifier and is reported but never confirmed) and private key blocks whose body decodes to a complete key under a name that is not a placeholder name, outside example, demo, sample, test and fixture paths.
 
 Rules you ask for by name are never hidden: the migration rules of `loadwise rel migrations`, the API contract rules of the contract scans, and the rules `--fail-on contract` gates. Neither are rules the config cannot name, such as rule packs and the database and trace rules, which report measured runtime evidence.
 
-Every other finding of these checkers is contextual. A default `check` does not run the rules whose findings it would all hide; its report says so and JSON sets `skippedUnprovenRules: true`. A contextual finding appears with `--all-findings` (or `includeContextual: true` in the Node API, or `include-contextual` in the GitHub Action), and it never affects the exit code, even when listed. `npx loadwise agent triage --include-review-first` lists the findings hidden only by this default for review; a finding with its own contextual reason, such as one in a test file, is not listed there. A pull request or CI run therefore fails only on findings of admitted rules, the two exceptions above, or a rule you opted in.
+Every other finding of these checkers is contextual. A default `check` does not run the rules whose findings it would all hide; its report says so and JSON sets `skippedUnprovenRules: true`. A contextual finding appears with `--all-findings` (or `includeContextual: true` in the Node API, or `include-contextual` in the GitHub Action), and it never affects the exit code, even when listed. `npx loadwise agent triage --include-review-first` lists the findings hidden only by this default for review; a finding with its own contextual reason, such as one in a test file, is not listed there. A pull request or CI run therefore fails only on findings of admitted rules, the three exceptions above, or a rule you opted in.
 
 To show every rule as before the strict default, set `"showUnprovenRules": true` in `loadwise.config.json` (or `LOADWISE_SHOW_UNPROVEN_RULES=1` for one run or CI job). Unproven performance, reliability and security rules then show at their normal level and count toward the exit code; rules hidden because they are usually wrong without project context, such as `node-callback-api`, still need a `rules` entry.
 
@@ -68,7 +69,7 @@ Accessibility and maintainability rules show by default, except [`node-callback-
 
 ### Confirmed findings
 
-Some rules mark a site `confidence: "confirmed"` when they see the evidence that usually makes the finding worth acting on. Apart from the two exceptions above, a confirmation does not show a hidden rule: on two holdouts of projects Loadwise was not tuned on, confirmed findings of hidden rules were right in only 1 of 23 labelled sites. A confirmed finding keeps its label and reason, and `loadwise agent triage` lists it first.
+Some rules mark a site `confidence: "confirmed"` when they see the evidence that usually makes the finding worth acting on. Apart from the three exceptions above, a confirmation does not show a hidden rule: on two holdouts of projects Loadwise was not tuned on, confirmed findings of hidden rules were right in only 1 of 23 labelled sites. A confirmed finding keeps its label and reason, and `loadwise agent triage` lists it first.
 
 | Rule                                                                               | Confirmed when                                                                                                                                                                                                                                                    |
 | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -81,6 +82,10 @@ Some rules mark a site `confidence: "confirmed"` when they see the evidence that
 | [`unbounded-promise-all`](/rules/reliability/unbounded-promise-all)                | The input maps database rows or request input with no limit, and every item starts async work. Uploaded files are not confirmed, since the upload middleware caps them.                                                                                           |
 | [`node-sync-fs-in-async`](/rules/performance/node-sync-fs-in-async)                | The call runs inside a request handler or within a few calls of one.                                                                                                                                                                                              |
 | [`prisma-query-in-loop`](/rules/performance/prisma-query-in-loop)                  | The loop walks database rows or request input, outside operator tooling such as data migration scripts.                                                                                                                                                           |
+| [`stream-pipe-unhandled-error`](/rules/reliability/stream-pipe-unhandled-error)    | A request handler pipes a file or network stream and nothing handles its error, so one failure crashes the program (shown by default).                                                                                                                            |
+| [`swallowed-error`](/rules/reliability/swallowed-error)                            | The variable the `try` block should set stays undefined, and the next use reads a property of it.                                                                                                                                                                 |
+| [`http-call-without-timeout`](/rules/reliability/http-call-without-timeout)        | A request handler waits for the call.                                                                                                                                                                                                                             |
+| [`react-missing-cleanup`](/rules/performance/react-missing-cleanup)                | Nothing can clear the interval or remove the listener.                                                                                                                                                                                                            |
 
 Text output adds a `Confirmed:` line with the evidence, JSON output has `confidence` and `confidenceReason`, and SARIF results carry `properties.confidence`. A review comment, saved verdict or other contextual reason, such as a test or fixture file, withdraws the confirmation.
 
@@ -128,6 +133,8 @@ Keep these points in mind.
 - Use one rule ID per comment. The reason is required and should say why the code is safe, not just that it was reviewed.
 - The comment covers every eligible finding of that rule on the next line, including ones added to that line later.
 - For a whole-file finding such as `large-module`, put the comment on line 1.
+- Between JSX children, write `{/* loadwise-reviewed <rule-id> -- <reason> */}` on its own line above the element. A `//` line there is text that users see, so it dismisses nothing. A `//` or `/* */` comment inside an opening tag also works for a finding on that element.
+- In Vue, Svelte, Astro, HTML, EJS, Handlebars and Nunjucks templates, write `<!-- loadwise-reviewed <rule-id> -- <reason> -->` on one line, above the flagged line or on it. In the `<script>` of a Vue or Svelte component, use `//`.
 - [Protected rules](#share-editor-dismissals) ignore review comments. If a declared contract has changed, update the contract in your config.
 
 See [Commands](/commands#per-checker-fixes-and-dismissals) for the full rule.
@@ -179,7 +186,7 @@ If a default finding is wrong and none of the options above is the right fix, re
 npx loadwise report-fp --rule <rule-id>
 ```
 
-The command prints a link. Add `--open` to open it in your browser. Nothing is sent until you submit the issue yourself. The link carries the rule ID, the command, the Loadwise version and your Node version. It does not carry your code.
+The command prints a link. Add `--open` to open it in your browser. Nothing is sent until you submit the issue yourself. The link carries the rule ID, the command, the Loadwise version, your Node version and your operating system. It does not carry your code.
 
 Before you submit, replace the placeholder with a minimal, anonymized repro of about five lines. Remove proprietary code, file paths and project names. Say why the pattern is safe or intentional. These details let a maintainer turn your report into a test.
 
@@ -248,7 +255,7 @@ Rules exist for common Node and front-end frameworks: Express, Fastify, NestJS, 
 Loadwise tells you when it did not scan everything. Read stderr and the coverage notes at the top of the output.
 
 - A JavaScript or TypeScript file that does not parse is skipped, and every other file is still reported. Skipped files are named on stderr and in the `skippedFiles` array of `--json` output.
-- A checker that cannot start is marked incomplete without changing the exit code. A project with no `tsconfig.json` or `jsconfig.json` is one example. The accessibility checker prints a note and is skipped when the project has no frontend sources.
+- A checker that cannot start is marked incomplete without changing the exit code. A project with no `tsconfig.json` or `jsconfig.json` is one example. The accessibility checker prints a note and is skipped when the project has no frontend sources. The maintainability checker does the same when there is no source file it can check.
 - The text total is labeled `partial` when the scan was incomplete. In `--json`, `_coverage` lists each incomplete or inapplicable checker with a `reason`.
 - Exit code 2 means invalid input, a checker that produced no result, or a skipped file. Exit code 1 means findings met the threshold. In the 0.12.3 corpus run, 82 of 85 checker runs completed in full. The rest skipped incomplete example snippets and malformed examples in projects such as Juice Shop and Medusa.
 

@@ -20,7 +20,7 @@ A field is shown by default only when something near it says that it asks for th
 
 ## How to review or fix
 
-For a single static HTML or JSX email input whose type, name and explicit label agree, Loadwise can preview an email token. Verify that the field collects the current user's own address before applying the fix by ID. In the editor, choose **Review fix** to see the ownership check and confirm the edit. Bulk runs keep this edit pending review. Existing tokens and input values are preserved.
+Loadwise can preview an email token only in a very plain static HTML or JSX file: one `<input type="email" name="email" aria-label="Email">`, with no other text suggesting that the address is someone else's. A `<label>` element is not enough for the preview. Verify that the field collects the current user's own address before applying the fix by ID. In the editor, choose **Review fix** to see the ownership check and confirm the edit. Bulk runs keep this edit pending review. Existing tokens and input values are preserved.
 
 Review what the field collects and add the matching `autocomplete` token, such as `email`, `tel` or `postal-code`.
 

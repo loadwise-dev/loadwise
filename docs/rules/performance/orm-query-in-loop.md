@@ -11,9 +11,7 @@ related: [drizzle-query-in-loop, typeorm-transaction-in-loop, orm-count-material
 
 ## What it flags
 
-For a dependency typed as `Pick<ReturnType<typeof factory>, 'findOne'>`, Loadwise can follow a direct factory delegation to an awaited Knex read. Check which implementation the caller supplies at runtime. A different implementation can satisfy the same TypeScript interface.
-
-`orm-query-in-loop`, `drizzle-query-in-loop` and `orm-count-materialization` preserve the distinction between building a lazy statement and executing it. Counts with pagination, grouping, joins, hooks or scopes need particular care. TypeORM checks also identify entity reads used only for existence (`typeorm-existence-materialization`), unused wide columns in a direct DTO projection (`typeorm-wide-projection`), and a loop calling a local private helper that starts a transaction (`typeorm-transaction-in-loop`). Before changing a projection or an existence check, verify entity-load side effects. For per-row transactions, check rollback, ordering and error reporting before batching. The adapters recognize specific typed APIs. Custom methods with the same name, raw queries and wrappers often have different semantics.
+A database read or write runs once for every item of a loop (the N+1 problem). Do it in one batch.
 
 ### Libraries covered
 
@@ -31,6 +29,8 @@ The checker looks for evidence of the client or builder behind each call. When d
 - postgres.js (and `@vercel/postgres` and Neon) `` sql`...` `` tagged templates that are awaited in a loop over a collection. An array inside `any(...)` or `all(...)` (`= any(${ids})`) or passed to the `sql(rows)` helper is a batch, while an array bound to an array column (`values (${row.tags})`) still counts per item, and session and schema commands are skipped.
 
 Drivers carry no schema, so for mysql2, MongoDB and postgres.js only loops that walk a collection are reported; a `while` loop that pages with a cursor stays quiet. Calls that already take a whole list, such as Sequelize `bulkCreate`, Mongoose and MongoDB `insertMany` and `bulkWrite`, and MikroORM `insertMany`, are never reported. Prisma, Drizzle and pg have their own rules (`prisma-query-in-loop`, `drizzle-query-in-loop`, `pg-query-in-loop`), and Redis commands are reported by `redis-command-in-loop`. better-sqlite3 is left out: it runs in process and synchronously, so a prepared statement per row costs no round trip. postgres.js `sql.unsafe()` and the `mysql` package are not recognized yet.
+
+For a dependency typed as `Pick<ReturnType<typeof factory>, 'findOne'>`, Loadwise can follow a direct factory delegation to an awaited Knex read. Check which implementation the caller supplies at runtime. A different implementation can satisfy the same TypeScript interface.
 
 ### Datastore reads
 

@@ -10,9 +10,9 @@ fixable: inline
 
 ## What it flags
 
-In a [Prisma 8 contract](/guides/prisma-typeorm-drizzle#schema-checks), an unconditional `@@index` on exactly the relation fields replaces the default relation index. Loadwise counts it once. If a declared index duplicates an existing key, check the emitted contract before editing the source.
-
 An index repeats the leading columns of a longer index on the same table (or duplicates it), adding write and memory cost while serving no read the longer one cannot; drop the shorter one (for Sequelize, remove it from the model too, since `sync({ alter: true })` recreates it). An index inherited from a base entity is reported once, at the base class.
+
+In a [Prisma 8 contract](/guides/prisma-typeorm-drizzle#schema-checks), an unconditional `@@index` on exactly the relation fields replaces the default relation index. Loadwise counts it once. If a declared index duplicates an existing key, check the emitted contract before editing the source.
 
 Two constraints in one `CREATE TABLE` can share an index. For example, in SQLite, `CREATE TABLE accounts (id INT, UNIQUE (id), PRIMARY KEY (id))` creates a single index. Check `PRAGMA index_list('accounts')` before changing the migration. If the primary key already supplies the only index, removing the duplicate constraint saves no index maintenance.
 

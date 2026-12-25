@@ -12,11 +12,21 @@ fixable: inline
 
 A function with a body takes more positional parameters than the configured limit (5 by default). A destructured object counts as one. Constructors with decorators or parameter properties (dependency injection lists) and parameters with decorators (`@Body()`, `@Param()`) are not counted.
 
-A function whose parameters somebody else decides is only shown with `--all-findings`: a method that overrides one of its base class, a callback that the receiving class or a desktop framework calls, a function that is only registered or passed on as a value, and a Rust function that an attribute exposes to a framework. So is a function whose arguments are named in a list beside it that its caller reads in order.
+A function whose parameters somebody else decides is only shown with `--all-findings`: a method that overrides one of its base class, a callback that the receiving class or a desktop framework calls, a function that is only registered or passed on as a value, and a Rust function that an attribute exposes to a framework. So is a function whose arguments are named in a list beside it that its caller reads in order. The same applies to a function written directly in a `replace` or `replaceAll` call after a regular expression, as in `text.replace(/(a)(b)/, (match, first, second) => ...)`, because `replace` decides what it receives. It also applies to a Go function that Wire reads as a template: it calls `wire.Build` in a file with the `wireinject` build tag.
 
 ## How to review or fix
 
-Override with `limits.longParameterCount`.
+Pass related values as one object.
+
+When Loadwise can find every direct call of a local helper, the fix groups its parameters into one object and updates those calls. For a `private` class method it needs review.
+
+To change the limit, set it in `loadwise.config.json`:
+
+```json
+{
+  "maintainability": { "limits": { "longParameterCount": 7 } }
+}
+```
 
 ## Configuration
 

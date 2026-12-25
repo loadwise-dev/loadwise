@@ -234,7 +234,7 @@ The source checker reads the project's ORM schema (Prisma, Drizzle, TypeORM, Seq
 - [`python-fixed-regex-in-loop`](/rules/performance/python-fixed-regex-in-loop) (low): A Python loop repeatedly looks up a fixed pattern in the re.compile cache.
 - [`python-n-plus-one-orm-loop`](/rules/performance/python-n-plus-one-orm-loop) (high): An ORM query executes inside a Python loop instead of using eager loading or batching.
 - [`python-sync-requests-in-async`](/rules/performance/python-sync-requests-in-async) (high): A blocking requests HTTP call runs inside a Python async def function.
-- [`python-unbounded-comprehension`](/rules/performance/python-unbounded-comprehension) (medium): A Python list comprehension materializes an unbounded collection in memory.
+- [`python-unbounded-comprehension`](/rules/performance/python-unbounded-comprehension) (medium): A list comprehension passed to sum(), any(), all(), min() or max() builds the whole list first.
 - [`ruby-active-record-query-in-loop`](/rules/performance/ruby-active-record-query-in-loop) (medium): A Ruby loop performs one Active Record lookup per item.
 - [`rust-clone-in-loop`](/rules/performance/rust-clone-in-loop) (low): Cloning values inside a Rust loop adds avoidable heap allocations.
 - [`rust-fixed-regex-in-loop`](/rules/performance/rust-fixed-regex-in-loop) (medium): A Rust Regex with a fixed pattern is compiled inside a loop.

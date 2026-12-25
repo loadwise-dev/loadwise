@@ -17,6 +17,8 @@ Adding an `EXCLUDE` constraint also builds an index and can block reads and writ
 
 For an inline constraint, add the column without `UNIQUE` first. Review a separate concurrent unique index build outside a transaction, then attach the index where PostgreSQL supports it. The staged change needs manual review.
 
+`loadwise rel migrations` suggests a safer change but does not edit your files. Apply it by hand.
+
 ## Configuration
 
 To skip this rule for one migration scan, run `npx loadwise rel migrations --ignore migration-constraint-without-index`. The migration command does not read `loadwise.config.json`.

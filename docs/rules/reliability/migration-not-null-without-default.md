@@ -13,6 +13,8 @@ related: [migration-volatile-default]
 
 Adding a `NOT NULL` column without a default. PostgreSQL can reject the change when the table has rows, and MySQL can reject inserts from older application versions in strict mode.
 
+`loadwise rel migrations` suggests a safer change but does not edit your files. Apply it by hand.
+
 ## Configuration
 
 To skip this rule for one migration scan, run `npx loadwise rel migrations --ignore migration-not-null-without-default`. The migration command does not read `loadwise.config.json`.

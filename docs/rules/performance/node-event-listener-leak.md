@@ -16,7 +16,7 @@ The lifecycle hooks are `useEffect`, `useLayoutEffect`, `onMounted` and `onBefor
 
 React Native and Expo emitters return a subscription instead of taking a remover: `const subscription = AppState.addEventListener('change', onChange)` is accepted when the same scope calls `subscription.remove()`.
 
-Use `--all-findings` to review cases where cleanup looks likely but depends on the library or component lifecycle.
+Cases where cleanup looks likely but depends on the library or component lifecycle are marked lower confidence:
 
 - A synchronous React effect or Svelte mount hook uses the result of `.on()` as a disposer. Verify that calling it actually unsubscribes the listener. An ordinary Node emitter that returns itself still needs explicit removal.
 - Vue's `onMounted` reads an element from a ref and `onUnmounted` removes the same event and handler through that ref. Check whether the ref still points to the original element at unmount.

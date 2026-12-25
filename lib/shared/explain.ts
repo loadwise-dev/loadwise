@@ -51,6 +51,7 @@ function explainRule(ruleId: string): string {
       lines.push(
         '',
         `To accept one JS, TS, JSX or TSX finding, add "// loadwise-reviewed ${ruleId} -- <reason>" on the line above.`,
+        `Between JSX children, write "{/* loadwise-reviewed ${ruleId} -- <reason> */}" instead.`,
       );
     }
     lines.push(`To turn this rule off, set "rules": {"${ruleId}": "off"} in loadwise.config.json.`);

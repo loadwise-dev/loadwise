@@ -15,7 +15,7 @@ At least 1,000 examined and at least 100 examined per returned record, treating 
 
 ## How to review or fix
 
-Review selectivity and available indexes. PostgreSQL totals use the reported per-loop averages.
+Review selectivity and available indexes.
 
 ## Configuration
 

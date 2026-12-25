@@ -12,7 +12,7 @@ fixable: inline
 
 An ARIA attribute or role is misspelled or invalid, so assistive technology ignores it.
 
-`role="text"` around child elements is only shown with `--all-findings`, because Safari and VoiceOver use it to read split text as one phrase.
+`role="text"` around child elements or a computed value such as `{label}` is only shown with `--all-findings`, because Safari and VoiceOver use it to read split text as one phrase.
 
 ## How to review or fix
 

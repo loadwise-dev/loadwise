@@ -18,6 +18,7 @@ const run = (...args: string[]) =>
 
 test('explain shows the review syntax only where a source dismissal can work', () => {
   assert.match(explainRule('a11y-img-missing-alt'), /\/\/ loadwise-reviewed a11y-img-missing-alt -- <reason>/);
+  assert.match(explainRule('a11y-img-missing-alt'), /\{\/\* loadwise-reviewed a11y-img-missing-alt -- <reason> \*\/\}/);
   assert.match(explainRule('a11y-img-missing-alt'), /"rules": \{"a11y-img-missing-alt": "off"\}/);
   assert.doesNotMatch(explainRule('pg-sequential-scan'), /loadwise-reviewed|loadwise\.config/);
   for (const rule of ['pg-transaction-on-pool', 'file-placement', 'python-copy-growing-list']) {

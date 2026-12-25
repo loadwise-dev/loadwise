@@ -12,7 +12,9 @@ fixable: inline
 
 A `console.*` call in server or Node code, as the execution context classifies it, writes unleveled, unstructured output. Browser and frontend files, CLI scripts (a shebang or `process.argv`), vendored or bundled libraries, stories, playgrounds, `dev-env` folders, docs, examples and fixtures, calls under an eslint-disable comment for `no-console`, and a call directly followed by `process.exit` or `throw` are skipped, as are tests, configuration, seeds, migrations, logger implementations, development-only guards, last-resort `uncaughtException` handlers and error boundaries. A `log…` function that only passes on what its caller gives it, adding at most `[tags]` and punctuation, counts as a logger implementation. When the file already has a `logger` (or a Nest `this.logger`), the fix routes the call through it and is marked for review.
 
-When the project lists its dependencies and has no logging library or logger module, `console.error` and `console.warn` are only shown with `--all-findings`, because there is no logger to move them to. A call without arguments, which prints an empty line, is not flagged.
+When the project lists its dependencies and has no logging library or logger module, `console.error` and `console.warn` are only shown with `--all-findings`, because there is no logger to move them to. A `logger` or `logging` file that exports a logger counts as a logger module in any folder of the package, except test, script, frontend and build output folders. A call without arguments, which prints an empty line, is not flagged.
+
+A `console.error` is also only shown with `--all-findings` when it reports that a function of the same file failed after the file was started directly, as in `if (require.main === module) { main().catch((error) => console.error(error)); }`.
 
 An unexported Node entry invoked directly by a package build, copy or backup script can print operator progress. A build-only Vite plugin can print from its build hooks. A private helper qualifies when every reference calls it directly from one of those contexts.
 

@@ -35,7 +35,7 @@ See [GitHub Action](/github-action).
 
 ### Editor extension
 
-The Windows x64 VSIX grew from 31.9 MB in 0.12.3 to 33.9 MB in the [development build](https://github.com/loadwise-dev/loadwise/actions/runs/51214282305). CI verified diagnostics and Quick Fixes using the packaged extension.
+The Windows x64 VSIX is about 34 MB, up from 32 MB in 0.12.3.
 
 - The [VS Code extension](/editor#vs-code-and-compatible-editors) includes the engine in each platform's VSIX. You can get diagnostics and Quick Fixes without installing Loadwise in your project.
 - It rescans the workspace on save and when watched files change. Enable `loadwise.useProjectCheckers` to follow your project's checker selection.
@@ -99,6 +99,8 @@ Review any existing `.loadwise/dismissed.json` files before upgrading. The CLI, 
 
 Loadwise reads existing baselines, `loadwise-reviewed` comments and review history. An older verdict without a source fingerprint can still appear in history, but you may need to review the finding again. In a workspace outside Git, run reviews from the package that owns the file so the scanner can find its history.
 
+A `// loadwise-reviewed` line between JSX children no longer dismisses a finding, because users see it as text. Write `{/* loadwise-reviewed <rule-id> -- <reason> */}` instead.
+
 1. Keep a copy of your baseline file, in case you go back.
 2. Decide whether you want `showUnprovenRules`.
 3. Run `npx loadwise check --baseline` and read any new findings.
@@ -124,11 +126,11 @@ Many rules now read more of your code. Compare both reports to see which finding
 - The bundled `typescript` package and the `@typescript/typescript-*` compiler packages.
 - The scan result cache of `loadwise check` and the maintainability facts cache.
 
-When a source scan includes an `engine` field in JSON, its value is `go`. The package exports and the Node.js `scan()` function are the same as in 0.12.
+When a source scan includes an `engine` field in JSON, its value is `go`. The package exports are the same. In the Node.js `scan()` function, `includeContextual` findings no longer affect the exit code, and a blank or unknown `workspace` returns invalid input. Results can include `fix.safety` and `skippedUnprovenRules`.
 
 ## Scan time and memory
 
-By default, each check scans the project again. To reuse a recent result locally, set `LOADWISE_REPLAY=1` and repeat the same command. Loadwise checks that the inputs still match. It scans again after 24 hours, in CI, with `LOADWISE_NO_CACHE=1`, or when a command writes files or uses the network.
+By default, each check scans the project again. To reuse a recent result locally, set `LOADWISE_REPLAY=1` and repeat the same command. Loadwise checks that the inputs still match. It scans again after 24 hours, in CI, with `LOADWISE_NO_CACHE=1`, or when a command writes files or uses the network. Checks with `--staged`, `--uncommitted`, `--changed-since` or `--workspace` always scan again.
 
 To [compare scan times](https://github.com/loadwise-dev/loadwise/blob/main/PERFORMANCE.md#measuring-a-013-check) with 0.12, run the default check on the same project with both versions and compare the coverage notes. Then time `loadwise check --all-findings` on 0.13 to include rules that the new defaults can skip. The 0.12.3 CLI lacks this option.
 
@@ -145,6 +147,7 @@ Exit 1 means findings met the threshold. Exit 2 signals an incomplete scan or in
 | Action on a pull request, findings only outside the changed lines | 0 instead of 1, when the base commit is available                                                              |
 | An ordinary syntax error in a JS or TS test or fixture            | Named in a note. Unsupported Flow syntax still counts as a skip                                                |
 | A fresh Nuxt or SvelteKit checkout that was not prepared          | Scanned, with a note that names the command for full coverage                                                  |
+| `check` on a project with no file maintainability can read        | 0 instead of 2, if nothing else fails. `loadwise maint` alone still exits 2                                    |
 | `--engine js`, `--engine native` or `--native`                    | 2                                                                                                              |
 | No engine package, or one that does not match                     | 2                                                                                                              |
 | A `tsconfig.json` or `jsconfig.json` that is broken or unreadable | 2, after scanning what it can                                                                                  |

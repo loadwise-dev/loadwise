@@ -156,7 +156,7 @@ Review each unsafe edit (`fix.safety` is `"unsafe"`, which also sets `fix.requir
 }
 ```
 
-A checker that did not cover the project is listed in `_coverage`, and stderr explains why. A skipped checker has `"status": "not-applicable"` and a `reason`; a checker that failed partway has `"status": "incomplete"` and its `exitCode`. A checker that could not run because the project has no `tsconfig.json` or `jsconfig.json` has a `null` report and `"reason": "no-source-config"` (see [Commands](/commands)); `agent verify` records it as unavailable. A full `check --json` on this folder reports `"_coverage": { "accessibility": { "status": "not-applicable", "reason": "no-frontend-sources" } }`.
+A checker that did not cover the project is listed in `_coverage`, and stderr explains why. A skipped checker has `"status": "not-applicable"` and a `reason`; a checker that failed partway has `"status": "incomplete"` and its `exitCode`. `"reason": "no-source-config"` means a checker did not run, or left JavaScript or TypeScript files out, because there is no `tsconfig.json` or `jsconfig.json`: the report is `null` when nothing could be checked, and otherwise covers the files that could (see [Commands](/commands)); `agent verify` records it as unavailable. A full `check --json` on this folder reports `"_coverage": { "accessibility": { "status": "not-applicable", "reason": "no-frontend-sources" } }`.
 
 **3. Inspect the code** at `file:line`, its callers and tests, and decide whether the `note` holds. Here `allowed` is not changed during the `filter`, so the Set is safe.
 

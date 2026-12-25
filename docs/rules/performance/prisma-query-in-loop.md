@@ -11,7 +11,7 @@ related: [pg-query-in-loop]
 
 ## What it flags
 
-Per-item queries.
+A Prisma query runs once for every loop item.
 
 With [Prisma 8 SQL](/guides/prisma-typeorm-drizzle#prisma-8), a loop can issue a query through `.first({ id })`, a write such as `.updateFirst(...)`, or a consumed `.all()` result. For example, `Promise.all(ids.map(id => db.orm.public.Post.where({ authorId: id }).all()))` runs a query per ID. Building a plan with `.build()` alone is quiet. Running it with `db.query(plan)` in the loop can trigger this rule. Review batching manually for Prisma 8.
 

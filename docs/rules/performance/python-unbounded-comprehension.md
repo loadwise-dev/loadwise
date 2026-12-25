@@ -1,7 +1,7 @@
 ---
 id: python-unbounded-comprehension
 title: python-unbounded-comprehension
-description: "A Python list comprehension materializes an unbounded collection in memory."
+description: "A list comprehension passed to sum(), any(), all(), min() or max() builds the whole list first."
 checker: performance
 group: "Polyglot source checks"
 impact: medium
@@ -10,13 +10,13 @@ fixable: manual
 
 ## What it flags
 
-A Python list comprehension materializes an unbounded collection in memory.
+A list comprehension passed directly to `sum()`, `any()`, `all()`, `min()` or `max()` builds the whole list first. Use a generator instead.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. `loadwise check` and `loadwise agent triage` do not run it. Only `loadwise perf polyglot <paths...>` does, and it needs the optional ast-grep program. Add `--all-findings` to see its findings, or set it to `"warn"` or `"error"` under `rules` in the Loadwise config. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Example
 
-A Python list comprehension materializes an unbounded collection in memory.
+`sum([x for x in values])` is reported; `sum(x for x in values)` is not.
 
 ## Configuration
 

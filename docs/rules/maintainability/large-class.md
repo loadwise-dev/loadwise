@@ -12,11 +12,21 @@ fixable: manual
 
 A class has more methods, accessors, constructors or function-valued fields than the configured limit (30 by default). Plain data properties (entities, DTOs) are not counted.
 
-## How to review or fix
-
 Each method or constructor implementation counts once, even if it has several overload signatures. Abstract members and signatures without a body do not count. A getter and setter with separate bodies count as two implementations.
 
-Override with `limits.largeClassMembers`.
+With the default limit, a class is only shown with `--all-findings` when at least four in five of its members are simple and they take up at least two thirds of its lines. A simple member only reads or stores one value, throws an error, or passes the call on to the method of the same name on one object that they share.
+
+## How to review or fix
+
+Split the class by responsibility.
+
+To change the limit, set it in `loadwise.config.json`:
+
+```json
+{
+  "maintainability": { "limits": { "largeClassMembers": 40 } }
+}
+```
 
 ## Configuration
 

@@ -13,6 +13,8 @@ related: [migration-breaking-drop]
 
 Renaming a column or table that running application code may still use.
 
+`loadwise rel migrations` suggests a safer change but does not edit your files. Apply it by hand.
+
 ## Configuration
 
 To skip this rule for one migration scan, run `npx loadwise rel migrations --ignore migration-breaking-rename`. The migration command does not read `loadwise.config.json`.

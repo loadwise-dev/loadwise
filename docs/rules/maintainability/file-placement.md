@@ -11,7 +11,15 @@ related: [folder-boundary]
 
 ## What it flags
 
-A filename suffix occurs outside its allowed folders. The policy is opt-in. Imports that cross a declared boundary are reported by [`folder-boundary`](folder-boundary.md).
+A filename suffix occurs outside its allowed folders. The policy is off by default. Nothing is reported until you add it under `maintainability` in `loadwise.config.json`:
+
+```json
+{
+  "maintainability": { "placement": [{ "suffix": ".controller.ts", "under": ["src/controllers"] }] }
+}
+```
+
+Imports that cross a declared boundary are reported by [`folder-boundary`](folder-boundary.md).
 
 ## Configuration
 
