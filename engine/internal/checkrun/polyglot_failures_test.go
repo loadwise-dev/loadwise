@@ -25,7 +25,8 @@ func TestParserFailureKeepsTypeScriptAndMarksCheckIncomplete(t *testing.T) {
 	}
 	if result.Code != 2 || !strings.Contains(result.Stdout, "explicit-any") ||
 		!strings.Contains(result.Stdout, "src/good.ts") || !strings.Contains(result.Stdout, `"status": "incomplete"`) ||
-		!strings.Contains(result.Stderr, "a.py: The Python parser failed") {
+		!strings.Contains(result.Stderr, "a.py: The Python parser failed") ||
+		!strings.Contains(result.Stderr, ". Skipped that file.") || strings.Contains(result.Stderr, "does not parse") {
 		t.Fatalf("exit %d, stdout %.1500s, stderr %.500s", result.Code, result.Stdout, result.Stderr)
 	}
 }

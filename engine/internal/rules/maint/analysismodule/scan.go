@@ -300,6 +300,10 @@ func reportUnparsable(host ScanHost, root string, skippedFiles *[]model.SkippedF
 	host.RecordUnparsedFile(skippedFiles, platformJoin(root, file), parseErrors, func(index int) (model.SkippedFile, string) {
 		parseError := parseErrors[index].ParseError
 		reason := parseError[len(file)+1:]
+		// Only a syntax error names a line right after the file. A failed parser or a size limit is not the file's fault.
+		if strings.HasPrefix(reason, " ") {
+			return model.SkippedFile{File: file, Reason: reason}, strings.TrimSuffix(parseError, ".") + ". Skipped that file."
+		}
 		return model.SkippedFile{File: file, Reason: reason}, parseError + " Skipped that file, which does not parse."
 	})
 }

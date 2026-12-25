@@ -41,6 +41,10 @@ func readMatches(stream io.Reader, record func(parsed *match) error) error {
 		}
 		long = long[:0]
 		if readErr != nil {
+			// Any other error than the end of the stream means that matches may be missing.
+			if failure == nil && readErr != io.EOF {
+				failure = readErr
+			}
 			return failure
 		}
 	}
