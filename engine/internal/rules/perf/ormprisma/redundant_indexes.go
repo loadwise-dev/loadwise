@@ -65,6 +65,11 @@ type comparableIndex struct {
 	unprovenEngine bool
 	// searchPath is the schema that the script selected before the index, or "".
 	searchPath string
+	// engines are the database engines that run the statement; the zero value holds every engine.
+	engines engineSet
+	// generation counts the creations of the table before the index; it is only certain when exactGeneration is set.
+	generation      int
+	exactGeneration bool
 }
 
 type redundantIndex struct {
@@ -196,7 +201,7 @@ func redundantIndexes(indexes []comparableIndex) []redundantIndex {
 		}
 		var covering *comparableIndex
 		for candidatePosition, candidate := range indexes {
-			if candidatePosition != position && isCoveredBy(index, position, candidate, candidatePosition) &&
+			if candidatePosition != position && mayCoexist(index, candidate) && isCoveredBy(index, position, candidate, candidatePosition) &&
 				(covering == nil || isBetterReplacement(index, candidate, *covering)) {
 				covering = &indexes[candidatePosition]
 			}
@@ -780,6 +785,15 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 		skippedTables.Add(table)
 	}
 	texts := make(map[string]string)
+	layouts := make(map[string]*scriptLayout)
+	layoutOf := func(file string) *scriptLayout {
+		if layout, read := layouts[file]; read {
+			return layout
+		}
+		layout := readScriptLayout(file, migrationText(context, texts, file))
+		layouts[file] = layout
+		return layout
+	}
 	dialects := make(map[string]string)
 	adviceDialect := func(index comparableIndex) string {
 		// A single file can export separate statements for different databases.
@@ -814,9 +828,13 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 			group[position].unprovenEngine = unprovenEngines[group[position].file]
 		}
 		redundant := redundantIndexes(group)
-		// The search path decides which replacement is sure, so it is read before the final choice.
-		if len(redundant) > 0 && selectsSchemas(group) {
-			redundant = redundantIndexes(group)
+		// The search path and the engines that run each index decide which replacement is sure, so they are read
+		// before the final choice.
+		if len(redundant) > 0 {
+			selected := selectsSchemas(group)
+			if markCoexistence(group, layoutOf) || selected {
+				redundant = redundantIndexes(group)
+			}
 		}
 		for _, found := range redundant {
 			site := siteOf(found.index)

@@ -499,6 +499,11 @@ func withoutComments(text string, filename string) string {
 	return stripMigrationComments(text, sql, sql)
 }
 
+// MigrationWithoutComments is withoutComments for rules that read statements of a migration themselves.
+func MigrationWithoutComments(text, filename string) string {
+	return withoutComments(text, filename)
+}
+
 func stripMigrationComments(text string, sql, rollbackDirectives bool) string {
 	lineComment := "//"
 	if sql {
