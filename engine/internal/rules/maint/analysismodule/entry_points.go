@@ -1423,19 +1423,23 @@ func createEntryPoints(input entryPointInput) model.EntryPoints {
 			}
 		}
 	}
-	addDrizzleSchemas := func(folder string) {
-		for _, extension := range []string{".ts", ".js", ".mjs", ".cjs", ".mts", ".cts"} {
-			sourceFile := parseScript(fileSystem, platformJoin(folder, "drizzle.config"+extension))
-			if sourceFile == nil {
-				continue
-			}
-			for _, entry := range drizzleSchemaPaths(sourceFile) {
-				addPathOrGlob(folder, entry)
-			}
+	addDrizzleSchemas := func(folder string, name string) {
+		for _, entry := range drizzleConfigSchemas(fileSystem, folder, name) {
+			addPathOrGlob(folder, entry)
+		}
+	}
+	// The inventory holds the configs of the scanned folder and the packages below it, but not the ones the scan
+	// excludes. The default names are read from disk in the scanned folder and above it, where nothing is listed.
+	for _, file := range inventory {
+		directory, name := nodepath.Posix.Dirname(file), nodepath.Posix.Basename(file)
+		if isDrizzleConfig(name) && (directory != "." || !isDefaultDrizzleConfig(name)) {
+			addDrizzleSchemas(platformJoin(root, directory), name)
 		}
 	}
 	for _, folder := range configFolders(fileSystem, root) {
-		addDrizzleSchemas(folder)
+		for _, name := range defaultDrizzleConfigs {
+			addDrizzleSchemas(folder, name)
+		}
 	}
 
 	// A package.json above the scanned folder lists the package's public entry points, which build
