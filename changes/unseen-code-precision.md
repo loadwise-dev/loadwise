@@ -31,3 +31,5 @@ section: Changed
 - Maintainability: a copy of a library recognised by its release banner (a name, version and licence line) or a UMD wrapper is treated as vendored code, unless the project changed it, so its unused code and style findings are only shown with `--all-findings`.
 - Accessibility: an element whose name a project script fills from its message-key attribute, and a Clarity dropdown item, are no longer reported as unnamed. The finding stays available with a reason asking you to check the supplied message.
 - Maintainability: files that any `drizzle-kit` configuration names as its schema count as used.
+- Maintainability: `new Buffer` in the branch that runs only when `Buffer.from`, `Buffer.alloc` or `Buffer.allocUnsafe` is missing is no longer reported as a deprecated call.
+- Plain scripts and pages in a served vendor folder (such as `js/vendor/`) or a `third_party` folder that the project's `.eslintignore`, `.prettierignore` or `.jshintignore` names by its path are treated as copied code, and their findings are only shown with `--all-findings`. Files with the project's own copyright notice stay visible.
