@@ -77,6 +77,8 @@ interface ScanSessionOptions {
   /** A scan or one of its checkers failed, after the reason was logged. `coverageGap` is set when the checker finished but skipped input. */
   onFailure?(coverageGap?: string, config?: ConfigProblem): void;
   onSuccess?(): void;
+  /** A scan answered without reporting a config problem, even if it skipped input. */
+  onConfigAccepted?(): void;
   onPolicyFiles?(files: readonly string[]): void;
   /** The reports changed: republish the folder's diagnostics. */
   onReports(): void;
@@ -216,6 +218,8 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
   let policyObserver: AbortController | undefined;
   let scanning = false;
   let scanFailed = false;
+  // Set when this scan named a config problem, or left part of the folder without an answer about it.
+  let configUnconfirmed = false;
   let restartRequested = false;
   let inputs: WorkspaceProbe | undefined;
   const probeEvents = new EventTarget();
@@ -233,7 +237,9 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
   function logFailure(id: string, text: string, coverageGap?: string): void {
     logError(id, text);
     scanFailed = true;
-    options.onFailure?.(coverageGap, configProblem(root, text));
+    const problem = configProblem(root, text);
+    configUnconfirmed ||= problem !== undefined;
+    options.onFailure?.(coverageGap, problem);
   }
   function publish(): void {
     options.onReports();
@@ -396,6 +402,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
       } catch (error) {
         if (scanSignal.aborted || disposed.signal.aborted) return;
         const message = errorMessage(error);
+        configUnconfirmed = true;
         if (!configProblem(root, message)) clear(task.id);
         logFailure(task.id, message);
       }
@@ -456,6 +463,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     } catch (error) {
       if (scanSignal.aborted || disposed.signal.aborted) return;
       const message = errorMessage(error);
+      configUnconfirmed = true;
       if (!configProblem(root, message)) for (const checker of checkers) clear(checkReports[checker].id);
       logFailure('loadwise check', message);
     }
@@ -507,10 +515,13 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     finishNextScan = false;
     scanning = true;
     scanFailed = false;
+    configUnconfirmed = false;
     options.onStatus();
     try {
       await scan(version, activeScan.signal);
-      if (!scanFailed && !activeScan.signal.aborted && !disposed.signal.aborted) options.onSuccess?.();
+      if (activeScan.signal.aborted || disposed.signal.aborted) return;
+      if (!configUnconfirmed) options.onConfigAccepted?.();
+      if (!scanFailed) options.onSuccess?.();
     } catch (error) {
       if (disposed.signal.aborted || version !== revision) return;
       const message = errorMessage(error);

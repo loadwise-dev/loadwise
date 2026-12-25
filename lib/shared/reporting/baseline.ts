@@ -90,22 +90,27 @@ function isBaselineDocument(value: unknown): value is BaselineDocument {
   );
 }
 
+const recreateBaseline = '. Fix the file, or delete it and record a new one with --write-baseline.';
+
 function readDocument(baselineFile: string, target = baselineFile): BaselineDocument | undefined {
   let raw: string;
   try {
     raw = fs.readFileSync(target, 'utf8').replace(BOM_PATTERN, '');
   } catch (error) {
-    if (errorCode(error) === 'ENOENT') return undefined;
+    // A path below a file is ENOENT on Windows and ENOTDIR elsewhere.
+    if (errorCode(error) === 'ENOENT' || errorCode(error) === 'ENOTDIR') return undefined;
     throw error;
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new Error('Baseline file contains invalid JSON: ' + baselineFile);
+    throw new Error('Baseline file contains invalid JSON: ' + baselineFile + recreateBaseline);
   }
   if (!isBaselineDocument(parsed)) {
-    throw new Error(`Baseline must be { "version": ${BASELINE_VERSION}, "pillars": { ... } }: ${baselineFile}`);
+    throw new Error(
+      `Baseline must be { "version": ${BASELINE_VERSION}, "pillars": { ... } }: ${baselineFile}${recreateBaseline}`,
+    );
   }
   return parsed;
 }

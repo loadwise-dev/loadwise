@@ -145,6 +145,10 @@ function watchCheck({
       }
     }
 
+    function printWaiting(): void {
+      if (format === 'text') console.log('-- Watching for changes. Press Ctrl+C to stop. --');
+    }
+
     function scan(replacement = false): void {
       if (closing || worker) return;
       dirty = false;
@@ -155,18 +159,27 @@ function watchCheck({
       inputs.updateDependencies([...dependencyFiles, ...inherited, ...nextEnvAncestorDependencies(directory)]);
       let stdout = '';
       let errorMessage: string | undefined;
-      const child = spawn(engine.binary, engine.args, {
-        detached: process.platform !== 'win32',
-        windowsHide: true,
-        stdio: [scanner ? 'pipe' : 'ignore', 'pipe', 'inherit'],
-        env: childEnvironment({
-          ...scanner?.env,
-          ...engine.env,
-          LOADWISE_AGENT: '0',
-          [checkerGroupVariable]: '1',
-          ...(format === 'editor' ? { [skipEditorRefreshVariable]: '1' } : {}),
-        }),
-      });
+      let child: ChildProcess;
+      try {
+        child = spawn(engine.binary, engine.args, {
+          detached: process.platform !== 'win32',
+          windowsHide: true,
+          stdio: [scanner ? 'pipe' : 'ignore', 'pipe', 'inherit'],
+          env: childEnvironment({
+            ...scanner?.env,
+            ...engine.env,
+            LOADWISE_AGENT: '0',
+            [checkerGroupVariable]: '1',
+            ...(format === 'editor' ? { [skipEditorRefreshVariable]: '1' } : {}),
+          }),
+        });
+      } catch (error) {
+        // Thrown rather than emitted, so there is no process to wait for; the next change tries again.
+        if (!(error instanceof Error)) throw error;
+        printWatchError(engineStartFailure(error));
+        printWaiting();
+        return;
+      }
       worker = child;
       // A scan that ends without reading its input is reported by its exit, not by the broken pipe.
       child.stdin?.on('error', () => {}).end(scanner?.input());
@@ -190,7 +203,7 @@ function watchCheck({
         exitCode = code === 0 || code === 1 ? code : 2;
         if (errorMessage) printWatchError(errorMessage);
         else publishReport(code, stdout);
-        if (format === 'text') console.log('-- Watching for changes. Press Ctrl+C to stop. --');
+        printWaiting();
         if (dirty && !debounce) rerun();
       };
       onStopFailed = () => complete(false, null);

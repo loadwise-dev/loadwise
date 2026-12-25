@@ -178,6 +178,8 @@ function parsePillar(
   ) {
     if (pillar === 'a11y' && coverage?.status === 'not-applicable' && coverage.reason === 'no-frontend-sources')
       return { findings: [], skippedFiles: 0, incompleteReason: 'not applicable (no frontend sources)' };
+    if (pillar === 'maint' && coverage?.status === 'not-applicable' && coverage.reason === 'no-supported-sources')
+      return { findings: [], skippedFiles: 0, incompleteReason: 'not applicable (no supported sources)' };
     if (coverage?.status === 'incomplete' && coverage.reason === 'no-source-config')
       return { findings: [], skippedFiles: 0, incompleteReason: 'incomplete scan (no source configuration)' };
   }

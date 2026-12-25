@@ -606,7 +606,7 @@ function loadSettings({
   return createSettings(loaded, ignore);
 }
 
-export { createSettings as settingsFromConfig, loadConfig, loadSettings, ruleOptionSchemas };
+export { loadConfig, loadSettings, ruleOptionSchemas };
 export {
   configFileName,
   jsoncConfigFileName,

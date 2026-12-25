@@ -168,6 +168,32 @@ test(
   },
 );
 
+test('a watch reports an engine that cannot start at once and keeps watching', async (context) => {
+  const previous = process.env.LOADWISE_ENGINE_BINARY;
+  process.env.LOADWISE_ENGINE_BINARY = process.execPath;
+  const root = tempProject(context, { 'a.ts': '' });
+  context.mock.method(childProcess, 'spawn', () => {
+    throw Object.assign(new Error('spawn UNKNOWN'), { code: 'UNKNOWN' });
+  });
+  const errors = context.mock.method(console, 'error', () => {});
+  context.mock.method(console, 'log', () => {});
+  syncBuiltinESMExports();
+  try {
+    const stopped = watchCheck({ args: [], directory: root, format: 'text', dependencyFiles: [] });
+    assert.equal(
+      errors.mock.calls[0]?.arguments[0],
+      'Loadwise could not start its scan engine: spawn UNKNOWN. The file may be missing, damaged or blocked by security software: install loadwise again, or allow the file.',
+    );
+    process.emit('SIGINT');
+    assert.equal(await stopped, 2);
+  } finally {
+    if (previous === undefined) delete process.env.LOADWISE_ENGINE_BINARY;
+    else process.env.LOADWISE_ENGINE_BINARY = previous;
+    context.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+});
+
 test('a change is checked by one run of the engine', async (context) => {
   const root = tempProject(context, { 'loadwise-engine': '' });
   const binary = path.join(root, 'loadwise-engine');

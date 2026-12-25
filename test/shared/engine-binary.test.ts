@@ -197,6 +197,19 @@ test('an engine package without its binary or without a pin stops the run', (con
   assert.throws(() => resolveEngineBinary(withoutPin.lookup), /has no SHA-256 pin for @loadwise\/engine-linux-x64/);
 });
 
+test('an engine package with a damaged package.json stops the run', (context) => {
+  const { lookup, binary } = install(context);
+  const packageFolder = path.dirname(path.dirname(binary));
+  fs.writeFileSync(path.join(packageFolder, 'package.json'), '{bad');
+  assert.throws(
+    () => resolveEngineBinary(lookup),
+    (error: unknown) =>
+      error instanceof EngineInstallError &&
+      error.message.includes('package.json of @loadwise/engine-linux-x64 is damaged') &&
+      error.message.includes(`${path.join('@loadwise', 'engine-linux-x64')} and install loadwise again`),
+  );
+});
+
 test('LOADWISE_ENGINE_BINARY and a local build come before the installed package', (context) => {
   const { lookup, root } = install(context, { pinned: 'f'.repeat(64) });
   const custom = path.join(root, 'tools', 'engine');

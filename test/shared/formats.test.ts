@@ -974,11 +974,11 @@ test('check exposes the new formats while keeping its scan exit policy', (contex
 });
 
 test('CI and readable exporters keep an incomplete check visible', (context) => {
-  const directory = project(context, { 'tsconfig.json': '{"compilerOptions":' });
+  const directory = project(context, { 'tsconfig.json': '{"compilerOptions":{"module":7}}', 'a.ts': 'export {};\n' });
   for (const format of ['gitlab', 'junit', 'checkstyle', 'markdown', 'html']) {
-    const run = loadwise(directory, 'check', '--only', 'maint,a11y', '--format', format);
+    const run = loadwise(directory, 'check', '--only', 'perf,a11y', '--format', format);
     assert.equal(run.code, 2, run.stderr);
-    assert.match(run.stderr, /Maintainability checker produced no result \(exit code 2\)/);
+    assert.match(run.stderr, /Performance checker produced no result \(exit code 2\)/);
     if (format === 'gitlab') assert.deepEqual(JSON.parse(run.stdout), []);
     if (format === 'checkstyle') assert.match(run.stdout, /<checkstyle/);
     if (format === 'junit' || format === 'markdown' || format === 'html') {

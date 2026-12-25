@@ -1,7 +1,7 @@
 // The worker thread of an engine session (engine-session.ts): it starts `loadwise-engine serve`, writes each request
 // as a frame, splits the engine's output at the "end" line that closes each request and hands every answer to the
 // main thread, which may be blocked waiting for it.
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { workerData, type MessagePort } from 'node:worker_threads';
 
 interface SessionWorkerData {
@@ -45,8 +45,18 @@ function startSession({ command, args, port, signal, maxReplyLength }: SessionWo
     for (const id of waiting.splice(0)) answer({ id, lost: lostReason });
   };
 
-  const engine = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
-  engine.on('error', (error) => lose(`the engine session did not start (${error.message})`));
+  const notStarted = (error: Error) => `the engine session did not start (${error.message})`;
+  let engine: ChildProcessWithoutNullStreams;
+  try {
+    engine = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  } catch (error) {
+    // Thrown rather than emitted: answer every request, so the caller does not wait for a dead worker.
+    if (!(error instanceof Error)) throw error;
+    const reason = notStarted(error);
+    port.on('message', ({ id }: SessionRequest) => answer({ id, lost: reason }));
+    return;
+  }
+  engine.on('error', (error) => lose(notStarted(error)));
   engine.on('close', (code, signalName) => lose(`the engine session ended (${signalName ?? `exit ${code}`})`));
   // A request that fails reports its own message; anything else the engine prints is not part of an answer.
   engine.stderr.resume();

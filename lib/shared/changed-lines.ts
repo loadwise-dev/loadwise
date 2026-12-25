@@ -41,11 +41,31 @@ function readGit(directory: string, args: readonly string[]): GitResult {
 }
 
 // Every git read here fails with the flag that asked for it, so the CLI error names the user's input.
-function runGit(directory: string, args: readonly string[], flag: string): string {
+function runGit(directory: string, args: readonly string[], flag: string, explain?: () => string | undefined): string {
   const result = readGit(directory, args);
   const reason = failureReason(directory, result);
-  if (reason !== undefined) throw new Error(`${flag} could not read git changes: ${reason}`);
+  if (reason !== undefined) throw new Error(`${flag} could not read git changes: ${explain?.() ?? reason}`);
   return result.stdout;
+}
+
+// Git is asked by exit status, since its messages follow the user's language.
+function unresolved(directory: string, revision: string): boolean {
+  return readGit(directory, ['rev-parse', '--verify', '--quiet', revision]).status === 1;
+}
+
+// Why nothing can be compared before the first commit of a branch. HEAD alone still resolves where it names a
+// commit the repository has lost, which is another problem.
+function branchWithoutCommit(directory: string): string | undefined {
+  if (!unresolved(directory, headRef)) return undefined;
+  return 'the current branch has no commit yet. Make a first commit, or check the staged files with --staged.';
+}
+
+// Why a comparison with `ref` failed, when Git cannot find its commit or HEAD has none.
+function missingCommit(directory: string, ref: string): string | undefined {
+  const withoutCommit = branchWithoutCommit(directory);
+  if (withoutCommit !== undefined) return withoutCommit;
+  if (!unresolved(directory, `${ref}^{commit}`)) return undefined;
+  return `Git cannot find the commit or branch \`${ref}\`. Check the name, or fetch it first (for example \`git fetch origin main\`); in GitHub Actions set \`fetch-depth: 0\` on actions/checkout.`;
 }
 
 // The commit the working tree is compared with: where the branch left `ref`, so lines the ref gained since
@@ -66,7 +86,8 @@ function comparisonBase(directory: string, ref: string, flag: string): string {
     }
     return ref;
   }
-  throw new Error(`${flag} could not read git changes: ${failureReason(directory, result) ?? 'no merge base found.'}`);
+  const reason = missingCommit(directory, ref) ?? failureReason(directory, result) ?? 'no merge base found.';
+  throw new Error(`${flag} could not read git changes: ${reason}`);
 }
 
 // Diff headers end a file's name with a tab when it contains spaces; a quoted name holds no raw tab.
@@ -160,6 +181,8 @@ function readChangedRanges(
       ...pathspecs,
     ],
     flag,
+    // HEAD is compared with unchecked, so only its diff finds out that there is no commit yet.
+    since === headRef ? () => branchWithoutCommit(directory) : undefined,
   );
   const changes = parseChangedRanges(diffText);
   if (!keepUnchangedRenames) {

@@ -239,10 +239,10 @@ function hasSkippedFiles(report: JsonRecord, source: string): boolean {
   throw new Error(source + '.skippedFiles must be a nonnegative count or an array.');
 }
 
-/** An incomplete checker carries its failing exit code, or the reason it never started (then it has no report). */
-function isValidIncompleteCoverage(detail: JsonRecord, result: unknown): boolean {
+/** An incomplete checker carries its failing exit code, or the reason it left source files out, with or without a report. */
+function isValidIncompleteCoverage(detail: JsonRecord): boolean {
   if (detail.status !== 'incomplete') return false;
-  if ('reason' in detail) return detail.reason === noSourceConfigReason && !('exitCode' in detail) && result === null;
+  if ('reason' in detail) return detail.reason === noSourceConfigReason && !('exitCode' in detail);
   return Number.isInteger(detail.exitCode) && Number(detail.exitCode) >= 2;
 }
 
@@ -264,15 +264,15 @@ function recordCombinedScan(report: JsonRecord, source: string, state: VerifySta
       if (!isRecord(detail)) throw new Error(source + ' has invalid coverage for ' + name);
       if (
         detail.status === 'not-applicable' &&
-        detail.reason === 'no-frontend-sources' &&
+        ((checker === 'a11y' && detail.reason === 'no-frontend-sources') ||
+          (checker === 'maint' && detail.reason === 'no-supported-sources')) &&
         !('exitCode' in detail) &&
-        checker === 'a11y' &&
         result === null
       ) {
         state.notApplicable.push({ source, checker, reason: detail.reason });
         continue;
       }
-      if (!isValidIncompleteCoverage(detail, result)) throw new Error(source + ' has invalid coverage for ' + name);
+      if (!isValidIncompleteCoverage(detail)) throw new Error(source + ' has invalid coverage for ' + name);
     }
     if (result === null || detail !== undefined || (isRecord(result) && hasSkippedFiles(result, source + '.' + name)))
       state.unavailable.push({ source, checker });

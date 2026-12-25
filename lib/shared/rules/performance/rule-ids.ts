@@ -515,7 +515,8 @@ const descriptionByRule = {
   'python-n-plus-one-orm-loop':
     'An ORM query executes inside a Python loop instead of using eager loading or batching.',
   'python-sync-requests-in-async': 'A blocking requests HTTP call runs inside a Python async def function.',
-  'python-unbounded-comprehension': 'A Python list comprehension materializes an unbounded collection in memory.',
+  'python-unbounded-comprehension':
+    'A list comprehension passed to sum(), any(), all(), min() or max() builds the whole list first.',
   'queue-add-in-loop': 'A job queue add runs once per item instead of one addBulk.',
   'react-component-defined-in-component':
     'A component is declared inside another component and rendered as an element, so it remounts on every render and loses its state and DOM.',

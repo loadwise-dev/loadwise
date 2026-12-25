@@ -78,6 +78,12 @@ function isFile(file: string): boolean {
   }
 }
 
+function damagedPackage(name: string, packageFolder: string): EngineInstallError {
+  return new EngineInstallError(
+    `The package.json of ${name} is damaged. Delete ${packageFolder} and install loadwise again.`,
+  );
+}
+
 function readManifest(file: string): Record<string, unknown> {
   const manifest: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (!isRecord(manifest)) throw new EngineInstallError(`${file} is not a package manifest.`);
@@ -173,16 +179,29 @@ function inspectInstalledEngine(
 ): string | undefined {
   const name = enginePackageName(platform, arch);
   const loadwiseManifestFile = path.join(packageRoot, 'package.json');
+  const loadwiseRequire = createRequire(loadwiseManifestFile);
   let manifestFile: string;
   try {
-    manifestFile = createRequire(loadwiseManifestFile).resolve(`${name}/package.json`);
+    manifestFile = loadwiseRequire.resolve(`${name}/package.json`);
   } catch (error) {
     if (errorCode(error) === 'MODULE_NOT_FOUND') return undefined;
-    throw error;
+    if (errorCode(error) !== 'ERR_INVALID_PACKAGE_CONFIG') throw error;
+    // Node names no folder, so find the one it was reading.
+    const packageFolder = (loadwiseRequire.resolve.paths(name) ?? [])
+      .map((directory) => path.join(directory, name))
+      .find((folder) => fs.existsSync(path.join(folder, 'package.json')));
+    if (!packageFolder) throw error;
+    throw damagedPackage(name, packageFolder);
   }
   const packageFolder = path.dirname(manifestFile);
   const loadwise = readManifest(loadwiseManifestFile);
-  const installed = readManifest(manifestFile);
+  let installed: Record<string, unknown>;
+  try {
+    installed = readManifest(manifestFile);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    throw damagedPackage(name, packageFolder);
+  }
   if (installed.name !== name)
     throw new EngineInstallError(`${manifestFile} is ${String(installed.name)}, and loadwise expects ${name} there.`);
   if (installed.version !== loadwise.version)

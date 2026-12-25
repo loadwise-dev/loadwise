@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import childProcess, { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { createServer } from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -90,7 +91,26 @@ test('a permission error starting the engine explains how to check file and volu
   const missing = Object.assign(new Error('spawn /bin/loadwise-engine ENOENT'), { code: 'ENOENT' });
   assert.equal(
     engineStartFailure(missing),
-    'Loadwise could not start its scan engine: spawn /bin/loadwise-engine ENOENT',
+    'Loadwise could not start its scan engine: spawn /bin/loadwise-engine ENOENT. The file may be missing, damaged or blocked by security software: install loadwise again, or allow the file.',
+  );
+  const tooLong = Object.assign(new Error('spawn ENAMETOOLONG'), { code: 'ENAMETOOLONG' });
+  assert.equal(engineStartFailure(tooLong), 'Loadwise could not start its scan engine: spawn ENAMETOOLONG.');
+});
+
+test('an engine the system refuses to start at once exits 2 with the start failure', async (context) => {
+  context.mock.method(childProcess, 'spawn', () => {
+    throw Object.assign(new Error('spawn UNKNOWN'), { code: 'UNKNOWN' });
+  });
+  const stderr = context.mock.method(process.stderr, 'write', () => true);
+  syncBuiltinESMExports();
+  context.after(() => {
+    context.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  assert.equal(await runGoCheck({ binary: 'engine', args: ['contracts'], env: {} }), 2);
+  assert.equal(
+    stderr.mock.calls[0].arguments[0],
+    'Loadwise could not start its scan engine: spawn UNKNOWN. The file may be missing, damaged or blocked by security software: install loadwise again, or allow the file.\n',
   );
 });
 

@@ -377,3 +377,13 @@ test('invalid maintainability worker limits do not send crash reports', { timeou
   }
   assert.equal(attempts, 0);
 });
+
+test('a missing ref or first commit is a user mistake, and a stopped Git is not', () => {
+  const prefix = '--changed-since could not read git changes: ';
+  for (const reason of [
+    'Git cannot find the commit or branch `nope`. Check the name.',
+    'the current branch has no commit yet. Make a first commit.',
+  ])
+    assert.equal(isExpectedCliError(new Error(prefix + reason)), true, reason);
+  assert.equal(isExpectedCliError(new Error(prefix + 'git was stopped by SIGKILL')), false);
+});

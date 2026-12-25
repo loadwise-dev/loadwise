@@ -17,6 +17,7 @@ import { installHook } from './git-hook.js';
 import { runReviewMcp } from './review-mcp.js';
 import { pendingReviews } from './pending-review.js';
 import { runAgentPrompt } from './agent-prompt.js';
+import { CliUsageError } from '../system/sentry.js';
 import { mcpServerConfig, setUpIntegrations, validateTools } from './agent-integrations.js';
 import type { IntegrationAction } from './agent-integrations.js';
 
@@ -198,7 +199,7 @@ function writeIfChanged(filename: string, update: (existing: string | undefined)
 
 // Returns the files it wrote; an unchanged file is not rewritten.
 function initAgent(directory: string, mode = 'ask'): string[] {
-  if (!modes.includes(mode)) throw new Error('--mode must be ask or auto.');
+  if (!modes.includes(mode)) throw new CliUsageError('--mode must be ask or auto.');
   const root = findProjectRoot(directory);
   const written: string[] = [];
   const resolvedRoot = realTarget(root);
@@ -239,7 +240,7 @@ function runAgentCommand(args: string[]): number | Promise<number> {
   if (args[0] === 'instructions') {
     const usage = 'Usage: loadwise agent instructions';
     if (args.length === 2 && ['-h', '--help'].includes(args[1])) console.log(usage);
-    else if (args.length > 1) throw new Error(usage);
+    else if (args.length > 1) throw new CliUsageError(usage);
     else
       console.log(
         reviewInstructions(
@@ -266,7 +267,7 @@ function runAgentCommand(args: string[]): number | Promise<number> {
     console.log(JSON.stringify(historyReport(process.cwd(), args.slice(1))));
     return 0;
   }
-  if (args[0] !== 'init') throw new Error(usage);
+  if (args[0] !== 'init') throw new CliUsageError(usage);
   return runAgentInit(args.slice(1));
 }
 
@@ -279,12 +280,12 @@ function runStarterConfig(directory: string, write: boolean): number {
   }
   // A new loadwise.config.json would silently take precedence over an existing loadwise.config.jsonc.
   const existing = projectConfigFile(directory);
-  if (existing) throw new Error(path.basename(existing) + ' already exists.');
+  if (existing) throw new CliUsageError(path.basename(existing) + ' already exists.');
   const filename = path.join(directory, configFileName);
   try {
     fs.writeFileSync(filename, starter + '\n', { flag: 'wx' });
   } catch (error) {
-    if (errorCode(error) === 'EEXIST') throw new Error(configFileName + ' already exists.');
+    if (errorCode(error) === 'EEXIST') throw new CliUsageError(configFileName + ' already exists.');
     throw error;
   }
   console.log('Wrote ' + filename);
@@ -298,11 +299,11 @@ function integrationAction(
   value: string | undefined,
   skip: boolean | undefined,
 ): IntegrationAction | undefined {
-  if (skip && value !== undefined) throw new Error(`Choose either --${name} or --no-${name}.`);
+  if (skip && value !== undefined) throw new CliUsageError(`Choose either --${name} or --no-${name}.`);
   if (skip) return undefined;
   if (value === undefined) return 'on';
   if (value === 'on' || value === 'off') return value;
-  throw new Error(`--${name} must be on or off.`);
+  throw new CliUsageError(`--${name} must be on or off.`);
 }
 
 function runAgentInit(args: string[]): number {
@@ -327,7 +328,7 @@ function runAgentInit(args: string[]): number {
     console.log(initUsage);
     return 0;
   }
-  if (positionals.length) throw new Error(initUsage);
+  if (positionals.length) throw new CliUsageError(initUsage);
   const preview = values['print-config'];
   const write = values['write-config'];
   if (preview || write) {
@@ -342,7 +343,7 @@ function runAgentInit(args: string[]): number {
       values.global,
     ];
     if ((preview && write) || setupFlags.some((flag) => flag !== undefined))
-      throw new Error('Choose one starter configuration option on its own.');
+      throw new CliUsageError('Choose one starter configuration option on its own.');
     return runStarterConfig(findProjectRoot(process.cwd()), write === true);
   }
   const editHooks = integrationAction('edit-hooks', values['edit-hooks'], values['no-edit-hooks']);
@@ -377,10 +378,10 @@ function runMcp(args: string[]): number | Promise<number> {
     console.log(usage);
     return 0;
   }
-  if (positionals.length > 1) throw new Error(usage);
+  if (positionals.length > 1) throw new CliUsageError(usage);
   const directory = positionals[0] ? path.resolve(positionals[0]) : findProjectRoot(process.cwd());
   if (!fs.statSync(directory, { throwIfNoEntry: false })?.isDirectory())
-    throw new Error('Expected a project directory.');
+    throw new CliUsageError('Expected a project directory.');
   if (values['print-config']) {
     console.log(JSON.stringify(mcpServerConfig(directory), null, 2));
     return 0;

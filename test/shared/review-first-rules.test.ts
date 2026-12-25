@@ -14,6 +14,7 @@ import {
   completePrivateKeyEvidence,
   reviewFirstReason,
   reviewFirstRules,
+  serverCrashEvidence,
   unprovenRuleReason,
 } from '../../lib/shared/review-first-rules.js';
 import { pillarOfRule } from '../../lib/shared/rule-registry.js';
@@ -147,6 +148,26 @@ test('a dependency advisory confirmed on the locked version shows', (context) =>
   const [confirmed, unresolved] = settings.apply([advisory, finding('dependency-known-vulnerability')], root);
   assert.equal(confirmed.contextualReason, undefined);
   assert.equal(unresolved.contextualReason, unprovenRuleReason);
+});
+
+test('a stream failure proven to crash the server shows; other findings of its rule stay hidden', (context) => {
+  const { root, settings } = settingsFor(context, {});
+  const ruleId = 'stream-pipe-unhandled-error';
+  const proof = { confidence: 'confirmed', confidenceReason: serverCrashEvidence } as const;
+  const [proven, otherConfirmation, likely, otherRule] = settings.apply(
+    [
+      { ...finding(ruleId), ...proof },
+      { ...finding(ruleId), confidence: 'confirmed', confidenceReason: 'proven here' },
+      { ...finding(ruleId), ...proof, confidence: 'likely' },
+      { ...finding('http-call-without-timeout'), ...proof },
+    ],
+    root,
+  );
+  assert.equal(isRuleHiddenByDefault(ruleId), true);
+  assert.equal(proven.contextualReason, undefined);
+  assert.equal(proven.confidence, 'confirmed');
+  for (const hidden of [otherConfirmation, likely, otherRule])
+    assert.equal(hidden.contextualReason, unprovenRuleReason, hidden.ruleId);
 });
 
 test('no other rule confirmation shows a hidden rule, and each keeps its label and reason', (context) => {

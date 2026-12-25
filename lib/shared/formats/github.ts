@@ -105,7 +105,7 @@ function formatGithub(entries: readonly ReportEntry[]): string {
         warnings.push({
           level: 'warning',
           rank: Number.POSITIVE_INFINITY,
-          command: `::warning title=loadwise::${escapeData(pillar + ': ' + incompleteReason(coverage))}`,
+          command: `::warning title=loadwise::${escapeData(pillar + ': ' + incompleteReason(coverage, report))}`,
         });
       }
       if (!report) return warnings;

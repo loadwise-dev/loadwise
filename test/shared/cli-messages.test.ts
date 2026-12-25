@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import test from 'node:test';
+import { packageRoot } from '../../lib/shared/package-root.js';
 import { nearestMatch } from '../../lib/shared/system/nearest-match.js';
 import { tempDirectory } from './temp-project.js';
 
@@ -116,4 +118,38 @@ test('nearestMatch includes the edit limit and keeps the first tie until a bette
   assert.equal(nearestMatch('abcdef', ['abc', 'abcdefgh']), 'abcdefgh');
   assert.equal(nearestMatch('check', ['cheek', 'checks']), 'cheek');
   assert.equal(nearestMatch('check', ['cheek', 'CHECK', 'check']), 'CHECK');
+});
+
+test('a refused command is reported as a usage error, without the crash report hint', (context) => {
+  const directory = tempDirectory(context, 'loadwise-cli-usage-');
+  fs.writeFileSync(path.join(directory, 'package.json'), '{}');
+  fs.writeFileSync(path.join(directory, 'loadwise.config.jsonc'), '{}');
+  const refused: [args: string[], message: RegExp][] = [
+    [['agent', 'init', '--write-config'], /^loadwise\.config\.jsonc already exists\./],
+    [['agent', 'init', '--edit-hooks', 'maybe'], /^--edit-hooks must be on or off\./],
+    [['agent', 'init', '--print-config', '--hook'], /^Choose one starter configuration option/],
+    [['fix', '--review'], /^--review saves an applied fix report/],
+    [['fix', '--recipe', 'x', '--only', 'perf'], /^--recipe needs --all/],
+    [['fix', '--polyglot-preview', 'abc', '--id', 'x'], /^--polyglot-preview needs the saved SHA-256/],
+    [['fix', '--record-reversal'], /^--record-reversal requires an applied run/],
+    [['fix', '--handoff', '--json'], /^--handoff prints Markdown/],
+  ];
+  for (const [args, message] of refused) {
+    const result = run(directory, ...args);
+    assert.equal(result.status, 2, args.join(' '));
+    assert.match(result.stderr, message);
+    assert.doesNotMatch(result.stderr, /Unexpected Loadwise error|report-crashes/, args.join(' '));
+  }
+});
+
+test("the launcher's check help describes unused dismissals as the engine's help does", () => {
+  const option = /^ {2}--report-unused-dismissals .*$/m;
+  const engineLine = fs
+    .readFileSync(path.join(packageRoot, 'engine/internal/checkrun/help.go'), 'utf8')
+    .match(option)?.[0];
+  assert.ok(engineLine);
+  assert.equal(
+    fs.readFileSync(path.join(packageRoot, 'bin/loadwise.ts'), 'utf8').match(option)?.[0],
+    engineLine.trimEnd(),
+  );
 });

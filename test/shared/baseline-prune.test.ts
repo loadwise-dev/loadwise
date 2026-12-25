@@ -65,6 +65,13 @@ test('baseline prune removes stale entries, keeps live ones, and is then a no-op
   assert.match(loadwise(root, 'baseline', 'prune', '--only', 'rel').stdout, /No stale entries/);
 });
 
+test('baseline prune reports a missing baseline once for all checkers', (context) => {
+  const root = project(context, { 'one.ts': swallowing('one') });
+  const run = loadwise(root, 'baseline', 'prune', '--dry-run', '--only', 'rel,maint');
+  assert.equal(run.code, 2, run.stderr);
+  assert.equal(run.stderr.match(/Baseline not found:/g)?.length, 1, run.stderr);
+});
+
 test('baseline prune lowers a count instead of dropping a row that still has copies', (context) => {
   const copies = ['a', 'b', 'c'].map(swallowing).join('\n');
   const root = project(context, { 'index.ts': copies });

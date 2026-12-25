@@ -135,6 +135,31 @@ test(
   },
 );
 
+test('an engine that cannot be spawned at all loses the request at once', { timeout: 10_000 }, async (context) => {
+  const { port1, port2 } = new MessageChannel();
+  const workerData: SessionWorkerData = {
+    // A null byte makes spawn throw instead of emitting an error event, on every system.
+    command: 'engine\0',
+    args: ['serve'],
+    maxReplyLength: 40,
+    port: port2,
+    signal: new Int32Array(new SharedArrayBuffer(8)),
+  };
+  const worker = new Worker(packagePath('dist/lib/shared/system/engine-session-worker.js'), {
+    workerData,
+    transferList: [port2],
+    env: {},
+    execArgv: [],
+  });
+  context.after(() => port1.close());
+  const answer = once(port1, 'message');
+  port1.postMessage({ id: 1, input: '{}' });
+  assert.match((await answer)[0].lost, /the engine session did not start/);
+  const exit = once(worker, 'exit');
+  port1.close();
+  assert.deepEqual(await exit, [0]);
+});
+
 test('a session answers each request with its own replies, in the order they were sent', (context) => {
   const engine = useFakeEngine(context);
   const scans = oneShotScans(context);

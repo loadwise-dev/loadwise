@@ -318,8 +318,8 @@ function startServer(connection: Connection): void {
           }
           notifyScanFailure(folder, problem?.message ?? coverageGap);
         },
-        onSuccess() {
-          notifyScanFailure.reset(root);
+        onSuccess: () => notifyScanFailure.reset(root),
+        onConfigAccepted() {
           if (!folder.configProblem) return;
           delete folder.configProblem;
           republish(folder);

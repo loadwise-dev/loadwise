@@ -631,10 +631,7 @@ test('checkers skipped for a missing tsconfig get a next step, and an inapplicab
   const root = project(context, { 'a.ts': quietSource });
   const run = loadwise(root, 'check');
   assert.match(run.stderr, /skipped the .*checker/);
-  assert.match(
-    run.stdout,
-    /\nTo include the skipped checkers, run loadwise from the folder that holds the tsconfig\.json/,
-  );
+  assert.match(run.stdout, /\nTo include the skipped files, add a tsconfig\.json to the project\./);
   assert.match(run.stdout, /^Accessibility skipped \(no frontend sources\)\.$/m);
   assert.match(run.stderr, /no frontend sources/);
 });

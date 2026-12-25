@@ -21,7 +21,9 @@ function incompleteReason(report: ScanReport, key: PillarName, wasRequested: boo
   if (report[key]) return undefined;
   if (report[key] === undefined && !wasRequested) return undefined;
   const exempt =
-    key === 'accessibility' && coverage?.status === 'not-applicable' && coverage.reason === 'no-frontend-sources';
+    coverage?.status === 'not-applicable' &&
+    ((key === 'accessibility' && coverage.reason === 'no-frontend-sources') ||
+      (key === 'maintainability' && coverage.reason === 'no-supported-sources'));
   return exempt ? undefined : coverageReason(coverage, noReportReason);
 }
 

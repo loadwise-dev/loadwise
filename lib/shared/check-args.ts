@@ -20,7 +20,7 @@ function requireWorkTree(directory: string, flag: string): void {
   const inside = runGit(directory, ['rev-parse', '--is-inside-work-tree'], { useCwd: true });
   if (inside.error) throw inside.error;
   if (inside.stdout.trim() === 'true') return;
-  // Git's first line tells a missing repository apart from one Git refuses to read, such as a dubious owner.
+  // Git's first line says why, such as a missing repository.
   const reason = inside.stderr.trim().split(/\r?\n/, 1)[0];
   throw new CliUsageError(`${flag} requires a Git repository${reason ? ` (${reason})` : ''}.`);
 }

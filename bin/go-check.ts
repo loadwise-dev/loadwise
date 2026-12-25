@@ -1,7 +1,7 @@
 // `loadwise check`, with or without the word, the standalone checkers, `rel contracts`, `rel migrations` and
 // `sec dockerfile` run as one Go process, before the CLI loads any command. Only node: built-ins and small modules are
 // imported here, so a scan starts without the rest of the CLI.
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,10 +29,15 @@ const standaloneCommands = new Map([
   ['sec dockerfile', 'dockerfile'],
 ]);
 
+// The system is short of something, or the command line is too long: the engine file itself is fine.
+const limitErrors = new Set(['ENAMETOOLONG', 'E2BIG', 'EMFILE', 'EAGAIN']);
+
 function engineStartFailure(error: NodeJS.ErrnoException): string {
-  const message = `Loadwise could not start its scan engine: ${error.message}`;
-  if (error.code !== 'EACCES') return message;
-  return `${message}. Check that the file is executable. If the filesystem is mounted with noexec, install Loadwise where programs can run.`;
+  const message = `Loadwise could not start its scan engine: ${error.message}.`;
+  if (limitErrors.has(error.code ?? '')) return message;
+  if (error.code !== 'EACCES')
+    return `${message} The file may be missing, damaged or blocked by security software: install loadwise again, or allow the file.`;
+  return `${message} Check that the file is executable. If the filesystem is mounted with noexec, install Loadwise where programs can run.`;
 }
 
 interface GoCheck {
@@ -164,11 +169,17 @@ function goCheck(argv: readonly string[], location: EngineLocation): GoCheck | u
 /** Runs the Go check with the terminal's streams; resolves to its exit code. */
 function spawnGoCheck({ binary, args, env }: GoCheck): Promise<number> {
   return new Promise((resolve) => {
-    const child = spawn(binary, args, {
-      stdio: 'inherit',
-      windowsHide: true,
-      env: childEnvironment(env),
-    });
+    const failToStart = (error: NodeJS.ErrnoException) => process.stderr.write(engineStartFailure(error) + '\n');
+    let child: ChildProcess;
+    // Some refusals, such as a blocked or damaged executable on Windows, are thrown instead of emitted.
+    try {
+      child = spawn(binary, args, { stdio: 'inherit', windowsHide: true, env: childEnvironment(env) });
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      failToStart(error);
+      resolve(startFailureCode);
+      return;
+    }
     const forward = (signal: NodeJS.Signals) => child.kill(signal);
     const settle = (code: number) => {
       for (const signal of forwardedSignals) process.off(signal, forward);
@@ -176,7 +187,7 @@ function spawnGoCheck({ binary, args, env }: GoCheck): Promise<number> {
     };
     for (const signal of forwardedSignals) process.on(signal, forward);
     child.on('error', (error) => {
-      process.stderr.write(engineStartFailure(error) + '\n');
+      failToStart(error);
       settle(startFailureCode);
     });
     child.on('exit', (code, signal) => {

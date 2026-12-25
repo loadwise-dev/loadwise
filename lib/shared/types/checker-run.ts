@@ -7,7 +7,7 @@ export interface ChildRun {
   code: number;
   stdout: string;
   stderr: string;
-  notApplicable?: 'no-frontend-sources';
+  notApplicable?: 'no-frontend-sources' | 'no-supported-sources';
 }
 
 /** A checker `loadwise check` can run. */

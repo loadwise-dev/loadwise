@@ -873,6 +873,36 @@ test('a config syntax error keeps findings and reports the exact location again 
   }
 });
 
+test('a corrected config clears its diagnostic even when the scan stays incomplete', async (context) => {
+  const config = 'loadwise.config.json';
+  const workspace = createWorkspace(temporaryBase(), 'shop', { 'orders.ts': ordersText, [config]: '{}' });
+  writeReport(workspace, 'perf.json', [fixed(1, 'one();', 'ONE();')]);
+  fs.writeFileSync(
+    workspace.cli,
+    `
+    const configPath=require('node:path').resolve('loadwise.config.json');
+    if(require('node:fs').readFileSync(configPath,'utf8').includes(',}')){
+      console.error('Invalid JSON in '+configPath+':2:3: Invalid JSON syntax');
+      process.exit(2);
+    }
+    console.error('Skipped a file that does not parse.');
+    process.on('exit', () => { process.exitCode = 2; });
+    ` + fakeCliSource(),
+  );
+  const client = await startServer(context, workspace);
+  const source = fileUri(workspace, 'orders.ts');
+  const uri = fileUri(workspace, config);
+  const edit = (text: string) => {
+    fs.writeFileSync(path.join(workspace.root, config), text);
+    client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri, type: 2 }] });
+  };
+  await until(() => client.diagnostics.get(source)?.length === 1, 'the initial diagnostic');
+  edit('{\n  ,}');
+  await until(() => client.diagnostics.get(uri)?.length === 1, 'the config diagnostic');
+  edit('{}');
+  await until(() => client.diagnostics.get(uri)?.length === 0, 'the corrected config');
+});
+
 test('deleting a folder clears diagnostics for its children with one delete notification', async (context) => {
   const file = 'extra/orders.ts';
   const workspace = createWorkspace(temporaryBase(), 'shop', {

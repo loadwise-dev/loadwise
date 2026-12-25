@@ -135,7 +135,8 @@ async function runBaseline(args: readonly string[]): Promise<number> {
       throw new Error(`Cannot prune the baseline because ${dependencyGap}. No baseline entries were removed.`);
     return report;
   });
-  let failed = false;
+  // Every checker reads the same baseline file, so one problem with it must print once.
+  const failures = new Set<string>();
   selected.forEach((pillar, index) => {
     const report = reports[index];
     if (!report) return;
@@ -155,11 +156,11 @@ async function runBaseline(args: readonly string[]): Promise<number> {
       });
       console.log(`${pillar.title}: ${summary(dryRun, result.file, result)}`);
     } catch (error) {
-      failed = true;
-      console.error(terminalSafe(error instanceof Error ? error.message : String(error)));
+      failures.add(error instanceof Error ? error.message : String(error));
     }
   });
-  return failed ? 2 : 0;
+  for (const failure of failures) console.error(terminalSafe(failure));
+  return failures.size ? 2 : 0;
 }
 
 export { runBaseline };
