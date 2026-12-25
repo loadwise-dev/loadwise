@@ -48,6 +48,7 @@ func TestUpstreamCopies(t *testing.T) {
 		{"repository and licence", "src/upload/chunker.js", "const window = {};\n\n/*\n * MIT Licensed\n * https://github.com/adamoss/chunker.js\n */\n(function () {})();"},
 		{"TypeScript copy of a script", "src/search/fold-text.ts", "/**\n * fold-text.js\n * https://github.com/adamoss/text-tools\n *\n * Licensed under the Apache License, Version 2.0\n */" + body},
 		{"BSD clauses", "web/js/slidewidget.js", "/*\n * SlideWidget\n * Copyright (c) 2010, Ada Moss\n * The name may not endorse products derived from\n * this software.\n */" + body},
+		{"licence file that the notice points at", "src/external/tiny-segmenter.ts", "// TinySegmenter 0.1\n// (c) 2008 Ada Moss\n// Freely distributable under a BSD licence.\n// For details, see http://adamoss.example/TinySegmenter/LICENCE.txt" + body},
 	} {
 		if reason := reasonFor(t, houseProject(test.file, test.text), test.file); reason != upstreamReason {
 			t.Errorf("%s: got %q", test.name, reason)
@@ -69,6 +70,8 @@ func TestOwnFilesWithNotices(t *testing.T) {
 		{"licence without a holder", "src/refund.js", "// Licensed under the Apache License, Version 2.0 (the \"License\")\n// See the NOTICE file for copyright ownership." + body},
 		{"port", "src/chunker.js", "// Based on https://github.com/adamoss/chunker (MIT)\n// Rewritten without callbacks" + body},
 		{"adapted copy", "src/vendor/chunker.js", "/* Copyright 2022 Ada Moss\n * Adapted from https://github.com/adamoss/chunker */" + body},
+		{"GPL notice of a contributor", "public/js/refund.js", "/*\n * Copyright (c) 2019 Ada Moss\n * This program is free software: see http://www.gnu.org/licenses/\n */" + body},
+		{"pointer at the followed work", "src/vendor/chunker.js", "/* Copyright 2022 Ada Moss, MIT license.\n * See https://github.com/adamoss/chunker/issues/4 */" + body},
 		{"bare link", "src/chunker.js", "// https://github.com/adamoss/chunker" + body},
 		{"link to another file", "src/refund.js", "// https://github.com/adamoss/chunker, MIT license, explains the limit" + body},
 		{"own repository", "src/shop.js", "// https://github.com/harbor-trading/shop, MIT license" + body},
