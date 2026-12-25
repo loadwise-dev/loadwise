@@ -10,7 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
-const localisedTextReason = "A script in this package reads the i18n attribute and writes the message into this element when the page runs. Check the message it supplies."
+const localisedTextReason = "A script in this package reads this element's message-key attribute and writes the message into this element when the page runs. Check the message it supplies."
 
 // A lookup of the attribute by name. Angular's own `i18n` marker is read by its compiler and never looked up like this.
 var i18nAttributeLookup = regexp.MustCompile(`getAttribute\(\s*["'\x60]i18n["'\x60]\s*\)|["'\x60]\[i18n\]["'\x60]`)
@@ -35,5 +35,6 @@ func namesByI18nKey(element *template.MarkupElement) bool {
 }
 
 func namedByLocalisationScript(element *template.MarkupElement, context *RuleContext) bool {
-	return namesByI18nKey(element) && packageSourcesShow(context.FileSystem, context.Document.File, i18nAttributeEvidence)
+	return (namesByI18nKey(element) && packageSourcesShow(context.FileSystem, context.Document.File, i18nAttributeEvidence)) ||
+		namedByLocalisedAttribute(element, context)
 }

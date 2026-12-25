@@ -72,6 +72,8 @@ func templateMarkupReason(ruleID string, element *template.MarkupElement, contex
 		return replacedMarkupReason
 	case ruleID == "a11y-missing-form-label" && labelledAtRunTime(element, context.Document):
 		return "The template engine generates the ids that tie labels to fields here. Check that this field and its label get the same one."
+	case ruleID == "a11y-clickable-non-interactive" && madeInteractiveByDirective(element, context):
+		return libraryDirectiveReason
 	case ruleID == "a11y-img-missing-alt" && componentWritesAlt(element, context):
 		return "The component class behind this markup sets this attribute. Check the value it supplies."
 	}
