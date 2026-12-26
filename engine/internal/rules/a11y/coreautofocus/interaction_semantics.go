@@ -262,6 +262,12 @@ func hasNonnegativeTabindex(text string) bool {
 	return nonnegativeTabindex.Test(text)
 }
 
+// mayBeTabStop: a non-negative or computed tabindex can put the element in the Tab order.
+func mayBeTabStop(element *template.MarkupElement) bool {
+	tabindex := template.AttributeNamed(element, "tabindex")
+	return tabindex != nil && (tabindex.Value.Kind != template.MarkupValueStatic || hasNonnegativeTabindex(tabindex.Value.Text))
+}
+
 // TabbableControls is the TS const Set(['button', 'select', 'textarea', 'input']); membership only.
 var TabbableControls = map[string]bool{"button": true, "select": true, "textarea": true, "input": true}
 var nonRenderedTags = map[string]bool{
@@ -677,6 +683,9 @@ func ClickableNonInteractive(element *template.MarkupElement, context *RuleConte
 		"a11y-clickable-non-interactive",
 		"A click handler on <"+element.TagName+"> cannot be reached or activated with a keyboard or announced by a screen reader. Use a <button>, or add a role, tabIndex and a key handler.",
 	)
+	if mayBeTabStop(element) {
+		plain.Set("message", "A <"+element.TagName+"> with a click handler can take focus, but no key handler activates it and screen readers do not announce it as a control. Use a <button>, or add a role and a key handler.")
+	}
 	allCapture := true
 	for _, click := range clicks {
 		if !click.CapturePhase {

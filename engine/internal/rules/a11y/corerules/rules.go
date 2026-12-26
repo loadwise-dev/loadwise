@@ -35,6 +35,12 @@ const minimumZoomLimit = 2
 var unlabelledInputTypes = map[string]bool{"hidden": true, "submit": true, "button": true, "reset": true, "image": true}
 var labelledControlTags = map[string]bool{"input": true, "select": true, "textarea": true}
 
+// The input types HTML gives no placeholder; a missing or unknown type is a text field and takes one.
+var inputTypesWithoutPlaceholder = map[string]bool{
+	"checkbox": true, "color": true, "date": true, "datetime-local": true, "file": true,
+	"month": true, "radio": true, "range": true, "time": true, "week": true,
+}
+
 var plainHtmlFile = jsre.MustCompile(`\.html?$`, "i")
 
 // "Learn more" and "more info" usually end a sentence whose words give the link its context, so they stay unreported.
@@ -478,6 +484,15 @@ func needsFormLabel(element *template.MarkupElement) bool {
 	return inputType.Value.Kind == staticValueKind && !unlabelledInputTypes[jskit.ToLowerCase(jskit.Trim(inputType.Value.Text))]
 }
 
+// appliesPlaceholder: the browser shows and exposes a placeholder on this control.
+func appliesPlaceholder(element *template.MarkupElement) bool {
+	if element.TagName == "textarea" {
+		return true
+	}
+	inputType, _ := template.StaticAttributeText(element, "type")
+	return element.TagName == "input" && !inputTypesWithoutPlaceholder[jskit.ToLowerCase(jskit.Trim(inputType))]
+}
+
 func hasLabelFromContext(element *template.MarkupElement, context *RuleContext) bool {
 	ancestors, labelledIds := context.Ancestors, context.FormContext.LabelledIds
 	// A control in a `<slot>`'s fallback content is labelled by whichever parent fills or wraps the slot.
@@ -539,7 +554,7 @@ func missingFormLabel(element *template.MarkupElement, context *RuleContext) []*
 	}
 	// Browsers expose a placeholder as the name, so the problem is that the hint vanishes, not that nothing is announced.
 	problem := "has no label, so screen readers announce it without saying what to enter"
-	if template.MaySupplyName(element, "placeholder") {
+	if appliesPlaceholder(element) && template.MaySupplyName(element, "placeholder") {
 		problem = "relies on its placeholder as its only label, which disappears while typing and is not a reliable name"
 	}
 	result := finding(
@@ -843,12 +858,17 @@ func viewportZoomDisabled(element *template.MarkupElement, context *RuleContext)
 	if !restricted {
 		return nil
 	}
+	advice := "Remove it, or allow a maximum-scale of at least 2."
+	if strings.HasPrefix(restriction, "user-scalable") {
+		// No maximum-scale brings back the zoom that user-scalable turns off.
+		advice = "Remove it, and keep any maximum-scale at 2 or more."
+	}
 	result := finding(
 		document,
 		element.Line,
 		element.Column,
 		"a11y-viewport-zoom-disabled",
-		"The viewport meta tag sets "+restriction+", which can limit pinch zoom in the document where it is rendered. Remove it, or allow a maximum-scale of at least 2.",
+		"The viewport meta tag sets "+restriction+", which can limit pinch zoom in the document where it is rendered. "+advice,
 	)
 	if reason := framedPageReason(context); reason != "" {
 		result.Set("contextualReason", reason)
