@@ -22,7 +22,7 @@ If a problem started when you moved from 0.12, read [Upgrade to 0.13](/guides/up
 
 ## "no tsconfig.json or jsconfig.json ... skipped the ... checker"
 
-**Cause.** The source checkers read the directory's `tsconfig.json` or `jsconfig.json`. Without one, and without a `package.json` or workspace packages, the checker does not run.
+**Cause.** The source checkers read the directory's `tsconfig.json` or `jsconfig.json`. Without one, and without a `package.json`, workspace packages or [sub-folder projects](/commands) that Loadwise can discover, the checker does not run.
 
 **What to do.** Run from the project folder that holds the config, pass that folder as the directory (`loadwise check ./apps/web`), or select a workspace package with `--workspace`. See the "Projects and workspaces" paragraph in [Commands](/commands).
 
