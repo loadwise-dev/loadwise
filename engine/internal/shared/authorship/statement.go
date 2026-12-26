@@ -135,8 +135,17 @@ func namesFileAsGenerated(comment string) bool {
 func warnsAboutGenerated(comment string) bool {
 	return slices.ContainsFunc(generatedAny.FindAllStringIndex(comment, -1), func(generated []int) bool {
 		nearby := comment[max(0, generated[0]-sentenceReach):min(len(comment), generated[1]+sentenceReach)]
-		return editWarning.MatchString(nearby) && !describesValues(comment[:generated[0]])
+		start := max(0, generated[0]-sentenceReach)
+		warns := slices.ContainsFunc(editWarning.FindAllStringIndex(nearby, -1), func(warning []int) bool {
+			return !isQuoted(comment[:start+warning[0]])
+		})
+		return warns && !describesValues(comment[:generated[0]])
 	})
+}
+
+// isQuoted tells whether what follows before stands in quotes: a generator names the warning it writes.
+func isQuoted(before string) bool {
+	return strings.Count(before, "`")%2 == 1 || strings.Count(before, `"`)%2 == 1
 }
 
 var (
