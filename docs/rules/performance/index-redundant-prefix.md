@@ -14,6 +14,8 @@ An index repeats the leading columns of a longer index on the same table (or dup
 
 When Loadwise recognizes a foreign key index in Django's `sqlmigrate` output, check the `ForeignKey` field in the model. If you confirm the index is redundant, set `db_index=False` on the field and run `makemigrations`. For an index that Django creates on an automatic `ManyToManyField` join table, the finding appears only with `--all-findings`.
 
+When Loadwise pairs a reported Drizzle schema index with the same index in a migration listed in the journal, it shows the migration finding only with `--all-findings`. The match must be unique. Review the schema declaration and generate a new migration for any change.
+
 In a [Prisma 8 contract](/guides/prisma-typeorm-drizzle#schema-checks), an unconditional `@@index` on exactly the relation fields replaces the default relation index. Loadwise counts it once. If a declared index duplicates an existing key, check the emitted contract before editing the source.
 
 Two constraints in one `CREATE TABLE` can share an index. For example, in SQLite, `CREATE TABLE accounts (id INT, UNIQUE (id), PRIMARY KEY (id))` creates a single index. Check `PRAGMA index_list('accounts')` before changing the migration. If the primary key already supplies the only index, removing the duplicate constraint saves no index maintenance.

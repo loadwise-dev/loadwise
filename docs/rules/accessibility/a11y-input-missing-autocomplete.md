@@ -14,9 +14,11 @@ An input for personal data has no autocomplete, so browsers cannot fill it in fo
 
 An input that already holds data, such as a field in a settings or admin form, is not reported. A literal `value`, a `defaultValue`, or a computed `value` without a change handler counts as existing data. A computed `value` paired with an `onChange` or `onInput` handler, a Vue `v-model` or a Svelte `bind:value` is form state that starts empty, so the input is still checked. A two-way binding to a member of a `config` or `settings` object edits a stored setting and is not reported.
 
-A field that appears to ask about somebody else is only shown with `--all-findings`: its path, form, label or title names another person or thing, such as a team member, an invitation, a device or a mail server. Sign-in, registration, checkout, first-run setup and the visitor's own profile or account pages are still reported, and so is a field with no sign either way. A field that the component fills from a stored record is treated the same way unless the code names the record as the visitor's own.
+Use `--all-findings` when a field appears to ask about someone else or its purpose is unclear. The path, form, label or title may name a team member, an invitation, a device or a mail server. A field filled from a stored record gets the same treatment unless the code identifies it as the visitor's own.
 
-A field is shown by default only when something near it says that it asks for the visitor's own details, such as a sign-in, registration, checkout, contact or profile form.
+Loadwise shows the finding by default when the field appears to ask for the visitor's own details, such as on a sign-in, registration, checkout, first-run setup, contact or profile form.
+
+Loadwise can recognize an email composer in a section or dialog outside a form by its **From** selector, message body and **Compose email** or **Draft email** button. A password elsewhere on the page does not identify the recipient as the visitor. In recognized SMTP settings, a password beside the server host and port is also insufficient on its own.
 
 ## How to review or fix
 

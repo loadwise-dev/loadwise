@@ -12,7 +12,7 @@ fixable: manual
 
 A heading jumps more than one level down, which leaves a gap in the page outline.
 
-Use `--all-findings` to inspect the heading jump in TypeDoc's generated type declaration block. Change the documentation theme to fix it. Other heading gaps on the same page still appear by default.
+Use `--all-findings` to inspect heading gaps in TypeDoc's generated theme. Check the theme for generated headings and the source Markdown for headings you wrote.
 
 ## How to review or fix
 

@@ -16,6 +16,8 @@ When the project lists its dependencies and has no logging library or logger mod
 
 A `console.error` is also only shown with `--all-findings` when it reports that a function of the same file failed after the file was started directly, as in `if (require.main === module) { main().catch((error) => console.error(error)); }`.
 
+When a function starts with `if (process.env.NODE_ENV === 'production') return` using Node's global `process`, later console findings appear only with `--all-findings`. Loadwise checks nested functions separately.
+
 An unexported Node entry invoked directly by a package build, copy or backup script can print operator progress. A build-only Vite plugin can print from its build hooks. A private helper qualifies when every reference calls it directly from one of those contexts.
 
 Calls are only shown with `--all-findings` when printing is the point of the file or the call: a path that names a mock, stub, end-to-end, smoke, demo, sample, fixture, test harness, developer tool or code generation program (`mock-server`, `billing-e2e`), a program that only build, generate or test scripts of its `package.json` run, a message printed once when a server starts listening, output of a program without exports that asks for input, writes files or runs commands and then ends, and a call that a debug, verbose or development switch turns on. A call that only runs when no logger was given is treated the same way.

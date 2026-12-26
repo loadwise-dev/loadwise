@@ -11,7 +11,9 @@ related: [unreferenced-file]
 
 ## What it flags
 
-An export no scanned file imports. Static, type-only, `require()`, literal dynamic imports, `export … from` and `export *` count as use, also when a `.vue`, `.svelte` or `.astro` file imports the module.
+An export no scanned file imports. Static and type-only imports, `require()` and literal dynamic imports count as use, including imports from `.vue`, `.svelte` and `.astro` files.
+
+A re-export references its source file even if the forwarded names are unused. In ordinary JavaScript and TypeScript modules, Loadwise traces imports through named re-exports (including aliases) and `export *`, which skips `default`.
 
 In a React Native project, `./name` also counts as a use of `name.ios`, `name.android`, `name.native` and `name.web`. When the nearest package declares `react-native`, this also covers `name.windows` and `name.macos`. An explicit import or re-export of `./name.windows` uses only that variant.
 
