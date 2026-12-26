@@ -151,6 +151,10 @@ func onlyLiterals(value *ast.Node, used map[string]bool) bool {
 			ast.KindStringLiteral, ast.KindNoSubstitutionTemplateLiteral, ast.KindNumericLiteral,
 			ast.KindTrueKeyword, ast.KindFalseKeyword, ast.KindNullKeyword, ast.KindPlusToken:
 			return model.WalkStepContinue
+		case ast.KindSpreadAssignment:
+			if ast.IsIdentifier(node.Expression()) {
+				return model.WalkStepContinue
+			}
 		case ast.KindPrefixUnaryExpression:
 			// `-1.5` is a number.
 			if ast.IsNumericLiteral(node.AsPrefixUnaryExpression().Operand) {
@@ -172,6 +176,10 @@ func onlyLiterals(value *ast.Node, used map[string]bool) bool {
 			}
 			if _, known := used[node.Text()]; known {
 				used[node.Text()] = true
+				return model.WalkStepContinue
+			}
+			// `{ ...english, save: "Guardar" }` completes the table that another module exports.
+			if ast.IsSpreadAssignment(parent) && importedBindingNames(ast.GetSourceFileOfNode(node))[node.Text()] {
 				return model.WalkStepContinue
 			}
 		}

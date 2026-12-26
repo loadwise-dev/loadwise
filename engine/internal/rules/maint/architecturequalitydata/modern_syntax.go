@@ -514,6 +514,11 @@ func argumentsOwner(node *ast.Node) *ast.Node {
 	return owner
 }
 
+// A getter takes no parameter and a setter exactly one, so neither can declare the rest parameter the finding asks for.
+func acceptsRestParameter(owner *ast.Node) bool {
+	return !ast.IsGetAccessorDeclaration(owner) && !ast.IsSetAccessorDeclaration(owner)
+}
+
 // Beside named parameters, `arguments` is deliberate: `arguments.length` tells an omitted argument from
 // `undefined`, and `super(...arguments)` forwards everything. A rest parameter would replace the typed
 // signature, so only functions without named parameters are reported. A TypeScript `this` parameter is a type.
@@ -742,7 +747,7 @@ func checkModernSyntaxCandidates(
 		}
 		if isArgumentsReference(node) && !isForwardedThroughApply(node, isTest) && isReportableArguments(node, sourceFile, restParamsDisabled) {
 			owner := argumentsOwner(node)
-			if owner != nil && !declaresNamedParameter(owner) && !argumentsOwners.Has(owner) {
+			if owner != nil && acceptsRestParameter(owner) && !declaresNamedParameter(owner) && !argumentsOwners.Has(owner) {
 				argumentsOwners.Set(owner, node)
 			}
 		}

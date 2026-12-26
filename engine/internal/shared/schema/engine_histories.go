@@ -96,24 +96,29 @@ func newEngineHistories() *engineHistories {
 }
 
 // scriptTables are the tables that a script creates and those it removes or renames. A creation that allows the table
-// to exist is left out.
+// to exist is in ensured, apart from the plain ones in created.
 type scriptTables struct {
-	created map[string]bool
-	removed []string
+	created, ensured map[string]bool
+	removed          []string
 }
 
 // A temporary table lives in its own session, so several scripts can create the same one.
 var createdTableName = regexp.MustCompile("(?i)\\bCREATE\\s+(?:UNLOGGED\\s+)?TABLE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?([\\w.`\"\\[\\]]+)")
 
 func scriptTablesIn(text, filename string, events []migrationEvent) scriptTables {
-	tables := scriptTables{created: map[string]bool{}}
+	tables := scriptTables{created: map[string]bool{}, ensured: map[string]bool{}}
 	if undoesMigration(filename) {
 		return tables
 	}
 	rollback := rollbackRange(text, filename)
 	for _, match := range createdTableName.FindAllStringSubmatchIndex(text, -1) {
 		mayExist := match[2] >= 0
-		if !mayExist && (rollback == nil || match[0] < rollback.start || match[0] >= rollback.end) {
+		if rollback != nil && match[0] >= rollback.start && match[0] < rollback.end {
+			continue
+		}
+		if mayExist {
+			tables.ensured[TableKey(text[match[4]:match[5]])] = true
+		} else {
 			tables.created[TableKey(text[match[4]:match[5]])] = true
 		}
 	}
@@ -193,6 +198,7 @@ func (histories *engineHistories) add(directory string, files []string, tables m
 			histories.unproven[file] = true
 		}
 	}
+	histories.assignSecondSchemas(directory, files, labels, tables, created)
 	// A later fix for one engine has no counterpart to pair with.
 	for _, file := range files {
 		if histories.ofFile[file] != "" {
@@ -205,7 +211,48 @@ func (histories *engineHistories) add(directory string, files []string, tables m
 			histories.assign(directory, file, labels[file][explicit].engine)
 		}
 	}
-	histories.separateRoot[directory] = histories.repeatsTables(files, created)
+	histories.separateRoot[directory] = histories.separateRoot[directory] || histories.repeatsTables(files, created)
+}
+
+// assignSecondSchemas separates an engine's script that plainly creates a table which a script for no particular engine
+// of a sibling folder creates too, even if only when missing: `pg/baseline.js` beside `sql/0.init.js` is a second database, not more
+// steps of the first.
+func (histories *engineHistories) assignSecondSchemas(directory string, files []string, labels map[string][]engineLabel, tables map[string]scriptTables, created createdTables) {
+	unnamed := map[string]bool{}
+	for _, file := range files {
+		// Only a sibling folder such as `sql/` is an alternative; scripts at the root may follow those in `pg/`.
+		if len(labels[file]) == 0 && path.Dir(file) != directory {
+			maps.Copy(unnamed, tables[file].created)
+			maps.Copy(unnamed, tables[file].ensured)
+		}
+	}
+	if len(unnamed) == 0 {
+		return
+	}
+	for _, file := range files {
+		engine := folderEngine(directory, file)
+		if engine == "" || histories.ofFile[file] != "" {
+			continue
+		}
+		for table := range created[file] {
+			if unnamed[table] {
+				histories.assign(directory, file, engine)
+				histories.separateRoot[directory] = true
+				break
+			}
+		}
+	}
+}
+
+// folderEngine is the engine that a folder between the migrations folder and the script names, or "".
+func folderEngine(directory, filename string) string {
+	below := strings.TrimPrefix(path.Dir(filename), directory)
+	for segment := range strings.SplitSeq(below, "/") {
+		if engine := databaseEngine(segment); engine != "" {
+			return engine
+		}
+	}
+	return ""
 }
 
 // sharesTable proves that a script is one of several alternatives, because both create a table that one database creates once.

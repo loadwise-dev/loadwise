@@ -794,6 +794,9 @@ func checkTsconfig(context *scanContext, file string) []*rule.Finding {
 	finding.Set("file", file).Set("line", line+1).Set("column", character+1)
 	finding.SetIf(endLine > line, "rangeEndLine", endLine+1)
 	finding.Set("ruleId", "tsconfig-strict-disabled").Set("message", problem.message)
+	if namesOnlyMissingFiles(context, configFile, config) {
+		finding.Set("contextualReason", missingFilesReason)
+	}
 	return []*rule.Finding{finding}
 }
 

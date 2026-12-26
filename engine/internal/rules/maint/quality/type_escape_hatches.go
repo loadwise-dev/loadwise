@@ -355,6 +355,20 @@ func isBoundTypeParameter(node *ast.Node, name string) bool {
 	return false
 }
 
+// `Exclude<Entry, string | Function>` names the members it removes, so nothing is ever typed as them.
+func isExcludedMember(node *ast.Node, shadowed func(name string) bool) bool {
+	member := node
+	for ast.IsUnionTypeNode(tsx.Parent(member)) || ast.IsParenthesizedTypeNode(tsx.Parent(member)) {
+		member = tsx.Parent(member)
+	}
+	filter := tsx.Parent(member)
+	if !ast.IsTypeReferenceNode(filter) || !ast.IsIdentifier(filter.AsTypeReferenceNode().TypeName) {
+		return false
+	}
+	arguments := filter.TypeArguments()
+	return filter.AsTypeReferenceNode().TypeName.Text() == "Exclude" && len(arguments) == 2 && arguments[1] == member && !shadowed("Exclude")
+}
+
 // wideTypeText returns ok false where the TS returns undefined.
 func wideTypeText(node *ast.Node, shadowed func(name string) bool) (text string, ok bool) {
 	if ast.IsTypeLiteralNode(node) {
@@ -448,7 +462,7 @@ func collectEscapes(sourceFile *ast.SourceFile) []*escape {
 		typeText := "any"
 		if node.Kind != ast.KindAnyKeyword {
 			text, ok := wideTypeText(node, shadowed)
-			if !ok {
+			if !ok || isExcludedMember(node, shadowed) {
 				return
 			}
 			typeText = text

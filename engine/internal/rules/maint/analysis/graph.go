@@ -33,6 +33,8 @@ type GraphInput struct {
 	ConstEnums model.ConstEnumExports
 }
 
+var twinExtensions = map[string][]string{".ts": {".js"}, ".tsx": {".jsx", ".js"}, ".mts": {".mjs"}, ".cts": {".cjs"}}
+
 func directory(value string) string {
 	// path.Clean agrees with path.posix.normalize except for a trailing slash, which is removed below anyway.
 	normalized := path.Clean(system.NormalizeSlashes(value))
@@ -276,6 +278,29 @@ func restrictedFolders(names []string, rules []boundaryRule) [][]string {
 	return restrictions
 }
 
+func selfImportingFiles(edges []model.ModuleEdge) map[string]bool {
+	files := map[string]bool{}
+	for _, edge := range edges {
+		if edge.From == edge.To {
+			files[edge.From] = true
+		}
+	}
+	return files
+}
+
+// writtenTwin is the file a module means when its import seems to name itself. TypeScript reads `./name.js` in
+// `name.ts` as the source file, but a bundler and Node load the JavaScript file of that name when one exists.
+// A twin that imports itself is taken for the compiled copy of a real self-import, which stays reported.
+func writtenTwin(ids map[string]int, selfImporting map[string]bool, file string) int {
+	stem := strings.TrimSuffix(file, path.Ext(file))
+	for _, extension := range twinExtensions[path.Ext(file)] {
+		if twin, found := ids[stem+extension]; found && !selfImporting[stem+extension] {
+			return twin
+		}
+	}
+	return ids[file]
+}
+
 // CheckGraph reports dependency cycles and folder-boundary violations.
 func CheckGraph(input GraphInput) []model.LocatedFinding {
 	names := jskit.NewSet(input.Files...).Values()
@@ -306,12 +331,16 @@ func CheckGraph(input GraphInput) []model.LocatedFinding {
 		rules[index] = boundaryRule{from: directory(boundary.From), disallow: disallow}
 	}
 	restrictions := restrictedFolders(names, rules)
+	selfImporting := selfImportingFiles(input.Edges)
 	findings := []model.LocatedFinding{}
 	for _, edge := range input.Edges {
 		from, hasFrom := ids[edge.From]
 		to, hasTo := ids[edge.To]
 		if !hasFrom || !hasTo {
 			continue
+		}
+		if from == to {
+			to = writtenTwin(ids, selfImporting, edge.To)
 		}
 		if edge.Kind != model.ImportKindDeferred && !inlinedConstEnumImport(edge, constEnumSets) {
 			adjacency[from] = append(adjacency[from], &graphEdge{from: from, to: to, line: edge.Line, column: edge.Column, nestForwardRef: edge.NestForwardRef, typesOnly: edge.TypesOnly})
