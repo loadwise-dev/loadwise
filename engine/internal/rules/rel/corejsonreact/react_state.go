@@ -8,6 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -32,6 +33,15 @@ func handedBackName(argument *ast.Node) *ast.Node {
 		}
 	}
 	return nil
+}
+
+func isDeclaredFromName(name *ast.Node, typeChecker *checker.Checker) bool {
+	symbol := typeChecker.GetSymbolAtLocation(name)
+	if symbol == nil || symbol.ValueDeclaration == nil || !ast.IsVariableDeclaration(symbol.ValueDeclaration) {
+		return false
+	}
+	initializer := symbol.ValueDeclaration.Initializer()
+	return initializer != nil && ast.IsIdentifier(sharedmisc.UnwrapExpression(tsx.Unreparse(initializer)))
 }
 
 func checkStateMutations(context *rule.Context, file string, findings *[]*rule.Finding) {
@@ -63,7 +73,8 @@ func checkStateMutations(context *rule.Context, file string, findings *[]*rule.F
 			if setter == nil || setter.StateSymbol == nil || name == nil {
 				return nil
 			}
-			if typeChecker.GetSymbolAtLocation(name) != setter.StateSymbol {
+			// `const next = items` hands back the state itself; a name bound to an element of it does not.
+			if typeChecker.GetSymbolAtLocation(name) != setter.StateSymbol && !isDeclaredFromName(name, typeChecker) {
 				return nil
 			}
 			// tags.sort() counts only when it is the built-in in-place sort of that state.
