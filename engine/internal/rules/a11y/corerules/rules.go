@@ -579,6 +579,8 @@ func missingFormLabel(element *template.MarkupElement, context *RuleContext) []*
 		result.Set("contextualReason", reason)
 	} else if reason := formLabelProxyReason(element, context); reason != "" {
 		result.Set("contextualReason", reason)
+	} else if isInUnusedHiddenForm(context) {
+		result.Set("contextualReason", hiddenFormReason)
 	} else if reason := unusableFieldReason(element, context.Document); reason != "" {
 		result.Set("contextualReason", reason)
 	}

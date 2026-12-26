@@ -50,3 +50,5 @@ section: Changed
 - `--staged`, `--changed-since` and `--uncommitted` include source files Git treats as binary, such as UTF-16 files, and `--staged` finds the changes when a hook runs in a linked worktree.
 - Svelte: markup after an expression such as `{done! / total}` is checked again.
 - `loadwise fix` at a root with nested projects explains why it stops instead of asking for a crash report, and the editor rescans source folders such as `src/build`.
+- Reliability: an awaited chain that ends in `.then(callback, handler)` or in `.catch(handler).finally(...)` counts as handled, migration builders whose table name is a constant or a helper's parameter are checked, and React state changed through `const next = item` before `setItem(next)` is reported.
+- Accessibility: fields of a `<form hidden>` without a button, which only a script or a form host reads, are only shown with `--all-findings`.
