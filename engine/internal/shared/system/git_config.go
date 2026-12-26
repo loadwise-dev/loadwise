@@ -37,7 +37,7 @@ func repositoryQuery(args []string) bool {
 // queries, for RunInventoryCommand. Object and working-tree queries need the full RunGit config probe.
 func GitInventoryCommand(executable, directory, hooksPath string, args []string, probe bool) *exec.Cmd {
 	command := exec.Command(executable, gitArguments(directory, hooksPath, args, nil, false)...)
-	command.Env = gitEnvironment(probe)
+	command.Env = gitEnvironment(directory, probe)
 	command.WaitDelay = gitPipeGrace
 	return command
 }

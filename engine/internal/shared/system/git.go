@@ -180,10 +180,36 @@ func (output *gitOutput) Write(chunk []byte) (int, error) {
 	return output.contents.Write(chunk)
 }
 
-func gitEnvironment(probe bool) []string {
+// hooksOwnGitDirectory says whether GIT_DIR is the one git exports to the hooks of the linked worktree around
+// directory. Git finds it without the variable, and with it takes the folder it starts in for the top of the
+// worktree, so that a hook in a project's subfolder would read no staged change.
+func hooksOwnGitDirectory(directory string) bool {
+	gitDirectory := os.Getenv("GIT_DIR")
+	if gitDirectory == "" || os.Getenv("GIT_WORK_TREE") != "" {
+		return false
+	}
+	marker, err := observed.ReadFile(filepath.Join(gitDirectory, "gitdir"))
+	if err != nil {
+		return false
+	}
+	gitFile := strings.TrimSpace(string(marker))
+	// `worktree.useRelativePaths` writes the path relative to the folder that holds it.
+	if !filepath.IsAbs(gitFile) {
+		gitFile = filepath.Join(gitDirectory, gitFile)
+	}
+	worktree, err := realpath(filepath.Dir(gitFile))
+	if err != nil {
+		return false
+	}
+	real, err := realpath(directory)
+	return err == nil && IsPathInsideOrEqual(FileKey(worktree), FileKey(real))
+}
+
+func gitEnvironment(directory string, probe bool) []string {
 	environment := []string{}
+	ownGitDirectory := hooksOwnGitDirectory(directory)
 	ChildEnvironment(nil).Each(func(name, value string) {
-		if probe && strings.EqualFold(name, "LC_ALL") {
+		if probe && strings.EqualFold(name, "LC_ALL") || ownGitDirectory && strings.EqualFold(name, "GIT_DIR") {
 			return
 		}
 		environment = append(environment, name+"="+value)
@@ -211,7 +237,7 @@ func spawnGit(executable, directory string, args []string, options GitRunOptions
 	stderr := &gitOutput{limit: limit, cancel: cancel}
 	command := exec.CommandContext(ctx, executable, args...)
 	command.WaitDelay = gitPipeGrace
-	command.Env = gitEnvironment(probe)
+	command.Env = gitEnvironment(directory, probe)
 	command.Stdout, command.Stderr = stdout, stderr
 	if options.UseCwd {
 		command.Dir = directory

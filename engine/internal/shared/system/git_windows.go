@@ -28,6 +28,6 @@ func cleanupGit(command *exec.Cmd, started time.Time) {
 	powershell := filepath.Join(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 	cleanup := exec.CommandContext(ctx, powershell, "-NoProfile", "-NonInteractive", "-Command", script)
 	HideWindow(cleanup)
-	cleanup.Env = gitEnvironment(false)
+	cleanup.Env = gitEnvironment("", false)
 	_ = cleanup.Run()
 }
