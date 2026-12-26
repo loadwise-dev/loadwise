@@ -41,6 +41,11 @@ func TestMissingLangContext(t *testing.T) {
 		{"script output", "site/reference/index.html", readable, map[string]string{"package.json": manifest("apidoc -i lib -o site/reference")}, true},
 		{"script output elsewhere", "site/about.html", readable, map[string]string{"package.json": manifest("apidoc -i lib -o site/reference")}, false},
 		{"script input", "site/about.html", readable, map[string]string{"package.json": manifest("html-minify -i site")}, false},
+		{"blank folder guard", "cache/index.html", "<html>\n<head>\n<title></title>\n</head>\n<body>\n&nbsp;\n</body>\n</html>", nil, true},
+		{"empty root", "public/frame.html", "<!DOCTYPE html>\n<html></html>\n", nil, true},
+		{"titled blank page", "public/frame.html", "<html><head><title>Loading</title></head><body></body></html>", nil, false},
+		{"empty build template", "src/index.html", `<html><head><meta charset="utf-8"></head><body></body></html>`, nil, false},
+		{"blank with server slot", "cache/index.html", "<html><body>{{ content }}</body></html>", nil, false},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			const root = "/work/"

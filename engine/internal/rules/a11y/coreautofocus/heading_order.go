@@ -191,6 +191,29 @@ func trackHeading(walk *headingWalk, element *template.MarkupElement, level head
 	walk.hasHighestReachableLevel = false
 }
 
+// ARIA makes the children of these roles presentational, so a heading inside one may be missing from the outline.
+var presentationalChildrenRoles = map[string]bool{
+	"button": true, "checkbox": true, "img": true, "menuitemcheckbox": true, "menuitemradio": true, "meter": true,
+	"option": true, "progressbar": true, "radio": true, "scrollbar": true, "separator": true, "slider": true,
+	"switch": true, "tab": true,
+}
+
+func hidesChildHeadings(element *template.MarkupElement) bool {
+	role := template.AttributeNamed(element, "role")
+	if role == nil {
+		return element.IsIntrinsic && element.TagName == "button"
+	}
+	if role.Value.Kind == template.MarkupValueDynamic {
+		return false
+	}
+	for _, token := range whitespaceRun.Split(jskit.ToLowerCase(role.Value.Text)) {
+		if template.ValidRoleNames.Has(token) {
+			return presentationalChildrenRoles[token]
+		}
+	}
+	return false
+}
+
 // A certainly hidden element and everything in it are outside the outline, so they are skipped altogether.
 func walkHeadings(walk *headingWalk, element *template.MarkupElement, isUncertain bool) {
 	if element.TagName == "template" || element.TagName == "noscript" || element.TagName == "iframe" {
@@ -209,6 +232,8 @@ func walkHeadings(walk *headingWalk, element *template.MarkupElement, isUncertai
 	if level.present {
 		trackHeading(walk, element, level, isUncertainHere)
 	}
+	// Never reported, but authors do count these levels, so a heading after one is not a new gap.
+	isUncertainHere = isUncertainHere || hidesChildHeadings(element)
 	for _, child := range element.Children {
 		walkHeadings(walk, child, isUncertainHere)
 	}

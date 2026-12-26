@@ -54,3 +54,4 @@ section: Changed
 - Accessibility: fields of a `<form hidden>` without a button, which only a script or a form host reads, are only shown with `--all-findings`.
 - Workspace discovery uses less CPU in monorepos with hundreds of packages (about 18% less for the whole scan of one with 23,000 source files).
 - Accessibility: a click on a list row is only shown with `--all-findings` when the arrow keys move along the same list and Enter runs the same function on the chosen row.
+- Accessibility: a heading inside a button or a tab is no longer reported as a skipped level. Pages written by protoc-gen-doc or graphql-docs, the language of a completely blank page, and the zoom limit of an unchanged PDF.js viewer are only shown with `--all-findings`.

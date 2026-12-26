@@ -53,12 +53,20 @@ func wordsOf(markup string) []string {
 	return strings.Fields(strings.ReplaceAll(markupTag.ReplaceAllString(markup, " "), "&nbsp;", " "))
 }
 
+// The root alone, or with at most an empty title and a body holding a non-breaking space, as guards against folder
+// listings are. Anything more, even a charset or an empty body, may be a page that a build or a host fills.
+var blankPage = regexp.MustCompile(`(?i)^\x{FEFF}?\s*(?:<!doctype[^<>]*>\s*)?<html[^<>]*>\s*(?:<head>\s*(?:<title>\s*</title>\s*)?</head>\s*)?` +
+	`(?:<body>\s*(?:&nbsp;\s*)+</body>\s*)?</html>\s*$`)
+
 // textlessPageReason covers pages with nothing to pronounce in their markup: untitled rigs and stubs, and application
 // shells whose own code sets the language when it renders the content.
 func textlessPageReason(fileSystem vfs.FS, document *template.MarkupDocument) string {
 	text := document.Text
 	if !hasNoPageText(text) {
 		return ""
+	}
+	if blankPage.MatchString(text) {
+		return "This page holds no title, text, elements or scripts, so there is nothing to read in a language."
 	}
 	// An application shell is titled or loads its bundle. A page with neither and no text is a harness, a layout or a stub.
 	if !strings.Contains(strings.ToLower(text), "<title") && !externalScript.MatchString(text) && scriptTag.MatchString(text) &&

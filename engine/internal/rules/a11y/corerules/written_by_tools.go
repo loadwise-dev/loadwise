@@ -50,6 +50,25 @@ var jqueryPluginPath = regexp.MustCompile(`(?i)(?:^|/)(?:(?:[_.]*(?:vendors?|ven
 
 var distributionPath = regexp.MustCompile(`(?i)(?:^|/)dist/(?:[^/]+/)*[^/]+\.html?$`)
 
+// Documentation generators that sign nothing are known by markup only their default layouts write: protoc-gen-doc for
+// Protocol Buffers and graphql-docs for GraphQL schemas. Every part has to be there.
+var generatedDocumentationLayouts = [][]string{
+	{`<title>Protocol Documentation</title>`, `class="file-heading"`, `id="scalar-value-types"`},
+	{`<div id="sidebar">`, `<ul class="menu-root">`, `<div id="mobile-header">`, `<a class="menu-button" onclick="document.body.classList.toggle('sidebar-open')">`},
+}
+
+// A custom template of these generators has the same layout and is the source to change, so it is not output.
+var generatorTemplateAction = regexp.MustCompile(`<%|\{\{-?\s*(?:range\b|end\b|template\b|\.[A-Z])`)
+
+func generatedDocumentationReason(document *template.MarkupDocument) string {
+	for _, layout := range generatedDocumentationLayouts {
+		if !slices.ContainsFunc(layout, func(part string) bool { return !strings.Contains(document.Text, part) }) && !generatorTemplateAction.MatchString(document.Text) {
+			return "This page has the layout an API documentation generator writes. Change the generator's source or template instead."
+		}
+	}
+	return ""
+}
+
 // writtenByToolReason says why the page is output or a third-party copy, whose markup is fixed elsewhere, or "".
 func writtenByToolReason(document *template.MarkupDocument, scopedPath string) string {
 	if !document.StandaloneHtml || !plainHtmlFile.Test(document.File) {

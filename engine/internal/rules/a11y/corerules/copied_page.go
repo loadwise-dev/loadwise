@@ -9,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
@@ -37,6 +38,21 @@ type copiedPageKey struct{}
 // The project that serves a copied viewer chooses the language and the zoom of the page for its own visitors.
 var pageSettingRules = map[string]bool{"a11y-html-missing-lang": true, "a11y-html-invalid-lang": true, "a11y-viewport-zoom-disabled": true}
 
+const upstreamViewerZoomReason = "PDF.js ships its viewer page with this limit and gives it zoom buttons of its own, and this copy keeps that project's title and value."
+
+const upstreamViewerZoom = `content="width=device-width, initial-scale=1, maximum-scale=1"`
+
+// keepsViewerZoom is false for a viewer the project retitled or gave a setting of its own. A missing language stays
+// reported, since nothing in the viewer makes up for it.
+func keepsViewerZoom(document *template.MarkupDocument, result *rule.Finding) bool {
+	if result.RuleID() != "a11y-viewport-zoom-disabled" {
+		return false
+	}
+	// Only the reported tag counts: the upstream one may survive in a comment beside the project's own.
+	tag, _, _ := strings.Cut(template.TextFrom(document, result.Line(), result.Column()), ">")
+	return strings.Contains(document.Text, "<title>PDF.js viewer</title>") && strings.Contains(tag, upstreamViewerZoom)
+}
+
 // copiedPageReason says which other project wrote this page, or "".
 func copiedPageReason(context *RuleContext) string {
 	return context.Document.Memo(copiedPageKey{}, func() any { return copiedLibraryPageReason(context) }).(string)
@@ -46,6 +62,9 @@ func copiedLibraryPageReason(context *RuleContext) string {
 	document := context.Document
 	if !document.StandaloneHtml || !plainHtmlFile.Test(document.File) {
 		return ""
+	}
+	if reason := generatedDocumentationReason(document); reason != "" {
+		return reason
 	}
 	if publisherNote.MatchString(document.Text[:min(generatorHeaderBytes, len(document.Text))]) && !belongsToPublisher(context) {
 		return publisherNoteReason
@@ -76,8 +95,12 @@ func markCopiedPage(context *RuleContext, result *rule.Finding) {
 	}
 	if reason := copiedPageReason(context); reason != "" {
 		result.Set("contextualReason", reason)
-	} else if reason := copiedViewerReason(context.Document); reason != "" && !pageSettingRules[result.RuleID()] {
-		result.Set("contextualReason", reason)
+	} else if reason := copiedViewerReason(context.Document); reason != "" {
+		if !pageSettingRules[result.RuleID()] {
+			result.Set("contextualReason", reason)
+		} else if keepsViewerZoom(context.Document, result) {
+			result.Set("contextualReason", upstreamViewerZoomReason)
+		}
 	}
 }
 
