@@ -123,14 +123,9 @@ func choicesOnEnter(body string) []listChoice {
 			if requiredModifier.MatchString(after[:call[0]]) {
 				break
 			}
-			// `results[i].id` names the list itself; `chosen.id` names it through the local that holds the entry.
 			list, property := after[call[4]:call[5]], after[call[8]:call[9]]
 			if call[6] < 0 {
-				local, rest, dotted := strings.Cut(list, ".")
-				list, property = entries[strings.TrimSuffix(local, "?")], ""
-				if dotted {
-					property = "." + rest
-				}
+				list, property = heldEntry(list, entries)
 			}
 			if list != "" {
 				choices = append(choices, listChoice{function: after[call[2]:call[3]], list: listName(list), property: property})
@@ -138,6 +133,16 @@ func choicesOnEnter(body string) []listChoice {
 		}
 	}
 	return choices
+}
+
+// heldEntry is the list and property `chosen.id` names through the local that holds the entry; `results[i].id` names the
+// list itself.
+func heldEntry(value string, entries map[string]string) (list, property string) {
+	local, rest, dotted := strings.Cut(value, ".")
+	if dotted {
+		property = "." + rest
+	}
+	return entries[strings.TrimSuffix(local, "?")], property
 }
 
 // choosesByEnter reports a row whose click the arrow keys and Enter make too: the key listener calls the same function
