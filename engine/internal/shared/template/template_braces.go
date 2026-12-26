@@ -220,7 +220,10 @@ func scanExpressionEnd(
 			statementParentheses = statementParentheses[:len(statementParentheses)-1]
 		}
 		startsStatementHeader = statementHeaders[token] && previous != ast.KindDotToken && previous != ast.KindQuestionDotToken
-		canReadRegex = closesHeader || expectsOperand(token, previous) || isDirectiveToken(text, from, tokenScanner, previous)
+		// A `!` where no operand is expected is a TypeScript non-null assertion, so a `/` after it divides.
+		isNonNullAssertion := token == ast.KindExclamationToken && !canReadRegex
+		canReadRegex = !isNonNullAssertion &&
+			(closesHeader || expectsOperand(token, previous) || isDirectiveToken(text, from, tokenScanner, previous))
 		previous = token
 	}
 	trackWork(end - cursor)
