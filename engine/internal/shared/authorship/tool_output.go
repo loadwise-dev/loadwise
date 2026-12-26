@@ -38,7 +38,13 @@ func (copies *Judge) toolOutput(file string) string {
 		return stated
 	case copies.isExpectedOutput(file):
 		return expectedReason
-	case isPage(file) && copies.isToolPage(copies.recentText(file)):
+	case copies.isSnapshotInput(file):
+		return snapshotInputReason
+	case isPage(file) && copies.isFlutterBuildPage(file):
+		return flutterReason
+	case isPage(file) && copies.isSavedPage(file, copies.recentText(file)):
+		return savedPageReason
+	case isPage(file) && copies.isToolPage(file, copies.recentText(file)):
 		return generatorReason
 	case isPlainScript(file) && copies.hasSourceTwin(file):
 		return twinReason
@@ -100,6 +106,8 @@ func statedOutput(file, text string) string {
 			return emittedReason
 		case hasMark(start, bundleMarks), hasMark(start, compilerMarks), isFlattened(start), isPacked(start):
 			return compiledReason
+		case isMinifiedBuild(file, text):
+			return minifiedReason
 		case isJoinedBundle(text), namesJoinedSources(start):
 			return bundleReason
 		}
