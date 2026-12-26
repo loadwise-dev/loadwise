@@ -39,7 +39,10 @@ var (
 	// "For details, see .../LICENCE.txt" points at the terms, not at a work that the code follows. Only a licence file
 	// counts: an application's GPL notice sends its reader to gnu.org/licenses/ above its own code.
 	termsPointer = regexp.MustCompile(`(?i)\bsee\b([^\n]{0,20}?https?://[^\s)>]*/(?:licen[cs]e|copying)\.(?:txt|md|html?)(?:[\s)>]|\.?$))`)
-	localWork    = regexp.MustCompile(`(?i)\b(?:adapt(?:ed|ation)|modified\b|our\s+(?:own\s+)?(?:fixes|changes)\b|edit\s+(?:[\w']+\s+){0,3}?(?:here|directly|freely)\b|modifications?\s+(?:by|copyright|made)|(?:is|are|was)\s+modified|based\s+(?:up)?on|derived\s+from|portions?\s+of|inspir\w+|customi[sz]ed|rewrote|rewritten|reworked|ported\s+(?:from|to)|drop-in|replacement\s+for|contains\s+code|follows\b|credits?\b|references?\b|see\b[^\n]{0,20}https?:|similar\s+to)`)
+	// "See .../graphs/contributors for the full list of contributors" lists a library's authors; it cites no source that
+	// the code follows.
+	contributorsPointer = regexp.MustCompile(`(?i)\bsee\b([^\n]{0,20}?https?://(?:www\.)?(?:github|gitlab)\.com/[\w.-]+/[\w.-]+/(?:-/)?(?:graphs/)?contributors\b)`)
+	localWork           = regexp.MustCompile(`(?i)\b(?:adapt(?:ed|ation)|modified\b|our\s+(?:own\s+)?(?:fixes|changes)\b|edit\s+(?:[\w']+\s+){0,3}?(?:here|directly|freely)\b|modifications?\s+(?:by|copyright|made)|(?:is|are|was)\s+modified|based\s+(?:up)?on|derived\s+from|portions?\s+of|inspir\w+|customi[sz]ed|rewrote|rewritten|reworked|ported\s+(?:from|to)|drop-in|replacement\s+for|contains\s+code|follows\b|credits?\b|references?\b|see\b[^\n]{0,20}https?:|similar\s+to)`)
 	// The same words about a file that nobody changed, a date, or what a licence permits.
 	untouchedWork = regexp.MustCompile(`(?i)\b(?:(?:not|never|last|date|be|or)[\s*/:-]+(?:been\s+)?modified|(?:not|don['’]t|never)\s+(?:\w+\s+)?edit)\b`)
 	// What a library says about its own history, which does not make the copy a local work.
@@ -183,7 +186,7 @@ func lineLength(text string) int {
 // isLocalWork tells whether a text says that somebody changed the code after copying it.
 func isLocalWork(text string) bool {
 	if strings.Contains(text, "://") {
-		text = termsPointer.ReplaceAllString(text, "$1")
+		text = contributorsPointer.ReplaceAllString(termsPointer.ReplaceAllString(text, "$1"), "$1")
 	}
 	return localWork.MatchString(text) && localWork.MatchString(untouchedWork.ReplaceAllString(text, ""))
 }

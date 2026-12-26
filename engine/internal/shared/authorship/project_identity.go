@@ -10,7 +10,7 @@ import (
 
 var (
 	dottedCopyright = regexp.MustCompile(`(?i)(?:copyright|©|&copy;)[ \t]*(?:\(c\)|©|&copy;|:)?[ \t]*(?:by[ \t]+)?((?:\d{4}|present|[ \t,–-])*)(?:by[ \t]+)?([^\r\n*|]{2,90})`)
-	plainCopyright  = regexp.MustCompile(`(?i)\(c\)[ \t]+(?:\d{4}[ \t\d,–-]*|by[ \t]+)?((?-i:\p{Lu})[^\r\n*|]{1,90})`)
+	plainCopyright  = regexp.MustCompile(`(?i)\(c\)[ \t]+(?:\d{4}(?:[ \t\d,–-]|present\b)*|by[ \t]+)?((?-i:\p{Lu})[^\r\n*|]{1,90})`)
 	// Licence prose uses the word without naming anybody.
 	copyrightProse = regexp.MustCompile(`(?i)^(?:notices?|holders?|owners?|ownership|laws?|and|is|are|licen[cs]e|statement|messages?|in|on|to|for|or|free software)\b`)
 	contactDetails = regexp.MustCompile(`https?:\S+|\S+@\S+|<[^>]*>|\([^)]*\)`)
