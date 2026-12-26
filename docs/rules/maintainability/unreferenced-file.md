@@ -13,7 +13,9 @@ related: [unused-export]
 
 A source file nothing imports that is not an entry point. Static, type-only, `require()`, literal dynamic imports, `export … from` and `export *` count as use, also when a `.vue`, `.svelte` or `.astro` file imports the module.
 
-In a React Native project an import of `./name` uses `name.ios`, `name.android`, `name.native` and `name.web` too, and when `moduleSuffixes` resolves it to one of those, `name` itself. An unshadowed `new Worker(new URL('./worker.ts', import.meta.url))` or `SharedWorker` counts as loading the file.
+In a React Native project, `./name` also counts as a use of `name.ios`, `name.android`, `name.native` and `name.web`. When the nearest package declares `react-native`, this also covers `name.windows` and `name.macos`. An explicit import or re-export of `./name.windows` uses only that variant. When `moduleSuffixes` resolves `./name` to a variant, `name` itself still counts as used.
+
+An unshadowed `new Worker(new URL('./worker.ts', import.meta.url))` or `SharedWorker` counts as loading the file. Loadwise also recognizes model files loaded by `sequelize.import()`.
 
 A namespace import or ordinary `require()` uses the whole module. Direct object destructuring of `require()` uses the named keys unless it includes a rest element, a computed key or `default`.
 

@@ -112,7 +112,7 @@ The [0.13 candidate accuracy report](https://github.com/loadwise-dev/loadwise/bl
 
 Performance, reliability and security now use labelled findings from projects Loadwise was not tuned on to decide which rules to show by default. Some findings still appear even when their rule is hidden. See [Rules hidden by default](/false-positives#rules-hidden-by-default) for the exceptions to this default and ways to opt in to other rules.
 
-- `npx loadwise check --all-findings` runs every rule and lists the hidden findings, each with its reason. They never change the exit code.
+- `npx loadwise check --all-findings` lists contextual findings from the selected checkers and explains why they were hidden. Findings shown only by `--all-findings` do not affect the exit code. Disabled rules and excluded paths stay excluded.
 - A default check does not run most hidden rules. The report says so, and JSON sets `skippedUnprovenRules`.
 - To show and gate on these rules as before, set `"showUnprovenRules": true` in the config, or `LOADWISE_SHOW_UNPROVEN_RULES=1`.
 - To keep one rule, set it to `"warn"` or `"error"` under `rules`. Only `"error"` fails the run.

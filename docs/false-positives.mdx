@@ -207,8 +207,12 @@ The performance, reliability, maintainability and accessibility checkers show a 
 - it sits in a vendor folder that has another author's licence or several downloaded builds
 - its folder or file name carries a library's release number, or it sits in a third-party folder and uses nothing of the project
 - Docusaurus copied it into `versioned_docs`
+- a Flutter `index.html` sits beside both `main.dart.js` and `flutter_service_worker.js`
+- the HTML matches compiled MJML email output and the project contains MJML templates
 
-Compiled Dart (`*.dart.js`) is not scanned at all, like minified files.
+For MJML email, review the rendered HTML with `--all-findings`. A problem in the HTML can reach recipients even when it comes from a template. Loadwise does not scan the `.mjml` file itself.
+
+File discovery skips `*.dart.js`, `*.min.js`, `*.min.cjs`, `*.min.mjs` and `*.min.css`. Some bundles use ordinary filenames. When Loadwise recognizes an included script as minified build output, you can still review its contextual findings with `--all-findings`.
 
 A licence header alone is not enough, and a header that says the code was adapted or modified keeps the finding. An [unreferenced file](/rules/maintainability/unreferenced-file) that only looks like build output is still reported, because leftover output can be deleted.
 
