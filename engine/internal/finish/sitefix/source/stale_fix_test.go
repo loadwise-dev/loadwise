@@ -16,6 +16,20 @@ func TestFixesLeaveClosureMutationAndReadonlyAccumulatorsAlone(t *testing.T) {
   }
 }
 `},
+		{"array-repeated-membership", "includes(item)", `export function collect(store: { list: string[]; add(value: string): void }, items: string[]) {
+  const list = store.list;
+  for (const item of items) {
+    if (!list.includes(item)) store.add(item);
+  }
+}
+`},
+		{"array-repeated-membership", "includes(item)", `export function collect(store: { list: string[]; add(value: string): void }, items: string[]) {
+  const { list } = store;
+  for (const item of items) {
+    if (!list.includes(item)) store.add(item);
+  }
+}
+`},
 		{"loop-copy-accumulator", "[...out", `export function collect(items: number[]) {
   let out: readonly number[] = [];
   for (const item of items) out = [...out, item];
@@ -41,5 +55,21 @@ export function collect(items: string[]) {
 		if result := project.Build(t, testCase.rule, "a.ts", testCase.marker); result != nil {
 			t.Errorf("%s offered %v for:\n%s", testCase.rule, result.Edits, testCase.text)
 		}
+	}
+}
+
+func TestMembershipFixForAnArrayReadFromAnUntouchedObject(t *testing.T) {
+	const text = `export function pick(store: { list: string[] }, items: string[]) {
+  const list = store.list;
+  const found: string[] = [];
+  for (const item of items) {
+    if (list.includes(item)) found.push(item);
+  }
+  return found;
+}
+`
+	project := sourcetest.NewProject(t, source.Builders(), map[string]string{"a.ts": text})
+	if project.Build(t, "array-repeated-membership", "a.ts", "includes(item)") == nil {
+		t.Error("no fix offered")
 	}
 }

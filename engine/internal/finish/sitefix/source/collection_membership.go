@@ -137,6 +137,41 @@ func changedByOtherFunction(sourceFile *ast.SourceFile, region *ast.Node, name s
 	return found
 }
 
+// changedByItsOwner reports an array read from an object the iteration calls, as in `const list = store.list` beside
+// `store.add(item)`: the call can add to the same array.
+func changedByItsOwner(sourceFile *ast.SourceFile, region *ast.Node, name string) bool {
+	owners := map[string]bool{}
+	tsx.ForEachDescendant(sourceFile.AsNode(), func(node *ast.Node) {
+		if !ast.IsVariableDeclaration(node) || node.Initializer() == nil {
+			return
+		}
+		initial := skipOuterExprsCopy(node.Initializer())
+		readsMember := ast.IsPropertyAccessExpression(initial) || ast.IsElementAccessExpression(initial)
+		if ast.IsIdentifier(node.Name()) && node.Name().Text() == name && readsMember ||
+			ast.IsObjectBindingPattern(node.Name()) && mentionsName(node.Name(), name) {
+			owners[ownerText(sourceFile, initial)] = true
+		}
+	})
+	if len(owners) == 0 {
+		return false
+	}
+	found := false
+	tsx.ForEachDescendant(region, func(node *ast.Node) {
+		if ast.IsCallExpression(node) && ast.IsPropertyAccessExpression(node.Expression()) {
+			found = found || owners[ownerText(sourceFile, node.Expression())]
+		}
+	})
+	return found
+}
+
+// ownerText is the name an access chain starts from: `store` for `store.lists[0].names`.
+func ownerText(sourceFile *ast.SourceFile, chain *ast.Node) string {
+	for ast.IsPropertyAccessExpression(chain) || ast.IsElementAccessExpression(chain) {
+		chain = skipOuterExprsCopy(chain.Expression())
+	}
+	return nodeText(sourceFile, chain)
+}
+
 func membershipFix(input sitefix.Input) *sitefix.Result {
 	if input.Node == nil || input.File == nil || input.File.Source == nil {
 		return nil
@@ -167,7 +202,7 @@ func membershipFix(input sitefix.Input) *sitefix.Result {
 	if where == nil {
 		return nil
 	}
-	if !chained && changedByOtherFunction(sourceFile, where.region, rootName) {
+	if !chained && (changedByOtherFunction(sourceFile, where.region, rootName) || changedByItsOwner(sourceFile, where.region, rootName)) {
 		return nil
 	}
 	calls := []*membershipCallSite{membership}

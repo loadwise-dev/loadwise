@@ -46,7 +46,7 @@ section: Changed
 - Accessibility: the advice for `user-scalable=no` no longer suggests a higher `maximum-scale`, date and choice fields are no longer said to rely on a placeholder, and a clickable element with a Tab stop is no longer said to be out of keyboard reach.
 - Performance: Drizzle tables that spread shared columns (`...timestamps`) or use the callback form are read in full, so their missing indexes are reported.
 - Maintainability: a hand-written file whose comment only quotes a "do not edit" warning is no longer taken for generated code.
-- Fixes: `array-repeated-membership` offers no Set when another function can add to the array, and `loop-copy-accumulator` leaves read-only types alone.
+- Fixes: `array-repeated-membership` offers no Set when another function or the object that owns the array can add to it, and `loop-copy-accumulator` leaves read-only types alone.
 - `--staged`, `--changed-since` and `--uncommitted` include source files Git treats as binary, such as UTF-16 files, and `--staged` finds the changes when a hook runs in a linked worktree.
 - Svelte: markup after an expression such as `{done! / total}` is checked again.
 - `loadwise fix` at a root with nested projects explains why it stops instead of asking for a crash report, and the editor rescans source folders such as `src/build`.
