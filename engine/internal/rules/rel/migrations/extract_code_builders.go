@@ -34,6 +34,27 @@ var typeormConstraintMethods = map[string]string{
 	"createCheckConstraints": "check",
 }
 
+// constantArgument follows a `const` or a bound helper parameter to the expression it names, so
+// `alterTable(TABLE, ...)` names its table like a literal does. Other expressions are returned as they are.
+func constantArgument(node *ast.Node, bindings map[string]helperBinding) *ast.Node {
+	value := unwrapExpression(node)
+	for depth := 0; depth < 3 && value != nil && value.Kind == ast.KindIdentifier; depth++ {
+		if bound, ok := bindings[value.Text()]; ok {
+			value, bindings = unwrapExpression(bound.node), bound.bindings
+			continue
+		}
+		declared := findDeclaration(value, value.Text())
+		if declared == nil || isFunctionLike(declared) {
+			return node
+		}
+		value = unwrapExpression(declared)
+	}
+	if value == nil {
+		return node
+	}
+	return value
+}
+
 func (s *codeSource) typeormColumnFields(operation *migrationOperation, columnNode *ast.Node, dialect string) {
 	column := unwrapExpression(columnNode)
 	options := column
@@ -110,9 +131,9 @@ func hasTrueProperty(arguments []*ast.Node, name string) bool {
 	return false
 }
 
-func (s *codeSource) typeormBuilderOperations(call *ast.Node, method string, dialect string) []*migrationOperation {
+func (s *codeSource) typeormBuilderOperations(call *ast.Node, method string, dialect string, bindings map[string]helperBinding) []*migrationOperation {
 	first, second, third := argumentAt(call, 0), argumentAt(call, 1), argumentAt(call, 2)
-	table := tableArgument(first)
+	table := tableArgument(constantArgument(first, bindings))
 	build := func(kind string) *migrationOperation { return s.builderOperation(call, kind, table) }
 	single := func(operation *migrationOperation) []*migrationOperation { return []*migrationOperation{operation} }
 	switch method {
@@ -187,9 +208,9 @@ func (s *codeSource) sequelizeAttributeFields(operation *migrationOperation, att
 	operation.HasDefault, operation.DefaultExpression = s.describeBuilderDefault(propertyInitializer(attributes, "defaultValue"), dialect)
 }
 
-func (s *codeSource) sequelizeBuilderOperations(call *ast.Node, method string, dialect string) []*migrationOperation {
+func (s *codeSource) sequelizeBuilderOperations(call *ast.Node, method string, dialect string, bindings map[string]helperBinding) []*migrationOperation {
 	second, third := argumentAt(call, 1), argumentAt(call, 2)
-	table := tableArgument(argumentAt(call, 0))
+	table := tableArgument(constantArgument(argumentAt(call, 0), bindings))
 	build := func(kind string) *migrationOperation { return s.builderOperation(call, kind, table) }
 	single := func(operation *migrationOperation) []*migrationOperation { return []*migrationOperation{operation} }
 	var rest []*ast.Node
@@ -368,8 +389,8 @@ func (s *codeSource) knexColumnOperations(chain []*ast.Node, table text, dialect
 	return append(single(operation), s.knexInlineConstraints(chain, table)...)
 }
 
-func (s *codeSource) knexAlterTableOperations(call *ast.Node, dialect string) []*migrationOperation {
-	table := stringArgument(argumentAt(call, 0))
+func (s *codeSource) knexAlterTableOperations(call *ast.Node, dialect string, bindings map[string]helperBinding) []*migrationOperation {
+	table := stringArgument(constantArgument(argumentAt(call, 0), bindings))
 	callback := argumentAt(call, 1)
 	if !isFunctionLike(callback) || len(tsx.Parameters(callback)) == 0 {
 		return nil
@@ -393,8 +414,8 @@ func (s *codeSource) knexAlterTableOperations(call *ast.Node, dialect string) []
 	return operations
 }
 
-func (s *codeSource) knexSchemaOperations(call *ast.Node, method string, dialect string) []*migrationOperation {
-	table := stringArgument(argumentAt(call, 0))
+func (s *codeSource) knexSchemaOperations(call *ast.Node, method string, dialect string, bindings map[string]helperBinding) []*migrationOperation {
+	table := stringArgument(constantArgument(argumentAt(call, 0), bindings))
 	single := func(operation *migrationOperation) []*migrationOperation { return []*migrationOperation{operation} }
 	switch method {
 	case "createTable":
@@ -404,7 +425,7 @@ func (s *codeSource) knexSchemaOperations(call *ast.Node, method string, dialect
 		operation.CreateIfAbsent = true
 		return single(operation)
 	case "alterTable", "table":
-		return s.knexAlterTableOperations(call, dialect)
+		return s.knexAlterTableOperations(call, dialect, bindings)
 	case "dropTable", "dropTableIfExists":
 		return single(s.builderOperation(call, "drop-table", table))
 	case "renameTable":
@@ -448,11 +469,11 @@ func (s *codeSource) builderOperations(call *ast.Node, method string, receiverTe
 	isFirstParameter := context.hasFirstParameter && receiverText == context.firstParameter
 	switch {
 	case context.framework == "typeorm" && (queryReceiver.Test(receiverText) || isFirstParameter):
-		return s.typeormBuilderOperations(call, method, context.dialect)
+		return s.typeormBuilderOperations(call, method, context.dialect, context.bindings)
 	case context.framework == "sequelize" && (sequelizeReceiver.Test(receiverText) || isFirstParameter):
-		return s.sequelizeBuilderOperations(call, method, context.dialect)
+		return s.sequelizeBuilderOperations(call, method, context.dialect, context.bindings)
 	case context.framework == "knex" && knexSchemaWord.Test(receiverText):
-		return s.knexSchemaOperations(call, method, context.dialect)
+		return s.knexSchemaOperations(call, method, context.dialect, context.bindings)
 	}
 	return nil
 }
