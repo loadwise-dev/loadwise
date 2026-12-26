@@ -48,4 +48,4 @@ function isIgnoredProjectFolder(root: string, relative: string): boolean {
   );
 }
 
-export { ignoredFolders, isBuildOutputFolder, isIgnoredProjectFolder };
+export { buildOutputNames, ignoredFolders, isBuildOutputFolder, isIgnoredProjectFolder };

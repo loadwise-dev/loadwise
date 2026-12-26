@@ -15,6 +15,7 @@ import { isNamedConfigFile, yamlFile } from '../shared/config-file-names.js';
 import { isPathInside } from '../shared/system/path-inside.js';
 import { toPosixPath } from '../shared/system/posix-path.js';
 import { implementationSource } from '../shared/workspaces.js';
+import { buildOutputNames, isBuildOutputFolder } from '../shared/system/build-output.js';
 
 /** What a changed file means for the folder's scans. */
 type FileChangeKind = 'source' | 'config' | 'dismissals' | 'ignored';
@@ -118,6 +119,15 @@ function matchesPathName(parent: string, name: string, matches: (name: string) =
   return name !== lower && matches(lower) && samePathSpelling(path.join(parent, name), path.join(parent, lower));
 }
 
+// As the engine reads them: src/build or src/vendor holds the project's own source.
+function isIgnoredFolder(root: string, parent: string, name: string): boolean {
+  return matchesPathName(parent, name, (candidate) => {
+    if (!ignoredFolders.has(candidate)) return false;
+    if (!buildOutputNames.has(candidate)) return true;
+    return isBuildOutputFolder(root, toPosixPath(path.relative(root, path.join(parent, candidate))));
+  });
+}
+
 function configName(name: string): boolean {
   return loadwiseConfigFileNames.includes(name) || configPatterns.some((pattern) => pattern.test(name));
 }
@@ -140,7 +150,7 @@ function classifyChange(root: string, filename: string, project = '', deleted = 
   let parent = root;
   let migration = false;
   for (const segment of segments.slice(0, -1)) {
-    if (matchesPathName(parent, segment, (name) => ignoredFolders.has(name))) return 'ignored';
+    if (isIgnoredFolder(root, parent, segment)) return 'ignored';
     migration ||= matchesPathName(parent, segment, (name) => name === 'migrations');
     parent = path.join(parent, segment);
   }
@@ -180,7 +190,7 @@ async function isProbeFile(root: string, filename: string): Promise<boolean> {
   let directory = root;
   try {
     for (const name of segments.slice(0, -1)) {
-      if (matchesPathName(directory, name, (candidate) => ignoredFolders.has(candidate))) return false;
+      if (isIgnoredFolder(root, directory, name)) return false;
       directory = path.join(directory, name);
       if (!(await fs.lstat(directory)).isDirectory()) return false;
     }
@@ -231,10 +241,7 @@ async function probeWorkspaceFiles(root: string, includeKotlin: boolean, signal:
     }
     signal.throwIfAborted();
     for (const entry of entries) {
-      if (
-        entry.isDirectory() &&
-        !matchesPathName(pending[index], entry.name, (candidate) => ignoredFolders.has(candidate))
-      )
+      if (entry.isDirectory() && !isIgnoredFolder(root, pending[index], entry.name))
         pending.push(path.join(pending[index], entry.name));
       if (!entry.isFile()) continue;
       recordInputFile(inputs, pending[index], entry.name, includeKotlin);
