@@ -926,7 +926,8 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 		loader := callee.Kind == ast.KindImportKeyword ||
 			(ast.IsIdentifier(callee) && callee.Text() == "require" && !architecture.IsLoaderShadowed(callee)) ||
 			moduleRequire ||
-			factory != nil
+			factory != nil ||
+			isSequelizeImport(sourceFile, callee)
 		isRequireResolve := resolving &&
 			ast.IsIdentifier(tsx.Unreparse(callee.Expression())) &&
 			tsx.Unreparse(callee.Expression()).Text() == "require" &&
@@ -1120,6 +1121,32 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 
 // loadsThroughCallback is app.loader.require(name, View => …): a loader of its own, called as AMD does, with a name that
 // the text does not hold.
+var sequelizeRequire = regexp.MustCompile(`(?:require\(|from\s)\s*['"]sequelize['"]`)
+
+// Sequelize's `sequelize.import(path)` loads the model file at the path, as the index that sequelize-cli 4 writes does.
+// Other objects in such a file have `import` methods that load no module, so the receiver must be named for it.
+func isSequelizeImport(source *ast.SourceFile, callee *ast.Node) bool {
+	var name string
+	switch {
+	case ast.IsPropertyAccessExpression(callee):
+		name = callee.Name().Text()
+	case ast.IsElementAccessExpression(callee):
+		argument := callee.AsElementAccessExpression().ArgumentExpression
+		if ast.IsStringLiteralLike(argument) {
+			name = argument.Text()
+		}
+	}
+	return name == "import" && receiverNamedSequelize(callee) && sequelizeRequire.MatchString(source.Text())
+}
+
+func receiverNamedSequelize(callee *ast.Node) bool {
+	receiver := tsx.Unreparse(callee.Expression())
+	if ast.IsPropertyAccessExpression(receiver) {
+		receiver = receiver.Name()
+	}
+	return ast.IsIdentifier(receiver) && strings.EqualFold(receiver.Text(), "sequelize")
+}
+
 func loadsThroughCallback(callee *ast.Node, arguments []*ast.Node) bool {
 	return ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == "require" && len(arguments) > 1 &&
 		!ast.IsStringLiteralLike(arguments[0]) && ast.IsFunctionExpressionOrArrowFunction(arguments[1])

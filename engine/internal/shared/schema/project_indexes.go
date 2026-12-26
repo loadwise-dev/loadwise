@@ -792,7 +792,9 @@ func readMigration(fileSystem vfs.FS, filename string) (file migrationRead) {
 	source := decodeUTF8(raw)
 	text := migrationText(source, filename)
 	events := eventsOf(text, filename)
-	return migrationRead{tables: scriptTablesIn(text, filename, events), events: events, isolated: isolatedMigrationFixture(source, filename, events)}
+	tables := scriptTablesIn(text, filename, events)
+	isolated := isolatedMigrationFixture(source, filename, events)
+	return migrationRead{tables: tables, events: withoutRepeatedTables(events), isolated: isolated}
 }
 
 func scanMigrations(fileSystem vfs.FS, root string) *MigrationScan {

@@ -4,6 +4,7 @@ package maintanalysis
 // when tsconfig says "react-jsx": TypeScript then only checks types and Babel writes the output.
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -56,9 +57,14 @@ type BabelJsx struct {
 }
 
 type babelDirectory struct {
-	projectWide    babelRuntime
-	packageOnly    babelRuntime
-	hasPackage     bool
+	projectWide babelRuntime
+	packageOnly babelRuntime
+	hasPackage  bool
+	// The factory a Babel config compiles JSX to, such as `h`.
+	projectPragma string
+	packagePragma string
+	// taro is set when the package declares Taro 1 or 2, which compile JSX to calls on the `Taro` import.
+	taro           bool
 	hasOtherTool   bool
 	runsBabel      bool
 	repositoryRoot bool
@@ -88,6 +94,35 @@ func (babel *BabelJsx) RequiresReactInScope(fileSystem vfs.FS, fileName string) 
 	}
 }
 
+// ConfiguredFactory is the name that the build of the file compiles JSX to, or "" for React: the `pragma` of a
+// Babel config, or `Taro` in a Taro 1 or 2 package.
+func (babel *BabelJsx) ConfiguredFactory(fileSystem vfs.FS, fileName string) string {
+	insidePackage := true
+	builtElsewhere, runsBabel := false, false
+	for directory := tspath.GetDirectoryPath(tspath.NormalizePath(fileName)); ; {
+		found := babel.directories.Get(directory, func() babelDirectory { return readBabelDirectory(fileSystem, directory) })
+		builtElsewhere = builtElsewhere || (insidePackage && found.hasOtherTool)
+		runsBabel = runsBabel || found.runsBabel
+		pragma := found.projectPragma
+		if insidePackage {
+			pragma = cmp.Or(found.packagePragma, pragma)
+		}
+		switch {
+		case pragma != "" && (!builtElsewhere || runsBabel):
+			return firstDotSegment(pragma)
+		// Taro is the factory of its own package only; a web package beside it in a monorepo builds React.
+		case insidePackage && found.taro:
+			return "Taro"
+		}
+		insidePackage = insidePackage && !found.hasPackage
+		parent := tspath.GetDirectoryPath(directory)
+		if found.repositoryRoot || parent == directory {
+			return ""
+		}
+		directory = parent
+	}
+}
+
 func readBabelDirectory(fileSystem vfs.FS, directory string) babelDirectory {
 	at := func(name string) string { return tspath.CombinePaths(directory, name) }
 	// Nearly every folder has none of these files. The existence check answers from one listing of the folder, where
@@ -101,12 +136,16 @@ func readBabelDirectory(fileSystem vfs.FS, directory string) babelDirectory {
 	found := babelDirectory{repositoryRoot: fileSystem.DirectoryExists(at(".git")) || fileSystem.FileExists(at(".git"))}
 	for _, name := range projectWideBabelConfigs {
 		if text, ok := read(name); ok {
-			found.projectWide = max(found.projectWide, configRuntime(fileSystem, directory, name, text))
+			config := babelConfig(name, text)
+			found.projectWide = max(found.projectWide, runtimeOf(fileSystem, directory, config.node, config.script))
+			found.projectPragma = cmp.Or(found.projectPragma, pragmaOf(config.node))
 		}
 	}
 	for _, name := range packageBabelConfigs {
 		if text, ok := read(name); ok {
-			found.packageOnly = max(found.packageOnly, configRuntime(fileSystem, directory, name, text))
+			config := babelConfig(name, text)
+			found.packageOnly = max(found.packageOnly, runtimeOf(fileSystem, directory, config.node, config.script))
+			found.packagePragma = cmp.Or(found.packagePragma, pragmaOf(config.node))
 		}
 	}
 	if text, ok := read("package.json"); ok {
@@ -114,7 +153,10 @@ func readBabelDirectory(fileSystem vfs.FS, directory string) babelDirectory {
 		manifest := objectOfJSON(text)
 		if babel := propertyValue(manifest, "babel"); babel != nil {
 			found.packageOnly = max(found.packageOnly, runtimeOf(fileSystem, directory, babel, false))
+			found.packagePragma = cmp.Or(found.packagePragma, pragmaOf(babel))
 		}
+		taro := majorOf(declaredRange(manifest, "@tarojs/taro"))
+		found.taro = taro == 1 || taro == 2
 		found.runsBabel = slices.ContainsFunc(babelRunners, func(name string) bool { return declaredRange(manifest, name) != "" })
 	}
 	for _, name := range otherBuilderConfigs {
@@ -140,12 +182,54 @@ func objectOfJSON(text string) *ast.Node {
 	return ast.SkipParentheses(statements[0].Expression())
 }
 
-func configRuntime(fileSystem vfs.FS, directory string, name string, text string) babelRuntime {
+type parsedBabelConfig struct {
+	node   *ast.Node
+	script bool
+}
+
+func babelConfig(name string, text string) parsedBabelConfig {
 	if name == ".babelrc" || strings.HasSuffix(name, ".json") {
-		return runtimeOf(fileSystem, directory, objectOfJSON(text), false)
+		return parsedBabelConfig{node: objectOfJSON(text)}
 	}
-	kind := core.GetScriptKindFromFileName(name)
-	return runtimeOf(fileSystem, directory, parseScript("/"+name, text, kind).AsNode(), true)
+	return parsedBabelConfig{node: parseScript("/"+name, text, core.GetScriptKindFromFileName(name)).AsNode(), script: true}
+}
+
+// A `pragma` under `env` or `overrides` applies to part of the files only.
+func isPartialSetting(node *ast.Node) bool {
+	return ast.FindAncestor(node.Parent, func(ancestor *ast.Node) bool {
+		return ast.IsPropertyAssignment(ancestor) && (writtenName(ancestor) == "env" || writtenName(ancestor) == "overrides")
+	}) != nil
+}
+
+// Other plugins also have options named `pragma`, so only one beside the React preset or JSX plugin counts.
+func isJsxOption(node *ast.Node) bool {
+	options := node.Parent
+	list := options.Parent
+	if !ast.IsArrayLiteralExpression(list) {
+		return false
+	}
+	name := list.AsArrayLiteralExpression().Elements.Nodes[0]
+	// `require.resolve('@babel/preset-react')`
+	if ast.IsCallExpression(name) && len(name.AsCallExpression().Arguments.Nodes) == 1 {
+		name = name.AsCallExpression().Arguments.Nodes[0]
+	}
+	return ast.IsStringLiteralLike(name) && (slices.Contains(reactPresetNames, name.Text()) || slices.Contains(reactPluginNames, name.Text()))
+}
+
+// pragmaOf is the string value of the first `pragma` option of the React preset or JSX plugin in a Babel config.
+func pragmaOf(config *ast.Node) string {
+	pragma := ""
+	if config == nil {
+		return pragma
+	}
+	WalkNodes(config, func(node *ast.Node) {
+		if pragma == "" && ast.IsPropertyAssignment(node) && writtenName(node) == "pragma" && isJsxOption(node) && !isPartialSetting(node) {
+			if value := node.AsPropertyAssignment().Initializer; ast.IsStringLiteralLike(value) {
+				pragma = value.Text()
+			}
+		}
+	})
+	return pragma
 }
 
 type configFacts struct {

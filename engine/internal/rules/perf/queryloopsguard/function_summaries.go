@@ -1,6 +1,7 @@
 package queryloopsguard
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -245,7 +246,7 @@ func (reader *functionSummaries) ownFacts(declaration model.FunctionWithBody) *o
 		if ast.IsFunctionLike(node) && node != declaration && !runsWithBody(node) {
 			return
 		}
-		if ast.IsClassLike(node) || ast.IsCatchClause(node) {
+		if ast.IsClassLike(node) || ast.IsCatchClause(node) || isLifecycleHook(node) {
 			return
 		}
 		if ast.IsCallExpression(node) {
@@ -261,6 +262,19 @@ func (reader *functionSummaries) ownFacts(declaration model.FunctionWithBody) *o
 	visit(tsx.Unreparse(declaration.Body()))
 	reader.localFacts[declaration] = facts
 	return facts
+}
+
+var lifecycleHookName = regexp.MustCompile(`^(?:before|after)(?:Create|Update|Save|Upsert|Delete|Destroy|Remove|Insert|Validate)$`)
+
+// An async callback handed to `beforeCreate` and its kind is stored and runs when a record changes, not while
+// the function that registers it runs. Its own blocking calls are reported where they are.
+func isLifecycleHook(node *ast.Node) bool {
+	if (!ast.IsArrowFunction(node) && !ast.IsFunctionExpression(node)) || !coresyntaxast.IsAsyncFunction(node) || !runsWithBody(node) {
+		return false
+	}
+	call := tsx.FindAncestor(node.Parent, ast.IsCallExpression)
+	callee := tsx.Unreparse(call.Expression())
+	return ast.IsPropertyAccessExpression(callee) && lifecycleHookName.MatchString(callee.Name().Text())
 }
 
 func effectLocation(call *ast.Node) model.EffectSite {

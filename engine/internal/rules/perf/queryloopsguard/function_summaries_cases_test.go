@@ -157,6 +157,19 @@ async function asyncHash(password: string) { return bcrypt.hash(password, 10); }
 	}
 }
 
+func TestSummariesLeaveOutStoredLifecycleHooks(t *testing.T) {
+	fixture := summaryProgram(t, `import * as bcrypt from 'bcrypt';
+declare const resource: any; declare const passwords: string[];
+function register() { resource.beforeCreate(async (entity: any) => { entity.password = bcrypt.hashSync(entity.password, 10); }); }
+function hashAll() { return passwords.map(async password => bcrypt.hashSync(password, 10)); }`, nil)
+	if blocking := fixture.named("register").Blocking; len(blocking) != 0 {
+		t.Errorf("register: %+v", blocking)
+	}
+	if blocking := fixture.named("hashAll").Blocking; len(blocking) != 1 {
+		t.Errorf("hashAll: %+v", blocking)
+	}
+}
+
 func TestSummariesTerminateOnRecursionAndAreMemoised(t *testing.T) {
 	fixture := summaryProgram(t, `import { PrismaClient } from '@prisma/client';
 declare const prisma: PrismaClient;

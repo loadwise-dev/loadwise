@@ -619,6 +619,12 @@ func listKeyContextReason(call *ast.Node, typeChecker *checker.Checker) string {
 	if everyConsumerWrapsItems(call, typeChecker) {
 		return "Every consumer of this array wraps each item in its own keyed element."
 	}
+	if readOnlyByIndex(call, typeChecker) {
+		return "This array is only read one element at a time, so React never receives its elements as siblings."
+	}
+	if isAutosuggestData(call, typeChecker) {
+		return "react-autosuggest takes these as suggestion data and renders each one inside its own keyed item."
+	}
 	if reducesToPair(call) {
 		return "The reducer combines the items into one fragment with separate children."
 	}

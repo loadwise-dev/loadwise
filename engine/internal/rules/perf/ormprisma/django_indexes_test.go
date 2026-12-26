@@ -17,6 +17,8 @@ CREATE TABLE "ai_request_prompts" ("id" integer NOT NULL PRIMARY KEY GENERATED B
 -- Create model Membership
 --
 CREATE TABLE "ai_membership" ("id" integer NOT NULL PRIMARY KEY, "team_id" integer NOT NULL, "user_id" integer NOT NULL);
+ALTER TABLE "ai_membership" ADD COLUMN "external_id" varchar(40) NOT NULL;
+ALTER TABLE "ai_membership" ADD CONSTRAINT "ai_membership_team_id_4344a4d1_fk_ai_team_id" FOREIGN KEY ("team_id") REFERENCES "ai_team" ("id");
 `
 
 func explainedDjangoIndex(table, column, name, text string) *rule.Finding {
@@ -38,7 +40,7 @@ func TestDjangoJoinTableIndexIsExplained(t *testing.T) {
 func TestDjangoForeignKeyIndexPointsAtTheModel(t *testing.T) {
 	// Membership has the columns of a join table, but the project wrote its model.
 	finding := explainedDjangoIndex("ai_membership", "team_id", "ai_membership_team_id_4344a4d1", djangoModelTables)
-	if finding.String("contextualReason") != "" || !strings.Contains(finding.String("message"), "`team` foreign key") ||
+	if finding.String("contextualReason") != "" || !strings.Contains(finding.String("message"), "foreign key in `team_id`") ||
 		!strings.Contains(finding.String("suggestion"), "db_index=False") {
 		t.Errorf("got %q, %q, %q", finding.String("contextualReason"), finding.String("message"), finding.String("suggestion"))
 	}
@@ -53,5 +55,15 @@ func TestOtherIndexesKeepTheirAdvice(t *testing.T) {
 		if finding := explainedDjangoIndex("ai_membership", "team_id", example.name, example.text); finding.String("message") != "original" {
 			t.Errorf("%s: got %q", example.name, finding.String("message"))
 		}
+	}
+}
+
+func TestDjangoAdviceNeedsProof(t *testing.T) {
+	if finding := explainedDjangoIndex("ai_membership", "external_id", "ai_membership_external_id_0a1b2c3d", djangoModelTables); finding.String("message") != "original" {
+		t.Errorf("a plain column: got %q", finding.String("message"))
+	}
+	raw := djangoModelTables + "--\n-- Raw SQL operation\n--\nCREATE TABLE \"ai_link\" (\"id\" integer NOT NULL PRIMARY KEY, \"a_id\" integer NOT NULL, \"b_id\" integer NOT NULL);\n"
+	if finding := explainedDjangoIndex("ai_link", "a_id", "ai_link_a_id_0a1b2c3d", raw); finding.String("contextualReason") != "" {
+		t.Errorf("a hand written table: got reason %q", finding.String("contextualReason"))
 	}
 }

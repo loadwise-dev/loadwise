@@ -215,7 +215,7 @@ func (parsed *parsedSource) finish(fileSystem vfs.FS, file string, resolve model
 	if len(facts.SizeFindings) > 0 && (limits == nil || limits.LongParameterCount == quality.DefaultLimits.LongParameterCount) {
 		quality.ContextualizeInheritedSignatures(source, findings[sizeStart:], isolatedChecker, parsed.contractLoader(fileSystem, resolve.Resolve, options.ParseFile))
 	}
-	bindingOptions := jsxAsBuilt(fileSystem, source, optionsOrEmpty, options.NeedsReactInScope)
+	bindingOptions := jsxAsBuilt(fileSystem, source, optionsOrEmpty, options)
 	if cached == nil {
 		findings = append(findings, rootunused.CheckUnusedBindingsOf(source, file, bindingOptions, facts.Generated)...)
 	} else {
@@ -289,7 +289,13 @@ func (parsed *parsedSource) contractLoader(files vfs.FS, resolve model.Specifier
 
 // jsxAsBuilt is the options with the classic JSX runtime when Babel, not the compiler, turns the file's JSX into calls
 // that need React in scope.
-func jsxAsBuilt(fileSystem vfs.FS, source *ast.SourceFile, options *core.CompilerOptions, needsReactInScope func(vfs.FS, string) bool) *core.CompilerOptions {
+func jsxAsBuilt(fileSystem vfs.FS, source *ast.SourceFile, options *core.CompilerOptions, built model.AnalysisOptions) *core.CompilerOptions {
+	if factory := configuredFactory(fileSystem, source, built.ConfiguredJsxFactory); factory != "" {
+		configured := options.Clone()
+		configured.Jsx, configured.JsxFactory = core.JsxEmitReact, factory
+		return configured
+	}
+	needsReactInScope := built.NeedsReactInScope
 	automatic := options.Jsx == core.JsxEmitReactJSX || options.Jsx == core.JsxEmitReactJSXDev
 	if !automatic || needsReactInScope == nil || !strings.Contains(source.Text(), "React") || !needsReactInScope(fileSystem, source.FileName()) {
 		return options
@@ -297,6 +303,14 @@ func jsxAsBuilt(fileSystem vfs.FS, source *ast.SourceFile, options *core.Compile
 	classic := options.Clone()
 	classic.Jsx = core.JsxEmitReact
 	return classic
+}
+
+// Only a file with JSX depends on what its build compiles JSX to.
+func configuredFactory(fileSystem vfs.FS, source *ast.SourceFile, factoryOf func(vfs.FS, string) string) string {
+	if factoryOf == nil || (!strings.Contains(source.Text(), "</") && !strings.Contains(source.Text(), "/>")) {
+		return ""
+	}
+	return factoryOf(fileSystem, source.FileName())
 }
 
 // factsOfSource is `sourceFacts(source, text, disk, options)` as the model's SourceFacts.

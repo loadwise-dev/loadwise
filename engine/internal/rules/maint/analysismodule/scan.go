@@ -89,7 +89,8 @@ const preparedSourcesPerWorker = 8
 
 func analyzeFiles(fileSystem vfs.FS, host ScanHost, root string, jsFiles []string, analysisOptions scanAnalysisOptions) []model.SourceAnalysis {
 	analysisOptions.ParseFile = host.ParseFile
-	analysisOptions.NeedsReactInScope = (&maintanalysis.BabelJsx{}).RequiresReactInScope
+	babel := &maintanalysis.BabelJsx{}
+	analysisOptions.NeedsReactInScope, analysisOptions.ConfiguredJsxFactory = babel.RequiresReactInScope, babel.ConfiguredFactory
 	// Joining a path to a root that needs no change is much cheaper, and each file takes several of those paths.
 	root = platformNormalize(root)
 	results := make([]model.SourceAnalysis, len(jsFiles))
@@ -768,7 +769,7 @@ func scanChanged(project scannedProject, options model.ScanOptions, files projec
 			unparsable, analyzed = AnalyzeSource(fileSystem, SourceInput{Root: root, File: file, Text: entries[index].Text}, resolve, model.AnalysisOptions{
 				Disk: &entries[index], Limits: &limits,
 				DataAccess: policy.DataAccess, DeclarativeRules: policy.DeclarativeRules,
-				NeedsReactInScope: babel.RequiresReactInScope, LoggerFiles: loggerFiles,
+				NeedsReactInScope: babel.RequiresReactInScope, ConfiguredJsxFactory: babel.ConfiguredFactory, LoggerFiles: loggerFiles,
 			})
 		})
 		if failed != nil {

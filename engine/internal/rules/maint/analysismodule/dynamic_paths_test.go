@@ -73,3 +73,21 @@ import.meta.glob(["./views/*.ts", "!./views/old*.ts"])`)
 		t.Errorf("patterns = %q, want %q", patterns, want)
 	}
 }
+
+func TestSequelizeImportLoadsModelFiles(t *testing.T) {
+	resolver := maintinputs.CreateResolver(vfstest.FromMap(map[string]string{"/repo/db/index.js": ""}, true), "/repo", []string{"db/index.js"}, nil, nil)
+	const folder = "const Sequelize = require('sequelize');\nconst sequelize = new Sequelize();\n"
+	const loads = "fs.readdirSync(__dirname).forEach(file => { sequelize['import'](path.join(__dirname, file)) })"
+	usage := collectModuleUsage(createSourceFile("/repo/db/index.js", folder+loads), "db/index.js", resolver)
+	if len(usage.DynamicUnresolved) != 1 || !slices.Equal(usage.DynamicUnresolved[0].Paths, []string{"./db/*"}) {
+		t.Errorf("sequelize: %+v", usage.DynamicUnresolved)
+	}
+	other := collectModuleUsage(createSourceFile("/repo/db/index.js", "registry.import(path.join(__dirname, name))"), "db/index.js", resolver)
+	if len(other.DynamicUnresolved) != 0 {
+		t.Errorf("another import method: %+v", other.DynamicUnresolved)
+	}
+	beside := collectModuleUsage(createSourceFile("/repo/db/index.js", folder+"importer.import(path.join(__dirname, name))"), "db/index.js", resolver)
+	if len(beside.DynamicUnresolved) != 0 {
+		t.Errorf("an import method of another object: %+v", beside.DynamicUnresolved)
+	}
+}

@@ -2,6 +2,7 @@ package ormprisma
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -19,6 +20,9 @@ var (
 	djangoJoinColumns = regexp.MustCompile(`^\("id" [^,()]+, "\w+_id" [^,]+, "\w+_id" [^,]+\);`)
 )
 
+// Only these operations create the table of a ManyToManyField. `Raw SQL operation` creates what its author wrote.
+var djangoTableHeadings = []string{"-- Create model ", "-- Add field ", "-- Alter field "}
+
 // explainDjangoIndex points a finding in the SQL that Django printed for a migration at the model, where the index
 // is decided.
 func explainDjangoIndex(finding *rule.Finding, index comparableIndex, text string) {
@@ -34,10 +38,36 @@ func explainDjangoIndex(finding *rule.Finding, index comparableIndex, text strin
 		}
 		return
 	}
-	field := strings.TrimSuffix(index.keys[0].Column, "_id")
+	// `external_id` can be a plain field with db_index=True, so only a reference makes it a foreign key.
+	column := index.keys[0].Column
+	if !hasDjangoForeignKey(table, column, text) {
+		return
+	}
+	// The column names the field rather than the attribute, which `db_column` can set apart.
 	finding.Set("message", capitalized(indexLabel(index))+" on `"+table+"` is covered by "+finding.String("coveringIndex")+
-		". Django adds it for the `"+field+"` foreign key, so change the model and not this SQL.")
-	finding.Set("suggestion", "Set `db_index=False` on the `"+field+"` field of the Django model, then run `makemigrations`.")
+		". Django adds it for the foreign key in `"+column+"`, so change the model and not this SQL.")
+	finding.Set("suggestion", "Set `db_index=False` on the `ForeignKey` of column `"+column+"` in the Django model, then run `makemigrations`.")
+}
+
+// hasDjangoForeignKey looks for the constraint in the statements that create or alter the table.
+func hasDjangoForeignKey(table, column, text string) bool {
+	for _, verb := range []string{`CREATE TABLE "`, `ALTER TABLE "`} {
+		statements := strings.Split(text, verb+table+`" `)
+		for _, statement := range statements[1:] {
+			line, _, _ := strings.Cut(statement, "\n")
+			if strings.Contains(line, `FOREIGN KEY ("`+column+`") REFERENCES `) || definesReference(line, column) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// definesReference reports a `REFERENCES` within the definition of the column itself.
+func definesReference(line, column string) bool {
+	_, definition, found := strings.Cut(line, `"`+column+`" `)
+	definition, _, _ = strings.Cut(definition, `, "`)
+	return found && strings.Contains(definition, " REFERENCES ")
 }
 
 func isDjangoJoinTable(table, text string) bool {
@@ -47,5 +77,8 @@ func isDjangoJoinTable(table, text string) bool {
 	}
 	// The first table under this heading is the model's own, whatever its columns are.
 	heading := before[strings.LastIndex(before, "\n-- ")+1:]
+	if !slices.ContainsFunc(djangoTableHeadings, func(prefix string) bool { return strings.HasPrefix(heading, prefix) }) {
+		return false
+	}
 	return !strings.HasPrefix(heading, "-- Create model ") || strings.Contains(heading, "CREATE TABLE ")
 }

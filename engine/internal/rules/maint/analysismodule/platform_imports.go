@@ -11,10 +11,13 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
-// Metro loads `X.ios.tsx` and its siblings for an import of `./X`, which names none of them.
-var platformVariant = regexp.MustCompile(`\.(?:ios|android|native|web)(\.[cm]?[jt]sx?)$`)
+// Metro loads `X.ios.tsx` and its siblings for an import of `./X`, which names none of them. `windows` and `macos`
+// are the platforms of react-native-windows and react-native-macos.
+var desktopVariant = regexp.MustCompile(`\.(?:windows|macos)\.[cm]?[jt]sx?$`)
 
-var platformSuffixes = []string{".ios", ".android", ".native", ".web"}
+var platformVariant = regexp.MustCompile(`\.(?:ios|android|native|web|windows|macos)(\.[cm]?[jt]sx?)$`)
+
+var platformSuffixes = []string{".ios", ".android", ".native", ".web", ".windows", ".macos"}
 
 // platformGroups is the platform variants of each module path without its platform and extension, together with
 // the file without a platform that the other platforms load.
@@ -77,9 +80,35 @@ func declaresDependency(manifest jsonObject, name string) bool {
 	return false
 }
 
+// loadedByPlatform drops the desktop variants outside React Native packages: in a Node package of the same
+// repository nothing loads `X.windows.ts` for `./X`.
+func loadedByPlatform(project scannedProject, files projectFiles) []string {
+	if !slices.ContainsFunc(files.jsFiles, desktopVariant.MatchString) {
+		return files.jsFiles
+	}
+	packages := map[string]bool{}
+	for _, file := range files.inventory {
+		if nodepath.Posix.Basename(file) == "package.json" {
+			packages[path.Dir(file)] = declaresDependency(project.readConfig(file), "react-native")
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(files.jsFiles), func(file string) bool {
+		return desktopVariant.MatchString(file) && !nearestPackageIsNative(packages, file)
+	})
+}
+
+func nearestPackageIsNative(packages map[string]bool, file string) bool {
+	for directory := path.Dir(file); ; directory = path.Dir(directory) {
+		native, isPackage := packages[directory]
+		if isPackage || directory == path.Dir(directory) {
+			return native
+		}
+	}
+}
+
 // addPlatformImports makes an import of a module use every platform variant of it, in a React Native project.
 func addPlatformImports(project scannedProject, files projectFiles, componentFiles []string, input *rootunused.UnusedModulesInput) {
-	groups := groupPlatformVariants(files.jsFiles)
+	groups := groupPlatformVariants(loadedByPlatform(project, files))
 	if len(groups.variants) == 0 || !dependsOnReactNative(project, files.inventory) {
 		return
 	}

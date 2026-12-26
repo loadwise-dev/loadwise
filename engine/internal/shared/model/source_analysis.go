@@ -54,6 +54,8 @@ type AnalysisOptions struct {
 	ParseFile func(fileName string, text string) *ast.SourceFile
 	// NeedsReactInScope, when set, reports that Babel builds the file with the classic JSX runtime.
 	NeedsReactInScope func(fileSystem vfs.FS, fileName string) bool
+	// ConfiguredJsxFactory, when set, is the name the build compiles the file's JSX to when that is not React.
+	ConfiguredJsxFactory func(fileSystem vfs.FS, fileName string) string
 	// LoggerFiles, when set, answers from the inventory of the scan where the project may keep a logger.
 	LoggerFiles *LoggerFiles
 }
