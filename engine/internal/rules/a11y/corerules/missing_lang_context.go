@@ -58,6 +58,16 @@ func wordsOf(markup string) []string {
 var blankPage = regexp.MustCompile(`(?i)^\x{FEFF}?\s*(?:<!doctype[^<>]*>\s*)?<html[^<>]*>\s*(?:<head>\s*(?:<title>\s*</title>\s*)?</head>\s*)?` +
 	`(?:<body>\s*(?:&nbsp;\s*)+</body>\s*)?</html>\s*$`)
 
+// The whole page a PHP framework puts in each folder, so that asking a web server for the folder lists nothing.
+var folderGuardPage = regexp.MustCompile(`(?i)^\x{FEFF}?\s*(?:<!doctype[^<>]*>\s*)?<html[^<>]*>\s*<head>\s*<title>\s*403 Forbidden\s*</title>\s*</head>\s*` +
+	`<body>\s*<p>\s*Directory access is forbidden\.\s*</p>\s*</body>\s*</html>\s*$`)
+
+// A web server answers for a folder with its index page only.
+func isFolderGuardPage(document *template.MarkupDocument) bool {
+	name := strings.ToLower(tspath.GetBaseFileName(document.File))
+	return (name == "index.html" || name == "index.htm") && folderGuardPage.MatchString(document.Text)
+}
+
 // textlessPageReason covers pages with nothing to pronounce in their markup: untitled rigs and stubs, and application
 // shells whose own code sets the language when it renders the content.
 func textlessPageReason(fileSystem vfs.FS, document *template.MarkupDocument) string {
@@ -177,6 +187,12 @@ func searchPackageSources(fileSystem vfs.FS, directory string, matches func(stri
 }
 
 func searchSourceFolder(fileSystem vfs.FS, root string, remaining *int, matches func(string) bool) (found, complete bool) {
+	return searchSourceFolderExcept(fileSystem, root, remaining, func(string, vfs.DirEntry) bool { return false }, matches)
+}
+
+// searchSourceFolderExcept is searchSourceFolder without the folders and files that excluded names.
+func searchSourceFolderExcept(fileSystem vfs.FS, root string, remaining *int, excluded func(string, vfs.DirEntry) bool,
+	matches func(string) bool) (found, complete bool) {
 	complete = true
 	err := fileSystem.WalkDir(root, func(path string, entry vfs.DirEntry, err error) error {
 		switch {
@@ -184,10 +200,10 @@ func searchSourceFolder(fileSystem vfs.FS, root string, remaining *int, matches 
 			complete = false
 		case entry.IsDir():
 			depth := strings.Count(strings.TrimPrefix(tspath.NormalizePath(path), root), "/")
-			if entry.Name() == "node_modules" || depth > maxLanguageDirectory {
+			if entry.Name() == "node_modules" || depth > maxLanguageDirectory || excluded(path, entry) {
 				return fs.SkipDir
 			}
-		case *remaining > 0 && isLanguageSource(entry.Name()):
+		case *remaining > 0 && isLanguageSource(entry.Name()) && !excluded(path, entry):
 			*remaining--
 			source, err := system.ReadBoundedSource(fileSystem, path, "Document language source")
 			// A source over the size limit is left out on every attempt.
@@ -265,6 +281,9 @@ func unreadDocumentReason(fileSystem vfs.FS, document *template.MarkupDocument) 
 	}
 	if partsNameTheirLanguage(document) {
 		return "Each part of this page names its own language. Check the title and any text a script adds."
+	}
+	if isFolderGuardPage(document) {
+		return "This page is only the stock guard a framework puts in a folder so that the folder is not listed. Check whether anyone needs to read it."
 	}
 	if refreshesAtOnce.MatchString(document.Text) {
 		return "This page redirects as soon as it loads. Check the language of the destination page."

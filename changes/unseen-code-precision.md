@@ -56,3 +56,4 @@ section: Changed
 - Accessibility: a click on a list row is only shown with `--all-findings` when the arrow keys move along the same list and Enter runs the same function on the chosen row.
 - Accessibility: a heading inside a button or a tab is no longer reported as a skipped level. Pages written by protoc-gen-doc or graphql-docs, the language of a completely blank page, and the zoom limit of an unchanged PDF.js viewer are only shown with `--all-findings`.
 - A copied library whose banner says "(c) 2018-present Name" or points at its list of contributors is recognised as a copy, so its findings are only shown with `--all-findings`.
+- Accessibility: a button whose text a translation script fills from any attribute, the icon of an editor command that names its button, the stock page that keeps a folder from being listed, and a clickable area around a button that does the same on Enter are only shown with `--all-findings`.

@@ -38,6 +38,7 @@ var order = map[rule.Hook][]string{
 	},
 	HookFrameViewport: {
 		"frame-viewport#contextualizeFrameViewports", // guard: HasJsx
+		"command-icons#contextualizeCommandIcons",    // guard: HasJsx
 	},
 	HookFrameSpread: {
 		"frame-spread-analysis#frameSpreadFindings", // guard: HasJsx

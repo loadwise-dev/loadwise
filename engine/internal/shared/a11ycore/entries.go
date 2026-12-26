@@ -22,6 +22,16 @@ func init() {
 			coreautofocus.ContextualizeFrameViewportsWithChecker(context.Findings(), context.File, context.Program.TS, context.Checker)
 		},
 	})
+	rule.Register(rule.Entry{
+		Hook:  a11y.HookFrameViewport,
+		Name:  "command-icons#contextualizeCommandIcons",
+		Unit:  unitID,
+		Rules: []string{"a11y-svg-image-missing-name"},
+		Guard: a11y.HasJsx,
+		File: func(context *rule.Context) {
+			coreautofocus.ContextualizeCommandIcons(context.Findings(), context.File, context.Checker)
+		},
+	})
 	rule.RegisterDirect(
 		rule.Direct{Checker: "a11y", Unit: unitID, Entry: "jsxDocument + checkMarkup", Run: checkJSX},
 		rule.Direct{Checker: "a11y", Unit: unitID, Entry: "templateDocument + checkMarkup", Run: checkTemplate},
