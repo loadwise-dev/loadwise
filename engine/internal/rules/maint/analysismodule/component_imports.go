@@ -29,9 +29,11 @@ func checkUnusedModules(project scannedProject, files projectFiles, options mode
 	input.SiblingUsages = append(input.SiblingUsages, chromeImports(project, files, input)...)
 	input.SiblingUsages = append(input.SiblingUsages, webpackImports(project, files, input)...)
 	input.SiblingUsages = append(input.SiblingUsages, siteImports(files, input)...)
+	input.SiblingUsages = append(input.SiblingUsages, outputImports(project, files, input)...)
 	input.SiblingUsages = append(input.SiblingUsages, testEnvironments(project, files)...)
 	findings := rootunused.CheckUnusedModules(input)
 	markComponentKitExports(project, files.inventory, findings)
+	explainRegisteredExports(project, input, findings)
 	explainUnresolvedImports(input, findings)
 	return findings
 }
