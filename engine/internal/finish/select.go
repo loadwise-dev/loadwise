@@ -21,6 +21,8 @@ func SetFindings(report *jsv.Object, findings []*jsv.Object) {
 
 // SelectOptions are the PrintValues selectFindings reads.
 type SelectOptions struct {
+	// Changed-line filters and baselines run after selection and may remove the source declaration.
+	Filtered bool
 	// Pillar is values.sourcePillar ?? 'performance' (always "security" for the security report).
 	Pillar   string
 	Settings *Settings
@@ -93,6 +95,9 @@ func (e *Env) selectCommon(report *jsv.Object, skipped SkippedRules, options Sel
 	})
 	if options.IncludeContextual != nil {
 		classify := e.testWriteClassifier()
+		if options.Pillar == "performance" && !options.Filtered {
+			e.linkDrizzleIndexes(findings, classify)
+		}
 		contextualCount := 0
 		findings = slices.DeleteFunc(findings, func(finding *jsv.Object) bool {
 			reason := finding.Get("contextualReason")

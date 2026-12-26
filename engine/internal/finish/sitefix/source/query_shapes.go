@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/schemadrizzle"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -205,6 +206,15 @@ func removeInlineEntry(input sitefix.Input, entry *ast.Node, entries []*ast.Node
 }
 
 func drizzleIndexFix(input sitefix.Input) *sitefix.Result {
+	note := drizzleIndexNote
+	plan, _ := input.Finding.GetSymbol(schemadrizzle.IndexFixPlan)
+	switch plan {
+	case schemadrizzle.PreserveConstraint:
+		// A named import can alias a constraint builder as index().
+		return nil
+	case schemadrizzle.ReviewIndex:
+		note = "Removes only the index declaration. Check query plans, preserve required constraints and follow the project's database change process."
+	}
 	node := input.Node
 	if node == nil || input.File == nil {
 		return nil
@@ -243,9 +253,9 @@ func drizzleIndexFix(input sitefix.Input) *sitefix.Result {
 		entries = container.Properties()
 	}
 	if from, end, ok := ownLines(input, entry, text); ok {
-		return indexLinesFix(input, from, end, drizzleIndexNote)
+		return indexLinesFix(input, from, end, note)
 	}
-	return finished([]sitefix.Edit{removeInlineEntry(input, entry, entries, text)}, drizzleIndexNote)
+	return finished([]sitefix.Edit{removeInlineEntry(input, entry, entries, text)}, note)
 }
 
 func redundantPrefixFix(input sitefix.Input) *sitefix.Result {

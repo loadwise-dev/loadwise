@@ -80,6 +80,7 @@ type redundantIndex struct {
 type tableLabel struct {
 	name, dbName string
 	orm          model.SchemaOrm
+	unresolved   bool
 }
 
 type inheritedGroup struct {
@@ -350,7 +351,10 @@ func findingParts(found redundantIndex, table tableLabel, dialect string) (strin
 		tableName = table.name
 	}
 	suggestion := dropSuggestion(index, tableName, dialect)
-	if index.testDump {
+	if table.orm == model.SchemaOrmDrizzle && (table.unresolved || index.constraint || table.dbName != table.name) {
+		message = comparison + ". Compare query plans and check dependent constraints before changing the schema."
+		suggestion = "Review the Drizzle declaration and follow the project's database change process."
+	} else if index.testDump {
 		message = comparison + ". Check the source schema before regenerating this test dump."
 		suggestion = ""
 	} else if table.orm == model.SchemaOrmSequelize && dialect == "postgres" && index.source == "unique: true" &&
@@ -419,7 +423,7 @@ func nodeOnLine(container *ast.Node, line int) *ast.Node {
 }
 
 // The table and the node that spans its declaration, for a call or class decorator that declares one.
-func declaredTable(node *ast.Node, typeChecker *checker.Checker) (*model.SchemaTable, *ast.Node) {
+func declaredTable(node *ast.Node, typeChecker *checker.Checker, declarations *schemadrizzle.IndexDeclarations) (*model.SchemaTable, *ast.Node) {
 	name, _ := perfanalysis.CalleeName(node)
 	parent := tsx.Parent(node)
 	if ast.IsDecorator(parent) {
@@ -435,7 +439,7 @@ func declaredTable(node *ast.Node, typeChecker *checker.Checker) (*model.SchemaT
 	}
 	switch name {
 	case "pgTable", "mysqlTable", "sqliteTable", "singlestoreTable", "table":
-		return schemadrizzle.DrizzleTableFromCall(node, typeChecker), node
+		return declarations.IndexTableFromCall(node, typeChecker), node
 	case "init":
 		if expression := tsx.Unreparse(node.Expression()); ast.IsPropertyAccessExpression(expression) {
 			return schemadrizzle.SequelizeTableOf(tsx.Unreparse(expression.Expression()), typeChecker), node
@@ -633,24 +637,42 @@ func checkRedundantIndexes(node *ast.Node, context *rule.Context) {
 	if decorated := decoratedClass(node); decorated != nil {
 		reportInheritedIndexes(decorated, context)
 	}
-	table, container := declaredTable(node, context.Checker)
+	var declarations schemadrizzle.IndexDeclarations
+	table, container := declaredTable(node, context.Checker, &declarations)
 	tables := evaluatedIn(context).tables
 	if table == nil || tables[table] {
 		return
 	}
 	tables[table] = true
 	fileName := ast.GetSourceFileOfNode(node).FileName()
-	for _, found := range redundantIndexes(schemaIndexes(table.Indexes)) {
+	indexes := schemaIndexes(table.Indexes)
+	for _, found := range redundantIndexes(indexes) {
 		index := found.index
 		if index.line == nil || (index.file != "" && !sameFile(context.Scan.CurrentDirectory, index.file, fileName)) {
 			continue
 		}
-		target := nodeOnLine(container, *index.line)
+		target := declarations.Builders[index.line]
+		if target == nil {
+			target = nodeOnLine(container, *index.line)
+		}
 		if target == nil {
 			continue
 		}
-		message, details := findingParts(found, tableLabel{table.Name, table.DbName, table.Orm}, tableDialect(prismaFileSystem(context), table, fileName))
+		message, details := findingParts(found, tableLabel{table.Name, table.DbName, table.Orm, declarations.Unresolved}, tableDialect(prismaFileSystem(context), table, fileName))
+		before := len(context.Findings())
 		context.Report(target, redundantIndexRuleID, message, "", details)
+		if table.Orm != model.SchemaOrmDrizzle || len(context.Findings()) == before {
+			continue
+		}
+		finding := context.Findings()[before]
+		if index.constraint {
+			finding.SetPlan(schemadrizzle.IndexFixPlan, schemadrizzle.PreserveConstraint)
+		} else if declarations.Unresolved || table.DbName != table.Name {
+			finding.SetPlan(schemadrizzle.IndexFixPlan, schemadrizzle.ReviewIndex)
+		}
+		if !declarations.UncertainNames && *table.Complete && exportedDrizzleTable(container) {
+			recordDrizzleSource(finding, table, indexes, index)
+		}
 	}
 }
 
@@ -670,7 +692,7 @@ func prismaFindings(scan *rule.Scan, schema *model.PrismaSchema) []*rule.Finding
 				!found.index.unique && found.covering.unique && len(found.index.keys) == len(found.covering.keys) {
 				continue
 			}
-			message, details := findingParts(found, tableLabel{table.Name, table.DbName, table.Orm}, table.Dialect)
+			message, details := findingParts(found, tableLabel{name: table.Name, dbName: table.DbName, orm: table.Orm}, table.Dialect)
 			finding := rule.NewFinding(scan.RelativeToWorkingDirectory(found.index.file), *found.index.line, 1, redundantIndexRuleID, message)
 			finding.Assign(details)
 			if schema.Prisma8 {
@@ -824,6 +846,7 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 	}
 	var findings []*rule.Finding
 	shared := histories(declarations.Indexes)
+	drizzle := drizzleSnapshots{}
 	unprovenEngines := schema.UnprovenEngineScripts(context, root)
 	for _, group := range groupByTable(declarations.Indexes, skippedTables) {
 		for position := range group {
@@ -855,6 +878,7 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 			finding := rule.NewFinding(context.Scan.RelativeToWorkingDirectory(index.file), line, column, redundantIndexRuleID, message)
 			finding.Assign(details)
 			explainDjangoIndex(finding, index, text)
+			drizzle.record(context.FS(), finding, found, text)
 			findings = append(findings, finding)
 			shared.findings[site] = finding
 		}

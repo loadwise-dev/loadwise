@@ -139,6 +139,7 @@ func hasSkippedFiles(report *jsv.Object) bool {
 
 func (r SourceRun) selectOptions() SelectOptions {
 	return SelectOptions{
+		Filtered:          r.ChangedLines || r.FilterFindings != nil || r.Baseline != nil,
 		Pillar:            r.Pillar,
 		Settings:          r.Settings,
 		Ignore:            r.Ignore,

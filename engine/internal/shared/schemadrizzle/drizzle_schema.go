@@ -121,9 +121,13 @@ func referenceTarget(call *ast.Node) *model.ColumnForeignKey {
 	return &model.ColumnForeignKey{Table: "", Column: ""}
 }
 
-func readColumn(table *model.SchemaTable, property *ast.Node, typeChecker *checker.Checker) bool {
+func readColumn(table *model.SchemaTable, property *ast.Node, typeChecker *checker.Checker, declarations *IndexDeclarations) bool {
 	name, ok := perfanalysis.PropertyName(property)
 	if !ok || name == "" || !ast.IsPropertyAssignment(property) {
+		return false
+	}
+	if declarations != nil && table.Columns.Has(name) {
+		declarations.overridden = true
 		return false
 	}
 	chain := BuilderChain(property.Initializer())
@@ -142,6 +146,8 @@ func readColumn(table *model.SchemaTable, property *ast.Node, typeChecker *check
 	dbName := name
 	if value, ok := perfanalysis.StringValue(argumentAt(tsx.Arguments(builder), 0)); ok {
 		dbName = value
+	} else if declarations != nil && len(tsx.Arguments(builder)) > 0 && !ast.IsObjectLiteralExpression(tsx.Arguments(builder)[0]) {
+		declarations.UncertainNames = true
 	}
 	column := schema.CreateColumn(schema.ColumnInit{
 		Name:   name,
@@ -156,11 +162,20 @@ func readColumn(table *model.SchemaTable, property *ast.Node, typeChecker *check
 	table.Columns.Set(name, column)
 	for _, modifier := range modifiers {
 		method, _ := perfanalysis.CalleeName(modifier)
+		if declarations != nil && method == "unique" && len(tsx.Arguments(modifier)) > 0 {
+			// A named constraint does not have the conventional name inferred from its column.
+			declarations.UncertainNames = true
+			if len(tsx.Arguments(modifier)) > 1 {
+				continue
+			}
+		}
 		if method == "primaryKey" || method == "unique" {
 			primary := method == "primaryKey"
-			table.Indexes = append(table.Indexes, schema.CreateIndex(schema.IndexInit{
+			index := schema.CreateIndex(schema.IndexInit{
 				Keys: []model.SchemaIndexKey{{Column: name}}, Unique: true, Primary: primary, Line: intPointer(where.Line),
-			}))
+			})
+			index.Constraint = declarations != nil
+			table.Indexes = append(table.Indexes, index)
 		} else if method == "references" {
 			column.ForeignKey = referenceTarget(modifier)
 		}
@@ -189,16 +204,16 @@ const maxColumnSpreadDepth = 4
 
 // readColumns reads every column, following a spread such as `...timestamps` to its const object literal. An
 // unreadable column stops the walk, as its table is then incomplete.
-func readColumns(table *model.SchemaTable, columns *ast.Node, typeChecker *checker.Checker, depth int) bool {
+func readColumns(table *model.SchemaTable, columns *ast.Node, typeChecker *checker.Checker, depth int, declarations *IndexDeclarations) bool {
 	for _, property := range columns.Properties() {
 		if ast.IsSpreadAssignment(property) && depth < maxColumnSpreadDepth {
 			spread := perfanalysis.InitializerOf(property.Expression(), typeChecker)
-			if spread != nil && ast.IsObjectLiteralExpression(spread) && readColumns(table, spread, typeChecker, depth+1) {
+			if spread != nil && ast.IsObjectLiteralExpression(spread) && readColumns(table, spread, typeChecker, depth+1, declarations) {
 				continue
 			}
 			return false
 		}
-		if !readColumn(table, property, typeChecker) {
+		if !readColumn(table, property, typeChecker, declarations) {
 			return false
 		}
 	}
@@ -311,13 +326,17 @@ func importedName(call *ast.Node, typeChecker *checker.Checker) (string, bool) {
 
 // readExtra reads one extras entry, e.g. `index('n').using('gin', t.a).where(sql\`...\`)`; false when it cannot be
 // read.
-func readExtra(table *model.SchemaTable, expression *ast.Node, parameter columnParameter, typeChecker *checker.Checker) bool {
+func readExtra(table *model.SchemaTable, expression *ast.Node, parameter columnParameter, typeChecker *checker.Checker, declarations *IndexDeclarations) bool {
 	chain := BuilderChain(expression)
 	if len(chain) == 0 {
 		return false
 	}
 	builder, steps := chain[0], chain[1:]
 	kind, hasKind := importedName(builder, typeChecker)
+	if declarations != nil && declarations.Unresolved {
+		kind = unresolvedBuilder(builder.Expression(), table.Dialect, typeChecker)
+		hasKind = kind != ""
+	}
 	if hasKind && nonIndexExtras[kind] {
 		return true
 	}
@@ -370,15 +389,27 @@ func readExtra(table *model.SchemaTable, expression *ast.Node, parameter columnP
 	if value, ok := perfanalysis.StringValue(argumentAt(tsx.Arguments(builder), 0)); ok {
 		name = &value
 	}
-	table.Indexes = append(table.Indexes, schema.CreateIndex(schema.IndexInit{
+	line := intPointer(perfanalysis.Location(builder).Line)
+	if declarations != nil {
+		if declarations.Builders == nil {
+			declarations.Builders = map[*int]*ast.Node{}
+		}
+		declarations.Builders[line] = builder
+		if ast.IsPropertyAssignment(expression.Parent) && perfanalysis.Location(expression.Parent).Line == *line {
+			declarations.Builders[line] = expression.Parent
+		}
+	}
+	index := schema.CreateIndex(schema.IndexInit{
 		Name:      optionalText(name),
 		Keys:      keys,
 		Unique:    kind != "index",
 		Primary:   kind == "primaryKey",
 		Method:    method,
 		Predicate: optionalText(predicate),
-		Line:      intPointer(perfanalysis.Location(builder).Line),
-	}))
+		Line:      line,
+	})
+	index.Constraint = declarations != nil && kind == "unique"
+	table.Indexes = append(table.Indexes, index)
 	return true
 }
 
@@ -416,7 +447,7 @@ func extrasEntries(callback *ast.Node) ([]*ast.Node, bool) {
 }
 
 // readExtras: an unreadable extras entry might be an index, so rules treat the table as having unknown indexes.
-func readExtras(table *model.SchemaTable, argument *ast.Node, typeChecker *checker.Checker) bool {
+func readExtras(table *model.SchemaTable, argument *ast.Node, typeChecker *checker.Checker, declarations *IndexDeclarations) bool {
 	var callback *ast.Node
 	if argument != nil {
 		callback = callsyntax.SkipOuterExpressions(argument)
@@ -458,14 +489,17 @@ func readExtras(table *model.SchemaTable, argument *ast.Node, typeChecker *check
 		columnReader = columnParameter{name: parameter.Text(), isName: true}
 	}
 	for _, entry := range entries {
-		if !readExtra(table, entry, columnReader, typeChecker) {
+		if declarations != nil && unmodelledIndexOptions(entry) {
+			continue
+		}
+		if !readExtra(table, entry, columnReader, typeChecker, declarations) {
 			return false
 		}
 	}
 	return true
 }
 
-func buildTableDrizzle(call *ast.Node, dialect string, schemaName string, typeChecker *checker.Checker) *model.SchemaTable {
+func buildTableDrizzle(call *ast.Node, dialect string, schemaName string, typeChecker *checker.Checker, declarations *IndexDeclarations) *model.SchemaTable {
 	arguments := tsx.Arguments(call)
 	name, _ := perfanalysis.StringValue(argumentAt(arguments, 0))
 	columns := DrizzleColumnsObject(argumentAt(arguments, 1))
@@ -486,8 +520,8 @@ func buildTableDrizzle(call *ast.Node, dialect string, schemaName string, typeCh
 		Column:  intPointer(where.Column),
 	})
 	table.Orm = model.SchemaOrmDrizzle
-	complete := readColumns(table, columns, typeChecker, 0)
-	complete = readExtras(table, argumentAt(arguments, 2), typeChecker) && complete
+	complete := readColumns(table, columns, typeChecker, 0, declarations)
+	complete = readExtras(table, argumentAt(arguments, 2), typeChecker, declarations) && complete
 	table.Complete = &complete
 	for index := range table.Indexes {
 		table.Indexes[index].File = where.File
@@ -504,7 +538,7 @@ func DrizzleTableFromCall(call *ast.Node, checker *checker.Checker) *model.Schem
 	var table *model.SchemaTable
 	if ast.IsCallExpression(call) {
 		if origin := tableDialect(call, checker); origin != nil {
-			table = buildTableDrizzle(call, origin.dialect, origin.schemaName, checker)
+			table = buildTableDrizzle(call, origin.dialect, origin.schemaName, checker, nil)
 		}
 	}
 	tables[call] = table
