@@ -875,6 +875,7 @@ test("a package whose TypeScript sits under a sub-folder's own tsconfig is noted
   const fix = loadwise(root, 'fix', '--yes', '--only', 'perf');
   assert.equal(fix.code, 2, fix.stderr);
   assert.match(fix.stderr, /missing a source config: nested\. No fixes applied\./);
+  assert.doesNotMatch(fix.stderr, /Unexpected Loadwise error/);
 });
 
 test('a skipped monorepo names the sources left under nested configs', (context) => {

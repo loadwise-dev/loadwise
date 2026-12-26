@@ -111,13 +111,13 @@ function captureEngine({ binary, args, env }: GoCheck): Promise<EngineOutput> {
 // The folder's layout can leave sources unread that hold callers a fix breaks, and the scan then refuses to be one for
 // fixes.
 function requireFixCoverage({ directory }: CheckOptions, { facts }: EngineRuns): void {
-  if (facts.readOnlyProjects) throw new Error(inferredProjectFixGuidance);
+  if (facts.readOnlyProjects) throw new CliUsageError(inferredProjectFixGuidance);
   if (facts.uncheckedWorkspaces.length)
-    throw new Error(
+    throw new CliUsageError(
       `Workspace packages are missing a source config: ${facts.uncheckedWorkspaces.join(', ')}. No fixes applied.`,
     );
   if (facts.skippedSources)
-    throw new Error(
+    throw new CliUsageError(
       `No tsconfig.json or jsconfig.json in ${directory} covers the sources under nested project configs. Run loadwise fix from the project folder, or add a tsconfig.json or jsconfig.json there. No fixes applied.`,
     );
 }

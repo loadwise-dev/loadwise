@@ -107,6 +107,7 @@ test('a configless mixed project infers its JavaScript and TypeScript, unless a 
   const nested = loadwise(root, 'fix', '--all');
   assert.equal(nested.code, 2, nested.stdout + nested.stderr);
   assert.match(nested.stderr, /To apply fixes, select an individual project/);
+  assert.doesNotMatch(nested.stderr, /Unexpected Loadwise error/);
   // A config in a folder that is never inferred as a project would be missed, so the scan cannot authorize fixes.
   fs.renameSync(path.join(root, 'src'), path.join(root, 'examples'));
   const skipped = loadwise(root, 'fix', '--all');
