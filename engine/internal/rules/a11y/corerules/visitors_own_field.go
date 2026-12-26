@@ -9,7 +9,7 @@ import (
 
 // Words of pages and forms people fill in about themselves. An address in any other form can belong to a contact, a
 // device or a setting, and suggesting the visitor's own address there is wrong.
-var visitorFormWords = regexp.MustCompile(`\b(?:auth(?:entication|enticate)?|log ?in|sign ?in|sign ?up|register|registration|forg[eo]t(?:ten)?(?: ?password)?|search pass(?:word)?|(?:reset|recover|change|current|new|confirm|repeat|your) password|password (?:reset|recovery)|` +
+var visitorFormWords = regexp.MustCompile(`\b(?:auth(?:entication|enticate)?|log ?in|sign ?in|sign ?up|register|registration|forg[eo]t(?:ten)?(?: ?password)?|search pass(?:word)?|(?:reset|recover|change|current|new|confirm|repeat|your) password|password (?:reset|recovery)|(?:forgot|reset|recover|change|new|current) (?:psw|pwd)|` +
 	`(?:change|confirm|verify|update|provide|resend|your|my|user) e ?mail|e ?mail (?:confirmation|verification)|(?:resend )?verification|magic link|one time code|` +
 	`my (?:account|profile|details|info(?:rmation)?|name|phone|number|address)|your (?:account|profile|details|info(?:rmation)?|name|phone|number|address)|` +
 	`(?:user|personal|account) (?:profile|settings|details|info(?:rmation)?)|profile|onboarding|check ?out|billing|shipping|delivery|donat(?:e|ion)|payment|card ?holder|` +

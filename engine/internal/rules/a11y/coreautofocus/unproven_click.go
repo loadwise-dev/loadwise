@@ -270,11 +270,54 @@ func selectsRow(handler string) bool {
 
 // holdsChoice looks for a checkbox, radio button or switch, native or a component by its usual name.
 func holdsChoice(element *template.MarkupElement, action string, document *template.MarkupDocument) bool {
+	cutOff := keptFromElement(element, document)
 	return slices.ContainsFunc(template.WalkElements(element.Children), func(child *template.MarkupElement) bool {
 		return (choiceName.MatchString(child.TagName) || keyboardInput(child) || isChoiceField(child)) &&
+			!cutOff[child] && !onlyDrawsChoice(child, document) &&
 			!template.HasAttribute(withoutSharedDisabled(child, action, document), "disabled") &&
 			!outOfKeyboardReach(child, document) && !clicksElsewhere(child, document)
 	})
+}
+
+// keptFromElement lists what sits under a wrapper that stops the click and reports to a function the element does not
+// call, such as the settings toggles of a row. Operating one of those is another action than clicking the element.
+func keptFromElement(element *template.MarkupElement, document *template.MarkupDocument) map[*template.MarkupElement]bool {
+	action := calledFirst.FindString(handlerCalls(handlerSource(document, template.AttributeNamed(element, "onclick"))))
+	cutOff := map[*template.MarkupElement]bool{}
+	for _, wrapper := range template.WalkElements(element.Children) {
+		click := template.AttributeNamed(wrapper, "onclick")
+		if click == nil || !click.NonActivating {
+			continue
+		}
+		for _, inside := range template.WalkElements(wrapper.Children) {
+			cutOff[inside] = !slices.ContainsFunc(inside.Attributes, func(attribute *template.MarkupAttribute) bool {
+				return action != "" && mentionsName(handlerSource(document, attribute), action)
+			})
+		}
+	}
+	return cutOff
+}
+
+// What a component needs in order to be operated: a control, a role, a handler or props it passes on.
+var operableMarkup = regexp.MustCompile(`<(?:input|button|label|select)\b|<[\w.]*(?:Checkbox|CheckBox|Radio|Switch|Button)\b|\brole=|\btabIndex\b|\bon[A-Z]\w*=|\{\s*\.\.\.`)
+
+type drawnChoiceKey struct{ component string }
+
+// onlyDrawsChoice: a component of this file that is named like a checkbox and renders nothing operable is a picture of
+// the state. Its body is read up to the closing brace at the start of a line.
+func onlyDrawsChoice(choice *template.MarkupElement, document *template.MarkupDocument) bool {
+	if choice.IsIntrinsic || !isScriptFile(document.File) {
+		return false
+	}
+	// Every row of a list asks about the same component.
+	return document.Memo(drawnChoiceKey{choice.TagName}, func() any {
+		declared := regexp.MustCompile(`(?m)^(?:export\s+)?function\s+` + regexp.QuoteMeta(choice.TagName) + `\s*\(`).FindStringIndex(document.Text)
+		if declared == nil {
+			return false
+		}
+		body, _, closed := strings.Cut(document.Text[declared[0]:], "\n}")
+		return closed && !operableMarkup.MatchString(body)
+	}).(bool)
 }
 
 // A plain v-model is read as a value.

@@ -1,9 +1,11 @@
 package corerules_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocustemplate"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/corerules"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/a11ycore"
@@ -14,9 +16,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
-// expectContext checks whether the one finding of a rule in a project file is context or still reported.
-func expectContext(t *testing.T, files map[string]string, page, ruleID string, contextual bool) {
-	t.Helper()
+// projectFindings are the findings of one rule on a page of a small project.
+func projectFindings(files map[string]string, page, ruleID string) []*rule.Finding {
 	mapped := map[string]any{}
 	for file, source := range files {
 		mapped[file] = source
@@ -29,18 +30,26 @@ func expectContext(t *testing.T, files map[string]string, page, ruleID string, c
 	} else {
 		document = coreautofocustemplate.MarkupDocument(project, page, files[page], nil)
 	}
-	seen := 0
-	for _, finding := range corerules.CheckMarkupInFileSystem(project, document) {
-		if finding.RuleID() != ruleID {
-			continue
-		}
-		seen++
+	return slices.DeleteFunc(corerules.CheckMarkupInFileSystem(project, document), func(finding *rule.Finding) bool {
+		return finding.RuleID() != ruleID
+	})
+}
+
+func countFindings(files map[string]string, page, ruleID string) int {
+	return len(projectFindings(files, page, ruleID))
+}
+
+// expectContext checks whether the one finding of a rule in a project file is context or still reported.
+func expectContext(t *testing.T, files map[string]string, page, ruleID string, contextual bool) {
+	t.Helper()
+	findings := projectFindings(files, page, ruleID)
+	for _, finding := range findings {
 		if got := finding.String("contextualReason") != ""; got != contextual {
 			t.Errorf("%s %q: contextual = %v, want %v (%s)", page, files[page], got, contextual, finding.String("contextualReason"))
 		}
 	}
-	if seen != 1 {
-		t.Errorf("%s %q: %d findings of %s", page, files[page], seen, ruleID)
+	if len(findings) != 1 {
+		t.Errorf("%s %q: %d findings of %s", page, files[page], len(findings), ruleID)
 	}
 }
 

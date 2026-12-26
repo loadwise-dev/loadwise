@@ -42,3 +42,11 @@ section: Changed
 - Accessibility: a click whose function saves or calls something else before it clears the selection is reported again.
 - Accessibility: pages in a copy of someone else's library, such as its demo pages under `public/` or `lib/`, and pages whose first lines say they are generated and must not be edited are only shown with `--all-findings`. A library counts as copied only when its licence names a holder the project does not name, or, in a project without a licence, when it is a package of its own.
 - Accessibility: a button without a type is no longer reported when it is the only control of a `<form method="dialog">` or a uni-app component, and only shown with `--all-findings` when an Angular Material stepper directive sets its type or when it is the only submit button of an Angular form whose validity disables it.
+- Accessibility: a row that holds a checkbox is reported again when that checkbox is only drawn, or when it changes another setting and keeps its clicks to itself.
+- Accessibility: the advice for `user-scalable=no` no longer suggests a higher `maximum-scale`, date and choice fields are no longer said to rely on a placeholder, and a clickable element with a Tab stop is no longer said to be out of keyboard reach.
+- Performance: Drizzle tables that spread shared columns (`...timestamps`) or use the callback form are read in full, so their missing indexes are reported.
+- Maintainability: a hand-written file whose comment only quotes a "do not edit" warning is no longer taken for generated code.
+- Fixes: `array-repeated-membership` offers no Set when another function can add to the array, and `loop-copy-accumulator` leaves read-only types alone.
+- `--staged`, `--changed-since` and `--uncommitted` include source files Git treats as binary, such as UTF-16 files, and `--staged` finds the changes when a hook runs in a linked worktree.
+- Svelte: markup after an expression such as `{done! / total}` is checked again.
+- `loadwise fix` at a root with nested projects explains why it stops instead of asking for a crash report, and the editor rescans source folders such as `src/build`.

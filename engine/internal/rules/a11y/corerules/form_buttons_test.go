@@ -4,26 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocustemplate"
-	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/corerules"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
-
-func countFindings(files map[string]string, page, ruleID string) int {
-	mapped := map[string]any{}
-	for file, source := range files {
-		mapped[file] = source
-	}
-	project := vfstest.FromMap(mapped, true)
-	count := 0
-	for _, finding := range corerules.CheckMarkupInFileSystem(project, coreautofocustemplate.MarkupDocument(project, page, files[page], nil)) {
-		if finding.RuleID() == ruleID {
-			count++
-		}
-	}
-	return count
-}
 
 func TestButtonThatClosesADialogForm(t *testing.T) {
 	const page = "/app/src/modal.component.html"
