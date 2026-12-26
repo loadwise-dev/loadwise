@@ -19,6 +19,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintpath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -243,10 +244,10 @@ func (reader *functionSummaries) ownFacts(declaration model.FunctionWithBody) *o
 	}
 	var visit func(*ast.Node)
 	visit = func(node *ast.Node) {
-		if ast.IsFunctionLike(node) && node != declaration && !runsWithBody(node) {
+		if ast.IsFunctionLike(node) && node != declaration && !summarizeCallback(node, reader.program.Checker) {
 			return
 		}
-		if ast.IsClassLike(node) || ast.IsCatchClause(node) || isLifecycleHook(node) {
+		if ast.IsClassLike(node) || ast.IsCatchClause(node) {
 			return
 		}
 		if ast.IsCallExpression(node) {
@@ -266,15 +267,65 @@ func (reader *functionSummaries) ownFacts(declaration model.FunctionWithBody) *o
 
 var lifecycleHookName = regexp.MustCompile(`^(?:before|after)(?:Create|Update|Save|Upsert|Delete|Destroy|Remove|Insert|Validate)$`)
 
-// An async callback handed to `beforeCreate` and its kind is stored and runs when a record changes, not while
-// the function that registers it runs. Its own blocking calls are reported where they are.
-func isLifecycleHook(node *ast.Node) bool {
-	if (!ast.IsArrowFunction(node) && !ast.IsFunctionExpression(node)) || !coresyntaxast.IsAsyncFunction(node) || !runsWithBody(node) {
+// Both walks must skip stored lifecycle hooks, including the helpers and queries reached through them.
+func summarizeCallback(node *ast.Node, typeChecker *checker.Checker) bool {
+	if !runsWithBody(node) {
 		return false
+	}
+	if !coresyntaxast.IsAsyncFunction(node) {
+		return true
 	}
 	call := tsx.FindAncestor(node.Parent, ast.IsCallExpression)
 	callee := tsx.Unreparse(call.Expression())
-	return ast.IsPropertyAccessExpression(callee) && lifecycleHookName.MatchString(callee.Name().Text())
+	if !ast.IsPropertyAccessExpression(callee) || !lifecycleHookName.MatchString(callee.Name().Text()) {
+		return true
+	}
+	// A project method can share a lifecycle name yet invoke its argument immediately.
+	target := ormormloop.ServiceSignatureDeclaration(call, typeChecker)
+	if target == nil || !IsProjectSource(ast.GetSourceFileOfNode(target)) {
+		return false
+	}
+	return !ormormloop.IsProjectFunction(target) || !storesHook(target, call, node, typeChecker)
+}
+
+func storesHook(target, call, callback *ast.Node, typeChecker *checker.Checker) bool {
+	index := slices.IndexFunc(tsx.Arguments(call), func(argument *ast.Node) bool { return tsx.SkipParentheses(argument) == callback })
+	parameters := tsx.Parameters(target)
+	if index < 0 || index >= len(parameters) || !ast.IsIdentifier(parameters[index].Name()) || !ast.IsBlock(target.Body()) {
+		return false
+	}
+	uses := coresyntaxast.ReferencesOf(parameters[index].Name(), target.Body(), typeChecker)
+	return len(uses) == 1 && isHookStorage(uses[0], target.Body(), typeChecker)
+}
+
+// A later statement could invoke the hook through the very field that received it.
+func isHookStorage(use, body *ast.Node, typeChecker *checker.Checker) bool {
+	statements := tsx.Statements(body)
+	last := statements[len(statements)-1]
+	if len(statements) > 1 && ast.IsReturnStatement(last) && last.Expression() != nil && last.Expression().Kind == ast.KindThisKeyword {
+		last = statements[len(statements)-2]
+	}
+	if !ast.IsExpressionStatement(last) {
+		return false
+	}
+	expression := last.Expression()
+	if ast.IsCallExpression(expression) && use.Parent == expression {
+		callee := tsx.Unreparse(expression.Expression())
+		return ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == "push" && typeChecker.IsArrayType(typeChecker.GetTypeAtLocation(callee.Expression()))
+	}
+	if !ast.IsBinaryExpression(expression) {
+		return false
+	}
+	for ast.IsArrayLiteralExpression(use.Parent) || ast.IsPropertyAssignment(use.Parent) || ast.IsObjectLiteralExpression(use.Parent) {
+		use = use.Parent
+	}
+	assignment := expression.AsBinaryExpression()
+	if assignment.OperatorToken.Kind != ast.KindEqualsToken || assignment.Right != use || !ast.IsPropertyAccessExpression(assignment.Left) {
+		return false
+	}
+	// A setter can call the hook immediately.
+	field := typeChecker.GetSymbolAtLocation(assignment.Left.Name())
+	return field != nil && field.Flags&ast.SymbolFlagsSetAccessor == 0
 }
 
 func effectLocation(call *ast.Node) model.EffectSite {

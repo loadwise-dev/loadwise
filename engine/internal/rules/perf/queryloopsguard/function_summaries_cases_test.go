@@ -170,6 +170,65 @@ function hashAll() { return passwords.map(async password => bcrypt.hashSync(pass
 	}
 }
 
+func TestLifecycleHooksOnlyDeferStoredWork(t *testing.T) {
+	fixture := summaryProgram(t, `import * as bcrypt from 'bcrypt';
+import { Pool } from 'pg';
+declare const resource: any, pool: Pool;
+function hashUser(password: string) { return bcrypt.hashSync(password, 10); }
+function register() {
+  resource.beforeCreate(async (password: string) => {
+    await pool.query("SELECT 1");
+    return hashUser(password);
+  });
+}
+type Hook = () => Promise<string>;
+class Registry {
+  hooks: Hook[] = [];
+  current?: Hook;
+  beforeSave(hook: Hook) { this.hooks.push(hook); }
+  beforeUpdate(hook: Hook) { this.hooks = [...this.hooks, hook]; return this; }
+  afterUpdate(hook: Hook) { this.current = hook; return this.current(); }
+}
+function dispatch(registry: Registry) { return registry.afterUpdate(async () => hashUser("c")); }
+function setup(registry: Registry) {
+  registry.beforeSave(async () => hashUser("a"));
+  registry.beforeUpdate(async () => bcrypt.hashSync("b", 10));
+}
+const eager = { afterSave(callback: Hook) { return callback(); } };
+function run() { return eager.afterSave(async () => bcrypt.hashSync("secret", 10)); }`, nil)
+	if registered := fixture.named("register"); len(registered.Blocking) != 0 || len(registered.Queries) != 0 {
+		t.Errorf("register inherited callback work: %+v, %s", registered.Blocking, queryTexts(registered))
+	}
+	if blocking := fixture.named("run").Blocking; len(blocking) != 1 {
+		t.Errorf("immediate callback: %+v", blocking)
+	}
+	if blocking := fixture.named("setup").Blocking; len(blocking) != 0 {
+		t.Errorf("local registry inherited callback work: %+v", blocking)
+	}
+	if blocking := fixture.named("dispatch").Blocking; len(blocking) != 1 {
+		t.Errorf("stored then called immediately: %+v", blocking)
+	}
+}
+
+func TestLifecycleNameCannotProveAProjectMethodStoresItsCallback(t *testing.T) {
+	fixture := summaryProgram(t, `import * as bcrypt from 'bcrypt';
+function hashUser(password: string) { return bcrypt.hashSync(password, 10); }
+type Hook = () => Promise<string>;
+interface Driver { afterSave(callback: Hook): Promise<string> }
+const eager: Driver = { afterSave(callback) { return callback(); } };
+function run() { return eager.afterSave(async () => hashUser("a")); }
+class Immediate {
+  set current(callback: Hook) { callback(); }
+  afterSave(callback: Hook) { this.current = callback; }
+}
+function runSetter(driver: Immediate) { driver.afterSave(async () => hashUser("b")); }`, nil)
+	for _, name := range []string{"run", "runSetter"} {
+		if blocking := fixture.named(name).Blocking; len(blocking) != 1 {
+			t.Errorf("%s lost callback work: %+v", name, blocking)
+		}
+	}
+}
+
 func TestSummariesTerminateOnRecursionAndAreMemoised(t *testing.T) {
 	fixture := summaryProgram(t, `import { PrismaClient } from '@prisma/client';
 declare const prisma: PrismaClient;

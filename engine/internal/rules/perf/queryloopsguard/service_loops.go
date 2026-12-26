@@ -263,7 +263,7 @@ func summarize(declaration *ast.Node, typeChecker *checker.Checker, fileSystem v
 	chained := make(map[*ast.Node]bool)
 	var visit func(*ast.Node)
 	visit = func(node *ast.Node) {
-		if ast.IsFunctionLike(node) && node != declaration && !runsWithBody(node) {
+		if ast.IsFunctionLike(node) && node != declaration && !summarizeCallback(node, typeChecker) {
 			return
 		}
 		// Work in a catch block runs on failures only, not once per item.
