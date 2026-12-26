@@ -53,6 +53,84 @@ func TestDrizzleMigrationNeedsJournalAndSnapshot(t *testing.T) {
 	}
 }
 
+func TestDrizzlePrunedMigrationHistory(t *testing.T) {
+	const target = "CREATE INDEX by_user ON accounts (user_id);--> statement-breakpoint\n"
+	const cover = "CREATE INDEX by_team ON accounts (user_id,team);--> statement-breakpoint\n"
+	const journal = `{"dialect":"postgresql","entries":[{"idx":0,"tag":"0000_start","breakpoints":true},{"idx":1,"tag":"0001_second","breakpoints":true},{"idx":2,"tag":"0002_third","breakpoints":true},{"idx":3,"tag":"0003_tail","breakpoints":true}]}`
+	const snapshot = `{"id":"second","prevId":"first","dialect":"postgresql","tables":{"public.accounts":{"name":"accounts","indexes":{
+		"by_user":{"name":"by_user","columns":["user_id"],"isUnique":false},
+		"by_team":{"name":"by_team","columns":["user_id","team"],"isUnique":false}
+	}}}}`
+	const repair = "DO $$ BEGIN EXECUTE 'DROP INDEX by_team'; END $$;--> statement-breakpoint\n"
+	for _, example := range []struct {
+		name string
+		want bool
+	}{
+		{"both keys in older migration", true}, {"cover later", true}, {"cover earlier", true},
+		{"earlier state disagrees", false}, {"malformed original", false}, {"unrelated history", false}, {"missing latest", false},
+		{"unjournaled cover", false}, {"cover has no marker", false}, {"repair in cover", false}, {"repair in target", false},
+		{"later state disagrees", false}, {"one surviving state", false}, {"missing recent original", false},
+		{"later dynamic repair", false}, {"unrelated dynamic repair", true}, {"changed search path", false},
+		{"missing journaled script", false}, {"unsafe journal path", false}, {"custom SQL without snapshot", true},
+	} {
+		const meta = "migrations/meta/"
+		const first = "migrations/0000_start.sql"
+		const second = "migrations/0001_second.sql"
+		files := map[string]string{first: target, second: cover,
+			"migrations/0002_third.sql": "SELECT 1;", "migrations/0003_tail.sql": "SELECT 2;",
+			meta + "_journal.json": journal, meta + "0002_snapshot.json": snapshot,
+			meta + "0003_snapshot.json": strings.NewReplacer("first", "second", "second", "third").Replace(snapshot)}
+		switch example.name {
+		case "both keys in older migration":
+			files[first], files[second] = target+cover, "SELECT 1;"
+		case "cover earlier":
+			files[first], files[second] = cover, target
+		case "earlier state disagrees":
+			files[meta+"0002_snapshot.json"] = strings.Replace(snapshot, "team\"],", "other\"],", 1)
+		case "later state disagrees":
+			files[meta+"0003_snapshot.json"] = strings.Replace(files[meta+"0003_snapshot.json"], "user_id", "changed", 1)
+		case "malformed original":
+			files[meta+"0001_snapshot.json"] = "{"
+		case "unrelated history":
+			files[meta+"0003_snapshot.json"] = strings.Replace(files[meta+"0003_snapshot.json"], "second", "other", 1)
+		case "missing latest":
+			delete(files, meta+"0003_snapshot.json")
+		case "one surviving state":
+			delete(files, meta+"0002_snapshot.json")
+		case "missing recent original":
+			files[meta+"0000_snapshot.json"] = snapshot
+		case "unjournaled cover":
+			files[meta+"_journal.json"] = strings.Replace(journal, "0001_second", "0001_other", 1)
+		case "cover has no marker":
+			files[second] = strings.TrimSuffix(cover, "--> statement-breakpoint\n")
+		case "repair in cover":
+			files[second] = repair + cover
+		case "repair in target":
+			files[first] = repair + target
+		case "later dynamic repair":
+			files["migrations/0003_tail.sql"] = "DO $$ BEGIN EXECUTE format('DROP INDEX %I','by_team'); END $$;"
+		case "unrelated dynamic repair":
+			files["migrations/0003_tail.sql"] = strings.Replace(repair, "by_team", "unrelated", 1)
+		case "changed search path":
+			files["migrations/0002_third.sql"] = "SET search_path TO audit;"
+		case "missing journaled script":
+			delete(files, "migrations/0002_third.sql")
+		case "unsafe journal path":
+			files[meta+"_journal.json"] = strings.Replace(journal, "0002_third", "0002_bad/../other", 1)
+		case "custom SQL without snapshot":
+			files[meta+"_journal.json"] = strings.Replace(journal, `{"idx":3,"tag":"0003_tail"`, `{"idx":3,"tag":"0003_tail"},{"idx":4,"tag":"0004_final"`, 1)
+			files["migrations/0004_final.sql"] = "SELECT 3;"
+			files[meta+"0004_snapshot.json"] = files[meta+"0003_snapshot.json"]
+			delete(files, meta+"0003_snapshot.json")
+		}
+		context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: schemaProject(files)}}
+		rows := migrationFindings(context, "/project", "", nil)
+		if len(rows) != 1 || (rows[0].Plans != nil) != example.want {
+			t.Errorf("%s: got %d SQL findings, want one with pairing evidence %v", example.name, len(rows), example.want)
+		}
+	}
+}
+
 func TestDrizzleMySQLUniqueConstraintAsCover(t *testing.T) {
 	const migration = "CREATE TABLE accounts (org int, email text, CONSTRAINT org_email UNIQUE(org,email));--> statement-breakpoint\n" +
 		"CREATE INDEX by_org ON accounts (org);"

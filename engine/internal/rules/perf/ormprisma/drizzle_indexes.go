@@ -2,6 +2,7 @@ package ormprisma
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -120,26 +121,38 @@ const drizzleBreakpoint = "--> statement-breakpoint"
 
 func (snapshots drizzleSnapshots) record(files vfs.FS, finding *rule.Finding, found redundantIndex, text string) {
 	index, covering := found.index, found.covering
-	if index.name == "" || !strings.HasSuffix(index.file, ".sql") || index.file != covering.file ||
+	if index.name == "" || !strings.HasSuffix(index.file, ".sql") || !strings.HasSuffix(covering.file, ".sql") ||
+		path.Dir(index.file) != path.Dir(covering.file) || schema.TableSpelling(index.table) != schema.TableSpelling(covering.table) ||
 		strings.Contains(index.table, ".") || strings.Contains(covering.table, ".") || index.searchPath != "" || covering.searchPath != "" ||
 		index.possibleRename || covering.possibleRename || index.conditionalRebuild || covering.conditionalRebuild ||
 		!strings.Contains(text, drizzleBreakpoint) {
 		return
 	}
-	snapshot, read := snapshots[index.file]
+	pair := index.file + "\x00" + covering.file
+	snapshot, read := snapshots[pair]
 	if !read {
-		snapshot = snapshots.readMigration(files, index.file)
-		snapshots[index.file] = snapshot
+		snapshot = snapshots.readMigration(files, index.file, covering.file)
+		snapshots[pair] = snapshot
 	}
 	if snapshot == nil {
 		return
 	}
 	table := schema.TableSpelling(index.table)
 	actual, cover := physicalIndex(index, nil), physicalIndex(covering, nil)
-	cover, matched := snapshot.matchCover(table, actual, cover)
-	if matched && !repairsTable(text, table, actual.name, cover.name) {
-		finding.SetPlan(schemadrizzle.IndexMigrationPlan, drizzlePair(snapshot.Dialect, table, actual, cover))
+	if snapshot.firstRetained > 0 && (cover.name == "" || strings.Contains(snapshot.procedures, strings.ToLower(actual.name)) || strings.Contains(snapshot.procedures, strings.ToLower(cover.name))) {
+		return
 	}
+	cover, matched := snapshot.matchCover(table, actual, cover)
+	if !matched || repairsTable(text, table, actual.name, cover.name) {
+		return
+	}
+	if index.file != covering.file {
+		coverText, ok := files.ReadFile(covering.file)
+		if !ok || !strings.Contains(coverText, drizzleBreakpoint) || repairsTable(coverText, table, actual.name, cover.name) {
+			return
+		}
+	}
+	finding.SetPlan(schemadrizzle.IndexMigrationPlan, drizzlePair(snapshot.Dialect, table, actual, cover))
 }
 
 var proceduralBlock = regexp.MustCompile(`(?i)\bDO\b`)

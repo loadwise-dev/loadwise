@@ -12,12 +12,15 @@ import (
 type drizzleSnapshots map[string]*drizzleSnapshot
 
 type drizzleSnapshot struct {
-	Dialect string
-	Tables  map[string]struct {
+	ID, PrevID string
+	Dialect    string
+	Tables     map[string]struct {
 		Name                                             string
 		Indexes, CompositePrimaryKeys, UniqueConstraints map[string]snapshotKey
 	}
-	latest *drizzleSnapshot
+	latest        *drizzleSnapshot
+	firstRetained int
+	procedures    string
 }
 
 type snapshotKey struct {
@@ -36,33 +39,37 @@ func readDrizzleJSON(files vfs.FS, file string, result any) bool {
 	return ok && json.Unmarshal([]byte(text), result) == nil
 }
 
-func (snapshots drizzleSnapshots) readMigration(files vfs.FS, file string) *drizzleSnapshot {
-	meta := path.Join(path.Dir(file), "meta")
-	var journal struct {
-		Dialect string
-		Entries []struct {
-			Idx         int
-			Tag         string
-			Breakpoints bool
-		}
+type drizzleJournal struct {
+	Dialect string
+	Entries []struct {
+		Idx         int
+		Tag         string
+		Breakpoints bool
 	}
+}
+
+func (snapshots drizzleSnapshots) readMigration(files vfs.FS, file, coveringFile string) *drizzleSnapshot {
+	meta := path.Join(path.Dir(file), "meta")
+	var journal drizzleJournal
 	if !readDrizzleJSON(files, path.Join(meta, "_journal.json"), &journal) {
 		return nil
 	}
-	tag := strings.TrimSuffix(path.Base(file), ".sql")
-	var matched string
+	target, cover := -1, -1
 	previous := -1
 	for _, entry := range journal.Entries {
 		number := fmt.Sprintf("%04d", entry.Idx)
-		if entry.Idx <= previous || !strings.HasPrefix(entry.Tag, number+"_") {
+		if entry.Idx <= previous || !strings.HasPrefix(entry.Tag, number+"_") || strings.ContainsAny(entry.Tag, "/\\:") || strings.Contains(entry.Tag, "..") {
 			return nil
 		}
 		previous = entry.Idx
-		if entry.Tag == tag && entry.Breakpoints {
-			matched = number
+		if entry.Breakpoints && entry.Tag+".sql" == path.Base(file) {
+			target = entry.Idx
+		}
+		if entry.Breakpoints && entry.Tag+".sql" == path.Base(coveringFile) {
+			cover = entry.Idx
 		}
 	}
-	if matched == "" {
+	if target < 0 || cover < 0 {
 		return nil
 	}
 	read := func(number string) *drizzleSnapshot {
@@ -80,14 +87,122 @@ func (snapshots drizzleSnapshots) readMigration(files vfs.FS, file string) *driz
 		snapshots[name] = &snapshot
 		return &snapshot
 	}
-	snapshot := read(matched)
-	if latest := fmt.Sprintf("%04d", previous); snapshot != nil && matched != latest {
-		snapshot.latest = read(latest)
-		if snapshot.latest == nil {
+	matched := fmt.Sprintf("%04d", target)
+	if target != cover || !files.FileExists(path.Join(meta, matched+"_snapshot.json")) {
+		if journal.Dialect != "postgresql" {
 			return nil
 		}
+		history, cached := snapshots[meta]
+		if !cached {
+			history = journal.retainedSnapshots(files, meta, read)
+			snapshots[meta] = history
+		}
+		if history == nil || history.firstRetained <= max(target, cover) {
+			return nil
+		}
+		return history
+	}
+	snapshot := read(matched)
+	if latest := fmt.Sprintf("%04d", previous); snapshot != nil && matched != latest {
+		// The same parsed state may also be part of a longer retained chain.
+		state := *snapshot
+		state.latest = read(latest)
+		if state.latest == nil {
+			return nil
+		}
+		return &state
 	}
 	return snapshot
+}
+
+// Repositories that prune older snapshots can still prove a pair with a linked
+// sequence of retained states. Both SQL declarations must predate every state.
+// A missing snapshot within that sequence is never evidence of pruning.
+func (journal drizzleJournal) retainedSnapshots(files vfs.FS, meta string, read func(string) *drizzleSnapshot) *drizzleSnapshot {
+	const maxRetainedSnapshots = 16
+	names := map[string]bool{}
+	for _, name := range files.GetAccessibleEntries(meta).Files {
+		if strings.HasSuffix(name, "_snapshot.json") {
+			names[name] = true
+		}
+	}
+	if len(names) < 2 || len(names) > maxRetainedSnapshots {
+		return nil
+	}
+	var next *drizzleSnapshot
+	seen := map[string]bool{}
+	for position := len(journal.Entries) - 1; position >= 0; position-- {
+		entry := journal.Entries[position]
+		number := fmt.Sprintf("%04d", entry.Idx)
+		if !names[number+"_snapshot.json"] {
+			if next == nil {
+				return nil
+			}
+			continue
+		}
+		state := read(number)
+		if state == nil || state.ID == "" || seen[state.ID] || next != nil && next.PrevID != state.ID {
+			return nil
+		}
+		seen[state.ID] = true
+		retained := *state
+		retained.firstRetained = entry.Idx
+		retained.latest = next
+		next = &retained
+	}
+	if next == nil || len(seen) != len(names) {
+		return nil
+	}
+	procedures, ok := journal.proceduralSQL(files, path.Dir(meta))
+	if !ok {
+		return nil
+	}
+	next.procedures = procedures
+	return next
+}
+
+// Old snapshots cannot reveal a later index repair executed by a procedure.
+// Inspect a bounded local history once, without following filenames from JSON.
+func (journal drizzleJournal) proceduralSQL(files vfs.FS, directory string) (string, bool) {
+	const maxScripts = 512
+	remaining := int64(maxDrizzleMetadataBytes)
+	present := map[string]bool{}
+	var procedures strings.Builder
+	for _, name := range files.GetAccessibleEntries(directory).Files {
+		if !strings.HasSuffix(name, ".sql") {
+			continue
+		}
+		if len(present) >= maxScripts || strings.ContainsAny(name, "/\\:") {
+			return "", false
+		}
+		present[name] = true
+		file := path.Join(directory, name)
+		info := files.Stat(file)
+		if info == nil || info.Size() > remaining {
+			return "", false
+		}
+		remaining -= info.Size()
+		text, ok := files.ReadFile(file)
+		if !ok {
+			return "", false
+		}
+		lower := strings.ToLower(text)
+		if strings.Contains(lower, "search_path") {
+			return "", false
+		}
+		for statement := range strings.SplitSeq(lower, drizzleBreakpoint) {
+			if proceduralBlock.MatchString(statement) || strings.Contains(statement, "execute") {
+				procedures.WriteString(statement)
+				procedures.WriteByte('\n')
+			}
+		}
+	}
+	for _, entry := range journal.Entries {
+		if !present[entry.Tag+".sql"] {
+			return "", false
+		}
+	}
+	return procedures.String(), true
 }
 
 // MySQL may render a named unique index as CONSTRAINT ... UNIQUE. Only accept
