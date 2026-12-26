@@ -554,6 +554,8 @@ func otherKeyboardPath(element *template.MarkupElement, context *RuleContext) st
 		return "The handler only clicks a control inside the element, which keyboard users can reach."
 	case holdsRenderedButton(element, ancestors):
 		return "A component inside the wrapper renders a native button, whose keyboard activation reaches the wrapper."
+	case repeatsInnerCustomButton(element, context):
+		return "A button inside the element is a Tab stop and runs the same action on Enter; the element only widens its mouse area."
 	case onlyClearsSelection(element, context.Document):
 		return "The handler only clears the selection made in the content it surrounds."
 	}
