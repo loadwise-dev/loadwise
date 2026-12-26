@@ -37,3 +37,8 @@ section: Changed
 - Accessibility: Polymer's `aria-label$="[[text]]"` and `alt$="[[text]]"` are read as the attributes they set, and no longer as misspelled or missing ones.
 - Accessibility: a click that only selects the radio button inside the element, runs what Enter runs in the text field beside it, or sits on the child of a Headless UI menu item is only shown with `--all-findings`.
 - `react-list-missing-key` no longer shows by default for elements passed as the `actions` of an Ant Design `Card`, which wraps each one in its own keyed list item.
+- Accessibility: attribute values in inline Angular templates are read correctly in files with Windows line endings.
+- Accessibility: a click on a wrapper is only shown with `--all-findings` when its function does nothing while the button inside it is disabled, or when it only moves focus to a field through a template or callback reference.
+- Accessibility: a click whose function saves or calls something else before it clears the selection is reported again.
+- Accessibility: pages in a copy of someone else's library, such as its demo pages under `public/` or `lib/`, and pages whose first lines say they are generated and must not be edited are only shown with `--all-findings`. A library counts as copied only when its licence names a holder the project does not name, or, in a project without a licence, when it is a package of its own.
+- Accessibility: a button without a type is no longer reported when it is the only control of a `<form method="dialog">` or a uni-app component, and only shown with `--all-findings` when an Angular Material stepper directive sets its type or when it is the only submit button of an Angular form whose validity disables it.
