@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import ts from 'typescript';
 import { packagePath, packageRoot } from '../lib/shared/package-root.js';
 import { errorCode } from '../lib/shared/system/error-code.js';
 import { isRecord } from '../lib/shared/system/is-record.js';
+import { requireProgram } from './find-program.js';
 
 interface TimingSummary {
   median: number;
@@ -30,7 +30,6 @@ interface Snapshot {
   revision: string;
   environment: {
     node: string;
-    typescript: string;
     platform: string;
     arch: string;
     cpu: string;
@@ -41,10 +40,8 @@ interface Snapshot {
 }
 
 const sampleCount = 3;
-const fixtureHelper = 'dist/test/performance/helpers.js';
 const workloads = [
-  ['scanner', ['dist/bench/scanner.js', 'dist/bench/large.js', fixtureHelper]],
-  ['security', ['dist/bench/security.js', fixtureHelper]],
+  ['scanner', ['dist/bench/scanner.js', 'dist/bench/large.js']],
   ['traces', ['dist/bench/traces.js']],
   ['patterns', ['dist/bench/patterns.js']],
 ] as const;
@@ -89,7 +86,7 @@ function isSnapshot(value: unknown): value is Snapshot {
   )
     return false;
   return (
-    ['node', 'typescript', 'platform', 'arch', 'cpu', 'image'].every((key) => typeof environment[key] === 'string') &&
+    ['node', 'platform', 'arch', 'cpu', 'image'].every((key) => typeof environment[key] === 'string') &&
     benchmarks.every((record: unknown) => isBenchmarkResult(record, count))
   );
 }
@@ -160,10 +157,9 @@ function main(reportPath: string, priorPath?: string): void {
   if (!reportPath) throw new Error('Usage: node dist/scripts/benchmark-trends.js <output.json> [prior.json]');
   const previous = readPriorSnapshot(priorPath);
   const snapshot: Snapshot = {
-    revision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: packageRoot, encoding: 'utf8' }).trim(),
+    revision: execFileSync(requireProgram('git'), ['rev-parse', 'HEAD'], { cwd: packageRoot, encoding: 'utf8' }).trim(),
     environment: {
       node: process.version,
-      typescript: ts.version,
       platform: process.platform,
       arch: process.arch,
       cpu: os.cpus()[0]?.model ?? 'unknown',
@@ -174,7 +170,7 @@ function main(reportPath: string, priorPath?: string): void {
   };
   const comparable = previous && JSON.stringify(previous.environment) === JSON.stringify(snapshot.environment);
   const summary = [
-    `## Scanner benchmark trends\n\nRevision \`${snapshot.revision}\` on ${snapshot.environment.platform} ${snapshot.environment.arch} with Node ${snapshot.environment.node} and TypeScript ${snapshot.environment.typescript}.\n`,
+    `## Scanner benchmark trends\n\nRevision \`${snapshot.revision}\` on ${snapshot.environment.platform} ${snapshot.environment.arch} with Node ${snapshot.environment.node}.\n`,
     comparable
       ? `Compared to \`${previous.revision}\` where workloads match.\n`
       : 'Baseline run for this environment.\n',

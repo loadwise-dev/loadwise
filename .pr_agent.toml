@@ -55,5 +55,5 @@ glob = [
     'package-lock.json',
     'scripts/self-scan/loadwise-baseline.json',
     # Third-party code vendored as is.
-    'lib/performance/vendor/**',
+    'engine/third_party/**',
 ]

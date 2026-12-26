@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-A non-native control explicitly declares the checkbox, switch, or radio role without exposing aria-checked. A matching native input supplies the checked state.
+A non-native control explicitly declares the checkbox, switch, or radio role without exposing aria-checked. A real checkbox or radio input is not reported, because the browser already announces its state.
 
 ## How to review or fix
 

@@ -145,6 +145,7 @@ test('a legacy null or a partially analyzed report remains incomplete even when 
       { performance, security: null, _coverage: { security: { status: 'incomplete', reason: 'no-source-config' } } },
       'sec',
     ],
+    [{ performance, _coverage: { performance: { status: 'incomplete', reason: 'no-source-config' } } }, 'perf'],
     [{ performance: { ...performance, skippedFiles: [{ file: 'routes.ts', reason: 'unreadable' }] } }, 'perf'],
   ] as const) {
     project.write('scan.json', scan);
@@ -227,8 +228,32 @@ test('unsupported skip reasons and coverage for missing or mismatched checkers f
     { accessibility: null, _coverage: null },
     { accessibility: null, _coverage: { accessibility: { ...backend, exitCode: 2 } } },
     { security: null, _coverage: { security: { status: 'incomplete', reason: 'failed' } } },
-    { security: { findings: [] }, _coverage: { security: { status: 'incomplete', reason: 'no-source-config' } } },
     { security: null, _coverage: { security: { status: 'incomplete', reason: 'no-source-config', exitCode: 2 } } },
+  ]) {
+    project.write('scan.json', report);
+    assert.equal(project.run('scan.json').status, 2);
+  }
+});
+
+test('maintainability without supported sources is accepted only as that exact pair', (context) => {
+  const project = fixture(context);
+  project.write('outcomes.json', { outcomes: [] });
+  const unsupported = { status: 'not-applicable', reason: 'no-supported-sources' };
+  project.write('scan.json', { maintainability: null, _coverage: { maintainability: unsupported } });
+  const accepted = project.run('scan.json');
+  assert.equal(accepted.status, 0);
+  assert.deepEqual(JSON.parse(accepted.stdout).notApplicable, [
+    { source: 'scan.json', checker: 'maint', reason: 'no-supported-sources' },
+  ]);
+  for (const report of [
+    {
+      maintainability: null,
+      _coverage: { maintainability: { ...unsupported, reason: 'no-frontend-sources' } },
+    },
+    { accessibility: null, _coverage: { accessibility: unsupported } },
+    { security: null, _coverage: { security: unsupported } },
+    { maintainability: { findings: [] }, _coverage: { maintainability: unsupported } },
+    { maintainability: null, _coverage: { maintainability: { ...unsupported, exitCode: 2 } } },
   ]) {
     project.write('scan.json', report);
     assert.equal(project.run('scan.json').status, 2);

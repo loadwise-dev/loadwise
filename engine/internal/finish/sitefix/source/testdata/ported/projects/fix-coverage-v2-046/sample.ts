@@ -1,0 +1,1 @@
+function Panel(props: { url: string }) { useEffect(() => { startRequest(); return; function startRequest() { fetch(props.url).catch(() => {}); } }, [props.url]); }

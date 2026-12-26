@@ -6,7 +6,7 @@ import type { TestContext } from 'node:test';
 import { buildTriage, formatTriage } from '../../../lib/shared/agent/agent-triage.js';
 import { runAgentVerdicts } from '../../../lib/shared/agent/agent-verdicts.js';
 import { enableHistory, saveReviewOutcomes } from '../../../lib/shared/fix/fix-history.js';
-import { helperCallsAt, savedFalsePositives, suggestModels } from '../../../lib/shared/agent/model-suggestions.js';
+import { helperCalls, savedFalsePositives, suggestModels } from '../../../lib/shared/agent/model-suggestions.js';
 import { isolateHistory } from '../history-test-state.js';
 import { tempProject } from '../temp-project.js';
 isolateHistory();
@@ -72,7 +72,8 @@ test('two verdicts, other-rule verdicts and package helpers suggest nothing', (c
   });
   saveReviewOutcomes(directory, [falsePositive(4), falsePositive(5), falsePositive(6)]);
   assert.deepEqual(suggestModels(savedFalsePositives(directory), directory), []);
-  assert.deepEqual(helperCallsAt({ file: path.join(directory, 'src/routes.ts'), line: 4 }, directory), []);
+  const site = { file: path.join(directory, 'src/routes.ts'), line: 4 };
+  assert.deepEqual(helperCalls([site], directory)(site), []);
 
   const few = projectWith(context, { 'src/routes.ts': threeRoutes, 'src/lib/urls.ts': helper });
   saveReviewOutcomes(few, [falsePositive(4), falsePositive(5), falsePositive(6, 'weak-hash')]);

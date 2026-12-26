@@ -1,0 +1,1897 @@
+[
+{
+"name": "loadwise-async-methods#0",
+"files": {
+"src/load-value.ts": "import type { Source } from './source';\n\nexport async function loadValue(source: Source, key: string): Promise<number> {\n  const found = await source.get(key);\n  if (found === undefined) return 0;\n  return found + 1;\n}\n",
+"src/source.ts": "export interface Source { get(key: string): number | undefined }\n",
+"src/orders/orders.service.ts": "import type { Source } from '../source';\nimport { loadValue } from '../load-value';\nexport class OrdersService {\n  // Loadwise duplicate-implementation: The duplicates share one implementation,\n  // so a change is made once.\n  private loadValue(source: Source, key: string): Promise<number> {\n    return loadValue(source, key);\n  }\n\n  async read(source: Source) {\n    return await this.loadValue(source, 'a');\n  }\n}\n",
+"src/users/users.service.ts": "import type { Source } from '../source';\nimport { loadValue } from '../load-value';\nexport class UsersService {\n  private loadValue(source: Source, key: string): Promise<number> {\n    return loadValue(source, key);\n  }\n\n  async read(source: Source) {\n    return await this.loadValue(source, 'a');\n  }\n}\n"
+},
+"findings": [
+{
+"file": "src/orders/orders.service.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.service.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-async-methods#1",
+"files": {
+"src/load-value.ts": "import type { Source } from './source';\n\nexport function loadValue(source: Source, key: string): number {\n  const found = source.get(key);\n  if (found === undefined) return 0;\n  return found + 1;\n}\n",
+"src/source.ts": "export interface Source { get(key: string): number | undefined }\n",
+"src/orders/orders.service.ts": "import type { Source } from '../source';\nimport { loadValue } from '../load-value';\nexport class OrdersService {\n\n  read(source: Source) {\n    // Loadwise duplicate-implementation: The duplicates share one implementation,\n    // so a change is made once.\n    return loadValue(source, 'a');\n  }\n}\n",
+"src/users/users.service.ts": "import type { Source } from '../source';\nimport { loadValue } from '../load-value';\nexport class UsersService {\n\n  read(source: Source) {\n    return loadValue(source, 'a');\n  }\n}\n"
+},
+"findings": [
+{
+"file": "src/orders/orders.service.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.service.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-cookingschool#2",
+"files": {
+"src/http.ts": "export interface Request { headers: Record<string, string | undefined> }\n",
+"src/languages.ts": "export const SUPPORTED: string[] = ['en', 'ar'];\n",
+"src/orders/orders.controller.ts": "import { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\n\nexport class OrdersController {\n  prefix = 'hello';\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n",
+"src/users/users.controller.ts": "import { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\nconst fallback = 'en';\nexport class UsersController {\n  prefix = 'hello';\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'ar';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n",
+"src/users/admin/admin.controller.ts": "import { SUPPORTED } from '../../languages';\nimport type { Request } from '../../http';\n\nexport class AdminController {\n  prefix = 'hello';\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n"
+},
+"findings": [
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "duplicate-implementation",
+"line": 6,
+"column": 11,
+"contextual": false,
+"changes": [
+[
+"src/orders/orders.controller.ts",
+1,
+"import { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\n\nexport class OrdersController {\n  prefix = 'hello';\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);",
+"// Loadwise duplicate-implementation: The duplicates share one implementation,\n// so a change is made once.\nimport type { Request } from '../http';\nimport { detectLanguage } from '../detect-language';\n\nexport class OrdersController {\n  prefix = 'hello';\n\n  greet(request: Request): string {\n    return 'hello:' + detectLanguage(request);"
+],
+[
+"src/users/admin/admin.controller.ts",
+1,
+"import { SUPPORTED } from '../../languages';\nimport type { Request } from '../../http';\n\nexport class AdminController {\n  prefix = 'hello';\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);",
+"import type { Request } from '../../http';\nimport { detectLanguage } from '../../detect-language';\n\nexport class AdminController {\n  prefix = 'hello';\n\n  greet(request: Request): string {\n    return 'hello:' + detectLanguage(request);"
+],
+[
+"src/detect-language.ts",
+1,
+"",
+"import type { Request } from './http';\nimport { SUPPORTED } from './languages';\n\nexport function detectLanguage(request: Request): string {\n  const header = request.headers['accept-language'];\n  const lang = header?.split(',')[0]?.toLowerCase();\n  if (lang && SUPPORTED.includes(lang)) return lang;\n  return 'en';\n}\n"
+]
+]
+},
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/admin/admin.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.controller.ts",
+"ruleId": "unused-local-variable",
+"line": 3,
+"column": 7,
+"contextual": false,
+"changes": [
+[
+"src/users/users.controller.ts",
+2,
+"import type { Request } from '../http';\nconst fallback = 'en';",
+"import type { Request } from '../http';"
+]
+]
+}
+]
+},
+{
+"name": "loadwise-cookingschool#3",
+"files": {
+"src/detect-language.js": "\"use strict\";\nObject.defineProperty(exports, \"__esModule\", { value: true });\nexports.detectLanguage = detectLanguage;\nconst languages_1 = require(\"./languages\");\nfunction detectLanguage(request) {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && languages_1.SUPPORTED.includes(lang))\n        return lang;\n    return 'en';\n}\n",
+"src/detect-language.ts": "import type { Request } from './http';\nimport { SUPPORTED } from './languages';\n\nexport function detectLanguage(request: Request): string {\n  const header = request.headers['accept-language'];\n  const lang = header?.split(',')[0]?.toLowerCase();\n  if (lang && SUPPORTED.includes(lang)) return lang;\n  return 'en';\n}\n",
+"src/http.js": "\"use strict\";\nObject.defineProperty(exports, \"__esModule\", { value: true });\n",
+"src/http.ts": "export interface Request { headers: Record<string, string | undefined> }\n",
+"src/languages.js": "\"use strict\";\nObject.defineProperty(exports, \"__esModule\", { value: true });\nexports.SUPPORTED = void 0;\nexports.SUPPORTED = ['en', 'ar'];\n",
+"src/languages.ts": "export const SUPPORTED: string[] = ['en', 'ar'];\n",
+"src/orders/orders.controller.js": "\"use strict\";\nObject.defineProperty(exports, \"__esModule\", { value: true });\nexports.OrdersController = void 0;\nconst detect_language_1 = require(\"../detect-language\");\nclass OrdersController {\n    prefix = 'hello';\n    greet(request) {\n        return 'hello:' + (0, detect_language_1.detectLanguage)(request);\n    }\n}\nexports.OrdersController = OrdersController;\n",
+"src/orders/orders.controller.ts": "// Loadwise duplicate-implementation: The duplicates share one implementation,\n// so a change is made once.\nimport type { Request } from '../http';\nimport { detectLanguage } from '../detect-language';\n\nexport class OrdersController {\n  prefix = 'hello';\n\n  greet(request: Request): string {\n    return 'hello:' + detectLanguage(request);\n  }\n}\n",
+"src/users/users.controller.js": "\"use strict\";\nObject.defineProperty(exports, \"__esModule\", { value: true });\nexports.UsersController = void 0;\nconst detect_language_1 = require(\"../detect-language\");\nclass UsersController {\n    prefix = 'hello';\n    greet(request) {\n        return 'hello:' + (0, detect_language_1.detectLanguage)(request);\n    }\n}\nexports.UsersController = UsersController;\n",
+"src/users/users.controller.ts": "import type { Request } from '../http';\nimport { detectLanguage } from '../detect-language';\n\nexport class UsersController {\n  prefix = 'hello';\n\n  greet(request: Request): string {\n    return 'hello:' + detectLanguage(request);\n  }\n}\n",
+"src/users/admin/admin.controller.js": "\"use strict\";\nObject.defineProperty(exports, \"__esModule\", { value: true });\nexports.AdminController = void 0;\nconst detect_language_1 = require(\"../../detect-language\");\nclass AdminController {\n    prefix = 'hello';\n    greet(request) {\n        return 'hello:' + (0, detect_language_1.detectLanguage)(request);\n    }\n}\nexports.AdminController = AdminController;\n",
+"src/users/admin/admin.controller.ts": "import type { Request } from '../../http';\nimport { detectLanguage } from '../../detect-language';\n\nexport class AdminController {\n  prefix = 'hello';\n\n  greet(request: Request): string {\n    return 'hello:' + detectLanguage(request);\n  }\n}\n"
+},
+"findings": [
+{
+"file": "src/detect-language.js",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/http.js",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": true,
+"changes": []
+},
+{
+"file": "src/languages.js",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/orders/orders.controller.js",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/admin/admin.controller.js",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/admin/admin.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.controller.js",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-cookingschool#4",
+"files": {
+"dto/create.dto.ts": "import { IsString } from 'class-validator';\nimport { Entry } from './entry';\n\n// Parses a JSON-encoded form field.\nfunction parseJsonArray(value: unknown): unknown {\n  if (typeof value !== 'string') return value;\n  return JSON.parse(value);\n}\n\nexport class Dto {\n  entries = parseJsonArray(Entry.raw);\n  check = IsString;\n}\n",
+"dto/entry.ts": "",
+"dto/parse-json-array.ts": "",
+"dto/update.dto.ts": "import { IsString } from 'class-validator';\nimport { Entry } from './entry';\n\n// Parses a JSON-encoded form field.\nfunction parseJsonArray(value: unknown): unknown {\n  if (typeof value !== 'string') return value;\n  return JSON.parse(value);\n}\n\nexport class Dto {\n  entries = parseJsonArray(Entry.raw);\n  check = IsString;\n}\n"
+},
+"findings": [
+{
+"file": "dto/create.dto.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "dto/update.dto.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-cookingschool#5",
+"files": {
+"src/http.ts": "export interface Request { headers: Record<string, string | undefined> }\n",
+"src/languages.ts": "export const SUPPORTED: string[] = ['en', 'ar'];\n",
+"src/orders/orders.controller.ts": "import { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\n\nexport class OrdersController {\n  prefix = 'hello';\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n",
+"src/users/users.controller.ts": "import { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\nconst fallback = 'en';\nexport class UsersController {\n  prefix = 'hello';\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    // Arabic speakers fall back to English.\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n",
+"src/users/admin/admin.controller.ts": "import { SUPPORTED } from '../../languages';\nimport type { Request } from '../../http';\n\nexport class AdminController {\n  prefix = 'hello';\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n"
+},
+"findings": [
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "duplicate-implementation",
+"line": 6,
+"column": 11,
+"contextual": false,
+"changes": [
+[
+"src/orders/orders.controller.ts",
+1,
+"import { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\n\nexport class OrdersController {\n  prefix = 'hello';\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);",
+"// Loadwise duplicate-implementation: The duplicates share one implementation,\n// so a change is made once.\nimport type { Request } from '../http';\nimport { detectLanguage } from '../detect-language';\n\nexport class OrdersController {\n  prefix = 'hello';\n\n  greet(request: Request): string {\n    return 'hello:' + detectLanguage(request);"
+],
+[
+"src/users/admin/admin.controller.ts",
+1,
+"import { SUPPORTED } from '../../languages';\nimport type { Request } from '../../http';\n\nexport class AdminController {\n  prefix = 'hello';\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);",
+"import type { Request } from '../../http';\nimport { detectLanguage } from '../../detect-language';\n\nexport class AdminController {\n  prefix = 'hello';\n\n  greet(request: Request): string {\n    return 'hello:' + detectLanguage(request);"
+],
+[
+"src/detect-language.ts",
+1,
+"",
+"import type { Request } from './http';\nimport { SUPPORTED } from './languages';\n\nexport function detectLanguage(request: Request): string {\n  const header = request.headers['accept-language'];\n  const lang = header?.split(',')[0]?.toLowerCase();\n  if (lang && SUPPORTED.includes(lang)) return lang;\n  return 'en';\n}\n"
+]
+]
+},
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/admin/admin.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.controller.ts",
+"ruleId": "unused-local-variable",
+"line": 3,
+"column": 7,
+"contextual": false,
+"changes": [
+[
+"src/users/users.controller.ts",
+2,
+"import type { Request } from '../http';\nconst fallback = 'en';",
+"import type { Request } from '../http';"
+]
+]
+}
+]
+},
+{
+"name": "loadwise-cookingschool#6",
+"files": {
+"dto/create.dto.ts": "import { IsString } from 'class-validator';\nimport { Entry } from './entry';\nimport { parseJsonArray } from './parse-json-array';\n\nexport class Dto {\n  entries = parseJsonArray(Entry.raw);\n  check = IsString;\n}\n",
+"dto/entry.ts": "export const Entry = { raw: \"[]\" };\n",
+"dto/parse-json-array.ts": "// Parses a JSON-encoded form field.\nexport function parseJsonArray(value: unknown): unknown {\n  if (typeof value !== 'string') return value;\n  return JSON.parse(value);\n}\n",
+"dto/update.dto.ts": "import { IsString } from 'class-validator';\nimport { Entry } from './entry';\nimport { parseJsonArray } from './parse-json-array';\n\nexport class Dto {\n  entries = parseJsonArray(Entry.raw);\n  check = IsString;\n}\n"
+},
+"findings": [
+{
+"file": "dto/create.dto.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "dto/update.dto.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-cookingschool#7",
+"files": {
+"options.ts": "export const settings = { domain: '' };\n/** Options for getAccessTokenOptions. */\nexport const getAccessTokenOptions = (expiry: string): object => {\n  const secure = !!settings.domain;\n  return { secure, age: Number(expiry) };\n};\n/** Options for getRefreshTokenOptions. */\nexport const getRefreshTokenOptions = (expiry: string): object => {\n  const secure = !!settings.domain;\n  return { secure, age: Number(expiry) };\n};\nconst getTokenOptions = 1;"
+},
+"findings": [
+{
+"file": "options.ts",
+"ruleId": "unused-local-variable",
+"line": 12,
+"column": 7,
+"contextual": false,
+"changes": [
+[
+"options.ts",
+11,
+"};\nconst getTokenOptions = 1;",
+"};"
+]
+]
+}
+]
+},
+{
+"name": "loadwise-cookingschool#8",
+"files": {
+"src/http.ts": "export interface Request { headers: Record<string, string | undefined> }\n",
+"src/languages.ts": "export const SUPPORTED: string[] = ['en', 'ar'];\n",
+"src/orders/orders.controller.ts": "import { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\nconst fallback = 'en';\nexport class Controller {\n  prefix = 'hello';\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return fallback;\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n",
+"src/users/users.controller.ts": "import { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\nconst fallback = 'en';\nexport class Controller {\n  prefix = 'hello';\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return fallback;\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n",
+"src/users/admin/admin.controller.ts": "import { SUPPORTED } from '../../languages';\nimport type { Request } from '../../http';\nconst fallback = 'en';\nexport class Controller {\n  prefix = 'hello';\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return fallback;\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n"
+},
+"findings": [
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "duplicate-implementation",
+"line": 6,
+"column": 11,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/admin/admin.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-cookingschool#9",
+"files": {
+"src/http.ts": "export interface Request { headers: Record<string, string | undefined> }\n",
+"src/languages.ts": "export const SUPPORTED: string[] = ['en', 'ar'];\n",
+"src/orders/orders.controller.ts": "import { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\n\nexport class OrdersController {\n  prefix = 'hello';\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n",
+"src/users/users.controller.ts": "import { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\nconst fallback = 'en';\nexport class UsersController {\n  prefix = 'hello';\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return this.prefix;\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n",
+"src/users/admin/admin.controller.ts": "import { SUPPORTED } from '../../languages';\nimport type { Request } from '../../http';\n\nexport class AdminController {\n  prefix = 'hello';\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n"
+},
+"findings": [
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "duplicate-implementation",
+"line": 6,
+"column": 11,
+"contextual": false,
+"changes": [
+[
+"src/orders/orders.controller.ts",
+1,
+"import { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\n\nexport class OrdersController {\n  prefix = 'hello';\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);",
+"// Loadwise duplicate-implementation: The duplicates share one implementation,\n// so a change is made once.\nimport type { Request } from '../http';\nimport { detectLanguage } from '../detect-language';\n\nexport class OrdersController {\n  prefix = 'hello';\n\n  greet(request: Request): string {\n    return 'hello:' + detectLanguage(request);"
+],
+[
+"src/users/admin/admin.controller.ts",
+1,
+"import { SUPPORTED } from '../../languages';\nimport type { Request } from '../../http';\n\nexport class AdminController {\n  prefix = 'hello';\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);",
+"import type { Request } from '../../http';\nimport { detectLanguage } from '../../detect-language';\n\nexport class AdminController {\n  prefix = 'hello';\n\n  greet(request: Request): string {\n    return 'hello:' + detectLanguage(request);"
+],
+[
+"src/detect-language.ts",
+1,
+"",
+"import type { Request } from './http';\nimport { SUPPORTED } from './languages';\n\nexport function detectLanguage(request: Request): string {\n  const header = request.headers['accept-language'];\n  const lang = header?.split(',')[0]?.toLowerCase();\n  if (lang && SUPPORTED.includes(lang)) return lang;\n  return 'en';\n}\n"
+]
+]
+},
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/admin/admin.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.controller.ts",
+"ruleId": "unused-local-variable",
+"line": 3,
+"column": 7,
+"contextual": false,
+"changes": [
+[
+"src/users/users.controller.ts",
+2,
+"import type { Request } from '../http';\nconst fallback = 'en';",
+"import type { Request } from '../http';"
+]
+]
+}
+]
+},
+{
+"name": "loadwise-duplicate-arrows#10",
+"files": {
+"options.ts": "interface CookieOptions { age: number; secure: boolean; sameSite: string; domain?: string }\nexport const settings = { domain: '', secure: false };\nexport const getAccessOptions = async (expiry: string): CookieOptions => {\n  const domain = settings.domain;\n  const age = parseInt(expiry, 10) * 1000;\n  const secure = !!domain || settings.secure;\n  return { secure, sameSite: secure ? 'none' : 'lax', age, ...(domain ? { domain } : {}) };\n};\nexport const getRefreshOptions = async (expiry: string): CookieOptions => {\n  const domain = settings.domain;\n  const age = parseInt(expiry, 10) * 1000;\n  const secure = !!domain || settings.secure;\n  return { secure, sameSite: secure ? 'none' : 'lax', age, ...(domain ? { domain } : {}) };\n};"
+},
+"findings": [
+{
+"file": "options.ts",
+"ruleId": "duplicate-implementation",
+"line": 3,
+"column": 14,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-duplicate-arrows#11",
+"files": {
+"options.ts": "interface CookieOptions { age: number; secure: boolean; sameSite: string; domain?: string }\nexport const settings = { domain: '', secure: false };\nexport const getAccessOptions = (expiry: string): CookieOptions => {\n  const domain = getAccessOptions(expiry).domain;\n  const age = parseInt(expiry, 10) * 1000;\n  const secure = !!domain || settings.secure;\n  return { secure, sameSite: secure ? 'none' : 'lax', age, ...(domain ? { domain } : {}) };\n};\nexport const getRefreshOptions = (expiry: string): CookieOptions => {\n  const domain = getAccessOptions(expiry).domain;\n  const age = parseInt(expiry, 10) * 1000;\n  const secure = !!domain || settings.secure;\n  return { secure, sameSite: secure ? 'none' : 'lax', age, ...(domain ? { domain } : {}) };\n};"
+},
+"findings": [
+{
+"file": "options.ts",
+"ruleId": "duplicate-implementation",
+"line": 3,
+"column": 14,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-duplicate-arrows#12",
+"files": {
+"options.ts": "interface CookieOptions { age: number; secure: boolean; sameSite: string; domain?: string }\nexport const settings = { domain: '', secure: false };\nexport const getAccessOptions = (expiry: string): CookieOptions => {\n  const domain = settings.domain;\n  const age = parseInt(expiry, 10) * 1000;\n  const secure = !!domain || this.secure;\n  return { secure, sameSite: secure ? 'none' : 'lax', age, ...(domain ? { domain } : {}) };\n};\nexport const getRefreshOptions = (expiry: string): CookieOptions => {\n  const domain = settings.domain;\n  const age = parseInt(expiry, 10) * 1000;\n  const secure = !!domain || this.secure;\n  return { secure, sameSite: secure ? 'none' : 'lax', age, ...(domain ? { domain } : {}) };\n};"
+},
+"findings": [
+{
+"file": "options.ts",
+"ruleId": "duplicate-implementation",
+"line": 3,
+"column": 14,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-duplicate-arrows#13",
+"files": {
+"options.ts": "interface CookieOptions { age: number; secure: boolean; sameSite: string; domain?: string }\nexport const settings = { domain: '', secure: false };\nexport const getAccessOptions = (expiry: string): CookieOptions => {\n  const domain = settings.domain;\n  const age = parseInt(expiry, 10) * 1000;\n  const secure = !!domain || settings.secure;\n  return { secure, sameSite: secure ? 'none' : 'lax', age, ...(domain ? { domain } : {}) };\n};\nexport const getRefreshOptions = (expiry: string): CookieOptions => {\n  const domain = settings.domain;\n  const age = parseInt(expiry, 10) * 1000;\n  const secure = !!domain || settings.secure;\n  return { secure, sameSite: secure ? 'none' : 'lax', age, ...(domain ? { domain } : {}) };\n};"
+},
+"findings": [
+{
+"file": "options.ts",
+"ruleId": "duplicate-implementation",
+"line": 3,
+"column": 14,
+"contextual": false,
+"changes": [
+[
+"options.ts",
+3,
+"export const getAccessOptions = (expiry: string): CookieOptions => {",
+"// Loadwise duplicate-implementation: The duplicates share one implementation,\n// so a change is made once.\nexport const getAccessOptions = (expiry: string): CookieOptions => getOptions(expiry);\n\nfunction getOptions(expiry: string): CookieOptions {"
+],
+[
+"options.ts",
+8,
+"};\nexport const getRefreshOptions = (expiry: string): CookieOptions => {\n  const domain = settings.domain;\n  const age = parseInt(expiry, 10) * 1000;\n  const secure = !!domain || settings.secure;\n  return { secure, sameSite: secure ? 'none' : 'lax', age, ...(domain ? { domain } : {}) };\n};",
+"}\nexport const getRefreshOptions = (expiry: string): CookieOptions => getOptions(expiry);"
+]
+]
+}
+]
+},
+{
+"name": "loadwise-duplicate-arrows#14",
+"files": {
+"options.ts": "interface CookieOptions { age: number; secure: boolean; sameSite: string; domain?: string }\nexport const settings = { domain: '', secure: false };\nexport const getAccessOptions = (expiry: string): CookieOptions => {\n  const domain = settings.domain;\n  const age = parseInt(expiry, 10) * 1000;\n  const secure = !!domain || settings.secure;\n  return { secure, sameSite: secure ? 'none' : 'lax', age, ...(domain ? { domain } : {}) };\n};\nexport const getRefreshOptions = (expiry: string): CookieOptions => {\n  const domain = settings.domain;\n  const age = parseInt(expiry, 10) * 1000;\n  const secure = !!domain || settings.secure;\n  return { secure, sameSite: secure ? 'none' : 'lax', age, ...(domain ? { domain } : {}) };\n};\nconst getOptions = 1;\nconst getAccessOptionsImplementation = 2;"
+},
+"findings": [
+{
+"file": "options.ts",
+"ruleId": "duplicate-implementation",
+"line": 3,
+"column": 14,
+"contextual": false,
+"changes": []
+},
+{
+"file": "options.ts",
+"ruleId": "unused-local-variable",
+"line": 15,
+"column": 7,
+"contextual": false,
+"changes": [
+[
+"options.ts",
+14,
+"};\nconst getOptions = 1;",
+"};"
+]
+]
+},
+{
+"file": "options.ts",
+"ruleId": "unused-local-variable",
+"line": 16,
+"column": 7,
+"contextual": false,
+"changes": [
+[
+"options.ts",
+15,
+"const getOptions = 1;\nconst getAccessOptionsImplementation = 2;",
+"const getOptions = 1;"
+]
+]
+}
+]
+},
+{
+"name": "loadwise-duplicate-arrows#15",
+"files": {
+"options.ts": "interface CookieOptions { age: number; secure: boolean; sameSite: string; domain?: string }\nexport const settings = { domain: '', secure: false };\nexport const getAccessOptions = (expiry: string): CookieOptions => {\n  const domain = settings.domain;\n  const age = parseInt(expiry, 10) * 1000;\n  const secure = !!domain || eval('settings.secure');\n  return { secure, sameSite: secure ? 'none' : 'lax', age, ...(domain ? { domain } : {}) };\n};\nexport const getRefreshOptions = (expiry: string): CookieOptions => {\n  const domain = settings.domain;\n  const age = parseInt(expiry, 10) * 1000;\n  const secure = !!domain || eval('settings.secure');\n  return { secure, sameSite: secure ? 'none' : 'lax', age, ...(domain ? { domain } : {}) };\n};"
+},
+"findings": [
+{
+"file": "options.ts",
+"ruleId": "duplicate-implementation",
+"line": 3,
+"column": 14,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-duplicate-arrows#16",
+"files": {
+"options.ts": "interface CookieOptions { age: number; secure: boolean; sameSite: string; domain?: string }\nexport const settings = { domain: '', secure: false };\nexport const getAccessOptions = (expiry: string = '1'): CookieOptions => {\n  const domain = settings.domain;\n  const age = parseInt(expiry, 10) * 1000;\n  const secure = !!domain || settings.secure;\n  return { secure, sameSite: secure ? 'none' : 'lax', age, ...(domain ? { domain } : {}) };\n};\nexport const getRefreshOptions = (expiry: string = '1'): CookieOptions => {\n  const domain = settings.domain;\n  const age = parseInt(expiry, 10) * 1000;\n  const secure = !!domain || settings.secure;\n  return { secure, sameSite: secure ? 'none' : 'lax', age, ...(domain ? { domain } : {}) };\n};"
+},
+"findings": [
+{
+"file": "options.ts",
+"ruleId": "duplicate-implementation",
+"line": 3,
+"column": 14,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-review-duplicates#17",
+"files": {
+"src/http.ts": "export interface Request { headers: Record<string, string | undefined> }\n",
+"src/languages.ts": "export const SUPPORTED: string[] = ['en', 'ar'];\n",
+"src/orders/orders.controller.ts": "// SPDX-License-Identifier: MIT\n\nimport { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\nexport class OrdersController {\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n",
+"src/users/users.controller.ts": "import { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\nexport class UsersController {\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n",
+"src/users/admin/admin.controller.ts": "import { SUPPORTED } from '../../languages';\nimport type { Request } from '../../http';\nexport class AdminController {\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n"
+},
+"findings": [
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "duplicate-implementation",
+"line": 6,
+"column": 11,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/admin/admin.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-review-duplicates#18",
+"files": {
+"src/DETECTLANGUAGE.js": "export {};",
+"src/detectLanguage2.ts": "// SPDX-License-Identifier: MIT\r\n\r\nimport type { Request } from './http';\r\nimport { SUPPORTED } from './languages';\r\n\r\nexport function detectLanguage(request: Request): string {\r\n  const header = request.headers['accept-language'];\r\n  const lang = header?.split(',')[0]?.toLowerCase();\r\n  if (lang && SUPPORTED.includes(lang)) return lang;\r\n  return 'en';\r\n}\r\n",
+"src/http.ts": "export interface Request { headers: Record<string, string | undefined> }\n",
+"src/languages.ts": "export const SUPPORTED: string[] = ['en', 'ar'];\n",
+"src/parseLocale.ts": "export {};",
+"src/orders/orders.controller.ts": "// SPDX-License-Identifier: MIT\r\n\r\nimport type { Request } from '../http';\r\nimport { detectLanguage } from '../detectLanguage2';\r\nexport class OrdersController {\r\n\r\n  greet(request: Request): string {\r\n    // Loadwise duplicate-implementation: The duplicates share one implementation,\r\n    // so a change is made once.\r\n    return 'hello:' + detectLanguage(request);\r\n  }\r\n}\r\n",
+"src/users/users.controller.ts": "// SPDX-License-Identifier: MIT\r\n\r\nimport type { Request } from '../http';\r\nimport { detectLanguage } from '../detectLanguage2';\r\nexport class UsersController {\r\n\r\n  greet(request: Request): string {\r\n    return 'hello:' + detectLanguage(request);\r\n  }\r\n}\r\n",
+"src/users/admin/admin.controller.ts": "// SPDX-License-Identifier: MIT\r\n\r\nimport type { Request } from '../../http';\r\nimport { detectLanguage } from '../../detectLanguage2';\r\nexport class AdminController {\r\n\r\n  greet(request: Request): string {\r\n    return 'hello:' + detectLanguage(request);\r\n  }\r\n}\r\n"
+},
+"findings": [
+{
+"file": "src/DETECTLANGUAGE.js",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/parseLocale.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/admin/admin.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-review-duplicates#19",
+"files": {
+"src/defaults.ts": "import type { Request } from './http';\n// Provided at runtime by the host.\ndeclare global { const detectLanguage: (request: Request) => string; }\nexport class Defaults {\n  private detectLanguage(request: Request): string {\n    const selected = detectLanguage(request);\n    return selected;\n  }\n  greet(request: Request) { return this.detectLanguage(request); }\n}",
+"src/http.ts": "export interface Request { headers: Record<string, string | undefined> }\n",
+"src/languages.ts": "export const SUPPORTED: string[] = ['en', 'ar'];\n",
+"src/orders.ts": "import type { Request } from './http';\n\nexport class Orders {\n  private detectLanguage(request: Request): string {\n    const selected = detectLanguage(request);\n    return selected;\n  }\n  greet(request: Request) { return this.detectLanguage(request); }\n}",
+"src/users.ts": "import type { Request } from './http';\n\nexport class Users {\n  private detectLanguage(request: Request): string {\n    const selected = detectLanguage(request);\n    return selected;\n  }\n  greet(request: Request) { return this.detectLanguage(request); }\n}"
+},
+"findings": [
+{
+"file": "src/defaults.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/languages.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/orders.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-review-duplicates#20",
+"files": {
+"src/detect-language.ts": "import type { Request } from './http';\nimport { SUPPORTED } from './languages';\n\nexport function detectLanguage(request: Request): string {\n  const header = request.headers['accept-language'];\n  const lang = header?.split(',')[0]?.toLowerCase();\n  if (lang && SUPPORTED.includes(lang)) return lang;\n  return 'en';\n}\n",
+"src/http.ts": "export interface Request { headers: Record<string, string | undefined> }\n",
+"src/languages.ts": "export const SUPPORTED: string[] = ['en', 'ar'];\n",
+"src/orders/orders.controller.ts": "import type { Request } from '../http';\nimport { detectLanguage } from '../detect-language';\nexport class OrdersController {\n  // Loadwise duplicate-implementation: The duplicates share one implementation,\n  // so a change is made once.\n  private detectLanguage(request: Request): string {\n    return detectLanguage(request);\n  }\n\n  greet(request: Request): string {\n    const resolve = this.detectLanguage;\n    return resolve(request);\n  }\n}\n",
+"src/users/users.controller.ts": "import type { Request } from '../http';\nimport { detectLanguage } from '../detect-language';\nexport class UsersController {\n  private detectLanguage(request: Request): string {\n    return detectLanguage(request);\n  }\n\n  greet(request: Request): string {\n    const resolve = this.detectLanguage;\n    return resolve(request);\n  }\n}\n",
+"src/users/admin/admin.controller.ts": "import type { Request } from '../../http';\nimport { detectLanguage } from '../../detect-language';\nexport class AdminController {\n  private detectLanguage(request: Request): string {\n    return detectLanguage(request);\n  }\n\n  greet(request: Request): string {\n    const resolve = this.detectLanguage;\n    return resolve(request);\n  }\n}\n"
+},
+"findings": [
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/admin/admin.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-review-duplicates#21",
+"files": {
+"src/http.ts": "export interface Request { headers: Record<string, string | undefined> }\n",
+"src/language-of.ts": "import { SUPPORTED } from './languages';\nimport type { Request } from './http';\n\nexport function languageOf(request: Request): string {\n  const header = request.headers['accept-language'];\n  const lang = header?.split(',')[0]?.toLowerCase();\n  if (lang && SUPPORTED.includes(lang)) return lang;\n  return 'en';\n}\n",
+"src/languages.ts": "export const SUPPORTED: string[] = ['en', 'ar'];\n",
+"src/orders/orders.controller.ts": "// Loadwise duplicate-implementation: The duplicates share one implementation,\n// so a change is made once.\nimport type { Request } from '../http';\nimport { languageOf } from '../language-of';\nexport class OrdersController {\n\n  greet(request: Request): string {\n    return 'hello:' + languageOf(request);\n  }\n}\n",
+"src/users/users.controller.ts": "import type { Request } from '../http';\nimport { languageOf } from '../language-of';\nexport class UsersController {\n\n  greet(request: Request): string {\n    return 'hello:' + languageOf(request);\n  }\n}\n",
+"src/users/admin/admin.controller.ts": "import type { Request } from '../../http';\nimport { languageOf } from '../../language-of';\nexport class AdminController {\n\n  greet(request: Request): string {\n    return 'hello:' + languageOf(request);\n  }\n}\n"
+},
+"findings": [
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/admin/admin.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-review-duplicates#22",
+"files": {
+"src/detect-language.ts": "import type { Request } from './http';\nimport { SUPPORTED } from './languages';\n\nexport function detectLanguage(request: Request): string {\n  const header = request.headers['accept-language'];\n  const lang = header?.split(',')[0]?.toLowerCase();\n  if (lang && SUPPORTED.includes(lang)) return lang;\n  return 'en';\n}\n",
+"src/http.ts": "export interface Request { headers: Record<string, string | undefined> }\n",
+"src/languages.ts": "export const SUPPORTED: string[] = ['en', 'ar'];\n",
+"src/orders/orders.controller.ts": "import type { Request } from '../http';\nimport { detectLanguage } from '../detect-language';\nexport class OrdersController {\n  // Loadwise duplicate-implementation: The duplicates share one implementation,\n  // so a change is made once.\n  private detectLanguage(request: Request): string {\n    return detectLanguage(request);\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\nthis.detectLanguage(otherRequest);\n",
+"src/users/users.controller.ts": "import type { Request } from '../http';\nimport { detectLanguage } from '../detect-language';\nexport class UsersController {\n\n  greet(request: Request): string {\n    return 'hello:' + detectLanguage(request);\n  }\n}\n",
+"src/users/admin/admin.controller.ts": "import type { Request } from '../../http';\nimport { detectLanguage } from '../../detect-language';\nexport class AdminController {\n\n  greet(request: Request): string {\n    return 'hello:' + detectLanguage(request);\n  }\n}\n"
+},
+"findings": [
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": true,
+"changes": []
+},
+{
+"file": "src/users/admin/admin.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-review-duplicates#23",
+"files": {
+"a.ts": "export function read(input: { a?: { list: string[] } }, name: string) {\n  const parts = input.a!.list;\n  const first = parts.length ? parts[0] : name;\n  const lowered = first.toLowerCase();\n  if (lowered === name) return parts.map((part) => part.trim());\n  return [lowered];\n}\n",
+"b.ts": "export function read(input: { a?: { list: string[] } }, name: string) {\n  const parts = input.a?.list;\n  const first = parts.length ? parts[0] : name;\n  const lowered = first.toLowerCase();\n  if (lowered === name) return parts.map((part) => part.trim());\n  return [lowered];\n}\n"
+},
+"findings": [
+{
+"file": "a.ts",
+"ruleId": "duplicate-implementation",
+"line": 1,
+"column": 17,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-review-duplicates#24",
+"files": {
+"src/http.ts": "export interface Request { headers: Record<string, string | undefined> }\n",
+"src/language-of.ts": "import { SUPPORTED } from './languages';\nimport type { Request } from './http';\n\nexport function languageOf(request: Request): string {\n  const header = request.headers['accept-language'];\n  const lang = header?.split(',')[0]?.toLowerCase();\n  if (lang && SUPPORTED.includes(lang)) return lang;\n  return 'ar';\n}\n",
+"src/languages.ts": "export const SUPPORTED: string[] = ['en', 'ar'];\n",
+"src/orders/orders.controller.ts": "import { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\nexport class OrdersController {\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n",
+"src/users/users.controller.ts": "import { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\nexport class UsersController {\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n",
+"src/users/admin/admin.controller.ts": "import { SUPPORTED } from '../../languages';\nimport type { Request } from '../../http';\nexport class AdminController {\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n"
+},
+"findings": [
+{
+"file": "src/language-of.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "duplicate-implementation",
+"line": 4,
+"column": 11,
+"contextual": false,
+"changes": [
+[
+"src/orders/orders.controller.ts",
+1,
+"import { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\nexport class OrdersController {\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);",
+"// Loadwise duplicate-implementation: The duplicates share one implementation,\n// so a change is made once.\nimport type { Request } from '../http';\nimport { detectLanguage } from '../detect-language';\nexport class OrdersController {\n\n  greet(request: Request): string {\n    return 'hello:' + detectLanguage(request);"
+],
+[
+"src/users/admin/admin.controller.ts",
+1,
+"import { SUPPORTED } from '../../languages';\nimport type { Request } from '../../http';\nexport class AdminController {\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);",
+"import type { Request } from '../../http';\nimport { detectLanguage } from '../../detect-language';\nexport class AdminController {\n\n  greet(request: Request): string {\n    return 'hello:' + detectLanguage(request);"
+],
+[
+"src/users/users.controller.ts",
+1,
+"import { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\nexport class UsersController {\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);",
+"import type { Request } from '../http';\nimport { detectLanguage } from '../detect-language';\nexport class UsersController {\n\n  greet(request: Request): string {\n    return 'hello:' + detectLanguage(request);"
+],
+[
+"src/detect-language.ts",
+1,
+"",
+"import type { Request } from './http';\nimport { SUPPORTED } from './languages';\n\nexport function detectLanguage(request: Request): string {\n  const header = request.headers['accept-language'];\n  const lang = header?.split(',')[0]?.toLowerCase();\n  if (lang && SUPPORTED.includes(lang)) return lang;\n  return 'en';\n}\n"
+]
+]
+},
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/admin/admin.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-review-duplicates#25",
+"files": {
+"src/http.ts": "export interface Request { headers: Record<string, string | undefined> }\n",
+"src/language-of.ts": "import { SUPPORTED } from './languages';\nimport type { Request } from './http';\n\nexport function languageOf(request: Request): string {\n  const header = request.headers['accept-language'];\n  const lang = header?.split(',')[0]?.toLowerCase();\n  if (lang && SUPPORTED.includes(lang)) return lang;\n  return 'en';\n}\n",
+"src/languages.ts": "export const SUPPORTED: string[] = ['en', 'ar'];\n",
+"src/orders/orders.controller.ts": "import { languageOf as getLanguage } from '../language-of';\nimport type { Request } from '../http';\nexport class OrdersController {\n\n  greet(request: Request): string {\n    // Loadwise duplicate-implementation: The duplicates share one implementation,\n    // so a change is made once.\n    return 'hello:' + getLanguage(request);\n  }\n}\n",
+"src/users/users.controller.ts": "import type { Request } from '../http';\nimport { languageOf } from '../language-of';\nexport class UsersController {\n\n  greet(request: Request): string {\n    return 'hello:' + languageOf(request);\n  }\n}\n",
+"src/users/admin/admin.controller.ts": "import type { Request } from '../../http';\nimport { languageOf } from '../../language-of';\nexport class AdminController {\n\n  greet(request: Request): string {\n    return 'hello:' + languageOf(request);\n  }\n}\n"
+},
+"findings": [
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/admin/admin.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-review-duplicates#26",
+"files": {
+"language-of.ts": "import { SUPPORTED } from './src/languages';\nimport type { Request } from './src/http';\n\nexport function languageOf(request: Request): string {\n  const header = request.headers['accept-language'];\n  const lang = header?.split(',')[0]?.toLowerCase();\n  if (lang && SUPPORTED.includes(lang)) return lang;\n  return 'en';\n}\n",
+"src/http.ts": "export interface Request { headers: Record<string, string | undefined> }\n",
+"src/language-of.ts": "import { SUPPORTED } from './languages';\nimport type { Request } from './http';\n\nexport function languageOf(request: Request): string {\n  const header = request.headers['accept-language'];\n  const lang = header?.split(',')[0]?.toLowerCase();\n  if (lang && SUPPORTED.includes(lang)) return lang;\n  return 'ar';\n}\n",
+"src/languages.ts": "export const SUPPORTED: string[] = ['en', 'ar'];\n",
+"src/tsconfig.json": "{}",
+"src/orders/orders.controller.ts": "import { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\nexport class OrdersController {\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n",
+"src/users/users.controller.ts": "import { SUPPORTED } from '../languages';\nimport type { Request } from '../http';\nexport class UsersController {\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n",
+"src/users/admin/admin.controller.ts": "import { SUPPORTED } from '../../languages';\nimport type { Request } from '../../http';\nexport class AdminController {\n  private detectLanguage(request: Request): string {\n    const header = request.headers['accept-language'];\n    const lang = header?.split(',')[0]?.toLowerCase();\n    if (lang && SUPPORTED.includes(lang)) return lang;\n    return 'en';\n  }\n\n  greet(request: Request): string {\n    return 'hello:' + this.detectLanguage(request);\n  }\n}\n"
+},
+"findings": [
+{
+"file": "language-of.ts",
+"ruleId": "duplicate-implementation",
+"line": 4,
+"column": 17,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/language-of.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/admin/admin.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-review-duplicates#27",
+"files": {
+"src/detect-language.ts": "import type { Request } from './http';\nimport { SUPPORTED } from './languages';\n\nexport function detectLanguage(request: Request): string {\n  const header = request.headers['accept-language'];\n  const lang = header?.split(',')[0]?.toLowerCase();\n  if (lang && SUPPORTED.includes(lang)) return lang;\n  return 'en';\n}\n",
+"src/http.ts": "export interface Request { headers: Record<string, string | undefined> }\n",
+"src/languages.ts": "export const SUPPORTED: string[] = ['en', 'ar'];\n",
+"src/orders/orders.controller.ts": "// Loadwise duplicate-implementation: The duplicates share one implementation,\n// so a change is made once.\nimport type { Request } from '../http';\nimport { detectLanguage } from '../detect-language';\nexport class OrdersController {\n\n  greet(request: Request): string {\n    return 'hello:' + detectLanguage(request);\n  }\n}\n",
+"src/users/users.controller.ts": "import type { Request } from '../http';\nimport { detectLanguage } from '../detect-language';\nexport class UsersController {\n\n  greet(request: Request): string {\n    return 'hello:' + detectLanguage(request);\n  }\n}\n",
+"src/users/admin/admin.controller.ts": "import type { Request } from '../../http';\nimport { detectLanguage } from '../../detect-language';\nexport class AdminController {\n\n  greet(request: Request): string {\n    return 'hello:' + detectLanguage(request);\n  }\n}\n"
+},
+"findings": [
+{
+"file": "src/orders/orders.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/admin/admin.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/users/users.controller.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-sibling#28",
+"files": {
+"create.ts": "// SPDX-License-Identifier: MIT\n\nimport { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n",
+"update.ts": "// SPDX-License-Identifier: ISC\n\nimport { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n"
+},
+"findings": [
+{
+"file": "create.ts",
+"ruleId": "duplicate-implementation",
+"line": 6,
+"column": 10,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-sibling#29",
+"files": {
+"create.ts": "import { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return parseItems;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n",
+"update.ts": "import { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return parseItems;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n"
+},
+"findings": [
+{
+"file": "create.ts",
+"ruleId": "duplicate-implementation",
+"line": 4,
+"column": 10,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-sibling#30",
+"files": {
+"create.ts": "// SPDX-License-Identifier: MIT\n\n// The word eslint-disable here is part of the notice.\n\n/* eslint-disable no-console */\n\n// oxlint-disable-next-line no-console\n\n// prettier-ignore\n\n/** @format */\n\nimport { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n",
+"update.ts": "// SPDX-License-Identifier: MIT\n\n// The word eslint-disable here is part of the notice.\n\n/* eslint-disable no-console */\n\n// oxlint-disable-next-line no-console\n\n// prettier-ignore\n\n/** @format */\n\nimport { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n"
+},
+"findings": [
+{
+"file": "create.ts",
+"ruleId": "duplicate-implementation",
+"line": 16,
+"column": 10,
+"contextual": false,
+"changes": [
+[
+"create.ts",
+13,
+"import { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}",
+"import { initialize } from './bootstrap';\nimport { parseItems } from './parse-items';"
+],
+[
+"update.ts",
+13,
+"import { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}",
+"import { initialize } from './bootstrap';\nimport { parseItems } from './parse-items';"
+],
+[
+"parse-items.ts",
+1,
+"",
+"// SPDX-License-Identifier: MIT\n\n// The word eslint-disable here is part of the notice.\n\n// Handle an optional JSON field from a form.\nexport function parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n"
+]
+]
+}
+]
+},
+{
+"name": "loadwise-sibling#31",
+"files": {
+"create.ts": "// Copyright Example Corp.\n\n// Permission is hereby granted for redistribution.\n\nimport { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n",
+"update.ts": "// Copyright Example Corp.\n\n// Permission is hereby withheld for redistribution.\n\nimport { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n"
+},
+"findings": [
+{
+"file": "create.ts",
+"ruleId": "duplicate-implementation",
+"line": 8,
+"column": 10,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-sibling#32",
+"files": {
+"create.ts": "import { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: FormValue): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n\ninterface FormValue { text: string }",
+"update.ts": "import { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: FormValue): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n\ninterface FormValue { text: string }"
+},
+"findings": [
+{
+"file": "create.ts",
+"ruleId": "duplicate-implementation",
+"line": 4,
+"column": 10,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-sibling#33",
+"files": {
+"create.ts": "// Copyright Example Corp.\n\n// SPDX-License-Identifier: MIT\n\nimport { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n",
+"update.ts": "// Copyright Example Corp.\n\n// SPDX-License-Identifier: ISC\n\nimport { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n"
+},
+"findings": [
+{
+"file": "create.ts",
+"ruleId": "duplicate-implementation",
+"line": 8,
+"column": 10,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-sibling#34",
+"files": {
+"create.ts": "import { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return initialize(value);\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n",
+"update.ts": "import { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return initialize(value);\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n"
+},
+"findings": [
+{
+"file": "create.ts",
+"ruleId": "duplicate-implementation",
+"line": 4,
+"column": 10,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-sibling#35",
+"files": {
+"create.ts": "// Copyright Example Corp.\n\n/* eslint-disable no-console -- Redistribution requires attribution. */\n\nimport { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n",
+"update.ts": "// Copyright Example Corp.\n\n/* eslint-disable no-console -- Redistribution requires written permission. */\n\nimport { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n"
+},
+"findings": [
+{
+"file": "create.ts",
+"ruleId": "duplicate-implementation",
+"line": 8,
+"column": 10,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-sibling#36",
+"files": {
+"create.ts": "/* SPDX-License-Identifier: MIT\n * @jsxRuntime classic\n */\nimport { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n",
+"update.ts": "/* SPDX-License-Identifier: MIT\n * @jsxRuntime classic\n */\nimport { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n"
+},
+"findings": [
+{
+"file": "create.ts",
+"ruleId": "duplicate-implementation",
+"line": 7,
+"column": 10,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-sibling#37",
+"files": {
+"create.ts": "// SPDX-License-Identifier: MIT\n\nimport { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n",
+"parseAccount.ts": "export {};",
+"PARSEITEMS.js": "export {};",
+"parseProfile.ts": "export {};",
+"update.ts": "// SPDX-License-Identifier: MIT\n\nimport { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n"
+},
+"findings": [
+{
+"file": "create.ts",
+"ruleId": "duplicate-implementation",
+"line": 6,
+"column": 10,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-sibling#38",
+"files": {
+"create.ts": "// SPDX-License-Identifier: MIT\n\n/* eslint-disable no-console\n * Permission to redistribute is hereby granted.\n */\n\nimport { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n",
+"update.ts": "// SPDX-License-Identifier: MIT\n\n/* eslint-disable no-console\n * Permission to redistribute is hereby granted.\n */\n\nimport { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n"
+},
+"findings": [
+{
+"file": "create.ts",
+"ruleId": "duplicate-implementation",
+"line": 10,
+"column": 10,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-sibling#39",
+"files": {
+"create.ts": "#!/usr/bin/env node\n// SPDX-License-Identifier: MIT\n// @ts-nocheck\n\nimport { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n",
+"update.ts": "#!/usr/bin/env node\n// SPDX-License-Identifier: MIT\n// @ts-nocheck\n\nimport { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n"
+},
+"findings": [
+{
+"file": "create.ts",
+"ruleId": "duplicate-implementation",
+"line": 8,
+"column": 10,
+"contextual": false,
+"changes": [
+[
+"create.ts",
+5,
+"import { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}",
+"import { initialize } from './bootstrap';\nimport { parseItems } from './parse-items';"
+],
+[
+"update.ts",
+5,
+"import { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}",
+"import { initialize } from './bootstrap';\nimport { parseItems } from './parse-items';"
+],
+[
+"parse-items.ts",
+1,
+"",
+"// SPDX-License-Identifier: MIT\n\n// Handle an optional JSON field from a form.\nexport function parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n"
+]
+]
+},
+{
+"file": "create.ts",
+"ruleId": "ts-suppression-without-reason",
+"line": 3,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "update.ts",
+"ruleId": "ts-suppression-without-reason",
+"line": 3,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-sibling#40",
+"files": {
+"create.ts": "import { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n",
+"parse-items.js": "module.exports = {};",
+"update.ts": "import { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n"
+},
+"findings": [
+{
+"file": "create.ts",
+"ruleId": "duplicate-implementation",
+"line": 4,
+"column": 10,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-sibling#41",
+"files": {
+"create.ts": "import { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n} /* keep this */\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n",
+"update.ts": "import { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n} /* keep this */\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n"
+},
+"findings": [
+{
+"file": "create.ts",
+"ruleId": "duplicate-implementation",
+"line": 4,
+"column": 10,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-sibling#42",
+"files": {
+"create.ts": "import { initialize } from './bootstrap';\n\n// @ts-ignore Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n",
+"update.ts": "import { initialize } from './bootstrap';\n\n// @ts-ignore Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems(input);\n"
+},
+"findings": [
+{
+"file": "create.ts",
+"ruleId": "duplicate-implementation",
+"line": 4,
+"column": 10,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-sibling#43",
+"files": {
+"create.ts": "import { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems;\n",
+"update.ts": "import { initialize } from './bootstrap';\n\n// Handle an optional JSON field from a form.\nfunction parseItems(value: unknown): unknown {\n  if (value === undefined || value === null || value === '') return undefined;\n  if (Array.isArray(value)) return value;\n  if (typeof value === 'string') {\n    try {\n      const parsed: unknown = JSON.parse(value);\n      return Array.isArray(parsed) ? parsed : [parsed];\n    } catch {\n      return value;\n    }\n  }\n  return value;\n}\n\ninitialize();\nexport const transform = (input: unknown) => parseItems;\n"
+},
+"findings": [
+{
+"file": "create.ts",
+"ruleId": "duplicate-implementation",
+"line": 4,
+"column": 10,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-test#44",
+"files": {
+"package.json": "{ \"private\": true }\n",
+"tsconfig.json": "{\"exclude\":[\"assets/code-exercises/**\"]}",
+"assets/code-exercises/selection.info.yml": "fixes:\n  - id: 1\n    explanation: First answer\n  - id: 2\n    explanation: Second answer\n",
+"assets/code-exercises/selection_1.ts": "export function recommendation(value: number[]) {\n  const relevant = value.filter((item) => item > 20);\n  const sorted = relevant.sort((first, second) => first - second);\n  const score = sorted.reduce((total, item) => total + item, 0);\n  if (score < 200) return { score, qualified: false };\n  return { score, qualified: true };\n}",
+"assets/code-exercises/selection_2_correct.ts": "export function recommendation(value: number[]) {\n  const relevant = value.filter((item) => item > 20);\n  const sorted = relevant.sort((first, second) => first - second);\n  const score = sorted.reduce((total, item) => total + item, 0);\n  if (score < 200) return { score, qualified: false };\n  return { score, qualified: true };\n}",
+"routes/exercise-texts.ts": "\nimport fs from 'node:fs';\nconst directory = 'assets/code-exercises';\nexport function exerciseTexts() {\n  const names = fs.readdirSync(directory);\n  const texts: string[] = [];\n  for (const name of names) {\n    if (name.startsWith('selection_')) {\n      texts.push(fs.readFileSync(`${directory}/${name}`, 'utf-8'));\n    }\n  }\n  return texts;\n}\nexport function exerciseMetadata(name: string) {\n  return fs.readFileSync('./assets/code-exercises/' + name + '.info.yml', 'utf8');\n}\n",
+"routes/selection.ts": "export function recommendation(value: number[]) {\n  const relevant = value.filter((item) => item > 20);\n  const sorted = relevant.sort((first, second) => first - second);\n  const score = sorted.reduce((total, item) => total + item, 0);\n  if (score < 200) return { score, qualified: false };\n  return { score, qualified: true };\n}",
+"routes/use-exercise-texts.ts": "import { exerciseTexts } from './exercise-texts'; export const texts = exerciseTexts();",
+"scripts/package.mjs": "\nimport { createRequire } from 'node:module';\nimport { execSync } from 'node:child_process';\nimport path from 'node:path';\nconst require = createRequire(import.meta.url);\nconst globalRoot = execSync('npm root -g', { encoding: 'utf8' }).trim();\nexport const archive = require(path.join(globalRoot, 'archiver'));\n"
+},
+"findings": [
+{
+"file": "assets/code-exercises/selection_1.ts",
+"ruleId": "duplicate-implementation",
+"line": 1,
+"column": 17,
+"contextual": true,
+"changes": [
+[
+"assets/code-exercises/selection_2_correct.ts",
+1,
+"export function recommendation(value: number[]) {\n  const relevant = value.filter((item) => item > 20);\n  const sorted = relevant.sort((first, second) => first - second);\n  const score = sorted.reduce((total, item) => total + item, 0);\n  if (score < 200) return { score, qualified: false };\n  return { score, qualified: true };\n}",
+"import { recommendation as sharedRecommendation } from './selection_1';\nexport function recommendation(value: number[]) {\n  return sharedRecommendation(value);\n}"
+],
+[
+"routes/selection.ts",
+1,
+"export function recommendation(value: number[]) {\n  const relevant = value.filter((item) => item > 20);\n  const sorted = relevant.sort((first, second) => first - second);\n  const score = sorted.reduce((total, item) => total + item, 0);\n  if (score < 200) return { score, qualified: false };\n  return { score, qualified: true };\n}",
+"import { recommendation as sharedRecommendation } from '../assets/code-exercises/selection_1';\nexport function recommendation(value: number[]) {\n  return sharedRecommendation(value);\n}"
+]
+]
+}
+]
+},
+{
+"name": "loadwise-test#45",
+"files": {
+"package.json": "{\"private\":true}",
+"README.md": "line",
+"src/render.ts": "export class Drawing {\n  private line(left: number, top: number, right: number, bottom: number, width: number, scale: number) {\n    return [left, top, right, bottom, width, scale];\n  }\n  render() { return this.line(1, 2, 3, 4, 5, 6); }\n}",
+"src/tint.ts": "export class Brush {\n  private tint(red: number, green: number, blue: number, alpha: number, gamma: number, depth: number) {\n    return [red, green, blue, alpha, gamma, depth];\n  }\n  paint() { return this.tint(1, 2, 3, 4, 5, 6); }\n}",
+"src/uses.ts": "export const tint = 1;"
+},
+"findings": [
+{
+"file": "src/render.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/render.ts",
+"ruleId": "long-parameter-list",
+"line": 2,
+"column": 11,
+"contextual": false,
+"changes": [
+[
+"src/render.ts",
+2,
+"  private line(left: number, top: number, right: number, bottom: number, width: number, scale: number) {\n    return [left, top, right, bottom, width, scale];\n  }\n  render() { return this.line(1, 2, 3, 4, 5, 6); }",
+"  // Loadwise long-parameter-list: The parameters are grouped, so call sites name\n  // each value.\n  private line({ left, top, right, bottom, width, scale }: {\n    left: number;\n    top: number;\n    right: number;\n    bottom: number;\n    width: number;\n    scale: number;\n  }) {\n    return [left, top, right, bottom, width, scale];\n  }\n  render() { return this.line({ left: 1, top: 2, right: 3, bottom: 4, width: 5, scale: 6 }); }"
+]
+]
+},
+{
+"file": "src/tint.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/tint.ts",
+"ruleId": "long-parameter-list",
+"line": 2,
+"column": 11,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/uses.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-test#46",
+"files": {
+"package.json": "{ \"private\": true }\n",
+"tsconfig.json": "{\"exclude\":[\"assets/code-exercises/**\"]}",
+"assets/code-exercises/selection.info.yml": "fixes:\n  - id: 1\n    explanation: First answer\n  - id: 2\n    explanation: Second answer\n",
+"assets/code-exercises/selection_1.ts": "export function recommendation(value: number[]) {\n  const relevant = value.filter((item) => item > 20);\n  const sorted = relevant.sort((first, second) => first - second);\n  const score = sorted.reduce((total, item) => total + item, 0);\n  if (score < 200) return { score, qualified: false };\n  return { score, qualified: true };\n}",
+"assets/code-exercises/selection_2_correct.ts": "export function recommendation(value: number[]) {\n  const relevant = value.filter((item) => item > 20);\n  const sorted = relevant.sort((first, second) => first - second);\n  const score = sorted.reduce((total, item) => total + item, 0);\n  if (score < 200) return { score, qualified: false };\n  return { score, qualified: true };\n}",
+"routes/exercise-texts.ts": "\nimport fs from 'fs';\nconst directory = 'assets/code-exercises';\nexport function exerciseTexts() {\n  const names = fs.readdirSync(directory);\n  const texts: string[] = [];\n  for (const name of names) {\n    if (name.startsWith('selection_')) {\n      texts.push(fs.readFileSync(`${directory}/${name}`).toString('utf8'));\n    }\n  }\n  return texts;\n}\nexport function exerciseMetadata(name: string) {\n  return fs.readFileSync('./assets/code-exercises/' + name + '.info.yml', 'utf8');\n}\n",
+"routes/selection.ts": "export function recommendation(value: number[]) {\n  const relevant = value.filter((item) => item > 20);\n  const sorted = relevant.sort((first, second) => first - second);\n  const score = sorted.reduce((total, item) => total + item, 0);\n  if (score < 200) return { score, qualified: false };\n  return { score, qualified: true };\n}",
+"routes/use-exercise-texts.ts": "import { exerciseTexts } from './exercise-texts'; export const texts = exerciseTexts();",
+"scripts/package.mjs": "\nimport { createRequire } from 'node:module';\nimport { execSync } from 'node:child_process';\nimport path from 'node:path';\nconst require = createRequire(import.meta.url);\nconst globalRoot = execSync('npm root -g', { encoding: 'utf8' }).trim();\nexport const archive = require(path.join(globalRoot, 'archiver'));\n"
+},
+"findings": [
+{
+"file": "assets/code-exercises/selection_1.ts",
+"ruleId": "duplicate-implementation",
+"line": 1,
+"column": 17,
+"contextual": true,
+"changes": [
+[
+"assets/code-exercises/selection_2_correct.ts",
+1,
+"export function recommendation(value: number[]) {\n  const relevant = value.filter((item) => item > 20);\n  const sorted = relevant.sort((first, second) => first - second);\n  const score = sorted.reduce((total, item) => total + item, 0);\n  if (score < 200) return { score, qualified: false };\n  return { score, qualified: true };\n}",
+"import { recommendation as sharedRecommendation } from './selection_1';\nexport function recommendation(value: number[]) {\n  return sharedRecommendation(value);\n}"
+],
+[
+"routes/selection.ts",
+1,
+"export function recommendation(value: number[]) {\n  const relevant = value.filter((item) => item > 20);\n  const sorted = relevant.sort((first, second) => first - second);\n  const score = sorted.reduce((total, item) => total + item, 0);\n  if (score < 200) return { score, qualified: false };\n  return { score, qualified: true };\n}",
+"import { recommendation as sharedRecommendation } from '../assets/code-exercises/selection_1';\nexport function recommendation(value: number[]) {\n  return sharedRecommendation(value);\n}"
+]
+]
+}
+]
+},
+{
+"name": "loadwise-test#47",
+"files": {
+"package.json": "{ \"private\": true }\n",
+"tsconfig.json": "{\"exclude\":[\"assets/code-exercises/**\"]}",
+"assets/code-exercises/selection.info.yml": "fixes:\n  - id: 1\n    explanation: First answer\n  - id: 2\n    explanation: Second answer\n",
+"assets/code-exercises/selection_1.ts": "export function recommendation(value: number[]) {\n  const relevant = value.filter((item) => item > 20);\n  const sorted = relevant.sort((first, second) => first - second);\n  const score = sorted.reduce((total, item) => total + item, 0);\n  if (score < 200) return { score, qualified: false };\n  return { score, qualified: true };\n}",
+"assets/code-exercises/selection_2_correct.ts": "export function recommendation(value: number[]) {\n  const relevant = value.filter((item) => item > 20);\n  const sorted = relevant.sort((first, second) => first - second);\n  const score = sorted.reduce((total, item) => total + item, 0);\n  if (score < 200) return { score, qualified: false };\n  return { score, qualified: true };\n}",
+"routes/exercise-texts.ts": "\nimport * as fs from 'fs';\nconst directory = 'assets/code-exercises';\nexport function exerciseTexts() {\n  const names = fs.readdirSync(directory);\n  const texts: string[] = [];\n  for (const name of names) {\n    if (name.startsWith('selection_')) {\n      texts.push(fs.readFileSync(`${directory}/${name}`).toString());\n    }\n  }\n  return texts;\n}\nexport function exerciseMetadata(name: string) {\n  return fs.readFileSync('./assets/code-exercises/' + name + '.info.yml', 'utf8');\n}\n",
+"routes/selection.ts": "export function recommendation(value: number[]) {\n  const relevant = value.filter((item) => item > 20);\n  const sorted = relevant.sort((first, second) => first - second);\n  const score = sorted.reduce((total, item) => total + item, 0);\n  if (score < 200) return { score, qualified: false };\n  return { score, qualified: true };\n}",
+"routes/use-exercise-texts.ts": "import { exerciseTexts } from './exercise-texts'; export const texts = exerciseTexts();",
+"scripts/package.mjs": "\nimport { createRequire } from 'node:module';\nimport { execSync } from 'node:child_process';\nimport path from 'node:path';\nconst require = createRequire(import.meta.url);\nconst globalRoot = execSync('npm root -g', { encoding: 'utf8' }).trim();\nexport const archive = require(path.join(globalRoot, 'archiver'));\n"
+},
+"findings": [
+{
+"file": "assets/code-exercises/selection_1.ts",
+"ruleId": "duplicate-implementation",
+"line": 1,
+"column": 17,
+"contextual": true,
+"changes": [
+[
+"assets/code-exercises/selection_2_correct.ts",
+1,
+"export function recommendation(value: number[]) {\n  const relevant = value.filter((item) => item > 20);\n  const sorted = relevant.sort((first, second) => first - second);\n  const score = sorted.reduce((total, item) => total + item, 0);\n  if (score < 200) return { score, qualified: false };\n  return { score, qualified: true };\n}",
+"import { recommendation as sharedRecommendation } from './selection_1';\nexport function recommendation(value: number[]) {\n  return sharedRecommendation(value);\n}"
+],
+[
+"routes/selection.ts",
+1,
+"export function recommendation(value: number[]) {\n  const relevant = value.filter((item) => item > 20);\n  const sorted = relevant.sort((first, second) => first - second);\n  const score = sorted.reduce((total, item) => total + item, 0);\n  if (score < 200) return { score, qualified: false };\n  return { score, qualified: true };\n}",
+"import { recommendation as sharedRecommendation } from '../assets/code-exercises/selection_1';\nexport function recommendation(value: number[]) {\n  return sharedRecommendation(value);\n}"
+]
+]
+}
+]
+},
+{
+"name": "loadwise-test#48",
+"files": {
+"package.json": "{\"workspaces\":[\"packages/*\",\"!packages/app-*\",\"packages/app-current\"]}",
+"packages/app-current/index.ts": "import { active } from '@local/lib/core';",
+"packages/app-legacy/index.ts": "import { stale } from '@local/lib/core';",
+"packages/lib/package.json": "{\"name\":\"@local/lib\"}",
+"packages/lib/src/core.ts": "export const active = 1; export const stale = 2;"
+},
+"findings": [
+{
+"file": "packages/app-current/index.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "packages/app-current/index.ts",
+"ruleId": "unused-import",
+"line": 1,
+"column": 10,
+"contextual": false,
+"changes": [
+[
+"packages/app-current/index.ts",
+1,
+"import { active } from '@local/lib/core';",
+""
+]
+]
+},
+{
+"file": "packages/app-legacy/index.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "packages/app-legacy/index.ts",
+"ruleId": "unused-import",
+"line": 1,
+"column": 10,
+"contextual": false,
+"changes": [
+[
+"packages/app-legacy/index.ts",
+1,
+"import { stale } from '@local/lib/core';",
+""
+]
+]
+}
+]
+},
+{
+"name": "loadwise-test#49",
+"files": {
+"consumer.d.ts": "declare const line: string;",
+"package.json": "{\"private\":true}",
+"README.md": "line",
+"src/render.ts": "export class Drawing {\n  private line(left: number, top: number, right: number, bottom: number, width: number, scale: number) {\n    return [left, top, right, bottom, width, scale];\n  }\n  render() { return this.line(1, 2, 3, 4, 5, 6); }\n}"
+},
+"findings": [
+{
+"file": "src/render.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/render.ts",
+"ruleId": "long-parameter-list",
+"line": 2,
+"column": 11,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-test#50",
+"files": {
+"base.json": "{\"compilerOptions\":{\"module\":\"NodeNext\"}}",
+"package.json": "{ \"private\": true }\n",
+"packages/lib/api.ts": "interface Packet {\n  when: Date;\n  field0: Array<string | null>;\n  field1: Array<string | null>;\n  field2: Array<string | null>;\n  field3: Array<string | null>;\n  field4: Array<string | null>;\n  field5: Array<string | null>;\n  field6: Array<string | null>;\n  field7: Array<string | null>;\n  field8: Array<string | null>;\n  field9: Array<string | null>;\n  field10: Array<string | null>;\n  field11: Array<string | null>;\n  field12: Array<string | null>;\n  field13: Array<string | null>;\n  field14: Array<string | null>;\n  field15: Array<string | null>;\n  field16: Array<string | null>;\n  field17: Array<string | null>;\n  field18: Array<string | null>;\n  field19: Array<string | null>;\n}\nexport function inspect(packet: Packet) { return packet.when; }\n",
+"packages/lib/tsconfig.json": "{\"extends\":\"../../base.json\"}"
+},
+"findings": [
+{
+"file": "packages/lib/api.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-test#51",
+"files": {
+"package.json": "{\"private\":true}",
+"README.md": "line",
+"blocked/consumer.js": "export const line = 1;",
+"src/render.ts": "export class Drawing {\n  private line(left: number, top: number, right: number, bottom: number, width: number, scale: number) {\n    return [left, top, right, bottom, width, scale];\n  }\n  render() { return this.line(1, 2, 3, 4, 5, 6); }\n}"
+},
+"findings": [
+{
+"file": "blocked/consumer.js",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/render.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/render.ts",
+"ruleId": "long-parameter-list",
+"line": 2,
+"column": 11,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "loadwise-test#52",
+"files": {
+"nest-cli.json": "{\"sourceRoot\":\"app-src\",\"projects\":{\"jobs\":{\"entryFile\":\"scheduler\"}}}",
+"package.json": "{ \"private\": true }\n",
+"app-src/scheduler.ts": "export const jobs = 1;",
+"undefined/scheduler.ts": "export const unused = 1;"
+},
+"findings": [
+{
+"file": "undefined/scheduler.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "p2-entry#53",
+"files": {
+"package.json": "{\"name\":\"app\"}",
+"rollup.config.js": "export default { input: 'guest/index.ts' };",
+"vitest.config.ts": "export default { test: { globalSetup: [\"./it/global.ts\"], setupFiles: \"./it/setup.ts\" } };",
+"data/static/fixes/one.ts": "export const one = 1;",
+"guest/index.ts": "export const g = 1;",
+"it/global.ts": "export default function g() {}",
+"it/setup.ts": "export const s = 1;",
+"src/dead.ts": "export const dead = 1;",
+"src/empty.ts": "// kept for the build\n",
+"src/read.ts": "import fs from 'fs'; fs.readFileSync('./data/static/fixes/' + key);"
+},
+"findings": [
+{
+"file": "src/dead.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/read.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": true,
+"changes": []
+}
+]
+},
+{
+"name": "p2-mocha#54",
+"files": {
+".mocharc.json": "{\"spec\":[\"specs/**/*.js\"]}",
+"package.json": "{\"name\":\"app\",\"mocha\":{\"require\":[\"./hooks/register.js\"]}}",
+"hooks/register.js": "global.ready = true;",
+"public/assets/css/theme.ts": "export const theme = 1;",
+"specs/a/one.js": "it(\"one\", () => {});",
+"src/dead.ts": "export const dead = 1;",
+"src/server.ts": "import express from 'express'; express.static('public/assets/css');"
+},
+"findings": [
+{
+"file": "src/dead.ts",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+},
+{
+"name": "p2-mocha-win#55",
+"files": {
+".mocharc.json": "{\"spec\":[\"hooks\\\\batch\\\\*.js\",\"!hooks\\\\batch\\\\skip.js\",\"hooks\\\\variants\\\\[ab].js\",\"hooks\\\\braces\\\\{one,two}.js\",\"posix/suite/*.js\"]}",
+"package.json": "{\"name\":\"app\"}",
+"hooks/batch/probe.js": "export const ok = 1;",
+"hooks/batch/skip.js": "export const ok = 1;",
+"hooks/braces/one.js": "export const ok = 1;",
+"hooks/braces/three.js": "export const ok = 1;",
+"hooks/variants/a.js": "export const ok = 1;",
+"hooks/variants/c.js": "export const ok = 1;",
+"posix/suite/run.js": "export const ok = 1;",
+"src/dead.js": "export const ok = 1;"
+},
+"findings": [
+{
+"file": "hooks/batch/skip.js",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "hooks/braces/three.js",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "hooks/variants/c.js",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+},
+{
+"file": "src/dead.js",
+"ruleId": "unreferenced-file",
+"line": 1,
+"column": 1,
+"contextual": false,
+"changes": []
+}
+]
+}
+]

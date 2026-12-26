@@ -1,0 +1,252 @@
+package secinput
+
+import (
+	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
+)
+
+var (
+	cjsFileRe      = jsre.MustCompile(`\.c[tj]s$`, "i")
+	jsFileRe       = jsre.MustCompile(`\.jsx?$`, "i")
+	blankToEolRe   = jsre.MustCompile(`^[ \t]*(?:\r?\n|$)`, "")
+	nextResponseRe = jsre.MustCompile(`(?:^|\.)(?:Next)?Response$`, "")
+)
+
+func hasExportModifier(statement *ast.Node) bool {
+	if !ast.CanHaveModifiers(statement) {
+		return false
+	}
+	mods := statement.Modifiers()
+	if mods == nil {
+		return false
+	}
+	for _, m := range mods.Nodes {
+		if m.Kind == ast.KindExportKeyword {
+			return true
+		}
+	}
+	return false
+}
+
+// isExternalModuleFile is ts.isExternalModule for a file parsed on its own.
+func isExternalModuleFile(source *ast.SourceFile) bool {
+	for _, stmt := range tsx.Statements(source.AsNode()) {
+		if ast.IsImportDeclaration(stmt) || ast.IsExportDeclaration(stmt) || ast.IsExportAssignment(stmt) {
+			return true
+		}
+		if ast.IsImportEqualsDeclaration(stmt) &&
+			ast.IsExternalModuleReference(stmt.AsImportEqualsDeclaration().ModuleReference) {
+			return true
+		}
+		if hasExportModifier(stmt) {
+			return true
+		}
+	}
+	var visit func(*ast.Node) bool
+	visit = func(node *ast.Node) bool {
+		return ast.IsImportMeta(node) || tsx.ForEachChildUntil(node, visit)
+	}
+	return visit(source.AsNode())
+}
+
+func pathImportEdit(source *ast.SourceFile) (edit *sitefix.Edit, ok bool) {
+	bindingCount := 0
+	commonJS := cjsFileRe.Test(source.FileName())
+	var visit func(*ast.Node)
+	visit = func(node *ast.Node) {
+		if ast.IsIdentifier(node) && node.Text() == "path" && ast.IsDeclarationName(node) {
+			bindingCount++
+		}
+		if ast.IsCallExpression(node) && ast.IsIdentifier(node.Expression()) && node.Expression().Text() == "require" {
+			commonJS = true
+		}
+		if ast.IsPropertyAccessExpression(node) && ast.IsIdentifier(node.Expression()) {
+			root := node.Expression().Text()
+			if root == "exports" || (root == "module" && node.Name().Text() == "exports") {
+				commonJS = true
+			}
+		}
+		tsx.ForEachChild(node, visit)
+	}
+	visit(source.AsNode())
+	if commonJS {
+		return nil, false
+	}
+	existing := false
+	for _, stmt := range tsx.Statements(source.AsNode()) {
+		if !ast.IsImportDeclaration(stmt) {
+			continue
+		}
+		id := stmt.AsImportDeclaration()
+		if id.ImportClause == nil || id.ImportClause.AsImportClause().IsTypeOnly() || !ast.IsStringLiteral(id.ModuleSpecifier) {
+			continue
+		}
+		spec := id.ModuleSpecifier.Text()
+		if spec != "node:path" && spec != "path" {
+			continue
+		}
+		clause := id.ImportClause.AsImportClause()
+		if (clause.Name() != nil && clause.Name().Text() == "path") ||
+			(clause.NamedBindings != nil && ast.IsNamespaceImport(clause.NamedBindings) && clause.NamedBindings.Name().Text() == "path") {
+			existing = true
+			break
+		}
+	}
+	if existing {
+		return nil, bindingCount == 1
+	}
+	if bindingCount > 0 || (jsFileRe.Test(source.FileName()) && !isExternalModuleFile(source)) {
+		return nil, false
+	}
+	var imports []*ast.Node
+	for _, stmt := range tsx.Statements(source.AsNode()) {
+		if ast.IsImportDeclaration(stmt) {
+			imports = append(imports, stmt)
+		}
+	}
+	text := source.Text()
+	insertion := fixkit.NewImportInsertion(text, source, imports, []string{"import path from 'node:path';"})
+	// Code sharing the line would be pushed below the new import.
+	followsStatement := strings.HasPrefix(insertion.NewText, "\n") || strings.HasPrefix(insertion.NewText, "\r\n")
+	if followsStatement && !blankToEolRe.Test(text[insertion.Start:]) {
+		return nil, false
+	}
+	return &insertion, true
+}
+
+func uploadClientFilenameFix(input sitefix.Input) *sitefix.Result {
+	if input.Node == nil || input.File == nil || input.File.Source == nil {
+		return nil
+	}
+	source := input.File.Source
+	access := fixkit.Ancestor(input.Node, ast.IsPropertyAccessExpression)
+	if access == nil || ast.IsOptionalChain(access) {
+		return nil
+	}
+	name := access.Name().Text()
+	if name != "originalname" && name != "originalFilename" {
+		return nil
+	}
+	importEdit, ok := pathImportEdit(source)
+	if !ok {
+		return nil
+	}
+	basename := "path.win32.basename(filename).replace(/^\\.{0,2}$/, () => { throw new Error('Invalid filename'); })"
+	checked := "((filename) => typeof filename === 'string' ? " + basename + " : filename)(" + fixkit.TextOf(source, access) + ")"
+	edits := []sitefix.Edit{fixkit.ReplaceNode(source, access, checked)}
+	if importEdit != nil {
+		edits = append(edits, *importEdit)
+	}
+	return &sitefix.Result{
+		Edits: edits,
+		Note:  "Strips both path separator styles and rejects empty or dot names. Prefer a generated filename.",
+	}
+}
+
+func openRedirectFix(input sitefix.Input) *sitefix.Result {
+	if input.Node == nil || input.File == nil || input.File.Source == nil {
+		return nil
+	}
+	source := input.File.Source
+	call := fixkit.CalleeCall(input.Node)
+	if call == nil || len(call.Arguments()) == 0 {
+		return nil
+	}
+	if ast.IsPropertyAccessExpression(call.Expression()) && nextResponseRe.Test(fixkit.TextOf(source, call.Expression().Expression())) {
+		return nil
+	}
+	args := call.Arguments()
+	target := args[0]
+	if len(args) >= 2 && ast.IsNumericLiteral(args[0]) {
+		target = args[1]
+	}
+	if target == nil || ast.IsStringLiteralLike(target) {
+		return nil
+	}
+	inner := ast.SkipOuterExpressions(target, ast.OEKAll)
+	if !ast.IsIdentifier(inner) && !ast.IsPropertyAccessExpression(inner) && !ast.IsElementAccessExpression(inner) {
+		return nil
+	}
+	expr := fixkit.TextOf(source, target)
+	return &sitefix.Result{
+		Edits: []sitefix.Edit{fixkit.ReplaceNode(source, target, "((target) => typeof target === 'string' && target.startsWith('/') && !target.startsWith('//') && !/[\\\\\\t\\r\\n]/.test(target) ? target : '/')("+expr+")")},
+		Note:  "Restricts the redirect to a relative path starting with `/` (not `//`), falling back to `/`.",
+	}
+}
+
+func pathTraversalFix(input sitefix.Input) *sitefix.Result {
+	if input.Node == nil || input.File == nil || input.File.Source == nil {
+		return nil
+	}
+	source := input.File.Source
+	call := fixkit.CalleeCall(input.Node)
+	if call == nil || len(call.Arguments()) == 0 {
+		return nil
+	}
+	arg := call.Arguments()[0]
+	if !ast.IsCallExpression(arg) || !ast.IsPropertyAccessExpression(arg.Expression()) {
+		return nil
+	}
+	method := arg.Expression().Name().Text()
+	if method != "join" && method != "resolve" {
+		return nil
+	}
+	for _, a := range arg.Arguments() {
+		if ast.IsSpreadElement(a) {
+			return nil
+		}
+	}
+	if len(arg.Arguments()) == 0 {
+		return nil
+	}
+	base := arg.Arguments()[0]
+	if base == nil || !ast.IsStringLiteralLike(base) || base.Text() == "" {
+		return nil
+	}
+	var dynamic []*ast.Node
+	for _, seg := range arg.Arguments()[1:] {
+		if !ast.IsStringLiteralLike(seg) {
+			dynamic = append(dynamic, seg)
+		}
+	}
+	if len(dynamic) != 1 {
+		return nil
+	}
+	segment := dynamic[0]
+	importEdit, ok := pathImportEdit(source)
+	if !ok {
+		return nil
+	}
+	checked := "path.basename(" + fixkit.TextOf(source, segment) + ").replace(/^\\.{0,2}$/, () => { throw new Error('Invalid path segment'); })"
+	edits := []sitefix.Edit{fixkit.ReplaceNode(source, segment, checked)}
+	if importEdit != nil {
+		edits = append(edits, *importEdit)
+	}
+	return &sitefix.Result{
+		Edits: edits,
+		Note:  "Uses the basename and throws for empty names, `.` and `..`. Verify that rejecting those inputs is appropriate.",
+	}
+}
+
+var (
+	uploadClientFilenameWrappedFix = fixkit.RequireReview(
+		"Confirm that invalid upload names should throw.",
+		uploadClientFilenameFix,
+		nil,
+	)
+	openRedirectWrappedFix = fixkit.RequireReview(
+		"Rejects external URLs in redirects; confirm cross-origin redirects are not intended.",
+		openRedirectFix,
+		nil,
+	)
+	pathTraversalWrappedFix = fixkit.RequireReview(
+		"Flattens the one runtime path segment with `path.basename()`; confirm nested relative paths are not required.",
+		pathTraversalFix,
+		nil,
+	)
+)

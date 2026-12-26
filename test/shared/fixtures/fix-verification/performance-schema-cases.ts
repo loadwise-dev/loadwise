@@ -1,7 +1,6 @@
-// Performance fix samples whose fix edits schema.prisma or a SQL migration rather than TypeScript.
-// The rescan of verifyFix reads the edited schema and migrations; `migrations: true` adds the
-// `loadwise perf migrations` checks.
-import type { FixVerificationCase } from '../../../types/fix-verification.js';
+// Performance fix samples whose fix edits schema.prisma rather than TypeScript; the rescan of
+// verifyFix reads the edited schema.
+import type { FixVerificationCase } from '../../fix-verification-cases.js';
 
 const prismaClient = {
   'node_modules/@prisma/client/index.d.ts': "export * from '.prisma/client';",
@@ -47,44 +46,6 @@ function prismaSample(ruleId: string, body: string, schema = shopSchema): FixVer
   };
 }
 
-const lockTimeout = "SET lock_timeout = '5s';\n";
-const manifests = {
-  postgres: JSON.stringify({ dependencies: { pg: '^8.0.0' } }),
-  mysql: JSON.stringify({ dependencies: { mysql2: '^3.0.0' } }),
-};
-
-function sqlMigration(ruleId: string, sql: string, dialect: keyof typeof manifests = 'postgres'): FixVerificationCase {
-  return { ruleId, migrations: true, files: { 'package.json': manifests[dialect], 'migrations/001_change.sql': sql } };
-}
-
-const typeormMigrationFiles = {
-  'package.json': JSON.stringify({ dependencies: { pg: '^8.0.0', typeorm: '^0.3.0' } }),
-  'node_modules/typeorm/index.d.ts': `export interface QueryRunner { query(sql: string): Promise<unknown> }
-export interface MigrationInterface { up(queryRunner: QueryRunner): Promise<void>; down(queryRunner: QueryRunner): Promise<void> }`,
-};
-
-function typeormMigration(ruleId: string, query: string): FixVerificationCase {
-  return {
-    ruleId,
-    migrations: true,
-    files: {
-      ...typeormMigrationFiles,
-      'src/migrations/1700000000000-AddOrderIndex.ts': `import { MigrationInterface, QueryRunner } from 'typeorm';
-
-export class AddOrderIndex1700000000000 implements MigrationInterface {
-  name = 'AddOrderIndex1700000000000';
-
-  public async up(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(${query});
-  }
-
-  public async down(queryRunner: QueryRunner): Promise<void> {}
-}
-`,
-    },
-  };
-}
-
 const performanceSchemaCases: FixVerificationCase[] = [
   prismaSample(
     'index-missing-filter',
@@ -118,35 +79,6 @@ model Member {
   @@index([tenantId])
 }
 `,
-  ),
-  sqlMigration('migration-index-not-concurrent', lockTimeout + 'CREATE INDEX orders_store_idx ON orders (store_id);\n'),
-  sqlMigration(
-    'migration-not-null-without-default',
-    lockTimeout + 'ALTER TABLE orders ADD COLUMN note text NOT NULL;\n',
-  ),
-  sqlMigration(
-    'migration-volatile-default',
-    lockTimeout + 'ALTER TABLE orders ADD COLUMN token uuid NOT NULL DEFAULT gen_random_uuid();\n',
-  ),
-  sqlMigration(
-    'migration-column-type-rewrite',
-    lockTimeout + 'ALTER TABLE orders ALTER COLUMN total TYPE bigint USING total::bigint;\n',
-  ),
-  sqlMigration('migration-set-not-null-scan', lockTimeout + 'ALTER TABLE orders ALTER COLUMN note SET NOT NULL;\n'),
-  sqlMigration(
-    'migration-constraint-not-valid',
-    lockTimeout +
-      'ALTER TABLE orders ADD CONSTRAINT orders_store_fk FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE;\n',
-  ),
-  sqlMigration('migration-constraint-without-index', lockTimeout + 'ALTER TABLE users ADD UNIQUE (email);\n'),
-  sqlMigration('migration-breaking-drop', 'ALTER TABLE users DROP COLUMN legacy;\n'),
-  sqlMigration('migration-missing-lock-timeout', '-- AddColumn\nALTER TABLE orders ADD COLUMN note text;\n'),
-  sqlMigration('migration-table-rewrite-command', 'REINDEX INDEX orders_store_idx;\n'),
-  sqlMigration('migration-mysql-table-copy', 'ALTER TABLE orders ALGORITHM=COPY, ADD COLUMN note TEXT;\n', 'mysql'),
-  sqlMigration('migration-mysql-lock-unspecified', 'ALTER TABLE orders ADD COLUMN note TEXT;\n', 'mysql'),
-  typeormMigration(
-    'migration-concurrent-in-transaction',
-    '`CREATE INDEX CONCURRENTLY "orders_store_idx" ON "orders" ("store_id")`',
   ),
 ];
 

@@ -187,7 +187,8 @@ export function classifyDocCommand(
 ): { args: string[] } | { reason: string } {
   const tokens = tokenizeCommand(command);
   const args = tokens.slice(tokens[0] === 'npx' ? 2 : 1);
-  if (!DOC_RUN_SUBCOMMANDS.has(args[0])) return { reason: `${args[0]} is not a read-only offline command` };
+  const preview = /^fix --only perf --rule [a-z0-9-]+ --all --dry-run$/.test(args.join(' '));
+  if (!preview && !DOC_RUN_SUBCOMMANDS.has(args[0])) return { reason: `${args[0]} is not a read-only offline command` };
   const unsafe = args.find((token) => DOC_UNSAFE_TOKENS.has(token));
   if (unsafe) return { reason: `${unsafe} needs state, network or real files` };
   if (args.some((token) => isPlaceholder(token))) return { reason: 'has a placeholder' };

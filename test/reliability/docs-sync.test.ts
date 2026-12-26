@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { impactByRule } from '../../lib/reliability/rule-ids.js';
+import { impactByRule } from '../../lib/shared/rules/reliability/rule-ids.js';
 import { pillarOfRule } from '../../lib/shared/rule-registry.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 
@@ -37,20 +37,17 @@ function sourceFiles(directory: string): string[] {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const fullPath = path.join(directory, entry.name);
     if (entry.isDirectory()) return sourceFiles(fullPath);
-    return entry.name.endsWith('.ts') ? [fullPath] : [];
+    return entry.name.endsWith('.go') ? [fullPath] : [];
   });
 }
 
 // Package names such as `p-limit` look like rule ids; they pass when the checker's code names them.
 test('every rule-like entry in the reliability section is a reliability rule or a name the checks use', () => {
-  const codeText = [
-    ...sourceFiles(path.join(root, 'lib', 'performance')),
-    ...sourceFiles(path.join(root, 'lib', 'reliability')),
-  ]
+  const codeText = sourceFiles(path.join(root, 'engine', 'internal', 'rules'))
     .map((file) => fs.readFileSync(file, 'utf8'))
     .join('\n');
   const foreign = [...readRuleTokens(section)].filter(
-    (token) => !reliabilityRules.has(token) && (pillarOfRule(token) !== undefined || !codeText.includes(`'${token}'`)),
+    (token) => !reliabilityRules.has(token) && (pillarOfRule(token) !== undefined || !codeText.includes(`"${token}"`)),
   );
   assert.deepEqual(foreign, [], `README entries that are not reliability rules: ${foreign.join(', ')}`);
 });

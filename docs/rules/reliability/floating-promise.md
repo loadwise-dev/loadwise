@@ -20,7 +20,7 @@ This rule is hidden by default: its precision on projects Loadwise was not tuned
 
 ## How to review or fix
 
-Use `--all-findings` to review calls to helpers that appear to catch their own failures. A literal option can skip an unguarded branch at one call site while another call still needs a handler. Check whether logging or cleanup can throw, whether recovery returns a promise that can reject, and whether the caller must wait for completion.
+Calls to helpers that appear to catch their own failures are marked contextual. A literal option can skip an unguarded branch at one call site while another call still needs a handler. Check whether logging or cleanup can throw, whether recovery returns a promise that can reject, and whether the caller must wait for completion.
 
 Inside an async callback given to `.on`, `.once`, `.addListener`, `.addEventListener`, `.prependListener` or `.prependOnceListener`, no `await` fix is offered: the emitter ignores the callback's promise, so awaiting would still leave the rejection unhandled. Attach `.catch(handler)` to the call instead.
 

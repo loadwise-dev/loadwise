@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { pillars, runChecker } from '../reporting/pillars.js';
+import { pillars } from '../reporting/pillars.js';
+import { spawnChecker } from '../reporting/spawn-checker.js';
 import { reportNames } from '../reporting/checker-names.js';
 import { verification } from '../reporting/confidence.js';
 import { decisionCriteria } from '../reporting/triage-criteria.js';
@@ -12,9 +13,11 @@ import { isDefaultHidingReason } from '../review-first-rules.js';
 import { isRecord } from '../system/is-record.js';
 import { forgetReviewOutcomes } from '../fix/fix-history.js';
 import { findProjectRoot } from '../fix/history-store.js';
-import { reasonPrefix, rememberedVerdicts, sourceFingerprint } from './remembered-verdicts.js';
+import { primeVerdictContexts, reasonPrefix, rememberedVerdicts, sourceFingerprint } from './remembered-verdicts.js';
 import { isCredentialRule, redactExcerpt, withheldExcerptReason } from './excerpt-redaction.js';
 import { relativePosix } from '../system/posix-path.js';
+import { terminalSafe } from '../system/terminal-safe.js';
+import { readJson } from './agent-verify.js';
 import { formatSuggestions, savedFalsePositives, siteKey, suggestModels } from './model-suggestions.js';
 import type { FalsePositiveVerdict, ModelSuggestion, TraceSite } from './model-suggestions.js';
 import type { Finding, Pillar } from '../types.js';
@@ -124,7 +127,7 @@ function checklistFor(finding: Finding, checker: Pillar): string[] {
 }
 
 // Every current finding needs judgement; review-first findings join them only when asked for.
-function needsJudgement(finding: Finding, includeReviewFirst: boolean): boolean {
+function needsJudgement(finding: Pick<Finding, 'contextualReason'>, includeReviewFirst: boolean): boolean {
   if (isDefaultHidingReason(finding.contextualReason)) return includeReviewFirst;
   return !finding.contextualReason;
 }
@@ -167,6 +170,20 @@ function relocated(finding: Finding, findingRoot: string, fileBase: string): Fin
 
 function isFindingList(value: unknown): value is Finding[] {
   return Array.isArray(value) && value.every((finding) => isRecord(finding) && typeof finding.ruleId === 'string');
+}
+
+// Where verdicts and triage items will ask for a context hash, so one engine request reads them all.
+function sitesToJudge(report: unknown, options: TriageOptions) {
+  return options.checkers.flatMap((checker) => {
+    const result = isRecord(report) ? report[reportNames[checker]] : undefined;
+    if (!isRecord(result) || !isFindingList(result.findings)) return [];
+    const findingRoot = options.findingRoots?.[checker] ?? options.fileBase;
+    return result.findings.flatMap(({ file, line, column, contextualReason }) =>
+      file && needsJudgement({ contextualReason }, options.includeReviewFirst)
+        ? [{ file: path.resolve(findingRoot, file), line, column }]
+        : [],
+    );
+  });
 }
 
 function skippedCount(result: Record<string, unknown>): number {
@@ -259,6 +276,7 @@ function buildTriage(report: unknown, options: TriageOptions): TriageReport {
   const sessionVerdicts = new Map<string, FalsePositiveVerdict>();
   const confirmedItems: TriageItem[] = [];
   const credentialLines = credentialLinesIn(report, options);
+  primeVerdictContexts(sitesToJudge(report, options));
   for (const checker of options.checkers) {
     const result = isRecord(report) ? report[reportNames[checker]] : undefined;
     // A checker with nothing to scan, such as accessibility in a project without frontend sources, is complete.
@@ -307,12 +325,12 @@ function formatTriage(triage: TriageReport): string {
     ') and evidence in outcomes.json. Save the JSON report with `loadwise agent triage --json > triage.json` and run `' +
     outcomeShape.record +
     '`.';
-  return [
-    ...lines,
-    summary,
-    ...(triage.findings.length ? [next] : []),
-    ...formatSuggestions(triage.modelSuggestions),
-  ].join('\n');
+  // Messages and file names quote scanned code, which must not reach the terminal as control characters.
+  return terminalSafe(
+    [...lines, summary, ...(triage.findings.length ? [next] : []), ...formatSuggestions(triage.modelSuggestions)].join(
+      '\n',
+    ),
+  );
 }
 
 function scopeArguments(values: { staged?: boolean; uncommitted?: boolean; 'changed-since'?: string }): string[] {
@@ -324,7 +342,7 @@ function scopeArguments(values: { staged?: boolean; uncommitted?: boolean; 'chan
 // The ids an outcomes file marks false-positive; a file that cannot be read adds nothing.
 function falsePositiveIds(outcomesFile: string | undefined): ReadonlySet<string> | undefined {
   if (outcomesFile === undefined) return;
-  const parsed: unknown = JSON.parse(fs.readFileSync(outcomesFile, 'utf8'));
+  const parsed = readJson(outcomesFile);
   const outcomes = isRecord(parsed) && Array.isArray(parsed.outcomes) ? parsed.outcomes : [];
   return new Set(
     outcomes.flatMap((outcome) =>
@@ -356,12 +374,12 @@ async function runAgentTriage(args: string[]): Promise<number> {
   const includeReviewFirst = values['include-review-first'] === true;
   const checkers = selectedCheckers(values.only);
   const directory = positionals[0] ?? '.';
-  const scan = await runChecker(
+  const scan = await spawnChecker(
     ['check', '--json', '--include-contextual', '--only', checkers.join(','), ...scopeArguments(values), directory],
     process.cwd(),
   );
   if (!scan.stdout.trim()) throw new Error(scan.stderr.trim() || 'The scanner produced no report.');
-  if (scan.stderr.trim()) console.error(scan.stderr.trim());
+  if (scan.stderr.trim()) console.error(terminalSafe(scan.stderr.trim()));
   const scanned = path.resolve(directory);
   const findingRoots = Object.fromEntries(
     pillars

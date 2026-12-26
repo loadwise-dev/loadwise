@@ -1,0 +1,718 @@
+// Three correctness rules about outside data and streams that fail at runtime: `.pipe()` without
+// error handling,
+// `JSON.parse` of outside input outside a try block, and request numbers used with no NaN or range
+// check.
+package coreresource
+
+import (
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/asyncasync"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/relevidence"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
+)
+
+const unitID = "R-rel-core-resource"
+
+func init() {
+	rule.Register(rule.Entry{
+		Hook: perf.HookCall, Name: "datastores/pg-integrity#checkPgIntegrity", Unit: unitID,
+		Rules: []string{"pg-transaction-on-pool", "pg-advisory-lock-session", "pg-listen-session", "mysql-session-on-pool"},
+		Node:  func(context *rule.Context, call *ast.Node) { CheckPgIntegrity(call, context) },
+	}, rule.Entry{
+		Hook: perf.HookCall, Name: "async/stream-errors#check", Unit: unitID,
+		// check() also calls checkRequestNumber, whose rule belongs to R-rel-async-async.
+		Rules: []string{"stream-pipe-unhandled-error", "json-parse-unguarded", "request-number-unvalidated"},
+		Node:  func(context *rule.Context, node *ast.Node) { Check(node, context) },
+	}, rule.Entry{
+		Hook: perf.HookPrefixUnary, Name: "async/stream-errors#check", Unit: unitID,
+		Rules: []string{"request-number-unvalidated"},
+		Node:  func(context *rule.Context, node *ast.Node) { Check(node, context) },
+	})
+}
+
+const pipeRule = "stream-pipe-unhandled-error"
+const parseRule = "json-parse-unguarded"
+
+const pipeMessage = "`.pipe()` does not forward errors: if the source or destination stream errors and nothing listens for `error`, the process crashes or the file descriptor and socket leak. Use `await pipeline(source, ...destinations)` from `node:stream/promises`, or attach an `error` handler to every stream."
+const parseMessage = "`JSON.parse` throws on malformed input, and this value comes from outside the process with no try/catch around the parse. Wrap the parse in try/catch and answer or skip the bad input, or validate it with a schema parser that returns an error instead of throwing."
+
+var streamFactory = jsre.MustCompile(`^(?:create\w*Stream|createGzip|createGunzip|createDeflate|createInflate|createDeflateRaw|createInflateRaw|createUnzip|createBrotliCompress|createBrotliDecompress|createCipheriv|createDecipheriv|createHash|createHmac)$`, "")
+var streamName = jsre.MustCompile(`stream$|^(?:readable|writable|duplex|transform|gzip|gunzip|upstream)$`, "i")
+var requestStreamName = jsre.MustCompile(`^(?:req|request|res|response|reply)$`, "")
+var errorListenerMethods = map[string]bool{"on": true, "once": true, "addListener": true, "prependListener": true, "prependOnceListener": true}
+
+// Other stream methods that return the stream itself.
+var chainedStreamMethods = map[string]bool{"setEncoding": true, "setMaxListeners": true, "pause": true, "resume": true}
+var completionHelpers = map[string]bool{"pipeline": true, "finished": true, "eos": true, "pump": true, "endOfStream": true}
+var observableTypes = jsre.MustCompile(`^(?:Observable|Subscribable|Subject|BehaviorSubject|ReplaySubject|AsyncSubject|ConnectableObservable)$`, "")
+var nodeTypesPackages = []string{"@types/node"}
+
+// pipeMethod stands for the string form of isMethodCall's `names` argument.
+var pipeMethod = map[string]bool{"pipe": true}
+
+// isMethodCall is `isMethodCall(node, names)`; the TS accepts a single name or a set, and the single names are passed
+// as one-entry sets here.
+func isMethodCall(node *ast.Node, names map[string]bool) bool {
+	return ast.IsCallExpression(node) &&
+		ast.IsPropertyAccessExpression(tsx.Unreparse(node.Expression())) &&
+		names[tsx.Unreparse(node.Expression()).Name().Text()]
+}
+
+// isPackageTypeChecks holds the per-file isPackageType of the performance context (createPackageTypeChecker).
+var isPackageTypeChecks = rule.NewKey[func(node *ast.Node, packages []string, typeNames []string) bool](unitID + ".isPackageType")
+
+// isPackageType is `context.isPackageType` of the performance rule context. A nil typeNames is the omitted argument.
+func isPackageType(context *rule.Context, node *ast.Node, packages []string, typeNames []string) bool {
+	check := isPackageTypeChecks.InFile(context, func() func(node *ast.Node, packages []string, typeNames []string) bool {
+		return perfanalysis.CreatePackageTypeChecker(context.FS(), context.Checker)
+	})
+	return check(tsx.Unreparse(node), packages, typeNames)
+}
+
+// typeSymbolName returns "" where the TS returns undefined.
+func typeSymbolName(node *ast.Node, context *rule.Context) string {
+	nodeType := context.Checker.GetTypeAtLocation(node)
+	if nodeType == nil || nodeType.Symbol() == nil {
+		return ""
+	}
+	return nodeType.Symbol().Name
+}
+
+func isNodeType(node *ast.Node, context *rule.Context) bool {
+	return isPackageType(context, node, nodeTypesPackages, nil)
+}
+
+// The value a local `const` was initialised with, so `const file = fs.createReadStream(p);
+// file.pipe(res)` resolves. Nil where the TS returns undefined.
+func localInitializer(identifier *ast.Node) *ast.Node {
+	scope := perfmisc.FunctionBody(identifier)
+	var found *ast.Node
+	perfmisc.ForEachInScope(scope, func(node *ast.Node) {
+		if found != nil || !ast.IsVariableDeclaration(node) || !ast.IsIdentifier(node.Name()) {
+			return
+		}
+		if node.Name().Text() == identifier.Text() && node.Initializer() != nil {
+			found = node.Initializer()
+		}
+	})
+	if found == nil {
+		return nil
+	}
+	return sharedmisc.UnwrapExpression(tsx.Unreparse(found))
+}
+
+// ---- stream-pipe-unhandled-error ----
+
+// pipeStages returns the source and the stages; a stage is nil where `.pipe()` was called without an argument.
+func pipeStages(call *ast.Node) (source *ast.Node, stages []*ast.Node) {
+	current := call
+	for isMethodCall(current, pipeMethod) {
+		var stage *ast.Node
+		if arguments := tsx.Arguments(current); len(arguments) > 0 {
+			stage = tsx.Unreparse(arguments[0])
+		}
+		stages = append([]*ast.Node{stage}, stages...)
+		current = sharedmisc.UnwrapExpression(tsx.Unreparse(tsx.Unreparse(current.Expression()).Expression()))
+	}
+	return current, stages
+}
+
+func isStreamFactoryCall(node *ast.Node) bool {
+	value := sharedmisc.UnwrapExpression(node)
+	if !ast.IsCallExpression(value) {
+		return false
+	}
+	name, _ := coresyntaxast.CalleeName(value, nil)
+	return streamFactory.Test(name)
+}
+
+func isRequestStream(node *ast.Node) bool {
+	value := sharedmisc.UnwrapExpression(node)
+	if !ast.IsIdentifier(value) || !requestStreamName.Test(value.Text()) {
+		return false
+	}
+	owner := coresyntaxast.EnclosingFunction(value)
+	if owner == nil {
+		return false
+	}
+	return anyNode(tsx.Parameters(owner), func(parameter *ast.Node) bool {
+		name, ok := requestsources.ParameterName(parameter)
+		return ok && name == value.Text()
+	})
+}
+
+type streamEvidenceKind string
+
+const (
+	streamEvidenceClear streamEvidenceKind = "clear"
+	streamEvidenceName  streamEvidenceKind = "name"
+)
+
+// 'clear' when the code shows a Node stream, 'name' when only its name suggests one, "" for undefined.
+func streamEvidence(node *ast.Node, context *rule.Context) streamEvidenceKind {
+	value := sharedmisc.UnwrapExpression(node)
+	if isStreamFactoryCall(value) || isRequestStream(value) || isNodeType(value, context) || opensNodeStream(value, context) {
+		return streamEvidenceClear
+	}
+	if ast.IsIdentifier(value) {
+		initializer := localInitializer(value)
+		if initializer != nil && (isStreamFactoryCall(initializer) || isMethodCall(initializer, pipeMethod)) {
+			return streamEvidenceClear
+		}
+		if holdsAssignedStream(value, context) || isListenerStream(value) {
+			return streamEvidenceClear
+		}
+		if streamName.Test(value.Text()) {
+			return streamEvidenceName
+		}
+	}
+	if ast.IsPropertyAccessExpression(value) && streamName.Test(value.Name().Text()) {
+		return streamEvidenceName
+	}
+	return ""
+}
+
+// Node's `readable.pipe(destination, { end })` takes an options object as its second argument; any
+// other second argument is another operator.
+func hasStreamPipeArguments(call *ast.Node) bool {
+	arguments := tsx.Arguments(call)
+	if len(arguments) == 0 || len(arguments) > 2 {
+		return false
+	}
+	if len(arguments) == 1 {
+		return true
+	}
+	return ast.IsObjectLiteralExpression(sharedmisc.UnwrapExpression(tsx.Unreparse(arguments[1])))
+}
+
+// The shape of the call is read first: it settles nearly every RxJS pipe without resolving the receiver's type.
+func looksLikeOperatorPipe(call *ast.Node, context *rule.Context) bool {
+	if !hasStreamPipeArguments(call) {
+		return true
+	}
+	argument := tsx.Arguments(call)[0]
+	value := sharedmisc.UnwrapExpression(tsx.Unreparse(argument))
+	if ast.IsArrowFunction(value) || ast.IsFunctionExpression(value) {
+		return true
+	}
+	// `obs.pipe(map(...))`: operators are plain function calls; stream factories are the exception.
+	if ast.IsCallExpression(value) && ast.IsIdentifier(tsx.Unreparse(value.Expression())) && !isStreamFactoryCall(value) {
+		return true
+	}
+	receiver := tsx.Unreparse(tsx.Unreparse(call.Expression()).Expression())
+	return observableTypes.Test(typeSymbolName(receiver, context))
+}
+
+// Listener registration returns the emitter, but pipe returns the destination.
+func streamValue(expression *ast.Node) *ast.Node {
+	current := sharedmisc.UnwrapExpression(expression)
+	for ast.IsCallExpression(current) {
+		if isMethodCall(current, errorListenerMethods) || isMethodCall(current, chainedStreamMethods) {
+			current = sharedmisc.UnwrapExpression(tsx.Unreparse(tsx.Unreparse(current.Expression()).Expression()))
+		} else if arguments := tsx.Arguments(current); isMethodCall(current, pipeMethod) && len(arguments) > 0 {
+			current = sharedmisc.UnwrapExpression(tsx.Unreparse(arguments[0]))
+		} else {
+			break
+		}
+	}
+	return current
+}
+
+func sameStream(left *ast.Node, right *ast.Node, typeChecker *checker.Checker) bool {
+	if left == right {
+		return true
+	}
+	if ast.IsIdentifier(left) && ast.IsIdentifier(right) {
+		return left.Text() == right.Text() && typeChecker.GetSymbolAtLocation(left) == typeChecker.GetSymbolAtLocation(right)
+	}
+	if left.Kind == ast.KindThisKeyword {
+		return right.Kind == ast.KindThisKeyword
+	}
+	first, hasFirst := coresyntaxast.MemberAccess(left)
+	second, hasSecond := coresyntaxast.MemberAccess(right)
+	return hasFirst && hasSecond &&
+		first.Name == second.Name &&
+		sameStream(sharedmisc.UnwrapExpression(first.Receiver), sharedmisc.UnwrapExpression(second.Receiver), typeChecker)
+}
+
+func isErrorListener(call *ast.Node) bool {
+	if !isMethodCall(call, errorListenerMethods) {
+		return false
+	}
+	arguments := tsx.Arguments(call)
+	if len(arguments) < 2 {
+		return false
+	}
+	event := tsx.Unreparse(arguments[0])
+	return ast.IsStringLiteralLike(event) && event.Text() == "error"
+}
+
+// unheardStreams lists the streams of a pipe chain that nothing listens to for errors, in chain order.
+func unheardStreams(call *ast.Node, streams []*ast.Node, typeChecker *checker.Checker) []*ast.Node {
+	unhandled := jskit.NewSet(streams...)
+	var alias *ast.Node
+	if parent := tsx.Parent(call); ast.IsVariableDeclaration(parent) && ast.IsIdentifier(parent.Name()) {
+		alias = parent.Name()
+	}
+	handled := func(expression *ast.Node) {
+		receiver := streamValue(expression)
+		if alias != nil && sameStream(alias, receiver, typeChecker) {
+			unhandled.Delete(streams[len(streams)-1])
+		}
+		for _, stream := range unhandled.Values() {
+			if sameStream(stream, receiver, typeChecker) {
+				unhandled.Delete(stream)
+			}
+		}
+	}
+	checkHandler := func(node *ast.Node) {
+		helper, _ := coresyntaxast.CalleeName(node, nil)
+		arguments := tsx.Arguments(node)
+		if !completionHelpers[helper] {
+			if waitsForEvent(helper, arguments) {
+				handled(tsx.Unreparse(arguments[0]))
+			}
+			for _, index := range listenedParameters(node, typeChecker) {
+				handled(tsx.Unreparse(arguments[index]))
+			}
+			if isErrorListener(node) {
+				handled(tsx.Unreparse(tsx.Unreparse(node.Expression()).Expression()))
+				if holder := listenerHolder(node); holder != nil {
+					handled(holder)
+				}
+			}
+			return
+		}
+		if helper != "pipeline" && helper != "pump" {
+			if len(arguments) > 0 {
+				handled(tsx.Unreparse(arguments[0]))
+			}
+			return
+		}
+		for _, argument := range arguments {
+			argument = tsx.Unreparse(argument)
+			if ast.IsArrayLiteralExpression(argument) {
+				for _, element := range argument.Elements() {
+					handled(element)
+				}
+			} else {
+				handled(argument)
+			}
+		}
+	}
+	var visit func(node *ast.Node)
+	visit = func(node *ast.Node) {
+		if unhandled.Len() == 0 || ast.IsFunctionLike(node) && !isPromiseExecutor(node) {
+			return
+		}
+		if ast.IsCallExpression(node) {
+			checkHandler(node)
+		}
+		tsx.ForEachChild(node, visit)
+	}
+	visit(perfmisc.FunctionBody(call))
+	// The pipe may run in a callback of the function that opened the streams and put the listeners on them. A stream
+	// reached through this can be another object there.
+	for owner := coresyntaxast.EnclosingFunction(call); owner != nil && unhandled.Len() > 0; owner = coresyntaxast.EnclosingFunction(owner) {
+		for _, stream := range unhandled.Values() {
+			if readsThis(stream) {
+				return unhandled.Values()
+			}
+		}
+		visit(perfmisc.FunctionBody(owner))
+	}
+	return unhandled.Values()
+}
+
+// completionReason returns "" where the TS returns undefined.
+func completionReason(source *ast.Node) string {
+	if surfacesErrorsThroughCompletion(source) {
+		return "The source stream hands back an awaited completion function inside try/catch, so its failures are caught there; destination errors still need a listener."
+	}
+	return ""
+}
+
+var completionPromiseName = jsre.MustCompile(`^(?:complete|completed|completion|done|finished|finalize)$`, "")
+
+// `const { archive, complete } = await build()`: the producer hands back its stream together with a
+// completion function, and the code awaits that function inside try/catch right after piping, so
+// stream failures surface there.
+func surfacesErrorsThroughCompletion(source *ast.Node) bool {
+	value := sharedmisc.UnwrapExpression(source)
+	if !ast.IsIdentifier(value) {
+		return false
+	}
+	declaration := tsx.FindAncestor(localDeclaration(value), ast.IsVariableDeclaration)
+	if declaration == nil || !ast.IsObjectBindingPattern(declaration.Name()) {
+		return false
+	}
+	var completionNames []string
+	for _, element := range declaration.Name().Elements() {
+		if ast.IsIdentifier(element.Name()) && completionPromiseName.Test(element.Name().Text()) {
+			completionNames = append(completionNames, element.Name().Text())
+		}
+	}
+	if len(completionNames) == 0 {
+		return false
+	}
+	awaitedInTry := false
+	perfmisc.ForEachInScope(perfmisc.FunctionBody(value), func(node *ast.Node) {
+		if !ast.IsAwaitExpression(node) {
+			return
+		}
+		call := tsx.Unreparse(node.Expression())
+		if !ast.IsCallExpression(call) || !ast.IsIdentifier(tsx.Unreparse(call.Expression())) {
+			return
+		}
+		callee := tsx.Unreparse(call.Expression())
+		for _, name := range completionNames {
+			if name == callee.Text() && isInsideTry(node) {
+				awaitedInTry = true
+				return
+			}
+		}
+	})
+	return awaitedInTry
+}
+
+// localDeclaration returns nil where the TS returns undefined.
+func localDeclaration(identifier *ast.Node) *ast.Node {
+	var found *ast.Node
+	perfmisc.ForEachInScope(perfmisc.FunctionBody(identifier), func(node *ast.Node) {
+		if found == nil && ast.IsBindingElement(node) && ast.IsIdentifier(node.Name()) && node.Name().Text() == identifier.Text() {
+			found = node
+		}
+	})
+	return found
+}
+
+func checkPipe(node *ast.Node, context *rule.Context) {
+	if !isMethodCall(node, pipeMethod) {
+		return
+	}
+	// Report the whole chain once, at its outermost `.pipe()`.
+	parent := tsx.Parent(node)
+	if ast.IsPropertyAccessExpression(parent) && parent.Name().Text() == "pipe" && ast.IsCallExpression(tsx.Parent(parent)) {
+		return
+	}
+	if looksLikeOperatorPipe(node, context) ||
+		sharedmisc.ClassifyExecutionContextOf(context, context.File, context.Program.TS).Runtime == sharedmisc.RuntimeTestFixture {
+		return
+	}
+	source, stages := pipeStages(node)
+	if anyNode(stages, func(stage *ast.Node) bool { return stage == nil }) {
+		return
+	}
+	streams := make([]*ast.Node, 0, len(stages)+1)
+	for _, stream := range append([]*ast.Node{source}, stages...) {
+		streams = append(streams, streamValue(stream))
+	}
+	evidence := make([]streamEvidenceKind, len(streams))
+	hasEvidence := false
+	hasClearEvidence := false
+	for index, stream := range streams {
+		evidence[index] = streamEvidence(stream, context)
+		hasEvidence = hasEvidence || evidence[index] != ""
+		hasClearEvidence = hasClearEvidence || evidence[index] == streamEvidenceClear
+	}
+	if !hasEvidence {
+		return
+	}
+	unheard := unheardStreams(node, streams, context.Checker)
+	if len(unheard) == 0 {
+		return
+	}
+	reason := "Only the names suggest these are Node streams; skip this if `.pipe()` belongs to another library."
+	if hasClearEvidence {
+		reason = completionReason(source)
+	}
+	var details *rule.Object
+	if reason == "" && endsServerOnError(node, streams[len(streams)-1], unheard, context) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", relevidence.ServerCrash)
+	}
+	context.Report(node, pipeRule, pipeMessage, reason, details)
+}
+
+// ---- json-parse-unguarded ----
+
+func isInsideTry(node *ast.Node) bool {
+	for child, parent := node, tsx.Parent(node); parent != nil; child, parent = parent, tsx.Parent(parent) {
+		if ast.IsFunctionLike(parent) {
+			return false
+		}
+		if ast.IsTryStatement(parent) && parent.AsTryStatement().CatchClause != nil && child == parent.AsTryStatement().TryBlock {
+			return true
+		}
+	}
+	return false
+}
+
+func isExported(declaration *ast.Node) bool {
+	return tsx.HasModifier(declaration, ast.KindExportKeyword)
+}
+
+// A private helper whose every call sits inside try/catch in the same file: the parse cannot escape
+// unhandled, and the helper is usually the one place that opens the file. A shorthand export or any
+// other reference counts as an unguarded caller.
+func isGuardedByEveryCaller(node *ast.Node) bool {
+	helper := coresyntaxast.EnclosingFunction(node)
+	if helper == nil || !ast.IsFunctionDeclaration(helper) || helper.Name() == nil || isExported(helper) {
+		return false
+	}
+	helperName := helper.Name()
+	callerCount := 0
+	allGuarded := true
+	perfmisc.ForEachInScope(ast.GetSourceFileOfNode(node).AsNode(), func(candidate *ast.Node) {
+		if !ast.IsIdentifier(candidate) || candidate.Text() != helperName.Text() || candidate == helperName {
+			return
+		}
+		call := tsx.Parent(candidate)
+		if !ast.IsCallExpression(call) || tsx.Unreparse(call.Expression()) != candidate {
+			allGuarded = false
+			return
+		}
+		callerCount++
+		for ast.IsAwaitExpression(tsx.Parent(call)) || ast.IsParenthesizedExpression(tsx.Parent(call)) {
+			call = tsx.Parent(call)
+		}
+		if !isInsideTry(call) {
+			allGuarded = false
+		}
+	})
+	return callerCount > 0 && allGuarded
+}
+
+func usesExpress5(context *rule.Context, sourceFile *ast.SourceFile) bool {
+	major := asyncasync.ExpressMajor(context.FS(), context.Program.TS, sourceFile.FileName())
+	return major != nil && *major >= asyncasync.FIRST_EXPRESS_MAJOR_FORWARDING_REJECTIONS
+}
+
+func isAsync(function *ast.Node) bool {
+	return tsx.HasModifier(function, ast.KindAsyncKeyword)
+}
+
+var outsideInput = perfmisc.CreateJsonInputOrigin(perfmisc.JsonInputScopeLookups{
+	LocalInitializer:  localInitializer,
+	EnclosingFunction: coresyntaxast.EnclosingFunction,
+})
+
+var jsonParseContextOfStreamErrors = createJsonParseContext(jsonParseHelpers{
+	READ_FILE:          perfmisc.READ_FILE,
+	STRING_CONVERSIONS: perfmisc.STRING_CONVERSIONS,
+	MAX_ALIAS_DEPTH:    perfmisc.MAX_ALIAS_DEPTH,
+	PATH_BUILDERS:      perfmisc.PATH_BUILDERS,
+	localInitializer:   localInitializer,
+	enclosingFunction:  coresyntaxast.EnclosingFunction,
+	isMethodCall:       isMethodCall,
+})
+
+// Array methods call an async callback without awaiting it: `await list.forEach(async ...)` awaits `undefined`
+// and `await list.map(async ...)` an array of promises, so the callback's rejection escapes the catch.
+var arrayCallbackMethods = map[string]bool{
+	"forEach": true, "map": true, "flatMap": true, "filter": true, "some": true, "every": true, "find": true,
+	"findIndex": true, "findLast": true, "findLastIndex": true, "reduce": true, "reduceRight": true, "sort": true,
+}
+
+func returnsThenable(call *ast.Node, typeChecker *checker.Checker) bool {
+	return typeChecker.GetPropertyOfType(typeChecker.GetTypeAtLocation(call), "then") != nil
+}
+
+// `items.forEach(cb)` discards the callback's promise; `Bluebird.map(items, cb)` returns one that rejects.
+func discardsCallbackPromise(call *ast.Node, typeChecker *checker.Checker) bool {
+	callee := sharedmisc.UnwrapExpression(tsx.Unreparse(call.Expression()))
+	return ast.IsPropertyAccessExpression(callee) &&
+		arrayCallbackMethods[callee.Name().Text()] &&
+		!returnsThenable(call, typeChecker)
+}
+
+// `await run(async () => JSON.parse(text))` inside try/catch: the awaited call normally passes the callback's
+// rejection on to the catch, though only the callee decides that.
+func isCallbackAwaitedInTry(node *ast.Node, typeChecker *checker.Checker) bool {
+	callback := coresyntaxast.EnclosingFunction(node)
+	if callback == nil {
+		return false
+	}
+	call := tsx.Parent(callback)
+	if call == nil || !ast.IsCallExpression(call) ||
+		!anyNode(tsx.Arguments(call), func(argument *ast.Node) bool { return tsx.Unreparse(argument) == callback }) {
+		return false
+	}
+	if discardsCallbackPromise(call, typeChecker) {
+		return false
+	}
+	awaited := tsx.Parent(call)
+	if !ast.IsAwaitExpression(awaited) {
+		return false
+	}
+	for ast.IsParenthesizedExpression(tsx.Parent(awaited)) {
+		awaited = tsx.Parent(awaited)
+	}
+	return isInsideTry(awaited)
+}
+
+func isThrowingSchemaParse(call *ast.Node, argument *ast.Node) bool {
+	if !ast.IsCallExpression(call) ||
+		!anyNode(tsx.Arguments(call), func(item *ast.Node) bool { return tsx.Unreparse(item) == argument }) {
+		return false
+	}
+	callee := tsx.Unreparse(call.Expression())
+	if !ast.IsPropertyAccessExpression(callee) {
+		return false
+	}
+	name := callee.Name().Text()
+	receiver := tsx.Unreparse(callee.Expression())
+	return (name == "parse" || name == "parseAsync") &&
+		!(ast.IsIdentifier(receiver) && receiver.Text() == "JSON")
+}
+
+// `Schema.parse(JSON.parse(text))`, or `const raw = JSON.parse(text); Schema.parse(raw)`: a bad file fails the same
+// way whether it is malformed or only invalid, so the parse adds no new failure mode.
+func feedsThrowingSchemaParse(node *ast.Node) bool {
+	outer := node
+	for ast.IsParenthesizedExpression(tsx.Parent(outer)) {
+		outer = tsx.Parent(outer)
+	}
+	if isThrowingSchemaParse(tsx.Parent(outer), outer) {
+		return true
+	}
+	declaration := tsx.Parent(outer)
+	if !ast.IsVariableDeclaration(declaration) || tsx.Unreparse(declaration.Initializer()) != outer || !ast.IsIdentifier(declaration.Name()) {
+		return false
+	}
+	name := declaration.Name().Text()
+	fed := false
+	perfmisc.ForEachInScope(perfmisc.FunctionBody(node), func(candidate *ast.Node) {
+		fed = fed ||
+			(ast.IsIdentifier(candidate) &&
+				candidate.Text() == name &&
+				candidate != declaration.Name() &&
+				isThrowingSchemaParse(tsx.Parent(candidate), candidate))
+	})
+	return fed
+}
+
+// parseContext returns "" where the TS returns undefined.
+func parseContext(node *ast.Node, kind perfmisc.OutsideInputKind, context *rule.Context) string {
+	if kind == perfmisc.OutsideInputLocalFile {
+		return "This parse reads a file from the project's own folder, not request data, so a malformed file is a deployment fault rather than bad input."
+	}
+	if jsonParseContextOfStreamErrors.isResponseJsonWrapper(node) {
+		return "This `json()` method mirrors `Response.json()`, which throws on malformed bodies by contract; callers are expected to handle it."
+	}
+	if manifestReason := jsonParseContextOfStreamErrors.localManifestReason(node); manifestReason != "" {
+		return manifestReason
+	}
+	if jsonParseContextOfStreamErrors.isCommandCallback(node) {
+		return "This parse runs in a command-line command callback, where failing on a malformed file may be intended."
+	}
+	if isCallbackAwaitedInTry(node, context.Checker) {
+		return "This parse runs in a callback of a call that is awaited inside try/catch, which usually reports its failure there; confirm the callee passes callback errors on."
+	}
+	if isSignatureCheckedBefore(node, context.Checker) {
+		return "The text is checked against a signature or HMAC earlier in this function, so a malformed body can only come from the signer rather than from an arbitrary caller."
+	}
+	if kind == perfmisc.OutsideInputFile && feedsThrowingSchemaParse(node) {
+		return "The parsed file is passed straight to a throwing schema `parse`, so a malformed file fails the same way as an invalid one; check that failing fast is intended."
+	}
+	if handler := requestsources.EnclosingRequestHandler(node); handler != nil {
+		if ast.IsMethodDeclaration(handler) || requestsources.IsFastifyHandler(handler) {
+			return "The framework turns this throw into a 500 response, so the process survives; a 400 for bad input is still clearer."
+		}
+		if usesExpress5(context, context.File) {
+			return "Express 5 turns this throw into a 500 response, so the process survives; a 400 for bad input is still clearer."
+		}
+		if !isAsync(handler) {
+			return "Express catches a synchronous throw in a handler and answers 500; a 400 for bad input is still clearer."
+		}
+		return ""
+	}
+	owner := coresyntaxast.EnclosingFunction(node)
+	if kind == perfmisc.OutsideInputFile &&
+		owner != nil &&
+		ast.IsFunctionDeclaration(owner) &&
+		isExported(owner) &&
+		sharedmisc.ClassifyExecutionContextOf(context, context.File, context.Program.TS).Runtime == sharedmisc.RuntimeCLITooling {
+		return "This exported CLI helper reads a file. Check whether its command callers already translate parse errors before changing its error contract."
+	}
+	if owner == nil && (kind == perfmisc.OutsideInputFile || kind == perfmisc.OutsideInputEnv) {
+		return "This parse runs once at startup, where failing fast on a malformed file or variable may be intended."
+	}
+	if requestnode.IsToolingSource(context, context.File) {
+		return "This parse runs in operator tooling, where failing fast on a malformed file may be intended."
+	}
+	return ""
+}
+
+const envParseReason = "The text comes from an environment variable that the deployment sets, not from a request; failing on a malformed value may be intended."
+
+// Any caller chooses request data, so a malformed body needs no other fault to reach this parse.
+func requestParseConfidence() *rule.Object {
+	return rule.NewObject().
+		Set("confidence", "confirmed").
+		Set("confidenceReason", "The parsed text is request data, which any caller chooses, and nothing in this handler catches a malformed value.")
+}
+
+func isGlobalJsonParse(node *ast.Node, context *rule.Context) bool {
+	callee := sharedmisc.UnwrapExpression(tsx.Unreparse(node.Expression()))
+	if !ast.IsPropertyAccessExpression(callee) && !ast.IsElementAccessExpression(callee) {
+		return false
+	}
+	member, ok := coresyntaxast.StaticMemberName(callee)
+	return ok && member == "parse" &&
+		coresyntaxast.IsUnshadowedGlobal(sharedmisc.UnwrapExpression(tsx.Unreparse(callee.Expression())), "JSON", context.Checker)
+}
+
+func checkJsonParse(node *ast.Node, context *rule.Context) {
+	arguments := tsx.Arguments(node)
+	if len(arguments) == 0 || !isGlobalJsonParse(node, context) {
+		return
+	}
+	if isInsideTry(node) || requestnode.IsTestSource(context.FS(), context.File.FileName()) {
+		return
+	}
+	kind := outsideInput(tsx.Unreparse(arguments[0]), context.Checker, 0, false)
+	if kind == "" || isGuardedByEveryCaller(node) {
+		return
+	}
+	reason := parseContext(node, kind, context)
+	if reason == "" && kind == perfmisc.OutsideInputEnv {
+		reason = envParseReason
+	}
+	// Only inside a handler is it proven that no caller wraps the parse in its own try/catch. Decided from
+	// that evidence alone; the settings withdraw it while a contextual reason (a framework 500) remains.
+	confirmed := kind == perfmisc.OutsideInputRequest && requestsources.EnclosingRequestHandler(node) != nil
+	var details *rule.Object
+	if confirmed {
+		details = requestParseConfidence()
+	}
+	context.Report(node, parseRule, parseMessage, reason, details)
+}
+
+func Check(node *ast.Node, context *rule.Context) {
+	if ast.IsPrefixUnaryExpression(node) {
+		asyncasync.CheckRequestNumber(node, context)
+		return
+	}
+	if !ast.IsCallExpression(node) {
+		return
+	}
+	checkPipe(node, context)
+	// A default scan runs the entry for the pipe rule alone.
+	if !context.Scan.SkipRules[parseRule] {
+		checkJsonParse(node, context)
+	}
+	if !context.Scan.SkipRules["request-number-unvalidated"] {
+		asyncasync.CheckRequestNumber(node, context)
+	}
+}

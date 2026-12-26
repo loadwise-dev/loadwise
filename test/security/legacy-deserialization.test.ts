@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
-import { main as securityMain } from '../../lib/security/cli.js';
+import { runSecurityPolyglot } from '../../lib/security/polyglot-command.js';
 import { checkSecurityPolyglot } from '../../lib/security/polyglot.js';
 import { resolveAstGrepBinary } from '../../lib/performance/polyglot.js';
 import { tempProject } from '../shared/temp-project.js';
@@ -119,12 +119,12 @@ test('legacy deserializers are identified only at explicit server request stream
   const logged = context.mock.method(console, 'log', () => {});
   // The rules are hidden by default; the fixture's config shows them at their normal level.
   const optIn = ['--loadwise-config', path.join(root, 'loadwise.config.json')];
-  assert.equal(await securityMain(['polyglot', root, '--format', 'github', ...optIn]), 1);
+  assert.equal(await runSecurityPolyglot([root, '--format', 'github', ...optIn]), 1);
   const annotations = logged.mock.calls.flatMap(({ arguments: parts }) => parts).join('\n');
   assert.match(annotations, /::warning [^\n]*csharp-binaryformatter-request-deserialization[^\n]*\.NET 9/);
   logged.mock.resetCalls();
   assert.equal(
-    await securityMain(['polyglot', root, '--format', 'github', '--loadwise-config', path.join(root, 'rules.json')]),
+    await runSecurityPolyglot([root, '--format', 'github', '--loadwise-config', path.join(root, 'rules.json')]),
     0,
   );
   const suppressed = logged.mock.calls.flatMap(({ arguments: parts }) => parts).join('\n');

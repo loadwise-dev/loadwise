@@ -5,14 +5,12 @@ import test from 'node:test';
 import { tempDirectory } from '../../shared/temp-project.js';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { filterToChangedLines, readChangedRanges } from '../../../lib/maintainability/cli/changed-lines.js';
 import { parseChangedRanges } from '../../../lib/shared/changed-lines.js';
+import { packagePath } from '../../../lib/shared/package-root.js';
 import type { TestContext } from 'node:test';
-import type { AstGrepPostinstall } from '../../types/polyglot-report.js';
+import { resolveAstGrepBinary } from '../../../lib/performance/polyglot.js';
 import { parseReport } from '../../types/cli-report.js';
 import type { Finding } from '../../../lib/shared/types.js';
-import { loadPolicy } from '../../../lib/maintainability/project.js';
-import { scanChangedFiles } from '../../../lib/maintainability/scan-changed.js';
 
 const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 const deepFunction = [
@@ -90,23 +88,6 @@ test('parses added files, modified ranges and renames, and ignores deletions', (
     [21, 22],
   ]);
   assert.equal(changes.has('old.js'), false);
-});
-
-test('keeps a function finding when a change falls inside the function, not on its anchor line', () => {
-  const functionFinding: Finding = {
-    file: 'a.js',
-    line: 9,
-    rangeStartLine: 1,
-    rangeEndLine: 15,
-    ruleId: 'deep-control-flow',
-    message: 'deep',
-  };
-  const lineFinding: Finding = { file: 'a.js', line: 17, ruleId: 'query-mutates-state', message: 'query' };
-  const findings = [functionFinding, lineFinding];
-  assert.deepEqual(filterToChangedLines(findings, new Map([['a.js', [[3, 3]]]])), [functionFinding]);
-  assert.deepEqual(filterToChangedLines(findings, new Map([['a.js', [[16, 18]]]])), [lineFinding]);
-  assert.deepEqual(filterToChangedLines(findings, new Map([['a.js', [[40, 41]]]])), []);
-  assert.deepEqual(filterToChangedLines(findings, new Map([['b.js', [[1, Infinity]]]])), []);
 });
 
 test('--staged reports a function finding for an edit inside it and exits 1', (context) => {
@@ -204,6 +185,22 @@ test('printed fix commands retain the scan directory, custom config and changed 
   assert.deepEqual(JSON.parse(applied.stdout).applied, [fix[1]]);
 });
 
+test('full and changed maintainability fixes retain an explicit Go engine', (context) => {
+  const binary = packagePath('engine', 'bin', process.platform === 'win32' ? 'loadwise-engine.exe' : 'loadwise-engine');
+  if (!process.env.LOADWISE_ENGINE_BINARY && !fs.existsSync(binary)) return context.skip('Go engine is not built');
+  const root = tempRepo(context);
+  fs.writeFileSync(path.join(root, 'app.js'), deepFunction.replace('"none"', '"empty"') + '\n');
+  const full = run(root, '--engine', 'go', '--fail-on', 'all');
+  assert.equal(full.status, 1, full.stderr);
+  assert.match(full.stdout, /^Fix all: npx loadwise maint --engine go --fix --only [0-9a-f]+$/m);
+  const changed = run(root, '--engine=go', '--changed-since', 'HEAD');
+  assert.equal(changed.status, 1, changed.stderr);
+  assert.match(
+    changed.stdout,
+    /^ {2}fix: {5}npx loadwise maint --engine go --changed-since HEAD --fix --only [0-9a-f]+$/m,
+  );
+});
+
 test('--changed-since compares the working tree with a ref and supports --json', (context) => {
   const root = tempRepo(context);
   fs.writeFileSync(path.join(root, 'app.js'), deepFunction.replace('"none"', '"empty"') + '\n');
@@ -267,18 +264,7 @@ test('a newly added file counts every line as changed', (context) => {
 });
 
 test('changed mode scans a staged Python file and skips unchanged and ignored sources', async (context) => {
-  try {
-    const postinstall: AstGrepPostinstall = await import('@ast-grep/cli/postinstall.js');
-    if (!postinstall.resolveBinaryPath()) return context.skip('Optional parser unavailable');
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      'code' in error &&
-      (error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_MODULE_NOT_FOUND')
-    )
-      return context.skip('Optional parser unavailable');
-    throw error;
-  }
+  if (!(await resolveAstGrepBinary())) return context.skip('Optional parser unavailable');
   const root = tempRepo(context);
   const nested = [
     'def run(ok):',
@@ -374,32 +360,6 @@ test('dependency cycles count as partly checked only while some source file is u
   assert.deepEqual(scan().partialRules, ['dependency-cycle']);
 });
 
-test('many changed files fall back to the full scan, which keeps cross-file rules', async (context) => {
-  const root = tempRepo(context);
-  fs.writeFileSync(path.join(root, 'package.json'), '{"private":true}');
-  fs.writeFileSync(path.join(root, 'one.js'), deepFunction + '\n');
-  fs.writeFileSync(path.join(root, 'two.js'), deepFunction + '\n');
-  const policy = loadPolicy();
-  const files = ['one.js', 'two.js'];
-  const perFile = await scanChangedFiles(root, policy, [...files, 'one.js'], { parallelFrom: 3 });
-  const fullScan = await scanChangedFiles(root, policy, files, { parallelFrom: 2, indexIdentifiers: true });
-  assert.ok(fullScan.identifierIndex?.has('one.js'));
-  assert.equal(perFile.scannedFiles, 2);
-  assert.ok(!perFile.findings.some((finding) => finding.ruleId === 'duplicate-implementation'));
-  assert.ok(fullScan.findings.some((finding) => finding.ruleId === 'duplicate-implementation'));
-});
-
-test('a changed production tsconfig is checked for strictness, an unchanged one is not', async (context) => {
-  const root = tempRepo(context);
-  fs.writeFileSync(path.join(root, 'index.ts'), 'export const value = 1;\n');
-  fs.writeFileSync(path.join(root, 'tsconfig.json'), '{ "compilerOptions": { "strict": false } }');
-  const policy = loadPolicy();
-  const changed = await scanChangedFiles(root, policy, ['tsconfig.json', 'index.ts'], { parallelFrom: 5 });
-  const unchanged = await scanChangedFiles(root, policy, ['index.ts'], { parallelFrom: 5 });
-  assert.ok(changed.findings.some((finding) => finding.ruleId === 'tsconfig-strict-disabled'));
-  assert.ok(!unchanged.findings.some((finding) => finding.ruleId === 'tsconfig-strict-disabled'));
-});
-
 test('workspace counts describe the selected files in both full and changed scans', (context) => {
   const root = tempRepo(context);
   fs.writeFileSync(path.join(root, 'package.json'), '{"workspaces":["packages/*"]}');
@@ -474,32 +434,6 @@ test('100%-similarity renames trigger file-placement checks without reporting un
   const sinceAllowed = run(root, '--changed-since', 'HEAD~1', '--fail-on=all', '--json');
   assert.equal(sinceAllowed.status, 0, sinceAllowed.stderr);
   assert.deepEqual(parseReport(sinceAllowed.stdout).findings, []);
-});
-
-test('scoped changed-line scans include staged tsconfig.json changes', (context) => {
-  const root = tempRepo(context);
-  fs.mkdirSync(path.join(root, 'packages', 'app'), { recursive: true });
-  fs.writeFileSync(path.join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true } }));
-  fs.writeFileSync(
-    path.join(root, 'packages', 'app', 'tsconfig.build.json'),
-    JSON.stringify({ compilerOptions: { strict: true } }),
-  );
-  git(root, 'add', '.');
-  git(root, 'commit', '-q', '-m', 'init');
-
-  fs.writeFileSync(
-    path.join(root, 'tsconfig.json'),
-    JSON.stringify({ compilerOptions: { strict: true, target: 'ES2022' } }),
-  );
-  fs.writeFileSync(
-    path.join(root, 'packages', 'app', 'tsconfig.build.json'),
-    JSON.stringify({ compilerOptions: { strict: true, target: 'ES2022' } }),
-  );
-  git(root, 'add', 'tsconfig.json', 'packages/app/tsconfig.build.json');
-
-  const ranges = readChangedRanges(root, { staged: true });
-  assert.ok(ranges.has('tsconfig.json'));
-  assert.ok(ranges.has('packages/app/tsconfig.build.json'));
 });
 
 test('scoped changed-line scans work when diff.noprefix or diff.mnemonicPrefix is enabled', (context) => {

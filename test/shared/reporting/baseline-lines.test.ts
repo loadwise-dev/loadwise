@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import ts from 'typescript';
-import type { Node, SourceFile } from 'typescript';
-import { normalizedBaselineLines } from '../../../lib/shared/reporting/baseline-lines.js';
+import { baselineAnchors } from '../../../lib/shared/reporting/baseline-lines.js';
 import type { Finding } from '../../../lib/shared/types.js';
 import os from 'node:os';
 import type { TestContext } from 'node:test';
@@ -19,33 +17,17 @@ function tempProject(context: TestContext, files: Readonly<Record<string, string
 const finding = (file: string, line: number): Finding => ({ ruleId: 'rule', message: 'rule', file, line });
 const normalizedStatement = (...tokens: string[]): string => '\0baseline-tokens-v1\0' + JSON.stringify([true, tokens]);
 
-test('normalizes many requested rows with one top-level syntax list traversal', (context) => {
-  const statementCount = 128;
-  const statements = Array.from({ length: statementCount }, (_, index) => `record( ${index} );`);
+test('normalizes many requested rows in any order', (context) => {
+  const statements = Array.from({ length: 128 }, (_, index) => `record( ${index} );`);
   const root = tempProject(context, { 'many.ts': statements.join('\n') });
   const file = path.join(root, 'many.ts');
-  const source = ts.createSourceFile(file, statements[0], ts.ScriptTarget.Latest);
-  const nodePrototype: Node = Object.getPrototypeOf(source.statements[0]);
-  const getChildren = nodePrototype.getChildren;
-  let statementVisits = 0;
-  context.mock.method(nodePrototype, 'getChildren', function (this: Node, sourceFile?: SourceFile) {
-    const children = getChildren.call(this, sourceFile);
-    if (this.kind !== ts.SyntaxKind.SyntaxList || !ts.isSourceFile(this.parent)) return children;
-    return new Proxy(children, {
-      get(target, property, receiver) {
-        if (typeof property === 'string' && /^\d+$/.test(property)) statementVisits++;
-        return Reflect.get(target, property, receiver);
-      },
-    });
-  });
 
   const indexes = [...statements.keys()].reverse();
-  const lookup = normalizedBaselineLines(indexes.map((index) => finding(file, index + 1)));
+  const lookup = baselineAnchors(indexes.map((index) => finding(file, index + 1))).normalizedLine;
   assert.deepEqual(
     indexes.map((index) => lookup(file, index + 1)),
     indexes.map((index) => normalizedStatement('record', '(', String(index), ')')),
   );
-  assert.ok(statementVisits <= statementCount, `expected at most ${statementCount} visits, saw ${statementVisits}`);
 });
 
 test('preserves exact tokens and fallback for comments, multiline tokens and JSX', (context) => {
@@ -83,7 +65,7 @@ test('preserves exact tokens and fallback for comments, multiline tokens and JSX
     [0.5, undefined],
     [12, undefined],
   ];
-  const lookup = normalizedBaselineLines(expected.map(([line]) => finding(file, line)));
+  const lookup = baselineAnchors(expected.map(([line]) => finding(file, line))).normalizedLine;
   assert.deepEqual(
     expected.map(([line]) => lookup(file, line)),
     expected.map(([, fingerprint]) => fingerprint),

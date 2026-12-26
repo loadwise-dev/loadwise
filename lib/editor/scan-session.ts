@@ -1,13 +1,10 @@
-// One workspace folder's scans. Performance, reliability, accessibility and security's source checks come
-// from the incremental `perf -p <config> --watch --json` process when the folder has one config to follow;
-// maintainability, security's project files, templates and the polyglot rules rerun after each change, debounced.
-// The folder's inputs are chosen the way `loadwise check` chooses them. Rapid changes coalesce into
-// one scan of the newest state, and a change during a scan aborts the stale child.
+// One workspace folder's scans. After a change, debounced, one `loadwise check` reports every checker; only the
+// standalone scans of other languages, and a folder with a `project` setting, run one command per checker.
+// Rapid changes coalesce into one scan. After a save cancels a scan, let its replacement publish even during autosave.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { once } from 'node:events';
-import { startPerfWatch } from './perf-watch.js';
-import { readFindings } from './checker-run.js';
+import { readFindings, runFolderCheck } from './checker-run.js';
 import {
   isProbeFile,
   probeWorkspaceFiles,
@@ -15,23 +12,17 @@ import {
   sourceSuffixes,
   type FolderInputs,
 } from './workspace-files.js';
-import { isMarkupFile, isPerfMarkupFile } from '../accessibility/frontend-detect.js';
+import { isMarkupFile, isPerfMarkupFile } from '../shared/frontend-detect.js';
 import { listenForEditorRefresh } from '../shared/agent/editor-signal.js';
-import { hasInfrastructureFiles, isNamedConfigFile, yamlFile } from '../security/files/index.js';
-import { createProjectCheckerReader } from './project-policy.js';
+import { createProjectCheckerReader, loadwiseConfigFileNames } from './project-policy.js';
+import { isPathInside } from '../shared/system/path-inside.js';
 import { createPolyglotSelectionReader } from './polyglot-selection.js';
-import { configlessSources, coveringConfig, hasWorkspaceSources, implementationSource } from '../shared/workspaces.js';
-import { conventionalProjects } from '../shared/conventional-projects.js';
 import { pillarOfRule } from '../shared/rule-registry.js';
-import type { PerfWatchHandle } from './perf-watch.js';
 import { errorMessage } from '../shared/system/error-code.js';
+import { fileKey } from '../shared/system/file-key.js';
 import { childEnvironment } from '../shared/system/child-environment.js';
-import {
-  editorScanVariable,
-  editorSharedMarkupVariable,
-  editorWatchSecurityVariable,
-} from '../shared/system/environment.js';
-import type { Finding } from '../shared/types.js';
+import { editorScanVariable, editorSharedMarkupVariable } from '../shared/system/environment.js';
+import type { Finding, Pillar } from '../shared/types.js';
 
 /** The `loadwise` settings of one workspace folder. */
 export interface LoadwiseSettings {
@@ -53,6 +44,29 @@ export interface CheckerReport {
   findings: Finding[];
 }
 
+export interface ConfigProblem {
+  file: string;
+  line: number;
+  column: number;
+  message: string;
+}
+
+// Both the project reader and the checker name the offending config. Older CLIs may omit a location.
+function configProblem(root: string, reason: string): ConfigProblem | undefined {
+  const match = /^Invalid (?:JSON in )?(.+?\.jsonc?)(?::(\d+):(\d+))?:(?:\s*)([^\r\n]*)/im.exec(reason);
+  if (!match) return;
+  const [, name, line, column, detail] = match;
+  const file = path.resolve(root, name);
+  if (!isPathInside(root, file) || !loadwiseConfigFileNames.includes(path.basename(file))) return;
+  const location = line ? ':' + line + ':' + column : '';
+  return {
+    file,
+    line: Number(line ?? 1),
+    column: Number(column ?? 1),
+    message: path.relative(root, file) + location + ': ' + (detail || 'Invalid configuration'),
+  };
+}
+
 interface ScanSessionOptions {
   root: string;
   name: string;
@@ -61,7 +75,10 @@ interface ScanSessionOptions {
   log(text: string): void;
   logError(text: string): void;
   /** A scan or one of its checkers failed, after the reason was logged. `coverageGap` is set when the checker finished but skipped input. */
-  onFailure?(coverageGap?: string): void;
+  onFailure?(coverageGap?: string, config?: ConfigProblem): void;
+  onSuccess?(): void;
+  /** A scan answered without reporting a config problem, even if it skipped input. */
+  onConfigAccepted?(): void;
   onPolicyFiles?(files: readonly string[]): void;
   /** The reports changed: republish the folder's diagnostics. */
   onReports(): void;
@@ -75,15 +92,13 @@ export interface ScanSession {
     filesAddedOrRemoved?: boolean;
     /** Set when every added or removed file was created: the files that were. */
     createdFiles?: readonly string[];
-    yamlChanged?: boolean;
     savedSource?: string;
     sourceEditsOnly?: boolean;
   }): void;
   scanNow(ready?: () => boolean): Promise<boolean>;
   reports(): Iterable<CheckerReport>;
   isScanning(): boolean;
-  /** The process id of the running incremental watcher, if any. */
-  watcherPid(): number | undefined;
+  hasInputDirectory(filename: string): boolean;
   dispose(): void;
 }
 
@@ -92,12 +107,6 @@ interface ScanTask {
   id: string;
   source: string;
   args: string[] | null;
-  /** Starts the incremental watcher on this project instead of running `args` once. */
-  watchProject?: string;
-  /** The watcher also reports security's source findings, so this run checks only the project files. */
-  watchSecurity?: boolean;
-  /** Keeps only the findings in markup files, because the watcher shows the rest. */
-  markupOnly?: boolean;
   sharedMarkup?: boolean;
 }
 
@@ -110,47 +119,35 @@ interface WorkspaceProbe {
   created: Set<string>;
 }
 
-/** The `-p` input of the source checkers, and whether the incremental watcher can follow it. */
-interface SourceTarget {
-  project: string;
-  watchable: boolean;
-}
-
-/** The incremental watcher of one folder; `pending` is set until its first report. */
-interface ActivePerfWatch {
-  key: string;
-  pending: boolean;
-  handle?: PerfWatchHandle;
-}
-
-/** What `loadwise check` scans in a folder without a config of its own. */
-interface ConfiglessInputs {
-  /** Workspace packages, plain JavaScript beside a package.json, or an ancestor config: `-p .` finds them. */
-  hasSources: boolean;
-  /** Dockerfiles, workflows and other files the security checker reads without a config. */
-  hasInfrastructure: boolean;
-}
-
-const debounceMs = 650;
+// Long enough to merge the save notification with the file watcher's event for the same save, which follows
+// within VS Code's 75 ms watcher batching. A later event only aborts and repeats a short scan.
+const debounceMs = 200;
 const maxOutstandingWorkspaceProbes = 2;
 const perf = 'loadwise perf';
 const accessibility = perf + '-accessibility';
 const performanceMarkup = perf + '-markup';
 const maint = 'loadwise maint';
 const sec = 'loadwise sec';
-const securityWatch = sec + '-watch';
+// Where each checker's report from a check is kept. Reliability and accessibility report under the perf label,
+// whose fix commands still apply them.
+const checkReports: Record<Pillar, { id: string; source: string }> = {
+  perf: { id: perf, source: perf },
+  rel: { id: perf + '-reliability', source: perf },
+  maint: { id: maint, source: maint },
+  sec: { id: sec, source: sec },
+  a11y: { id: accessibility, source: perf },
+};
+const checkerNames: readonly Pillar[] = ['perf', 'rel', 'maint', 'sec', 'a11y'];
 // The server's own scans must not ask the running editors to refresh again.
 const scanEnv = childEnvironment({ [editorScanVariable]: '1' });
+// A check reports template findings under their own checkers, so it never shares them with accessibility.
+const checkEnv = { ...scanEnv, [editorSharedMarkupVariable]: '0' };
 
 function exists(file: string): Promise<boolean> {
   return fs.access(file).then(
     () => true,
     () => false,
   );
-}
-
-async function firstExisting(root: string, names: readonly string[]): Promise<string | undefined> {
-  for (const name of names) if (await exists(path.join(root, name))) return name;
 }
 
 // A project setting is used only when it stays inside the folder and cannot be read as a flag.
@@ -162,88 +159,28 @@ function explicitProject(root: string, setting: string): string {
   return relative;
 }
 
-// Like `loadwise check`: a tsconfig.json beside a jsconfig.json is passed as the folder, so the
-// JavaScript only the jsconfig covers is scanned too. The watcher follows one config, so that
-// folder gets full scans instead.
-async function configTarget(root: string, setting: string): Promise<SourceTarget | undefined> {
-  const explicit = explicitProject(root, setting);
-  if (explicit) return { project: explicit, watchable: true };
-  const own = await firstExisting(root, ['tsconfig.json', 'jsconfig.json']);
-  if (own === 'tsconfig.json' && (await exists(path.join(root, 'jsconfig.json')))) {
-    return { project: '.', watchable: false };
-  }
-  return own ? { project: own, watchable: true } : undefined;
-}
-
-// These walk the tree synchronously, so only probe when the configless targets can change.
-function probeConfiglessInputs(root: string): ConfiglessInputs {
-  const hasSources = Boolean(
-    hasWorkspaceSources(root) || conventionalProjects(root).length || configlessSources(root) || coveringConfig(root),
-  );
-  return { hasSources, hasInfrastructure: !hasSources && hasInfrastructureFiles(root) };
-}
-
-// Config changes restart the session. Other additions can introduce a first source or
-// infrastructure file, but cannot remove a source target that already covers both.
-function needsConfiglessProbe(inputs: ConfiglessInputs | undefined, created: readonly string[]): boolean {
-  if (!inputs || inputs.hasSources) return false;
-  return created.some(
-    (file) =>
-      implementationSource.test(file) ||
-      (!inputs.hasInfrastructure && (isNamedConfigFile(file) || isMarkupFile(file) || yamlFile.test(file))),
-  );
-}
-
-function accessibilityArgs(project: string | undefined, inputs: FolderInputs): string[] | null {
-  if (project) return ['a11y', '-p', project];
-  // Without a config the checker reads the markup files alone.
-  return inputs.hasMarkup ? ['a11y', '-p', '.'] : null;
-}
-
-interface ScanTaskOptions {
-  target: SourceTarget | undefined;
-  watching: boolean;
-  watchSecurity: boolean;
-  inputs: FolderInputs;
-  configless: ConfiglessInputs | undefined;
-  selected: readonly string[] | undefined;
-}
-
-function scanTasks({ target, watching, watchSecurity, inputs, configless, selected }: ScanTaskOptions): ScanTask[] {
-  const project = target?.project;
-  const sourceArgs = (command: string) => (project ? [command, '-p', project] : null);
-  const hasMaintainabilityInput = Boolean(project) || inputs.hasSource;
-  const securityArgs = project ? sourceArgs('sec') : configless?.hasInfrastructure ? ['sec', '-p', '.'] : null;
+// Another CLI lists a template once by having accessibility report both checkers' findings. The server's own reports
+// each under its checker, which its engine can also do without Node.
+function projectTasks(
+  project: string,
+  inputs: FolderInputs,
+  selected: readonly string[] | undefined,
+  otherCli: boolean,
+): ScanTask[] {
   const sharedMarkup =
-    inputs.hasPerformanceMarkup && (!selected || (selected.includes('perf') && selected.includes('a11y')));
-  const performanceArgs = project
-    ? sourceArgs('perf')
-    : inputs.hasPerformanceMarkup && !sharedMarkup
-      ? ['perf', '-p', '.']
-      : null;
+    otherCli && inputs.hasPerformanceMarkup && (!selected || (selected.includes('perf') && selected.includes('a11y')));
   return [
-    {
-      id: perf,
-      source: perf,
-      args: performanceArgs,
-      watchProject: watching ? project : undefined,
-      watchSecurity,
-      sharedMarkup,
-    },
-    // The watcher reports reliability and accessibility with performance, under the perf label whose fix commands still apply them.
-    { id: perf + '-reliability', source: perf, args: watching ? null : sourceArgs('rel') },
-    // The watcher reads only the TypeScript program, so templates still need a scan of their own.
-    watching
-      ? {
-          id: accessibility,
-          source: perf,
-          args: inputs.hasMarkup ? sourceArgs('a11y') : null,
-          markupOnly: true,
-          sharedMarkup,
-        }
-      : { id: accessibility, source: perf, args: accessibilityArgs(project, inputs), sharedMarkup },
-    { id: maint, source: maint, args: hasMaintainabilityInput ? ['maint', '.'] : null },
-    { id: sec, source: sec, args: securityArgs, watchSecurity },
+    { id: perf, source: perf, args: ['perf', '-p', project], sharedMarkup },
+    { ...checkReports.rel, args: ['rel', '-p', project] },
+    { ...checkReports.a11y, args: ['a11y', '-p', project], sharedMarkup },
+    { ...checkReports.maint, args: ['maint', '.'] },
+    { ...checkReports.sec, args: ['sec', '-p', project] },
+  ];
+}
+
+// `loadwise check` does not run the standalone scans of other languages.
+function polyglotTasks(inputs: FolderInputs): ScanTask[] {
+  return [
     { id: perf + '-polyglot', source: perf, args: inputs.hasPerformancePolyglot ? ['perf', 'polyglot', '.'] : null },
     // Refresh polyglot security before reliability starts its additional Kotlin work.
     { id: sec + '-polyglot', source: sec, args: inputs.hasSecurityPolyglot ? ['sec', 'polyglot', '.'] : null },
@@ -253,6 +190,14 @@ function scanTasks({ target, watching, watchSecurity, inputs, configless, select
       args: inputs.hasReliabilityPolyglot ? ['rel', 'polyglot', '.'] : null,
     },
   ];
+}
+
+// An older project CLI appends performance's template findings to the accessibility report, even beside the
+// performance report that already lists them.
+function withoutListed(findings: readonly Finding[], listed: readonly Finding[]): Finding[] {
+  const key = ({ ruleId, file, line, column }: Finding) => JSON.stringify([ruleId, file, line, column]);
+  const known = new Set(listed.map(key));
+  return findings.filter((finding) => !known.has(key(finding)));
 }
 
 function createScanSession(options: ScanSessionOptions): ScanSession {
@@ -268,20 +213,18 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
   let running: Promise<boolean> | undefined;
   let timer: NodeJS.Timeout | undefined;
   let activeScan: AbortController | undefined;
+  let finishNextScan = false;
+  let finishingReplacement = false;
   let policyObserver: AbortController | undefined;
   let scanning = false;
+  let scanFailed = false;
+  // Set when this scan named a config problem, or left part of the folder without an answer about it.
+  let configUnconfirmed = false;
   let restartRequested = false;
-  // Edits to existing scripts cannot change what security reads beside the watcher (project files), so
-  // its slow rescan waits for a change that can. Set until a security run reports.
-  let securityFilesStale = true;
-  let perfWatch: ActivePerfWatch | undefined;
-  // Set when the watcher dies; full rescans take over until a config change restarts it.
-  let watchUnavailable = false;
   let inputs: WorkspaceProbe | undefined;
   const probeEvents = new EventTarget();
   let outstandingProbes = 0;
   const savedKinds = new Set<string>();
-  let configless: ConfiglessInputs | undefined;
   // Scans finished in a terminal ask the editor to refresh through the shared signal folder.
   const refreshListener = listenForEditorRefresh(root, () => schedule({ filesAddedOrRemoved: true }));
 
@@ -293,9 +236,16 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
   }
   function logFailure(id: string, text: string, coverageGap?: string): void {
     logError(id, text);
-    options.onFailure?.(coverageGap);
+    scanFailed = true;
+    const problem = configProblem(root, text);
+    configUnconfirmed ||= problem !== undefined;
+    options.onFailure?.(coverageGap, problem);
   }
-  function show(id: string, source: string, findings: Finding[], sharedMarkup = false): void {
+  function publish(): void {
+    options.onReports();
+    options.onStatus();
+  }
+  function keep(id: string, source: string, findings: Finding[], sharedMarkup = false): void {
     if (id === accessibility) {
       // Older project CLIs always append performance findings to the accessibility report.
       // Publish both owners atomically and discard any unrequested template findings.
@@ -306,101 +256,43 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
         return !ruleId.startsWith('a11y-') && typeof file === 'string' && isPerfMarkupFile(path.resolve(root, file));
       });
       findings = groups.get(false) ?? [];
-      const markup = groups.get(true);
-      if (sharedMarkup && markup) {
+      const markup = withoutListed(groups.get(true) ?? [], reports.get(perf)?.findings ?? []);
+      if (sharedMarkup && markup.length) {
         reports.set(performanceMarkup, { source: perf, findings: markup });
         log(performanceMarkup, markup.length + ' finding(s)');
       } else reports.delete(performanceMarkup);
     }
     reports.set(id, { source, findings });
     log(id, findings.length + ' finding(s)');
-    options.onReports();
-    options.onStatus();
   }
   function clear(id: string): void {
     completedPolyglot.delete(id);
     if (id === accessibility) reports.delete(performanceMarkup);
     if (reports.delete(id)) options.onReports();
   }
-  function stopWatch(): void {
-    perfWatch?.handle?.stop();
-    perfWatch = undefined;
+  // Checked once per scan, before its first run.
+  function scriptCheck(script: string): () => Promise<void> {
+    let found: boolean | undefined;
+    return async () => {
+      if (!path.isAbsolute(script)) throw new Error('The loadwise.cli setting must be an absolute path.');
+      found ??= await exists(script);
+      if (!found) throw new Error('The loadwise.cli setting names a file that does not exist: ' + script);
+    };
   }
-  function ensureWatch(script: string, project: string, security: boolean, restart: boolean): void {
-    const key = script + '\0' + project + '\0' + security;
-    if (perfWatch?.key === key && !restart) return;
-    stopWatch();
-    const current: ActivePerfWatch = { key, pending: true };
-    current.handle = startPerfWatch({
-      script,
-      project,
-      cwd: root,
-      env: scanEnv,
-      security,
-      onFindings(findings: Finding[], securityFindings: Finding[] | undefined) {
-        if (perfWatch !== current) return;
-        current.pending = false;
-        show(perf, perf, findings);
-        // An older CLI leaves security out of the watcher, and its `sec` run still reports the sources.
-        if (securityFindings) show(securityWatch, sec, securityFindings);
-        else clear(securityWatch);
-      },
-      onError(error: Error, reportUnavailable: boolean) {
-        if (perfWatch !== current) return;
-        // A warning on stderr is not a report: keep showing the scan until the first one arrives.
-        if (reportUnavailable) {
-          current.pending = false;
-          clear(perf);
-          clear(securityWatch);
-        }
-        (reportUnavailable ? logFailure : logError)(perf, error.message);
-        options.onStatus();
-      },
-      onExit(error: Error) {
-        if (perfWatch !== current) return;
-        perfWatch = undefined;
-        watchUnavailable = true;
-        clear(perf);
-        clear(securityWatch);
-        logFailure(perf, error.message + ' Falling back to full rescans after each change.');
-        schedule();
-      },
-    });
-    perfWatch = current;
-    log(perf, 'watching ' + project + ' incrementally (process ' + current.handle.pid + ')');
-    options.onStatus();
-  }
-  async function sourceTarget(setting: string): Promise<SourceTarget | undefined> {
-    const target = await configTarget(root, setting);
-    if (target) return target;
-    configless ??= probeConfiglessInputs(root);
-    return configless.hasSources ? { project: '.', watchable: false } : undefined;
-  }
-  async function runTask(task: ScanTask, script: string, restart: boolean, scanSignal: AbortSignal) {
+  async function runTask(task: ScanTask, script: string, scanSignal: AbortSignal) {
     if (!task.args) return clear(task.id);
-    if (task.watchProject !== undefined)
-      return ensureWatch(script, task.watchProject, Boolean(task.watchSecurity), restart);
     const polyglot = task.args[1] === 'polyglot';
     if (polyglot && completedPolyglot.get(task.id) === script) return;
-    const env = {
-      ...scanEnv,
-      [editorSharedMarkupVariable]: task.sharedMarkup ? '1' : '0',
-      ...(task.id === sec && task.watchSecurity && { [editorWatchSecurityVariable]: '1' }),
-    };
-    const { findings, coverageNote } = await readFindings(script, task.args, root, scanSignal, env);
+    const env = { ...scanEnv, [editorSharedMarkupVariable]: task.sharedMarkup ? '1' : '0' };
+    const command = { cli: script, defaultCli: options.defaultCli, root, signal: scanSignal, env };
+    const { findings, coverageNote } = await readFindings(command, task.args);
     if (scanSignal.aborted || disposed.signal.aborted) return;
     if (coverageNote) logFailure(task.id, coverageNote, coverageNote);
-    if (task.id === sec) securityFilesStale = coverageNote !== undefined || !task.watchSecurity;
-    show(
-      task.id,
-      task.source,
-      task.markupOnly ? findings.filter(({ file }) => file !== undefined && isMarkupFile(file)) : findings,
-      task.sharedMarkup,
-    );
+    keep(task.id, task.source, findings, task.sharedMarkup);
+    publish();
     return polyglot && !coverageNote;
   }
   function clearScan(): void {
-    stopWatch();
     completedPolyglot.clear();
     if (!reports.size) return;
     reports.clear();
@@ -451,8 +343,10 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     for (const filename of probe.created) {
       const visible = await isProbeFile(root, filename);
       scanSignal.throwIfAborted();
-      if (visible)
+      if (visible) {
+        probe.result.files.directoryKeys.add(fileKey(path.dirname(filename)));
         recordInputFile(probe.result.files, path.dirname(filename), path.basename(filename), probe.includeKotlin);
+      }
       probe.created.delete(filename);
     }
     return probe.result.files;
@@ -464,14 +358,9 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
       return await readProjectCheckers(scanSignal, options.onPolicyFiles);
     } catch (error) {
       if (scanSignal.aborted || disposed.signal.aborted) return;
-      clearScan();
+      if (!configProblem(root, errorMessage(error))) clearScan();
       throw error;
     }
-  }
-  function securityResultStillFresh(task: ScanTask): boolean {
-    return Boolean(
-      task.id === sec && task.watchSecurity && !securityFilesStale && reports.has(sec) && reports.has(securityWatch),
-    );
   }
   // Forgets completed polyglot runs when the selection changed since they were recorded.
   async function checkPolyglotSelection(scanSignal: AbortSignal) {
@@ -487,11 +376,10 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     tasks: readonly ScanTask[],
     script: string,
     selected: readonly string[] | undefined,
-    restart: boolean,
     scanSignal: AbortSignal,
   ): Promise<void> {
     let checkedSelection = false;
-    let scriptExists: boolean | undefined;
+    const requireScript = scriptCheck(script);
     let before: Awaited<ReturnType<typeof readPolyglotSelection>>;
     const refreshed: string[] = [];
     for (const task of tasks) {
@@ -500,7 +388,6 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
         clear(task.id);
         continue;
       }
-      if (securityResultStillFresh(task)) continue;
       if (!checkedSelection && task.args?.[1] === 'polyglot') {
         checkedSelection = true;
         before = await checkPolyglotSelection(scanSignal);
@@ -508,16 +395,16 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
       }
       try {
         if (task.args) {
-          if (!path.isAbsolute(script)) throw new Error('The loadwise.cli setting must be an absolute path.');
-          scriptExists ??= await exists(script);
+          await requireScript();
           if (scanSignal.aborted || disposed.signal.aborted) return;
-          if (!scriptExists) throw new Error('The loadwise.cli setting names a file that does not exist: ' + script);
         }
-        if (await runTask(task, script, restart, scanSignal)) refreshed.push(task.id);
+        if (await runTask(task, script, scanSignal)) refreshed.push(task.id);
       } catch (error) {
         if (scanSignal.aborted || disposed.signal.aborted) return;
-        clear(task.id);
-        logFailure(task.id, errorMessage(error));
+        const message = errorMessage(error);
+        configUnconfirmed = true;
+        if (!configProblem(root, message)) clear(task.id);
+        logFailure(task.id, message);
       }
     }
     await rememberPolyglotRuns(before, refreshed, script, scanSignal);
@@ -539,10 +426,51 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     polyglotSelection = after.content;
     for (const id of refreshed) completedPolyglot.set(id, script);
   }
+  // One run answers for every checker; its reports are published together.
+  async function runCheckScan(
+    inputs: FolderInputs,
+    selected: readonly string[] | undefined,
+    cli: string,
+    scanSignal: AbortSignal,
+  ): Promise<void> {
+    // An empty folder has nothing to check, and maintainability fails a folder without a single source file.
+    const checkers = checkerNames.filter(
+      (checker) =>
+        inputs.hasFiles && (!selected || selected.includes(checker)) && (checker !== 'maint' || inputs.hasSource),
+    );
+    for (const checker of checkerNames) if (!checkers.includes(checker)) clear(checkReports[checker].id);
+    if (!checkers.length) return;
+    try {
+      await scriptCheck(cli)();
+      if (scanSignal.aborted || disposed.signal.aborted) return;
+      const { defaultCli } = options;
+      const check = { cli, defaultCli, root, checkers, signal: scanSignal, env: checkEnv };
+      const { outcomes, notes, legacyIncomplete } = await runFolderCheck(check);
+      if (scanSignal.aborted || disposed.signal.aborted) return;
+      for (const { checker, findings } of outcomes) {
+        const { id, source } = checkReports[checker];
+        if (findings) keep(id, source, findings, checkers.includes('perf'));
+        else clear(id);
+      }
+      publish();
+      const incomplete = outcomes.filter(
+        (outcome) => legacyIncomplete || (outcome.incomplete && (!outcome.missingSourceConfig || inputs.hasScript)),
+      );
+      if (!incomplete.length) return;
+      const note = notes || 'The checker reported incomplete coverage.';
+      const coverageGap = incomplete.every((outcome) => outcome.findings || outcome.missingSourceConfig);
+      logFailure('loadwise check', note, coverageGap ? note : undefined);
+    } catch (error) {
+      if (scanSignal.aborted || disposed.signal.aborted) return;
+      const message = errorMessage(error);
+      configUnconfirmed = true;
+      if (!configProblem(root, message)) for (const checker of checkers) clear(checkReports[checker].id);
+      logFailure('loadwise check', message);
+    }
+  }
   async function scan(version: number, scanSignal: AbortSignal): Promise<void> {
     const restart = restartRequested;
     restartRequested = false;
-    if (restart) watchUnavailable = false;
     const settings = options.settings();
     if (!settings.enabled) {
       options.onPolicyFiles?.([]);
@@ -561,46 +489,54 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     }
     const selected = await selectedCheckers(settings, scanSignal);
     if (scanSignal.aborted || disposed.signal.aborted) return;
-    const target = await sourceTarget(settings.project);
-    if (scanSignal.aborted || disposed.signal.aborted) return;
-    // The incremental watcher always runs all three source checks together.
-    const watchCheckers = ['perf', 'rel', 'a11y'];
-    const watching =
-      Boolean(target?.watchable) &&
-      !watchUnavailable &&
-      (!selected || watchCheckers.every((checker) => selected.includes(checker)));
-    if (!watching) stopWatch();
-    // The watcher replaces security's source scan only when it runs beside a selected security checker.
-    const watchSecurity = watching && (!selected || selected.includes('sec'));
-    if (!watchSecurity) clear(securityWatch);
     const includeKotlin = !selected || selected.includes('rel');
     const files = await workspaceInputs(includeKotlin, scanSignal);
-    if (scanSignal.aborted || disposed.signal.aborted || version !== revision) return;
-    const tasks = scanTasks({ target, watching, watchSecurity, inputs: files, configless, selected });
+    if (scanSignal.aborted || disposed.signal.aborted || (version !== revision && !finishingReplacement)) return;
+    const script = settings.cli || options.defaultCli;
+    const project = explicitProject(root, settings.project);
+    if (!project) {
+      await runCheckScan(files, selected, script, scanSignal);
+      return runScanTasks(polyglotTasks(files), script, selected, scanSignal);
+    }
+    const otherCli = path.resolve(script) !== path.resolve(options.defaultCli);
+    const tasks = projectTasks(project, files, selected, otherCli);
     if (!tasks.some((task) => task.sharedMarkup)) clear(performanceMarkup);
-    await runScanTasks(tasks, settings.cli || options.defaultCli, selected, restart, scanSignal);
+    if (otherCli) return runScanTasks([...tasks, ...polyglotTasks(files)], script, selected, scanSignal);
+    // The server's own reports do not depend on each other, so its engine runs them at once.
+    await Promise.all(tasks.map((task) => runScanTasks([task], script, selected, scanSignal)));
+    await runScanTasks(polyglotTasks(files), script, selected, scanSignal);
   }
   async function runScan(): Promise<void> {
     const version = revision;
     if (disposed.signal.aborted || version === scannedRevision) return;
     scannedRevision = version;
     activeScan = new AbortController();
+    finishingReplacement = finishNextScan;
+    finishNextScan = false;
     scanning = true;
+    scanFailed = false;
+    configUnconfirmed = false;
     options.onStatus();
     try {
       await scan(version, activeScan.signal);
+      if (activeScan.signal.aborted || disposed.signal.aborted) return;
+      if (!configUnconfirmed) options.onConfigAccepted?.();
+      if (!scanFailed) options.onSuccess?.();
     } catch (error) {
       if (disposed.signal.aborted || version !== revision) return;
-      options.logError(name + ' — ' + errorMessage(error));
-      options.onFailure?.();
+      const message = errorMessage(error);
+      options.logError(name + ' — ' + message);
+      options.onFailure?.(undefined, configProblem(root, message));
     } finally {
       activeScan = undefined;
+      finishingReplacement = false;
       scanning = false;
       options.onStatus();
     }
   }
   function start(ready?: () => boolean): Promise<boolean> {
     clearTimeout(timer);
+    timer = undefined;
     // After the cancelled scan winds down, a newer settings request may still be pending.
     const current = (running ?? Promise.resolve())
       .then(async () => {
@@ -630,7 +566,6 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     restart = false,
     filesAddedOrRemoved = false,
     createdFiles,
-    yamlChanged = false,
     savedSource = '',
     sourceEditsOnly = false,
   }: Parameters<ScanSession['schedule']>[0] = {}): void {
@@ -638,22 +573,24 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     if (restart || filesAddedOrRemoved || !sourceEditsOnly) completedPolyglot.clear();
     restartRequested ||= restart;
     if (restart || filesAddedOrRemoved) savedKinds.clear();
-    // Editing existing YAML can introduce or remove the folder's first Kubernetes workload.
-    if (yamlChanged && !configless?.hasSources) configless = undefined;
     const newInputKind = firstSaveOfKind(savedSource);
-    if (restart || filesAddedOrRemoved || !sourceEditsOnly || newInputKind) securityFilesStale = true;
     if (restart || filesAddedOrRemoved || newInputKind) {
       const recorded =
         !restart && filesAddedOrRemoved && createdFiles !== undefined && recordCreatedFiles(createdFiles);
       if (!recorded) invalidateInputs();
-      if (!recorded || needsConfiglessProbe(configless, createdFiles)) configless = undefined;
     }
     revision++;
+    // Faster saves than the debounce interval must not keep pushing back a cancelled scan's replacement.
+    if (!restart && !filesAddedOrRemoved && finishNextScan && timer) return;
     clearTimeout(timer);
-    activeScan?.abort();
-    // A config change makes the running watcher stale too; the debounced follow-up starts a fresh
-    // one.
-    if (restart) stopWatch();
+    // A blocked directory probe is shared by the next revision. Only an active checker needs protection.
+    if (restart || filesAddedOrRemoved || (inputs && !inputs.result)) {
+      finishNextScan = false;
+      activeScan?.abort();
+    } else if (activeScan && !activeScan.signal.aborted && !finishingReplacement) {
+      finishNextScan = true;
+      activeScan.abort();
+    }
     if (restart) policyObserver?.abort();
     timer = setTimeout(start, debounceMs);
   }
@@ -664,15 +601,17 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
       return start(ready);
     },
     reports: () => reports.values(),
-    isScanning: () => scanning || Boolean(perfWatch?.pending),
-    watcherPid: () => perfWatch?.handle?.pid,
+    isScanning: () => scanning,
+    hasInputDirectory(filename) {
+      const result = inputs?.result;
+      return !!result && 'files' in result && result.files.directoryKeys.has(fileKey(filename));
+    },
     dispose() {
       clearTimeout(timer);
       disposed.abort();
       activeScan?.abort();
       policyObserver?.abort();
       invalidateInputs();
-      stopWatch();
       refreshListener.close();
     },
   };

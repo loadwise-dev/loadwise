@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyAllChangesToText } from '../../../lib/maintainability/cli/apply-fix.js';
+import { applyAllChangesToText } from '../../../lib/shared/fix/apply-line-fix.js';
 
 // Pins the maintainability contract, which differs from lib/editor/apply-fix.ts on purpose: one
 // already-applied change refuses the whole file instead of being skipped.

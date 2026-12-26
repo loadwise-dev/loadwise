@@ -186,7 +186,7 @@ function unusedIndexFindings(
     const spec = specByName.get(stat.name);
     if (!spec || !isRemovable(spec) || Number(stat.accesses?.ops) !== 0) continue;
     const since = stat.accesses?.since;
-    const started = since === undefined ? NaN : new Date(since).getTime();
+    const started = since === undefined ? Number.NaN : new Date(since).getTime();
     const days = Number.isFinite(started) ? Math.max(0, (now - started) / millisecondsPerDay) : undefined;
     const fix = dropIndexFix(collection, spec);
     const finding: DbFinding = {

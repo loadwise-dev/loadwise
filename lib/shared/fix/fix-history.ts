@@ -6,6 +6,7 @@ import { renameWithRetry, temporarySibling } from '../system/atomic-write.js';
 import type { Finding, FindingFix, FixChange } from '../types.js';
 import type { HistoryStorage, ReviewOutcome } from '../types/review-history.js';
 import { realTarget } from '../system/real-target.js';
+import { terminalSafe } from '../system/terminal-safe.js';
 import { toPosixPath } from '../system/posix-path.js';
 import { pillars } from '../reporting/pillars.js';
 import { CliUsageError } from '../system/sentry.js';
@@ -32,7 +33,7 @@ import {
 } from './history-store.js';
 import type { HistoryRecord, ReversalState, StoredEntry } from './history-store.js';
 import type { FileUpdate } from '../types/fix-run.js';
-import { isRemembered, verdictAnchor } from '../agent/remembered-verdicts.js';
+import { createVerdictSourceReader, isRemembered, verdictAnchor } from '../agent/remembered-verdicts.js';
 import type { VerdictAnchor } from '../agent/remembered-verdicts.js';
 
 type OutcomeGroup = 'applied' | 'planned' | 'manual' | 'pendingReview' | 'alreadyApplied' | 'failed';
@@ -384,7 +385,9 @@ function currentAnchor(reviewed: ReviewOutcome, anchor: VerdictAnchor | undefine
   const contextChanged = reviewed.contextHash !== undefined && reviewed.contextHash !== anchor.contextHash;
   if (!lineChanged && !contextChanged) return anchor;
   console.error(
-    `Not remembering ${reviewed.checker}/${reviewed.id}: ${reviewed.file}:${reviewed.line} changed since the report was produced. Rescan and review it again.`,
+    terminalSafe(
+      `Not remembering ${reviewed.checker}/${reviewed.id}: ${reviewed.file}:${reviewed.line} changed since the report was produced. Rescan and review it again.`,
+    ),
   );
 }
 
@@ -394,11 +397,14 @@ function saveReviewOutcomes(project: string, outcomes: readonly ReviewOutcome[])
   if (!history) throw new Error('Initialize local review history with loadwise agent init before saving outcomes.');
   const previous = latestReviews(histories);
   const changed: ReviewOutcome[] = [];
+  const readSource = createVerdictSourceReader();
   for (const reviewed of outcomes) {
     const { id, checker, ruleId, file, line, column, status, evidence } = reviewed;
     // The anchor lets a later scan recognize the same unchanged line; see remembered-verdicts.ts.
     const anchor =
-      file === undefined ? undefined : verdictAnchor(history.root, path.resolve(project, file), line, column);
+      file === undefined
+        ? undefined
+        : verdictAnchor(history.root, path.resolve(project, file), line, column, readSource);
     const outcome = { id, checker, ruleId, file, line, column, status, evidence, ...currentAnchor(reviewed, anchor) };
     if (!sameOutcome(previous.get(reviewKey(outcome)), outcome)) changed.push(outcome);
   }

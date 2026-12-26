@@ -168,18 +168,21 @@ test('mixed-language workspaces refresh polyglot security before Kotlin-capable 
     'sample.py': 'print("sample")',
     'sample.kt': 'fun sample() = Unit',
   });
+  // Answers both a folder check and a single checker command.
+  const names = ['performance', 'reliability', 'maintainability', 'security', 'accessibility'];
+  const report = Object.fromEntries(names.map((name) => [name, { findings: [] }]));
   const cliDirectory = tempProject(context, {
-    'scanner.cjs': 'process.stdout.write(JSON.stringify({ findings: [] }));',
+    'scanner.cjs': `process.stdout.write(${JSON.stringify(JSON.stringify({ ...report, findings: [] }))});`,
   });
   const completed: string[] = [];
   const session = createScanSession({
     root,
     name: 'mixed workspace',
-    defaultCli: path.join(cliDirectory, 'scanner.cjs'),
+    defaultCli: '',
     settings: () => ({
       enabled: true,
       project: '',
-      cli: '',
+      cli: path.join(cliDirectory, 'scanner.cjs'),
       severity: 'default',
       codeLens: true,
       useProjectCheckers: true,

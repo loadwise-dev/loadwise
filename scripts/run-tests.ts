@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { userSetHeapLimit } from '../lib/shared/system/heap-limit.js';
 import { testFiles, unitTestFiles } from './test-files.js';
 import { withDefaultTestTimeout } from './test-timeout.js';
@@ -144,8 +145,8 @@ function ciShard(files: readonly string[], option: string): string[] {
     .map(({ file }) => file);
 }
 
-// Longest-processing-time assignment over the weighted suites in the selection, so an explicit subset such as the
-// native-engine files is balanced too. Every shard of one CI job passes the same file list, so they agree on it.
+// Longest-processing-time assignment over the weighted suites in the selection, so an explicit subset of them is
+// balanced too. Every shard of one CI job passes the same file list, so they agree on it.
 function slowSuiteBuckets(
   count: number,
   selected: ReadonlySet<string>,
@@ -295,6 +296,13 @@ const options = withDefaultTestTimeout(callerOptions, process.env);
 const selectedTests = explicitFiles.length ? explicitFiles : unitOnly ? discoverUnitTests() : discoverTests();
 const files = shardOption ? ciShard(selectedTests, shardOption) : selectedTests;
 const { parallel, timing } = splitTimingSuites(files, options);
+// Tests may deliberately use another engine. A checkout build is the only one this stamp describes.
+if (process.env.LOADWISE_ENGINE_BINARY === undefined && fs.existsSync('engine/bin')) {
+  const script = path.resolve(import.meta.dirname, '../../scripts/go-engine/build-stamp.mjs');
+  const { buildStampProblem } = await import(pathToFileURL(script).href);
+  const problem: string | undefined = buildStampProblem();
+  if (problem) console.warn(`Warning: ${problem}. Run npm run build:engine before trusting the results.`);
+}
 // Node treats an empty file list as automatic discovery, so an empty group is not run.
 const statuses = [
   parallel.length

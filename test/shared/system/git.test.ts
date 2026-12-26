@@ -6,6 +6,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { parseCheckArgs } from '../../../lib/shared/check-args.js';
 import { errorCode } from '../../../lib/shared/system/error-code.js';
 import { gitExecutable, gitOutputOrThrow, runGit } from '../../../lib/shared/system/git.js';
 import { isExpectedCliError } from '../../../lib/shared/system/sentry.js';
@@ -486,7 +487,11 @@ test('a fatal local config error does not permit an uninspected Git operation', 
   });
   const result = runGit(repository, ['ls-files']);
   assert.equal(result.ok, false);
-  assert.match(result.error?.message ?? '', /Check Git configuration and permissions: fatal: bad config line/);
+  assert.equal(
+    result.error?.message,
+    'Git cannot read this repository: bad config line. Run `git status` in it, fix what Git reports, then run Loadwise again.',
+  );
+  assert.ok(isExpectedCliError(result.error));
 });
 
 test('a failed listing of an existing worktree config is an actionable refusal', (context) => {
@@ -497,7 +502,7 @@ test('a failed listing of an existing worktree config is an actionable refusal',
   const spawnMock = context.mock.method(childProcess, 'spawnSync', (...call: Parameters<typeof originalSpawn>) => {
     const [, args] = call;
     if (Array.isArray(args) && args.includes('--worktree')) {
-      return { status: gitNotARepositoryStatus, stderr: 'cannot read config.worktree' };
+      return { status: gitNotARepositoryStatus, stderr: 'fatal: cannot read config.worktree' };
     }
     return originalSpawn(...call);
   });
@@ -508,7 +513,10 @@ test('a failed listing of an existing worktree config is an actionable refusal',
   });
   const result = runGit(repository, ['ls-files']);
   assert.equal(result.ok, false);
-  assert.match(result.error?.message ?? '', /Check Git configuration and permissions: cannot read config.worktree/);
+  assert.match(
+    result.error?.message ?? '',
+    /Check Git configuration and permissions: fatal: cannot read config.worktree/,
+  );
   assert.ok(isExpectedCliError(result.error));
 });
 
@@ -540,4 +548,59 @@ test('a linked worktree without worktree config skips the worktree listing', (t)
   const recorded = recordedGitArguments(t);
   assert.ok(runGit(linked, ['ls-files']).ok);
   assert.ok(configProbes(recorded).every((args) => !args.includes('--worktree')));
+});
+
+test('a repository Git refuses or cannot read is reported in one expected sentence', (context) => {
+  const repository = temporaryRepository(context);
+  const originalSpawn = childProcess.spawnSync;
+  let answer = '';
+  const spawnMock = context.mock.method(childProcess, 'spawnSync', (...call: Parameters<typeof originalSpawn>) => {
+    const [, args] = call;
+    if (Array.isArray(args) && args.includes('rev-parse')) return { status: gitNotARepositoryStatus, stderr: answer };
+    return originalSpawn(...call);
+  });
+  syncBuiltinESMExports();
+  context.after(() => {
+    spawnMock.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const sentences = [
+    [
+      "fatal: detected dubious ownership in repository at '/work'\nTo add an exception for this directory, call:\n\n\tgit config --global --add safe.directory /work\n",
+      'Git refuses to read this repository because another user owns it. If you trust it, run `git config --global --add safe.directory /work`, then run Loadwise again.',
+    ],
+    [
+      'error: bad signature 0x67617262\r\nfatal: index file corrupt\r\n',
+      'Git cannot read this repository: bad signature 0x67617262. Run `git status` in it, fix what Git reports, then run Loadwise again.',
+    ],
+  ];
+  for (const [stderr, message] of sentences) {
+    answer = stderr;
+    const result = runGit(repository, ['rev-parse', '--is-inside-work-tree']);
+    assert.equal(result.error?.message, message);
+    assert.ok(isExpectedCliError(result.error));
+    assert.ok(isExpectedCliError(new Error(`--staged could not read git changes: ${message}`)));
+    assert.throws(() => parseCheckArgs([repository, '--staged']), { message });
+  }
+});
+
+test('a Git that was stopped stays an unexpected failure', (context) => {
+  const repository = temporaryRepository(context);
+  const originalSpawn = childProcess.spawnSync;
+  const spawnMock = context.mock.method(childProcess, 'spawnSync', (...call: Parameters<typeof originalSpawn>) => {
+    const [, args] = call;
+    if (Array.isArray(args) && args.includes('rev-parse')) return { status: null, signal: 'SIGKILL', stderr: '' };
+    return originalSpawn(...call);
+  });
+  syncBuiltinESMExports();
+  context.after(() => {
+    spawnMock.mock.restore();
+    syncBuiltinESMExports();
+  });
+  assert.throws(
+    () => parseCheckArgs([repository, '--staged']),
+    (error: unknown) => !isExpectedCliError(error),
+  );
+  const inspection = "Could not inspect the repository's git filters. Check Git configuration and permissions: ";
+  assert.equal(isExpectedCliError(new Error(`${inspection}spawnSync git ETIMEDOUT`)), false);
 });

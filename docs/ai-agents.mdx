@@ -77,11 +77,17 @@ Agent-run CLI fixes save their actual edited hunks locally from the first fix. F
 
 If the storage base is a symbolic link or Windows junction, set the appropriate environment variable for the Loadwise command to a direct absolute directory outside the project. Use `LOCALAPPDATA` on Windows for the inbox, history and temporary handoffs. On macOS and Linux, use `XDG_STATE_HOME` for the inbox and history, and `TMPDIR` for a temporary handoff. Choose a directory that follows the same user ownership and permissions requirements as the default.
 
-Agents check that every finding has a disposition with the original scan, the relevant history and the rescan. The outcomes file is an object with an `outcomes` array whose entries supply `checker`, `id`, `status` (`fixed`, `verified`, `intentional`, `false-positive` or `deferred`) and specific `evidence`. For a narrower request, provide only the authorized findings in those reports; put report files in a local scratch directory.
+Alongside the original scan, run [agent triage](/agent-triage) with the same directory, checkers and Git scope. Include `--include-review-first` to review findings from rules hidden by default. Save the JSON reports in a local scratch directory and adjust the paths below to match.
 
 ```sh
-npx loadwise agent verify --outcomes outcomes.json before.json history.json after.json
-npx loadwise agent verify --save --outcomes outcomes.json before.json history.json after.json
+npx loadwise agent triage --include-review-first --json > triage.json
+```
+
+Record one decision for every finding in the original scan, triage report, relevant history and rescan. The outcomes file is an object with an `outcomes` array whose entries supply `checker`, `id`, `status` (`fixed`, `verified`, `intentional`, `false-positive` or `deferred`) and specific `evidence`. For a narrower request, include only the authorized findings in those reports.
+
+```sh
+npx loadwise agent verify --outcomes outcomes.json before.json triage.json history.json after.json
+npx loadwise agent verify --save --outcomes outcomes.json before.json triage.json history.json after.json
 ```
 
 Use the [outcomes JSON Schema](https://raw.githubusercontent.com/loadwise-dev/loadwise/main/schema/loadwise.outcomes.schema.json) to check the file structure in your editor or application. For a project with Loadwise installed, the schema is also available at `node_modules/loadwise/schema/loadwise.outcomes.schema.json`. The verifier checks evidence and accounting against the selected reports.
@@ -96,7 +102,11 @@ Ask the agent you are already working with to check the project with Loadwise. A
 
 For an agent that uses Model Context Protocol (MCP), `npx loadwise agent init` registers the server for the tools in the [setup table](#set-up-a-project). For another MCP client, run `npx loadwise agent mcp --print-config` and register the printed command and arguments as a local stdio server named `loadwise`. The agent can call `loadwise_check` to run a fresh offline scan and read larger reports in pages with `loadwise_read_report`. Loadwise does not start a chat or send findings to another session.
 
-For a paged report, pass the report ID and `nextOffset` to `loadwise_read_report` until `nextOffset` is null. Finish reading the report before starting another scan. For a terminal report larger than the 16 MiB saved-review limit, redirect `npx loadwise check --json` to a file outside the project and have the agent read that file in chunks. Check stderr for incomplete coverage.
+For a paged report, pass the report ID and `nextOffset` to `loadwise_read_report` until `nextOffset` is null. Concatenate the `text` fields to reconstruct the JSON. You can retry any page of the latest scan, including its last page, until another scan returns a report in that session. An MCP client can cancel a running or queued scan with `notifications/cancelled` and the original request ID.
+
+Large `loadwise_check` results include a separate summary of reported findings by checker, impact and the ten most frequent rules. Set `limit` to an integer from 1 to 25 to change the number of rules in the summary. All matching findings remain in the pages. Set `minImpact` to `low`, `medium`, `high` or `critical` to include only findings at or above that impact.
+
+For a terminal report larger than the 16 MiB saved-review limit, redirect `npx loadwise check --json` to a file outside the project and have the agent read that file in chunks. Check stderr for incomplete coverage.
 
 Pass one of `uncommitted: true`, `staged: true`, or `changedSince: "origin/main"` to limit `loadwise_check` to changed lines. To select workspace packages, set `workspace` to a nonempty array of distinct package names or paths within the configured project. To select checkers, set `checkers` to a nonempty array of distinct full names such as `["performance", "security"]`. The tool rejects other inputs.
 
@@ -106,7 +116,7 @@ Pass a saved report path from `loadwise agent pending` directly to `loadwise age
 
 ## Scan, fix and verify loop
 
-This loop runs on a copy of [`examples/slow.ts`](https://github.com/loadwise-dev/loadwise/blob/main/examples/slow.ts) and its `tsconfig.json` in an empty folder. Finding IDs depend on the file path, so yours can differ.
+This loop runs on a copy of [`examples/slow.ts`](https://github.com/loadwise-dev/loadwise/blob/main/examples/slow.ts) and its `tsconfig.json` in an empty folder. Finding IDs depend on the file path, so yours can differ. The three findings in this example come from rules that are [hidden by default](/false-positives#rules-hidden-by-default), and a plain `loadwise fix` proposes no fix for a hidden rule, so first save `{ "showUnprovenRules": true }` as `loadwise.config.json` in that folder.
 
 **1. Scan a scope.** Keep the scan read-only and save the JSON outside the project, here in the parent folder.
 
@@ -146,11 +156,11 @@ Review each unsafe edit (`fix.safety` is `"unsafe"`, which also sets `fix.requir
 }
 ```
 
-A checker that did not cover the project is listed in `_coverage`, and stderr explains why. A skipped checker has `"status": "not-applicable"` and a `reason`; a checker that failed partway has `"status": "incomplete"` and its `exitCode`. A checker that could not run because the project has no `tsconfig.json` or `jsconfig.json` has a `null` report and `"reason": "no-source-config"` (see [Commands](/commands)); `agent verify` records it as unavailable. A full `check --json` on this folder reports `"_coverage": { "accessibility": { "status": "not-applicable", "reason": "no-frontend-sources" } }`.
+A checker that did not cover the project is listed in `_coverage`, and stderr explains why. A skipped checker has `"status": "not-applicable"` and a `reason`; a checker that failed partway has `"status": "incomplete"` and its `exitCode`. `"reason": "no-source-config"` means a checker did not run, or left JavaScript or TypeScript files out, because there is no `tsconfig.json` or `jsconfig.json`: the report is `null` when nothing could be checked, and otherwise covers the files that could (see [Commands](/commands)); `agent verify` records it as unavailable. A full `check --json` on this folder reports `"_coverage": { "accessibility": { "status": "not-applicable", "reason": "no-frontend-sources" } }`.
 
 **3. Inspect the code** at `file:line`, its callers and tests, and decide whether the `note` holds. Here `allowed` is not changed during the `filter`, so the Set is safe.
 
-**4. Preview, then apply only the selected ID.**
+**4. Preview, then apply only the selected ID.** The preview proposes two safe edits. It lists `array-repeated-find` separately for review because a cached lookup can miss changes to the array during the loop.
 
 ```text
 $ npx loadwise fix --only perf
@@ -158,10 +168,15 @@ Previewing fixes
 Scope: . (all files)
 Checkers: perf
 
-Preview: 3 proposed fixes in 1 file.
+Preview: 2 proposed fixes in 1 file.
   slow.ts:6  perf/array-repeated-membership  #34426942cc0d
     Why: A Set answers each membership test in constant time, where includes scanned the whole
          array.
+...
+Requires individual review (1)
+  slow.ts:7  perf/array-repeated-find  #1bfe45924c35
+
+1 more fix available with --unsafe-fixes (review each change first).
 ...
 $ npx loadwise fix --apply --only perf --id 34426942cc0d
 Applying fixes
@@ -283,7 +298,7 @@ For repositories using the Python [pre-commit framework](https://pre-commit.com/
 ```yaml
 repos:
   - repo: https://github.com/loadwise-dev/loadwise
-    rev: v0.12.3
+    rev: v0.13.0
     hooks:
       - id: loadwise
 ```

@@ -74,7 +74,7 @@ A saved `false-positive` or `intentional` outcome is stored with its rule, its f
 
 Any edit to the flagged line brings the finding back for a new review. Moving the line, or reindenting it, keeps the verdict. A verdict also keeps matching when the statement is only reformatted, such as rewrapped over several lines or given a semicolon: Loadwise stores a second fingerprint of the enclosing declaration names plus the statement's normalized tokens and consults it only when the line hash no longer matches. Verdicts saved before this fingerprint existed keep working by line hash alone. A later `fixed`, `verified` or `deferred` outcome for the same line replaces an earlier verdict.
 
-Cached scan reports are keyed by saved verdicts too, so `loadwise check` reflects a new or forgotten verdict on the next run.
+`loadwise check` reflects a new or forgotten verdict on the next run.
 
 ## Clear remembered verdicts
 

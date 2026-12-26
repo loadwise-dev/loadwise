@@ -1,0 +1,2103 @@
+{
+  "documents": [
+    {
+      "name": "html-basic",
+      "result": {
+        "file": "f",
+        "standaloneHtml": true,
+        "componentStyles": false,
+        "scopedDisplay": null,
+        "roots": [
+          {
+            "tagName": "html",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "lang",
+                "value": {
+                  "kind": "static",
+                  "text": "en"
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 2,
+                "column": 7
+              }
+            ],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [
+              {
+                "tagName": "head",
+                "isIntrinsic": true,
+                "attributes": [],
+                "hasSpreadAttributes": false,
+                "staticText": null,
+                "hasOnlyElementChildren": false,
+                "isConditional": false,
+                "rendersAsWritten": false,
+                "vuePre": false,
+                "scopedNames": null,
+                "children": [
+                  {
+                    "tagName": "title",
+                    "isIntrinsic": true,
+                    "attributes": [],
+                    "hasSpreadAttributes": false,
+                    "staticText": "Hi there",
+                    "hasOnlyElementChildren": false,
+                    "isConditional": false,
+                    "rendersAsWritten": false,
+                    "vuePre": false,
+                    "scopedNames": null,
+                    "children": [],
+                    "line": 2,
+                    "column": 23
+                  },
+                  {
+                    "tagName": "script",
+                    "isIntrinsic": true,
+                    "attributes": [],
+                    "hasSpreadAttributes": false,
+                    "staticText": null,
+                    "hasOnlyElementChildren": false,
+                    "isConditional": false,
+                    "rendersAsWritten": false,
+                    "vuePre": false,
+                    "scopedNames": null,
+                    "children": [],
+                    "line": 2,
+                    "column": 46
+                  },
+                  {
+                    "tagName": "style",
+                    "isIntrinsic": true,
+                    "attributes": [],
+                    "hasSpreadAttributes": false,
+                    "staticText": null,
+                    "hasOnlyElementChildren": false,
+                    "isConditional": false,
+                    "rendersAsWritten": false,
+                    "vuePre": false,
+                    "scopedNames": null,
+                    "children": [],
+                    "line": 2,
+                    "column": 79
+                  }
+                ],
+                "line": 2,
+                "column": 17
+              },
+              {
+                "tagName": "body",
+                "isIntrinsic": true,
+                "attributes": [],
+                "hasSpreadAttributes": false,
+                "staticText": null,
+                "hasOnlyElementChildren": false,
+                "isConditional": false,
+                "rendersAsWritten": false,
+                "vuePre": false,
+                "scopedNames": null,
+                "children": [
+                  {
+                    "tagName": "p",
+                    "isIntrinsic": true,
+                    "attributes": [],
+                    "hasSpreadAttributes": false,
+                    "staticText": null,
+                    "hasOnlyElementChildren": false,
+                    "isConditional": false,
+                    "rendersAsWritten": false,
+                    "vuePre": false,
+                    "scopedNames": null,
+                    "children": [],
+                    "line": 3,
+                    "column": 17
+                  },
+                  {
+                    "tagName": "p",
+                    "isIntrinsic": true,
+                    "attributes": [],
+                    "hasSpreadAttributes": false,
+                    "staticText": null,
+                    "hasOnlyElementChildren": false,
+                    "isConditional": false,
+                    "rendersAsWritten": false,
+                    "vuePre": false,
+                    "scopedNames": null,
+                    "children": [
+                      {
+                        "tagName": "button",
+                        "isIntrinsic": true,
+                        "attributes": [
+                          {
+                            "name": "class",
+                            "value": {
+                              "kind": "static",
+                              "text": "x"
+                            },
+                            "nonActivating": false,
+                            "preventsDefault": false,
+                            "twoWayBinding": false,
+                            "line": 3,
+                            "column": 38
+                          },
+                          {
+                            "name": "onclick",
+                            "value": {
+                              "kind": "static",
+                              "text": "event.preventDefault()"
+                            },
+                            "nonActivating": true,
+                            "preventsDefault": true,
+                            "twoWayBinding": false,
+                            "line": 3,
+                            "column": 46
+                          }
+                        ],
+                        "hasSpreadAttributes": false,
+                        "staticText": null,
+                        "hasOnlyElementChildren": true,
+                        "isConditional": false,
+                        "rendersAsWritten": false,
+                        "vuePre": false,
+                        "scopedNames": null,
+                        "children": [],
+                        "line": 3,
+                        "column": 30
+                      },
+                      {
+                        "tagName": "button",
+                        "isIntrinsic": true,
+                        "attributes": [],
+                        "hasSpreadAttributes": false,
+                        "staticText": null,
+                        "hasOnlyElementChildren": true,
+                        "isConditional": false,
+                        "rendersAsWritten": false,
+                        "vuePre": false,
+                        "scopedNames": null,
+                        "children": [
+                          {
+                            "tagName": "i",
+                            "isIntrinsic": true,
+                            "attributes": [
+                              {
+                                "name": "class",
+                                "value": {
+                                  "kind": "static",
+                                  "text": "icon"
+                                },
+                                "nonActivating": false,
+                                "preventsDefault": false,
+                                "twoWayBinding": false,
+                                "line": 3,
+                                "column": 100
+                              }
+                            ],
+                            "hasSpreadAttributes": false,
+                            "staticText": null,
+                            "hasOnlyElementChildren": true,
+                            "isConditional": false,
+                            "rendersAsWritten": false,
+                            "vuePre": false,
+                            "scopedNames": null,
+                            "children": [],
+                            "line": 3,
+                            "column": 97
+                          }
+                        ],
+                        "line": 3,
+                        "column": 89
+                      },
+                      {
+                        "tagName": "a",
+                        "isIntrinsic": true,
+                        "attributes": [
+                          {
+                            "name": "href",
+                            "value": {
+                              "kind": "static",
+                              "text": "/x/"
+                            },
+                            "nonActivating": false,
+                            "preventsDefault": false,
+                            "twoWayBinding": false,
+                            "line": 4,
+                            "column": 4
+                          }
+                        ],
+                        "hasSpreadAttributes": false,
+                        "staticText": "link text",
+                        "hasOnlyElementChildren": false,
+                        "isConditional": false,
+                        "rendersAsWritten": false,
+                        "vuePre": false,
+                        "scopedNames": null,
+                        "children": [],
+                        "line": 4,
+                        "column": 1
+                      },
+                      {
+                        "tagName": "a",
+                        "isIntrinsic": true,
+                        "attributes": [
+                          {
+                            "name": "href",
+                            "value": {
+                              "kind": "static",
+                              "text": "#"
+                            },
+                            "nonActivating": false,
+                            "preventsDefault": false,
+                            "twoWayBinding": false,
+                            "line": 4,
+                            "column": 30
+                          }
+                        ],
+                        "hasSpreadAttributes": false,
+                        "staticText": null,
+                        "hasOnlyElementChildren": false,
+                        "isConditional": false,
+                        "rendersAsWritten": false,
+                        "vuePre": false,
+                        "scopedNames": null,
+                        "children": [
+                          {
+                            "tagName": "b",
+                            "isIntrinsic": true,
+                            "attributes": [],
+                            "hasSpreadAttributes": false,
+                            "staticText": null,
+                            "hasOnlyElementChildren": false,
+                            "isConditional": false,
+                            "rendersAsWritten": false,
+                            "vuePre": false,
+                            "scopedNames": null,
+                            "children": [],
+                            "line": 4,
+                            "column": 41
+                          }
+                        ],
+                        "line": 4,
+                        "column": 27
+                      },
+                      {
+                        "tagName": "img",
+                        "isIntrinsic": true,
+                        "attributes": [
+                          {
+                            "name": "alt",
+                            "value": {
+                              "kind": "static",
+                              "text": ""
+                            },
+                            "nonActivating": false,
+                            "preventsDefault": false,
+                            "twoWayBinding": false,
+                            "line": 4,
+                            "column": 58
+                          },
+                          {
+                            "name": "src",
+                            "value": {
+                              "kind": "static",
+                              "text": "x"
+                            },
+                            "nonActivating": false,
+                            "preventsDefault": false,
+                            "twoWayBinding": false,
+                            "line": 4,
+                            "column": 65
+                          }
+                        ],
+                        "hasSpreadAttributes": false,
+                        "staticText": null,
+                        "hasOnlyElementChildren": false,
+                        "isConditional": false,
+                        "rendersAsWritten": false,
+                        "vuePre": false,
+                        "scopedNames": null,
+                        "children": [],
+                        "line": 4,
+                        "column": 53
+                      },
+                      {
+                        "tagName": "label",
+                        "isIntrinsic": true,
+                        "attributes": [
+                          {
+                            "name": "for",
+                            "value": {
+                              "kind": "static",
+                              "text": "a"
+                            },
+                            "nonActivating": false,
+                            "preventsDefault": false,
+                            "twoWayBinding": false,
+                            "line": 4,
+                            "column": 78
+                          }
+                        ],
+                        "hasSpreadAttributes": false,
+                        "staticText": null,
+                        "hasOnlyElementChildren": false,
+                        "isConditional": false,
+                        "rendersAsWritten": false,
+                        "vuePre": false,
+                        "scopedNames": null,
+                        "children": [],
+                        "line": 4,
+                        "column": 71
+                      },
+                      {
+                        "tagName": "input",
+                        "isIntrinsic": true,
+                        "attributes": [
+                          {
+                            "name": "id",
+                            "value": {
+                              "kind": "static",
+                              "text": "a"
+                            },
+                            "nonActivating": false,
+                            "preventsDefault": false,
+                            "twoWayBinding": false,
+                            "line": 4,
+                            "column": 100
+                          },
+                          {
+                            "name": "type",
+                            "value": {
+                              "kind": "static",
+                              "text": "TEXT"
+                            },
+                            "nonActivating": false,
+                            "preventsDefault": false,
+                            "twoWayBinding": false,
+                            "line": 4,
+                            "column": 105
+                          },
+                          {
+                            "name": "disabled",
+                            "value": {
+                              "kind": "static",
+                              "text": ""
+                            },
+                            "nonActivating": false,
+                            "preventsDefault": false,
+                            "twoWayBinding": false,
+                            "line": 4,
+                            "column": 115
+                          }
+                        ],
+                        "hasSpreadAttributes": false,
+                        "staticText": null,
+                        "hasOnlyElementChildren": false,
+                        "isConditional": false,
+                        "rendersAsWritten": false,
+                        "vuePre": false,
+                        "scopedNames": null,
+                        "children": [],
+                        "line": 4,
+                        "column": 93
+                      }
+                    ],
+                    "line": 3,
+                    "column": 23
+                  },
+                  {
+                    "tagName": "table",
+                    "isIntrinsic": true,
+                    "attributes": [],
+                    "hasSpreadAttributes": false,
+                    "staticText": null,
+                    "hasOnlyElementChildren": false,
+                    "isConditional": false,
+                    "rendersAsWritten": false,
+                    "vuePre": false,
+                    "scopedNames": null,
+                    "children": [
+                      {
+                        "tagName": "caption",
+                        "isIntrinsic": true,
+                        "attributes": [],
+                        "hasSpreadAttributes": false,
+                        "staticText": "Cap",
+                        "hasOnlyElementChildren": false,
+                        "isConditional": false,
+                        "rendersAsWritten": false,
+                        "vuePre": false,
+                        "scopedNames": null,
+                        "children": [],
+                        "line": 5,
+                        "column": 8
+                      },
+                      {
+                        "tagName": "tr",
+                        "isIntrinsic": true,
+                        "attributes": [],
+                        "hasSpreadAttributes": false,
+                        "staticText": null,
+                        "hasOnlyElementChildren": false,
+                        "isConditional": false,
+                        "rendersAsWritten": false,
+                        "vuePre": false,
+                        "scopedNames": null,
+                        "children": [
+                          {
+                            "tagName": "td",
+                            "isIntrinsic": true,
+                            "attributes": [],
+                            "hasSpreadAttributes": false,
+                            "staticText": null,
+                            "hasOnlyElementChildren": false,
+                            "isConditional": false,
+                            "rendersAsWritten": false,
+                            "vuePre": false,
+                            "scopedNames": null,
+                            "children": [],
+                            "line": 5,
+                            "column": 34
+                          },
+                          {
+                            "tagName": "td",
+                            "isIntrinsic": true,
+                            "attributes": [],
+                            "hasSpreadAttributes": false,
+                            "staticText": null,
+                            "hasOnlyElementChildren": false,
+                            "isConditional": false,
+                            "rendersAsWritten": false,
+                            "vuePre": false,
+                            "scopedNames": null,
+                            "children": [],
+                            "line": 5,
+                            "column": 39
+                          }
+                        ],
+                        "line": 5,
+                        "column": 30
+                      }
+                    ],
+                    "line": 5,
+                    "column": 1
+                  },
+                  {
+                    "tagName": "ul",
+                    "isIntrinsic": true,
+                    "attributes": [],
+                    "hasSpreadAttributes": false,
+                    "staticText": null,
+                    "hasOnlyElementChildren": false,
+                    "isConditional": false,
+                    "rendersAsWritten": false,
+                    "vuePre": false,
+                    "scopedNames": null,
+                    "children": [
+                      {
+                        "tagName": "li",
+                        "isIntrinsic": true,
+                        "attributes": [],
+                        "hasSpreadAttributes": false,
+                        "staticText": null,
+                        "hasOnlyElementChildren": false,
+                        "isConditional": false,
+                        "rendersAsWritten": false,
+                        "vuePre": false,
+                        "scopedNames": null,
+                        "children": [],
+                        "line": 5,
+                        "column": 56
+                      },
+                      {
+                        "tagName": "li",
+                        "isIntrinsic": true,
+                        "attributes": [],
+                        "hasSpreadAttributes": false,
+                        "staticText": null,
+                        "hasOnlyElementChildren": false,
+                        "isConditional": false,
+                        "rendersAsWritten": false,
+                        "vuePre": false,
+                        "scopedNames": null,
+                        "children": [],
+                        "line": 5,
+                        "column": 61
+                      }
+                    ],
+                    "line": 5,
+                    "column": 52
+                  },
+                  {
+                    "tagName": "div",
+                    "isIntrinsic": true,
+                    "attributes": [
+                      {
+                        "name": "class",
+                        "value": {
+                          "kind": "static",
+                          "text": "a"
+                        },
+                        "nonActivating": false,
+                        "preventsDefault": false,
+                        "twoWayBinding": false,
+                        "line": 6,
+                        "column": 14
+                      },
+                      {
+                        "name": "id",
+                        "value": {
+                          "kind": "static",
+                          "text": "z"
+                        },
+                        "nonActivating": false,
+                        "preventsDefault": false,
+                        "twoWayBinding": false,
+                        "line": 6,
+                        "column": 34
+                      }
+                    ],
+                    "hasSpreadAttributes": true,
+                    "staticText": null,
+                    "hasOnlyElementChildren": false,
+                    "isConditional": false,
+                    "rendersAsWritten": false,
+                    "vuePre": false,
+                    "scopedNames": null,
+                    "children": [],
+                    "line": 6,
+                    "column": 1
+                  },
+                  {
+                    "tagName": "svg",
+                    "isIntrinsic": true,
+                    "attributes": [],
+                    "hasSpreadAttributes": false,
+                    "staticText": null,
+                    "hasOnlyElementChildren": false,
+                    "isConditional": false,
+                    "rendersAsWritten": false,
+                    "vuePre": false,
+                    "scopedNames": null,
+                    "children": [
+                      {
+                        "tagName": "foreignobject",
+                        "isIntrinsic": true,
+                        "attributes": [],
+                        "hasSpreadAttributes": false,
+                        "staticText": null,
+                        "hasOnlyElementChildren": false,
+                        "isConditional": false,
+                        "rendersAsWritten": false,
+                        "vuePre": false,
+                        "scopedNames": null,
+                        "children": [
+                          {
+                            "tagName": "p",
+                            "isIntrinsic": true,
+                            "attributes": [],
+                            "hasSpreadAttributes": false,
+                            "staticText": null,
+                            "hasOnlyElementChildren": false,
+                            "isConditional": false,
+                            "rendersAsWritten": false,
+                            "vuePre": false,
+                            "scopedNames": null,
+                            "children": [],
+                            "line": 6,
+                            "column": 85
+                          }
+                        ],
+                        "line": 6,
+                        "column": 70
+                      },
+                      {
+                        "tagName": "g",
+                        "isIntrinsic": true,
+                        "attributes": [],
+                        "hasSpreadAttributes": false,
+                        "staticText": null,
+                        "hasOnlyElementChildren": false,
+                        "isConditional": false,
+                        "rendersAsWritten": false,
+                        "vuePre": false,
+                        "scopedNames": null,
+                        "children": [],
+                        "line": 6,
+                        "column": 105
+                      }
+                    ],
+                    "line": 6,
+                    "column": 65
+                  },
+                  {
+                    "tagName": "input",
+                    "isIntrinsic": true,
+                    "attributes": [
+                      {
+                        "name": "value",
+                        "value": {
+                          "kind": "dynamic",
+                          "boundField": "",
+                          "valueField": "",
+                          "focusTarget": ""
+                        },
+                        "nonActivating": false,
+                        "preventsDefault": false,
+                        "twoWayBinding": false,
+                        "line": 7,
+                        "column": 34
+                      },
+                      {
+                        "name": "onclick",
+                        "value": {
+                          "kind": "dynamic",
+                          "boundField": "",
+                          "valueField": "",
+                          "focusTarget": ""
+                        },
+                        "nonActivating": false,
+                        "preventsDefault": false,
+                        "twoWayBinding": false,
+                        "line": 7,
+                        "column": 46
+                      },
+                      {
+                        "name": "alt",
+                        "value": {
+                          "kind": "dynamic",
+                          "boundField": "",
+                          "valueField": "",
+                          "focusTarget": ""
+                        },
+                        "nonActivating": false,
+                        "preventsDefault": false,
+                        "twoWayBinding": false,
+                        "line": 7,
+                        "column": 61
+                      },
+                      {
+                        "name": "onclick",
+                        "value": {
+                          "kind": "dynamic",
+                          "boundField": "",
+                          "valueField": "",
+                          "focusTarget": ""
+                        },
+                        "nonActivating": false,
+                        "preventsDefault": false,
+                        "twoWayBinding": false,
+                        "line": 7,
+                        "column": 70
+                      },
+                      {
+                        "name": "title",
+                        "value": {
+                          "kind": "dynamic",
+                          "boundField": "",
+                          "valueField": "",
+                          "focusTarget": ""
+                        },
+                        "nonActivating": false,
+                        "preventsDefault": false,
+                        "twoWayBinding": false,
+                        "line": 7,
+                        "column": 86
+                      },
+                      {
+                        "name": "x-data",
+                        "value": {
+                          "kind": "dynamic",
+                          "boundField": "",
+                          "valueField": "",
+                          "focusTarget": ""
+                        },
+                        "nonActivating": false,
+                        "preventsDefault": false,
+                        "twoWayBinding": false,
+                        "line": 7,
+                        "column": 103
+                      },
+                      {
+                        "name": "value",
+                        "value": {
+                          "kind": "dynamic",
+                          "boundField": "",
+                          "valueField": "",
+                          "focusTarget": ""
+                        },
+                        "nonActivating": false,
+                        "preventsDefault": false,
+                        "twoWayBinding": true,
+                        "line": 7,
+                        "column": 115
+                      }
+                    ],
+                    "hasSpreadAttributes": false,
+                    "staticText": null,
+                    "hasOnlyElementChildren": false,
+                    "isConditional": false,
+                    "rendersAsWritten": false,
+                    "vuePre": false,
+                    "scopedNames": null,
+                    "children": [],
+                    "line": 7,
+                    "column": 27
+                  }
+                ],
+                "line": 3,
+                "column": 1
+              }
+            ],
+            "line": 2,
+            "column": 1
+          }
+        ]
+      },
+      "events": [
+        "attribute [\"lang\",22,31,\"html\"]",
+        "attribute [\"class\",157,164,\"button\"]",
+        "attribute [\"onclick\",165,197,\"button\"]",
+        "attribute [\"class\",219,231,\"i\"]",
+        "attribute [\"href\",249,257,\"a\"]",
+        "attribute [\"href\",275,283,\"a\"]",
+        "attribute [\"alt\",303,309,\"img\"]",
+        "attribute [\"src\",310,315,\"img\"]",
+        "attribute [\"for\",323,328,\"label\"]",
+        "attribute [\"id\",345,349,\"input\"]",
+        "attribute [\"type\",350,359,\"input\"]",
+        "attribute [\"disabled\",360,368,\"input\"]",
+        "attribute [\"class\",454,463,\"div\"]",
+        "attribute [\"id\",474,480,\"div\"]",
+        "attribute [\"[value]\",589,600,\"input\"]",
+        "attribute [\"(click)\",601,615,\"input\"]",
+        "attribute [\":alt\",616,624,\"input\"]",
+        "attribute [\"@click.stop\",625,640,\"input\"]",
+        "attribute [\"x-bind:title\",641,657,\"input\"]",
+        "attribute [\"x-data\",658,669,\"input\"]",
+        "attribute [\"v-model\",670,681,\"input\"]"
+      ]
+    },
+    {
+      "name": "html-unicode",
+      "result": {
+        "file": "f",
+        "standaloneHtml": true,
+        "componentStyles": false,
+        "scopedDisplay": null,
+        "roots": [
+          {
+            "tagName": "p",
+            "isIntrinsic": true,
+            "attributes": [],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 1,
+            "column": 1
+          },
+          {
+            "tagName": "div",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "id",
+                "value": {
+                  "kind": "static",
+                  "text": "é😀"
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 1,
+                "column": 17
+              }
+            ],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [
+              {
+                "tagName": "img",
+                "isIntrinsic": true,
+                "attributes": [
+                  {
+                    "name": "alt",
+                    "value": {
+                      "kind": "static",
+                      "text": ""
+                    },
+                    "nonActivating": false,
+                    "preventsDefault": false,
+                    "twoWayBinding": false,
+                    "line": 1,
+                    "column": 31
+                  }
+                ],
+                "hasSpreadAttributes": false,
+                "staticText": null,
+                "hasOnlyElementChildren": false,
+                "isConditional": false,
+                "rendersAsWritten": false,
+                "vuePre": false,
+                "scopedNames": null,
+                "children": [],
+                "line": 1,
+                "column": 26
+              },
+              {
+                "tagName": "span",
+                "isIntrinsic": true,
+                "attributes": [
+                  {
+                    "name": "title",
+                    "value": {
+                      "kind": "static",
+                      "text": "x"
+                    },
+                    "nonActivating": false,
+                    "preventsDefault": false,
+                    "twoWayBinding": false,
+                    "line": 1,
+                    "column": 47
+                  }
+                ],
+                "hasSpreadAttributes": false,
+                "staticText": null,
+                "hasOnlyElementChildren": true,
+                "isConditional": false,
+                "rendersAsWritten": false,
+                "vuePre": false,
+                "scopedNames": null,
+                "children": [],
+                "line": 1,
+                "column": 41
+              }
+            ],
+            "line": 1,
+            "column": 11
+          },
+          {
+            "tagName": "b",
+            "isIntrinsic": true,
+            "attributes": [],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 2,
+            "column": 1
+          },
+          {
+            "tagName": "i",
+            "isIntrinsic": true,
+            "attributes": [],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": true,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 2,
+            "column": 11
+          },
+          {
+            "tagName": "button",
+            "isIntrinsic": true,
+            "attributes": [],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 2,
+            "column": 19
+          }
+        ]
+      },
+      "events": []
+    },
+    {
+      "name": "html-label-special",
+      "result": {
+        "file": "f",
+        "standaloneHtml": true,
+        "componentStyles": false,
+        "scopedDisplay": null,
+        "roots": [
+          {
+            "tagName": "label",
+            "isIntrinsic": true,
+            "attributes": [],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [
+              {
+                "tagName": "div",
+                "isIntrinsic": true,
+                "attributes": [],
+                "hasSpreadAttributes": false,
+                "staticText": null,
+                "hasOnlyElementChildren": false,
+                "isConditional": false,
+                "rendersAsWritten": false,
+                "vuePre": false,
+                "scopedNames": null,
+                "children": [],
+                "line": 1,
+                "column": 9
+              }
+            ],
+            "line": 1,
+            "column": 1
+          },
+          {
+            "tagName": "button",
+            "isIntrinsic": true,
+            "attributes": [],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 1,
+            "column": 37
+          },
+          {
+            "tagName": "button",
+            "isIntrinsic": true,
+            "attributes": [],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 1,
+            "column": 46
+          }
+        ]
+      },
+      "events": []
+    },
+    {
+      "name": "vue-template",
+      "result": {
+        "file": "f",
+        "standaloneHtml": false,
+        "componentStyles": false,
+        "scopedDisplay": null,
+        "roots": [
+          {
+            "tagName": "div",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "key",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 1,
+                "column": 43
+              },
+              {
+                "name": "onclick",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": true,
+                "twoWayBinding": false,
+                "line": 1,
+                "column": 58
+              },
+              {
+                "name": "v-show",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 1,
+                "column": 78
+              }
+            ],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": true,
+            "rendersAsWritten": true,
+            "vuePre": true,
+            "scopedNames": ["item", "i"],
+            "children": [
+              {
+                "tagName": "li",
+                "isIntrinsic": true,
+                "attributes": [],
+                "hasSpreadAttributes": false,
+                "staticText": null,
+                "hasOnlyElementChildren": false,
+                "isConditional": true,
+                "rendersAsWritten": true,
+                "vuePre": true,
+                "scopedNames": ["item", "i"],
+                "children": [],
+                "line": 1,
+                "column": 95
+              },
+              {
+                "tagName": "button",
+                "isIntrinsic": true,
+                "attributes": [
+                  {
+                    "name": "v-html",
+                    "value": {
+                      "kind": "dynamic",
+                      "boundField": "",
+                      "valueField": "",
+                      "focusTarget": ""
+                    },
+                    "nonActivating": false,
+                    "preventsDefault": false,
+                    "twoWayBinding": false,
+                    "line": 1,
+                    "column": 131
+                  }
+                ],
+                "hasSpreadAttributes": false,
+                "staticText": null,
+                "hasOnlyElementChildren": true,
+                "isConditional": false,
+                "rendersAsWritten": false,
+                "vuePre": true,
+                "scopedNames": ["item", "i", "a", "b"],
+                "children": [],
+                "line": 1,
+                "column": 123
+              },
+              {
+                "tagName": "MyComp",
+                "isIntrinsic": false,
+                "attributes": [],
+                "hasSpreadAttributes": true,
+                "staticText": null,
+                "hasOnlyElementChildren": false,
+                "isConditional": false,
+                "rendersAsWritten": false,
+                "vuePre": true,
+                "scopedNames": ["item", "i", "r"],
+                "children": [],
+                "line": 1,
+                "column": 177
+              }
+            ],
+            "line": 1,
+            "column": 11
+          },
+          {
+            "tagName": "p",
+            "isIntrinsic": true,
+            "attributes": [],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": true,
+            "rendersAsWritten": true,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 1,
+            "column": 243
+          },
+          {
+            "tagName": "script",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "setup",
+                "value": {
+                  "kind": "static",
+                  "text": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 2,
+                "column": 9
+              }
+            ],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 2,
+            "column": 1
+          },
+          {
+            "tagName": "style",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "scoped",
+                "value": {
+                  "kind": "static",
+                  "text": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 2,
+                "column": 42
+              }
+            ],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 2,
+            "column": 35
+          }
+        ]
+      },
+      "events": [
+        "attribute [\"v-for\",15,41,\"div\"]",
+        "attribute [\":key\",42,56,\"div\"]",
+        "attribute [\"@click.prevent\",57,76,\"div\"]",
+        "attribute [\"v-show\",77,87,\"div\"]",
+        "attribute [\"v-pre\",88,93,\"div\"]",
+        "attribute [\"v-if\",98,106,\"li\"]",
+        "attribute [\"v-html\",130,140,\"button\"]",
+        "attribute [\"v-slot:default\",141,166,\"button\"]",
+        "attribute [\"#foo\",184,201,\"MyComp\"]",
+        "attribute [\"v-bind\",202,214,\"MyComp\"]",
+        "vueLoop [\"div\",[[],[]]]",
+        "attribute [\"v-if\",233,241,\"template\"]",
+        "attribute [\"setup\",281,286,\"script\"]",
+        "script [\"const a = 1\",[\"setup\"],287,298]",
+        "attribute [\"scoped\",314,320,\"style\"]"
+      ]
+    },
+    {
+      "name": "vue-block",
+      "result": {
+        "file": "f",
+        "standaloneHtml": false,
+        "componentStyles": true,
+        "scopedDisplay": {
+          "hidden": ["hide"],
+          "overrides": ["show"]
+        },
+        "roots": [
+          {
+            "tagName": "div",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "class",
+                "value": {
+                  "kind": "static",
+                  "text": "a hide"
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 1,
+                "column": 16
+              },
+              {
+                "name": "ref",
+                "value": {
+                  "kind": "static",
+                  "text": "x"
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 1,
+                "column": 31
+              }
+            ],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [
+              {
+                "tagName": "input",
+                "isIntrinsic": true,
+                "attributes": [
+                  {
+                    "name": "type",
+                    "value": {
+                      "kind": "static",
+                      "text": "file"
+                    },
+                    "nonActivating": false,
+                    "preventsDefault": false,
+                    "twoWayBinding": false,
+                    "line": 1,
+                    "column": 46
+                  },
+                  {
+                    "name": "ref",
+                    "value": {
+                      "kind": "static",
+                      "text": "f"
+                    },
+                    "nonActivating": false,
+                    "preventsDefault": false,
+                    "twoWayBinding": false,
+                    "line": 1,
+                    "column": 58
+                  },
+                  {
+                    "name": "class",
+                    "value": {
+                      "kind": "static",
+                      "text": "hide"
+                    },
+                    "nonActivating": false,
+                    "preventsDefault": false,
+                    "twoWayBinding": false,
+                    "line": 1,
+                    "column": 66
+                  }
+                ],
+                "hasSpreadAttributes": false,
+                "staticText": null,
+                "hasOnlyElementChildren": false,
+                "isConditional": false,
+                "rendersAsWritten": false,
+                "vuePre": false,
+                "scopedNames": null,
+                "children": [],
+                "line": 1,
+                "column": 39
+              }
+            ],
+            "line": 1,
+            "column": 11
+          }
+        ]
+      },
+      "events": []
+    },
+    {
+      "name": "vue-block-prefix",
+      "result": {
+        "file": "f",
+        "standaloneHtml": false,
+        "componentStyles": true,
+        "scopedDisplay": null,
+        "roots": []
+      },
+      "events": []
+    },
+    {
+      "name": "svelte",
+      "result": {
+        "file": "f",
+        "standaloneHtml": false,
+        "componentStyles": false,
+        "scopedDisplay": null,
+        "roots": [
+          {
+            "tagName": "script",
+            "isIntrinsic": true,
+            "attributes": [],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 1,
+            "column": 1
+          },
+          {
+            "tagName": "li",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "onclick",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 2,
+                "column": 39
+              },
+              {
+                "name": "onclick",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 2,
+                "column": 53
+              }
+            ],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": true,
+            "rendersAsWritten": true,
+            "vuePre": false,
+            "scopedNames": ["item", "i"],
+            "children": [],
+            "line": 2,
+            "column": 35
+          },
+          {
+            "tagName": "img",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "src",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 3,
+                "column": 13
+              }
+            ],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": true,
+            "rendersAsWritten": true,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 3,
+            "column": 8
+          },
+          {
+            "tagName": "p",
+            "isIntrinsic": true,
+            "attributes": [],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": true,
+            "rendersAsWritten": true,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 3,
+            "column": 33
+          },
+          {
+            "tagName": "div",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "use:tip",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 3,
+                "column": 85
+              },
+              {
+                "name": "value",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": true,
+                "line": 3,
+                "column": 93
+              },
+              {
+                "name": "shorthand",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 3,
+                "column": 104
+              }
+            ],
+            "hasSpreadAttributes": true,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": ["y", "t"],
+            "children": [],
+            "line": 3,
+            "column": 60
+          },
+          {
+            "tagName": "span",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "onclick",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": true,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 4,
+                "column": 31
+              }
+            ],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": true,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": ["y", "a", "b"],
+            "children": [],
+            "line": 4,
+            "column": 25
+          },
+          {
+            "tagName": "b",
+            "isIntrinsic": true,
+            "attributes": [],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": true,
+            "rendersAsWritten": true,
+            "vuePre": false,
+            "scopedNames": ["y", "v"],
+            "children": [],
+            "line": 4,
+            "column": 103
+          },
+          {
+            "tagName": "button",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "onclick",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": true,
+                "twoWayBinding": false,
+                "line": 4,
+                "column": 129
+              }
+            ],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": ["y"],
+            "children": [],
+            "line": 4,
+            "column": 121
+          }
+        ]
+      },
+      "events": [
+        "script [\"let x = undefined;\",[],8,26]",
+        "svelteTag [\"#each items as item, i (item.id)\",36,70]",
+        "attribute [\"on:click\",74,87,\"li\"]",
+        "attribute [\"onclick\",88,107,\"li\"]",
+        "svelteTag [\"item.name\",108,119]",
+        "svelteTag [\"@html item.html\",119,136]",
+        "rawHtml [\"item.html\",2,84,[[],[],[],[\"item\",\"i\"],[]]]",
+        "svelteTag [\"/each\",141,148]",
+        "svelteTag [\"#if a\",149,156]",
+        "attribute [\"src\",161,168,\"img\"]",
+        "svelteTag [\":else if b\",169,181]",
+        "svelteTag [\"/if\",189,194]",
+        "svelteTag [\"@const y = 1\",194,208]",
+        "attribute [\"...\",213,222,\"div\"]",
+        "attribute [\"class:foo\",223,232,\"div\"]",
+        "attribute [\"use:tip\",233,240,\"div\"]",
+        "attribute [\"bind:value\",241,251,\"div\"]",
+        "attribute [\"shorthand\",252,263,\"div\"]",
+        "attribute [\"let:thing\",264,277,\"div\"]",
+        "svelteTag [\"#snippet row(a, { b })\",285,309]",
+        "attribute [\"onclick\",315,349,\"span\"]",
+        "svelteTag [\"a\",350,353]",
+        "svelteTag [\"/snippet\",360,370]",
+        "svelteTag [\"#await p then v\",370,387]",
+        "svelteTag [\"v\",390,393]",
+        "svelteTag [\"/await\",397,405]",
+        "attribute [\"on:click|preventDefault\",413,440,\"button\"]"
+      ]
+    },
+    {
+      "name": "svelte-undefined",
+      "result": {
+        "file": "f",
+        "standaloneHtml": false,
+        "componentStyles": false,
+        "scopedDisplay": null,
+        "roots": [
+          {
+            "tagName": "div",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "onclick",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 1,
+                "column": 6
+              }
+            ],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 1,
+            "column": 1
+          },
+          {
+            "tagName": "i",
+            "isIntrinsic": true,
+            "attributes": [],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": true,
+            "isConditional": true,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 1,
+            "column": 54
+          },
+          {
+            "tagName": "p",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "onclick",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 1,
+                "column": 71
+              }
+            ],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 1,
+            "column": 68
+          }
+        ]
+      },
+      "events": []
+    },
+    {
+      "name": "angular",
+      "result": {
+        "file": "f",
+        "standaloneHtml": false,
+        "componentStyles": false,
+        "scopedDisplay": null,
+        "roots": [
+          {
+            "tagName": "button",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "onclick",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 1,
+                "column": 35
+              }
+            ],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": true,
+            "rendersAsWritten": true,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 1,
+            "column": 27
+          },
+          {
+            "tagName": "a",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "href",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 1,
+                "column": 80
+              }
+            ],
+            "hasSpreadAttributes": false,
+            "staticText": "link",
+            "hasOnlyElementChildren": false,
+            "isConditional": true,
+            "rendersAsWritten": true,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 1,
+            "column": 77
+          },
+          {
+            "tagName": "b",
+            "isIntrinsic": true,
+            "attributes": [],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": true,
+            "rendersAsWritten": true,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 1,
+            "column": 110
+          },
+          {
+            "tagName": "span",
+            "isIntrinsic": true,
+            "attributes": [],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": true,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 2,
+            "column": 17
+          },
+          {
+            "tagName": "input",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "aria-label",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 2,
+                "column": 116
+              },
+              {
+                "name": "formcontrol",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "b",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 2,
+                "column": 138
+              },
+              {
+                "name": "aria-label",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 2,
+                "column": 158
+              }
+            ],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 2,
+            "column": 93
+          },
+          {
+            "tagName": "li",
+            "isIntrinsic": true,
+            "attributes": [],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": true,
+            "rendersAsWritten": true,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 2,
+            "column": 216
+          },
+          {
+            "tagName": "p",
+            "isIntrinsic": true,
+            "attributes": [],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": true,
+            "rendersAsWritten": true,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 2,
+            "column": 242
+          }
+        ]
+      },
+      "events": []
+    },
+    {
+      "name": "angular-mapped",
+      "result": {
+        "file": "f",
+        "standaloneHtml": false,
+        "componentStyles": false,
+        "scopedDisplay": null,
+        "roots": [
+          {
+            "tagName": "div",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "x",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 7,
+                "column": 6
+              }
+            ],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [
+              {
+                "tagName": "p",
+                "isIntrinsic": true,
+                "attributes": [],
+                "hasSpreadAttributes": false,
+                "staticText": null,
+                "hasOnlyElementChildren": false,
+                "isConditional": true,
+                "rendersAsWritten": true,
+                "vuePre": false,
+                "scopedNames": null,
+                "children": [],
+                "line": 7,
+                "column": 23
+              }
+            ],
+            "line": 7,
+            "column": 1
+          }
+        ]
+      },
+      "events": []
+    },
+    {
+      "name": "deep",
+      "result": "throw TemplateNestingLimitError",
+      "events": []
+    },
+    {
+      "name": "dynamic-tags",
+      "result": {
+        "file": "f",
+        "standaloneHtml": true,
+        "componentStyles": false,
+        "scopedDisplay": null,
+        "roots": []
+      },
+      "events": []
+    },
+    {
+      "name": "unterminated",
+      "result": {
+        "file": "f",
+        "standaloneHtml": true,
+        "componentStyles": false,
+        "scopedDisplay": null,
+        "roots": [
+          {
+            "tagName": "div",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "class",
+                "value": {
+                  "kind": "static",
+                  "text": "a"
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 1,
+                "column": 6
+              }
+            ],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 1,
+            "column": 1
+          }
+        ]
+      },
+      "events": []
+    },
+    {
+      "name": "unterminated2",
+      "result": {
+        "file": "f",
+        "standaloneHtml": false,
+        "componentStyles": false,
+        "scopedDisplay": null,
+        "roots": [
+          {
+            "tagName": "p",
+            "isIntrinsic": true,
+            "attributes": [],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 1,
+            "column": 1
+          },
+          {
+            "tagName": "div",
+            "isIntrinsic": true,
+            "attributes": [
+              {
+                "name": "x",
+                "value": {
+                  "kind": "dynamic",
+                  "boundField": "",
+                  "valueField": "",
+                  "focusTarget": ""
+                },
+                "nonActivating": false,
+                "preventsDefault": false,
+                "twoWayBinding": false,
+                "line": 1,
+                "column": 18
+              }
+            ],
+            "hasSpreadAttributes": false,
+            "staticText": null,
+            "hasOnlyElementChildren": false,
+            "isConditional": false,
+            "rendersAsWritten": false,
+            "vuePre": false,
+            "scopedNames": null,
+            "children": [],
+            "line": 1,
+            "column": 13
+          }
+        ]
+      },
+      "events": []
+    }
+  ],
+  "jinja": [
+    "<p>{{   }}</p>{%                                   %}",
+    "                                                                           ",
+    null,
+    "{%                               %}<i>",
+    "<a {#   #}>",
+    "{%           %}<p>{%                    %}</p>",
+    "{{        }}<i>",
+    "{%                                  %}",
+    null,
+    null
+  ],
+  "decode": ["& <a> \" & &foo;   A A � � \\x &amp=1 \n", "no refs", "\t/:{}$`'&apos", "􏿿 � 😀"],
+  "vueExpr": [null, "no refs", "\t/:{}$`'&apos", "􏿿 � 😀"],
+  "bindingNames": [["a", "b"], ["a", "c", "d", "e"], [], [], ["a", "rest"], ["x"], ["a"]],
+  "vueScope": [["item", "i"], ["item"], ["n"], ["*"], ["a"], ["p"], ["*"], [], ["a", "b"], ["a", "b"]],
+  "svelteScope": [["item"], ["a", "b", "i"], ["item"], ["a", "b"], ["v"], ["v"], ["e"], [], []],
+  "lang": [true, true, false, true, true, true, true, false, false, false, false, true, true],
+  "attrNames": ["aria-label", "aria-label", "aria-label", "aria-labelledby", null, "aria-hidden", null],
+  "roles": ["navigation", null, "navigation", null, "term", "banner", "banner", null, "presentation", "listbox"],
+  "braces": [6, 16, 14, 4, 9, 15, -1, 23, 10, 13, 13]
+}

@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import semver from 'semver';
-import * as ts from 'typescript';
 import { registeredSignals, signalDirectory } from '../shared/agent/notify-editor.js';
 import { readBoundedFixText } from '../shared/fix/read-fix-text.js';
 import { packageManifest } from '../shared/package-root.js';
 import { isRecord } from '../shared/system/is-record.js';
+import { parseJsonc } from '../shared/system/jsonc-tree.js';
 import { editorServerVersion } from './setup-server.js';
 import { configuredTaskCli } from './workspace-task.js';
 
@@ -28,8 +28,8 @@ function taskStatus(directory: string) {
         status: 'unverified',
         reason: 'Check .vscode/tasks.json manually. Doctor reads UTF-8 files up to 1 MiB.',
       };
-    const { config, error } = ts.parseConfigFileTextToJson('tasks.json', source);
-    if (error || !isRecord(config) || (config.tasks !== undefined && !Array.isArray(config.tasks)))
+    const config = parseJsonc(source)?.value;
+    if (!isRecord(config) || (config.tasks !== undefined && !Array.isArray(config.tasks)))
       return { status: 'invalid', reason: 'Fix the JSONC object and tasks array in .vscode/tasks.json.' };
     const tasks = config.tasks?.filter((entry: unknown) => isRecord(entry) && entry.label === 'Loadwise: watch');
     if (!tasks?.length) return { status: 'absent' };

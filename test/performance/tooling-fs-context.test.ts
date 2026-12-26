@@ -7,7 +7,6 @@ import { tempDirectory } from '../shared/temp-project.js';
 import type { TestContext } from 'node:test';
 import type { Finding } from '../../lib/shared/types.js';
 import { reasonOf } from '../types/finding-reason.js';
-import * as nativeRuntime from '../../lib/performance/engine/native-runtime.js';
 import { showReviewFirst } from '../shared/show-review-first.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
@@ -31,15 +30,7 @@ const launcher = [
 
 function scanFixture(
   context: TestContext,
-  {
-    main = launcher,
-    tool = generator,
-    extra = {},
-    privatePackage = true,
-    explicit = false,
-    discover = false,
-    engine = 'js',
-  } = {},
+  { main = launcher, tool = generator, extra = {}, privatePackage = true, explicit = false, discover = false } = {},
 ) {
   const root = tempDirectory(context, 'loadwise-fs-tooling-test-');
   const manifest = { private: privatePackage, scripts: { schema: 'cross-env GENERATE_GQL_SCHEMA=true node main.js' } };
@@ -59,7 +50,7 @@ function scanFixture(
   const input = explicit ? ['main.ts', 'schema.ts'] : discover ? [] : ['-p', 'tsconfig.json'];
   const run = spawnSync(
     process.execPath,
-    [bin, ...showReviewFirst(['perf', '--engine', engine, ...input, '--json', '--include-contextual'])],
+    [bin, ...showReviewFirst(['perf', ...input, '--json', '--include-contextual'])],
     {
       cwd: root,
       encoding: 'utf8',
@@ -75,76 +66,43 @@ test('filesystem work in a schema generator bound only to the private tooling br
   assert.match(reasonOf(findings[0]), /schema-generation branch/);
 });
 
-test('the native engine classifies the same full-project schema fixture', (context) => {
-  const [major, minor] = process.versions.node.split('.').map(Number);
-  if (major < 22 || (major === 22 && minor < 13)) return context.skip('Native requires Node 22.13+');
-  try {
-    nativeRuntime.executable();
-  } catch {
-    return context.skip('Optional native compiler is absent');
+// Discovery also reads the JavaScript config beside the TypeScript one, so a consumer there counts.
+function assertOneFinding(found: Finding[]) {
+  assert.equal(found.length, 1);
+  assert.equal(found[0].file, 'schema.ts');
+  assert.equal(found[0].line, 4);
+  return found[0];
+}
+
+const versionedGenerator = `${generator}\nexport const version = 1;`;
+
+function companionFiles(companion: string) {
+  return { 'companion.js': companion, 'jsconfig.json': JSON.stringify({ include: ['*.js'] }) };
+}
+
+test('a companion JavaScript config keeps the classification unless it consumes the generator', (context) => {
+  const versionImport = "import { version } from './schema.js';\nexport const current = version;";
+  for (const options of [
+    { extra: companionFiles('export const marker = true;') },
+    { tool: versionedGenerator, extra: companionFiles(versionImport) },
+    {
+      tool: versionedGenerator,
+      extra: companionFiles(versionImport + "\nexport const nodePath = require('node:path');"),
+    },
+  ]) {
+    const finding = assertOneFinding(scanFixture(context, { ...options, discover: true }));
+    assert.match(reasonOf(finding), /schema-generation branch/);
   }
-  const findings = scanFixture(context, { engine: 'native' });
-  assert.equal(findings.length, 1);
-  assert.match(reasonOf(findings[0]), /schema-generation branch/);
-  const extra = {
-    'companion.js': 'export const marker = true;',
-    'jsconfig.json': JSON.stringify({ include: ['*.js'] }),
-  };
-  for (const engine of ['native', 'js']) {
-    const found = scanFixture(context, { engine, extra, discover: true });
-    assert.equal(found.length, 1);
-    assert.equal(found[0].file, 'schema.ts');
-    assert.equal(found[0].line, 4);
-    assert.match(reasonOf(found[0]), /schema-generation branch/);
-  }
-  const companionConsumer = {
-    'companion.js': "import { emitSchema } from './schema.js';\nexport async function handle() { await emitSchema(); }",
-    'jsconfig.json': JSON.stringify({ include: ['*.js'] }),
-  };
-  for (const engine of ['native', 'js']) {
-    const found = scanFixture(context, { engine, extra: companionConsumer, discover: true });
-    assert.equal(found.length, 1);
-    assert.equal(found[0].file, 'schema.ts');
-    assert.equal(found[0].line, 4);
-    assert.equal(found[0].contextualReason, undefined);
-  }
-  const versionConsumer = {
-    'companion.js': "import { version } from './schema.js';\nexport const current = version;",
-    'jsconfig.json': JSON.stringify({ include: ['*.js'] }),
-  };
-  for (const engine of ['native', 'js']) {
-    const tool = `${generator}\nexport const version = 1;`;
-    const found = scanFixture(context, { engine, tool, extra: versionConsumer, discover: true });
-    assert.equal(found.length, 1);
-    assert.equal(found[0].ruleId, fsRule);
-    assert.equal(found[0].file, 'schema.ts');
-    assert.equal(found[0].line, 4);
-    assert.match(reasonOf(found[0]), /schema-generation branch/);
-  }
-  const unrelatedRequire = {
-    'companion.js':
-      "import { version } from './schema.js';\nexport const current = version;\nexport const nodePath = require('node:path');",
-    'jsconfig.json': JSON.stringify({ include: ['*.js'] }),
-  };
-  const generatorAccess = {
-    require: "export const generator = require('./schema.js');",
-    import: "export const generator = import('./schema.js');",
-  };
-  const tool = `${generator}\nexport const version = 1;`;
-  for (const engine of ['native', 'js']) {
-    const kept = scanFixture(context, { engine, tool, extra: unrelatedRequire, discover: true });
-    assert.equal(kept.length, 1);
-    assert.equal(kept[0].file, 'schema.ts');
-    assert.equal(kept[0].line, 4);
-    assert.match(reasonOf(kept[0]), /schema-generation branch/);
-    for (const access of Object.values(generatorAccess)) {
-      const extra = { 'companion.js': access, 'jsconfig.json': JSON.stringify({ include: ['*.js'] }) };
-      const cleared = scanFixture(context, { engine, extra, discover: true });
-      assert.equal(cleared.length, 1);
-      assert.equal(cleared[0].file, 'schema.ts');
-      assert.equal(cleared[0].line, 4);
-      assert.equal(cleared[0].contextualReason, undefined);
-    }
+});
+
+test('a companion JavaScript config that reaches the generator retains the finding', (context) => {
+  for (const companion of [
+    "import { emitSchema } from './schema.js';\nexport async function handle() { await emitSchema(); }",
+    "export const generator = require('./schema.js');",
+    "export const generator = import('./schema.js');",
+  ]) {
+    const finding = assertOneFinding(scanFixture(context, { extra: companionFiles(companion), discover: true }));
+    assert.equal(finding.contextualReason, undefined);
   }
 });
 

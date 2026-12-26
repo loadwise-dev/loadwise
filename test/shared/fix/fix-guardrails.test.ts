@@ -10,8 +10,6 @@ import { changeKey } from '../../../lib/shared/fix/fix-staging.js';
 import { introducedTypeErrors } from '../../../lib/shared/fix/fix-typecheck.js';
 import { projectFileAccess } from '../../../lib/shared/fix/project-file-access.js';
 import { formatSarif } from '../../../lib/shared/formats/sarif.js';
-import { printResult } from '../../../lib/shared/reporting/source-report.js';
-import { fileKey } from '../../../lib/shared/system/file-key.js';
 import { realTarget } from '../../../lib/shared/system/real-target.js';
 import type { Finding } from '../../../lib/shared/types.js';
 import { tempProject } from '../temp-project.js';
@@ -65,7 +63,7 @@ test('the binding gate permits existing errors but refuses new ones even when an
   assert.match(preview(duplicate).refused[0].reason, /duplicate implementation of read/);
 });
 
-test('explicit selection stays out of SARIF replacements and both forms of Fix all', async (context) => {
+test('explicit selection stays out of SARIF replacements', (context) => {
   const file = 'source.ts';
   const lines = ['first();', 'second();', 'third();'];
   const root = tempProject(context, { [file]: lines.join('\n') });
@@ -84,24 +82,6 @@ test('explicit selection stays out of SARIF replacements and both forms of Fix a
   const [run] = JSON.parse(formatSarif([{ pillar: 'security', root, report: { findings } }])).runs;
   assert.equal(run.results[0].fixes, undefined);
   assert.equal(run.results[1].fixes.length, 1);
-  const changed = new Map<string, [number, number][]>([[fileKey(file), [[1, 3]]]]);
-  for (const changedLines of [undefined, changed]) {
-    const output: string[] = [];
-    await printResult(
-      { scannedFiles: 1, findings },
-      { projectDirectory: root, ignore: [], changedLines, fixCommand: 'demo' },
-      { command: 'sec', contractRules: new Set() },
-      (line) => output.push(line),
-    );
-    const automatic = findings
-      .slice(1)
-      .map(({ id }) => id)
-      .join(',');
-    assert.deepEqual(
-      output.filter((line) => line.startsWith('Fix all:')),
-      [`Fix all: demo ${changedLines ? '--id' : '--fix --only'} ${automatic}`],
-    );
-  }
 });
 
 test('a dangling relative link is resolved from its physical parent even with trailing separators', (context) => {

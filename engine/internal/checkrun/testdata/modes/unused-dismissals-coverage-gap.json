@@ -1,0 +1,19 @@
+{
+  "files": {
+    "package.json": "{\"name\":\"p\",\"version\":\"1.0.0\"}",
+    "pkg/tsconfig.json": "{}",
+    "pkg/src/p.ts": "export const p = 1\n",
+    "root.ts": "// loadwise-reviewed n-plus-one -- x\nexport const q = 1\n"
+  },
+  "committed": null,
+  "args": [
+    "--report-unused-dismissals",
+    "--only",
+    "perf,maint",
+    "--json"
+  ],
+  "code": 0,
+  "stdout": "{\n  \"performance\": {\n    \"scannedFiles\": 2,\n    \"findings\": [],\n    \"engine\": \"go\"\n  },\n  \"maintainability\": {\n    \"mode\": \"source\",\n    \"discoveredFiles\": 4,\n    \"scannedFiles\": 2,\n    \"dependencyFiles\": 2,\n    \"placementFiles\": 0,\n    \"resolvedInternalEdges\": 0,\n    \"languageCounts\": {\n      \"TypeScript\": 2\n    },\n    \"findings\": [\n      {\n        \"file\": \"pkg/src/p.ts\",\n        \"line\": 1,\n        \"column\": 1,\n        \"ruleId\": \"unreferenced-file\",\n        \"message\": \"No scanned file imports this module. Check deployment commands, framework discovery and manual scripts before removing it. For a tool entry point, check its package.json or nest-cli.json configuration.\",\n        \"id\": \"28c8393e2047\",\n        \"impactLevel\": \"low\",\n        \"example\": {\n          \"before\": [\n            \"// src/legacy-export.ts\",\n            \"// imported by nothing, not an entry point\",\n            \"export const run = () => {};\"\n          ],\n          \"after\": [\n            \"// delete src/legacy-export.ts, or import it\",\n            \"// from the file that really uses it\"\n          ]\n        },\n        \"fixable\": false\n      }\n    ],\n    \"contractFindingCount\": 0\n  },\n  \"unusedDismissals\": []\n}\n",
+  "stderr": "Unused dismissals were not checked: no tsconfig.json or jsconfig.json in <project> covers the sources under nested project configs.\nNote: <project> has no tsconfig.json or jsconfig.json; scanned 1 nested project(s) with their own config: pkg.\n",
+  "baseline": ""
+}

@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
-import { withoutListEntries } from '../../../lib/maintainability/unused/module-usage-named-exports.js';
 import { tempProject } from '../../shared/temp-project.js';
 import type { Finding } from '../../../lib/shared/types.js';
 
@@ -106,16 +105,6 @@ test('choosing every name leaves valid syntax when the trailing comma is on the 
   const parsed = spawnSync(process.execPath, ['--check', helpers], { encoding: 'utf8', windowsHide: true });
   assert.equal(parsed.status, 0, parsed.stderr);
   assert.match(fs.readFileSync(helpers, 'utf8'), /export\s*\{/);
-});
-
-test('full-list grouping requires the closing brace on the edited line', () => {
-  const line = 'export { first, second';
-  const spans: [number, number][] = [
-    [line.indexOf('first'), line.indexOf('first') + 'first'.length],
-    [line.indexOf('second'), line.indexOf('second') + 'second'.length],
-  ];
-  assert.equal(withoutListEntries(line, spans, new Set([0, 1])), undefined);
-  assert.equal(withoutListEntries(line + ',', spans, new Set([0, 1])), undefined);
 });
 
 test('choosing a subset keeps the remaining name when the trailing comma is on the next line', (context) => {

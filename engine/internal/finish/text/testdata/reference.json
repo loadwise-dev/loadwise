@@ -1,0 +1,616 @@
+{
+ "packages-contextual-baseline": {
+  "kind": "source",
+  "result": {
+   "scannedFiles": 12,
+   "findings": [
+    {
+     "file": "packages/api/src/a.ts",
+     "line": 3,
+     "column": 5,
+     "ruleId": "sequential-await-in-loop",
+     "id": "aaaaaaaaaaaa",
+     "message": "Awaits in a loop run one at a time.",
+     "impactLevel": "high",
+     "fixable": true,
+     "fix": {
+      "changes": [
+       {
+        "file": "packages/api/src/a.ts",
+        "line": 3,
+        "before": "  const a = 1;\n  use(a);",
+        "after": "  use(1);"
+       }
+      ]
+     },
+     "impact": {
+      "kind": "estimated",
+      "measured": [
+       "after"
+      ],
+      "before": 4200,
+      "after": 4.2,
+      "unit": "ms",
+      "method": "round trip measured."
+     },
+     "hotPath": {
+      "rank": "request",
+      "reason": "handles GET /a"
+     },
+     "confidence": "confirmed",
+     "confidenceReason": "Route handler."
+    },
+    {
+     "file": "packages/api/src/b.ts",
+     "line": 9,
+     "column": 1,
+     "ruleId": "sequential-await-in-loop",
+     "id": "bbbbbbbbbbbb",
+     "message": "Awaits in a loop run one at a time.",
+     "impactLevel": "high",
+     "fixable": true,
+     "fix": {
+      "changes": [
+       {
+        "file": "packages/api/src/a.ts",
+        "line": 3,
+        "before": "  const a = 1;\n  use(a);",
+        "after": "  use(1);"
+       }
+      ],
+      "requiresReview": true,
+      "note": "Check that the calls do not depend on each other, because running them at the same time changes their order of side effects and error handling in ways callers may notice."
+     },
+     "impact": {
+      "kind": "estimated",
+      "before": "N",
+      "after": 1,
+      "unit": "round trips",
+      "method": "query count model"
+     }
+    },
+    {
+     "file": "packages/web/app/page.tsx",
+     "line": 2,
+     "column": 7,
+     "ruleId": "missing-index",
+     "id": "cccccccccccc",
+     "level": "warn",
+     "message": "Bidi ‮ text and a bell \u0007 and CR\rinside.",
+     "impactLevel": "medium",
+     "fixable": true,
+     "fix": {
+      "changes": [
+       {
+        "file": "prisma/migrations/1/migration.sql",
+        "create": true,
+        "after": "CREATE INDEX a;\nCREATE INDEX b;"
+       }
+      ]
+     }
+    },
+    {
+     "file": "packages/web/lib/x.ts",
+     "line": 4,
+     "column": 2,
+     "ruleId": "n-plus-one",
+     "message": "Query per item.",
+     "impactLevel": "low",
+     "contextualReason": "test file",
+     "example": {
+      "language": "typescript",
+      "code": "a\nb\nc\nd\ne\nf\ng\nh\ni"
+     }
+    },
+    {
+     "file": "tools/run.ts",
+     "line": 1,
+     "column": 1,
+     "ruleId": "n-plus-one",
+     "id": "dddddddddddd",
+     "message": "Query per item.",
+     "impactLevel": "low",
+     "example": {
+      "language": "typescript",
+      "code": "short"
+     },
+     "suggestion": "Use x.",
+     "impact": {
+      "kind": "measured",
+      "before": 1,
+      "after": 0.25,
+      "unit": "queries",
+      "method": "probe"
+     }
+    },
+    {
+     "file": "tools/run.ts",
+     "line": 7,
+     "column": 1,
+     "ruleId": "n-plus-one",
+     "id": "eeeeeeeeeeee",
+     "message": "Query per item.",
+     "impactLevel": "low",
+     "example": {
+      "language": "typescript",
+      "code": "shared example"
+     },
+     "hotPath": {
+      "rank": "unknown",
+      "reason": "x"
+     }
+    }
+   ],
+   "packages": [
+    {
+     "name": "api",
+     "directory": "packages/api"
+    },
+    {
+     "name": "web",
+     "directory": "packages/web"
+    },
+    {
+     "name": "web-lib",
+     "directory": "packages/web/lib"
+    }
+   ],
+   "contractFindingCount": 2
+  },
+  "values": {
+   "fixCommand": "npx loadwise perf -p .",
+   "fail-on": "contract",
+   "include-contextual": true
+  },
+  "baseline": {
+   "hidden": 3,
+   "stale": null
+  },
+  "stdout": "-- api (packages/api) --\n[sequential-await-in-loop] high: Awaits in a loop run one at a time. (2 findings)\n  packages/api/src/a.ts:3:5 #aaaaaaaaaaaa\n    Impact: ~4.2 s estimated -> 4.2 ms measured; method: round trip measured.\n    Hot path: request path (handles GET /a)\n    Confirmed: Route handler.\n    Fix (packages/api/src/a.ts:3):\n      - const a = 1;\n      - use(a);\n      + use(1);\n  packages/api/src/b.ts:9:1 #bbbbbbbbbbbb\n    Impact: N round trips estimated -> ~1 round trip estimated; method: query count model.\n    Fix (packages/api/src/a.ts:3):\n      - const a = 1;\n      - use(a);\n      + use(1);\n    Note: Check that the calls do not depend on each other, because running them at the same time\n          changes their order of side effects and error handling in ways callers may notice.\n    After individual review: npx loadwise perf -p . --fix --only bbbbbbbbbbbb\n-- web (packages/web) --\npackages/web/app/page.tsx:2:7 [missing-index #cccccccccccc] medium: Bidi � text and a bell � and CR�inside.\n  Fix (prisma/migrations/1/migration.sql, new file):\n    + CREATE INDEX a;\n    + CREATE INDEX b;\n-- other files --\n[n-plus-one] low: Query per item. (2 findings)\n  tools/run.ts:1:1 #dddddddddddd\n    Impact: 1 querie measured -> 0.3 queries measured; method: probe.\n  tools/run.ts:7:1 #eeeeeeeeeeee\n  Example (generic, adapt it to this code):\n    shared example\nNeeds review (lower confidence): 1 finding(s)\n-- web-lib (packages/web/lib) --\npackages/web/lib/x.ts:4:2 [n-plus-one] low: Query per item. (test file)\n  Example (generic, adapt it to this code):\n    a\n    b\n    c\n    d\n    e\n    f\n    g\n    ...\n12 file(s) checked, 6 finding(s), 2 enforced by --fail-on contract.\n3 baseline findings hidden.\nChecking for stale baseline entries requires a full scan with the original settings.\nFix all: npx loadwise perf -p . --fix --only aaaaaaaaaaaa,cccccccccccc\n1 finding(s) are warnings and do not affect the exit code.\n"
+ },
+ "plain-notes": {
+  "kind": "source",
+  "result": {
+   "scannedFiles": 4,
+   "findings": [
+    {
+     "file": "packages/api/src/a.ts",
+     "line": 3,
+     "column": 5,
+     "ruleId": "sequential-await-in-loop",
+     "id": "aaaaaaaaaaaa",
+     "message": "Awaits in a loop run one at a time.",
+     "impactLevel": "high",
+     "fixable": true,
+     "fix": {
+      "changes": [
+       {
+        "file": "packages/api/src/a.ts",
+        "line": 3,
+        "before": "  const a = 1;\n  use(a);",
+        "after": "  use(1);"
+       }
+      ]
+     },
+     "impact": {
+      "kind": "estimated",
+      "measured": [
+       "after"
+      ],
+      "before": 4200,
+      "after": 4.2,
+      "unit": "ms",
+      "method": "round trip measured."
+     },
+     "hotPath": {
+      "rank": "request",
+      "reason": "handles GET /a"
+     },
+     "confidence": "confirmed",
+     "confidenceReason": "Route handler."
+    },
+    {
+     "file": "packages/api/src/b.ts",
+     "line": 9,
+     "column": 1,
+     "ruleId": "sequential-await-in-loop",
+     "id": "bbbbbbbbbbbb",
+     "message": "Awaits in a loop run one at a time.",
+     "impactLevel": "high",
+     "fixable": true,
+     "fix": {
+      "changes": [
+       {
+        "file": "packages/api/src/a.ts",
+        "line": 3,
+        "before": "  const a = 1;\n  use(a);",
+        "after": "  use(1);"
+       }
+      ],
+      "requiresReview": true,
+      "note": "Check that the calls do not depend on each other, because running them at the same time changes their order of side effects and error handling in ways callers may notice."
+     },
+     "impact": {
+      "kind": "estimated",
+      "before": "N",
+      "after": 1,
+      "unit": "round trips",
+      "method": "query count model"
+     }
+    }
+   ],
+   "contextualFindingCount": 5,
+   "skippedUnprovenRules": true,
+   "standaloneCoverage": {
+    "checked": 2,
+    "skipped": 1,
+    "excluded": 0
+   }
+  },
+  "values": {
+   "fixCommand": "npx loadwise rel -p ."
+  },
+  "baseline": {
+   "hidden": 1,
+   "stale": 2
+  },
+  "stdout": "[sequential-await-in-loop] high: Awaits in a loop run one at a time. (2 findings)\n  packages/api/src/a.ts:3:5 #aaaaaaaaaaaa\n    Impact: ~4.2 s estimated -> 4.2 ms measured; method: round trip measured.\n    Hot path: request path (handles GET /a)\n    Confirmed: Route handler.\n    Fix (packages/api/src/a.ts:3):\n      - const a = 1;\n      - use(a);\n      + use(1);\n  packages/api/src/b.ts:9:1 #bbbbbbbbbbbb\n    Impact: N round trips estimated -> ~1 round trip estimated; method: query count model.\n    Fix (packages/api/src/a.ts:3):\n      - const a = 1;\n      - use(a);\n      + use(1);\n    Note: Check that the calls do not depend on each other, because running them at the same time\n          changes their order of side effects and error handling in ways callers may notice.\n    After individual review: npx loadwise rel -p . --fix --only bbbbbbbbbbbb\n4 file(s) checked, 2 finding(s).\nStandalone reliability checks: 2 included above, 1 skipped, 0 excluded.\n5 lower-confidence finding(s) hidden: add --all-findings to show them, or run `loadwise agent triage` to have them checked.\nUnproven rules were not run, so findings they would have hidden are not counted: add --all-findings to run them.\n1 baseline findings hidden.\n2 stale baseline entries were absent from this scan. Check the original scan settings before refreshing the baseline.\nFix all: npx loadwise rel -p . --fix --only aaaaaaaaaaaa\n"
+ },
+ "empty-packages": {
+  "kind": "source",
+  "result": {
+   "scannedFiles": 0,
+   "findings": [
+    {
+     "file": "packages/web/lib/x.ts",
+     "line": 4,
+     "column": 2,
+     "ruleId": "n-plus-one",
+     "message": "Query per item.",
+     "impactLevel": "low",
+     "contextualReason": "test file",
+     "example": {
+      "language": "typescript",
+      "code": "a\nb\nc\nd\ne\nf\ng\nh\ni"
+     }
+    },
+    {
+     "file": "tools/run.ts",
+     "line": 1,
+     "column": 1,
+     "ruleId": "n-plus-one",
+     "id": "dddddddddddd",
+     "message": "Query per item.",
+     "impactLevel": "low",
+     "example": {
+      "language": "typescript",
+      "code": "short"
+     },
+     "suggestion": "Use x.",
+     "impact": {
+      "kind": "measured",
+      "before": 1,
+      "after": 0.25,
+      "unit": "queries",
+      "method": "probe"
+     }
+    },
+    {
+     "file": "tools/run.ts",
+     "line": 7,
+     "column": 1,
+     "ruleId": "n-plus-one",
+     "id": "eeeeeeeeeeee",
+     "message": "Query per item.",
+     "impactLevel": "low",
+     "example": {
+      "language": "typescript",
+      "code": "shared example"
+     },
+     "hotPath": {
+      "rank": "unknown",
+      "reason": "x"
+     }
+    }
+   ],
+   "packages": []
+  },
+  "values": {},
+  "baseline": null,
+  "stdout": "-- other files --\npackages/web/lib/x.ts:4:2 [n-plus-one] low: Query per item. (test file)\n  Example (generic, adapt it to this code):\n    a\n    b\n    c\n    d\n    e\n    f\n    g\n    ...\n[n-plus-one] low: Query per item. (2 findings)\n  tools/run.ts:1:1 #dddddddddddd\n    Impact: 1 querie measured -> 0.3 queries measured; method: probe.\n  tools/run.ts:7:1 #eeeeeeeeeeee\n  Example (generic, adapt it to this code):\n    shared example\n0 file(s) checked, 3 finding(s).\n"
+ },
+ "changed": {
+  "kind": "changed",
+  "findings": [
+   {
+    "file": "packages/api/src/a.ts",
+    "line": 3,
+    "column": 5,
+    "ruleId": "sequential-await-in-loop",
+    "id": "aaaaaaaaaaaa",
+    "message": "Awaits in a loop run one at a time.",
+    "impactLevel": "high",
+    "fixable": true,
+    "fix": {
+     "changes": [
+      {
+       "file": "packages/api/src/a.ts",
+       "line": 3,
+       "before": "  const a = 1;\n  use(a);",
+       "after": "  use(1);"
+      }
+     ]
+    },
+    "impact": {
+     "kind": "estimated",
+     "measured": [
+      "after"
+     ],
+     "before": 4200,
+     "after": 4.2,
+     "unit": "ms",
+     "method": "round trip measured."
+    },
+    "hotPath": {
+     "rank": "request",
+     "reason": "handles GET /a"
+    },
+    "confidence": "confirmed",
+    "confidenceReason": "Route handler."
+   },
+   {
+    "file": "packages/api/src/b.ts",
+    "line": 9,
+    "column": 1,
+    "ruleId": "sequential-await-in-loop",
+    "id": "bbbbbbbbbbbb",
+    "message": "Awaits in a loop run one at a time.",
+    "impactLevel": "high",
+    "fixable": true,
+    "fix": {
+     "changes": [
+      {
+       "file": "packages/api/src/a.ts",
+       "line": 3,
+       "before": "  const a = 1;\n  use(a);",
+       "after": "  use(1);"
+      }
+     ],
+     "requiresReview": true,
+     "note": "Check that the calls do not depend on each other, because running them at the same time changes their order of side effects and error handling in ways callers may notice."
+    },
+    "impact": {
+     "kind": "estimated",
+     "before": "N",
+     "after": 1,
+     "unit": "round trips",
+     "method": "query count model"
+    }
+   },
+   {
+    "file": "packages/web/app/page.tsx",
+    "line": 2,
+    "column": 7,
+    "ruleId": "missing-index",
+    "id": "cccccccccccc",
+    "level": "warn",
+    "message": "Bidi ‮ text and a bell \u0007 and CR\rinside.",
+    "impactLevel": "medium",
+    "fixable": true,
+    "fix": {
+     "changes": [
+      {
+       "file": "prisma/migrations/1/migration.sql",
+       "create": true,
+       "after": "CREATE INDEX a;\nCREATE INDEX b;"
+      }
+     ]
+    }
+   },
+   {
+    "file": "packages/web/lib/x.ts",
+    "line": 4,
+    "column": 2,
+    "ruleId": "n-plus-one",
+    "message": "Query per item.",
+    "impactLevel": "low",
+    "contextualReason": "test file",
+    "example": {
+     "language": "typescript",
+     "code": "a\nb\nc\nd\ne\nf\ng\nh\ni"
+    }
+   },
+   {
+    "file": "tools/run.ts",
+    "line": 1,
+    "column": 1,
+    "ruleId": "n-plus-one",
+    "id": "dddddddddddd",
+    "message": "Query per item.",
+    "impactLevel": "low",
+    "example": {
+     "language": "typescript",
+     "code": "short"
+    },
+    "suggestion": "Use x.",
+    "impact": {
+     "kind": "measured",
+     "before": 1,
+     "after": 0.25,
+     "unit": "queries",
+     "method": "probe"
+    }
+   },
+   {
+    "file": "tools/run.ts",
+    "line": 7,
+    "column": 1,
+    "ruleId": "n-plus-one",
+    "id": "eeeeeeeeeeee",
+    "message": "Query per item.",
+    "impactLevel": "low",
+    "example": {
+     "language": "typescript",
+     "code": "shared example"
+    },
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "x"
+    }
+   }
+  ],
+  "fixCommand": "npx loadwise perf -p .",
+  "stdout": "packages/api/src/a.ts:3 [sequential-await-in-loop #aaaaaaaaaaaa] high: Awaits in a loop run one at a time.\n  fix:     npx loadwise perf -p . --id aaaaaaaaaaaa\n  dismiss: // loadwise-reviewed sequential-await-in-loop -- <reason>\npackages/api/src/b.ts:9 [sequential-await-in-loop #bbbbbbbbbbbb] high: Awaits in a loop run one at a time.\n  fix:     npx loadwise perf -p . --id bbbbbbbbbbbb\n  dismiss: // loadwise-reviewed sequential-await-in-loop -- <reason>\npackages/web/app/page.tsx:2 [missing-index #cccccccccccc] medium: Bidi � text and a bell � and CR�inside.\n  fix:     npx loadwise perf -p . --id cccccccccccc\n  dismiss: // loadwise-reviewed missing-index -- <reason>\npackages/web/lib/x.ts:4 [n-plus-one] low: Query per item.\n  dismiss: // loadwise-reviewed n-plus-one -- <reason>\ntools/run.ts:1 [n-plus-one #dddddddddddd] low: Query per item.\n  dismiss: // loadwise-reviewed n-plus-one -- <reason>\ntools/run.ts:7 [n-plus-one #eeeeeeeeeeee] low: Query per item.\n  dismiss: // loadwise-reviewed n-plus-one -- <reason>\nFix all: npx loadwise perf -p . --id aaaaaaaaaaaa,cccccccccccc\n6 new finding(s) in changed lines. Apply fixes, then `git add` the files and commit again.\n"
+ },
+ "maint-changed": {
+  "kind": "maint-changed",
+  "findings": [
+   {
+    "file": "src/a.ts",
+    "line": 2,
+    "ruleId": "unused-import",
+    "id": "111111111111",
+    "message": "x",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "packages/api/src/a.ts",
+       "line": 3,
+       "before": "  const a = 1;\n  use(a);",
+       "after": "  use(1);"
+      }
+     ]
+    }
+   },
+   {
+    "file": "src/b.ts",
+    "line": 5,
+    "ruleId": "unused-export",
+    "id": "222222222222",
+    "message": "y",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "packages/api/src/a.ts",
+       "line": 3,
+       "before": "  const a = 1;\n  use(a);",
+       "after": "  use(1);"
+      }
+     ]
+    }
+   },
+   {
+    "file": "src/c.py",
+    "line": 5,
+    "ruleId": "stray-console",
+    "id": "333333333333",
+    "message": "z",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/D.TSX",
+    "line": 5,
+    "ruleId": "folder-boundary",
+    "id": "444444444444",
+    "message": "w",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/e.MJS",
+    "line": 5,
+    "ruleId": "stray-console",
+    "id": "555555555555",
+    "message": "v",
+    "impactLevel": "low"
+   }
+  ],
+  "fixCommand": "npx loadwise maint --staged",
+  "stdout": "src/a.ts:2 [unused-import #111111111111] low: x\n  fix:     npx loadwise maint --staged --fix --only 111111111111\n  dismiss: // loadwise-reviewed unused-import -- <reason>\nsrc/b.ts:5 [unused-export #222222222222] low: y\n  fix:     npx loadwise maint --staged --fix --only 222222222222\n  dismiss: // loadwise-reviewed unused-export -- <reason>\nsrc/c.py:5 [stray-console #333333333333] low: z\nsrc/D.TSX:5 [folder-boundary #444444444444] low: w\nsrc/e.MJS:5 [stray-console #555555555555] low: v\n  dismiss: // loadwise-reviewed stray-console -- <reason>\nFix all: npx loadwise maint --staged --fix --only 111111111111,222222222222\n5 new finding(s) in changed lines. Apply fixes, then `git add` the files and commit again.\n"
+ },
+ "check-text": {
+  "kind": "check-text",
+  "text": "src/a.ts:3:5 [sequential-await-in-loop #aaaaaaaaaaaa] high: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word\n  Fix (src/a.ts:3):\n[n-plus-one] low: Query per item. (12 findings)\n  x.ts:1:1 #dddddddddddd\n-- api (packages/api) --\nx.ts:1:1 [n-plus-one] low: short\n12 file(s) checked, 1 finding(s), 1 enforced by --fail-on contract.\n1 finding(s) are warnings and do not affect the exit code.\n2 finding(s) are warnings and do not affect the exit code.\nNeeds review (lower confidence): 1 finding(s)\n3 lower-confidence finding(s) hidden: add --all-findings to show them.\nNo new findings in changed lines.\n5 source file(s), 1 finding(s), 0 contract finding(s).\nx.ts:1:1 [n-plus-one] low: ends with CR\r\n",
+  "columns": 60,
+  "title": "Performance",
+  "stdout": "src/a.ts:3:5 [sequential-await-in-loop #aaaaaaaaaaaa] high\n  Why: word word word word word word word word word word\n       word word word word word word word word word word\n       word word word word word word word word word word\n       word word word word word word word word word word\n  Fix (src/a.ts:3):\n\n[n-plus-one] low (12 findings)\n  Why: Query per item.\n  x.ts:1:1 #dddddddddddd\n\n-- api (packages/api) --\nx.ts:1:1 [n-plus-one] low\n  Why: short\n\nPerformance: 12 files checked, 1 finding, 1 enforced by --fail-on contract.\nPerformance: 1 finding is a warning and does not affect the exit code.\nPerformance: 2 findings are warnings and do not affect the exit code.\nPerformance: Needs review (lower confidence): 1 finding\nPerformance: 3 lower-confidence findings hidden: add --all-findings to show them.\nPerformance: No new findings in changed lines.\nPerformance: 5 source files, 1 finding, 0 contract findings.\nx.ts:1:1 [n-plus-one] low: ends with CR\r\n"
+ },
+ "diffs": {
+  "kind": "diffs",
+  "diffs": [
+   [
+    "\tif (a) {\n\t\tb();\n\t}",
+    "\tif (a) {\n\t\tc();\n\t}"
+   ],
+   [
+    "   \n  x",
+    "   \n  y"
+   ],
+   [
+    "",
+    ""
+   ],
+   [
+    "same",
+    "same"
+   ],
+   [
+    "a\nb",
+    "a\nb\nc"
+   ]
+  ],
+  "lines": [
+   [
+    "      if (a) {",
+    "    - \tb();",
+    "    + \tc();",
+    "      }"
+   ],
+   [
+    "       ",
+    "    - x",
+    "    + y"
+   ],
+   [
+    "      "
+   ],
+   [
+    "      same"
+   ],
+   [
+    "      a",
+    "      b",
+    "    + c"
+   ]
+  ]
+ },
+ "labelled": {
+  "kind": "labelled",
+  "text": "a a a a a a a a a a xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx tail nbsp end",
+  "lines": [
+   "  Note: a a a a a a a a a a",
+   "        xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "        tail nbsp end"
+  ]
+ },
+ "quote": {
+  "kind": "quote",
+  "args": [
+   "plain-arg",
+   "it's",
+   "with space",
+   "@scope",
+   "a’b",
+   ""
+  ],
+  "quoted": [
+   "plain-arg",
+   "'it''s'",
+   "'with space'",
+   "'@scope'",
+   "'a'’b'",
+   "''"
+  ]
+ }
+}

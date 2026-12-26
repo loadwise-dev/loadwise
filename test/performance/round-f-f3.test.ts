@@ -5,11 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { lint } from './helpers.js';
-import { sequelize, mongoose } from './fixtures/schema/orm-stubs.js';
 import type { TestContext } from 'node:test';
 import type { Finding } from '../../lib/shared/types.js';
-import { lineOf } from '../types/finding-fix.js';
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 
 const SCHEMA = `
@@ -44,14 +41,10 @@ function ungeneratedMonorepo(context: TestContext, source: string) {
 }
 
 function scan(directory: string) {
-  const result = spawnSync(
-    process.execPath,
-    [bin, ...showReviewFirst(['perf', '--engine', 'js', '-p', 'tsconfig.json', '--json'])],
-    {
-      cwd: directory,
-      encoding: 'utf8',
-    },
-  );
+  const result = spawnSync(process.execPath, [bin, ...showReviewFirst(['perf', '-p', 'tsconfig.json', '--json'])], {
+    cwd: directory,
+    encoding: 'utf8',
+  });
   const findings = JSON.parse(result.stdout).findings.filter(
     (finding: Finding) => finding.ruleId === 'prisma-query-in-loop',
   );
@@ -102,49 +95,4 @@ export async function load(ids: number[]) {
 }
 `;
   assert.deepEqual(scan(ungeneratedMonorepo(context, source)).lines, []);
-});
-
-const listHeader = `import { Model } from 'sequelize';
-import { Model as Document } from 'mongoose';
-declare class Order extends Model {}
-declare class Expense extends Document<unknown> {}
-declare const orderId: number, expenseId: string;
-`;
-
-function unboundedLines(body: string) {
-  const offset = listHeader.split('\n').length - 1;
-  return lint(listHeader + body, { ...sequelize, ...mongoose })
-    .filter((finding: Finding) => finding.ruleId === 'unbounded-list-query')
-    .map((finding: Finding) => lineOf(finding) - offset);
-}
-
-test('unbounded-list-query reports Sequelize findAll and Mongoose find returned without a limit', () => {
-  const body = `export async function orders(req: unknown, res: { json(value: unknown): void }) {
-  res.json(await Order.findAll({ where: { status: 'open' } }));
-}
-export async function expenses(req: unknown, res: { json(value: unknown): void }) {
-  res.json(await Expense.find({ owner: 'x' }).sort({ date: -1 }).lean());
-}
-export async function quiet(req: unknown, res: { json(value: unknown): void }) {
-  res.json({
-    paged: await Order.findAll({ where: { status: 'open' }, limit: 20 }),
-    one: await Order.findAll({ where: { id: orderId } }),
-    grouped: await Order.findAll({ group: ['status'] }),
-    limited: await Expense.find({ owner: 'x' }).limit(20),
-    pinned: await Expense.find({ _id: expenseId }),
-  });
-}
-`;
-  assert.deepEqual(unboundedLines(body), [2, 5]);
-});
-
-test('unbounded-list-query follows a handler into a service assigned as an arrow function', () => {
-  const body = `export const listOrders = async () => Order.findAll();
-export const pagedOrders = async (page: number) => Order.findAll();
-export async function orders(req: unknown, res: { json(value: unknown): void }) {
-  res.json(await listOrders());
-  res.json(await pagedOrders(1));
-}
-`;
-  assert.deepEqual(unboundedLines(body), [1]);
 });

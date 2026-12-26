@@ -1,0 +1,22 @@
+[
+  {
+    "name": "glob",
+    "file": "src/a.ts",
+    "source": "const m = import.meta.glob('./mods/*.ts');\nconst n = import.meta.glob(['./a/**/*.ts', '!./a/skip.ts']);\nconst o = import.meta.glob('/abs/*.ts');\nconst p = import.meta.glob('@/x/*.ts');\nconst q = import.meta.glob('bare/*.ts');\nconst r = import.meta.glob(dyn);\nconst s = import.meta.glob('./z/*.ts', { eager: true });\nconst t = import.meta.glob('./z/*.ts', { base: './b' });\nconst u = import.meta.glob('~/*');\nconst v = import.meta.glob('@@/foo/bar/*.ts');\nconst pat = './k/*.ts';\nconst w = import.meta.glob(pat);\nconst x = import.meta.glob([]);\nconst y = import.meta.glob(['!./only-neg']);\nconst z = import.meta.glob(`./tpl/*.ts`);\n"
+  },
+  {
+    "name": "context",
+    "file": "src/b.ts",
+    "source": "const a = require.context('./dir', true, /\\.ts$/);\nconst b = require.context('./dir/', false);\nconst c = require.context('./dir', cond);\nconst d = require.context('@/lib', true, /\\.vue$/);\nconst e = require.context('@/', true);\nconst f = require.context('bare');\nconst g = require.context('./dir', true, /(a)\\1/);\nconst h = require.context('./dir', true, /^(?:a|b)\\.ts$/g);\nconst i = require.context('./dir', true, new RegExp('x'));\nconst j = require.context('.', true, /\\.js$/);\nconst k = require.context(dyn);\nconst l = require.context('./d', true, /(?<=a)b/);\nconst m = require.context('./d', true, /[(]x/);\nfunction s(require) { return require.context('./shadow'); }\nconst n = require.context('../up/', true, /a.{0,3}b.{0,3}/y);\n"
+  },
+  {
+    "name": "urls",
+    "file": "src/c.ts",
+    "source": "const a = new URL('./job.mjs', import.meta.url);\nconst b = new URL(cond ? './a.mjs' : './b.mjs', import.meta.url);\nconst c = new URL('x.mjs', import.meta.url);\nconst p = './p.mjs';\nconst d = new URL(p, import.meta.url);\nconst e = new URL('./e.mjs');\nconst f = new URL('./f.mjs', import.meta.url, 3);\nconst g = new URL(cond ? p : './q', import.meta.url);\ntsImport('./x.ts', import.meta.url);\nmod.register('./hooks.mjs', import.meta.url);\nregister('hooks', import.meta.url);\nregister('./h.mjs', other);\nnew Worker(path.join(import.meta.dirname, 'job.js'));\nnew Worker(path.resolve(__dirname, 'sub', 'job.js'));\nnew Worker(path.join(__dirname, '/abs.js'));\nnew Worker(path.join(__dirname));\nnew Worker(path.join(__dirname, x));\nnew Worker(path.join(__dirname, '..', 'up.js'));\nnew Worker(path.join(__dirname, '.\\\\w\\\\x.js'));\nnew Worker('x.js');\nnew Worker();\nnew (Worker)(path.join(__dirname, 'p.js'));\n"
+  },
+  {
+    "name": "heads",
+    "file": "src/d.ts",
+    "source": "import(`./locales/${n}.json`);\nimport('./locales/' + n);\nimport('/abs/' + a + b);\nimport('file:///x/' + a + b + c);\nimport(`${os.tmpdir()}/x.mjs`);\nimport(path.join(os.tmpdir(), 'x.mjs'));\nimport(path.resolve(tmpdir(), 'x'));\nimport(path.relative(os.tmpdir(), 'x'));\nimport(`x${os.tmpdir()}`);\nimport('C:\\\\win\\\\' + a + b);\nimport('./a' + b + 'c');\nimport((('./c/') + n));\nimport(1 * 2);\nimport((1 * 2) * 3);\nimport(x + y);\nimport(`${os.tmpdir()}`);\nconst base = './dyn/';\nimport(base + n);\nimport(`${a}`);\n"
+  }
+]

@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { packageRoot } from '../lib/shared/package-root.js';
 import { writeFileAtomic } from '../lib/shared/system/atomic-write.js';
 import { isRecord } from '../lib/shared/system/is-record.js';
+import { requireProgram } from './find-program.js';
 
 // Keep a Changelog order, used to place a heading that [Unreleased] does not have yet.
 const SECTIONS = ['Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security'] as const;
@@ -50,8 +51,9 @@ function parseFragment(name: string, text: string): Fragment {
   }
   const body = match[2].replaceAll('\r\n', '\n').trim();
   if (!body) throw new Error(`${name}: the entry text is empty`);
-  // A body that is not already a bullet list is one entry; a list keeps its bullets as written.
-  return { section, entries: body.startsWith('- ') ? body : `- ${body}` };
+  // A body that is not already a bullet list is one entry; a list keeps its bullets as written. Later paragraphs of
+  // one entry are indented so they stay inside its bullet.
+  return { section, entries: body.startsWith('- ') ? body : `- ${body.replaceAll(/\n(?=[^\n])/g, '\n  ')}` };
 }
 
 function readFragments(changesDir: string): { name: string; fragment: Fragment }[] {
@@ -104,6 +106,15 @@ function addToHeading(lines: string[], targetPrefix: string, { section, entries 
     return;
   }
   lines.splice(insertAt, 0, ...block);
+}
+
+// Prettier, which the release's format check runs, wants a blank line after an entry of several paragraphs.
+function separateLongEntries(lines: string[]): void {
+  for (let index = lines.length - 1; index > 1; index--) {
+    if (lines[index].startsWith('- ') && lines[index - 1].startsWith('  ') && lines[index - 2] === '') {
+      lines.splice(index, 0, '');
+    }
+  }
 }
 
 // Extracts any existing subsections from [Unreleased] so they can be folded into an existing release.
@@ -172,7 +183,12 @@ function foldFragments(rootDir: string, release?: Release): string[] {
     for (const { fragment } of fragments) addToHeading(lines, UNRELEASED_HEADING, fragment);
     if (release) startRelease(lines, release);
   }
-  const tags = spawnSync('git', ['tag', '--list', 'v*'], { cwd: rootDir, encoding: 'utf8', windowsHide: true });
+  separateLongEntries(lines);
+  const tags = spawnSync(requireProgram('git'), ['tag', '--list', 'v*'], {
+    cwd: rootDir,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
   const text = lines.join('\n');
   let updated = text;
   if (tags.status === 0) {

@@ -6,6 +6,7 @@ import { noSourceConfigReason } from '../reporting/checker-names.js';
 import { isRecord } from '../system/is-record.js';
 import type { ReviewOutcome } from '../types/review-history.js';
 import { saveReviewOutcomes } from '../fix/fix-history.js';
+import { primeVerdictContexts } from './remembered-verdicts.js';
 
 type JsonRecord = Record<string, unknown>;
 
@@ -238,10 +239,10 @@ function hasSkippedFiles(report: JsonRecord, source: string): boolean {
   throw new Error(source + '.skippedFiles must be a nonnegative count or an array.');
 }
 
-/** An incomplete checker carries its failing exit code, or the reason it never started (then it has no report). */
-function isValidIncompleteCoverage(detail: JsonRecord, result: unknown): boolean {
+/** An incomplete checker carries its failing exit code, or the reason it left source files out, with or without a report. */
+function isValidIncompleteCoverage(detail: JsonRecord): boolean {
   if (detail.status !== 'incomplete') return false;
-  if ('reason' in detail) return detail.reason === noSourceConfigReason && !('exitCode' in detail) && result === null;
+  if ('reason' in detail) return detail.reason === noSourceConfigReason && !('exitCode' in detail);
   return Number.isInteger(detail.exitCode) && Number(detail.exitCode) >= 2;
 }
 
@@ -263,15 +264,15 @@ function recordCombinedScan(report: JsonRecord, source: string, state: VerifySta
       if (!isRecord(detail)) throw new Error(source + ' has invalid coverage for ' + name);
       if (
         detail.status === 'not-applicable' &&
-        detail.reason === 'no-frontend-sources' &&
+        ((checker === 'a11y' && detail.reason === 'no-frontend-sources') ||
+          (checker === 'maint' && detail.reason === 'no-supported-sources')) &&
         !('exitCode' in detail) &&
-        checker === 'a11y' &&
         result === null
       ) {
         state.notApplicable.push({ source, checker, reason: detail.reason });
         continue;
       }
-      if (!isValidIncompleteCoverage(detail, result)) throw new Error(source + ' has invalid coverage for ' + name);
+      if (!isValidIncompleteCoverage(detail)) throw new Error(source + ' has invalid coverage for ' + name);
     }
     if (result === null || detail !== undefined || (isRecord(result) && hasSkippedFiles(result, source + '.' + name)))
       state.unavailable.push({ source, checker });
@@ -424,10 +425,15 @@ function runAgentVerify(args: string[]): number {
   const result = reviewCoverage(state, outcomes);
   if (values.save && result.complete) {
     const decisions = outcomes.map((outcome: unknown) => decisionFor(state, outcome));
+    primeVerdictContexts(
+      decisions.flatMap(({ file, line, column }) =>
+        file === undefined ? [] : [{ file: path.resolve(file), line, column }],
+      ),
+    );
     result.saved = saveReviewOutcomes(process.cwd(), decisions);
   }
   console.log(JSON.stringify(result, null, 2));
   return result.complete ? 0 : 1;
 }
 
-export { runAgentVerify };
+export { readJson, runAgentVerify };

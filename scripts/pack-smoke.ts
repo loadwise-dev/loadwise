@@ -1,6 +1,7 @@
 // Installs the packed tarball into a fresh project and runs the installed CLI, polyglot rules and edit hook, which the
 // tests, run from the checkout, cannot see.
-// Usage: npm run build && node dist/scripts/pack-smoke.js
+// Only a release tarball names the engine packages, and install-smoke.mjs covers those, so this uses the built engine.
+// Usage: npm run build && npm run build:engine && node dist/scripts/pack-smoke.js
 
 import { checkInstalledCommands } from './pack-commands.js';
 import { parseSmokeArguments, runEnvironmentChecks } from './pack-smoke-environments.js';
@@ -10,7 +11,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
 import { packageRoot } from '../lib/shared/package-root.js';
+import { resolveEngineBinary } from '../lib/shared/system/engine-binary.js';
 import { isRecord } from '../lib/shared/system/is-record.js';
+import { requireProgram } from './find-program.js';
 
 const COMMAND_TIMEOUT_MS = 5 * 60 * 1000;
 const FETCH_RETRIES = 5;
@@ -88,7 +91,7 @@ const EXPECTED_CHECK_POLYGLOT_RULE = 'deep-control-flow';
 
 const POLYGLOT_RULE_FILES = [
   'polyglot/maintainability/sgconfig.yml',
-  'dist/polyglot/maintainability/rules.js',
+  'polyglot/maintainability/sgconfig-cpp-headers.yml',
   ...['performance', 'reliability', 'security'].flatMap((pillar) => [
     `polyglot/${pillar}/sgconfig.yml`,
     `polyglot/${pillar}/rules/python.yml`,
@@ -171,7 +174,7 @@ export function runNpm(args: readonly string[], cwd: string, env = process.env):
     maxBuffer: MAX_OUTPUT_BYTES,
     shell: false,
   } as const;
-  if (process.platform !== 'win32') return spawnSync('npm', args, options);
+  if (process.platform !== 'win32') return spawnSync(requireProgram('npm'), args, options);
   // Launch npm's JavaScript entry to preserve arguments without cmd.exe expansion.
   return spawnSync(process.execPath, [windowsNpmCli(), ...args], options);
 }
@@ -242,7 +245,7 @@ function createProject(project: string, tarball: string, omitOptional = false): 
   );
   for (const [file, text] of Object.entries(FIXTURES)) fs.writeFileSync(path.join(project, file), text);
   // In the default install, optional dependencies stay in: they carry the ast-grep binary the polyglot rules run on, as in a user's install,
-  // and without it every Python check skips. The default engine is TypeScript 6 either way. CI's `npm ci` has already
+  // and without it every Python check skips. The Go engine is the built one this script names. CI's `npm ci` has already
   // cached the same versions, so --prefer-offline needs no network for them.
   const install = installWithRetry(
     () =>
@@ -469,6 +472,10 @@ async function main(argv: readonly string[]): Promise<number> {
         tarball = packTarball(root);
       });
     }
+    process.env.LOADWISE_ENGINE_BINARY = resolveEngineBinary(
+      { packageRoot, environment: process.env, cwd: process.cwd() },
+      true,
+    );
     step(`npm install ${path.basename(tarball)}`, () => createProject(project, tarball));
     const cli = path.join(project, 'node_modules', 'loadwise', 'dist', 'bin', 'loadwise.js');
     console.log('Installed bytes including optional dependencies:', installedBytes(path.join(project, 'node_modules')));
@@ -486,7 +493,7 @@ async function main(argv: readonly string[]): Promise<number> {
     step('install without optional dependencies', () => createProject(minimal, tarball, true));
     console.log('Installed bytes without optional dependencies:', installedBytes(path.join(minimal, 'node_modules')));
     enableUnprovenRules(minimal);
-    step('JS engine works without optional dependencies', () => checkNodeScan(minimal));
+    step('Node scan works without optional dependencies', () => checkNodeScan(minimal));
     await runEnvironmentChecks({ root, tarball, project, minimal, fixtures: FIXTURES, runNpm, previousVersions });
     console.log(`Package smoke test passed in ${((performance.now() - started) / 1000).toFixed(1)} s.`);
     return 0;

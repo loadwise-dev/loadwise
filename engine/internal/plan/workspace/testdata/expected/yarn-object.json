@@ -1,0 +1,11 @@
+{
+  "children": [
+    "maint . --json",
+    "perf -p . --with rel,sec,a11y --json --skip-hidden-rules"
+  ],
+  "markup": null,
+  "programs": [
+    "<root>\\apps\\web\\tsconfig.json wp=[[\"web\",\"<root>\\\\apps\\\\web\"],[\"util\",\"<root>\\\\libs\\\\util\"]]",
+    "<root>\\libs\\util\\tsconfig.json wp=[[\"web\",\"<root>\\\\apps\\\\web\"],[\"util\",\"<root>\\\\libs\\\\util\"]]"
+  ]
+}

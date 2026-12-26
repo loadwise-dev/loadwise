@@ -1,0 +1,43 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "password-hash-sync-in-async",
+    "file": "packages/evershop/src/lib/util/passwordHelper.ts",
+    "line": 7,
+    "verdict": "tp",
+    "note": "Synchronous setup runs in the same helper as the expensive call on line 8. Address both together. Its individual cost is overstated.",
+    "useful": false
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "password-hash-sync-in-async",
+    "file": "packages/evershop/src/lib/util/passwordHelper.ts",
+    "line": 8,
+    "verdict": "tp",
+    "note": "The customer creation API calls createCustomer, whose ordinary branch at 166 runs this synchronous CPU work before its database await. The updateCustomer API at 34 also calls it."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "password-hash-sync-in-async",
+    "file": "packages/evershop/src/lib/util/passwordHelper.ts",
+    "line": 36,
+    "verdict": "tp",
+    "note": "Admin login JSON and storefront customer login reach the synchronous comparison via loginUserWithEmail:25 and loginCustomerWithEmail:19. Both run in request handlers."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "password-hash-sync-in-async",
+    "file": "packages/evershop/src/modules/customer/services/customer/createCustomer.ts",
+    "line": 164,
+    "verdict": "fp",
+    "note": "The fallback requires allowNoPassword. Its only in-tree caller is the import adapter at 104, which supplies the cached result at 105, so this fallback is skipped."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "password-hash-sync-in-async",
+    "file": "packages/evershop/src/modules/import/adapters/CoreEntityServices.ts",
+    "line": 103,
+    "verdict": "fp",
+    "note": "CoreEntityServices is wired through import/worker/corePorts.ts:58 in a separate worker process. The adapter caches the result across rows. No HTTP event loop is shown here."
+  }
+]

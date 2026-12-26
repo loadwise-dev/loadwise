@@ -1,0 +1,192 @@
+[
+  {
+    "ruleId": "azure-pipelines-script-injection",
+    "code": "- bash: echo \"$BRANCH\"\n  env:\n    BRANCH: $(Build.SourceBranchName)",
+    "note": "Map the value to an environment variable with env: so the shell reads it as data instead of script text."
+  },
+  {
+    "ruleId": "bitbucket-pipelines-script-injection",
+    "code": "script:\n  - ./deploy.sh \"$BITBUCKET_BRANCH\"",
+    "note": "Pass the branch name as an argument instead of building eval or sh -c text from it."
+  },
+  {
+    "ruleId": "bitbucket-pipelines-unpinned-image",
+    "code": "image: node:22.11-alpine",
+    "note": "Pin a version tag, or an image digest for fully reproducible builds."
+  },
+  {
+    "ruleId": "circleci-script-injection",
+    "code": "- run:\n    environment:\n      BRANCH: << pipeline.git.branch >>\n    command: echo \"$BRANCH\"",
+    "note": "Set the value under environment: and read the variable, so the shell treats it as data."
+  },
+  {
+    "ruleId": "circleci-unpinned-image",
+    "code": "docker:\n  - image: cimg/node:22.11",
+    "note": "Pin a version tag, or an image digest for fully reproducible builds."
+  },
+  {
+    "ruleId": "circleci-unpinned-orb",
+    "code": "orbs:\n  slack: example/slack@4.13.3",
+    "note": "Pin a full released version; published orb versions do not change."
+  },
+  {
+    "ruleId": "committed-secret",
+    "code": "# .gitignore\n.env\n# keep .env.example with placeholders only",
+    "note": "Remove the file from git, rotate the exposed credential and load the real value from the environment or a secret manager."
+  },
+  {
+    "ruleId": "compose-hardcoded-secret",
+    "code": "environment:\n  - JWT_SECRET=${JWT_SECRET}",
+    "note": "Substitute the value from the shell or an env file that is not committed, or use a compose secret."
+  },
+  {
+    "ruleId": "config-cors-credentials-any-origin",
+    "code": "add_header Access-Control-Allow-Origin https://app.example.com always;\nadd_header Access-Control-Allow-Credentials true always;",
+    "note": "Allow credentials only for listed origins; use a map over $http_origin when there are several."
+  },
+  {
+    "ruleId": "config-unsafe-security-header",
+    "code": "add_header X-Frame-Options DENY always;\nadd_header Content-Security-Policy \"script-src 'self'\" always;",
+    "note": "Use DENY or SAMEORIGIN for framing and keep 'unsafe-eval' out of script-src."
+  },
+  {
+    "ruleId": "dockerfile-add-remote-url",
+    "code": "RUN curl -fsSL -o app.tgz https://example.com/app.tgz \\\n && echo \"<sha256>  app.tgz\" | sha256sum -c -",
+    "note": "Download with curl and verify a checksum, or COPY a file you vendored."
+  },
+  {
+    "ruleId": "dockerfile-npm-install",
+    "code": "COPY package.json package-lock.json ./\nRUN npm ci",
+    "note": "npm ci installs exactly the lockfile versions and fails when package.json and the lockfile disagree."
+  },
+  {
+    "ruleId": "dockerfile-runs-as-root",
+    "code": "RUN adduser --system app\nUSER app",
+    "note": "Create or reuse a non-root account in the final stage and switch to it with USER."
+  },
+  {
+    "ruleId": "dockerfile-secret-in-build",
+    "code": "RUN --mount=type=secret,id=npm_token \\\n  NPM_TOKEN=$(cat /run/secrets/npm_token) npm ci",
+    "note": "Use a build secret mount instead of ARG, ENV or COPY, so the value never reaches an image layer."
+  },
+  {
+    "ruleId": "dockerfile-unpinned-base-image",
+    "code": "FROM node:22.11-alpine",
+    "note": "Pin a version tag, or an image digest for fully reproducible builds."
+  },
+  {
+    "ruleId": "github-actions-pull-request-target-checkout",
+    "code": "on: pull_request\nsteps:\n  - uses: actions/checkout@<sha>",
+    "note": "Build untrusted pull request code in a pull_request workflow, which gets a read-only token and no secrets."
+  },
+  {
+    "ruleId": "github-actions-script-injection",
+    "code": "env:\n  TITLE: ${{ github.event.issue.title }}\nrun: echo \"$TITLE\"",
+    "note": "Pass event text through env: so the shell reads it as data instead of expanding it into the script."
+  },
+  {
+    "ruleId": "github-actions-unpinned-action",
+    "code": "- uses: owner/action@0123456789abcdef0123456789abcdef01234567 # v2.1.0",
+    "note": "Pin the full commit SHA and keep the release in a comment so Dependabot or Renovate can update it."
+  },
+  {
+    "ruleId": "gitlab-ci-script-injection",
+    "code": "script:\n  - python3 -c 'import os; print(os.environ[\"CI_COMMIT_TITLE\"])'",
+    "note": "Read the value from the environment inside the code, or pass it as an argument, instead of pasting it into eval or -c text."
+  },
+  {
+    "ruleId": "gitlab-ci-unpinned-image",
+    "code": "image: node:22.11-alpine",
+    "note": "Pin a version tag, or an image digest for fully reproducible builds."
+  },
+  {
+    "ruleId": "gitlab-ci-unpinned-include",
+    "code": "include:\n  - project: my-group/ci-templates\n    ref: 0123456789abcdef0123456789abcdef01234567\n    file: /build.yml",
+    "note": "Pin ref: to a commit SHA or a protected tag, and give remote includes an integrity: hash."
+  },
+  {
+    "ruleId": "hosting-redirect-external-wildcard",
+    "code": "{ \"source\": \"/docs/:path*\", \"destination\": \"https://docs.example.com/:path*\" }",
+    "note": "Keep the destination host fixed and let only the path come from the request."
+  },
+  {
+    "ruleId": "jenkinsfile-credential-interpolation",
+    "code": "withCredentials([string(credentialsId: 'api-token', variable: 'TOKEN')]) {\n  sh 'curl -H \"Authorization: Bearer $TOKEN\" https://api.example.com'\n}",
+    "note": "Single quotes let the shell read the secret from the environment, so it never appears in the step arguments."
+  },
+  {
+    "ruleId": "jenkinsfile-script-injection",
+    "code": "sh 'git checkout \"$BRANCH_NAME\"'",
+    "note": "Single quotes pass the value to the shell as an environment variable instead of splicing it into the script."
+  },
+  {
+    "ruleId": "kubernetes-privileged-container",
+    "code": "securityContext:\n  privileged: false",
+    "note": "Review the capabilities the workload actually needs before changing its security context."
+  },
+  {
+    "ruleId": "nginx-proxy-pass-request-host",
+    "code": "location /api/ {\n  proxy_pass http://api_upstream;\n  proxy_set_header Host $host;\n}",
+    "note": "Proxy to a named upstream or a fixed host; pass the client Host as a header if the backend needs it."
+  },
+  {
+    "ruleId": "package-script-remote-code",
+    "code": "\"postinstall\": \"node scripts/install-binary.js\"",
+    "note": "Vendor the downloaded file, or download it in a script that verifies a pinned checksum before running it."
+  },
+  {
+    "ruleId": "package-script-tls-verification-disabled",
+    "code": "\"build\": \"NODE_EXTRA_CA_CERTS=./certs/corp-ca.pem next build\"",
+    "note": "Trust the extra certificate authority instead of turning verification off."
+  },
+  {
+    "ruleId": "template-javascript-url",
+    "code": "<a :href=\"safeUrl(link)\">Open</a>",
+    "note": "Bind only URLs whose scheme you checked, for example with new URL(link, location.origin).protocol === \"https:\"."
+  },
+  {
+    "ruleId": "template-raw-html-binding",
+    "code": "<div>{{ preview }}</div>",
+    "note": "Use escaped interpolation for text, with {{ preview }} in Vue or {preview} in Svelte. Review the source and sanitization when rich content is required."
+  },
+  {
+    "ruleId": "terraform-admin-port-open-to-world",
+    "code": "ingress {\n  from_port   = 22\n  to_port     = 22\n  protocol    = \"tcp\"\n  cidr_blocks = [var.admin_cidr]\n}",
+    "note": "Limit the source to known networks, or reach the host through a bastion, VPN or session manager."
+  },
+  {
+    "ruleId": "terraform-database-publicly-accessible",
+    "code": "resource \"aws_db_instance\" \"main\" {\n  publicly_accessible  = false\n  db_subnet_group_name = aws_db_subnet_group.private.name\n}",
+    "note": "Keep the database on private subnets and connect from the application network."
+  },
+  {
+    "ruleId": "terraform-hardcoded-credential",
+    "code": "resource \"aws_db_instance\" \"main\" {\n  password = var.db_password\n}",
+    "note": "Pass the value in through a sensitive variable, the environment or a secret manager, and rotate the committed one."
+  },
+  {
+    "ruleId": "terraform-storage-bucket-public",
+    "code": "resource \"aws_s3_bucket_public_access_block\" \"assets\" {\n  block_public_acls       = true\n  block_public_policy     = true\n  ignore_public_acls      = true\n  restrict_public_buckets = true\n}",
+    "note": "Keep the bucket private and serve public files through a CDN origin access control or signed URLs."
+  },
+  {
+    "ruleId": "terraform-storage-encryption-disabled",
+    "code": "resource \"aws_ebs_volume\" \"data\" {\n  encrypted = true\n}",
+    "note": "Turn encryption on; a customer-managed KMS key adds key rotation and access control."
+  },
+  {
+    "ruleId": "web-server-directory-listing",
+    "code": "location /files/ {\n  autoindex off;\n}",
+    "note": "Serve an index page or return 403 for folders that are not meant to be browsed."
+  },
+  {
+    "ruleId": "web-server-legacy-tls",
+    "code": "ssl_protocols TLSv1.2 TLSv1.3;",
+    "note": "Allow only TLS 1.2 and 1.3."
+  },
+  {
+    "ruleId": "web-server-version-exposed",
+    "code": "server_tokens off;",
+    "note": "Hide the version; in Apache use ServerTokens Prod."
+  }
+]

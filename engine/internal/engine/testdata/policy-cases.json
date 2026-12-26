@@ -1,0 +1,928 @@
+{
+  "directories": ["app/src/legacy", "app/src/generated", "app/tests", "other/lib"],
+  "policy": {
+    "data": {},
+    "functions": ["ruleOptions", "isRuleEnabled", "performanceRuleEnabled"],
+    "recipe": {
+      "settingsDirectory": "<root>/app",
+      "performanceRules": {
+        "runsPerformance": true,
+        "ignore": ["n-plus-one-query"],
+        "directory": "<root>/app"
+      }
+    },
+    "ruleSettings": {
+      "directory": "<root>/app",
+      "layers": [
+        {
+          "directory": "<root>",
+          "rules": {
+            "deep-control-flow": {
+              "level": "warn",
+              "options": {
+                "maxDepth": 3
+              }
+            },
+            "large-module": {
+              "level": "warn",
+              "options": {
+                "maxLines": 500
+              }
+            },
+            "floating-promise": "off",
+            "swallowed-error": "error",
+            "serial-awaits-in-literal": "off"
+          },
+          "overrides": [
+            {
+              "files": ["app/src/legacy/**"],
+              "rules": {
+                "deep-control-flow": {
+                  "level": "off",
+                  "options": {
+                    "maxDepth": 6
+                  }
+                }
+              }
+            },
+            {
+              "files": ["app/**/*.test.ts", "other"],
+              "rules": {
+                "swallowed-error": "off",
+                "floating-promise": "warn"
+              }
+            }
+          ]
+        },
+        {
+          "directory": "<root>/app",
+          "rules": {
+            "serial-awaits-in-literal": "warn",
+            "array-repeated-membership": "off",
+            "large-module": {
+              "level": "error"
+            }
+          },
+          "overrides": [
+            {
+              "files": ["src/generated/"],
+              "rules": {
+                "large-module": {
+                  "level": "off",
+                  "options": {
+                    "maxLines": 900
+                  }
+                }
+              }
+            },
+            {
+              "files": ["src/{legacy,generated}/*.ts"],
+              "rules": {
+                "array-repeated-membership": "warn",
+                "deep-control-flow": "warn"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "rule": "deep-control-flow",
+      "file": "",
+      "options": {
+        "maxDepth": 3
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "src/a.ts",
+      "options": {
+        "maxDepth": 3
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "src/legacy/old.ts",
+      "options": {
+        "maxDepth": 6
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "src/legacy/deep/old.ts",
+      "options": {
+        "maxDepth": 6
+      },
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "src/generated/api.ts",
+      "options": {
+        "maxDepth": 3
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "src/generated/deep/api.ts",
+      "options": {
+        "maxDepth": 3
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "tests/a.test.ts",
+      "options": {
+        "maxDepth": 3
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "src/a.test.ts",
+      "options": {
+        "maxDepth": 3
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "../other/lib/a.ts",
+      "options": {
+        "maxDepth": 3
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "../other/a.test.ts",
+      "options": {
+        "maxDepth": 3
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "missing/folder/a.ts",
+      "options": {
+        "maxDepth": 3
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "large-module",
+      "file": "",
+      "options": {
+        "maxLines": 500
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "large-module",
+      "file": "src/a.ts",
+      "options": {
+        "maxLines": 500
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "large-module",
+      "file": "src/legacy/old.ts",
+      "options": {
+        "maxLines": 500
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "large-module",
+      "file": "src/legacy/deep/old.ts",
+      "options": {
+        "maxLines": 500
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "large-module",
+      "file": "src/generated/api.ts",
+      "options": {
+        "maxLines": 900
+      },
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "large-module",
+      "file": "src/generated/deep/api.ts",
+      "options": {
+        "maxLines": 900
+      },
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "large-module",
+      "file": "tests/a.test.ts",
+      "options": {
+        "maxLines": 500
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "large-module",
+      "file": "src/a.test.ts",
+      "options": {
+        "maxLines": 500
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "large-module",
+      "file": "../other/lib/a.ts",
+      "options": {
+        "maxLines": 500
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "large-module",
+      "file": "../other/a.test.ts",
+      "options": {
+        "maxLines": 500
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "large-module",
+      "file": "missing/folder/a.ts",
+      "options": {
+        "maxLines": 500
+      },
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "floating-promise",
+      "file": "",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "floating-promise",
+      "file": "src/a.ts",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "floating-promise",
+      "file": "src/legacy/old.ts",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "floating-promise",
+      "file": "src/legacy/deep/old.ts",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "floating-promise",
+      "file": "src/generated/api.ts",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "floating-promise",
+      "file": "src/generated/deep/api.ts",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "floating-promise",
+      "file": "tests/a.test.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "floating-promise",
+      "file": "src/a.test.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "floating-promise",
+      "file": "../other/lib/a.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "floating-promise",
+      "file": "../other/a.test.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "floating-promise",
+      "file": "missing/folder/a.ts",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "src/a.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "src/legacy/old.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "src/legacy/deep/old.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "src/generated/api.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "src/generated/deep/api.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "tests/a.test.ts",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "src/a.test.ts",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "../other/lib/a.ts",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "../other/a.test.ts",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "missing/folder/a.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "src/a.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "src/legacy/old.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "src/legacy/deep/old.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "src/generated/api.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "src/generated/deep/api.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "tests/a.test.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "src/a.test.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "../other/lib/a.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "../other/a.test.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "missing/folder/a.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "src/a.ts",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "src/legacy/old.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "src/legacy/deep/old.ts",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "src/generated/api.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "src/generated/deep/api.ts",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "tests/a.test.ts",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "src/a.test.ts",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "../other/lib/a.ts",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "../other/a.test.ts",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "missing/folder/a.ts",
+      "options": null,
+      "enabled": false,
+      "enabledFromWorkingDirectory": false,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "n-plus-one-query",
+      "file": "",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "n-plus-one-query",
+      "file": "src/a.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "n-plus-one-query",
+      "file": "src/legacy/old.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "n-plus-one-query",
+      "file": "src/legacy/deep/old.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "n-plus-one-query",
+      "file": "src/generated/api.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "n-plus-one-query",
+      "file": "src/generated/deep/api.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "n-plus-one-query",
+      "file": "tests/a.test.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "n-plus-one-query",
+      "file": "src/a.test.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "n-plus-one-query",
+      "file": "../other/lib/a.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "n-plus-one-query",
+      "file": "../other/a.test.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "n-plus-one-query",
+      "file": "missing/folder/a.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": false,
+      "performanceEnabledRelative": false
+    },
+    {
+      "rule": "bcrypt-low-cost",
+      "file": "",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "bcrypt-low-cost",
+      "file": "src/a.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "bcrypt-low-cost",
+      "file": "src/legacy/old.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "bcrypt-low-cost",
+      "file": "src/legacy/deep/old.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "bcrypt-low-cost",
+      "file": "src/generated/api.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "bcrypt-low-cost",
+      "file": "src/generated/deep/api.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "bcrypt-low-cost",
+      "file": "tests/a.test.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "bcrypt-low-cost",
+      "file": "src/a.test.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "bcrypt-low-cost",
+      "file": "../other/lib/a.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "bcrypt-low-cost",
+      "file": "../other/a.test.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    },
+    {
+      "rule": "bcrypt-low-cost",
+      "file": "missing/folder/a.ts",
+      "options": null,
+      "enabled": true,
+      "enabledFromWorkingDirectory": true,
+      "performanceEnabled": true,
+      "performanceEnabledRelative": true
+    }
+  ]
+}

@@ -1,0 +1,1365 @@
+{
+ "reviewCases": [
+  {
+   "file": "a.ts",
+   "text": "const a = 1;\n// loadwise-reviewed some-rule -- because reasons\nfoo();\nbar(); // loadwise-reviewed other -- same line\n",
+   "hasLookup": true,
+   "lookups": [
+    [
+     3,
+     "some-rule",
+     "Reviewed in source: because reasons"
+    ],
+    [
+     3,
+     "other",
+     null
+    ],
+    [
+     4,
+     "other",
+     null
+    ],
+    [
+     1,
+     "some-rule",
+     null
+    ],
+    [
+     2,
+     "some-rule",
+     null
+    ]
+   ]
+  },
+  {
+   "file": "a.js",
+   "text": "`\n// loadwise-reviewed some-rule -- in a template\n`;\nx();",
+   "hasLookup": true,
+   "lookups": [
+    [
+     3,
+     "some-rule",
+     null
+    ],
+    [
+     4,
+     "some-rule",
+     null
+    ]
+   ]
+  },
+  {
+   "file": ".env",
+   "text": "# loadwise-reviewed secret-in-env -- local only\nKEY=abc\nOTHER=1 # loadwise-reviewed secret-in-env -- inline\nQ=\"a # loadwise-reviewed secret-in-env -- quoted\"\r\nZ=1\r\n",
+   "hasLookup": true,
+   "lookups": [
+    [
+     2,
+     "secret-in-env",
+     "Reviewed in source: local only"
+    ],
+    [
+     3,
+     "secret-in-env",
+     "Reviewed in source: inline"
+    ],
+    [
+     4,
+     "secret-in-env",
+     null
+    ],
+    [
+     5,
+     "secret-in-env",
+     null
+    ],
+    [
+     1,
+     "secret-in-env",
+     "Reviewed in source: local only"
+    ]
+   ]
+  },
+  {
+   "file": "Dockerfile",
+   "text": "FROM x\n  # loadwise-reviewed r1 -- é😀 reason  \nRUN a\nRUN b # loadwise-reviewed r1 -- two\nRUN c // loadwise-reviewed r1 -- slash\n",
+   "hasLookup": true,
+   "lookups": [
+    [
+     3,
+     "r1",
+     "Reviewed in source: é😀 reason"
+    ],
+    [
+     4,
+     "r1",
+     "Reviewed in source: two"
+    ],
+    [
+     5,
+     "r1",
+     null
+    ],
+    [
+     3,
+     "r2",
+     null
+    ],
+    [
+     0,
+     "r1",
+     null
+    ],
+    [
+     -4,
+     "r1",
+     null
+    ],
+    [
+     99,
+     "r1",
+     null
+    ]
+   ]
+  },
+  {
+   "file": "Jenkinsfile",
+   "text": "stage(\"a\") {\n  // loadwise-reviewed jr -- groovy\n  sh \"x\"\n  sh \"y\" // loadwise-reviewed jr -- inline\n  sh \"q // loadwise-reviewed jr -- quoted\"\n}\n",
+   "hasLookup": true,
+   "lookups": [
+    [
+     3,
+     "jr",
+     "Reviewed in source: groovy"
+    ],
+    [
+     4,
+     "jr",
+     "Reviewed in source: inline"
+    ],
+    [
+     5,
+     "jr",
+     null
+    ]
+   ]
+  },
+  {
+   "file": "main.tf",
+   "text": "# loadwise-reviewed tr -- hash\nresource \"a\" \"b\" {}\n// loadwise-reviewed tr -- slash\nresource \"c\" \"d\" {}\n",
+   "hasLookup": true,
+   "lookups": [
+    [
+     2,
+     "tr",
+     "Reviewed in source: hash"
+    ],
+    [
+     4,
+     "tr",
+     "Reviewed in source: slash"
+    ]
+   ]
+  },
+  {
+   "file": "a.yml",
+   "text": "a: 1\n",
+   "hasLookup": false,
+   "lookups": [
+    [
+     1,
+     "x",
+     null
+    ]
+   ]
+  },
+  {
+   "file": "clean.ts",
+   "text": "const a = 1;\n",
+   "hasLookup": false,
+   "lookups": [
+    [
+     1,
+     "x",
+     null
+    ]
+   ]
+  },
+  {
+   "file": "a.mtsx",
+   "text": "x();\n// loadwise-reviewed r -- why\ny();\n",
+   "hasLookup": true,
+   "lookups": [
+    [
+     3,
+     "r",
+     "Reviewed in source: why"
+    ]
+   ]
+  }
+ ],
+ "evidenceCases": [
+  {
+   "file": "a.svelte",
+   "text": "<script module>\nimport { base as b2 } from '$app/paths';\n</script>\n<script>\nimport { asset, resolve as r } from '$app/paths';\nimport { page } from '$app/state';\nimport { page as store } from '$app/stores';\nimport type { x } from '$app/paths';\nimport { type resolveRoute } from '$app/paths';\nimport { assets } from '$app/paths';\n</script>\n<a href={r(\"/x\")}>x</a>",
+   "expected": "{\"isSvelte\":true,\"routeNames\":[],\"pathHelpers\":[\"b2\",\"asset\",\"r\",\"assets\"],\"svelteAssetNames\":[\"asset\"],\"sveltePageNames\":[\"page\",\"$store\"],\"svelteBaseNames\":[\"b2\",\"assets\"]}"
+  },
+  {
+   "file": "b.svelte",
+   "text": "<script>\nimport { base } from '$app/paths';\nlet base = 1;\nconst { asset, ...rest } = x; const [a, , b] = y;\nfunction resolve() {}\nclass page {}\nenum assets {}\n</script>\n<script context=\"module\">\nimport { base, asset, resolve } from '$app/paths';\nimport { page } from '$app/stores';\n</script>",
+   "expected": "{\"isSvelte\":true,\"routeNames\":[],\"pathHelpers\":[\"base\"],\"svelteAssetNames\":[],\"sveltePageNames\":[],\"svelteBaseNames\":[\"base\"]}"
+  },
+  {
+   "file": "c.svelte",
+   "text": "<script src=\"x.ts\"></script><script lang=\"ts\">import {resolve} from \"$app/paths\"</script><script>import {page} from \"$app/state\"; import * as ns from \"$app/paths\";</script>",
+   "expected": "{\"isSvelte\":true,\"routeNames\":[],\"pathHelpers\":[\"resolve\"],\"svelteAssetNames\":[],\"sveltePageNames\":[\"page\"],\"svelteBaseNames\":[]}"
+  },
+  {
+   "file": "d.svelte",
+   "text": "<script>const a = 1;</script> no app imports",
+   "expected": "{\"isSvelte\":true,\"routeNames\":[],\"pathHelpers\":[],\"svelteAssetNames\":[],\"sveltePageNames\":[],\"svelteBaseNames\":[]}"
+  },
+  {
+   "file": "e.svelte",
+   "text": "<script>import def, { resolve } from '$app/paths'; import {",
+   "expected": "{\"isSvelte\":true,\"routeNames\":[],\"pathHelpers\":[],\"svelteAssetNames\":[],\"sveltePageNames\":[],\"svelteBaseNames\":[]}"
+  },
+  {
+   "file": "A.SVELTE",
+   "text": "<script>import { asset } from '$app/paths';</script>",
+   "expected": "{\"isSvelte\":true,\"routeNames\":[],\"pathHelpers\":[\"asset\"],\"svelteAssetNames\":[\"asset\"],\"sveltePageNames\":[],\"svelteBaseNames\":[]}"
+  },
+  {
+   "file": "f.vue",
+   "text": "const route = useRoute()\nlet r2 = useRoute( )\nvar x = useRoute(1)\nconst  r3 =  useRoute  (  )",
+   "expected": "{\"isSvelte\":false,\"routeNames\":[\"route\",\"r2\",\"r3\"],\"pathHelpers\":[],\"svelteAssetNames\":[],\"sveltePageNames\":[],\"svelteBaseNames\":[]}"
+  },
+  {
+   "file": "g.html",
+   "text": "const $route = useRoute(); const _x1 = useRoute();",
+   "expected": "{\"isSvelte\":false,\"routeNames\":[\"$route\",\"_x1\"],\"pathHelpers\":[],\"svelteAssetNames\":[],\"sveltePageNames\":[],\"svelteBaseNames\":[]}"
+  }
+ ],
+ "workflowCases": [
+  {
+   "name": "ssh-scp",
+   "files": [
+    [
+     ".git/config",
+     "[remote \"origin\"]\n\turl = git@github.com:Owner/repo.git\n"
+    ],
+    [
+     ".github/workflows/ci.yml",
+     "on: push\n"
+    ],
+    [
+     ".github/workflows/actions.lock",
+     "dependencies:\n  actions/checkout@v4:\n    ref: v4\n    commit: sha1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n  a/b@v1:\n    ref: v2\n    commit: sha1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n  c/d@v1:\n    ref: v1\n    commit: sha1-short\n"
+    ],
+    [
+     "sub/.github/workflows/x.yml",
+     "on: push\n"
+    ],
+    [
+     ".github/workflows/nested/y.yml",
+     "a: 1\n"
+    ],
+    [
+     ".github/workflows/z.yaml",
+     "a: 1\n"
+    ]
+   ],
+   "results": [
+    [
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     true,
+     [
+      "actions/checkout@v4"
+     ],
+     "owner"
+    ],
+    [
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     true,
+     [
+      "actions/checkout@v4"
+     ],
+     "owner"
+    ],
+    [
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     true,
+     [
+      "actions/checkout@v4"
+     ],
+     "owner"
+    ],
+    [
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     false,
+     [
+      "actions/checkout@v4"
+     ],
+     "owner"
+    ],
+    [
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     false,
+     [
+      "actions/checkout@v4"
+     ],
+     "owner"
+    ],
+    [
+     "src/index.ts",
+     "src/index.ts",
+     "src/index.ts",
+     true,
+     [
+      "actions/checkout@v4"
+     ],
+     "owner"
+    ]
+   ],
+   "unlisted": [
+    [],
+    "owner"
+   ]
+  },
+  {
+   "name": "https",
+   "files": [
+    [
+     ".git/config",
+     "[core]\n\tbare = false\n[remote \"origin\"]\r\n\turl = https://github.com/Foo/bar\r\n[remote \"other\"]\n\turl = https://example.com/x/y\n"
+    ],
+    [
+     ".github/workflows/actions.lock",
+     "dependencies:\n  a/b@v1: {ref: v1, commit: sha1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}\n  a/b@v1: {ref: v1, commit: sha1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}\n"
+    ]
+   ],
+   "results": [
+    [
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     true,
+     [],
+     "foo"
+    ],
+    [
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     true,
+     [],
+     "foo"
+    ],
+    [
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     true,
+     [],
+     "foo"
+    ],
+    [
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     false,
+     [],
+     "foo"
+    ],
+    [
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     false,
+     [],
+     "foo"
+    ],
+    [
+     "src/index.ts",
+     "src/index.ts",
+     "src/index.ts",
+     true,
+     [],
+     "foo"
+    ]
+   ],
+   "unlisted": [
+    [],
+    "foo"
+   ]
+  },
+  {
+   "name": "gitlab",
+   "files": [
+    [
+     ".git/config",
+     "[remote \"origin\"]\n\turl = https://gitlab.com/x/y\n"
+    ],
+    [
+     ".github/workflows/actions.lock",
+     "dependencies: [1,2]\n"
+    ]
+   ],
+   "results": [
+    [
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     true,
+     [],
+     null
+    ],
+    [
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     true,
+     [],
+     null
+    ],
+    [
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     true,
+     [],
+     null
+    ],
+    [
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     false,
+     [],
+     null
+    ],
+    [
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     false,
+     [],
+     null
+    ],
+    [
+     "src/index.ts",
+     "src/index.ts",
+     "src/index.ts",
+     true,
+     [],
+     null
+    ]
+   ],
+   "unlisted": [
+    [],
+    null
+   ]
+  },
+  {
+   "name": "ssh-url",
+   "files": [
+    [
+     ".git/config",
+     "[remote \"origin\"]\n\turl = ssh://git@github.com/Own/r.git\n"
+    ]
+   ],
+   "results": [
+    [
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     true,
+     [],
+     "own"
+    ],
+    [
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     true,
+     [],
+     "own"
+    ],
+    [
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     true,
+     [],
+     "own"
+    ],
+    [
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     false,
+     [],
+     "own"
+    ],
+    [
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     false,
+     [],
+     "own"
+    ],
+    [
+     "src/index.ts",
+     "src/index.ts",
+     "src/index.ts",
+     true,
+     [],
+     "own"
+    ]
+   ],
+   "unlisted": [
+    [],
+    "own"
+   ]
+  },
+  {
+   "name": "userinfo",
+   "files": [
+    [
+     ".git/config",
+     "[remote \"origin\"]\n\turl = https://user:pw@GitHub.com:443/Zed/q\n"
+    ]
+   ],
+   "results": [
+    [
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     true,
+     [],
+     "zed"
+    ],
+    [
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     true,
+     [],
+     "zed"
+    ],
+    [
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     true,
+     [],
+     "zed"
+    ],
+    [
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     false,
+     [],
+     "zed"
+    ],
+    [
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     false,
+     [],
+     "zed"
+    ],
+    [
+     "src/index.ts",
+     "src/index.ts",
+     "src/index.ts",
+     true,
+     [],
+     "zed"
+    ]
+   ],
+   "unlisted": [
+    [],
+    "zed"
+   ]
+  },
+  {
+   "name": "suffix",
+   "files": [
+    [
+     ".git/config",
+     "[remote \"origin\"]\n\turl = https://github.com.evil.com/x/y\n"
+    ]
+   ],
+   "results": [
+    [
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     true,
+     [],
+     null
+    ],
+    [
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     true,
+     [],
+     null
+    ],
+    [
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     true,
+     [],
+     null
+    ],
+    [
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     false,
+     [],
+     null
+    ],
+    [
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     false,
+     [],
+     null
+    ],
+    [
+     "src/index.ts",
+     "src/index.ts",
+     "src/index.ts",
+     true,
+     [],
+     null
+    ]
+   ],
+   "unlisted": [
+    [],
+    null
+   ]
+  },
+  {
+   "name": "no-origin",
+   "files": [
+    [
+     ".git/config",
+     "[remote \"upstream\"]\n\turl = https://github.com/U/p\n"
+    ]
+   ],
+   "results": [
+    [
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     true,
+     [],
+     null
+    ],
+    [
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     true,
+     [],
+     null
+    ],
+    [
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     true,
+     [],
+     null
+    ],
+    [
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     false,
+     [],
+     null
+    ],
+    [
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     false,
+     [],
+     null
+    ],
+    [
+     "src/index.ts",
+     "src/index.ts",
+     "src/index.ts",
+     true,
+     [],
+     null
+    ]
+   ],
+   "unlisted": [
+    [],
+    null
+   ]
+  },
+  {
+   "name": "two-urls",
+   "files": [
+    [
+     ".git/config",
+     "[remote \"origin\"]\n\turl = https://github.com/First/a\n\turl = https://gitlab.com/Second/b\n"
+    ]
+   ],
+   "results": [
+    [
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     true,
+     [],
+     null
+    ],
+    [
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     true,
+     [],
+     null
+    ],
+    [
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     true,
+     [],
+     null
+    ],
+    [
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     false,
+     [],
+     null
+    ],
+    [
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     false,
+     [],
+     null
+    ],
+    [
+     "src/index.ts",
+     "src/index.ts",
+     "src/index.ts",
+     true,
+     [],
+     null
+    ]
+   ],
+   "unlisted": [
+    [],
+    null
+   ]
+  },
+  {
+   "name": "scp-slash",
+   "files": [
+    [
+     ".git/config",
+     "[remote \"origin\"]\n\turl = git@github.com:/Slash/r\n"
+    ]
+   ],
+   "results": [
+    [
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     true,
+     [],
+     "slash"
+    ],
+    [
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     true,
+     [],
+     "slash"
+    ],
+    [
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     true,
+     [],
+     "slash"
+    ],
+    [
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     false,
+     [],
+     "slash"
+    ],
+    [
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     false,
+     [],
+     "slash"
+    ],
+    [
+     "src/index.ts",
+     "src/index.ts",
+     "src/index.ts",
+     true,
+     [],
+     "slash"
+    ]
+   ],
+   "unlisted": [
+    [],
+    "slash"
+   ]
+  },
+  {
+   "name": "encoded",
+   "files": [
+    [
+     ".git/config",
+     "[remote \"origin\"]\n\turl = https://github.com/%C3%A9/r\n"
+    ]
+   ],
+   "results": [
+    [
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     true,
+     [],
+     "%c3%a9"
+    ],
+    [
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     true,
+     [],
+     "%c3%a9"
+    ],
+    [
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     true,
+     [],
+     "%c3%a9"
+    ],
+    [
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     false,
+     [],
+     "%c3%a9"
+    ],
+    [
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     false,
+     [],
+     "%c3%a9"
+    ],
+    [
+     "src/index.ts",
+     "src/index.ts",
+     "src/index.ts",
+     true,
+     [],
+     "%c3%a9"
+    ]
+   ],
+   "unlisted": [
+    [],
+    "%c3%a9"
+   ]
+  },
+  {
+   "name": "dots",
+   "files": [
+    [
+     ".git/config",
+     "[remote \"origin\"]\n\turl = https://github.com/./a/../Dot/x\n"
+    ]
+   ],
+   "results": [
+    [
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     true,
+     [],
+     "dot"
+    ],
+    [
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     true,
+     [],
+     "dot"
+    ],
+    [
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     true,
+     [],
+     "dot"
+    ],
+    [
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     false,
+     [],
+     "dot"
+    ],
+    [
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     false,
+     [],
+     "dot"
+    ],
+    [
+     "src/index.ts",
+     "src/index.ts",
+     "src/index.ts",
+     true,
+     [],
+     "dot"
+    ]
+   ],
+   "unlisted": [
+    [],
+    "dot"
+   ]
+  },
+  {
+   "name": "bad-port",
+   "files": [
+    [
+     ".git/config",
+     "[remote \"origin\"]\n\turl = https://github.com:99999/x/y\n"
+    ]
+   ],
+   "results": [
+    [
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     true,
+     [],
+     null
+    ],
+    [
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     true,
+     [],
+     null
+    ],
+    [
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     true,
+     [],
+     null
+    ],
+    [
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     false,
+     [],
+     null
+    ],
+    [
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     false,
+     [],
+     null
+    ],
+    [
+     "src/index.ts",
+     "src/index.ts",
+     "src/index.ts",
+     true,
+     [],
+     null
+    ]
+   ],
+   "unlisted": [
+    [],
+    null
+   ]
+  },
+  {
+   "name": "empty-path",
+   "files": [
+    [
+     ".git/config",
+     "[remote \"origin\"]\n\turl = https://github.com\n"
+    ]
+   ],
+   "results": [
+    [
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     true,
+     [],
+     null
+    ],
+    [
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     true,
+     [],
+     null
+    ],
+    [
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     true,
+     [],
+     null
+    ],
+    [
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     false,
+     [],
+     null
+    ],
+    [
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     false,
+     [],
+     null
+    ],
+    [
+     "src/index.ts",
+     "src/index.ts",
+     "src/index.ts",
+     true,
+     [],
+     null
+    ]
+   ],
+   "unlisted": [
+    [],
+    null
+   ]
+  },
+  {
+   "name": "unicode",
+   "files": [
+    [
+     ".git/config",
+     "[remote \"origin\"]\n\turl = https://github.com/Ünï/r\n"
+    ]
+   ],
+   "results": [
+    [
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     true,
+     [],
+     "%c3%9cn%c3%af"
+    ],
+    [
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     true,
+     [],
+     "%c3%9cn%c3%af"
+    ],
+    [
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     true,
+     [],
+     "%c3%9cn%c3%af"
+    ],
+    [
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     false,
+     [],
+     "%c3%9cn%c3%af"
+    ],
+    [
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     false,
+     [],
+     "%c3%9cn%c3%af"
+    ],
+    [
+     "src/index.ts",
+     "src/index.ts",
+     "src/index.ts",
+     true,
+     [],
+     "%c3%9cn%c3%af"
+    ]
+   ],
+   "unlisted": [
+    [],
+    "%c3%9cn%c3%af"
+   ]
+  },
+  {
+   "name": "triple-slash",
+   "files": [
+    [
+     ".git/config",
+     "[remote \"origin\"]\n\turl = https:///github.com/Triple/x\n"
+    ]
+   ],
+   "results": [
+    [
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     true,
+     [],
+     "triple"
+    ],
+    [
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     true,
+     [],
+     "triple"
+    ],
+    [
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     true,
+     [],
+     "triple"
+    ],
+    [
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     false,
+     [],
+     "triple"
+    ],
+    [
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     false,
+     [],
+     "triple"
+    ],
+    [
+     "src/index.ts",
+     "src/index.ts",
+     "src/index.ts",
+     true,
+     [],
+     "triple"
+    ]
+   ],
+   "unlisted": [
+    [],
+    "triple"
+   ]
+  },
+  {
+   "name": "signed-port",
+   "files": [
+    [
+     ".git/config",
+     "[remote \"origin\"]\n\turl = https://github.com:+80/Signed/x\n"
+    ]
+   ],
+   "results": [
+    [
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     true,
+     [],
+     null
+    ],
+    [
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     true,
+     [],
+     null
+    ],
+    [
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     true,
+     [],
+     null
+    ],
+    [
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     false,
+     [],
+     null
+    ],
+    [
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     false,
+     [],
+     null
+    ],
+    [
+     "src/index.ts",
+     "src/index.ts",
+     "src/index.ts",
+     true,
+     [],
+     null
+    ]
+   ],
+   "unlisted": [
+    [],
+    null
+   ]
+  },
+  {
+   "name": "plain",
+   "files": [
+    [
+     ".github/workflows/ci.yml",
+     "on: push\n"
+    ]
+   ],
+   "results": [
+    [
+     ".github/workflows/ci.yml",
+     ".github/workflows/ci.yml",
+     "ci.yml",
+     true,
+     [],
+     null
+    ],
+    [
+     ".github/workflows/z.yaml",
+     ".github/workflows/z.yaml",
+     "z.yaml",
+     true,
+     [],
+     null
+    ],
+    [
+     ".github/workflows/nested/y.yml",
+     ".github/workflows/nested/y.yml",
+     "y.yml",
+     true,
+     [],
+     null
+    ],
+    [
+     "sub/.github/workflows/x.yml",
+     "sub/.github/workflows/x.yml",
+     "x.yml",
+     true,
+     [],
+     null
+    ],
+    [
+     "apps/web/.github/workflows/w.yml",
+     "apps/web/.github/workflows/w.yml",
+     "web/.github/workflows/w.yml",
+     true,
+     [],
+     null
+    ],
+    [
+     "src/index.ts",
+     "src/index.ts",
+     "index.ts",
+     true,
+     [],
+     null
+    ]
+   ],
+   "unlisted": [
+    [],
+    null
+   ]
+  }
+ ],
+ "queries": [
+  ".github/workflows/ci.yml",
+  ".github/workflows/z.yaml",
+  ".github/workflows/nested/y.yml",
+  "sub/.github/workflows/x.yml",
+  "apps/web/.github/workflows/w.yml",
+  "src/index.ts"
+ ]
+}

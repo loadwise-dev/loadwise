@@ -178,6 +178,8 @@ function parsePillar(
   ) {
     if (pillar === 'a11y' && coverage?.status === 'not-applicable' && coverage.reason === 'no-frontend-sources')
       return { findings: [], skippedFiles: 0, incompleteReason: 'not applicable (no frontend sources)' };
+    if (pillar === 'maint' && coverage?.status === 'not-applicable' && coverage.reason === 'no-supported-sources')
+      return { findings: [], skippedFiles: 0, incompleteReason: 'not applicable (no supported sources)' };
     if (coverage?.status === 'incomplete' && coverage.reason === 'no-source-config')
       return { findings: [], skippedFiles: 0, incompleteReason: 'incomplete scan (no source configuration)' };
   }
@@ -191,7 +193,7 @@ function parsePillar(
     return null;
   }
   const skipped = section.skippedFiles;
-  const engine = section.engine === 'js' || section.engine === 'native' ? section.engine : undefined;
+  const engine = typeof section.engine === 'string' ? section.engine : undefined;
   const skippedFiles = Array.isArray(skipped) ? skipped.length : typeof skipped === 'number' ? skipped : 0;
   const skippedFilesCoverage = coverage?.status === 'incomplete' && coverage.exitCode === incompleteExitCode;
   const scannedFiles = section.scannedFiles;

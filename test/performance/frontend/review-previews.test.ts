@@ -3,10 +3,8 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import ts from 'typescript';
 import type { TestContext } from 'node:test';
 import type { Finding } from '../../../lib/shared/types.js';
-import { proveBarrelSubpaths, readSource } from '../../../lib/performance/frontend/barrel-subpaths.js';
 import { tempProject } from '../../shared/temp-project.js';
 import { withReviewFirstOptIn } from '../../shared/show-review-first.js';
 
@@ -144,102 +142,6 @@ test('barrel previews defer when identical runtime exports expose different decl
   assert.equal(finding.fix, undefined);
 });
 
-test('barrel preview skips resolution for runtime re-exports of unrelated names', (context) => {
-  const { root, file, source } = barrelProject(context);
-  const barrelFile = path.join(root, 'node_modules', 'lodash', 'index.js');
-  fs.writeFileSync(
-    barrelFile,
-    'export { default as otherName } from "./unrelated-runtime.js";\n' + fs.readFileSync(barrelFile, 'utf8'),
-  );
-  const runtimeProbe = context.mock.method(ts.sys, 'fileExists');
-  const [declaration] = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true).statements;
-  assert.ok(ts.isImportDeclaration(declaration));
-  assert.deepEqual(proveBarrelSubpaths(declaration, { module: ts.ModuleKind.NodeNext }), {
-    debounce: 'lodash/debounce',
-    throttle: 'lodash/throttle',
-  });
-  assert.equal(
-    runtimeProbe.mock.calls.some(({ arguments: args }) => path.basename(args[0]).startsWith('unrelated-runtime.')),
-    false,
-  );
-});
-
-test('barrel preview respects explicit runtime exports and defers ambiguous stars', (context) => {
-  const source = 'import { format as formatDate, parse as parseDate } from "date-fns";\n';
-  const root = optedInProject(context, {
-    'package.json': packageJson,
-    'widget.tsx': source,
-    'node_modules/date-fns/package.json': JSON.stringify({
-      name: 'date-fns',
-      version: '1.0.0',
-      type: 'module',
-      sideEffects: false,
-      exports: { '.': './index.js', './format': './format.js', './parse': './parse.js' },
-    }),
-    'node_modules/date-fns/index.d.ts': 'export { format } from "./format.js";\nexport { parse } from "./parse.js";\n',
-    'node_modules/date-fns/format.d.ts': 'export declare function format(): number;\n',
-    'node_modules/date-fns/format.js': 'export function format() { return 1; }\n',
-    'node_modules/date-fns/alternate.js': 'export function format() { return 2; }\n',
-    'node_modules/date-fns/parse.d.ts': 'export declare function parse(): number;\n',
-    'node_modules/date-fns/parse.js': 'export function parse() { return 3; }\n',
-  });
-  const [declaration] = ts.createSourceFile(
-    path.join(root, 'widget.tsx'),
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-  ).statements;
-  assert.ok(ts.isImportDeclaration(declaration));
-  const options = { module: ts.ModuleKind.NodeNext };
-  const barrelFile = path.join(root, 'node_modules', 'date-fns', 'index.js');
-  const expected = { format: 'date-fns/format', parse: 'date-fns/parse' };
-  for (const [exports, destinations] of [
-    ['export * from "./format.js";', expected],
-    ['export * from "./alternate.js"; export { format } from "./format.js";', expected],
-    ['export * from "./format.js"; export { format } from "./alternate.js";', undefined],
-    ['export * from "./format.js"; export * from "./alternate.js";', undefined],
-  ] as const) {
-    fs.writeFileSync(barrelFile, exports + '\nexport { parse } from "./parse.js";\n');
-    assert.deepEqual(proveBarrelSubpaths(declaration, options), destinations, exports);
-  }
-});
-
-test('barrel preview checks the emitted import condition under Preserve and Bundler', (context) => {
-  const source = 'import { format as formatDate } from "date-fns";\n';
-  const packageFolder = 'node_modules/date-fns';
-  const root = optedInProject(context, {
-    'package.json': packageJson,
-    'widget.tsx': source,
-    [`${packageFolder}/index.js`]: 'export { format } from "date-fns/internal-format";\n',
-    [`${packageFolder}/index.d.ts`]: 'export { format } from "./format.js";\n',
-    [`${packageFolder}/format.js`]: 'export function format() { return 1; }\n',
-    [`${packageFolder}/format.d.ts`]: 'export declare function format(): number;\n',
-    [`${packageFolder}/alternate.js`]: 'export function format() { return 2; }\n',
-  });
-  const file = path.join(root, 'widget.tsx');
-  const [declaration] = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true).statements;
-  assert.ok(ts.isImportDeclaration(declaration));
-  const options = { module: ts.ModuleKind.Preserve, moduleResolution: ts.ModuleResolutionKind.Bundler };
-  const manifest = path.join(root, packageFolder, 'package.json');
-  const useImportTarget = (target: string) =>
-    fs.writeFileSync(
-      manifest,
-      JSON.stringify({
-        name: 'date-fns',
-        sideEffects: false,
-        exports: {
-          '.': './index.js',
-          './format': './format.js',
-          './internal-format': { import: target, require: './format.js' },
-        },
-      }),
-    );
-  useImportTarget('./alternate.js');
-  assert.equal(proveBarrelSubpaths(declaration, options), undefined);
-  useImportTarget('./format.js');
-  assert.deepEqual(proveBarrelSubpaths(declaration, options), { format: 'date-fns/format' });
-});
-
 test('list tracking previews use explicit item IDs and preserve existing directives', (context) => {
   const root = optedInProject(context, {
     'package.json': packageJson,
@@ -297,15 +199,10 @@ test('list tracking previews use explicit item IDs and preserve existing directi
   assert.equal(remainingVue[0].fix, undefined);
 });
 
-test('Vue-only projects report previews through standalone and combined scans', (context) => {
+test('Vue-only projects report previews through per-checker, check and editor scans', (context) => {
   const root = optedInProject(context, {
     'View.vue': '<template><span v-for="item of items" v-bind:id="item.id" /></template>',
   });
-  const combined = run(root, ['perf', '--with=a11y', '--json']);
-  assert.equal(combined.status, 1, combined.stderr);
-  const { performance }: { performance: { stdout: string } } = JSON.parse(combined.stdout);
-  const { findings }: { findings: Finding[] } = JSON.parse(performance.stdout);
-  assert.ok(findings.some(({ ruleId, fix }) => ruleId === 'vue-v-for-missing-key' && fix?.requiresReview));
   for (const args of [
     ['perf', 'View.vue', '--json'],
     ['perf', '--json'],
@@ -395,7 +292,7 @@ test('Vue tracking defers when object bindings or dynamic arguments could supply
   assert.ok(findings[0].fix?.requiresReview);
 });
 
-test('explicit Vue scans keep project-wide schema and security findings out of scope', (context) => {
+test('explicit Vue scans keep project-wide schema findings out of scope', (context) => {
   const root = optedInProject(context, {
     'View.vue': '<template><span v-for="item of items" :id="item.id" /></template>',
     'prisma/schema.prisma': [
@@ -410,7 +307,6 @@ test('explicit Vue scans keep project-wide schema and security findings out of s
       '  @@unique([storeId, slug])',
       '}',
     ].join('\n'),
-    Dockerfile: 'FROM node:latest\nUSER node\n',
   });
   const standalone = run(root, ['perf', 'View.vue', '--include-contextual', '--json']);
   assert.equal(standalone.status, 1, standalone.stderr);
@@ -419,41 +315,4 @@ test('explicit Vue scans keep project-wide schema and security findings out of s
     findings.map(({ file }) => file),
     ['View.vue'],
   );
-  const combined = run(root, ['perf', 'View.vue', '--with=sec', '--include-contextual', '--json']);
-  assert.equal(combined.status, 2, combined.stderr);
-  const { performance, security } = JSON.parse(combined.stdout);
-  assert.deepEqual(
-    JSON.parse(performance.stdout).findings.map((finding: Finding) => finding.file),
-    ['View.vue'],
-  );
-  assert.equal(security.code, 2);
-  const securityReport = JSON.parse(security.stdout);
-  assert.deepEqual(securityReport.findings, []);
-  assert.match(securityReport.skippedFiles[0].reason, /only explicit markup files/i);
-});
-
-test('barrel proofs evict old parses as new package paths are visited', (context) => {
-  const root = optedInProject(context, { 'index.js': 'export {};' });
-  const firstPath = path.join(root, 'index.js');
-  const first = readSource(firstPath);
-  assert.ok(first);
-  const cacheCapacity = 64;
-  for (let i = 0; i < cacheCapacity; i++) {
-    const filename = path.join(root, `module-${i}.js`);
-    fs.writeFileSync(filename, 'export {};');
-    readSource(filename);
-  }
-  assert.notEqual(readSource(firstPath), first);
-});
-
-test('barrel proofs reuse the parse of an unchanged package file and parse it again after any change', (context) => {
-  const root = optedInProject(context, { 'index.js': 'export { a } from "./a.js";\n' });
-  const barrelFile = path.join(root, 'index.js');
-  const first = readSource(barrelFile);
-  assert.ok(first);
-  assert.equal(readSource(barrelFile), first);
-  fs.writeFileSync(barrelFile, 'export { b } from "./b.js";\n');
-  const rewritten = readSource(barrelFile);
-  assert.notEqual(rewritten, first);
-  assert.match(rewritten?.text ?? '', /"\.\/b\.js"/);
 });

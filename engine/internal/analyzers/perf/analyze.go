@@ -1,0 +1,130 @@
+// Package perf is the performance analyzer. It owns the dispatch order and the report function; the rules live in
+// internal/rules/perf and register on the hooks in order.go.
+package perf
+
+import (
+	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontext"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
+)
+
+const pillar = "performance"
+
+func init() {
+	rule.RegisterAnalyzer(rule.Analyzer{Pillar: pillar, AnalyzeFile: analyzeFile, Order: order, Accepts: accepts})
+}
+
+var reviewComments = rule.NewKey[bool]("perf.has-review-comments")
+
+// report is `context.report` of scanFile.
+func report(context *rule.Context, reported rule.Report) {
+	node, ruleID, message := reported.Node, reported.RuleID, reported.Message
+	contextualReason, details := reported.ContextualReason, reported.Details
+	start := context.Start(node)
+	line, column := context.LineAndColumn(start)
+	hasReviewComments := reviewComments.InFile(context, func() bool { return reportcontext.HasReviewMarkers(context.Text) })
+	reason := ""
+	if hasReviewComments {
+		reason = analyzers.ReviewedReason(context, tsx.ECMALine(context.File, start), ruleID)
+	}
+	if reason == "" {
+		reason = contextualReason
+	}
+	if reason == "" {
+		reason = analyzers.RepeatedReviewContext(context, node, ruleID)
+	}
+	finding := rule.NewFinding(context.FileName(), line, column, ruleID, message)
+	finding.SetIf(reason != "", "contextualReason", reason)
+	finding.Assign(details)
+	finding.Set("hotPath", analyzers.HotPathOf(context, node))
+	if reportcontext.IsLoopRule(ruleID) {
+		finding.Set("impact", reportcontext.LoopImpact(context))
+	}
+	context.Emit(finding)
+}
+
+// RelativeFile is `relativeFile` of scanFile: the file below the policy's project directory, or the file name.
+func RelativeFile(context *rule.Context) string {
+	if directory := context.Scan.Policy.ProjectDirectory(); directory != "" {
+		return rule.RelativePosix(directory, context.FileName())
+	}
+	return context.FileName()
+}
+
+// nodeHook is the hook scanFile runs for the node's own kind, or "" when it has none.
+func nodeHook(node *ast.Node) rule.Hook {
+	switch node.Kind {
+	case ast.KindCallExpression:
+		return HookCall
+	case ast.KindPrefixUnaryExpression:
+		return HookPrefixUnary
+	case ast.KindTaggedTemplateExpression:
+		return HookTaggedTemplate
+	case ast.KindReturnStatement:
+		return HookReturn
+	case ast.KindNewExpression:
+		return HookNew
+	case ast.KindBinaryExpression:
+		if node.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken {
+			return HookAssignment
+		}
+	}
+	return ""
+}
+
+func isBlockHookNode(node *ast.Node) bool {
+	return node.Kind == ast.KindBlock || node.Kind == ast.KindSourceFile
+}
+
+// accepts reports whether scanFile calls the hook's entries on the node, whatever the file and the policy are.
+func accepts(hook rule.Hook, node *ast.Node) bool {
+	switch hook {
+	case HookNode:
+		return true
+	case HookBlock:
+		return isBlockHookNode(node)
+	}
+	return nodeHook(node) == hook
+}
+
+// analyzeFile is scanFile, on the branch a ts.Program takes (no forEachSourceCandidate).
+func analyzeFile(context *rule.Context) {
+	// A `vendor/` folder counts inside the project only: a checkout below one is still first-party code.
+	if reportcontext.IsVendoredMinified(RelativeFile(context)) {
+		return
+	}
+	context.Reporter = report
+	const mongo = "@prisma/orm-mongo"
+	for _, dependency := range context.File.Imports() {
+		if specifier := dependency.Text(); specifier == mongo || strings.HasPrefix(specifier, mongo+"/") {
+			context.Program.NoteOnce("prisma8-mongo", "Note: Prisma 8 MongoDB queries (@prisma/orm-mongo) are not checked by the Prisma performance rules.")
+			break
+		}
+	}
+	runFullFileRules := !analyzers.IsTestSourceIn(context, context.FileName())
+	checksBlocks := context.Scan.Policy.Has("parallelReads") && rule.HasEntries(HookBlock)
+	var visit func(node *ast.Node)
+	visit = func(node *ast.Node) {
+		if checksBlocks && isBlockHookNode(node) {
+			context.RunNode(HookBlock, node)
+		}
+		if hook := nodeHook(node); hook != "" {
+			context.RunNode(hook, node)
+		}
+		if runFullFileRules {
+			context.RunNode(HookNode, node)
+		}
+		tsx.ForEachChild(node, visit)
+	}
+	visit(context.File.AsNode())
+	context.RunFile(HookFileEnd)
+	if runFullFileRules {
+		context.RunFile(HookFileEndFull)
+	}
+	// The analyzer's own sort by line, column and rule id is left to Node: its compareFindings sort is stable, uses
+	// the same keys after the file, and needs localeCompare.
+}

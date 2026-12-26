@@ -1,0 +1,1 @@
+function Panel(props: { id: string; skip: boolean }) { useEffect(() => { if (props.skip) return; fetch('/route/' + props.id).catch(() => {}); }, [props.id, props.skip]); }

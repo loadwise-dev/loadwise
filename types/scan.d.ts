@@ -13,7 +13,7 @@ export type ScanChecker =
 export interface ScanOptions {
   /** Add a confidence classification and a suggested verification step to each finding. */
   confidence?: boolean;
-  /** Include findings that need additional context. This can affect the exit status. */
+  /** Include findings that need additional context. Findings shown only by this option do not affect the exit status. */
   includeContextual?: boolean;
   directory?: string;
   checkers?: readonly ScanChecker[];
@@ -91,9 +91,14 @@ export interface ScanFinding {
 
 export interface CheckerResult {
   findings: ScanFinding[];
-  engine?: 'js' | 'native';
+  engine?: 'js' | 'native' | 'go';
   scannedFiles?: number;
   contextualFindingCount?: number;
+  /**
+   * Present when a default report left unproven rules unrun; `contextualFindingCount` then counts only the rules that
+   * ran. `--all-findings` runs them.
+   */
+  skippedUnprovenRules?: boolean;
   contractFindingCount?: number;
   baselineHidden?: number;
   baselineStale?: number | null;

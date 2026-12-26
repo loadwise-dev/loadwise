@@ -1,0 +1,5 @@
+import fs from 'fs';
+function run(fs) { fs.exists('x', () => {}); }
+function buf(Buffer) { return new Buffer(1); }
+const require = (x) => x;
+fs.rmdir('x', { recursive: true });

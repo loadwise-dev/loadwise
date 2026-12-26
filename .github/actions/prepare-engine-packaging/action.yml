@@ -1,0 +1,28 @@
+name: Prepare engine packaging
+description: >-
+  Gathers the six binaries that earlier jobs of this run built into engine/bin, with what
+  scripts/go-engine/package-platforms.mjs reads licence texts from. Needs the npm dependencies installed.
+inputs:
+  artifacts:
+    description: Name pattern of the artifacts that hold the binaries, one <platform>-<arch> folder each.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        # The toolchain of go-engine.yml.
+        go-version: '1.27.5'
+        cache: false
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: ${{ inputs.artifacts }}
+        path: engine/bin
+        merge-multiple: true
+    # The notices list the linked modules with `go version -m` and copy their licences from the module cache.
+    - shell: bash
+      env:
+        GOTOOLCHAIN: local
+      run: |
+        node scripts/go-engine/pin.mjs
+        cd engine && go mod download

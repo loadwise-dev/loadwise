@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { isBuildOutputFolder } from './build-output.js';
+import { isIgnoredProjectFolder } from './build-output.js';
 import { errorCode } from './error-code.js';
 import { listWorkingTree, parsedWorkingTree } from './git-inventory.js';
 import { noteUnreadable, recordSkippedFile } from '../reporting/coverage-notes.js';
@@ -8,22 +8,8 @@ import type { SkippedFile } from '../types.js';
 import type { GitEntries, GitEntrySource } from '../types/git-entry-source.js';
 import { normalizeSlashes } from './posix-path.js';
 
-const ignoredFolders = new Set([
-  '.git',
-  '.hg',
-  '.svn',
-  'node_modules',
-  '.next',
-  '.nuxt',
-  '.turbo',
-  '.yarn',
-  '.cache',
-  '.worktrees',
-  '.venv',
-  '__pycache__',
-  '.tox',
-  '.pytest_cache',
-]);
+// Files a tool writes, which nobody edits: minified bundles, source maps and Yarn Plug'n'Play's loaders.
+const generatedFile = /(?:\.min\.(?:[cm]?js|css)|\.map|(?:^|\/)\.pnp\.(?:cjs|js|loader\.mjs))$/i;
 
 // A child can vanish after its parent was listed. Unreadable subtrees must not hide readable siblings.
 export function readChildDirectory(directory: string, skippedFiles?: SkippedFile[]): fs.Dirent[] {
@@ -65,16 +51,6 @@ interface InventoryOptions {
   coverage?: { skippedLink: boolean; skippedFiles?: SkippedFile[] };
 }
 
-/** Use the same Git, ignore and link checks for a presence probe, stopping at the first match. */
-export function someProjectFile(
-  root: string,
-  matches: (file: string) => boolean,
-  isIgnored: InventoryOptions['isIgnored'],
-  coverage?: InventoryOptions['coverage'],
-): boolean {
-  return visitFiles(root, { isIgnored, coverage }, matches);
-}
-
 // Windows can list a group of siblings faster than it can open each one for
 // lstat. Limit the probe since an ignored subtree can have many untracked files.
 const siblingBatchSize = 256;
@@ -113,13 +89,7 @@ function visitFiles(
   }
 
   function ignoredFolder(relative: string): boolean {
-    const name = path.posix.basename(relative);
-    return (
-      isIgnored(relative, true) ||
-      ignoredFolders.has(name) ||
-      isBuildOutputFolder(directory, relative) ||
-      (name === 'venv' && fs.existsSync(path.join(directory, relative, 'pyvenv.cfg')))
-    );
+    return isIgnored(relative, true) || isIgnoredProjectFolder(directory, relative);
   }
 
   // Git can still list an indexed child after its parent directory was replaced by a symlink.
@@ -134,15 +104,10 @@ function visitFiles(
     return permitted;
   }
   function ignoredPath(relative: string, subtree = false): boolean {
-    return (
-      exclusions.has(relative) || isIgnored(relative, subtree) || /(?:\.min\.(?:[cm]?js|css)|\.map)$/i.test(relative)
-    );
+    return exclusions.has(relative) || isIgnored(relative, subtree) || generatedFile.test(relative);
   }
   function addGitEntries(relative: string, { entries, links }: GitEntries): boolean {
-    // A directory read in a cache-observed child records its membership and
-    // timestamps, including changes to unrelated ignored files.
-    const observed = process.env.LOADWISE_INTERNAL_SCAN_CACHE_TOP_LEVEL && process.send;
-    const batchSiblings = process.platform === 'win32' && !observed;
+    const batchSiblings = process.platform === 'win32';
     let previousParent: string | undefined;
     let siblings: Set<string> | undefined;
     for (let index = 0; index < entries.length; index++) {

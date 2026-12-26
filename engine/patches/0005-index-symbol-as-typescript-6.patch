@@ -1,0 +1,48 @@
+Find an index symbol for a property name only where TypeScript 6 does.
+
+diff --git a/internal/checker/checker.go b/internal/checker/checker.go
+--- a/internal/checker/checker.go
++++ b/internal/checker/checker.go
+@@ -31639,7 +31639,9 @@ func (c *Checker) getSymbolOfNameOrPropertyAccessExpression(name *ast.Node) *ast
+ 			if ast.IsPropertyAccessExpression(name) {
+ 				c.checkPropertyAccessExpression(name, CheckModeNormal, false /*writeOnly*/)
+ 				if links.resolvedSymbol == nil && !ast.IsPrivateIdentifier(name.Name()) {
+-					links.resolvedSymbol = c.getApplicableIndexSymbol(
++					// Loadwise: only the index symbols TypeScript 6 finds, since the rules take "no symbol" to mean that
++					// the name is not declared.
++					links.resolvedSymbol = c.getIndexSymbolAsTypeScript6(
+ 						c.checkExpressionCached(name.Expression()),
+ 						c.getLiteralTypeFromPropertyName(name.Name()),
+ 					)
+@@ -31843,6 +31845,31 @@ func (c *Checker) getApplicableIndexInfos(t *Type, keyType *Type) []*IndexInfo {
+ 	return core.Filter(c.getIndexInfosOfType(t), func(info *IndexInfo) bool { return c.isApplicableIndexType(keyType, info.keyType) })
+ }
+ 
++// getIndexSymbolAsTypeScript6 is getApplicableIndexSymbol where TypeScript 6 has one: it looks in the members of the
++// type as resolved on the type itself, so it finds none for a type that binds `this` (a class instance), for an
++// intersection, for an instantiated type literal, or for a signature the type only inherits.
++func (c *Checker) getIndexSymbolAsTypeScript6(t *Type, keyType *Type) *ast.Symbol {
++	if t.flags&TypeFlagsObject == 0 || t.symbol == nil {
++		return nil
++	}
++	// An instantiation of a type literal lists only its properties.
++	if t.objectFlags&ObjectFlagsAnonymous != 0 && t.Target() != nil {
++		return nil
++	}
++	declared := t
++	if t.objectFlags&ObjectFlagsReference != 0 {
++		declared = t.Target()
++	}
++	if declared.objectFlags&ObjectFlagsClassOrInterface != 0 && declared.AsInterfaceType().thisType != nil {
++		return nil
++	}
++	symbol := c.getApplicableIndexSymbol(t, keyType)
++	if symbol == nil || !slices.Contains(t.symbol.Declarations, symbol.Declarations[0].Parent) {
++		return nil
++	}
++	return symbol
++}
++
+ func (c *Checker) getApplicableIndexSymbol(t *Type, keyType *Type) *ast.Symbol {
+ 	if info := c.getApplicableIndexInfo(t, keyType); info != nil && info != c.anyBaseTypeIndexInfo {
+ 		if info.indexSymbol == nil {

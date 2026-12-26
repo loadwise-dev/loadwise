@@ -51,7 +51,7 @@ test('an optional prior benchmark artifact with invalid data starts a new baseli
   };
   const snapshot = {
     revision: 'a'.repeat(40),
-    environment: { node: 'node', typescript: 'ts', platform: 'os', arch: 'arch', cpu: 'cpu', image: 'image' },
+    environment: { node: 'node', platform: 'os', arch: 'arch', cpu: 'cpu', image: 'image' },
     sampleCount: 1,
     benchmarks: [record],
   };

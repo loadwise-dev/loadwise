@@ -18,10 +18,4 @@ Review it by hand.
 
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "migration-unparsed": "off" }
-}
-```
+To skip this rule for one migration scan, run `npx loadwise rel migrations --ignore migration-unparsed`. The migration command does not read `loadwise.config.json`.

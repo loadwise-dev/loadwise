@@ -1,0 +1,1 @@
+export interface Config { fields: Array<{ parse(value: any): any; format(value: any): any }> };

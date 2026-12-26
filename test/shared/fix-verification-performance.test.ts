@@ -1,5 +1,5 @@
-import test from 'node:test';
-import { verifyFix } from './fix-verification.js';
+import { describe, test } from 'node:test';
+import { concurrentSamples, verifyFix } from './fix-verification.js';
 import { performanceCases } from './fixtures/fix-verification/performance-cases.js';
 import { performanceQueryCases } from './fixtures/fix-verification/performance-query-cases.js';
 import { performanceIntegrityCases } from './fixtures/fix-verification/performance-integrity-cases.js';
@@ -8,7 +8,7 @@ import { performanceAddedCases } from './fixtures/fix-verification/performance-a
 import { performanceOrmCases } from './fixtures/fix-verification/performance-orm-cases.js';
 import { performanceHandlerCases } from './fixtures/fix-verification/performance-handler-cases.js';
 import { performanceSchemaCases } from './fixtures/fix-verification/performance-schema-cases.js';
-import type { FixVerificationCase } from '../types/fix-verification.js';
+import type { FixVerificationCase } from './fix-verification-cases.js';
 
 const allPerformanceCases: FixVerificationCase[] = [
   ...performanceCases,
@@ -21,8 +21,10 @@ const allPerformanceCases: FixVerificationCase[] = [
   ...performanceSchemaCases,
 ];
 
-for (const { ruleId, files, policy, migrations, todo } of allPerformanceCases) {
-  test(`the ${ruleId} fix compiles and removes its finding`, { todo }, () =>
-    verifyFix({ pillar: 'performance', ruleId, files, policy, migrations }),
-  );
-}
+describe('performance fixes', { concurrency: concurrentSamples }, () => {
+  for (const { ruleId, files, policy, todo } of allPerformanceCases) {
+    test(`the ${ruleId} fix compiles and removes its finding`, { todo }, () =>
+      verifyFix({ pillar: 'performance', ruleId, files, policy }),
+    );
+  }
+});

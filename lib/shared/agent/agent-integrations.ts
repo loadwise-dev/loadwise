@@ -315,6 +315,13 @@ function detectIndent(text: string): string {
   return /^([ \t]+)"/m.exec(text)?.[1] ?? '  ';
 }
 
+// Keeps an existing file's indentation and line endings.
+function serializeJson(value: JsonObject, original: string | undefined): string {
+  if (original === undefined) return JSON.stringify(value, null, 2) + '\n';
+  const serialized = JSON.stringify(value, null, detectIndent(original)) + '\n';
+  return original.includes('\r\n') ? serialized.replaceAll('\n', '\r\n') : serialized;
+}
+
 // Applies `edit` to the parsed file and writes it back only when the content changed. A file that is not a JSON
 // object is reported and left alone. Returns the file name when it was written or removed.
 function updateJsonFile(
@@ -338,7 +345,7 @@ function updateJsonFile(
   const before = JSON.stringify(value);
   edit(value);
   if (JSON.stringify(value) === before) return undefined;
-  writeOrRemove(filename, JSON.stringify(value, null, text === undefined ? 2 : detectIndent(text)) + '\n');
+  writeOrRemove(filename, serializeJson(value, text));
   return filename;
 }
 

@@ -1,0 +1,11 @@
+package secmisc
+
+// RuleIdsDefault2 lists the entries in insertion order.
+// Keep sorted by rule id; test/shared/registry-order.test.ts checks it.
+var RuleIdsDefault2 = []RuleNeeds{
+	{"open-redirect", "import"},
+	{"path-traversal", "import"},
+	{"ssrf-request-url", "import"},
+	{"upload-client-filename", "import"},
+	{"zip-slip-extraction", "import"},
+}

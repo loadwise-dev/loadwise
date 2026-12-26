@@ -10,9 +10,13 @@ fixable: inline
 
 ## What it flags
 
-An intrinsic `<button>` inside a form or with a `form` attribute is reported when it has an explicit click handler (`onClick` or `onclick`) and no `type`. Its default submit behavior can run alongside the handler. The checker skips buttons with spread attributes or a static `disabled` attribute.
+An intrinsic `<button>` inside a form or with a `form` attribute is reported when it has an explicit click handler (such as `onClick`, `onclick` or Vue `@click`) and no `type`. Its default submit behavior can run alongside the handler. The checker skips buttons with spread attributes or a static `disabled` attribute.
 
 A handler that always cancels the default action is not reported, because the button then never submits the form: an inline JSX handler whose `event.preventDefault()` call comes before any branch, return or `await`, Vue `.prevent`, Svelte `|preventDefault`, and an Angular or Vue inline handler with `$event.preventDefault()` as the first statement.
+
+When the button calls a function of the page's script or of its Angular component class that always cancels the default action, the finding is only shown with `--all-findings`.
+
+A finding is also only shown with `--all-findings` when the default type does no harm: the submit handler only cancels the submission, the click and the submit event get the same function from another file, which may cancel the click, or the button runs the main action of an Angular form and is its first submit button. When both events run the same function of this file without cancelling, one click runs it twice, and the finding says so. A secondary button such as Cancel or Edit is still reported, because pressing Enter in a field can activate it.
 
 ## How to review or fix
 

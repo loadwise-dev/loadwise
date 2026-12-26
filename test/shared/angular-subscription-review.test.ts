@@ -70,7 +70,7 @@ test('reviewed Angular subscription edit retains values before unsubscribe and s
   const original = fs.readFileSync(filename, 'utf8');
   const run = (...args: string[]) =>
     spawnSync(process.execPath, args, { cwd: directory, encoding: 'utf8', windowsHide: true });
-  const perf = (...args: string[]) => run(cli, 'perf', '-p', '.', '--engine', 'js', ...args);
+  const perf = (...args: string[]) => run(cli, 'perf', '-p', '.', ...args);
   const behavior = (source: string) => {
     const compiled = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, experimentalDecorators: true },

@@ -17,7 +17,6 @@ import type {
   BaselineDocument,
   BaselineEntry,
   BaselineFiltered,
-  BaselineFlagOptions,
   BaselineOption,
   BaselineRunOptions,
   BaselineScope,
@@ -27,9 +26,8 @@ import type {
 import type { PillarName } from '../types/pillar-name.js';
 import { pillarOfRule, rulesByPillar } from '../rule-registry.js';
 import { extractBaselineFlags } from './baseline-flags.js';
-import { normalizedBaselineLines } from './baseline-lines.js';
-import { createContextFingerprintReader } from '../analysis/context-fingerprint.js';
-import { findingBaseIds } from '../../performance/cli/finding-ids.js';
+import { baselineAnchors } from './baseline-lines.js';
+import { findingBaseIds } from './finding-ids.js';
 import { discoverWorkspaces } from '../workspaces.js';
 import { relativePosix } from '../system/posix-path.js';
 
@@ -46,16 +44,6 @@ interface ApplyBaselineInput {
   absoluteFileOf: (finding: Finding) => string;
   /** The folder the finding ids were computed against. */
   idRoot?: string;
-}
-
-/** The command-line values that decide whether a scan is partial. */
-interface BaselineScanValues {
-  staged?: boolean;
-  'changed-since'?: string;
-  workspace?: readonly string[];
-  ignore?: readonly string[];
-  'min-impact'?: string;
-  graph?: unknown;
 }
 
 const DEFAULT_BASELINE_NAME = 'loadwise-baseline.json';
@@ -102,36 +90,29 @@ function isBaselineDocument(value: unknown): value is BaselineDocument {
   );
 }
 
+const recreateBaseline = '. Fix the file, or delete it and record a new one with --write-baseline.';
+
 function readDocument(baselineFile: string, target = baselineFile): BaselineDocument | undefined {
   let raw: string;
   try {
     raw = fs.readFileSync(target, 'utf8').replace(BOM_PATTERN, '');
   } catch (error) {
-    if (errorCode(error) === 'ENOENT') return undefined;
+    // A path below a file is ENOENT on Windows and ENOTDIR elsewhere.
+    if (errorCode(error) === 'ENOENT' || errorCode(error) === 'ENOTDIR') return undefined;
     throw error;
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new Error('Baseline file contains invalid JSON: ' + baselineFile);
+    throw new Error('Baseline file contains invalid JSON: ' + baselineFile + recreateBaseline);
   }
   if (!isBaselineDocument(parsed)) {
-    throw new Error(`Baseline must be { "version": ${BASELINE_VERSION}, "pillars": { ... } }: ${baselineFile}`);
+    throw new Error(
+      `Baseline must be { "version": ${BASELINE_VERSION}, "pillars": { ... } }: ${baselineFile}${recreateBaseline}`,
+    );
   }
   return parsed;
-}
-
-// The fallback fingerprint of each source line, read once per file for the whole findings list.
-function contextFingerprints(located: readonly { file?: unknown; line?: number }[]) {
-  const requested = new Map<string, Set<number>>();
-  for (const { file, line } of located) {
-    if (typeof file !== 'string' || !line) continue;
-    const lines = requested.get(file) ?? new Set<number>();
-    lines.add(line);
-    requested.set(file, lines);
-  }
-  return createContextFingerprintReader(requested);
 }
 
 const withoutSuffix = (id: string | undefined): string => (id ?? '').replace(/-\d+$/, '');
@@ -153,15 +134,17 @@ function createFindingKeys(
       target: finding.target,
       file: typeof finding.file === 'string' ? absoluteFileOf(finding) : finding.file,
     }));
+    const anchors = baselineAnchors(
+      located.map(({ file, line }, index) => ({ file, line, column: findings[index].column })),
+    );
     // Source-independent findings use their reported ids.
-    const baseIds = (root: string, normalizedLine?: ReturnType<typeof normalizedBaselineLines>): string[] =>
+    const baseIds = (root: string, normalizedLine?: typeof anchors.normalizedLine): string[] =>
       findingBaseIds(located, root, normalizedLine).map((base: string, index: number) =>
         typeof findings[index].file === 'string' ? base : withoutSuffix(findings[index].id),
       );
-    const fingerprints = baseIds(baseDirectory, normalizedBaselineLines(located));
+    const fingerprints = baseIds(baseDirectory, anchors.normalizedLine);
     const exact = baseIds(baseDirectory);
     const legacy = legacyRoot === undefined ? exact : baseIds(legacyRoot);
-    const contexts = contextFingerprints(located);
     return findings.map((finding: Finding, index: number) => {
       const reportedId = withoutSuffix(finding.id);
       const sourceLine = typeof finding.file === 'string' && (finding.line ?? 0) > 0;
@@ -176,7 +159,7 @@ function createFindingKeys(
       const aliases = new Set(useReportedId ? [] : [exact[index], legacy[index]]);
       if (!sourceLine || idRoot === undefined) aliases.add(reportedId);
       aliases.delete(key.fingerprint);
-      const context = typeof file === 'string' ? contexts(file, finding.line, finding.column) : undefined;
+      const context = anchors.context(index);
       return {
         key,
         legacyKeys: [...aliases].map((fingerprint) => ({ ...key, fingerprint })),
@@ -533,31 +516,6 @@ function applyBaselineOptions({
   return filterPillarBaseline(file, pillar, findings, findingKeys, partialScan);
 }
 
-// `scannedPaths` are the absolute files or folders the scan was limited to, if any.
-function baselineForScan(
-  options: BaselineFlagOptions,
-  values: BaselineScanValues,
-  scannedPaths: readonly string[] = [],
-): BaselineRunOptions {
-  const partialScan = Boolean(
-    values.staged ||
-    values['changed-since'] !== undefined ||
-    values.workspace?.length ||
-    values.ignore?.length ||
-    values['min-impact'] ||
-    values.graph,
-  );
-  // A maint --graph scan reads an import graph whose scope is not a set of paths; a baseline
-  // written from it still replaces the whole section.
-  const scope = {
-    paths: scannedPaths,
-    workspaces: values.workspace ?? [],
-    ignoredRules: values.ignore ?? [],
-    minImpact: values['min-impact'],
-  };
-  return { ...options, partialScan, scope };
-}
-
 function baselineNoteLines({ hidden, stale }: { hidden: number; stale: number | null }): string[] {
   const lines = [`${hidden} baseline findings hidden.`];
   if (stale === null)
@@ -569,12 +527,5 @@ function baselineNoteLines({ hidden, stale }: { hidden: number; stale: number | 
   return lines;
 }
 
-export {
-  applyBaselineOptions,
-  baselineForScan,
-  baselineNoteLines,
-  extractBaselineFlags,
-  pruneBaseline,
-  resolveBaselineFile,
-};
+export { applyBaselineOptions, baselineNoteLines, extractBaselineFlags, pruneBaseline, resolveBaselineFile };
 export type { BaselinePruned };

@@ -1,0 +1,18 @@
+{
+ "files": {
+  "package.json": "{\"name\":\"p1\",\"version\":\"1.0.0\"}\n",
+  "tsconfig.json": "{\"compilerOptions\":{\"strict\":true,\"target\":\"es2022\",\"module\":\"esnext\",\"jsx\":\"preserve\"},\"include\":[\"src\"]}\n",
+  "src/a.ts": "import { PrismaClient } from '@prisma/client'\nconst prisma = new PrismaClient()\nexport async function loadAll(ids: string[]) {\n  for (const id of ids) await prisma.user.findMany({ where: { id } })\n  eval(ids[0])\n}\nexport const key = '__DUMMY_STRIPE_LIVE__'\n",
+  "src/v.tsx": "export const V = () => <img src=\"a.png\" />\n",
+  "web/page.html": "<html><body><img src=\"a.png\"></body></html>\n",
+  "maint.json": "{\"boundaries\":[{\"from\":\"src/domain\",\"disallow\":[\"src/infra\"]}]}\n",
+  "graph.json": "{\"files\":[\"src/domain/user.ts\",\"src/infra/store.ts\"],\"edges\":[{\"from\":\"src/domain/user.ts\",\"to\":\"src/infra/store.ts\",\"line\":1,\"column\":1}]}\n"
+ },
+ "committed": null,
+ "args": [
+  "a11y"
+ ],
+ "code": 1,
+ "stdout": "[a11y-img-missing-alt] high: <img> has no alt attribute, so screen readers announce its file name or nothing. Add alt text that says what it shows, or alt=\"\" when it is purely decorative. (2 findings)\n  src/v.tsx:1:24 #2d328b696d60\n  web/page.html:1:13 #6f8d901d090d\n  Example (generic, adapt it to this code):\n    <img src={logo} alt=\"Company logo\" />\nweb/page.html:1:1 [a11y-html-missing-lang #2e9cdd36e625] medium: The <html> element has no lang, so screen readers guess the language and may read the page with the wrong pronunciation. Add lang with the page language, such as lang=\"en\".\n  Example (generic, adapt it to this code):\n    <html lang=\"en\">\n3 file(s) checked, 3 finding(s).\n",
+ "stderr": "Note: @prisma/client is imported but not installed or its client is not generated; its checks run with reduced precision from schema.prisma model names until `npm install` and `prisma generate`.\n"
+}

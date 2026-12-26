@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { requireProgram } from './find-program.mjs';
 
 export function identifyRelease({
   manifest,
@@ -39,7 +40,7 @@ export function identifyRelease({
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+  const git = (...args) => execFileSync(requireProgram('git'), args, { encoding: 'utf8' }).trim();
   const response = await fetch('https://registry.npmjs.org/loadwise', { signal: AbortSignal.timeout(30000) });
   if (!response.ok) throw new Error(`npm registry returned HTTP ${response.status}.`);
   const tags = new Map(

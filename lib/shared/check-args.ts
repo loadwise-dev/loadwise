@@ -20,13 +20,25 @@ function requireWorkTree(directory: string, flag: string): void {
   const inside = runGit(directory, ['rev-parse', '--is-inside-work-tree'], { useCwd: true });
   if (inside.error) throw inside.error;
   if (inside.stdout.trim() === 'true') return;
-  // Git's first line tells a missing repository apart from one Git refuses to read, such as a dubious owner.
+  // Git's first line says why, such as a missing repository.
   const reason = inside.stderr.trim().split(/\r?\n/, 1)[0];
   throw new CliUsageError(`${flag} requires a Git repository${reason ? ` (${reason})` : ''}.`);
 }
 
 function parseCheckValues(args: string[]) {
-  return parseArgs({ args, allowPositionals: true, options: checkOptions });
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      ...checkOptions,
+      only: { ...checkOptions.only, multiple: true },
+      skip: { ...checkOptions.skip, multiple: true },
+    },
+  });
+  return {
+    positionals,
+    values: { ...values, only: values.only?.join(','), skip: values.skip?.join(',') },
+  };
 }
 
 type ParsedCheckValues = ReturnType<typeof parseCheckValues>['values'];
@@ -100,7 +112,10 @@ function resolveProjectDirectory(positional: string | undefined): string {
   const directory = path.resolve(positional ?? '.');
   const directoryStats = fs.statSync(directory, { throwIfNoEntry: false });
   if (!directoryStats) throw new Error(`No such project directory: ${positional ?? directory}`);
-  if (!directoryStats.isDirectory()) throw new Error('Expected a project directory.');
+  if (!directoryStats.isDirectory())
+    throw new CliUsageError(
+      'Expected a project directory. Pass the folder containing the file or use loadwise check --changed-since <ref> for changed lines.',
+    );
   return directory;
 }
 

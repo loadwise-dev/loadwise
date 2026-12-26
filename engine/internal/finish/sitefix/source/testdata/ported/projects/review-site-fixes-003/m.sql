@@ -1,0 +1,2 @@
+SET lock_timeout = '5s';
+ALTER TABLE t ADD COLUMN c int CHECK (c IS NOT NULL) NOT NULL;

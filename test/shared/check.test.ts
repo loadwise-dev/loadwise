@@ -8,7 +8,7 @@ import type { Finding } from '../../lib/shared/types.js';
 import type { TestContext } from 'node:test';
 import type { FileMap } from '../types/project-files.js';
 import { packagePath } from '../../lib/shared/package-root.js';
-import { parsedReport } from '../../lib/shared/check.js';
+import { tempProject } from './temp-project.js';
 import { reviewFirstOptInConfig, showReviewFirst } from './show-review-first.js';
 import { showUnprovenRulesInChildren } from './show-review-first.js';
 
@@ -20,14 +20,7 @@ const quietSource = 'export function double(value: number) {\n  return value * 2
 const tsconfig = JSON.stringify({ compilerOptions: { strict: true }, include: ['*.ts'] });
 
 function project(context: TestContext, files: FileMap) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-check-'));
-  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  for (const [name, text] of Object.entries(files)) {
-    const file = path.join(root, name);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, text);
-  }
-  return root;
+  return tempProject(context, files, { isolate: false, prefix: 'loadwise-check-' });
 }
 
 function loadwise(root: string, ...args: string[]) {
@@ -60,7 +53,7 @@ test('check passes option-like project and workspace names through to its childr
   assert.equal(report.maintainability.scannedFiles, 1);
 });
 
-test('combined JSON preserves the engine for every checker using the shared compiler', (context) => {
+test('combined JSON names the engine for every checker of the shared pass', (context) => {
   const root = project(context, {
     'tsconfig.json': tsconfig,
     'index.ts': quietSource,
@@ -70,7 +63,7 @@ test('combined JSON preserves the engine for every checker using the shared comp
   assert.equal(run.code, 0, run.stderr);
   const report = JSON.parse(run.stdout);
   for (const key of ['performance', 'reliability', 'security', 'accessibility']) {
-    assert.equal(report[key].engine, 'js', key);
+    assert.equal(report[key].engine, 'go', key);
   }
   assert.equal(report.maintainability.engine, undefined);
 });
@@ -114,6 +107,7 @@ test('a configless mixed project infers its JavaScript and TypeScript, unless a 
   const nested = loadwise(root, 'fix', '--all');
   assert.equal(nested.code, 2, nested.stdout + nested.stderr);
   assert.match(nested.stderr, /To apply fixes, select an individual project/);
+  assert.doesNotMatch(nested.stderr, /Unexpected Loadwise error/);
   // A config in a folder that is never inferred as a project would be missed, so the scan cannot authorize fixes.
   fs.renameSync(path.join(root, 'src'), path.join(root, 'examples'));
   const skipped = loadwise(root, 'fix', '--all');
@@ -235,7 +229,7 @@ test('plain loadwise checks the current folder with every checker in titled sect
   assert.doesNotMatch(run.stderr, /agent instructions/);
   assert.match(
     run.stdout,
-    /^Scope: \. \(all files\)\nCheckers: perf, rel, maint, sec, a11y\n\n== Performance ==\nPerformance: 1 file checked, 0 findings\.\n\n== Reliability ==\nReliability: 1 file checked, 0 findings\.\n\n== Maintainability ==\nMaintainability: 1 source file, 0 findings, 0 contract findings\.\n\n== Security ==\nSecurity: 1 file checked, 0 findings\.\n\n== Accessibility ==\n\nTotal: 0 findings\.\n$/,
+    /^Scope: \. \(all files\)\nCheckers: perf, rel, maint, sec, a11y\n\n== Performance ==\nPerformance: 1 file checked, 0 findings\.\n\n== Reliability ==\nReliability: 1 file checked, 0 findings\.\n\n== Maintainability ==\nMaintainability: 1 source file, 0 findings, 0 contract findings\.\n\n== Security ==\nSecurity: 1 file checked, 0 findings\.\n\nAccessibility skipped \(no frontend sources\)\.\n\nTotal: 0 findings\.\n$/,
   );
   assert.match(run.stderr, /no frontend sources/);
   assert.deepEqual(loadwise(root, 'check', '.'), run);
@@ -296,7 +290,8 @@ test('combined check reports standalone syntax skips only for reliability', (con
     'tsconfig.json': '{"compilerOptions":{"allowJs":true},"include":["src"]}',
     'src/valid.ts': quietSource,
     'src/broken.ts': 'export const configured = ;',
-    'tools/broken.ts': 'export const standalone = ;',
+    'tools/broken.ts': 'export const inferred = ;',
+    'tools/broken.config.js': 'export const standalone = ;',
     'frontend/index.html': '<!doctype html><html lang="en"><title>Fixture</title></html>',
   });
   const run = loadwise(root, 'check', '--only', 'perf,rel,sec,a11y', '--json');
@@ -315,7 +310,9 @@ test('combined check reports standalone syntax skips only for reliability', (con
     assert.deepEqual(fileNames(combined[key].skippedFiles), fileNames(skippedFiles), key);
     assert.deepEqual(
       fileNames(skippedFiles),
-      name === 'rel' ? ['src/broken.ts', 'tools/broken.ts'] : ['src/broken.ts'],
+      name === 'rel'
+        ? ['src/broken.ts', 'tools/broken.config.js', 'tools/broken.ts']
+        : ['src/broken.ts', 'tools/broken.ts'],
       key,
     );
   }
@@ -416,41 +413,6 @@ test('a missing project path is named, and a file path keeps the generic message
   assert.match(file.stderr, /Expected a project directory\./);
 });
 
-test('parsedReport treats unreadable output from a clean exit as a missing report', () => {
-  let unreadable = 0;
-  const run = { code: 0, stdout: 'stray line\n{"findings":[]}', stderr: '' };
-  assert.equal(
-    parsedReport(run, false, () => unreadable++),
-    null,
-  );
-  assert.equal(unreadable, 1);
-  assert.equal(
-    parsedReport({ ...run, code: 2 }, false, () => unreadable++),
-    null,
-  );
-  assert.equal(unreadable, 1, 'an exit 2 run is already a failure');
-});
-
-test('parsedReport validates findings before adding confidence and exempts inapplicable checkers', () => {
-  for (const code of [0, 1]) {
-    for (const stdout of ['', 'null', '{}', '{"findings":[null]}', '{"findings":[{}]}']) {
-      let unreadable = false;
-      assert.equal(
-        parsedReport({ code, stdout, stderr: '' }, true, () => {
-          unreadable = true;
-        }),
-        null,
-      );
-      assert.ok(unreadable);
-    }
-  }
-  const skipped = { code: 0, stdout: '', stderr: '', notApplicable: 'no-frontend-sources' } as const;
-  assert.equal(
-    parsedReport(skipped, true, () => assert.fail('inapplicable checker')),
-    null,
-  );
-});
-
 test('--only and --skip select checkers, and --json keys follow the selection', (context) => {
   const root = project(context, { 'tsconfig.json': tsconfig, 'a.ts': slowSource });
   const keys = (...args: string[]) => Object.keys(JSON.parse(loadwise(root, '--json', ...args).stdout));
@@ -473,26 +435,6 @@ test('an invalid checker name exits 2 and names the valid checkers', (context) =
   const unknown = loadwise(root, '--only', 'perf,lint');
   assert.equal(unknown.code, 2);
   assert.match(unknown.stderr, /Unknown --only name "lint"; use perf, rel, maint, sec, a11y\./);
-});
-
-test('perf and sec selected together share one child whose envelope splits into two reports', (context) => {
-  const root = project(context, { 'tsconfig.json': tsconfig, 'a.ts': slowSource });
-  const run = loadwise(root, 'perf', '-p', 'tsconfig.json', '--with', 'sec', '--json');
-  assert.equal(run.code, 1, run.stderr);
-  const envelope = JSON.parse(run.stdout);
-  assert.deepEqual(Object.keys(envelope), ['performance', 'security']);
-  assert.equal(envelope.performance.code, 1);
-  assert.equal(JSON.parse(envelope.performance.stdout).findings.length, 3);
-  assert.deepEqual(envelope.security, {
-    code: 0,
-    stdout: JSON.stringify({ scannedFiles: 1, findings: [], engine: 'js' }, null, 2) + '\n',
-  });
-  const check = JSON.parse(loadwise(root, '--json', '--only', 'perf,sec').stdout);
-  assert.deepEqual(check, {
-    performance: JSON.parse(envelope.performance.stdout),
-    security: JSON.parse(envelope.security.stdout),
-  });
-  assert.equal(loadwise(root, 'perf', '--with', 'maint').code, 2);
 });
 
 test('changed-only scans use the selected project repository and keep caller-relative paths', (context) => {
@@ -665,7 +607,7 @@ test('parallel source failure preserves verified API contract findings in reliab
 
   fs.writeFileSync(
     path.join(root, 'tsconfig.json'),
-    JSON.stringify({ compilerOptions: { module: 'definitely-bad' }, include: ['*.ts'] }),
+    JSON.stringify({ compilerOptions: { module: 7 }, include: ['*.ts'] }),
   );
   const partialRun = loadwise(root, 'check', '--only', 'perf,rel', '--changed-since', 'HEAD', '--json');
   assert.equal(partialRun.code, 2, partialRun.stderr);
@@ -686,14 +628,11 @@ test('parallel source failure preserves verified API contract findings in reliab
   assert.equal(bothFailedJson._coverage?.reliability?.status, 'incomplete');
 });
 
-test('checkers skipped for a missing tsconfig get a next step, and an inapplicable one its own heading', (context) => {
+test('checkers skipped for a missing tsconfig get a next step, and an inapplicable checker shows the reason', (context) => {
   const root = project(context, { 'a.ts': quietSource });
   const run = loadwise(root, 'check');
   assert.match(run.stderr, /skipped the .*checker/);
-  assert.match(
-    run.stdout,
-    /\nTo include the skipped checkers, run loadwise from the folder that holds the tsconfig\.json/,
-  );
-  assert.match(run.stdout, /^== Accessibility ==$/m);
+  assert.match(run.stdout, /\nTo include the skipped files, add a tsconfig\.json to the project\./);
+  assert.match(run.stdout, /^Accessibility skipped \(no frontend sources\)\.$/m);
   assert.match(run.stderr, /no frontend sources/);
 });

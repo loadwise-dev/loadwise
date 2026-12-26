@@ -1,8 +1,50 @@
-import * as ts from 'typescript';
 import { fileKey } from '../system/file-key.js';
+import { syntaxBatch, type SyntaxOutput } from '../system/syntax-engine.js';
 import type { FixChange } from '../types.js';
 import { hunksFor, lineStartsOf } from './fix-hunks.js';
-import { importTextEdits, parsePureImportBlock, type ImportEdit } from './import-text-edits.js';
+
+/** The imports of a block of import declarations, or null when the text holds anything else. */
+type ImportBlock = SyntaxOutput<'importBlock'>['edits'];
+type ImportEdit = NonNullable<ImportBlock>[number];
+
+// A fix run asks about the same changes in every trial. The answers are small; past this many they start over.
+const rememberedBlocksLimit = 50_000;
+
+// The engine's answer for each change text asked about so far.
+const importBlocks = new Map<string, ImportBlock>();
+
+function parseImportBlocks(texts: readonly string[]): void {
+  const pending = [...new Set(texts)].filter((text) => !importBlocks.has(text));
+  if (!pending.length) return;
+  if (importBlocks.size > rememberedBlocksLimit) importBlocks.clear();
+  const answers = syntaxBatch(
+    'importBlock',
+    pending.map((text) => ({ text })),
+  );
+  for (const [index, text] of pending.entries()) {
+    const answer = answers[index];
+    if (answer instanceof Error) throw answer;
+    importBlocks.set(text, answer.edits);
+  }
+}
+
+function importBlock(text: string): ImportBlock {
+  if (!importBlocks.has(text)) parseImportBlocks([text]);
+  return importBlocks.get(text) ?? null;
+}
+
+// Imports are added at the top of a file that exists.
+function startsExistingFile(change: FixChange): boolean {
+  return !change.create && change.line === 1;
+}
+
+/**
+ * Parses the import blocks of the changes in one engine request. Asking about each change afterwards, alone or in
+ * pairs, costs no request.
+ */
+function parseImportChanges(changes: readonly FixChange[]): void {
+  parseImportBlocks(changes.filter(startsExistingFile).flatMap(({ before, after }) => [before, after]));
+}
 
 function importBindingKeys(edits: readonly ImportEdit[]): Set<string> {
   const keys = new Set<string>();
@@ -19,11 +61,11 @@ function importBindingKeys(edits: readonly ImportEdit[]): Set<string> {
 // A change that drops or narrows an import must not be merged back into the existing import, which
 // would undo it; only changes that keep every binding of `before` and add more are coalesced.
 function isPureImportChange(change: FixChange): boolean {
-  if (change.create || change.line !== 1) return false;
-  const after = parsePureImportBlock(change.after);
+  if (!startsExistingFile(change)) return false;
+  const after = importBlock(change.after);
   if (!after) return false;
   if (change.before === '') return true;
-  const before = parsePureImportBlock(change.before);
+  const before = importBlock(change.before);
   if (!before) return false;
   const keptKeys = importBindingKeys(after);
   const originalKeys = importBindingKeys(before);
@@ -38,6 +80,7 @@ export function coalesceImportChanges(
   changes: readonly FixChange[],
   readText: (file: string) => string | undefined,
 ): FixChange[] {
+  parseImportChanges(changes);
   const byFile = new Map<string, FixChange[]>();
   const passthrough: FixChange[] = [];
 
@@ -52,38 +95,35 @@ export function coalesceImportChanges(
     passthrough.push(change);
   }
 
+  const groups = Array.from(byFile.values(), (group) => ({
+    group,
+    file: group[0].file,
+    existingText: readText(group[0].file) ?? '',
+  }));
+  // One request merges the imports of every file.
+  const merges = syntaxBatch(
+    'mergeImports',
+    groups.map(({ group, file, existingText }) => ({
+      file,
+      text: existingText,
+      edits: group.flatMap((change) => importBlock(change.after) ?? []),
+    })),
+  );
   const coalesced: FixChange[] = [...passthrough];
-  for (const group of byFile.values()) {
-    const { file } = group[0];
-    const existingText = readText(file) ?? '';
-    const edits = group.flatMap((change) => parsePureImportBlock(change.after) ?? []);
-    if (group.length === 1) {
-      const source = ts.createSourceFile(file, existingText, ts.ScriptTarget.Latest, true);
-      const specifiers = new Set(edits.map((edit) => edit.moduleSpecifier));
-      const hasMatchingImport = source.statements.some(
-        (stmt) =>
-          ts.isImportDeclaration(stmt) &&
-          ts.isStringLiteral(stmt.moduleSpecifier) &&
-          specifiers.has(stmt.moduleSpecifier.text),
-      );
-      const hasLeadingHeader =
-        existingText.startsWith('#!') ||
-        Boolean(
-          source.statements[0] &&
-          ts.isExpressionStatement(source.statements[0]) &&
-          ts.isStringLiteralLike(source.statements[0].expression),
-        );
-      if (!hasMatchingImport && !hasLeadingHeader) {
-        coalesced.push(group[0]);
-        continue;
-      }
+  for (const [index, { group, file, existingText }] of groups.entries()) {
+    const merge = merges[index];
+    if (merge instanceof Error) throw merge;
+    // A lone block is written as it is, unless the file already imports from one of its modules or starts with a
+    // header the block has to follow.
+    if (group.length === 1 && !merge.matchesImport && !merge.leadingHeader) {
+      coalesced.push(group[0]);
+      continue;
     }
-    const textEdits = importTextEdits(existingText, edits, file);
     coalesced.push(
-      ...hunksFor({ filename: file, text: existingText, lineStarts: lineStartsOf(existingText) }, textEdits, 0),
+      ...hunksFor({ filename: file, text: existingText, lineStarts: lineStartsOf(existingText) }, merge.textEdits, 0),
     );
   }
   return coalesced;
 }
 
-export { isPureImportChange };
+export { isPureImportChange, parseImportChanges };

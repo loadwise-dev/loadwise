@@ -17,6 +17,7 @@ import {
   reliabilityExtensions,
   sharedExtensions,
 } from '../shared/analysis/polyglot-extensions.js';
+import { findAstGrepBinary } from '../shared/system/ast-grep-binary.js';
 import { packagePath } from '../shared/package-root.js';
 import { CliUsageError } from '../shared/system/sentry.js';
 import type { Finding, SkippedFile } from '../shared/types.js';
@@ -195,14 +196,7 @@ function finding(file: string, match: AstGrepMatch): PolyglotFinding {
 }
 
 export async function resolveAstGrepBinary(): Promise<string | undefined> {
-  try {
-    const postinstall = await import('@ast-grep/cli/postinstall.js');
-    return postinstall.resolveBinaryPath() || undefined;
-  } catch (error) {
-    const code = error instanceof Error && 'code' in error ? error.code : undefined;
-    if (code === 'MODULE_NOT_FOUND' || code === 'ERR_MODULE_NOT_FOUND') return undefined;
-    throw error;
-  }
+  return findAstGrepBinary(path.dirname(packagePath('package.json')));
 }
 
 export async function diskCasedPath(input: string): Promise<string> {
@@ -486,7 +480,7 @@ async function scanPolyglot(
   const binary = await resolveAstGrepBinary();
   if (!binary) {
     const reason =
-      'The optional @ast-grep/cli scanner is unavailable. Run npm install --include=optional in the project that provides Loadwise.';
+      'The optional ast-grep binary is unavailable. Run npm install --include=optional in the project that provides Loadwise.';
     console.error(reason);
     const skippedFiles = [...inputs].map((input) => ({ file: path.relative(process.cwd(), input) || '.', reason }));
     return { scannedFiles: 0, skippedFiles, findings: [] };

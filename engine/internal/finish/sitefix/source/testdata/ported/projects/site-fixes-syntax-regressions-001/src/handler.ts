@@ -1,0 +1,1 @@
+async function run() { class Job { static { input.pipe(out) } } }

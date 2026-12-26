@@ -1,0 +1,142 @@
+Refuse, instead of crashing on, source nested deeper than the stack allows (internal/parser/loadwise_limits.go).
+
+diff --git a/internal/parser/jsdoc.go b/internal/parser/jsdoc.go
+index 619c148..571c1fd 100644
+--- a/internal/parser/jsdoc.go
++++ b/internal/parser/jsdoc.go
+@@ -990,6 +990,8 @@ func (p *Parser) parseThisTag(start int, tagName *ast.IdentifierNode, margin int
+ }
+ 
+ func (p *Parser) parseJSDocTypeNameWithNamespace(nested bool) *ast.Node {
++	p.descend()
++	defer p.ascend()
+ 	start := p.scanner.TokenStart()
+ 	if !tokenIsIdentifierOrKeyword(p.token) {
+ 		return nil
+diff --git a/internal/parser/parser.go b/internal/parser/parser.go
+index a8cd3a6..9721ef6 100644
+--- a/internal/parser/parser.go
++++ b/internal/parser/parser.go
+@@ -101,6 +101,9 @@ type Parser struct {
+ 	currentParent        *ast.Node
+ 	setParentFromContext ast.Visitor
+ 	reparsedClones       []*ast.Node
++
++	// Loadwise: how many recursive parse functions are open; see loadwise_nesting.go.
++	nesting int
+ }
+ 
+ func newParser() *Parser {
+@@ -134,15 +137,19 @@ func putParser(p *Parser) {
+ 	parserPool.Put(p)
+ }
+ 
+-func ParseSourceFile(opts ast.SourceFileParseOptions, sourceText string, scriptKind core.ScriptKind) *ast.SourceFile {
++func ParseSourceFile(opts ast.SourceFileParseOptions, sourceText string, scriptKind core.ScriptKind) (file *ast.SourceFile) {
++	if tooLarge(opts.FileName, sourceText, scriptKind) {
++		return refused(opts, scriptKind, diagnostics.LoadwiseSourceTooLarge, MaxSourceBytes>>20)
++	}
+ 	p := getParser()
+ 	defer putParser(p)
++	defer recoverParse(&file, opts, scriptKind)
+ 	p.initializeState(opts, sourceText, scriptKind)
+ 	p.nextToken()
+ 	if p.scriptKind == core.ScriptKindJSON {
+-		return p.parseJSONText()
++		return bounded(p.parseJSONText(), opts, scriptKind)
+ 	}
+-	return p.parseSourceFileWorker()
++	return bounded(p.parseSourceFileWorker(), opts, scriptKind)
+ }
+ 
+ func (p *Parser) initializeClosures() {
+@@ -1062,6 +1069,8 @@ func (p *Parser) parseOptionalTokenJSDoc(kind ast.Kind) *ast.Node {
+ }
+ 
+ func (p *Parser) parseStatement() *ast.Statement {
++	p.descend()
++	defer p.ascend()
+ 	switch p.token {
+ 	case ast.KindSemicolonToken:
+ 		return p.parseEmptyStatement()
+@@ -1633,6 +1642,8 @@ func (p *Parser) parseVariableDeclarationWorker(allowExclamation bool) *ast.Node
+ }
+ 
+ func (p *Parser) parseIdentifierOrPattern() *ast.Node {
++	p.descend()
++	defer p.ascend()
+ 	return p.parseIdentifierOrPatternWithDiagnostic(nil)
+ }
+ 
+@@ -2207,6 +2218,8 @@ func (p *Parser) parseModuleBlock() *ast.Node {
+ }
+ 
+ func (p *Parser) parseModuleOrNamespaceDeclaration(pos int, jsdoc jsdocScannerInfo, modifiers *ast.ModifierList, nested bool, keyword ast.Kind) *ast.Node {
++	p.descend()
++	defer p.ascend()
+ 	saveHasAwaitIdentifier := p.statementHasAwaitIdentifier
+ 	var name *ast.Node
+ 	if nested {
+@@ -2609,6 +2622,8 @@ func (p *Parser) parseExportSpecifier() *ast.Node {
+ // TYPES
+ 
+ func (p *Parser) parseType() *ast.TypeNode {
++	p.descend()
++	defer p.ascend()
+ 	saveContextFlags := p.contextFlags
+ 	p.setContextFlags(ast.NodeFlagsTypeExcludesFlags, false)
+ 	var typeNode *ast.TypeNode
+@@ -2686,6 +2701,8 @@ func (p *Parser) parseTypeOperatorOrHigher() *ast.TypeNode {
+ }
+ 
+ func (p *Parser) parseTypeOperator(operator ast.Kind) *ast.Node {
++	p.descend()
++	defer p.ascend()
+ 	pos := p.nodePos()
+ 	p.parseExpected(operator)
+ 	return p.finishNode(p.factory.NewTypeOperatorNode(operator, p.parseTypeOperatorOrHigher()), pos)
+@@ -4085,6 +4102,8 @@ func (p *Parser) parseAssignmentExpressionOrHigher() *ast.Expression {
+ }
+ 
+ func (p *Parser) parseAssignmentExpressionOrHigherWorker(allowReturnTypeInArrowFunction bool) *ast.Expression {
++	p.descend()
++	defer p.ascend()
+ 	//  AssignmentExpression[in,yield]:
+ 	//      1) ConditionalExpression[?in,?yield]
+ 	//      2) LeftHandSideExpression = AssignmentExpression[?in,?yield]
+@@ -4583,6 +4602,8 @@ func (p *Parser) parseBinaryExpressionOrHigher(precedence ast.OperatorPrecedence
+ }
+ 
+ func (p *Parser) parseBinaryExpressionRest(precedence ast.OperatorPrecedence, leftOperand *ast.Expression, pos int) *ast.Expression {
++	p.descend()
++	defer p.ascend()
+ 	lastOperand := leftOperand
+ 	for {
+ 		// We either have a binary operator here, or we're finished.  We call
+@@ -4739,6 +4760,8 @@ func (p *Parser) parseUpdateExpression() *ast.Expression {
+ }
+ 
+ func (p *Parser) parseJsxElementOrSelfClosingElementOrFragment(inExpressionContext bool, topInvalidNodePosition int, openingTag *ast.Node, mustBeUnary bool) *ast.Expression {
++	p.descend()
++	defer p.ascend()
+ 	pos := p.nodePos()
+ 	opening := p.parseJsxOpeningOrSelfClosingElementOrOpeningFragment(inExpressionContext)
+ 	var result *ast.Expression
+@@ -5063,6 +5086,8 @@ func (p *Parser) parseJsxClosingFragment(inExpressionContext bool) *ast.Node {
+ }
+ 
+ func (p *Parser) parseSimpleUnaryExpression() *ast.Expression {
++	p.descend()
++	defer p.ascend()
+ 	switch p.token {
+ 	case ast.KindPlusToken, ast.KindMinusToken, ast.KindTildeToken, ast.KindExclamationToken:
+ 		return p.parsePrefixUnaryExpression()
+@@ -5759,6 +5784,8 @@ func (p *Parser) unparseExpressionWithTypeArguments(expression *ast.Node, typeAr
+ }
+ 
+ func (p *Parser) parseNewExpressionOrNewDotTarget() *ast.Node {
++	p.descend()
++	defer p.ascend()
+ 	pos := p.nodePos()
+ 	p.parseExpected(ast.KindNewKeyword)
+ 	if p.parseOptional(ast.KindDotToken) {

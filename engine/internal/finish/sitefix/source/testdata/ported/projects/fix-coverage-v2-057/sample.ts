@@ -1,0 +1,1 @@
+useEffect(() => { window.addEventListener('click', handler, { capture: true, passive: false });  }, []);

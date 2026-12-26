@@ -1,4 +1,5 @@
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { access, constants, readFile, realpath, stat } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import semver from 'semver';
@@ -41,7 +42,8 @@ function compatibleRange(bundledVersion) {
 
 function versionIncompatibility(version, bundledVersion) {
   const range = compatibleRange(bundledVersion);
-  if (version === compatiblePrerelease || semver.satisfies(version, range)) return;
+  // A range never matches a prerelease, so a release candidate project is compared with its own server by name.
+  if (version === bundledVersion || version === compatiblePrerelease || semver.satisfies(version, range)) return;
   return semver.gt(version, bundledVersion)
     ? `version ${version} is newer than the bundled server ${bundledVersion}`
     : `version ${version} is older than ${oldestCompatible} or a prerelease`;
@@ -67,6 +69,31 @@ function incompatibility(manifest, bundledVersion, bundledNodeRange) {
   if (path.isAbsolute(cli)) return 'its executable path is absolute';
 }
 
+async function executable(file) {
+  try {
+    if (!(await stat(file)).isFile()) return false;
+    await access(file, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Only published engine-backed CLIs carry pins. The CLI still verifies the package version and hash at launch.
+async function missingEngine(packageRoot, manifest) {
+  if (process.env.LOADWISE_ENGINE_BINARY !== undefined || !Object.keys(manifest.loadwiseEngine?.sha256 ?? {}).length)
+    return false;
+  const file = process.platform === 'win32' ? 'loadwise-engine.exe' : 'loadwise-engine';
+  if (await executable(path.join(packageRoot, 'engine', 'bin', file))) return false;
+  const name = `@loadwise/engine-${process.platform}-${process.arch}`;
+  try {
+    const installed = createRequire(path.join(packageRoot, 'package.json')).resolve(name + '/package.json');
+    return !(await executable(path.join(path.dirname(installed), 'bin', file)));
+  } catch {
+    return true;
+  }
+}
+
 async function checkerIn(directory, manifest, bundled, log) {
   const reason = incompatibility(manifest, bundled.version, bundled.nodeRange);
   if (reason) return void log(`Ignoring the project CLI in ${directory}: ${reason}.`);
@@ -75,7 +102,10 @@ async function checkerIn(directory, manifest, bundled, log) {
   const relative = path.relative(packageRoot, script);
   if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative))
     return void log(`Ignoring the project CLI in ${directory}: its executable is outside the package.`);
-  if ((await stat(script)).isFile()) return script;
+  if (!(await stat(script)).isFile()) return;
+  if (await missingEngine(packageRoot, manifest))
+    return void log(`Ignoring the project CLI in ${directory}: its platform engine is missing or not executable.`);
+  return script;
 }
 
 async function enclosingRepository(folder) {

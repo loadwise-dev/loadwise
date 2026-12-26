@@ -1,15 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { runCheck } from '../lib/shared/check.js';
+import { startEngine } from '../lib/shared/fix/fix-scan.js';
 import { comparisonArgs, omittedFindingCount } from '../lib/shared/reporting/action-comparison.js';
 import { renderReports } from '../lib/shared/formats/index.js';
-import { actionSummary, actionText } from '../lib/shared/reporting/action-summary.js';
+import { actionLogText, actionSummary, actionText } from '../lib/shared/reporting/action-summary.js';
+import { pillars } from '../lib/shared/reporting/pillars.js';
+import { isPathInside } from '../lib/shared/system/path-inside.js';
 import { optionArguments } from '../lib/shared/system/shell-argument.js';
 import type { ReportEntry } from '../lib/shared/types/report-formats.js';
 
 const {
   GITHUB_OUTPUT,
   GITHUB_STEP_SUMMARY,
+  GITHUB_WORKSPACE,
   RUNNER_TEMP,
   LOADWISE_CHECKERS,
   LOADWISE_PATH,
@@ -112,16 +115,67 @@ async function writeSummary(filename: string, entries: ReportEntries): Promise<v
 
 type Coverage = 'complete' | 'incomplete';
 
-function withoutChangedScope(args: readonly string[]): string[] {
-  const rest: string[] = [];
-  for (let index = 0; index < args.length; index++) {
-    // Both flags take a separate value; the full scan reports through the capture below, never as text.
-    if (args[index] === '--changed-since' || args[index] === '--format') index++;
-    else rest.push(args[index]);
-  }
-  const terminator = rest.indexOf('--');
-  if (terminator === -1) return [...rest, '--format', 'github'];
-  return [...rest.slice(0, terminator), '--format', 'github', ...rest.slice(terminator)];
+/** The checker and policy inputs as `loadwise check` options. */
+function selectionArgs(directory: string, comparisonFlags: readonly string[]): string[] {
+  return [
+    ...(LOADWISE_CHECKERS ? optionArguments('--only', LOADWISE_CHECKERS) : []),
+    ...comparisonFlags,
+    ...(LOADWISE_FAIL_ON ? optionArguments('--fail-on', LOADWISE_FAIL_ON) : []),
+    ...policyArgs(directory),
+  ];
+}
+
+async function runCheck(args: readonly string[], directory: string): Promise<{ code: number; stdout: string }> {
+  // The Action reports the findings itself, so an agent in the job gets no review prompt.
+  const run = await startEngine(['check', ...args, '--', directory], { LOADWISE_AGENT: '0' });
+  // Only a check that ended before its scan prints no report, and then it says why.
+  if (!run.stdout) throw new Error(run.stderr.trimEnd());
+  process.stderr.write(run.stderr);
+  return run;
+}
+
+interface CheckReports {
+  code: number;
+  coverage: Coverage;
+  entries: ReportEntries;
+}
+
+function hasReport({ report, coverage }: ReportEntry): boolean {
+  return Boolean(report) || coverage?.status === 'not-applicable';
+}
+
+/** Every checker's report from one `loadwise check --json`. */
+async function checkReports(args: readonly string[], directory: string): Promise<CheckReports> {
+  const { code, stdout } = await runCheck([...args, '--json'], directory);
+  const reports = JSON.parse(stdout);
+  // Archives have no .git marker. Keep annotations and SARIF relative to the checkout.
+  const workspace = GITHUB_WORKSPACE && isPathInside(GITHUB_WORKSPACE, directory) ? GITHUB_WORKSPACE : undefined;
+  const entries = pillars
+    .filter(({ jsonKey }) => Object.hasOwn(reports, jsonKey))
+    .map((pillar): ReportEntry => ({
+      pillar: pillar.jsonKey,
+      root: pillar.findingRoot(directory),
+      repositoryDirectory: directory,
+      workspace,
+      report: reports[pillar.jsonKey],
+      coverage: reports._coverage?.[pillar.jsonKey],
+    }));
+  return {
+    code,
+    coverage: code !== incompleteScanCode && entries.every(hasReport) ? 'complete' : 'incomplete',
+    entries,
+  };
+}
+
+// The text report has no coverage field. It ends with this advice when a checker had no source config to scan with.
+const skippedCheckersAdvice = 'To include the skipped checkers, run loadwise from the folder that holds';
+
+/** The readable report, for a run that needs no other output. */
+async function printCheck(args: readonly string[], directory: string): Promise<Omit<CheckReports, 'entries'>> {
+  const { code, stdout } = await runCheck(args, directory);
+  process.stdout.write(actionLogText(stdout));
+  const complete = code !== incompleteScanCode && !stdout.includes(skippedCheckersAdvice);
+  return { code, coverage: complete ? 'complete' : 'incomplete' };
 }
 
 function omittedFindingsNotice(count: number): string {
@@ -148,23 +202,10 @@ const uncheckedNotice =
 
 // The changed-lines scan analyses only the changed files, so the findings it leaves out are counted by a second
 // full scan whose report is discarded. That doubles the run time, so only `count-existing` opts into it.
-async function noteExistingFindings(args: readonly string[], gatedEntries: ReportEntries): Promise<void> {
-  // Filled in by the callbacks below; an object keeps their assignments visible to the type checker.
-  const full: { entries?: ReportEntries; coverage: Coverage } = { coverage: 'incomplete' };
-  await runCheck(
-    withoutChangedScope(args),
-    undefined,
-    (_format, entries) => {
-      full.entries = entries;
-      return '';
-    },
-    (state) => {
-      full.coverage = state;
-    },
-  );
+async function noteExistingFindings(directory: string, gatedEntries: ReportEntries): Promise<void> {
+  const full = await checkReports(selectionArgs(directory, []), directory);
   // A partial full scan would undercount, so say the count is unavailable rather than print a wrong number.
-  const omitted =
-    full.entries && full.coverage === 'complete' ? omittedFindingCount(gatedEntries, full.entries) : undefined;
+  const omitted = full.coverage === 'complete' ? omittedFindingCount(gatedEntries, full.entries) : undefined;
   if (omitted === 0) return;
   const notice = omitted === undefined ? existingCountUnavailableNotice : omittedFindingsNotice(omitted);
   console.log(notice);
@@ -181,53 +222,46 @@ async function writeSarif(entries: ReportEntries): Promise<void> {
   await fs.promises.appendFile(requiredEnvironment(GITHUB_OUTPUT, 'GITHUB_OUTPUT'), `sarif-file=${sarifFile}\n`);
 }
 
+function printReports(entries: ReportEntries): void {
+  const output = annotate ? renderReports('github', entries) : upload ? '' : actionText(entries);
+  if (output) console.log(output);
+}
+
+// Without the comparison it was asked for, a reliability report is only part of the answer.
+function withIncompleteReliability(entries: ReportEntries): ReportEntries {
+  return entries.map((entry) =>
+    entry.pillar === 'reliability'
+      ? { ...entry, coverage: { status: 'incomplete', exitCode: incompleteScanCode } }
+      : entry,
+  );
+}
+
 async function run(): Promise<{ exitCode: number; coverage: Coverage }> {
   validateBooleanInputs();
-  const args: string[] = [];
   const directory = path.resolve(LOADWISE_PATH || '.');
-  if (LOADWISE_CHECKERS) args.push(...optionArguments('--only', LOADWISE_CHECKERS));
   const comparison = comparisonArgs(directory, process.env);
-  args.push(...comparison.flags);
-  if (LOADWISE_FAIL_ON) args.push(...optionArguments('--fail-on', LOADWISE_FAIL_ON));
-  args.push(...policyArgs(directory));
+  const args = selectionArgs(directory, comparison.flags);
   const strictCoverage = LOADWISE_STRICT_COVERAGE === 'true';
-  if (upload || annotate || GITHUB_STEP_SUMMARY || strictCoverage) args.push('--format', upload ? 'sarif' : 'github');
-  args.push('--', directory);
-
-  let missingReport = false;
-  let reportsForUpload: ReportEntries | undefined;
-  let reportsForSummary: ReportEntries | undefined;
-  let gatedEntries: ReportEntries | undefined;
-  function actionFormats(_format: string, entries: ReportEntries): string {
-    gatedEntries = entries;
-    missingReport = entries.some(({ report, coverage }) => !report && coverage?.status !== 'not-applicable');
-    // Keep missing checkers in annotations and the summary without uploading empty runs to code scanning.
-    if (upload) reportsForUpload = entries.filter(({ report }) => report);
-    if (GITHUB_STEP_SUMMARY) {
-      reportsForSummary = entries.map((entry) =>
-        comparison.incomplete && entry.pillar === 'reliability'
-          ? { ...entry, coverage: { status: 'incomplete', exitCode: incompleteScanCode } }
-          : entry,
-      );
-    }
-    if (annotate) return renderReports('github', entries);
-    return upload ? '' : actionText(entries);
-  }
-
-  let coverage: Coverage = 'incomplete';
-  const sourceExitCode = await runCheck(args, undefined, actionFormats, (state) => {
-    if (!comparison.incomplete) coverage = state;
-  });
+  const needsReports = upload || annotate || GITHUB_STEP_SUMMARY || strictCoverage;
+  const check: Partial<CheckReports> & Omit<CheckReports, 'entries'> = needsReports
+    ? await checkReports(args, directory)
+    : await printCheck(args, directory);
+  const { entries } = check;
+  if (entries) printReports(entries);
+  const coverage = comparison.incomplete ? 'incomplete' : check.coverage;
   // A failed checker can still return a partial report. Its own diagnostic explains the failure.
-  const strictFailure = strictCoverage && !comparison.incomplete && missingReport;
-  const exitCode = comparison.incomplete || strictFailure ? incompleteScanCode : sourceExitCode;
+  const strictFailure = strictCoverage && !comparison.incomplete && !entries?.every(hasReport);
+  const exitCode = comparison.incomplete || strictFailure ? incompleteScanCode : check.code;
   if (strictFailure) console.error('Loadwise: strict-coverage requires a report from every applicable checker.');
   if (comparison.flags.length) await announceGating();
-  if (comparison.flags.length && gatedEntries !== undefined && exitCode !== incompleteScanCode) {
-    if (LOADWISE_COUNT_EXISTING === 'true') await noteExistingFindings(args, gatedEntries).catch(reportError);
+  if (comparison.flags.length && entries && exitCode !== incompleteScanCode) {
+    if (LOADWISE_COUNT_EXISTING === 'true') await noteExistingFindings(directory, entries).catch(reportError);
     else console.log(uncheckedNotice);
   }
-  if (reportsForSummary && GITHUB_STEP_SUMMARY) await writeSummary(GITHUB_STEP_SUMMARY, reportsForSummary);
+  if (entries && GITHUB_STEP_SUMMARY)
+    await writeSummary(GITHUB_STEP_SUMMARY, comparison.incomplete ? withIncompleteReliability(entries) : entries);
+  // Keep missing checkers in annotations and the summary without uploading empty runs to code scanning.
+  const reportsForUpload = upload ? entries?.filter(({ report }) => report) : undefined;
   if (reportsForUpload?.length && exitCode !== incompleteScanCode) {
     try {
       await writeSarif(reportsForUpload);

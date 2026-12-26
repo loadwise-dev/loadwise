@@ -1,0 +1,228 @@
+package queryloopsrequest
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
+)
+
+var (
+	// A server that stands in for a real one while developing or testing.
+	standInServer = jsre.MustCompile(`(?:^|[/._-])[a-z]*(?:mock|stub|fake)s?(?:[/._-]|$)`, "i")
+	// Next.js, SvelteKit and Astro answer such a route from a copy made at build time.
+	prebuiltRoute = jsre.MustCompile(`\bexport\s+const\s+(?:dynamic\s*=\s*["']force-static["']|prerender\s*=\s*true\b)`, "")
+	// Members of an Express, Fastify or Node response that answer the request.
+	answersRequest = jsre.MustCompile(`^(?:end|json|jsonp|send|sendStatus|redirect|render)$`, "")
+	reactionMethod = jsre.MustCompile(`^(?:then|catch|finally)$`, "")
+	waitsForEvery  = jsre.MustCompile(`^(?:all|allSettled)$`, "")
+	projectLimits  = rule.NewKey[map[model.HttpLibrary]bool]("queryloopsrequest.projectLimits")
+)
+
+// Text that gives every call of a client a limit from another file.
+var limitSetters = map[model.HttpLibrary][]string{
+	model.HttpLibraryFetch: {"setGlobalDispatcher(", "globalThis.fetch =", "global.fetch ="},
+	model.HttpLibraryAxios: {"axios.defaults", "interceptors.request"},
+}
+
+func containsAny(text string, parts []string) bool {
+	return slices.ContainsFunc(parts, func(part string) bool { return strings.Contains(text, part) })
+}
+
+// projectSetsLimit reports a project that may limit all its fetch or axios calls in one place.
+func projectSetsLimit(library model.HttpLibrary, context *rule.Context) bool {
+	return projectLimits.InProgram(context.Program, func() map[model.HttpLibrary]bool {
+		found := map[model.HttpLibrary]bool{}
+		for _, file := range context.Program.TS.GetSourceFiles() {
+			if file.IsDeclarationFile {
+				continue
+			}
+			for client, setters := range limitSetters {
+				if !found[client] && containsAny(file.Text(), setters) {
+					// A test replaces fetch for itself only.
+					found[client] = !isTestFile(file, context)
+				}
+			}
+		}
+		return found
+	})[library]
+}
+
+func isPromiseCombinator(call *ast.Node) bool {
+	if !ast.IsCallExpression(call) {
+		return false
+	}
+	callee := tsx.Unreparse(call.Expression())
+	return ast.IsPropertyAccessExpression(callee) && ast.IsIdentifier(callee.Expression()) &&
+		callee.Expression().Text() == "Promise" && waitsForEvery.Test(callee.Name().Text())
+}
+
+// methodCallOn returns the call `value.method(...)` whose receiver is value, and the name of its method.
+func methodCallOn(value *ast.Node) (call *ast.Node, method string) {
+	access := tsx.Parent(value)
+	if !ast.IsPropertyAccessExpression(access) || tsx.Unreparse(access.Expression()) != value {
+		return nil, ""
+	}
+	call = tsx.Parent(access)
+	if !ast.IsCallExpression(call) || tsx.Unreparse(call.Expression()) != access {
+		return nil, ""
+	}
+	return call, access.Name().Text()
+}
+
+// waitPoint follows a promise to the place where the code waits for it: the await, or the return that hands it to
+// the framework. It is nil when nothing shows that the code waits, for instance for a promise passed to another function.
+func waitPoint(promise, handler *ast.Node, context *rule.Context) *ast.Node {
+	for {
+		promise = sharedmisc.OutermostExpression(promise)
+		parent := tsx.Parent(promise)
+		if chained, method := methodCallOn(promise); chained != nil && reactionMethod.Test(method) {
+			promise = chained
+			continue
+		}
+		switch parent.Kind {
+		case ast.KindAwaitExpression:
+			return waitOfFunction(parent, handler, context)
+		case ast.KindReturnStatement:
+			return waitOfFunction(parent, handler, context)
+		case ast.KindArrowFunction:
+			return waitOfFunction(promise, handler, context)
+		case ast.KindArrayLiteralExpression:
+			if !isPromiseCombinator(tsx.Parent(parent)) {
+				return nil
+			}
+			promise = tsx.Parent(parent)
+		case ast.KindVariableDeclaration:
+			uses := constUses(parent, context.Checker)
+			if len(uses) != 1 {
+				return nil
+			}
+			promise = uses[0]
+		case ast.KindExpressionStatement:
+			// `fetch(url).then((answer) => res.send(answer))`: the visitor waits for the reaction.
+			if !containsAnswer(promise, responseName(handler)) {
+				return nil
+			}
+			return waitOfFunction(promise, handler, context)
+		default:
+			return nil
+		}
+	}
+}
+
+// waitOfFunction returns point when the handler itself waits there. A callback counts when the handler waits for
+// `Promise.all(items.map(callback))`, or when the callback is the code that answers the request afterwards.
+func waitOfFunction(point, handler *ast.Node, context *rule.Context) *ast.Node {
+	function := coresyntaxast.EnclosingFunction(point)
+	if function == handler {
+		return point
+	}
+	callback := sharedmisc.OutermostExpression(function)
+	mapping := tsx.Parent(callback)
+	if !ast.IsCallExpression(mapping) || !slices.Contains(tsx.Arguments(mapping), callback) {
+		return nil
+	}
+	callee := tsx.Unreparse(mapping.Expression())
+	if ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == "map" && isPromiseCombinator(tsx.Parent(sharedmisc.OutermostExpression(mapping))) {
+		return waitPoint(tsx.Parent(sharedmisc.OutermostExpression(mapping)), handler, context)
+	}
+	if answersAfter(point, function, handler) {
+		return point
+	}
+	return nil
+}
+
+func responseName(handler *ast.Node) string {
+	parameters := tsx.Parameters(handler)
+	if len(parameters) < 2 {
+		return ""
+	}
+	name, _ := requestsources.ParameterName(parameters[1])
+	return name
+}
+
+// answers reports `res.json(...)` and `res.status(404).end()`.
+func answers(call *ast.Node, response string) bool {
+	if !ast.IsCallExpression(call) || !ast.IsPropertyAccessExpression(tsx.Unreparse(call.Expression())) ||
+		!answersRequest.Test(tsx.Unreparse(call.Expression()).Name().Text()) {
+		return false
+	}
+	receiver := call
+	for ast.IsCallExpression(receiver) || ast.IsPropertyAccessExpression(receiver) {
+		receiver = tsx.Unreparse(receiver.Expression())
+	}
+	return ast.IsIdentifier(receiver) && receiver.Text() == response
+}
+
+func containsAnswer(node *ast.Node, response string) bool {
+	return response != "" && (answers(node, response) ||
+		tsx.ForEachChildUntil(node, func(child *ast.Node) bool { return containsAnswer(child, response) }))
+}
+
+func answersAfter(point, function, handler *ast.Node) bool {
+	response := responseName(handler)
+	return response != "" && tsx.ForEachChildUntil(function.Body(), func(node *ast.Node) bool { return containsAnswerAfter(node, point, response) })
+}
+
+func containsAnswerAfter(node, point *ast.Node, response string) bool {
+	if node.End() <= point.Pos() {
+		return false
+	}
+	return node.Pos() >= point.Pos() && answers(node, response) ||
+		tsx.ForEachChildUntil(node, func(child *ast.Node) bool { return containsAnswerAfter(child, point, response) })
+}
+
+// alreadyAnswered reports `res.status(202).end(); await fetch(url)`: the visitor has the answer before the call starts.
+func alreadyAnswered(point, handler *ast.Node) bool {
+	response := responseName(handler)
+	for child, parent := point, tsx.Parent(point); response != "" && child != handler && parent != nil; child, parent = parent, tsx.Parent(parent) {
+		if !ast.IsBlock(parent) {
+			continue
+		}
+		for _, statement := range tsx.Statements(parent) {
+			if statement == child {
+				break
+			}
+			if ast.IsExpressionStatement(statement) && answers(sharedmisc.UnwrapExpression(statement.Expression()), response) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// passesBodyOn reports `const upstream = await fetch(url)` whose `body` is read as a stream. A limit on the whole call
+// would cut a long download or event stream, so the missing one may be meant.
+func passesBodyOn(point *ast.Node, context *rule.Context) bool {
+	declaration := tsx.Parent(sharedmisc.OutermostExpression(point))
+	if !ast.IsVariableDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) {
+		return false
+	}
+	return slices.ContainsFunc(requestnode.BindingUses(declaration, context.Checker), func(use *ast.Node) bool {
+		access := tsx.Parent(sharedmisc.OutermostExpression(use))
+		return ast.IsPropertyAccessExpression(access) && access.Name().Text() == "body"
+	})
+}
+
+// holdsUserRequest reports a call that a visitor waits for: a request handler of a real server waits for the answer
+// before it gives its own, and nothing in the project limits the call.
+func holdsUserRequest(call *ast.Node, library model.HttpLibrary, context *rule.Context) bool {
+	handler := requestsources.EnclosingRequestHandler(call)
+	if handler == nil {
+		return false
+	}
+	path := requestnode.RootRelativePath(context.FS(), context.File.FileName())
+	if standInServer.Test(path) || prebuiltRoute.Test(context.Text) {
+		return false
+	}
+	point := waitPoint(call, handler, context)
+	return point != nil && !alreadyAnswered(point, handler) && !passesBodyOn(point, context) && !projectSetsLimit(library, context)
+}

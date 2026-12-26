@@ -27,7 +27,8 @@
               "project-models",
               "false-positives",
               "fix-examples",
-              "troubleshooting"
+              "troubleshooting",
+              "guides/upgrade-0.13"
             ]
           },
           {

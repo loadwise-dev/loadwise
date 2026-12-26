@@ -23,6 +23,8 @@ gh attestation verify loadwise-<version>-linux-x64.vsix --bundle loadwise-<versi
 
 The current tag workflow also attaches `loadwise-<version>.intoto.jsonl`. Older signed releases can have just the bundle. The `.intoto.jsonl` file holds the same signed provenance as the bundle's DSSE envelope, one per line, in the layout SLSA tooling and OpenSSF Scorecard look for. Verify with the `.sigstore.json` bundle because the `.intoto.jsonl` file omits the certificate and transparency log entry needed to check the signature.
 
+From 0.13.0 the scan engine is published as six `@loadwise/engine-<platform>-<arch>` packages, also with npm provenance, and `loadwise` records the SHA-256 of each binary.
+
 The bundle does not cover the npm package of these releases. The workflow publishes it with npm provenance instead, so check it in a project that installed it:
 
 ```sh

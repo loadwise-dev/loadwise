@@ -121,7 +121,7 @@
           "const": "not-applicable"
         },
         "reason": {
-          "const": "no-frontend-sources"
+          "enum": ["no-frontend-sources", "no-supported-sources"]
         }
       },
       "additionalProperties": false

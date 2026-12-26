@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
-import { impactByRule, knownRules } from '../../lib/maintainability/rule-ids.js';
+import { impactByRule, knownRules } from '../../lib/shared/rules/maintainability/rule-ids.js';
 import { impactLevels } from '../../lib/shared/reporting/impact-levels.js';
 import type { TestContext } from 'node:test';
 import { parseReport } from '../types/cli-report.js';

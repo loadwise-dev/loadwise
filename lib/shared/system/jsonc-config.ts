@@ -1,14 +1,34 @@
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
-import type * as TypeScript from 'typescript';
-import { normalizeSlashes } from './posix-path.js';
 
-const requireModule = createRequire(import.meta.url);
 // An unfinished string still consumes its contents so escaped quotes are never rescanned.
 const stringToken = /"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)/.source;
 const commentsAndStrings = new RegExp(String.raw`${stringToken}|//[^\r\n]*|/\*[\s\S]*?(?:\*/|$)`, 'g');
-const trailingCommasAndStrings = new RegExp(String.raw`${stringToken}|,\s*([}\]])`, 'g');
+// Strings, comments, punctuation, numbers in any JavaScript spelling, and whatever else runs up to a delimiter.
+const jsonTokens = new RegExp(
+  String.raw`${stringToken}|//[^\r\n]*|/\*[\s\S]*?(?:\*/|$)|[{}[\]:,]|-?(?:0[xX][\da-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)|'(?:\\[\s\S]|[^'\\])*'?|[^\s{}\[\]:,"'/]+|\S`,
+  'g',
+);
+const jsonValue = /^(?:"|-?\.?\d|(?:true|false|null)$|[{}[\]:,]$)/;
+
+// V8 names no position for an unexpected token, so find the first one that cannot stand where it does. A trailing
+// comma comes last: every other fault is reported before it.
+function firstFault(source: string): { offset: number; detail?: string } | undefined {
+  let previous = '';
+  let trailingComma: number | undefined;
+  for (const match of source.matchAll(jsonTokens)) {
+    const token = match[0];
+    if (token.startsWith('//') || token.startsWith('/*')) continue;
+    const closes = token === '}' || token === ']';
+    const misplaced =
+      (previous === ':' && (closes || token === ',' || token === ':')) ||
+      (['', '{', '[', ','].includes(previous) && (token === ',' || token === ':'));
+    if (misplaced || !jsonValue.test(token)) return { offset: match.index };
+    if (closes && previous === ',') trailingComma ??= match.index;
+    previous = token;
+  }
+  return trailingComma === undefined ? undefined : { offset: trailingComma, detail: 'Trailing comma' };
+}
 
 function jsoncError(
   format: string,
@@ -39,17 +59,9 @@ function jsoncSyntaxError(filename: string, source: string, error: SyntaxError, 
   if (position) return jsoncError(format, filename, source, Number(position[1]));
   if (error.message === 'Unexpected end of JSON input') return jsoncError(format, filename, source, source.length);
 
-  // Some V8 diagnostics include a snippet of policy data and no position. Use the already
-  // installed compiler only for those failures, and never include the input text in the error.
-  const compiler: Pick<typeof TypeScript, 'parseConfigFileTextToJson'> = requireModule('typescript');
-  const offset = compiler.parseConfigFileTextToJson(normalizeSlashes(filename), source).error?.start;
-  if (offset !== undefined) return jsoncError(format, filename, source, offset);
-
-  // TypeScript accepts trailing commas in its configuration format. JSON.parse still rejects them.
-  for (const match of source.matchAll(trailingCommasAndStrings)) {
-    if (match[1]) return jsoncError(format, filename, source, match.index + match[0].length - 1, 'Trailing comma');
-  }
-  return jsoncError(format, filename, source, undefined);
+  // Some V8 diagnostics include a snippet of policy data and no position. Never include the input text in the error.
+  const fault = firstFault(source);
+  return jsoncError(format, filename, source, fault?.offset, fault?.detail);
 }
 
 /**

@@ -1,61 +1,18 @@
+// Times fresh CLI scans of a synthetic project with exact findings; --large scans the 3,200-file corpus of large.ts.
+// Usage: npm run build && node dist/bench/scanner.js [--large [--reuse <dir>] [--keep]]
 import { performance } from 'node:perf_hooks';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-import type { ProgramAdapter } from '../lib/shared/types.js';
 import type { CliFinding } from './types/cli-finding.js';
-import type { withProgram } from '../test/performance/helpers.js';
-import type { analyzeFile } from '../lib/performance/analyze.js';
-import type { benchmarkLarge } from './large.js';
-import type { ensureLoaded } from '../lib/performance/sql/pg-parser.js';
 import { cleanupBenchmarkFixture } from './cleanup.js';
-
-interface LoadedScannerModules {
-  typescriptVersion: string;
-  withProgram: typeof withProgram;
-  analyzeFile: typeof analyzeFile;
-  benchmarkLarge: typeof benchmarkLarge;
-  ensureLoaded: typeof ensureLoaded;
-}
-
-// Measures dynamic import + SQL parser initialization before any warmup or benchmark pass.
-async function measureModuleLoad(
-  load: () => Promise<LoadedScannerModules> = async () => {
-    const [tsMod, helpersMod, analyzeMod, largeMod, pgMod] = await Promise.all([
-      import('typescript'),
-      import('../test/performance/helpers.js'),
-      import('../lib/performance/analyze.js'),
-      import('./large.js'),
-      import('../lib/performance/sql/pg-parser.js'),
-    ]);
-    await pgMod.ensureLoaded();
-    return {
-      typescriptVersion: tsMod.version,
-      withProgram: helpersMod.withProgram,
-      analyzeFile: analyzeMod.analyzeFile,
-      benchmarkLarge: largeMod.benchmarkLarge,
-      ensureLoaded: pgMod.ensureLoaded,
-    };
-  },
-): Promise<{ moduleLoadMs: number; modules: LoadedScannerModules }> {
-  const startup = performance.now();
-  const modules = await load();
-  return { moduleLoadMs: performance.now() - startup, modules };
-}
+import { benchmarkLarge } from './large.js';
 
 const routeModuleCount = 40;
 const routesPerModule = 6;
 const modelModuleCount = 12;
-const warmupRuns = 2;
-const sampleCount = 9;
-interface Timing {
-  setup: number;
-  analysis: number;
-  total: number;
-}
-
 const expected: string[] = [];
 const files: Record<string, string> = {
   'node_modules/pg/index.d.ts': `export declare class Pool {
@@ -98,34 +55,12 @@ for (let modelIndex = 0; modelIndex < modelModuleCount; modelIndex++) {
 }
 
 expected.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-const appModuleCount = routeModuleCount + modelModuleCount;
-const sourceLines = Object.values(files).reduce((total, source) => total + source.split('\n').length, 0);
-
-function measure(modules: LoadedScannerModules): Timing {
-  const started = performance.now();
-  return modules.withProgram('export {};', files, (program: ProgramAdapter) => {
-    if (!program.getSourceFiles) throw new Error('Expected a TypeScript program with source files.');
-    const application = program.getSourceFiles().filter((file) => !file.isDeclarationFile);
-    program.getTypeChecker();
-    const bound = performance.now();
-    const findings = application.flatMap((file) => modules.analyzeFile(program, file));
-    const finished = performance.now();
-    const signature = findings
-      .map(({ file, line, column, ruleId }) => [path.basename(file ?? ''), line, column, ruleId].join('|'))
-      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    assert.deepEqual(signature, expected);
-    return { setup: bound - started, analysis: finished - bound, total: finished - started };
-  });
-}
-
 function median(samples: readonly number[]): number {
   return [...samples].sort((left, right) => left - right)[Math.floor(samples.length / 2)];
 }
 
 function benchmarkCli(): void {
-  const base = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Temp', 'AI-Work') : os.tmpdir();
-  fs.mkdirSync(base, { recursive: true });
-  const root = fs.mkdtempSync(path.join(base, 'loadwise-bench-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-bench-'));
   const bin = path.resolve(import.meta.dirname, '../bin/loadwise.js');
   const artifacts: Record<string, string> = { ...files };
   const jsLine = "  for (const id of ids) await pool.query('select id from people where id = $1', [id]);";
@@ -164,6 +99,8 @@ function benchmarkCli(): void {
         const result = spawnSync(process.execPath, [bin, 'perf', '-p', config, '--json'], {
           cwd: root,
           encoding: 'utf8',
+          // The strict default hides the fixture's rules.
+          env: { ...process.env, LOADWISE_SHOW_UNPROVEN_RULES: '1' },
         });
         samples.push(performance.now() - started);
         assert.equal(result.status, 1, result.stderr);
@@ -197,41 +134,7 @@ function benchmarkCli(): void {
   }
 }
 
-function benchmarkProgram(moduleLoadMs: number, modules: LoadedScannerModules): void {
-  for (let index = 0; index < warmupRuns; index++) measure(modules);
-  const runs = Array.from({ length: sampleCount }, () => measure(modules));
-  console.log(
-    `Node ${process.version}; TypeScript ${modules.typescriptVersion}; ${appModuleCount} synthetic app modules, ${sourceLines} lines including mock pg types, ${expected.length} findings.`,
-  );
-  console.log(
-    `Module load ${moduleLoadMs.toFixed(1)} ms (dynamic module imports + parser init). Medians from ${sampleCount} fresh programs after ${warmupRuns} warmups; exact findings checked every run.`,
-  );
-  const timingLabels: [keyof Timing, string][] = [
-    ['setup', 'Program creation and binding'],
-    ['analysis', 'Rule analysis'],
-    ['total', 'Total'],
-  ];
-  for (const [key, name] of timingLabels) {
-    const measurements = runs.map((run) => run[key]);
-    console.log(
-      `${name}: ${median(measurements).toFixed(1)} ms (range ${Math.min(...measurements).toFixed(1)}–${Math.max(...measurements).toFixed(1)} ms)`,
-    );
-  }
-}
-
-async function main(): Promise<void> {
-  const { moduleLoadMs, modules } = await measureModuleLoad();
-  if (process.argv.includes('--large')) {
-    modules.benchmarkLarge(process.argv.slice(2));
-  } else if (process.argv.includes('--cli')) {
-    benchmarkCli();
-  } else {
-    benchmarkProgram(moduleLoadMs, modules);
-  }
-}
-
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
-  await main();
+  if (process.argv.includes('--large')) benchmarkLarge(process.argv.slice(2));
+  else benchmarkCli();
 }
-
-export { measureModuleLoad };

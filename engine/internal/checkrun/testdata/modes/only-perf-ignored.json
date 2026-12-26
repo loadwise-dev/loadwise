@@ -1,0 +1,16 @@
+{
+ "files": {
+  "package.json": "{\"name\":\"p1\",\"version\":\"1.0.0\",\"dependencies\":{\"express\":\"4.18.0\"}}\n",
+  "tsconfig.json": "{\"compilerOptions\":{\"strict\":true,\"target\":\"es2022\",\"module\":\"esnext\"},\"include\":[\"src\"]}\n",
+  "src/a.ts": "import express from 'express';\nconst app = express();\nexport async function loadAll(ids: string[], db: any) {\n  const out = [];\n  for (const id of ids) {\n    out.push(await db.user.findMany({ where: { id } }));\n  }\n  return out;\n}\nexport async function fire(job: () => Promise<void>) {\n  job();\n  Promise.resolve().then(() => job());\n}\napp.get('/x', async (req: any, res: any) => {\n  const secret = '__DUMMY_STRIPE_LIVE__';\n  eval(req.query.code);\n  res.send(req.query.name);\n});\n",
+  "loadwise.config.json": "{\"ignore\":[\"src/**\"]}\n"
+ },
+ "args": [
+  "--only",
+  "perf",
+  "--all-findings"
+ ],
+ "code": 0,
+ "stdout": "Scope: . (all files)\nCheckers: perf\n\n== Performance ==\nPerformance: 0 files checked, 0 findings.\n",
+ "stderr": "Note: every source file matches \"ignore\" in <project>\\loadwise.config.json; no files were left to check.\n"
+}

@@ -340,3 +340,11 @@ test('triage resolves each checker against its own finding root and reports path
   assert.equal(triage.findings[0].file, 'packages/api/src/app.ts');
   assert.deepEqual(triage.findings[0].excerpt.lines, ['const real = 1;', '']);
 });
+
+test('triage text output replaces control characters quoted from scanned code', (context) => {
+  const directory = tempProject(context, { 'src/app.ts': numberedLines });
+  const message = 'Call \u001b[2J and \u202Etxt';
+  const report = { performance: { findings: [finding('orm-deep-offset', 3, { message })] } };
+  const triage = buildTriage(report, { checkers: ['perf'], includeReviewFirst: true, fileBase: directory });
+  assert.ok(formatTriage(triage).includes('Call \uFFFD[2J and \uFFFDtxt'));
+});

@@ -1,0 +1,75 @@
+[
+  {
+    "name": "html-basic",
+    "kind": "template",
+    "dialect": "html",
+    "observe": true,
+    "text": "<!DOCTYPE html>\n<html lang=\"en\"><head><title>Hi there</title><script>var a = \"<div>\";</script><style>a{}</style></head>\n<body><!-- c --><p>one<p>two <button class=x onclick=\"event.preventDefault()\"> </button><button><i class=\"icon\"></i></button>\n<a href=/x/>link text</a> <a href=\"#\">a <b>b</b></a><img alt=\"\" src=x><label for=a>L</label><input id=a type=TEXT disabled>\n<table><caption>Cap</caption><tr><td>1<td>2</table><ul><li>a<li>b</ul>\n<div {{ x }} class=\"a\" {% if y %}id=\"z\"{% endif %}>{{ y }}</div><svg><foreignObject><p/></foreignObject><g/></svg>\n<%= foo %><?php echo 1 ?> <input [value]=\"v\" (click)=\"go()\" :alt=\"a\" @click.stop=\"x\" x-bind:title=\"t\" x-data=\"{}\" v-model=\"m\">\n</body></html>"
+  },
+  {
+    "name": "html-unicode",
+    "kind": "template",
+    "dialect": "html",
+    "text": "<p>é😀</p><div  id=\"é😀\"><img alt=\"\">é😀<span title='x'></span></div>\n<b> </b>  <i> </i><button> </button>"
+  },
+  {
+    "name": "html-label-special",
+    "kind": "template",
+    "dialect": "html",
+    "text": "<label>a<div></label>b</div></label><button>a<button>b</button>"
+  },
+  {
+    "name": "vue-template",
+    "kind": "template",
+    "dialect": "vue",
+    "observe": true,
+    "text": "<template><div v-for=\"(item, i) in items\" :key=\"item.id\" @click.prevent=\"go\" v-show=\"s\" v-pre><li v-if=\"x\">{{ item }}</li><button v-html=\"h\" v-slot:default=\"{ a, b }\"></button><MyComp #foo=\"{ q: [r] }\" v-bind=\"obj\" /></div><template v-if=\"a\"><p>t</p></template></template>\n<script setup>const a = 1</script><style scoped>.hide { display: none }</style>"
+  },
+  {
+    "name": "vue-block",
+    "kind": "vueBlock",
+    "start": 0,
+    "text": "<template><div class=\"a hide\" ref=\"x\"><input type=\"file\" ref=\"f\" class=\"hide\"></div></template>\n<style scoped>\n.hide { display: none }\n.show { display: block }\n</style>"
+  },
+  {
+    "name": "vue-block-prefix",
+    "kind": "vueBlock",
+    "start": 24,
+    "text": "<style>.x{}</style>\n<script>\n</script>\n<template><b>hi</b></template>\n<style scoped>.hide{display:none}</style>"
+  },
+  {
+    "name": "svelte",
+    "kind": "template",
+    "dialect": "svelte",
+    "observe": true,
+    "text": "<script>let x = undefined;</script>\n{#each items as item, i (item.id)}<li on:click={go} onclick={undefined}>{item.name}{@html item.html}</li>{/each}\n{#if a}<img src={x}>{:else if b}<p>b</p>{/if}{@const y = 1}<div {...rest} class:foo use:tip bind:value {shorthand} let:thing={t}></div>\n{#snippet row(a, { b })}<span onclick={() => e.preventDefault()}>{a}</span>{/snippet}{#await p then v}<b>{v}</b>{/await}<button on:click|preventDefault={f}>x</button>"
+  },
+  {
+    "name": "svelte-undefined",
+    "kind": "template",
+    "dialect": "svelte",
+    "text": "<div onclick={undefined}></div>{#snippet undefined()}<i/>{/snippet}<p onclick={undefined}>x</p>"
+  },
+  {
+    "name": "angular",
+    "kind": "template",
+    "dialect": "angular",
+    "text": "@if (x > 1 && (y || z)) { <button (click)=\"f()\">x</button> } @else if (q) { <a [href]=\"u\">link</a> } @else { <b>no</b> }\n<ng-template #t><span>hi</span></ng-template><ng-container *ngIf=\"a; then b\"></ng-container><input [(ngModel)]=\"m\" [attr.aria-label]=\"l\" [formControl]=\"a.b\" [ariaLabel]=\"z\"> {{ a | b }} @for (i of items; track i) { <li>{{i}}</li> } @empty { <p>none</p> } a@if.dev"
+  },
+  { "name": "angular-mapped", "kind": "angularMapped", "text": "<div [x]=\"1\">@if (a) {<p>t</p>}</div>" },
+  {
+    "name": "deep",
+    "kind": "template",
+    "dialect": "html",
+    "observe": true,
+    "text": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><span>x</span></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>"
+  },
+  {
+    "name": "dynamic-tags",
+    "kind": "template",
+    "dialect": "html",
+    "text": "<{tag} class=\"a\"><p>in</p></{tag}><{{ n }} x=\"1\">q</div><b>after</b><script>var x</script>"
+  },
+  { "name": "unterminated", "kind": "template", "dialect": "html", "text": "<div class=\"a" },
+  { "name": "unterminated2", "kind": "template", "dialect": "svelte", "text": "<p>{a + </p><div x={b>c</div>" }
+]

@@ -171,7 +171,7 @@ function registryUpdates(root: string, plan: CheckerPlan, rule: RuleStarter): [s
   // Standalone rules can be absent from the config schema. Read sibling tables without executing the target checkout.
   for (const sibling of Object.values(checkerPlans)) {
     if (sibling === plan) continue;
-    const relative = `lib/${sibling.name}/rule-ids.ts`;
+    const relative = `lib/shared/rules/${sibling.name}/rule-ids.ts`;
     if (!fs.existsSync(path.join(root, relative))) continue;
     const source = parseRegistry(relative, readMetadata(withinRepository(root, relative)));
     if (registryTable(source, 'impactByRule').rows.some(({ id }) => id === rule.id))

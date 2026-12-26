@@ -1,0 +1,196 @@
+---
+title: "Upgrade to 0.13"
+description: "What changes when you move from Loadwise 0.12 to 0.13, what to do about it, and how to go back."
+---
+
+Loadwise 0.13 replaces the TypeScript scan engine with a new one written in Go. It is the only engine. Read this page before you upgrade a project or a CI job.
+
+## What changes for you
+
+Find the ways you run Loadwise.
+
+### `npx loadwise` in a terminal
+
+- The command and its options are the same, except the [removed ones](#what-was-removed).
+- Performance, reliability and security show [fewer findings](#why-you-see-fewer-findings). Some maintainability, accessibility and reliability findings that rest on a guess moved behind `--all-findings` too.
+- npm downloads the [engine for your platform](#requirements). It includes the compiler, so you need neither a separate Go installation nor a TypeScript compiler for Loadwise.
+- Run `npx loadwise --version` to see which version you run.
+
+### CI
+
+- A run that failed on a finding that is now hidden passes. See [exit codes](#exit-codes).
+- Scripts that pass `--engine js`, `--engine native` or `--native` exit 2.
+- The job must install optional dependencies.
+- CI always runs a fresh scan, even if you opt into [local replay](#scan-time-and-memory).
+
+### GitHub Action
+
+- `loadwise-dev/loadwise@v0` moves to 0.13 when it is released. You do not need to edit the workflow to get it.
+- Pull requests are now gated on their changed lines (`scope: auto`). This needs the base commit, so check out with `fetch-depth: 0`. Set `scope: all` to gate on every finding, as before.
+- `include-contextual: true` still lists contextual findings. They no longer fail the run.
+- The Action downloads the engine from your npm registry with `npm pack`. A self-hosted runner behind a registry mirror must be able to get `@loadwise/*` packages.
+- Use `@v0` or a release tag. At another commit whose engine sources differ from the last release, the Action stops and names a tag.
+
+See [GitHub Action](/github-action).
+
+### Editor extension
+
+The Windows x64 VSIX is about 34 MB, up from 32 MB in 0.12.3.
+
+- The [VS Code extension](/editor#vs-code-and-compatible-editors) includes the engine in each platform's VSIX. You can get diagnostics and Quick Fixes without installing Loadwise in your project.
+- It rescans the workspace on save and when watched files change. Enable `loadwise.useProjectCheckers` to follow your project's checker selection.
+- It still prefers a compatible project installation. A project that stays on 0.12 shows 0.12 findings. A project on a release candidate can use the matching extension build.
+- `loadwise editor setup` rejects a `.vscode/tasks.json` with unquoted keys or single-quoted strings.
+- `loadwise editor doctor` no longer has a "Native TypeScript" line.
+
+### Coding agents and MCP
+
+- MCP and hook entries written by `loadwise agent init` keep working. They start the copy installed in the project.
+- Run `npx loadwise agent init` again to update the instructions in your project files. They now use [agent triage](/agent-triage) with `--include-review-first` to review findings that need project context, including those from rules hidden by default.
+
+### Pre-commit hook
+
+The hook still runs `loadwise check --staged` with the copy installed in the project. It follows the same [hidden rules](#why-you-see-fewer-findings). With the pre-commit framework, set `rev: v0.13.0` and upgrade the installed package too.
+
+## What to do
+
+### Install
+
+1. Upgrade `loadwise` and commit the updated lockfile.
+2. Do not leave optional dependencies out. Check for `--omit=optional` (pnpm: `--no-optional`, Yarn: `--ignore-optional`) in CI scripts and Dockerfiles, and for `omit=optional` in `.npmrc`.
+3. Install on the system that runs the scan. A `node_modules` folder copied from another operating system, for example from a laptop into a Linux container, has the wrong engine.
+4. If you added an `overrides` or `resolutions` entry for `typescript` or `@ast-grep/cli` only for Loadwise, remove it. Loadwise no longer depends on either package.
+5. If you approved the `@ast-grep/cli` build script for Loadwise (pnpm), you can remove the approval.
+
+For download and disk budgets, count the CLI and the engine for the machine that runs the check. The `loadwise` package size alone leaves out the engine. A VSIX already includes its platform's engine.
+
+In a Windows x64 packaging rehearsal on 23 December 2026, the CLI and engine together were 23.6 MB compressed and 62.6 MB unpacked. The published 0.12.3 CLI was 3.3 MB compressed and 13.7 MB unpacked. These figures exclude other dependencies, including the TypeScript compiler installed by 0.12.3. Your package manager may already have some dependencies cached.
+
+Without the engine package, `loadwise check` exits 2 and names the missing package, for example `@loadwise/engine-linux-x64` on Linux x64. If the engine is present but the system denies permission to run it, see [Troubleshooting](/troubleshooting#the-engine-cannot-start).
+
+Loadwise checks the installed engine against a SHA-256 value recorded in its own `package.json`, and stops if the version or the content differs.
+
+### Unsupported platforms
+
+Other platforms, such as FreeBSD, 32-bit ARM Linux or 32-bit Windows, have no engine package. Build the engine from source and set `LOADWISE_ENGINE_BINARY` to its path. See the [engine README](https://github.com/loadwise-dev/loadwise/blob/main/engine/README.md). Or stay on 0.12.
+
+### Scripts
+
+- Remove `--engine js`, `--engine native` and `--native`.
+- Remove `LOADWISE_ENGINE=js` and `LOADWISE_GO_CHECK=0`. They no longer select the old engine. Keep `LOADWISE_ENGINE_BINARY` if you supply your own binary.
+- Remove `LOADWISE_SCAN_CACHE_DEBUG`. It no longer has any effect.
+- If you enable [local replay](#scan-time-and-memory) with `LOADWISE_REPLAY=1`, `LOADWISE_SCAN_CACHE_MAX_ENTRIES` still limits how many results Loadwise keeps. Use a positive whole number written in digits only. Loadwise caps valid numbers at 1,000. An unset value, zero, invalid input or a number too large to parse restores the default of 20.
+- Replace any Node.js heap limit you set for scans with an [engine memory limit](#scan-time-and-memory).
+- `LOADWISE_CHECKER_TIMEOUT_MS` now limits the whole check, not each checker. Raise it if you set it for one checker.
+
+### Config
+
+Your `loadwise.config.json` keeps working. If you want the performance, reliability and security findings you had before, set:
+
+```json
+{ "showUnprovenRules": true }
+```
+
+A `tsconfig.json` option that TypeScript has removed, such as `suppressImplicitAnyIndexErrors` or `preserveValueImports`, no longer stops a scan.
+
+### Baselines and dismissals
+
+Review any existing `.loadwise/dismissed.json` files before upgrading. The CLI, CI, GitHub Action and MCP now honor [shared editor dismissals](/false-positives#share-editor-dismissals). Matching findings no longer fail a check. Run `npx loadwise check --all-findings` to see them.
+
+Loadwise reads existing baselines, `loadwise-reviewed` comments and review history. An older verdict without a source fingerprint can still appear in history, but you may need to review the finding again. In a workspace outside Git, run reviews from the package that owns the file so the scanner can find its history.
+
+A `// loadwise-reviewed` line between JSX children no longer dismisses a finding, because users see it as text. Write `{/* loadwise-reviewed <rule-id> -- <reason> */}` instead.
+
+1. Keep a copy of your baseline file, in case you go back.
+2. Decide whether you want `showUnprovenRules`.
+3. Run `npx loadwise check --baseline` and read any new findings.
+4. Preview stale entries with `npx loadwise baseline prune --dry-run`. Pruning preserves matches hidden by the strict default. Rebuilding with `npx loadwise check --write-baseline` can drop those entries. Only rebuild if you want a baseline for the new settings.
+
+## Why you see fewer findings
+
+The [0.13 candidate accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.13-candidate.md) shows precision and recall for each checker, including what disappears from the default view.
+
+Performance, reliability and security now use labelled findings from projects Loadwise was not tuned on to decide which rules to show by default. Some findings still appear even when their rule is hidden. See [Rules hidden by default](/false-positives#rules-hidden-by-default) for the exceptions to this default and ways to opt in to other rules.
+
+- `npx loadwise check --all-findings` runs every rule and lists the hidden findings, each with its reason. They never change the exit code.
+- A default check does not run most hidden rules. The report says so, and JSON sets `skippedUnprovenRules`.
+- To show and gate on these rules as before, set `"showUnprovenRules": true` in the config, or `LOADWISE_SHOW_UNPROVEN_RULES=1`.
+- To keep one rule, set it to `"warn"` or `"error"` under `rules`. Only `"error"` fails the run.
+- A plain `loadwise fix` proposes no fix for a hidden rule. Use `loadwise fix --all-findings`, `--id` or `--rule`.
+
+Many rules now read more of your code. Compare both reports to see which findings appeared, disappeared or changed severity in your project. See [known limitations](/false-positives#known-limitations) for the accuracy report and the scope of its review.
+
+## What was removed
+
+- The TypeScript scan engine, and the options `--engine js`, `--engine native` and `--native`. They answer `The TypeScript engine was removed in Loadwise 0.13; remove <option> from the command.`, naming the option you passed.
+- The bundled `typescript` package and the `@typescript/typescript-*` compiler packages.
+- The scan result cache of `loadwise check` and the maintainability facts cache.
+
+When a source scan includes an `engine` field in JSON, its value is `go`. The package exports are the same. In the Node.js `scan()` function, `includeContextual` findings no longer affect the exit code, and a blank or unknown `workspace` returns invalid input. Results can include `fix.safety` and `skippedUnprovenRules`.
+
+## Scan time and memory
+
+By default, each check scans the project again. To reuse a recent result locally, set `LOADWISE_REPLAY=1` and repeat the same command. Loadwise checks that the inputs still match. It scans again after 24 hours, in CI, with `LOADWISE_NO_CACHE=1`, or when a command writes files or uses the network. Checks with `--staged`, `--uncommitted`, `--changed-since` or `--workspace` always scan again.
+
+To [compare scan times](https://github.com/loadwise-dev/loadwise/blob/main/PERFORMANCE.md#measuring-a-013-check) with 0.12, run the default check on the same project with both versions and compare the coverage notes. Then time `loadwise check --all-findings` on 0.13 to include rules that the new defaults can skip. The 0.12.3 CLI lacks this option.
+
+The engine manages its own memory. `NODE_OPTIONS=--max-old-space-size` only affects Node.js. Set `GOMEMLIMIT` to a soft limit such as `8GiB`, leaving room for Node.js and the rest of your CI job. If memory is tight, try `--concurrency off` to build one TypeScript program at a time. See [Troubleshooting](/troubleshooting#a-scan-ran-out-of-memory-or-time).
+
+## Exit codes
+
+Exit 1 means findings met the threshold. Exit 2 signals an incomplete scan or invalid input. A command can exit 0 with no applicable checks. For example, without a source configuration, `check --json` can report `_coverage.performance.status` as `incomplete` and return null checker results. Check coverage before treating exit 0 as a clean scan.
+
+| Case                                                              | 0.13                                                                                                           |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Only findings from rules that are now hidden                      | 0 instead of 1                                                                                                 |
+| Contextual findings listed with `--all-findings`                  | They no longer count toward exit 1                                                                             |
+| Action on a pull request, findings only outside the changed lines | 0 instead of 1, when the base commit is available                                                              |
+| An ordinary syntax error in a JS or TS test or fixture            | Named in a note. Unsupported Flow syntax still counts as a skip                                                |
+| A fresh Nuxt or SvelteKit checkout that was not prepared          | Scanned, with a note that names the command for full coverage                                                  |
+| `check` on a project with no file maintainability can read        | 0 instead of 2, if nothing else fails. `loadwise maint` alone still exits 2                                    |
+| `--engine js`, `--engine native` or `--native`                    | 2                                                                                                              |
+| No engine package, or one that does not match                     | 2                                                                                                              |
+| A `tsconfig.json` or `jsconfig.json` that is broken or unreadable | 2, after scanning what it can                                                                                  |
+| A JS or TS source file over 10 MiB, or nested too deeply          | 2, with the file listed as skipped. The depth limit is 3,000 levels. The size limit excludes declaration files |
+| `LOADWISE_CHECKER_TIMEOUT_MS` passed                              | 2, and no report is printed                                                                                    |
+| A fault inside Loadwise                                           | 2. The failed part is listed as skipped, the rest is reported, no baseline is written                          |
+
+## Other differences
+
+- **Watch.** `--watch` runs a full scan after each change.
+- **Fixes.** At most 500 automatic fixes are offered per file in one run. Run `fix` again for the rest. `fix --apply` applies only [safe fixes](/commands#fixes).
+- **Per-checker fixes.** `--fix --yes` no longer edits a doubtful finding, such as one in a test file or on a reviewed line. Apply it with `--fix --only <id>`.
+
+## Requirements
+
+- Node.js 22.24.0 or later.
+- Windows 10 or Windows Server 2016 or later, macOS 13 or later, or Linux (glibc or musl) with kernel 3.2 or later, on x64 or ARM64. On an older system, stay on 0.12.
+- The engine comes in the optional package `@loadwise/engine-<platform>-<arch>`, at the same version as `loadwise`. npm picks the one for your system.
+
+## Go back to 0.12
+
+Pin the last 0.12 release and keep the lockfile.
+
+```sh
+npm install --save-dev --save-exact loadwise@0.12.3
+```
+
+- Without a local install, run `npx loadwise@0.12.3 check`.
+- In GitHub Actions, use `loadwise-dev/loadwise@v0.12.3` instead of `@v0`.
+- With the pre-commit framework, set `rev: v0.12.3`.
+- Restore the baseline file you copied, and remove `showUnprovenRules` from the config.
+
+## Report a problem
+
+[Open a bug report](https://github.com/loadwise-dev/loadwise/issues/new?template=bug-report.yml). Include:
+
+- the output of `npx loadwise --version`,
+- your Node.js version, operating system, processor and package manager,
+- the command you ran and what it printed. Remove secrets and private paths,
+- for a difference from 0.12, the finding from both versions.
+
+Run the command again with `LOADWISE_CHECK_DEBUG=1` set, and include any extra lines that start with `loadwise-engine:`.
+
+Loadwise sends no crash reports unless you opt in. If it prints "Unexpected Loadwise error", you can run the command with `--report-crashes`, or set `LOADWISE_CRASH_REPORTS=1`, to send one. A crash report has no error message and none of your code. See [Crash reporting](/commands).
+
+For a finding you think is wrong, use `npx loadwise report-fp --help`.

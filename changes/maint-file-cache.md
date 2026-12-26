@@ -1,5 +1,0 @@
----
-section: Changed
----
-
-- The maintainability checker keeps a per-file facts cache in the `maint-file-facts` folder next to the scan-result cache. For each unchanged source file it replays the results that depend only on the file itself (function size and complexity, module size, declarative import rules, deprecated APIs, type-safety hygiene, duplicate fingerprints, const enums and file facts), so a rescan of a mostly unchanged project analyses only the changed files' facts. Import resolution, edges, usages, data-access checks, unused bindings and every cross-file analysis (duplicates, architecture, unused modules and dependencies) still run in full, so findings are identical with the cache cold, warm or off. A file's entry is keyed on its content, its limits and rule-pack settings, the Loadwise build, the TypeScript version, `LOADWISE_*` variables and the package, workspace and tsconfig files around it, so a different version, config or manifest recomputes. Each scanned folder has one store, written through a temporary file and a rename, and only the 16 most recent stores are kept. `LOADWISE_NO_CACHE=1` turns it off.

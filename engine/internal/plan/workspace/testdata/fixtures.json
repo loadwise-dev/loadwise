@@ -1,0 +1,93 @@
+{
+  "npm-array": {
+    "files": {
+      "package.json": "{\"name\":\"root\",\"private\":true,\"workspaces\":[\"packages/*\"]}",
+      "packages/a/package.json": "{\"name\":\"@demo/a\"}",
+      "packages/a/tsconfig.json": "{\"compilerOptions\":{\"strict\":true},\"include\":[\"src\"]}",
+      "packages/a/src/index.ts": "export const a = 1;\n",
+      "packages/b/package.json": "{\"name\":\"@demo/b\",\"dependencies\":{\"@demo/a\":\"*\"}}",
+      "packages/b/src/index.ts": "import { a } from '@demo/a';\nexport const b = a + 1;\n"
+    }
+  },
+  "yarn-object": {
+    "files": {
+      "package.json": "{\"name\":\"root\",\"private\":true,\"workspaces\":{\"packages\":[\"apps/*\",\"libs/*\"],\"nohoist\":[\"**/x\"]}}",
+      "yarn.lock": "",
+      "apps/web/package.json": "{\"name\":\"web\",\"dependencies\":{\"next\":\"15.0.0\",\"react\":\"19.0.0\",\"util\":\"*\"}}",
+      "apps/web/tsconfig.json": "{\"compilerOptions\":{\"jsx\":\"preserve\",\"strict\":true},\"include\":[\"**/*.ts\",\"**/*.tsx\"]}",
+      "apps/web/app/page.tsx": "export default function Page() {\n  return <main><img src=\"/a.png\" /></main>;\n}\n",
+      "libs/util/package.json": "{\"name\":\"util\"}",
+      "libs/util/tsconfig.json": "{\"include\":[\"src\"]}",
+      "libs/util/src/index.ts": "export const util = () => 1;\n"
+    }
+  },
+  "pnpm-negation": {
+    "files": {
+      "package.json": "{\"name\":\"root\",\"private\":true}",
+      "pnpm-workspace.yaml": "packages:\n  - 'packages/*'\n  - '!packages/ignored'\n",
+      "packages/x/package.json": "{\"name\":\"x\"}",
+      "packages/x/tsconfig.json": "{\"include\":[\"src\"]}",
+      "packages/x/src/index.ts": "export const x = 1;\n",
+      "packages/ignored/package.json": "{\"name\":\"ignored\"}",
+      "packages/ignored/tsconfig.json": "{\"include\":[\"src\"]}",
+      "packages/ignored/src/index.ts": "export const ignored = 1;\n"
+    }
+  },
+  "nested-project": {
+    "files": {
+      "package.json": "{\"name\":\"root\"}",
+      "tsconfig.json": "{\"include\":[\"src\"]}",
+      "src/index.ts": "export const root = 1;\n",
+      "tools/cli/package.json": "{\"name\":\"cli\"}",
+      "tools/cli/index.ts": "export const cli = 1;\n"
+    }
+  },
+  "configless": {
+    "files": {
+      "package.json": "{\"name\":\"plain\",\"type\":\"module\"}",
+      "src/index.js": "export function add(a, b) {\n  return a + b;\n}\n",
+      "src/util.mjs": "export const util = 1;\n"
+    }
+  },
+  "companion-jsconfig": {
+    "files": {
+      "package.json": "{\"name\":\"mixed\"}",
+      "tsconfig.json": "{\"include\":[\"src/**/*.ts\"]}",
+      "jsconfig.json": "{\"include\":[\"src/**/*.js\"]}",
+      "src/a.ts": "export const a = 1;\n",
+      "src/b.js": "export const b = 2;\n"
+    }
+  },
+  "solution-references": {
+    "files": {
+      "package.json": "{\"name\":\"solution\"}",
+      "tsconfig.json": "{\"files\":[],\"references\":[{\"path\":\"./packages/core\"},{\"path\":\"./packages/app\"}]}",
+      "packages/core/tsconfig.json": "{\"compilerOptions\":{\"composite\":true},\"include\":[\"src\"]}",
+      "packages/core/src/index.ts": "export const core = 1;\n",
+      "packages/app/tsconfig.json": "{\"compilerOptions\":{\"composite\":true},\"include\":[\"src\"],\"references\":[{\"path\":\"../core\"}]}",
+      "packages/app/src/main.ts": "export const app = 2;\n"
+    }
+  },
+  "workspace-by-name": {
+    "base": "npm-array",
+    "workspaces": ["@demo/a"]
+  },
+  "workspace-by-path": {
+    "base": "npm-array",
+    "workspaces": ["packages/b"]
+  },
+  "project-path": {
+    "base": "yarn-object",
+    "project": "libs/util"
+  },
+  "vite-frontend": {
+    "files": {
+      "package.json": "{\"name\":\"spa\",\"dependencies\":{\"vite\":\"6.0.0\",\"vue\":\"3.5.0\"}}",
+      "tsconfig.json": "{\"compilerOptions\":{\"strict\":true},\"include\":[\"src/**/*.ts\",\"src/**/*.vue\"]}",
+      "index.html": "<!doctype html>\n<html><body><div id=\"app\"></div><script type=\"module\" src=\"/src/main.ts\"></script></body></html>\n",
+      "src/main.ts": "import App from './App.vue';\nexport default App;\n",
+      "src/App.vue": "<template><img src=\"/logo.png\"></template>\n<script setup lang=\"ts\">\nconst count = 1;\n</script>\n",
+      "src/Empty.vue": "<template><p>static</p></template>\n"
+    }
+  }
+}

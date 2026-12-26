@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { reviewFirstOptInConfig } from '../show-review-first.js';
-import { spawnSync } from 'node:child_process';
+import childProcess, { spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { syncBuiltinESMExports } from 'node:module';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -146,6 +148,208 @@ function openSession(context: TestContext, project: string) {
   };
 }
 
+// A null report stays pending until cancelled. No actual checker or process-tree command is run.
+function mockedChecks(context: TestContext, reports: (object | null)[]) {
+  const commands: string[][] = [];
+  const stopped: number[] = [];
+  let cancel = () => {};
+  const synchronous = context.mock.method(childProcess, 'spawnSync', () => ({ status: 0 }));
+  const spawn = context.mock.method(childProcess, 'spawn', (command: string, args: string[]) => {
+    if (path.basename(command) === 'taskkill.exe') {
+      const completion = new EventEmitter();
+      queueMicrotask(() => {
+        cancel();
+        completion.emit('close', 0);
+      });
+      return completion;
+    }
+    const index = commands.length;
+    commands.push(args);
+    const child = Object.assign(new EventEmitter(), {
+      pid: process.platform === 'win32' ? 12345 : undefined,
+      exitCode: null,
+      signalCode: null,
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+      kill: () => queueMicrotask(cancel),
+    });
+    const report = reports[index];
+    cancel = () => {
+      stopped.push(index);
+      // Node marks the child as signalled before exit listeners check if it is still alive.
+      Object.assign(child, { signalCode: 'SIGTERM' });
+      child.emit('exit', null, 'SIGTERM');
+      child.emit('close', null, 'SIGTERM');
+    };
+    if (report !== null)
+      queueMicrotask(() => {
+        if (report instanceof Error) {
+          child.emit('error', report);
+          child.emit('close', -1, null);
+          return;
+        }
+        child.stdout.write(JSON.stringify(report ?? {}));
+        Object.assign(child, { exitCode: 0 });
+        child.emit('exit', 0, null);
+        child.emit('close', 0, null);
+      });
+    return child;
+  });
+  syncBuiltinESMExports();
+  context.after(() => {
+    spawn.mock.restore();
+    synchronous.mock.restore();
+    syncBuiltinESMExports();
+  });
+  return { commands, stopped, release: () => cancel() };
+}
+
+test('MCP cancellation stops the matching scan, drops a queued scan and allows a retry', async (context) => {
+  const { commands, stopped, release } = mockedChecks(context, [null, { performance: { findings: [] } }]);
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const replies: McpReply[] = [];
+  output.on('data', (chunk) => replies.push(JSON.parse(chunk.toString())));
+  const server = runReviewMcp(tempProject(context), input, output);
+  const write = (message: JsonRpcRequest) => input.write(JSON.stringify(message) + '\n');
+  const cancel = (requestId: number | string) => write(request(undefined, 'notifications/cancelled', { requestId }));
+  const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+  try {
+    write(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
+    write(call(2, 'loadwise_check', { checkers: ['performance'] }));
+    await tick();
+    assert.equal(commands.length, 1);
+    cancel('2');
+    write(request(3, 'ping'));
+    await tick();
+    assert.deepEqual(stopped, []);
+    assert.deepEqual(
+      replies.map(({ id }) => id),
+      [1, 3],
+    );
+    write(call(4, 'loadwise_check', { checkers: ['reliability'] }));
+    cancel(4);
+    cancel(2);
+    write(call(5, 'loadwise_check', { checkers: ['performance'] }));
+    await tick();
+    assert.deepEqual(stopped, [0]);
+    assert.equal(commands.length, 2);
+    assert.deepEqual(
+      commands.map((args) => args[args.indexOf('--only') + 1]),
+      ['perf', 'perf'],
+    );
+    assert.deepEqual(
+      replies.map(({ id }) => id),
+      [1, 3, 5],
+    );
+    assert.equal(resultOf(replies[2]).isError, false);
+  } finally {
+    if (!stopped.length) release();
+    input.end();
+    await server;
+    output.end();
+  }
+});
+
+test('MCP reports a failed scan and runs the next queued check', async (context) => {
+  const { commands, stopped } = mockedChecks(context, [
+    new Error('mock spawn failure'),
+    { performance: { findings: [] } },
+  ]);
+  const log = context.mock.method(process.stderr, 'write', () => true);
+  const replies = await exchange(tempProject(context), [
+    request(1, 'initialize', { protocolVersion: '2025-11-25' }),
+    call(2, 'loadwise_check', { checkers: ['performance'] }),
+    call(3, 'loadwise_check', { checkers: ['performance'] }),
+  ]);
+  assert.deepEqual(
+    replies.map(({ id }) => id),
+    [1, 2, 3],
+  );
+  assert.equal(resultOf(replies[1]).isError, true);
+  assert.ok(log.mock.calls.some((entry) => String(entry.arguments[0]).includes('mock spawn failure')));
+  assert.equal(resultOf(replies[2]).isError, false);
+  assert.equal(commands.length, 2);
+  assert.deepEqual(stopped, []);
+});
+
+test('MCP batch limits apply before scan and cancellation registration', async (context) => {
+  const { commands } = mockedChecks(context, [{}]);
+  const cancel = request(undefined, 'notifications/cancelled', { requestId: 2 });
+  const scan = call(2, 'loadwise_check', {});
+  const replies = await exchange(tempProject(context), [
+    request(1, 'initialize', { protocolVersion: '2025-03-26' }),
+    JSON.stringify([scan, ...Array(32).fill(cancel)]),
+    JSON.stringify([scan, cancel, request(3, 'ping')]),
+    call(4, 'loadwise_check', {}),
+  ]);
+  assert.equal(errorCodeOf(replies[1]), -32600);
+  assert.deepEqual(replies[2], [{ jsonrpc: '2.0', id: 3, result: {} }]);
+  assert.equal(replies[3].id, 4);
+  assert.equal(commands.length, 1);
+});
+
+test('MCP keeps the last page retryable until the next successful check', async (context) => {
+  const report = { reliability: { findings: [{ message: 'r'.repeat(18000) }] } };
+  mockedChecks(context, [report, {}]);
+  const send = openSession(context, tempProject(context));
+  await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
+  const first: ReportPage = JSON.parse(textOf(await send(call(2, 'loadwise_check', {})), 0));
+  assert.ok(first.nextOffset);
+  const read = () => send(call(3, 'loadwise_read_report', { id: first.id, offset: first.nextOffset }));
+  const last = await read();
+  const retry = await read();
+  assert.equal(retry.isError, false);
+  assert.deepEqual(retry, last);
+  const final: ReportPage = JSON.parse(textOf(last, 0));
+  assert.equal(final.nextOffset, null);
+  assert.deepEqual(JSON.parse(first.text + final.text).report, report);
+  await send(call(4, 'loadwise_check', {}));
+  assert.equal((await read()).isError, true);
+});
+
+test('large MCP checks summarize reported findings without truncating the pages', async (context) => {
+  const findings = Array.from({ length: 75 }, (_, index) => ({
+    ruleId: index < 60 ? 'first' : 'second',
+    impactLevel: index < 50 ? 'critical' : 'high',
+    message: 'x'.repeat(160),
+  }));
+  const report = { reliability: { findings }, performance: null };
+  const { commands } = mockedChecks(context, [report]);
+  const send = openSession(context, tempProject(context));
+  await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
+  for (const invalid of [{ minImpact: 'huge' }, { limit: 0 }, { limit: 1.5 }, { limit: 1000 }]) {
+    assert.equal((await send(call(2, 'loadwise_check', invalid))).isError, true);
+  }
+  const first = await send(call(3, 'loadwise_check', { uncommitted: true, minImpact: 'high', limit: 1 }));
+  assert.equal(first.isError, false);
+  assert.equal(commands.length, 1);
+  assert.ok(commands[0].includes('--uncommitted'));
+  assert.equal(commands[0][commands[0].indexOf('--min-impact') + 1], 'high');
+  const summary = JSON.parse(textOf(first, 2));
+  assert.deepEqual(summary.byChecker, { reliability: 75 });
+  assert.deepEqual(summary.byImpact, { critical: 50, high: 25 });
+  assert.deepEqual(summary.topRules, [{ ruleId: 'first', count: 60 }]);
+  assert.equal(summary.distinctRules, 2);
+  const page: ReportPage = JSON.parse(textOf(first, 0));
+  assert.equal(page.text.length, 12000);
+  assert.ok(page.nextOffset);
+  const last = await send(call(4, 'loadwise_read_report', { id: page.id, offset: page.nextOffset }));
+  assert.deepEqual(JSON.parse(page.text + JSON.parse(textOf(last, 0)).text).report, report);
+});
+
+test('MCP summary stays bounded for unusually long rule IDs', async (context) => {
+  const report = { reliability: { findings: [{ ruleId: 'r'.repeat(16000) }] } };
+  mockedChecks(context, [report]);
+  const send = openSession(context, tempProject(context));
+  await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
+  const first = await send(call(2, 'loadwise_check', {}));
+  const summary = textOf(first, 2);
+  assert.ok(summary.length < 12000);
+  assert.equal(JSON.parse(summary).distinctRules, 1);
+  assert.ok(JSON.parse(textOf(first, 0)).nextOffset);
+});
+
 test('an active session can scan its project, read all pages and keep project files intact', async (context) => {
   const base = process.platform === 'win32' ? path.join(os.tmpdir(), 'AI-Work') : os.tmpdir();
   await fs.mkdir(base, { recursive: true });
@@ -175,7 +379,7 @@ test('an active session can scan its project, read all pages and keep project fi
     document += page.text;
   }
   const event: ReportEvent = JSON.parse(document);
-  assert.equal((await send(call(5, 'loadwise_read_report', { id, offset: 0 }))).isError, true);
+  assert.equal(textOf(await send(call(5, 'loadwise_read_report', { id, offset: 0 })), 0), textOf(first, 0));
   assert.equal(event.exitCode, 1);
   assert.doesNotMatch(event.notes, /Loadwise agent review:/);
   assert.deepEqual(Object.keys(event.report), ['performance']);
@@ -190,6 +394,22 @@ test('an active session can scan its project, read all pages and keep project fi
   ]);
   assert.ok(foreign);
   assert.equal(resultOf(foreign).isError, true);
+});
+
+test('MCP reports the same editor dismissal as the CLI', async (context) => {
+  const project = tempProject(context, {
+    'tsconfig.json': '{"compilerOptions":{"jsx":"preserve"}}',
+    'card.tsx': 'export const Card = () => <img src="logo.png"/>;',
+    '.loadwise/dismissed.json': '[{"file":"card.tsx","ruleId":"a11y-img-missing-alt"}]',
+  });
+  const send = openSession(context, project);
+  await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
+  const result = await send(call(2, 'loadwise_check', { checkers: ['accessibility'] }));
+  assert.equal(result.isError, false);
+  const event: ReportEvent = JSON.parse(textOf(result, 0));
+  assert.equal(event.exitCode, 0);
+  assert.deepEqual(event.report['accessibility']?.findings, []);
+  assert.match(event.notes, /Dismissed 1 finding via \.loadwise\/dismissed\.json/);
 });
 
 test('a ping sent during a running scan is answered before the scan finishes', async (context) => {

@@ -32,16 +32,32 @@ test('a tsconfig extending an uninstalled package scans with a note and still re
   assert.match(result.stdout, /long-parameter-list/);
 });
 
-test('a tsconfig extending a missing relative base still fails', (context) => {
+test('a scan reports each missing base once however many files share it', (context) => {
+  const root = project(context, '{"extends":"@internal/cfg-typescript/esm.json"}');
+  for (let index = 0; index < 17; index++)
+    fs.writeFileSync(path.join(root, 'src', `value${index}.ts`), `export const value${index} = ${index};`);
+  fs.writeFileSync(path.join(root, 'src', 'api.d.ts'), "export { save } from './save';");
+  fs.mkdirSync(path.join(root, 'server'));
+  fs.writeFileSync(path.join(root, 'server', 'tsconfig.json'), '{"extends":"@internal/cfg-typescript/node.json"}');
+  fs.writeFileSync(path.join(root, 'server', 'index.ts'), 'export const port = 3000;');
+  const result = scan(root);
+  assert.notEqual(result.status, 2, result.stderr);
+  assert.equal(result.stderr.match(/@internal\/cfg-typescript\/esm\.json/g)?.length, 1, result.stderr);
+  assert.equal(result.stderr.match(/@internal\/cfg-typescript\/node\.json/g)?.length, 1, result.stderr);
+});
+
+test('a tsconfig extending a missing relative base is named and the rest is still scanned', (context) => {
   const root = project(context, '{"extends":"./configs/missing.json"}');
   const result = scan(root);
   assert.equal(result.status, 2);
-  assert.match(result.stderr, /Invalid compiler configuration|missing\.json/);
+  assert.match(result.stderr, /Note: Invalid compiler configuration .*missing\.json/);
+  assert.match(result.stdout, /long-parameter-list/);
 });
 
 for (const [generator, command] of [
   ['.nuxt', 'nuxi prepare'],
   ['.svelte-kit', 'svelte-kit sync'],
+  ['.wxt', 'wxt prepare'],
 ] as const) {
   test(`a tsconfig extending an ungenerated ${generator} base scans with a note naming ${command}`, (context) => {
     const root = project(context, `{"extends":"./${generator}/tsconfig.json","include":["src"]}`);

@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-A Prisma, TypeORM, Drizzle or pg list query has no `take` or `limit` and its rows are returned from a request handler. Unique-key lookups are skipped; one-hop service findings require contextual mode. A page size taken straight from request input with no upper cap is reported too.
+A Prisma Client, TypeORM, Drizzle or pg list query has no `take` or `limit` and its rows are returned from a request handler. The Prisma check targets Prisma Client's `findMany()`. It does not cover Prisma 8 collection calls to `.all()`. Unique-key lookups are skipped. One-hop service findings require contextual mode. A page size taken straight from request input with no upper cap is reported too.
 
 TypeORM lists are `find`, `findBy`, `findAndCount` and `findAndCountBy` on a repository or an `EntityManager` (`manager.find(Item, options)`). Of TypeORM's operators only `Equal`, and `In` over a literal list, pin rows, so a filter such as `id: MoreThan(cursor)` or `id: Not(id)` is still reported. A Drizzle `where(and(...))` is skipped when one of its conditions pins a unique column.
 

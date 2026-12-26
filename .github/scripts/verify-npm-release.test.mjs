@@ -24,3 +24,25 @@ test('release resumption requires the published version and exact verified packa
     /different integrity hash/,
   );
 });
+
+test('an engine package is verified under its own name, never as loadwise', () => {
+  const version = '0.13.0';
+  const commit = 'a'.repeat(40);
+  const bytes = Buffer.from('offline engine tarball fixture');
+  const name = '@loadwise/engine-linux-x64';
+  const metadata = {
+    name,
+    version,
+    dist: { integrity: 'sha512-' + createHash('sha512').update(bytes).digest('base64') },
+  };
+  assert.doesNotThrow(() => verifyNpmRelease(version, commit, metadata, bytes, name));
+  assert.throws(() => verifyNpmRelease(version, commit, metadata, bytes), /not loadwise@0\.13\.0/);
+  assert.throws(
+    () => verifyNpmRelease(version, commit, metadata, bytes, '@loadwise/engine-linux-arm64'),
+    /not @loadwise\/engine-linux-arm64@0\.13\.0/,
+  );
+  assert.throws(
+    () => verifyNpmRelease(version, commit, metadata, Buffer.from('another build'), name),
+    /different integrity hash/,
+  );
+});

@@ -15,7 +15,7 @@ function reportSummary(entries: readonly ReportEntry[]) {
     .flatMap(coverageNotes)
     .map(({ pillar, file, reason }) => [pillar, file, reason].filter(Boolean).join(' — '));
   const scanned = entries.filter(({ report }) => Boolean(report)).length;
-  const summary = `${rows.length} finding${rows.length === 1 ? '' : 's'} across ${scanned} of ${entries.length} selected checkers.`;
+  const summary = `${rows.length} finding${rows.length === 1 ? '' : 's'}. ${scanned} of ${entries.length} selected checkers ran.`;
   return { rows, coverage, summary };
 }
 

@@ -1,4 +1,4 @@
-import type { FixVerificationCase } from '../../../types/fix-verification.js';
+import type { FixVerificationCase } from '../../fix-verification-cases.js';
 
 // Performance fix samples for the transaction-escape and json-parse builders.
 const typeormFiles = {

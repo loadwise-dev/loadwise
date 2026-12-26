@@ -92,6 +92,8 @@ if (basename(process.argv[1] ?? '') === 'check-edited-file.mjs') {
   setInterval(updateClock, pollMs).unref();
   const spawn = commands.spawn;
   commands.spawn = (...args) => {
+    // A synchronous spawn can itself outlast the hook budget on a busy runner.
+    pausedSince ??= realNow();
     const child = spawn(...args);
     liveCheckers.add(child);
     updateClock();
@@ -192,10 +194,12 @@ test('the edit hook reports missing image text in Angular inline templates from 
   const component = (template: string) =>
     "import { Component } from '@angular/core';\n@Component({template: '" + template + "'})\nexport class Icon {}\n";
   const file = path.join(root, 'src/a.ts');
+  // A real scan starts here; on a busy runner it can take longer than the hook's default budget.
+  const environment = { LOADWISE_HOOK_TIMEOUT_MS: '120000' };
   fs.writeFileSync(file, component('<img src="icon">'));
-  assert.match(runHook(root, 'src/a.ts').stdout, /a11y-img-missing-alt/);
+  assert.match(runHook(root, 'src/a.ts', environment).stdout, /a11y-img-missing-alt/);
   fs.writeFileSync(file, component('<img src="icon" alt="Icon">'));
-  assert.equal(runHook(root, 'src/a.ts').stdout, '');
+  assert.equal(runHook(root, 'src/a.ts', environment).stdout, '');
 });
 
 test('a non-TS/JS file is skipped silently', (context) => {
@@ -408,8 +412,10 @@ test('an interrupted hook cancels its checkers without starting pending checks',
 const fs = require('node:fs');
 const checker = process.argv[2];
 fs.appendFileSync('checker-runs.log', checker + '\\n');
-if (checker === 'perf' || checker === 'sec') setInterval(() => {}, 1000);
-else console.log(JSON.stringify({ findings: [] }));
+// This checker has a real clock. A stalled interrupt probe must fail the exact log assertion.
+if (checker === 'perf' || checker === 'sec') {
+  setTimeout(() => fs.appendFileSync('checker-runs.log', checker + '-watchdog\\n'), 30_000);
+} else console.log(JSON.stringify({ findings: [] }));
 `,
   );
   const probe = path.join(root, 'interrupt-probe.cjs');

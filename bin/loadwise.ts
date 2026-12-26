@@ -1,15 +1,47 @@
 #!/usr/bin/env node
-import {
-  checkCrashFlag,
-  checkHelpFlag,
-  commandTag,
-  crashReportOption,
-  recognizedCommands,
-} from '../lib/shared/check-options.js';
-import { packageManifest } from '../lib/shared/package-root.js';
+import { goCheck, runGoCheck, type GoCheck } from './go-check.js';
+import { EngineInstallError } from '../lib/shared/system/engine-binary.js';
+import { checkerSubcommands } from '../lib/shared/system/checker-subcommands.js';
+
+const usageExitCode = 2;
+
+// A missing engine, or an installed one that is not the one this release pins, stops here with its fix instead of a
+// stack.
+function goCheckOrExit(argv: readonly string[]): GoCheck | undefined {
+  try {
+    return goCheck(argv, {
+      environment: process.env,
+      binDirectory: import.meta.dirname,
+      cwd: process.cwd(),
+    });
+  } catch (error) {
+    if (!(error instanceof EngineInstallError)) throw error;
+    console.error(error.message);
+    process.exit(usageExitCode);
+  }
+}
+
+// A check the Go engine runs on its own exits here, before the CLI loads anything else.
+const argv = process.argv.slice(2);
+if (argv[0] === 'help' && argv.length <= 2) {
+  argv.shift();
+  argv.push('--help');
+}
+const goCheckRun = goCheckOrExit(argv);
+if (goCheckRun) process.exit(await runGoCheck(goCheckRun));
+
+const [
+  { checkCrashFlag, checkHelpFlag, commandTag, crashReportOption, recognizedCommands },
+  { packageManifest },
+  { respawnWithLargerHeap, shouldRespawnWithLargerHeap },
+  { concurrencyVariable, parseConcurrency },
+] = await Promise.all([
+  import('../lib/shared/check-options.js'),
+  import('../lib/shared/package-root.js'),
+  import('../lib/shared/system/heap-limit.js'),
+  import('../lib/shared/system/concurrency.js'),
+]);
 const { version } = packageManifest;
-import { respawnWithLargerHeap, shouldRespawnWithLargerHeap } from '../lib/shared/system/heap-limit.js';
-import { concurrencyVariable, parseConcurrency } from '../lib/performance/parallel/concurrency.js';
 
 const usage = `Usage: loadwise [command] [options]
 
@@ -69,7 +101,7 @@ Scope and configuration
   --staged                          Check lines changed in the Git index
   --changed-since <git-ref>         Check lines changed since a Git ref
   --config <file>                   Use a different Loadwise configuration
-  --concurrency <n|auto|off>        Scan independent TypeScript programs on worker threads (default auto)
+  --concurrency <n|auto|off>        Scan independent TypeScript programs in parallel (default auto)
   --watch                           Refresh the selected checkers after saves and removals
   --online                          Query OSV with lockfile package names and versions
 
@@ -84,7 +116,7 @@ Reports and thresholds
   --fail-on <contract|all>          Override each checker's exit threshold
   --baseline [file]                 Report findings new since the baseline
   --write-baseline [file]           Record the current findings
-  --report-unused-dismissals        Report loadwise-reviewed comments that dismiss nothing (full scan)
+  --report-unused-dismissals        Report unused loadwise-reviewed comments and dismissed.json entries (full scan)
   --review                          Save a structured report for agent review (defaults to JSON output)
   --report-crashes                  Opt in to reporting unexpected CLI errors
 
@@ -92,12 +124,12 @@ Use either --only or --skip with comma-separated checker names.
 Checkers: perf, rel, maint, sec, a11y. Full names work too.
 The default baseline path is loadwise-baseline.json.
 
-Exit codes: 0 passed, 1 findings met the threshold, 2 incomplete scan or invalid input.
+Exit codes: 0 passed, 1 findings met the threshold, 2 a checker failed, a file was skipped, or the input was wrong.
+A checker skipped because there is no tsconfig.json or jsconfig.json does not change the exit code.
 Keep the same directory, checker selection and Git filters when previewing fixes.
 Use loadwise fix --help for fix options.`;
 
-// Each command loads only the code it needs, so a quick `--version` or `explain` does not pay for
-// the scanners.
+// Each command loads only the code it needs, so a quick `--version` or `explain` does not pay for the others.
 async function main(args: readonly string[]): Promise<number> {
   const [command, ...rest] = args;
   if (command === '--version' || command === '-v') {
@@ -126,22 +158,20 @@ async function main(args: readonly string[]): Promise<number> {
       checkUsage,
       crashReportOption,
     );
-  return (await import('../lib/shared/cli-dispatch.js')).dispatch(args, checkUsage);
+  return (await import('../lib/shared/cli-dispatch.js')).dispatch(args);
 }
 
-// perf, rel, maint, sec and a11y run in this process, whose default heap limit is too small for very large
-// projects. One re-spawn with a larger limit keeps their output and exit code the same; a limit the
-// user set is never replaced.
-const inProcessCheckers = new Set(['perf', 'rel', 'maint', 'sec', 'a11y']);
+// A checker's project scans and fixes hold a whole project's report in this process, whose default heap limit is too
+// small for very large projects. One re-spawn with a larger limit keeps their output and exit code the same; a limit
+// the user set is never replaced.
 // A help or version request scans nothing (checkers reject --version with a usage error), so it is not worth a
 // second Node start-up.
 const informationOptions = new Set(['--help', '-h', '--version']);
 function scansProject(commandArgs: readonly string[]): boolean {
   const endOfOptions = commandArgs.indexOf('--');
   const options = endOfOptions === -1 ? commandArgs : commandArgs.slice(0, endOfOptions);
-  // Only perf db may use connection variables, including a custom --url-env. Keep it in the original process.
-  if (options[0] === 'perf' && options[1] === 'db') return false;
-  return inProcessCheckers.has(commandArgs[0] ?? '') && !options.some((option) => informationOptions.has(option));
+  const subcommands = checkerSubcommands.get(options[0]);
+  return !!subcommands && !subcommands.has(options[1]) && !options.some((option) => informationOptions.has(option));
 }
 async function runMain(commandArgs: readonly string[], reportCrashesFlag: boolean): Promise<void> {
   const command = commandTag(commandArgs[0]);
@@ -218,7 +248,7 @@ function renameAllFindingsOption(given: readonly string[]): string[] {
   );
 }
 
-const args = renameAllFindingsOption(takeConcurrencyOption(process.argv.slice(2)));
+const args = renameAllFindingsOption(takeConcurrencyOption(argv));
 const invalidConcurrency = concurrencyError();
 const globalCrashFlag = args[0] === crashReportOption;
 const commandArgs = globalCrashFlag ? args.slice(1) : args;

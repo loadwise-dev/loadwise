@@ -1,0 +1,1 @@
+function Panel(props: { id: string }) { useEffect(() => { fetch('/route/' + props.id).then((res) => { return res.json(); }); }, [props.id]); }

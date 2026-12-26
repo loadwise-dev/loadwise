@@ -1,0 +1,349 @@
+{
+ "options": {},
+ "before": [
+  {
+   "id": "branch-rewrites-a0",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.ts",
+   "line": 4,
+   "column": 17,
+   "message": "This function has a branch complexity of 17. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases."
+  },
+  {
+   "id": "branch-rewrites-a1",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.ts",
+   "line": 24,
+   "column": 17,
+   "message": "This function has a branch complexity of 16. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases."
+  },
+  {
+   "id": "branch-rewrites-a2",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.ts",
+   "line": 46,
+   "column": 17,
+   "message": "This function has a branch complexity of 17. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases."
+  },
+  {
+   "id": "branch-rewrites-a3",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.ts",
+   "line": 74,
+   "column": 17,
+   "message": "This function has a branch complexity of 18. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases."
+  },
+  {
+   "id": "branch-rewrites-a4",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.ts",
+   "line": 94,
+   "column": 17,
+   "message": "This function has a branch complexity of 16. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases."
+  },
+  {
+   "id": "branch-rewrites-a5",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.ts",
+   "line": 117,
+   "column": 17,
+   "message": "This function has a branch complexity of 16. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases."
+  },
+  {
+   "id": "branch-rewrites-a6",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.js",
+   "line": 4,
+   "column": 17,
+   "message": "This function has a branch complexity of 17. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases."
+  },
+  {
+   "id": "branch-rewrites-a7",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.js",
+   "line": 24,
+   "column": 17,
+   "message": "This function has a branch complexity of 16. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases."
+  },
+  {
+   "id": "branch-rewrites-a8",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.js",
+   "line": 46,
+   "column": 17,
+   "message": "This function has a branch complexity of 17. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases."
+  },
+  {
+   "id": "branch-rewrites-a9",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.js",
+   "line": 74,
+   "column": 17,
+   "message": "This function has a branch complexity of 18. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases."
+  },
+  {
+   "id": "branch-rewrites-a10",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.js",
+   "line": 94,
+   "column": 17,
+   "message": "This function has a branch complexity of 16. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases."
+  },
+  {
+   "id": "branch-rewrites-a11",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.js",
+   "line": 117,
+   "column": 17,
+   "message": "This function has a branch complexity of 16. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases."
+  }
+ ],
+ "after": [
+  {
+   "id": "branch-rewrites-a0",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.ts",
+   "line": 4,
+   "column": 17,
+   "message": "This function has a branch complexity of 17. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/branches.ts",
+      "line": 4,
+      "before": "export function sameExits(a: number, b: string, c: boolean): number {",
+      "after": "// Loadwise high-branch-complexity: The branches are simplified, so the function\n// has a lower branch complexity score.\nexport function sameExits(a: number, b: string, c: boolean): number {"
+     },
+     {
+      "file": "src/branches.ts",
+      "line": 5,
+      "before": "  if (a > 1) return 0;\n  if (b === 'x') return 0;\n  if (c) return 0;\n  if (a > 2) return 1;\n  if (b === 'y') return 1;",
+      "after": "  if (a > 1 || b === 'x' || c) return 0;\n  if (a > 2 || b === 'y') return 1;"
+     }
+    ],
+    "note": "Lowers the branch complexity from 17 to 14.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "branch-rewrites-a1",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.ts",
+   "line": 24,
+   "column": 17,
+   "message": "This function has a branch complexity of 16. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/branches.ts",
+      "line": 26,
+      "before": "  if (!local.value) local.value = input;",
+      "after": "  local.value ||= input;"
+     }
+    ],
+    "note": "Lowers the branch complexity from 16 to 15. Extract the remaining decisions into named functions by hand.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "branch-rewrites-a2",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.ts",
+   "line": 46,
+   "column": 17,
+   "message": "This function has a branch complexity of 17. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases."
+  },
+  {
+   "id": "branch-rewrites-a3",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.ts",
+   "line": 74,
+   "column": 17,
+   "message": "This function has a branch complexity of 18. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/branches.ts",
+      "line": 75,
+      "before": "  const ready = flag > 1 ? true : false;\n  const label = flag > 2 ? 'ready' : (name === 'x' ? 'ready' : 'pending');\n  const negated = name ? false : true;",
+      "after": "  const ready = !!(flag > 1);\n  const label = flag > 2 || name === 'x' ? 'ready' : 'pending';\n  const negated = !name;"
+     }
+    ],
+    "note": "Lowers the branch complexity from 18 to 15. Extract the remaining decisions into named functions by hand.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "branch-rewrites-a4",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.ts",
+   "line": 94,
+   "column": 17,
+   "message": "This function has a branch complexity of 16. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/branches.ts",
+      "line": 101,
+      "before": "  if (limit > 3) return value.startsWith('x');\n  return false;",
+      "after": "  return limit > 3 && value.startsWith('x');"
+     }
+    ],
+    "note": "Lowers the branch complexity from 16 to 15. Extract the remaining decisions into named functions by hand.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "branch-rewrites-a5",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.ts",
+   "line": 117,
+   "column": 17,
+   "message": "This function has a branch complexity of 16. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/branches.ts",
+      "line": 117,
+      "before": "export function decode(rawA: unknown, rawB: unknown, rawC: unknown, mode: number) {",
+      "after": "// Loadwise high-branch-complexity: The branches are simplified, so the function\n// has a lower branch complexity score.\nexport function decode(rawA: unknown, rawB: unknown, rawC: unknown, mode: number) {"
+     },
+     {
+      "file": "src/branches.ts",
+      "line": 121,
+      "before": "  const parsedA: unknown = typeof a === 'string' ? JSON.parse(a) : a;\n  const parsedB: unknown = typeof b === \"string\" ? JSON.parse(b) : b;\n  const parsedC: unknown = typeof c === 'string' ? JSON.parse(c) : c;",
+      "after": "  const parseJsonIfString = (value: unknown): unknown =>\n    typeof value === 'string' ? JSON.parse(value) : value;\n  const parsedA: unknown = parseJsonIfString(a);\n  const parsedB: unknown = parseJsonIfString(b);\n  const parsedC: unknown = parseJsonIfString(c);"
+     }
+    ],
+    "note": "Shares repeated JSON decoding within the block. Each value is parsed at its original site.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "branch-rewrites-a6",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.js",
+   "line": 4,
+   "column": 17,
+   "message": "This function has a branch complexity of 17. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/branches.js",
+      "line": 4,
+      "before": "export function sameExits(a, b, c): number {",
+      "after": "// Loadwise high-branch-complexity: The branches are simplified, so the function\n// has a lower branch complexity score.\nexport function sameExits(a, b, c): number {"
+     },
+     {
+      "file": "src/branches.js",
+      "line": 5,
+      "before": "  if (a > 1) return 0;\n  if (b === 'x') return 0;\n  if (c) return 0;\n  if (a > 2) return 1;\n  if (b === 'y') return 1;",
+      "after": "  if (a > 1 || b === 'x' || c) return 0;\n  if (a > 2 || b === 'y') return 1;"
+     }
+    ],
+    "note": "Lowers the branch complexity from 17 to 14.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "branch-rewrites-a7",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.js",
+   "line": 24,
+   "column": 17,
+   "message": "This function has a branch complexity of 16. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/branches.js",
+      "line": 26,
+      "before": "  if (!local.value) local.value = input;",
+      "after": "  local.value ||= input;"
+     }
+    ],
+    "note": "Lowers the branch complexity from 16 to 15. Extract the remaining decisions into named functions by hand.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "branch-rewrites-a8",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.js",
+   "line": 46,
+   "column": 17,
+   "message": "This function has a branch complexity of 17. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases."
+  },
+  {
+   "id": "branch-rewrites-a9",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.js",
+   "line": 74,
+   "column": 17,
+   "message": "This function has a branch complexity of 18. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/branches.js",
+      "line": 75,
+      "before": "  const ready = flag > 1 ? true : false;\n  const label = flag > 2 ? 'ready' : (name === 'x' ? 'ready' : 'pending');\n  const negated = name ? false : true;",
+      "after": "  const ready = !!(flag > 1);\n  const label = flag > 2 || name === 'x' ? 'ready' : 'pending';\n  const negated = !name;"
+     }
+    ],
+    "note": "Lowers the branch complexity from 18 to 15. Extract the remaining decisions into named functions by hand.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "branch-rewrites-a10",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.js",
+   "line": 94,
+   "column": 17,
+   "message": "This function has a branch complexity of 16. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/branches.js",
+      "line": 101,
+      "before": "  if (limit > 3) return value.startsWith('x');\n  return false;",
+      "after": "  return limit > 3 && value.startsWith('x');"
+     }
+    ],
+    "note": "Lowers the branch complexity from 16 to 15. Extract the remaining decisions into named functions by hand.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "branch-rewrites-a11",
+   "severity": "warning",
+   "ruleId": "high-branch-complexity",
+   "file": "src/branches.js",
+   "line": 117,
+   "column": 17,
+   "message": "This function has a branch complexity of 16. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases."
+  }
+ ]
+}

@@ -1,0 +1,1 @@
+useEffect(() => { fetch(url, { cache: 'no-store' }).catch((error) => { if (error.name === 'AbortError') return; throw error; }); }, [id])

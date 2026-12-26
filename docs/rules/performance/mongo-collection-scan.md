@@ -15,14 +15,8 @@ At least 1,000 examined and at least 100 examined per returned record, treating 
 
 ## How to review or fix
 
-Review selectivity and available indexes. PostgreSQL totals use the reported per-loop averages.
+Review selectivity and available indexes.
 
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "mongo-collection-scan": "off" }
-}
-```
+`loadwise perf plan <file>` checks an exported query plan. The `rules` setting in `loadwise.config.json` does not apply to plan reports.

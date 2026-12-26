@@ -155,6 +155,9 @@ runs:
         if [ ! -f "$stage_script" ]; then stage_script="$LOADWISE_ACTION_PATH/scripts/stage-action.ts"; fi
         runtime=$(node "$stage_script")
         trap 'node "$stage_script" --cleanup "$runtime" || echo "::warning::Could not clean up the Loadwise runtime."' EXIT
+        # Pins the engine in the staged manifest and names the package to fetch, or fails before anything is installed
+        # when this commit has none.
+        engine_package=$(node "$stage_script" --engine-package "$runtime")
         if node "$stage_script" --restore-cache "$runtime" "$LOADWISE_RUNTIME_CACHE_KEY"; then
           runtime_cache=hit
         else
@@ -162,8 +165,13 @@ runs:
           if [ "$restore_status" != 1 ]; then exit "$restore_status"; fi
           runtime_cache=miss
           npm --prefix "$runtime" ci --omit=dev --include=optional --ignore-scripts --no-audit --no-fund
+          if [ -n "$engine_package" ]; then
+            # From the runtime folder, so the scanned repository's .npmrc does not choose the registry.
+            (cd "$runtime" && npm pack "$engine_package" --ignore-scripts --no-audit --no-fund > /dev/null)
+            node "$stage_script" --install-engine "$runtime"
+          fi
           if [ ! -f "$runtime/dist/bin/github-action.js" ]; then
-            node "$runtime/node_modules/typescript/bin/tsc" -p "$runtime/tsconfig.action.json" --noCheck
+            node --disable-warning=ExperimentalWarning "$stage_script" --compile "$runtime"
           fi
           if [ "$LOADWISE_RUNTIME_CACHE_SAVE" = true ]; then
             if node "$stage_script" --store-cache "$runtime" "$LOADWISE_RUNTIME_CACHE_KEY"; then

@@ -1,0 +1,237 @@
+name: install smoke
+
+# Installs the packed loadwise and its engine packages with each package manager on every system a release supports, and
+# runs a check on the installed Go engine (scripts/go-engine/install-smoke.mjs). Nothing is published.
+#
+# The packages are built here instead of through go-engine.yml: that workflow uploads no packages for a pull request,
+# and calling it would share its concurrency group with its own run of the same pull request, cancelling one of them.
+# A pull request runs it only when a file that decides installation changes, and leaves macOS to the run on main. Run it
+# by hand on a branch to get every system before the merge (the `full-ci` label only reaches check.yml).
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - 'bin/loadwise.ts'
+      - 'bin/go-check.ts'
+      - 'lib/shared/system/engine-binary.ts'
+      - 'scripts/go-engine/build.mjs'
+      - 'scripts/go-engine/build-stamp.mjs'
+      - 'scripts/go-engine/common.mjs'
+      - 'scripts/go-engine/compiler-module.mjs'
+      - 'scripts/go-engine/pin.mjs'
+      - 'scripts/go-engine/package-platforms.mjs'
+      - 'scripts/go-engine/engine-pins.mjs'
+      - 'scripts/go-engine/platform-binary.mjs'
+      - 'scripts/go-engine/notices.mjs'
+      - 'scripts/go-engine/release-pins.mjs'
+      - 'scripts/go-engine/install-smoke*.mjs'
+      - '.github/workflows/install-smoke.yml'
+      - '.github/actions/build-scan-engine/**'
+      - '.github/actions/prepare-engine-packaging/**'
+  push:
+    branches: [main]
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - 'bin/**'
+      - 'lib/shared/system/engine-binary.ts'
+      - 'scripts/go-engine/**'
+      - '.github/workflows/install-smoke.yml'
+      - '.github/actions/build-scan-engine/**'
+      - '.github/actions/prepare-engine-packaging/**'
+
+permissions: {}
+
+concurrency:
+  group: install-smoke-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  engine:
+    name: scan engine (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ github.ref == 'refs/heads/main' && 2 || 6 }}
+      matrix:
+        target: [win32-x64, win32-arm64, linux-x64, linux-arm64, darwin-x64, darwin-arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: ./.github/actions/build-scan-engine
+        with:
+          target: ${{ matrix.target }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: install-smoke-engine-${{ matrix.target }}
+          path: engine/bin
+          retention-days: 3
+          if-no-files-found: error
+          overwrite: true
+
+  packages:
+    name: pack loadwise and the engine packages
+    needs: [engine]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Test the install smoke script
+        run: node --test scripts/go-engine/install-smoke.test.mjs
+      - run: npm run build
+      - uses: ./.github/actions/prepare-engine-packaging
+        with:
+          artifacts: install-smoke-engine-*
+      # Packed on Linux so each binary keeps mode 0755 in its tarball.
+      - name: Pack the engine packages, then loadwise pinned to them
+        run: |
+          node scripts/go-engine/package-platforms.mjs --out "$RUNNER_TEMP/children"
+          mkdir "$RUNNER_TEMP/tarballs"
+          for folder in "$RUNNER_TEMP"/children/*/; do
+            (cd "$folder" && npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/tarballs")
+          done
+          node scripts/go-engine/engine-pins.mjs --inject "$RUNNER_TEMP/children/engine-pins.json"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/tarballs"
+          cp "$RUNNER_TEMP/children/engine-pins.json" "$RUNNER_TEMP/tarballs/"
+          node scripts/go-engine/engine-pins.mjs --check "$RUNNER_TEMP"/tarballs/loadwise-[0-9]*.tgz "$RUNNER_TEMP/tarballs"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: install-smoke-tarballs
+          path: ${{ runner.temp }}/tarballs/*.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  install:
+    name: ${{ matrix.os }}, Node ${{ matrix.node }}
+    needs: [packages]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ github.ref == 'refs/heads/main' && 3 || 12 }}
+      matrix:
+        os: >-
+          ${{ fromJSON(format('["ubuntu-latest","ubuntu-24.04-arm","windows-latest","windows-11-arm"{0}]',
+          github.event_name != 'pull_request' && ',"macos-latest","macos-15-intel"' || '')) }}
+        # The lowest version package.json "engines" allows, and the newest.
+        node: ['22.24.0', '26']
+        include:
+          - managers: npm,pnpm,yarn-classic,yarn-berry,bun
+          # Bun is left out on Windows on Arm, where the Bun that setup-bun installs is not known to be an Arm build.
+          - os: windows-11-arm
+            managers: npm,pnpm,yarn-classic,yarn-berry
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: contains(matrix.managers, 'bun')
+        with:
+          bun-version: '1.5.0'
+      # Both Yarns are called `yarn`, so each gets its own folder. Node 25 and later ship no Corepack.
+      - name: Install pnpm and both Yarns
+        shell: bash
+        run: |
+          # pnpm 10 on the oldest Node, the current pnpm on the newest.
+          if [ "$(node -p 'process.versions.node.split(".")[0]')" = 22 ]; then
+            npm install --global --ignore-scripts pnpm@10.34.4
+          else
+            npm install --global --ignore-scripts pnpm@12.30.1
+          fi
+          # pnpm 12 puts its native binary in place with an install script, so that one package's scripts run by name.
+          npm rebuild --global pnpm
+          npm install --no-save --ignore-scripts --prefix "$RUNNER_TEMP/yarn-classic" yarn@1.22.22
+          npm install --no-save --ignore-scripts --prefix "$RUNNER_TEMP/yarn-berry" @yarnpkg/cli-dist@4.19.0
+          echo "SMOKE_YARN_CLASSIC=$RUNNER_TEMP/yarn-classic/node_modules/yarn/bin/yarn.js" >> "$GITHUB_ENV"
+          echo "SMOKE_YARN_BERRY=$RUNNER_TEMP/yarn-berry/node_modules/@yarnpkg/cli-dist/bin/yarn.js" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: install-smoke-tarballs
+          path: ${{ runner.temp }}/tarballs
+      - name: Install and check with each package manager
+        shell: bash
+        env:
+          MANAGERS: ${{ matrix.managers }}
+        run: |
+          node scripts/go-engine/install-smoke.mjs --tarballs "$RUNNER_TEMP/tarballs" --managers "$MANAGERS" \
+            --work "$RUNNER_TEMP/smoke"
+
+  # musl instead of glibc. Bun is left out: the image has none, and its installer needs more than the image holds.
+  alpine:
+    name: alpine, Node ${{ matrix.node }}
+    needs: [packages]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ github.ref == 'refs/heads/main' && 1 || 2 }}
+      matrix:
+        include:
+          - node: '22.24.0'
+            image: node:22.24.0-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+          - node: '26'
+            image: node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Its hang on a missing program shows only on Node 22.
+      - name: Test the install smoke script
+        run: node --test scripts/go-engine/install-smoke.test.mjs
+      # The image carries Yarn 1 as `yarn` below Node 26; installing into a folder of our own works on both.
+      - name: Install pnpm and both Yarns
+        run: |
+          # pnpm 10 on the oldest Node, the current pnpm on the newest.
+          if [ "$(node -p 'process.versions.node.split(".")[0]')" = 22 ]; then
+            npm install --global --ignore-scripts pnpm@10.34.4
+          else
+            npm install --global --ignore-scripts pnpm@12.30.1
+          fi
+          # pnpm 12 puts its native binary in place with an install script, so that one package's scripts run by name.
+          npm rebuild --global pnpm
+          npm install --no-save --ignore-scripts --prefix "$RUNNER_TEMP/yarn-classic" yarn@1.22.22
+          npm install --no-save --ignore-scripts --prefix "$RUNNER_TEMP/yarn-berry" @yarnpkg/cli-dist@4.19.0
+          echo "SMOKE_YARN_CLASSIC=$RUNNER_TEMP/yarn-classic/node_modules/yarn/bin/yarn.js" >> "$GITHUB_ENV"
+          echo "SMOKE_YARN_BERRY=$RUNNER_TEMP/yarn-berry/node_modules/@yarnpkg/cli-dist/bin/yarn.js" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: install-smoke-tarballs
+          # Not runner.temp: in a container job that expression names the host's folder.
+          path: smoke-tarballs
+      - name: Install and check with each package manager
+        run: |
+          node scripts/go-engine/install-smoke.mjs --tarballs smoke-tarballs \
+            --managers npm,pnpm,yarn-classic,yarn-berry --work "$RUNNER_TEMP/smoke"

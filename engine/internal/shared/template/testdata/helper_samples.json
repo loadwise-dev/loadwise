@@ -1,0 +1,74 @@
+{
+  "jinja": [
+    "<p>{{ x }}</p>{% if a %}<div>{# c #}</div>{% endif %}",
+    "{% extends \"b.html\" %}<p>é😀{% block x %}<b>{{ é😀 }}</b>{% endblock %}</p>",
+    "{% if a %}<script>{% endif %}",
+    "{% raw %}<b>{{ x }}</b>{% endraw %}<i>",
+    "<a {# c #}>",
+    "{% set x = 1 %}<p>{% set y %}q{% endset %}</p>",
+    "{{ \"a}}b\" }}<i>",
+    "{% for x in y %}{% else %}{% endfor %}",
+    "{% endif %}",
+    "<p>{{ x"
+  ],
+  "decode": [
+    "&amp; &lt;a&gt; &quot; &AMP &foo; &nbsp &#65; &#x41; &#0; &#xD800; &bsol;x &amp=1 &NewLine;",
+    "no refs",
+    "&Tab;&sol;&colon;&lcub;&rcub;&dollar;&grave;&apos;&apos",
+    "&#1114111; &#1114112; &#X1F600;"
+  ],
+  "bindings": ["a, b", "{ a, b: [c, d] }, e = 1", "", "  ", "a: number, ...rest", "[, x]", "{ a = 1 }"],
+  "vueScope": [
+    ["v-for", "(item, i) in items"],
+    ["v-for", "item of list"],
+    ["v-for", "n in 10"],
+    ["v-for", "bad"],
+    ["v-slot", "{ a }"],
+    ["#x", "p"],
+    ["v-for", "&foo; in x"],
+    ["v-bind", "a"],
+    ["v-for", "{ a, b } in items"],
+    ["v-for", "(a, b) in (x ? y : z)"]
+  ],
+  "svelteScope": [
+    ["each", "items as item"],
+    ["each", "items as { a, b }, i (a)"],
+    ["each", "items as item (item.id)"],
+    ["snippet", "row(a, b)"],
+    ["await", "p then v"],
+    ["then", "v"],
+    ["catch", "e"],
+    ["if", "x"],
+    ["each", "items"]
+  ],
+  "lang": [
+    "en",
+    "en-US",
+    "english",
+    "x-private",
+    "i-klingon",
+    "en-gb-oed",
+    "zh-Hant-TW",
+    "en-a-bbb-a-ccc",
+    "de-DE-1996-1996",
+    "en_US",
+    "",
+    "es-419",
+    "sl-rozaj-biske"
+  ],
+  "attrNames": ["aria-labl", "aria-label", "aria-lable", "aria-labelledby", "xx", "aria-hiden", "aria-vaule"],
+  "roles": ["nav", "butn", "navigaton", "tex", "term", "header", "banner", "xxxxxxxxxxxx", "presentaion", "listbx"],
+  "braces": [
+    ["{a + b}", 0],
+    ["{ \"}\" + `${x}}` }", 0],
+    ["{ /}/.test(x) }", 0],
+    ["{/if}", 0],
+    ["{ a // }\n}", 0],
+    ["{ (a) => { b } }", 0],
+    ["{a", 0],
+    ["{ if (x) /re}/.test(y) }", 0],
+    ["{ @html a }", 0],
+    ["{#each x as y}", 0],
+    ["{ a.b?.c / 2 }", 0]
+  ]
+}

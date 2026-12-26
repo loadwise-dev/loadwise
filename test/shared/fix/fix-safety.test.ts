@@ -5,8 +5,9 @@ import test from 'node:test';
 import type { Finding } from '../../../lib/shared/types.js';
 import { applyBulkFixes } from '../../../lib/shared/fix.js';
 import { introducedSyntaxError } from '../../../lib/shared/fix/fix-safety.js';
-import * as performance from '../../../lib/performance/cli/fix-cli.js';
-import * as maintainability from '../../../lib/maintainability/cli/fix-cli.js';
+import { closeEngineSession } from '../../../lib/shared/system/engine-session.js';
+import * as performance from '../../../lib/shared/fix/checker-fix-source.js';
+import * as maintainability from '../../../lib/shared/fix/checker-fix-maint.js';
 import type { TestContext } from 'node:test';
 import type { FixableFinding } from '../../types/findings.js';
 import type { FileMap } from '../../types/project-files.js';
@@ -82,6 +83,8 @@ test('performance --fix --only refuses a broken fix and applies a valid one', as
     );
   } finally {
     process.chdir(previous);
+    // The engine session started in the project folder, which Windows cannot remove while a process works in it.
+    await closeEngineSession();
   }
   assert.equal(read('broken.ts'), original);
   assert.equal(read('fine.ts'), original.replace('compute(1, 2)', 'compute(2, 1)'));

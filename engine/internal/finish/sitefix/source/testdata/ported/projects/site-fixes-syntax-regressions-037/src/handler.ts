@@ -1,0 +1,1 @@
+await db.select().from(invoices).innerJoin(customers, condition);

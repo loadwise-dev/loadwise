@@ -3,7 +3,7 @@
 // Each pillar keeps its own table in its rule-ids.cjs: `impactByRule`, a plain object from rule id to one of
 // `impactLevels`. A new pillar (security, for one) registers its ids by exporting the same shape and calling
 // `annotateImpact` on its findings. The finding field is `impactLevel`; `impact` is already the before/after estimate.
-import { hotPathOrder } from '../analysis/hot-path.js';
+import { hotPathOrder } from './hot-path.js';
 import type { Finding, ImpactLevel } from '../types.js';
 
 const impactLevels: readonly ImpactLevel[] = ['low', 'medium', 'high', 'critical'];

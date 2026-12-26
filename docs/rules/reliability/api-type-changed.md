@@ -12,6 +12,8 @@ fixable: manual
 
 A field or parameter whose type changed, or a GraphQL type that became nullable (output) or non-null (input).
 
+Run `loadwise rel contracts --changed-since <git-ref>` to check for this.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

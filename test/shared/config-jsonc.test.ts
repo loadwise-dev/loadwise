@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { loadPolicy } from '../../lib/maintainability/project.js';
-import { loadQueryPolicy } from '../../lib/performance/query-loops/query-policy.js';
+import { loadQueryPolicy } from '../../lib/shared/query-policy.js';
 import { loadConfig, parseConfigFile } from '../../lib/shared/config.js';
+import { maintPolicyRun } from './maint-policy-run.js';
 import { tempDirectory } from './temp-project.js';
 
 test('explicit JSONC config preserves comment-like text in strings', (context) => {
@@ -62,7 +62,10 @@ test('policy files named .jsonc accept comments and other policy files stay stri
   const directory = tempDirectory(context, 'loadwise-policy-jsonc-');
   const maintainability = path.join(directory, 'policy.jsonc');
   fs.writeFileSync(maintainability, '{ // Layering\n  "boundaries": [{ "from": "domain", "disallow": ["http"] }] }');
-  assert.deepEqual(loadPolicy(maintainability).boundaries, [{ from: 'domain', disallow: ['http'] }]);
+  assert.equal(maintPolicyRun(directory, maintainability).status, 0);
+  const strictMaintainability = path.join(directory, 'strict.json');
+  fs.writeFileSync(strictMaintainability, '{ // Layering\n  "boundaries": [] }');
+  assert.match(maintPolicyRun(directory, strictMaintainability).stderr, /Invalid JSON/);
 
   const query = path.join(directory, 'query-policy.jsonc');
   const byteOrderMark = String.fromCodePoint(0xfeff);
@@ -74,8 +77,6 @@ test('policy files named .jsonc accept comments and other policy files stay stri
   assert.throws(() => loadQueryPolicy(query), /Invalid JSONC in .*query-policy\.jsonc:2:/);
 
   const strict = path.join(directory, 'policy.json');
-  fs.writeFileSync(strict, '{ // Layering\n  "boundaries": [] }');
-  assert.throws(() => loadPolicy(strict), /Invalid JSON in /);
   fs.writeFileSync(strict, '{ // tenant\n  "fireAndForget": ["track"] }');
   assert.throws(() => loadQueryPolicy(strict), /Query policy file contains invalid JSON/);
 });

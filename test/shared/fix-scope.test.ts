@@ -7,7 +7,7 @@ import readline from 'node:readline/promises';
 import { PassThrough } from 'node:stream';
 import test, { type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { applyChosenFixes, applyFixes } from '../../lib/maintainability/cli/fix-cli.js';
+import { applyChosenFixes, applyFixes } from '../../lib/shared/fix/checker-fix-maint.js';
 import { fixScopeGuard } from '../../lib/shared/fix/fix-scope.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from './temp-project.js';

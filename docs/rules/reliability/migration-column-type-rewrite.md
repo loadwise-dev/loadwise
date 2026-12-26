@@ -13,12 +13,8 @@ related: [migration-table-rewrite-command]
 
 A PostgreSQL column type change that can rewrite the table and rebuild its indexes under an exclusive lock.
 
+`loadwise rel migrations` suggests a safer change but does not edit your files. Apply it by hand.
+
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "migration-column-type-rewrite": "off" }
-}
-```
+To skip this rule for one migration scan, run `npx loadwise rel migrations --ignore migration-column-type-rewrite`. The migration command does not read `loadwise.config.json`.

@@ -1,0 +1,1 @@
+export function greet(person) { return person.name; }

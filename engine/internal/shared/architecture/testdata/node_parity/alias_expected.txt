@@ -1,0 +1,23 @@
+@modules/x.ts ["src/modules/x.ts"]
+@/lib/y ["src/lib/y"]
+exact ["src/exact.ts"]
+multi/z ["a/z","b/z"]
+two/a/b null
+@out/q null
+@abs/q null
+nomatch null
+other/z null
+@modules/ ["src/modules"]
+@/ ["src"]
+@lib/deep/q ["src/deep/q"]
+@lib/q ["src/lib/q"]
+sfx/a.js ["src/sfx/a.ts"]
+sfx/a.ts null
+#a ["src/a/index.ts"]
+é/ü ["src/e/ü"]
+* null
+exact* null
+pb @/lib/y ["src/lib/y"]
+pb @out/q null
+nopaths undefined
+nobase undefined

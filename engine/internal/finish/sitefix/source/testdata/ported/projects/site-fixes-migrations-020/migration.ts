@@ -1,0 +1,1 @@
+  await queryRunner.query(`ALTER TABLE orders ADD COLUMN ${algorithm = COPY} TEXT`);

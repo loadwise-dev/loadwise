@@ -24,8 +24,8 @@ const BUILT_IN_ERROR_NAMES = new Set([
   'TypeError',
   'URIError',
 ]);
-const EXPECTED_CLI_ERROR_RE =
-  /^(?:Usage:|Unknown (?:option|.*rule|--)|Choose (?:either |one of )|Option '[^']+' argument|Pass one checker name|Expected (?:an existing|a project directory|a project-relative path|a nonempty)|--[a-z][a-z-]* (?:must be|is only valid|cannot be combined|supports|accepts|is read-only|apply to)|Invalid |Cannot (?:combine|load) |Cannot find (?:tsconfig|jsconfig|config|project|file|directory)\b|No (?:tsconfig|inputs were found|supported source files|package-lock\.json|such project directory:)|Baseline not found:|ENOENT:|error TS\d+:|Option '[^']+' must be|Unsupported |.* must be an array\.|check never changes (?:source )?files\.|--uncommitted requires a Git repository|fix accepts at most one project directory\.|Project directory ".*" (?:does not exist|is not a directory)\.|Workspace packages are missing|Trace file contains invalid JSON|The Sublime package link at .* has a missing target.|Initialize local review history|The (?:Performance|Reliability|Maintainability|Security|Accessibility) scan did not complete|.*\.findings contains a finding)/;
+export const EXPECTED_CLI_ERROR_RE =
+  /^(?:Usage:|Unknown (?:option|.*rule|--)|Choose (?:either |one of )|Option '[^']+' argument|Pass one checker name|Expected (?:an existing|a project directory|a project-relative path|a nonempty)|--[a-z][a-z-]* (?:must be|is only valid|cannot be combined|supports|accepts|is read-only|apply to)|Invalid |Cannot (?:combine|load) |Cannot find (?:tsconfig|jsconfig|config|project|file|directory)\b|No (?:tsconfig|inputs were found|supported source files|package-lock\.json|such project directory:)|Baseline not found:|ENOENT:|error TS\d+:|Option '[^']+' must be|Unsupported |.* must be an array\.|check never changes (?:source )?files\.|--uncommitted requires a Git repository|fix accepts at most one project directory\.|Project directory ".*" (?:does not exist|is not a directory)\.|Workspace packages are missing|Trace file contains invalid JSON|The Sublime package link at .* has a missing target.|Initialize local review history|The (?:Performance|Reliability|Maintainability|Security|Accessibility) scan did not complete|.*\.findings contains a finding|(?:--(?:staged|changed-since) could not read git changes: )?(?:Git (?:refuses to|cannot) read this repository|Git cannot find the commit or branch |the current branch has no commit yet\.))/;
 
 interface ParsedDsn {
   envelopeUrl: string;
@@ -81,7 +81,8 @@ function isExpectedCliError(error: unknown): boolean {
   if (error instanceof CliUsageError) return true;
   if (errorCode(error) === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') return true;
   const message = describeCrash(error);
-  if (message.startsWith("Could not inspect the repository's git filters.")) return true;
+  // Without a word from Git the question itself failed: Git was stopped or answered too much.
+  if (message.startsWith("Could not inspect the repository's git filters.")) return /\b(?:fatal|error): /.test(message);
   return EXPECTED_CLI_ERROR_RE.test(message.trim());
 }
 

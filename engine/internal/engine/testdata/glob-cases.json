@@ -1,0 +1,517 @@
+{
+  "paths": [
+    "a.ts",
+    "src/a.ts",
+    "src/lib/a.ts",
+    "src/a.test.ts",
+    "src/deep/er/a.test.ts",
+    "test/a.js",
+    "src/test/a.js",
+    "src/a.tsx",
+    "src/a/x/y.js",
+    "src/b/y.js",
+    "src/c/y.js",
+    "a/x",
+    "bc/x",
+    "bd/x",
+    "src",
+    "src/",
+    "x.ts",
+    "abc/d",
+    "a/c/d",
+    "",
+    "x/y",
+    "x/a/y",
+    "x/a/b/y",
+    "y",
+    "a.d.ts",
+    "src/a/index.ts",
+    "src/a/b/index.ts",
+    "é/a.ts",
+    "😀/a/b",
+    ".env",
+    "src/.env",
+    ".github/workflows/ci.yml",
+    "a/b",
+    "a/x/b",
+    "a/x/y/b",
+    "a{b",
+    "a}b",
+    "ac",
+    "abc",
+    "[ab].ts",
+    "b.ts",
+    "a/b/",
+    "a,b",
+    "a",
+    "{}",
+    "{a}",
+    "a.spec.js",
+    "lib/a.test.ts",
+    "/abs/a",
+    "abs/a",
+    "a\nb",
+    "src/a\nb.ts",
+    "!src/a",
+    "a/./b",
+    "src/lib/a.ts/"
+  ],
+  "cases": [
+    {
+      "pattern": "**/*.ts",
+      "matches": [
+        "a.ts",
+        "src/a.ts",
+        "src/lib/a.ts",
+        "src/a.test.ts",
+        "src/deep/er/a.test.ts",
+        "x.ts",
+        "a.d.ts",
+        "src/a/index.ts",
+        "src/a/b/index.ts",
+        "é/a.ts",
+        "[ab].ts",
+        "b.ts",
+        "lib/a.test.ts",
+        "src/a\nb.ts",
+        "src/lib/a.ts/"
+      ]
+    },
+    {
+      "pattern": "*.ts",
+      "matches": ["a.ts", "x.ts", "a.d.ts", "[ab].ts", "b.ts"]
+    },
+    {
+      "pattern": "src/**",
+      "matches": [
+        "src/a.ts",
+        "src/lib/a.ts",
+        "src/a.test.ts",
+        "src/deep/er/a.test.ts",
+        "src/test/a.js",
+        "src/a.tsx",
+        "src/a/x/y.js",
+        "src/b/y.js",
+        "src/c/y.js",
+        "src/",
+        "src/a/index.ts",
+        "src/a/b/index.ts",
+        "src/.env",
+        "src/lib/a.ts/"
+      ]
+    },
+    {
+      "pattern": "src/**/*.test.ts",
+      "matches": ["src/a.test.ts", "src/deep/er/a.test.ts"]
+    },
+    {
+      "pattern": "**/test/**",
+      "matches": ["test/a.js", "src/test/a.js"]
+    },
+    {
+      "pattern": "src/*.{ts,tsx}",
+      "matches": ["src/a.ts", "src/a.test.ts", "src/a.tsx", "src/a\nb.ts"]
+    },
+    {
+      "pattern": "src/{a,b}/**/*.js",
+      "matches": ["src/a/x/y.js", "src/b/y.js"]
+    },
+    {
+      "pattern": "{a,b{c,d}}/x",
+      "matches": ["a/x", "bc/x", "bd/x", "a/x/b", "a/x/y/b"]
+    },
+    {
+      "pattern": "src/",
+      "matches": [
+        "src/a.ts",
+        "src/lib/a.ts",
+        "src/a.test.ts",
+        "src/deep/er/a.test.ts",
+        "src/test/a.js",
+        "src/a.tsx",
+        "src/a/x/y.js",
+        "src/b/y.js",
+        "src/c/y.js",
+        "src",
+        "src/",
+        "src/a/index.ts",
+        "src/a/b/index.ts",
+        "src/.env",
+        "src/a\nb.ts",
+        "src/lib/a.ts/"
+      ]
+    },
+    {
+      "pattern": "./src/*.ts",
+      "matches": ["src/a.ts", "src/a.test.ts", "src/a\nb.ts"]
+    },
+    {
+      "pattern": "src\\lib\\*.ts",
+      "matches": ["src/lib/a.ts", "src/lib/a.ts/"]
+    },
+    {
+      "pattern": "?.ts",
+      "matches": ["a.ts", "x.ts", "b.ts"]
+    },
+    {
+      "pattern": "a?c/*",
+      "matches": ["abc/d"]
+    },
+    {
+      "pattern": "**",
+      "matches": [
+        "a.ts",
+        "src/a.ts",
+        "src/lib/a.ts",
+        "src/a.test.ts",
+        "src/deep/er/a.test.ts",
+        "test/a.js",
+        "src/test/a.js",
+        "src/a.tsx",
+        "src/a/x/y.js",
+        "src/b/y.js",
+        "src/c/y.js",
+        "a/x",
+        "bc/x",
+        "bd/x",
+        "src",
+        "src/",
+        "x.ts",
+        "abc/d",
+        "a/c/d",
+        "",
+        "x/y",
+        "x/a/y",
+        "x/a/b/y",
+        "y",
+        "a.d.ts",
+        "src/a/index.ts",
+        "src/a/b/index.ts",
+        "é/a.ts",
+        "😀/a/b",
+        ".env",
+        "src/.env",
+        ".github/workflows/ci.yml",
+        "a/b",
+        "a/x/b",
+        "a/x/y/b",
+        "a{b",
+        "a}b",
+        "ac",
+        "abc",
+        "[ab].ts",
+        "b.ts",
+        "a/b/",
+        "a,b",
+        "a",
+        "{}",
+        "{a}",
+        "a.spec.js",
+        "lib/a.test.ts",
+        "/abs/a",
+        "abs/a",
+        "src/a\nb.ts",
+        "!src/a",
+        "a/./b",
+        "src/lib/a.ts/"
+      ]
+    },
+    {
+      "pattern": "*",
+      "matches": [
+        "a.ts",
+        "src/a.ts",
+        "src/lib/a.ts",
+        "src/a.test.ts",
+        "src/deep/er/a.test.ts",
+        "test/a.js",
+        "src/test/a.js",
+        "src/a.tsx",
+        "src/a/x/y.js",
+        "src/b/y.js",
+        "src/c/y.js",
+        "a/x",
+        "bc/x",
+        "bd/x",
+        "src",
+        "src/",
+        "x.ts",
+        "abc/d",
+        "a/c/d",
+        "",
+        "x/y",
+        "x/a/y",
+        "x/a/b/y",
+        "y",
+        "a.d.ts",
+        "src/a/index.ts",
+        "src/a/b/index.ts",
+        "é/a.ts",
+        "😀/a/b",
+        ".env",
+        "src/.env",
+        ".github/workflows/ci.yml",
+        "a/b",
+        "a/x/b",
+        "a/x/y/b",
+        "a{b",
+        "a}b",
+        "ac",
+        "abc",
+        "[ab].ts",
+        "b.ts",
+        "a/b/",
+        "a,b",
+        "a",
+        "{}",
+        "{a}",
+        "a.spec.js",
+        "lib/a.test.ts",
+        "/abs/a",
+        "abs/a",
+        "a\nb",
+        "src/a\nb.ts",
+        "!src/a",
+        "a/./b",
+        "src/lib/a.ts/"
+      ]
+    },
+    {
+      "pattern": "",
+      "matches": ["", "/abs/a"]
+    },
+    {
+      "pattern": "src/**/",
+      "matches": [
+        "src/a.ts",
+        "src/lib/a.ts",
+        "src/a.test.ts",
+        "src/deep/er/a.test.ts",
+        "src/test/a.js",
+        "src/a.tsx",
+        "src/a/x/y.js",
+        "src/b/y.js",
+        "src/c/y.js",
+        "src/",
+        "src/a/index.ts",
+        "src/a/b/index.ts",
+        "src/.env",
+        "src/lib/a.ts/"
+      ]
+    },
+    {
+      "pattern": "**/*.{test,spec}.{ts,js}",
+      "matches": ["src/a.test.ts", "src/deep/er/a.test.ts", "a.spec.js", "lib/a.test.ts"]
+    },
+    {
+      "pattern": "a{b",
+      "matches": ["a{b"]
+    },
+    {
+      "pattern": "a}b",
+      "matches": ["a}b"]
+    },
+    {
+      "pattern": "{a,b",
+      "matches": []
+    },
+    {
+      "pattern": "a{,b}c",
+      "matches": ["abc/d", "ac", "abc"]
+    },
+    {
+      "pattern": "[ab].ts",
+      "matches": ["[ab].ts"]
+    },
+    {
+      "pattern": "x/**/y",
+      "matches": ["x/y", "x/a/y", "x/a/b/y"]
+    },
+    {
+      "pattern": "**/y",
+      "matches": ["x/y", "x/a/y", "x/a/b/y", "y", "a/x/y/b"]
+    },
+    {
+      "pattern": "x/**",
+      "matches": ["x/y", "x/a/y", "x/a/b/y"]
+    },
+    {
+      "pattern": "*.d.ts",
+      "matches": ["a.d.ts"]
+    },
+    {
+      "pattern": "src/*/index.ts",
+      "matches": ["src/a/index.ts"]
+    },
+    {
+      "pattern": "é/*.ts",
+      "matches": ["é/a.ts"]
+    },
+    {
+      "pattern": "😀/**",
+      "matches": ["😀/a/b"]
+    },
+    {
+      "pattern": "**/.*",
+      "matches": [".env", "src/.env", ".github/workflows/ci.yml", "a/./b"]
+    },
+    {
+      "pattern": ".github/**",
+      "matches": [".github/workflows/ci.yml"]
+    },
+    {
+      "pattern": "a/**/**/b",
+      "matches": ["a/b", "a/x/b", "a/x/y/b", "a/b/", "a/./b"]
+    },
+    {
+      "pattern": "***",
+      "matches": [
+        "a.ts",
+        "src/a.ts",
+        "src/lib/a.ts",
+        "src/a.test.ts",
+        "src/deep/er/a.test.ts",
+        "test/a.js",
+        "src/test/a.js",
+        "src/a.tsx",
+        "src/a/x/y.js",
+        "src/b/y.js",
+        "src/c/y.js",
+        "a/x",
+        "bc/x",
+        "bd/x",
+        "src",
+        "src/",
+        "x.ts",
+        "abc/d",
+        "a/c/d",
+        "",
+        "x/y",
+        "x/a/y",
+        "x/a/b/y",
+        "y",
+        "a.d.ts",
+        "src/a/index.ts",
+        "src/a/b/index.ts",
+        "é/a.ts",
+        "😀/a/b",
+        ".env",
+        "src/.env",
+        ".github/workflows/ci.yml",
+        "a/b",
+        "a/x/b",
+        "a/x/y/b",
+        "a{b",
+        "a}b",
+        "ac",
+        "abc",
+        "[ab].ts",
+        "b.ts",
+        "a/b/",
+        "a,b",
+        "a",
+        "{}",
+        "{a}",
+        "a.spec.js",
+        "lib/a.test.ts",
+        "/abs/a",
+        "abs/a",
+        "src/a\nb.ts",
+        "!src/a",
+        "a/./b",
+        "src/lib/a.ts/"
+      ]
+    },
+    {
+      "pattern": "a/*/",
+      "matches": ["a/x", "a/c/d", "a/b", "a/x/b", "a/x/y/b", "a/b/", "a/./b"]
+    },
+    {
+      "pattern": "{}",
+      "matches": ["", "/abs/a"]
+    },
+    {
+      "pattern": "a,b",
+      "matches": ["a,b"]
+    },
+    {
+      "pattern": "{a}",
+      "matches": ["a/x", "a/c/d", "a/b", "a/x/b", "a/x/y/b", "a/b/", "a", "a/./b"]
+    },
+    {
+      "pattern": "src/**/*",
+      "matches": [
+        "src/a.ts",
+        "src/lib/a.ts",
+        "src/a.test.ts",
+        "src/deep/er/a.test.ts",
+        "src/test/a.js",
+        "src/a.tsx",
+        "src/a/x/y.js",
+        "src/b/y.js",
+        "src/c/y.js",
+        "src/",
+        "src/a/index.ts",
+        "src/a/b/index.ts",
+        "src/.env",
+        "src/a\nb.ts",
+        "src/lib/a.ts/"
+      ]
+    },
+    {
+      "pattern": "!src/**",
+      "matches": ["!src/a"]
+    },
+    {
+      "pattern": "a/./b",
+      "matches": ["a/./b"]
+    },
+    {
+      "pattern": "/abs/**",
+      "matches": ["/abs/a"]
+    },
+    {
+      "patterns": ["src/**", "*.md"],
+      "matches": [
+        "src/a.ts",
+        "src/lib/a.ts",
+        "src/a.test.ts",
+        "src/deep/er/a.test.ts",
+        "src/test/a.js",
+        "src/a.tsx",
+        "src/a/x/y.js",
+        "src/b/y.js",
+        "src/c/y.js",
+        "src/",
+        "src/a/index.ts",
+        "src/a/b/index.ts",
+        "src/.env",
+        "src/lib/a.ts/"
+      ]
+    },
+    {
+      "patterns": ["**/*.ts", "docs/"],
+      "matches": [
+        "a.ts",
+        "src/a.ts",
+        "src/lib/a.ts",
+        "src/a.test.ts",
+        "src/deep/er/a.test.ts",
+        "x.ts",
+        "a.d.ts",
+        "src/a/index.ts",
+        "src/a/b/index.ts",
+        "é/a.ts",
+        "[ab].ts",
+        "b.ts",
+        "lib/a.test.ts",
+        "src/a\nb.ts",
+        "src/lib/a.ts/"
+      ]
+    },
+    {
+      "patterns": [],
+      "matches": []
+    }
+  ]
+}

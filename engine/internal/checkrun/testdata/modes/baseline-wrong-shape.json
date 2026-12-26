@@ -1,0 +1,19 @@
+{
+  "files": {
+    "package.json": "{\"name\":\"p\",\"version\":\"1.0.0\"}",
+    "tsconfig.json": "{\"compilerOptions\":{\"strict\":true},\"include\":[\"src\"]}",
+    "src/a.ts": "export async function all(ids: string[], db: any) {\n  for (const id of ids) {\n    await db.user.findMany({ where: { id } })\n  }\n}\n",
+    "loadwise-baseline.json": "{\"version\":2,\"pillars\":{}}"
+  },
+  "committed": null,
+  "args": [
+    "--only",
+    "sec",
+    "--baseline",
+    "--json"
+  ],
+  "code": 2,
+  "stdout": "{\n  \"security\": null,\n  \"_coverage\": {\n    \"security\": {\n      \"status\": \"incomplete\",\n      \"exitCode\": 2\n    }\n  }\n}\n",
+  "stderr": "Baseline must be { \"version\": 1, \"pillars\": { ... } }: <project>\\loadwise-baseline.json. Fix the file, or delete it and record a new one with --write-baseline.\nSecurity checker produced no result (exit code 2).\n",
+  "baseline": ""
+}

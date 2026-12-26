@@ -25,6 +25,15 @@ test('rejects empty selections and blank config paths before opening the project
   }
 });
 
+test('a missing or blank workspace is invalid input', async (context) => {
+  const directory = tempProject(context, { 'package.json': '{}' });
+  for (const selector of ['missing', '', '  ']) {
+    const result = await scan({ directory, workspace: [selector] });
+    assert.equal(result.status, 'invalid-input');
+    assert.match(result.notes, selector.trim() ? /matches no workspace package/ : /needs a name/);
+  }
+});
+
 test('the public Node scan returns CLI findings, partial coverage and invalid configuration', async (context) => {
   const directory = optedInProject(context, {
     'package.json': '{}',

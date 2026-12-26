@@ -176,6 +176,134 @@ function applyRewrites(language: string, evidence: readonly AstGrepMatch[], sour
   return changed ? input : undefined;
 }
 
+const newlineByte = 0x0a;
+const carriageReturnByte = 0x0d;
+const phpOpenTag = /^<\?php(?=[\s]|$)/i;
+const phpHeredocStart = /^<<<[ \t]*(["']?)([A-Za-z_\x80-\xff][\w\x80-\xff]*)\1\r?\n/;
+const phpIdentifierByte = /[\w\x80-\xff]/;
+
+function isAsciiWhitespace(byte: number): boolean {
+  return byte === spaceByte || byte === 0x09 || byte === newlineByte || byte === carriageReturnByte || byte === 0x0c;
+}
+
+/** The offset after a quoted PHP string that opens at `start`, or the source length when it never closes. */
+function phpStringEnd(source: Buffer, start: number): number {
+  const quote = source[start];
+  for (let index = start + 1; index < source.length; index++) {
+    if (source[index] === 0x5c) index++;
+    else if (source[index] === quote) return index + 1;
+  }
+  return source.length;
+}
+
+/** The offset after the closing identifier of a heredoc or nowdoc whose body starts at `body`, or the source length. */
+function phpHeredocEnd(text: string, body: number, identifier: string): number {
+  for (let line = body; line < text.length;) {
+    let start = line;
+    while (text[start] === ' ' || text[start] === '\t') start++;
+    const end = start + identifier.length;
+    if (text.startsWith(identifier, start) && !phpIdentifierByte.test(text[end] ?? '')) return end;
+    const newline = text.indexOf('\n', line);
+    if (newline === -1) break;
+    line = newline + 1;
+  }
+  return text.length;
+}
+
+function blankPhpText(input: Buffer, start: number, end: number): void {
+  for (let at = start; at < end; at++) {
+    if (input[at] !== newlineByte && input[at] !== carriageReturnByte) input[at] = spaceByte;
+  }
+}
+
+/** The offset of the next `<?php` or `<?=` from `start`, or the source length. */
+function phpOpenTagStart(text: string, start: number): number {
+  let open = text.indexOf('<?', start);
+  while (open !== -1 && text[open + 2] !== '=' && !phpOpenTag.test(text.slice(open, open + 6)))
+    open = text.indexOf('<?', open + 2);
+  return open === -1 ? text.length : open;
+}
+
+function startsPhpLineComment(text: string, index: number): boolean {
+  return (text[index] === '/' && text[index + 1] === '/') || (text[index] === '#' && text[index + 1] !== '[');
+}
+
+/** The offset of the `?>` that cuts short a line comment at `start`, or else of the end of its line. */
+function phpLineCommentEnd(text: string, start: number): number {
+  const newline = text.indexOf('\n', start);
+  const lineEnd = newline === -1 ? text.length : newline;
+  const closeInLine = text.slice(start, lineEnd).indexOf('?>');
+  return closeInLine === -1 ? lineEnd : start + closeInLine;
+}
+
+/** The offset after the string, block comment, heredoc or single character at `index`; a `?>` inside one closes nothing. */
+function phpTokenEnd(source: Buffer, text: string, index: number): number {
+  const character = text[index];
+  if (character === "'" || character === '"' || character === '`') return phpStringEnd(source, index);
+  if (character === '/' && text[index + 1] === '*') {
+    const close = text.indexOf('*/', index + 2);
+    return close === -1 ? text.length : close + 2;
+  }
+  if (character === '<' && text.startsWith('<<<', index)) {
+    const heredoc = phpHeredocStart.exec(text.slice(index, index + maxRewriteLookaheadBytes));
+    return heredoc ? phpHeredocEnd(text, index + heredoc[0].length, heredoc[2]) : index + 3;
+  }
+  return index + 1;
+}
+
+/** Reads PHP code from `start` up to the `?>` that closes it, and masks that tag and a comment it cuts short. */
+function maskPhpCode(source: Buffer, text: string, input: Buffer, start: number): { end: number; closed: boolean } {
+  let index = start;
+  while (index < text.length) {
+    if (text.startsWith('?>', index)) {
+      input[index] = ';'.charCodeAt(0);
+      input[index + 1] = spaceByte;
+      return { end: index + 2, closed: true };
+    }
+    if (startsPhpLineComment(text, index)) {
+      const commentEnd = phpLineCommentEnd(text, index);
+      // `?>` ends the comment too; the statement terminator must not stay inside it.
+      if (text.startsWith('?>', commentEnd)) blankPhpText(input, index, commentEnd);
+      index = commentEnd;
+    } else {
+      index = phpTokenEnd(source, text, index);
+    }
+  }
+  return { end: index, closed: false };
+}
+
+/**
+ * A PHP template read as plain PHP, keeping every line and byte offset: text outside `<?php ... ?>` and `<?= ... ?>`
+ * becomes spaces, each open tag becomes spaces, and each `?>` becomes `; ` because closing PHP mode ends a statement.
+ * Undefined when the file has no inline text to mask.
+ */
+export function maskPhpTemplate(source: Buffer): Buffer | undefined {
+  const text = source.toString('latin1');
+  const input = Buffer.from(source);
+  let masked = false;
+  let index = 0;
+  while (index < text.length) {
+    // Inline text up to the next `<?php` or `<?=`.
+    const open = phpOpenTagStart(text, index);
+    if (source.subarray(index, open).some((byte) => !isAsciiWhitespace(byte))) masked = true;
+    const codeStart = open === text.length ? open : open + (text[open + 2] === '=' ? 3 : 5);
+    blankPhpText(input, index, codeStart);
+    const code = maskPhpCode(source, text, input, codeStart);
+    if (code.closed) masked = true;
+    index = code.end;
+  }
+  return masked ? input : undefined;
+}
+
+function withOriginalText(matches: AstGrepMatch[], original: Buffer): AstGrepMatch[] {
+  // The original text is still used for rules that compare source verbatim.
+  for (const match of matches) {
+    const { start, end } = match.range.byteOffset;
+    match.text = original.toString('utf8', start, end);
+  }
+  return matches.filter((match) => !compatibilityMatch(match));
+}
+
 async function retryCompatibility(
   binary: string,
   config: string,
@@ -184,7 +312,13 @@ async function retryCompatibility(
   evidence: readonly AstGrepMatch[],
 ): Promise<AstGrepMatch[] | undefined> {
   const language = evidence.find(syntaxError)?.language;
-  if (language !== 'Java' && language !== 'CSharp' && !(language && language in grammarGapCandidates)) return;
+  if (
+    language !== 'Java' &&
+    language !== 'CSharp' &&
+    language !== 'Php' &&
+    !(language && language in grammarGapCandidates)
+  )
+    return;
   let original: Buffer;
   try {
     original = readBoundedSourceBytes(filename, language);
@@ -192,6 +326,12 @@ async function retryCompatibility(
     // Keep the original parse error when a compatibility retry would exceed the source limit.
     if (error instanceof RangeError) return;
     throw error;
+  }
+  if (language === 'Php') {
+    // A single pass: a masked file holds no inline text, so masking it again would blank its code.
+    const input = maskPhpTemplate(original);
+    const matches = input && (await scanInput(binary, config, await rules(language), input));
+    return matches && !matches.some(syntaxError) ? withOriginalText(matches, original) : undefined;
   }
   let source: Buffer = original;
   let pending = evidence;
@@ -213,14 +353,7 @@ async function retryCompatibility(
     }
     const matches = await scanInput(binary, config, inlineRules, input);
     if (!matches) return;
-    if (!matches.some(syntaxError)) {
-      // The original text is still used for rules that compare source verbatim.
-      for (const match of matches) {
-        const { start, end } = match.range.byteOffset;
-        match.text = original.toString('utf8', start, end);
-      }
-      return matches.filter((match) => !compatibilityMatch(match));
-    }
+    if (!matches.some(syntaxError)) return withOriginalText(matches, original);
     // Error recovery can swallow a later candidate into an ERROR node; the retried tree exposes it.
     source = input;
     pending = matches.filter(compatibilityMatch);

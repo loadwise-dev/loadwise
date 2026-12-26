@@ -24,7 +24,7 @@ test('a one-shot scan loads the SQL parser, so raw SQL index rules report', (con
     fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
     fs.writeFileSync(path.join(root, name), content);
   }
-  const checked = spawnSync(process.execPath, [bin, 'perf', '--engine', 'js', '--json', path.join(root, 'query.ts')], {
+  const checked = spawnSync(process.execPath, [bin, 'perf', '--json', path.join(root, 'query.ts')], {
     cwd: root,
     encoding: 'utf8',
   });

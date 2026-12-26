@@ -422,7 +422,9 @@ function specializedExample(ruleId: string, message: string, language: string): 
     case 'typeorm-transaction-in-loop': {
       return {
         language,
-        code: 'for (const batch of batches) {\n  await dataSource.transaction(manager => writeBatch(manager, batch));\n}',
+        before:
+          'class BatchImporter {\n  constructor(private readonly dataSource: DataSource) {}\n\n  async saveAll(batches: Batch[]) {\n    for (const batch of batches) {\n      await this.saveBatch(batch);\n    }\n  }\n\n  private async saveBatch(batch: Batch) {\n    await this.dataSource.transaction((manager) => writeBatch(manager, batch));\n  }\n}',
+        code: 'class BatchImporter {\n  constructor(private readonly dataSource: DataSource) {}\n  saveAll(batches: Batch[]) {\n    return this.dataSource.transaction((manager) => writeBatches(manager, batches));\n  }\n}',
         review:
           'Consider bounded batch writes only if ordering, per-row failures and rollback behavior can be preserved.',
       };

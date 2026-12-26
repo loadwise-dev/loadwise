@@ -10,6 +10,13 @@ const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
 const setupScript = 'scripts/setup-dev-hooks.mjs';
 const source = path.join(repositoryRoot, setupScript);
 
+// The script imports it, so a copy of the script needs it at the same relative place.
+function copyHelper(checkout) {
+  const helper = path.join(checkout, '.github', 'scripts', 'find-program.mjs');
+  fs.mkdirSync(path.dirname(helper), { recursive: true });
+  fs.copyFileSync(new URL('./find-program.mjs', import.meta.url), helper);
+}
+
 test('npm Git dependency preparation builds only the resolved checkout and propagates compiler failures', (context) => {
   const directory = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'loadwise-git-prepare-'));
   context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
@@ -18,6 +25,7 @@ test('npm Git dependency preparation builds only the resolved checkout and propa
   fs.mkdirSync(path.dirname(script), { recursive: true });
   fs.mkdirSync(path.dirname(compiler), { recursive: true });
   fs.copyFileSync(source, script);
+  copyHelper(directory);
   fs.writeFileSync(compiler, 'console.log(process.argv.slice(2).join(" ")); process.exit(3);');
   const run = (resolved, ignoreScripts = 'false') =>
     spawnSync(process.execPath, [script], {
@@ -43,6 +51,7 @@ test('dependency setup respects local and inherited hooks, clean clones, and non
     fs.mkdirSync(scripts, { recursive: true });
     const script = path.join(scripts, 'setup-dev-hooks.mjs');
     fs.copyFileSync(source, script);
+    copyHelper(cwd);
     return {
       git: (...args) => spawnSync('git', args, { cwd, env, encoding: 'utf8', windowsHide: true }),
       run() {

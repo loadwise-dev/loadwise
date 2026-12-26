@@ -1,0 +1,18 @@
+#!/usr/bin/env node
+/* Kept verbatim for equivalence comparison. */
+import fs from 'node:fs';
+// independent test oracle
+export function one(items: number[], limit: number) {
+  const out: number[] = [];
+  for (const item of items) { if (item > limit) { out.push(item * 2); } else { out.push(item + 1); } }
+  return out.length > 0 ? out : null;
+}
+describe('x', () => {
+  it('y', () => {
+    const helper = function named(items: number[], limit: number) {
+      const out: number[] = [];
+      for (const item of items) { if (item > limit) { out.push(item * 2); } else { out.push(item + 1); } }
+      return out.length > 0 ? out : null;
+    };
+  });
+});

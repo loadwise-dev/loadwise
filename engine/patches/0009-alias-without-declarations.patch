@@ -1,0 +1,17 @@
+Stop following an import alias at a symbol without declarations, instead of looping forever.
+
+diff --git a/internal/checker/checker.go b/internal/checker/checker.go
+index 8a2d85a..fde7b7e 100644
+--- a/internal/checker/checker.go
++++ b/internal/checker/checker.go
+@@ -16252,6 +16252,10 @@ func (c *Checker) resolveAliasWithDeprecationCheck(symbol *ast.Symbol, location
+ 					}
+ 					symbol = target
+ 				}
++			} else {
++				// Loadwise: a stand-in for an unresolved module is made anew on every request, so it never equals
++				// targetSymbol. Without declarations it cannot be deprecated, and nothing lies behind it.
++				break
+ 			}
+ 		} else {
+ 			break

@@ -1,0 +1,80 @@
+[
+ {
+  "files": {
+   "main.ts": "import { Repository, DataSource } from 'typeorm';\n     import { InjectRepository } from '@nestjs/typeorm';\n     import { User } from './user.entity';\n     import { Other } from './other';\n     export class Service {\n       constructor(\n         private readonly userRepository: Repository<User>,\n         private readonly otherRepository: Repository<Other>,\n         @InjectRepository(User) private injected: Repository<User>,\n       ) {}\n       async run(source: DataSource) {\n         const repo = source.getRepository(User);\n         await this.userRepository.find();\n         await this.otherRepository.find();\n         await repo.findOne({});\n       }\n     }",
+   "user.entity.ts": "import { Entity } from 'typeorm'; @Entity() export class User { id!: number }",
+   "other.ts": "export class Other { id!: number }"
+  },
+  "found": {
+   "this.userRepository.find": "typeorm",
+   "repo.findOne": "typeorm"
+  }
+ },
+ {
+  "files": {
+   "main.ts": "import { User } from './user.entity';\n     import { Plain } from './plain';\n     async function run() { await User.find(); await Plain.find(); }",
+   "user.entity.ts": "import { Entity, BaseEntity } from 'typeorm'; @Entity() export class User extends BaseEntity { id!: number }",
+   "plain.ts": "export class Plain { static find() {} }"
+  },
+  "found": {
+   "User.find": "typeorm"
+  }
+ },
+ {
+  "files": {
+   "main.ts": "import { Model } from 'mongoose';\n     import { UserModel } from './user.model';\n     import { cache } from './cache';\n     export class Service {\n       constructor(private readonly users: Model<UserDoc>) {}\n       async run() {\n         await UserModel.find({});\n         await this.users.find({});\n         await cache.find({});\n       }\n     }\n     interface UserDoc { name: string }",
+   "user.model.ts": "import mongoose, { Schema, model } from 'mongoose'; export const UserModel = mongoose.models.User || model('User', new Schema({}));",
+   "cache.ts": "export const cache = { find(key: object) { return key; } };"
+  },
+  "found": {
+   "UserModel.find": "mongoose",
+   "this.users.find": "mongoose"
+  }
+ },
+ {
+  "files": {
+   "main.ts": "import { User } from './user';\n     import { Account } from './account';\n     import { Tag } from './tag';\n     import { Plain } from './plain';\n     async function run() {\n       await User.findAll();\n       await Account.findAll();\n       await Tag.findAll();\n       await Plain.findAll();\n     }",
+   "user.ts": "import { Model } from 'sequelize'; export class User extends Model {}",
+   "account.ts": "import { Table, Model } from 'sequelize-typescript'; @Table export class Account extends Model {}",
+   "tag.ts": "import { Sequelize } from 'sequelize'; const sequelize = new Sequelize('sqlite::memory:'); export const Tag = sequelize.define('tag', {});",
+   "plain.ts": "export class Plain { static findAll() {} }"
+  },
+  "found": {
+   "User.findAll": "sequelize",
+   "Account.findAll": "sequelize",
+   "Tag.findAll": "sequelize"
+  }
+ },
+ {
+  "files": {
+   "main.ts": "import { drizzle } from 'drizzle-orm/node-postgres';\n     import { users } from './schema';\n     import { notes } from './notes';\n     const db = drizzle({} as never);\n     async function run(other: { insert(table: object): void }) {\n       await db.select().from(users);\n       await db.query.users.findMany();\n       await db.transaction(async (tx) => { await tx.insert(users).values({}); });\n       other.insert(notes);\n     }",
+   "schema.ts": "import { pgTable, serial } from 'drizzle-orm/pg-core'; export const users = pgTable('users', { id: serial('id') });",
+   "notes.ts": "export const notes = {};"
+  },
+  "found": {
+   "db.select().from": "drizzle",
+   "db.select": "drizzle",
+   "db.query.users.findMany": "drizzle",
+   "db.query.users": "drizzle",
+   "db.query": "drizzle",
+   "db.transaction": "drizzle",
+   "tx.insert(users).values": "drizzle",
+   "tx.insert": "drizzle"
+  }
+ },
+ {
+  "files": {
+   "main.ts": "import { UserModel } from './user.model';\n     async function run() { await UserModel.find({}); }",
+   "user.model.ts": "import { model } from 'mongoose'; export const UserModel = model('User', {} as never);",
+   "node_modules/mongoose/index.d.ts": "export declare function model(name: string, schema: object): { find(filter: object): Promise<unknown[]> };",
+   "node_modules/mongoose/package.json": "{\"name\":\"mongoose\",\"types\":\"index.d.ts\"}"
+  },
+  "found": {}
+ },
+ {
+  "files": {
+   "main.ts": "import { DataSource } from 'typeorm';\n     import { InjectDataSource } from '@nestjs/typeorm';\n     export class Service {\n       constructor(@InjectDataSource() private readonly dataSource: DataSource) {}\n       async run() { await this.dataSource.query('select 1'); }\n     }"
+  },
+  "found": {}
+ }
+]

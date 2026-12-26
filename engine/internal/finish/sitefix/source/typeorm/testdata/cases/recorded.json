@@ -1,0 +1,1231 @@
+[
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-local-entity/a.ts",
+    "line": 10,
+    "column": 15,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-local-entity/a.ts",
+    "line": 10,
+    "column": 15,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "save-local-entity/a.ts",
+       "line": 7,
+       "before": "  const user = await users.findOneBy({ id });\n  if (!user) throw new Error('missing');\n  user.name = name;\n  await users.save(user);",
+       "after": "  // Loadwise typeorm-load-then-save: update() changes only the given fields in\n  // one query, without loading the entity first.\n  const result = await users.update({ id }, { name });\n  if (!result.affected) throw new Error('missing');"
+      }
+     ],
+     "note": "update() skips entity hooks, subscribers and cascades that load-then-save ran. `affected` is not reported by every database driver; confirm yours returns it.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-local-soft-delete/a.ts",
+    "line": 11,
+    "column": 15,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-local-soft-delete/a.ts",
+    "line": 11,
+    "column": 15,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "save-local-soft-delete/a.ts",
+       "line": 1,
+       "before": "import { Repository } from 'typeorm';",
+       "after": "import { Repository, IsNull } from 'typeorm';"
+      },
+      {
+       "file": "save-local-soft-delete/a.ts",
+       "line": 8,
+       "before": "  const user = await users.findOneBy({ id });\n  if (!user) throw new Error('missing');\n  user.name = name;\n  await users.save(user);",
+       "after": "  // Loadwise typeorm-load-then-save: update() changes only the given fields in\n  // one query, without loading the entity first.\n  const result = await users.update({ id, deletedAt: IsNull() }, { name });\n  if (!result.affected) throw new Error('missing');"
+      }
+     ],
+     "note": "update() skips entity hooks, subscribers and cascades that load-then-save ran. `affected` is not reported by every database driver; confirm yours returns it. `deletedAt: IsNull()` keeps soft-deleted rows out, as the lookup did.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-local-base-class/a.ts",
+    "line": 14,
+    "column": 15,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-local-base-class/a.ts",
+    "line": 14,
+    "column": 15,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "save-local-base-class/a.ts",
+       "line": 1,
+       "before": "import { Repository } from 'typeorm';",
+       "after": "import { Repository, IsNull } from 'typeorm';"
+      },
+      {
+       "file": "save-local-base-class/a.ts",
+       "line": 11,
+       "before": "  const user = await users.findOneBy({ id });\n  if (!user) throw new Error('missing');\n  user.name = name;\n  await users.save(user);",
+       "after": "  // Loadwise typeorm-load-then-save: update() changes only the given fields in\n  // one query, without loading the entity first.\n  const result = await users.update({ id, deletedAt: IsNull() }, { name });\n  if (!result.affected) throw new Error('missing');"
+      }
+     ],
+     "note": "update() skips entity hooks, subscribers and cascades that load-then-save ran. `affected` is not reported by every database driver; confirm yours returns it. `deletedAt: IsNull()` keeps soft-deleted rows out, as the lookup did.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-imported-entity/a.ts",
+    "line": 7,
+    "column": 15,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-imported-entity/a.ts",
+    "line": 7,
+    "column": 15,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "save-imported-entity/a.ts",
+       "line": 4,
+       "before": "  const user = await users.findOneBy({ id });\n  if (!user) throw new Error('missing');\n  user.name = name;\n  await users.save(user);",
+       "after": "  // Loadwise typeorm-load-then-save: update() changes only the given fields in\n  // one query, without loading the entity first.\n  const result = await users.update({ id }, { name });\n  if (!result.affected) throw new Error('missing');"
+      }
+     ],
+     "note": "update() skips entity hooks, subscribers and cascades that load-then-save ran. `affected` is not reported by every database driver; confirm yours returns it.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-imported-soft-delete/a.ts",
+    "line": 7,
+    "column": 15,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-imported-soft-delete/a.ts",
+    "line": 7,
+    "column": 15,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "save-imported-soft-delete/a.ts",
+       "line": 1,
+       "before": "import { Repository } from 'typeorm';\nimport { User } from './entities';\nexport async function rename(users: Repository<User>, id: number, name: string) {\n  const user = await users.findOneBy({ id });\n  if (!user) throw new Error('missing');\n  user.name = name;\n  await users.save(user);",
+       "after": "import { Repository, IsNull } from 'typeorm';\nimport { User } from './entities';\nexport async function rename(users: Repository<User>, id: number, name: string) {\n  // Loadwise typeorm-load-then-save: update() changes only the given fields in\n  // one query, without loading the entity first.\n  const result = await users.update({ id, deletedAt: IsNull() }, { name });\n  if (!result.affected) throw new Error('missing');"
+      }
+     ],
+     "note": "update() skips entity hooks, subscribers and cascades that load-then-save ran. `affected` is not reported by every database driver; confirm yours returns it. `deletedAt: IsNull()` keeps soft-deleted rows out, as the lookup did.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-aliased-entity/src/a.ts",
+    "line": 7,
+    "column": 15,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-aliased-entity/src/a.ts",
+    "line": 7,
+    "column": 15,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "save-aliased-entity/src/a.ts",
+       "line": 1,
+       "before": "import { Repository } from 'typeorm';\nimport { User } from '@app/user';\nexport async function rename(users: Repository<User>, id: number, name: string) {\n  const user = await users.findOneBy({ id });\n  if (!user) throw new Error('missing');\n  user.name = name;\n  await users.save(user);",
+       "after": "import { Repository, IsNull } from 'typeorm';\nimport { User } from '@app/user';\nexport async function rename(users: Repository<User>, id: number, name: string) {\n  // Loadwise typeorm-load-then-save: update() changes only the given fields in\n  // one query, without loading the entity first.\n  const result = await users.update({ id, deletedAt: IsNull() }, { name });\n  if (!result.affected) throw new Error('missing');"
+      }
+     ],
+     "note": "update() skips entity hooks, subscribers and cascades that load-then-save ran. `affected` is not reported by every database driver; confirm yours returns it. `deletedAt: IsNull()` keeps soft-deleted rows out, as the lookup did.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-base-url-entity/src/a.ts",
+    "line": 7,
+    "column": 15,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-base-url-entity/src/a.ts",
+    "line": 7,
+    "column": 15,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "save-base-url-entity/src/a.ts",
+       "line": 4,
+       "before": "  const user = await users.findOneBy({ id });\n  if (!user) throw new Error('missing');\n  user.name = name;\n  await users.save(user);",
+       "after": "  // Loadwise typeorm-load-then-save: update() changes only the given fields in\n  // one query, without loading the entity first.\n  const result = await users.update({ id }, { name });\n  if (!result.affected) throw new Error('missing');"
+      }
+     ],
+     "note": "update() skips entity hooks, subscribers and cascades that load-then-save ran. `affected` is not reported by every database driver; confirm yours returns it.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-package-base-class/a.ts",
+    "line": 11,
+    "column": 15,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-package-base-class/a.ts",
+    "line": 11,
+    "column": 15,
+    "message": ""
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-inheritance-cycle/a.ts",
+    "line": 7,
+    "column": 15,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-inheritance-cycle/a.ts",
+    "line": 7,
+    "column": 15,
+    "message": ""
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-or-fail/a.ts",
+    "line": 10,
+    "column": 15,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-or-fail/a.ts",
+    "line": 10,
+    "column": 15,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "save-or-fail/a.ts",
+       "line": 1,
+       "before": "import { Repository } from 'typeorm';",
+       "after": "import { Repository, EntityNotFoundError, IsNull } from 'typeorm';"
+      },
+      {
+       "file": "save-or-fail/a.ts",
+       "line": 8,
+       "before": "  const user = await users.findOneOrFail({ where: { id } });\n  user.name = name;\n  await users.save(user);",
+       "after": "  // Loadwise typeorm-load-then-save: update() changes only the given fields in\n  // one query, without loading the entity first.\n  const result = await users.update({ id, deletedAt: IsNull() }, { name });\n  if (!result.affected) throw new EntityNotFoundError(User, { id });"
+      }
+     ],
+     "note": "update() skips entity hooks, subscribers and cascades that load-then-save ran. `affected` is not reported by every database driver; confirm yours returns it. `deletedAt: IsNull()` keeps soft-deleted rows out, as the lookup did.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-counters-crlf/a.ts",
+    "line": 11,
+    "column": 15,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-counters-crlf/a.ts",
+    "line": 11,
+    "column": 15,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "save-counters-crlf/a.ts",
+       "line": 7,
+       "before": "  const user = await users.findOneBy({ id });\n  if (!user) throw new Error('missing');\n  user.visits += 1;\n  user.name = name;\n  await users.save(user);",
+       "after": "  // Loadwise typeorm-load-then-save: update() changes only the given fields in\n  // one query, without loading the entity first.\n  const result = await users.increment({ id }, 'visits', 1);\n  if (!result.affected) throw new Error('missing');\n  await users.update({ id }, { name });"
+      }
+     ],
+     "note": "update() skips entity hooks, subscribers and cascades that load-then-save ran. save() wrote every change in one UPDATE; these are separate statements and no longer atomic, so a failure between them leaves the earlier ones applied. Run them in one transaction if that matters. `affected` is not reported by every database driver; confirm yours returns it.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-return-guard/a.ts",
+    "line": 10,
+    "column": 15,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "save-return-guard/a.ts",
+    "line": 10,
+    "column": 15,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "save-return-guard/a.ts",
+       "line": 9,
+       "before": "  user.name = name;\n  await users.save(user);",
+       "after": "  // Loadwise typeorm-load-then-save: update() changes only the given fields in\n  // one query, without loading the entity first.\n  await users.update({ id }, { name });"
+      }
+     ],
+     "note": "update() skips entity hooks, subscribers and cascades that load-then-save ran.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-existence-materialization",
+    "file": "exists-guard/a.ts",
+    "line": 2,
+    "column": 36,
+    "message": "`Repository.existsBy()`"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-existence-materialization",
+    "file": "exists-guard/a.ts",
+    "line": 2,
+    "column": 36,
+    "message": "`Repository.existsBy()`",
+    "fix": {
+     "changes": [
+      {
+       "file": "exists-guard/a.ts",
+       "line": 2,
+       "before": "  const existingUser = await users.findOneBy({ id });\n  if (existingUser) throw new Error();",
+       "after": "  // Loadwise typeorm-existence-materialization: An existence query returns a\n  // boolean, so no entity is loaded just to be tested.\n  const userAlreadyExists = await users.existsBy({ id });\n  if (userAlreadyExists) throw new Error();"
+      }
+     ],
+     "note": "Confirm that entity-load hooks and subscribers are unnecessary for this check, and that test doubles of this repository implement the existence method.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-existence-materialization",
+    "file": "exists-comparison/a.ts",
+    "line": 2,
+    "column": 28,
+    "message": "`Repository.exists()`"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-existence-materialization",
+    "file": "exists-comparison/a.ts",
+    "line": 2,
+    "column": 28,
+    "message": "`Repository.exists()`",
+    "fix": {
+     "changes": [
+      {
+       "file": "exists-comparison/a.ts",
+       "line": 2,
+       "before": "  const user = await users.findOne({ where: { id } });\n  return user != null;",
+       "after": "  // Loadwise typeorm-existence-materialization: An existence query returns a\n  // boolean, so no entity is loaded just to be tested.\n  const userExists = await users.exists({ where: { id } });\n  return !!userExists;"
+      }
+     ],
+     "note": "Confirm that entity-load hooks and subscribers are unnecessary for this check, and that test doubles of this repository implement the existence method.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-existence-materialization",
+    "file": "exists-jsdoc-cast/a.js",
+    "line": 2,
+    "column": 39,
+    "message": "`Repository.exists()`"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-existence-materialization",
+    "file": "exists-jsdoc-cast/a.js",
+    "line": 2,
+    "column": 39,
+    "message": "`Repository.exists()`",
+    "fix": {
+     "changes": [
+      {
+       "file": "exists-jsdoc-cast/a.js",
+       "line": 2,
+       "before": "  if (/** @type {any} */ (await users.findOne({ where: { id } }))) return 1;",
+       "after": "  // Loadwise typeorm-existence-materialization: An existence query returns a\n  // boolean, so no entity is loaded just to be tested.\n  if (/** @type {any} */ (await users.exists({ where: { id } }))) return 1;"
+      }
+     ],
+     "note": "Confirm that entity-load hooks and subscribers are unnecessary for this check, and that test doubles of this repository implement the existence method.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-wide-projection",
+    "file": "projection-multiline/a.ts",
+    "line": 2,
+    "column": 16,
+    "message": "add `select: { id: true, name: true } to avoid"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-wide-projection",
+    "file": "projection-multiline/a.ts",
+    "line": 2,
+    "column": 16,
+    "message": "add `select: { id: true, name: true } to avoid",
+    "fix": {
+     "changes": [
+      {
+       "file": "projection-multiline/a.ts",
+       "line": 2,
+       "before": "  return users.find({",
+       "after": "  // Loadwise typeorm-wide-projection: The query selects only the columns that are\n  // used, so unused wide columns are not loaded.\n  return users.find({"
+      },
+      {
+       "file": "projection-multiline/a.ts",
+       "line": 3,
+       "before": "    where: { id: 1 },",
+       "after": "    where: { id: 1 },\n    select: { id: true, name: true },"
+      }
+     ],
+     "note": "Entities load only the selected columns, so code that reads another column sees undefined.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "orm-count-materialization",
+    "file": "count-chained/a.ts",
+    "line": 2,
+    "column": 51,
+    "message": "use `Repository.countBy()`"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "orm-count-materialization",
+    "file": "count-chained/a.ts",
+    "line": 2,
+    "column": 51,
+    "message": "use `Repository.countBy()`",
+    "fix": {
+     "changes": [
+      {
+       "file": "count-chained/a.ts",
+       "line": 2,
+       "before": "  return 1 + (await users.findBy({ live: true })).length;",
+       "after": "  // Loadwise orm-count-materialization: count() makes the database count the rows\n  // instead of loading them all to take the length.\n  return 1 + (await users.countBy({ live: true }));"
+      }
+     ],
+     "safety": "safe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "json-roundtrip-clone",
+    "file": "clone-direct/a.ts",
+    "line": 1,
+    "column": 26,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "json-roundtrip-clone",
+    "file": "clone-direct/a.ts",
+    "line": 1,
+    "column": 26,
+    "message": ""
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "json-roundtrip-clone",
+    "file": "clone-literal/a.ts",
+    "line": 1,
+    "column": 26,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "json-roundtrip-clone",
+    "file": "clone-literal/a.ts",
+    "line": 1,
+    "column": 26,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "clone-literal/a.ts",
+       "line": 1,
+       "before": "export const copy = JSON.parse(JSON.stringify({ a: [1, -2, 0x1f, 0b11, 1_000, null] }));",
+       "after": "// Loadwise json-roundtrip-clone: structuredClone copies the value without\n// serializing it to text and parsing it back.\nexport const copy = structuredClone({ a: [1, -2, 0x1f, 0b11, 1_000, null] });"
+      }
+     ],
+     "note": "structuredClone keeps Dates, Maps, Sets and undefined values where the JSON round trip turned Dates into strings and dropped undefined; class instances lose their prototype in both. It throws on functions and symbols, which the round trip silently dropped.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "json-roundtrip-clone",
+    "file": "clone-two-step/a.ts",
+    "line": 3,
+    "column": 21,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "json-roundtrip-clone",
+    "file": "clone-two-step/a.ts",
+    "line": 3,
+    "column": 21,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "clone-two-step/a.ts",
+       "line": 2,
+       "before": "  const text = JSON.stringify({ a: 1 });\n  const copy = JSON.parse(text);",
+       "after": "  const copy = structuredClone({ a: 1 });"
+      }
+     ],
+     "note": "structuredClone keeps Dates, Maps, Sets and undefined values where the JSON round trip turned Dates into strings and dropped undefined; class instances lose their prototype in both. It throws on functions and symbols, which the round trip silently dropped.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "return-newline",
+    "file": "return-newline/a.ts",
+    "line": 2,
+    "column": 3,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "return-newline",
+    "file": "return-newline/a.ts",
+    "line": 2,
+    "column": 3,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "return-newline/a.ts",
+       "line": 2,
+       "before": "  return\n  build();",
+       "after": "  // Loadwise return-newline: The value is on the return line, so return no longer\n  // ends before it.\n  return build();"
+      }
+     ],
+     "note": "The function used to return undefined here and now returns the value on the next line; the statements after it were unreachable before.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "return-in-finally",
+    "file": "return-in-finally/a.ts",
+    "line": 6,
+    "column": 5,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "return-in-finally",
+    "file": "return-in-finally/a.ts",
+    "line": 6,
+    "column": 5,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "return-in-finally/a.ts",
+       "line": 5,
+       "before": "    done();\n    return;",
+       "after": "    done();"
+      }
+     ],
+     "note": "Errors that the finally block used to swallow now reach the caller. Errors thrown in try or catch now reach the caller, and a return value from try is no longer discarded.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-count-for-existence",
+    "file": "count-exists/a.ts",
+    "line": 2,
+    "column": 35,
+    "message": "",
+    "idField": "id"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-count-for-existence",
+    "file": "count-exists/a.ts",
+    "line": 2,
+    "column": 35,
+    "message": "",
+    "idField": "id",
+    "fix": {
+     "changes": [
+      {
+       "file": "count-exists/a.ts",
+       "line": 2,
+       "before": "  return !(0 < (await prisma.user.count({ where: { live: true }, })));",
+       "after": "  // Loadwise prisma-count-for-existence: An existence check can stop at the first\n  // matching row, which counting every match cannot.\n  return !((await prisma.user.findFirst({ where: { live: true }, select: { id: true } })) !== null);"
+      }
+     ],
+     "safety": "safe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-count-for-existence",
+    "file": "count-missing/a.ts",
+    "line": 2,
+    "column": 35,
+    "message": "",
+    "idField": "id"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-count-for-existence",
+    "file": "count-missing/a.ts",
+    "line": 2,
+    "column": 35,
+    "message": "",
+    "idField": "id",
+    "fix": {
+     "changes": [
+      {
+       "file": "count-missing/a.ts",
+       "line": 2,
+       "before": "  const none = (await prisma.user.count()) === 0;",
+       "after": "  // Loadwise prisma-count-for-existence: An existence check can stop at the first\n  // matching row, which counting every match cannot.\n  const none = (await prisma.user.findFirst({ select: { id: true } })) === null;"
+      }
+     ],
+     "safety": "safe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-count-for-existence",
+    "file": "count-spread-select/a.ts",
+    "line": 2,
+    "column": 29,
+    "message": "",
+    "idField": "id"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-count-for-existence",
+    "file": "count-spread-select/a.ts",
+    "line": 2,
+    "column": 29,
+    "message": "",
+    "idField": "id"
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-unused-count",
+    "file": "unused-count/a.ts",
+    "line": 2,
+    "column": 38,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-unused-count",
+    "file": "unused-count/a.ts",
+    "line": 2,
+    "column": 38,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "unused-count/a.ts",
+       "line": 2,
+       "before": "  const [rows, _total] = await users.findAndCount({ take: 5 });",
+       "after": "  // Loadwise typeorm-unused-count: The query skips the COUNT whose total this\n  // code never used.\n  const rows = await users.find({ take: 5 });"
+      }
+     ],
+     "safety": "safe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-unused-count",
+    "file": "unused-rows-hole/a.ts",
+    "line": 2,
+    "column": 33,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-unused-count",
+    "file": "unused-rows-hole/a.ts",
+    "line": 2,
+    "column": 33,
+    "message": ""
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-existence-materialization",
+    "file": "jsdoc-typed-guard/a.js",
+    "line": 3,
+    "column": 32,
+    "message": "`Repository.existsBy()`"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-existence-materialization",
+    "file": "jsdoc-typed-guard/a.js",
+    "line": 3,
+    "column": 32,
+    "message": "`Repository.existsBy()`",
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-typed-guard/a.js",
+       "line": 2,
+       "before": "  /** @type {object | null} */",
+       "after": "  // Loadwise typeorm-existence-materialization: An existence query returns a\n  // boolean, so no entity is loaded just to be tested.\n  /** @type {object | null} */"
+      },
+      {
+       "file": "jsdoc-typed-guard/a.js",
+       "line": 3,
+       "before": "  const existing = await users.findOneBy({ id });\n  if (existing) throw new Error();",
+       "after": "  const alreadyExists = await users.existsBy({ id });\n  if (alreadyExists) throw new Error();"
+      }
+     ],
+     "note": "Confirm that entity-load hooks and subscribers are unnecessary for this check, and that test doubles of this repository implement the existence method.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-existence-materialization",
+    "file": "jsdoc-satisfies-guard/a.js",
+    "line": 3,
+    "column": 32,
+    "message": "`Repository.existsBy()`"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-existence-materialization",
+    "file": "jsdoc-satisfies-guard/a.js",
+    "line": 3,
+    "column": 32,
+    "message": "`Repository.existsBy()`",
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-satisfies-guard/a.js",
+       "line": 2,
+       "before": "  /** @satisfies {object | null} */",
+       "after": "  // Loadwise typeorm-existence-materialization: An existence query returns a\n  // boolean, so no entity is loaded just to be tested.\n  /** @satisfies {object | null} */"
+      },
+      {
+       "file": "jsdoc-satisfies-guard/a.js",
+       "line": 3,
+       "before": "  const existing = await users.findOneBy({ id });\n  if (existing) throw new Error();",
+       "after": "  const alreadyExists = await users.existsBy({ id });\n  if (alreadyExists) throw new Error();"
+      }
+     ],
+     "note": "Confirm that entity-load hooks and subscribers are unnecessary for this check, and that test doubles of this repository implement the existence method.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "orm-count-materialization",
+    "file": "jsdoc-cast-count/a.js",
+    "line": 2,
+    "column": 77,
+    "message": "use `Repository.countBy()`"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "orm-count-materialization",
+    "file": "jsdoc-cast-count/a.js",
+    "line": 2,
+    "column": 77,
+    "message": "use `Repository.countBy()`",
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-cast-count/a.js",
+       "line": 2,
+       "before": "  const live = /** @type {object[]} */ (await users.findBy({ live: true })).length;",
+       "after": "  // Loadwise orm-count-materialization: count() makes the database count the rows\n  // instead of loading them all to take the length.\n  const live = /** @type {object[]} */ await users.countBy({ live: true });"
+      }
+     ],
+     "safety": "safe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-unused-count",
+    "file": "jsdoc-typed-rows/a.js",
+    "line": 3,
+    "column": 38,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-unused-count",
+    "file": "jsdoc-typed-rows/a.js",
+    "line": 3,
+    "column": 38,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-typed-rows/a.js",
+       "line": 2,
+       "before": "  /** @type {[object[], number]} */",
+       "after": "  // Loadwise typeorm-unused-count: The query skips the COUNT whose total this\n  // code never used.\n  /** @type {[object[], number]} */"
+      },
+      {
+       "file": "jsdoc-typed-rows/a.js",
+       "line": 3,
+       "before": "  const [rows, _total] = await users.findAndCount({ take: 5 });",
+       "after": "  const rows = await users.find({ take: 5 });"
+      }
+     ],
+     "safety": "safe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "jsdoc-typed-repository/a.js",
+    "line": 11,
+    "column": 15,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "jsdoc-typed-repository/a.js",
+    "line": 11,
+    "column": 15,
+    "message": ""
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "jsdoc-typed-load/a.js",
+    "line": 11,
+    "column": 15,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "typeorm-load-then-save",
+    "file": "jsdoc-typed-load/a.js",
+    "line": 11,
+    "column": 15,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-typed-load/a.js",
+       "line": 7,
+       "before": "  /** @type {User | null} */",
+       "after": "  // Loadwise typeorm-load-then-save: update() changes only the given fields in\n  // one query, without loading the entity first.\n  /** @type {User | null} */"
+      },
+      {
+       "file": "jsdoc-typed-load/a.js",
+       "line": 8,
+       "before": "  const user = await users.findOneBy({ id });\n  if (!user) throw new Error('missing');\n  user.name = name;\n  await users.save(user);",
+       "after": "  const result = await users.update({ id }, { name });\n  if (!result.affected) throw new Error('missing');"
+      }
+     ],
+     "note": "update() skips entity hooks, subscribers and cascades that load-then-save ran. `affected` is not reported by every database driver; confirm yours returns it.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "unbounded-list-query",
+    "file": "list-typeorm/a.ts",
+    "line": 2,
+    "column": 32,
+    "message": "`find()` has no row limit"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "unbounded-list-query",
+    "file": "list-typeorm/a.ts",
+    "line": 2,
+    "column": 32,
+    "message": "`find()` has no row limit",
+    "fix": {
+     "changes": [
+      {
+       "file": "list-typeorm/a.ts",
+       "line": 2,
+       "before": "export const run = () => users.find({ where: { live: true } });",
+       "after": "// Loadwise unbounded-list-query: A request handler returns query results\n// without an apparent row limit.\nexport const run = () => users.find({ where: { live: true }, take: 100 });"
+      }
+     ],
+     "note": "The list now returns at most the first 100 rows. Add a stable order and paging parameters (or a cursor) so callers can read the rest, and check callers that expect every row.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It adds a row limit, which changes what the query returns."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "unbounded-list-query",
+    "file": "list-mongoose/a.ts",
+    "line": 1,
+    "column": 31,
+    "message": "`find()` has no row limit"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "unbounded-list-query",
+    "file": "list-mongoose/a.ts",
+    "line": 1,
+    "column": 31,
+    "message": "`find()` has no row limit",
+    "fix": {
+     "changes": [
+      {
+       "file": "list-mongoose/a.ts",
+       "line": 1,
+       "before": "export const run = () => User.find({ live: true }).sort({ id: 1 });",
+       "after": "// Loadwise unbounded-list-query: A request handler returns query results\n// without an apparent row limit.\nexport const run = () => User.find({ live: true }).limit(100).sort({ id: 1 });"
+      }
+     ],
+     "note": "The list now returns at most the first 100 rows. Add a stable order and paging parameters (or a cursor) so callers can read the rest, and check callers that expect every row.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It adds a row limit, which changes what the query returns."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "unbounded-list-query",
+    "file": "list-prisma/a.ts",
+    "line": 1,
+    "column": 38,
+    "message": "`find()` has no row limit",
+    "rowLimitKey": "take"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "unbounded-list-query",
+    "file": "list-prisma/a.ts",
+    "line": 1,
+    "column": 38,
+    "message": "`find()` has no row limit",
+    "rowLimitKey": "take",
+    "fix": {
+     "changes": [
+      {
+       "file": "list-prisma/a.ts",
+       "line": 1,
+       "before": "export const run = () => prisma.user.findMany();",
+       "after": "// Loadwise unbounded-list-query: A request handler returns query results\n// without an apparent row limit.\nexport const run = () => prisma.user.findMany({ take: 100 });"
+      }
+     ],
+     "note": "The list now returns at most the first 100 rows. Add a stable order and paging parameters (or a cursor) so callers can read the rest, and check callers that expect every row.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It adds a row limit, which changes what the query returns."
+    }
+   }
+  ]
+ }
+]

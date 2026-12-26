@@ -427,11 +427,9 @@ test('configuration rejects impossible bcrypt floors', (context) => {
   assert.match(run.stderr, /"minCost" for rule "bcrypt-low-cost" in rules must be <= 31/);
 });
 
-test('the early empty reports name the requested engine so parity can compare them', (context) => {
+test('the early empty reports name the engine', (context) => {
   const configless = tempProject(context, { Dockerfile: 'FROM node:22\nUSER node\n' }, { isolate: false });
-  for (const engine of ['js', 'native']) {
-    assert.equal(JSON.parse(sec(configless, '--json', '--engine', engine).stdout).engine, engine);
-  }
+  assert.equal(JSON.parse(sec(configless, '--json').stdout).engine, 'go');
   const root = project(context, { 'a.ts': 'export const a = 1;\n' });
   const identity = ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com'];
   for (const args of [
@@ -441,10 +439,8 @@ test('the early empty reports name the requested engine so parity can compare th
   ]) {
     spawnSync('git', ['-C', root, ...args]);
   }
-  for (const engine of ['js', 'native']) {
-    const changed = sec(root, '--changed-since', 'HEAD', '--json', '--engine', engine);
-    assert.deepEqual(JSON.parse(changed.stdout), { scannedFiles: 0, findings: [], engine });
-  }
+  const changed = sec(root, '--changed-since', 'HEAD', '--json');
+  assert.deepEqual(JSON.parse(changed.stdout), { scannedFiles: 0, findings: [], engine: 'go' });
 });
 test('private queries remain contextual while unknown helpers need authentication by default', (context) => {
   const root = project(context, {

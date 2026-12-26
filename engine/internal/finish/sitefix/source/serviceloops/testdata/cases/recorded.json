@@ -1,0 +1,872 @@
+[
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "write-awaited-promise-all/a.ts",
+    "line": 6,
+    "column": 41,
+    "message": "Consider a batch variant (one `{ in: ids }` read) outside the loop.",
+    "related": [
+     {
+      "file": "write-awaited-promise-all/a.ts",
+      "line": 2,
+      "column": 21,
+      "message": ""
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "write-awaited-promise-all/a.ts",
+    "line": 6,
+    "column": 41,
+    "message": "Consider a batch variant (one `{ in: ids }` read) outside the loop.",
+    "related": [
+     {
+      "file": "write-awaited-promise-all/a.ts",
+      "line": 2,
+      "column": 21,
+      "message": ""
+     }
+    ],
+    "fix": {
+     "changes": [
+      {
+       "file": "write-awaited-promise-all/a.ts",
+       "line": 3,
+       "before": "}\n\nexport async function run(names: string[]) {\n  await Promise.all(names.map((name) => addUser(name)));",
+       "after": "}\n\nasync function addUserMany(names: string[]): Promise<void> {\n  if (!names.length) return;\n  await prisma.user.createMany({ data: names.map((name) => ({ name })) });\n}\n\nexport async function run(names: string[]) {\n  // Loadwise service-query-in-loop: The query runs once for all the items through\n  // a batch sibling of the helper, or the calls run a few at a time.\n  await addUserMany(names);"
+      }
+     ],
+     "note": "Adds addUserMany(), which writes all rows in one statement after the loop instead of one per item. The batch is all-or-nothing (a failing row no longer leaves the earlier rows written), createMany does not run nested writes or return the rows, and the rows are written when the loop would have finished.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "write-returned-promise-all/a.ts",
+    "line": 6,
+    "column": 42,
+    "message": "Consider a batch variant (one `{ in: ids }` read) outside the loop.",
+    "related": [
+     {
+      "file": "write-returned-promise-all/a.ts",
+      "line": 2,
+      "column": 21,
+      "message": ""
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "write-returned-promise-all/a.ts",
+    "line": 6,
+    "column": 42,
+    "message": "Consider a batch variant (one `{ in: ids }` read) outside the loop.",
+    "related": [
+     {
+      "file": "write-returned-promise-all/a.ts",
+      "line": 2,
+      "column": 21,
+      "message": ""
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "write-loop-typeorm-save/a.ts",
+    "line": 10,
+    "column": 18,
+    "message": "Consider a batch variant (one `In(ids)` read) outside the loop.",
+    "related": [
+     {
+      "file": "write-loop-typeorm-save/a.ts",
+      "line": 5,
+      "column": 22,
+      "message": ""
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "write-loop-typeorm-save/a.ts",
+    "line": 10,
+    "column": 18,
+    "message": "Consider a batch variant (one `In(ids)` read) outside the loop.",
+    "related": [
+     {
+      "file": "write-loop-typeorm-save/a.ts",
+      "line": 5,
+      "column": 22,
+      "message": ""
+     }
+    ],
+    "fix": {
+     "changes": [
+      {
+       "file": "write-loop-typeorm-save/a.ts",
+       "line": 6,
+       "before": "  }\n\n  async run(names: string[], team: Team) {\n    for (const name of names) {\n      await this.addUser(name, team);\n    }",
+       "after": "  }\n\n  async addUserMany(names: string[], team: Team): Promise<void> {\n    if (!names.length) return;\n    await this.users.save(names.map((name) => this.users.create({ name, team })));\n  }\n\n  async run(names: string[], team: Team) {\n    // Loadwise service-query-in-loop: The query runs once for all the items through\n    // a batch sibling of the helper, or the calls run a few at a time.\n    await this.addUserMany(names, team);"
+      }
+     ],
+     "note": "Adds addUserMany(), which writes all rows in one statement after the loop instead of one per item. The batch is all-or-nothing (a failing row no longer leaves the earlier rows written), entity listeners still run per row, and the rows are written when the loop would have finished.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "write-insert-catch/a.ts",
+    "line": 8,
+    "column": 42,
+    "message": "Consider a batch variant (one `In(ids)` read) outside the loop.",
+    "related": [
+     {
+      "file": "write-insert-catch/a.ts",
+      "line": 4,
+      "column": 22,
+      "message": ""
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "write-insert-catch/a.ts",
+    "line": 8,
+    "column": 42,
+    "message": "Consider a batch variant (one `In(ids)` read) outside the loop.",
+    "related": [
+     {
+      "file": "write-insert-catch/a.ts",
+      "line": 4,
+      "column": 22,
+      "message": ""
+     }
+    ],
+    "fix": {
+     "changes": [
+      {
+       "file": "write-insert-catch/a.ts",
+       "line": 5,
+       "before": "  }\n\n  async run(names: Set<string>) {\n    for (const name of names) await this.addUser(name);",
+       "after": "  }\n\n  private async addUserMany(names: string[]): Promise<void> {\n    if (!names.length) return;\n    await this.users.insert(names.map((name) => ({ name }))).catch(() => undefined);\n  }\n\n  async run(names: Set<string>) {\n    // Loadwise service-query-in-loop: The query runs once for all the items through\n    // a batch sibling of the helper, or the calls run a few at a time.\n    await this.addUserMany(Array.from(names));"
+      }
+     ],
+     "note": "Adds addUserMany(), which writes all rows in one statement after the loop instead of one per item. The batch is all-or-nothing (a failing row no longer leaves the earlier rows written), entity listeners still run per row, and the rows are written when the loop would have finished.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "write-existing-variant/a.ts",
+    "line": 13,
+    "column": 42,
+    "message": "Consider a batch variant (one `In(ids)` read) outside the loop.",
+    "related": [
+     {
+      "file": "write-existing-variant/a.ts",
+      "line": 4,
+      "column": 22,
+      "message": ""
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "write-existing-variant/a.ts",
+    "line": 13,
+    "column": 42,
+    "message": "Consider a batch variant (one `In(ids)` read) outside the loop.",
+    "related": [
+     {
+      "file": "write-existing-variant/a.ts",
+      "line": 4,
+      "column": 22,
+      "message": ""
+     }
+    ],
+    "fix": {
+     "changes": [
+      {
+       "file": "write-existing-variant/a.ts",
+       "line": 5,
+       "before": "  }",
+       "after": "  }\n\n  async addUserMany(names: string[]): Promise<void> {\n    if (!names.length) return;\n    await this.users.insert(names.map((name) => ({ name })));\n  }"
+      },
+      {
+       "file": "write-existing-variant/a.ts",
+       "line": 13,
+       "before": "    for (const name of names) await this.addUser(name);",
+       "after": "    // Loadwise service-query-in-loop: The query runs once for all the items through\n    // a batch sibling of the helper, or the calls run a few at a time.\n    await this.addUserMany(names);"
+      }
+     ],
+     "note": "Adds addUserMany(), which writes all rows in one statement after the loop instead of one per item. The batch is all-or-nothing (a failing row no longer leaves the earlier rows written), entity listeners still run per row, and the rows are written when the loop would have finished.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "write-unnamed-variant-first/a.ts",
+    "line": 16,
+    "column": 42,
+    "message": "Consider a batch variant (one `In(ids)` read) outside the loop.",
+    "related": [
+     {
+      "file": "write-unnamed-variant-first/a.ts",
+      "line": 4,
+      "column": 22,
+      "message": ""
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "write-unnamed-variant-first/a.ts",
+    "line": 16,
+    "column": 42,
+    "message": "Consider a batch variant (one `In(ids)` read) outside the loop.",
+    "related": [
+     {
+      "file": "write-unnamed-variant-first/a.ts",
+      "line": 4,
+      "column": 22,
+      "message": ""
+     }
+    ],
+    "fix": {
+     "changes": [
+      {
+       "file": "write-unnamed-variant-first/a.ts",
+       "line": 5,
+       "before": "  }",
+       "after": "  }\n\n  async addUserMany(names: string[]): Promise<void> {\n    if (!names.length) return;\n    await this.users.insert(names.map((name) => ({ name })));\n  }"
+      },
+      {
+       "file": "write-unnamed-variant-first/a.ts",
+       "line": 16,
+       "before": "    for (const name of names) await this.addUser(name);",
+       "after": "    // Loadwise service-query-in-loop: The query runs once for all the items through\n    // a batch sibling of the helper, or the calls run a few at a time.\n    await this.addUserMany(names);"
+      }
+     ],
+     "note": "Adds addUserMany(), which writes all rows in one statement after the loop instead of one per item. The batch is all-or-nothing (a failing row no longer leaves the earlier rows written), entity listeners still run per row, and the rows are written when the loop would have finished.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "read-select-names/a.ts",
+    "line": 9,
+    "column": 31,
+    "message": "Consider a batch variant (one `In(ids)` read) outside the loop.",
+    "related": [
+     {
+      "file": "read-select-names/a.ts",
+      "line": 4,
+      "column": 23,
+      "message": ""
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "read-select-names/a.ts",
+    "line": 9,
+    "column": 31,
+    "message": "Consider a batch variant (one `In(ids)` read) outside the loop.",
+    "related": [
+     {
+      "file": "read-select-names/a.ts",
+      "line": 4,
+      "column": 23,
+      "message": ""
+     }
+    ],
+    "fix": {
+     "changes": [
+      {
+       "file": "read-select-names/a.ts",
+       "line": 1,
+       "before": "import { Repository } from 'typeorm';",
+       "after": "import { Repository, In } from 'typeorm';"
+      },
+      {
+       "file": "read-select-names/a.ts",
+       "line": 5,
+       "before": "  }\n\n  async run(ids: string[]) {\n    for (const id of ids) {\n      const user = await this.findUser(id);",
+       "after": "  }\n\n  async findUserMany(ids: string[]): Promise<(User | null)[]> {\n    if (!ids.length) return [];\n    const rows = await this.users.find({ where: { id: In(ids) }, select: ['name', 'id'] });\n    const rowsById = new Map(rows.map((row) => [row.id, row] as const).reverse());\n    return ids.map((id) => rowsById.get(id) ?? null);\n  }\n\n  async run(ids: string[]) {\n    const ids2 = ids;\n    const findUserByKey = new Map((await this.findUserMany(ids2)).map((result, index) => [ids2[index], result]));\n    for (const id of ids) {\n      // Loadwise service-query-in-loop: The query runs once for all the items through\n      // a batch sibling of the helper, or the calls run a few at a time.\n      const user = findUserByKey.get(id) ?? null;"
+      }
+     ],
+     "note": "Adds findUserMany(): findOne() per item becomes one find() over all keys, looked up by `id` in a Map (first match, null when missing). The rows now also select `id`. All keys are read before the loop, so rows the loop writes before reading them are not seen, and items the loop skips are still fetched.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "read-select-mixed/a.ts",
+    "line": 9,
+    "column": 31,
+    "message": "Consider a batch variant (one `In(ids)` read) outside the loop.",
+    "related": [
+     {
+      "file": "read-select-mixed/a.ts",
+      "line": 4,
+      "column": 23,
+      "message": ""
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "read-select-mixed/a.ts",
+    "line": 9,
+    "column": 31,
+    "message": "Consider a batch variant (one `In(ids)` read) outside the loop.",
+    "related": [
+     {
+      "file": "read-select-mixed/a.ts",
+      "line": 4,
+      "column": 23,
+      "message": ""
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "read-non-ascii-key/a.ts",
+    "line": 11,
+    "column": 25,
+    "message": "Consider a batch variant (one `{ in: ids }` read) outside the loop.",
+    "related": [
+     {
+      "file": "read-non-ascii-key/a.ts",
+      "line": 2,
+      "column": 22,
+      "message": ""
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "read-non-ascii-key/a.ts",
+    "line": 11,
+    "column": 25,
+    "message": "Consider a batch variant (one `{ in: ids }` read) outside the loop.",
+    "related": [
+     {
+      "file": "read-non-ascii-key/a.ts",
+      "line": 2,
+      "column": 22,
+      "message": ""
+     }
+    ],
+    "fix": {
+     "changes": [
+      {
+       "file": "read-non-ascii-key/a.ts",
+       "line": 3,
+       "before": "}",
+       "after": "}\n\nasync function findUserMany(états: string[]) {\n  if (!états.length) return [];\n  const rows = await prisma.user.findMany({ where: { état: { in: états } } });\n  const rowsByÉtat = new Map<unknown, typeof rows>();\n  for (const row of rows) { const group = rowsByÉtat.get(row.état); if (group) group.push(row); else rowsByÉtat.set(row.état, [row]); }\n  return états.map((état) => [...(rowsByÉtat.get(état) ?? [])]);\n}"
+      },
+      {
+       "file": "read-non-ascii-key/a.ts",
+       "line": 10,
+       "before": "  for (const key of keys) {\n    const users = await findUser(key);",
+       "after": "  const états = keys;\n  const findUserByKey = new Map((await findUserMany(états)).map((result, index) => [états[index], result]));\n  for (const key of keys) {\n    // Loadwise service-query-in-loop: The query runs once for all the items through\n    // a batch sibling of the helper, or the calls run a few at a time.\n    const users = findUserByKey.get(key) ?? [];"
+      }
+     ],
+     "note": "Adds findUserMany(): findMany() per item becomes one findMany() over all keys, matched back with === on `état`. All keys are read before the loop, so rows the loop writes before reading them are not seen, and items the loop skips are still fetched.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "read-list-with-tail/a.ts",
+    "line": 7,
+    "column": 38,
+    "message": "Consider a batch variant (one `{ in: ids }` read) outside the loop.",
+    "related": [
+     {
+      "file": "read-list-with-tail/a.ts",
+      "line": 2,
+      "column": 35,
+      "message": ""
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "read-list-with-tail/a.ts",
+    "line": 7,
+    "column": 38,
+    "message": "Consider a batch variant (one `{ in: ids }` read) outside the loop.",
+    "related": [
+     {
+      "file": "read-list-with-tail/a.ts",
+      "line": 2,
+      "column": 35,
+      "message": ""
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "read-cross-file/a.ts",
+    "line": 5,
+    "column": 24,
+    "message": "Consider a batch variant (one `In(ids)` read) outside the loop.",
+    "related": [
+     {
+      "file": "read-cross-file/users.ts",
+      "line": 4,
+      "column": 15,
+      "message": ""
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "read-cross-file/a.ts",
+    "line": 5,
+    "column": 24,
+    "message": "Consider a batch variant (one `In(ids)` read) outside the loop.",
+    "related": [
+     {
+      "file": "read-cross-file/users.ts",
+      "line": 4,
+      "column": 15,
+      "message": ""
+     }
+    ],
+    "fix": {
+     "changes": [
+      {
+       "file": "read-cross-file/a.ts",
+       "line": 1,
+       "before": "import { findUser } from './users.js';\n\nexport async function run(ids: string[]) {\n  outer: for (const id of ids) {\n    const user = await findUser(id);",
+       "after": "import { findUser, findUserMany } from './users.js';\n\nexport async function run(ids: string[]) {\n  const ids2 = ids;\n  const findUserByKey = new Map((await findUserMany(ids2)).map((result, index) => [ids2[index], result]));\n  outer: for (const id of ids) {\n    // Loadwise service-query-in-loop: The query runs once for all the items through\n    // a batch sibling of the helper, or the calls run a few at a time.\n    const user = findUserByKey.get(id) ?? null;"
+      },
+      {
+       "file": "read-cross-file/users.ts",
+       "line": 1,
+       "before": "import { Repository } from 'typeorm';",
+       "after": "import { Repository, In } from 'typeorm';"
+      },
+      {
+       "file": "read-cross-file/users.ts",
+       "line": 5,
+       "before": "}",
+       "after": "}\n\nexport async function findUserMany(ids: string[]) {\n  if (!ids.length) return [];\n  const rows = await repo.findBy({ id: In(ids) });\n  const rowsById = new Map(rows.map((row) => [row.id, row] as const).reverse());\n  return ids.map((id) => rowsById.get(id) ?? null);\n}"
+      }
+     ],
+     "note": "Adds findUserMany(): findOneBy() per item becomes one findBy() over all keys, looked up by `id` in a Map (first match, null when missing). All keys are read before the loop, so rows the loop writes before reading them are not seen, and items the loop skips are still fetched.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "jsdoc-private-method/a.js",
+    "line": 12,
+    "column": 31,
+    "message": "Consider a batch variant (one `{ in: ids }` read) outside the loop.",
+    "related": [
+     {
+      "file": "jsdoc-private-method/a.js",
+      "line": 7,
+      "column": 29,
+      "message": ""
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "jsdoc-private-method/a.js",
+    "line": 12,
+    "column": 31,
+    "message": "Consider a batch variant (one `{ in: ids }` read) outside the loop.",
+    "related": [
+     {
+      "file": "jsdoc-private-method/a.js",
+      "line": 7,
+      "column": 29,
+      "message": ""
+     }
+    ],
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-private-method/a.js",
+       "line": 8,
+       "before": "  }\n\n  async run(ids) {\n    for (const id of ids) {\n      const user = await this.findUser(id);",
+       "after": "  }\n\n  async findUserMany(ids) {\n    if (!ids.length) return [];\n    const rows = await this.prisma.user.findMany({ where: { id: { in: ids } } });\n    const rowsById = new Map(rows.map((row) => [row.id, row]).reverse());\n    return ids.map((id) => rowsById.get(id) ?? null);\n  }\n\n  async run(ids) {\n    const ids2 = Array.from(ids);\n    const findUserByKey = new Map((await this.findUserMany(ids2)).map((result, index) => [ids2[index], result]));\n    for (const id of ids) {\n      // Loadwise service-query-in-loop: The query runs once for all the items through\n      // a batch sibling of the helper, or the calls run a few at a time.\n      const user = findUserByKey.get(id) ?? null;"
+      }
+     ],
+     "note": "Adds findUserMany(): findUnique() per item becomes one findMany() over all keys, looked up by `id` in a Map (first match, null when missing). All keys are read before the loop, so rows the loop writes before reading them are not seen, and items the loop skips are still fetched.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "jsdoc-array-collection/a.js",
+    "line": 8,
+    "column": 24,
+    "message": "Consider a batch variant (one `{ in: ids }` read) outside the loop.",
+    "related": [
+     {
+      "file": "jsdoc-array-collection/a.js",
+      "line": 2,
+      "column": 22,
+      "message": ""
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "jsdoc-array-collection/a.js",
+    "line": 8,
+    "column": 24,
+    "message": "Consider a batch variant (one `{ in: ids }` read) outside the loop.",
+    "related": [
+     {
+      "file": "jsdoc-array-collection/a.js",
+      "line": 2,
+      "column": 22,
+      "message": ""
+     }
+    ],
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-array-collection/a.js",
+       "line": 3,
+       "before": "}",
+       "after": "}\n\nasync function findUserMany(ids) {\n  if (!ids.length) return [];\n  const rows = await prisma.user.findMany({ where: { id: { in: ids } } });\n  const rowsById = new Map(rows.map((row) => [row.id, row]).reverse());\n  return ids.map((id) => rowsById.get(id) ?? null);\n}"
+      },
+      {
+       "file": "jsdoc-array-collection/a.js",
+       "line": 7,
+       "before": "  for (const id of ids) {\n    const user = await findUser(id);",
+       "after": "  const ids2 = Array.from(ids);\n  const findUserByKey = new Map((await findUserMany(ids2)).map((result, index) => [ids2[index], result]));\n  for (const id of ids) {\n    // Loadwise service-query-in-loop: The query runs once for all the items through\n    // a batch sibling of the helper, or the calls run a few at a time.\n    const user = findUserByKey.get(id) ?? null;"
+      }
+     ],
+     "note": "Adds findUserMany(): findUnique() per item becomes one findMany() over all keys, looked up by `id` in a Map (first match, null when missing). All keys are read before the loop, so rows the loop writes before reading them are not seen, and items the loop skips are still fetched.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "jsdoc-cast-return/a.js",
+    "line": 7,
+    "column": 44,
+    "message": "Consider a batch variant (one `{ in: ids }` read) outside the loop.",
+    "related": [
+     {
+      "file": "jsdoc-cast-return/a.js",
+      "line": 2,
+      "column": 42,
+      "message": ""
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "jsdoc-cast-return/a.js",
+    "line": 7,
+    "column": 44,
+    "message": "Consider a batch variant (one `{ in: ids }` read) outside the loop.",
+    "related": [
+     {
+      "file": "jsdoc-cast-return/a.js",
+      "line": 2,
+      "column": 42,
+      "message": ""
+     }
+    ],
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-cast-return/a.js",
+       "line": 3,
+       "before": "}\n\nexport async function run(ids) {\n  for (const id of /** @type {string[]} */ (ids)) {\n    const user = /** @type {any} */ (await findUser(id));",
+       "after": "}\n\nasync function findUserMany(ids) {\n  if (!ids.length) return [];\n  const rows = await prisma.user.findMany({ where: { id: { in: ids } } });\n  const rowsById = new Map(rows.map((row) => [row.id, row]).reverse());\n  return ids.map((id) => rowsById.get(id) ?? null);\n}\n\nexport async function run(ids) {\n  const ids2 = Array.from((ids));\n  const findUserByKey = new Map((await findUserMany(ids2)).map((result, index) => [ids2[index], result]));\n  for (const id of /** @type {string[]} */ (ids)) {\n    // Loadwise service-query-in-loop: The query runs once for all the items through\n    // a batch sibling of the helper, or the calls run a few at a time.\n    const user = /** @type {any} */ ((findUserByKey.get(id) ?? null));"
+      }
+     ],
+     "note": "Adds findUserMany(): findUnique() per item becomes one findMany() over all keys, looked up by `id` in a Map (first match, null when missing). All keys are read before the loop, so rows the loop writes before reading them are not seen, and items the loop skips are still fetched.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "jsdoc-variant-types/a.js",
+    "line": 12,
+    "column": 11,
+    "message": "Consider a batch variant (one `{ in: ids }` read) outside the loop.",
+    "related": [
+     {
+      "file": "jsdoc-variant-types/a.js",
+      "line": 3,
+      "column": 21,
+      "message": ""
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "jsdoc-variant-types/a.js",
+    "line": 12,
+    "column": 11,
+    "message": "Consider a batch variant (one `{ in: ids }` read) outside the loop.",
+    "related": [
+     {
+      "file": "jsdoc-variant-types/a.js",
+      "line": 3,
+      "column": 21,
+      "message": ""
+     }
+    ],
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-variant-types/a.js",
+       "line": 11,
+       "before": "  for (const name of names) {\n    await addUser(name);\n  }",
+       "after": "  // Loadwise service-query-in-loop: The query runs once for all the items through\n  // a batch sibling of the helper, or the calls run a few at a time.\n  await addAll(Array.from(names));"
+      }
+     ],
+     "note": "Calls the existing addAll(), which writes all rows in one statement after the loop instead of one per item. The batch is all-or-nothing (a failing row no longer leaves the earlier rows written), createMany does not run nested writes or return the rows, and the rows are written when the loop would have finished.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "concurrent-cache/a.ts",
+    "line": 7,
+    "column": 11,
+    "message": "`dropCache()` can run a Redis command while processing an item (cache.ts:1).",
+    "related": [
+     {
+      "file": "concurrent-cache/a.ts",
+      "line": 2,
+      "column": 15,
+      "message": "`redis.del` can run here."
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "concurrent-cache/a.ts",
+    "line": 7,
+    "column": 11,
+    "message": "`dropCache()` can run a Redis command while processing an item (cache.ts:1).",
+    "related": [
+     {
+      "file": "concurrent-cache/a.ts",
+      "line": 2,
+      "column": 15,
+      "message": "`redis.del` can run here."
+     }
+    ],
+    "fix": {
+     "changes": [
+      {
+       "file": "concurrent-cache/a.ts",
+       "line": 6,
+       "before": "  for (const id of ids) {\n    await dropCache(id);\n  }",
+       "after": "  // Loadwise service-query-in-loop: The query runs once for all the items through\n  // a batch sibling of the helper, or the calls run a few at a time.\n  const concurrentCalls = 5;\n  const pendingItems = Array.from(ids);\n  for (let start = 0; start < pendingItems.length; start += concurrentCalls) {\n    await Promise.all(pendingItems.slice(start, start + concurrentCalls).map((id) => dropCache(id)));\n  }"
+      }
+     ],
+     "note": "This does not cut the number of queries: no batch variant could be derived from `dropCache()`, so a set-based version of it, or one multi-key client call such as Redis `del(...keys)` or `mget(...keys)`, is still the real fix. Meanwhile it runs up to 5 calls at once to cut wall time. Calls now overlap and may finish out of order, and when one fails the others of its group still run (later groups do not start). Apply only if the items are independent of each other.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "concurrent-cache-transaction/a.ts",
+    "line": 8,
+    "column": 13,
+    "message": "`dropCache()` can run a Redis command while processing an item (cache.ts:1).",
+    "related": [
+     {
+      "file": "concurrent-cache-transaction/a.ts",
+      "line": 2,
+      "column": 15,
+      "message": "`redis.del` can run here."
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "service-query-in-loop",
+    "file": "concurrent-cache-transaction/a.ts",
+    "line": 8,
+    "column": 13,
+    "message": "`dropCache()` can run a Redis command while processing an item (cache.ts:1).",
+    "related": [
+     {
+      "file": "concurrent-cache-transaction/a.ts",
+      "line": 2,
+      "column": 15,
+      "message": "`redis.del` can run here."
+     }
+    ]
+   }
+  ]
+ }
+]

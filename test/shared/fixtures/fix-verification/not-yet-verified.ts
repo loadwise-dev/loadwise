@@ -1,14 +1,29 @@
 // Rule ids with a registered fix builder that no verification sample covers yet. This list is the
 // to-do for
-// `fix-verification-coverage.test.cjs`: write a sample, add it to a case table, then remove the id
+// `fix-verification-coverage.test.ts`: write a sample, add it to a case table, then remove the id
 // here.
 const liveDatabaseReason = 'a live-database finding with no source file, so verifyFix has nothing to scan';
 
-const reviewVerificationReason = 'requires review-level verification sample; unit-tested in fix-coverage-v2.test.ts';
+const reviewVerificationReason =
+  'requires review-level verification sample; the Go engine replays it in engine/internal/finish/sitefix';
+
+const migrationReason = 'no command offers this edit: migration findings carry no fix';
 
 const reasonsByRule = {
-  'migration-breaking-rename':
-    'the fix keeps the rename and adds a view under the old name, so the finding stays by design and verifyFix, which requires it to disappear, cannot pass',
+  'migration-index-not-concurrent': migrationReason,
+  'migration-not-null-without-default': migrationReason,
+  'migration-volatile-default': migrationReason,
+  'migration-column-type-rewrite': migrationReason,
+  'migration-set-not-null-scan': migrationReason,
+  'migration-constraint-not-valid': migrationReason,
+  'migration-constraint-without-index': migrationReason,
+  'migration-breaking-drop': migrationReason,
+  'migration-missing-lock-timeout': migrationReason,
+  'migration-table-rewrite-command': migrationReason,
+  'migration-mysql-table-copy': migrationReason,
+  'migration-mysql-lock-unspecified': migrationReason,
+  'migration-concurrent-in-transaction': migrationReason,
+  'migration-breaking-rename': migrationReason,
   'db-unindexed-foreign-key': liveDatabaseReason,
   'db-missing-index': liveDatabaseReason,
   'db-slow-query-plan': liveDatabaseReason,

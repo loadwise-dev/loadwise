@@ -320,8 +320,11 @@ export function nearestPackageDirectory(file: string, hasPackageJson: (directory
 
 // A checker that crashed leaves its section null; scoring that as a miss would blame the rule for a scan that never ran.
 export class NotApplicableError extends Error {
-  constructor(readonly reason: string) {
+  readonly reason: string;
+
+  constructor(reason: string) {
     super(`not applicable: ${reason}`);
+    this.reason = reason;
   }
 }
 

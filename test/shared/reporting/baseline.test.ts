@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import os from 'node:os';
 import { applyBaselineOptions, extractBaselineFlags } from '../../../lib/shared/reporting/baseline.js';
-import { assignFindingIds } from '../../../lib/performance/cli/finding-ids.js';
+import { assignFindingIds } from '../../../lib/shared/reporting/declared-finding-ids.js';
 import type { Finding } from '../../../lib/shared/types.js';
 import type { BaselineRunOptions } from '../../../lib/shared/types/baseline.js';
 import type { TestContext } from 'node:test';
@@ -201,7 +201,9 @@ test('a malformed baseline section names the baseline file when reading and when
             projectRoot: root,
             absoluteFileOf: (item: Finding) => path.join(root, item.file ?? ''),
           }),
-        { message: `Baseline must be { "version": 1, "pillars": { ... } }: ${baselineFile}` },
+        {
+          message: `Baseline must be { "version": 1, "pillars": { ... } }: ${baselineFile}. Fix the file, or delete it and record a new one with --write-baseline.`,
+        },
         JSON.stringify(section),
       );
     }
@@ -373,6 +375,9 @@ test('--baseline without a file exits 2, and an explicit file is used as given',
   const missing = maint(root, '--baseline');
   assert.equal(missing.code, 2);
   assert.match(missing.stderr, /Baseline not found/);
+  const belowAFile = maint(root, '--baseline', 'a.ts/accepted.json');
+  assert.equal(belowAFile.code, 2);
+  assert.match(belowAFile.stderr, /Baseline not found/);
   assert.equal(maint(root, '--write-baseline', 'accepted.json').code, 0);
   assert.equal(maint(root, '--baseline', 'accepted.json').code, 0);
   assert.equal(fs.existsSync(path.join(root, 'loadwise-baseline.json')), false);

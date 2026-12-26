@@ -1,0 +1,91 @@
+package frontendlifecycle
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+)
+
+var dependencyFields = []string{"dependencies", "devDependencies", "peerDependencies", "optionalDependencies"}
+
+// WithSeoFileInventory ports withSeoFileInventory. The project analyzer already owns an inventory. A standalone file
+// shares one just for its rules.
+func WithSeoFileInventory[Result any](scan func() Result) Result {
+	return scan()
+}
+
+// resolvePath is `path.resolve(fileName)` on the slash-separated names the compiler uses.
+func resolvePath(fileSystem vfs.FS, fileName string) string {
+	normalized := system.NormalizeSlashes(fileName)
+	base := ""
+	if !tspath.IsRootedDiskPath(normalized) {
+		base = system.NormalizeSlashes(system.CurrentDirectory(fileSystem))
+	}
+	return tspath.GetNormalizedAbsolutePath(normalized, base)
+}
+
+func NearestPackageRoot(fileSystem vfs.FS, directory string) (string, bool) {
+	for {
+		manifestPath := tspath.CombinePaths(directory, "package.json")
+		// fs.existsSync is true for a directory as well.
+		if fileSystem.FileExists(manifestPath) || fileSystem.DirectoryExists(manifestPath) {
+			return directory, true
+		}
+		parent := tspath.GetDirectoryPath(directory)
+		if parent == directory {
+			return "", false
+		}
+		directory = parent
+	}
+}
+
+// Route paths are relative to the package that owns each file rather than the workspace.
+func PackagePath(fileSystem vfs.FS, fileName string) string {
+	resolved := resolvePath(fileSystem, fileName)
+	root, found := NearestPackageRoot(fileSystem, tspath.GetDirectoryPath(resolved))
+	if !found {
+		return tspath.GetBaseFileName(resolved)
+	}
+	// The root is an ancestor of the file by construction, so `path.relative` is the rest of the path.
+	return strings.TrimLeft(resolved[len(root):], "/")
+}
+
+// addDependencyField adds the keys `Object.keys` lists for a parsed JSON section: an object's keys, an array's indices.
+func addDependencyField(names *jskit.Set[string], section any) {
+	switch typed := section.(type) {
+	case *jskit.Map[string, any]:
+		for _, name := range typed.Keys() {
+			names.Add(name)
+		}
+	case []any:
+		for index := range typed {
+			names.Add(strconv.Itoa(index))
+		}
+	}
+}
+
+func ManifestDependencies(fileSystem vfs.FS, root string) *jskit.Set[string] {
+	names := jskit.NewSet[string]()
+	manifestPath := tspath.CombinePaths(root, "package.json")
+	if !fileSystem.FileExists(manifestPath) {
+		return names
+	}
+	parsed, err := system.ParseJsonFileOrdered(fileSystem, manifestPath)
+	if err != nil {
+		// An unreadable manifest declares nothing.
+		return names
+	}
+	manifest, isObject := parsed.(*jskit.Map[string, any])
+	if !isObject {
+		return names
+	}
+	for _, field := range dependencyFields {
+		section, _ := manifest.Get(field)
+		addDependencyField(names, section)
+	}
+	return names
+}

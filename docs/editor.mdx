@@ -17,7 +17,7 @@ npx loadwise@latest editor setup
 
 Editor setup requires Loadwise 0.7.0 or later. If bare `npx loadwise editor setup` says `check accepts at most one directory`, npm selected an older project dependency. The `@latest` command uses the latest published CLI for setup and leaves the project pin intact. Use the bare command to select a compatible project-pinned version.
 
-Use `--editor <name>` to select a client explicitly. Automated tests cover setup commands, generated settings and the language server’s diagnostics. To verify the connection in your editor, open the [quickstart example](/quickstart#try-a-finding-and-a-fix) in an included source folder and look for `array-repeated-membership`.
+Use `--editor <name>` to select a client explicitly. Automated tests cover setup commands, generated settings and the language server’s diagnostics. To verify the connection in your editor, open the [quickstart example](/quickstart#try-a-finding-and-a-fix) in an included source folder, set `"array-repeated-membership": "warn"` under `rules` in `loadwise.config.json` (the rule is hidden by default), and look for it.
 
 | Editor                                                                                                                                     | Setup name                                                                                                                                 | Requirements                                                                                                                                                             |
 | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -52,7 +52,7 @@ For Devin, `npx loadwise editor setup --editor windsurf` (or `--editor devin`) f
 
 The extension requires a desktop host compatible with the VS Code 1.101 extension API. It bundles the language server and checkers and supports trusted local folders and multi-root workspaces. It waits for workspace trust before starting.
 
-Each folder uses the nearest project CLI if compatible, including hoisted dependencies within the repository. If the nearest installation is incompatible, the extension falls back to its bundled checkers. It accepts stable versions from 0.6.0 through the bundled server's minor release line, plus `0.9.0-rc.1`. Both CLIs run on the editor's built-in Node.js. If the project CLI and bundled server declare the same `engines.node` requirement, the extension accepts the project CLI even when the editor's Node.js version falls outside that range. The log explains which CLI was chosen and why.
+Each folder uses the nearest project CLI if compatible, including hoisted dependencies within the repository. If the nearest installation is incompatible, the extension falls back to its bundled checkers. It accepts stable versions from 0.6.0 through the bundled server's minor release line, plus `0.9.0-rc.1` and a prerelease that exactly matches the bundled server version. Both CLIs run on the editor's built-in Node.js. If the project CLI and bundled server declare the same `engines.node` requirement, the extension accepts the project CLI even when the editor's Node.js version falls outside that range. The log explains which CLI was chosen and why.
 
 If the language server fails to start, choose **Go to output** in the language client's message to check the log. After fixing the problem, run **Loadwise: Rescan Workspace** to retry. When a scan of a folder fails, the server shows one warning for that folder per session with a **Show Output** action that opens the Loadwise output; later failures go only to the log.
 
@@ -64,7 +64,7 @@ Setup downloads the VSIX from the GitHub release matching your CLI version and i
 
 You can also install the VSIX directly using **Extensions → … → Install from VSIX…**. Choose the build for your editor's operating system and processor. The filename is `loadwise-<version>-<platform>-<arch>.vsix`, where platform is `win32`, `darwin`, or `linux` (glibc), and arch is `x64` or `arm64`. On Windows x64, for example, choose the file ending in `-win32-x64.vsix`. Direct installation uses the editor's runtime and works without installing the Loadwise npm package in your project.
 
-For a development build, download the matching VSIX artifact from a successful GitHub Actions **check** run or build it from a Loadwise checkout with `npm ci`, `npm ci --prefix editor`, and `npm run editor:package`. The local build writes the VSIX to `editor/dist/`. For a CLI version without a published release asset, install the local VSIX through the editor or pass `--vsix <path-to-file>` to `loadwise editor setup`. [Release assets](https://github.com/loadwise-dev/loadwise/releases) · [CI build artifacts](https://github.com/loadwise-dev/loadwise/actions/workflows/check.yml)
+For a development build, look for the matching VSIX artifact in a successful GitHub Actions **check** run. CI can skip packaging when editor and packaging inputs are unchanged. To build from a Loadwise checkout, run `npm ci`, `npm ci --prefix editor`, and `npm run editor:package`. If the target engine package is missing from `out/go-engine-npm/<target>/`, the build needs Go 1.26 or newer to compile it. The local build writes the VSIX to `editor/dist/`. For a CLI version without a published release asset, install the local VSIX through the editor or pass `--vsix <path-to-file>` to `loadwise editor setup`. [Release assets](https://github.com/loadwise-dev/loadwise/releases) · [CI build artifacts](https://github.com/loadwise-dev/loadwise/actions/workflows/check.yml)
 
 ### Migrate an existing setup
 
@@ -93,7 +93,7 @@ A registered listener can outlive its editor. An inactive result means no regist
 
 ### Verify diagnostics
 
-Open an included source file with a Loadwise finding and look in **View → Problems** for its rule ID. Hover the diagnostic for details or use **Quick Fix** (Ctrl+. on Windows and Linux) to see available actions. For a known example, use the sample from the [quickstart](/quickstart#try-a-finding-and-a-fix) and look for `array-repeated-membership`. To opt into eligible fixes on explicit saves, add `"editor.codeActionsOnSave": { "source.fixAll.loadwise": "explicit" }` to your editor settings.
+Open an included source file with a Loadwise finding and look in **View → Problems** for its rule ID. Hover the diagnostic for details or use **Quick Fix** (Ctrl+. on Windows and Linux) to see available actions. For the [quickstart example](/quickstart#try-a-finding-and-a-fix), first set `"array-repeated-membership": "warn"` under `rules` in `loadwise.config.json`. The rule is hidden by default. To opt into eligible fixes on explicit saves, add `"editor.codeActionsOnSave": { "source.fixAll.loadwise": "explicit" }` to your editor settings.
 
 Hover over the flagged code to see why it was reported, what to change, and a before-and-after preview when available. Long previews wrap or shorten for display. Use **Quick Fix** for the exact generated edit. An illustrative example can explain what to change when the tool needs you to make the edit yourself.
 
@@ -186,7 +186,7 @@ Run `diagnostics: deploy` from the command palette to open the project diagnosti
 The extension chooses the server when Zed starts it, in this order:
 
 1. `lsp.loadwise.binary.path` and `lsp.loadwise.binary.arguments` from Zed settings. List every argument, ending with `lsp` and `--stdio`; `npx loadwise editor setup --editor stdio` prints both values.
-2. The project's own `node_modules/loadwise` only if you explicitly set `"LOADWISE_USE_PROJECT_CLI": "1"` in `lsp.loadwise.binary.env` and the root manifest declares Loadwise. Enable this only for trusted projects. The launcher checks the package name, version, Node engine and executable path before use.
+2. The project's own `node_modules/loadwise` only if you explicitly set `"LOADWISE_USE_PROJECT_CLI": "1"` in `lsp.loadwise.binary.env` and the root manifest declares Loadwise. Enable this only for trusted projects. The launcher checks the package name, version, Node engine and executable path before use. Automatic discovery skips prereleases except `0.9.0-rc.1`. To use a 0.13 release candidate, set the binary path and arguments as in step 1.
 3. The user-level server recorded by the last `editor setup --editor zed`. If you set only `lsp.loadwise.binary.arguments`, Zed passes those arguments to the registered CLI and keeps its Node executable and script path.
 4. `loadwise` on your `PATH` if there is no registered server. On Windows, the launcher uses Node.js to locate the installed CLI behind `loadwise.cmd` or `loadwise.ps1`. An unreadable or invalid `server.json` stops automatic selection, including project CLI lookup. Rerun setup to repair it.
 
@@ -196,7 +196,7 @@ Every path is passed as a separate argument, so paths with spaces need no quotin
 
 In Sublime Text 4, install **LSP** using Package Control. Run `npx loadwise editor setup --editor sublime`. Setup registers a separate `LSP-loadwise` helper in the standard Packages folder and prints its location. For a portable or custom profile, use **Preferences → Browse Packages** and copy the generated `LSP-loadwise` folder there. If `runtime.json` is missing or invalid, rerun setup and copy the updated folder again for a custom or portable profile. Open a project folder and a supported source file. If you previously added a manual `loadwise` client in LSP settings, remove that one entry to avoid duplicate diagnostics. [Sublime LSP documentation](https://lsp.sublimetext.io/)
 
-To verify diagnostics, open the [quickstart example](/quickstart#try-a-finding-and-a-fix) in a TypeScript project and look for `array-repeated-membership` from `loadwise perf` in the LSP diagnostics. This passed on Windows 11 with portable Sublime Text 4 build 4215, Package Control 4.2.7, and LSP 2.16.0. [Tested Loadwise revision](https://github.com/loadwise-dev/loadwise/commit/f3a3342d008c2eb09e96a96edc37a0f9d5af1b0a)
+To verify diagnostics, set `"array-repeated-membership": "warn"` under `rules` in `loadwise.config.json` to enable the hidden rule. Open the [quickstart example](/quickstart#try-a-finding-and-a-fix) in a TypeScript project and look for the rule from `loadwise perf` in the LSP diagnostics. The [earlier verification](https://github.com/loadwise-dev/loadwise/commit/f3a3342d008c2eb09e96a96edc37a0f9d5af1b0a) used Windows 11 with portable Sublime Text 4 build 4215, Package Control 4.2.7, and LSP 2.16.0.
 
 Choose **LSP: Toggle Diagnostics Panel** from the command palette to see findings together. [Sublime LSP shortcuts](https://lsp.sublimetext.io/keyboard_shortcuts/)
 
@@ -233,17 +233,19 @@ The extension declares `extensionKind: ["workspace"]` and does not support virtu
 
 ## Diagnostics and fixes
 
-Each diagnostic shows a source such as `loadwise perf`, `loadwise maint` or `loadwise sec`. The source can group several checkers. For example, the TypeScript watcher reports reliability and accessibility findings under `loadwise perf`. Use the rule ID and its documentation link to identify the check. Related locations can point to other imports in a dependency cycle. The editor anchors live-database findings to the first line of `package.json`.
+Each diagnostic shows a source such as `loadwise perf`, `loadwise maint` or `loadwise sec`. The source can group several checkers. For example, reliability and accessibility findings appear under `loadwise perf`. Use the rule ID and its documentation link to identify the check. Related locations can point to other imports in a dependency cycle. The editor anchors live-database findings to the first line of `package.json`.
 
 By default, declared contract violations are errors and other findings are warnings. Rule levels in `loadwise.config.json` can change that severity. Set `loadwise.severity` to override the display level for the entire folder.
 
 - **Apply fix** applies a single available edit. **Review fix** asks for confirmation when a fix requires explicit selection. Review the hover preview and the proposed changes first.
 - **Apply all Loadwise fixes in this file** and `source.fixAll.loadwise` skip fixes that require individual review. Only `source.fixAll.loadwise` applies Loadwise fixes; a generic `source.fixAll`, often set up for a linter, does not. If a fix creates a file, the editor checks that the destination is free. It checks proposed edits against the current text, including unsaved changes.
-- **Dismiss this finding** hides one occurrence. **Dismiss a rule in this file** hides every occurrence of that rule in the file. Dismissals are stored in `.loadwise/dismissed.json` at the workspace folder root. Commit that file to share them.
+- **Dismiss this finding** hides one occurrence. **Dismiss a rule in this file** hides every occurrence of that rule in the file. The editor saves these decisions in `.loadwise/dismissed.json` at the workspace folder root. Review and commit that file to share decisions with teammates, CI, the GitHub Action and MCP. A dismissed finding no longer fails a check.
 
 Loadwise checks that fix destinations still resolve inside the workspace before handing edits to the editor. The editor may apply an edit later. Avoid moving folders or retargeting links while a fix is pending. If paths change, rescan before applying a fix.
 
-An individual dismissal follows its occurrence across unrelated line shifts. When the matching group or its surrounding code changes, the editor shows the occurrences for review again. Older line-only dismissals apply only when one finding matches.
+An individual dismissal follows its occurrence across unrelated line shifts. Editing the flagged text brings the finding back. For repeated lines, changes to the matching group or its surrounding code can bring the findings back for review. Older line-only dismissals apply only when one finding matches.
+
+Use **Loadwise: Manage Dismissed Findings** to restore an entry. Run `npx loadwise check --all-findings` to see dismissed findings with their reason, or `npx loadwise check --report-unused-dismissals` to find stale entries. [Protected rules](/false-positives#share-editor-dismissals) have no dismissal action.
 
 **Inline recommendations.** Loadwise sends the full recommendation at the end of the flagged line as an LSP inlay hint. It shows a single-line replacement when available and guidance for changes that span multiple lines or need manual review. When the guidance has several sentences, the ones after the first are numbered (`①`, `②`, …). The hint leaves the source untouched. If several findings share a line, the hint prioritizes a finding with a fix and shows a count of the others. Hover to see their details and the formatted before-and-after code.
 
@@ -272,8 +274,8 @@ The extension sets the default of `comments.openView` to `never` so the Comments
 
 Loadwise scans each enabled workspace folder when the server starts. Saving a supported file, changing a watched file or finishing a source scan in the project terminal can refresh diagnostics. The editor also watches project configs, package manifests, ignore files, rule packs, SQL migrations and `schema.prisma`. Changes to `.loadwise/dismissed.json` update the displayed findings without rerunning the checkers.
 
-- With a single `tsconfig.json` or `jsconfig.json` and performance, reliability and accessibility enabled together, the server uses `loadwise perf --watch` for TypeScript and JavaScript. It includes security source checks when enabled. Maintainability, security project files and templates run separately.
-- With both configs at the root, the server scans the folder so it can include files from either config. It can also discover projects and supported files in folders without a root config. A narrower checker selection can trigger separate scans. To target one config, set `loadwise.project` relative to the folder.
+- After a change the server runs one `loadwise check` of the folder for the enabled checkers and publishes their reports together, so it covers the same files as a terminal check.
+- With both configs at the root, the server scans the folder so it can include files from either config. It can also discover projects and supported files in folders without a root config. To target one config, set `loadwise.project` relative to the folder. The server then runs one command per checker, all at once, instead of one check of the folder.
 - Template scans include HTML, Vue, Svelte, Astro and Jinja HTML. Performance and accessibility can share one template scan. Security checks can detect Kubernetes workloads in YAML.
 - Python, Go, Java, C# and Rust can trigger standalone performance, reliability and security scans. Ruby and PHP trigger performance checks, and Kotlin triggers reliability checks. Editing an existing TypeScript or JavaScript file can reuse completed standalone scans when their inputs are unchanged.
 

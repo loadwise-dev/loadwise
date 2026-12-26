@@ -1,0 +1,1 @@
+async function run() { for (const id of ids) { await queue.add('job', await build(id)); } }

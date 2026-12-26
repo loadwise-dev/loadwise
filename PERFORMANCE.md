@@ -1,30 +1,43 @@
 # Checker performance
 
-The Windows x64 measurements below include multi-file fix timings for 0.8.0 and [scan benchmarks from 0.11.0 development](#version-0110-development-measurements). Use the commands below to measure on your own code and hardware.
+Loadwise 0.13 scans with an engine written in Go. Older measurements below use the JavaScript or native TypeScript engines. The `--engine js`, `--engine native` and `--native` options and the `bench:security` script named in those sections no longer exist.
 
-## Profiling checker processes and reliability checks
+## Measuring a 0.13 check
 
-Run `npm run build` and then `npm run bench:profile -- --files 12`. The benchmark generates 12 TypeScript services and one JSX component in a temporary directory. It runs all five checkers, appends a comment to one service and scans again in a fresh CLI process. The first run starts with an empty scan cache. The OS file cache can be warm. Both runs must cover every generated source, skip no files and produce the same sorted diagnostic signature, including duplicate counts, rule IDs, paths, lines and columns. The benchmark removes its fixture and raw profiles on exit.
+Time `loadwise check` from a local installation to include the Node.js launcher and engine startup. Set `LOADWISE_NO_CACHE=1` to keep result replay off. When comparing versions, use the same checkout, configuration, output format and machine. Alternate the versions and report the median of several runs. Record peak memory for the launcher and engine separately.
 
-Use `npm --silent run bench:profile -- --files 12` for JSON suitable for redirection. Record the commit, Node and compiler versions, worker settings and machine limits. Repeat at each input size on the same runner. Check that signatures match across revisions before comparing medians or investigating a traversal.
+Compare the default runs first. Check coverage notes and findings alongside the times. The [0.13 defaults](docs/guides/upgrade-0.13.mdx#why-you-see-fewer-findings) skip some rules that ran in 0.12.3. Time a separate `loadwise check --all-findings` run on 0.13 to see the cost of including those rules. The 0.12.3 CLI lacks this option.
 
-- Each Node process reports its lifetime peak resident memory in MiB, including worker threads. `sampledTreeMiB` sums the last RSS reading for each process in the same 25 ms window and reports the largest observed sum. Synchronous analysis can delay samples, shared pages can be counted more than once and non-Node tools are outside this measurement. Use a runner or container memory monitor for hard limits.
-- V8 samples CPU stacks every 250 microseconds and heap allocations at a 16 KiB interval. The report attributes samples to the outermost `check*` function under `lib/reliability`, including its callees. One function can implement several rules. `cpuUs` estimates sampled time. `retainedBytes` estimates sampled allocations still present at profile capture. Short calls can receive no samples. Profiling adds overhead, so use the ordinary timing benchmarks for throughput.
-- `LOADWISE_MAINT_WORKERS` sets a positive upper bound for maintainability workers. The default parallel path starts at 600 JavaScript or TypeScript sources and uses up to eight workers, subject to available CPUs. The small fixture exercises the sequential path. `NODE_OPTIONS=--max-old-space-size=4096` limits V8 old space per process. Total resident memory can exceed that setting.
+### Development measurements, 23 December 2026
 
-## Checking cache reuse and compiler agreement
+On a Windows x64 desktop with 64 GiB of RAM, each command started a fresh process on the [pinned checkouts](bench/corpus/manifest.json) with result caching disabled. The table shows medians of three JSON checks including launcher startup. Default runs alternated between the published 0.12.3 CLI and the 0.13 candidate. The last column was measured separately. The two versions check different rules, so these timings include changes in coverage.
 
-After `npm run build`, run `npm run bench:incremental` to compare six edits in a temporary Git project. The edits add a finding, introduce a dependency cycle, delete and rename files, change TypeScript coverage and disable a rule. Each edit must invalidate both the shared source scan and the maintainability scan. An unchanged repeat must hit both caches. Both runs must match the clean scan's JSON output and exit status.
+| Project | 0.12.3 default | 0.13 default | 0.13 with `--all-findings` |
+| ------- | -------------: | -----------: | -------------------------: |
+| Rallly  |        11.30 s |       0.49 s |                     1.02 s |
+| Umami   |         9.43 s |       0.55 s |                     1.11 s |
 
-The benchmark also compares `check --uncommitted` with the clean scan's findings on changed lines. It lists findings excluded because a rule was skipped or only partly covered. Read that column alongside the timings. Pass `-- --keep` to inspect the fixture afterward.
+The larger projects below used the **engine directly**, excluding the launcher. Times and peak working sets are medians of three default JSON checks, except for the single Teable run with all findings. Peak working set measures resident memory for that process.
 
-With the optional native compiler installed, run `npm run bench:parity:fixtures` for the small CI comparison or `npm run bench:parity -- --require-scanned-files <projectDir>` for your project. The harness compares performance, reliability and security on each project and adds accessibility when it detects frontend sources. It checks file counts, skipped paths, exit status, duplicate findings, locations, contextual status, fix eligibility, selection keys and ordered edits. The flag requires each selected checker to scan at least one file with each engine.
+| Project                   |    Time | Peak working set |
+| ------------------------- | ------: | ---------------: |
+| n8n                       |  5.34 s |         9.94 GiB |
+| Lobe Chat                 |  4.85 s |         9.66 GiB |
+| Twenty                    |  4.37 s |         8.52 GiB |
+| Medusa                    |  2.50 s |         4.47 GiB |
+| Teable (`--all-findings`) | 25.23 s |        10.88 GiB |
+
+n8n required eight batches, which limits cross-file analysis. Teable reached the call-chain depth limit. See the [candidate review](bench/corpus/reviews/0.13-candidate.md) for measured coverage and limitations.
+
+## Limiting memory and workers
+
+`GOMEMLIMIT`, for example `8GiB`, gives the engine a soft memory limit. Leave room for the launcher and other work on the same machine. `--concurrency <n|auto|off>` limits how many TypeScript programs are built in parallel. `LOADWISE_MAINT_WORKERS` sets an upper bound for maintainability workers.
 
 ## Multi-file fix verification
 
 Build the checkout with `npm run build`, then run `node bench/fix-verification.mjs`. To compare revisions, build a second checkout with the same dependency versions and pass `--baseline <second-checkout>/dist/lib/shared/fix.js`. Each scenario runs in a fresh process against 32 background modules. The clean and formatted batches edit eight files. The third scenario introduces a diagnostic in an earlier staged file and requires the verifier to isolate the responsible fix.
 
-The table compares two Loadwise 0.8.0 revisions from December 2, 2026. The single Windows x64 run used Node 26.13.1 and TypeScript 6.0.3 and loaded both revisions directly from source. Counts cover reads of the fixture's root tsconfig and TypeScript's `beforeProgram` events. Time covers the bulk fix call, including formatting where requested. Peak RSS covers the verifier process over its lifetime and excludes the formatter child.
+The script now reports time and peak RSS only. The table compares two Loadwise 0.8.0 revisions from December 2, 2026. The single Windows x64 run used Node 26.13.1 and TypeScript 6.0.3 and loaded both revisions directly from source. Counts cover reads of the fixture's root tsconfig and TypeScript's `beforeProgram` events. Time covers the bulk fix call, including formatting where requested. Peak RSS covers the verifier process over its lifetime and excludes the formatter child.
 
 | Scenario           | Revision   | Config reads | Programs | Time (ms) | Peak RSS (MiB) |
 | ------------------ | ---------- | -----------: | -------: | --------: | -------------: |
@@ -112,7 +125,7 @@ The default TypeScript engine now checks once per compiler program whether Drizz
 | Watch on the same 3,200 files, one edited source                 | Same rules with recursive traversal or reuse of syntax candidates, eight measured edits per variant after four warmups | Median analysis 225 to 155 ms. Median edit-to-report time including the watcher debounce went from 572 to 539 ms. Each snapshot correctly added or cleared one finding. |
 | 24,000 OTLP spans, 480 expected groups                           | In-memory scan, 12 paired samples after warmup                                                                         | Median 15.1 to 9.8 ms. On a second fixture with 720 findings including bound lookups, 34.0 to 23.5 ms. Complete results matched on every repetition.                    |
 
-The default one-shot compiler now remembers file and directory existence for one run and shares the compiler library text across referenced configs. A separate instrumented scan on the 4,466-file VS Code checkout reduced physical directory probes from **71,651 to 3,408** and file probes from **33,101 to 6,417**. In the eight-project fixture, library snapshot sharing and probe reuse reduced reads from 3,737 to 3,296 and directory probes from 21,320 to 226. Watch mode uses TypeScript's live filesystem host and rechecks types against the current program on each edit. Its cache holds syntax candidates tied to the original source tree. Policies requiring block or import traversal use the full walk.
+The default one-shot compiler now remembers file and directory existence for one run and shares the compiler library text across referenced configs. A separate instrumented scan on the 4,466-file VS Code checkout reduced physical directory probes from **71,651 to 3,408** and file probes from **33,101 to 6,417**. In the eight-project fixture, library snapshot sharing and probe reuse reduced reads from 3,737 to 3,296 and directory probes from 21,320 to 226. Watch mode runs a fresh one-shot scan in a new process after each edit. Policies requiring block or import traversal use the full walk.
 
 The trace reader validates each attribute value while reusing a recognized layout for consecutive non-database spans. Parsing JSON can dominate total time. Earlier parse-plus-scan trials on the same machine were nearly unchanged under different load. Compare the complete command on a representative export when budgeting CI time.
 
@@ -170,7 +183,7 @@ The multi-project scanner shares parsed copies of the compiler's bundled declara
 | All 3,200 files in one project                 |        2.234 s |       1.071 s |
 | The same files in eight referenced projects    |        2.606 s |       1.270 s |
 
-Both engines returned the 72 exact expected findings on all twelve runs. The workload includes many typed query sites and 72 deliberate per-item queries. `npm run bench:scan -- --large --native` runs the native variant.
+Both engines returned the 72 exact expected findings on all twelve runs. The workload includes many typed query sites and 72 deliberate per-item queries. At the time, `npm run bench:scan -- --large --native` ran the native variant.
 
 To reproduce the corpus, run `npm run bench:scan -- --large` from the source folder. The small `npm run bench:scan` benchmark separates compiler setup and rule analysis. In an initial small workload of 52 app modules they took 91.4 ms and 4.4 ms respectively, excluding Node startup and compiler module loading.
 

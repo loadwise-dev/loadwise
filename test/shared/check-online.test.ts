@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import type { TestContext } from 'node:test';
 import { tempDirectory } from './temp-project.js';
 import { reviewFirstOptInConfig } from './show-review-first.js';
+import { goCheck } from '../../bin/go-check.js';
 
 interface CheckOutcome {
   code: number;
@@ -74,7 +75,7 @@ async function project(context: TestContext, { typed = true, remoteFailure = fal
     }
   }
 
-  return { root, check };
+  return { root, check, env };
 }
 
 test('check --online merges the dependency and source results in one security report', async (context) => {
@@ -217,4 +218,53 @@ test('check --online keeps the performance result when OSV fails', async (contex
   const { performance, security } = JSON.parse(result.stdout);
   assert.equal(performance.scannedFiles, 1);
   assert.equal(security, null);
+});
+
+const binDirectory = path.dirname(cli);
+const helper = path.resolve(import.meta.dirname, '../../lib/security/deps/report-helper.js');
+
+for (const { name, remoteFailure, typed, code } of [
+  { name: 'beside its source scan', remoteFailure: false, typed: true, code: 1 },
+  { name: 'without a source configuration', remoteFailure: false, typed: false, code: 1 },
+  { name: 'when the database cannot answer', remoteFailure: true, typed: true, code: 2 },
+]) {
+  test(`the Go engine answers check --online ${name}`, async (context) => {
+    const { root, env } = await project(context, { remoteFailure, typed });
+    const environment: NodeJS.ProcessEnv = { ...env };
+    const started = goCheck(['check', '--online', '--only', 'perf,sec', '--json'], {
+      environment,
+      binDirectory,
+      cwd: root,
+    });
+    assert.ok(started);
+    // The launcher passes its own Node options on; those of this test process hold paths relative to the checkout.
+    const engineEnvironment = {
+      ...environment,
+      ...started.env,
+      LOADWISE_DEPENDENCY_HELPER: JSON.stringify([process.execPath, helper]),
+    };
+    const outcome = await run(started.binary, started.args, { cwd: root, env: engineEnvironment }).then(
+      (output) => ({ code: 0, ...output }),
+      (error: unknown) => {
+        if (!isCheckFailure(error)) throw error;
+        return error;
+      },
+    );
+    assert.equal(outcome.code, code, outcome.stderr);
+    if (remoteFailure) assert.match(outcome.stderr, /answered HTTP 503/);
+    else assert.equal(JSON.parse(outcome.stdout).security.findings[0].ruleId, ruleId);
+  });
+}
+
+test('the dependency helper reads a bun.lock without loading typescript', async (context) => {
+  const root = tempDirectory(context, 'loadwise-deps-helper-');
+  fs.writeFileSync(path.join(root, 'bun.lock'), '{ // comment\n "lockfileVersion": 1, "packages": {}, }\n');
+  const forbidTypescript = `import { registerHooks } from 'node:module';
+registerHooks({ resolve(specifier, context, next) {
+  if (specifier === 'typescript') throw new Error('typescript was loaded');
+  return next(specifier, context);
+} });`;
+  const preload = `data:text/javascript,${encodeURIComponent(forbidTypescript)}`;
+  const { stdout } = await run(process.execPath, ['--import', preload, helper, root]);
+  assert.equal(JSON.parse(stdout).report.scannedPackages, 0);
 });

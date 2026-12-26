@@ -1,0 +1,1462 @@
+{
+ "parse": [
+  {
+   "sources": [
+    {
+     "file": "schema.prisma",
+     "text": "datasource db {\n provider = \"sqlite\"\n}\nmodel Contact {\n id Int @id\n}"
+    }
+   ],
+   "want": {
+    "dialect": "sqlite",
+    "provider": "sqlite",
+    "models": [
+     [
+      "Contact",
+      {
+       "name": "Contact",
+       "dbName": "Contact",
+       "dialect": "sqlite",
+       "file": "schema.prisma",
+       "line": 4,
+       "column": 7,
+       "columns": [
+        [
+         "id",
+         {
+          "name": "id",
+          "dbName": "id",
+          "type": "Int",
+          "file": "schema.prisma",
+          "line": 5,
+          "column": 2
+         }
+        ]
+       ],
+       "indexes": [
+        {
+         "keys": [
+          {
+           "column": "id"
+          }
+         ],
+         "unique": true,
+         "primary": true,
+         "method": "btree",
+         "file": "schema.prisma",
+         "line": 5
+        }
+       ],
+       "orm": "prisma"
+      }
+     ]
+    ],
+    "views": [],
+    "enums": []
+   }
+  },
+  {
+   "sources": [
+    {
+     "file": "schema.prisma",
+     "text": "datasource db {\n provider = \"sqlserver\"\n}\nmodel Contact {\n id Int @id\n}"
+    }
+   ],
+   "want": {
+    "dialect": "sqlserver",
+    "provider": "sqlserver",
+    "models": [
+     [
+      "Contact",
+      {
+       "name": "Contact",
+       "dbName": "Contact",
+       "dialect": "sqlserver",
+       "file": "schema.prisma",
+       "line": 4,
+       "column": 7,
+       "columns": [
+        [
+         "id",
+         {
+          "name": "id",
+          "dbName": "id",
+          "type": "Int",
+          "file": "schema.prisma",
+          "line": 5,
+          "column": 2
+         }
+        ]
+       ],
+       "indexes": [
+        {
+         "keys": [
+          {
+           "column": "id"
+          }
+         ],
+         "unique": true,
+         "primary": true,
+         "method": "btree",
+         "file": "schema.prisma",
+         "line": 5
+        }
+       ],
+       "orm": "prisma"
+      }
+     ]
+    ],
+    "views": [],
+    "enums": []
+   }
+  },
+  {
+   "sources": [
+    {
+     "file": "schema.prisma",
+     "text": "datasource db {\n provider = \"mongodb\"\n}\nmodel Contact {\n id Int @id\n}"
+    }
+   ],
+   "want": {
+    "dialect": "mongo",
+    "provider": "mongodb",
+    "models": [
+     [
+      "Contact",
+      {
+       "name": "Contact",
+       "dbName": "Contact",
+       "dialect": "mongo",
+       "file": "schema.prisma",
+       "line": 4,
+       "column": 7,
+       "columns": [
+        [
+         "id",
+         {
+          "name": "id",
+          "dbName": "id",
+          "type": "Int",
+          "file": "schema.prisma",
+          "line": 5,
+          "column": 2
+         }
+        ]
+       ],
+       "indexes": [
+        {
+         "keys": [
+          {
+           "column": "id"
+          }
+         ],
+         "unique": true,
+         "primary": true,
+         "method": "btree",
+         "file": "schema.prisma",
+         "line": 5
+        }
+       ],
+       "orm": "prisma"
+      }
+     ]
+    ],
+    "views": [],
+    "enums": []
+   }
+  },
+  {
+   "sources": [
+    {
+     "file": "schema.prisma",
+     "text": "model Contact {\n id Int @id\n @@map(\"members\")\n @@schema(\"sales\")\n}"
+    }
+   ],
+   "want": {
+    "models": [
+     [
+      "Contact",
+      {
+       "name": "Contact",
+       "dbName": "sales.members",
+       "file": "schema.prisma",
+       "line": 1,
+       "column": 7,
+       "columns": [
+        [
+         "id",
+         {
+          "name": "id",
+          "dbName": "id",
+          "type": "Int",
+          "file": "schema.prisma",
+          "line": 2,
+          "column": 2
+         }
+        ]
+       ],
+       "indexes": [
+        {
+         "keys": [
+          {
+           "column": "id"
+          }
+         ],
+         "unique": true,
+         "primary": true,
+         "method": "btree",
+         "file": "schema.prisma",
+         "line": 2
+        }
+       ],
+       "orm": "prisma"
+      }
+     ]
+    ],
+    "views": [],
+    "enums": []
+   }
+  },
+  {
+   "sources": [
+    {
+     "file": "schema.prisma",
+     "text": "model Item { id Int @id }\nmodel Embedding {\n  weights Unsupported(\"vector(1536)\")[] @map(\"vectors\")\n  details Unsupported(\"custom(1) @ignore\")? @map(\"metadata\")\n}"
+    }
+   ],
+   "want": {
+    "models": [
+     [
+      "Item",
+      {
+       "name": "Item",
+       "dbName": "Item",
+       "file": "schema.prisma",
+       "line": 1,
+       "column": 7,
+       "columns": [
+        [
+         "id",
+         {
+          "name": "id",
+          "dbName": "id",
+          "type": "Int",
+          "file": "schema.prisma",
+          "line": 1,
+          "column": 14
+         }
+        ]
+       ],
+       "indexes": [
+        {
+         "keys": [
+          {
+           "column": "id"
+          }
+         ],
+         "unique": true,
+         "primary": true,
+         "method": "btree",
+         "file": "schema.prisma",
+         "line": 1
+        }
+       ],
+       "orm": "prisma"
+      }
+     ],
+     [
+      "Embedding",
+      {
+       "name": "Embedding",
+       "dbName": "Embedding",
+       "file": "schema.prisma",
+       "line": 2,
+       "column": 7,
+       "columns": [
+        [
+         "weights",
+         {
+          "name": "weights",
+          "dbName": "vectors",
+          "type": "Unsupported[]",
+          "file": "schema.prisma",
+          "line": 3,
+          "column": 3
+         }
+        ],
+        [
+         "details",
+         {
+          "name": "details",
+          "dbName": "metadata",
+          "type": "Unsupported",
+          "file": "schema.prisma",
+          "line": 4,
+          "column": 3
+         }
+        ]
+       ],
+       "indexes": [],
+       "orm": "prisma"
+      }
+     ]
+    ],
+    "views": [],
+    "enums": []
+   }
+  },
+  {
+   "sources": [
+    {
+     "file": "schema.prisma",
+     "text": "model Entry {\n id Int @id @map(name: \"entry_id\")\n @@map(name: \"entries\")\n}"
+    }
+   ],
+   "want": {
+    "models": [
+     [
+      "Entry",
+      {
+       "name": "Entry",
+       "dbName": "entries",
+       "file": "schema.prisma",
+       "line": 1,
+       "column": 7,
+       "columns": [
+        [
+         "id",
+         {
+          "name": "id",
+          "dbName": "entry_id",
+          "type": "Int",
+          "file": "schema.prisma",
+          "line": 2,
+          "column": 2
+         }
+        ]
+       ],
+       "indexes": [
+        {
+         "keys": [
+          {
+           "column": "id"
+          }
+         ],
+         "unique": true,
+         "primary": true,
+         "method": "btree",
+         "file": "schema.prisma",
+         "line": 2
+        }
+       ],
+       "orm": "prisma"
+      }
+     ]
+    ],
+    "views": [],
+    "enums": []
+   }
+  },
+  {
+   "sources": [
+    {
+     "file": "schema.prisma",
+     "text": "datasource db {\n  provider = \"mysql\" // comment with \"quotes\"\n}\nmodel Post {\n  id       Int    @id\n  authorId Int    @map(\"author_id\")\n  title    String // @unique in a comment is ignored\n  body     Unsupported(\"tsvector\")?\n  @@index([\n    authorId,\n    title(length: 20)\n  ], map: \"post_author_title\")\n  @@index([title], where: raw(\"\\\"authorId\\\" IS NOT NULL\"))\n  @@ignore\n}\nmodel Tag {\n  name String\n  slug String\n  @@id([name, slug])\n}"
+    }
+   ],
+   "want": {
+    "dialect": "mysql",
+    "provider": "mysql",
+    "models": [
+     [
+      "Tag",
+      {
+       "name": "Tag",
+       "dbName": "Tag",
+       "dialect": "mysql",
+       "file": "schema.prisma",
+       "line": 16,
+       "column": 7,
+       "columns": [
+        [
+         "name",
+         {
+          "name": "name",
+          "dbName": "name",
+          "type": "String",
+          "file": "schema.prisma",
+          "line": 17,
+          "column": 3
+         }
+        ],
+        [
+         "slug",
+         {
+          "name": "slug",
+          "dbName": "slug",
+          "type": "String",
+          "file": "schema.prisma",
+          "line": 18,
+          "column": 3
+         }
+        ]
+       ],
+       "indexes": [
+        {
+         "keys": [
+          {
+           "column": "name"
+          },
+          {
+           "column": "slug"
+          }
+         ],
+         "unique": true,
+         "primary": true,
+         "method": "btree",
+         "file": "schema.prisma",
+         "line": 19
+        }
+       ],
+       "orm": "prisma"
+      }
+     ]
+    ],
+    "views": [],
+    "enums": []
+   }
+  },
+  {
+   "sources": [
+    {
+     "file": "schema.prisma",
+     "text": "model Post {\n  id       Int    @id\n  authorId Int    @map(\"author_id\")\n  title    String // @unique in a comment is ignored\n  @@index([\n    authorId,\n    title(length: 20)\n  ], map: \"post_author_title\")\n  @@index([title], where: raw(\"\\\"authorId\\\" IS NOT NULL\"))\n}"
+    }
+   ],
+   "want": {
+    "models": [
+     [
+      "Post",
+      {
+       "name": "Post",
+       "dbName": "Post",
+       "file": "schema.prisma",
+       "line": 1,
+       "column": 7,
+       "columns": [
+        [
+         "id",
+         {
+          "name": "id",
+          "dbName": "id",
+          "type": "Int",
+          "file": "schema.prisma",
+          "line": 2,
+          "column": 3
+         }
+        ],
+        [
+         "authorId",
+         {
+          "name": "authorId",
+          "dbName": "author_id",
+          "type": "Int",
+          "file": "schema.prisma",
+          "line": 3,
+          "column": 3
+         }
+        ],
+        [
+         "title",
+         {
+          "name": "title",
+          "dbName": "title",
+          "type": "String",
+          "file": "schema.prisma",
+          "line": 4,
+          "column": 3
+         }
+        ]
+       ],
+       "indexes": [
+        {
+         "keys": [
+          {
+           "column": "id"
+          }
+         ],
+         "unique": true,
+         "primary": true,
+         "method": "btree",
+         "file": "schema.prisma",
+         "line": 2
+        },
+        {
+         "keys": [
+          {
+           "column": "authorId"
+          },
+          {
+           "column": "title"
+          }
+         ],
+         "method": "btree",
+         "name": "post_author_title",
+         "file": "schema.prisma",
+         "line": 5
+        },
+        {
+         "keys": [
+          {
+           "column": "title"
+          }
+         ],
+         "method": "btree",
+         "predicate": "\"authorId\" IS NOT NULL",
+         "file": "schema.prisma",
+         "line": 9
+        }
+       ],
+       "orm": "prisma"
+      }
+     ]
+    ],
+    "views": [],
+    "enums": []
+   }
+  },
+  {
+   "sources": [
+    {
+     "file": "schema.prisma",
+     "text": "generator client {\n  previewFeatures = [\n    \"strictUndefinedChecks\",\n    \"nativeDistinct\"\n  ]\n}\n"
+    }
+   ],
+   "want": {
+    "models": [],
+    "views": [],
+    "enums": [],
+    "strictUndefinedChecks": true,
+    "nativeDistinct": true
+   }
+  },
+  {
+   "sources": [
+    {
+     "file": "schema.prisma",
+     "text": "generator client {\n  // previewFeatures = [\"nativeDistinct\"]\n}\n"
+    }
+   ],
+   "want": {
+    "models": [],
+    "views": [],
+    "enums": []
+   }
+  },
+  {
+   "sources": [
+    {
+     "file": "schema.prisma",
+     "text": "model Folder {\n id String @id\n projectId String\n name String\n @@unique([name, projectId])\n @@index(projectId)\n}"
+    }
+   ],
+   "want": {
+    "models": [
+     [
+      "Folder",
+      {
+       "name": "Folder",
+       "dbName": "Folder",
+       "file": "schema.prisma",
+       "line": 1,
+       "column": 7,
+       "columns": [
+        [
+         "id",
+         {
+          "name": "id",
+          "dbName": "id",
+          "type": "String",
+          "file": "schema.prisma",
+          "line": 2,
+          "column": 2
+         }
+        ],
+        [
+         "projectId",
+         {
+          "name": "projectId",
+          "dbName": "projectId",
+          "type": "String",
+          "file": "schema.prisma",
+          "line": 3,
+          "column": 2
+         }
+        ],
+        [
+         "name",
+         {
+          "name": "name",
+          "dbName": "name",
+          "type": "String",
+          "file": "schema.prisma",
+          "line": 4,
+          "column": 2
+         }
+        ]
+       ],
+       "indexes": [
+        {
+         "keys": [
+          {
+           "column": "id"
+          }
+         ],
+         "unique": true,
+         "primary": true,
+         "method": "btree",
+         "file": "schema.prisma",
+         "line": 2
+        },
+        {
+         "keys": [
+          {
+           "column": "name"
+          },
+          {
+           "column": "projectId"
+          }
+         ],
+         "unique": true,
+         "method": "btree",
+         "file": "schema.prisma",
+         "line": 5
+        },
+        {
+         "keys": [
+          {
+           "column": "projectId"
+          }
+         ],
+         "method": "btree",
+         "file": "schema.prisma",
+         "line": 6
+        }
+       ],
+       "orm": "prisma"
+      }
+     ]
+    ],
+    "views": [],
+    "enums": []
+   }
+  }
+ ],
+ "load": [
+  {
+   "files": {
+    "package.json": "{\n  \"name\": \"prisma-shop-fixture\",\n  \"private\": true\n}\n",
+    "prisma/migrations/20260310120000_store_search/migration.sql": "-- Store search (ILIKE %term%) is served by a trigram index the schema cannot express.\nCREATE EXTENSION IF NOT EXISTS pg_trgm;\nCREATE INDEX \"Store_name_trgm_idx\" ON \"Store\" USING gin (\"name\" gin_trgm_ops);\n",
+    "prisma/schema.prisma": "// Condensed from a Prisma/Postgres marketplace: trigram search indexes, mapped names, composite keys.\n\ndatasource db {\n  provider = \"postgresql\"\n}\n\nenum OrderStatus {\n  PENDING\n  PAID\n}\n\nmodel User {\n  id     String  @id @default(cuid())\n  email  String? @unique // null for phone-only signups\n  name   String\n  role   String  @default(\"CUSTOMER\")\n  active Boolean @default(true)\n  orders Order[] @relation(\"CustomerOrders\")\n\n  // Admin user search (ILIKE %term%): trigram indexes.\n  @@index([name(ops: raw(\"gin_trgm_ops\"))], type: Gin, map: \"user_name_trgm_idx\")\n  @@index([role])\n  @@map(\"user\")\n}\n\nmodel Store {\n  id       String    @id @default(cuid())\n  ownerId  String    @unique\n  name     String\n  products Product[]\n  orders   Order[]\n}\n\nmodel Product {\n  id          String   @id @default(cuid())\n  storeId     String\n  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)\n  name        String\n  description String\n  sku         String\n  priceEGP    Int\n  isActive    Boolean  @default(true)\n  createdAt   DateTime @default(now()) @map(\"created_at\")\n\n  @@unique([storeId, sku])\n  @@index([storeId, isActive])\n  @@index([name(ops: raw(\"gin_trgm_ops\"))], type: Gin, map: \"Product_name_trgm_idx\")\n}\n\nmodel Order {\n  id         String      @id @default(cuid())\n  storeId    String\n  store      Store       @relation(fields: [storeId], references: [id])\n  customerId String\n  customer   User        @relation(\"CustomerOrders\", fields: [customerId], references: [id])\n  status     OrderStatus @default(PENDING)\n  couponCode String?\n  totalEGP   Int\n  createdAt  DateTime    @default(now())\n  paidAt     DateTime?\n\n  @@index([storeId, createdAt(sort: Desc), id])\n  @@index([couponCode], type: Hash)\n  @@map(\"orders\")\n}\n\nview OrderSummary {\n  storeId String @unique\n  total   Int\n}\n"
+   },
+   "want": {
+    "dialect": "postgres",
+    "provider": "postgresql",
+    "models": [
+     [
+      "User",
+      {
+       "name": "User",
+       "dbName": "user",
+       "dialect": "postgres",
+       "file": "prisma/schema.prisma",
+       "line": 12,
+       "column": 7,
+       "columns": [
+        [
+         "id",
+         {
+          "name": "id",
+          "dbName": "id",
+          "type": "String",
+          "file": "prisma/schema.prisma",
+          "line": 13,
+          "column": 3
+         }
+        ],
+        [
+         "email",
+         {
+          "name": "email",
+          "dbName": "email",
+          "type": "String",
+          "file": "prisma/schema.prisma",
+          "line": 14,
+          "column": 3
+         }
+        ],
+        [
+         "name",
+         {
+          "name": "name",
+          "dbName": "name",
+          "type": "String",
+          "file": "prisma/schema.prisma",
+          "line": 15,
+          "column": 3
+         }
+        ],
+        [
+         "role",
+         {
+          "name": "role",
+          "dbName": "role",
+          "type": "String",
+          "file": "prisma/schema.prisma",
+          "line": 16,
+          "column": 3
+         }
+        ],
+        [
+         "active",
+         {
+          "name": "active",
+          "dbName": "active",
+          "type": "Boolean",
+          "file": "prisma/schema.prisma",
+          "line": 17,
+          "column": 3
+         }
+        ]
+       ],
+       "indexes": [
+        {
+         "keys": [
+          {
+           "column": "id"
+          }
+         ],
+         "unique": true,
+         "primary": true,
+         "method": "btree",
+         "file": "prisma/schema.prisma",
+         "line": 13
+        },
+        {
+         "keys": [
+          {
+           "column": "email"
+          }
+         ],
+         "unique": true,
+         "method": "btree",
+         "file": "prisma/schema.prisma",
+         "line": 14
+        },
+        {
+         "keys": [
+          {
+           "column": "name",
+           "opclass": "gin_trgm_ops"
+          }
+         ],
+         "method": "gin",
+         "name": "user_name_trgm_idx",
+         "file": "prisma/schema.prisma",
+         "line": 21
+        },
+        {
+         "keys": [
+          {
+           "column": "role"
+          }
+         ],
+         "method": "btree",
+         "file": "prisma/schema.prisma",
+         "line": 22
+        }
+       ],
+       "orm": "prisma"
+      }
+     ],
+     [
+      "Store",
+      {
+       "name": "Store",
+       "dbName": "Store",
+       "dialect": "postgres",
+       "file": "prisma/schema.prisma",
+       "line": 26,
+       "column": 7,
+       "columns": [
+        [
+         "id",
+         {
+          "name": "id",
+          "dbName": "id",
+          "type": "String",
+          "file": "prisma/schema.prisma",
+          "line": 27,
+          "column": 3
+         }
+        ],
+        [
+         "ownerId",
+         {
+          "name": "ownerId",
+          "dbName": "ownerId",
+          "type": "String",
+          "file": "prisma/schema.prisma",
+          "line": 28,
+          "column": 3
+         }
+        ],
+        [
+         "name",
+         {
+          "name": "name",
+          "dbName": "name",
+          "type": "String",
+          "file": "prisma/schema.prisma",
+          "line": 29,
+          "column": 3
+         }
+        ]
+       ],
+       "indexes": [
+        {
+         "keys": [
+          {
+           "column": "id"
+          }
+         ],
+         "unique": true,
+         "primary": true,
+         "method": "btree",
+         "file": "prisma/schema.prisma",
+         "line": 27
+        },
+        {
+         "keys": [
+          {
+           "column": "ownerId"
+          }
+         ],
+         "unique": true,
+         "method": "btree",
+         "file": "prisma/schema.prisma",
+         "line": 28
+        }
+       ],
+       "orm": "prisma"
+      }
+     ],
+     [
+      "Product",
+      {
+       "name": "Product",
+       "dbName": "Product",
+       "dialect": "postgres",
+       "file": "prisma/schema.prisma",
+       "line": 34,
+       "column": 7,
+       "columns": [
+        [
+         "id",
+         {
+          "name": "id",
+          "dbName": "id",
+          "type": "String",
+          "file": "prisma/schema.prisma",
+          "line": 35,
+          "column": 3
+         }
+        ],
+        [
+         "storeId",
+         {
+          "name": "storeId",
+          "dbName": "storeId",
+          "type": "String",
+          "file": "prisma/schema.prisma",
+          "line": 36,
+          "column": 3,
+          "foreignKey": {
+           "table": "Store",
+           "column": "id",
+           "position": 0
+          }
+         }
+        ],
+        [
+         "name",
+         {
+          "name": "name",
+          "dbName": "name",
+          "type": "String",
+          "file": "prisma/schema.prisma",
+          "line": 38,
+          "column": 3
+         }
+        ],
+        [
+         "description",
+         {
+          "name": "description",
+          "dbName": "description",
+          "type": "String",
+          "file": "prisma/schema.prisma",
+          "line": 39,
+          "column": 3
+         }
+        ],
+        [
+         "sku",
+         {
+          "name": "sku",
+          "dbName": "sku",
+          "type": "String",
+          "file": "prisma/schema.prisma",
+          "line": 40,
+          "column": 3
+         }
+        ],
+        [
+         "priceEGP",
+         {
+          "name": "priceEGP",
+          "dbName": "priceEGP",
+          "type": "Int",
+          "file": "prisma/schema.prisma",
+          "line": 41,
+          "column": 3
+         }
+        ],
+        [
+         "isActive",
+         {
+          "name": "isActive",
+          "dbName": "isActive",
+          "type": "Boolean",
+          "file": "prisma/schema.prisma",
+          "line": 42,
+          "column": 3
+         }
+        ],
+        [
+         "createdAt",
+         {
+          "name": "createdAt",
+          "dbName": "created_at",
+          "type": "DateTime",
+          "file": "prisma/schema.prisma",
+          "line": 43,
+          "column": 3
+         }
+        ]
+       ],
+       "indexes": [
+        {
+         "keys": [
+          {
+           "column": "id"
+          }
+         ],
+         "unique": true,
+         "primary": true,
+         "method": "btree",
+         "file": "prisma/schema.prisma",
+         "line": 35
+        },
+        {
+         "keys": [
+          {
+           "column": "storeId"
+          },
+          {
+           "column": "sku"
+          }
+         ],
+         "unique": true,
+         "method": "btree",
+         "file": "prisma/schema.prisma",
+         "line": 45
+        },
+        {
+         "keys": [
+          {
+           "column": "storeId"
+          },
+          {
+           "column": "isActive"
+          }
+         ],
+         "method": "btree",
+         "file": "prisma/schema.prisma",
+         "line": 46
+        },
+        {
+         "keys": [
+          {
+           "column": "name",
+           "opclass": "gin_trgm_ops"
+          }
+         ],
+         "method": "gin",
+         "name": "Product_name_trgm_idx",
+         "file": "prisma/schema.prisma",
+         "line": 47
+        }
+       ],
+       "orm": "prisma"
+      }
+     ],
+     [
+      "Order",
+      {
+       "name": "Order",
+       "dbName": "orders",
+       "dialect": "postgres",
+       "file": "prisma/schema.prisma",
+       "line": 50,
+       "column": 7,
+       "columns": [
+        [
+         "id",
+         {
+          "name": "id",
+          "dbName": "id",
+          "type": "String",
+          "file": "prisma/schema.prisma",
+          "line": 51,
+          "column": 3
+         }
+        ],
+        [
+         "storeId",
+         {
+          "name": "storeId",
+          "dbName": "storeId",
+          "type": "String",
+          "file": "prisma/schema.prisma",
+          "line": 52,
+          "column": 3,
+          "foreignKey": {
+           "table": "Store",
+           "column": "id",
+           "position": 0
+          }
+         }
+        ],
+        [
+         "customerId",
+         {
+          "name": "customerId",
+          "dbName": "customerId",
+          "type": "String",
+          "file": "prisma/schema.prisma",
+          "line": 54,
+          "column": 3,
+          "foreignKey": {
+           "table": "User",
+           "column": "id",
+           "position": 0
+          }
+         }
+        ],
+        [
+         "status",
+         {
+          "name": "status",
+          "dbName": "status",
+          "type": "enum",
+          "file": "prisma/schema.prisma",
+          "line": 56,
+          "column": 3
+         }
+        ],
+        [
+         "couponCode",
+         {
+          "name": "couponCode",
+          "dbName": "couponCode",
+          "type": "String",
+          "file": "prisma/schema.prisma",
+          "line": 57,
+          "column": 3
+         }
+        ],
+        [
+         "totalEGP",
+         {
+          "name": "totalEGP",
+          "dbName": "totalEGP",
+          "type": "Int",
+          "file": "prisma/schema.prisma",
+          "line": 58,
+          "column": 3
+         }
+        ],
+        [
+         "createdAt",
+         {
+          "name": "createdAt",
+          "dbName": "createdAt",
+          "type": "DateTime",
+          "file": "prisma/schema.prisma",
+          "line": 59,
+          "column": 3
+         }
+        ],
+        [
+         "paidAt",
+         {
+          "name": "paidAt",
+          "dbName": "paidAt",
+          "type": "DateTime",
+          "file": "prisma/schema.prisma",
+          "line": 60,
+          "column": 3
+         }
+        ]
+       ],
+       "indexes": [
+        {
+         "keys": [
+          {
+           "column": "id"
+          }
+         ],
+         "unique": true,
+         "primary": true,
+         "method": "btree",
+         "file": "prisma/schema.prisma",
+         "line": 51
+        },
+        {
+         "keys": [
+          {
+           "column": "storeId"
+          },
+          {
+           "column": "createdAt",
+           "direction": "desc"
+          },
+          {
+           "column": "id"
+          }
+         ],
+         "method": "btree",
+         "file": "prisma/schema.prisma",
+         "line": 62
+        },
+        {
+         "keys": [
+          {
+           "column": "couponCode"
+          }
+         ],
+         "method": "hash",
+         "file": "prisma/schema.prisma",
+         "line": 63
+        }
+       ],
+       "orm": "prisma"
+      }
+     ]
+    ],
+    "views": [
+     "OrderSummary"
+    ],
+    "enums": [
+     "OrderStatus"
+    ]
+   }
+  },
+  {
+   "files": {
+    "package.json": "{}",
+    "prisma/schema/main.prisma": "datasource db {\n  provider = \"postgresql\"\n}\n",
+    "prisma/schema/models/user.prisma": "model User {\n  id Int @id\n}\n"
+   },
+   "want": {
+    "dialect": "postgres",
+    "provider": "postgresql",
+    "models": [
+     [
+      "User",
+      {
+       "name": "User",
+       "dbName": "User",
+       "dialect": "postgres",
+       "file": "prisma/schema/models/user.prisma",
+       "line": 1,
+       "column": 7,
+       "columns": [
+        [
+         "id",
+         {
+          "name": "id",
+          "dbName": "id",
+          "type": "Int",
+          "file": "prisma/schema/models/user.prisma",
+          "line": 2,
+          "column": 3
+         }
+        ]
+       ],
+       "indexes": [
+        {
+         "keys": [
+          {
+           "column": "id"
+          }
+         ],
+         "unique": true,
+         "primary": true,
+         "method": "btree",
+         "file": "prisma/schema/models/user.prisma",
+         "line": 2
+        }
+       ],
+       "orm": "prisma"
+      }
+     ]
+    ],
+    "views": [],
+    "enums": []
+   }
+  },
+  {
+   "files": {
+    "arabic.sql": "-- ترحيل: إضافة عمود الاسم\nINSERT INTO \"العملاء\" (\"الاسم\") VALUES ('أحمد'), ('مريم');\nALTER TABLE \"العملاء\" ADD COLUMN \"المدينة\" text DEFAULT 'القاهرة', ADD COLUMN bad bad bad;\nCREATE INDEX \"فهرس\" ON \"العملاء\" (\"الاسم\");\n",
+    "drizzle-migration.sql": "CREATE TABLE \"users\" (\n\t\"id\" serial PRIMARY KEY NOT NULL,\n\t\"name\" text\n);\n--> statement-breakpoint\nALTER TABLE \"users\" ADD COLUMN \"email\" text;--> statement-breakpoint\nCREATE UNIQUE INDEX \"users_email_idx\" ON \"users\" USING btree (\"email\");\n",
+    "mysql-procedure.sql": "-- procedures\nDELIMITER //\nCREATE PROCEDURE bump(IN id INT)\nBEGIN\n  UPDATE t SET n = n + 1 WHERE id = id;\n  SELECT ';' AS semi;\nEND//\nDELIMITER ;\nALTER TABLE `db`.`orders` ADD INDEX idx_a (a), ALGORITHM=INPLACE, LOCK=NONE;\n",
+    "prisma-migration.sql": "-- CreateTable\nCREATE TABLE \"Order\" (\n    \"id\" TEXT NOT NULL,\n    \"createdAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,\n    CONSTRAINT \"Order_pkey\" PRIMARY KEY (\"id\")\n);\n\n-- CreateIndex\nCREATE INDEX \"order_created_idx\" ON \"Order\"(\"createdAt\");\n\n-- AddForeignKey\nALTER TABLE \"Order\" ADD CONSTRAINT \"Order_user_fkey\" FOREIGN KEY (\"userId\") REFERENCES \"User\"(\"id\") ON DELETE RESTRICT ON UPDATE CASCADE;\n",
+    "syntax-error-middle.sql": "CREATE INDEX a_idx ON t (a);\nALTER TABLE t ADD COLUMN;\nCREATE INDEX b_idx ON t (b);\n"
+   },
+   "want": null
+  },
+  {
+   "files": {
+    "migrations/001.sql": "CREATE INDEX by_author ON \"Book\" (\"authorId\");",
+    "package.json": "{}",
+    "schema.prisma": "datasource db {\n  provider = \"postgresql\"\n}\nmodel Author {\n  id Int @id\n  books Book[]\n  notes Note[]\n}\nmodel Book {\n  id Int @id\n  authorId Int\n  author Author @relation(fields: [authorId], references: [id])\n}\nmodel Note {\n  id Int @id\n  authorId Int\n  author Author @relation(fields: [authorId], references: [id])\n}"
+   },
+   "want": {
+    "dialect": "postgres",
+    "provider": "postgresql",
+    "models": [
+     [
+      "Author",
+      {
+       "name": "Author",
+       "dbName": "Author",
+       "dialect": "postgres",
+       "file": "schema.prisma",
+       "line": 4,
+       "column": 7,
+       "columns": [
+        [
+         "id",
+         {
+          "name": "id",
+          "dbName": "id",
+          "type": "Int",
+          "file": "schema.prisma",
+          "line": 5,
+          "column": 3
+         }
+        ]
+       ],
+       "indexes": [
+        {
+         "keys": [
+          {
+           "column": "id"
+          }
+         ],
+         "unique": true,
+         "primary": true,
+         "method": "btree",
+         "file": "schema.prisma",
+         "line": 5
+        }
+       ],
+       "orm": "prisma"
+      }
+     ],
+     [
+      "Book",
+      {
+       "name": "Book",
+       "dbName": "Book",
+       "dialect": "postgres",
+       "file": "schema.prisma",
+       "line": 9,
+       "column": 7,
+       "columns": [
+        [
+         "id",
+         {
+          "name": "id",
+          "dbName": "id",
+          "type": "Int",
+          "file": "schema.prisma",
+          "line": 10,
+          "column": 3
+         }
+        ],
+        [
+         "authorId",
+         {
+          "name": "authorId",
+          "dbName": "authorId",
+          "type": "Int",
+          "file": "schema.prisma",
+          "line": 11,
+          "column": 3,
+          "foreignKey": {
+           "table": "Author",
+           "column": "id",
+           "position": 0
+          }
+         }
+        ]
+       ],
+       "indexes": [
+        {
+         "keys": [
+          {
+           "column": "id"
+          }
+         ],
+         "unique": true,
+         "primary": true,
+         "method": "btree",
+         "file": "schema.prisma",
+         "line": 10
+        }
+       ],
+       "orm": "prisma"
+      }
+     ],
+     [
+      "Note",
+      {
+       "name": "Note",
+       "dbName": "Note",
+       "dialect": "postgres",
+       "file": "schema.prisma",
+       "line": 14,
+       "column": 7,
+       "columns": [
+        [
+         "id",
+         {
+          "name": "id",
+          "dbName": "id",
+          "type": "Int",
+          "file": "schema.prisma",
+          "line": 15,
+          "column": 3
+         }
+        ],
+        [
+         "authorId",
+         {
+          "name": "authorId",
+          "dbName": "authorId",
+          "type": "Int",
+          "file": "schema.prisma",
+          "line": 16,
+          "column": 3,
+          "foreignKey": {
+           "table": "Author",
+           "column": "id",
+           "position": 0
+          }
+         }
+        ]
+       ],
+       "indexes": [
+        {
+         "keys": [
+          {
+           "column": "id"
+          }
+         ],
+         "unique": true,
+         "primary": true,
+         "method": "btree",
+         "file": "schema.prisma",
+         "line": 15
+        }
+       ],
+       "orm": "prisma"
+      }
+     ]
+    ],
+    "views": [],
+    "enums": []
+   }
+  }
+ ],
+ "find": [
+  {
+   "files": {
+    "package.json": "{}",
+    "prisma/schema/main.prisma": "datasource db {\n  provider = \"postgresql\"\n}\n",
+    "prisma/schema/models/user.prisma": "model User {\n  id Int @id\n}\n"
+   },
+   "want": [
+    "prisma/schema/main.prisma",
+    "prisma/schema/models/user.prisma"
+   ]
+  },
+  {
+   "files": {
+    "db/custom.prisma": "model Custom {\n  id Int @id\n}\n",
+    "package.json": "{\"prisma\":{\"schema\":\"db/custom.prisma\"}}",
+    "prisma/schema/main.prisma": "datasource db {\n  provider = \"postgresql\"\n}\n",
+    "prisma/schema/models/user.prisma": "model User {\n  id Int @id\n}\n"
+   },
+   "want": [
+    "db/custom.prisma"
+   ]
+  },
+  {
+   "files": {
+    "db/schema/a.prisma": "model A { id Int @id }",
+    "db/schema/b.prisma": "model B { id Int @id }",
+    "prisma.config.ts": "throw new Error('must not run');\nexport default defineConfig({ schema: 'db/schema' });"
+   },
+   "want": [
+    "db/schema/a.prisma",
+    "db/schema/b.prisma"
+   ]
+  },
+  {
+   "files": {
+    "custom.prisma": "model C { id Int @id }",
+    "db/schema/a.prisma": "model A { id Int @id }",
+    "db/schema/b.prisma": "model B { id Int @id }",
+    "prisma.config.ts": "export default defineConfig({ schema: \"custom.prisma\" });"
+   },
+   "want": [
+    "custom.prisma"
+   ]
+  },
+  {
+   "files": {
+    "one.prisma": "model One { id Int @id }",
+    "package.json": "{\"prisma\":{\"schema\":\"one.prisma\"}}",
+    "prisma.config.js": "module.exports = { schema: 'two.prisma' };",
+    "two.prisma": "model Two { id Int @id }"
+   },
+   "want": [
+    "one.prisma"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,75 @@
+package analysismodule
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintinputs"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
+)
+
+func TestPathsOfDynamicLoads(t *testing.T) {
+	resolver := maintinputs.CreateResolver(vfstest.FromMap(map[string]string{"/repo/src/load.js": ""}, true), "/repo", []string{"src/load.js"}, nil, nil)
+	const createRequire = "import { createRequire } from 'node:module'\nconst load = createRequire(folder)\n"
+	for text, want := range map[string][]string{
+		"import(name)":                                               {"*"},
+		"import(/* webpackIgnore: true */ name)":                     {"*"},
+		"import(/* webpackChunkName: 'x' */ name)":                   {"*"},
+		"require(name)":                                              {"*"},
+		"require.resolve(`${name}/package.json`)":                    {"*/package.json"},
+		"require.resolve(`./loaders/${name}`)":                       {"./src/loaders/*"},
+		"require(require.resolve(name))":                             {"*"},
+		"window.require = function (id) { return require(id + '') }": {},
+		"window.required = 1\nrequire(name)":                         {"*"},
+		createRequire + "load('typescript')":                         {},
+		createRequire + "load('./job.js')":                           {"*/job"},
+	} {
+		source := createSourceFile("/repo/src/load.js", text)
+		usage := collectModuleUsage(source, "src/load.js", resolver)
+		if sites := usage.DynamicUnresolved; len(sites) == 0 || sites[0].Paths == nil || !slices.Equal(sites[0].Paths, want) {
+			t.Errorf("%s: sites = %+v, want %q", text, sites, want)
+		}
+	}
+}
+
+func TestLoaderOfTheProject(t *testing.T) {
+	resolver := maintinputs.CreateResolver(vfstest.FromMap(map[string]string{"/repo/src/load.js": ""}, true), "/repo", []string{"src/load.js"}, nil, nil)
+	for text, want := range map[string][]string{
+		"app.loader.require(name, View => show(View))":            {"*"},
+		"app.loader.require(`views/${name}`, function (View) {})": {"views/*"},
+		"editor.require(['editor/main'], function () {})":         nil,
+		"registry.require(element, Tour)":                         nil,
+		"app.loader.request(name, View => show(View))":            nil,
+	} {
+		var paths []string
+		for _, site := range collectModuleUsage(createSourceFile("/repo/src/load.js", text), "src/load.js", resolver).NamedLoads {
+			paths = append(paths, site.Paths...)
+		}
+		if !slices.Equal(paths, want) {
+			t.Errorf("%s: paths = %q, want %q", text, paths, want)
+		}
+	}
+}
+
+func TestOnlyDeclaredTypesAreTypeOnly(t *testing.T) {
+	source := createSourceFile("/repo/a.ts", "export interface Row {}\nexport type Id = 1\nexport enum Kind { A }\nexport class Table {}\nexport const rows = 1")
+	for _, exported := range collectModuleUsage(source, "a.ts", model.ModuleResolver{}).Exports {
+		if want := exported.Name == "Row" || exported.Name == "Id"; exported.TypeOnly != want {
+			t.Errorf("%s: type only = %v", exported.Name, exported.TypeOnly)
+		}
+	}
+}
+
+func TestPatternsForScripts(t *testing.T) {
+	source := createSourceFile("/repo/a.ts", `use("server/entity/**/*.ts", "./entity/*{.ts,.js}", "**/*.ts", "docs/*.md", "a * b/c.ts", "server/entity/order.ts", __dirname + "/../**/*.worker{.ts,.js}", `+"`${__dirname}/jobs/*.js`"+`, "*.worker.js")
+import.meta.glob("./views/*.ts")
+import.meta.glob(["./views/*.ts", "!./views/old*.ts"])`)
+	var patterns []string
+	for _, found := range collectModuleUsage(source, "a.ts", model.ModuleResolver{}).FilePatterns {
+		patterns = append(patterns, found.Pattern)
+	}
+	if want := []string{"server/entity/**/*.ts", "./entity/*{.ts,.js}", "/../**/*.worker{.ts,.js}", "/jobs/*.js", "*.worker.js"}; !slices.Equal(patterns, want) {
+		t.Errorf("patterns = %q, want %q", patterns, want)
+	}
+}

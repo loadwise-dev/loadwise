@@ -4,7 +4,6 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { tempProject } from '../shared/temp-project.js';
 import { generatedPrivateKeys } from './generated-keys.js';
-import { isSampleCredentialPath } from '../../lib/security/sample-credential-path.js';
 import type { Finding } from '../../lib/shared/types.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
@@ -101,12 +100,15 @@ test('a complete private key in project code shows by default; truncated, sample
 });
 
 test('both secret scanners judge sample paths the same way', (context) => {
-  const files = {
-    'docker-examples/config.ts': `export const token = '${githubToken}';\n`,
-    'src/user.example.ts': `export const token = '${githubToken}';\n`,
-    'src/resample.ts': `export const token = '${githubToken}';\n`,
-    'src/sampleService.ts': `export const token = '${githubToken}';\n`,
+  // Whether each path is project code, whose secrets are confirmed, or a sample.
+  const paths = {
+    'docker-examples/config.ts': false,
+    'src/user.example.ts': false,
+    'src/resample.ts': true,
+    'src/sampleService.ts': true,
   };
+  const source = `export const token = '${githubToken}';\n`;
+  const files = Object.fromEntries(Object.keys(paths).map((file) => [file, source]));
   const root = tempProject(context, {
     ...project,
     'tsconfig.json': JSON.stringify({ compilerOptions: { types: [] }, include: ['**/*.ts'] }),
@@ -116,38 +118,15 @@ test('both secret scanners judge sample paths the same way', (context) => {
   const secrets = securityFindings(result.stdout).filter((finding) =>
     ['hardcoded-secret', 'committed-secret'].includes(finding.ruleId),
   );
-  for (const file of Object.keys(files)) {
+  for (const [file, expected] of Object.entries(paths)) {
     const confirmations = secrets
       .filter((finding) => finding.file === file)
       .map((finding) => finding.confidence === 'confirmed');
     assert.ok(confirmations.length > 0, file);
-    const expected = !isSampleCredentialPath(file);
     assert.deepEqual(
       confirmations,
       confirmations.map(() => expected),
       file,
     );
   }
-});
-
-test('sample paths are whole name segments, not substrings', () => {
-  for (const sample of [
-    'examples/app.ts',
-    'docker-examples/config.ts',
-    'src/__tests__/a.ts',
-    'src/user.example.ts',
-    'src/demo-data.ts',
-    'src/a.test.ts',
-    'fixtures/keys.pem',
-    '.env.sample',
-  ])
-    assert.equal(isSampleCredentialPath(sample), true, sample);
-  for (const projectPath of [
-    'src/resample.ts',
-    'src/sampleService.ts',
-    'src/latest.ts',
-    'src/contest/a.ts',
-    'src/demos2.ts',
-  ])
-    assert.equal(isSampleCredentialPath(projectPath), false, projectPath);
 });

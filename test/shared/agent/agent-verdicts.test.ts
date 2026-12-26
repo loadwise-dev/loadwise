@@ -3,13 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
-import { createContextFingerprintReader } from '../../../lib/shared/analysis/context-fingerprint.js';
 import { formatStats, formatVerdicts } from '../../../lib/shared/agent/agent-verdicts.js';
 import { listVerdicts, sourceFingerprint, verdictStats } from '../../../lib/shared/agent/remembered-verdicts.js';
 import { enableHistory, forgetReviewOutcomes, saveReviewOutcomes } from '../../../lib/shared/fix/fix-history.js';
 import { agentOnlySuffix, readableHistory, storage } from '../../../lib/shared/fix/history-store.js';
 import { loadSettings } from '../../../lib/shared/config.js';
-import { applyBaselineOptions, baselineForScan } from '../../../lib/shared/reporting/baseline.js';
+import { applyBaselineOptions } from '../../../lib/shared/reporting/baseline.js';
 import { reasonPrefix } from '../../../lib/shared/agent/remembered-verdicts.js';
 import type { Finding } from '../../../lib/shared/types.js';
 import type { BaselineDocument, BaselineFiltered, BaselineWritten } from '../../../lib/shared/types/baseline.js';
@@ -36,8 +35,8 @@ const rewrapped = [
   '',
 ].join('\n');
 
-function contextOf(file: string, line: number, alsoRequested: number[] = []): string | undefined {
-  return createContextFingerprintReader(new Map([[file, new Set([line, ...alsoRequested])]]))(file, line);
+function contextOf(file: string, line: number, column?: number): string | undefined {
+  return sourceFingerprint(file, line, column)?.contextHash;
 }
 
 // The baseline filter reports hidden findings; writing a baseline reports nothing to filter.
@@ -144,7 +143,7 @@ test('a baseline without context entries still matches and one with them survive
   const baselineFile = path.join(directory, 'loadwise-baseline.json');
   const run = (mode: 'baseline' | 'writeBaseline', line: number) =>
     applyBaselineOptions({
-      options: baselineForScan({ [mode]: {} }, {}),
+      options: { [mode]: {}, partialScan: false },
       pillar: 'performance',
       findings: [{ ruleId: 'array-repeated-find', file, line, message: 'm', id: 'x' }],
       projectRoot: directory,
@@ -180,38 +179,6 @@ test('a baseline without context entries still matches and one with them survive
   assert.equal(filteredBy(run('baseline', 2)).findings.length, 1);
 });
 
-test('lines of one multi-line statement and statements sharing a prefix get different context hashes', (context) => {
-  const directory = projectWith(
-    context,
-    [
-      'export function run(items: number[], first: boolean, second: boolean) {',
-      '  const parsed = [',
-      '    JSON.parse(trusted),',
-      '    JSON.parse(userText),',
-      '  ];',
-      '  if (items.some((x) => { return x > 1; }) && first) {',
-      '    return parsed;',
-      '  }',
-      '  if (items.some((x) => { return x > 1; }) && second) {',
-      '    return parsed;',
-      '  }',
-      '}',
-      '',
-    ].join('\n'),
-  );
-  const file = path.join(directory, 'src/app.ts');
-  assert.notEqual(contextOf(file, 3, [4]), contextOf(file, 4, [3]));
-  assert.notEqual(contextOf(file, 6), contextOf(file, 9));
-  assert.notEqual(contextOf(file, 6, [9]), contextOf(file, 9, [6]));
-  const before = contextOf(file, 6);
-  // A body edit keeps the fingerprint of the line that opens the statement.
-  fs.writeFileSync(
-    file,
-    fs.readFileSync(file, 'utf8').replace('return parsed;\n  }\n  if (items.some', 'return [];\n  }\n  if (items.some'),
-  );
-  assert.equal(contextOf(file, 6), before);
-});
-
 test('one verdict hides one finding through the context fallback, not its twin', (context) => {
   const directory = projectWith(context, original);
   saveReviewOutcomes(directory, [outcome('array-repeated-find', 2, 'false-positive')]);
@@ -231,7 +198,7 @@ test('a baseline entry hides one finding through the context fallback, not its t
   const file = path.join(directory, 'src/app.ts');
   const run = (mode: 'baseline' | 'writeBaseline', lines: number[]) =>
     applyBaselineOptions({
-      options: baselineForScan({ [mode]: {} }, {}),
+      options: { [mode]: {}, partialScan: false },
       pillar: 'performance',
       findings: lines.map((line) => ({ ruleId: 'array-repeated-find', file, line, message: 'm', id: 'x' })),
       projectRoot: directory,
@@ -305,9 +272,9 @@ test('the context fingerprint keeps the block holding the diagnostic and operand
   const file = path.join(directory, 'src/app.ts');
   const column = 'function handle(req) { return '.length + 1;
   const first = contextOf(file, 1);
-  const withColumn = createContextFingerprintReader(new Map([[file, new Set([1])]]))(file, 1, column);
+  const withColumn = contextOf(file, 1, column);
   fs.writeFileSync(file, 'function handle(req) { return JSON.parse(req.body.second) }\n');
-  assert.notEqual(createContextFingerprintReader(new Map([[file, new Set([1])]]))(file, 1, column), withColumn);
+  assert.notEqual(contextOf(file, 1, column), withColumn);
   // Without a column the body stays elided, as before.
   assert.equal(contextOf(file, 1), first);
 
@@ -344,7 +311,7 @@ test('a baseline row for a line repeated in two functions keeps the context of e
   const file = path.join(directory, 'src/app.ts');
   const run = (mode: 'baseline' | 'writeBaseline', lines: number[]) =>
     applyBaselineOptions({
-      options: baselineForScan({ [mode]: {} }, {}),
+      options: { [mode]: {}, partialScan: false },
       pillar: 'performance',
       findings: lines.map((line) => ({ ruleId: 'array-repeated-find', file, line, message: 'm', id: 'x' })),
       projectRoot: directory,
@@ -395,4 +362,12 @@ test('a verdict for one of two same-rule findings on a line hides only one of th
     [16, 'first'],
     [30, undefined],
   ]);
+});
+
+test('the verdict list replaces control characters in saved evidence', () => {
+  const evidence = 'a\u001b]0;x';
+  const listed = formatVerdicts([
+    { id: 'f1', checker: 'perf', ruleId: 'r', file: 'src/app.ts', line: 1, status: 'intentional', evidence },
+  ]);
+  assert.ok(listed.includes('a\uFFFD]0;x'));
 });

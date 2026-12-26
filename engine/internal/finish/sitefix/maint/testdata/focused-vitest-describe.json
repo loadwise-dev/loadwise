@@ -1,0 +1,43 @@
+{
+ "options": {},
+ "before": [
+  {
+   "id": "focused-vitest-describe-0",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "focused-test-committed",
+   "file": "b.test.js",
+   "line": 3,
+   "column": 1
+  }
+ ],
+ "after": [
+  {
+   "id": "focused-vitest-describe-0",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "focused-test-committed",
+   "file": "b.test.js",
+   "line": 3,
+   "column": 1,
+   "fix": {
+    "changes": [
+     {
+      "file": "b.test.js",
+      "line": 3,
+      "before": "describe.only('suite', () => {",
+      "after": "// Loadwise focused-test-committed: A committed .only, only: true, fit or\n// fdescribe can make the test runner skip other tests.\ndescribe('suite', () => {"
+     }
+    ],
+    "note": "This test or suite will run with the other selected tests.",
+    "sourceSnapshot": {
+     "files": [
+      "b.test.js"
+     ],
+     "hash": "f492144bb39842a0754044583e4f56ddb8dd39ce57f5df32a0bb59d42cdc3c0e"
+    },
+    "safety": "safe"
+   }
+  }
+ ]
+}

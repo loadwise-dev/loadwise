@@ -33,7 +33,7 @@ This rule is hidden by default: its precision on projects Loadwise was not tuned
 
 ## How to review or fix
 
-Check whether anything else keeps or reads an earlier version of the result. If not, build one fresh array with `push` or one fresh object with `result[key] = value`. A loop over a literal list can receive contextual advice when its fresh, immediately seeded accumulator and every appended item have a proven small bound.
+Check whether anything else keeps or reads an earlier version of the result. If not, build one fresh array with `push` or one fresh object with `result[key] = value`. A loop over a literal list is marked lower confidence when its fresh, immediately seeded accumulator and every appended item have a proven small bound.
 
 ## Configuration
 

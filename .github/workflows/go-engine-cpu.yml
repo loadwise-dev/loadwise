@@ -1,0 +1,164 @@
+name: go-engine-cpu
+
+# Holds the Go engine to the CPU budget in scripts/go-engine/cpu-budget.json: the engine CPU seconds of a cold
+# `loadwise check` of the pinned Rallly commit, median of three runs after one warm-up run. Only the engine
+# processes are measured, with GOGC, GOMEMLIMIT and parallelism fixed, so runner load moves the number little. The
+# second job scans two large repositories inside the memory and cores of a small runner or container. A pull request
+# runs the CPU budget for engine changes, and the small-machine jobs only when this workflow changes; main runs both
+# when the engine or the CLI changes, and a release refuses a commit where that failed (release-main-ci.mjs). Run this
+# workflow by hand on a branch to get both before the merge.
+on:
+  pull_request:
+    paths:
+      - 'engine/**'
+      - '!engine/release-pins.json'
+      - 'scripts/go-engine/**'
+      - '.github/actions/build-scan-engine/**'
+      - 'bench/corpus/manifest.json'
+      - '.github/workflows/go-engine-cpu.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'engine/**'
+      - '!engine/release-pins.json'
+      - 'lib/**'
+      - 'bin/**'
+      - 'scripts/go-engine/**'
+      - '.github/actions/build-scan-engine/**'
+      - 'bench/corpus/manifest.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.json'
+      - '.github/workflows/go-engine-cpu.yml'
+  workflow_dispatch:
+    inputs:
+      update:
+        description: Measure five runs and upload the re-baselined budget as an artifact (nothing is committed)
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: go-engine-cpu-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GO_VERSION: '1.27.5'
+  GOTOOLCHAIN: local
+
+jobs:
+  cpu-budget:
+    name: engine CPU budget (Rallly)
+    # A fixed image: the budget for linux-x64 is only comparable on the runner image it was measured on.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      workflow-changed: ${{ steps.workflow.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Tell whether this pull request changes the workflow
+        id: workflow
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! git diff --quiet --no-renames HEAD^1 HEAD -- .github/workflows/go-engine-cpu.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --prefer-offline --include=optional --ignore-scripts
+      # For the probe that stands in for the engine and measures it.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Test the CPU gate
+        run: node --test scripts/go-engine/cpu-gate.test.mjs
+      - name: Build the CLI
+        run: node node_modules/typescript/bin/tsc -p tsconfig.json
+      - uses: ./.github/actions/build-scan-engine
+      - name: Measure the engine CPU of a cold Rallly check
+        env:
+          GIT_LFS_SKIP_SMUDGE: '1'
+          UPDATE: ${{ inputs.update && '--update' || '' }}
+        run: |
+          # shellcheck disable=SC2086 # UPDATE is empty or one flag.
+          node scripts/go-engine/cpu-gate.mjs --fetch "$RUNNER_TEMP/rallly" \
+            --measurement-out "$RUNNER_TEMP/cpu-measurement.json" $UPDATE
+          cp scripts/go-engine/cpu-budget.json "$RUNNER_TEMP/cpu-budget.json"
+      - name: Keep the measurement for review
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-engine-cpu
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/cpu-measurement.json
+            ${{ runner.temp }}/cpu-budget.json
+
+  small-machine:
+    name: small machine (${{ matrix.repository }}, ${{ matrix.memory }}, ${{ matrix.cores }} core)
+    needs: [cpu-budget]
+    # A failed budget must not hide what the small machines would report.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.cpu-budget.outputs.workflow-changed == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ github.ref == 'refs/heads/main' && 1 || 2 }}
+      matrix:
+        include:
+          - { repository: medusa, memory: 2G, cores: 1, seconds: 300 }
+          - { repository: n8n, memory: 7G, cores: 2, seconds: 400 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --prefer-offline --include=optional --ignore-scripts
+      - uses: ./.github/actions/build-scan-engine
+      - name: Fetch the pinned repository
+        env:
+          GIT_LFS_SKIP_SMUDGE: '1'
+          REPOSITORY: ${{ matrix.repository }}
+        run: |
+          read -r url commit < <(jq -r --arg name "$REPOSITORY" \
+            '.repos[] | select(.name == $name) | "\(.url) \(.commit)"' bench/corpus/manifest.json)
+          git init -q "$RUNNER_TEMP/target"
+          git -C "$RUNNER_TEMP/target" fetch -q --depth 1 "$url" "$commit"
+          git -C "$RUNNER_TEMP/target" checkout -q FETCH_HEAD
+      - name: Scan it without and with the limits
+        env:
+          LOADWISE_NO_CACHE: '1'
+          LOADWISE_PACKAGE_ROOT: ${{ github.workspace }}
+          MEMORY: ${{ matrix.memory }}
+          CORES: ${{ matrix.cores }}
+          SECONDS_ALLOWED: ${{ matrix.seconds }}
+        run: |
+          cd "$RUNNER_TEMP/target"
+          engine="$GITHUB_WORKSPACE/engine/bin/loadwise-engine"
+          free_status=0; limited_status=0
+          "$engine" check --json > "$RUNNER_TEMP/free.json" || free_status=$?
+          started=$SECONDS
+          # Without swap: a scan that needs more memory is killed, as it would be in a container.
+          sudo --preserve-env=HOME,PATH,LOADWISE_NO_CACHE,LOADWISE_PACKAGE_ROOT systemd-run --quiet --scope \
+            --uid="$(id -u)" --gid="$(id -g)" -p MemoryMax="$MEMORY" -p MemorySwapMax=0 \
+            taskset --cpu-list "0-$((CORES - 1))" timeout "$SECONDS_ALLOWED" "$engine" check --json \
+            > "$RUNNER_TEMP/limited.json" || limited_status=$?
+          echo "exit $limited_status (unlimited: $free_status) after $((SECONDS - started)) s in $MEMORY"
+          test "$free_status" -le 1
+          test "$limited_status" -eq "$free_status"
+          cmp "$RUNNER_TEMP/free.json" "$RUNNER_TEMP/limited.json"

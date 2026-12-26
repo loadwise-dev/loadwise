@@ -1,0 +1,79 @@
+{
+ "options": {},
+ "before": [
+  {
+   "id": "focused-escapes-0",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "focused-test-committed",
+   "file": "f.test.ts",
+   "line": 4,
+   "column": 1
+  },
+  {
+   "id": "focused-escapes-1",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "focused-test-committed",
+   "file": "g.test.ts",
+   "line": 4,
+   "column": 1
+  },
+  {
+   "id": "focused-escapes-2",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "focused-test-committed",
+   "file": "h.test.cjs",
+   "line": 5,
+   "column": 1
+  },
+  {
+   "id": "focused-escapes-3",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "focused-test-committed",
+   "file": "i.test.ts",
+   "line": 5,
+   "column": 1
+  }
+ ],
+ "after": [
+  {
+   "id": "focused-escapes-0",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "focused-test-committed",
+   "file": "f.test.ts",
+   "line": 4,
+   "column": 1
+  },
+  {
+   "id": "focused-escapes-1",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "focused-test-committed",
+   "file": "g.test.ts",
+   "line": 4,
+   "column": 1
+  },
+  {
+   "id": "focused-escapes-2",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "focused-test-committed",
+   "file": "h.test.cjs",
+   "line": 5,
+   "column": 1
+  },
+  {
+   "id": "focused-escapes-3",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "focused-test-committed",
+   "file": "i.test.ts",
+   "line": 5,
+   "column": 1
+  }
+ ]
+}

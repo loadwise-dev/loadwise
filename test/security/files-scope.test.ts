@@ -3,15 +3,12 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { parseSecReport } from './helpers.js';
-import { fileReviewReason, reviewedReason } from '../../lib/security/files/review-directive.js';
-import { listProjectFiles, searchTrackedText } from '../../lib/security/files/project-files.js';
+import { cliPath as bin, parseSecReport } from './helpers.js';
 import type { TestContext } from 'node:test';
 import type { LocatedFinding } from '../types/security.js';
 import { tempDirectory, tempProject } from '../shared/temp-project.js';
 import { reviewFirstOptInConfig, withReviewFirstOptIn } from '../shared/show-review-first.js';
 
-const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const tsconfig = '{"compilerOptions":{"types":[]},"include":["*.ts"]}';
 const rootDockerfile = 'FROM node:22\nCMD ["node"]\n';
 const syntheticToken = 'ghp_' + 'q7Zr3KvX9mBw2LdT5nYc8HfJ4sGa1PeU6oIy';
@@ -35,47 +32,6 @@ function repository(context: TestContext, files: Record<string, string>) {
 function sec(cwd: string, ...args: string[]) {
   return spawnSync(process.execPath, [bin, 'sec', ...args], { cwd, encoding: 'utf8', windowsHide: true });
 }
-
-test('a # directive on the line above or at the end of the line reviews the rule it names', () => {
-  const above = ['# loadwise-reviewed dockerfile-runs-as-root -- builder image only', 'FROM node:22'];
-  assert.equal(reviewedReason(above, 2, 'dockerfile-runs-as-root'), 'Reviewed in source: builder image only');
-  const inline = ['JWT_SECRET=abc # loadwise-reviewed committed-secret -- rotated, test tenant'];
-  assert.match(reviewedReason(inline, 1, 'committed-secret') ?? '', /rotated/);
-  assert.equal(reviewedReason(above, 2, 'committed-secret'), undefined);
-  assert.equal(
-    reviewedReason(['VALUE="text # loadwise-reviewed committed-secret -- quoted"'], 1, 'committed-secret'),
-    undefined,
-  );
-  assert.equal(reviewedReason(['FROM node:22 # loadwise-reviewed dockerfile-runs-as-root', 'x'], 2, 'x'), undefined);
-});
-
-test('a // directive reviews Jenkinsfile and Terraform findings, but not findings in # comment files', () => {
-  const directive = (ruleId: string) => `  // loadwise-reviewed ${ruleId} -- validated upstream`;
-  const jenkinsfile = ['pipeline {', directive('jenkinsfile-script-injection'), '  sh "echo ${env.BRANCH_NAME}"', '}'];
-  const jenkinsLookup = fileReviewReason('ci/Jenkinsfile', jenkinsfile.join('\n'));
-  assert.equal(
-    jenkinsLookup?.({ line: 3, ruleId: 'jenkinsfile-script-injection' }),
-    'Reviewed in source: validated upstream',
-  );
-  const terraform = [
-    'resource "aws_db_instance" "a" {',
-    directive('terraform-hardcoded-credential'),
-    '  password = "x"',
-    '}',
-  ];
-  const terraformLookup = fileReviewReason('infra/main.tf', terraform.join('\n'));
-  const comment = fileReviewReason(
-    'infra/main.tf',
-    "target = 1 // owner's note // loadwise-reviewed sample -- intentional",
-  );
-  assert.equal(comment?.({ line: 1, ruleId: 'sample' }), 'Reviewed in source: intentional');
-  const quoted = fileReviewReason('infra/main.tf', 'target = "// loadwise-reviewed sample -- literal"');
-  assert.equal(quoted?.({ line: 1, ruleId: 'sample' }), undefined);
-  assert.match(terraformLookup?.({ line: 3, ruleId: 'terraform-hardcoded-credential' }) ?? '', /validated upstream/);
-  const dockerfile = ['FROM node:22', directive('dockerfile-runs-as-root'), 'USER root'];
-  const dockerLookup = fileReviewReason('Dockerfile', dockerfile.join('\n'));
-  assert.equal(dockerLookup?.({ line: 3, ruleId: 'dockerfile-runs-as-root' }), undefined);
-});
 
 test('a reviewed Dockerfile finding is contextual and the full report hides it by default', (context) => {
   const root = repository(context, {
@@ -126,16 +82,6 @@ test('a failed Git token prefilter falls back to tracked files', (context) => {
   assert.ok(!run.stdout.includes(syntheticToken));
 });
 
-test('coalescing ignored files stops at the project root even with a trailing separator', (context) => {
-  const root = repository(context, { 'nested/entry.ts': 'export {};' });
-  const result = listProjectFiles(root + path.sep, (filename) => {
-    assert.ok(filename === root || filename.startsWith(root + path.sep), filename);
-    return true;
-  });
-  assert.ok(result.tracked);
-  assert.deepEqual(result.files, []);
-});
-
 test('file checks leave ignored paths out of Git search, findings and scanned-file counts', (context) => {
   const root = repository(context, {
     'loadwise.config.json': JSON.stringify({ ignore: ['generated[old]'] }),
@@ -144,14 +90,6 @@ test('file checks leave ignored paths out of Git search, findings and scanned-fi
     Dockerfile: rootDockerfile,
     'app.txt': syntheticToken,
   });
-  const ignoredDirectory = path.join(root, 'generated[old]');
-  const { exclusions } = listProjectFiles(
-    root,
-    (file) => file === ignoredDirectory || file.startsWith(ignoredDirectory + path.sep),
-  );
-  const tracked = searchTrackedText(root, syntheticToken, exclusions);
-  assert.ok(tracked);
-  assert.deepEqual([...tracked], [path.join(root, 'app.txt')]);
   for (const args of [[], ['--staged']]) {
     const run = sec(root, '--json', ...args);
     assert.equal(run.status, 1, run.stderr);
@@ -321,20 +259,10 @@ test('a tracked source folder named like build output is scanned; build output a
     'src/build/settings.yaml': `token: ${syntheticToken}\n`,
     'dist/settings.yaml': `token: ${syntheticToken}\n`,
   });
-  const files = listProjectFiles(root).files.map((file) => path.relative(root, file).split(path.sep).join('/'));
-  assert.ok(files.includes('src/build/settings.yaml'));
-  assert.ok(!files.includes('dist/settings.yaml'));
-});
-
-// Windows with core.symlinks=false checks a link out as a text file holding its target; Git still records mode 120000.
-test('a file Git records as a symbolic link is left out like a link on disk', (context) => {
-  const root = repository(context, { 'settings.yaml': 'name: app\n', 'static/mocha.js': '../node_modules/mocha.js' });
-  const blob = spawnSync('git', ['-C', root, 'hash-object', '-w', '--', 'static/mocha.js'], { encoding: 'utf8' });
-  spawnSync('git', ['-C', root, 'rm', '-q', '--cached', '--', 'static/mocha.js']);
-  const link = `120000,${blob.stdout.trim()},static/mocha.js`;
-  spawnSync('git', ['-C', root, 'update-index', '--add', '--cacheinfo', link]);
-  const files = listProjectFiles(root).files.map((file) => path.relative(root, file).split(path.sep).join('/'));
-  assert.deepEqual(files, ['settings.yaml']);
+  const reported = parseSecReport(sec(root, '--json').stdout).findings.map(({ file }) =>
+    file.split(path.sep).join('/'),
+  );
+  assert.deepEqual(reported, ['src/build/settings.yaml']);
 });
 
 test('a project inside an examples folder keeps its security findings; its own examples stay contextual', (context) => {

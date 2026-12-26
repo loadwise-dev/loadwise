@@ -11,7 +11,7 @@ related: [node-sync-crypto-in-async, node-sync-fs-in-async, node-sync-compressio
 
 ## What it flags
 
-A recognized synchronous API blocks an async function. Examples include `readFileSync`, `gzipSync`, `scryptSync` and `execFileSync`.
+A synchronous `child_process` call, such as `execFileSync`, inside an async function. It blocks all other requests until it finishes.
 
 This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 

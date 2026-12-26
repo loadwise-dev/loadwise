@@ -10,13 +10,12 @@ import type { Finding } from '../../lib/shared/types.js';
 import type { TestContext } from 'node:test';
 import type { FixableFinding } from '../types/findings.js';
 import type { FileMap } from '../types/project-files.js';
-import { packagePath } from '../../lib/shared/package-root.js';
+import { safeCollections as example } from './fix/safe-collections.js';
 import { quoteArgument } from '../../lib/shared/system/shell-argument.js';
 import { withReviewFirstOptIn } from './show-review-first.js';
 import { tempDirectory } from './temp-project.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
-const example = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
 
 function project(context: TestContext, files: FileMap) {
   const directory = tempDirectory(context, 'loadwise-combined-fix-');

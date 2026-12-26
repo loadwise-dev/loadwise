@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test, { mock } from 'node:test';
 import type { TestContext } from 'node:test';
-import { collectFixSignals } from '../../lib/shared/reporting/automatic-fix-signal.js';
 import { loadConfig, loadSettings } from '../../lib/shared/config.js';
 import { discoverWorkspaces, selectWorkspaces } from '../../lib/shared/workspaces.js';
 import { tempDirectory } from './temp-project.js';
@@ -60,7 +59,7 @@ test('a syntax error in loadwise.config.json reports its line and column', (cont
   assert.throws(() => loadConfig({ directory }), /Invalid JSON in .*loadwise\.config\.json:3:\d+/);
 });
 
-test('a lone loadwise.config.jsonc loads, and one beside loadwise.config.json is noted once in the parent run', (context) => {
+test('a lone loadwise.config.jsonc loads, and one beside loadwise.config.json is noted once', (context) => {
   const jsoncOnly = projectWith(context, {
     'loadwise.config.jsonc': '{ "rules": { "large-module": "off" } } // policy',
   });
@@ -87,14 +86,7 @@ test('a lone loadwise.config.jsonc loads, and one beside loadwise.config.json is
     /select loadwise\.config\.jsonc with --config loadwise\.config\.jsonc/,
   );
 
-  const childRun = projectWith(context, { 'loadwise.config.json': {}, 'loadwise.config.jsonc': '{}' });
-  process.env[collectFixSignals] = '0';
-  context.after(() => delete process.env[collectFixSignals]);
-  loadSettings({ directory: childRun });
-  assert.equal(errors.mock.callCount(), 2);
-
   const explicit = projectWith(context, { 'loadwise.config.json': {}, 'loadwise.config.jsonc': '{}' });
-  delete process.env[collectFixSignals];
   loadSettings({ directory: explicit, explicit: path.join(explicit, 'loadwise.config.jsonc') });
   assert.equal(errors.mock.callCount(), 2);
 });

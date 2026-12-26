@@ -43,8 +43,8 @@ function parseDiagnostics(code: string, language: string) {
 }
 
 test('each CLI source rule has a syntactically valid hover example', async () => {
-  const { sourceRules } = await import('../../lib/performance/rule-ids.js');
-  const reliability = await import('../../lib/reliability/rule-ids.js');
+  const { sourceRules } = await import('../../lib/shared/rules/performance/rule-ids.js');
+  const reliability = await import('../../lib/shared/rules/reliability/rule-ids.js');
   assert.ok(sourceRules.length > 0);
   for (const id of [...sourceRules, ...reliability.sourceRules]) {
     const example = reliabilityExampleFor(id, 'javascript');
@@ -60,8 +60,8 @@ test('each CLI source rule has a syntactically valid hover example', async () =>
 });
 
 test('every known rule and every plan or trace rule has a compact example', async () => {
-  const { knownRules } = await import('../../lib/performance/rule-ids.js');
-  const { sourceRules } = await import('../../lib/reliability/rule-ids.js');
+  const { knownRules } = await import('../../lib/shared/rules/performance/rule-ids.js');
+  const { sourceRules } = await import('../../lib/shared/rules/reliability/rule-ids.js');
   for (const id of [...knownRules, ...sourceRules, ...planAndTraceRules]) {
     // The reliability examples fall back to the performance ones, so they cover both pillars.
     const example = reliabilityExampleFor(id, 'typescript');
@@ -84,8 +84,8 @@ test('promise callback rules have distinct before and after examples for JavaScr
 });
 
 test('plan, trace, index and migration examples show a before and an after that parse', async () => {
-  const { indexRules, databaseRules } = await import('../../lib/performance/rule-ids.js');
-  const { migrationRules, contractRules } = await import('../../lib/reliability/rule-ids.js');
+  const { indexRules, databaseRules } = await import('../../lib/shared/rules/performance/rule-ids.js');
+  const { migrationRules, contractRules } = await import('../../lib/shared/rules/reliability/rule-ids.js');
   const standalone = [
     ...indexRules,
     ...migrationRules,

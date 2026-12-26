@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { projectFileAccess, writeFixUpdates } from '../../../lib/shared/fix/project-file-access.js';
+import { packagePath } from '../../../lib/shared/package-root.js';
+import { closeEngineSession } from '../../../lib/shared/system/engine-session.js';
 import { fileKey } from '../../../lib/shared/system/file-key.js';
+import { CliUsageError } from '../../../lib/shared/system/sentry.js';
 import { ReversalLockBusy } from '../../../lib/shared/fix/reversal-lock.js';
-import * as maintainability from '../../../lib/maintainability/cli/fix-cli.js';
-import * as performance from '../../../lib/performance/cli/fix-cli.js';
+import * as maintainability from '../../../lib/shared/fix/checker-fix-maint.js';
+import * as performance from '../../../lib/shared/fix/checker-fix-source.js';
 import type { TestContext } from 'node:test';
 import type { FixableFinding } from '../../types/findings.js';
 
@@ -148,41 +152,35 @@ test('a byte order mark stays out of the read text and is written back', (contex
   assert.equal(fs.readFileSync(path.join(root, 'plain.ts'), 'utf8'), 'const b = 1;\n');
 });
 
-test('performance applies a generated first-line fix and keeps the byte order mark before its comment', async (context) => {
+test('performance applies a generated first-line fix and keeps the byte order mark', (context) => {
   const root = folder(context, 'loadwise-file-access-');
   const file = path.join(root, 'clone.ts');
-  const before = 'export const clone = JSON.parse(JSON.stringify({ value: 1 }));';
-  fs.writeFileSync(file, '\uFEFF' + before + '\n');
-  const finding = {
-    id: 'clone',
-    ruleId: 'json-roundtrip-clone',
-    message: 'test message',
-    checker: 'perf',
-    file,
-    line: 1,
-    column: before.indexOf('JSON.parse') + 2,
+  const sample = (copy: string) => `export function run(items: object[]) {\n  return items.map(() => ${copy});\n}\n`;
+  const before = sample("JSON.parse(JSON.stringify({ active: true, tags: ['ready'] }))");
+  const fixed = "return items.map(() => structuredClone({ active: true, tags: ['ready'] }));\n}\n";
+  fs.writeFileSync(path.join(root, 'package.json'), '{}');
+  const cli = (...args: string[]) =>
+    spawnSync(process.execPath, [packagePath('dist/bin/loadwise.js'), 'perf', ...args], {
+      cwd: root,
+      encoding: 'utf8',
+    });
+  const applyTheFix = (...args: string[]) => {
+    fs.writeFileSync(file, '\uFEFF' + before);
+    const scan = cli('--json', '--all-findings');
+    const reported: { id: string; ruleId: string }[] = JSON.parse(scan.stdout).findings;
+    const clone = reported.find((entry) => entry.ruleId === 'json-roundtrip-clone');
+    assert.ok(clone, scan.stdout + scan.stderr);
+    const applied = cli('--fix', '--only', clone.id, '--no-format', ...args);
+    assert.equal(applied.status, 0, applied.stdout + applied.stderr);
+    return fs.readFileSync(file, 'utf8');
   };
-  const output = context.mock.method(console, 'log', () => {});
-  assert.equal(
-    await performance.applyChosenFixes([finding], ['clone'], { json: true, format: false, project: root }),
-    0,
-    output.mock.calls.map((call) => call.arguments[0]).join('\n'),
-  );
-  const result = fs.readFileSync(file, 'utf8');
-  assert.match(result, /^\uFEFF\/\/ Loadwise json-roundtrip-clone/);
-  assert.match(result, /export const clone = structuredClone\(\{ value: 1 \}\);/);
-  assert.equal(result.lastIndexOf('\uFEFF'), 0);
-  fs.writeFileSync(file, '\uFEFF' + before + '\n');
-  assert.equal(
-    await performance.applyChosenFixes([{ ...finding, fix: undefined }], ['clone'], {
-      json: true,
-      format: false,
-      comments: false,
-      project: root,
-    }),
-    0,
-  );
-  assert.equal(fs.readFileSync(file, 'utf8'), '\uFEFFexport const clone = structuredClone({ value: 1 });\n');
+
+  const commented = applyTheFix();
+  assert.ok(commented.startsWith('\uFEFF'), commented);
+  assert.match(commented, /\/\/ Loadwise json-roundtrip-clone/);
+  assert.ok(commented.endsWith(fixed), commented);
+  assert.equal(commented.lastIndexOf('\uFEFF'), 0);
+  assert.equal(applyTheFix('--no-comments'), '\uFEFF' + sample("structuredClone({ active: true, tags: ['ready'] })"));
 });
 
 test('writes refuse hard-linked project files and leave both names intact', (context) => {
@@ -267,6 +265,35 @@ test(
     assert.deepEqual(fs.readdirSync(root), [scriptName]);
   },
 );
+
+test('a read-only fix target is a usage error and leaves the batch unchanged', (context) => {
+  const root = fs.realpathSync.native(folder(context, 'loadwise-file-access-'));
+  const files = ['first.ts', 'second.ts'].map((name) => path.join(root, name));
+  const updates = files.map((file) => ({ file, before: 'original', after: 'fixed' }));
+  for (const file of files) fs.writeFileSync(file, 'original');
+  const access = fs.accessSync;
+  // Simulate Windows and POSIX denials even on CI runners that can write through read-only mode bits.
+  let code = 'EPERM';
+  context.mock.method(fs, 'accessSync', (file: fs.PathLike, mode?: number) => {
+    if (file === files[1] && mode === fs.constants.W_OK) throw Object.assign(new Error(code), { code });
+    access(file, mode);
+  });
+  for (code of ['EPERM', 'EACCES', 'EROFS']) {
+    assert.throws(
+      () => writeFixUpdates(updates),
+      (error) =>
+        error instanceof CliUsageError &&
+        error.message === `Cannot write ${files[1]}: it is read-only. No files changed.`,
+    );
+    for (const file of files) assert.equal(fs.readFileSync(file, 'utf8'), 'original');
+    assert.deepEqual(fs.readdirSync(root).sort(), ['first.ts', 'second.ts']);
+  }
+  code = 'EIO';
+  assert.throws(
+    () => writeFixUpdates(updates),
+    (error) => error instanceof Error && error.message === 'EIO',
+  );
+});
 
 test('a competing fix cannot replace the target between the final check and rename', (context) => {
   const root = fs.realpathSync.native(folder(context, 'loadwise-file-access-'));
@@ -489,6 +516,8 @@ test('performance --fix --only fails a fix outside the project and still applies
     );
   } finally {
     process.chdir(previous);
+    // The engine session started in the project folder, which Windows cannot remove while a process works in it.
+    await closeEngineSession();
   }
   const report = JSON.parse(output.join('\n'));
   assert.deepEqual(report.applied, ['in']);

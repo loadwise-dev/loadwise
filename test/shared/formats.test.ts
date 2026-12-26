@@ -10,9 +10,9 @@ import { formatSarif } from '../../lib/shared/formats/sarif.js';
 import { coverageNotes } from '../../lib/shared/formats/report-rows.js';
 import { actionSummary } from '../../lib/shared/reporting/action-summary.js';
 import { resolveFormat, renderReports } from '../../lib/shared/formats/index.js';
-import * as performanceRules from '../../lib/performance/rule-ids.js';
-import * as reliabilityRules from '../../lib/reliability/rule-ids.js';
-import * as maintainabilityRules from '../../lib/maintainability/rule-ids.js';
+import * as performanceRules from '../../lib/shared/rules/performance/rule-ids.js';
+import * as reliabilityRules from '../../lib/shared/rules/reliability/rule-ids.js';
+import * as maintainabilityRules from '../../lib/shared/rules/maintainability/rule-ids.js';
 import type { Finding } from '../../lib/shared/types.js';
 import type { FormatReport, ReportEntry } from '../../lib/shared/types/report-formats.js';
 import type { SarifLog, SarifResult, SarifRule, SarifRun } from '../types/sarif.js';
@@ -22,9 +22,9 @@ import {
   impactByRule as securityImpactByRule,
   securityRules,
   polyglotRules as securityPolyglotRules,
-} from '../../lib/security/rule-ids.js';
+} from '../../lib/shared/rules/security/rule-ids.js';
 import { securityCwe } from '../../lib/shared/formats/security-cwe.js';
-import { descriptionByRule as securityDescriptions } from '../../lib/security/rule-descriptions.js';
+import { descriptionByRule as securityDescriptions } from '../../lib/shared/rules/security/rule-descriptions.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from './temp-project.js';
 import { showUnprovenRulesInChildren } from './show-review-first.js';
@@ -974,11 +974,11 @@ test('check exposes the new formats while keeping its scan exit policy', (contex
 });
 
 test('CI and readable exporters keep an incomplete check visible', (context) => {
-  const directory = project(context, { 'tsconfig.json': '{"compilerOptions":' });
+  const directory = project(context, { 'tsconfig.json': '{"compilerOptions":{"module":7}}', 'a.ts': 'export {};\n' });
   for (const format of ['gitlab', 'junit', 'checkstyle', 'markdown', 'html']) {
-    const run = loadwise(directory, 'check', '--only', 'maint,a11y', '--format', format);
+    const run = loadwise(directory, 'check', '--only', 'perf,a11y', '--format', format);
     assert.equal(run.code, 2, run.stderr);
-    assert.match(run.stderr, /Maintainability checker produced no result \(exit code 2\)/);
+    assert.match(run.stderr, /Performance checker produced no result \(exit code 2\)/);
     if (format === 'gitlab') assert.deepEqual(JSON.parse(run.stdout), []);
     if (format === 'checkstyle') assert.match(run.stdout, /<checkstyle/);
     if (format === 'junit' || format === 'markdown' || format === 'html') {

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { commands } from './actions.js';
 import { bulkFixesFor, fixAllEdit, fixEdit, missingFolders, targetError } from './fix-edits.js';
-import { isRealPathInside, realPathChecker } from './workspace-paths.js';
+import { isRealPathInside, realPathChecker, samePathSpelling } from './workspace-paths.js';
 import { editorSnapshotFileLimit, resolveSourceSnapshot } from '../shared/fix/fix-source-snapshot.js';
 import { errorCode, errorMessage } from '../shared/system/error-code.js';
 import { isRecord } from '../shared/system/is-record.js';
@@ -12,11 +12,12 @@ import type { WorkspaceEdit } from 'vscode-languageserver';
 import type { FixEdit } from './fix-edits.js';
 import type { FolderState, ServerContext } from './language-server.js';
 import type { WorkspaceChange, WorkspaceFix } from './diagnostics.js';
-import type { DismissalEntry } from './types/dismissal.js';
+import type { DismissalEntry, Dismissals } from './types/dismissal.js';
 import { relativePosix } from '../shared/system/posix-path.js';
 
 interface FolderDismissal {
   folder: FolderState;
+  store: Dismissals;
   entry: DismissalEntry;
 }
 
@@ -76,7 +77,7 @@ function dismissalArgument(context: ServerContext, value: unknown): FolderDismis
   const entry: DismissalEntry = { file: value.file, ruleId: value.ruleId };
   if (typeof value.lineText === 'string') entry.lineText = value.lineText;
   if (typeof value.occurrence === 'string' && typeof value.lineText === 'string') entry.occurrence = value.occurrence;
-  return { folder, entry };
+  return { folder, entry, store: folder.dismissals };
 }
 
 // Returns the folders it made, so a rejected edit leaves none behind.
@@ -198,16 +199,18 @@ async function dismiss(context: ServerContext, value: unknown): Promise<void> {
 }
 
 function allDismissed(context: ServerContext): FolderDismissal[] {
-  return [...context.folders()].flatMap((folder) => folder.dismissals.entries().map((entry) => ({ folder, entry })));
+  return [...context.dismissalStores()].flatMap(({ folder, store }) =>
+    store.entries().map((entry) => ({ folder, store, entry })),
+  );
 }
 
 async function restore(context: ServerContext, restored: readonly FolderDismissal[]): Promise<void> {
-  const byFolder = new Map<FolderState, DismissalEntry[]>();
-  for (const { folder, entry } of restored) byFolder.set(folder, [...(byFolder.get(folder) ?? []), entry]);
-  for (const [folder, entries] of byFolder) {
-    if (!context.hasFolder(folder)) continue;
-    if (await saveDismissals(context, () => folder.dismissals.remove(entries))) context.republishAll();
+  let changed = false;
+  for (const [store, items] of Map.groupBy(restored, (item) => item.store)) {
+    if (!context.hasFolder(items[0].folder)) continue;
+    if (await saveDismissals(context, () => store.remove(items.map((item) => item.entry)))) changed = true;
   }
+  if (changed) context.republishAll();
 }
 
 function describe({ folder, entry }: FolderDismissal, index: number): string {
@@ -264,7 +267,16 @@ async function showDismissed(context: ServerContext): Promise<void> {
 async function restoreDismissed(context: ServerContext, value: unknown): Promise<void> {
   if (value === undefined) return restore(context, allDismissed(context));
   const target = dismissalArgument(context, value);
-  if (target) await restore(context, [target]);
+  if (!target) return;
+  const { file, ruleId, lineText, occurrence } = target.entry;
+  const matching = allDismissed(context).filter(
+    ({ entry }) =>
+      entry.ruleId === ruleId &&
+      entry.lineText === lineText &&
+      entry.occurrence === occurrence &&
+      samePathSpelling(entry.file, file),
+  );
+  if (matching.length) await restore(context, matching);
 }
 
 function runCommand(context: ServerContext, command: string, commandArguments: readonly unknown[]): Promise<void> {

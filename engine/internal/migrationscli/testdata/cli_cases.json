@@ -1,0 +1,740 @@
+[
+ {
+  "name": "online options",
+  "args": [
+   "--dialect",
+   "sqlserver",
+   "--json",
+   "--include-contextual",
+   "m.sql"
+  ],
+  "files": {
+   "m.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpIElOQ0xVREUgKGFtb3VudCkgV0hFUkUgYWN0aXZlID0gMSBPTiBbUFJJTUFSWV07CkNSRUFURSBJTkRFWCBiIE9OIGRiby5vcmRlcnMgKGlkKSBXSEVSRSBub3RlID0gJ1dJVEggKE9OTElORSA9IE9OKScgV0lUSCAoRklMTEZBQ1RPUj04MCxPTkxJTkU9T0ZGKTsKQ1JFQVRFIElOREVYIGMgT04gZGJvLm9yZGVycyAoaWQpIElOQ0xVREUgKFtPTkxJTkUgPSBPTl0pIFdJVEggKEZJTExGQUNUT1I9ODAsIE9OTElORT1PTikgT04gZGF0YTsKQ1JFQVRFIElOREVYIGQgT04gZGJvLm9yZGVycyAoaWQpIFdJVEggKE9OTElORSA9IE9OIChXQUlUX0FUX0xPV19QUklPUklUWSAoTUFYX0RVUkFUSU9OPTEgTUlOVVRFUywgQUJPUlRfQUZURVJfV0FJVD1TRUxGKSkpOwpDUkVBVEUgU1BBVElBTCBJTkRFWCBlIE9OIGRiby5vcmRlcnMgKGdlbyk7CkNSRUFURSBJTkRFWCBmIE9OIGRiby5vcmRlcnMgKGlkKSBXSVRIIChQQURfSU5ERVggPSBPTikgT04gZGF0YTsKY3JlYXRlIHVuaXF1ZSBjbHVzdGVyZWQgaW5kZXggZyBvbiBvcmRlcnMgKGlkIGFzYywgYiBERVNDKQ=="
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"m.sql\",\n      \"line\": 1,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index a may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX a ON dbo.orders (id) INCLUDE (amount) WHERE active = 1 ON [PRIMARY]\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"9c37553c0d2c\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 2,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index b may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX b ON dbo.orders (id) WHERE note = 'WITH (ONLINE = ON)' WITH (FILLFACTOR=80,ONLINE=OFF)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"5153cbf1c6a3\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 6,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index f may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX f ON dbo.orders (id) WITH (PAD_INDEX = ON) ON data\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"b7e734cb9a74\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 7,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index g may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"create unique clustered index g on orders (id asc, b DESC)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"019aefde3ac5\",\n      \"impactLevel\": \"high\"\n    }\n  ]\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "new and existing tables",
+  "args": [
+   "--dialect",
+   "sqlserver",
+   "--json",
+   "--include-contextual",
+   "m.sql"
+  ],
+  "files": {
+   "m.sql": "Q1JFQVRFIFRBQkxFIFtkYm9dLltmcmVzaF0gKFtpZF0gSU5UIE5PVCBOVUxMKTsKR08KQ1JFQVRFIElOREVYIFtmcmVzaF9pZHhdIE9OIFtkYm9dLltmcmVzaF0gKFtpZF0pOwpDUkVBVEUgVU5JUVVFIE5PTkNMVVNURVJFRCBJTkRFWCBbb2xkX2lkeF0gT04gW2Rib10uW29yZGVyc10gKFtpZF0pOwpDUkVBVEUgSU5ERVggW29ubGluZV9pZHhdIE9OIFtkYm9dLltvcmRlcnNdIChbaWRdKSBXSVRIIChPTkxJTkUgPSBPTik7CkNSRUFURSBJTkRFWCBbb2ZmbGluZV9pZHhdIE9OIFtkYm9dLltvcmRlcnNdIChbaWRdKSBXSVRIIChPTkxJTkUgPSBPRkYpOwpDUkVBVEUgU1BBVElBTCBJTkRFWCBbdW5rbm93bl0gT04gW2Rib10uW29yZGVyc10gKFtsb2NhdGlvbl0pOw=="
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"m.sql\",\n      \"line\": 4,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index [old_idx] may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE UNIQUE NONCLUSTERED INDEX [old_idx] ON [dbo].[orders] ([id])\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"608cdb605016\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 6,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index [offline_idx] may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX [offline_idx] ON [dbo].[orders] ([id]) WITH (ONLINE = OFF)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"02d217abb857\",\n      \"impactLevel\": \"high\"\n    }\n  ]\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "schemas and module batches",
+  "args": [
+   "--dialect",
+   "sqlserver",
+   "--json",
+   "--include-contextual",
+   "m.sql"
+  ],
+  "files": {
+   "m.sql": "Q1JFQVRFIFRBQkxFIGZyZXNoIChpZCBJTlQpOwpDUkVBVEUgSU5ERVggcXVhbGlmaWVkIE9OIGRiby5mcmVzaChpZCk7CkNSRUFURSAvKiBvdXRlciAvKiBuZXN0ZWQgY29tbWVudCAqLyBzdGlsbCBvdXRlciAqLyBUQUJMRSBkYm8ub3RoZXIgKGlkIElOVCk7CkNSRUFURSBJTkRFWCB1bnF1YWxpZmllZCBPTiBvdGhlcihpZCk7CkNSRUFURSBJTkRFWCBtYXRjaGluZyBPTiBkYm8ub3RoZXIoaWQpOwpDUkVBVEUgSU5ERVggc2VwYXJhdGUgT04gYXVkaXQub3RoZXIoaWQpOwpHTwpDUkVBVEUgT1IgQUxURVIgLyogY29tbWVudCAqLyBQUk9DRURVUkUgZGJvLnByZXBhcmVfaW5kZXhlcyBBUwpCRUdJTgogIENSRUFURSBJTkRFWCBmaXJzdF9pZHggT04gZGJvLm9yZGVycyhpZCk7CiAgQ1JFQVRFIElOREVYIHNlY29uZF9pZHggT04gZGJvLm9yZGVycyhpZCk7CkVORDsKR08gMiAtLSBmaW5pc2ggcHJvY2VkdXJlIGJhdGNoCkNSRUFURSBJTkRFWCBzdGFuZGFsb25lIE9OIGRiby5vcmRlcnMoaWQpOw=="
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"m.sql\",\n      \"line\": 2,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index qualified may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX qualified ON dbo.fresh(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"contextualReason\": \"The session default schema and database collation determine whether this is the table created in this migration.\",\n      \"id\": \"5d7ce344c3ea\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 4,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index unqualified may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX unqualified ON other(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"contextualReason\": \"The session default schema and database collation determine whether this is the table created in this migration.\",\n      \"id\": \"4c422bed8e5f\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 6,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index separate may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX separate ON audit.other(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"cef140e9b9c9\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 14,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index standalone may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX standalone ON dbo.orders(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"56df5e8ab76c\",\n      \"impactLevel\": \"high\"\n    }\n  ],\n  \"contextualFindingCount\": 2\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "database changes and rollback",
+  "args": [
+   "--dialect",
+   "sqlserver",
+   "--json",
+   "--include-contextual",
+   "m.sql"
+  ],
+  "files": {
+   "m.sql": "QkVHSU4KICBDUkVBVEUgVEFCTEUgZGJvLkZyZXNoIChpZCBJTlQpOwogIENSRUFURSBJTkRFWCBleGFjdF9pZHggT04gZGJvLkZyZXNoKGlkKTsKICBDUkVBVEUgSU5ERVggZm9sZGVkX2lkeCBPTiBkYm8uZnJlc2goaWQpOwogIENSRUFURSBJTkRFWCBzZXBhcmF0ZV9pZHggT04gb3RoZXIuZnJlc2goaWQpOwpFTkQ7ClVTRSBPdGhlckRhdGFiYXNlOwpDUkVBVEUgSU5ERVggZXhpc3RpbmdfaWR4IE9OIGRiby5GcmVzaChpZCk7CkJFR0lOIFRSQU5TQUNUSU9OOwpEUk9QIFRBQkxFIGRiby51bmNvbW1pdHRlZDsKQ1JFQVRFIFRBQkxFIGRiby51bmNvbW1pdHRlZCAoaWQgSU5UKTsKUk9MTEJBQ0sgVFJBTlNBQ1RJT047CkNSRUFURSBJTkRFWCByZXN0b3JlZF9pZHggT04gZGJvLnVuY29tbWl0dGVkKGlkKTsKQ1JFQVRFIFRBQkxFIGRiby5mcmVzaF9hZ2FpbiAoaWQgSU5UKTsKQ1JFQVRFIElOREVYIGFmdGVyX2lkeCBPTiBkYm8uZnJlc2hfYWdhaW4oaWQpOw=="
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"m.sql\",\n      \"line\": 4,\n      \"column\": 3,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index folded_idx may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX folded_idx ON dbo.fresh(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"contextualReason\": \"The SQL Server collation determines whether these case or accent variants name the same table.\",\n      \"id\": \"2030b225ddbf\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 5,\n      \"column\": 3,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index separate_idx may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX separate_idx ON other.fresh(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"9c0769e24fdf\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 8,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index existing_idx may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX existing_idx ON dbo.Fresh(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"c0ef12087d3d\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 13,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index restored_idx may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX restored_idx ON dbo.uncommitted(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"ff0daf4e056f\",\n      \"impactLevel\": \"high\"\n    }\n  ],\n  \"contextualFindingCount\": 1\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "savepoints",
+  "args": [
+   "--dialect",
+   "sqlserver",
+   "--json",
+   "--include-contextual",
+   "m.sql"
+  ],
+  "files": {
+   "m.sql": "Q1JFQVRFIFRBQkxFIGRiby5wcmlvciAoaWQgSU5UKTsKQkVHSU4gVFJBTlNBQ1RJT047CkNSRUFURSBUQUJMRSBkYm8ua2VwdCAoaWQgSU5UKTsKU0FWRSBUUkFOU0FDVElPTiBrZWVwX3RhYmxlOwpDUkVBVEUgVEFCTEUgZGJvLmxhdGVzdCAoaWQgSU5UKTsKU0FWRSBUUkFOIGtlZXBfdGFibGU7CkNSRUFURSBUQUJMRSBkYm8udW5kb25lIChpZCBJTlQpOwpST0xMQkFDSyBUUkFOU0FDVElPTiBrZWVwX3RhYmxlOwpDUkVBVEUgSU5ERVgga2VwdF9pZHggT04gZGJvLmtlcHQoaWQpOwpDUkVBVEUgSU5ERVggbGF0ZXN0X2lkeCBPTiBkYm8ubGF0ZXN0KGlkKTsKQ1JFQVRFIElOREVYIG1pc3NpbmdfaWR4IE9OIGRiby51bmRvbmUoaWQpOwpCRUdJTiBUUkFOIGlubmVyX3Njb3BlOwpDT01NSVQgVFJBTiBpbm5lcl9zY29wZTsKUk9MTEJBQ0sgVFJBTlNBQ1RJT047CkNSRUFURSBJTkRFWCBwcmlvcl9pZHggT04gZGJvLnByaW9yKGlkKTsKQ1JFQVRFIElOREVYIHJlc3RvcmVkX2lkeCBPTiBkYm8ua2VwdChpZCk7CkJFR0lOIC8qIGhlYWRlciBjb21tZW50ICovIFRSQU5TQUNUSU9OCkNSRUFURSBUQUJMRSBkYm8uZnJlc2ggKGlkIElOVCk7CkNPTU1JVDsKQkVHSU4KICBDUkVBVEUgSU5ERVggZnJlc2hfaWR4IE9OIGRiby5mcmVzaChpZCk7CiAgQ1JFQVRFIElOREVYIG9yZGVyc19pZHggT04gZGJvLm9yZGVycyhpZCk7CkVORDs="
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"m.sql\",\n      \"line\": 11,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index missing_idx may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX missing_idx ON dbo.undone(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"e888710d6f7b\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 16,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index restored_idx may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX restored_idx ON dbo.kept(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"2b117ec704ae\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 22,\n      \"column\": 3,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index orders_idx may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX orders_idx ON dbo.orders(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"a9c7366c3ab8\",\n      \"impactLevel\": \"high\"\n    }\n  ]\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "catch rollback",
+  "args": [
+   "--dialect",
+   "sqlserver",
+   "--json",
+   "--include-contextual",
+   "m.sql"
+  ],
+  "files": {
+   "m.sql": "Q1JFQVRFIFRBQkxFIGRiby5mcmVzaCAoaWQgSU5UKTsKQkVHSU4gVFJZCiAgQkVHSU4gVFJBTlNBQ1RJT047CiAgSU5TRVJUIElOVE8gZGJvLmZyZXNoIFZBTFVFUyAoMSk7CiAgQ09NTUlUIFRSQU5TQUNUSU9OOwpFTkQgVFJZCkJFR0lOIENBVENICiAgUk9MTEJBQ0sgVFJBTlNBQ1RJT047CiAgVEhST1c7CkVORCBDQVRDSApDUkVBVEUgSU5ERVggZnJlc2hfaWR4IE9OIGRiby5mcmVzaChpZCk7CkNSRUFURSBJTkRFWCBvcmRlcnNfaWR4IE9OIGRiby5vcmRlcnMoaWQpOw=="
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"m.sql\",\n      \"line\": 12,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index orders_idx may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX orders_idx ON dbo.orders(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"a9c7366c3ab8\",\n      \"impactLevel\": \"high\"\n    }\n  ]\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "qualified databases",
+  "args": [
+   "--dialect",
+   "sqlserver",
+   "--json",
+   "--include-contextual",
+   "m.sql"
+  ],
+  "files": {
+   "m.sql": "Q1JFQVRFIFRBQkxFIEFwcERiLmRiby51bmtub3duIChpZCBJTlQpOwpDUkVBVEUgSU5ERVggbWF5YmVfaWR4IE9OIGRiby51bmtub3duKGlkKTsKVVNFIEFwcERiOwpDUkVBVEUgVEFCTEUgW0FwcERiXS5bZGJvXS5bZnJlc2hdIChpZCBJTlQpOwpDUkVBVEUgSU5ERVggZnJlc2hfaWR4IE9OIGRiby5mcmVzaChpZCk7CkNSRUFURSBJTkRFWCBvdGhlcl9pZHggT04gT3RoZXJEYi5kYm8uZnJlc2goaWQpOwpDUkVBVEUgVEFCTEUgZGJvLmxvY2FsX3RhYmxlIChpZCBJTlQpOwpDUkVBVEUgSU5ERVggZXhhY3RfaWR4IE9OICJBcHBEYiIuZGJvLmxvY2FsX3RhYmxlKGlkKTsKQ1JFQVRFIElOREVYIHNjaGVtYV9pZHggT04gQXBwRGIub3RoZXIubG9jYWxfdGFibGUoaWQpOwpVU0UgT3RoZXJEYjsKQ1JFQVRFIElOREVYIHN0aWxsX2ZyZXNoX2lkeCBPTiBBcHBEYi5kYm8uZnJlc2goaWQpOwpDUkVBVEUgSU5ERVggb3RoZXJfZGJfaWR4IE9OIGRiby5mcmVzaChpZCk7ClVTRSBDYWbDqTsKQ1JFQVRFIElOREVYIHVuaWNvZGVfZGJfaWR4IE9OIGRiby5mcmVzaChpZCk7"
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"m.sql\",\n      \"line\": 2,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index maybe_idx may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX maybe_idx ON dbo.unknown(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"contextualReason\": \"The current database determines whether this is the table created in this migration.\",\n      \"id\": \"d11901738183\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 6,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index other_idx may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX other_idx ON OtherDb.dbo.fresh(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"211cde3de886\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 9,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index schema_idx may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX schema_idx ON AppDb.other.local_table(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"972d16af4ee9\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 12,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index other_db_idx may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX other_db_idx ON dbo.fresh(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"99e065c8a587\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 14,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index unicode_db_idx may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX unicode_db_idx ON dbo.fresh(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"b5cedc039a8b\",\n      \"impactLevel\": \"high\"\n    }\n  ],\n  \"contextualFindingCount\": 1\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "unicode and accents",
+  "args": [
+   "--dialect",
+   "sqlserver",
+   "--json",
+   "--include-contextual",
+   "m.sql"
+  ],
+  "files": {
+   "m.sql": "VVNFIENhZsOpRGI7CkNSRUFURSBUQUJMRSBDYWbDqURiLlNjaMOpbWEuQ2Fmw6kgKGlkIElOVCk7CkNSRUFURSBJTkRFWCBleGFjdF9pZHggT04gW1NjaMOpbWFdLltDYWbDqV0oaWQpOwpDUkVBVEUgSU5ERVggaW5kZXhfYWNjZW50IE9OIFNjaMOpbWEuQ2FmZShpZCk7CkNSRUFURSBJTkRFWCBzY2hlbWFfYWNjZW50IE9OIFNjaGVtYS5DYWbDqShpZCk7CkNSRUFURSBJTkRFWCBkYXRhYmFzZV9hY2NlbnQgT04gQ2FmZURiLlNjaMOpbWEuQ2Fmw6koaWQpOwpDUkVBVEUgSU5ERVggZGlmZmVyZW50X2lkeCBPTiBkYm8uT3JkZXJzKGlkKTsKQ1JFQVRFIFRBQkxFIMSwc3RhbmJ1bCAoaWQgSU5UKTsgQ1JFQVRFIElOREVYIGkgT04gaXN0YW5idWwoaWQpOyBDUkVBVEUgSU5ERVggW/CfmIBdIE9OIFvwn5iAIHRdXV0oaWQpOwpDUkVBVEUgVEFCTEUgS2VsdmluIChpZCBJTlQpOyBDUkVBVEUgSU5ERVggayBPTiBLZWx2aW4oaWQpOw=="
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"m.sql\",\n      \"line\": 4,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index index_accent may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX index_accent ON Schéma.Cafe(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"contextualReason\": \"The SQL Server collation determines whether these case or accent variants name the same table.\",\n      \"id\": \"f4d30430baf3\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 5,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index schema_accent may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX schema_accent ON Schema.Café(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"contextualReason\": \"The SQL Server collation determines whether these case or accent variants name the same table.\",\n      \"id\": \"7e1af495bfa4\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 6,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index database_accent may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX database_accent ON CafeDb.Schéma.Café(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"contextualReason\": \"The SQL Server collation determines whether these case or accent variants name the same table.\",\n      \"id\": \"138b2a247b27\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 7,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index different_idx may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX different_idx ON dbo.Orders(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"6a0e4c809b27\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 8,\n      \"column\": 33,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index i may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX i ON istanbul(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"contextualReason\": \"The SQL Server collation determines whether these case or accent variants name the same table.\",\n      \"id\": \"828833989616\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 8,\n      \"column\": 65,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index [😀] may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX [😀] ON [😀 t]]](id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"828833989616-2\",\n      \"impactLevel\": \"high\"\n    }\n  ],\n  \"contextualFindingCount\": 4\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "blocks",
+  "args": [
+   "--dialect",
+   "sqlserver",
+   "--json",
+   "--include-contextual",
+   "m.sql"
+  ],
+  "files": {
+   "m.sql": "QkVHSU4gVFJZCiAgQ1JFQVRFIFRBQkxFIGRiby5mcmVzaCAoaWQgSU5UKTsKICBDUkVBVEUgSU5ERVggZnJlc2hfaWR4IE9OIGRiby5mcmVzaChpZCk7CiAgQ1JFQVRFIElOREVYIGV4aXN0aW5nX2lkeCBPTiBkYm8ub3JkZXJzKGlkKTsKRU5EIFRSWQpCRUdJTiBDQVRDSAogIENSRUFURSBJTkRFWCByZWNvdmVyZWRfaWR4IE9OIGRiby5mcmVzaChpZCk7CiAgVEhST1c7CkVORCBDQVRDSApCRUdJTgogIFNFTEVDVCBDQVNFIFdIRU4gMSA9IDEgVEhFTiAxIEVMU0UgMCBFTkQ7CkVORApDUkVBVEUgVEFCTEUgZGJvLmFmdGVyX2Jsb2NrIChpZCBJTlQpOwpDUkVBVEUgSU5ERVggYWZ0ZXJfaWR4IE9OIGRiby5hZnRlcl9ibG9jayhpZCk7CkNSRUFURSBJTkRFWCBhbm90aGVyX2lkeCBPTiBkYm8ub3JkZXJzKGlkKTs="
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"m.sql\",\n      \"line\": 4,\n      \"column\": 3,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index existing_idx may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX existing_idx ON dbo.orders(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"709ae1412e87\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 7,\n      \"column\": 3,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index recovered_idx may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX recovered_idx ON dbo.fresh(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"contextualReason\": \"A TRY or CATCH block may have created this table on a different execution path.\",\n      \"id\": \"826b8f87e0e7\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 15,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index another_idx may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX another_idx ON dbo.orders(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"a6de419b895b\",\n      \"impactLevel\": \"high\"\n    }\n  ],\n  \"contextualFindingCount\": 1\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "unknown database and rollback",
+  "args": [
+   "--dialect",
+   "sqlserver",
+   "--json",
+   "--include-contextual",
+   "m.sql"
+  ],
+  "files": {
+   "m.sql": "Q1JFQVRFIFRBQkxFIGVhcmx5IChpZCBJTlQpOwpVU0UgQG5hbWU7CkNSRUFURSBJTkRFWCBhIE9OIGVhcmx5KGlkKTsKQ1JFQVRFIFRBQkxFIHQgKGlkIElOVCk7CkJFR0lOIERJU1RSSUJVVEVEIFRSQU4gQHRyYW4gV0lUSCBNQVJLICdpdCcncycKQ1JFQVRFIFRBQkxFIHUgKGlkIElOVCkKUk9MTEJBQ0sgVFJBTiBAdHJhbgpDUkVBVEUgSU5ERVggYiBPTiB1KGlkKTsKQkVHSU4gVFJBTlNBQ1RJT04gW291dGVyIG9uZV0gV0lUSCBNQVJLCkNSRUFURSBUQUJMRSB2IChpZCBJTlQpOwpTQVZFIFRSQU5TQUNUSU9OIEBwb2ludDsKUk9MTEJBQ0sgV09SSzsKQ1JFQVRFIElOREVYIGMgT04gdihpZCk7CkJFR0lOIFRSQU4KQ1JFQVRFIFRBQkxFIHcgKGlkIElOVCk7CkNPTU1JVCBXSVRIIChERUxBWUVEX0RVUkFCSUxJVFkgPSBPTik7ClJPTExCQUNLOwpDUkVBVEUgSU5ERVggZCBPTiB3KGlkKTsKQ1JFQVRFIElOREVYIGUgT04gdChpZCk7"
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"m.sql\",\n      \"line\": 3,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index a may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX a ON early(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"07ec7118d8e3\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 13,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index c may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX c ON v(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"65a28adbb6b3\",\n      \"impactLevel\": \"high\"\n    }\n  ]\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "separators strings and comments",
+  "args": [
+   "--dialect",
+   "sqlserver",
+   "--json",
+   "--include-contextual",
+   "m.sql"
+  ],
+  "files": {
+   "m.sql": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVCkKZ28KU0VMRUNUICd4OwpHTwonIEFTIFt5O10gLCAiejsiIEZST00gYSAgR08KQ1JFQVRFIElOREVYIG4gT04gYiAoaWQpIC0tIHRyYWlsaW5nOyBjb21tZW50CiAgR08gMwovKiBDUkVBVEUgSU5ERVggaGlkZGVuIE9OIGMgKGlkKTsgLyogbmVzdGVkICovIHN0aWxsIGhpZGRlbiAqLwpDUkVBVEUvKiovSU5ERVggY29tbWVudGVkLyogYyAqL09OIGMoaWQpLS14CkdPIC0tIGRvbmUKQUxURVIgVFJJR0dFUiB0IE9OIGMgQUZURVIgSU5TRVJUIEFTIENSRUFURSBJTkRFWCBpbnNpZGUgT04gYyhpZCk7CkNSRUFURSBJTkRFWCBhbHNvX2luc2lkZSBPTiBjKGlkKTsKR08KQ1JFQVRFIElOREVYIGFmdGVyIE9OIGMoaWQpIC0gMSAvIDI7CkNSRUFURSBJTkRFWCB1bnRlcm1pbmF0ZWQgT04gYyhpZCkgV0hFUkUgeCA9ICdvcGVu"
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"m.sql\",\n      \"line\": 9,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index commented may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE/**/INDEX commented/* c */ON c(id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"b07a4d743fed\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 15,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index unterminated may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX unterminated ON c(id) WHERE x = 'open\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"c850047d4578\",\n      \"impactLevel\": \"high\"\n    }\n  ]\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "crlf bom and review",
+  "args": [
+   "--dialect",
+   "sqlserver",
+   "--json",
+   "--include-contextual",
+   "m.sql"
+  ],
+  "files": {
+   "m.sql": "77u/LS0gbG9hZHdpc2UtcmV2aWV3ZWQgbWlncmF0aW9uLXNxbHNlcnZlci1vZmZsaW5lLWluZGV4IC0tIFRhYmxlIGlzIGVtcHR5Lg0KQ1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw0KQ1JFQVRFIElOREVYIGINCiAgT04gZGJvLm9yZGVycyAoaWQpOw0KLS0gbG9hZHdpc2UtcmV2aWV3ZWQgbWlncmF0aW9uLXNxbHNlcnZlci1ub3BlIC0tIHR5cG8NCkNSRUFURSBJTkRFWCBjIE9OIGRiby5vcmRlcnMgKGlkKTsNCg=="
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"m.sql\",\n      \"line\": 2,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index a may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX a ON dbo.orders (id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"dc478c602360\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 3,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index b may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX b ON dbo.orders (id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"ac14787624e2\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"m.sql\",\n      \"line\": 6,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index c may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX c ON dbo.orders (id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"587322ec42bb\",\n      \"impactLevel\": \"high\"\n    }\n  ]\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\nm.sql:5: `loadwise-reviewed migration-sqlserver-nope` names no migration rule, so it marks nothing as reviewed.\n"
+ },
+ {
+  "name": "text output",
+  "args": [
+   "--dialect",
+   "sqlserver",
+   "m.sql"
+  ],
+  "files": {
+   "m.sql": "Q1JFQVRFIFRBQkxFIGZyZXNoIChpZCBJTlQpOwpDUkVBVEUgSU5ERVggYSBPTiBkYm8ub3JkZXJzIChpZCk7CkNSRUFURSBJTkRFWCBiIE9OIGRiby5mcmVzaChpZCk7"
+  },
+  "code": 1,
+  "stdout": "m.sql:2:1 [migration-sqlserver-offline-index #dc478c602360] high: SQL Server index a may be built offline and block writes to an existing table.\n1 migration file(s) checked, 1 finding(s).\n1 lower-confidence finding(s) hidden: add --all-findings to show them.\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "text output all findings",
+  "args": [
+   "--dialect",
+   "sqlserver",
+   "--include-contextual",
+   "m.sql"
+  ],
+  "files": {
+   "m.sql": "Q1JFQVRFIFRBQkxFIGZyZXNoIChpZCBJTlQpOwpDUkVBVEUgSU5ERVggYSBPTiBkYm8ub3JkZXJzIChpZCk7CkNSRUFURSBJTkRFWCBiIE9OIGRiby5mcmVzaChpZCk7"
+  },
+  "code": 1,
+  "stdout": "m.sql:2:1 [migration-sqlserver-offline-index #dc478c602360] high: SQL Server index a may be built offline and block writes to an existing table.\nNeeds review (lower confidence): 1 finding(s)\nm.sql:3:1 [migration-sqlserver-offline-index #59724323d3d7] high: SQL Server index b may be built offline and block writes to an existing table. (The session default schema and database collation determine whether this is the table created in this migration.)\n1 migration file(s) checked, 2 finding(s).\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "ignored rule",
+  "args": [
+   "--dialect",
+   "sqlserver",
+   "--json",
+   "--ignore",
+   "migration-sqlserver-offline-index",
+   "m.sql"
+  ],
+  "files": {
+   "m.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 0,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": []\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "minimum impact",
+  "args": [
+   "--dialect",
+   "sqlserver",
+   "--json",
+   "--min-impact",
+   "critical",
+   "m.sql"
+  ],
+  "files": {
+   "m.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 0,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": []\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "detected from package.json",
+  "args": [
+   "--json"
+  ],
+  "files": {
+   "package.json": "eyJkZXBlbmRlbmNpZXMiOnsidHlwZW9ybSI6IjEiLCJ0ZWRpb3VzIjoiMSJ9fQ==",
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw==",
+   "migrations/002.sql": "Q1JFQVRFIElOREVYIGIgT04gZGJvLm9yZGVycyAoaWQpIFdJVEggKE9OTElORSA9IE9OKTs="
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 2,\n  \"findings\": [\n    {\n      \"file\": \"migrations/001.sql\",\n      \"line\": 1,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index a may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX a ON dbo.orders (id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"47b9c53ba215\",\n      \"impactLevel\": \"high\"\n    }\n  ]\n}\n",
+  "stderr": "All 2 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "prisma sqlserver",
+  "args": [
+   "--json"
+  ],
+  "files": {
+   "prisma/migrations/migration_lock.toml": "cHJvdmlkZXIgPSAic3Fsc2VydmVyIgo=",
+   "prisma/migrations/001/migration.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"prisma/migrations/001/migration.sql\",\n      \"line\": 1,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index a may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX a ON dbo.orders (id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"76d8a689084e\",\n      \"impactLevel\": \"high\"\n    }\n  ]\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "baseline written",
+  "args": [
+   "--write-baseline",
+   "--dialect",
+   "sqlserver"
+  ],
+  "files": {
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 0,
+  "stdout": "Wrote 1 migration file(s) to loadwise.migrations-baseline.json.\n",
+  "stderr": ""
+ },
+ {
+  "name": "typeorm queries and builders",
+  "args": [
+   "--json"
+  ],
+  "files": {
+   "package.json": "eyJkZXBlbmRlbmNpZXMiOnsidHlwZW9ybSI6IjEiLCJ0ZWRpb3VzIjoiMSJ9fQ==",
+   "migrations/1712000000000-Index.ts": "aW1wb3J0IHR5cGUgeyBNaWdyYXRpb25JbnRlcmZhY2UsIFF1ZXJ5UnVubmVyIH0gZnJvbSAndHlwZW9ybSc7CmV4cG9ydCBjbGFzcyBJbmRleDE3MTIwMDAwMDAwMDAgaW1wbGVtZW50cyBNaWdyYXRpb25JbnRlcmZhY2UgewogIGFzeW5jIHVwKHF1ZXJ5UnVubmVyOiBRdWVyeVJ1bm5lcikgewogICAgYXdhaXQgcXVlcnlSdW5uZXIuY3JlYXRlSW5kZXgoJ29yZGVycycsIG5ldyBUYWJsZUluZGV4KHsgbmFtZTogJ2J1aWxkZXJfaWR4JywgY29sdW1uTmFtZXM6IFsnaWQnXSB9KSk7CiAgICBhd2FpdCBxdWVyeVJ1bm5lci5xdWVyeSgnQ1JFQVRFIElOREVYIG9yZGVyc19pZHggT04gW2Rib10uW29yZGVyc10gKFtpZF0pOycpOwogICAgYXdhaXQgcXVlcnlSdW5uZXIucXVlcnkoJ0NSRUFURSBJTkRFWCBvcmRlcnNfb25saW5lIE9OIFtkYm9dLltvcmRlcnNdIChbaWRdKSBXSVRIIChPTkxJTkUgPSBPTik7Jyk7CiAgICBhd2FpdCBxdWVyeVJ1bm5lci5xdWVyeShgQ1JFQVRFIFRBQkxFIGZyZXNoIChpZCBJTlQpCiAgICAgIENSRUFURSBJTkRFWCBub3Rfc3BsaXQgT04gZnJlc2goaWQpYCk7CiAgICBhd2FpdCBxdWVyeVJ1bm5lci5xdWVyeShgQ1JFQVRFIElOREVYICR7bmFtZX0gT04gb3JkZXJzIChpZClgKTsKICAgIGF3YWl0IHF1ZXJ5UnVubmVyLnF1ZXJ5KGAKICAgICAgQ1JFQVRFIFRBQkxFIG1hZGUgKGlkIElOVCk7CiAgICAgIENSRUFURSBJTkRFWCBtYWRlX2lkeCBPTiBtYWRlIChpZCk7CiAgICAgIENSRUFURSBJTkRFWCBtdWx0aV9saW5lCiAgICAgICAgT04gZGJvLm9yZGVycyAoaWQpOwogICAgYCk7CiAgfQogIGFzeW5jIGRvd24ocXVlcnlSdW5uZXI6IFF1ZXJ5UnVubmVyKSB7fQp9Cg=="
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"migrations/1712000000000-Index.ts\",\n      \"line\": 5,\n      \"column\": 30,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index orders_idx may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX orders_idx ON [dbo].[orders] ([id])\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"77630fca321c\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"migrations/1712000000000-Index.ts\",\n      \"line\": 13,\n      \"column\": 7,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index multi_line may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX multi_line ON dbo.orders (id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"bc72d3c35f88\",\n      \"impactLevel\": \"high\"\n    }\n  ]\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "code file with a byte order mark",
+  "args": [
+   "--json",
+   "--dialect",
+   "sqlserver"
+  ],
+  "files": {
+   "migrations/1_a.js": "77u/ZXhwb3J0cy51cCA9IChrbmV4KSA9PiBrbmV4LnJhdygnQ1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpJyk7CmV4cG9ydHMuZG93biA9ICgpID0+IHt9Owo=",
+   "migrations/2_b.js": "Ly8gw6kg8J+YgApleHBvcnRzLnVwID0gKGtuZXgpID0+IGtuZXgucmF3KCdDUkVBVEUgSU5ERVggYiBPTiBkYm8ub3JkZXJzIChpZCknKTsK"
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 2,\n  \"findings\": [\n    {\n      \"file\": \"migrations/1_a.js\",\n      \"line\": 1,\n      \"column\": 35,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index a may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX a ON dbo.orders (id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"16c833dc1857\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"migrations/2_b.js\",\n      \"line\": 2,\n      \"column\": 34,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index b may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX b ON dbo.orders (id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"f4bfa3331b7a\",\n      \"impactLevel\": \"high\"\n    }\n  ]\n}\n",
+  "stderr": "All 2 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "invalid utf-8 sql",
+  "args": [
+   "--json"
+  ],
+  "files": {
+   "package.json": "eyJkZXBlbmRlbmNpZXMiOnsidHlwZW9ybSI6IjEiLCJ0ZWRpb3VzIjoiMSJ9fQ==",
+   "migrations/001.sql": "LS0gY2Fm6SDDCu2ggCBDUkVBVEUgSU5ERVggeCBPTiB5KHopOwpDUkVBVEUgSU5ERVggY2Fm6SBPTiBkYm8udOKCIChpZCk7CkNSRUFURSBJTkRFWCBbY2Fm8J9dIE9OIHQgKGlkKTs="
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"migrations/001.sql\",\n      \"line\": 4,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index [caf�] may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX [caf�] ON t (id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"34211178d31e\",\n      \"impactLevel\": \"high\"\n    }\n  ]\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "invalid utf-8 postgres",
+  "args": [
+   "--json"
+  ],
+  "files": {
+   "package.json": "eyJkZXBlbmRlbmNpZXMiOnsicGciOiI4In19",
+   "migrations/001.sql": "LS0gY2Fm6QpDUkVBVEUgSU5ERVggImNhZukiIE9OIG9yZGVycyAoaWQpOyBBTFRFUiBUQUJMRSB0IERST1AgQ09MVU1OICL//iI7Cg==",
+   "migrations/002.sql": "77u/U0VMRUMg6TsK"
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 2,\n  \"findings\": [\n    {\n      \"file\": \"migrations/001.sql\",\n      \"line\": 2,\n      \"column\": 1,\n      \"ruleId\": \"migration-index-not-concurrent\",\n      \"message\": \"`CREATE INDEX \\\"caf�\\\"` on existing table `orders` blocks writes for the whole build. Use `CREATE INDEX CONCURRENTLY \\\"caf�\\\" ON orders (id)` in this migration, which already runs outside a transaction. A failed concurrent build leaves an invalid index; drop it and retry.\",\n      \"suggestion\": \"Use `CREATE INDEX CONCURRENTLY \\\"caf�\\\" ON orders (id)` in this migration, which already runs outside a transaction.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX \\\"caf�\\\" ON orders (id)\",\n        \"after\": \"CREATE INDEX CONCURRENTLY \\\"caf�\\\" ON orders (id)\"\n      },\n      \"id\": \"6f7856a066e9\",\n      \"impactLevel\": \"critical\"\n    },\n    {\n      \"file\": \"migrations/001.sql\",\n      \"line\": 2,\n      \"column\": 63,\n      \"ruleId\": \"migration-breaking-drop\",\n      \"message\": \"`DROP COLUMN \\\"��\\\"` breaks app versions still running during the deploy, because they still read or write `t.\\\"��\\\"`. Remove all reads and writes (and the ORM field), deploy, then drop it in a later release. If no deployed version uses it any more, mark it reviewed.\",\n      \"suggestion\": \"Remove all reads and writes (and the ORM field), deploy, then drop it in a later release.\",\n      \"example\": {\n        \"before\": \"ALTER TABLE t DROP COLUMN \\\"��\\\" -- same release as the code change\",\n        \"after\": \"release N: stop using t.\\\"��\\\"; release N+1: DROP COLUMN \\\"��\\\"\"\n      },\n      \"id\": \"f65d6ae94b8e\",\n      \"impactLevel\": \"critical\"\n    },\n    {\n      \"file\": \"migrations/001.sql\",\n      \"line\": 2,\n      \"column\": 1,\n      \"ruleId\": \"migration-missing-lock-timeout\",\n      \"message\": \"`CREATE INDEX \\\"caf�\\\" ON orders (id)` waits for a lock on `orders` without a known positive `lock_timeout`, and every later query on that table queues behind the wait. Before the affected DDL, run `SET lock_timeout = '5s';` so a blocked DDL fails fast instead of queueing every query behind it, then retry. Verify the effective timeout on the connection that runs the DDL.\",\n      \"suggestion\": \"Before the affected DDL, run `SET lock_timeout = '5s';`.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX \\\"caf�\\\" ON orders (id)\",\n        \"after\": \"SET lock_timeout = '5s'; CREATE INDEX \\\"caf�\\\" ON orders (id)\"\n      },\n      \"id\": \"ad42ab187c2f\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"migrations/002.sql\",\n      \"line\": 1,\n      \"column\": 1,\n      \"ruleId\": \"migration-unparsed\",\n      \"message\": \"The PostgreSQL parser rejected this statement (`syntax error at or near \\\"SELEC\\\"` at line 1), so no migration rule checked it. Fix the SQL, or review it by hand if it uses grammar from a newer server or an extension.\",\n      \"suggestion\": \"Check the SQL at line 1.\",\n      \"example\": {\n        \"before\": \"SELEC �\",\n        \"after\": \"SQL that PostgreSQL 18 parses\"\n      },\n      \"id\": \"2e940768d7a3\",\n      \"impactLevel\": \"low\"\n    }\n  ]\n}\n",
+  "stderr": "All 2 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "utf-16 sql",
+  "args": [
+   "--json",
+   "--dialect",
+   "sqlserver"
+  ],
+  "files": {
+   "migrations/001.sql": "//5DAFIARQBBAFQARQAgAEkATgBEAEUAWAAgAGEAIABPAE4AIABkAGIAbwAuAG8AcgBkAGUAcgBzACAAKABpAGQAKQA7AA=="
+  },
+  "code": 0,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": []\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "utf-16 mysql",
+  "args": [
+   "--json",
+   "--dialect",
+   "mysql"
+  ],
+  "files": {
+   "migrations/001.sql": "//5EAFIATwBQACAAVABBAEIATABFACAAdAA7AA=="
+  },
+  "code": 0,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": []\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "utf-16 postgres",
+  "args": [
+   "--json",
+   "--dialect",
+   "postgres"
+  ],
+  "files": {
+   "migrations/001.sql": "//5EAFIATwBQACAAVABBAEIATABFACAAdAA7AA=="
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"migrations/001.sql\",\n      \"line\": 1,\n      \"column\": 1,\n      \"ruleId\": \"migration-unparsed\",\n      \"message\": \"The PostgreSQL parser rejected this statement (`Query must not contain a NUL (U+0000) character` at line 1), so no migration rule checked it. Fix the SQL, or review it by hand if it uses grammar from a newer server or an extension.\",\n      \"suggestion\": \"Check the SQL at line 1.\",\n      \"example\": {\n        \"before\": \"��D\\u0000R\\u0000O\\u0000P\\u0000 \\u0000T\\u0000A\\u0000B\\u0000L\\u0000E\\u0000 \\u0000t\\u0000\",\n        \"after\": \"SQL that PostgreSQL 18 parses\"\n      },\n      \"id\": \"bf45f6b20bd1\",\n      \"impactLevel\": \"low\"\n    },\n    {\n      \"file\": \"migrations/001.sql\",\n      \"line\": 1,\n      \"column\": 28,\n      \"ruleId\": \"migration-unparsed\",\n      \"message\": \"The PostgreSQL parser rejected this statement (`Query must not contain a NUL (U+0000) character` at line 1), so no migration rule checked it. Fix the SQL, or review it by hand if it uses grammar from a newer server or an extension.\",\n      \"suggestion\": \"Check the SQL at line 1.\",\n      \"example\": {\n        \"before\": \"\\u0000\",\n        \"after\": \"SQL that PostgreSQL 18 parses\"\n      },\n      \"id\": \"bf45f6b20bd1-2\",\n      \"impactLevel\": \"low\"\n    }\n  ]\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "invalid utf-8 code and config",
+  "args": [
+   "--json"
+  ],
+  "files": {
+   "drizzle.config.ts": "Ly8gY2Fm6QpleHBvcnQgZGVmYXVsdCB7IGRpYWxlY3Q6ICdwb3N0Z3Jlc3FsJywgb3V0OiAnLi9kYicgfTsK",
+   "db/001.sql": "RFJPUCBUQUJMRSB0Ow==",
+   "knexfile.js": "bW9kdWxlLmV4cG9ydHMgPSB7IG1pZ3JhdGlvbnM6IHsgZGlyZWN0b3J5OiAnLi9jYWbpJywgb3RoZXI6ICcuL3gnIH0gfTsK",
+   "migrations/1_a.js": "Ly8gY2Fm6QpleHBvcnRzLnVwID0gKGtuZXgpID0+IGtuZXgucmF3KCdBTFRFUiBUQUJMRSDpdCBEUk9QIENPTFVNTiBjJyk7Cg=="
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 2,\n  \"findings\": [\n    {\n      \"file\": \"db/001.sql\",\n      \"line\": 1,\n      \"column\": 1,\n      \"ruleId\": \"migration-breaking-drop\",\n      \"message\": \"`DROP TABLE t` breaks app versions still running during the deploy, because they still read or write `t`. Remove all reads and writes (and the ORM field), deploy, then drop it in a later release. If no deployed version uses it any more, mark it reviewed.\",\n      \"suggestion\": \"Remove all reads and writes (and the ORM field), deploy, then drop it in a later release.\",\n      \"example\": {\n        \"before\": \"DROP TABLE t -- same release as the code change\",\n        \"after\": \"release N: stop using t; release N+1: DROP TABLE t\"\n      },\n      \"id\": \"a04bbe913d91\",\n      \"impactLevel\": \"critical\"\n    },\n    {\n      \"file\": \"db/001.sql\",\n      \"line\": 1,\n      \"column\": 1,\n      \"ruleId\": \"migration-missing-lock-timeout\",\n      \"message\": \"`DROP TABLE t` waits for a lock on `t` without a known positive `lock_timeout`, and every later query on that table queues behind the wait. Before the affected DDL, run `SET lock_timeout = '5s';` so a blocked DDL fails fast instead of queueing every query behind it, then retry. Verify the effective timeout on the connection that runs the DDL.\",\n      \"suggestion\": \"Before the affected DDL, run `SET lock_timeout = '5s';`.\",\n      \"example\": {\n        \"before\": \"DROP TABLE t\",\n        \"after\": \"SET lock_timeout = '5s'; DROP TABLE t\"\n      },\n      \"id\": \"465bcab4944e\",\n      \"impactLevel\": \"high\"\n    },\n    {\n      \"file\": \"migrations/1_a.js\",\n      \"line\": 2,\n      \"column\": 61,\n      \"ruleId\": \"migration-breaking-drop\",\n      \"message\": \"`DROP COLUMN c` breaks app versions still running during the deploy, because they still read or write `\\\"�t\\\".c`. Remove all reads and writes (and the ORM field), deploy, then drop it in a later release. If no deployed version uses it any more, mark it reviewed.\",\n      \"suggestion\": \"Remove all reads and writes (and the ORM field), deploy, then drop it in a later release.\",\n      \"example\": {\n        \"before\": \"ALTER TABLE �t DROP COLUMN c -- same release as the code change\",\n        \"after\": \"release N: stop using \\\"�t\\\".c; release N+1: DROP COLUMN c\"\n      },\n      \"id\": \"96fb89bd147f\",\n      \"impactLevel\": \"critical\"\n    },\n    {\n      \"file\": \"migrations/1_a.js\",\n      \"line\": 2,\n      \"column\": 61,\n      \"ruleId\": \"migration-missing-lock-timeout\",\n      \"message\": \"`ALTER TABLE �t DROP COLUMN c` waits for a lock on `\\\"�t\\\"` without a known positive `lock_timeout`, and every later query on that table queues behind the wait. Before the affected DDL, run `await knex.raw(\\\"SET lock_timeout = '5s';\\\")` so a blocked DDL fails fast instead of queueing every query behind it, then retry. Verify the effective timeout on the connection that runs the DDL.\",\n      \"suggestion\": \"Before the affected DDL, run `await knex.raw(\\\"SET lock_timeout = '5s';\\\")`.\",\n      \"example\": {\n        \"before\": \"ALTER TABLE �t DROP COLUMN c\",\n        \"after\": \"SET lock_timeout = '5s'; ALTER TABLE �t DROP COLUMN c\"\n      },\n      \"id\": \"cf2c61a4f1f4\",\n      \"impactLevel\": \"high\"\n    }\n  ]\n}\n",
+  "stderr": "All 2 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "invalid utf-8 lock and manifest",
+  "args": [
+   "--json"
+  ],
+  "files": {
+   "package.json": "eyJuYW1lIjoiY2Fm6SIsInByaXNtYSI6eyJzY2hlbWEiOiJkYi9zY2hlbWEucHJpc21hIn19",
+   "db/migrations/migration_lock.toml": "IyBjYWbpCnByb3ZpZGVyID0gInNxbHNlcnZlciIK",
+   "db/migrations/001/migration.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"db/migrations/001/migration.sql\",\n      \"line\": 1,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index a may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX a ON dbo.orders (id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"f6b0e835abca\",\n      \"impactLevel\": \"high\"\n    }\n  ]\n}\n",
+  "stderr": "All 1 migration file(s) are enforced. Run `loadwise rel migrations --write-baseline` to accept the existing ones, or use `--changed-since origin/main` in CI.\n"
+ },
+ {
+  "name": "utf-16 lock file",
+  "args": [
+   "--json"
+  ],
+  "files": {
+   "prisma/migrations/migration_lock.toml": "//5wAHIAbwB2AGkAZABlAHIAIAA9ACAAIgBzAHEAbABzAGUAcgB2AGUAcgAiAAoA",
+   "prisma/migrations/001/migration.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "Cannot tell the database dialect of these migrations. Pass --dialect postgres, mysql, sqlite, or sqlserver.\n"
+ },
+ {
+  "name": "no dialect",
+  "args": [
+   "--json"
+  ],
+  "files": {
+   "package.json": "e30=",
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "Cannot tell the database dialect of these migrations. Pass --dialect postgres, mysql, sqlite, or sqlserver.\n"
+ },
+ {
+  "name": "no dialect for a named file",
+  "args": [
+   "001.sql"
+  ],
+  "files": {
+   "001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "Cannot tell the database dialect of these migrations. Pass --dialect postgres, mysql, sqlite, or sqlserver.\n"
+ },
+ {
+  "name": "several dialects",
+  "args": [
+   "--json"
+  ],
+  "files": {
+   "package.json": "eyJkZXBlbmRlbmNpZXMiOnsicGciOiI4IiwibXNzcWwiOiIxIn19",
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "This project uses multiple migration dialects. Pass --dialect postgres, mysql, sqlite, or sqlserver.\n"
+ },
+ {
+  "name": "missing path",
+  "args": [
+   "nope.sql"
+  ],
+  "files": {
+   "x.txt": ""
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "Migration path does not exist: nope.sql\n"
+ },
+ {
+  "name": "migration that is a folder",
+  "args": [
+   "--json"
+  ],
+  "files": {
+   "prisma/migrations/migration_lock.toml": "cHJvdmlkZXIgPSAicG9zdGdyZXNxbCIK",
+   "prisma/migrations/001/migration.sql/x.txt": ""
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "EISDIR: illegal operation on a directory, read\n"
+ },
+ {
+  "name": "notes before a read failure",
+  "args": [
+   "--json"
+  ],
+  "files": {
+   "package.json": "eyJkZXBlbmRlbmNpZXMiOnsicGciOiI4Iiwic3FsaXRlMyI6IjUifX0=",
+   "migrations/001.sql": "RFJPUCBUQUJMRSB0Ow==",
+   "prisma/migrations/migration_lock.toml": "cHJvdmlkZXIgPSAicG9zdGdyZXNxbCIK",
+   "prisma/migrations/001/migration.sql/x.txt": "",
+   "drizzle.config.js": "ZXhwb3J0IGRlZmF1bHQgeyBkaWFsZWN0OiAndHVyc28nIH07",
+   "drizzle/1.sql": "RFJPUCBUQUJMRSB1Ow=="
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "Skipped drizzle turso migrations: only Postgres, MySQL, SQLite, and SQL Server migrations are checked.\nChecked migrations as postgres: package.json lists a postgres driver and a SQLite driver. Pass --dialect sqlite to check them as SQLite.\nEISDIR: illegal operation on a directory, read\n"
+ },
+ {
+  "name": "baseline invalid json",
+  "args": [
+   "--json",
+   "--dialect",
+   "sqlserver"
+  ],
+  "files": {
+   "loadwise.migrations-baseline.json": "ew==",
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "Migration baseline file contains invalid JSON: <root>/loadwise.migrations-baseline.json\n"
+ },
+ {
+  "name": "baseline empty",
+  "args": [
+   "--json",
+   "--dialect",
+   "sqlserver"
+  ],
+  "files": {
+   "loadwise.migrations-baseline.json": "",
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "Migration baseline file contains invalid JSON: <root>/loadwise.migrations-baseline.json\n"
+ },
+ {
+  "name": "baseline wrong version",
+  "args": [
+   "--json",
+   "--dialect",
+   "sqlserver"
+  ],
+  "files": {
+   "loadwise.migrations-baseline.json": "eyJ2ZXJzaW9uIjoyLCJmaWxlcyI6e319",
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "Migration baseline must be { \"version\": 1, \"files\": { path: sha256 } }: <root>/loadwise.migrations-baseline.json\n"
+ },
+ {
+  "name": "baseline array",
+  "args": [
+   "--json",
+   "--dialect",
+   "sqlserver"
+  ],
+  "files": {
+   "loadwise.migrations-baseline.json": "W10=",
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "Migration baseline must be { \"version\": 1, \"files\": { path: sha256 } }: <root>/loadwise.migrations-baseline.json\n"
+ },
+ {
+  "name": "baseline number",
+  "args": [
+   "--json",
+   "--dialect",
+   "sqlserver"
+  ],
+  "files": {
+   "loadwise.migrations-baseline.json": "MQ==",
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "Migration baseline must be { \"version\": 1, \"files\": { path: sha256 } }: <root>/loadwise.migrations-baseline.json\n"
+ },
+ {
+  "name": "baseline null files",
+  "args": [
+   "--json",
+   "--dialect",
+   "sqlserver"
+  ],
+  "files": {
+   "loadwise.migrations-baseline.json": "eyJ2ZXJzaW9uIjoxLCJmaWxlcyI6bnVsbH0=",
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "Migration baseline must be { \"version\": 1, \"files\": { path: sha256 } }: <root>/loadwise.migrations-baseline.json\n"
+ },
+ {
+  "name": "baseline string files",
+  "args": [
+   "--json",
+   "--dialect",
+   "sqlserver"
+  ],
+  "files": {
+   "loadwise.migrations-baseline.json": "eyJ2ZXJzaW9uIjoxLCJmaWxlcyI6IngifQ==",
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "Migration baseline must be { \"version\": 1, \"files\": { path: sha256 } }: <root>/loadwise.migrations-baseline.json\n"
+ },
+ {
+  "name": "baseline numeric hash",
+  "args": [
+   "--json",
+   "--dialect",
+   "sqlserver"
+  ],
+  "files": {
+   "loadwise.migrations-baseline.json": "eyJ2ZXJzaW9uIjoxLCJmaWxlcyI6eyJhIjoxfX0=",
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "Migration baseline must be { \"version\": 1, \"files\": { path: sha256 } }: <root>/loadwise.migrations-baseline.json\n"
+ },
+ {
+  "name": "baseline array files",
+  "args": [
+   "--json",
+   "--dialect",
+   "sqlserver"
+  ],
+  "files": {
+   "loadwise.migrations-baseline.json": "eyJ2ZXJzaW9uIjoxLCJmaWxlcyI6WyJ4Il19",
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"migrations/001.sql\",\n      \"line\": 1,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index a may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX a ON dbo.orders (id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"47b9c53ba215\",\n      \"impactLevel\": \"high\"\n    }\n  ]\n}\n",
+  "stderr": ""
+ },
+ {
+  "name": "baseline array of numbers",
+  "args": [
+   "--json",
+   "--dialect",
+   "sqlserver"
+  ],
+  "files": {
+   "loadwise.migrations-baseline.json": "eyJ2ZXJzaW9uIjoxLCJmaWxlcyI6WzFdfQ==",
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "Migration baseline must be { \"version\": 1, \"files\": { path: sha256 } }: <root>/loadwise.migrations-baseline.json\n"
+ },
+ {
+  "name": "baseline byte order mark",
+  "args": [
+   "--json",
+   "--dialect",
+   "sqlserver"
+  ],
+  "files": {
+   "loadwise.migrations-baseline.json": "77u/eyJ2ZXJzaW9uIjoxLCJmaWxlcyI6e319",
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 1,
+  "stdout": "{\n  \"scannedFiles\": 1,\n  \"findings\": [\n    {\n      \"file\": \"migrations/001.sql\",\n      \"line\": 1,\n      \"column\": 1,\n      \"ruleId\": \"migration-sqlserver-offline-index\",\n      \"message\": \"SQL Server index a may be built offline and block writes to an existing table.\",\n      \"suggestion\": \"Check the target edition, database defaults and supported ONLINE options before deploying.\",\n      \"example\": {\n        \"before\": \"CREATE INDEX a ON dbo.orders (id)\",\n        \"after\": \"-- Review online index eligibility and plan for blocking work when it is unavailable.\"\n      },\n      \"id\": \"47b9c53ba215\",\n      \"impactLevel\": \"high\"\n    }\n  ]\n}\n",
+  "stderr": ""
+ },
+ {
+  "name": "baseline two byte order marks",
+  "args": [
+   "--json",
+   "--dialect",
+   "sqlserver"
+  ],
+  "files": {
+   "loadwise.migrations-baseline.json": "77u/77u/eyJ2ZXJzaW9uIjoxLCJmaWxlcyI6e319",
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "Migration baseline file contains invalid JSON: <root>/loadwise.migrations-baseline.json\n"
+ },
+ {
+  "name": "baseline that is a folder",
+  "args": [
+   "--dialect",
+   "sqlserver"
+  ],
+  "files": {
+   "loadwise.migrations-baseline.json/x": "",
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "The migration baseline path is a folder: <root>/loadwise.migrations-baseline.json. Pass --baseline with the path of a JSON file.\n"
+ },
+ {
+  "name": "baseline named empty",
+  "args": [
+   "--dialect",
+   "sqlserver",
+   "--baseline="
+  ],
+  "files": {
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "The migration baseline path is a folder: <root>. Pass --baseline with the path of a JSON file.\n"
+ },
+ {
+  "name": "baseline named missing",
+  "args": [
+   "--dialect",
+   "sqlserver",
+   "--baseline",
+   "nope.json"
+  ],
+  "files": {
+   "migrations/001.sql": "Q1JFQVRFIElOREVYIGEgT04gZGJvLm9yZGVycyAoaWQpOw=="
+  },
+  "code": 2,
+  "stdout": "",
+  "stderr": "Migration baseline not found: nope.json. Create it with --write-baseline.\n"
+ }
+]

@@ -7,6 +7,7 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { packagePath } from '../../../lib/shared/package-root.js';
 import { tempDirectory } from '../temp-project.js';
+import { safeCollections } from '../fix/safe-collections.js';
 
 interface CliRun {
   status: number | string;
@@ -114,7 +115,7 @@ function parseHandoff(stderr: string): { file: string; event: HandoffEvent } {
 
 test('the default review hands off verifiable scoped scan and fix receipts without a live agent', async (context) => {
   const { project, run } = terminalFixture(context);
-  const directory = project('consumer', slowSource);
+  const directory = project('consumer', safeCollections);
   const scan = await run(directory, ['--review', '--only', 'perf'], 1);
   const savedScan = parseHandoff(scan.stderr).event;
   assert.equal(savedScan.format, 'json');
@@ -180,7 +181,7 @@ test('review keeps explicit rendered output and saves structured findings', asyn
 
 test('a storage failure keeps the applied-fix report and explains how to share the original edits', async (context) => {
   const { project, run } = terminalFixture(context);
-  const directory = project('no-storage', slowSource);
+  const directory = project('no-storage', safeCollections);
   const env = {
     LOCALAPPDATA: directory,
     XDG_STATE_HOME: directory,

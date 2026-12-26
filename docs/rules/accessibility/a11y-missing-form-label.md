@@ -16,6 +16,10 @@ A blank `aria-label`, `title` or `aria-labelledby` does not count as a label. In
 
 In every template dialect, a control is skipped when it has its own `hidden` attribute or when a literal inline `display: none` on it or an ancestor hides it, including a JSX `style={{ display: 'none' }}` object whose keys and values are all literal. When the file holds a `<style>` element or a stylesheet link, only an inline declaration marked `!important` counts.
 
+An element that a class takes off the page is skipped: a `hidden` or `d-none` utility with no class that shows it again, or a CSS-module class whose only rule is `display: none`. Plain and server-rendered HTML pages are read as written, because scripts often remove such classes.
+
+A decoy field for bots or password managers that is out of the tab order is only shown with `--all-findings`.
+
 A control whose only label is a placeholder is reported with its own message, because the placeholder disappears while the user types.
 
 ## How to review or fix

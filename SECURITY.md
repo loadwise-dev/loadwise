@@ -2,10 +2,11 @@
 
 ## Supported Versions
 
-| Version  | Supported |
-| -------- | --------- |
-| 0.12.x   | Yes       |
-| < 0.12.0 | No        |
+| Version  | Supported                              |
+| -------- | -------------------------------------- |
+| 0.13.x   | Yes                                    |
+| 0.12.x   | Security fixes only, until 0.14 is out |
+| < 0.12.0 | No                                     |
 
 ## Reporting a Vulnerability
 
@@ -16,7 +17,7 @@ Include a brief description of the issue, steps to reproduce (or a minimal fixtu
 ### What happens after you report
 
 1. A maintainer confirms receipt and checks whether the issue reproduces and is in scope (see [Scope](#scope)).
-2. For a confirmed vulnerability, the fix is prepared in the private advisory and released in a new version from `main`. Only the latest stable minor line on npm is supported. Fixes ship without separate backports.
+2. For a confirmed vulnerability, the fix is prepared in the private advisory and released in a new version from `main`. Only the latest stable minor line on npm gets fixes, except that 0.12 also receives security fixes until 0.14 is released, because 0.13 replaces the scan engine.
 3. The advisory is then published with the affected and fixed versions, and a CVE is requested through GitHub when the issue warrants one.
 
 If a report is not accepted, the maintainer explains why in the advisory thread.
@@ -31,8 +32,10 @@ Releases carry a Sigstore attestation bundle named `loadwise-<version>.sigstore.
 
 Loadwise runs its source, configuration, trace and query-plan checks locally by default. The two opt-in network features are independent.
 
-- Crash reporting sends a sanitized report of unexpected CLI errors to Sentry when you enable `--report-crashes`, set `LOADWISE_CRASH_REPORTS=1`, or configure a valid `LOADWISE_SENTRY_DSN`. A report includes the Loadwise and Node versions, the command and platform, an error category, and eligible Loadwise-relative stack frames. It omits exception messages, source contents and project paths. [Crash-reporting controls](https://github.com/loadwise-dev/loadwise#quick-start)
+- Crash reporting sends a sanitized report of unexpected CLI errors to Sentry when you enable `--report-crashes`, set `LOADWISE_CRASH_REPORTS=1`, or configure a valid `LOADWISE_SENTRY_DSN`. A report includes the Loadwise and Node versions, the command and platform, an error category, and eligible Loadwise-relative stack frames. It omits exception messages, source contents and project paths. For a failure inside the scan engine it holds no stack frames. [Crash-reporting controls](https://github.com/loadwise-dev/loadwise#quick-start)
 - Dependency advisory checks enabled with `--online` send pinned package names, ecosystems and versions from the supported lockfile to OSV or to the mirror explicitly configured with `LOADWISE_OSV_URL`. Advisory IDs may be used for follow-up requests for details. Use a mirror you trust to receive that inventory and return complete, accurate advisory results. These requests omit source code, project paths and the lockfile itself. With online lookups disabled, the local checks still run and skip the dependency advisory lookup. [Dependency-check controls](https://github.com/loadwise-dev/loadwise#dependency-checks)
+
+- The scan engine is a native program from the `@loadwise/engine-<platform>-<arch>` npm package. Loadwise checks its version and SHA-256 against the values in its own `package.json` before using it. `LOADWISE_ENGINE_BINARY` runs whatever file it names, so set it only to a binary you trust.
 
 Issues that could lead to unintended file writes, command execution via untrusted project inputs, or sandbox/path escapes in `--fix` or MCP tools are in scope.
 

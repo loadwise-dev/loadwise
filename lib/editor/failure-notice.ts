@@ -1,5 +1,5 @@
 // Scan failures otherwise reach only the output log, so a first-time user would see no diagnostics
-// and no reason. Each folder gets one notice per server session, plus one for a coverage gap; later failures stay in the log.
+// and no reason. Notify once per folder until it recovers, plus a separate notice for incomplete coverage.
 import type { Connection } from 'vscode-languageserver/node';
 import { fileKey } from './workspace-paths.js';
 
@@ -25,7 +25,7 @@ export function createFailureNotice(connection: NoticeConnection, canShowOutput:
   // A coverage gap says what was missed, so it still gets its own notice after a generic one.
   const gapNotified = new Set<string>();
   /** `coverageGap` is a checker's note about files it could not read; the notice then says what was missed. */
-  return (folder: { root: string; name: string }, coverageGap?: string): void => {
+  const notify = (folder: { root: string; name: string }, coverageGap?: string): void => {
     const key = fileKey(folder.root);
     const alreadyNotified = coverageGap ? gapNotified : notified;
     if (alreadyNotified.has(key)) return;
@@ -60,4 +60,10 @@ export function createFailureNotice(connection: NoticeConnection, canShowOutput:
         // The warning already reached the user. Failure to reveal the log should not repeat it.
       });
   };
+  notify.reset = (root: string) => {
+    const key = fileKey(root);
+    notified.delete(key);
+    gapNotified.delete(key);
+  };
+  return notify;
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseCheckArgs } from '../../lib/shared/check.js';
+import { parseCheckArgs } from '../../lib/shared/check-args.js';
 import { isExpectedCliError } from '../../lib/shared/system/sentry.js';
 import { tempDirectory } from './temp-project.js';
 

@@ -1,0 +1,1 @@
+useEffect(() => { window.addEventListener('load', handler) }, [])

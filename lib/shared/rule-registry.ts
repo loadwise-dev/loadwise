@@ -1,12 +1,12 @@
 // Every pillar's rule tables in one place, keyed by the report name. Baselines, report formats, explain and fix
 // presentation read rule impacts and descriptions from here, so a new pillar registers its tables once.
 import { pillarOrder } from './reporting/checker-names.js';
-import * as performance from '../performance/rule-ids.js';
-import * as reliability from '../reliability/rule-ids.js';
-import * as maintainability from '../maintainability/rule-ids.js';
-import * as security from '../security/rule-ids.js';
-import * as accessibility from '../accessibility/rule-ids.js';
-import { descriptionByRule as securityDescriptions } from '../security/rule-descriptions.js';
+import * as performance from './rules/performance/rule-ids.js';
+import * as reliability from './rules/reliability/rule-ids.js';
+import * as maintainability from './rules/maintainability/rule-ids.js';
+import * as security from './rules/security/rule-ids.js';
+import * as accessibility from './rules/accessibility/rule-ids.js';
+import { descriptionByRule as securityDescriptions } from './rules/security/rule-descriptions.js';
 import type { ImpactLevel } from './types.js';
 import type { PillarName } from './types/pillar-name.js';
 
@@ -66,10 +66,4 @@ function pillarOfRule(ruleId: string): PillarName | undefined {
   return pillarOrder.find((pillar) => Object.hasOwn(rulesByPillar[pillar].impactByRule, ruleId));
 }
 
-// The pillar a finding of the shared source pass belongs to: its analyzer's, except that reliability rules still found
-// by the performance analyzer belong to reliability.
-function sourcePillarOf(ruleId: string, analyzerPillar: PillarName): PillarName {
-  return pillarOfRule(ruleId) === 'reliability' ? 'reliability' : analyzerPillar;
-}
-
-export { rulesByPillar, pillarOrder, pillarOfRule, sourcePillarOf, subcommandScanRules };
+export { rulesByPillar, pillarOrder, pillarOfRule, subcommandScanRules };
