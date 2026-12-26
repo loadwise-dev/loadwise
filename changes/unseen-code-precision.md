@@ -53,3 +53,4 @@ section: Changed
 - Reliability: an awaited chain that ends in `.then(callback, handler)` or in `.catch(handler).finally(...)` counts as handled, migration builders whose table name is a constant or a helper's parameter are checked, and React state changed through `const next = item` before `setItem(next)` is reported.
 - Accessibility: fields of a `<form hidden>` without a button, which only a script or a form host reads, are only shown with `--all-findings`.
 - Workspace discovery uses less CPU in monorepos with hundreds of packages (about 18% less for the whole scan of one with 23,000 source files).
+- Accessibility: a click on a list row is only shown with `--all-findings` when the arrow keys move along the same list and Enter runs the same function on the chosen row.

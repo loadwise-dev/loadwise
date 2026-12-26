@@ -24,6 +24,8 @@ func repeatedByKeys(element *template.MarkupElement, context *RuleContext) strin
 		return "The handler only closes what hovering or focusing the element shows."
 	case isMenuItemBody(element, context):
 		return "Headless UI's menu item passes keyboard activation on to this element as a click."
+	case choosesByEnter(element, context):
+		return "A key listener in this file moves along these rows with the arrow keys and runs the same function on Enter. Check that it is active whenever the list shows."
 	case repeatsFieldEnter(element, context):
 		return "Pressing Enter in a text field next to the element runs the same function."
 	case answeredByParent(element, context):
