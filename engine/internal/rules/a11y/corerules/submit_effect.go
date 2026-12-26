@@ -9,7 +9,7 @@ import (
 )
 
 // Directives whose host element gets type="button" from the library itself.
-var typeSettingDirectives = []string{"mat-dialog-close", "matdialogclose"}
+var typeSettingDirectives = []string{"mat-dialog-close", "matdialogclose", "matstepperprevious", "cdkstepperprevious"}
 
 func setsOwnType(button *template.MarkupElement) bool {
 	return slices.ContainsFunc(typeSettingDirectives, func(name string) bool { return template.HasAttribute(button, name) })
@@ -22,15 +22,21 @@ const noSubmitEffectReason = "Submitting this form runs nothing the file shows, 
 func submitEffectReason(element, form *template.MarkupElement, click *template.MarkupAttribute, context *RuleContext) string {
 	document := context.Document
 	if setsOwnType(element) {
-		return "The dialog directive on this button sets type=\"button\" itself."
+		return "The directive on this button sets type=\"button\" itself."
 	}
 	if form == nil || template.HasAttribute(element, "formaction") || form.HasSpreadAttributes {
 		return ""
 	}
 	submit := submitHandler(form)
+	if setsSubmitType(element) && submitsNothingElse(form, submit, click, document) {
+		return "The stepper directive on this button sets type=\"submit\" itself."
+	}
 	if submit == nil {
 		if angularCancelsSubmit(form, click, document) && isDefaultButton(form, click) && isMainAction(element, click, document) {
 			return "This looks like the form's first submit button and its main action, which the default submit type fits. Check that Angular handles this form, so the page does not reload, and that Enter should run the action."
+		}
+		if isOnlySubmitOfItsForm(element, form, document) {
+			return "This is the form's only submit button and it is disabled while the form is invalid, so it is the form's submit action and the default type fits it."
 		}
 		return ""
 	}
@@ -41,6 +47,14 @@ func submitEffectReason(element, form *template.MarkupElement, click *template.M
 		return "The click and the form's submit handler use the same function, which this file does not show. A submit handler normally cancels the event it receives, and then the click does not submit the form. Check that it calls preventDefault."
 	}
 	return ""
+}
+
+// submitsNothingElse: submitting neither runs a handler of the form nor loads a new page.
+func submitsNothingElse(form *template.MarkupElement, submit, click *template.MarkupAttribute, document *template.MarkupDocument) bool {
+	if submit != nil {
+		return onlyCancels(submit, document)
+	}
+	return angularCancelsSubmit(form, click, document) && !template.HasAttribute(form, "action")
 }
 
 const runsTwiceMessage = "This <button> has no type, so a click also submits its form, and the click handler and the form's submit handler run the same function: one click can run it twice. Remove the click handler and let the form's submit handler do the work."

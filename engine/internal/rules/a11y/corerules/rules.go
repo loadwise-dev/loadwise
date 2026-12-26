@@ -339,6 +339,9 @@ func buttonMissingType(element *template.MarkupElement, context *RuleContext) []
 			return nil
 		}
 	}
+	if form != nil && !template.HasAttribute(element, "form") && closesItsDialog(element, form, document) || isUniAppPage(context) {
+		return nil
+	}
 	result := finding(
 		document,
 		element.Line,
