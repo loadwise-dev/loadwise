@@ -852,6 +852,7 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 			line, column := lineAndColumn(text, index.at)
 			finding := rule.NewFinding(context.Scan.RelativeToWorkingDirectory(index.file), line, column, redundantIndexRuleID, message)
 			finding.Assign(details)
+			explainDjangoIndex(finding, index, text)
 			findings = append(findings, finding)
 			shared.findings[site] = finding
 		}
