@@ -32,7 +32,7 @@ func asksVisitor(element *template.MarkupElement, context *RuleContext) bool {
 	if form != nil {
 		texts = append(texts, words(writtenAttributes(document, form, formAttributes)), words(writtenAttributes(document, form, []string{"ng-submit"})))
 	}
-	return anyMatch(visitorFormWords, texts...) || passwordBeside(form, document) || ownRecord.MatchString(componentClass(context)) ||
+	return anyMatch(visitorFormWords, texts...) || passwordBeside(form, element, context) || ownRecord.MatchString(componentClass(context)) ||
 		isContactPage(context) && !anyMatch(addressBookWords, texts...) || asksForMessage(form, document) || sendMessageLabel.MatchString(nearby)
 }
 
@@ -74,18 +74,118 @@ func asksForMessage(form *template.MarkupElement, document *template.MarkupDocum
 // A component class that fills its form from the signed-in person, or creates that person's account.
 var ownRecord = regexp.MustCompile(`\b(?i:current_?user|my_?(?:profile|account|details))\??\.e?mail\b|\.(?i:sign_?up|register)\(`)
 
-func passwordBeside(form *template.MarkupElement, document *template.MarkupDocument) bool {
+var senderAddress = regexp.MustCompile(`\b(?:from|sender|personal|reply to)\b`)
+
+func passwordControl(control *template.MarkupElement) bool {
+	kind, _ := template.StaticAttributeText(control, "type")
+	return strings.EqualFold(kind, "password") || strings.Contains(strings.ToLower(control.TagName), "password")
+}
+
+func possibleMailTarget(element *template.MarkupElement, document *template.MarkupDocument) bool {
+	return template.IsStaticValue(element, "type", "email") && !template.HasAttribute(element, "form") &&
+		!anyMatch(senderAddress, words(writtenAttributes(document, element, fieldAttributes)), words(labelBefore(document, element)))
+}
+
+func passwordBeside(form, element *template.MarkupElement, context *RuleContext) bool {
+	document := context.Document
 	if form == nil {
-		return passwordInput.Test(document.Text)
+		return passwordInput.Test(document.Text) && !(possibleMailTarget(element, document) && inMessageComposer(element, context))
 	}
-	for _, control := range template.WalkElements(form.Children) {
-		kind, _ := template.StaticAttributeText(control, "type")
-		name := strings.ToLower(control.TagName)
-		if strings.EqualFold(kind, "password") || strings.Contains(name, "password") {
+	controls := template.WalkElements(form.Children)
+	for _, control := range controls {
+		if passwordControl(control) {
+			return !possibleMailTarget(element, document) || !mailServerCredentials(element, controls, document)
+		}
+	}
+	return false
+}
+
+// A password elsewhere on a form-less page says nothing about an address in a
+// message composer that has a separate sender selector.
+func inMessageComposer(element *template.MarkupElement, context *RuleContext) bool {
+	for index := len(context.Ancestors) - 1; index >= 0; index-- {
+		region := context.Ancestors[index]
+		if region.TagName == "section" || region.TagName == "dialog" {
+			return composesEmail(region, element, context.Document)
+		}
+	}
+	return false
+}
+
+func composesEmail(region, element *template.MarkupElement, document *template.MarkupDocument) bool {
+	var sender, body, compose bool
+	for _, control := range template.WalkElements(region.Children) {
+		if template.HasAttribute(control, "form") || passwordControl(control) || otherEmail(control, element) {
+			return false
+		}
+		switch control.TagName {
+		case "form":
+			return false
+		case "select":
+			sender = sender || template.IsStaticValue(control, "name", "from") ||
+				fieldEndsWith(control, "from") && strings.EqualFold(strings.TrimSpace(labelBefore(document, control)), "from")
+		case "textarea":
+			body = true
+		case "button":
+			label := strings.ToLower(buttonLabel(control, document))
+			compose = compose || label == "compose email" || label == "draft email"
+		}
+	}
+	return sender && body && compose && !asksForMessage(region, document)
+}
+
+func fieldEndsWith(control *template.MarkupElement, suffix string) bool {
+	for _, attribute := range []string{"id", "name", "formcontrolname"} {
+		value, _ := template.StaticAttributeText(control, attribute)
+		if strings.HasSuffix(" "+words(value), " "+suffix) {
 			return true
 		}
 	}
 	return false
+}
+
+func otherEmail(control, element *template.MarkupElement) bool {
+	return control != element && template.IsStaticValue(control, "type", "email")
+}
+
+// SMTP and OAuth passwords configure a mail transport. A separate account
+// password in the same form still counts as evidence about the visitor.
+func mailServerCredentials(element *template.MarkupElement, controls []*template.MarkupElement, document *template.MarkupDocument) bool {
+	user := template.IsStaticValue(element, "formcontrolname", "user")
+	var host, port, password bool
+	for _, control := range controls {
+		if template.HasAttribute(control, "form") || otherEmail(control, element) || control.TagName == "form" {
+			return false
+		}
+		if passwordControl(control) {
+			if !transportSecret(control, user, document) {
+				return false
+			}
+			password = true
+		}
+		if control.TagName != "input" {
+			continue
+		}
+		host = host || fieldEndsWith(control, "smtp host") || user && angularMailHost(control, document)
+		port = port || fieldEndsWith(control, "smtp port") || user && template.IsStaticValue(control, "formcontrolname", "port")
+	}
+	return host && port && password
+}
+
+func transportSecret(control *template.MarkupElement, user bool, document *template.MarkupDocument) bool {
+	if control.TagName != "input" || template.HasAttribute(control, "autocomplete") ||
+		anyMatch(visitorFormWords, words(writtenAttributes(document, control, fieldAttributes)), words(labelBefore(document, control))) {
+		return false
+	}
+	name, _ := template.StaticAttributeText(control, "formcontrolname")
+	return fieldEndsWith(control, "smtp password") || user && (name == "password" || name == "clientSecret" || name == "refreshToken")
+}
+
+var smtpHostExample = regexp.MustCompile(`(?:^|['"])smtp\.[a-zA-Z0-9]`)
+
+func angularMailHost(control *template.MarkupElement, document *template.MarkupDocument) bool {
+	return template.IsStaticValue(control, "formcontrolname", "host") &&
+		smtpHostExample.MatchString(template.WrittenValue(document, template.AttributeNamed(control, "placeholder")))
 }
 
 const labelReach = 12

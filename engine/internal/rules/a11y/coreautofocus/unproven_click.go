@@ -34,6 +34,9 @@ func unprovenClick(element *template.MarkupElement, context *RuleContext) string
 	case forwardingName.MatchString(clickHandlerName(element, document)):
 		return "The handler's name says it passes the click on to another control. Check that the keyboard reaches that control."
 	case outsideClick.MatchString(clickHandlerName(element, document)):
+		if outsideDismissalNeedsKeys(element, handler, context) {
+			return ""
+		}
 		return "The handler's name says it reacts to a click outside of something. Check that Escape or a button does the same."
 	case closes && namesLayer(element, document) && !smallControlName.MatchString(ownNames(element, document)) && !showsText(element, document):
 		return "The element looks like the backdrop of an overlay. Check that the overlay also closes with Escape or a button."
@@ -110,6 +113,26 @@ func contentBounds(source, tagName string) (int, int) {
 
 var backdropName = regexp.MustCompile(`(?i)backdrop|overlay|scrim|\bmask\b|click-?(?:away|outside)|(?:^|[\s_-])shade\b`)
 var outsideClick = regexp.MustCompile(`(?i)click\w*(?:outside|backdrop|overlay|away)|(?:outside|backdrop|overlay)\w*click`)
+var clearsFlag = regexp.MustCompile(`^[^{}]*\{\s*(?:this\.)?([\w$]+(?:\.[\w$]+)*(?:\s*=\s*false|\.(?:next|emit)\(\s*false\s*\)))\s*;?\s*\}?\s*;?\s*$`)
+
+// A local handler that sets or publishes false can be the only way to dismiss
+// a panel. Besides a control that calls the handler, look for Escape and
+// controls that make the same change directly in the template.
+func outsideDismissalNeedsKeys(element *template.MarkupElement, handler string, context *RuleContext) bool {
+	document := context.Document
+	if !isEmptyLayer(element, document) || runsNothing(element, handler, document) {
+		return false
+	}
+	action := clearsFlag.FindStringSubmatch(namedBody(context, handler))
+	if action == nil || escapeCloses(context, closingOf(handler, context)) {
+		return false
+	}
+	offers := keyboardOffers(document)[handlerCalls(action[1])]
+	return !slices.ContainsFunc(offers, func(offer *keyboardOffer) bool {
+		return offer.reachable && offer.guard == "" && offer.rendersBeside(context.Ancestors, document)
+	})
+}
+
 var noticeName = regexp.MustCompile(`(?i)toast|snack-?bar|notification|(?:^|[\s_-])alert\b`)
 
 var forwardingName = regexp.MustCompile(`^(?:forward|delegate|proxy)[A-Z]`)
