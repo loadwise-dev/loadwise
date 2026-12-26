@@ -25,7 +25,7 @@ Find the ways you run Loadwise.
 
 ### GitHub Action
 
-- `loadwise-dev/loadwise@v0` moves to 0.13 when it is released. You do not need to edit the workflow to get it.
+- `loadwise-dev/loadwise@v0` moves to 0.13 with the first stable 0.13 release. You do not need to edit the workflow to get it. Prereleases leave `@v0` unchanged.
 - Pull requests are now gated on their changed lines (`scope: auto`). This needs the base commit, so check out with `fetch-depth: 0`. Set `scope: all` to gate on every finding, as before.
 - `include-contextual: true` still lists contextual findings. They no longer fail the run.
 - The Action downloads the engine from your npm registry with `npm pack`. A self-hosted runner behind a registry mirror must be able to get `@loadwise/*` packages.
