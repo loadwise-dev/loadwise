@@ -6,32 +6,60 @@ import (
 	"strings"
 )
 
-// repeatedConstraints remembers, by table key, the statement that first declared each constraint of a table.
-type repeatedConstraints map[string]map[string]int
+type statementCount struct {
+	at, count int
+}
+
+type constraintGroup struct {
+	current, selected statementCount
+}
+
+type repeatedConstraints map[string]map[string]*constraintGroup
 
 // One script cannot create the same table twice without dropping it first, so a second CREATE TABLE of it is
 // the other branch of a choice, such as PostgreSQL or SQLite, or does nothing. The constraints it repeats are
 // the same indexes, not more of them.
-func withoutRepeatedTables(events []migrationEvent) []migrationEvent {
-	first := repeatedConstraints{}
-	return slices.DeleteFunc(events, func(event migrationEvent) bool {
-		first.forgetRemoved(event)
-		return event.createTable && first.repeats(event)
-	})
+func withoutRepeatedTables(events []migrationEvent, text string) []migrationEvent {
+	// The index comparison uses each statement's position to resolve its active schema and template
+	// branch. Discarding a declaration here would lose the constraint in that schema or branch.
+	if len(events) < 2 || strings.Contains(text, "{{") || strings.Contains(text, "search_path") || strings.Contains(text, "SEARCH_PATH") {
+		return events
+	}
+	// A non-unique index may be a prefix of a longer index in just one branch.
+	if slices.ContainsFunc(events, func(event migrationEvent) bool { return event.createTable && !event.create.Unique }) {
+		return events
+	}
+	groups := repeatedConstraints{}
+	choices := make([]*constraintGroup, len(events))
+	for i, event := range events {
+		groups.forgetRemoved(event)
+		if event.createTable {
+			choices[i] = groups.observe(event)
+		}
+	}
+	kept := events[:0]
+	for i, event := range events {
+		if choices[i] == nil || event.at == choices[i].selected.at {
+			kept = append(kept, event)
+		}
+	}
+	clear(events[len(kept):])
+	return kept
 }
 
 // A dropped or renamed table can be created again.
-func (first repeatedConstraints) forgetRemoved(event migrationEvent) {
+func (groups repeatedConstraints) forgetRemoved(event migrationEvent) {
 	for _, table := range event.dropTables {
-		delete(first, table)
+		delete(groups, table)
 	}
 	if rename := event.rename; rename != nil && !rename.index && rename.table == "" {
-		delete(first, rename.from)
+		delete(groups, rename.from)
 	}
 }
 
-// repeats reports that an earlier statement already declared this constraint on this table.
-func (first repeatedConstraints) repeats(event migrationEvent) bool {
+// Keep the statement declaring the most constraints on these keys, including any duplicates.
+// A primary key and UNIQUE on the same columns may share an index only within one statement.
+func (groups repeatedConstraints) observe(event migrationEvent) *constraintGroup {
 	create := event.create
 	table := TableKey(create.Table)
 	owner := ""
@@ -39,13 +67,21 @@ func (first repeatedConstraints) repeats(event migrationEvent) bool {
 		owner = *event.historyOwner
 	}
 	// The written table name keeps two schemas apart.
-	key := strings.ToLower(create.Table) + "\x00" + owner + fmt.Sprint(create.Keys, create.Unique, create.Primary, create.Method)
-	if first[table] == nil {
-		first[table] = map[string]int{}
+	key := strings.ToLower(create.Table) + "\x00" + owner + fmt.Sprint(create.Keys, create.Method)
+	if groups[table] == nil {
+		groups[table] = map[string]*constraintGroup{}
 	}
-	statement, seen := first[table][key]
-	if !seen {
-		first[table][key] = event.at
+	group := groups[table][key]
+	if group == nil {
+		group = &constraintGroup{}
+		groups[table][key] = group
 	}
-	return seen && statement != event.at
+	if group.current.at != event.at {
+		group.current = statementCount{at: event.at}
+	}
+	group.current.count++
+	if group.current.count > group.selected.count {
+		group.selected = group.current
+	}
+	return group
 }

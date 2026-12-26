@@ -15,7 +15,7 @@ var (
 	// The headings that `manage.py sqlmigrate` writes above the statements of each operation.
 	djangoOperation = regexp.MustCompile(`(?m)^-- (?:Create model \w+|Add field \w+ to \w+|Alter field \w+ on \w+|(?:Create|Add) (?:index|constraint) \S+ on )`)
 	// Django ends the name of an index it adds for a field with a digest. Indexes that a model names end in `_idx`.
-	djangoFieldIndex = regexp.MustCompile(`_[0-9a-f]{8}$`)
+	djangoIndexDigest = regexp.MustCompile(`_[0-9a-f]{8}$`)
 	// The table of a ManyToManyField without a `through` model: a key and one reference to each side.
 	djangoJoinColumns = regexp.MustCompile(`^\("id" [^,()]+, "\w+_id" [^,]+, "\w+_id" [^,]+\);`)
 )
@@ -23,15 +23,36 @@ var (
 // Only these operations create the table of a ManyToManyField. `Raw SQL operation` creates what its author wrote.
 var djangoTableHeadings = []string{"-- Create model ", "-- Add field ", "-- Alter field "}
 
+// A custom index can also end in eight hex digits. Django's _create_index_name includes the table and
+// column, shortening each to at most 26 characters when the full name exceeds PostgreSQL's limit.
+func matchesDjangoFieldIndex(name, table, column string) bool {
+	digest := djangoIndexDigest.FindString(name)
+	if digest == "" {
+		return false
+	}
+	const postgresNameLimit = 63
+	const shortenedPartLimit = 26
+	fullName := table + "_" + column + digest
+	if name == fullName || len(fullName) <= postgresNameLimit {
+		return name == fullName
+	}
+	shortTable := table[:min(len(table), shortenedPartLimit)]
+	shortColumn := column[:min(len(column), shortenedPartLimit)]
+	return name == shortTable+"_"+shortColumn+digest
+}
+
 // explainDjangoIndex points a finding in the SQL that Django printed for a migration at the model, where the index
 // is decided.
 func explainDjangoIndex(finding *rule.Finding, index comparableIndex, text string) {
 	if len(index.keys) != 1 || !strings.HasSuffix(index.keys[0].Column, "_id") || index.unique || index.possibleRename || index.conditionalRebuild ||
-		!djangoFieldIndex.MatchString(index.name) ||
-		!strings.HasSuffix(index.file, ".sql") || !djangoOperation.MatchString(text) {
+		!strings.HasSuffix(index.file, ".sql") {
 		return
 	}
 	table := schema.TableSpelling(index.table)
+	column := index.keys[0].Column
+	if !matchesDjangoFieldIndex(index.name, table, column) || !djangoOperation.MatchString(text) {
+		return
+	}
 	if isDjangoJoinTable(table, text) {
 		if finding.String("contextualReason") == "" {
 			finding.Set("contextualReason", djangoJoinTableReason)
@@ -39,7 +60,6 @@ func explainDjangoIndex(finding *rule.Finding, index comparableIndex, text strin
 		return
 	}
 	// `external_id` can be a plain field with db_index=True, so only a reference makes it a foreign key.
-	column := index.keys[0].Column
 	if !hasDjangoForeignKey(table, column, text) {
 		return
 	}

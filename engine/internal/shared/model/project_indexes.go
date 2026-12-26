@@ -40,6 +40,8 @@ type LiveIndex struct {
 	File               string
 	// At is the character offset of the creating statement in its file.
 	At int
+	// Inline indexes belong to the specific CREATE TABLE at this offset.
+	FromCreateTable bool `json:"-"`
 	// Directory is nil when undefined.
 	Directory *string
 }

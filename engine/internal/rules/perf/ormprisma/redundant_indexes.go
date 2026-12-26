@@ -61,6 +61,7 @@ type comparableIndex struct {
 	testDump bool
 
 	possibleRename, conditionalRebuild bool
+	fromCreateTable                    bool
 	// unprovenEngine marks a script that may be for one of several database engines.
 	unprovenEngine bool
 	// searchPath is the schema that the script selected before the index, or "".
@@ -713,7 +714,8 @@ func migrationIndex(declaration model.LiveIndex) comparableIndex {
 		name: declaration.Spelling, keys: keys, unique: declaration.Unique, primary: declaration.Primary,
 		method: method, predicate: predicate, unreadable: !declaration.PlainKeys, file: declaration.File,
 		constraint: declaration.Constraint, table: declaration.Table, at: declaration.At, dialect: dialect, history: history,
-		possibleRename: declaration.PossibleRename, conditionalRebuild: declaration.ConditionalRebuild,
+		fromCreateTable: declaration.FromCreateTable,
+		possibleRename:  declaration.PossibleRename, conditionalRebuild: declaration.ConditionalRebuild,
 	}
 }
 

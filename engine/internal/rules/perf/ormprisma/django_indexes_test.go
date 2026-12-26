@@ -37,6 +37,22 @@ func TestDjangoJoinTableIndexIsExplained(t *testing.T) {
 	}
 }
 
+func TestDjangoIndexNameMustMatchItsTableAndColumn(t *testing.T) {
+	for _, name := range []string{"manually_added_1234abcd", "ai_request_prompts_prompt_id_1234abcd"} {
+		finding := explainedDjangoIndex("ai_request_prompts", "request_id", name, djangoModelTables)
+		if reason := finding.String("contextualReason"); reason != "" {
+			t.Errorf("custom index %q hidden: %s", name, reason)
+		}
+	}
+	const table = "ai_request_prompts_archived_documents"
+	const column = "archived_document_id"
+	text := strings.NewReplacer("ai_request_prompts", table, "request_id", column).Replace(djangoModelTables)
+	finding := explainedDjangoIndex(table, column, "ai_request_prompts_archive_archived_document_id_1234abcd", text)
+	if finding.String("contextualReason") != djangoJoinTableReason {
+		t.Errorf("a shortened PostgreSQL index name was not recognised")
+	}
+}
+
 func TestDjangoForeignKeyIndexPointsAtTheModel(t *testing.T) {
 	// Membership has the columns of a join table, but the project wrote its model.
 	finding := explainedDjangoIndex("ai_membership", "team_id", "ai_membership_team_id_4344a4d1", djangoModelTables)

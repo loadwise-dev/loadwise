@@ -430,6 +430,10 @@ func markGenerations(group []comparableIndex, layoutOf func(string) *scriptLayou
 
 // mayCoexist tells whether one database can hold both indexes.
 func mayCoexist(first, second comparableIndex) bool {
+	// Two CREATE TABLE statements in one migration cannot both create the same live table.
+	if first.fromCreateTable && second.fromCreateTable && first.file == second.file && first.at != second.at {
+		return false
+	}
 	if first.engines.intersect(second.engines).isEmpty() {
 		return false
 	}

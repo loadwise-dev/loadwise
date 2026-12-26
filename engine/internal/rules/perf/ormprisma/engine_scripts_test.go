@@ -97,6 +97,7 @@ func TestTablesOfTwoSchemas(t *testing.T) {
 		{"moved to another schema", "CREATE INDEX by_code ON old.items (code); ALTER TABLE old.items SET SCHEMA app; CREATE INDEX again ON app.items (code);", 0, 1},
 		{"sure replacement first", "CREATE INDEX by_code ON app.items (code); CREATE UNIQUE INDEX other ON old.items (code); CREATE INDEX again ON app.items (code);", 1, 1},
 		{"search path of each part", "SET search_path TO app; CREATE INDEX by_code ON items (code); SET search_path = old, public; CREATE INDEX again ON items (code);", 0, 1},
+		{"constraint on the second search path", "SET search_path TO old; CREATE TABLE items (code int UNIQUE); SET search_path TO app; CREATE TABLE items (code int UNIQUE); CREATE INDEX by_code ON items (code);", 1, 0},
 		{"replacement on the same search path", "SET search_path TO old; CREATE INDEX a ON items (code); SET search_path TO app; CREATE INDEX b ON items (code); CREATE INDEX c ON items (code);", 1, 1},
 		{"comment before the search path", "SELECT 'é🪴'; /* app */ -- next\nSET search_path TO app; CREATE INDEX a ON items (code); -- old\n/* it's ** old */ SET search_path TO old; CREATE INDEX b ON items (code);", 0, 1},
 		{"search path reset", "SET search_path TO app; RESET search_path; CREATE INDEX a ON items (code); CREATE INDEX b ON public.items (code);", 1, 0},
@@ -111,6 +112,60 @@ func TestTablesOfTwoSchemas(t *testing.T) {
 		t.Run(example.name, func(t *testing.T) {
 			checkMigrationCounts(t, map[string]string{"migrations/001.sql": example.script}, example.shown, example.hidden)
 		})
+	}
+}
+
+func TestRepeatedTablesInEngineBranches(t *testing.T) {
+	const table = "CREATE TABLE items (code int UNIQUE);\n"
+	const script = "{{if .Sqlite}}\n" + table + "{{else}}\n" + table + "CREATE INDEX by_code ON items (code);\n{{end}}\n"
+	checkMigrationCounts(t, map[string]string{"migrations/001.sql": script}, 1, 0)
+}
+
+func TestConstraintsBelongToOneCreateStatement(t *testing.T) {
+	const primary = "id INT PRIMARY KEY"
+	const unique = "id INT UNIQUE"
+	const extra = ", CONSTRAINT uq UNIQUE (id)"
+	for _, example := range []struct {
+		first, second string
+		want          int
+	}{
+		{primary, primary + extra, 1},
+		{unique, unique + extra, 1},
+		{primary, unique, 0},
+	} {
+		script := "if (pg) { await sql`CREATE TABLE accounts (" + example.first + ")` } else { await sql`CREATE TABLE accounts (" + example.second + ")` }"
+		files := schemaProject(map[string]string{"migrations/001.ts": script})
+		context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: files}}
+		findings := migrationFindings(context, "/project", "postgres", nil)
+		if len(findings) != example.want {
+			t.Errorf("%s: got %d findings, want %d", script, len(findings), example.want)
+		}
+		for _, finding := range findings {
+			if suggestion := finding.String("suggestion"); suggestion != "" || !strings.Contains(finding.String("message"), "one index for both constraints") {
+				t.Errorf("%s: expected review without a drop, got %q and %q", script, finding.String("message"), suggestion)
+			}
+		}
+	}
+}
+
+func TestIndexPrefixInOneCreateStatement(t *testing.T) {
+	const table = "CREATE TABLE items (code int, kind int, "
+	const prefix = "KEY by_code (code)"
+	const both = table + prefix + ", KEY both (code, kind))"
+	for _, other := range []string{table + "UNIQUE (code))", table + prefix + ")"} {
+		for _, script := range []string{
+			"if (a) { await sql`" + other + "` } else { await sql`" + both + "` }",
+			"if (a) { await sql`" + both + "` } else { await sql`" + other + "` }",
+		} {
+			files := schemaProject(map[string]string{"migrations/001.ts": script})
+			context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: files}}
+			findings := migrationFindings(context, "/project", "mysql", nil)
+			if len(findings) != 1 {
+				t.Errorf("%s: got %d findings, want 1", script, len(findings))
+			} else if !strings.Contains(findings[0].String("coveringIndex"), "both") {
+				t.Errorf("%s: wrong covering index %q", script, findings[0].String("coveringIndex"))
+			}
+		}
 	}
 }
 

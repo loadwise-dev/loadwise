@@ -422,10 +422,10 @@ func applyMigrationEvent(
 		return live
 	}
 	if create != nil {
-		created := model.LiveIndex{IndexCreation: *create, File: filename, At: event.at, Directory: directory}
+		created := model.LiveIndex{IndexCreation: *create, File: filename, At: event.at, Directory: directory, FromCreateTable: event.createTable}
 		// An index of the same name on the table is replaced, not added next to itself.
 		if create.Name != "" {
-			if found := lastSameName(live, create, sameDirectory); found >= 0 {
+			if found := lastSameName(live, &created, sameDirectory); found >= 0 {
 				created.ConditionalRebuild = event.concurrentIfMissing && live[found].File != filename
 				copy(live[found:], live[found+1:])
 				live = live[:len(live)-1]
@@ -512,11 +512,15 @@ func dropPrimaryKey(live []model.LiveIndex, table string, sameDirectory func(mod
 }
 
 // lastSameName is the position of the latest index of the same name on the same table and directory, or -1.
-func lastSameName(live []model.LiveIndex, create *model.IndexCreation, sameDirectory func(model.LiveIndex) bool) int {
+func lastSameName(live []model.LiveIndex, create *model.LiveIndex, sameDirectory func(model.LiveIndex) bool) int {
 	tableKey := TableKey(create.Table)
 	for i := len(live) - 1; i >= 0; i-- {
 		index := live[i]
 		if index.Name == create.Name && sameDirectory(index) && TableKey(index.Table) == tableKey {
+			// A different CREATE TABLE branch cannot replace this branch's index.
+			if index.FromCreateTable && create.FromCreateTable && index.File == create.File && index.At != create.At {
+				continue
+			}
 			if strings.Contains(index.Table, ".") && strings.Contains(create.Table, ".") && !samePostgresTable(index.Table, create.Table) {
 				continue
 			}
@@ -794,7 +798,7 @@ func readMigration(fileSystem vfs.FS, filename string) (file migrationRead) {
 	events := eventsOf(text, filename)
 	tables := scriptTablesIn(text, filename, events)
 	isolated := isolatedMigrationFixture(source, filename, events)
-	return migrationRead{tables: tables, events: withoutRepeatedTables(events), isolated: isolated}
+	return migrationRead{tables: tables, events: withoutRepeatedTables(events, text), isolated: isolated}
 }
 
 func scanMigrations(fileSystem vfs.FS, root string) *MigrationScan {
