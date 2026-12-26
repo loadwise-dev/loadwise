@@ -85,13 +85,30 @@ func isAsyncFunctionArgument(node *ast.Node) bool {
 // A catch handles failures in its try block. Its own handler and finally block can still fail.
 func isCaught(awaitNode *ast.Node, owner *ast.Node, context *rule.Context, acceptRouteCatch bool) bool {
 	// A catch that rethrows or returns a rejected promise still needs an outer guard.
-	var handler *ast.Node
-	if awaitNode.Kind == ast.KindAwaitExpression {
-		if call := catchCall(expressionOf(awaitNode)); call != nil {
-			handler = argumentAt(call, 0)
-		}
+	return (awaitNode.Kind == ast.KindAwaitExpression && chainHandlesRejection(expressionOf(awaitNode), context)) ||
+		insideTry(awaitNode, owner, acceptRouteCatch)
+}
+
+// chainHandlesRejection reports a promise chain ending in a rejection callback that contains the failure:
+// `.catch(handler)`, `.then(callback, handler)`, or either of them followed by `.finally(callback)`.
+func chainHandlesRejection(expression *ast.Node, context *rule.Context) bool {
+	call := skipOuterExpressions(expression)
+	if call.Kind != ast.KindCallExpression || expressionOf(call).Kind != ast.KindPropertyAccessExpression {
+		return false
 	}
-	return (handler != nil && handlesRejection(handler, context, nil)) || insideTry(awaitNode, owner, acceptRouteCatch)
+	contains := func(index int) bool {
+		handler := argumentAt(call, index)
+		return handler != nil && handlesRejection(handler, context, nil)
+	}
+	switch expressionOf(call).Name().Text() {
+	case "catch":
+		return contains(0)
+	case "then":
+		return contains(1) && contains(0)
+	case "finally":
+		return contains(0) && chainHandlesRejection(expressionOf(expressionOf(call)), context)
+	}
+	return false
 }
 
 func insideTry(awaitNode *ast.Node, owner *ast.Node, acceptRouteCatch bool) bool {
