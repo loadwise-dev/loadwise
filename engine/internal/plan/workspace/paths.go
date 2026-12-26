@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	planfiles "github.com/loadwise-dev/loadwise/engine/internal/plan/files"
@@ -80,8 +81,58 @@ func relativePosix(from string, to string) string {
 	return filepath.ToSlash(relative(from, to))
 }
 
+// insideOrEqual is system.IsPathInsideOrEqual. Workspace discovery asks it about every pair of packages, so the usual
+// "elsewhere" answer is read off the two strings before either path is resolved.
 func insideOrEqual(parent string, child string) bool {
-	return system.IsPathInsideOrEqual(parent, child)
+	return !plainlyOutside(parent, child) && system.IsPathInsideOrEqual(parent, child)
+}
+
+// plainlyOutside is true only when the text of two resolved paths already shows that child is not at or below parent.
+// False leaves the question to path.relative, as do non-ASCII bytes, whose case folding it knows.
+func plainlyOutside(parent string, child string) bool {
+	shared := 0
+	for ; shared < len(parent) && shared < len(child); shared++ {
+		left, right := parent[shared], child[shared]
+		if left >= utf8.RuneSelf || right >= utf8.RuneSelf {
+			return false
+		}
+		if left != right && (runtime.GOOS != "windows" || lowerASCII(left) != lowerASCII(right)) {
+			break
+		}
+	}
+	if shared == len(parent) && (shared == len(child) || child[shared] == filepath.Separator) {
+		return false
+	}
+	return isResolved(parent) && isResolved(child)
+}
+
+func lowerASCII(letter byte) byte {
+	if letter >= 'A' && letter <= 'Z' {
+		return letter + 'a' - 'A'
+	}
+	return letter
+}
+
+// isResolved is true for a rooted path that resolving leaves as it is. It also says false for names that start with a
+// dot, which only costs the shortcut.
+func isResolved(path string) bool {
+	root := 0
+	if runtime.GOOS == "windows" {
+		if len(path) < 3 || path[1] != ':' || strings.IndexByte(path, '/') >= 0 {
+			return false
+		}
+		root = 2
+	}
+	if len(path) <= root+1 || path[root] != filepath.Separator || path[len(path)-1] == filepath.Separator {
+		return false
+	}
+	// One pass: a search for two bytes restarts at every separator, which costs more than reading them all.
+	for index := root + 1; index < len(path); index++ {
+		if path[index-1] == filepath.Separator && (path[index] == filepath.Separator || path[index] == '.') {
+			return false
+		}
+	}
+	return true
 }
 
 // fileKey is lib/shared/system/file-key.ts.
