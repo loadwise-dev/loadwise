@@ -74,6 +74,8 @@ type Judge struct {
 	notices map[string][]noticedFile
 	// What the tests directly in a folder name their file snapshots.
 	snapshots map[string][]*regexp.Regexp
+	// The folders that are copies of well-known products, nil until asked.
+	products *productIndex
 	// The entries of the project's lint and format ignore files, nil until read.
 	ignoredEntries *ignoreEntries
 }
@@ -267,6 +269,9 @@ func (copies *Judge) findOrigin(file string) string {
 	text := copies.recentText(file)
 	if text == "" {
 		return ""
+	}
+	if reason := copies.productCopy(file, text); reason != "" {
+		return reason
 	}
 	if copies.isUpstream(file, text) {
 		return upstreamReason
