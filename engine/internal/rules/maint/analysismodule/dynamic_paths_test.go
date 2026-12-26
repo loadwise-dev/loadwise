@@ -91,3 +91,24 @@ func TestSequelizeImportLoadsModelFiles(t *testing.T) {
 		t.Errorf("an import method of another object: %+v", beside.DynamicUnresolved)
 	}
 }
+
+func TestSequelizeLoaderNeedsARuntimeImport(t *testing.T) {
+	const file = "db/index.ts"
+	const load = "\nsequelize.import(path.join(__dirname, name))"
+	resolve := maintinputs.CreateResolver(vfstest.FromMap(map[string]string{"/repo/" + file: ""}, true), "/repo", []string{file}, nil, nil)
+	for statement, want := range map[string]bool{
+		"// const Sequelize = require('sequelize')":                        false,
+		`const hint = "import Sequelize from 'sequelize'"`:                 false,
+		"import type { Sequelize } from 'sequelize'":                       false,
+		"import Sequelize from 'sequelize'":                                true,
+		"import { Sequelize } from 'sequelize'":                            true,
+		"import { default as Sequelize } from 'sequelize'":                 true,
+		"const require = id => id; const Sequelize = require('sequelize')": false,
+		"const Sequelize = require('sequelize')":                           true,
+	} {
+		source := createSourceFile("/repo/"+file, statement+load)
+		if usage := collectModuleUsage(source, file, resolve); (len(usage.DynamicUnresolved) == 1) != want {
+			t.Errorf("%s: dynamic loads %+v, want Sequelize loader %v", statement, usage.DynamicUnresolved, want)
+		}
+	}
+}

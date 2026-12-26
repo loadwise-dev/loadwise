@@ -11,6 +11,8 @@ type ImportedNames struct {
 type ModuleImport struct {
 	To    string
 	Names ImportedNames
+	// A Metro import of ./Menu.windows already chose its platform.
+	ExplicitPlatform bool `json:",omitempty"`
 }
 
 // UnresolvedImport is a specifier that did not resolve, which may still name a workspace package.
@@ -28,10 +30,11 @@ type ReexportPair struct {
 
 // ModuleReexport is `export * from`, `export * as name from`, or `export { a as b } from`.
 type ModuleReexport struct {
-	To        string
-	Star      bool
-	Namespace string
-	Pairs     []ReexportPair
+	To               string
+	Star             bool
+	ExplicitPlatform bool `json:",omitempty"`
+	Namespace        string
+	Pairs            []ReexportPair
 }
 
 // DynamicLoadSite is a non-literal import or require. `Directory` limits a relative load to part of the project. An

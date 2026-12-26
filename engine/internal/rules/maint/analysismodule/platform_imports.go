@@ -19,6 +19,17 @@ var platformVariant = regexp.MustCompile(`\.(?:ios|android|native|web|windows|ma
 
 var platformSuffixes = []string{".ios", ".android", ".native", ".web", ".windows", ".macos"}
 
+// The resolved file alone cannot distinguish ./Menu.windows from ./Menu with moduleSuffixes.
+func namesPlatform(specifier, target string) bool {
+	if path.Ext(specifier) == "" {
+		return false
+	}
+	// A path such as ./Panel.windows can also name a folder with index variants.
+	variant := withoutExtension(path.Base(target))
+	name := path.Base(specifier)
+	return (name == variant || withoutExtension(name) == variant) && slices.Contains(platformSuffixes, path.Ext(variant))
+}
+
 // platformGroups is the platform variants of each module path without its platform and extension, together with
 // the file without a platform that the other platforms load.
 type platformGroups struct {
@@ -133,6 +144,9 @@ func addPlatformImports(project scannedProject, files projectFiles, componentFil
 	expand := func(importer string, usage model.ModuleUsage) model.ModuleUsage {
 		imports := slices.Clone(usage.Imports)
 		for _, item := range usage.Imports {
+			if item.ExplicitPlatform {
+				continue
+			}
 			for _, variant := range groups.of(item.To) {
 				imports = append(imports, model.ModuleImport{To: variant, Names: item.Names})
 			}
@@ -150,6 +164,9 @@ func addPlatformImports(project scannedProject, files projectFiles, componentFil
 		}
 		reexports := slices.Clone(usage.Reexports)
 		for _, item := range usage.Reexports {
+			if item.ExplicitPlatform {
+				continue
+			}
 			for _, variant := range groups.of(item.To) {
 				item.To = variant
 				reexports = append(reexports, item)

@@ -567,7 +567,7 @@ func addReferencedFileImports(sourceFile *ast.SourceFile, file string, resolve m
 		}
 		resolved, found := resolve(specifier, sourceFile.FileName(), nil, nil)
 		if found && resolved != "" && resolved != file {
-			usage.Imports = append(usage.Imports, model.ModuleImport{To: resolved, Names: model.ImportedNames{All: true}})
+			usage.Imports = append(usage.Imports, model.ModuleImport{To: resolved, Names: model.ImportedNames{All: true}, ExplicitPlatform: namesPlatform(specifier, resolved)})
 		}
 	}
 }
@@ -659,7 +659,7 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 			return
 		}
 		if resolved != "" {
-			usage.Imports = append(usage.Imports, model.ModuleImport{To: resolved, Names: names})
+			usage.Imports = append(usage.Imports, model.ModuleImport{To: resolved, Names: names, ExplicitPlatform: namesPlatform(resolvedSpecifier, resolved)})
 		} else if isMissing && !strings.HasPrefix(resolvedSpecifier, "/") {
 			usage.Unresolved = append(usage.Unresolved, model.UnresolvedImport{Specifier: resolvedSpecifier, Names: names})
 		}
@@ -681,24 +681,27 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 				names.Names = append(names.Names, item.PropertyNameOrName().Text())
 			}
 		}
-		to, isMissing := resolveUsage(literal, &names, false, withoutBundlerQuery(literal.Text()))
+		specifier := withoutBundlerQuery(literal.Text())
+		to, isMissing := resolveUsage(literal, &names, false, specifier)
 		if isMissing && !strings.HasPrefix(literal.Text(), "/") {
-			usage.Unresolved = append(usage.Unresolved, model.UnresolvedImport{Specifier: withoutBundlerQuery(literal.Text()), Names: names})
+			usage.Unresolved = append(usage.Unresolved, model.UnresolvedImport{Specifier: specifier, Names: names})
 		}
 		if to == "" || to == file {
 			return
 		}
+		reexport := model.ModuleReexport{To: to, ExplicitPlatform: namesPlatform(specifier, to)}
 		if clause == nil {
-			usage.Reexports = append(usage.Reexports, model.ModuleReexport{To: to, Star: true})
+			reexport.Star = true
 		} else if ast.IsNamespaceExport(clause) {
-			usage.Reexports = append(usage.Reexports, model.ModuleReexport{To: to, Namespace: clause.Name().Text()})
+			reexport.Namespace = clause.Name().Text()
 		} else {
 			pairs := []model.ReexportPair{}
 			for _, item := range clause.AsNamedExports().Elements.Nodes {
 				pairs = append(pairs, model.ReexportPair{Exported: item.Name().Text(), Local: item.PropertyNameOrName().Text()})
 			}
-			usage.Reexports = append(usage.Reexports, model.ModuleReexport{To: to, Pairs: pairs})
+			reexport.Pairs = pairs
 		}
+		usage.Reexports = append(usage.Reexports, reexport)
 	}
 
 	recordExportDeclaration := func(statement *ast.Node) {
@@ -1119,10 +1122,6 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 	return usage
 }
 
-// loadsThroughCallback is app.loader.require(name, View => …): a loader of its own, called as AMD does, with a name that
-// the text does not hold.
-var sequelizeRequire = regexp.MustCompile(`(?:require\(|from\s)\s*['"]sequelize['"]`)
-
 // Sequelize's `sequelize.import(path)` loads the model file at the path, as the index that sequelize-cli 4 writes does.
 // Other objects in such a file have `import` methods that load no module, so the receiver must be named for it.
 func isSequelizeImport(source *ast.SourceFile, callee *ast.Node) bool {
@@ -1136,7 +1135,21 @@ func isSequelizeImport(source *ast.SourceFile, callee *ast.Node) bool {
 			name = argument.Text()
 		}
 	}
-	return name == "import" && receiverNamedSequelize(callee) && sequelizeRequire.MatchString(source.Text())
+	return name == "import" && receiverNamedSequelize(callee) && importsSequelize(source)
+}
+
+func importsSequelize(source *ast.SourceFile) bool {
+	const module = "sequelize"
+	if nodeImport(source, module, "", true) != nil || nodeImport(source, module, "Sequelize", false) != nil ||
+		nodeImport(source, module, "default", false) != nil {
+		return true
+	}
+	return maintanalysis.SearchNodes(source.AsNode(), func(node *ast.Node) model.WalkStep {
+		if requiresModule(node, module) {
+			return model.WalkStepStop
+		}
+		return model.WalkStepContinue
+	})
 }
 
 func receiverNamedSequelize(callee *ast.Node) bool {
@@ -1147,6 +1160,8 @@ func receiverNamedSequelize(callee *ast.Node) bool {
 	return ast.IsIdentifier(receiver) && strings.EqualFold(receiver.Text(), "sequelize")
 }
 
+// loadsThroughCallback is app.loader.require(name, View => …): a loader of its own, called as AMD does, with a name that
+// the text does not hold.
 func loadsThroughCallback(callee *ast.Node, arguments []*ast.Node) bool {
 	return ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == "require" && len(arguments) > 1 &&
 		!ast.IsStringLiteralLike(arguments[0]) && ast.IsFunctionExpressionOrArrowFunction(arguments[1])

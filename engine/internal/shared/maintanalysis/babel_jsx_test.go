@@ -46,9 +46,37 @@ func TestBabelJsxRequiresReactInScope(t *testing.T) {
 		for name, text := range testCase.files {
 			files[name] = text
 		}
-		got := (&BabelJsx{}).RequiresReactInScope(vfstest.FromMap(files, true), "/r/app/src/view.tsx")
+		got := (&BabelJsx{}).settingsFor(vfstest.FromMap(files, true), "/r/app/src/view.tsx").runtime == babelClassic
 		if got != testCase.want {
 			t.Errorf("%s: got %t, want %t", testCase.name, got, testCase.want)
+		}
+	}
+}
+
+func TestAutomaticRuntimeWithSharedPresets(t *testing.T) {
+	const automatic = "const settings = { presets: [['@babel/preset-react', { runtime: 'automatic' }]] };\n"
+	for _, example := range []struct {
+		presets string
+		want    babelRuntime
+	}{
+		{"settings.presets", babelAutomatic},
+		{"other.presets", babelClassic},
+		{"['@babel/preset-react']", babelClassic},
+		{"flag ? settings.presets : ['@babel/preset-react']", babelClassic},
+	} {
+		script := automatic + "settings.env = { test: { presets: " + example.presets + " } }; module.exports = settings;"
+		files := vfstest.FromMap(map[string]string{"/r/babel.config.js": script}, true)
+		if got := (&BabelJsx{}).settingsFor(files, "/r/view.tsx").runtime; got != example.want {
+			t.Errorf("%s: got runtime %v, want %v", example.presets, got, example.want)
+		}
+	}
+	for _, script := range []string{
+		"if (flag) { const settings = other; module.exports = {presets: settings.presets} }",
+		"settings.presets = other; module.exports = {presets: settings.presets}",
+	} {
+		files := vfstest.FromMap(map[string]string{"/r/babel.config.js": automatic + script}, true)
+		if got := (&BabelJsx{}).settingsFor(files, "/r/view.tsx").runtime; got != babelClassic {
+			t.Errorf("%s: unproven preset reference gave runtime %v", script, got)
 		}
 	}
 }
@@ -69,7 +97,7 @@ func (counter *readCounter) ReadFile(path string) (string, bool) {
 // A project has far more folders than Babel configs, and each failed open costs as much as a read.
 func TestBabelConfigsThatDoNotExistAreNotOpened(t *testing.T) {
 	files := &readCounter{FS: vfstest.FromMap(map[string]string{"/r/package.json": `{}`, "/r/app/deep/a.jsx": ""}, true)}
-	if (&BabelJsx{}).RequiresReactInScope(files, "/r/app/deep/a.jsx") {
+	if (&BabelJsx{}).settingsFor(files, "/r/app/deep/a.jsx").runtime == babelClassic {
 		t.Fatal("no config asks for React in scope")
 	}
 	if len(files.failed) != 0 {

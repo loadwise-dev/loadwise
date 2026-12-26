@@ -3,6 +3,7 @@ package model
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
@@ -52,10 +53,8 @@ type AnalysisOptions struct {
 	CachedFacts *CachedFileFacts
 	// ParseFile, when set, returns a shared syntax tree for standard UTF-8 files.
 	ParseFile func(fileName string, text string) *ast.SourceFile
-	// NeedsReactInScope, when set, reports that Babel builds the file with the classic JSX runtime.
-	NeedsReactInScope func(fileSystem vfs.FS, fileName string) bool
-	// ConfiguredJsxFactory, when set, is the name the build compiles the file's JSX to when that is not React.
-	ConfiguredJsxFactory func(fileSystem vfs.FS, fileName string) string
+	// JsxOptionsFor applies the build's JSX runtime and factories to the compiler options used for bindings.
+	JsxOptionsFor func(fileSystem vfs.FS, source *ast.SourceFile, options *core.CompilerOptions) *core.CompilerOptions
 	// LoggerFiles, when set, answers from the inventory of the scan where the project may keep a logger.
 	LoggerFiles *LoggerFiles
 }

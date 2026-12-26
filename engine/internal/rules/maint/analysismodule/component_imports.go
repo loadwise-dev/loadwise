@@ -102,7 +102,7 @@ func readNamedComponents(project scannedProject, files projectFiles, componentFi
 		}
 		// Nothing is reported on a component, so what it re-exports counts as used.
 		for _, reexport := range usage.Reexports {
-			usage.Imports = append(usage.Imports, model.ModuleImport{To: reexport.To, Names: model.ImportedNames{All: true}})
+			usage.Imports = append(usage.Imports, model.ModuleImport{To: reexport.To, Names: model.ImportedNames{All: true}, ExplicitPlatform: reexport.ExplicitPlatform})
 		}
 		imports.files = append(imports.files, file)
 		imports.usages = append(imports.usages, usage)

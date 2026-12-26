@@ -1,6 +1,7 @@
 package analysismodule
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
@@ -25,7 +26,7 @@ func TestReactImportIsUsedWhenBabelCompilesClassicJsx(t *testing.T) {
 			"/r/view.tsx":        text,
 		}, true)
 		_, analyzed := AnalyzeSource(files, SourceInput{Root: "/r", File: "view.tsx", Text: &text}, resolve, model.AnalysisOptions{
-			NeedsReactInScope: (&maintanalysis.BabelJsx{}).RequiresReactInScope,
+			JsxOptionsFor: (&maintanalysis.BabelJsx{}).OptionsFor,
 		})
 		got := 0
 		for _, finding := range analyzed.Findings {
@@ -39,6 +40,55 @@ func TestReactImportIsUsedWhenBabelCompilesClassicJsx(t *testing.T) {
 	}
 }
 
+func TestBabelFragmentFactoryAndRuntime(t *testing.T) {
+	resolve := model.ModuleResolver{
+		Resolve:    func(string, string, *ast.Node, func(model.UnscannedLocation)) (string, bool) { return "", false },
+		OptionsFor: func(string) *core.CompilerOptions { return &core.CompilerOptions{Jsx: core.JsxEmitReactJSX} },
+	}
+	const config = "module.exports = { plugins: [['@babel/plugin-transform-react-jsx', { pragma: 'h', pragmaFrag: 'React.Fragment' }]] };"
+	const automatic = `{"presets":[["@babel/preset-react",{"runtime":"automatic"}]]}`
+	const conditional = `{"env":{"test":` + automatic + `}}`
+	const conditionalPreset = `{"presets":[isTest ? ["@babel/preset-react", {"runtime":"automatic"}] : "./classic"]}`
+	const fragmentOnly = `{"plugins":[["transform-react-jsx",{"pragmaFrag":"h.Fragment"}]]}`
+	for _, sample := range []struct {
+		label, jsx, local string
+		plain             bool
+		unusedLines       []int
+	}{
+		{"fragment", "<><div /></>", "", false, nil},
+		{"no fragment", "<div />", "", false, []int{1}},
+		{"nearer automatic runtime", "<><div /></>", automatic, false, []int{1, 2}},
+		{"nearer automatic runtime without tsconfig", "<><div /></>", automatic, true, []int{1, 2}},
+		{"conditional automatic runtime", "<><div /></>", conditional, true, nil},
+		{"conditional preset in plain JSX", "<><div /></>", conditionalPreset, true, []int{2}},
+		{"fragment factory alone", "<></>", fragmentOnly, false, nil},
+		{"fragment factory without fragments", "<div />", fragmentOnly, false, []int{2}},
+	} {
+		text := "import React from 'react';\nimport { h } from 'preact';\nexport const View = () => " + sample.jsx + ";\n"
+		files := map[string]string{"/r/babel.config.js": config, "/r/app/view.jsx": text}
+		if sample.local != "" {
+			files["/r/app/.babelrc.js"] = "module.exports = " + sample.local + ";"
+		}
+		babel := &maintanalysis.BabelJsx{}
+		resolver := resolve
+		if sample.plain {
+			resolver.OptionsFor = func(string) *core.CompilerOptions { return nil }
+		}
+		_, analyzed := AnalyzeSource(vfstest.FromMap(files, true), SourceInput{Root: "/r", File: "app/view.jsx", Text: &text}, resolver, model.AnalysisOptions{
+			JsxOptionsFor: babel.OptionsFor,
+		})
+		var unusedLines []int
+		for _, finding := range analyzed.Findings {
+			if finding.RuleID() == "unused-import" {
+				unusedLines = append(unusedLines, finding.Line())
+			}
+		}
+		if !slices.Equal(unusedLines, sample.unusedLines) {
+			t.Errorf("%s: unused imports on lines %v, want %v", sample.label, unusedLines, sample.unusedLines)
+		}
+	}
+}
+
 func TestFactoryOfOnePackageLeavesItsNeighboursAlone(t *testing.T) {
 	files := vfstest.FromMap(map[string]string{
 		"/r/package.json":     `{"dependencies":{"@tarojs/taro":"1.3.4"}}`,
@@ -46,8 +96,9 @@ func TestFactoryOfOnePackageLeavesItsNeighboursAlone(t *testing.T) {
 		"/r/web/package.json": `{"dependencies":{"react":"18"}}`,
 		"/r/web/view.jsx":     "",
 	}, true)
-	if factory := (&maintanalysis.BabelJsx{}).ConfiguredFactory(files, "/r/web/view.jsx"); factory != "" {
-		t.Errorf("factory %q crossed a package boundary", factory)
+	source := createSourceFile("/r/web/view.jsx", "const view = <></>;")
+	if options := (&maintanalysis.BabelJsx{}).OptionsFor(files, source, &core.CompilerOptions{}); options.JsxFactory != "" || options.JsxFragmentFactory != "" {
+		t.Errorf("factories %q, %q crossed a package boundary", options.JsxFactory, options.JsxFragmentFactory)
 	}
 }
 
@@ -71,7 +122,7 @@ func TestFactoryImportIsUsedWhenTheBuildCompilesJsxToIt(t *testing.T) {
 		text := testCase.imported + "\nexport const View = () => <div />;\n"
 		files := vfstest.FromMap(map[string]string{testCase.config: testCase.content, "/r/view.jsx": text}, true)
 		_, analyzed := AnalyzeSource(files, SourceInput{Root: "/r", File: "view.jsx", Text: &text}, resolve, model.AnalysisOptions{
-			ConfiguredJsxFactory: (&maintanalysis.BabelJsx{}).ConfiguredFactory,
+			JsxOptionsFor: (&maintanalysis.BabelJsx{}).OptionsFor,
 		})
 		got := 0
 		for _, finding := range analyzed.Findings {

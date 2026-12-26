@@ -4,7 +4,6 @@ package maintanalysis
 // when tsconfig says "react-jsx": TypeScript then only checks types and Babel writes the output.
 
 import (
-	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,74 +49,95 @@ var (
 	dependencyGroups    = []string{"dependencies", "devDependencies", "peerDependencies"}
 )
 
-// BabelJsx answers whether Babel builds a file with the classic runtime. It reads each directory once, so make one
-// per scan; it is safe for concurrent use.
+// BabelJsx resolves JSX settings and reads each directory once per scan. It is safe for concurrent use.
 type BabelJsx struct {
 	directories rule.Memo[string, babelDirectory]
 }
 
+type babelSettings struct {
+	runtime           babelRuntime
+	element, fragment string
+}
+
 type babelDirectory struct {
-	projectWide babelRuntime
-	packageOnly babelRuntime
-	hasPackage  bool
-	// The factory a Babel config compiles JSX to, such as `h`.
-	projectPragma string
-	packagePragma string
-	// taro is set when the package declares Taro 1 or 2, which compile JSX to calls on the `Taro` import.
+	projectWide, packageOnly babelSettings
+	webpackClassic           webpackReactRules
+	hasPackage               bool
+	// Taro 1 and 2 compile JSX to calls on the Taro import in their own package.
 	taro           bool
 	hasOtherTool   bool
 	runsBabel      bool
 	repositoryRoot bool
 }
 
-// RequiresReactInScope reports whether the Babel config that governs the file compiles its JSX to React.createElement.
-func (babel *BabelJsx) RequiresReactInScope(fileSystem vfs.FS, fileName string) bool {
-	insidePackage := true
-	builtElsewhere, runsBabel := false, false
-	for directory := tspath.GetDirectoryPath(tspath.NormalizePath(fileName)); ; {
-		found := babel.directories.Get(directory, func() babelDirectory { return readBabelDirectory(fileSystem, directory) })
-		builtElsewhere = builtElsewhere || (insidePackage && found.hasOtherTool)
-		runsBabel = runsBabel || found.runsBabel
-		runtime := found.projectWide
-		if insidePackage && found.packageOnly != babelSilent {
-			runtime = found.packageOnly
-		}
-		if runtime != babelSilent {
-			return runtime == babelClassic && (!builtElsewhere || runsBabel)
-		}
-		insidePackage = insidePackage && !found.hasPackage
-		parent := tspath.GetDirectoryPath(directory)
-		if found.repositoryRoot || parent == directory {
-			return false
-		}
-		directory = parent
+// OptionsFor uses the effective Babel runtime for bindings, without changing the shared compiler options.
+func (babel *BabelJsx) OptionsFor(fileSystem vfs.FS, source *ast.SourceFile, options *core.CompilerOptions) *core.CompilerOptions {
+	if !strings.Contains(source.Text(), "</") && !strings.Contains(source.Text(), "/>") {
+		return options
 	}
+	settings := babel.settingsFor(fileSystem, source.FileName())
+	switch settings.runtime {
+	case babelAutomatic:
+		if options.Jsx == core.JsxEmitNone {
+			automatic := options.Clone()
+			automatic.Jsx = core.JsxEmitReactJSX
+			return automatic
+		}
+	case babelClassic:
+		if settings.element != "" || settings.fragment != "" {
+			configured := options.Clone()
+			configured.Jsx, configured.JsxFactory = core.JsxEmitReact, settings.element
+			if settings.fragment != "" {
+				configured.JsxFragmentFactory = settings.fragment
+			}
+			return configured
+		}
+		automatic := options.Jsx == core.JsxEmitReactJSX || options.Jsx == core.JsxEmitReactJSXDev
+		if automatic && strings.Contains(source.Text(), "React") {
+			classic := options.Clone()
+			classic.Jsx = core.JsxEmitReact
+			return classic
+		}
+	}
+	return options
 }
 
-// ConfiguredFactory is the name that the build of the file compiles JSX to, or "" for React: the `pragma` of a
-// Babel config, or `Taro` in a Taro 1 or 2 package.
-func (babel *BabelJsx) ConfiguredFactory(fileSystem vfs.FS, fileName string) string {
+// A package's own Babel config takes precedence, and none of its package-only settings apply to a nested package.
+func (found babelDirectory) settings(insidePackage bool) babelSettings {
+	if !insidePackage {
+		return found.projectWide
+	}
+	settings := found.projectWide
+	if found.packageOnly.runtime != babelSilent {
+		settings = found.packageOnly
+	}
+	if found.taro && settings.runtime != babelAutomatic && settings.element == "" && settings.fragment == "" {
+		return babelSettings{runtime: babelClassic, element: "Taro"}
+	}
+	return settings
+}
+
+func (babel *BabelJsx) settingsFor(fileSystem vfs.FS, fileName string) babelSettings {
 	insidePackage := true
 	builtElsewhere, runsBabel := false, false
 	for directory := tspath.GetDirectoryPath(tspath.NormalizePath(fileName)); ; {
 		found := babel.directories.Get(directory, func() babelDirectory { return readBabelDirectory(fileSystem, directory) })
 		builtElsewhere = builtElsewhere || (insidePackage && found.hasOtherTool)
 		runsBabel = runsBabel || found.runsBabel
-		pragma := found.projectPragma
-		if insidePackage {
-			pragma = cmp.Or(found.packagePragma, pragma)
-		}
-		switch {
-		case pragma != "" && (!builtElsewhere || runsBabel):
-			return firstDotSegment(pragma)
-		// Taro is the factory of its own package only; a web package beside it in a monorepo builds React.
-		case insidePackage && found.taro:
-			return "Taro"
+		settings := found.settings(insidePackage)
+		if settings.runtime != babelSilent {
+			if builtElsewhere && !runsBabel {
+				return babelSettings{}
+			}
+			if insidePackage && settings.runtime == babelAutomatic && found.webpackClassic.matches(fileName) {
+				return babelSettings{runtime: babelClassic}
+			}
+			return settings
 		}
 		insidePackage = insidePackage && !found.hasPackage
 		parent := tspath.GetDirectoryPath(directory)
 		if found.repositoryRoot || parent == directory {
-			return ""
+			return babelSettings{}
 		}
 		directory = parent
 	}
@@ -136,24 +156,19 @@ func readBabelDirectory(fileSystem vfs.FS, directory string) babelDirectory {
 	found := babelDirectory{repositoryRoot: fileSystem.DirectoryExists(at(".git")) || fileSystem.FileExists(at(".git"))}
 	for _, name := range projectWideBabelConfigs {
 		if text, ok := read(name); ok {
-			config := babelConfig(name, text)
-			found.projectWide = max(found.projectWide, runtimeOf(fileSystem, directory, config.node, config.script))
-			found.projectPragma = cmp.Or(found.projectPragma, pragmaOf(config.node))
+			found.projectWide.read(fileSystem, directory, babelConfig(name, text))
 		}
 	}
 	for _, name := range packageBabelConfigs {
 		if text, ok := read(name); ok {
-			config := babelConfig(name, text)
-			found.packageOnly = max(found.packageOnly, runtimeOf(fileSystem, directory, config.node, config.script))
-			found.packagePragma = cmp.Or(found.packagePragma, pragmaOf(config.node))
+			found.packageOnly.read(fileSystem, directory, babelConfig(name, text))
 		}
 	}
 	if text, ok := read("package.json"); ok {
 		found.hasPackage = true
 		manifest := objectOfJSON(text)
 		if babel := propertyValue(manifest, "babel"); babel != nil {
-			found.packageOnly = max(found.packageOnly, runtimeOf(fileSystem, directory, babel, false))
-			found.packagePragma = cmp.Or(found.packagePragma, pragmaOf(babel))
+			found.packageOnly.read(fileSystem, directory, parsedBabelConfig{node: babel})
 		}
 		taro := majorOf(declaredRange(manifest, "@tarojs/taro"))
 		found.taro = taro == 1 || taro == 2
@@ -164,6 +179,9 @@ func readBabelDirectory(fileSystem vfs.FS, directory string) babelDirectory {
 		if ok && !slices.ContainsFunc(babelInOtherBuilder, func(marker string) bool { return strings.Contains(text, marker) }) {
 			found.hasOtherTool = true
 		}
+	}
+	if found.projectWide.runtime == babelAutomatic || found.packageOnly.runtime == babelAutomatic {
+		found.webpackClassic = readWebpackReactRules(fileSystem, directory, read)
 	}
 	return found
 }
@@ -201,61 +219,46 @@ func isPartialSetting(node *ast.Node) bool {
 	}) != nil
 }
 
-// Other plugins also have options named `pragma`, so only one beside the React preset or JSX plugin counts.
-func isJsxOption(node *ast.Node) bool {
-	options := node.Parent
-	list := options.Parent
-	if !ast.IsArrayLiteralExpression(list) {
-		return false
-	}
-	name := list.AsArrayLiteralExpression().Elements.Nodes[0]
-	// `require.resolve('@babel/preset-react')`
-	if ast.IsCallExpression(name) && len(name.AsCallExpression().Arguments.Nodes) == 1 {
-		name = name.AsCallExpression().Arguments.Nodes[0]
-	}
-	return ast.IsStringLiteralLike(name) && (slices.Contains(reactPresetNames, name.Text()) || slices.Contains(reactPluginNames, name.Text()))
-}
-
-// pragmaOf is the string value of the first `pragma` option of the React preset or JSX plugin in a Babel config.
-func pragmaOf(config *ast.Node) string {
-	pragma := ""
-	if config == nil {
-		return pragma
-	}
-	WalkNodes(config, func(node *ast.Node) {
-		if pragma == "" && ast.IsPropertyAssignment(node) && writtenName(node) == "pragma" && isJsxOption(node) && !isPartialSetting(node) {
-			if value := node.AsPropertyAssignment().Initializer; ast.IsStringLiteralLike(value) {
-				pragma = value.Text()
-			}
-		}
-	})
-	return pragma
-}
-
 type configFacts struct {
 	automatic, classic, uncertain, listsSettings bool
+	element, fragment                            string
+	presetOwner                                  string
 }
 
-// runtimeOf reads every preset and plugin list under the node, so `env` and `overrides` count too.
-func runtimeOf(fileSystem vfs.FS, directory string, config *ast.Node, script bool) babelRuntime {
-	if config == nil {
-		return babelClassic
+// A conditional classic runtime still needs React. A conditional automatic runtime cannot prove it unused.
+func (settings *babelSettings) read(fileSystem vfs.FS, directory string, config parsedBabelConfig) {
+	if config.node == nil {
+		settings.runtime = babelClassic
+		return
 	}
 	facts := configFacts{}
-	WalkNodes(config, func(node *ast.Node) {
+	WalkNodes(config.node, func(node *ast.Node) {
 		switch {
 		case ast.IsStringLiteralLike(node):
 			facts.addEntry(fileSystem, directory, node)
 		case ast.IsPropertyAssignment(node) || ast.IsShorthandPropertyAssignment(node):
 			facts.addProperty(node)
+		case facts.presetOwner != "" && ast.IsBinaryExpression(node):
+			assignment := node.AsBinaryExpression()
+			if assignment.OperatorToken.Kind == ast.KindEqualsToken && facts.presetReference(assignment.Left) {
+				facts.uncertain = true
+			}
 		}
 	})
+	runtime := facts.runtime(config.script)
+	settings.runtime = max(settings.runtime, runtime)
+	if runtime == babelClassic && settings.element == "" && settings.fragment == "" {
+		settings.element, settings.fragment = facts.element, facts.fragment
+	}
+}
+
+func (facts configFacts) runtime(script bool) babelRuntime {
 	switch {
-	case facts.classic:
+	case facts.classic || facts.uncertain:
 		return babelClassic
 	case facts.automatic:
 		return babelAutomatic
-	case facts.uncertain || (script && !facts.listsSettings):
+	case script && !facts.listsSettings:
 		return babelClassic
 	}
 	return babelSilent
@@ -267,7 +270,7 @@ func (facts *configFacts) addProperty(property *ast.Node) {
 		facts.uncertain = true
 	case "presets":
 		facts.listsSettings = true
-		facts.uncertain = facts.uncertain || !ast.IsPropertyAssignment(property) || !listsPresets(property.AsPropertyAssignment().Initializer)
+		facts.uncertain = facts.uncertain || !facts.knownPresets(property)
 	case "plugins", "env", "overrides":
 		facts.listsSettings = true
 	default:
@@ -277,6 +280,34 @@ func (facts *configFacts) addProperty(property *ast.Node) {
 	if slices.ContainsFunc(property.Parent.AsObjectLiteralExpression().Properties.Nodes, ast.IsSpreadAssignment) {
 		facts.uncertain = true
 	}
+}
+
+// An environment can reuse the same preset array as the top-level config. Only trust a reference
+// to the const object whose literal presets we already read in this file.
+func (facts *configFacts) knownPresets(property *ast.Node) bool {
+	if !ast.IsPropertyAssignment(property) {
+		return false
+	}
+	list := property.AsPropertyAssignment().Initializer
+	if facts.presetReference(list) {
+		return ast.FindAncestor(property.Parent, func(parent *ast.Node) bool {
+			return ast.IsFunctionLike(parent) || ast.IsBlock(parent)
+		}) == nil
+	}
+	if !listsPresets(list) {
+		return false
+	}
+	declaration := property.Parent.Parent
+	if ast.IsVariableDeclaration(declaration) && ast.IsIdentifier(declaration.Name()) && ast.IsVarConst(declaration) &&
+		ast.IsSourceFile(declaration.Parent.Parent.Parent) {
+		facts.presetOwner = declaration.Name().Text()
+	}
+	return true
+}
+
+func (facts configFacts) presetReference(node *ast.Node) bool {
+	return ast.IsPropertyAccessExpression(node) && node.Name().Text() == "presets" &&
+		ast.IsIdentifier(node.Expression()) && node.Expression().Text() == facts.presetOwner
 }
 
 // listsPresets: every preset is named in place, and none is a local file that could add the React preset.
@@ -315,22 +346,41 @@ func (facts *configFacts) addEntry(fileSystem vfs.FS, directory string, literal 
 		return
 	}
 	runtime, named := "", false
-	if list := entry.Parent; ast.IsArrayLiteralExpression(list) {
-		elements := list.AsArrayLiteralExpression().Elements.Nodes
-		if elements[0] == entry && len(elements) > 1 && !ast.IsStringLiteralLike(elements[1]) && !ast.IsArrayLiteralExpression(elements[1]) && !ast.IsCallExpression(elements[1]) {
-			runtime, named = runtimeOption(elements[1])
+	if options := entryOptions(entry); options != nil {
+		runtime, named = runtimeOption(options)
+		if runtime != "automatic" && !isPartialSetting(entry) && facts.element == "" && facts.fragment == "" {
+			facts.element = factoryName(options, "pragma")
+			facts.fragment = factoryName(options, "pragmaFrag")
 		}
 	}
 	switch {
 	case named && runtime == "automatic":
-		facts.automatic = true
+		facts.automatic = facts.automatic || !isPartialSetting(entry)
 	case named:
 		facts.classic = true
 	case slices.Contains(reactPluginNames, name) || presetMajor(fileSystem, directory, name) < firstAutomaticPresetMajor:
 		facts.classic = true
 	default:
-		facts.automatic = true
+		facts.automatic = facts.automatic || !isPartialSetting(entry)
 	}
+}
+
+func entryOptions(entry *ast.Node) *ast.Node {
+	if !ast.IsArrayLiteralExpression(entry.Parent) {
+		return nil
+	}
+	elements := entry.Parent.AsArrayLiteralExpression().Elements.Nodes
+	if len(elements) < 2 || elements[0] != entry || ast.IsStringLiteralLike(elements[1]) || ast.IsArrayLiteralExpression(elements[1]) || ast.IsCallExpression(elements[1]) {
+		return nil
+	}
+	return elements[1]
+}
+
+func factoryName(options *ast.Node, key string) string {
+	if value := propertyValue(options, key); value != nil && ast.IsStringLiteralLike(value) {
+		return firstDotSegment(value.Text())
+	}
+	return ""
 }
 
 func isInPresetList(entry *ast.Node) bool {
