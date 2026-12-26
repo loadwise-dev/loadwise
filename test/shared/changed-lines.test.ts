@@ -206,3 +206,17 @@ test('diff parsing keeps the path of a pure copy like a pure rename', () => {
     ],
   );
 });
+
+test('a file Git takes for binary counts as wholly changed', (context) => {
+  const root = tempDirectory(context, 'loadwise-binary-diff-');
+  git(root, 'init', '-q');
+  write(root, '.gitattributes', 'marked.ts -diff\n');
+  write(root, 'wide.ts', Buffer.from('\uFEFF' + fourLines, 'utf16le'));
+  write(root, 'marked.ts', fourLines);
+  write(root, 'logo.png', Buffer.from([137, 80, 0, 1]));
+  git(root, 'add', '.');
+  assert.deepEqual(sorted(performanceRanges(root, { staged: true })), {
+    'marked.ts': [[1, Infinity]],
+    'wide.ts': [[1, Infinity]],
+  });
+});

@@ -5,7 +5,9 @@ package changes
 
 import (
 	"math"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -82,6 +84,12 @@ func ParseChangedRanges(diffText string) Changes {
 					changes.Files = append(changes.Files, destination)
 					changes.Ranges[destination] = []LineRange{}
 				}
+			}
+		// Git prints no hunks for a file it takes for binary, such as UTF-16 source or one marked `-diff`, which the
+		// scan still reads: every line of it counts.
+		case inHeader && strings.HasPrefix(line, "Binary files ") && strings.HasSuffix(line, " differ"):
+			if file := binaryNewSidePath(line); isCheckedCode(file) {
+				setFile(&changes, file, WholeFile())
 			}
 		case inHeader && strings.HasPrefix(line, "+++ "):
 			currentFile = newSidePath(line)
@@ -188,6 +196,22 @@ func newSidePath(headerLine string) string {
 		return ""
 	}
 	return strings.TrimPrefix(name, "b/")
+}
+
+// isCheckedCode reports a file a checker parses as code; an image or another real binary stays left out.
+func isCheckedCode(file string) bool {
+	return isSourceInput(file) || markupSuffixPattern.MatchString(file) ||
+		slices.Contains(nonJsMaintExtensions, strings.ToLower(filepath.Ext(file)))
+}
+
+// binaryNewSidePath is the new-side path of "Binary files a/old and b/new differ".
+func binaryNewSidePath(line string) string {
+	sides := strings.TrimSuffix(line, " differ")
+	start := max(strings.LastIndex(sides, " and b/"), strings.LastIndex(sides, ` and "b/`))
+	if start < 0 {
+		return ""
+	}
+	return strings.TrimPrefix(UnquoteGitPath(sides[start+len(" and "):]), "b/")
 }
 
 func setFile(c *Changes, file string, ranges []LineRange) {

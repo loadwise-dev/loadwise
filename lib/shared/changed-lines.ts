@@ -96,6 +96,13 @@ function newSidePath(headerLine: string): string | undefined {
   return name === '/dev/null' ? undefined : name.replace(/^b\//, '');
 }
 
+// The new-side path of `Binary files a/old and b/new differ`.
+function binaryNewSidePath(line: string): string | undefined {
+  const sides = line.slice(0, -' differ'.length);
+  const start = Math.max(sides.lastIndexOf(' and b/'), sides.lastIndexOf(' and "b/'));
+  return start < 0 ? undefined : unquoteGitPath(sides.slice(start + ' and '.length)).replace(/^b\//, '');
+}
+
 // Reads `git diff -U0` text into a map of file -> [start, end] line ranges on the new side. A hunk body
 // can hold a line that looks like a `--- ` or `+++ ` header, so headers are only read before the first
 // hunk. An added file counts as wholly changed; a file whose hunks only deleted lines is left out.
@@ -118,6 +125,10 @@ function parseChangedRanges(diffText: string): ChangedRanges {
       // A pure rename or copy has no new-side hunk; an empty list keeps its path for file-level checks.
       const destination = unquoteGitPath(line.slice(line.indexOf(' to ') + ' to '.length));
       if (destination && !changes.has(destination)) changes.set(destination, []);
+    } else if (inHeader && line.startsWith('Binary files ') && line.endsWith(' differ')) {
+      // Git prints no hunks for UTF-16 source or a file marked `-diff`, which the scan still reads.
+      const file = binaryNewSidePath(line);
+      if (file) changes.set(file, [...wholeFile]);
     } else if (inHeader && line.startsWith('+++ ')) {
       currentFile = newSidePath(line);
       if (currentFile && addedFile) changes.set(currentFile, [...wholeFile]);
