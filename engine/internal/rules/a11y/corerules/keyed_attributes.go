@@ -51,13 +51,7 @@ type keyedAttributesMemo struct{}
 // namedByKeyedAttribute is true when a script of the element's package writes a message looked up by one of its
 // attributes into every element that carries it.
 func namedByKeyedAttribute(element *template.MarkupElement, context *RuleContext) bool {
-	var candidates []string
-	for _, attribute := range element.Attributes {
-		if attribute.Value.Kind == staticValueKind && strings.TrimSpace(attribute.Value.Text) != "" &&
-			!slices.Contains(everydayAttributes, attribute.Name) {
-			candidates = append(candidates, attribute.Name)
-		}
-	}
+	candidates := keyedCandidates(element)
 	if len(candidates) == 0 {
 		return false
 	}
@@ -65,6 +59,40 @@ func namedByKeyedAttribute(element *template.MarkupElement, context *RuleContext
 		return packageKeyedAttributes(context.FileSystem, context.Document.File)
 	}).(map[string]bool)
 	return slices.ContainsFunc(candidates, func(name string) bool { return written[name] })
+}
+
+type pageLabelledAttributesKey struct{}
+
+// labelledByPageScript is true when a script the page loads writes aria-label into every element that carries one of
+// the element's attributes, from a message looked up by its value.
+func labelledByPageScript(element *template.MarkupElement, context *RuleContext) bool {
+	document := context.Document
+	if context.FileSystem == nil || !plainHtmlFile.Test(document.File) || !isAbsolutePath(document.File) {
+		return false
+	}
+	candidates := keyedCandidates(element)
+	if len(candidates) == 0 {
+		return false
+	}
+	written := document.Memo(pageLabelledAttributesKey{}, func() any {
+		names := map[string]bool{}
+		for _, script := range document.Memo(pageScriptsKey{}, func() any { return readPageScripts(context) }).([]*pageScript) {
+			addKeyedAttributesWriting(script.source, names, true)
+		}
+		return names
+	}).(map[string]bool)
+	return slices.ContainsFunc(candidates, func(name string) bool { return written[name] })
+}
+
+func keyedCandidates(element *template.MarkupElement) []string {
+	var candidates []string
+	for _, attribute := range element.Attributes {
+		if attribute.Value.Kind == staticValueKind && strings.TrimSpace(attribute.Value.Text) != "" &&
+			!slices.Contains(everydayAttributes, attribute.Name) {
+			candidates = append(candidates, attribute.Name)
+		}
+	}
+	return candidates
 }
 
 // packageKeyedAttributes reads the package's sources once per scan where programs share what they read.
@@ -122,6 +150,11 @@ func notPageSource(fileSystem vfs.FS, path string, entry vfs.DirEntry) bool {
 }
 
 func addKeyedAttributes(source string, names map[string]bool) {
+	addKeyedAttributesWriting(source, names, false)
+}
+
+// addKeyedAttributesWriting with labelOnly counts a write of aria-label alone, which names any element.
+func addKeyedAttributesWriting(source string, names map[string]bool, labelOnly bool) {
 	if !quotedKeyedSelector.MatchString(source) || !messageTable.MatchString(source) && !strings.Contains(source, "t(") {
 		return
 	}
@@ -135,6 +168,7 @@ func addKeyedAttributes(source string, names map[string]bool) {
 		if name := selectedAttribute(node); name != "" && !names[name] && selections[name] < maxSelectionsPerAttribute {
 			selections[name]++
 			for _, loop := range loopsOver(node) {
+				loop.labelOnly = labelOnly
 				if loop.writesMessageOf(name) {
 					names[name] = true
 				}
@@ -175,8 +209,9 @@ func selectedAttribute(node *ast.Node) string {
 
 // elementLoop is what runs for each selected element, and the names the element goes by there.
 type elementLoop struct {
-	body     *ast.Node
-	elements map[string]bool
+	body      *ast.Node
+	elements  map[string]bool
+	labelOnly bool
 }
 
 // collectionOf climbs over what keeps the same elements: parentheses, type assertions, `Array.from(x)` and `[...x]`.
@@ -432,7 +467,8 @@ func (loop elementLoop) writtenValue(node *ast.Node) *ast.Node {
 			!loop.isElement(binary.Left.AsPropertyAccessExpression().Expression) {
 			return nil
 		}
-		if slices.Contains([]string{"textContent", "innerText", "innerHTML", "ariaLabel"}, binary.Left.Name().Text()) {
+		target := binary.Left.Name().Text()
+		if target == "ariaLabel" || !loop.labelOnly && slices.Contains([]string{"textContent", "innerText", "innerHTML"}, target) {
 			return binary.Right
 		}
 		return nil
@@ -446,7 +482,7 @@ func (loop elementLoop) writtenValue(node *ast.Node) *ast.Node {
 	}
 	arguments := call.Arguments.Nodes
 	switch method := call.Expression.Name().Text(); {
-	case (method == "text" || method == "html") && len(arguments) == 1:
+	case !loop.labelOnly && (method == "text" || method == "html") && len(arguments) == 1:
 		return arguments[0]
 	case (method == "setAttribute" || method == "attr") && len(arguments) == 2 && literalText(arguments[0]) == "aria-label":
 		return arguments[1]

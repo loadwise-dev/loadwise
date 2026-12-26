@@ -68,6 +68,8 @@ func templateMarkupReason(ruleID string, element *template.MarkupElement, contex
 		return localisedTextReason
 	case slices.Contains(textRules, ruleID) && namedByKeyedAttribute(element, context):
 		return keyedAttributeReason
+	case slices.Contains(attributesThatSettle[ruleID], "aria-label") && labelledByPageScript(element, context):
+		return keyedAttributeReason
 	case ruleID == "a11y-button-missing-name" && namedByPageScript(element, context):
 		return scriptNamedButtonReason
 	case ruleID == "a11y-html-missing-lang":

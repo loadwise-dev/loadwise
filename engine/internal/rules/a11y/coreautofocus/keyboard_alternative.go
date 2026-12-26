@@ -196,7 +196,7 @@ func layerClasses(element *template.MarkupElement) map[string]bool {
 // coversScreen reads the class list of a fixed layer over the whole viewport.
 func coversScreen(element *template.MarkupElement) bool {
 	has := layerClasses(element)
-	stretched := has["inset-0"] || (has["top-0"] && has["left-0"] && (has["w-full"] || has["w-screen"]) && (has["h-full"] || has["h-screen"]))
+	stretched := has["inset-0"] || has["top-0"] && has["right-0"] && has["bottom-0"] && has["left-0"] || (has["top-0"] && has["left-0"] && (has["w-full"] || has["w-screen"]) && (has["h-full"] || has["h-screen"]))
 	return has["fixed"] && stretched
 }
 

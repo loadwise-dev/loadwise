@@ -62,7 +62,8 @@ func unprovenDisplayReason(element *template.MarkupElement, context *RuleContext
 // has no other state. A dialog that opens inside such a region stays hidden from assistive technology.
 func staysHidden(region *template.MarkupElement, context *RuleContext) bool {
 	if explicitlyDisplayedModal(region) || hasOpenStateClass(region) || template.IsStaticValue(region, "data-state", "open") ||
-		template.IsStaticValue(region, "data-bs-show", "true") || template.HasAttribute(region, "open") || displayedByOwnStyles(region, context) {
+		template.IsStaticValue(region, "data-bs-show", "true") || template.HasAttribute(region, "open") ||
+		displayedByOwnStyles(region, context) && !hiddenByPageStylesheet(region, context) {
 		return true
 	}
 	return !hasClassWord(region, context, openedOnDemandWords) && !hasHidingClassWord(region, context) && !mayChangeState(region, context.Document)

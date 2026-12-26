@@ -579,6 +579,8 @@ func missingFormLabel(element *template.MarkupElement, context *RuleContext) []*
 		result.Set("contextualReason", reason)
 	} else if reason := formLabelProxyReason(element, context); reason != "" {
 		result.Set("contextualReason", reason)
+	} else if reason := editorSourceReason(element, context); reason != "" {
+		result.Set("contextualReason", reason)
 	} else if isInUnusedHiddenForm(context) {
 		result.Set("contextualReason", hiddenFormReason)
 	} else if reason := unusableFieldReason(element, context.Document); reason != "" {
@@ -694,6 +696,9 @@ func htmlMissingLang(fileSystem vfs.FS) ElementRule {
 				if reason := machineDocumentLangReason(fileSystem, document); reason != "" {
 					result.Set("contextualReason", reason)
 				}
+			}
+			if result.String("contextualReason") == "" && quasarSetsLanguage(fileSystem, document) {
+				result.Set("contextualReason", quasarLanguageReason)
 			}
 			if result.String("contextualReason") == "" && isLocalizedAngularIndex(fileSystem, document.File) {
 				result.Set("contextualReason", "Angular's localize build writes lang into this page for each locale.")
@@ -1219,7 +1224,9 @@ func CheckMarkupInFileSystem(fileSystem vfs.FS, document *template.MarkupDocumen
 	// starts over at it instead of comparing exclusive branches.
 	if !context.IncludesOtherTemplates {
 		for _, root := range document.Roots {
-			findings = append(findings, coreautofocus.SkippedHeadingFindings(document, root)...)
+			headings := coreautofocus.SkippedHeadingFindings(document, root)
+			explainHeadingsBehindClosedDialogs(context, root, headings)
+			findings = append(findings, headings...)
 		}
 	}
 	bitmapTemplate := len(findings) > 0 && (document.ImageResponse || isBitmapTemplate(fileSystem, document.File))

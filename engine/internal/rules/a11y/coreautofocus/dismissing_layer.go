@@ -34,7 +34,9 @@ var raisedFlag = regexp.MustCompile(`:\s*true\b`)
 var ownAreaGuard = regexp.MustCompile(
 	`([\w$]+)\.target\s*(?:as\s+\w+\)?\s*)?===?\s*([\w$]+)\.currentTarget\b|([\w$]+)\.currentTarget\s*===?\s*([\w$]+)\.target\b|` +
 		`\.target\s*===?\s*(?:this\b|[\w$.]+(?:Ref|\.\$el|\.current|\.value|\.nativeElement)\b)|` +
-		`\.target\s*!==?\s*[\w$.]*currentTarget\s*\)\s*(?:\{\s*)?return\b|is\w*(?:Background|Backdrop|Outside|Blank|Empty)\w*\(`)
+		`\.target\s*!==?\s*[\w$.]*currentTarget\s*\)\s*(?:\{\s*)?return\b|is\w*(?:Background|Backdrop|Outside|Blank|Empty)\w*\(|` +
+		// A click inside the referenced content is ignored; `!ref.current.contains` means the reverse.
+		`(?:&&|\|\||\()\s*[A-Za-z_$][\w$]*\.current\??\.contains\(\s*[\w$.]*[tT]arget\w*\s*\)\s*\)\s*(?:\{\s*)?return\b`)
 var innerPartGuard = regexp.MustCompile(`\.target\)?\.(?:closest|contains|classList)`)
 
 // One `^` for both spellings: with one in each, Go searches the whole rest of the page.
@@ -57,7 +59,7 @@ func dismissesLayer(element *template.MarkupElement, context *RuleContext) strin
 	if !isLayer(element, context) && !(guarded && len(element.Children) > 0) {
 		return ""
 	}
-	if !closesSomething(handler, context, empty) {
+	if !closesSomething(handler, context, empty) && !(guarded && onlyClosesByCall(handler, context)) {
 		return ""
 	}
 	switch {
@@ -72,6 +74,14 @@ func dismissesLayer(element *template.MarkupElement, context *RuleContext) strin
 func guardsOwnArea(body string) bool {
 	guard := ownAreaGuard.FindStringSubmatch(body)
 	return guard != nil && guard[1] == guard[2] && guard[3] == guard[4]
+}
+
+var closingCall = regexp.MustCompile(`(?:^|[^\w$.])(?:on|handle)?(?:[Cc]lose|[Dd]ismiss)[A-Z\w]*\(\s*\)`)
+
+// onlyClosesByCall is true for a named handler that, past its own-area guard, calls a closing function.
+func onlyClosesByCall(handler string, context *RuleContext) bool {
+	body := namedBody(context, handler)
+	return closingCall.MatchString(body) && !otherAction.MatchString(functionHeader.ReplaceAllString(body, "")) && !switchedOn.MatchString(body)
 }
 
 // isEmptyLayer accepts an element without any text, or with nothing but empty decoration inside.
@@ -314,8 +324,17 @@ func codeAfterEscape(source string) []string {
 func escapeCloses(context *RuleContext, layer closing) bool {
 	return slices.ContainsFunc(escapeHandlers(context), func(after string) bool {
 		return layer.state != nil && layer.state.MatchString(after) ||
-			slices.ContainsFunc(layer.calls, func(name string) bool { return mentionsName(after, name) })
+			slices.ContainsFunc(layer.calls, func(name string) bool {
+				return mentionsName(after, name) || strings.Contains(after, name+"Ref.current(") && holdsLatest(context, name)
+			})
 	})
+}
+
+// holdsLatest is true when `<name>Ref` is kept pointing at the function, as React code does for listeners.
+func holdsLatest(context *RuleContext, name string) bool {
+	quoted := regexp.QuoteMeta(name)
+	return regexp.MustCompile(`\b` + quoted + `Ref\s*=\s*useRef\(\s*` + quoted + `\s*\)|\b` + quoted + `Ref\.current\s*=\s*` + quoted + `\b`).
+		MatchString(context.Document.Text)
 }
 
 // closing is what a layer's click does: the functions it runs and the state it switches off.

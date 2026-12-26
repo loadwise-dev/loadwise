@@ -149,6 +149,8 @@ type headingWalk struct {
 	previousLevel            int
 	hasHighestReachableLevel bool
 	highestReachableLevel    int
+	// omit names subtrees to leave out of the outline; nil leaves none out.
+	omit func(*template.MarkupElement) bool
 }
 
 // Only report a gap that no combination of optional headings can bridge.
@@ -220,11 +222,11 @@ func walkHeadings(walk *headingWalk, element *template.MarkupElement, isUncertai
 		return
 	}
 	// Components decide whether to render their children. A spread can change an element's role or hide its subtree.
-	if template.IsOpaqueWrapper(element) || element.HasSpreadAttributes {
+	if template.IsOpaqueWrapper(element) || element.HasSpreadAttributes || isRegisteredVueComponent(walk.document, element) {
 		walk.hasPreviousLevel = false
 		return
 	}
-	if template.IsCertainlyHidden(element) {
+	if template.IsCertainlyHidden(element) || walk.omit != nil && walk.omit(element) {
 		return
 	}
 	isUncertainHere := isUncertain || element.IsConditional || template.IsPossiblyHidden(element)
@@ -241,7 +243,13 @@ func walkHeadings(walk *headingWalk, element *template.MarkupElement, isUncertai
 
 // Each root is its own page or component; headings in different roots are not ordered against each other.
 func SkippedHeadingFindings(document *template.MarkupDocument, root *template.MarkupElement) []*rule.Finding {
-	walk := &headingWalk{document: document, findings: []*rule.Finding{}}
+	return SkippedHeadingFindingsOmitting(document, root, nil)
+}
+
+// SkippedHeadingFindingsOmitting is SkippedHeadingFindings for the outline without the subtrees that omit names.
+func SkippedHeadingFindingsOmitting(document *template.MarkupDocument, root *template.MarkupElement,
+	omit func(*template.MarkupElement) bool) []*rule.Finding {
+	walk := &headingWalk{document: document, findings: []*rule.Finding{}, omit: omit}
 	walk.typeDoc = document.StandaloneHtml && hasTypeDocFooter(root)
 	walkHeadings(walk, root, false)
 	return walk.findings

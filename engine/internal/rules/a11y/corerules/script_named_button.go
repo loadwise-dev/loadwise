@@ -91,8 +91,9 @@ func readPageScripts(context *RuleContext) []*pageScript {
 			continue
 		}
 		candidates := []string{tspath.CombinePaths(directory, strings.TrimPrefix(address, "/"))}
-		if strings.HasPrefix(address, "/") {
-			candidates = append(candidates, tspath.CombinePaths(nearestPackage(fileSystem, document.File), address[1:]))
+		// Without a package the path would stay relative, which the file system rejects.
+		if root := nearestPackage(fileSystem, document.File); strings.HasPrefix(address, "/") && root != "" {
+			candidates = append(candidates, tspath.CombinePaths(root, address[1:]))
 		}
 		path := firstModule(fileSystem, candidates)
 		if path == "" || len(scripts) == maxPageScripts {
