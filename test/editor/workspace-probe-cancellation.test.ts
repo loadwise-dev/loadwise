@@ -104,6 +104,81 @@ for (const invalidated of [false, true]) {
   });
 }
 
+for (const [scenario, description] of Object.entries({
+  initial: 'a save during the initial workspace read keeps its replacement deadline',
+  replacement: 'a save during the replacement workspace read lets that scan finish',
+  newKind: 'a new file kind starts fresh discovery without waiting on the invalidated replacement read',
+})) {
+  test(description, async (context) => {
+    const cancelBeforeProbe = scenario !== 'initial';
+    const root = tempProject(context, {});
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    let reads = 0;
+    context.mock.method(fs, 'readdir', async () => {
+      if (++reads === 1) {
+        entered.resolve();
+        await release.promise;
+      }
+      return [];
+    });
+    let scans = 0;
+    const completed: number[] = [];
+    const session = createScanSession({
+      root,
+      name: 'autosave during discovery',
+      defaultCli: '',
+      settings: () => ({
+        enabled: true,
+        project: '',
+        cli: '',
+        severity: 'default',
+        codeLens: true,
+        useProjectCheckers: false,
+      }),
+      log() {},
+      logError: assert.fail,
+      onReports() {},
+      onStatus() {
+        if (!session.isScanning()) return;
+        scans++;
+        if (cancelBeforeProbe && scans === 1) session.schedule({ sourceEditsOnly: true });
+      },
+      onSuccess: () => completed.push(scans),
+    });
+    context.after(() => {
+      release.resolve();
+      session.dispose();
+    });
+    const first = session.scanNow();
+    if (cancelBeforeProbe) {
+      await first;
+      context.mock.timers.runAll();
+    }
+    await entered.promise;
+    if (scenario === 'newKind') {
+      session.schedule({ savedSource: 'new.ts', sourceEditsOnly: true });
+      context.mock.timers.runAll();
+      await setImmediate();
+      assert.equal(reads, 2);
+      assert.deepEqual(completed, [3]);
+      return;
+    }
+    session.schedule({ sourceEditsOnly: true });
+    release.resolve();
+    await setImmediate();
+    if (!cancelBeforeProbe) {
+      const autosaveIntervalMs = 100;
+      context.mock.timers.tick(autosaveIntervalMs);
+      session.schedule({ sourceEditsOnly: true });
+      context.mock.timers.tick(autosaveIntervalMs);
+      await setImmediate();
+    }
+    assert.deepEqual(completed, [2]);
+  });
+}
+
 test('repeated invalidations keep only one independent replacement probe outstanding', async (context) => {
   const root = tempProject(context, {});
   const blocked = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];

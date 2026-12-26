@@ -511,7 +511,8 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     if (disposed.signal.aborted || version === scannedRevision) return;
     scannedRevision = version;
     activeScan = new AbortController();
-    finishingReplacement = finishNextScan;
+    // A scan joining a still-blocked read can detach again. Protect a replacement's own discovery.
+    finishingReplacement = finishNextScan && (!inputs || inputs.result !== undefined);
     finishNextScan = false;
     scanning = true;
     scanFailed = false;
@@ -574,6 +575,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     restartRequested ||= restart;
     if (restart || filesAddedOrRemoved) savedKinds.clear();
     const newInputKind = firstSaveOfKind(savedSource);
+    const invalidatesPendingRead = newInputKind && inputs && !inputs.result;
     if (restart || filesAddedOrRemoved || newInputKind) {
       const recorded =
         !restart && filesAddedOrRemoved && createdFiles !== undefined && recordCreatedFiles(createdFiles);
@@ -583,11 +585,10 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     // Faster saves than the debounce interval must not keep pushing back a cancelled scan's replacement.
     if (!restart && !filesAddedOrRemoved && finishNextScan && timer) return;
     clearTimeout(timer);
-    // A blocked directory probe is shared by the next revision. Only an active checker needs protection.
-    if (restart || filesAddedOrRemoved || (inputs && !inputs.result)) {
+    if (restart || filesAddedOrRemoved) {
       finishNextScan = false;
       activeScan?.abort();
-    } else if (activeScan && !activeScan.signal.aborted && !finishingReplacement) {
+    } else if (activeScan && !activeScan.signal.aborted && (!finishingReplacement || invalidatesPendingRead)) {
       finishNextScan = true;
       activeScan.abort();
     }
