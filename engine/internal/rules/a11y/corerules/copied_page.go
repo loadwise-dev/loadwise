@@ -35,6 +35,26 @@ var licenceNames = []string{"LICENSE", "LICENSE.md", "LICENSE.txt"}
 
 type copiedPageKey struct{}
 
+var localPageEdit = regexp.MustCompile(`(?i)\b(?:adapted|modified|customi[sz]ed|patched|edited|changed|updated|forked|(?:our|local|manual)\s+(?:changes?|edits?|patch(?:es)?|modifications?))\b`)
+
+// A template or adopted copy can keep the original tool's layout and credits.
+func editablePageSource(text string) bool {
+	if template.ServerTemplateMarker.Test(text) {
+		return true
+	}
+	for {
+		_, rest, found := strings.Cut(text, "<!--")
+		if !found {
+			return false
+		}
+		comment, after, closed := strings.Cut(rest, "-->")
+		if !closed || localPageEdit.MatchString(comment) {
+			return true
+		}
+		text = after
+	}
+}
+
 // The project that serves a copied viewer chooses the language and the zoom of the page for its own visitors.
 var pageSettingRules = map[string]bool{"a11y-html-missing-lang": true, "a11y-html-invalid-lang": true, "a11y-viewport-zoom-disabled": true}
 
@@ -66,6 +86,9 @@ func copiedLibraryPageReason(context *RuleContext) string {
 	if reason := generatedDocumentationReason(document); reason != "" {
 		return reason
 	}
+	if mirroredHTML(document) {
+		return "HTTrack marked both ends of this page as a mirror of the same URL. Check the original before editing this copy."
+	}
 	if publisherNote.MatchString(document.Text[:min(generatorHeaderBytes, len(document.Text))]) && !belongsToPublisher(context) {
 		return publisherNoteReason
 	}
@@ -95,6 +118,8 @@ func markCopiedPage(context *RuleContext, result *rule.Finding) {
 	}
 	if reason := copiedPageReason(context); reason != "" {
 		result.Set("contextualReason", reason)
+	} else if typeDocThemeFinding(context.Document, result) {
+		result.Set("contextualReason", "This markup matches the TypeDoc theme. Check the theme before editing the generated page.")
 	} else if reason := copiedViewerReason(context.Document); reason != "" {
 		if !pageSettingRules[result.RuleID()] {
 			result.Set("contextualReason", reason)
