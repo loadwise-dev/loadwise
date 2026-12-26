@@ -134,6 +134,11 @@ func statementDeclaresName(statement *ast.Node, target string) bool {
 	if (ast.IsFunctionDeclaration(statement) || ast.IsClassDeclaration(statement)) && statement.Name() != nil {
 		return statement.Name().Text() == target
 	}
+	// A TypeScript alias or namespace can supply a different process.env. Keep diagnostics
+	// visible when the runtime binding is uncertain.
+	if target == "process" && (ast.IsImportEqualsDeclaration(statement) || ast.IsModuleDeclaration(statement) || ast.IsEnumDeclaration(statement)) {
+		return ast.IsIdentifier(statement.Name()) && statement.Name().Text() == target
+	}
 	if ast.IsImportDeclaration(statement) {
 		importClause := statement.AsImportDeclaration().ImportClause
 		if importClause != nil && !importClause.IsTypeOnly() {
@@ -1355,6 +1360,7 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 	utilityReason := consoleUtilityReason(hoisted, sourceFile, normalized)
 	desktop := sync.OnceValue(func() bool { return electronDesktopPackage(fileSystem, sourceFile, normalized) })
 	hasDebugFlag := strings.Contains(sourceFile.Text(), "DEBUG")
+	hasNodeEnv := strings.Contains(sourceFile.Text(), "NODE_ENV")
 	debugAliases := map[*ast.Node]bool{}
 	levelLoggers := levelLoggerCache{}
 	fileReason := sync.OnceValue(func() string { return fileContextReason(fileSystem, sourceFile, normalized) })
@@ -1394,6 +1400,8 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 			finding.Set("contextualReason", "The same switch controls this message and a preceding terminal newline.")
 		} else if hasDebugFlag && isDebugConsole(hoisted, debugAliases, node) {
 			finding.Set("contextualReason", debugConsoleReason)
+		} else if hasNodeEnv && returnsInProduction(hoisted, node) {
+			finding.Set("contextualReason", "This function returns before this console call when process.env.NODE_ENV is production.")
 		} else if reason := switchedOutputReason(node); reason != "" {
 			finding.Set("contextualReason", reason)
 		} else if method == "log" && switchedLogWrapper(node) {

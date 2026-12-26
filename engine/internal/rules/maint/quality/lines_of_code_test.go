@@ -3,8 +3,35 @@ package quality
 import (
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+func TestLinesOfCodeExcludesStandaloneJSXComments(t *testing.T) {
+	for _, sample := range []struct {
+		children string
+		want     int
+	}{
+		{"  {/* section */}", 2},
+		{"  {/* first\n      second */}\n  {/* third */}", 2},
+		{"  <span /> {/* beside an element */}", 3},
+		{"  {/* sales */ total}", 3},
+		{"  {/* heading */}\n  Read this\n  {/* footer */}", 3},
+		{"  Use /* here */ as text", 3},
+		{"  first\n\n  second", 4},
+		{"  first\r\n  \r\n  second", 4},
+		{"  first\u2028\u2029  second", 4},
+		{"  {/* heading */}\n  <p>value</p>\n  {count}", 4},
+	} {
+		source := "const content = <>\n" + sample.children + "\n</>;"
+		file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/page.tsx", Path: "/page.tsx"}, source, core.ScriptKindTSX)
+		if got := linesOfCode(file, file.AsNode()); got != sample.want {
+			t.Errorf("children %q: got %d lines, want %d", sample.children, got, sample.want)
+		}
+	}
+}
 
 func TestCodeLinesMarkTheLinesOfEcmaScriptPositions(t *testing.T) {
 	sources := []string{

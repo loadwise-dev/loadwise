@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
@@ -37,10 +38,28 @@ func (lines *codeLines) add(start int, end int) {
 	first := scanner.ComputeLineOfPosition(lines.lineStarts, start)
 	last := scanner.ComputeLineOfPosition(lines.lineStarts, end)
 	for line := first; line <= last; line++ {
-		if !lines.marked[line] {
-			lines.marked[line] = true
-			lines.count++
+		lines.mark(line)
+	}
+}
+
+func (lines *codeLines) mark(line int) {
+	if !lines.marked[line] {
+		lines.marked[line] = true
+		lines.count++
+	}
+}
+
+// A JSX text token includes blank lines and the indentation of the next comment.
+func (lines *codeLines) addJSXText(text string, start, end int) {
+	for line := scanner.ComputeLineOfPosition(lines.lineStarts, start); start < end; line++ {
+		next := end
+		if line+1 < len(lines.lineStarts) {
+			next = min(end, int(lines.lineStarts[line+1]))
 		}
+		if jskit.Trim(text[start:next]) != "" {
+			lines.mark(line)
+		}
+		start = next
 	}
 }
 
@@ -74,6 +93,14 @@ func linesOfCode(sourceFile *ast.SourceFile, root *ast.Node) int {
 		node := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
 		if node.Kind == ast.KindJSDoc || node.Kind == ast.KindEndOfFile {
+			continue
+		}
+		// The braces around a JSX comment are an empty expression, with no code of their own.
+		if ast.IsJsxExpression(node) && node.Expression() == nil {
+			continue
+		}
+		if ast.IsJsxText(node) {
+			codeLines.addJSXText(sourceFile.Text(), node.Pos(), node.End())
 			continue
 		}
 		if node.Kind <= ast.KindLastToken {
