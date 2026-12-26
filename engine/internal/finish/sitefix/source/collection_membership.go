@@ -117,6 +117,26 @@ func chainSetBase(sourceFile *ast.SourceFile, receiver *ast.Node) string {
 	return strings.Join(parts, "")
 }
 
+// changedByOtherFunction reports a function outside the iteration that does more with the array than read it. The
+// iteration may call it, so a Set built beforehand could miss what it adds.
+func changedByOtherFunction(sourceFile *ast.SourceFile, region *ast.Node, name string) bool {
+	found := false
+	var visit func(*ast.Node)
+	visit = func(current *ast.Node) {
+		if found {
+			return
+		}
+		holdsRegion := current.Pos() <= region.Pos() && region.End() <= current.End()
+		if ast.IsFunctionLike(current) && !holdsRegion && current.Body() != nil && !declaresNameWithin(current, name) {
+			found = !onlyReadOnlyMembers(sourceFile, current.Body(), name, name)
+			return
+		}
+		tsx.ForEachChild(current, visit)
+	}
+	visit(sourceFile.AsNode())
+	return found
+}
+
 func membershipFix(input sitefix.Input) *sitefix.Result {
 	if input.Node == nil || input.File == nil || input.File.Source == nil {
 		return nil
@@ -145,6 +165,9 @@ func membershipFix(input sitefix.Input) *sitefix.Result {
 	}
 	where := outermostPlacement(sourceFile, membership.call, rootName, source)
 	if where == nil {
+		return nil
+	}
+	if !chained && changedByOtherFunction(sourceFile, where.region, rootName) {
 		return nil
 	}
 	calls := []*membershipCallSite{membership}

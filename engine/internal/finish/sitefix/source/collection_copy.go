@@ -3,6 +3,7 @@ package source
 // Fixes reduce-copy-accumulator and loop-copy-accumulator.
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
@@ -185,7 +186,7 @@ func initialValueAllowsRewrite(source *ast.SourceFile, reduce *ast.Node, hasType
 		}
 	}
 	for _, n := range typeSources {
-		if n != nil && readonlyModifierRe.Test(nodeText(source, n)) {
+		if n != nil && isReadonlyType(source, n) {
 			return false
 		}
 	}
@@ -193,6 +194,21 @@ func initialValueAllowsRewrite(source *ast.SourceFile, reduce *ast.Node, hasType
 		return true
 	}
 	return hasType || len(reduce.TypeArguments()) > 0 || skipParenthesesOnly(reduce.Arguments()[1]) != skipOuterExprsCopy(reduce.Arguments()[1])
+}
+
+// isReadonlyType reports a type that rejects an in-place write, written out or behind a type alias of this file.
+func isReadonlyType(source *ast.SourceFile, node *ast.Node) bool {
+	if readonlyModifierRe.Test(nodeText(source, node)) {
+		return true
+	}
+	if !ast.IsTypeReferenceNode(node) {
+		return false
+	}
+	name := nodeText(source, node.AsTypeReferenceNode().TypeName)
+	return slices.ContainsFunc(tsx.Statements(source.AsNode()), func(statement *ast.Node) bool {
+		return ast.IsTypeAliasDeclaration(statement) && statement.Name().Text() == name &&
+			readonlyModifierRe.Test(nodeText(source, statement.AsTypeAliasDeclaration().Type))
+	})
 }
 
 func accumulatorNote(wantsArray bool) string {
@@ -334,7 +350,7 @@ func accumulatorDeclaration(source *ast.SourceFile, assignment *ast.Node, name s
 	if nearestFunctionOrFile(declaration) != scope || (declList.Flags&ast.NodeFlagsConst) != 0 {
 		return nil, nil
 	}
-	if declaration.Initializer() == nil {
+	if declaration.Initializer() == nil || (declaration.Type() != nil && isReadonlyType(source, declaration.Type())) {
 		return nil, nil
 	}
 	initial := skipOuterExprsCopy(declaration.Initializer())
