@@ -126,6 +126,9 @@ func CheckColumnForeignKeys(call *ast.Node, context *rule.Context) {
 	if arguments := tsx.Arguments(call); attributesIndex < len(arguments) {
 		columns = ast.SkipOuterExpressions(tsx.Unreparse(arguments[attributesIndex]), ast.OEKAll)
 	}
+	if drizzle {
+		columns = schemadrizzle.DrizzleColumnsObject(columns)
+	}
 	if table == nil || columns == nil || !ast.IsObjectLiteralExpression(columns) {
 		return
 	}

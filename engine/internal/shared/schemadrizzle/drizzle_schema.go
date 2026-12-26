@@ -168,6 +168,43 @@ func readColumn(table *model.SchemaTable, property *ast.Node, typeChecker *check
 	return true
 }
 
+// DrizzleColumnsObject is the object literal of a table's columns argument, written directly or returned by the
+// `(t) => ({ ... })` callback form; nil for anything else.
+func DrizzleColumnsObject(argument *ast.Node) *ast.Node {
+	if argument == nil {
+		return nil
+	}
+	value := callsyntax.SkipOuterExpressions(argument)
+	if ast.IsArrowFunction(value) && !ast.IsBlock(value.Body()) {
+		value = callsyntax.SkipOuterExpressions(value.Body())
+	}
+	if !ast.IsObjectLiteralExpression(value) {
+		return nil
+	}
+	return value
+}
+
+// A spread of a spread of ... shared columns ends here, which also stops a cycle.
+const maxColumnSpreadDepth = 4
+
+// readColumns reads every column, following a spread such as `...timestamps` to its const object literal. An
+// unreadable column stops the walk, as its table is then incomplete.
+func readColumns(table *model.SchemaTable, columns *ast.Node, typeChecker *checker.Checker, depth int) bool {
+	for _, property := range columns.Properties() {
+		if ast.IsSpreadAssignment(property) && depth < maxColumnSpreadDepth {
+			spread := perfanalysis.InitializerOf(property.Expression(), typeChecker)
+			if spread != nil && ast.IsObjectLiteralExpression(spread) && readColumns(table, spread, typeChecker, depth+1) {
+				continue
+			}
+			return false
+		}
+		if !readColumn(table, property, typeChecker) {
+			return false
+		}
+	}
+	return true
+}
+
 // columnParameter is the `parameter: string | Map<string, string>` of the extras readers: the table parameter's name,
 // or the destructured names mapped to their column keys.
 type columnParameter struct {
@@ -431,11 +468,8 @@ func readExtras(table *model.SchemaTable, argument *ast.Node, typeChecker *check
 func buildTableDrizzle(call *ast.Node, dialect string, schemaName string, typeChecker *checker.Checker) *model.SchemaTable {
 	arguments := tsx.Arguments(call)
 	name, _ := perfanalysis.StringValue(argumentAt(arguments, 0))
-	var columns *ast.Node
-	if second := argumentAt(arguments, 1); second != nil {
-		columns = callsyntax.SkipOuterExpressions(second)
-	}
-	if name == "" || columns == nil || !ast.IsObjectLiteralExpression(columns) {
+	columns := DrizzleColumnsObject(argumentAt(arguments, 1))
+	if name == "" || columns == nil {
 		return nil
 	}
 	where := perfanalysis.Location(call)
@@ -452,14 +486,7 @@ func buildTableDrizzle(call *ast.Node, dialect string, schemaName string, typeCh
 		Column:  intPointer(where.Column),
 	})
 	table.Orm = model.SchemaOrmDrizzle
-	// Array.every stops at the first column it cannot read.
-	complete := true
-	for _, property := range columns.Properties() {
-		if !readColumn(table, property, typeChecker) {
-			complete = false
-			break
-		}
-	}
+	complete := readColumns(table, columns, typeChecker, 0)
 	complete = readExtras(table, argumentAt(arguments, 2), typeChecker) && complete
 	table.Complete = &complete
 	for index := range table.Indexes {
