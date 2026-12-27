@@ -31,7 +31,8 @@ func (copies *Judge) duplicateReason(sites []site) string {
 	}
 	twins := copies.vendoredTwins(sites)
 	authored := slices.DeleteFunc(slices.Clone(sites), func(place site) bool {
-		return copies.Reason(place.file) != "" || twins[place.file]
+		return copies.Reason(place.file) != "" || twins[place.file] ||
+			copies.inGeneratedRegion(place.file, place.line) || copies.inVendoredCopy(place, sites)
 	})
 	shared := slices.DeleteFunc(slices.Clone(authored), func(place site) bool { return isExample(place.file) })
 	switch {

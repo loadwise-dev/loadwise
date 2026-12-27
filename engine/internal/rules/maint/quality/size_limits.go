@@ -532,6 +532,9 @@ func CheckSizeLimitsIn(probe analysis.TestProbe, sourceFile *ast.SourceFile, fil
 		lines := linesOfCode(sourceFile, sourceFile.AsNode())
 		if lines > limitValues.LargeModuleLines {
 			contextualReason := largeModuleContext(sourceFile, file, lines, limitValues.LargeModuleLines)
+			if contextualReason == "" {
+				contextualReason = packageTestScriptContext(probe.FileSystem, sourceFile.FileName())
+			}
 			finding := rule.EmptyFinding()
 			finding.Set("file", file).Set("line", 1).Set("column", 1).Set("ruleId", "large-module")
 			finding.SetIf(contextualReason != "", "contextualReason", contextualReason)

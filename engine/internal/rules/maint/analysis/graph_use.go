@@ -19,10 +19,10 @@ func cycleAdvice(names []string, cycle []*graphEdge) string {
 
 // allCycleDiagnostics reports the cycles of imports that bring in a value first. A cycle that only closes through an
 // import of types is reported for files that are in no other cycle.
-func allCycleDiagnostics(names []string, adjacency [][]*graphEdge) []model.LocatedFinding {
+func allCycleDiagnostics(names []string, adjacency [][]*graphEdge, isBarrel func(string) bool) []model.LocatedFinding {
 	isTypesOnly := func(edge *graphEdge) bool { return edge.typesOnly }
 	if !slices.ContainsFunc(adjacency, func(edges []*graphEdge) bool { return slices.ContainsFunc(edges, isTypesOnly) }) {
-		findings, _ := cycleDiagnostics(names, adjacency, adjacency, nil)
+		findings, _ := cycleDiagnostics(names, adjacency, adjacency, nil, isBarrel)
 		return findings
 	}
 	values, needed := make([][]*graphEdge, len(adjacency)), make([][]*graphEdge, len(adjacency))
@@ -30,8 +30,8 @@ func allCycleDiagnostics(names []string, adjacency [][]*graphEdge) []model.Locat
 		values[from] = slices.DeleteFunc(slices.Clone(edges), isTypesOnly)
 		needed[from] = withoutRepeatedTypes(edges, values[from])
 	}
-	findings, cyclic := cycleDiagnostics(names, values, adjacency, nil)
-	typeCycles, _ := cycleDiagnostics(names, needed, adjacency, cyclic)
+	findings, cyclic := cycleDiagnostics(names, values, adjacency, nil, isBarrel)
+	typeCycles, _ := cycleDiagnostics(names, needed, adjacency, cyclic, isBarrel)
 	return append(findings, typeCycles...)
 }
 

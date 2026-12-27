@@ -78,6 +78,10 @@ type Judge struct {
 	products *productIndex
 	// The entries of the project's lint and format ignore files, nil until read.
 	ignoredEntries *ignoreEntries
+	// Keyed by file.
+	regions map[string][]lineRange
+	// Keyed by folder.
+	vendoredSources map[string]string
 }
 
 // NewJudge returns nil without a project to judge. list names the project's files relative to root and runs at most
@@ -95,6 +99,7 @@ func NewJudge(files vfs.FS, root string, list func() []string) *Judge {
 		attributions:  make(map[string]*attribution),
 		notices:       make(map[string][]noticedFile),
 		snapshots:     make(map[string][]*regexp.Regexp),
+		regions:       make(map[string][]lineRange), vendoredSources: make(map[string]string),
 		installations: make(map[string]installation), beyond: make(map[string]bool), manifests: make(map[packageKey]*packageManifest),
 	}
 }
@@ -151,6 +156,10 @@ func (copies *Judge) Contextualize(findings []*rule.Finding, workers int) {
 			}
 			continue
 		}
+		if !needsEveryFile[finding.RuleID()] && finding.RuleID() != deletionRule && copies.inGeneratedRegion(finding.File(), finding.Line()) {
+			finding.Set("contextualReason", generatedRegionReason)
+			continue
+		}
 		var related []string
 		if needsEveryFile[finding.RuleID()] {
 			related = relatedFiles(finding)
@@ -182,9 +191,13 @@ func (copies *Judge) readStatements(findings []*rule.Finding, workers int) {
 		}
 	}
 	reasons := make([]string, len(files))
-	parallel.For(len(files), workers, func(index int) { reasons[index] = statedOutput(files[index], copies.text(files[index])) })
+	regions := make([][]lineRange, len(files))
+	parallel.For(len(files), workers, func(index int) {
+		text := copies.text(files[index])
+		reasons[index], regions[index] = statedOutput(files[index], text), markedRegions(text)
+	})
 	for index, file := range files {
-		copies.stated[file] = reasons[index]
+		copies.stated[file], copies.regions[file] = reasons[index], regions[index]
 	}
 }
 

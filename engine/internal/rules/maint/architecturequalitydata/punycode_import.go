@@ -18,7 +18,12 @@ import (
 // Check the package after loading file facts. A dependency change can affect
 // resolution even when the importing source has not changed.
 func ContextualizePunycodeImport(files vfs.FS, source *ast.SourceFile, findings []*rule.Finding) {
-	if files == nil || len(findings) == 0 || !strings.Contains(source.Text(), "punycode") {
+	if files == nil || len(findings) == 0 {
+		return
+	}
+	// Run last: the narrower punycode reasons below say more where they apply.
+	defer contextualizeBrowserModules(files, source, findings)
+	if !strings.Contains(source.Text(), "punycode") {
 		return
 	}
 	filename := system.NormalizeSlashes(source.FileName())

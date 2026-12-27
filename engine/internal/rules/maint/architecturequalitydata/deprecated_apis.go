@@ -36,6 +36,7 @@ const (
 	importedFsPromises  = "node:fs/promises"
 	bufferMessage       = "`new Buffer()` is deprecated (DEP0005) and can expose uninitialized memory depending on its argument. Use `Buffer.alloc(size)` for a zero-filled buffer or `Buffer.from(value)` to copy existing data."
 	punycodeMessage     = "Built-in `node:punycode` is deprecated (DEP0040). Use a maintained userland package or appropriate WHATWG URL host conversion API."
+	urlParseMessage     = "`url.parse()` is deprecated and mis-parses some hostnames, which has led to spoofing bugs. Use `new URL(input, base)` and read `hostname`, `pathname` and `searchParams` from it."
 	domainModuleMessage = "Built-in `node:domain` is deprecated (DEP0032). Migrate error handling explicitly and use AsyncLocalStorage where context propagation is needed."
 )
 
@@ -109,7 +110,7 @@ var deprecatedMembers = []deprecatedMember{
 	{
 		modules: []string{"url", "node:url"},
 		member:  "parse",
-		message: "`url.parse()` is deprecated and mis-parses some hostnames, which has led to spoofing bugs. Use `new URL(input, base)` and read `hostname`, `pathname` and `searchParams` from it.",
+		message: urlParseMessage,
 	},
 	{
 		modules: []string{"fs", "node:fs"},

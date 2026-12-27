@@ -22,6 +22,8 @@ func literalTableContext(source *ast.SourceFile) string {
 		return literalModuleReason
 	case literalScript(source):
 		return literalScriptReason
+	case textCatalog(source):
+		return textCatalogReason
 	}
 	return ""
 }

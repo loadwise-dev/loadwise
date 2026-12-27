@@ -630,7 +630,7 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	reportUnparsablePolyglot(host, root, &skippedFiles, polyglot)
 	host.NoteFlowSkips(skippedFiles)
 	findings = append(findings, distributionDuplicates(fileSystem, root, duplicates.Findings())...)
-	findings = append(findings, analysis.CheckGraph(analysis.GraphInput{Files: jsFiles, Edges: edges, Boundaries: policy.Boundaries, ConstEnums: constEnums})...)
+	findings = append(findings, analysis.CheckGraph(analysis.GraphInput{Files: jsFiles, Edges: edges, Boundaries: policy.Boundaries, ConstEnums: constEnums, GeneratedBarrel: analysis.GeneratedBarrel(fileSystem, root)})...)
 	entryPoints := finishEntryPoints(fileFacts)
 	entryPoints.OperatorScripts = operatorScripts()
 	declarationUsage := readDeclarationUsages(identifierIndex, defects)
@@ -795,7 +795,7 @@ func scanChanged(project scannedProject, options model.ScanOptions, files projec
 	dependenciesChecked := completeScope && len(sourceFiles) > 0 && len(skipped) == 0
 	wholeGraph := constEnums.Len() == len(sourceFiles)
 	skippedRules, partialRules := changedCoverage(host, options, dependenciesChecked, wholeGraph)
-	findings = append(findings, analysis.CheckGraph(analysis.GraphInput{Files: sourceFiles, Edges: edges, Boundaries: policy.Boundaries, ConstEnums: constEnums})...)
+	findings = append(findings, analysis.CheckGraph(analysis.GraphInput{Files: sourceFiles, Edges: edges, Boundaries: policy.Boundaries, ConstEnums: constEnums, GeneratedBarrel: analysis.GeneratedBarrel(fileSystem, root)})...)
 	attachContextualReasons(findings, architecturequalitydata.ProjectSources{
 		Files: fileSystem, Root: root, Archived: architecturequalitydata.ArchivedCopies(inventory),
 		Generated: groups.Generated, Notices: groups.Notices, Bundles: groups.Bundles,

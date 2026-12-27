@@ -438,7 +438,7 @@ func isJasmineFocusedCall(node *ast.Node) bool {
 	}
 	// `fit` is also a common name outside test runners, so a title string must lead the arguments.
 	arguments := tsx.Arguments(node)
-	return len(arguments) > 0 && ast.IsStringLiteralLike(arguments[0])
+	return len(arguments) > 0 && ast.IsStringLiteralLike(arguments[0]) && !callsOwnFunction(node)
 }
 
 func isPrimitiveLiteral(node *ast.Node) bool {
@@ -1006,13 +1006,20 @@ func checkFocusedTests(fileSystem vfs.FS, scan *testRunnerScan, sourceFile *ast.
 	if isTest {
 		runnerNames = runnerNamesOf(sourceFile)
 	}
+	unlistedReason := sync.OnceValue(func() string { return unlistedSpecContext(fileSystem, sourceFile.FileName(), file) })
 	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
 		if !isFocusedMember(scan, node, runnerNames) &&
 			!(isTest && (isJasmineFocusedCall(node) || hasFocusedTestOptions(scan, node))) {
 			return
 		}
-		findings = append(findings, findingAt(sourceFile, file, tsx.Start(sourceFile, node), "focused-test-committed",
-			"A focused test (`.only`, `only: true`, `fit` or `fdescribe`) can make the runner skip other tests, so CI can pass without running the whole suite. Remove the focus before committing."))
+		finding := findingAt(sourceFile, file, tsx.Start(sourceFile, node), "focused-test-committed",
+			"A focused test (`.only`, `only: true`, `fit` or `fdescribe`) can make the runner skip other tests, so CI can pass without running the whole suite. Remove the focus before committing.")
+		reason := focusModeContext(sourceFile, node)
+		if reason == "" {
+			reason = unlistedReason()
+		}
+		finding.SetIf(reason != "", "contextualReason", reason)
+		findings = append(findings, finding)
 	})
 	return findings
 }
@@ -1166,6 +1173,9 @@ func checkSuppressionReasons(fileSystem vfs.FS, sourceFile *ast.SourceFile, file
 			finding.Set("contextualReason", negativeTypeCaseReason)
 		}
 		findings = append(findings, finding)
+	}
+	if len(findings) > 0 && fileExplainsSuppressions(sourceFile, comments) {
+		return []*rule.Finding{}
 	}
 	return findings
 }

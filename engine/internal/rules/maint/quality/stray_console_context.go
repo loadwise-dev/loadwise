@@ -209,6 +209,10 @@ func fileContextReason(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 	switch {
 	case hasNonProductionName(file):
 		return nonProductionNameReason
+	case isDevelopmentProgram(sourceFile, file):
+		return developmentProgramReason
+	case isTestSupport(fileSystem, sourceFile, file):
+		return testSupportReason
 	case runByToolScriptOnly(fileSystem, sourceFile):
 		return toolScriptReason
 	case isOperatorProgram(sourceFile):

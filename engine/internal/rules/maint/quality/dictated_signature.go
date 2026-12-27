@@ -14,10 +14,12 @@ import (
 )
 
 const (
-	overrideReason       = "This method overrides one of its base class, which fixes the parameters and their order."
-	constructorReason    = "The class that receives this callback calls it, so the parameters and their order are not this function's to change."
-	listenerReason       = "This function listens to an event of the desktop framework, which decides the parameters and their order."
-	dependencyListReason = "A list beside this function names one value for each parameter, and the code that reads the list passes them in that order. No call site can mix them up."
+	overrideReason    = "This method overrides one of its base class, which fixes the parameters and their order."
+	constructorReason = "The class that receives this callback calls it, so the parameters and their order are not this function's to change."
+	listenerReason    = "This function listens to an event of the desktop framework, which decides the parameters and their order."
+	// The handler may add parameters of its own after the ones the library passes.
+	libraryListenerReason = "This function listens to a library's event, which decides the leading parameters and their order."
+	dependencyListReason  = "A list beside this function names one value for each parameter, and the code that reads the list passes them in that order. No call site can mix them up."
 )
 
 var (
@@ -26,6 +28,8 @@ var (
 	// Electron events that hand over many positional arguments. A project can regroup the arguments of its own events.
 	frameworkEvents = jskit.NewSet("certificate-error", "did-fail-load", "did-fail-provisional-load", "did-frame-navigate",
 		"did-start-navigation", "did-redirect-navigation", "console-message")
+	// The SSH client's challenge prompt, an event name no other library uses.
+	libraryEvents = jskit.NewSet("keyboard-interactive")
 	// Names under which dependency injectors read the list of what a function asks for.
 	dependencyListNames = jskit.NewSet("deps", "dependencies", "inject", "$inject")
 	moduleLoaders       = jskit.NewSet("define", "require", "requirejs")
@@ -41,8 +45,12 @@ func dictatedSignatureContext(source *ast.SourceFile, node *ast.Node) string {
 		return dependencyListReason
 	case passedToConstructor(node):
 		return constructorReason
-	case listensToEvent(node):
+	case listensToEvent(node, frameworkEvents):
 		return listenerReason
+	case listensToEvent(node, libraryEvents):
+		return libraryListenerReason
+	case onlyReplaces(source, node):
+		return replaceCallbackReason
 	}
 	return ""
 }
@@ -100,13 +108,13 @@ func passedToConstructor(node *ast.Node) bool {
 }
 
 // listensToEvent is for `app.on('certificate-error', (event, contents, ...) => {})`.
-func listensToEvent(node *ast.Node) bool {
+func listensToEvent(node *ast.Node, events *jskit.Set[string]) bool {
 	if !isInlineFunction(node) || !ast.IsCallExpression(tsx.Parent(node)) {
 		return false
 	}
 	callee, arguments := tsx.Parent(node).Expression(), tsx.Arguments(tsx.Parent(node))
 	return ast.IsPropertyAccessExpression(callee) && listenerMethods.Has(callee.Name().Text()) &&
-		len(arguments) == 2 && ast.IsStringLiteralLike(arguments[0]) && frameworkEvents.Has(arguments[0].Text()) && arguments[1] == node
+		len(arguments) == 2 && ast.IsStringLiteralLike(arguments[0]) && events.Has(arguments[0].Text()) && arguments[1] == node
 }
 
 // matchesDependencyList finds one entry for each parameter: `define(['a', 'b'], function (a, b) {})`,

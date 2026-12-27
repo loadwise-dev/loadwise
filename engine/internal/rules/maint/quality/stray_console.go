@@ -43,7 +43,7 @@ var (
 	frontendPath             = jsre.MustCompile(`(?:^|\/)(?:client|frontend|web|browser|public|static|ui|components|views|hooks|composables)\/`, "i")
 	loggerFileName           = jsre.MustCompile(`^(?:logger|log|logging|[\w-]*[.-]logger)$`, "i")
 	loggerImplementationName = jsre.MustCompile(`^(?:log|logger|createLogger|makeLogger|getLogger|\w*Logger)$`, "i")
-	logWrapperName           = jsre.MustCompile(`^log(?:[A-Z_]\w*)?$`, "")
+	logWrapperName           = jsre.MustCompile(`^(?:log(?:[A-Z_]\w*)?|(?:debug|dbg|verbose|trace)Log)$`, "")
 	bracketTag               = jsre.MustCompile(`\[[^\]]*\]`, "g")
 	word                     = jsre.MustCompile(`[A-Za-z]{2,}`, "")
 	devWhenTrue              = jsre.MustCompile(`^(?:__DEV__|import\.meta\.env\.DEV|process\.env\.NODE_ENV!==?['"]production['"]|process\.env\.NODE_ENV===?['"](?:development|dev)['"])$`, "")
@@ -1386,6 +1386,8 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 			finding.Set("contextualReason", utilityReason)
 		} else if reason := fileReason(); reason != "" {
 			finding.Set("contextualReason", reason)
+		} else if isColouredOutput(hoisted, sourceFile, node, method) && !hasLoggerImport() && lacksLogger() {
+			finding.Set("contextualReason", colouredOutputReason)
 		} else if printsJSONRecord(hoisted, node) {
 			finding.Set("contextualReason", jsonRecordReason)
 		} else if isLoggerFallback(sourceFile, node) {

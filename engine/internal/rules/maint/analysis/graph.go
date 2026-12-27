@@ -31,6 +31,8 @@ type GraphInput struct {
 	Edges      []model.ModuleEdge
 	Boundaries []model.FolderBoundary
 	ConstEnums model.ConstEnumExports
+	// GeneratedBarrel moves a finding off an index that a generator writes; nil leaves every cycle as found.
+	GeneratedBarrel func(file string) bool
 }
 
 var twinExtensions = map[string][]string{".ts": {".js"}, ".tsx": {".jsx", ".js"}, ".mts": {".mjs"}, ".cts": {".cjs"}}
@@ -175,7 +177,7 @@ func shortestCycle(start int, singleton bool, adjacency [][]*graphEdge, componen
 
 // cycleDiagnostics reports one cycle per component of adjacency, and which files are in one. It leaves out the components
 // with a file in known. every also has the imports that adjacency leaves out.
-func cycleDiagnostics(names []string, adjacency, every [][]*graphEdge, known []bool) ([]model.LocatedFinding, []bool) {
+func cycleDiagnostics(names []string, adjacency, every [][]*graphEdge, known []bool, isBarrel func(string) bool) ([]model.LocatedFinding, []bool) {
 	reverse := importersOf(adjacency)
 	component, sizes := components(adjacency, reverse)
 	mixed := map[int]bool{}
@@ -199,9 +201,12 @@ func cycleDiagnostics(names []string, adjacency, every [][]*graphEdge, known []b
 		if !cyclic[start] {
 			continue
 		}
-		cycle := shortestCycle(start, sizes[index] == 1, adjacency, component, incoming)
+		cycle := authoredFirst(shortestCycle(start, sizes[index] == 1, adjacency, component, incoming), names, isBarrel)
 		locations := make([]*rule.Object, len(cycle))
 		route := []string{names[start]}
+		if len(cycle) > 0 {
+			route[0] = names[cycle[0].from]
+		}
 		for position, edge := range cycle {
 			locations[position] = rule.NewObject().Set("file", names[edge.from]).Set("line", edge.line).Set("column", edge.column)
 			route = append(route, names[edge.to])
@@ -362,7 +367,7 @@ func CheckGraph(input GraphInput) []model.LocatedFinding {
 			return left.column - right.column
 		})
 	}
-	findings = append(findings, allCycleDiagnostics(names, adjacency)...)
+	findings = append(findings, allCycleDiagnostics(names, adjacency, input.GeneratedBarrel)...)
 	jskit.SortStable(findings, func(left, right model.LocatedFinding) int {
 		if difference := ids[left.File()] - ids[right.File()]; difference != 0 {
 			return difference

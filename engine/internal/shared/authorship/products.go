@@ -44,6 +44,10 @@ const opening = `^[\s/*!#=-]*`
 var (
 	ueditor = pattern(`(?i)` + commentLine + `(?:ueditor(?:\s*mini版本)?)[ \t\r]*\n[\s*]*version:`)
 	drawio  = pattern(`Copyright \(c\) \d{4}(?:-\d{4})?, (?:JGraph|draw\.io AG)`)
+	// The sources of a release carry no number, so their link to the repository has to follow.
+	// A team starts a module of its own from one of them and keeps the link, so the title has to be one that ships.
+	semanticBanner = pattern(`(?i)` + commentLine + `(?:Semantic|Fomantic)[ -]UI(?: \d+\.\d+(?:\.\d+)? - |(?: x\.x)? - (?:` + strings.Join(strings.Fields(semanticTitles), "|") + `)(?: Validation| Bar)?[ \t\r]*\n[\s*#]*https?://github\.com/(?:semantic-org/semantic-ui|fomantic/fomantic-ui))`)
+	documentSkill  = pattern(`(?m)^license: Proprietary\. LICENSE\.txt has complete terms`)
 	// Teams add dialogs, source plugins and server scripts to an editor, so only the dialogs that it ships count.
 	ueditorFiles = pattern(`^(?:dialogs/(?:(?:anchor|attachment|background|charts|emotion|formula|gmap|help|image|insertframe|link|map|music|preview|scrawl|searchreplace|snapscreen|spechars|table|template|video|webapp|wordimage)/[\w-]+\.(?:js|css|html)|internal\.js)|lang/(?:en|zh-cn)/[\w-]+\.js|(?:themes|third-party)/.*\.(?:js|css))$`)
 	// Teams keep their own mail scripts beside the examples.
@@ -52,6 +56,11 @@ var (
 	// has to be named as one that CodeMirror ships.
 	codeMirrorFile = pattern(`(?:^|/)(?:` + strings.Join(strings.Fields(codeMirrorNames), "|") + `)(?:\.min)?\.(?:js|css)$`)
 )
+
+const semanticTitles = `accordion ad api breadcrumb button calendar card checkbox colorize comment container dimmer divider
+	dropdown embed emoji feed flag flyout form grid header icon image input item label list loader menu message modal nag
+	placeholder popup progress rail rating reset reveal search segment shape sidebar site slider state statistic step sticky
+	tab table text toast transition video visibility visit`
 
 const codeMirrorNames = `codemirror apl asciiarmor asterisk brainfuck clike clojure cmake cobol coffeescript
 	commonlisp crystal css cypher d dart diff django dockerfile dtd dylan ebnf ecl eiffel elm erlang factor fcl forth
@@ -69,6 +78,31 @@ const codeMirrorNames = `codemirror apl asciiarmor asterisk brainfuck clike cloj
 	hardwrap`
 
 var products = []*product{
+	{name: "QR Code Generator", keys: []string{"qrcodegenerator", "kazuhikoarase"}, hint: "Kazuhiko Arase",
+		banner: pattern(commentLine + `QR Code Generator for JavaScript[\s\S]{0,80}Copyright \(c\) \d{4} Kazuhiko Arase`)},
+	{name: "openjs.com's shortcut.js", keys: []string{"openjs", "shortcutjs"}, hint: "openjs.com",
+		banner: pattern(commentLine + `http://www\.openjs\.com/scripts/events/keyboard_shortcuts[\s\S]{0,80}\bBinny V A\b`)},
+	{name: "jQuery.NobleCount", keys: []string{"noblecount"}, hint: "NobleCount",
+		banner: pattern(commentLine + `jQuery\.NobleCount[\s\S]{0,80}Jeremy Horn`)},
+	// Its header names who changed the first version, which a banner would read as a local change.
+	{name: "Flot's spline plugin", keys: []string{"flot"}, path: pattern(`(?:^|/)jquery\.flot\.spline(?:\.min)?\.js$`),
+		body: pattern(`Flot plugin that provides spline interpolation for line graphs`)},
+	// A page sets the option and calls the lexer of the library too, so the file has to define the lexer.
+	{name: "Google Code Prettify", keys: []string{"codeprettify", "googlecodeprettify", "prettify"},
+		path: pattern(`(?:^|/)prettify(?:\.min)?\.js$`), body: pattern(`\bPR_SHOULD_USE_CONTINUATION\b[\s\S]*\bcreateSimpleLexer["']?\s*[:=]`)},
+	{name: "canvg with Highcharts", keys: []string{"canvg", "highcharts"},
+		path: pattern(`(?:^|/)canvas-tools(?:\.src)?\.js$`), body: pattern(`@license canvg\.js[\s\S]*@license Highcharts`)},
+	// Teams add plugins of their own to the toolkit, so that folder does not count.
+	{name: "JsDoc Toolkit", keys: []string{"jsdoctoolkit", "jsdoc"}, body: pattern(`IO\.include\("lib/JSDOC\.js"\)`),
+		anchors: []string{"app/main.js"}, covers: pattern(`^app/(?:(?:frame|handlers|lib|t|test)/|(?:frame|main|run|test)\.js$)`)},
+	{name: "the H5P core", keys: []string{"h5p"}, body: pattern(`var H5PUtils = H5PUtils \|\| \{\};`),
+		anchors: []string{"js/h5p-utils.js", "js/h5p-data-view.js"}, covers: pattern(`^js/h5p(?:-(?:action-bar|confirmation-dialog|content-type|content-upgrade(?:-process|-worker)?|data-view|display-options|embed|event-dispatcher|hub-registration|hub-sharing|library-details|library-list|resizer|tooltip|utils|version|x-api(?:-event)?))?\.js$`)},
+	{name: "Anthropic's document skills", keys: []string{"anthropics", "anthropicskills"}, body: documentSkill,
+		anchors: []string{"ooxml/scripts/pack.py", "SKILL.md"}, proof: "SKILL.md", covers: pattern(`^ooxml/scripts/(?:pack|unpack|validate|validation/(?:__init__|base|docx|pptx|redlining))\.py$|^scripts/(?:__init__|document|utilities)\.py$`)},
+	{name: "Anthropic's document skills", keys: []string{"anthropics", "anthropicskills"}, body: documentSkill,
+		anchors: []string{"recalc.py", "SKILL.md"}, proof: "SKILL.md", covers: pattern(`^recalc\.py$`)},
+	{name: "Anthropic's document skills", keys: []string{"anthropics", "anthropicskills"}, body: documentSkill,
+		anchors: []string{"scripts/thumbnail.py", "SKILL.md"}, proof: "SKILL.md", covers: pattern(`^scripts/(?:html2pptx\.js|(?:inventory|rearrange|replace|thumbnail)\.py)$`)},
 	{name: "draw.io", keys: []string{"drawio", "mxgraph", "jgraph"}, hint: "Copyright (c)", banner: drawio,
 		anchors: []string{"js/diagramly/EditorUi.js"}, covers: pattern(`^(?:js/(?:diagramly|grapheditor)|shapes|stencils|mxgraph)/`)},
 	{name: "mxGraph", keys: []string{"mxgraph", "jgraph", "drawio"}, hint: "JGraph", banner: drawio,
@@ -77,8 +111,14 @@ var products = []*product{
 		banner: pattern(commentLine + `(?:@package[ \t]+CodeIgniter\b|This file is part of CodeIgniter 4|CodeIgniter[ \t\r]*\n[\s*]*An open source application development framework)`),
 		// The pages that keep a web server from listing its folders carry no banner.
 		anchors: []string{"core/CodeIgniter.php"}, covers: pattern(`(?:^|/)index\.html$`)},
-	{name: "Semantic UI", keys: []string{"semanticui", "fomanticui"}, hint: " UI ",
-		banner: pattern(commentLine + `(?:Semantic|Fomantic)[ -]UI \d+\.\d+(?:\.\d+)? - `)},
+	{name: "Semantic UI", keys: []string{"semanticui", "fomanticui"}, hint: "UI", banner: semanticBanner},
+	// The build scripts that come with the sources carry no banner.
+	{name: "Semantic UI", keys: []string{"semanticui", "fomanticui"}, hint: "UI", banner: semanticBanner,
+		anchors: []string{"src/definitions/globals/site.js", "tasks/config/project/install.js"}, covers: pattern(`^tasks/(?:admin|build|collections|config|docs|rtl)/|^tasks/(?:build|check-install|clean|install|version|watch)\.js$`)},
+	{name: "Highcharts", keys: []string{"highcharts", "highsoft"}, hint: "@license High",
+		banner: pattern(commentLine + `@license High(?:charts|stock|maps)(?: JS)? v\d`)},
+	{name: "the Cordova SQLite plugin", keys: []string{"sqliteplugin", "cordovasqlitestorage", "cordovasqlite", "litehelpers"},
+		path: pattern(`(?:^|/)SQLitePlugin\.js$`), body: pattern(`SQLitePluginTransaction = function\([\s\S]*\broot\.sqlitePlugin = \{`)},
 	// Its plugins carry the same header, and teams write their own, so only the editor itself is read.
 	{name: "Editor.md", keys: []string{"editormd", "pandao"}, hint: "pandao", path: pattern(`(?:^|/)editormd(?:\.amd)?(?:\.min)?\.js$`),
 		banner:  pattern(commentLine + `(?:\{@link\s+)?https://github\.com/pandao/editor\.md`),
