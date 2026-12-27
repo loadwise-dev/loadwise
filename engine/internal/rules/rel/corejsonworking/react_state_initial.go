@@ -229,7 +229,7 @@ func provesSkip(binding *ast.Node, member string, operator ast.Kind, typeChecker
 		return false
 	}
 	setterElement := elements[1]
-	if !ast.IsBindingElement(setterElement) || !ast.IsIdentifier(setterElement.Name()) {
+	if !ast.IsBindingElement(setterElement) || setterElement.Name() == nil || !ast.IsIdentifier(setterElement.Name()) {
 		return false
 	}
 	declaration := pattern.Parent

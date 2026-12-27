@@ -390,7 +390,7 @@ func surfacesErrorsThroughCompletion(source *ast.Node) bool {
 func localDeclaration(identifier *ast.Node) *ast.Node {
 	var found *ast.Node
 	perfmisc.ForEachInScope(perfmisc.FunctionBody(identifier), func(node *ast.Node) {
-		if found == nil && ast.IsBindingElement(node) && ast.IsIdentifier(node.Name()) && node.Name().Text() == identifier.Text() {
+		if found == nil && ast.IsBindingElement(node) && node.Name() != nil && ast.IsIdentifier(node.Name()) && node.Name().Text() == identifier.Text() {
 			found = node
 		}
 	})

@@ -470,7 +470,8 @@ func bindsName(binding *ast.Node, name string) bool {
 		return false
 	}
 	return slices.ContainsFunc(binding.Elements(), func(element *ast.Node) bool {
-		return ast.IsBindingElement(element) && bindsName(element.Name(), name)
+		// An array hole is a binding element without a name.
+		return ast.IsBindingElement(element) && element.Name() != nil && bindsName(element.Name(), name)
 	})
 }
 

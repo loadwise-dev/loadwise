@@ -63,7 +63,8 @@ func collectBindingNames(name *ast.Node, names []string) []string {
 		return append(names, name.Text())
 	}
 	for _, element := range name.Elements() {
-		if !ast.IsOmittedExpression(element) {
+		// An array hole is a binding element without a name.
+		if !ast.IsOmittedExpression(element) && element.Name() != nil {
 			names = collectBindingNames(element.Name(), names)
 		}
 	}

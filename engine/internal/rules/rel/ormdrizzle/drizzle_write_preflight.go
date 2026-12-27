@@ -53,7 +53,7 @@ func existenceCheck(statement *ast.Node) (existenceCheckOf, bool) {
 		return existenceCheckOf{}, false
 	}
 	binding := name.Elements()[0]
-	if !ast.IsBindingElement(binding) || !ast.IsIdentifier(binding.Name()) || binding.Initializer() != nil ||
+	if !ast.IsBindingElement(binding) || binding.Name() == nil || !ast.IsIdentifier(binding.Name()) || binding.Initializer() != nil ||
 		binding.AsBindingElement().DotDotDotToken != nil {
 		return existenceCheckOf{}, false
 	}
