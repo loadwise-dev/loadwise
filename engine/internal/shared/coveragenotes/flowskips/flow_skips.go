@@ -2,6 +2,7 @@ package flowskips
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -9,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
@@ -152,9 +154,9 @@ func (environment *Environment) firstOrdinaryFailure(filename string, failures [
 	return -1
 }
 
-// inTestLocation is inTestLocation: a test location within its own package, or within the scanned folder, such as a
+// InTestLocation is true for a test location within its own package, or within the scanned folder, such as a
 // sample project under `tests/`. `reported` is the path the report names, relative to the scanned folder.
-func (environment *Environment) inTestLocation(filename string, reported string) bool {
+func (environment *Environment) InTestLocation(filename string, reported string) bool {
 	if sharedmisc.TestPathKindInProject(environment.FS, filename, nil) != sharedmisc.TestPathNone {
 		return true
 	}
@@ -185,21 +187,26 @@ type UnparsedFile struct {
 // parse is often broken on purpose, such as a fixture for a syntax-error message, so it keeps its note but is not
 // listed: production coverage stays complete. A built bundle is left out like the minified files that do parse: nobody
 // edits it, so a syntax its build accepted says nothing about the project's coverage. A file Loadwise refused, such as
-// one nested past its limit, stays listed: the limit is Loadwise's, not the build's.
+// one nested past its limit, stays listed: the limit is Loadwise's, not the build's. A macOS metadata companion is not
+// source, so nothing is said about it.
 func RecordUnparsedFile(
 	environment *Environment,
 	sink coveragenotes.Sink,
 	skippedFiles *coveragenotes.SkippedFiles,
 	file UnparsedFile,
 ) {
-	if !refused(file.Failures) && sharedmisc.IsMinifiedBundle(file.Describe(0).Skipped.File, environment.readSource(file.Filename)) {
+	source := environment.readSource(file.Filename)
+	if system.HasAppleDoubleName(file.Filename) && strings.HasPrefix(source, system.AppleDoubleMagic) {
+		return
+	}
+	if !refused(file.Failures) && sharedmisc.IsMinifiedBundle(file.Describe(0).Skipped.File, source) {
 		return
 	}
 	state := flowStateOf(skippedFiles)
 	ordinary := environment.firstOrdinaryFailure(file.Filename, file.Failures, state.FlowconfigByFolder)
 	described := file.Describe(max(ordinary, 0))
 	switch {
-	case ordinary != -1 && environment.inTestLocation(file.Filename, described.Skipped.File):
+	case ordinary != -1 && environment.InTestLocation(file.Filename, described.Skipped.File):
 		coveragenotes.NoteOnce(sink, jsonKey("unparsed test file", described.Skipped.File, described.Skipped.Reason), "Note: "+described.Note)
 	case ordinary != -1:
 		coveragenotes.RecordSkippedFile(sink, skippedFiles, described.Skipped, described.Note)

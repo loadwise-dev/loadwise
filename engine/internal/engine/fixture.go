@@ -779,7 +779,7 @@ func replayPlannedProgram(layout *fixtureLayout, scan *rule.Scan, fileSystem *sc
 		if err != nil {
 			return nil, err
 		}
-		if _, isScript := componentOfScript(file.FileName()); isScript && len(program.TS.GetSyntacticDiagnostics(context.Background(), file)) > 0 {
+		if _, isScript := componentOfScript(file.FileName()); isScript && len(remainingSyntaxFailures(program.FS, file, program.TS.GetSyntacticDiagnostics(context.Background(), file))) > 0 {
 			// addComponentScriptFindings records the component as skipped and analyzes none of its script blocks.
 			continue
 		}

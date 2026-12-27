@@ -154,6 +154,9 @@ func (visitor *visitor) addGitEntries(relative string, known GitEntries) (bool, 
 			continue
 		}
 		file := posixJoin(relative, name)
+		if !liesBelow(relative, file) {
+			continue
+		}
 		ignored := visitor.ignoredPath(file, false)
 		if ignored && visitor.ignoredPath(file, true) {
 			continue
@@ -175,7 +178,7 @@ func (visitor *visitor) addGitEntries(relative string, known GitEntries) (bool, 
 			return false, err
 		}
 		visitor.noteLink(found, file)
-		if found == kindFile && !ignored && visitor.stopAt(file) {
+		if found == kindFile && !ignored && !IsAppleDouble(filepath.Join(visitor.directory, file)) && visitor.stopAt(file) {
 			return true, nil
 		}
 		if found != kindDirectory {
@@ -192,6 +195,16 @@ func (visitor *visitor) addGitEntries(relative string, known GitEntries) (bool, 
 		}
 	}
 	return false, nil
+}
+
+// liesBelow is false for the folder itself and for anything outside it. Git prints such names from a damaged index, and
+// following one would list the same folders forever.
+func liesBelow(folder, file string) bool {
+	file = strings.TrimSuffix(file, "/")
+	if folder == "." {
+		return file != "." && file != ".." && !strings.HasPrefix(file, "../")
+	}
+	return strings.HasPrefix(file, strings.TrimSuffix(folder, "/")+"/")
 }
 
 // prefetch reads every folder holding an entry, and their ancestors, before the entries are checked one by one.
@@ -249,7 +262,7 @@ func (visitor *visitor) scan(relative string, probeGit bool) (bool, error) {
 		if entry.kind == kindLink && !visitor.ignoredFolder(file) {
 			visitor.noteLink(kindLink, file)
 		}
-		if entry.kind == kindFile && visitor.stopAt(file) {
+		if entry.kind == kindFile && !IsAppleDouble(filepath.Join(visitor.directory, file)) && visitor.stopAt(file) {
 			return true, nil
 		}
 		if entry.kind == kindDirectory && !visitor.ignoredFolder(file) {

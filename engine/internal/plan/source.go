@@ -438,8 +438,8 @@ func (run *sourceRun) sweep() perfanalysis.UnscannedJavaScriptResult {
 	var fileSystem vfs.FS = run.fileSystem
 	if run.options.Engine != nil {
 		fileSystem = run.carrier
-		filesIn = preferListed(run.sweepListing,
-			perfanalysis.SourceSweepFiles(run.carrier, run.scopesWithoutJs, run.standaloneRoots, run.knownListings))
+		filesIn = withoutAppleDouble(preferListed(run.sweepListing,
+			perfanalysis.SourceSweepFiles(run.carrier, run.scopesWithoutJs, run.standaloneRoots, run.knownListings)))
 		run.sweepFiles = filesIn
 	}
 	var lookup projectLookup

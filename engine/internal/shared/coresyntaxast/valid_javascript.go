@@ -162,13 +162,23 @@ func isModuleCode(fileSystem vfs.FS, filename string, source *ast.SourceFile) bo
 	return ast.IsExternalModule(source) || nearestPackageIsModule(fileSystem, filename)
 }
 
-// RemainingSyntaxFailures is the syntax diagnostics that still mean a JavaScript file is invalid. The others are a
-// malformed type inside a JSDoc comment, which the native compiler reports as a syntax error, and a legacy octal form
-// in sloppy-mode code, which the compiler rejects because it treats every file as strict. Other files keep every
-// diagnostic. A nil text is the omitted argument (the file is read through fileSystem).
+// importAssertionCode is the compiler's refusal of `assert { ... }` after a module specifier.
+const importAssertionCode = 2880
+
+// IsImportAssertion reports whether a diagnostic only objects to an import assertion. Older runtimes run that syntax and
+// the compiler builds the whole tree for it, so the file can be checked like any other.
+func IsImportAssertion(code int) bool {
+	return code == importAssertionCode
+}
+
+// RemainingSyntaxFailures is the syntax diagnostics that still mean a source file is invalid. An import assertion never
+// does. In a JavaScript file two more are left out: a malformed type inside a JSDoc comment, which the native compiler
+// reports as a syntax error, and a legacy octal form in sloppy-mode code, which the compiler rejects because it treats
+// every file as strict. A nil text is the omitted argument (the file is read through fileSystem).
 func RemainingSyntaxFailures[Failure any](fileSystem vfs.FS, filename string, failures []Failure, locate func(failure Failure) LocatedFailure, text *string) []Failure {
+	failures = slices.DeleteFunc(slices.Clone(failures), func(failure Failure) bool { return IsImportAssertion(locate(failure).Code) })
 	if len(failures) == 0 || !javaScript.MatchString(filename) {
-		return slices.Clone(failures)
+		return failures
 	}
 	sourceText := ""
 	if text != nil {

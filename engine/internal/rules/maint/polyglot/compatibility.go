@@ -135,11 +135,7 @@ func retryLanguage(evidence []*match) string {
 			continue
 		}
 		switch parsed.Language {
-		case "Cpp":
-			if parsed.Text == "WINAPI" {
-				return parsed.Language
-			}
-		case "Java", "CSharp", "Php":
+		case "Cpp", "Java", "CSharp", "Php":
 			return parsed.Language
 		default:
 			if grammarGapCandidates[parsed.Language] != nil {
@@ -283,7 +279,7 @@ func withOriginalText(matches []*match, original []byte) []*match {
 // stale.
 func applyRewrites(language string, evidence []*match, source []byte) []byte {
 	if language == "Cpp" {
-		return maskWindowsCallingConvention(evidence, source)
+		return maskCppGrammarGaps(evidence, source)
 	}
 	input := bytes.Clone(source)
 	changed := false

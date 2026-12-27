@@ -1,7 +1,11 @@
 package plan
 
 import (
+	"path/filepath"
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 )
@@ -27,12 +31,12 @@ func (run *sourceRun) startSweepListing() func() map[string][]string {
 			if _, known := listed[directory]; known {
 				continue
 			}
-			files := filesIn(directory)
+			listing := filesIn(directory)
 			// A listing that notes something, such as an unreadable folder, is also left to the sweep.
 			if len(carrier.directoryFailures) > 0 || len(carrier.program.TakeKeyedNotes()) > 0 {
 				return
 			}
-			listed[directory] = files
+			listed[directory] = listing
 		}
 	}()
 	return func() map[string][]string {
@@ -62,9 +66,18 @@ func preferListed(listing func() map[string][]string, filesIn func(string) []str
 		return filesIn
 	}
 	return func(directory string) []string {
-		if files, known := listing()[directory]; known {
-			return files
+		if known, ok := listing()[directory]; ok {
+			return known
 		}
 		return filesIn(directory)
+	}
+}
+
+// withoutAppleDouble leaves macOS metadata companions out of a sweep, as the inventory does.
+func withoutAppleDouble(filesIn func(string) []string) func(string) []string {
+	return func(directory string) []string {
+		return slices.DeleteFunc(slices.Clone(filesIn(directory)), func(relative string) bool {
+			return files.IsAppleDouble(filepath.Join(directory, relative))
+		})
 	}
 }

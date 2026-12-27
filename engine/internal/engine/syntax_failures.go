@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -145,11 +146,14 @@ func isModuleCode(fileSystem vfs.FS, file *ast.SourceFile) bool {
 	return isProbablyExternalModule(file) || nearestPackageIsModule(fileSystem, file.FileName())
 }
 
-// remainingSyntaxFailures keeps the syntax diagnostics that still mean a JavaScript file is invalid. The others are
-// a malformed type inside a JSDoc comment, which the native compiler reports as a syntax error, and a legacy octal
-// form in sloppy-mode code, which the compiler rejects because it treats every file as strict.
-// Other files keep every diagnostic.
+// remainingSyntaxFailures keeps the syntax diagnostics that still mean a source file is invalid. An import assertion
+// never does. In a JavaScript file two more are left out: a malformed type inside a JSDoc comment, which the native
+// compiler reports as a syntax error, and a legacy octal form in sloppy-mode code, which the compiler rejects because
+// it treats every file as strict.
 func remainingSyntaxFailures(fileSystem vfs.FS, file *ast.SourceFile, failures []*ast.Diagnostic) []*ast.Diagnostic {
+	failures = slices.DeleteFunc(slices.Clone(failures), func(failure *ast.Diagnostic) bool {
+		return coresyntaxast.IsImportAssertion(int(failure.Code()))
+	})
 	if len(failures) == 0 || !javaScriptFile.MatchString(file.FileName()) {
 		return failures
 	}
