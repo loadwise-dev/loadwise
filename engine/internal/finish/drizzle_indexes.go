@@ -16,6 +16,7 @@ type drizzlePair struct {
 // The sources and migrations are checked independently. Only mark a migration as secondary
 // once the editable declaration survives the project's ignore rules and review decisions.
 func (e *Env) linkDrizzleIndexes(findings []*jsv.Object, classify func(string, string) string) {
+	e.explainInlineConstraints(findings)
 	sources := map[drizzlePair]*jsv.Object{}
 	migrations := map[drizzlePair]*jsv.Object{}
 	for _, finding := range findings {

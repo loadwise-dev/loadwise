@@ -658,7 +658,11 @@ func checkRedundantIndexes(node *ast.Node, context *rule.Context) {
 		if target == nil {
 			continue
 		}
-		message, details := findingParts(found, tableLabel{table.Name, table.DbName, table.Orm, declarations.Unresolved}, tableDialect(prismaFileSystem(context), table, fileName))
+		dialect := tableDialect(prismaFileSystem(context), table, fileName)
+		message, details := findingParts(found, tableLabel{table.Name, table.DbName, table.Orm, declarations.Unresolved}, dialect)
+		if table.Orm == model.SchemaOrmDrizzle && repeatsPrimaryKey(indexes, index) {
+			details.Set("suggestion", primaryKeyDuplicateAdvice(index))
+		}
 		before := len(context.Findings())
 		context.Report(target, redundantIndexRuleID, message, "", details)
 		if table.Orm != model.SchemaOrmDrizzle || len(context.Findings()) == before {
@@ -672,6 +676,9 @@ func checkRedundantIndexes(node *ast.Node, context *rule.Context) {
 		}
 		if !declarations.UncertainNames && *table.Complete && exportedDrizzleTable(container) {
 			recordDrizzleSource(finding, table, indexes, index)
+			if plan := inlineConstraintPlan(table, indexes, index, dialect); plan != nil {
+				finding.SetPlan(DrizzleInlineConstraintPlan, plan)
+			}
 		}
 	}
 }
@@ -866,7 +873,8 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 			if addHistory(shared.found, found.index) {
 				continue
 			}
-			if len(shared.live[site]) > 1 {
+			severalHistories := len(shared.live[site]) > 1
+			if severalHistories {
 				found.index.dialect = ""
 			}
 			index := found.index
@@ -874,6 +882,9 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 			found.index.testDump = generatedTestDump(found, text)
 			table := tableLabel{name: schema.TableSpelling(index.table), orm: model.SchemaOrmSQL}
 			message, details := findingParts(found, table, adviceDialect(index))
+			if _, explained := details.Get("contextualReason"); !explained && !severalHistories && postgresSharesIndex(found, adviceDialect(index), text) {
+				details.Set("contextualReason", postgresSharedIndexReason)
+			}
 			line, column := lineAndColumn(text, index.at)
 			finding := rule.NewFinding(context.Scan.RelativeToWorkingDirectory(index.file), line, column, redundantIndexRuleID, message)
 			finding.Assign(details)
