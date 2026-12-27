@@ -20,6 +20,7 @@ import { packagePath } from '../../lib/shared/package-root.js';
 
 import { reviewFirstOptInConfig, showReviewFirst } from './show-review-first.js';
 import { showUnprovenRulesInChildren } from './show-review-first.js';
+import { removeTempDirectory } from './temp-project.js';
 
 showUnprovenRulesInChildren();
 
@@ -56,7 +57,7 @@ afterEach(() => {
 
 function monorepo(context: TestContext, files: Readonly<Record<string, string | object>>) {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-workspaces-')));
-  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  context.after(() => removeTempDirectory(root));
   for (const [name, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
     fs.writeFileSync(path.join(root, name), typeof text === 'string' ? text : JSON.stringify(text));
