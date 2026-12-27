@@ -11,9 +11,10 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
-const scriptNamedButtonReason = "A script this page loads finds this button by its id and writes its text or label when the page loads. Check the value it writes."
+const scriptNamedButtonReason = "A script of this page finds this button by its id, class or tag and writes its text or label when the page loads. Check the value it writes."
 
 // The properties and attributes whose value becomes the name of a button. innerHTML may hold only an icon.
 var namingAttributeNames = []string{"title", "aria-label"}
@@ -27,43 +28,80 @@ var pageObjects = []string{"window", "self", "globalThis", "document"}
 
 type pageScriptsKey struct{}
 
-type idCountsKey struct{}
+type hookCountsKey struct{}
 
-// namedByPageScript is true when a script the page loads writes a name into the button it looks up by id.
+// namedByPageScript is true when a script the page loads writes a name into the button it looks up by id, by a class
+// that no other element has, or by its tag on a page with one button.
 func namedByPageScript(element *template.MarkupElement, context *RuleContext) bool {
 	document := context.Document
-	id, written := template.StaticAttributeText(element, "id")
-	if !written || id == "" || context.FileSystem == nil || !plainHtmlFile.Test(document.File) || !isAbsolutePath(document.File) {
+	if context.FileSystem == nil || !plainHtmlFile.Test(document.File) || !isAbsolutePath(document.File) {
 		return false
 	}
-	// A second element with the id would be the one the script finds.
-	holders := document.Memo(idCountsKey{}, func() any {
-		counts := map[string]int{}
-		for _, other := range template.WalkElements(document.Roots) {
-			value, _ := template.StaticAttributeText(other, "id")
-			counts[value]++
-		}
-		return counts
-	}).(map[string]int)
-	if holders[id] != 1 {
+	hooks := ownHooks(element, document)
+	if len(hooks) == 0 {
 		return false
 	}
 	scripts := document.Memo(pageScriptsKey{}, func() any { return readPageScripts(context) }).([]*pageScript)
 	named := false
 	for _, script := range scripts {
-		if !strings.Contains(script.source, id) {
+		if !mentionsHook(script.source, hooks) {
 			continue
 		}
 		if script.reading == nil {
 			script.reading = newScriptReading(script.root)
+			script.reading.calledByHost = strings.Contains(script.source, "webkit.messageHandlers.controller")
 		}
-		writes, clears := script.reading.namesGivenTo(id, script.runsBefore(element))
+		writes, clears := script.reading.namesGivenTo(hooks, script.runsBefore(element))
 		if clears {
 			return false
 		}
 		named = named || writes
 	}
 	return named
+}
+
+// ownHooks are the selectors that find this element and no other: a second holder would be the one a script finds.
+func ownHooks(element *template.MarkupElement, document *template.MarkupDocument) map[string]bool {
+	counts := document.Memo(hookCountsKey{}, func() any {
+		counts := map[string]int{}
+		for _, other := range template.WalkElements(document.Roots) {
+			for _, hook := range hooksOf(other) {
+				counts[hook]++
+			}
+		}
+		return counts
+	}).(map[string]int)
+	own := map[string]bool{}
+	for _, hook := range hooksOf(element) {
+		if counts[hook] == 1 {
+			own[hook] = true
+		}
+	}
+	return own
+}
+
+func hooksOf(element *template.MarkupElement) []string {
+	var hooks []string
+	if id, written := template.StaticAttributeText(element, "id"); written && id != "" {
+		hooks = append(hooks, "#"+id)
+	}
+	classes, _ := template.StaticAttributeText(element, "class")
+	for _, class := range strings.Fields(classes) {
+		hooks = append(hooks, "."+class)
+	}
+	if element.TagName == "button" {
+		hooks = append(hooks, "button")
+	}
+	return hooks
+}
+
+func mentionsHook(source string, hooks map[string]bool) bool {
+	for hook := range hooks {
+		if strings.Contains(source, strings.TrimLeft(hook, "#.")) {
+			return true
+		}
+	}
+	return false
 }
 
 // runsBefore is true for a script that finishes before the parser reaches the element.
@@ -81,52 +119,62 @@ type pageScript struct {
 }
 
 func readPageScripts(context *RuleContext) []*pageScript {
-	fileSystem, document := context.FileSystem, context.Document
-	directory := tspath.GetDirectoryPath(tspath.NormalizePath(document.File))
 	var scripts []*pageScript
-	for _, element := range template.WalkElements(document.Roots) {
-		address, written := template.StaticAttributeText(element, "src")
-		address, _, _ = strings.Cut(address, "?")
-		if element.TagName != "script" || !written || strings.Contains(address, "//") || strings.HasSuffix(address, ".min.js") {
+	for _, element := range template.WalkElements(context.Document.Roots) {
+		if element.TagName != "script" || len(scripts) == maxPageScripts {
 			continue
 		}
-		candidates := []string{tspath.CombinePaths(directory, strings.TrimPrefix(address, "/"))}
-		// Without a package the path would stay relative, which the file system rejects.
-		if root := nearestPackage(fileSystem, document.File); strings.HasPrefix(address, "/") && root != "" {
-			candidates = append(candidates, tspath.CombinePaths(root, address[1:]))
-		}
-		path := firstModule(fileSystem, candidates)
-		if path == "" || len(scripts) == maxPageScripts {
-			continue
-		}
-		source, err := system.ReadBoundedSource(fileSystem, path, "Page script")
-		if err != nil {
-			continue
-		}
-		kind := core.ScriptKindJS
-		if strings.HasSuffix(path, ".ts") {
-			kind = core.ScriptKindTS
-		}
-		parsed := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/page-script", Path: tspath.Path("/page-script")}, source, kind)
-		if parsed != nil && len(parsed.Diagnostics()) == 0 {
-			kindOfScript, _ := template.StaticAttributeText(element, "type")
-			deferred := kindOfScript == "module" || template.AttributeNamed(element, "defer") != nil || template.AttributeNamed(element, "async") != nil
-			scripts = append(scripts, &pageScript{source: source, root: parsed.AsNode(), line: element.Line, column: element.Column, deferred: deferred})
+		path := linkedScript(context.FileSystem, context.Document.File, element)
+		if script := readPageScript(context.FileSystem, path); script != nil {
+			kind, _ := template.StaticAttributeText(element, "type")
+			script.line, script.column = element.Line, element.Column
+			script.deferred = kind == "module" || template.AttributeNamed(element, "defer") != nil || template.AttributeNamed(element, "async") != nil
+			scripts = append(scripts, script)
 		}
 	}
+	// A preload script runs before the page is parsed, so it keeps the position before every element.
+	if preload := readPageScript(context.FileSystem, electronPreload(context)); preload != nil {
+		scripts = append(scripts, preload)
+	}
 	return scripts
+}
+
+// readPageScript is nil for no path and for a script that cannot be read or parsed.
+func readPageScript(fileSystem vfs.FS, path string) *pageScript {
+	if path == "" {
+		return nil
+	}
+	source, err := system.ReadBoundedSource(fileSystem, path, "Page script")
+	if err != nil {
+		return nil
+	}
+	kind := core.ScriptKindJS
+	if strings.HasSuffix(path, ".ts") {
+		kind = core.ScriptKindTS
+	}
+	parsed := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/page-script", Path: tspath.Path("/page-script")}, source, kind)
+	if parsed == nil || len(parsed.Diagnostics()) != 0 {
+		return nil
+	}
+	return &pageScript{source: source, root: parsed.AsNode()}
 }
 
 // scriptReading indexes one script: what each name is bound to, where it is mentioned and what may write a name.
 type scriptReading struct {
 	bindings   map[string]int
 	reassigned map[string]bool
-	lookups    map[string]string
+	lookups    map[string]*ast.Node
 	blanks     map[string]bool
 	mentions   map[string][]*ast.Node
 	writes     []nameWrite
-	// label is the value of the write whose callers are being followed.
+	// label is the value of the write whose callers are being followed, hooks the selectors of the element asked about.
 	label *ast.Node
+	hooks map[string]bool
+	// helpers are the script's own shorthands; helperHooks the element each call of a writing one names.
+	helpers     scriptHelpers
+	helperHooks map[*ast.Node]string
+	// calledByHost: the application around a Safari extension calls the script's `show`, as Apple's template does.
+	calledByHost bool
 }
 
 type nameWrite struct {
@@ -143,7 +191,8 @@ var propertySlots = map[string]string{"textContent": contentSlot, "innerText": c
 var innerMarkupTag = regexp.MustCompile(`<[^>]*>`)
 
 func newScriptReading(root *ast.Node) *scriptReading {
-	reading := &scriptReading{bindings: map[string]int{}, reassigned: map[string]bool{}, lookups: map[string]string{}, blanks: map[string]bool{}, mentions: map[string][]*ast.Node{}}
+	reading := &scriptReading{bindings: map[string]int{}, reassigned: map[string]bool{}, lookups: map[string]*ast.Node{}, blanks: map[string]bool{}, mentions: map[string][]*ast.Node{},
+		helpers: newScriptHelpers(), helperHooks: map[*ast.Node]string{}}
 	var visit func(*ast.Node) bool
 	visit = func(node *ast.Node) bool {
 		reading.index(node)
@@ -151,6 +200,7 @@ func newScriptReading(root *ast.Node) *scriptReading {
 		return false
 	}
 	visit(root)
+	reading.addHelperWrites()
 	return reading
 }
 
@@ -164,12 +214,13 @@ func (reading *scriptReading) index(node *ast.Node) {
 			return
 		}
 		reading.bindings[name.Text()]++
+		reading.helpers.index(name.Text(), node)
 		if ast.IsVariableDeclaration(node) {
 			if initial := node.AsVariableDeclaration().Initializer; initial != nil && !mayHoldText(initial) {
 				reading.blanks[name.Text()] = true
 			}
-			if id := lookedUpID(node.AsVariableDeclaration().Initializer); id != "" {
-				reading.lookups[name.Text()] = id
+			if initial := node.AsVariableDeclaration().Initializer; initial != nil && ast.IsCallExpression(initial) {
+				reading.lookups[name.Text()] = initial
 			}
 		}
 	case ast.IsBinaryExpression(node) && node.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken:
@@ -189,6 +240,9 @@ func (reading *scriptReading) index(node *ast.Node) {
 		}
 	case ast.IsCallExpression(node):
 		call := node.AsCallExpression()
+		if ast.IsIdentifier(call.Expression) {
+			reading.helpers.calls = append(reading.helpers.calls, node)
+		}
 		if !ast.IsPropertyAccessExpression(call.Expression) {
 			return
 		}
@@ -204,36 +258,40 @@ func (reading *scriptReading) index(node *ast.Node) {
 	}
 }
 
-// elementID is the id of the element an expression stands for, "" when that is not certain.
-func (reading *scriptReading) elementID(target *ast.Node) string {
+// elementHook is the selector of the element an expression stands for, "" when that is not certain.
+func (reading *scriptReading) elementHook(target *ast.Node) string {
 	// A `document` of the script's own is that of a frame or another window.
 	if reading.bindings["document"] > 0 || reading.reassigned["document"] {
 		return ""
 	}
+	if hook, named := reading.helperHooks[target]; named {
+		return hook
+	}
 	if !ast.IsIdentifier(target) {
-		return lookedUpID(target)
+		return reading.lookedUp(target)
 	}
 	name := target.Text()
-	if reading.bindings[name] != 1 || reading.reassigned[name] {
+	if reading.bindings[name] != 1 || reading.reassigned[name] || reading.lookups[name] == nil {
 		return ""
 	}
-	return reading.lookups[name]
+	return reading.lookedUp(reading.lookups[name])
 }
 
 // namesGivenTo tells whether the script names the element as the page loads, and whether it ever empties that name.
-func (reading *scriptReading) namesGivenTo(id string, early bool) (names, clears bool) {
+func (reading *scriptReading) namesGivenTo(hooks map[string]bool, early bool) (names, clears bool) {
+	reading.hooks = hooks
 	named, removed := map[string]bool{}, map[string]bool{}
 	for _, write := range reading.writes {
 		reading.label = write.value
 		switch {
-		case reading.elementID(write.target) != id:
+		case !hooks[reading.elementHook(write.target)]:
 		case write.value == nil:
 			removed[write.slot] = true
 		case !mayHoldText(write.value) || ast.IsIdentifier(write.value) && reading.blanks[write.value.Text()]:
 			return false, true
 		// The element does not exist yet for what a script does at once, above it in the page.
 		case early && ast.FindAncestor(write.expression, ast.IsFunctionLike) == nil:
-		case reading.alwaysReached(write.expression, id) && reading.runsOnLoad(write.expression, map[*ast.Node]bool{}):
+		case reading.alwaysReached(write.expression) && reading.runsOnLoad(write.expression, map[*ast.Node]bool{}):
 			named[write.slot] = true
 		}
 	}
@@ -241,31 +299,6 @@ func (reading *scriptReading) namesGivenTo(id string, early bool) (names, clears
 		names = names || !removed[slot]
 	}
 	return names, false
-}
-
-// lookedUpID reads `document.getElementById("save")` and `document.querySelector("#save")`.
-func lookedUpID(expression *ast.Node) string {
-	if expression == nil || !ast.IsCallExpression(expression) {
-		return ""
-	}
-	call := expression.AsCallExpression()
-	if !ast.IsPropertyAccessExpression(call.Expression) || len(call.Arguments.Nodes) != 1 {
-		return ""
-	}
-	receiver := call.Expression.AsPropertyAccessExpression().Expression
-	if !ast.IsIdentifier(receiver) || receiver.Text() != "document" {
-		return ""
-	}
-	argument := literalText(call.Arguments.Nodes[0])
-	switch scriptCalledName(call) {
-	case "getElementById":
-		return argument
-	case "querySelector":
-		if id, found := strings.CutPrefix(argument, "#"); found && !strings.ContainsAny(id, " .#[]>:,+~") {
-			return id
-		}
-	}
-	return ""
 }
 
 func scriptCalledName(call *ast.CallExpression) string {
@@ -304,12 +337,12 @@ func mayHoldText(value *ast.Node) bool {
 }
 
 // alwaysReached is true when each run of the enclosing function gets to the write: no condition, loop or earlier return.
-func (reading *scriptReading) alwaysReached(write *ast.Node, id string) bool {
-	return reading.reachedFrom(nil, write, id)
+func (reading *scriptReading) alwaysReached(write *ast.Node) bool {
+	return reading.reachedFrom(nil, write)
 }
 
 // reachedFrom is alwaysReached for the part of a function that starts at from; nil stands for the whole function.
-func (reading *scriptReading) reachedFrom(from, write *ast.Node, id string) bool {
+func (reading *scriptReading) reachedFrom(from, write *ast.Node) bool {
 	node := write
 	for ; node != from && node.Parent != nil && !ast.IsFunctionLike(node.Parent); node = node.Parent {
 		switch parent := node.Parent; parent.Kind {
@@ -320,20 +353,24 @@ func (reading *scriptReading) reachedFrom(from, write *ast.Node, id string) bool
 			}
 		case ast.KindIfStatement:
 			branches := parent.AsIfStatement()
-			if !reading.writesWithin(branches.ThenStatement, id) || !reading.writesWithin(branches.ElseStatement, id) {
+			// `if (button)` only asks whether the button is there.
+			if node == branches.ThenStatement && branches.ElseStatement == nil && reading.hooks[reading.elementHook(branches.Expression)] {
+				continue
+			}
+			if !reading.writesWithin(branches.ThenStatement) || !reading.writesWithin(branches.ElseStatement) {
 				return false
 			}
 		default:
 			return false
 		}
 	}
-	return (from == nil || node == from) && !returnsBefore(node, write.Pos())
+	return (from == nil || node == from) && !returnsEarly(node, write.Pos())
 }
 
-func (reading *scriptReading) writesWithin(branch *ast.Node, id string) bool {
+func (reading *scriptReading) writesWithin(branch *ast.Node) bool {
 	return branch != nil && slices.ContainsFunc(reading.writes, func(write nameWrite) bool {
-		return write.value != nil && write.expression.Pos() >= branch.Pos() && write.expression.End() <= branch.End() && reading.elementID(write.target) == id &&
-			reading.reachedFrom(branch, write.expression, id)
+		return write.value != nil && write.expression.Pos() >= branch.Pos() && write.expression.End() <= branch.End() && reading.hooks[reading.elementHook(write.target)] &&
+			reading.reachedFrom(branch, write.expression)
 	})
 }
 
@@ -382,7 +419,8 @@ func (reading *scriptReading) mayBeSkipped(call, function *ast.Node) bool {
 			return true
 		}
 	}
-	return returnsBefore(node, call.Pos())
+	// The default of a parameter is evaluated only when the caller leaves it out.
+	return ast.IsParameterDeclaration(node) || returnsEarly(node, call.Pos())
 }
 
 // propertyChain is "app.labels" for that expression, "" for anything but names and their members.
@@ -452,6 +490,9 @@ func (reading *scriptReading) functionRunsOnLoad(function *ast.Node, visited map
 	if name == nil || !ast.IsIdentifier(name) {
 		return false
 	}
+	if reading.calledByHost && name.Text() == hostEntry && calledOnlyFromOutside(function, reading.mentions[name.Text()]) {
+		return true
+	}
 	return slices.ContainsFunc(reading.mentions[name.Text()], func(mention *ast.Node) bool {
 		return mention != name && reading.startsOnLoad(mention, visited)
 	})
@@ -478,7 +519,7 @@ func runsGivenCallback(call *ast.CallExpression, callback *ast.Node) bool {
 	name := scriptCalledName(call)
 	switch name {
 	case "addEventListener":
-		return len(call.Arguments.Nodes) > 0 && slices.Contains(pageLoadEvents, literalText(call.Arguments.Nodes[0])) &&
+		return len(call.Arguments.Nodes) > 0 && (slices.Contains(pageLoadEvents, literalText(call.Arguments.Nodes[0])) || isHandshake(callback)) &&
 			(!ast.IsPropertyAccessExpression(call.Expression) || isPageObject(call.Expression.AsPropertyAccessExpression().Expression))
 	case "then":
 		// The second callback of `then` runs only after a failure.

@@ -64,6 +64,8 @@ func templateMarkupReason(ruleID string, element *template.MarkupElement, contex
 	case suppliesAny(element, attributesThatSettle[ruleID], context.Document),
 		slices.Contains(textRules, ruleID) && hasContentBinding(element):
 		return suppliedByTemplateReason
+	case slices.Contains(textRules, ruleID) && translatedByDirective(element, context):
+		return translationDirectiveReason
 	case slices.Contains(textRules, ruleID) && namedByLocalisationScript(element, context):
 		return localisedTextReason
 	case slices.Contains(textRules, ruleID) && namedByKeyedAttribute(element, context):

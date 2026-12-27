@@ -36,5 +36,5 @@ func namesByI18nKey(element *template.MarkupElement) bool {
 
 func namedByLocalisationScript(element *template.MarkupElement, context *RuleContext) bool {
 	return (namesByI18nKey(element) && packageSourcesShow(context.FileSystem, context.Document.File, i18nAttributeEvidence)) ||
-		namedByLocalisedAttribute(element, context)
+		namedByLocalisedAttribute(element, context) || namedByPageLoop(element, context)
 }

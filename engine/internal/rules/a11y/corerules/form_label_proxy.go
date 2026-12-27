@@ -21,6 +21,8 @@ func formLabelProxyReason(element *template.MarkupElement, context *RuleContext)
 		return "Script opens this file picker through a separate control. Check that the visible trigger has an accessible name."
 	case replacedByQuill(element):
 		return "Quill replaces this list with its own picker. Check the name of the picker it builds."
+	case replacedByCodeMirror(element, context):
+		return codeMirrorReason
 	}
 	return ""
 }
@@ -62,14 +64,7 @@ func openedByScript(element *template.MarkupElement, document *template.MarkupDo
 		return false
 	}
 	var clicks []string
-	reference := strings.TrimSpace(template.WrittenValue(document, template.AttributeNamed(element, "ref")))
-	if reference == "" {
-		tag, _, _ := strings.Cut(template.TextFrom(document, element.Line, element.Column), ">")
-		if found := templateReference.FindStringSubmatch(tag); found != nil {
-			reference = found[1]
-		}
-	}
-	if isIdentifier.MatchString(reference) {
+	if reference := elementReference(element, document); reference != "" {
 		clicks = append(clicks, `(?:^|[^\w$])`+regexp.QuoteMeta(reference)+`(?:\s+as\s+[\w$]+\))?(?:[?!]?\.(?:current|value|nativeElement))?[?!]?\.click\(`)
 	}
 	if id, _ := template.StaticAttributeText(element, "id"); id != "" {
@@ -79,6 +74,21 @@ func openedByScript(element *template.MarkupElement, document *template.MarkupDo
 		return false
 	}
 	return regexp.MustCompile(strings.Join(clicks, "|")).MatchString(document.Text)
+}
+
+// elementReference is the name code uses for the element, from `ref="name"`, `ref={name}` or `#name`, or "".
+func elementReference(element *template.MarkupElement, document *template.MarkupDocument) string {
+	reference := strings.TrimSpace(template.WrittenValue(document, template.AttributeNamed(element, "ref")))
+	if reference == "" {
+		tag, _, _ := strings.Cut(template.TextFrom(document, element.Line, element.Column), ">")
+		if found := templateReference.FindStringSubmatch(tag); found != nil {
+			reference = found[1]
+		}
+	}
+	if !isIdentifier.MatchString(reference) {
+		return ""
+	}
+	return reference
 }
 
 var displayNone = `\s*=\s*\{[^{}]*\bdisplay\s*:\s*['"]none['"]`

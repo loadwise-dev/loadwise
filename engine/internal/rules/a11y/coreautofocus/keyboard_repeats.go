@@ -26,6 +26,12 @@ func repeatedByKeys(element *template.MarkupElement, context *RuleContext) strin
 		return "Headless UI's menu item passes keyboard activation on to this element as a click."
 	case choosesByEnter(element, context):
 		return "A key listener in this file moves along these rows with the arrow keys and runs the same function on Enter. Check that it is active whenever the list shows."
+	case pickedByCursor(element, handler, context):
+		return "The arrow keys move the highlight that marks these rows, and Enter or the handle the list exposes runs the same function for the highlighted one."
+	case repeatsShortcut(element, handler, context):
+		return "A key listener for the whole page makes the same call. Check that it is active whenever the element shows."
+	case delegatesInEditor(element, handler, context):
+		return "The element is editable, so Tab reaches it and it is announced as a text field; the click only serves what is inside."
 	case repeatsFieldEnter(element, context):
 		return "Pressing Enter in a text field next to the element runs the same function."
 	case answeredByParent(element, context):

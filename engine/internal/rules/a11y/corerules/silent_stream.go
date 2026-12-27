@@ -25,7 +25,9 @@ func mediaAutoplay(element *template.MarkupElement, context *RuleContext) []*rul
 		script := context.Document.Text + "\n" + coreautofocus.ComponentScript(context)
 		if hasScriptedPlayback(element, script) {
 			result.Set("contextualReason", "The script of this component starts, pauses or feeds this player. Check that playback starts on request and that people can stop it.")
-		} else if !isScriptFed(element, context.Document) {
+		} else if reason := sourcelessPlayerReason(element, context); reason != "" {
+			result.Set("contextualReason", reason)
+		} else if !isScriptFed(element, context.Document) && !feedsOnlyVideo(element, script, context.Document) {
 			continue
 		} else if previewsSilentCamera(script) {
 			result.Set("contextualReason", "The script of this component asks for a camera stream without sound, which this video appears to preview.")
@@ -64,7 +66,12 @@ func isScriptFed(element *template.MarkupElement, document *template.MarkupDocum
 	return element.TagName == "video" && scriptFed && !template.HasAttribute(element, "src") && len(element.Children) == 0
 }
 
-// A script that asks for a camera and never mentions audio has no sound to play.
+var audioTurnedOff = regexp.MustCompile(`\baudio\s*:\s*false\b`)
+
+// The script also receives streams from other people, whose sound no request here turns off.
+var remoteStream = regexp.MustCompile(`(?i)peer|remote|\bontrack\b`)
+
+// A script that asks for a camera and never asks for audio has no sound to play.
 func previewsSilentCamera(script string) bool {
-	return userMediaRequest.MatchString(script) && !audioWord.MatchString(script)
+	return !remoteStream.MatchString(script) && userMediaRequest.MatchString(script) && !audioWord.MatchString(audioTurnedOff.ReplaceAllString(script, ""))
 }

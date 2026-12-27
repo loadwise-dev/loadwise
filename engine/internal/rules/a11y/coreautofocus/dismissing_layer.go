@@ -36,7 +36,9 @@ var ownAreaGuard = regexp.MustCompile(
 		`\.target\s*===?\s*(?:this\b|[\w$.]+(?:Ref|\.\$el|\.current|\.value|\.nativeElement)\b)|` +
 		`\.target\s*!==?\s*[\w$.]*currentTarget\s*\)\s*(?:\{\s*)?return\b|is\w*(?:Background|Backdrop|Outside|Blank|Empty)\w*\(|` +
 		// A click inside the referenced content is ignored; `!ref.current.contains` means the reverse.
-		`(?:&&|\|\||\()\s*[A-Za-z_$][\w$]*\.current\??\.contains\(\s*[\w$.]*[tT]arget\w*\s*\)\s*\)\s*(?:\{\s*)?return\b`)
+		`(?:&&|\|\||\()\s*[A-Za-z_$][\w$]*\.current\??\.contains\(\s*[\w$.]*[tT]arget\w*\s*\)\s*\)\s*(?:\{\s*)?return\b|` +
+		// Closing only when the click is outside the referenced panel.
+		`(?:&&|\|\||\()\s*!\s*[A-Za-z_$][\w$]*\.current\??\.contains\(\s*[\w$.]*[tT]arget(?:\s+as\s+\w+)?\s*\)\s*\)\s*(?:\{\s*)?(?:set[A-Z]|on[A-Z]|close|hide|dismiss)\w*\(`)
 var innerPartGuard = regexp.MustCompile(`\.target\)?\.(?:closest|contains|classList)`)
 
 // One `^` for both spellings: with one in each, Go searches the whole rest of the page.
@@ -315,9 +317,32 @@ func codeAfterEscape(source string) []string {
 	var handlers []string
 	for _, key := range escapeWords.FindAllStringIndex(source, -1) {
 		after, _, _ := strings.Cut(source[key[0]:min(key[0]+escapeReach, len(source))], "break")
-		handlers = append(handlers, after)
+		handlers = append(handlers, untilHandlerEnds(after))
 	}
 	return handlers
+}
+
+var escapeHook = regexp.MustCompile(`^useEscape\w*(?:<[^<>()]*>)?\(`)
+
+// untilHandlerEnds leaves out what follows the function, or the hook call, that names the key: the next function, or
+// the click itself, may close the layer while Escape does something else.
+func untilHandlerEnds(code string) string {
+	if hook := escapeHook.FindString(code); hook != "" {
+		return hook + enclosedArguments(code[len(hook):])
+	}
+	depth := 0
+	for index := range len(code) {
+		switch code[index] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+		}
+		if depth < 0 {
+			return code[:index]
+		}
+	}
+	return code
 }
 
 // escapeCloses reports that a key handler names Escape and then runs what the layer's click runs.

@@ -25,6 +25,9 @@ func clickTypeReason(click *template.MarkupAttribute, context *RuleContext) stri
 var functionReference = regexp.MustCompile(`^(?:this\.)?([A-Za-z_$][\w$]*)(?:\.bind\(this\))?$`)
 var arrowHandler = regexp.MustCompile(`^(?:async\s+)?\(?\s*([A-Za-z_$][\w$]*)?\s*(?::[^()=]*)?\)?\s*=>\s*`)
 var forwardedCall = regexp.MustCompile(`^\{?\s*(?:return\s+|void\s+)?(?:this\.)?([A-Za-z_$][\w$]*)\(([^()]*)\)\s*;?\s*\}?$`)
+
+// Logging before the call changes nothing about the event.
+var leadingLogs = regexp.MustCompile(`^\{\s*(?:console\.\w+\([^()]*\)\s*[;\n]\s*)+`)
 var eitherHandler = regexp.MustCompile(`^[^?{}=]+\?([^:?{}=]+):([^:?{}=]+)$`)
 
 // scriptCancels follows a JSX handler to the function of the same file that runs and always cancels the click.
@@ -42,7 +45,7 @@ func scriptCancels(source, handler string) bool {
 	if head == nil || head[1] == "" {
 		return false
 	}
-	body := handler[len(head[0]):]
+	body := leadingLogs.ReplaceAllLiteralString(handler[len(head[0]):], "{")
 	if call := forwardedCall.FindStringSubmatch(body); call != nil {
 		position := slices.IndexFunc(strings.Split(call[2], ","), func(argument string) bool { return strings.TrimSpace(argument) == head[1] })
 		return position >= 0 && declarationsCancel(source, call[1], position)

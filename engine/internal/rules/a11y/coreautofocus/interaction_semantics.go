@@ -703,6 +703,8 @@ func ClickableNonInteractive(element *template.MarkupElement, context *RuleConte
 		plain.Set("contextualReason", lintDirectiveReason)
 	} else if reason := otherKeyboardPath(element, context); reason != "" {
 		plain.Set("contextualReason", reason)
+	} else if reason := rowAlreadyOffers(element, context); reason != "" {
+		plain.Set("contextualReason", reason)
 	} else if reason := redundantClick(element, context); reason != "" {
 		plain.Set("contextualReason", reason)
 	} else if reason := unprovenClick(element, context); reason != "" {

@@ -33,7 +33,7 @@ func componentOfScript(fileName string) (component string, isScript bool) {
 // componentScriptSkip is what recordSkippedComponent records for a script block that does not parse: the component
 // is listed with the first syntax error and only its script blocks are skipped. failed is false when the block parses.
 func componentScriptSkip(program *rule.Program, file *ast.SourceFile, component string) (skipped protocol.SkippedFile, note string, failed bool) {
-	syntaxErrors := program.TS.GetSyntacticDiagnostics(context.Background(), file)
+	syntaxErrors := remainingSyntaxFailures(program.FS, file, program.TS.GetSyntacticDiagnostics(context.Background(), file))
 	if len(syntaxErrors) == 0 {
 		return skipped, "", false
 	}

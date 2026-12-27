@@ -21,8 +21,8 @@ import (
 
 const unitID = "R-a11y-core-autofocus-template"
 
-// A long line of markup can indicate bundler output. Ignore quoted
-// attribute values such as embedded images and SVG path data.
+// A long line of markup can indicate bundler output. Ignore quoted attribute values such as embedded images and SVG
+// path data, comments and the bodies of styles.
 const minifiedLineLength = 5000
 const generatedHeaderLength = 2048
 const maxSiblingScriptCount = 50
@@ -53,6 +53,9 @@ type ComponentBindings struct {
 	SkipReason string
 }
 
+// MinifiedSkipReason is why a page whose markup sits on one very long line is left out.
+const MinifiedSkipReason = "markup appears minified (line exceeds 5,000 characters outside quoted attributes)"
+
 const quotedScriptAttributes = `(?:[ \t]+[\w:.-]+[ \t]*=[ \t]*(?:"[^"<>]*"|'[^'<>]*'))*`
 
 var jsonScriptOpening = regexp.MustCompile(`(?i)^<script` + quotedScriptAttributes +
@@ -70,7 +73,12 @@ func isJSONScriptLine(line string) bool {
 	return found && len(opening) < minifiedLineLength && jsonScriptOpening.MatchString(opening) && !strings.Contains(body, "<")
 }
 
+// hasMinifiedLine reads the page as it is first, which clears nearly every file without looking for its styles and comments.
 func hasMinifiedLine(text string) bool {
+	return hasLongLine(text) && hasLongLine(withoutStylesAndComments(text))
+}
+
+func hasLongLine(text string) bool {
 	lineStart := 0
 	for lineStart < len(text) {
 		newline := strings.IndexByte(text[lineStart:], '\n')
@@ -467,7 +475,7 @@ func analyzeTemplateFile(fileSystem vfs.FS, file string, text string, parsed *te
 	}
 	extension := jskit.ToLowerCase(extname(file))
 	if extension != ".vue" && extension != ".svelte" && hasMinifiedLine(text) {
-		return templateAnalysis{findings: []*rule.Finding{}, skipReason: "markup appears minified (line exceeds 5,000 characters outside quoted attributes)"}
+		return templateAnalysis{findings: []*rule.Finding{}, skipReason: MinifiedSkipReason}
 	}
 	if template.JinjaHtmlFile.Test(file) {
 		markup, ok := template.MaskJinja(text)

@@ -15,6 +15,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocustemplate"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/frontendfrontend"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes/flowskips"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/markupscan"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -188,6 +189,7 @@ func runMarkup(run *KindRun, payload json.RawMessage) (any, error) {
 	}
 	result := markupResult{Findings: []*rule.Finding{}}
 	skips := &coveragenotes.SkippedFiles{}
+	tests := &flowskips.Environment{FS: run.FS, CurrentDirectory: run.Scan.CurrentDirectory}
 	outcomes := make([]markupOutcome, len(input.Files))
 	parallel.For(len(input.Files), runtime.GOMAXPROCS(0), func(index int) {
 		outcomes[index] = input.scanFile(run, input.Files[index])
@@ -208,6 +210,11 @@ func runMarkup(run *KindRun, payload json.RawMessage) (any, error) {
 			if err != nil {
 				skip = err.Error()
 				note = fmt.Sprintf("The %s analysis of %s failed (%s). Skipped that file.", checker, relative, skip)
+			}
+			// Minified test and fixture pages are treated like unparsed test scripts: noted, but no gap in the coverage.
+			if skip == coreautofocustemplate.MinifiedSkipReason && tests.InTestLocation(file, relative) {
+				coveragenotes.NoteOnce(run.Program, "minified test markup "+relative, "Note: "+note)
+				continue
 			}
 			coveragenotes.RecordSkippedFile(run.Program, skips, model.SkippedFile{File: relative, Reason: skip}, note)
 			continue

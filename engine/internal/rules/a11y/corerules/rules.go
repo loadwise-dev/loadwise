@@ -583,6 +583,8 @@ func missingFormLabel(element *template.MarkupElement, context *RuleContext) []*
 		result.Set("contextualReason", reason)
 	} else if isInUnusedHiddenForm(context) {
 		result.Set("contextualReason", hiddenFormReason)
+	} else if reason := hiddenFieldStaysHiddenReason(element, context); reason != "" {
+		result.Set("contextualReason", reason)
 	} else if reason := unusableFieldReason(element, context.Document); reason != "" {
 		result.Set("contextualReason", reason)
 	}
@@ -708,6 +710,11 @@ func htmlMissingLang(fileSystem vfs.FS) ElementRule {
 			}
 			if result.String("contextualReason") == "" && document.StandaloneHtml {
 				if reason := unreadDocumentReason(fileSystem, document); reason != "" {
+					result.Set("contextualReason", reason)
+				}
+			}
+			if result.String("contextualReason") == "" && document.StandaloneHtml {
+				if reason := languageFromElsewhereReason(fileSystem, document); reason != "" {
 					result.Set("contextualReason", reason)
 				}
 			}
@@ -883,6 +890,8 @@ func viewportZoomDisabled(element *template.MarkupElement, context *RuleContext)
 		result.Set("contextualReason", reason)
 	} else if opensInElectron(context) {
 		result.Set("contextualReason", electronPageReason)
+	} else if opensInMacApp(context) {
+		result.Set("contextualReason", macAppPageReason)
 	}
 	return []*rule.Finding{result}
 }
@@ -1158,6 +1167,7 @@ func checkElement(element *template.MarkupElement, context *RuleContext, element
 		for _, elementRule := range elementRules {
 			for _, result := range elementRule(element, context) {
 				explainTemplateMarkup(result, element, context)
+				explainElementState(result, element, context)
 				*findings = append(*findings, result)
 			}
 		}

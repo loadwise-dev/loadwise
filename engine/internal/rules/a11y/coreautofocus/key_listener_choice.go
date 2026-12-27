@@ -170,7 +170,6 @@ func choosesByEnter(element *template.MarkupElement, context *RuleContext) bool 
 // loopOver is the list that renders item and the name of its position in it, from `v-for` or the nearest `.map`.
 func loopOver(item string, click *template.MarkupAttribute, element *template.MarkupElement, context *RuleContext) (list, position string) {
 	name := regexp.QuoteMeta(item)
-	vueLoop := regexp.MustCompile(`^\s*\(?\s*` + name + `\s*,\s*([\w$]+)[^)]*?\)?\s+(?:in|of)\s+([\w$.?]+)\s*$`)
 	ancestors := context.Ancestors
 	for level := len(ancestors); level >= 0; level-- {
 		owner := element
@@ -179,6 +178,7 @@ func loopOver(item string, click *template.MarkupAttribute, element *template.Ma
 		}
 		tag := template.TextFrom(context.Document, owner.Line, owner.Column)
 		if loop := loopDirective.FindStringSubmatch(tag); loop != nil {
+			vueLoop := regexp.MustCompile(`^\s*\(?\s*` + name + `\s*,\s*([\w$]+)[^)]*?\)?\s+(?:in|of)\s+([\w$.?]+)\s*$`)
 			if parts := vueLoop.FindStringSubmatch(loop[1]); parts != nil {
 				return parts[2], parts[1]
 			}
@@ -187,17 +187,25 @@ func loopOver(item string, click *template.MarkupAttribute, element *template.Ma
 	text := context.Document.Text
 	start := len(text) - len(template.TextFrom(context.Document, click.Line, click.Column))
 	before := text[max(0, start-loopReach):start]
+	// Only the nearest `.map` renders the row. One the pattern cannot read, such as `recent.filter(Boolean).map`, leaves
+	// the list unknown.
+	nearest := strings.LastIndex(before, "map(")
+	if nearest < 0 {
+		return "", ""
+	}
+	before = before[strings.LastIndexFunc(before[:nearest], endsListName)+1:]
 	mapped := regexp.MustCompile(`([\w$]+(?:\??\.[\w$]+)*)\??\.map\(\s*\(\s*` + name + `\s*(?::[^,()]*)?,\s*([\w$]+)`)
-	found := mapped.FindAllStringSubmatchIndex(before, -1)
+	found := mapped.FindStringSubmatch(before)
 	if found == nil {
 		return "", ""
 	}
-	// A later `.map` the pattern cannot read, such as `recent.filter(Boolean).map`, may be the one that renders the row.
-	last, nearest := found[len(found)-1], strings.LastIndex(before, "map(")
-	if nearest >= last[1] {
-		return "", ""
-	}
-	return before[last[2]:last[3]], before[last[4]:last[5]]
+	return found[1], found[2]
+}
+
+// endsListName is false for the characters a list such as `props.results?.items` is written with.
+func endsListName(character rune) bool {
+	return character != '$' && character != '_' && character != '.' && character != '?' &&
+		(character < '0' || character > '9') && (character < 'a' || character > 'z') && (character < 'A' || character > 'Z')
 }
 
 // marksPosition: the row compares its position with something, itself or in a function it hands the position to.

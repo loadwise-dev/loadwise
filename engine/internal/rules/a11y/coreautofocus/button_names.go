@@ -19,6 +19,8 @@ func buttonNamedElsewhere(element *template.MarkupElement, context *RuleContext)
 		return "This hidden button is out of the Tab order and only receives the form's Enter submission."
 	case isSliderArrow(element, context.Document):
 		return "A slider receives this button as its next or previous control. Check that its accessibility module, which names it, is on."
+	case hasFilledRef(element, context):
+		return "An effect of this component writes text or a label into the button through its ref. Check the text it writes."
 	case scriptWritesName(element, context):
 		return "The script of this component writes the button's text or title when it runs."
 	case receivesContent(element, context.Document):

@@ -43,6 +43,14 @@ var ownPageWords = regexp.MustCompile(`\b(?:register|registration|check ?out|pro
 var administratorWords = regexp.MustCompile(`\b(?:admin|admins|administrator)\b`)
 var managedPeopleWords = regexp.MustCompile(`\b(?:users|members?|customers?|tenants?|subscribers?|staff|employees?)\b`)
 
+// A vendor can be signed in to an administration of their own, and `vendor` is also where copied packages live, so
+// only a page about vendors inside a general administration manages other people.
+var vendorWords = regexp.MustCompile(`\b(?:vendors?|sellers?|suppliers?)\b`)
+
+// `admin/userEdit` manages a user, while `admin/user/edit-profile` can be the administrator's own.
+var userChange = regexp.MustCompile(`\buser (?:add|create|edit)\b(?: (?:my|own|profile|account|password|e ?mail)\b)?`)
+var ownUserChange = regexp.MustCompile(`(?:my|own|profile|account|password|mail)$`)
+
 // A field that says "your email" outranks the words of the page around it.
 var addressesVisitor = regexp.MustCompile(`\b(?:your|my) (?:e ?mail|name|phone|number|address)\b`)
 
@@ -57,6 +65,10 @@ var formAttributes = []string{"id", "name", "action", "onsubmit", "onngsubmit"}
 
 // The text of headings, legends, titles and buttons says what a form is for.
 var formTitles = regexp.MustCompile(`(?is)<(?:h[1-6]|legend|title|button)\b[^<>]*>([^<]{1,120})<|type=["']submit["'][^<>]*\svalue=["']([^"']{1,60})["']`)
+
+// Titles of component libraries. They also head a visitor's own details, so only a phrase that names somebody or
+// something else counts there, not a role such as "member".
+var componentTitles = regexp.MustCompile(`(?is)<(?:mat-card-title|ion-card-title|ion-title|v-card-title|card-?title|dialog-?title|modal-?title)\b[^<>]*>([^<]{1,120})<`)
 var markupTags = regexp.MustCompile(`<[^<>]*>?`)
 
 // A translation key such as `users.form.email` names where the text lives, not whom it is about.
@@ -85,21 +97,34 @@ func somebodyElsesFieldReason(element *template.MarkupElement, context *RuleCont
 	nearby := words(nearbyText(document, element, form))
 	texts := []string{path, field, owner, nearby}
 	accepting := passwordInput.Test(document.Text) || acceptingWords.MatchString(owner) || acceptingWords.MatchString(nearby)
-	if anyMatch(otherThingWords, texts...) ||
+	if anyMatch(otherThingWords, texts...) || otherThingWords.MatchString(words(componentTitleText(document, element, form))) ||
 		!accepting && anyMatch(invitationWords, field, owner, nearby) ||
 		anyMatch(settingsWords, texts...) && anyMatch(serverWords, texts...) ||
-		anyMatch(roleWords, texts...) && !ownPage(path, owner, nearby) {
+		anyMatch(roleWords, texts...) && !ownPage(projectPath(context), owner, nearby) {
 		return "This form appears to manage details of another person, record or device. Check whether the field asks about the visitor before enabling autocomplete."
 	}
 	return ""
 }
 
-func ownPage(path, owner, nearby string) bool {
+func ownPage(file, owner, nearby string) bool {
+	path := words(file)
 	if anyMatch(firstRunWords, path, owner, nearby) {
 		return true
 	}
-	managing := anyMatch(administratorWords, path, owner) && anyMatch(managedPeopleWords, path, owner)
+	managing := anyMatch(administratorWords, path, owner) &&
+		(anyMatch(managedPeopleWords, path, owner) || changesUser(path) || changesUser(owner) || managesVendors(file, owner))
 	return !managing && anyMatch(ownPageWords, path, owner)
+}
+
+func changesUser(text string) bool {
+	change := userChange.FindString(text)
+	return change != "" && !ownUserChange.MatchString(change)
+}
+
+func managesVendors(file, owner string) bool {
+	nameStart := strings.LastIndexAny(file, `/\`) + 1
+	folders := words(file[:nameStart])
+	return administratorWords.MatchString(folders) && !vendorWords.MatchString(folders) && anyMatch(vendorWords, words(file[nameStart:]), owner)
 }
 
 func anyMatch(pattern *regexp.Regexp, texts ...string) bool {
@@ -118,6 +143,26 @@ func enclosingForm(ancestors []*template.MarkupElement) *template.MarkupElement 
 // nearbyText is the visible text above the field and the titles of its form, or
 // of the surrounding lines when it has none.
 func nearbyText(document *template.MarkupDocument, element, form *template.MarkupElement) string {
+	lines, field := formLines(document, element, form)
+	text := []string{markupTags.ReplaceAllString(strings.Join(lines[max(0, field-labelLines):field+1], " "), " ")}
+	for _, title := range formTitles.FindAllStringSubmatch(strings.Join(lines, "\n"), -1) {
+		text = append(text, title[1], title[2])
+	}
+	return translationNamespace.ReplaceAllString(strings.Join(text, " "), "")
+}
+
+func componentTitleText(document *template.MarkupDocument, element, form *template.MarkupElement) string {
+	lines, _ := formLines(document, element, form)
+	var text []string
+	for _, title := range componentTitles.FindAllStringSubmatch(strings.Join(lines, "\n"), -1) {
+		text = append(text, title[1])
+	}
+	return translationNamespace.ReplaceAllString(strings.Join(text, " "), "")
+}
+
+// formLines are the lines from a little above the form to its end, or those around a field without one, and the
+// position of the field among them.
+func formLines(document *template.MarkupDocument, element, form *template.MarkupElement) ([]string, int) {
 	firstLine := element.Line
 	if form != nil {
 		firstLine = form.Line
@@ -130,11 +175,7 @@ func nearbyText(document *template.MarkupDocument, element, form *template.Marku
 		for end = field + 1; end < len(lines) && !strings.Contains(lines[end-1], "</form>"); end++ {
 		}
 	}
-	text := []string{markupTags.ReplaceAllString(strings.Join(lines[max(0, field-labelLines):field+1], " "), " ")}
-	for _, title := range formTitles.FindAllStringSubmatch(strings.Join(lines[:end], "\n"), -1) {
-		text = append(text, title[1], title[2])
-	}
-	return translationNamespace.ReplaceAllString(strings.Join(text, " "), "")
+	return lines[:end], field
 }
 
 // projectPath leaves out the folders above the scanned project, such as a home directory under `Users`.

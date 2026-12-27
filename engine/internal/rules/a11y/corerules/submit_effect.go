@@ -31,6 +31,9 @@ func submitEffectReason(element, form *template.MarkupElement, click *template.M
 	if setsSubmitType(element) && submitsNothingElse(form, submit, click, document) {
 		return "The stepper directive on this button sets type=\"submit\" itself."
 	}
+	if submit != nil && !hasTwoSubmitHandlers(form) && classMethodOnlyCancels(submit, context) {
+		return noSubmitEffectReason
+	}
 	if submit == nil {
 		if angularCancelsSubmit(form, click, document) && isDefaultButton(form, click) && isMainAction(element, click, document) {
 			return "This looks like the form's first submit button and its main action, which the default submit type fits. Check that Angular handles this form, so the page does not reload, and that Enter should run the action."
@@ -76,6 +79,11 @@ func submitHandler(form *template.MarkupElement) *template.MarkupAttribute {
 		}
 	}
 	return nil
+}
+
+// hasTwoSubmitHandlers: `(submit)` and `(ngSubmit)` can stand on one form, and both run.
+func hasTwoSubmitHandlers(form *template.MarkupElement) bool {
+	return template.HasAttribute(form, "onngsubmit") && template.HasAttribute(form, "onsubmit")
 }
 
 func handlerText(document *template.MarkupDocument, handler *template.MarkupAttribute) string {
@@ -192,6 +200,34 @@ var idleStatement = regexp.MustCompile(`^(?:[\w$]+\??\.(?:preventDefault|stopPro
 var cancelCall = regexp.MustCompile(`\.preventDefault\(\)$`)
 var returnFalse = regexp.MustCompile(`^return\s+false$`)
 var emptyingArrow = regexp.MustCompile(`^(?:async\s+)?(?:\([^()]*\)|[\w$]+)\s*=>\s*`)
+
+var eventCall = regexp.MustCompile(`^([A-Za-z_$][\w$]*)\(\s*\$event\s*\)$`)
+
+// classMethodOnlyCancels: an Angular submit handler such as `stay($event)`, whose method in the component class calls
+// preventDefault and nothing else.
+func classMethodOnlyCancels(submit *template.MarkupAttribute, context *RuleContext) bool {
+	call := eventCall.FindStringSubmatch(handlerText(context.Document, submit))
+	if call == nil {
+		return false
+	}
+	source := componentClass(context)
+	quoted := regexp.QuoteMeta(call[1])
+	method := regexp.MustCompile(`(?m)^[ \t]*(?:(?:public|private|protected)\s+)?` + quoted +
+		`\s*\(\s*([\w$]+)(?:\s*:\s*[\w.]+)?\s*\)\s*(?::\s*void\s*)?\{([^{}]*)\}`)
+	found := method.FindStringSubmatch(source)
+	if found == nil || countDeclarations(quoted, source) > 1 {
+		return false
+	}
+	cancels := false
+	for _, statement := range strings.FieldsFunc(found[2], func(character rune) bool { return character == ';' || character == '\n' }) {
+		statement = strings.TrimSpace(statement)
+		if !idleStatement.MatchString(statement) {
+			return false
+		}
+		cancels = cancels || statement == found[1]+".preventDefault()"
+	}
+	return cancels
+}
 
 // onlyCancels accepts a submit handler that keeps the browser from posting and does nothing else: a bare Vue
 // `@submit.prevent`, `(e) => e.preventDefault()`, or a function of the file with only that in its body. An empty

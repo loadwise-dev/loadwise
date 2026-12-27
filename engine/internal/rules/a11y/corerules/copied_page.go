@@ -118,6 +118,8 @@ func markCopiedPage(context *RuleContext, result *rule.Finding) {
 	}
 	if reason := copiedPageReason(context); reason != "" {
 		result.Set("contextualReason", reason)
+	} else if reason := publicPageReason(context, result); reason != "" {
+		result.Set("contextualReason", reason)
 	} else if typeDocThemeFinding(context.Document, result) {
 		result.Set("contextualReason", "This markup matches the TypeDoc theme. Check the theme before editing the generated page.")
 	} else if reason := copiedViewerReason(context.Document); reason != "" {
