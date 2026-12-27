@@ -191,6 +191,19 @@ func mayHoldSources(listing Listing) bool {
 	return len(listing.SkippedFiles) > 0 || slices.ContainsFunc(listing.Files, isImplementationSource)
 }
 
+// noteUncheckedComponents says which scripts an accessibility check could not read in a folder without a manifest to
+// infer them from, when a plain script among them is a component, and whether it did. Nothing about a .js name tells
+// that it holds one.
+func (p *planner) noteUncheckedComponents(directory string) bool {
+	scripts := p.checkableScripts(directory, p.listFiles(directory, nil))
+	if !p.holdsComponentScripts(directory, scripts) {
+		return false
+	}
+	p.note(terminalSafe("Note: no tsconfig.json, jsconfig.json or package.json in " + directory +
+		"; the accessibility checker left out " + scriptCount(scripts) + ". Add a tsconfig.json to check them."))
+	return true
+}
+
 // noteMarkupOnly says which scripts a performance check that read only markup left out, and whether there are any.
 func (p *planner) noteMarkupOnly(directory string) bool {
 	scripts := p.checkableScripts(directory, p.listFiles(directory, nil))

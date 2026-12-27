@@ -18,7 +18,7 @@ var (
 	jinjaHTMLFile    = regexp.MustCompile(`(?i)\.html?\.(?:jinja|jinja2|j2)$`)
 	frontendJSX      = regexp.MustCompile(`(?i)\.[jt]sx$`)
 	frontendPackages = map[string]bool{
-		"react": true, "react-dom": true, "preact": true, "vue": true, "nuxt": true, "svelte": true,
+		"react": true, "react-dom": true, "react-native": true, "preact": true, "vue": true, "nuxt": true, "svelte": true,
 		"@sveltejs/kit": true, "@angular/core": true, "solid-js": true, "next": true, "astro": true,
 		"@remix-run/react": true, "lit": true,
 	}
@@ -154,12 +154,14 @@ func (p *planner) mayHavePerfMarkup(root string) bool {
 	return found
 }
 
-// hasFrontendSources is whether the folder has JSX, HTML, Vue or Svelte files or a frontend dependency.
+// hasFrontendSources is whether the folder has JSX, HTML, Vue or Svelte files, a frontend dependency or, failing
+// those, a script that holds JSX or imports React.
 func (p *planner) hasFrontendSources(directory string) bool {
 	resolved := resolveFrom(p.cwd, directory)
 	listing := p.frontendCandidates(resolved)
 	return len(listing.SkippedFiles) > 0 ||
-		slices.ContainsFunc(listing.Files, func(file string) bool { return isFrontendCandidate(resolved, file) })
+		slices.ContainsFunc(listing.Files, func(file string) bool { return isFrontendCandidate(resolved, file) }) ||
+		p.holdsComponentScripts(resolved, listing.Files)
 }
 
 // probeFrontend is the parent's probe; it lists the same files the child's inventory does, but stops at the first

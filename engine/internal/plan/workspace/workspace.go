@@ -99,8 +99,8 @@ type Source struct {
 	SkipProgram   bool
 	// ScriptsLeftOut is true when no config was found and JavaScript or TypeScript files were left unchecked.
 	ScriptsLeftOut bool
-	// ComponentsLeftOut is true when JSX files were left out beside inferred packages or projects: the scripts sure to
-	// matter to accessibility.
+	// ComponentsLeftOut is true when JSX files were left out beside inferred packages or projects, or React scripts in
+	// a folder without a manifest: the scripts sure to matter to accessibility.
 	ComponentsLeftOut bool
 	// FilesOnly is true for `loadwise sec` alone on a folder without a project config, whose project-file counts
 	// join its report.
@@ -160,6 +160,8 @@ type planner struct {
 	notes               *[]string
 
 	workspaceBoundaries map[string]bool
+	// probedScripts are the plain scripts read for JSX or React code, and whether they hold any.
+	probedScripts map[string]bool
 }
 
 func newPlanner(cwd string, options Options) *planner {
@@ -178,6 +180,7 @@ func newPlanner(cwd string, options Options) *planner {
 		rootByDirectory:  map[string]string{},
 
 		unreadableManifests: map[string]bool{},
+		probedScripts:       map[string]bool{},
 	}
 }
 
@@ -348,14 +351,22 @@ func (p *planner) planSource(source *Source) {
 		!p.isConfiglessDirectory(source.Project)
 	source.SkipProgram = markupOnly && !securityProjectScope || source.FilesOnly && source.InferredFiles == nil ||
 		slices.Equal(commands, []string{"a11y"}) && p.lacksFrontend(source, workspace)
+	// A scan that skips the program still leaves those components unread.
+	if workspace != nil {
+		source.ComponentsLeftOut = workspace.componentsLeftOut
+	}
 	if source.SkipProgram {
 		if markupOnly && !securityProjectScope {
 			source.ScriptsLeftOut = p.noteMarkupOnly(input)
 		}
+		if coverage == nil && workspace == nil && len(p.options.Files) == 0 && slices.Contains(commands, "a11y") &&
+			p.isConfiglessDirectory(source.Project) {
+			source.ComponentsLeftOut = p.noteUncheckedComponents(input)
+		}
 		return
 	}
 	if workspace != nil {
-		source.ScriptsLeftOut, source.ComponentsLeftOut = workspace.scriptsLeftOut, workspace.componentsLeftOut
+		source.ScriptsLeftOut = workspace.scriptsLeftOut
 	}
 	switch {
 	case source.InferredFiles != nil:
@@ -387,7 +398,7 @@ func (p *planner) lacksFrontend(source *Source, workspace *Workspace) bool {
 	case workspace != nil:
 		return !slices.ContainsFunc(workspace.Packages, func(packaged Directory) bool {
 			return p.hasFrontendSources(resolveFrom(p.cwd, packaged.Directory))
-		}) && !slices.ContainsFunc(workspace.StandaloneFiles, frontendJSX.MatchString) &&
+		}) && !p.holdsComponents(workspace.Directory, workspace.StandaloneFiles) &&
 			!slices.ContainsFunc(p.workspaceSweepRoots(workspace), p.hasFrontendSources)
 	case source.InferredFiles == nil && p.isConfiglessDirectory(source.Project):
 		return true
