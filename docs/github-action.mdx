@@ -69,7 +69,7 @@ The examples use only the inputs in the table above.
 
 ### Check only the lines a pull request changes
 
-Pull requests gate on new code by default. With `scope: auto`, a pull request fails only on findings on lines it touched, and the log ends with "Findings outside the changed lines are not checked in this run (run `loadwise check` to see them)." The run does not count them, because that needs a full scan. Set `count-existing: true` to run that second scan and print "N existing findings outside the changed lines are not shown (run loadwise check to see them)" in the log and job summary; it roughly doubles the run time. Other events still gate on every finding. Set `scope: all` to gate pull requests on every finding, or`scope: changed` to apply the changed-lines gate to every event with a base commit.
+Pull requests gate on new code by default. With `scope: auto`, a pull request fails only on findings on lines it touched, and the log ends with "Findings outside the changed lines are not checked in this run (run `loadwise check` to see them)." The run does not count them, because that needs a full scan. Set `count-existing: true` to run that second scan and print "N existing findings outside the changed lines are not shown (run loadwise check to see them)" in the log and job summary; it roughly doubles the run time. Other events still gate on every finding. Set `scope: all` to gate pull requests on every finding, or `scope: changed` to apply the changed-lines gate to every event with a base commit.
 
 **Upgrade note.** Earlier versions gated every event on all findings. With `scope: auto`, a pull request whose base commit is available (for example with `fetch-depth: 0`) now passes when its only findings sit outside the diff, and findings that land on unchanged lines, such as cross-file ones, no longer fail it. Every changed-line run says so in the log and the job summary: "Gating on changed lines only (scope: auto). Set `scope: all` to gate on every finding." Set `scope: all` to restore the old behaviour.
 
@@ -97,7 +97,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: '24'
           cache: npm
       - run: npm ci
       - uses: loadwise-dev/loadwise@v0
@@ -180,7 +180,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: '24'
           cache: npm
       - run: npm ci
       - uses: loadwise-dev/loadwise@v0
