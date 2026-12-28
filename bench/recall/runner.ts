@@ -8,6 +8,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import type { Finding, Pillar } from '../../lib/shared/types.js';
 import { packagePath } from '../../lib/shared/package-root.js';
+import type { ScanReport } from '../../types/scan.js';
 
 interface RecallOptions {
   caseIds: string[];
@@ -77,7 +78,8 @@ interface CheckerReport {
   skippedFiles?: number | unknown[];
 }
 
-type CombinedReport = Partial<Record<(typeof PILLAR_KEYS)[Pillar], CheckerReport | null>>;
+type CombinedReport = Partial<Record<(typeof PILLAR_KEYS)[Pillar], CheckerReport | null>> &
+  Pick<ScanReport, '_coverage'>;
 
 interface CliRun {
   status: number | null;
@@ -131,7 +133,10 @@ async function scanProject(
   const result = await runCli(args, projectDir);
   const incomplete = `Incomplete scan for ${path.basename(projectDir)} (${pillar})`;
   const parsed = parseCliReport(result, incomplete);
-  const report = polyglotFiles ? parsed : parsed?.[PILLAR_KEYS[pillar]];
+  const key = PILLAR_KEYS[pillar];
+  if (!polyglotFiles && parsed?._coverage?.[key]?.status === 'incomplete')
+    throw new Error(`${incomplete}: checker reported incomplete coverage.`);
+  const report = polyglotFiles ? parsed : parsed?.[key];
   if (!report || !Array.isArray(report.findings)) throw new Error(`${incomplete}: missing checker findings.`);
   const expectedFiles = polyglotFiles?.length ?? expectedProjectFiles;
   const mode = polyglotFiles ? 'polyglot' : 'project';

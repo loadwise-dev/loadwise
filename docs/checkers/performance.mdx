@@ -49,7 +49,7 @@ A scan that builds several TypeScript programs, one per config in a monorepo or 
 
 The engine is an optional npm package for your platform, `@loadwise/engine-<platform>-<arch>`, installed with `loadwise` at the same version. Packages exist for `darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, `win32-arm64` and `win32-x64`. See the [system requirements](/guides/upgrade-0.13#requirements) for each platform. If Loadwise cannot find an engine, `loadwise check` exits 2. Keep optional dependencies enabled when installing. Avoid `--omit=optional` with npm, `--no-optional` with pnpm and `--ignore-optional` with Yarn. On another platform, set `LOADWISE_ENGINE_BINARY` to an engine [built from source](https://github.com/loadwise-dev/loadwise/blob/main/engine/README.md).
 
-The ast-grep binary (`@ast-grep/cli-<platform>`) is also an optional package. Without it, the polyglot checks are unavailable. Check stderr and skipped-file counts before interpreting a clean result.
+The ast-grep binary (`@ast-grep/cli-<platform>`) is also an optional package. If it is unavailable, the default maintainability scan warns on stderr and can still exit successfully without analyzing non-JavaScript languages. Explicit polyglot commands report skipped files and exit 2. With Yarn Plug’n’Play on macOS or Linux, the binary can remain inside a zip archive. Use Yarn’s `node-modules` linker if you need native polyglot checks.
 
 {/* loadwise:rules:start checker=performance group=source-checks */}
 
@@ -278,7 +278,7 @@ The connection comes from the environment, never a flag: `DATABASE_URL` (or the 
 
 ```sh
 npx loadwise perf db --env-file .env.staging --schema-snapshot snapshot.json
-npx loadwise perf db --queries queries.sql --analyze
+npx loadwise perf db --env-file .env.staging --queries queries.sql --analyze
 npx loadwise perf --schema snapshot.json
 ```
 
@@ -287,13 +287,13 @@ npx loadwise perf --schema snapshot.json
 | `--schema-snapshot FILE`                     | Write a schema snapshot (indexes, table sizes, measured round trip) for `--schema`.                             |
 | `--top N`                                    | Explain the N slowest statements (default 20).                                                                  |
 | `--queries FILE`                             | Explain these concrete SELECT statements.                                                                       |
-| `--analyze`                                  | Run `EXPLAIN ANALYZE` on the `--queries` SELECTs inside rolled-back read-only transactions.                     |
+| `--analyze`                                  | PostgreSQL only. Run `EXPLAIN ANALYZE` on `--queries` SELECTs in read-only transactions and roll them back.     |
 | `--measure --i-understand-this-locks-tables` | PostgreSQL staging only. Time each suggested index for `--queries` by building it in a rolled-back transaction. |
 | `--runs N`                                   | `EXPLAIN ANALYZE` runs per side for `--measure` (default 5).                                                    |
 
 `--all-findings`, `--ignore RULE` and `--json` work as in the other commands.
 
-For a local SQLite file, use `loadwise perf db --engine sqlite --sqlite-file app.sqlite --queries queries.sql`. Loadwise opens the file read-only with Node's SQLite module and returns `EXPLAIN QUERY PLAN` details for SELECT statements. It skips other statements, leaves the SELECTs unevaluated, and uses no project driver. On Node 22, Node prints an `ExperimentalWarning` for its SQLite module on each run; the warning does not affect the result.
+For a local SQLite file, use `loadwise perf db --engine sqlite --sqlite-file app.sqlite --queries queries.sql`. Loadwise opens the file read-only with Node's SQLite module and returns `EXPLAIN QUERY PLAN` details for SELECT statements. It skips other statements, leaves the SELECTs unevaluated, and uses no project driver. SQLite mode rejects `--analyze`, `--measure`, `--schema-snapshot`, `--url-env` and `--env-file`. On Node 22, Node prints an `ExperimentalWarning` for its SQLite module on each run. The warning does not affect the result.
 
 {/* loadwise:rules:start checker=performance group=database-inspection-optional */}
 
@@ -308,6 +308,8 @@ For a local SQLite file, use `loadwise perf db --engine sqlite --sqlite-file app
 
 {/* loadwise:rules:end */}
 
-**Safety.** Sessions and transactions are read-only, with a 5 s statement timeout on PostgreSQL, and only SELECT, INSERT, UPDATE and DELETE can be explained. `EXPLAIN ANALYZE` runs only for a plain SELECT (a `WITH` that modifies data is refused). MongoDB uses a command allowlist. Error text replaces the connection URL, host, user, password and resolved IP addresses with `[redacted]`. Usage counters come from the node that answered, so an index unused here may still be used on a replica.
+**Safety.** Database inspection is read-only by default, with a 5 s statement timeout on PostgreSQL. Only SELECT, INSERT, UPDATE and DELETE can be explained. `EXPLAIN ANALYZE` runs only for a plain SELECT (a `WITH` that modifies data is refused). MongoDB uses a command allowlist. Error text replaces the connection URL, host, user, password and resolved IP addresses with `[redacted]`. Usage counters come from the node that answered, so an index unused here may still be used on a replica.
 
-**`--measure` blocks writes** to the table while each index builds. It refuses a connection variable or database name matching `/prod/i`, a replica, an unknown table size and any table over 5,000,000 estimated rows, and it needs the long confirmation flag. With the HypoPG extension, suggested indexes are also checked hypothetically. Output labels every figure as _measured_ (timed on your database) or _estimated_ (planner statistics, a model or HypoPG).
+**`--measure` blocks writes to the table until rollback.** Use it only on a PostgreSQL staging database. For each suggested index, Loadwise opens a read-write transaction, builds the index, switches to read-only mode, times the queries and rolls back the transaction. The lock timeout is 2 s and the statement timeout is 30 s per statement. The table can stay locked for longer than 30 s across multiple statements.
+
+Measurement requires the long confirmation flag and refuses a connection variable or database name matching `/prod/i` or a replica. It skips tables of unknown size and tables over 5,000,000 estimated rows. With the HypoPG extension, suggested indexes are also checked hypothetically. Output labels every figure as _measured_ (timed on your database) or _estimated_ (planner statistics, a model or HypoPG).

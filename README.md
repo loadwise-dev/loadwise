@@ -466,11 +466,11 @@ The source checker compares the indexes declared in the project's ORM schema (Pr
 
 `npx loadwise perf db` is the only command that connects to a database. Point it at a staging or read replica database, never a primary you cannot afford to touch. It uses the project's own `pg`, `mysql2` or `mongodb` package.
 
-The connection comes from the environment, never a flag: `DATABASE_URL` (or the variable named by `--url-env`) or `DB_*` variables, optionally read from `--env-file FILE`.
+For a server connection, set `DATABASE_URL` (or the variable named by `--url-env`) or the `DB_*` variables. To read them from a file, pass `--env-file FILE` on each database command.
 
 ```sh
 npx loadwise perf db --env-file .env.staging --schema-snapshot snapshot.json
-npx loadwise perf db --queries queries.sql --analyze
+npx loadwise perf db --env-file .env.staging --queries queries.sql --analyze
 npx loadwise perf --schema snapshot.json
 ```
 
@@ -481,7 +481,7 @@ npx loadwise perf --schema snapshot.json
 
 <!-- loadwise:rules:end -->
 
-Sessions are read-only. `--measure --i-understand-this-locks-tables` blocks writes while it times each suggested index, so it runs only on PostgreSQL staging databases. The [database inspection guide](https://loadwise.mintlify.app/checkers/performance#database-inspection-optional) covers every flag (`--top`, `--queries`, `--analyze`, `--runs`), SQLite files, MySQL without TLS and the safety limits.
+Database inspection is read-only by default. Use `--measure --i-understand-this-locks-tables` only on a PostgreSQL staging database. It builds each suggested index in a read-write transaction and blocks writes to the table until the timing tests finish and the transaction rolls back. The [database inspection guide](https://loadwise.mintlify.app/checkers/performance#database-inspection-optional) covers every flag (`--top`, `--queries`, `--analyze`, `--runs`), SQLite files, MySQL without TLS and the safety limits.
 
 # Reliability checker
 

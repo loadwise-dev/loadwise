@@ -257,7 +257,7 @@
       "reason": "Needs a database connection, schema snapshot or query file"
     },
     {
-      "command": "npx loadwise perf db --queries queries.sql --analyze",
+      "command": "npx loadwise perf db --env-file .env.staging --queries queries.sql --analyze",
       "reason": "Needs a database connection, schema snapshot or query file"
     },
     {

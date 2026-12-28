@@ -246,6 +246,19 @@ test('recall refuses partial checker output even when the target finding is pres
   assert.equal(JSON.parse(miss.stdout).missed, 1);
 });
 
+test('recall checks incomplete coverage only for the requested checker even with a matching finding', (context) => {
+  const fixture = recallFixture(context, [selectedCase]);
+  const finding = { ruleId: selectedCase.ruleId, line: selectedCase.line, file: selectedCase.file, message: '' };
+  const performance = { findings: [finding] };
+  const incomplete = { status: 'incomplete', reason: 'no-source-config' };
+  fixture.setChecker({ performance, _coverage: { performance: incomplete } }, 0);
+  const result = fixture.run();
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /incomplete scan.*perf.*coverage/i);
+  fixture.setChecker({ performance, _coverage: { reliability: incomplete } }, 0);
+  assert.equal(fixture.run().status, 0);
+});
+
 test('recall rejects skipped files even without a paired control or source count', (context) => {
   const fixture = recallFixture(context, [selectedCase]);
   const finding = { ruleId: selectedCase.ruleId, line: selectedCase.line, file: selectedCase.file, message: '' };
