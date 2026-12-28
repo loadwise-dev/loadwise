@@ -107,12 +107,18 @@ class EngineSession {
     return undefined;
   }
 
-  close(): Promise<void> {
+  close(keepEventLoop = false): Promise<void> {
     this.closed = true;
     // Closing the channel lets the worker deliver EOF to the engine before it exits.
     this.port.close();
     if (this.worker.threadId === -1) return Promise.resolve();
-    return new Promise((resolve) => this.worker.once('exit', () => resolve()));
+    if (keepEventLoop) this.worker.ref();
+    return new Promise((resolve) =>
+      this.worker.once('exit', () => {
+        this.worker.unref();
+        resolve();
+      }),
+    );
   }
 }
 
@@ -159,7 +165,8 @@ function startEngineRun(binary: string, input: string): PendingEngineRun {
       if (answer) return { status: answer.status, stdout: answer.stdout, stderr: answer.stderr };
       if (current) {
         sessionFailed = true;
-        void closeEngineSession();
+        void session?.close();
+        session = undefined;
       }
       return scanOnce(binary, input);
     },
@@ -168,14 +175,15 @@ function startEngineRun(binary: string, input: string): PendingEngineRun {
 
 /** Detach immediately. Await the worker exit before removing its working directory on Windows. */
 function closeEngineSession(): Promise<void> | undefined {
-  const exited = session?.close();
+  const exited = session?.close(true);
   session = undefined;
   return exited;
 }
 
 /** For tests: how the session starts its engine, and a fresh start after a failure. */
 function resetEngineSession(command?: (binary: string) => { command: string; args: string[] }): void {
-  void closeEngineSession();
+  void session?.close();
+  session = undefined;
   sessionFailed = false;
   serveCommand = command;
 }

@@ -7,7 +7,12 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { MessageChannel, Worker } from 'node:worker_threads';
 import type { SessionWorkerData } from '../../lib/shared/system/engine-session-worker.js';
-import { resetEngineSession, scanOnce, startEngineRun } from '../../lib/shared/system/engine-session.js';
+import {
+  closeEngineSession,
+  resetEngineSession,
+  scanOnce,
+  startEngineRun,
+} from '../../lib/shared/system/engine-session.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from '../shared/temp-project.js';
 
@@ -230,6 +235,13 @@ test('LOADWISE_INTERNAL_ENGINE_SESSION=0 gives each request its own scan process
   startEngineRun(engine, '{}').wait();
   startEngineRun(engine, '{}').wait();
   assert.equal(scans.length, 2);
+});
+
+test('awaiting closeEngineSession waits for the worker to exit', async (context) => {
+  const engine = useFakeEngine(context);
+  assert.equal(startEngineRun(engine, '{}').wait().status, 0);
+  await closeEngineSession();
+  assert.equal(closeEngineSession(), undefined);
 });
 
 test(
