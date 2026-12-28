@@ -669,6 +669,11 @@ func checkRedundantIndexes(node *ast.Node, context *rule.Context) {
 			continue
 		}
 		finding := context.Findings()[before]
+		if !index.constraint && index.unique && found.covering.constraint && found.covering.unique &&
+			len(index.keys) == len(found.covering.keys) && index.name != "" &&
+			drizzleV7OnlyUniqueIndex(prismaFileSystem(context), fileName, table, index, dialect) {
+			finding.Set("contextualReason", "The latest Drizzle migration snapshot lists only this unique index on these columns, with no second unique constraint or index in the database.")
+		}
 		if index.constraint {
 			finding.SetPlan(schemadrizzle.IndexFixPlan, schemadrizzle.PreserveConstraint)
 		} else if declarations.Unresolved || table.DbName != table.Name {

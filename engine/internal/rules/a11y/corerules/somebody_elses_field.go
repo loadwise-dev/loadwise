@@ -91,7 +91,10 @@ func somebodyElsesFieldReason(element *template.MarkupElement, context *RuleCont
 	if form != nil {
 		owner = words(writtenAttributes(document, form, formAttributes))
 	}
-	if addressesVisitor.MatchString(field) || selfServiceWords.MatchString(path) || selfServiceWords.MatchString(owner) {
+	if selfServiceWords.MatchString(path) || selfServiceWords.MatchString(owner) {
+		return ""
+	}
+	if addressesVisitor.MatchString(field) && !adminManagesUserPath(path) {
 		return ""
 	}
 	nearby := words(nearbyText(document, element, form))
@@ -104,6 +107,13 @@ func somebodyElsesFieldReason(element *template.MarkupElement, context *RuleCont
 		return "This form appears to manage details of another person, record or device. Check whether the field asks about the visitor before enabling autocomplete."
 	}
 	return ""
+}
+
+var adminUserAction = regexp.MustCompile(`\b(?:(?:add|create|edit) (?:a |an )?(?:new )?user|(?:another|this) user)\b`)
+
+func adminManagesUserPath(path string) bool {
+	return !ownPageWords.MatchString(path) && administratorWords.MatchString(path) &&
+		(adminUserAction.MatchString(path) || changesUser(path))
 }
 
 func ownPage(file, owner, nearby string) bool {

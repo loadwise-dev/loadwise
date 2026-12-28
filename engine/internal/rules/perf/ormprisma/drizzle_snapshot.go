@@ -6,6 +6,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
@@ -270,6 +271,146 @@ func (key snapshotKey) matches(index drizzleIndex, constraint bool) bool {
 			return false
 		}
 		if field["opclass"] != nil || field["nulls"] != nil && field["nulls"] != "last" {
+			return false
+		}
+	}
+	return true
+}
+
+type drizzleV7Snapshot struct {
+	Version string `json:"version"`
+	Dialect string `json:"dialect"`
+	DDL     []struct {
+		EntityType string          `json:"entityType"`
+		Name       string          `json:"name"`
+		Table      string          `json:"table"`
+		IsUnique   bool            `json:"isUnique"`
+		Where      *string         `json:"where"`
+		Columns    json.RawMessage `json:"columns"`
+	} `json:"ddl"`
+}
+
+// drizzleV7OnlyUniqueIndex reports whether the latest Drizzle v7 snapshot in a sibling
+// migrations directory records the named unique index as the sole uniqueness structure
+// for those columns on the table (no second unique constraint, primary key, or index).
+func drizzleV7OnlyUniqueIndex(files vfs.FS, schemaFile string, table *model.SchemaTable, index comparableIndex, dialect string) bool {
+	physical := physicalIndex(index, table)
+	if physical.name == "" || len(physical.columns) == 0 || table.DbName == "" {
+		return false
+	}
+	snapshotPath := latestDrizzleV7Snapshot(files, schemaFile)
+	if snapshotPath == "" {
+		return false
+	}
+	var snapshot drizzleV7Snapshot
+	if !readDrizzleJSON(files, snapshotPath, &snapshot) || snapshot.Version != "7" {
+		return false
+	}
+	snapDialect := snapshot.Dialect
+	if snapDialect == "postgresql" {
+		snapDialect = "postgres"
+	}
+	if dialect != "" && snapDialect != dialect {
+		return false
+	}
+	return snapshotHasOnlyUniqueIndex(&snapshot, table.DbName, physical.name, physical.columns)
+}
+
+func latestDrizzleV7Snapshot(files vfs.FS, schemaFile string) string {
+	dir := path.Dir(strings.ReplaceAll(schemaFile, "\\", "/"))
+	for _, base := range []string{dir, path.Dir(dir)} {
+		migrations := path.Join(base, "migrations")
+		entries := files.GetAccessibleEntries(migrations)
+		if len(entries.Directories) == 0 {
+			continue
+		}
+		latest := ""
+		for _, sub := range entries.Directories {
+			candidate := path.Join(migrations, sub, "snapshot.json")
+			if files.FileExists(candidate) && sub > latest {
+				latest = sub
+			}
+		}
+		if latest != "" {
+			return path.Join(migrations, latest, "snapshot.json")
+		}
+	}
+	return ""
+}
+
+func snapshotHasOnlyUniqueIndex(snapshot *drizzleV7Snapshot, tableName, indexName string, columns []string) bool {
+	foundTable, foundIndex := false, false
+	for _, entry := range snapshot.DDL {
+		if entry.EntityType == "tables" && entry.Name == tableName {
+			foundTable = true
+			continue
+		}
+		if entry.Table != tableName {
+			continue
+		}
+		switch entry.EntityType {
+		case "indexes":
+			if !entry.IsUnique || entry.Where != nil {
+				continue
+			}
+			cols, ok := parseV7IndexColumns(entry.Columns)
+			if !ok {
+				return false
+			}
+			if entry.Name == indexName {
+				if !slicesEqual(cols, columns) {
+					return false
+				}
+				foundIndex = true
+			} else if isPrefixCols(cols, columns) {
+				return false
+			}
+		case "uniques", "pks":
+			var cols []string
+			if json.Unmarshal(entry.Columns, &cols) == nil && isPrefixCols(cols, columns) {
+				return false
+			}
+		}
+	}
+	return foundTable && foundIndex
+}
+
+func parseV7IndexColumns(raw json.RawMessage) ([]string, bool) {
+	var objects []struct {
+		Value        string `json:"value"`
+		IsExpression bool   `json:"isExpression"`
+	}
+	if json.Unmarshal(raw, &objects) != nil {
+		return nil, false
+	}
+	cols := make([]string, 0, len(objects))
+	for _, obj := range objects {
+		if obj.IsExpression || obj.Value == "" {
+			return nil, true
+		}
+		cols = append(cols, obj.Value)
+	}
+	return cols, true
+}
+
+func slicesEqual(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func isPrefixCols(longer, shorter []string) bool {
+	if len(longer) < len(shorter) || len(shorter) == 0 {
+		return false
+	}
+	for i := range shorter {
+		if longer[i] != shorter[i] {
 			return false
 		}
 	}

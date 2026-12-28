@@ -18,9 +18,12 @@ var (
 	localImport   = regexp.MustCompile(`(?:require\(|from )['"](\.[\w./-]+)['"]`)
 	writesFile    = regexp.MustCompile(`write_text|\.write\(|writeFile|outputFile|createWriteStream|shutil\.copy|copyFile|File\.write|open\([^)]*["']w`)
 	quotedPath    = regexp.MustCompile("['\"`]([\\w@.$/-]+)['\"`]")
-	pageLiteral   = regexp.MustCompile("(?s)\"\"\"(.*?)\"\"\"|`([^`]*)`")
+	pageLiteral   = regexp.MustCompile("(?i)(?:\"\"\"|`)[ \\t\\r\\n]*(?:<!doctype\\s+html\\b|<html\\b)")
 	// A script that asks for a name, or keeps a page that exists, starts a page that people then write.
-	startsPage = regexp.MustCompile(`argv\s*\[\s*[1-9]|argv\.slice|\b(?:input|prompts?)\s*\(|\b(?:readline|inquirer|enquirer|prompts|yargs|commander|minimist|parseArgs)\b|add_argument\(\s*['"]\w|existsSync|\bexists\s*\(|\bisfile\s*\(|open\([^)]*['"]w?x['"]|flag:\s*['"]wx`)
+	startsPage = regexp.MustCompile(`argv\s*\[\s*[1-9]|argv\.slice|\b(?:input|prompts?)\s*\(|\b(?:readline|inquirer|enquirer|yargs|commander|minimist|parseArgs)\b|(?:require\(\s*['"]|from\s+['"])prompts['"]|add_argument\(\s*['"]\w|existsSync|\bexists\s*\(|\bisfile\s*\(|open\([^)]*['"]w?x['"]|flag:\s*['"]wx`)
+	// An idempotent write guard skips writing only when the file on disk already matches
+	// the newly rendered output; it does not preserve a hand-edited page.
+	idempotentWriteGuard = regexp.MustCompile(`(?:fs\.)?existsSync\(\s*([^)]+?)\s*\)\s*&&\s*(?:fs\.)?readFileSync\(\s*([^,)]+?)(?:\s*,[^)]*)?\)\s*===`)
 	// Placeholders that no finished page keeps.
 	openPlaceholder = regexp.MustCompile(`\$\$|\{\{|\{%|<%|\$\{|__[A-Z_]+__`)
 	placeholder     = regexp.MustCompile(`\$\$|\{\{|\{%|<%|%s|%\(|\$\{|\{[\w.]*\}|__[A-Z_]+__|<!--\s*[A-Z_]+\s*-->`)
@@ -223,19 +226,36 @@ func (copies *Judge) pageWriterOf(script string) (pageWriter, bool) {
 			text += "\n" + imported
 		}
 	}
-	if !writesFile.MatchString(text) || startsPage.MatchString(text) || !strings.Contains(strings.ToLower(text), ".htm") {
+	if !writesFile.MatchString(text) || hasStartsPage(text) || !strings.Contains(strings.ToLower(text), ".htm") {
 		return pageWriter{}, false
 	}
 	writer := pageWriter{named: make(map[string]bool)}
 	for _, quoted := range quotedPath.FindAllStringSubmatch(text, -1) {
 		writer.addPath(quoted[1])
 	}
-	for _, literal := range pageLiteral.FindAllStringSubmatch(text, -1) {
-		if body := literal[1] + literal[2]; strings.Contains(strings.ToLower(body), "<html") {
-			writer.literals = append(writer.literals, readTemplate(body))
+	writer.literals = extractHTMLTemplates(text)
+	return writer, true
+}
+
+// extractHTMLTemplates starts at delimiters that open an HTML document so an odd
+// delimiter in an earlier comment, string, or regex cannot shift literal pairing.
+func extractHTMLTemplates(text string) []pageTemplate {
+	templates := []pageTemplate{}
+	for _, loc := range pageLiteral.FindAllStringIndex(text, -1) {
+		delim := "`"
+		if strings.HasPrefix(text[loc[0]:], `"""`) {
+			delim = `"""`
+		}
+		start := loc[0] + len(delim)
+		end := strings.Index(text[start:], delim)
+		if end < 0 {
+			continue
+		}
+		if template := readTemplate(text[start : start+end]); len(template.fixed) > 0 {
+			templates = append(templates, template)
 		}
 	}
-	return writer, true
+	return templates
 }
 
 // addPath reads a quoted path. The folders above the last one are no output folders.
@@ -246,6 +266,20 @@ func (writer *pageWriter) addPath(quoted string) {
 	if folder != "" && isPage(name) {
 		writer.pages = append(writer.pages, quoted)
 	}
+}
+
+func hasStartsPage(text string) bool {
+	if !startsPage.MatchString(text) {
+		return false
+	}
+	stripped := idempotentWriteGuard.ReplaceAllStringFunc(text, func(match string) string {
+		parts := idempotentWriteGuard.FindStringSubmatch(match)
+		if parts != nil && strings.TrimSpace(parts[1]) == strings.TrimSpace(parts[2]) {
+			return ""
+		}
+		return match
+	})
+	return startsPage.MatchString(stripped)
 }
 
 func (copies *Judge) importedModules(script, text string) []string {

@@ -49,6 +49,31 @@ func startupLanguageReason(fileSystem vfs.FS, document *template.MarkupDocument)
 	return ""
 }
 
+var appMountID = regexp.MustCompile(`(?i)<div\b[^<>]*\bid=["'](?:root|app)["']`)
+
+// bundledShellLanguageReason handles main HTML shells (such as public/index.html) where a bundler injects the entry
+// script at build time and the entry module graph sets the document language.
+func bundledShellLanguageReason(fileSystem vfs.FS, document *template.MarkupDocument) string {
+	if fileSystem == nil || !isAbsolutePath(document.File) || !appMountID.MatchString(document.Text) {
+		return ""
+	}
+	directory := nearestPackage(fileSystem, document.File)
+	if directory == "" || !isMainPage(tspath.NormalizePath(document.File), directory) {
+		return ""
+	}
+	if !packageSetsDocumentLanguage(fileSystem, document.File) {
+		return ""
+	}
+	entries := pageModules(fileSystem, document)
+	if len(entries) == 0 {
+		return ""
+	}
+	if runs, _ := runsLanguageCode(fileSystem, directory, entries); runs {
+		return "Code that this page loads sets the document language."
+	}
+	return ""
+}
+
 // isTranslatedShell: a script loads, and all that the markup would pronounce is named by a translation key.
 func isTranslatedShell(markup string) bool {
 	if !i18nAttribute.MatchString(markup) || !externalScript.MatchString(markup) {

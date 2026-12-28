@@ -158,16 +158,19 @@ func hashComments(header string) []string {
 }
 
 // lineStartComments returns each block comment, and each run of line comments,
-// that begins a line. The last one can be cut off.
+// that begins a line. It also includes indented banner comments (such as inside
+// an IIFE wrapper) that carry @preserve, @license, @copyright, or /*!.
 func lineStartComments(header string) []string {
 	comments := []string{}
 	for rest := header; rest != ""; {
+		if candidate, advance, ok := indentedBannerPrefix(rest); ok {
+			comments = append(comments, candidate)
+			rest = rest[advance:]
+			continue
+		}
 		length := 0
 		if strings.HasPrefix(rest, "/*") {
-			length = len(rest)
-			if closing := strings.Index(rest[2:], "*/"); closing >= 0 {
-				length = closing + 4
-			}
+			length = blockCommentLength(rest)
 		}
 		for strings.HasPrefix(rest[length:], "//") && (length == 0 || rest[length-1] == '\n') {
 			length += lineLength(rest[length:])
@@ -181,6 +184,37 @@ func lineStartComments(header string) []string {
 		rest = rest[length:]
 	}
 	return comments
+}
+
+func indentedBannerPrefix(rest string) (string, int, bool) {
+	trimmed := strings.TrimLeft(rest, " \t")
+	if len(trimmed) == len(rest) || !strings.HasPrefix(trimmed, "/*") {
+		return "", 0, false
+	}
+	candidate := trimmed[:blockCommentLength(trimmed)]
+	if !isIndentedBanner(candidate) {
+		return "", 0, false
+	}
+	length := len(rest) - len(trimmed) + len(candidate)
+	if length == 0 || rest[length-1] != '\n' {
+		length += lineLength(rest[length:])
+	}
+	return candidate, length, true
+}
+
+func blockCommentLength(text string) int {
+	if closing := strings.Index(text[2:], "*/"); closing >= 0 {
+		return closing + 4
+	}
+	return len(text)
+}
+
+func isIndentedBanner(comment string) bool {
+	if strings.HasPrefix(comment, "/*!") {
+		return true
+	}
+	lower := strings.ToLower(comment)
+	return strings.Contains(lower, "@preserve") || strings.Contains(lower, "@license") || strings.Contains(lower, "@copyright")
 }
 
 func lineLength(text string) int {
@@ -293,6 +327,11 @@ func (copies *Judge) readAttribution(comment string) *attribution {
 	if !sibling && identity.ownsWord(strings.ToLower(commentTitle(comment))) {
 		return nil
 	}
+	if !sibling && namesHomepage {
+		if title := releaseTitle.FindStringSubmatch(comment); title != nil && identity.ownsWord(productName(title[1])) {
+			return nil
+		}
+	}
 	read := &attribution{comment: comment, release: release, program: program, repositories: make(map[string]bool)}
 	holders := holderNames(comment)
 	for _, pattern := range []*regexp.Regexp{licensedAuthor, licenceGiver} {
@@ -329,7 +368,21 @@ func titledAfterHomepage(comment string) bool {
 		return false
 	}
 	title, home := releaseTitle.FindStringSubmatch(comment), homepageHost.FindStringSubmatch(comment)
-	return title != nil && home != nil && len(productName(title[1])) > 2 && productName(title[1]) == productName(home[1])
+	if title == nil {
+		return false
+	}
+	name := productName(title[1])
+	if len(name) <= 2 || commonFileNames[name] {
+		return false
+	}
+	if home != nil && name == productName(home[1]) {
+		return true
+	}
+	if !isBanner(comment) {
+		return false
+	}
+	page := projectPage.FindStringSubmatch(licencePage.ReplaceAllString(comment, ""))
+	return page != nil && name == productName(page[1])
 }
 
 // isBanner tells whether a comment is one that build tools keep in a distributed file.
@@ -453,9 +506,11 @@ func libraryHomes(origin *attribution) map[string]bool {
 	return names
 }
 
+var bannerTagPrefix = regexp.MustCompile(`(?i)^@(?:preserve|licen[cs]e|copyright)\s+`)
+
 func commentTitle(comment string) string {
 	title, _, _ := strings.Cut(strings.TrimLeft(comment, "<-#/*! \t\r\n"), "\n")
-	return title
+	return bannerTagPrefix.ReplaceAllString(title, "")
 }
 
 // locationNames are the file name and its two closest folders, without names

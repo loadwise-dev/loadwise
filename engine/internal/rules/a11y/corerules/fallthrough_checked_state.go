@@ -72,6 +72,13 @@ type componentUses struct {
 
 // vueComponentUses reads every mention of the component's name in the package.
 func vueComponentUses(context *RuleContext, name string, passes func(tag string) bool) componentUses {
+	return vueComponentUsesInSource(context, name, true, func(tag, _ string) bool { return passes(tag) })
+}
+
+// vueComponentUsesInSource reads every mention of the component's name in the package and passes the full source text
+// to the predicate so callers can verify companion elements (such as a matching <label for="...">). When matchKebab is
+// false, only the PascalCase tag is matched so a wrapper named after a native tag (like Select) is not confused with it.
+func vueComponentUsesInSource(context *RuleContext, name string, matchKebab bool, passes func(tag, source string) bool) componentUses {
 	directory := nearestPackage(context.FileSystem, context.Document.File)
 	if directory == "" {
 		return componentUses{}
@@ -80,25 +87,38 @@ func vueComponentUses(context *RuleContext, name string, passes func(tag string)
 	if !readable || publishedEntry.MatchString(manifest) {
 		return componentUses{}
 	}
-	kebab := strings.ToLower(componentWordStart.ReplaceAllString(name, "${1}-${2}"))
-	either := `(?:` + name + `|` + kebab + `)`
+	either := name
+	if matchKebab {
+		kebab := strings.ToLower(componentWordStart.ReplaceAllString(name, "${1}-${2}"))
+		either = `(?:` + name + `|` + kebab + `)`
+	}
 	tags := regexp.MustCompile(`<` + either + `(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?/?>`)
 	harmless := regexp.MustCompile(`(?s)<!--.*?-->|</` + either + `\s*>|\bexport\s+default\s+` + name + `\b|` +
-		`\bimport\s+` + name + `\s+from\s+['"](?:[^'"]*/)?` + name + `(?:\.vue)?['"]`)
+		`\bexport\s*\{\s*default\s+as\s+` + name + `\s*\}\s*from\s*['"](?:[^'"]*/)?` + name + `(?:\.vue)?['"]|` +
+		`\bimport\s+` + name + `\s+from\s*['"](?:[^'"]*/)?` + name + `(?:\.vue)?['"]|` +
+		`\bimport\s*(?:type\s*)?\{[^{}]*\b` + name + `\b[^{}]*\}\s*from\s*['"](?:[./~#$]|@/|src/)[^'"\n]*['"]`)
 	mention := regexp.MustCompile(either + `\b`)
+	kebab := ""
+	if matchKebab {
+		kebab = strings.ToLower(componentWordStart.ReplaceAllString(name, "${1}-${2}"))
+	}
 	uses, unproven := componentUses{}, false
 	read := func(source string) bool {
-		if source == context.Document.Text || !strings.Contains(source, name) && !strings.Contains(source, kebab) {
+		if source == context.Document.Text || !strings.Contains(source, name) && (!matchKebab || !strings.Contains(source, kebab)) {
 			return false
 		}
-		rest := tags.ReplaceAllStringFunc(harmless.ReplaceAllString(source, " "), func(tag string) string {
-			if passes(tag) {
+		cleaned := withoutComments(harmless.ReplaceAllString(source, " "))
+		rest := tags.ReplaceAllStringFunc(cleaned, func(tag string) string {
+			if passes(tag, source) {
 				uses.passing++
 			} else {
 				uses.lacking++
 			}
 			return " "
 		})
+		if !matchKebab {
+			rest = withoutTemplateProse(rest)
+		}
 		unproven = mention.MatchString(rest)
 		return unproven
 	}

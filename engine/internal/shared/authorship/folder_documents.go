@@ -23,6 +23,11 @@ var (
 	// "Vendored from https://github.com/...", "This folder is an unmodified copy of ...". Further down, a readme speaks of parts
 	// of the folder or of other folders.
 	vendoredOpening = regexp.MustCompile(`(?i)^(?:(?:vendored|copied)\s+(?:verbatim\s+|directly\s+)?from|this (?:directory|folder) is an? (?:vendored|verbatim|unmodified|unchanged) copy of)\s[^\n]{0,80}?https?://(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org)/[\w.-]+/[\w.-]+`)
+	// "I included it directly because..." beside a title and link to an outside repository.
+	directInclusion = regexp.MustCompile(`(?i)\b(?:included|copied|vendored|committed|checked\s+in|dropped|placed)\s+(?:it\s+|this\s+|the\s+(?:source|code|library|files?|package|module)\s+)?directly\b`)
+	// "This is a stripped down version of the `foo` library."
+	subsetLibrary = regexp.MustCompile("(?i)\\b(?:this|these|the\\s+(?:files?|code|folder|directory|components?))\\s+(?:is|are|holds?|contains?)\\s+an?\\s+(?:stripped[- ]down|slimmed[- ]down|trimmed|minimal|partial)\\s+(?:version|copy|subset)\\s+of\\s+(?:the\\s+)?`?([\\w@/.:-]+)`?\\s+(?:library|package|repo(?:sitory)?|project)\\b")
+	strippedDown  = regexp.MustCompile(`(?i)\bstripped[- ]down\b`)
 	// The team changes such a copy to suit itself, so a finding in it is theirs to act on.
 	adoptedCopy = regexp.MustCompile(`(?i)\blocal(?:ly)?\s+(?:modif|patch|chang|edit)|\bmodifications?\s+(?:from|to)\b|\bchanges?\s+(?:from|to|since)\s+(?:the\s+)?(?:upstream|original|copy)|\bpatched\b|\bported\s+since\b|\bstrip(?:ped)?\b|\b(?:adjusted|owned|we own)\b|\bdiverge`)
 	// The field for it in a Chromium record, which also exists when there is nothing to say.
@@ -74,6 +79,8 @@ func (copies *Judge) documentedOrigin(folder string) string {
 	case slices.ContainsFunc(documents, func(document originDocument) bool { return maintainedFork.MatchString(document.text) }):
 		return ""
 	case slices.ContainsFunc(documents, func(document originDocument) bool { return copies.saysVendored(folder, document) }):
+		return statedFolderReason
+	case slices.ContainsFunc(documents, func(document originDocument) bool { return copies.saysSubsetLibrary(folder, document) }):
 		return statedFolderReason
 	case slices.ContainsFunc(files, func(name string) bool { return slices.Contains(packageFiles, name) }):
 		return ""
@@ -182,11 +189,35 @@ func (copies *Judge) saysVendored(folder string, document originDocument) bool {
 		return false
 	}
 	_, body, _ := strings.Cut(document.text, document.title)
-	if !copies.isVendoredTitle(folder, document.title) && !vendoredOpening.MatchString(document.title) && !vendoredOpening.MatchString(strings.TrimSpace(body)) {
+	direct := directInclusion.MatchString(body) && copies.titledAfterOutsideRepo(folder, document)
+	if !direct && !copies.isVendoredTitle(folder, document.title) && !vendoredOpening.MatchString(document.title) && !vendoredOpening.MatchString(strings.TrimSpace(body)) {
 		return false
 	}
 	return foreignSource.MatchString(document.text) && !copies.linksOwnRepository(firstBytes(document.text, headerBytes)) &&
 		(!saysAdopted(document.text) || frozenCopy.MatchString(document.text))
+}
+
+func (copies *Judge) titledAfterOutsideRepo(folder string, document originDocument) bool {
+	folderName := productName(path.Base(folder))
+	if len(folderName) < 3 || !copies.namesLibrary(path.Base(folder)) {
+		return false
+	}
+	return slices.ContainsFunc(hostedSource.FindAllStringSubmatch(document.text, -1), func(match []string) bool {
+		repo := strings.TrimSuffix(match[2], ".git")
+		return !copies.identity().owns(strings.ToLower(match[1])) && productName(repo) == folderName && productName(document.title) == folderName
+	})
+}
+
+func (copies *Judge) saysSubsetLibrary(folder string, document originDocument) bool {
+	if copies.isWorkspace(folder) || !copies.namesLibrary(path.Base(folder)) {
+		return false
+	}
+	match := subsetLibrary.FindStringSubmatch(document.text)
+	if match == nil || productName(match[1]) != productName(path.Base(folder)) {
+		return false
+	}
+	withoutSubsetWord := strippedDown.ReplaceAllString(document.text, "")
+	return !saysAdopted(withoutSubsetWord) && !copies.linksOwnRepository(firstBytes(document.text, headerBytes))
 }
 
 // isVendoredTitle needs the library that a title names to be the one that the folder is named after: "Vendored Libraries"

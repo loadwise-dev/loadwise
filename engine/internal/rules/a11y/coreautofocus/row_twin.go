@@ -39,10 +39,30 @@ func readsItsElement(element *template.MarkupElement, handler string, context *R
 	if body := namedBody(context, handler); body != "" {
 		return elementRead.MatchString(body)
 	}
+	if isZeroArgCallback(context, handler) {
+		return false
+	}
 	return slices.ContainsFunc(element.Attributes, func(attribute *template.MarkupAttribute) bool {
 		name := attribute.Name
 		return name == "id" || name == "name" || name == "value" || strings.HasPrefix(name, "data-") && !strings.HasPrefix(name, "data-test")
 	})
+}
+
+// isZeroArgCallback reports a TypeScript property or parameter signature declaring name as a zero-parameter function,
+// which cannot receive or inspect the click event or clicked element.
+func isZeroArgCallback(context *RuleContext, name string) bool {
+	file := context.Document.File
+	if !identifier.MatchString(name) || (!strings.HasSuffix(file, ".ts") && !strings.HasSuffix(file, ".tsx")) {
+		return false
+	}
+	source := comment.ReplaceAllString(context.Document.Text, "")
+	quoted := regexp.QuoteMeta(name)
+	zeroArg := regexp.MustCompile(`\b` + quoted + `\??\s*:\s*\(\s*\)\s*=>\s*[^\s{]`)
+	if !zeroArg.MatchString(source) {
+		return false
+	}
+	conflicting := regexp.MustCompile(`\b` + quoted + `\??\s*:\s*(?:\(\s*[^)\s]|\w*(?:Event|Handler)\w*\b|Function\b)`)
+	return !conflicting.MatchString(source)
 }
 
 type clickedButtonsKey struct{ around *template.MarkupElement }

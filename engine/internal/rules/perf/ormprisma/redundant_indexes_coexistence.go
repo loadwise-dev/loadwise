@@ -332,13 +332,19 @@ type scriptLayout struct {
 	creations []tableCreation
 }
 
-// Code migrations can declare the undoing half before the forward one, so only SQL scripts are read.
+// codeRollbackHandler matches a down handler in a code migration file whose body may run out of source order.
+var codeRollbackHandler = regexp.MustCompile(`(?m)^\s*(?:export\s+)?(?:async\s+)?(?:function\s+down\b|down\s*[:(]|(?:const|let|var)\s+down\s*=|(?:module\.)?exports\.down\s*=)`)
+
 func readScriptLayout(file, text string) *scriptLayout {
-	if !strings.HasSuffix(strings.ToLower(file), ".sql") {
+	if strings.HasSuffix(strings.ToLower(file), ".sql") {
+		// A commented-out definition or a goose Down section creates nothing.
+		return &scriptLayout{spans: templateSpans(text), creations: tableCreations(schema.MigrationWithoutComments(text, file))}
+	}
+	// Code migrations can declare the undoing half before the forward one, so skip files with a down handler.
+	if !strings.Contains(strings.ToUpper(text), "CREATE") || codeRollbackHandler.MatchString(text) {
 		return &scriptLayout{}
 	}
-	// A commented-out definition or a goose Down section creates nothing.
-	return &scriptLayout{spans: templateSpans(text), creations: tableCreations(schema.MigrationWithoutComments(text, file))}
+	return &scriptLayout{creations: tableCreations(schema.MigrationWithoutComments(text, file))}
 }
 
 func (layout *scriptLayout) spanAt(offset int) (engineSet, int) {

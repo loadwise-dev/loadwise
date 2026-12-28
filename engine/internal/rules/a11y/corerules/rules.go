@@ -595,6 +595,8 @@ func missingFormLabel(element *template.MarkupElement, context *RuleContext) []*
 		result.Set("contextualReason", reason)
 	} else if labelledByCallers(element, context) {
 		result.Set("contextualReason", callerLabelReason)
+	} else if labelledByFallthrough(element, context) {
+		result.Set("contextualReason", fallthroughLabelReason)
 	} else if labelledByIncluders(element, context) {
 		result.Set("contextualReason", fragmentLabelReason)
 	}

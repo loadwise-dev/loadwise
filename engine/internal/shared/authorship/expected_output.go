@@ -10,8 +10,8 @@ import (
 const expectedReason = "A test writes this file as its expected output. Change the code under test and then update the snapshot."
 
 var (
-	// Folders such as __snapshots__ and __image_snapshots__, and the ones that Playwright names after the test.
-	snapshotFolder = regexp.MustCompile(`(?:^|/)(?:__(?:[a-z]+_)*snapshots__|[^/]+\.(?:spec|test)\.[cm]?[jt]sx?-snapshots)/`)
+	// Folders such as __snapshots__, __image_snapshots__, Playwright test snapshots, and test expected-output dirs.
+	snapshotFolder = regexp.MustCompile(`(?:^|/)(?:__(?:[a-z]+_)*snapshots__|[^/]+\.(?:spec|test)\.[cm]?[jt]sx?-snapshots|_expected|_*(?:tests?|specs?)_*/(?:[^/]+/)*expected)/`)
 	testScriptName = regexp.MustCompile(`(?i)\.(?:spec|test)\.[cm]?[jt]sx?$`)
 )
 
@@ -23,7 +23,7 @@ const (
 
 // isExpectedOutput tells whether a test writes file and compares it with its next run.
 func (copies *Judge) isExpectedOutput(file string) bool {
-	if snapshotFolder.MatchString(file) {
+	if snapshotFolder.MatchString(file) && !testScriptName.MatchString(file) {
 		return true
 	}
 	return isPage(file) && copies.matchesFileSnapshot(file)

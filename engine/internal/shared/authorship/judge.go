@@ -95,6 +95,8 @@ type Judge struct {
 	templates map[string]pageTemplate
 	// The folders that an UPSTREAM.md covers, nil until asked.
 	upstreams map[string]bool
+	// Folder names that a configuration comment states were copied from another repository, nil until read.
+	statedFolders map[string]bool
 	// The folders of the packages that .gitattributes marks as vendored, nil until read.
 	declared []string
 	// The files that the Go generators write, nil until read.

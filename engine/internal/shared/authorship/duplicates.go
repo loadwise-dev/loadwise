@@ -101,8 +101,8 @@ var (
 	deliberateCopy = regexp.MustCompile(`(?i)\b(?:intentional(?:ly)?|deliberate(?:ly)?|purposely|on purpose) (?:a )?(?:duplicat\w*|copied|copy\b|inlined|re-?implement\w*)` +
 		`|\b(?:duplicat\w+|copied|copy|inlined) (?:[\w-]+ ){0,3}?(?:intentional|deliberate|on purpose)` +
 		`|\b(?:duplicated|copied|inlined|copy of)\b[^.]{0,80}?\b(?:to avoid (?:a|an|the|adding|importing|depending|pulling|coupling)|(?:because|since|as) [^.]{0,40}?(?:can(?:no|')t|not) (?:import|depend|share|be imported))\b` +
-		`|\bwhich [^.]{0,40}?can(?:no|')t (?:import|depend on)\b|\bshares? no (?:runtime )?(?:module|package|code)\b|\bduplicated byte[- ]for[- ]byte\b|\bkeeps? its own copy\b`)
-	copyMentions = []string{"duplicat", "cop", "inline", "import", "depend", "share"}
+		`|\bwhich [^.]{0,40}?can(?:no|')t (?:import|depend on)\b|\bshares? no (?:runtime )?(?:module|package|code)\b|\bduplicated byte[- ]for[- ]byte\b|\bvendored\s*,?\s*byte[- ](?:identical|for[- ]byte)\b|\bkeeps? its own copy\b`)
+	copyMentions = []string{"duplicat", "cop", "inline", "import", "depend", "share", "vendor"}
 )
 
 const commentReach = 12
@@ -110,6 +110,9 @@ const commentReach = 12
 func (copies *Judge) isDocumentedCopy(place site) bool {
 	text := copies.recentText(place.file)
 	nearby := strings.Join(fileComments(place.file, text), "\n")
+	if strings.EqualFold(path.Ext(place.file), ".py") {
+		nearby += "\n" + packageDocstring(text)
+	}
 	if place.line > 0 {
 		nearby += "\n" + commentAbove(text, place.line)
 	}

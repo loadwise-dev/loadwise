@@ -16,7 +16,7 @@ type stateChange struct {
 
 var arrowWrapper = regexp.MustCompile(`^(?s:(?:\(\s*[\w$]*\s*\)|[\w$]+)\s*=>\s*(.*))$`)
 var guardedBlock = regexp.MustCompile(`^(?s:if\s*\(([^(){}]*)\)\s*\{(.*)\})$`)
-var assignedFlag = regexp.MustCompile(`^([A-Za-z_$][\w$]*)\s*=\s*(!\s*[A-Za-z_$][\w$]*|true)$`)
+var assignedFlag = regexp.MustCompile(`^([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*=\s*(!\s*[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*|true)$`)
 var setterCall = regexp.MustCompile(`^set([A-Z][\w$]*)\(\s*(true|!\s*[A-Za-z_$][\w$]*|\(?\s*([A-Za-z_$][\w$]*)\s*\)?\s*=>\s*!\s*([A-Za-z_$][\w$]*))\s*\)$`)
 
 // readStateChange reads a handler; flips reports that it turns the flag back off too.
@@ -88,7 +88,8 @@ func anotherControlSetsState(element *template.MarkupElement, context *RuleConte
 		return false
 	}
 	leadsToControl := partsWithControls(document)[change.flag]
-	if len(leadsToControl) == 0 || rendersOnServer(document) {
+	vueToggle := len(leadsToControl) == 0 && strings.HasSuffix(document.File, ".vue")
+	if len(leadsToControl) == 0 && !vueToggle || rendersOnServer(document) {
 		return false
 	}
 	siblings := document.Roots
@@ -99,6 +100,9 @@ func anotherControlSetsState(element *template.MarkupElement, context *RuleConte
 	var search func(parts, path []*template.MarkupElement, clickArrives bool) bool
 	search = func(parts, path []*template.MarkupElement, clickArrives bool) bool {
 		return slices.ContainsFunc(parts, func(part *template.MarkupElement) bool {
+			if vueToggle && part != element && !clickArrives && vueBoundToggleFlag(part, element, path, context) == change.flag {
+				return true
+			}
 			if !leadsToControl[part] || !part.IsIntrinsic && !isKitToggle(part) || part.HasSpreadAttributes || part != element && !isShownWith(part, document) || hasAnyAttribute(part, []string{"popover", "x-data"}) ||
 				!shownWheneverClickActs(part, element, change, document) {
 				return false

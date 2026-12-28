@@ -437,6 +437,9 @@ func checkPipe(node *ast.Node, context *rule.Context) {
 	if hasClearEvidence {
 		reason = completionReason(source)
 	}
+	if reason == "" {
+		reason = unreferencedExportReason(node, context)
+	}
 	var details *rule.Object
 	if reason == "" && endsServerOnError(node, streams[len(streams)-1], unheard, context) {
 		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", relevidence.ServerCrash)

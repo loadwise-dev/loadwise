@@ -66,6 +66,29 @@ func hasMark(text string, marks []toolMark) bool {
 	})
 }
 
+// Modularized Emscripten output renames the Module parameter to the exported name
+// (e.g. `var Module = typeof Foo !== 'undefined' ? Foo : {};`).
+// Require matching identifiers on both sides and a second Emscripten runtime mark.
+var (
+	emscriptenModuleInit = regexp.MustCompile(`(?m)^\s*var Module\s*=\s*typeof\s+([A-Za-z_$][\w$]*)\s*!==?\s*["']undefined["']\s*\?\s*([A-Za-z_$][\w$]*)\s*:\s*\{\s*\}`)
+	emscriptenRuntime    = regexp.MustCompile(`(?m)^\s*(?:(?:var|let|const)\s+ENVIRONMENT_IS_(?:NODE|WEB)\s*=|//\s*EMSCRIPTEN_START_ASM\b)|["']\./this\.program["']`)
+)
+
+func isEmscriptenOutput(text string) bool {
+	if !strings.Contains(text, "var Module") || !strings.Contains(text, "undefined") {
+		return false
+	}
+	if !emscriptenRuntime.MatchString(text) {
+		return false
+	}
+	for _, match := range emscriptenModuleInit.FindAllStringSubmatch(text, -1) {
+		if match[1] == match[2] {
+			return true
+		}
+	}
+	return false
+}
+
 // Rollup keeps every module in one scope and numbers the names that collide.
 var numberedName = regexp.MustCompile(`(?m)^(?:var|let|const|function|class) [\w$]*\w\$(?:\d{1,3}|[0-9a-z]{1,2})\b`)
 

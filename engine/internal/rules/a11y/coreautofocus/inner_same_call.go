@@ -169,9 +169,45 @@ func escapeRepeatsDismissal(element *template.MarkupElement, context *RuleContex
 		return false
 	}
 	start, end := componentAround(element, document)
-	return document.Memo(escapeCallKey{dismissal.calls, start}, func() any {
-		return callsOnEscape(comment.ReplaceAllString(document.Text[start:end], ""), dismissal.calls)
+	body := comment.ReplaceAllString(document.Text[start:end], "")
+	if matchesEscapeCall(document, body, dismissal.calls, start) {
+		return true
+	}
+	if resolved := resolvedDismissalCall(element, dismissal.calls, context); resolved != "" {
+		return matchesEscapeCall(document, body, resolved, start)
+	}
+	return false
+}
+
+func matchesEscapeCall(document *template.MarkupDocument, source, call string, start int) bool {
+	return document.Memo(escapeCallKey{call, start}, func() any {
+		return callsOnEscape(source, call)
 	}).(bool)
+}
+
+var bareNamedCall = regexp.MustCompile(`^([A-Za-z_$][\w$]*)\(\)$`)
+
+// resolvedDismissalCall reads the single non-toggling call inside a named handler declared in the same component.
+func resolvedDismissalCall(element *template.MarkupElement, call string, context *RuleContext) string {
+	named := bareNamedCall.FindStringSubmatch(call)
+	if named == nil {
+		return ""
+	}
+	body := ownHandlerBody(element, named[1], context)
+	if body == "" {
+		return ""
+	}
+	_, inner, found := strings.Cut(comment.ReplaceAllString(body, ""), "{")
+	if !found {
+		return ""
+	}
+	inner, _, _ = strings.Cut(inner, "\n}")
+	resolved := sameCallsOf("() => { " + strings.TrimSpace(inner) + " }")
+	if resolved.calls == "" || resolved.calls == call || strings.Contains(resolved.calls, ";") ||
+		!strings.Contains(resolved.calls, "(") || togglingCall.MatchString(resolved.calls) {
+		return ""
+	}
+	return resolved.calls
 }
 
 type escapeCallKey struct {
@@ -180,7 +216,7 @@ type escapeCallKey struct {
 }
 
 func callsOnEscape(source, call string) bool {
-	onEscape := regexp.MustCompile(`(?i:['"]esc(?:ape)?['"])(?:\s*:|[^;{}!]{0,60}?(?:\)\s*\{?|&&))\s*(?:[\w$]+\.preventDefault\(\)\s*;?\s*)?(?:this\.)?` +
+	onEscape := regexp.MustCompile(`(?i:['"]esc(?:ape)?['"])(?:\s*:|(?:\s*&&\s*!\s*[\w$.]+\.defaultPrevented\b|[^;{}!]){0,60}?(?:\)\s*\{?|&&))\s*(?:[\w$]+\.preventDefault\(\)\s*;?\s*)?(?:this\.)?` +
 		regexp.QuoteMeta(strings.TrimPrefix(call, "this.")))
 	return slices.ContainsFunc(onEscape.FindAllStringIndex(source, -1), func(match []int) bool {
 		// `key !== 'Escape'` and `!isHotkey('esc', event)` ask for every other key.

@@ -61,7 +61,47 @@ func opensInElectron(context *RuleContext) bool {
 	if dependsOn("electron-vite") && strings.HasPrefix(page, directory+"/src/renderer/") {
 		return true
 	}
-	return dependsOn("electron") && windowScriptOpens(fileSystem, directory, manifest.Main, page)
+	return dependsOn("electron") && (windowScriptOpens(fileSystem, directory, manifest.Main, page) ||
+		electronModuleLoadsPage(fileSystem, directory, page))
+}
+
+var fileURLAssignment = regexp.MustCompile(`(?m)\b([A-Za-z_$][\w$]*)\s*[:=]\s*['"]file://['"]\s*\+\s*(?:__dirname|import\.meta\.dirname)\s*\+\s*['"](/[^'"\n]+\.html?)['"]`)
+var loadURLCall = regexp.MustCompile(`\bloadURL\s*\(([^;\n)]*)`)
+
+// electronModuleLoadsPage handles Electron apps that define a file:// URL with __dirname or import.meta.dirname in one
+// module and pass that property to loadURL in another.
+func electronModuleLoadsPage(fileSystem vfs.FS, directory, page string) bool {
+	if !strings.HasPrefix(page, directory+"/") {
+		return false
+	}
+	var urlProps []string
+	var loadArgs []string
+	remaining := maxLanguageSources
+	searchSourceFolderExcept(fileSystem, directory, &remaining, func(string, vfs.DirEntry) bool { return false }, func(source string) bool {
+		if !strings.Contains(source, "file://") && !strings.Contains(source, "loadURL") {
+			return false
+		}
+		clean := withoutComments(source)
+		for _, match := range fileURLAssignment.FindAllStringSubmatch(clean, -1) {
+			suffix := strings.TrimLeft(match[2], "/")
+			if strings.Contains(suffix, "/") && strings.HasSuffix(page, "/"+suffix) {
+				urlProps = append(urlProps, match[1])
+			}
+		}
+		for _, match := range loadURLCall.FindAllStringSubmatch(clean, -1) {
+			loadArgs = append(loadArgs, match[1])
+		}
+		return false
+	})
+	for _, prop := range urlProps {
+		pattern := regexp.MustCompile(`\b` + regexp.QuoteMeta(prop) + `\b`)
+		for _, arg := range loadArgs {
+			if pattern.MatchString(arg) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func windowScriptOpens(fileSystem vfs.FS, directory, mainScript, page string) bool {

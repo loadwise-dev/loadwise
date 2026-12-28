@@ -106,7 +106,7 @@ func statedOutput(file, text string) string {
 		switch {
 		case hasOwnSourceMap(text), hasContentHash(file):
 			return emittedReason
-		case hasMark(start, bundleMarks), hasMark(start, compilerMarks), isFlattened(start), isPacked(start):
+		case hasMark(start, bundleMarks), hasMark(start, compilerMarks), isEmscriptenOutput(start), isFlattened(start), isPacked(start):
 			return compiledReason
 		case isMinifiedBuild(file, text):
 			return minifiedReason

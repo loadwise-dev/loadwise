@@ -35,9 +35,13 @@ var (
 	decoration      = " \t\r/*#!<>=~+|\"'`;-"
 )
 
+const sourceHashReason = "The comment at the top of this file records a generator's source hash. Change the source or the generator instead."
+
 var (
-	generatedSpellings = []string{"enerated", "ENERATED"}
-	sealedObjects      = []string{"this file", "this script"}
+	generatedSpellings  = []string{"enerated", "ENERATED"}
+	sealedObjects       = []string{"this file", "this script"}
+	sourceHashSpellings = []string{"source-sha", "source_sha", "source-hash", "source_hash"}
+	sourceHashHeader    = regexp.MustCompile(`(?i)^[a-z0-9][a-z0-9._-]*[-_]source[-_](?:sha(?:256|512|1)|hash)\s*[:=]\s*[0-9a-f]{32,128}$`)
 )
 
 const (
@@ -50,11 +54,15 @@ func headerStatement(text string) string {
 	header := text[:min(len(text), headerBytes)]
 	// Plain searches cost far less than the patterns, which most files cannot match.
 	mentionsGenerated := containsAny(header, generatedSpellings)
+	mentionsSourceHash := containsAny(strings.ToLower(header), sourceHashSpellings)
 	for index, comment := range leadingComments(text) {
 		joined := strings.Join(comment, " ")
 		if !mentionsGenerated || !generatedAny.MatchString(joined) {
 			if isSealed(joined) {
 				return sealedReason
+			}
+			if mentionsSourceHash && !continuedByHand.MatchString(joined) && isSourceHashHeader(comment) {
+				return sourceHashReason
 			}
 			continue
 		}
@@ -66,6 +74,18 @@ func headerStatement(text string) string {
 		return statedReason
 	}
 	return ""
+}
+
+func isSourceHashHeader(lines []string) bool {
+	if len(lines) == 0 {
+		return false
+	}
+	if sourceHashHeader.MatchString(lines[0]) {
+		return true
+	}
+	// decoration strips leading "#!/" from shebang lines.
+	isShebang := strings.HasPrefix(lines[0], "usr/bin/") || strings.HasPrefix(lines[0], "bin/")
+	return len(lines) > 1 && isShebang && sourceHashHeader.MatchString(lines[1])
 }
 
 func isSealed(comment string) bool {

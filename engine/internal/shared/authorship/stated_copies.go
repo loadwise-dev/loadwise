@@ -8,9 +8,10 @@ import (
 )
 
 const (
-	statedCopyReason = "The documentation or page beside this file says that it is an unchanged copy from another project. Update it from there instead."
-	linguistReason   = "The repository's .gitattributes marks this file as somebody else's or generated. Change it where it comes from instead."
-	twinCopyReason   = "The same file sits in this project's folder of downloaded libraries. Update both from upstream instead."
+	statedCopyReason       = "The documentation or page beside this file says that it is an unchanged copy from another project. Update it from there instead."
+	configCopyFolderReason = "A configuration comment in this project says that this folder was copied from another repository. Check upstream before editing the copy."
+	linguistReason         = "The repository's .gitattributes marks this file as somebody else's or generated. Change it where it comes from instead."
+	twinCopyReason         = "The same file sits in this project's folder of downloaded libraries. Update both from upstream instead."
 )
 
 // marksForeign reads the statements that a project makes about a file outside the file itself.
@@ -22,6 +23,8 @@ func (copies *Judge) marksForeign(file, text string) string {
 		return linguistReason
 	case copies.inListedUpstream(file):
 		return upstreamListedReason
+	case copies.inStatedConfigFolder(file):
+		return configCopyFolderReason
 	case copies.besideCopied(path.Dir(file))[path.Base(file)]:
 		return statedCopyReason
 	case isPlainScript(file) && copies.hasVendoredOriginal(file, text):
@@ -158,4 +161,87 @@ func (copies *Judge) vendoredNames() map[string][]string {
 		}
 	}
 	return copies.vendored
+}
+
+var (
+	configSourceFile = regexp.MustCompile(`(?i)(?:^|/)(?:config|domains?|routes?|static|vendor|external|manifest|sources?|games?|sites?)\.(?:[cm]?[jt]sx?|py|go|rb|php)$`)
+	configCopyLine   = regexp.MustCompile(`(?i)(?://|/\*|#|\*)\s*[^\n]{0,80}?\b(?:taken|copied|vendored)\s+(?:directly\s+|verbatim\s+)?from\s+https?://(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org)/([\w.-]+)/([\w.-]+)`)
+	configDirEntry   = regexp.MustCompile(`(?i)\b(?:(?:sub)?dir(?:ectory)?|folder|root)\b`)
+	configDirValue   = regexp.MustCompile(`(?i)\b(?:(?:sub)?dir(?:ectory)?|folder|root)\s*[:=]\s*["']([\w.-]{4,})["']`)
+)
+
+const configEntryLookahead = 6
+
+// inStatedConfigFolder tells whether a file under a served or vendor folder sits in a directory that a config comment
+// explicitly states was copied from an external repository.
+func (copies *Judge) inStatedConfigFolder(file string) bool {
+	if !libraryPath.MatchString(file) && !servedLibrary.MatchString(file) {
+		return false
+	}
+	folders := copies.configStatedFolders()
+	if len(folders) == 0 {
+		return false
+	}
+	segments := strings.Split(path.Dir(file), "/")
+	return slices.ContainsFunc(segments, func(segment string) bool { return folders[segment] })
+}
+
+func (copies *Judge) configStatedFolders() map[string]bool {
+	if copies.statedFolders != nil {
+		return copies.statedFolders
+	}
+	folders := make(map[string]bool)
+	copies.statedFolders = folders
+	for _, file := range copies.inventory() {
+		if !configSourceFile.MatchString(file) {
+			continue
+		}
+		text := firstBytes(copies.text(file), besideBytes)
+		lower := strings.ToLower(text)
+		if !strings.Contains(lower, "://") || !containsAny(lower, copyVerbs) {
+			continue
+		}
+		copies.collectConfigFolders(text, folders)
+	}
+	return folders
+}
+
+func (copies *Judge) collectConfigFolders(text string, folders map[string]bool) {
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	for index, line := range lines {
+		match := configCopyLine.FindStringSubmatch(line)
+		if match == nil || isLocalWork(line) {
+			continue
+		}
+		owner, repo := strings.ToLower(match[1]), strings.TrimSuffix(match[2], ".git")
+		if copies.identity().owns(owner) || copies.identity().names[repositoryName(repo)] {
+			continue
+		}
+		limit := min(len(lines), index+1+configEntryLookahead)
+		block := strings.Join(lines[index:limit], "\n")
+		if isLocalWork(block) {
+			continue
+		}
+		if name, ok := findConfigDir(lines, index+1, limit); ok && !commonFileNames[productName(name)] && copies.namesLibrary(name) {
+			folders[name] = true
+		}
+	}
+}
+
+func findConfigDir(lines []string, start, limit int) (string, bool) {
+	for next := start; next < limit; next++ {
+		trimmed := strings.TrimSpace(lines[next])
+		if trimmed == "" || strings.HasPrefix(trimmed, "}") {
+			return "", false
+		}
+		if !configDirEntry.MatchString(trimmed) {
+			continue
+		}
+		value := configDirValue.FindStringSubmatch(trimmed)
+		if value == nil {
+			continue
+		}
+		return value[1], true
+	}
+	return "", false
 }

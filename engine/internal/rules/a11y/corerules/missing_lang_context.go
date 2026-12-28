@@ -329,6 +329,9 @@ func unreadDocumentReason(fileSystem vfs.FS, document *template.MarkupDocument) 
 			return reason
 		}
 	}
+	if reason := bundledShellLanguageReason(fileSystem, document); reason != "" {
+		return reason
+	}
 	if pageScriptSetsLanguage(fileSystem, document) {
 		return "A script this page loads sets the document language."
 	}

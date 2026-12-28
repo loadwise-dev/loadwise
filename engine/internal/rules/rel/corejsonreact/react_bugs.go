@@ -910,7 +910,7 @@ func unreconciledReason(context *rule.Context, project string) string {
 
 func checkListKeys(context *rule.Context, file, project string, findings *[]*rule.Finding) {
 	var neutral, checkedRuntime, emailPreview bool
-	var vueOptions *ast.Node
+	var vueOptions, vueProjectOpts *ast.Node
 	var runtimeReason string
 	reported := make(map[*ast.Node]int)
 	relmisc.WalkNodes(context.File.AsNode(), func(node *ast.Node) bool {
@@ -947,7 +947,7 @@ func checkListKeys(context *rule.Context, file, project string, findings *[]*rul
 			if !checkedRuntime {
 				neutral = usesInfernoJSX(context) || usesPreactJSX(context, project)
 				if !neutral {
-					vueOptions = vueListOptions(context, project)
+					vueOptions, vueProjectOpts = resolveVueOptions(context, project)
 					emailPreview = strings.Contains(context.Text, "PreviewProps") &&
 						strings.Contains(context.Text, "@react-email/components") && !isClientComponent(context.File)
 				}
@@ -979,6 +979,9 @@ func checkListKeys(context *rule.Context, file, project string, findings *[]*rul
 			if emailPreview && itemReason == "" && at == item && staticEmailRow(context, node, item) {
 				message = "This React Email list item has no `key` prop. A stable key from the item can prevent warnings in the template preview."
 				itemReason = "This row is part of a React Email template. A delivered email does not reconcile list items."
+			}
+			if itemReason == "" && vueProjectOpts != nil && inVueRender(node, vueProjectOpts) {
+				itemReason = "This Vue Options API render function runs in a Vue project with no React dependency, so React's reconciliation claim does not apply."
 			}
 			finding := coreresource.FindingAt(context.File, file, at, "react-list-missing-key", message)
 			if itemReason != "" {

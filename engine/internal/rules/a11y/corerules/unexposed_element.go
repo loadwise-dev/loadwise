@@ -70,6 +70,8 @@ func unexposedReason(chain []*template.MarkupElement, context *RuleContext) stri
 		return selectButtonReason
 	case hiddenByOwnStylesheet(chain[len(chain)-1], context), hiddenByQualifiedStyle(chain, context):
 		return ownStyleHiddenReason
+	case hiddenPageFilePicker(chain[len(chain)-1], context):
+		return pageHiddenPickerReason
 	case controlHiddenByOwnStylesheet(chain[len(chain)-1], context):
 		return ownStyleControlReason
 	case isDisabledSpacer(chain[len(chain)-1], context):
