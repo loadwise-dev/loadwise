@@ -14,7 +14,7 @@ import { parseCargoLock } from './cargo-lock.js';
 import { parseJsonFile } from '../../shared/system/read-json.js';
 import { maskJsonComments } from '../../shared/system/jsonc-config.js';
 import { relativePosix } from '../../shared/system/posix-path.js';
-import { isPathInsideOrEqual } from '../../shared/system/path-inside.js';
+import { isPathInside, isPathInsideOrEqual } from '../../shared/system/path-inside.js';
 
 /** The dependency groups a manifest or a lockfile entry lists by name. */
 interface DependencyFields {
@@ -633,13 +633,18 @@ function readLockfilePackages(lockfile: LockfileLocation, onSkipped?: (count: nu
 
 // The 1-based line of `"name":` in the package.json files that declare the dependency, or
 // undefined.
-function manifestLocation(declarations: readonly ManifestDeclaration[]): { file: string; line: number } | undefined {
+function manifestLocation(
+  declarations: readonly ManifestDeclaration[],
+  root: string,
+): { file: string; line: number } | undefined {
   for (const { name, directory } of declarations) {
     const needle = JSON.stringify(name);
     const filename = path.join(directory, 'package.json');
     let lines: string[];
     try {
-      lines = fs.readFileSync(filename, 'utf8').split(/\r?\n/);
+      const manifest = fs.realpathSync.native(filename);
+      if (!isPathInside(fs.realpathSync.native(root), manifest)) continue;
+      lines = fs.readFileSync(manifest, 'utf8').split(/\r?\n/);
     } catch {
       continue;
     }

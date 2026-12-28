@@ -61,11 +61,12 @@ function startSession({ command, args, port, signal, maxReplyLength }: SessionWo
   }
   if (signal.length > pidSlot) Atomics.store(signal, pidSlot, engine.pid ?? 0);
   engine.on('error', (error) => lose(notStarted(error)));
-  engine.on('close', (code, signalName) => {
+  // An inherited pipe can delay close after the PID is free to be reused.
+  engine.once('exit', () => {
     if (shutdownTimer) clearTimeout(shutdownTimer);
     if (signal.length > pidSlot) Atomics.store(signal, pidSlot, 0);
-    lose(`the engine session ended (${signalName ?? `exit ${code}`})`);
   });
+  engine.on('close', (code, signalName) => lose(`the engine session ended (${signalName ?? `exit ${code}`})`));
   // A request that fails reports its own message; anything else the engine prints is not part of an answer.
   engine.stderr.resume();
   engine.stdin.on('error', () => {});

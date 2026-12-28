@@ -120,6 +120,17 @@ test('a checker that could not start for lack of source configuration is incompl
   assert.deepEqual(result.incompleteCheckers, [{ checker: 'performance', reason: 'no-source-config' }]);
 });
 
+test('explicitly incomplete coverage stays incomplete without a usable reason or exit code', () => {
+  for (const detail of [{}, { reason: null }, { exitCode: null }, { exitCode: 0 }, { exitCode: 2 }]) {
+    const performance = { status: 'incomplete', ...detail };
+    const stdout = JSON.stringify({ performance: null, _coverage: { performance } });
+    const result = scanResponse(0, stdout, '', ['perf']);
+    assert.equal(result.status, 'incomplete');
+    const reason = detail.exitCode === 2 ? 'exit-code-2' : 'no-report';
+    assert.deepEqual(result.incompleteCheckers, [{ checker: 'performance', reason }]);
+  }
+});
+
 test('invalid Node input matches the public example and has no report', async () => {
   const result: ScanResult = await scan({ directory: packagePath('package.json') });
   assert.deepEqual(result, schema('scan').examples[2]);

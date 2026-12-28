@@ -365,6 +365,61 @@ test('reconciles standalone scans, migrations and database reports without filte
   assert.deepEqual(JSON.parse(missing.stdout).missing, [headers]);
 });
 
+test('verifies direct checker fix IDs alongside scans and preserves failed and skipped details', (context) => {
+  const project = fixture(context);
+  const fixes = {
+    applied: [lookup.id],
+    alreadyApplied: [{ id: 'shared-change', status: 'already applied' }],
+    failed: [{ id: 'stale', reason: 'file changed' }],
+  };
+  project.write('direct.json', fixes);
+  project.write('scan.json', { performance: { findings: [lookup] }, security: { findings: [headers] } });
+  project.write('outcomes.json', {
+    outcomes: [decisions[0], decisions[2], { ...decisions[0], id: 'shared-change' }, { ...decisions[0], id: 'stale' }],
+  });
+  const result = project.run('--checker', 'performance', 'direct.json', 'scan.json');
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.reviewed, 4);
+  assert.deepEqual(report.failedApplications, [{ checker: 'perf', ...fixes.failed[0], source: 'direct.json' }]);
+
+  project.write('skipped.json', { applied: [], alreadyApplied: [], failed: [], skippedFiles: [{ file: 'broken.ts' }] });
+  project.write('outcomes.json', { outcomes: [] });
+  const skipped = project.run('--checker', 'sec', 'skipped.json');
+  assert.equal(skipped.status, 1, skipped.stderr);
+  assert.deepEqual(JSON.parse(skipped.stdout).unavailable, [{ source: 'skipped.json', checker: 'sec' }]);
+});
+
+test('verifies direct maintainability fixes with bare already-applied IDs', (context) => {
+  const project = fixture(context);
+  project.write('direct.json', { applied: [], alreadyApplied: [signature.id], failed: [] });
+  project.write('outcomes.json', { outcomes: [decisions[1]] });
+  const result = project.run('--checker', 'maint', 'direct.json');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).reviewed, 1);
+});
+
+test('direct fix reports require a checker and cannot stand in for a partial bulk fix report', (context) => {
+  const project = fixture(context);
+  project.write('outcomes.json', { outcomes: [] });
+  const empty = { applied: [], alreadyApplied: [], failed: [] };
+  project.write('direct.json', empty);
+  assert.equal(project.run('--checker', 'perf', 'direct.json').status, 0);
+  assert.match(project.run('direct.json').stderr, /needs --checker/);
+  for (const report of [
+    { applied: [], failed: [] },
+    { ...empty, applied: [lookup] },
+    { ...empty, alreadyApplied: [{ id: lookup.id }] },
+    { ...empty, failed: [{ ...headers, reason: 'file changed' }] },
+    { ...empty, pendingReview: [] },
+    { ...empty, notApplied: [headers] },
+    { version: 1, command: 'fix', directory: project.directory, report: empty },
+  ]) {
+    project.write('direct.json', report);
+    assert.equal(project.run('--checker', 'perf', 'direct.json').status, 2);
+  }
+});
+
 test('rejects ambiguous standalone inputs, missing ids and conflicting checker declarations', (context) => {
   const project = fixture(context);
   project.write('outcomes.json', { outcomes: [] });

@@ -882,7 +882,24 @@ packages:
   assert.ok(entry);
   assert.equal(entry.direct, false);
   assert.deepEqual(entry.declarations, []);
-  assert.equal(manifestLocation(entry.declarations), undefined);
+  assert.equal(manifestLocation(entry.declarations, root), undefined);
+});
+
+test('manifest locations follow workspace links only within the lockfile root', (context) => {
+  const root = project(context, { 'local/package.json': manifest });
+  const external = project(context, { 'package.json': manifest });
+  const workspaceLink = path.join(root, 'workspace');
+  const externalLink = path.join(root, 'external');
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  fs.symlinkSync(path.join(root, 'local'), workspaceLink, linkType);
+  fs.symlinkSync(external, externalLink, linkType);
+  const outside = { directory: externalLink, name: 'alpha' };
+  const inside = { directory: workspaceLink, name: 'alpha' };
+  assert.equal(manifestLocation([outside], root), undefined);
+  assert.deepEqual(manifestLocation([outside, inside], root), {
+    file: path.join(workspaceLink, 'package.json'),
+    line: 4,
+  });
 });
 
 test('yarn.lock v1 and berry give resolved versions and skip workspace entries', (context) => {

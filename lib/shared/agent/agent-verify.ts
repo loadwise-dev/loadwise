@@ -162,6 +162,32 @@ function recordFixRun(run: unknown, source: string, state: VerifyState): void {
   }
 }
 
+// A direct checker --fix --only run prints IDs without checker names. Keep the richer bulk and history formats strict.
+function isDirectFix(report: JsonRecord): boolean {
+  return (
+    'alreadyApplied' in report &&
+    'failed' in report &&
+    Object.keys(report).every((key) => ['applied', 'alreadyApplied', 'failed', 'skippedFiles'].includes(key))
+  );
+}
+
+function recordDirectFix(report: JsonRecord, source: string, state: VerifyState, checker?: string): void {
+  if (!checker) throw new Error(source + ' needs --checker perf|rel|maint|sec|a11y for a direct checker fix.');
+  const tagged = (id: unknown) => ({ checker, id });
+  const detailed = (row: unknown, field: 'status' | 'reason') => {
+    if (!isRecord(row) || 'checker' in row || typeof row[field] !== 'string')
+      throw new Error(`${source} expects a direct fix result with an id and ${field}. Use --checker to label the run.`);
+    return { checker, id: row.id, reason: row.reason };
+  };
+  const applied = requireArray(report.applied, source + '.applied').map(tagged);
+  const alreadyApplied = requireArray(report.alreadyApplied, source + '.alreadyApplied').map((row) =>
+    checker === 'maint' ? tagged(row) : detailed(row, 'status'),
+  );
+  const failed = requireArray(report.failed, source + '.failed').map((row) => detailed(row, 'reason'));
+  if (hasSkippedFiles(report, source)) state.unavailable.push({ source, checker });
+  recordFixRun({ applied, alreadyApplied, failed, manual: [], pendingReview: [] }, source, state);
+}
+
 function recordHistory(report: JsonRecord, source: string, state: VerifyState): void {
   const { enabled } = report;
   if (typeof enabled !== 'boolean') throw new Error(source + '.enabled must be a boolean.');
@@ -327,7 +353,8 @@ function recordReport(document: unknown, source: string, state: VerifyState, sel
     return;
   }
   if (isFix) {
-    recordFixRun(report, source, state);
+    if (!command && isDirectFix(report)) recordDirectFix(report, source, state, selectedChecker);
+    else recordFixRun(report, source, state);
     return;
   }
   recordCombinedScan(report, source, state);

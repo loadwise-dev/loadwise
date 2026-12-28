@@ -897,7 +897,11 @@ async function enableMockTimers(context: TestContext): Promise<void> {
   await settle(() => warned, 5);
 }
 
-async function simulatedWatch(context: TestContext, format: 'text' | 'json') {
+async function simulatedWatch(
+  context: TestContext,
+  format: 'text' | 'json',
+  inheritedConfigFiles?: () => readonly string[],
+) {
   const root = tempProject(context);
   withEnvironment(context, { LOADWISE_ENGINE_BINARY: process.execPath });
   await enableMockTimers(context);
@@ -915,7 +919,7 @@ async function simulatedWatch(context: TestContext, format: 'text' | 'json') {
   });
   syncBuiltinESMExports();
   const previous = new Set(process.rawListeners('SIGTERM'));
-  const stopped = watchCheck({ directory: root, args: [], format, dependencyFiles: [] });
+  const stopped = watchCheck({ directory: root, args: [], format, dependencyFiles: [], inheritedConfigFiles });
   const stop = process.rawListeners('SIGTERM').find((handler) => !previous.has(handler));
   assert.ok(stop);
   context.after(async () => {
@@ -927,6 +931,8 @@ async function simulatedWatch(context: TestContext, format: 'text' | 'json') {
   });
   return {
     workers,
+    stop,
+    stopped,
     edit: () => changed('change', 'source.ts'),
     finish: async (code: number | null) => {
       workers.at(-1)?.emit('close', code);
@@ -934,6 +940,31 @@ async function simulatedWatch(context: TestContext, format: 'text' | 'json') {
     },
   };
 }
+
+test('watch reports config read failures at startup and on refresh, then recovers after an edit', async (context) => {
+  const reports = context.mock.method(console, 'log', () => {});
+  let readable = false;
+  const { workers, edit, finish, stop, stopped } = await simulatedWatch(context, 'json', () => {
+    if (!readable) throw new Error('Cannot read inherited config');
+    return [];
+  });
+  const failure = JSON.stringify({ watchError: 'Cannot read inherited config' });
+  assert.equal(reports.mock.calls[0]?.arguments[0], failure);
+  edit();
+  context.mock.timers.tick(150);
+  assert.equal(reports.mock.calls[1]?.arguments[0], failure);
+  assert.equal(workers.length, 0);
+  readable = true;
+  edit();
+  context.mock.timers.tick(150);
+  assert.equal(workers.length, 1);
+  workers[0].stdout.write('{}');
+  await finish(0);
+  assert.equal(reports.mock.calls[2]?.arguments[0], '{}');
+  stop.call(process, 'SIGTERM');
+  assert.equal(await stopped, 0);
+  assert.ok(!process.rawListeners('SIGTERM').includes(stop));
+});
 
 test('watch replaces a superseded scan but lets its replacement deliver a snapshot during churn', async (context) => {
   const reports = context.mock.method(console, 'log', () => {});

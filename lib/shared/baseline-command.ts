@@ -53,13 +53,16 @@ function parsePruneArguments(args: readonly string[]): PruneArguments {
 const outputFlags = new Set(['--json', '--review', '--confidence', '--report-unused-dismissals']);
 
 function scanFlags(args: readonly string[]): string[] {
-  return args.filter(
-    (argument, index) =>
+  const endOfOptions = args.indexOf('--');
+  return args.filter((argument, index) => {
+    if (endOfOptions !== -1 && index >= endOfOptions) return true;
+    return (
       !outputFlags.has(argument) &&
       argument !== '--format' &&
       !argument.startsWith('--format=') &&
-      args[index - 1] !== '--format',
-  );
+      args[index - 1] !== '--format'
+    );
+  });
 }
 
 // Hidden contextual findings stay in the comparison, so a baseline that recorded them keeps those rows.

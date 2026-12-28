@@ -8,6 +8,7 @@ export function hasRequiredFindingFields(value: unknown): boolean {
 }
 
 const noReportReason = 'no-report';
+const firstFailureExitCode = 2;
 
 function coverageReason(coverage: unknown, fallback: string): string {
   return isRecord(coverage) && typeof coverage.reason === 'string' ? coverage.reason : fallback;
@@ -16,8 +17,11 @@ function coverageReason(coverage: unknown, fallback: string): string {
 /** The reason a checker did not complete, or undefined when its section is complete or legitimately empty. */
 function incompleteReason(report: ScanReport, key: PillarName, wasRequested: boolean): string | undefined {
   const coverage = report._coverage?.[key];
-  if (coverage?.status === 'incomplete')
-    return 'exitCode' in coverage ? `exit-code-${String(coverage.exitCode)}` : coverage.reason;
+  if (coverage?.status === 'incomplete') {
+    if ('exitCode' in coverage && Number.isInteger(coverage.exitCode) && coverage.exitCode >= firstFailureExitCode)
+      return `exit-code-${String(coverage.exitCode)}`;
+    return coverageReason(coverage, noReportReason);
+  }
   if (report[key]) return undefined;
   if (report[key] === undefined && !wasRequested) return undefined;
   const exempt =

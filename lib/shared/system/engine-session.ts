@@ -111,11 +111,11 @@ class EngineSession {
   }
 
   private stopEngineChild(): void {
-    const pid = Atomics.load(this.signal, pidSlot);
+    // Claim the PID only if the worker has not already observed the child's exit.
+    const pid = Atomics.exchange(this.signal, pidSlot, 0);
     if (pid <= 0) return;
-    Atomics.store(this.signal, pidSlot, 0);
     try {
-      process.kill(pid);
+      process.kill(pid, 'SIGKILL');
     } catch (error) {
       const code = errorCode(error);
       if (code !== 'ESRCH' && code !== 'EPERM') throw error;

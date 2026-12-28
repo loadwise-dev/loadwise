@@ -181,3 +181,17 @@ test('parsePruneArguments stops consuming prune flags after --', () => {
   assert.equal(parsed.file, 'custom.json');
   assert.deepEqual(parsed.scanArgs, ['--', '--dry-run', '--help', '--baseline=other.json']);
 });
+
+test('baseline prune scans a directory named like an output flag after --', (context) => {
+  const root = project(context, { 'parent.ts': 'export const = ;\n' });
+  const directory = path.join(root, '--json');
+  fs.mkdirSync(directory);
+  fs.writeFileSync(path.join(directory, 'tsconfig.json'), tsconfig);
+  fs.writeFileSync(path.join(directory, 'index.ts'), swallowing('child'));
+  writeBaseline(directory);
+  assert.equal(recordedCount(directory), 1);
+
+  const run = loadwise(root, 'baseline', 'prune', '--dry-run', '--only', 'rel', '--', '--json');
+  assert.equal(run.code, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /No stale entries/);
+});

@@ -161,8 +161,15 @@ function watchCheck({
       superseded = false;
       // Sustained edits should not cancel every scan before any report arrives.
       allowCompletion = replacement;
-      const inherited = inheritedConfigFiles?.() ?? [];
-      inputs.updateDependencies([...dependencyFiles, ...inherited, ...nextEnvAncestorDependencies(directory)]);
+      try {
+        const inherited = inheritedConfigFiles?.() ?? [];
+        inputs.updateDependencies([...dependencyFiles, ...inherited, ...nextEnvAncestorDependencies(directory)]);
+      } catch (error) {
+        // Reading an extended tsconfig can start the engine before the scan. Retry on the next edit.
+        printWatchError(error instanceof Error ? error.message : String(error));
+        printWaiting();
+        return;
+      }
       let stdout = '';
       let errorMessage: string | undefined;
       let child: ChildProcess;

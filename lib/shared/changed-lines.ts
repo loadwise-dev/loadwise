@@ -2,6 +2,7 @@
 // line ranges git reports as changed. This module reads git output only; it never loads TypeScript, so an
 // empty change set exits before the compiler loads.
 import fs from 'node:fs';
+import { isMarkupFile } from './frontend-detect.js';
 import { runGit as spawnGit } from './system/git.js';
 import type { GitResult } from './system/git.js';
 import { unquoteGitPath } from './system/git-paths.js';
@@ -10,7 +11,8 @@ import { terminalSafe } from './system/terminal-safe.js';
 import type { ChangedRanges, ChangeSelection, LineRange } from './types/changed-lines.js';
 
 const hunkHeader = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
-const otherCheckedCode = /\.(?:prisma|vue|svelte|py|go|java|cs|rs|php|rb|kts?|c|h|cc|cpp|cxx|hh|hpp|hxx)$/i;
+const otherCheckedCode = /\.(?:prisma|py|go|java|cs|rs|php|rb|kts?|c|h|cc|cpp|cxx|hh|hpp|hxx)$/i;
+const serverTemplate = /\.(?:ejs|eta|handlebars|hbs|jade|mustache|njk|nunjucks|pug)$/i;
 const wholeFile: readonly LineRange[] = [[1, Infinity]];
 const maximumDiffBytes = 256 * 1024 * 1024;
 const gitTimeoutMs = 60_000;
@@ -93,20 +95,32 @@ function comparisonBase(directory: string, ref: string, flag: string): string {
 }
 
 // Diff headers end a file's name with a tab when it contains spaces; a quoted name holds no raw tab.
-function newSidePath(headerLine: string): string | undefined {
-  const name = unquoteGitPath(headerLine.slice('+++ '.length).split('\t', 1)[0]);
+function newSidePath(raw: string): string | undefined {
+  const name = unquoteGitPath(raw.split('\t', 1)[0]);
   return name === '/dev/null' ? undefined : name.replace(/^b\//, '');
+}
+
+// A path can itself contain " and b/". The diff header repeats the two sides separated by a space.
+function binaryNewSidePath(sides: string, diffHeader: string): string | undefined {
+  if (sides.endsWith(' and /dev/null')) return;
+  if (sides.startsWith('/dev/null and ')) return newSidePath(sides.slice('/dev/null and '.length));
+  let destination: string | undefined;
+  for (const separator of sides.matchAll(/ and (?="?b\/)/g)) {
+    destination = sides.slice(separator.index + separator[0].length);
+    if (sides.slice(0, separator.index) + ' ' + destination === diffHeader) break;
+  }
+  return destination && newSidePath(destination);
 }
 
 // The new-side path of `Binary files a/old and b/new differ`, where it names code. Git prints no hunks for UTF-16
 // source or a file marked `-diff`, which the scan still reads; an image or another real binary stays left out.
-function codeTakenForBinary(line: string): string | undefined {
+function codeTakenForBinary(line: string, diffHeader: string, renameTarget?: string): string | undefined {
   if (!line.startsWith('Binary files ') || !line.endsWith(' differ')) return undefined;
-  const sides = line.slice(0, -' differ'.length);
-  const start = Math.max(sides.lastIndexOf(' and b/'), sides.lastIndexOf(' and "b/'));
-  if (start < 0) return undefined;
-  const file = unquoteGitPath(sides.slice(start + ' and '.length)).replace(/^b\//, '');
-  return isSourceInput(file) || otherCheckedCode.test(file) ? file : undefined;
+  const file = renameTarget ?? binaryNewSidePath(line.slice('Binary files '.length, -' differ'.length), diffHeader);
+  if (!file) return;
+  return isSourceInput(file) || isMarkupFile(file) || serverTemplate.test(file) || otherCheckedCode.test(file)
+    ? file
+    : undefined;
 }
 
 // The new-side lines of a hunk header. A zero-length hunk only deleted lines; nothing on the new side changed.
@@ -126,14 +140,18 @@ function parseChangedRanges(diffText: string): ChangedRanges {
   let inHeader = true;
   let addedFile = false;
   let currentFile: string | undefined;
+  let diffHeader = '';
+  let renameTarget: string | undefined;
   for (const line of diffText.split(/\r?\n/)) {
-    const binaryCode = inHeader ? codeTakenForBinary(line) : undefined;
+    const binaryCode = inHeader ? codeTakenForBinary(line, diffHeader, renameTarget) : undefined;
     if (binaryCode) {
       changes.set(binaryCode, [...wholeFile]);
     } else if (line.startsWith('diff --git ')) {
       inHeader = true;
       addedFile = false;
       currentFile = undefined;
+      diffHeader = line.slice('diff --git '.length);
+      renameTarget = undefined;
     } else if (inHeader && (line === 'new file mode 120000' || line === 'new file mode 160000')) {
       // Type changes emit separate deletion and addition records. Only scan the new regular file.
       inHeader = false;
@@ -141,10 +159,10 @@ function parseChangedRanges(diffText: string): ChangedRanges {
       addedFile = true;
     } else if (inHeader && (line.startsWith('rename to ') || line.startsWith('copy to '))) {
       // A pure rename or copy has no new-side hunk; an empty list keeps its path for file-level checks.
-      const destination = unquoteGitPath(line.slice(line.indexOf(' to ') + ' to '.length));
-      if (destination && !changes.has(destination)) changes.set(destination, []);
+      renameTarget = unquoteGitPath(line.slice(line.indexOf(' to ') + ' to '.length));
+      if (renameTarget && !changes.has(renameTarget)) changes.set(renameTarget, []);
     } else if (inHeader && line.startsWith('+++ ')) {
-      currentFile = newSidePath(line);
+      currentFile = newSidePath(line.slice('+++ '.length));
       if (currentFile && addedFile) changes.set(currentFile, [...wholeFile]);
     } else if (line.startsWith('@@')) {
       inHeader = false;

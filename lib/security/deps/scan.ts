@@ -108,7 +108,7 @@ function buildFinding(
   const partlyConfirmed = confirmedAdvisories.length > 0 && confirmedAdvisories.length < advisories.length;
   const fixed = fixedVersion(vulnerabilities, entry.name, entry.version, entry.ecosystem);
   const aliases = [...new Set(entry.declarations.map(({ name }) => name).filter((name) => name !== entry.name))];
-  const location = (entry.direct && manifestLocation(entry.declarations)) || {
+  const location = (entry.direct && manifestLocation(entry.declarations, path.dirname(lockfile.filename))) || {
     file: lockfile.filename,
     line: entry.line,
   };

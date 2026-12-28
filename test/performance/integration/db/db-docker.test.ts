@@ -143,13 +143,16 @@ test('PostgreSQL 18', { skip: !enabled && 'set LOADWISE_DOCKER_TESTS=1', timeout
     const result = await runDb(['--include-contextual', '--schema-snapshot', snapshotFile], env);
     t.diagnostic('default run:\n' + result.stdout);
     assert.equal(result.code, 1, result.stderr);
-    assert.match(result.stdout, /^db:public\.orders \[db-unindexed-foreign-key\]/m);
-    assert.match(result.stdout, /^db:public\.orders \[db-duplicate-index\] Index `orders_status_idx`/m);
-    assert.match(result.stdout, /^db:public\.orders \[db-unused-index\] Index `orders_note_idx`.*\(Statistics cover/m);
-    assert.match(result.stdout, /^db:public\.events \[db-seq-scan-heavy-table\]/m);
+    assert.match(result.stdout, /^db:public\.orders \[db-unindexed-foreign-key #[0-9a-f]{12}\]/m);
+    assert.match(result.stdout, /^db:public\.orders \[db-duplicate-index #[0-9a-f]{12}\] Index `orders_status_idx`/m);
     assert.match(
       result.stdout,
-      /^db:public\.orders \[db-slow-query-plan\] `SELECT \* FROM orders WHERE customer_id = \$1`/m,
+      /^db:public\.orders \[db-unused-index #[0-9a-f]{12}\] Index `orders_note_idx`.*\(Statistics cover/m,
+    );
+    assert.match(result.stdout, /^db:public\.events \[db-seq-scan-heavy-table #[0-9a-f]{12}\]/m);
+    assert.match(
+      result.stdout,
+      /^db:public\.orders \[db-slow-query-plan #[0-9a-f]{12}\] `SELECT \* FROM orders WHERE customer_id = \$1`/m,
     );
     assert.match(result.stdout, /^Note: HypoPG is not installed/m);
     assertNoSecrets([result.stdout, result.stderr, fs.readFileSync(snapshotFile, 'utf8')], [password, url]);
@@ -162,7 +165,10 @@ test('PostgreSQL 18', { skip: !enabled && 'set LOADWISE_DOCKER_TESTS=1', timeout
   await t.test('--analyze runs EXPLAIN ANALYZE on --queries and changes nothing', async () => {
     const result = await runDb(['--analyze', '--queries', queries], env);
     assert.equal(result.code, 1, result.stderr);
-    assert.match(result.stdout, /queries\.sql:1:1 \[db-slow-query-plan\] This query plans a sequential scan/);
+    assert.match(
+      result.stdout,
+      /queries\.sql:1:1 \[db-slow-query-plan #[0-9a-f]{12}\] This query plans a sequential scan/,
+    );
   });
 
   await t.test('--measure reports measured milliseconds and leaves no index behind', async () => {
@@ -182,7 +188,7 @@ test('PostgreSQL 18', { skip: !enabled && 'set LOADWISE_DOCKER_TESTS=1', timeout
     t.diagnostic('measure run:\n' + result.stdout + '\n' + result.stderr);
     assert.equal(result.code, 1, result.stderr);
     assert.match(result.stderr, /SHARE lock on `public\.orders`/);
-    assert.match(result.stdout, /queries\.sql:1:1 \[db-missing-index\] This query plans/);
+    assert.match(result.stdout, /queries\.sql:1:1 \[db-missing-index #[0-9a-f]{12}\] This query plans/);
     assert.match(
       result.stdout,
       /^ {2}Impact: [\d.,]+ ms measured -> [\d.,]+ ms measured; method: median of 3 EXPLAIN ANALYZE runs/m,
@@ -294,9 +300,9 @@ test('MySQL 8.4', { skip: !enabled && 'set LOADWISE_DOCKER_TESTS=1', timeout: su
   assert.equal(result.code, 1, result.stderr);
   assert.match(
     result.stdout,
-    /^db:school\.lessons \[db-duplicate-index\] Index `user_idx` \(user_id\) is covered by `user_updated_idx`/m,
+    /^db:school\.lessons \[db-duplicate-index #[0-9a-f]{12}\] Index `user_idx` \(user_id\) is covered by `user_updated_idx`/m,
   );
-  assert.match(result.stdout, /\[db-slow-query-plan\] `SELECT \* FROM `lessons` WHERE `slug` LIKE \?`/);
+  assert.match(result.stdout, /\[db-slow-query-plan #[0-9a-f]{12}\] `SELECT \* FROM `lessons` WHERE `slug` LIKE \?`/);
   // The checksum query reads the whole table by design and has no WHERE clause to index.
   assert.ok(!result.stdout.includes('CRC32'));
   // Sample texts can hold literals and are never printed; only normalized digests are.
@@ -342,8 +348,11 @@ test('MongoDB 8', { skip: !enabled && 'set LOADWISE_DOCKER_TESTS=1', timeout: su
   const result = await runDb(['--include-contextual'], { DATABASE_URL: url });
   t.diagnostic('mongo run:\n' + result.stdout);
   assert.equal(result.code, 1, result.stderr);
-  assert.match(result.stdout, /^db:shop\.orders \[db-duplicate-index\] Index `customer_1`/m);
-  assert.match(result.stdout, /\[mongo-collection-scan-observed\] \d+ profiled operations on `shop\.orders`/);
+  assert.match(result.stdout, /^db:shop\.orders \[db-duplicate-index #[0-9a-f]{12}\] Index `customer_1`/m);
+  assert.match(
+    result.stdout,
+    /\[mongo-collection-scan-observed #[0-9a-f]{12}\] \d+ profiled operations on `shop\.orders`/,
+  );
   // 4.2 (f): the profiler level is unchanged, as are documents and indexes.
   assert.deepEqual(await checksum(), before);
 });

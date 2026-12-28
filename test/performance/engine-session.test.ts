@@ -264,9 +264,9 @@ async function waitForProcessExit(pid: number, timeoutMs = 3_000): Promise<boole
 }
 
 const hungEngineScript = `
-const fs = require('node:fs');
-const pidFile = process.argv[2];
-if (pidFile) fs.writeFileSync(pidFile, String(process.pid));
+// Ignore EOF and graceful termination, but bound the fixture's lifetime if the test fails.
+process.on('SIGTERM', () => {});
+setTimeout(() => process.exit(1), 15_000);
 let buffer = Buffer.alloc(0);
 process.stdin.on('data', (chunk) => {
   buffer = Buffer.concat([buffer, chunk]);
@@ -276,31 +276,18 @@ process.stdin.on('data', (chunk) => {
     const length = Number(buffer.subarray(0, newline).toString());
     if (buffer.length < newline + 1 + length) return;
     buffer = buffer.subarray(newline + 1 + length);
-    process.stdout.write(JSON.stringify({ kind: 'end', status: 0 }) + '\\n');
+    process.stdout.write(process.pid + '\\n' + JSON.stringify({ kind: 'end', status: 0 }) + '\\n');
   }
 });
-// Keep the child alive even after stdin closes.
-setInterval(() => {}, 60_000);
 `;
 
 function startHungEngine(context: TestContext): number {
   const root = tempProject(context, { 'hung-engine.cjs': hungEngineScript });
-  const pidFile = path.join(root, 'child.pid');
-  resetEngineSession(() => ({ command: process.execPath, args: [path.join(root, 'hung-engine.cjs'), pidFile] }));
-  context.after(() => {
-    resetEngineSession();
-    if (!fs.existsSync(pidFile)) return;
-    const pid = Number(fs.readFileSync(pidFile, 'utf8'));
-    if (Number.isInteger(pid) && pid > 0 && isProcessAlive(pid)) {
-      try {
-        process.kill(pid);
-      } catch {
-        // Already exited.
-      }
-    }
-  });
-  assert.equal(startEngineRun('hung-engine', '{}').wait().status, 0);
-  const childPid = Number(fs.readFileSync(pidFile, 'utf8'));
+  resetEngineSession(() => ({ command: process.execPath, args: [path.join(root, 'hung-engine.cjs')] }));
+  context.after(() => resetEngineSession());
+  const answer = startEngineRun('hung-engine', '{}').wait();
+  assert.equal(answer.status, 0);
+  const childPid = Number(answer.stdout);
   assert.equal(Number.isInteger(childPid) && childPid > 0, true);
   assert.equal(isProcessAlive(childPid), true);
   return childPid;
@@ -319,7 +306,13 @@ test(
 
 test('force-closing an engine session terminates a hung child process', { timeout: 10_000 }, async (context) => {
   const childPid = startHungEngine(context);
+  const kill = context.mock.method(process, 'kill');
   await closeEngineSession(true);
+  assert.deepEqual(
+    kill.mock.calls.map((call) => call.arguments),
+    [[childPid, 'SIGKILL']],
+  );
+  kill.mock.restore();
   assert.equal(closeEngineSession(), undefined);
   assert.equal(await waitForProcessExit(childPid), true, `expected force-closed child PID ${childPid} to exit`);
 });
