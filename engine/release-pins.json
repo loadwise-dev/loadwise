@@ -1,0 +1,12 @@
+{
+  "version": "0.13.0-rc.1",
+  "source": "c299172999c5078c2c34379983deeee3ff32ee200ca809b71c0420a53e3d06b6",
+  "sha256": {
+    "win32-x64": "ee263b4b8fee781843c0f9a42c576c070a92a2e929732b355a0a37dd643bf388",
+    "win32-arm64": "cbda59b5a3f10d48ac1f8d3c6515a795cb495f00c3ff757eed505ff1923fe844",
+    "linux-x64": "3c39feef25de20858f993ee1f94192f4b6d178c88e35fa523b0ef414556f6ca5",
+    "linux-arm64": "3ead4980645e3b2727b091ceb0769ca3cfad7e26ad6e28d5214afbd92502766f",
+    "darwin-x64": "091be8ecec8bdb0a90d70830e1d42b625bf982b1eb440ced4afeb7cd9f95cb92",
+    "darwin-arm64": "f5436d27ba123e2156a33cbc4dd053ef2ec20e7fb3a15166f28ad1972692c74f"
+  }
+}
