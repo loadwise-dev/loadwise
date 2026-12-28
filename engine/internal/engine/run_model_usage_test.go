@@ -13,18 +13,17 @@ import (
 )
 
 func TestRunDrainsModelUsageOnceAfterJobsFinish(t *testing.T) {
-	const pillar = "test-model-usage-once"
+	const pillar = "security"
+	analyzer := rule.AnalyzerFor(pillar)
+	originalTakeModelUsage := analyzer.TakeModelUsage
+	t.Cleanup(func() { analyzer.TakeModelUsage = originalTakeModelUsage })
 	var calls atomic.Int32
-	rule.RegisterAnalyzer(rule.Analyzer{
-		Pillar: pillar,
-		AnalyzeFile: func(context *rule.Context) {},
-		TakeModelUsage: func() []json.RawMessage {
-			if calls.Add(1) == 1 {
-				return []json.RawMessage{json.RawMessage(`["/root",[["security.models.sanitizers[0]",{"label":"s","resolved":true,"used":true,"completeScan":true}]]]`)}
-			}
-			return nil
-		},
-	})
+	analyzer.TakeModelUsage = func() []json.RawMessage {
+		if calls.Add(1) == 1 {
+			return []json.RawMessage{json.RawMessage(`["/root",[["security.models.sanitizers[0]",{"label":"s","resolved":true,"used":true,"completeScan":true}]]]`)}
+		}
+		return nil
+	}
 
 	dir := t.TempDir()
 	fileA := filepath.Join(dir, "a.ts")

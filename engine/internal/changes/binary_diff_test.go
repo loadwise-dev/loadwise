@@ -24,6 +24,17 @@ func TestBinaryDiffKeepsTheWholeFile(t *testing.T) {
 	}
 }
 
+func TestBinaryDiffKeepsMarkupAndSkipsAssets(t *testing.T) {
+	for _, file := range []string{"index.html", "page.HTM", "Page.astro", "item.html.jinja", "item.htm.jinja2", "home.html.j2", "page.ejs", "layout.pug"} {
+		diff := "diff --git a/" + file + " b/" + file + "\nBinary files /dev/null and b/" + file + " differ\n" +
+			"diff --git a/icon.png b/icon.png\nBinary files /dev/null and b/icon.png differ\n"
+		changed := ParseChangedRanges(diff)
+		if !slices.Equal(changed.Files, []string{file}) || !slices.Equal(changed.Ranges[file], WholeFile()) {
+			t.Errorf("expected only the whole file %q, got %v", file, changed)
+		}
+	}
+}
+
 func TestBinaryDiffHandlesAndBSlashInFilename(t *testing.T) {
 	diff := "diff --git a/src/a and b/c.ts b/src/a and b/c.ts\n" +
 		"index 1111111..2222222 100644\n" +

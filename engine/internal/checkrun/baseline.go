@@ -549,7 +549,7 @@ func (c *Context) outsideScan(baselineFile string, scan baselineScan) (func(base
 	var workspaces []string
 	if len(scan.workspaces) > 0 {
 		root := c.Env.Resolve(scan.projectRoot)
-		folders, err := workspace.SelectedDirectories(root, scan.workspaces)
+		folders, err := workspace.SelectedDirectoriesFrom(c.Env.Cwd, root, scan.workspaces)
 		if err != nil {
 			return nil, &baselineError{err.Error()}
 		}

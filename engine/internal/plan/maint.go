@@ -168,7 +168,7 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 			return nil, asError(err)
 		}
 	}
-	workspaceFolders, err := workspace.SelectedDirectories(root, check.Values.Workspace)
+	workspaceFolders, err := workspace.SelectedDirectoriesFrom(check.Cwd, root, check.Values.Workspace)
 	if err != nil {
 		return nil, asError(err)
 	}

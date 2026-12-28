@@ -33,7 +33,7 @@ func (s *standaloneRun) maint() (*Result, error) {
 	if info, err := observed.Stat(root); err != nil || !info.IsDir() {
 		return nil, plain("Expected a project directory.")
 	}
-	if _, err := workspace.SelectedDirectories(root, args.Multiples["workspace"]); err != nil {
+	if _, err := workspace.SelectedDirectoriesFrom(s.options.Cwd, root, args.Multiples["workspace"]); err != nil {
 		return nil, commandError(err.Error())
 	}
 	scope, err := s.maintChanges(root)
@@ -41,13 +41,16 @@ func (s *standaloneRun) maint() (*Result, error) {
 		return nil, err
 	}
 	check := s.checkOptions(root)
-	if scope != nil && len(scope.Maint.Files) == 0 {
-		return s.maintWithoutChangedFiles(root)
+	empty := scope != nil && len(scope.Maint.Files) == 0
+	if !empty || check.Values.Config != nil || len(check.Values.Ignore) > 0 {
+		check.Settings, err = lwconfig.LoadWith(lwconfig.LoadOptions{Directory: root, Explicit: check.Values.Config,
+			Ignore: check.Values.Ignore, Cwd: s.options.Cwd, Getenv: s.getenv})
+		if err != nil {
+			return nil, err
+		}
 	}
-	check.Settings, err = lwconfig.LoadWith(lwconfig.LoadOptions{Directory: root, Explicit: check.Values.Config,
-		Ignore: check.Values.Ignore, Cwd: s.options.Cwd, Getenv: s.getenv})
-	if err != nil {
-		return nil, err
+	if empty {
+		return s.maintWithoutChangedFiles(root)
 	}
 	if config := args.value("config"); config != nil {
 		check.Standalone.PolicyFile = s.resolve(*config)

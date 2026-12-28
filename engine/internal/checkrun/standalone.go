@@ -405,7 +405,16 @@ func (s *standaloneRun) result(run *text.ChildRun) (*Result, error) {
 // emptyScope is reportEmptyScope of cli-scan.ts, or printEmptyChangedScope of security/cli.ts: nothing changed, so
 // nothing is scanned.
 func (s *standaloneRun) emptyScope(project string) (*Result, error) {
-	if ignore := s.args.Multiples["ignore"]; len(ignore) > 0 {
+	if selectors := s.args.Multiples["workspace"]; len(selectors) > 0 {
+		root := s.resolve(project)
+		if info, err := observed.Stat(root); err != nil || !info.IsDir() || len(s.args.Positionals) > 0 {
+			return nil, usage("--workspace needs a monorepo directory.")
+		}
+		if _, err := workspace.SelectedDirectoriesFrom(s.options.Cwd, root, selectors); err != nil {
+			return nil, commandError(err.Error())
+		}
+	}
+	if ignore := s.args.Multiples["ignore"]; len(ignore) > 0 || s.args.value("loadwise-config") != nil {
 		directory, err := workspace.SourceSettingsDirectory(s.options.Cwd, project)
 		if err != nil {
 			return nil, commandError(err.Error())

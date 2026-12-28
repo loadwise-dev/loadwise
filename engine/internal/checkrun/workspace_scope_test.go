@@ -1,0 +1,57 @@
+package checkrun
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestCallerRelativeWorkspaceInMaintainabilityAndBaseline(t *testing.T) {
+	caller := filepath.Join(twoPackages(t), "a")
+	t.Chdir(caller)
+	const selector = "../b"
+	standalone := commandResult(t, caller, nil, "maint", "..", "--workspace", selector, "--json")
+	var report scannedReport
+	if err := json.Unmarshal([]byte(standalone.Stdout), &report); err != nil || standalone.Code != 0 ||
+		report.ScannedFiles != 1 || len(report.Findings) == 0 || report.Findings[0].File != "b/src/load.ts" {
+		t.Errorf("maint: code %d, %v: %s%s", standalone.Code, err, standalone.Stderr, standalone.Stdout)
+	}
+	for _, checker := range []string{"maint", "rel"} {
+		result := runMode(t, caller, []string{"..", "--only", checker, "--workspace", selector, "--write-baseline"})
+		if result.Code != 0 || !strings.Contains(result.Stdout, "Wrote ") {
+			t.Errorf("check --only %s: code %d, %s%s", checker, result.Code, result.Stderr, result.Stdout)
+		}
+	}
+}
+
+func TestEmptyStagedScanValidatesExplicitScope(t *testing.T) {
+	project := twoPackages(t)
+	t.Chdir(project)
+	if output, err := exec.Command("git", "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, output)
+	}
+	const settings = "settings.json"
+	if err := os.WriteFile(settings, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, checker := range []string{"perf", "rel", "sec", "a11y", "maint"} {
+		valid := commandResult(t, project, nil, checker, "--staged", "--json", "--workspace", "b", "--loadwise-config", settings)
+		var report scannedReport
+		if err := json.Unmarshal([]byte(valid.Stdout), &report); err != nil || valid.Code != 0 || report.ScannedFiles != 0 || len(report.Findings) != 0 {
+			t.Errorf("%s: code %d, %v: %s%s", checker, valid.Code, err, valid.Stderr, valid.Stdout)
+		}
+		for _, option := range []string{"--workspace", "--loadwise-config"} {
+			result := commandResult(t, project, nil, checker, "--staged", "--json", option, "missing.json")
+			if result.Code != invalidInputExitCode || !strings.Contains(result.Stderr, "missing.json") {
+				t.Errorf("%s %s: code %d, %s%s", checker, option, result.Code, result.Stderr, result.Stdout)
+			}
+		}
+	}
+	file := commandResult(t, project, nil, "rel", "--staged", "-p", "a/tsconfig.json", "--workspace", "b")
+	if file.Code != invalidInputExitCode || !strings.Contains(file.Stderr, "--workspace needs a monorepo directory") {
+		t.Errorf("workspace on file: code %d, %s%s", file.Code, file.Stderr, file.Stdout)
+	}
+}

@@ -207,9 +207,12 @@ func newSidePath(headerLine string) string {
 	return strings.TrimPrefix(name, "b/")
 }
 
+// The all-files checkers also parse frontend markup and server templates outside the source-only pathspecs.
+var binaryMarkup = regexp.MustCompile(`(?i)\.(?:html?(?:\.(?:jinja2?|j2))?|astro|ejs|eta|handlebars|hbs|jade|mustache|njk|nunjucks|pug)$`)
+
 // isCheckedCode reports a file a checker parses as code; an image or another real binary stays left out.
 func isCheckedCode(file string) bool {
-	return isSourceInput(file) || markupSuffixPattern.MatchString(file) ||
+	return isSourceInput(file) || markupSuffixPattern.MatchString(file) || binaryMarkup.MatchString(file) ||
 		slices.Contains(nonJsMaintExtensions, strings.ToLower(filepath.Ext(file)))
 }
 
