@@ -775,16 +775,16 @@ func groupByTable(declarations []model.LiveIndex, skippedTables *jskit.Set[strin
 }
 
 // migrationText reads a migration file once for all the findings in it.
-func migrationText(context *rule.Context, texts map[string]string, file string) string {
+func migrationText(context *rule.Context, texts map[string]string, file string) (string, bool) {
 	if text, read := texts[file]; read {
-		return text
+		return text, true
 	}
 	text, exists := context.FS().ReadFile(file)
 	if !exists {
-		panic("unable to read migration file " + file)
+		return "", false
 	}
 	texts[file] = text
-	return text
+	return text, true
 }
 
 // A workspace package can use a different driver from the scan root. An ambiguous
@@ -826,7 +826,13 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 		if layout, read := layouts[file]; read {
 			return layout
 		}
-		layout := readScriptLayout(file, migrationText(context, texts, file))
+		text, ok := migrationText(context, texts, file)
+		if !ok {
+			layout := readScriptLayout(file, "")
+			layouts[file] = layout
+			return layout
+		}
+		layout := readScriptLayout(file, text)
 		layouts[file] = layout
 		return layout
 	}
@@ -848,7 +854,12 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 			index := &group[position]
 			changes, read := pathChanges[index.file]
 			if !read {
-				changes = searchPathChanges(migrationText(context, texts, index.file))
+				text, ok := migrationText(context, texts, index.file)
+				if !ok {
+					pathChanges[index.file] = nil
+					continue
+				}
+				changes = searchPathChanges(text)
 				pathChanges[index.file] = changes
 			}
 			index.searchPath = searchPathAt(changes, index.at)
@@ -883,7 +894,10 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 				found.index.dialect = ""
 			}
 			index := found.index
-			text := migrationText(context, texts, index.file)
+			text, ok := migrationText(context, texts, index.file)
+			if !ok {
+				continue
+			}
 			found.index.testDump = generatedTestDump(found, text)
 			table := tableLabel{name: schema.TableSpelling(index.table), orm: model.SchemaOrmSQL}
 			message, details := findingParts(found, table, adviceDialect(index))

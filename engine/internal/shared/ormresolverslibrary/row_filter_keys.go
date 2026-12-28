@@ -160,10 +160,12 @@ func integerKeyValue(expression *ast.Node) (text string, ok bool) {
 	}
 	if ast.IsBigIntLiteral(operand) {
 		literalText := operand.Text()
+		if len(literalText) < 2 {
+			return "", false
+		}
 		digits, parsed := new(big.Int).SetString(strings.ReplaceAll(literalText[:len(literalText)-1], "_", ""), bigIntBase(literalText))
 		if !parsed {
-			// BigInt() throws a SyntaxError on text it cannot read.
-			panic("SyntaxError: Cannot convert " + literalText + " to a BigInt")
+			return "", false
 		}
 		if negative {
 			digits.Neg(digits)

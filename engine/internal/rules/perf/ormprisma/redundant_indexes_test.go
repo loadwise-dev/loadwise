@@ -66,6 +66,14 @@ func TestRedundantNodeOnLine(t *testing.T) {
 	}
 }
 
+func TestMigrationTextMissingFile(t *testing.T) {
+	context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: schemaProject(map[string]string{})}}
+	texts := map[string]string{}
+	if text, ok := migrationText(context, texts, "/project/migrations/missing.sql"); ok || text != "" {
+		t.Fatalf("migrationText(missing) = (%q, %v), want (\"\", false)", text, ok)
+	}
+}
+
 func TestRedundantKeySignature(t *testing.T) {
 	key := comparableKey{ParsedKey: model.ParsedKey{Column: "name", Spelling: "Name", Ordering: "desc", Opclass: "text_ops", Columns: []string{"name"}}}
 	expected := `["name",null,[["columns",["name"]],["opclass","text_ops"],["ordering","desc"]]]`

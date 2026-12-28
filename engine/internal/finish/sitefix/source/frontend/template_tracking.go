@@ -435,7 +435,11 @@ func angularTrackingFix(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	inlineStart := fixkit.Start(source, literal) + 1
-	templateText := source.Text()[inlineStart : literal.End()-1]
+	inlineEnd := literal.End() - 1
+	if inlineStart < 0 || inlineStart > inlineEnd || inlineEnd > len(source.Text()) {
+		return nil
+	}
+	templateText := source.Text()[inlineStart:inlineEnd]
 	if templateText != literal.Text() {
 		return nil
 	}

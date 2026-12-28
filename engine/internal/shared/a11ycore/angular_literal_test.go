@@ -40,3 +40,26 @@ func TestInlineTemplateKeepsWrittenValues(t *testing.T) {
 		}
 	}
 }
+
+func TestAngularLiteralDocumentUnterminatedQuote(t *testing.T) {
+	source := parser.ParseSourceFile(
+		ast.SourceFileParseOptions{FileName: "/view.ts", Path: tspath.Path("/view.ts")},
+		`@Component({ template: "`,
+		core.ScriptKindTS,
+	)
+	var literal *ast.Node
+	var visit func(*ast.Node) bool
+	visit = func(node *ast.Node) bool {
+		if ast.IsStringLiteralLike(node) {
+			literal = node
+		}
+		return node.ForEachChild(visit)
+	}
+	visit(source.AsNode())
+	if literal == nil {
+		t.Fatal("expected unterminated string literal node")
+	}
+	if got := angularLiteralDocument("view.ts", source, literal); got != nil {
+		t.Fatalf("expected nil for unterminated 1-char literal, got %v", got)
+	}
+}
