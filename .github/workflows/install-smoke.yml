@@ -97,7 +97,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci --ignore-scripts
+      - run: npm ci --omit=optional --ignore-scripts
       - name: Test the install smoke script
         run: node --test scripts/go-engine/install-smoke.test.mjs
       - run: npm run build
