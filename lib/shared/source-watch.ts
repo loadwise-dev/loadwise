@@ -64,7 +64,7 @@ async function watchSource(
   }
   // Loaded here so one-shot scans do not load the watcher.
   const { watchCheck } = await import('./check-watch.js');
-  await watchCheck({
+  return watchCheck({
     args,
     directory: watchedRoot(directory),
     format: resolveFormat(values) === 'json' ? 'json' : 'text',
@@ -89,7 +89,6 @@ async function watchSource(
       },
     },
   });
-  return 0;
 }
 
 export { watchSource };

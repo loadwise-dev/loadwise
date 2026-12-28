@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
+import { parsePruneArguments } from '../../lib/shared/baseline-command.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const tsconfig = JSON.stringify({ compilerOptions: { strict: true }, include: ['*.ts'] });
@@ -164,4 +165,19 @@ test('baseline prune refuses a successful scan that left a workspace package unc
   assert.equal(run.code, 2, run.stdout + run.stderr);
   assert.match(run.stderr, /missing a source config: nested/);
   assert.equal(fs.readFileSync(path.join(root, 'loadwise-baseline.json'), 'utf8'), before);
+});
+
+test('parsePruneArguments stops consuming prune flags after --', () => {
+  const parsed = parsePruneArguments([
+    '--baseline',
+    'custom.json',
+    '--',
+    '--dry-run',
+    '--help',
+    '--baseline=other.json',
+  ]);
+  assert.equal(parsed.dryRun, false);
+  assert.equal(parsed.help, false);
+  assert.equal(parsed.file, 'custom.json');
+  assert.deepEqual(parsed.scanArgs, ['--', '--dry-run', '--help', '--baseline=other.json']);
 });

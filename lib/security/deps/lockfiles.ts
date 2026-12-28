@@ -14,6 +14,7 @@ import { parseCargoLock } from './cargo-lock.js';
 import { parseJsonFile } from '../../shared/system/read-json.js';
 import { maskJsonComments } from '../../shared/system/jsonc-config.js';
 import { relativePosix } from '../../shared/system/posix-path.js';
+import { isPathInsideOrEqual } from '../../shared/system/path-inside.js';
 
 /** The dependency groups a manifest or a lockfile entry lists by name. */
 interface DependencyFields {
@@ -451,12 +452,14 @@ function parsePnpmLock(text: string, { root }: ParseContext): LockfilePackage[] 
   const importers = pnpmImporters(lock);
   const declarations = new Map<string, ManifestDeclaration[]>();
   for (const { importer, node } of importers) {
+    const directory = path.resolve(root, importer);
+    if (!isPathInsideOrEqual(root, directory)) continue;
     for (const { name, version } of importerDependencies(node)) {
       const parsed = splitPnpmKey(pnpmReference(name, version));
       if (!parsed) continue;
       const key = `${parsed.name}@${parsed.version}`;
       const declaration = declarations.get(key) ?? [];
-      declaration.push({ directory: path.join(root, importer), name });
+      declaration.push({ directory, name });
       declarations.set(key, declaration);
     }
   }

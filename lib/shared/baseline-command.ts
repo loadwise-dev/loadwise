@@ -34,9 +34,11 @@ interface PruneArguments {
 // The scan options are the check command's own, so only the prune flags are taken out here.
 function parsePruneArguments(args: readonly string[]): PruneArguments {
   const parsed: PruneArguments = { dryRun: false, help: false, file: undefined, scanArgs: [] };
+  const endOfOptions = args.indexOf('--');
   for (let index = 0; index < args.length; index++) {
     const argument = args[index];
-    if (argument === '--dry-run') parsed.dryRun = true;
+    if (endOfOptions !== -1 && index >= endOfOptions) parsed.scanArgs.push(argument);
+    else if (argument === '--dry-run') parsed.dryRun = true;
     else if (argument === '--help' || argument === '-h') parsed.help = true;
     else if (argument === '--baseline' || argument.startsWith('--baseline=')) {
       const file = argument === '--baseline' ? args[++index] : argument.slice('--baseline='.length);
@@ -163,4 +165,4 @@ async function runBaseline(args: readonly string[]): Promise<number> {
   return failures.size ? 2 : 0;
 }
 
-export { runBaseline };
+export { parsePruneArguments, runBaseline };
