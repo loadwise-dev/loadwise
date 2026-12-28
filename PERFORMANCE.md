@@ -8,6 +8,14 @@ Time `loadwise check` from a local installation to include the Node.js launcher 
 
 Compare the default runs first. Check coverage notes and findings alongside the times. The [0.13 defaults](docs/guides/upgrade-0.13.mdx#why-you-see-fewer-findings) skip some rules that ran in 0.12.3. Time a separate `loadwise check --all-findings` run on 0.13 to see the cost of including those rules. The 0.12.3 CLI lacks this option.
 
+### Candidate measurements, 28 December 2026
+
+On Windows x64 with the refreshed 4-checker `default.pgo` profile (`n78`):
+
+- **Memory-limit verification (`GOMEMLIMIT`, identical output across all 6 runs):** `n8n` at 16 GiB / 8 GiB / 3 GiB completed in 7.86 s / 8.13 s / 24.41 s; `teable` at 16 GiB / 8 GiB / 3 GiB completed in 23.05 s / 23.33 s / 47.59 s.
+- **Editor LSP (250-file workspace):** 554 ms startup scan, 497 ms save rescan.
+- **Windows x64 VSIX (including bundled engine):** 34.7 MiB (36.4 MB).
+
 ### Development measurements, 23 December 2026
 
 On a Windows x64 desktop with 64 GiB of RAM, each command started a fresh process on the [pinned checkouts](bench/corpus/manifest.json) with result caching disabled. The table shows medians of three JSON checks including launcher startup. Default runs alternated between the published 0.12.3 CLI and the 0.13 candidate. The last column was measured separately. The two versions check different rules, so these timings include changes in coverage.

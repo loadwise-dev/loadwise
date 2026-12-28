@@ -67,3 +67,6 @@ section: Changed
 - React: an array that is only read one element at a time, and suggestion data handed to react-autosuggest, no longer need a `key` and are only shown with `--all-findings`.
 - Maintainability: model files loaded by `sequelize.import`, `.windows` and `.macos` files of React Native packages, and the import that a Babel `pragma` or Taro 1 and 2 compile JSX to count as used.
 - Performance: a table that one script creates in two exclusive branches is counted once, and a password hash inside a `beforeCreate`-style hook is no longer blamed on the function that registers the hook.
+- Compiled, vendored and snapshot copies are recognised more consistently across checkers, so findings in generated or copied files are kept behind `--all-findings`.
+- Accessibility: hidden file inputs and click-through wrapper elements are kept behind `--all-findings`.
+- Performance and reliability: stream-error and provenance refinements improve precision, including keeping single-file `stream-pipe-unhandled-error` cases reported when no other file references the export.
