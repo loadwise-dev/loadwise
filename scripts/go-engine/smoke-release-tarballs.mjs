@@ -16,19 +16,39 @@ fs.writeFileSync(
   'utf8',
 );
 
-const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+const nodeDir = path.dirname(process.execPath);
+const npmCli = [
+  process.env.npm_execpath,
+  path.join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  path.join(nodeDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+].find((candidate) => candidate && fs.existsSync(candidate));
+if (!npmCli) throw new Error(`Could not locate npm-cli.js relative to ${process.execPath}.`);
+
 const loadwiseTarball = path.join(runnerTemp, 'release-package', `loadwise-${version}.tgz`);
 const engineTarball = path.join(runnerTemp, 'engine-packages', `loadwise-engine-linux-x64-${version}.tgz`);
 
 execFileSync(
-  npmCommand,
-  ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', loadwiseTarball, engineTarball],
+  process.execPath,
+  [
+    npmCli,
+    'install',
+    '--ignore-scripts',
+    '--no-audit',
+    '--no-fund',
+    '--no-package-lock',
+    loadwiseTarball,
+    engineTarball,
+  ],
   { cwd: smokeDir, stdio: 'inherit' },
 );
 
 const engineBin = path.join(smokeDir, 'node_modules', '@loadwise', 'engine-linux-x64', 'bin', 'loadwise-engine');
 execFileSync(engineBin, ['hello'], { cwd: smokeDir, stdio: 'inherit' });
-execFileSync(npmCommand, ['exec', '--no', '--', 'loadwise', 'check', path.join(workspace, 'examples', 'clean')], {
-  cwd: smokeDir,
-  stdio: 'inherit',
-});
+execFileSync(
+  process.execPath,
+  [npmCli, 'exec', '--no', '--', 'loadwise', 'check', path.join(workspace, 'examples', 'clean')],
+  {
+    cwd: smokeDir,
+    stdio: 'inherit',
+  },
+);
