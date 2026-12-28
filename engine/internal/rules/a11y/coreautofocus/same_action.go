@@ -152,7 +152,8 @@ var keyboardActivationNames = []string{"onclick", "onpress", "onselect"}
 
 var togglingCall = regexp.MustCompile(`!|(?i:toggle)`)
 
-var guardedVueClick = regexp.MustCompile(`^(?:@|v-on:)click(?:\.\w+)*\.(?:ctrl|shift|alt|meta|right|middle|self|once)\b`)
+// One `^` for all: with one per alternative the pattern is tried at every position of the rest of the file.
+var guardedVueClick = regexp.MustCompile(`^(?:(?:@|v-on:)click(?:\.\w+)*\.(?:ctrl|shift|alt|meta|right|middle|self|once)\b|on:click(?:\|\w+)*\|(?:self|once)\b)`)
 
 // What opens an overlay cannot be used while that overlay is open.
 var overlayTrigger = regexp.MustCompile(`(?:Dialog|Drawer|Sheet|Popover|Dropdown\w*|Menu)\.?Trigger$`)
@@ -172,12 +173,6 @@ func isShownWith(element *template.MarkupElement, document *template.MarkupDocum
 	}
 	return !template.IsPossiblyHidden(element) && !styleMayHide(element) && !hiddenByClass(element) &&
 		!bindsHiddenClass(element, document) && !template.HasAttribute(element, "inert")
-}
-
-// JSX passed to a component as a prop, such as `actions={<Button />}`, is marked conditional although nothing in the
-// source guards it.
-func isUnguarded(element, parent *template.MarkupElement, inside bool) bool {
-	return !element.IsConditional || inside && !element.RendersAsWritten && !parent.IsIntrinsic
 }
 
 func isKeyboardControl(control *template.MarkupElement, ancestors []*template.MarkupElement) bool {
@@ -203,12 +198,6 @@ func isChoiceComponent(control *template.MarkupElement) bool {
 	return !control.IsIntrinsic && choiceName.MatchString(control.TagName)
 }
 
-// stopsOwnClick: the control keeps its click from the wrapper, so the action its change handler runs runs once.
-func stopsOwnClick(control *template.MarkupElement, document *template.MarkupDocument) bool {
-	click := template.AttributeNamed(control, "onclick")
-	return click != nil && template.HasAttribute(control, "onchange") && eventOnlyStatement.MatchString(strings.TrimPrefix(handlerSource(document, click), "$event => "))
-}
-
 // A computed tabindex on a button is a roving Tab stop: the list moves it to the current row.
 func withoutComputedTabindex(control *template.MarkupElement) *template.MarkupElement {
 	tabindex := template.AttributeNamed(control, "tabindex")
@@ -225,23 +214,6 @@ func withoutComputedTabindex(control *template.MarkupElement) *template.MarkupEl
 var templateLoop = regexp.MustCompile(`\s(?:v-for|x-for|\*ngFor|ng-repeat)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 var loopSource = regexp.MustCompile(`\s(?:in|of)\s`)
 var loopName = regexp.MustCompile(`[A-Za-z_$][\w$]*`)
-
-// loopsApart reports that one of the two elements repeats in a loop the other is outside of, and that the calls use
-// what the loop binds: `open(item)` in two lists opens different things. JSX callbacks are already conditional.
-func loopsApart(context *RuleContext, control *template.MarkupElement, controlAncestors []*template.MarkupElement, element *template.MarkupElement, calls string) bool {
-	if isScriptFile(context.Document.File) {
-		return false
-	}
-	controlPath := append(slices.Clone(controlAncestors), control)
-	elementPath := append(slices.Clone(context.Ancestors), element)
-	shared := 0
-	for shared < min(len(controlPath), len(elementPath)) && controlPath[shared] == elementPath[shared] {
-		shared++
-	}
-	return slices.ContainsFunc(append(controlPath[shared:], elementPath[shared:]...), func(step *template.MarkupElement) bool {
-		return slices.ContainsFunc(loopNames(step, context.Document), func(name string) bool { return mentionsName(calls, name) })
-	})
-}
 
 type loopNamesKey struct{ element *template.MarkupElement }
 

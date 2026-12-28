@@ -124,18 +124,3 @@ func receivesCursor(source string) bool {
 	received := regexp.MustCompile(`(?s)\{[^{}=;]*\b` + name + `\b[^{}=;]*\}\s*(?:=\s*(?:this\.)?props\b|(?::\s*[\w$.]+)?\s*\)\s*(?:=>|\{))`)
 	return received.MatchString(source)
 }
-
-// repeatsInsideRow reads an Angular row on its own: a surrounding `@if` or `@for` marks every control in it
-// conditional, although the control renders whenever the row does.
-func repeatsInsideRow(element *template.MarkupElement, context *RuleContext) bool {
-	if !element.IsConditional || !strings.HasSuffix(context.Document.File, ".html") {
-		return false
-	}
-	row := angularRow(context.Document, element)
-	if row == nil || len(row.Roots) != 1 {
-		return false
-	}
-	alone := *context
-	alone.Document, alone.Ancestors = row, nil
-	return repeatsElsewhere(row.Roots[0], &alone)
-}

@@ -160,6 +160,8 @@ func PlaceholderLinkAction(element *template.MarkupElement, context *RuleContext
 	)
 	if actsAsButton(element, document) {
 		result.Set("contextualReason", "The anchor already has the button role, a Tab stop and a handler for the Space key, so it is announced and works as a button.")
+	} else if destination == nil && actsAsWidget(element, document) {
+		result.Set("contextualReason", operableWidgetReason)
 	}
 	return []*rule.Finding{result}
 }
@@ -173,7 +175,7 @@ func actsAsButton(element *template.MarkupElement, document *template.MarkupDocu
 			}
 			written := template.TextFrom(document, attribute.Line, attribute.Column)
 			name, _, _ := strings.Cut(written[:min(len(written), longestTag)], "=")
-			return spaceKey.MatchString(name + " " + factsOf(document, handlerSource(document, attribute)).body)
+			return spaceKey.MatchString(name + " " + keyHandlerCode(document, handlerSource(document, attribute)))
 		})
 }
 
@@ -622,12 +624,6 @@ func delegatedActivationReview(element *template.MarkupElement, document *templa
 			"The wrapper and its only child both clear the same state used for styling.",
 		)
 	}
-	if repeatsNestedControl(element, ancestors) {
-		return reviewFor(
-			"Verify that the nested control offers the wrapper’s action to keyboard users.",
-			"The wrapper repeats the handler of a control inside it, which is reachable and activated with a keyboard.",
-		)
-	}
 	return nil
 }
 
@@ -708,6 +704,8 @@ func ClickableNonInteractive(element *template.MarkupElement, context *RuleConte
 	} else if reason := redundantClick(element, context); reason != "" {
 		plain.Set("contextualReason", reason)
 	} else if reason := unprovenClick(element, context); reason != "" {
+		plain.Set("contextualReason", reason)
+	} else if reason := otherControlDoesIt(element, context); reason != "" {
 		plain.Set("contextualReason", reason)
 	}
 	return []*rule.Finding{plain}

@@ -53,7 +53,7 @@ var enterKey = regexp.MustCompile(`['"]Enter['"]`)
 var anotherKey = regexp.MustCompile(`['"](?:ArrowUp|ArrowDown|Escape)['"]|(?:\b(?:key|code)\s*[!=]==?|\bcase)\s*['"]`)
 var requiredModifier = regexp.MustCompile(`(?:^|[^!\w$.])[\w$]+\??\.(?:meta|ctrl|alt|shift)Key`)
 
-var entryCall = regexp.MustCompile(`([\w$]+)\(\s*([\w$]+(?:\??\.[\w$]+)*)(\[\s*[A-Za-z_$][\w$.]*\s*\]!?)?((?:\??\.[\w$]+)*)\s*[,)]`)
+var entryCall = regexp.MustCompile(`([\w$]+)\(\s*([\w$]+(?:\??\.[\w$]+)*)(\[\s*[A-Za-z_$][\w$.]*\s*\]!?)?((?:\??\.[\w$]+)*)\s*(?:,\s*(?:e|ev|evt|event|\$event)\s*)?\)`)
 var namedEntry = regexp.MustCompile(`\b(?:const|let)\s+([\w$]+)\s*=\s*([\w$]+(?:\??\.[\w$]+)*)\[\s*[A-Za-z_$][\w$.]*\s*\]`)
 
 var entryClick = regexp.MustCompile(`^(?:(?:\([^()]*\)|[\w$]+)\s*=>\s*)?\{?\s*(?:this\.)?([\w$]+)\(\s*([\w$]+)((?:\??\.[\w$]+)*)` +

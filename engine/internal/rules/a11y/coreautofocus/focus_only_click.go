@@ -131,7 +131,7 @@ func (reader *focusReader) statementOnlyFocuses(statement *ast.Node) bool {
 		return !slices.ContainsFunc(tsx.Statements(statement), func(inner *ast.Node) bool { return !reader.statementOnlyFocuses(inner) })
 	case ast.IsIfStatement(statement):
 		branch := statement.AsIfStatement()
-		return onlyReads(branch.Expression) && reader.statementOnlyFocuses(branch.ThenStatement) && reader.statementOnlyFocuses(branch.ElseStatement)
+		return reader.onlyAsks(branch.Expression) && reader.statementOnlyFocuses(branch.ThenStatement) && reader.statementOnlyFocuses(branch.ElseStatement)
 	case ast.IsReturnStatement(statement):
 		return statement.Expression() == nil || reader.expressionOnlyFocuses(statement.Expression())
 	case ast.IsExpressionStatement(statement):
@@ -142,12 +142,10 @@ func (reader *focusReader) statementOnlyFocuses(statement *ast.Node) bool {
 	return false
 }
 
-// readsConstants notes what each `const` holds, so that `const input = ref.current; input.focus()` is followed.
+// readsConstants notes what each variable holds, so that `const input = ref.current; input.focus()` is followed. A
+// `let` keeps its value too, because a handler that assigns anything is refused.
 func (reader *focusReader) readsConstants(statement *ast.Node) bool {
 	list := statement.AsVariableStatement().DeclarationList
-	if list.Flags&ast.NodeFlagsConst == 0 {
-		return false
-	}
 	for _, declaration := range list.AsVariableDeclarationList().Declarations.Nodes {
 		if !onlyReads(declaration) {
 			return false
@@ -172,11 +170,13 @@ func (reader *focusReader) expressionOnlyFocuses(expression *ast.Node) bool {
 	switch {
 	case ast.IsVoidExpression(expression):
 		return reader.expressionOnlyFocuses(expression.Expression())
+	case ast.IsAwaitExpression(expression):
+		return reader.postpones(bareExpression(expression.Expression())) && reader.expressionOnlyFocuses(expression.Expression())
 	case ast.IsConditionalExpression(expression):
 		choice := expression.AsConditionalExpression()
-		return onlyReads(choice.Condition) && reader.expressionOnlyFocuses(choice.WhenTrue) && reader.expressionOnlyFocuses(choice.WhenFalse)
+		return reader.onlyAsks(choice.Condition) && reader.expressionOnlyFocuses(choice.WhenTrue) && reader.expressionOnlyFocuses(choice.WhenFalse)
 	case ast.IsBinaryExpression(expression) && expression.AsBinaryExpression().OperatorToken.Kind == ast.KindAmpersandAmpersandToken:
-		return onlyReads(expression.AsBinaryExpression().Left) && reader.expressionOnlyFocuses(expression.AsBinaryExpression().Right)
+		return reader.onlyAsks(expression.AsBinaryExpression().Left) && reader.expressionOnlyFocuses(expression.AsBinaryExpression().Right)
 	case ast.IsCallExpression(expression):
 		return reader.callOnlyFocuses(expression)
 	}
@@ -187,6 +187,9 @@ func (reader *focusReader) expressionOnlyFocuses(expression *ast.Node) bool {
 var eventCalls = map[string]bool{"preventDefault": true, "stopPropagation": true, "stopImmediatePropagation": true}
 
 func (reader *focusReader) callOnlyFocuses(call *ast.Node) bool {
+	if reader.postpones(call) {
+		return reader.postponedOnlyFocuses(call)
+	}
 	if slices.ContainsFunc(tsx.Arguments(call), func(argument *ast.Node) bool { return !onlyReads(argument) }) {
 		return false
 	}

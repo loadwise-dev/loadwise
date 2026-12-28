@@ -23,7 +23,7 @@ var closingVerb = regexp.MustCompile(`(?i)close|dismiss|hide|cancel|collapse|(?:
 var otherAction = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:open|show|select|start|play|stop|save|submit|goto|navigate|push|copy|delete|remove)\w*\(`)
 
 // A state that is switched off or emptied: `setOpen(false)`, `menu.value = null`, `update(”)`.
-var switchedOff = regexp.MustCompile(`\bset[A-Z]\w*\(\s*(?:false|null|undefined|''|""|\[\]|-1)?\s*\)|[\w$\])]\s*=\s*(?:false|null|undefined|''|"")(?:\W|$)|emit\(\s*(?:['"][\w:.-]+['"]\s*,\s*)?(?:false|null)\s*\)`)
+var switchedOff = regexp.MustCompile(`\bset[A-Z]\w*\(\s*(?:false|null|undefined|''|""|\[\]|-1)?\s*\)|[\w$\])]\s*=\s*(?:false|null|undefined|''|"")(?:\W|$)|emit\(\s*(?:['"][\w:.-]+['"]\s*,\s*)?(?:false|null)\s*\)|\bon(?:Open|Show|Visible|Visibility)Change\(\s*false\s*\)`)
 var flipped = regexp.MustCompile(`(?i)toggle|=\s*!|\(\s*!|=>\s*!`)
 var switchedOn = regexp.MustCompile(`\(\s*true\s*\)|=\s*true\b`)
 
@@ -55,7 +55,7 @@ func dismissesLayer(element *template.MarkupElement, context *RuleContext) strin
 		guardsOwnArea(handler) || guardsOwnArea(namedBody(context, handler)))
 	// A handler that asks which inner part was clicked is a backdrop's only when the element also looks like one.
 	asksForPart := innerPartGuard.MatchString(handler) || innerPartGuard.MatchString(namedBody(context, handler))
-	if !empty && !guarded && !asksForPart && !holdsPanel(element, document) {
+	if !empty && !guarded && !asksForPart && !holdsPanel(element, document) && !holdsPanelDeeper(element, context) {
 		return ""
 	}
 	if !isLayer(element, context) && !(guarded && len(element.Children) > 0) {
@@ -101,14 +101,29 @@ func isEmptyLayer(element *template.MarkupElement, document *template.MarkupDocu
 
 // holdsPanel accepts a layer around a panel that is a dialog or stops the clicks made inside it.
 func holdsPanel(element *template.MarkupElement, document *template.MarkupDocument) bool {
-	return slices.ContainsFunc(element.Children, func(child *template.MarkupElement) bool {
-		if template.IsStaticValue(child, "role", "dialog") || template.HasAttribute(child, "aria-modal") || child.TagName == "dialog" {
-			return true
+	return slices.ContainsFunc(throughProviders(element.Children), func(child *template.MarkupElement) bool { return isPanel(child, document) })
+}
+
+func isPanel(part *template.MarkupElement, document *template.MarkupDocument) bool {
+	if template.IsStaticValue(part, "role", "dialog") || template.HasAttribute(part, "aria-modal") || part.TagName == "dialog" {
+		return true
+	}
+	click := template.AttributeNamed(part, "onclick")
+	return click != nil && !isButton(part) && (click.NonActivating || strings.Contains(handlerSource(document, click), "stopPropagation") ||
+		strings.Contains(firstWord(template.TextFrom(document, click.Line, click.Column)), "stop"))
+}
+
+// throughProviders looks past context providers, which add no element to the page.
+func throughProviders(children []*template.MarkupElement) []*template.MarkupElement {
+	var drawn []*template.MarkupElement
+	for _, child := range children {
+		if strings.HasSuffix(child.TagName, ".Provider") {
+			drawn = append(drawn, throughProviders(child.Children)...)
+		} else {
+			drawn = append(drawn, child)
 		}
-		click := template.AttributeNamed(child, "onclick")
-		return click != nil && !isButton(child) && (click.NonActivating || strings.Contains(handlerSource(document, click), "stopPropagation") ||
-			strings.Contains(firstWord(template.TextFrom(document, click.Line, click.Column)), "stop"))
-	})
+	}
+	return drawn
 }
 
 // firstWord is an attribute as written up to its value, with the event modifiers of a template.
@@ -140,7 +155,7 @@ func isLayer(element *template.MarkupElement, context *RuleContext) bool {
 		return false
 	}
 	return layerName.MatchString(names) || coversScreen(element) || fillsContainer(element) || coversByUtilities(names) ||
-		fixedStyle.MatchString(style) && edgeStyle.MatchString(style) || styledAsLayer(element, context)
+		fixedStyle.MatchString(style) && edgeStyle.MatchString(style) || namesLayerStyle(style, context) || styledAsLayer(element, context)
 }
 
 var positionedUtility = regexp.MustCompile(`(?:^|[^\w-])(?:fixed|absolute)(?:$|[^\w-])`)
@@ -315,8 +330,11 @@ func codeAfterEscape(source string) []string {
 		return nil
 	}
 	var handlers []string
-	for _, key := range escapeWords.FindAllStringIndex(source, -1) {
+	for _, key := range escapeMentions(source) {
 		after, _, _ := strings.Cut(source[key[0]:min(key[0]+escapeReach, len(source))], "break")
+		if next := anotherKeyNumber.FindStringIndex(after); next != nil {
+			after = after[:next[0]]
+		}
 		handlers = append(handlers, untilHandlerEnds(after))
 	}
 	return handlers
@@ -350,7 +368,7 @@ func escapeCloses(context *RuleContext, layer closing) bool {
 	return slices.ContainsFunc(escapeHandlers(context), func(after string) bool {
 		return layer.state != nil && layer.state.MatchString(after) ||
 			slices.ContainsFunc(layer.calls, func(name string) bool {
-				return mentionsName(after, name) || strings.Contains(after, name+"Ref.current(") && holdsLatest(context, name)
+				return mentionsName(after, name) || mentionsName(after, "this."+name) || strings.Contains(after, name+"Ref.current(") && holdsLatest(context, name)
 			})
 	})
 }

@@ -36,7 +36,10 @@ func redundantClick(element *template.MarkupElement, context *RuleContext) strin
 	if reason := repeatedByKeys(element, context); reason != "" {
 		return reason
 	}
-	return dismissesLayer(element, context)
+	if reason := dismissesLayer(element, context); reason != "" {
+		return reason
+	}
+	return keyedElsewhere(element, context)
 }
 
 var renderProp = regexp.MustCompile(`\srender=\{\s*\(?\s*$`)
@@ -127,7 +130,8 @@ var ownAreaBranch = regexp.MustCompile(`^\s*(?:async\s+)?(?:\([^()]*\)|[\w$]+)\s
 func reactsToOwnAreaOnly(element *template.MarkupElement, context *RuleContext) bool {
 	document := context.Document
 	click := template.AttributeNamed(element, "onclick")
-	body := memoizedCallback.ReplaceAllString(factsOf(document, handlerSource(document, click)).body, "")
+	// A comment above the check is not a statement before it.
+	body := memoizedCallback.ReplaceAllString(comment.ReplaceAllString(factsOf(document, handlerSource(document, click)).body, ""), "")
 	return (len(element.Children) > 0 || !element.HasOnlyElementChildren) &&
 		(ownAreaReturn.MatchString(body) || ownAreaBranch.MatchString(body))
 }
@@ -136,7 +140,14 @@ func reactsToOwnAreaOnly(element *template.MarkupElement, context *RuleContext) 
 func closesAfterControls(element *template.MarkupElement, context *RuleContext) bool {
 	ancestors := append(context.Ancestors[:len(context.Ancestors):len(context.Ancestors)], element)
 	handler := handlerSource(context.Document, template.AttributeNamed(element, "onclick"))
-	return handlerCalls(handler) != "" && holdsOnlyControls(element, ancestors, context.Document) && closesSomething(handler, context, false)
+	return !closesOnlyByPointer(element, context) && handlerCalls(handler) != "" && holdsOnlyControls(element, ancestors, context.Document) &&
+		closesSomething(handler, context, false)
+}
+
+// closesOnlyByPointer: a layer over the screen also closes on its blank area, which none of the controls in it
+// repeats, so the keyboard needs Escape.
+func closesOnlyByPointer(element *template.MarkupElement, context *RuleContext) bool {
+	return coversScreen(element) && !handlesEscape(context.Document)
 }
 
 func holdsOnlyControls(parent *template.MarkupElement, ancestors []*template.MarkupElement, document *template.MarkupDocument) bool {
@@ -271,7 +282,7 @@ func focusesField(element *template.MarkupElement, context *RuleContext) bool {
 // inside it or a backdrop that closes something makes its missing keys harmless.
 func customButtonAlternative(element *template.MarkupElement, context *RuleContext) string {
 	ancestors := append(context.Ancestors[:len(context.Ancestors):len(context.Ancestors)], element)
-	if holdsOwnedControl(element, ancestors, isNamedButton(context)) {
+	if holdsOwnedControl(element, ancestors, isNamedButton(context)) && !skipsButtonClicks(element, context) {
 		return "The wrapper holds a button without a handler of its own, whose keyboard activation reaches the wrapper."
 	}
 	if isEmptyLayer(element, context.Document) {

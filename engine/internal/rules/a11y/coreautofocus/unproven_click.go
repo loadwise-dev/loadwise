@@ -19,11 +19,15 @@ func unprovenClick(element *template.MarkupElement, context *RuleContext) string
 	switch {
 	case onlyCallersContent.MatchString(content) && drawsNothing(element, document) && !isOwnersHandler(handler, document):
 		return "The element only wraps content its caller supplies. Check whether that content is a control, whose keyboard activation reaches the wrapper."
+	case holdsButtonSlot(content) && !skipsButtonClicks(element, context):
+		return "The element only wraps a button: the one its caller supplies or the one written here. Its keyboard activation reaches the wrapper."
+	case drawsNothing(element, document) && rendersCallersTrigger(content, document) && !skipsButtonClicks(element, context):
+		return "The element only wraps the trigger its caller supplies. Check whether that trigger is a control, whose keyboard activation reaches the wrapper."
 	case drawsNothing(element, document) && isCallersTrigger(content, document):
 		return "The element only wraps the trigger its caller supplies. Check whether that trigger is a control, whose keyboard activation reaches the wrapper."
 	case closes && onlyCallersContent.MatchString(content):
 		return "The element closes an overlay after its content is used. Check whether that content is a link or button, whose keyboard activation reaches it."
-	case closes && !parametersMatter(handler) && controlsFill(element, context):
+	case closes && !closesOnlyByPointer(element, context) && !parametersMatter(handler) && controlsFill(element, context):
 		return "The element closes an overlay after one of the links or buttons in it is used. Their keyboard activation reaches it too."
 	case closes && closesWithDialog(handler, context) && !smallControlName.MatchString(ownNames(element, document)):
 		return "The dialog around the element receives the same closing function, so Escape closes it too."
@@ -46,14 +50,18 @@ func unprovenClick(element *template.MarkupElement, context *RuleContext) string
 		return "The handler receives the click on injected HTML, so it can serve the links inside, which keyboard users reach."
 	case factsOf(document, handlerBody(context, clickHandlerName(element, document))).onlyStops && handlerBody(context, clickHandlerName(element, document)) != "":
 		return "The handler only keeps the click from travelling further."
-	case selectsRow(handler) && holdsChoice(element, handler+namedBody(context, handler), document):
+	case selectsRow(selectorArguments.ReplaceAllString(handler, "$1()")) && holdsChoice(element, handler+namedBody(context, handler), document):
 		return "The element holds a checkbox or switch, and the click appears to change the same selection."
 	case wrapsPageLink(element, handler, document):
 		return "The element holds nothing but a link into the same page, whose keyboard activation reaches the element."
-	case holdsUnhandledButton(element, document):
+	case holdsUnhandledButton(element, document) && !skipsButtonClicks(element, context):
 		return "The element holds a button without a handler of its own, whose keyboard activation reaches the element."
 	case leadsWhereLinkLeads(element, handler, context):
 		return "A link inside the element names the same destination as the click."
+	case repeatsFocusHandler(element, handler, context):
+		return "A field inside runs the same function when it receives focus, which the Tab key gives it."
+	case followsOwnersHighlight(element, handler, context):
+		return "The suggestion row is told when it is the current one and scrolls into view then, so its owner moves that highlight, normally with arrow keys from the text field. Check that the owner does."
 	}
 	return repeatedAction(element, handler, context)
 }
@@ -291,6 +299,9 @@ func selectsRow(handler string) bool {
 	return changesSelection(handler) && !disclosureName.MatchString(handler) && !navigates.MatchString(handler)
 }
 
+// Selector lists such as `closest("button, details")` name tags, not what the click does.
+var selectorArguments = regexp.MustCompile(`\b(closest|matches)(?:\?\.)?(?:<[^<>()]*>)?\(\s*(?:'[^'()]*'|"[^"()]*")\s*\)`)
+
 // holdsChoice looks for a checkbox, radio button or switch, native or a component by its usual name.
 func holdsChoice(element *template.MarkupElement, action string, document *template.MarkupDocument) bool {
 	cutOff := keptFromElement(element, document)
@@ -298,7 +309,8 @@ func holdsChoice(element *template.MarkupElement, action string, document *templ
 		return (choiceName.MatchString(child.TagName) || keyboardInput(child) || isChoiceField(child)) &&
 			!cutOff[child] && !onlyDrawsChoice(child, document) &&
 			!template.HasAttribute(withoutSharedDisabled(child, action, document), "disabled") &&
-			!outOfKeyboardReach(child, document) && !clicksElsewhere(child, document)
+			!outOfKeyboardReach(child, document) && !clicksElsewhere(child, document) &&
+			shownWithTheClick(child, element, action, document) && !choosesAnotherItem(child, action, document)
 	})
 }
 
@@ -395,7 +407,7 @@ func holdsUnhandledButton(element *template.MarkupElement, document *template.Ma
 // offersUnhandledButton searches the parts that nothing in the element can leave out.
 func offersUnhandledButton(part, element *template.MarkupElement, inForm bool, document *template.MarkupDocument) bool {
 	return slices.ContainsFunc(part.Children, func(child *template.MarkupElement) bool {
-		return !child.IsConditional && !template.IsPossiblyHidden(child) && (isUnhandledButton(child, element, inForm, document) ||
+		return !child.IsConditional && !template.IsPossiblyHidden(child) && !hiddenAtEveryWidth(child) && (isUnhandledButton(child, element, inForm, document) ||
 			offersUnhandledButton(child, element, inForm || child.TagName == "form", document))
 	})
 }
@@ -503,7 +515,9 @@ var navigates = regexp.MustCompile(`(?i)\b(?:navigate\w*|push|replace|go_?to\w*|
 // address that only shares a record with the link, such as its edit page, is another destination.
 func leadsWhereLinkLeads(element *template.MarkupElement, handler string, context *RuleContext) bool {
 	document := context.Document
-	isRouteLink := func(part *template.MarkupElement) bool { return !isButton(part) && isButtonOrLink(part) }
+	isRouteLink := func(part *template.MarkupElement) bool {
+		return !isButton(part) && isButtonOrLink(part) || isLinkButton(part, context)
+	}
 	if !slices.ContainsFunc(template.WalkElements(element.Children), isRouteLink) {
 		return false
 	}

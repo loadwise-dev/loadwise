@@ -35,7 +35,7 @@ func keyboardOffers(document *template.MarkupDocument) map[string][]*keyboardOff
 				if !isShownWith(element, document) {
 					shown = len(path) + 1
 				}
-				if element.IsConditional {
+				if element.IsConditional || isSolidBranch(element, document) {
 					unguarded = len(path) + 1
 				}
 				if shown <= len(path) {
@@ -49,6 +49,11 @@ func keyboardOffers(document *template.MarkupDocument) map[string][]*keyboardOff
 		collect(document.Roots, nil, 0, 0)
 		return offers
 	}).(map[string][]*keyboardOffer)
+}
+
+// Solid writes a condition as a component, so the parser does not mark what stands in one.
+func isSolidBranch(element *template.MarkupElement, document *template.MarkupDocument) bool {
+	return (element.TagName == "Show" || element.TagName == "Match") && strings.Contains(document.Text, "solid-js")
 }
 
 // Names a project's own button component gives the event it sends for its button's click.
@@ -86,28 +91,6 @@ func addOffers(offers map[string][]*keyboardOffer, document *template.MarkupDocu
 	}
 }
 
-// isInside reports that the control stands in the element, which is itself the given number of steps below the root.
-func (offer *keyboardOffer) isInside(element *template.MarkupElement, depth int) bool {
-	return len(offer.path) > depth && offer.path[depth] == element
-}
-
-// rendersWithin reports that the element cannot render without the control inside it.
-func (offer *keyboardOffer) rendersWithin(depth int) bool {
-	if offer.shownFrom > depth+1 {
-		return false
-	}
-	for index := depth + 1; index <= len(offer.path); index++ {
-		step := offer.control
-		if index < len(offer.path) {
-			step = offer.path[index]
-		}
-		if !isUnguarded(step, offer.path[index-1], true) {
-			return false
-		}
-	}
-	return true
-}
-
 // rendersBeside reports that nothing between the control and the nearest part around both can hide or leave it out.
 func (offer *keyboardOffer) rendersBeside(ancestors []*template.MarkupElement, document *template.MarkupDocument) bool {
 	shared := 0
@@ -125,49 +108,4 @@ func (offer *keyboardOffer) rendersBeside(ancestors []*template.MarkupElement, d
 		}
 	}
 	return offer.shownFrom <= shared && offer.unguardedFrom <= shared
-}
-
-// repeatsElsewhere accepts a click whose calls a keyboard-reachable control nearby makes too: inside the element, in
-// a row or panel around it, or anywhere in the component.
-func repeatsElsewhere(element *template.MarkupElement, context *RuleContext) bool {
-	document, ancestors := context.Document, context.Ancestors
-	handler := handlerSource(document, template.AttributeNamed(element, "onclick"))
-	calls, guard := guardedCalls(handler)
-	// An overlay that fills its container is judged with the other backdrops, which need more evidence.
-	if calls == "" || fillsContainer(element) {
-		return false
-	}
-	return slices.ContainsFunc(keyboardOffers(document)[calls], func(offer *keyboardOffer) bool {
-		control := offer.control
-		// A control that acts only sometimes leaves the click without a keyboard way the rest of the time.
-		if control == element || offer.guard != "" && offer.guard != guard {
-			return false
-		}
-		if offer.isInside(element, len(ancestors)) {
-			// A button inside the element that lets the click bubble would run a toggle twice.
-			if !offer.rendersWithin(len(ancestors)) || togglingCall.MatchString(calls) &&
-				!strings.Contains(offer.written, "stopPropagation") && !stopsOwnClick(control, document) {
-				return false
-			}
-		} else if !offer.rendersBeside(ancestors, document) {
-			return false
-		}
-		return offer.worksWith(handler, document) && !loopsApart(context, control, offer.path, element, calls)
-	})
-}
-
-type worksWithKey struct {
-	control *template.MarkupElement
-	handler string
-}
-
-// worksWith reports that the control is usable whenever the click does something.
-func (offer *keyboardOffer) worksWith(handler string, document *template.MarkupDocument) bool {
-	if offer.reachable {
-		return true
-	}
-	return document.Memo(worksWithKey{offer.control, handler}, func() any {
-		enabled := withoutSharedDisabled(offer.control, handler+declaredBody(document, handler), document)
-		return isKeyboardControl(withoutComputedTabindex(enabled), offer.path)
-	}).(bool)
 }

@@ -497,6 +497,9 @@ func htmlAttribute(name string, rawValue string, plain func() normalizedAttribut
 	if bound, ok := polymerBoundAttribute(name, rawValue); ok {
 		return dynamicAttribute(bound)
 	}
+	if runsForClicksElsewhere(name) {
+		return ignored
+	}
 	if strings.HasPrefix(name, "[") || strings.HasPrefix(name, "(") || strings.HasPrefix(name, "*") {
 		return angularAttribute(name, rawValue, plain)
 	}

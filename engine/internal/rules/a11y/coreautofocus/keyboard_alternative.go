@@ -62,11 +62,12 @@ func holdsOwnedControl(parent *template.MarkupElement, ancestors []*template.Mar
 // may stop the click, so neither is looked through.
 func holdsReachableControl(parent *template.MarkupElement, ancestors []*template.MarkupElement, matches, offersAction func(*template.MarkupElement) bool) bool {
 	for _, child := range parent.Children {
-		if child.IsConditional || template.IsPossiblyHidden(child) || styleMayHide(child) || template.HasAttribute(child, "inert") {
+		if child.IsConditional || template.IsPossiblyHidden(child) || styleMayHide(child) || template.HasAttribute(child, "inert") || hiddenAtEveryWidth(child) {
 			continue
 		}
 		if matches(child) {
-			if !child.HasSpreadAttributes && canDelegateActivation(child, ancestors) && offersAction(child) {
+			// What a component that renders a button was found to spread into it cannot bring a handler.
+			if (!child.HasSpreadAttributes || child.RendersNativeButton) && canDelegateActivation(child, ancestors) && offersAction(child) {
 				return true
 			}
 			continue
@@ -134,11 +135,16 @@ func declaredBody(document *template.MarkupDocument, name string) string {
 	if !found {
 		return ""
 	}
-	indent := document.Text[match[2]:match[3]]
-	if firstLine, _, _ := strings.Cut(document.Text[match[0]:], "\n"); isWholeDeclaration(firstLine) {
+	return bodyAt(document.Text, match)
+}
+
+// bodyAt is the text of the declaration that the match of its head points to.
+func bodyAt(text string, header []int) string {
+	indent := text[header[2]:header[3]]
+	if firstLine, _, _ := strings.Cut(text[header[0]:], "\n"); isWholeDeclaration(firstLine) {
 		return firstLine
 	}
-	body, _, _ := strings.Cut(document.Text[match[0]:], "\n"+indent+"}")
+	body, _, _ := strings.Cut(text[header[0]:], "\n"+indent+"}")
 	return body
 }
 
@@ -337,28 +343,117 @@ func servesOnlyAnchors(body string) bool {
 var navigationStart = regexp.MustCompile(`\b(?:push|replace|navigate|goto|open)\(\s*`)
 var navigationEnd = regexp.MustCompile(`^\s*[,)]`)
 
+// The handler's only statement sends the page to an address.
+var assignedLocation = regexp.MustCompile(`^\s*(?:window\.|document\.)?location(?:\.href)?\s*=\s*['"]([^'"]*)['"]\s*;?\s*$`)
+
+func assignsAddress(body, address string) bool {
+	assigned := assignedLocation.FindStringSubmatch(body)
+	return assigned != nil && assigned[1] == address
+}
+
+// offeredLink is a link, and whether a condition on it or around it can leave it out.
+type offeredLink struct {
+	*template.MarkupElement
+	guarded bool
+}
+
+// shownLinks are the links that a keyboard user can reach when they render: not hidden or out of Tab order.
+func shownLinks(elements []*template.MarkupElement, guarded bool) []offeredLink {
+	var shown []offeredLink
+	for _, element := range elements {
+		if template.IsPossiblyHidden(element) || template.HasAttribute(element, "inert") || hiddenByStyle(element) || hiddenAtEveryWidth(element) {
+			continue
+		}
+		inBranch := guarded || element.IsConditional
+		if isButtonOrLink(element) && !isButton(element) && !template.IsStaticValue(element, "tabindex", "-1") {
+			shown = append(shown, offeredLink{element, inBranch})
+		}
+		shown = append(shown, shownLinks(element.Children, inBranch)...)
+	}
+	return shown
+}
+
+// The words between the two branches of a choice, in JSX, Vue and the template languages.
+var betweenBranches = regexp.MustCompile(`>\s*\)?\s*:\s*\(?\s*<|\sv-else(?:[\s>]|$)|(?:\{%-?|\{:|@)\s*else\b`)
+
+// Another choice starts or the first one ends, so what follows is not its other branch.
+var anotherChoice = regexp.MustCompile(`\sv-(?:else-)?if\s*=|\bendif\b|\{/if|(?:\{%-?|\{#|@)\s*if\b|\belse\s+if\b|\bels?e?if\b|\?\s*\(?\s*<`)
+
+var elseBlock = regexp.MustCompile(`\}\s*@else\s*\{`)
+
+// hiddenByStyle reads only a written-out style: a computed one mostly sets colors.
+func hiddenByStyle(element *template.MarkupElement) bool {
+	style, written := template.StaticAttributeText(element, "style")
+	return written && inlineDisplayNone.Test(style)
+}
+
+// alwaysOffered: a guarded link needs a second one to the same address in the other branch of the choice.
+func alwaysOffered(link offeredLink, target string, links []offeredLink, document *template.MarkupDocument) bool {
+	return !link.guarded || slices.ContainsFunc(links, func(other offeredLink) bool {
+		return other != link && other.guarded && linkTarget(other.MarkupElement, document) == target &&
+			standInBranches(link.MarkupElement, other.MarkupElement, document)
+	})
+}
+
+func standInBranches(link, other *template.MarkupElement, document *template.MarkupDocument) bool {
+	first := template.TextFrom(document, link.Line, link.Column)
+	second := template.TextFrom(document, other.Line, other.Column)
+	if len(first) < len(second) {
+		first, second, link, other = second, first, other, link
+	}
+	// The condition of the first link starts the choice, so its own tag is left out.
+	between := strings.TrimPrefix(first[:len(first)-len(second)], ownTag(link, document))
+	return betweenBranches.MatchString(">"+between+ownTag(other, document)) && !anotherChoice.MatchString(between) && !leavesExpression(between)
+}
+
+// leavesExpression: a closing brace too many ends the JSX expression the first link stands in.
+func leavesExpression(between string) bool {
+	depth := 0
+	for _, letter := range elseBlock.ReplaceAllString(between, "") {
+		switch letter {
+		case '{':
+			depth++
+		case '}':
+			depth--
+		}
+		if depth < 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func linkTarget(link *template.MarkupElement, document *template.MarkupDocument) string {
+	destination := template.AttributeNamed(link, "href")
+	if destination == nil {
+		destination = template.AttributeNamed(link, "to")
+	}
+	if destination == nil {
+		return ""
+	}
+	return strings.TrimSpace(template.WrittenValue(document, destination))
+}
+
 // repeatsOwnLink: the handler navigates to the very destination a link inside the wrapper has.
 func repeatsOwnLink(element *template.MarkupElement, body string, document *template.MarkupDocument) bool {
 	starts := navigationStart.FindAllStringIndex(body, -1)
-	if len(starts) == 0 {
+	if len(starts) == 0 && !assignedLocation.MatchString(body) {
 		return false
 	}
-	for _, child := range template.WalkElements(element.Children) {
-		if !isButtonOrLink(child) || isButton(child) {
-			continue
-		}
-		destination := template.AttributeNamed(child, "href")
-		if destination == nil {
-			destination = template.AttributeNamed(child, "to")
-		}
-		target := strings.TrimSpace(template.WrittenValue(document, destination))
-		if target == "" || target == "#" {
+	links := shownLinks(element.Children, false)
+	for _, link := range links {
+		target := linkTarget(link.MarkupElement, document)
+		if target == "" || target == "#" || !alwaysOffered(link, target, links, document) ||
+			shadowsTarget(body, target) || !linkGoesAsClicked(link.MarkupElement, body, target, document) {
 			continue
 		}
 		for _, start := range starts {
 			if tail, ok := strings.CutPrefix(body[start[1]:], target); ok && navigationEnd.MatchString(tail) {
 				return true
 			}
+		}
+		if assignsAddress(body, target) {
+			return true
 		}
 	}
 	return false
@@ -516,7 +611,7 @@ func reflectsVueToggle(control *template.MarkupElement, handler string, document
 func otherKeyboardPath(element *template.MarkupElement, context *RuleContext) string {
 	ancestors := append(context.Ancestors[:len(context.Ancestors):len(context.Ancestors)], element)
 	switch {
-	case holdsOwnedControl(element, ancestors, isNamedButton(context)):
+	case holdsOwnedControl(element, ancestors, isNamedButton(context)) && !skipsButtonClicks(element, context):
 		return "The wrapper holds a button without a handler of its own, whose keyboard activation reaches the wrapper."
 	case holdsGuardedButton(element, context):
 		return "The handler acts only while the button inside the wrapper is enabled, and keyboard activation of that button reaches the wrapper."
@@ -526,7 +621,7 @@ func otherKeyboardPath(element *template.MarkupElement, context *RuleContext) st
 		return "Each branch of the handler runs what a button inside the element runs on its own click, under the same render condition."
 	case forwardsToLink(element, ancestors, context):
 		return "The handler only clicks the link inside the wrapper, which keyboard users can reach."
-	case delegatesInnerLinks(element, context):
+	case delegatesInnerLinks(element, context) || actsOnlyOnAnchors(element, context):
 		return "The handler serves the clicks of the links inside the injected HTML."
 	case isClosableBackdrop(element, context):
 		return "The element is an empty screen-wide backdrop and the file shows another close control or an Escape handler."
@@ -540,7 +635,7 @@ func otherKeyboardPath(element *template.MarkupElement, context *RuleContext) st
 		return "The element is a Tab stop and a container above it handles keys."
 	case repeatsAncestorKeys(element, context):
 		return "A Tab stop around the element runs the same action on Enter or Space."
-	case holdsSharedConditionButton(element, context, ancestors):
+	case holdsSharedConditionButton(element, context, ancestors) && !skipsButtonClicks(element, context):
 		return "The wrapper acts only while it holds a button without a handler of its own, whose keyboard activation reaches the wrapper."
 	case marksOwnersCursor(element, context.Document):
 		return "The list is told which option is current, so whoever owns that index can move it with the keyboard."
@@ -548,16 +643,21 @@ func otherKeyboardPath(element *template.MarkupElement, context *RuleContext) st
 		return "The handler only moves focus to the field inside, which the Tab key already does."
 	case servesOnlyControls(handlerBody(context, clickHandlerName(element, context.Document))):
 		return "The handler ignores clicks outside links and buttons, which a keyboard already activates."
-	case repeatsElsewhere(element, context) || repeatsInsideRow(element, context):
-		return "A keyboard-accessible control nearby makes the same call."
+	case servesDelegatedControls(element, context):
+		return "The handler acts only when the click landed on a button or link inside the element, which a keyboard already activates."
 	case forwardsClick(element, context, ancestors):
 		return "The handler only clicks a control inside the element, which keyboard users can reach."
-	case holdsRenderedButton(element, ancestors):
+	case holdsRenderedButton(element, ancestors) && !skipsButtonClicks(element, context):
 		return "A component inside the wrapper renders a native button, whose keyboard activation reaches the wrapper."
+	case escapeRepeatsDismissal(element, context):
+		return "The Escape key handler calls the same function as this backdrop."
 	case repeatsInnerCustomButton(element, context):
 		return "A button inside the element is a Tab stop and runs the same action on Enter; the element only widens its mouse area."
 	case onlyClearsSelection(element, context.Document):
 		return "The handler only clears the selection made in the content it surrounds."
+	}
+	if reason := sameCallControl(element, context); reason != "" {
+		return reason
 	}
 	return clickOnlyHandling(element, context)
 }

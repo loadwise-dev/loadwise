@@ -183,6 +183,7 @@ func pickCodes(context *RuleContext) []pickCode {
 				found = append(found, pickCode{code: branch, component: component})
 			}
 		}
+		found = append(found, modifierPickCodes(context, text)...)
 		for _, exposed := range exposedHandle.FindAllStringIndex(text, -1) {
 			handle := enclosedArguments(text[exposed[1]:min(len(text), exposed[1]+handleReach)])
 			found = append(found, pickCode{handle, componentAt(document, exposed[0]), true})

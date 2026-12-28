@@ -631,7 +631,8 @@ func translateElement(
 		Column:                 column,
 	}
 	if sink.inClickWrapper && !element.IsIntrinsic {
-		element.RendersNativeButton = rendersNativeButton(opening.TagName(), typeChecker)
+		element.RendersNativeButton = !hasSpreadAttributes && rendersNativeButton(opening.TagName(), typeChecker) ||
+			rendersForwardingButton(opening, typeChecker)
 	}
 	if tagName == "audio" && ast.IsJsxSelfClosingElement(opening) && template.HasAttribute(element, "autoplay") &&
 		!hasSpreadAttributes && !template.HasAttribute(element, "src") && !template.HasAttribute(element, "srcobject") {

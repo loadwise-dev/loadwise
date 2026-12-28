@@ -253,15 +253,20 @@ var functionHead = regexp.MustCompile(`^\s*(?:(?:export|public|protected|private
 	`(?:(?:React\.)?useCallback\(\s*)?(?:async\s*)?(?:function\s*)?\(([^()]*)\)\s*(?::[^={]*)?(?:=>\s*)?\{?`)
 var callWithArguments = regexp.MustCompile(`^(?:return\s+|void\s+)?(?:this\.)?([A-Za-z_$][\w$]*)(?:\((.*)\))?$`)
 
-// ownStatements are the statements a click runs, without those that only handle the event. A call of a function that
-// this file or its component script declares is read as what that function does with the arguments.
-func ownStatements(handler string, context *RuleContext) []string {
+// ownCall is the acting statements of the handler as written, without following a function it calls.
+func ownCall(handler string) []string {
 	code := strings.TrimSpace(handler)
 	code = strings.TrimSpace(code[len(arrowHead.FindString(code)):])
 	if strings.HasPrefix(code, "{") && strings.HasSuffix(code, "}") {
 		code = code[1 : len(code)-1]
 	}
-	statements := actingStatements(code)
+	return actingStatements(code)
+}
+
+// ownStatements are the statements a click runs, without those that only handle the event. A call of a function that
+// this file or its component script declares is read as what that function does with the arguments.
+func ownStatements(handler string, context *RuleContext) []string {
+	statements := ownCall(handler)
 	if len(statements) != 1 {
 		return statements
 	}

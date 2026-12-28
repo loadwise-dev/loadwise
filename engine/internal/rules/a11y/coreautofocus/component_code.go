@@ -20,6 +20,8 @@ type componentCode struct {
 	assigned map[string][]*ast.Node
 	imports  map[string]importedComponent
 	classes  int
+	// folder is where an imported module stands, "" for the component itself.
+	folder string
 	// parsed is false for a script with a syntax error, whose names say nothing.
 	parsed bool
 }
@@ -33,13 +35,17 @@ type componentCodeKey struct{}
 // codeOf parses the component's script once per document, and only when a click handler mentions focus.
 func codeOf(context *RuleContext) *componentCode {
 	return context.Document.Memo(componentCodeKey{}, func() any {
-		code := &componentCode{variables: map[string][]*ast.Node{}, members: map[string][]*ast.Node{}, assigned: map[string][]*ast.Node{}, imports: map[string]importedComponent{}}
+		code := newComponentCode()
 		if file := componentFile(context); file != nil {
 			code.parsed = true
 			tsx.ForEachDescendant(file.AsNode(), code.declare)
 		}
 		return code
 	}).(*componentCode)
+}
+
+func newComponentCode() *componentCode {
+	return &componentCode{variables: map[string][]*ast.Node{}, members: map[string][]*ast.Node{}, assigned: map[string][]*ast.Node{}, imports: map[string]importedComponent{}}
 }
 
 func componentFile(context *RuleContext) *ast.SourceFile {

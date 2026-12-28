@@ -40,7 +40,7 @@ func repeatedByKeys(element *template.MarkupElement, context *RuleContext) strin
 	case !usesReactAria(document) &&
 		holdsOwnedControl(element, ancestors, rendersTrigger):
 		return "The trigger inside the element renders a button, whose keyboard activation reaches the element."
-	case panelRepeats(element, handler, document):
+	case panelRepeats(element, handler, context):
 		return "A button in the panel inside runs the same function."
 	case focusRuns(element, handler, context):
 		return "Focus runs the same action, and Tab reaches the element or what it holds."
@@ -151,11 +151,38 @@ func rendersTrigger(control *template.MarkupElement) bool {
 }
 
 // panelRepeats accepts the area around a panel that keeps its own clicks and holds a button for the same function.
-func panelRepeats(element *template.MarkupElement, handler string, document *template.MarkupDocument) bool {
+// Text beside the panel makes the element more than an area to click away on, such as a row with a cell of buttons, unless
+// it is a caption on a layer over the whole screen.
+func panelRepeats(element *template.MarkupElement, handler string, context *RuleContext) bool {
+	document := context.Document
 	calls := handlerCalls(handler)
-	return calls != "" && holdsPanel(element, document) && slices.ContainsFunc(template.WalkElements(element.Children), func(control *template.MarkupElement) bool {
+	if calls == "" || !holdsPanel(element, document) {
+		return false
+	}
+	besidePanel := func(child *template.MarkupElement) bool {
+		return !isPanel(child, document) && holdsText(child, document)
+	}
+	if !coversScreen(element) && slices.ContainsFunc(throughProviders(element.Children), besidePanel) ||
+		!isScriptFile(document.File) && dependsOnTheElement(element, &clickAction{calls: calls}, context) {
+		return false
+	}
+	return holdsOperable(element, context.Ancestors, context, func(control *template.MarkupElement, path []*template.MarkupElement) bool {
 		click := template.AttributeNamed(control, "onclick")
-		return isButton(control) && click != nil && !template.IsStaticValue(control, "tabindex", "-1") && handlerCalls(handlerSource(document, click)) == calls
+		if !isButton(control) || click == nil || template.IsStaticValue(control, "tabindex", "-1") || handlerCalls(handlerSource(document, click)) != calls {
+			return false
+		}
+		// `pick(item)` in a list inside the panel is about another item.
+		_, shown := renderedParts(element, control, context.Ancestors, path, context)
+		return !slices.ContainsFunc(shown.loopNames, func(name string) bool { return usesName(calls, name) })
+	})
+}
+
+// holdsOperable leaves out what a class, a style, an attribute or a closed component hides.
+func holdsOperable(element *template.MarkupElement, path []*template.MarkupElement, context *RuleContext, accepts func(control *template.MarkupElement, path []*template.MarkupElement) bool) bool {
+	inside := append(path[:len(path):len(path)], element)
+	return slices.ContainsFunc(element.Children, func(child *template.MarkupElement) bool {
+		return isShownWith(withoutComputedStyle(child), context.Document) && (accepts(child, inside) && isOperable(child, inside, context) ||
+			!isClosedPart(child) && holdsOperable(child, inside, context, accepts))
 	})
 }
 
