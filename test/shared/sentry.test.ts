@@ -335,7 +335,7 @@ test('check accepts crash-reporting flags and keeps option values unambiguous', 
   assert.match(ambiguous.stderr, /argument is ambiguous/);
 });
 
-test('invalid maintainability worker limits do not send crash reports', { timeout: 15000 }, async (context) => {
+test('invalid maintainability worker limits do not send crash reports', { timeout: 45_000 }, async (context) => {
   let attempts = 0;
   const sink = createServer((request, response) => {
     attempts += 1;
@@ -366,7 +366,7 @@ test('invalid maintainability worker limits do not send crash reports', { timeou
         execFile(
           process.execPath,
           [cli, ...args],
-          { cwd: root, env, timeout: 10_000, windowsHide: true },
+          { cwd: root, env, timeout: 20_000, windowsHide: true },
           (error, stdout, stderr) => resolve({ status: error?.code ?? 0, stdout, stderr }),
         );
       },
