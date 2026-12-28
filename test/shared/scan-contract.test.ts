@@ -12,10 +12,15 @@ function schema(name: string) {
   return JSON.parse(fs.readFileSync(packagePath('schema/loadwise.' + name + '.schema.json'), 'utf8'));
 }
 
-test('combined report schema covers registered checkers and their coverage keys', () => {
+test('combined report schema covers registered checkers, unusedDismissals and their coverage keys', () => {
   const { properties, examples } = schema('check');
-  assert.deepEqual(Object.keys(properties), [...pillarOrder, '_coverage']);
+  assert.deepEqual(Object.keys(properties), [...pillarOrder, 'unusedDismissals', '_coverage']);
   assert.deepEqual(Object.keys(properties._coverage.properties), pillarOrder);
+  assert.equal(properties.unusedDismissals.type, 'array');
+  assert.deepEqual(properties.unusedDismissals.items.required, ['ruleId', 'dismissedRule', 'file', 'line', 'message']);
+  assert.equal(properties.unusedDismissals.items.properties.ruleId.const, 'unused-dismissal');
+  assert.equal(properties.unusedDismissals.items.properties.line.minimum, 1);
+  assert.equal(properties.unusedDismissals.items.additionalProperties, false);
   assert.deepEqual(examples[0].performance, schema('checker').examples[0]);
   assert.deepEqual(examples[0].maintainability, schema('checker').examples[1]);
   assert.equal(examples[1]._coverage.accessibility.reason, 'no-frontend-sources');

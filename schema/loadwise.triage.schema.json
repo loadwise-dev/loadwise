@@ -3,7 +3,7 @@
   "title": "Loadwise agent triage report",
   "description": "Output of `loadwise agent triage --json`. The report can be passed to `loadwise agent verify` as a scan report.",
   "type": "object",
-  "required": ["version", "checkers", "findings", "remembered", "incompleteCheckers", "outcome"],
+  "required": ["version", "checkers", "findings", "remembered", "modelSuggestions", "incompleteCheckers", "outcome"],
   "properties": {
     "version": { "const": 1 },
     "checkers": {
@@ -32,8 +32,20 @@
             "required": ["startLine", "lines"],
             "properties": {
               "startLine": { "type": "integer", "minimum": 1 },
-              "lines": { "type": "array", "items": { "type": "string" } }
+              "lines": { "type": "array", "items": { "type": "string" } },
+              "withheld": {
+                "type": "string",
+                "description": "Reason the excerpt was left out, for example when the line may hold a credential."
+              }
             }
+          },
+          "lineHash": {
+            "type": "string",
+            "description": "Hash of the flagged line used to remember verdicts. Absent when the excerpt is withheld."
+          },
+          "contextHash": {
+            "type": "string",
+            "description": "Secondary fingerprint of the enclosing declarations and normalized tokens. Absent when the excerpt is withheld."
           },
           "checklist": {
             "type": "array",
@@ -47,6 +59,56 @@
       "type": "integer",
       "minimum": 0,
       "description": "Findings held back by an earlier false-positive or intentional verdict whose line is unchanged."
+    },
+    "modelSuggestions": {
+      "type": "array",
+      "description": "Suggested security.models entries to review when several false-positive verdicts go through the same project helper.",
+      "items": {
+        "type": "object",
+        "required": ["group", "entry", "verdicts", "ruleIds"],
+        "properties": {
+          "group": {
+            "enum": ["sanitizers", "validators", "rateLimiters", "csrfProtections", "authChecks"]
+          },
+          "entry": {
+            "type": "object",
+            "required": ["module", "export"],
+            "properties": {
+              "module": { "type": "string" },
+              "export": { "type": "string" },
+              "kinds": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "sql",
+                    "nosql",
+                    "ldap",
+                    "shell",
+                    "executable",
+                    "secret-comparison",
+                    "code",
+                    "regex",
+                    "regex-subject",
+                    "url",
+                    "redirect",
+                    "path",
+                    "xpath",
+                    "archive-path",
+                    "html",
+                    "header",
+                    "proto-key",
+                    "mass-assignment",
+                    "template",
+                    "trust-boundary"
+                  ]
+                }
+              }
+            }
+          },
+          "verdicts": { "type": "integer", "minimum": 1 },
+          "ruleIds": { "type": "array", "items": { "type": "string" } }
+        }
+      }
     },
     "incompleteCheckers": {
       "type": "array",
