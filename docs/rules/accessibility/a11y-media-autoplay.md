@@ -12,6 +12,10 @@ fixable: inline
 
 A video or audio element plays on its own with sound, so it talks over screen readers.
 
+A `<video>` with no source in the markup that a script fills, such as a camera preview (a `ref`, or an `id` in a file that assigns `srcObject`), is only shown with `--all-findings`.
+
+The same applies when the file requests a camera stream and never mentions audio.
+
 ## How to review or fix
 
 Review whether the media needs to start itself. Remove `autoplay`, or add `muted` or visible `controls`.

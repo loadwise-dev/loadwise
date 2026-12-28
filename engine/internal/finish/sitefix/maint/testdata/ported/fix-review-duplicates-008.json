@@ -1,0 +1,1 @@
+{"options":{"strictnessPreview":false},"before":[{"file":"a.ts","line":1,"column":17,"ruleId":"duplicate-implementation","message":"duplicate implementation","related":[{"file":"b.ts","line":1,"column":17}]}],"after":[{"file":"a.ts","line":1,"column":17,"ruleId":"duplicate-implementation","message":"duplicate implementation","related":[{"file":"b.ts","line":1,"column":17}]}]}

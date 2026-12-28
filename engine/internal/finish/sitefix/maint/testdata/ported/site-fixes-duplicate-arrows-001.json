@@ -1,0 +1,1 @@
+{"options":{"strictnessPreview":false},"before":[{"file":"options.ts","line":5,"column":14,"related":[{"file":"options.ts","line":13,"column":14}],"ruleId":"duplicate-implementation","message":"duplicate"}],"after":[{"file":"options.ts","line":5,"column":14,"related":[{"file":"options.ts","line":13,"column":14}],"ruleId":"duplicate-implementation","message":"duplicate"}]}

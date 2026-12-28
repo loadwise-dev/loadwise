@@ -3,6 +3,11 @@ import type { Finding, FindingFix } from '../types.js';
 /** A finding that carries a generated fix. */
 export type FixableFinding = Finding & { fix: FindingFix };
 
+export interface RefusedFinding {
+  finding: Finding;
+  reason: string;
+}
+
 /**
  * A file's rows a fix change replaced: `removed` rows of the original from `row` became `added`
  * rows.

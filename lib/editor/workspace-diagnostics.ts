@@ -1,10 +1,12 @@
 import path from 'node:path';
-import { CodeLensRefreshRequest } from 'vscode-languageserver/node';
+import { CodeLensRefreshRequest, DiagnosticSeverity } from 'vscode-languageserver/node';
 import type { ClientCapabilities, Connection, Diagnostic } from 'vscode-languageserver/node';
 import { isRecord } from '../shared/system/is-record.js';
-import { isPathInsideOrEqual } from '../shared/system/path-inside.js';
+import { isPathInside, isPathInsideOrEqual } from '../shared/system/path-inside.js';
 import type { Finding } from '../shared/types.js';
 import { buildDiagnostics, findingFixIsApplied, type PublishedFinding } from './diagnostics.js';
+import { createDismissals } from './dismissals.js';
+import type { Dismissals } from './types/dismissal.js';
 import { readDiskDocument, type EditorDocument } from './editor-document.js';
 import type { FolderState } from './language-server.js';
 import type { CheckerReport, LoadwiseSettings } from './scan-session.js';
@@ -28,7 +30,7 @@ interface DiagnosticWorkspace {
 }
 
 // A parent folder and a folder nested in it both report the nested files. One diagnostic is shown
-// for each, taken from the deepest folder, whose settings and dismissals own the file.
+// for each, taken from the deepest folder, whose settings own the file.
 function findingKey({ uri, diagnostic, anchor }: PublishedFinding): string {
   return JSON.stringify([uri, diagnostic.source, diagnostic.code, diagnostic.range, anchor.message]);
 }
@@ -75,6 +77,30 @@ export function createWorkspaceDiagnostics({
   openFileKeys,
 }: DiagnosticWorkspace) {
   const published = new Map<string, string>();
+  // Only inspect ancestors of files with findings. A nested project may have saved a decision in
+  // another editor, even when this client opens the whole repository as one workspace folder.
+  const nestedStores = new Map<string, { folder: FolderState; store: Dismissals }>();
+  function* dismissalStores() {
+    for (const folder of folders.values()) yield { folder, store: folder.dismissals };
+    yield* nestedStores.values();
+  }
+  function storesFor(directory: string): Dismissals[] {
+    const owners = foldersFor(directory);
+    const outermost = owners.at(-1);
+    if (!outermost) return [];
+    const stores = owners.map((owner) => owner.dismissals);
+    for (let current = directory; isPathInside(outermost.root, current); current = path.dirname(current)) {
+      const key = fileKey(current);
+      if (folders.has(key)) continue;
+      let nested = nestedStores.get(key);
+      if (!nested) {
+        nested = { folder: folderFor(current) ?? outermost, store: createDismissals(current, { onProblem: logError }) };
+        nestedStores.set(key, nested);
+      }
+      stores.push(nested.store);
+    }
+    return stores;
+  }
   function deepestFirst(): FolderState[] {
     return [...folders.values()].sort((left, right) => right.root.length - left.root.length);
   }
@@ -135,6 +161,17 @@ export function createWorkspaceDiagnostics({
       if (list) list.push(entry.diagnostic);
       else next.set(entry.uri, [entry.diagnostic]);
     }
+    for (const { configProblem } of folders.values()) {
+      if (!configProblem) continue;
+      const { file, line, column, message } = configProblem;
+      const uri = uriFor(file);
+      const start = { line: line - 1, character: column - 1 };
+      const range = { start, end: { ...start, character: column } };
+      next.set(uri, [
+        ...(next.get(uri) ?? []),
+        { range, source: 'loadwise', severity: DiagnosticSeverity.Error, message },
+      ]);
+    }
     for (const uri of published.keys()) {
       if (next.has(uri)) continue;
       published.delete(uri);
@@ -159,6 +196,7 @@ export function createWorkspaceDiagnostics({
   const entriesByFile = new WeakMap<FolderState, Map<string, PublishedFinding[]>>();
   function reportBuilder(folder: FolderState) {
     const settings = settingsFor(folder);
+    const byDirectory = new Map<string, Dismissals[]>();
     // One read per file for the whole rebuild, however many findings it has.
     const read = new Map<string, EditorDocument | undefined>();
     const cachedDocumentFor = (filename: string) => {
@@ -174,8 +212,16 @@ export function createWorkspaceDiagnostics({
     };
     return (source: string, findings: readonly Finding[]): PublishedFinding[] => {
       const rebuilt = buildDiagnostics(folder.root, source, findings, {
-        // A nested folder's own dismissal file decides for its files.
-        isDismissed: (entry) => (folderFor(entry.file) ?? folder).dismissals.has(entry),
+        logError,
+        isDismissed(entry) {
+          const directory = path.dirname(entry.file);
+          let stores = byDirectory.get(directory);
+          if (!stores) {
+            stores = storesFor(directory);
+            byDirectory.set(directory, stores);
+          }
+          return stores.some((store) => store.has(entry));
+        },
         severity: settings.severity,
         severityFor: (filename) => settingsFor(folderFor(filename) ?? folder).severity,
         documentFor: cachedDocumentFor,
@@ -239,6 +285,8 @@ export function createWorkspaceDiagnostics({
     sendDiagnostics();
   }
   function republishAll(): void {
+    // Folder membership or a dismissal file may have changed, including a newly created store.
+    nestedStores.clear();
     for (const folder of folders.values()) rebuildEntries(folder);
     sendDiagnostics();
   }
@@ -272,6 +320,7 @@ export function createWorkspaceDiagnostics({
   }
 
   return {
+    dismissalStores,
     folderFor,
     foldersFor,
     entriesFor,

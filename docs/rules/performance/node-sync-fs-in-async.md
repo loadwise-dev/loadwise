@@ -11,7 +11,7 @@ related: [node-sync-crypto-in-async, node-sync-process-in-async, node-sync-compr
 
 ## What it flags
 
-A recognized synchronous API blocks an async function. Examples include `readFileSync`, `gzipSync`, `scryptSync` and `execFileSync`.
+A synchronous file system call, such as `readFileSync`, inside an async function. It blocks all other requests until it finishes.
 
 A finding is marked `confidence: "confirmed"` when the call runs inside a request handler or within three calls of one, so it blocks the event loop on requests. Startup, script and test paths are not confirmed. Confirmation sets review priority, not visibility: while the rule is hidden by default, a confirmed finding stays hidden too and is listed first once you include the rule's findings.
 

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import type { Finding } from '../../lib/shared/types.js';
-import type { SourceLocation } from '../../lib/maintainability/types/polyglot-scan.js';
+
+interface SourceLocation {
+  file: string;
+  line: number;
+}
 
 // The other sites a graph or duplicate finding points at; the test expects the field to be present.
 export function relatedOf(finding: Finding | undefined): readonly SourceLocation[] {

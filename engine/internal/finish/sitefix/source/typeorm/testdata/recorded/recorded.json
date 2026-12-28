@@ -1,0 +1,129 @@
+[
+ {
+  "project": "typeorm-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/users.ts",
+    "line": 24,
+    "column": 54,
+    "ruleId": "orm-count-materialization",
+    "message": "This query loads every matching record only to read its length. Use `Repository.count()` with the same filter so the database counts; check that scopes and the numeric result type still match.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "1b91a07682bb",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/users.ts",
+    "line": 24,
+    "column": 54,
+    "ruleId": "orm-count-materialization",
+    "message": "This query loads every matching record only to read its length. Use `Repository.count()` with the same filter so the database counts; check that scopes and the numeric result type still match.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "1b91a07682bb",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/users.ts",
+       "line": 24,
+       "before": "  return (await repo.find({ where: { name: 'a' } })).length;",
+       "after": "  // Loadwise orm-count-materialization: count() makes the database count the rows\n  // instead of loading them all to take the length.\n  return await repo.count({ where: { name: 'a' } });"
+      }
+     ],
+     "safety": "safe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "typeorm-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/small.ts",
+    "line": 19,
+    "column": 5,
+    "ruleId": "return-in-finally",
+    "message": "Returning from `finally` can replace a pending return value or suppress a thrown error. Keep cleanup in `finally` and return from `try`, `catch`, or after the `try` statement.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "4191d347c050",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/small.ts",
+    "line": 12,
+    "column": 3,
+    "ruleId": "unreachable-code",
+    "message": "This code follows a return in the same block, so it never runs. Delete it, or move it before the return.",
+    "id": "f41e749aaa59",
+    "impactLevel": "medium"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/small.ts",
+    "line": 19,
+    "column": 5,
+    "ruleId": "return-in-finally",
+    "message": "Returning from `finally` can replace a pending return value or suppress a thrown error. Keep cleanup in `finally` and return from `try`, `catch`, or after the `try` statement.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "4191d347c050",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/small.ts",
+       "line": 18,
+       "before": "  } finally {\n    return;",
+       "after": "  } finally {"
+      }
+     ],
+     "note": "Errors that the finally block used to swallow now reach the caller. Errors thrown in try or catch now reach the caller, and a return value from try is no longer discarded.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/small.ts",
+    "line": 12,
+    "column": 3,
+    "ruleId": "unreachable-code",
+    "message": "This code follows a return in the same block, so it never runs. Delete it, or move it before the return.",
+    "id": "f41e749aaa59",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/small.ts",
+       "line": 12,
+       "before": "  x + 1;\n}",
+       "after": "  // Loadwise unreachable-code: The statements after the exit could never run, so\n  // removing them changes nothing.\n}"
+      }
+     ],
+     "note": "Deleting the code loses it for good. If the exit is a leftover from debugging, remove the exit instead.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ }
+]

@@ -34,7 +34,7 @@ function listWorkingTree(directory: string) {
 // The paths of a listWorkingTree output, and which of them Git records as symbolic links. A checkout without
 // symlink support, such as Windows with core.symlinks=false, writes a link as a small text file holding its target,
 // so the recorded mode is what keeps it out of the scan just as a real link is.
-function workingTreeEntries(stdout: string): { entries: string[]; links: string[] } {
+function workingTreeEntries(stdout: string) {
   const entries: string[] = [];
   const links: string[] = [];
   for (const record of stdout.split('\0')) {
@@ -160,13 +160,4 @@ function parsedWorkingTree(stdout: string): GitEntries {
   return { entries, links: new Set(links) };
 }
 
-// Tracked and untracked, not ignored, files under a directory without the ones Git records as symbolic links, or
-// undefined when Git cannot list the directory.
-function listNonLinkFiles(directory: string): string[] | undefined {
-  const result = listWorkingTree(directory);
-  if (result.status !== 0) return;
-  const { entries, links } = parsedWorkingTree(result.stdout);
-  return entries.filter((entry) => !links.has(entry));
-}
-
-export { listNonLinkFiles, listWorkingTree, parsedWorkingTree, workspaceGitEntries };
+export { listWorkingTree, parsedWorkingTree, workspaceGitEntries };

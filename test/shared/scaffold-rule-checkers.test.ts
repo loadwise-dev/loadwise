@@ -148,7 +148,7 @@ test('scaffolding an accessibility rule adds an empty WCAG criteria entry and na
   const root = fixture(context, 'a11y');
   const created = scaffold(root, 'a11y', []);
   assert.equal(created.status, 0, created.stderr);
-  const text = fs.readFileSync(path.join(root, 'lib/accessibility/wcag-criteria.ts'), 'utf8');
+  const text = fs.readFileSync(path.join(root, 'lib/shared/rules/accessibility/wcag-criteria.ts'), 'utf8');
   assert.match(text, /'scaffold-sample-rule': \[\],/);
   assert.match(created.stdout, /WCAG success criteria/);
 });
@@ -183,7 +183,7 @@ test('scaffolding refuses an id that already exists in another checker and non-k
 
 test('standalone ID collisions are checked in the target registry, independent of the host package', (context) => {
   const root = fixture(context, 'maint');
-  const registry = path.join(root, 'lib/performance/rule-ids.ts');
+  const registry = path.join(root, 'lib/shared/rules/performance/rule-ids.ts');
   fs.mkdirSync(path.dirname(registry), { recursive: true });
   fs.writeFileSync(registry, "const impactByRule = { 'target-only-rule': 'low' };");
   const collision = scaffold(root, 'maint', [], 'target-only-rule');
@@ -195,7 +195,7 @@ test('standalone ID collisions are checked in the target registry, independent o
 
 test('scaffolding writes nothing when a registry list cannot be found', (context) => {
   const root = fixture(context, 'sec');
-  const descriptions = path.join(root, 'lib/security/rule-descriptions.ts');
+  const descriptions = path.join(root, 'lib/shared/rules/security/rule-descriptions.ts');
   fs.writeFileSync(descriptions, fs.readFileSync(descriptions, 'utf8').replace('descriptionByRule', 'renamedTable'));
   const edited = [...registryFilesOf('sec'), schema];
   const before = snapshot(root, edited);

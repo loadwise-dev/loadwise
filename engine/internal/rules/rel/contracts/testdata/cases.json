@@ -1,0 +1,2810 @@
+[
+ {
+  "name": "dto properties",
+  "directory": "",
+  "before": {
+   "src/users.controller.ts": "aW1wb3J0IHsgQm9keSwgQ29udHJvbGxlciwgR2V0LCBQb3N0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOwppbXBvcnQgeyBDcmVhdGVEdG8sIFVzZXJEdG8gfSBmcm9tICcuL2R0byc7CkBDb250cm9sbGVyKCd1c2VycycpCmV4cG9ydCBjbGFzcyBVc2Vyc0NvbnRyb2xsZXIgewogIEBHZXQoKSBsaXN0KCk6IFByb21pc2U8VXNlckR0b1tdPiB7IHJldHVybiBudWxsOyB9CiAgQFBvc3QoKSBjcmVhdGUoQEJvZHkoKSBib2R5OiBDcmVhdGVEdG8pOiBQcm9taXNlPFVzZXJEdG8+IHsgcmV0dXJuIG51bGw7IH0KfQo=",
+   "src/dto.ts": "ZXhwb3J0IGNsYXNzIFVzZXJEdG8geyAnbsOpJzogc3RyaW5nOyBraW5kOiAnYScgfCAnYic7IGdvbmU/OiBudW1iZXI7IC8qIPCfmIAgKi8gYWdlOiBzdHJpbmc7IH0KZXhwb3J0IGNsYXNzIENyZWF0ZUR0byB7IG5hbWU/OiBzdHJpbmc7IHJvbGU6ICdhZG1pbicgfCAndXNlcic7IH0K",
+   "src/main.ts": "YXBwLnVzZUdsb2JhbFBpcGVzKG5ldyBWYWxpZGF0aW9uUGlwZSh7IHdoaXRlbGlzdDogdHJ1ZSwgZm9yYmlkTm9uV2hpdGVsaXN0ZWQ6IHRydWUgfSkpOwo="
+  },
+  "after": {
+   "src/users.controller.ts": "aW1wb3J0IHsgQm9keSwgQ29udHJvbGxlciwgR2V0LCBQb3N0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOwppbXBvcnQgeyBDcmVhdGVEdG8sIFVzZXJEdG8gfSBmcm9tICcuL2R0byc7CkBDb250cm9sbGVyKCd1c2VycycpCmV4cG9ydCBjbGFzcyBVc2Vyc0NvbnRyb2xsZXIgewogIEBHZXQoKSBsaXN0KCk6IFByb21pc2U8VXNlckR0b1tdPiB7IHJldHVybiBudWxsOyB9CiAgQFBvc3QoKSBjcmVhdGUoQEJvZHkoKSBib2R5OiBDcmVhdGVEdG8pOiBQcm9taXNlPFVzZXJEdG8+IHsgcmV0dXJuIG51bGw7IH0KfQo=",
+   "src/dto.ts": "ZXhwb3J0IGNsYXNzIFVzZXJEdG8geyBraW5kOiAnYScgfCAnYicgfCAnYyc7IC8qIPCfmIAgKi8gYWdlOiBudW1iZXIgfCBudWxsOyB9CmV4cG9ydCBjbGFzcyBDcmVhdGVEdG8geyBuYW1lOiBzdHJpbmc7IHJvbGU6ICdhZG1pbic7IGV4dHJhOiBib29sZWFuOyB9Cg==",
+   "src/main.ts": "YXBwLnVzZUdsb2JhbFBpcGVzKG5ldyBWYWxpZGF0aW9uUGlwZSh7IHdoaXRlbGlzdDogdHJ1ZSwgZm9yYmlkTm9uV2hpdGVsaXN0ZWQ6IHRydWUgfSkpOwo="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-field",
+    "line": 1,
+    "column": 24,
+    "message": "Response property UserDto.né was removed. Clients that read it get undefined. (removed; line 1 is in the version at HEAD)",
+    "file": "src/dto.ts"
+   },
+   {
+    "ruleId": "api-removed-field",
+    "line": 1,
+    "column": 55,
+    "message": "Response property UserDto.gone was removed. Clients that read it get undefined. (removed; line 1 is in the version at HEAD)",
+    "file": "src/dto.ts"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 1,
+    "column": 56,
+    "message": "Property UserDto.age changed type from string to number | null. Clients that parse the old type break.",
+    "file": "src/dto.ts"
+   },
+   {
+    "ruleId": "api-required-input",
+    "line": 2,
+    "column": 26,
+    "message": "Request property CreateDto.name is now required. Clients that omit it get a 400 response.",
+    "file": "src/dto.ts"
+   },
+   {
+    "ruleId": "api-enum-value-removed",
+    "line": 2,
+    "column": 40,
+    "message": "Request property CreateDto.role no longer accepts 'user'. Clients that send it are rejected.",
+    "file": "src/dto.ts"
+   },
+   {
+    "ruleId": "api-required-input",
+    "line": 2,
+    "column": 55,
+    "message": "Request property CreateDto.extra is new and required. Clients that do not send it get a 400 response.",
+    "file": "src/dto.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "dto with CRLF and byte order mark",
+  "directory": "",
+  "before": {
+   "src/users.controller.ts": "77u/aW1wb3J0IHsgQm9keSwgQ29udHJvbGxlciwgR2V0LCBQb3N0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOw0KaW1wb3J0IHsgQ3JlYXRlRHRvLCBVc2VyRHRvIH0gZnJvbSAnLi9kdG8nOw0KQENvbnRyb2xsZXIoJ3VzZXJzJykNCmV4cG9ydCBjbGFzcyBVc2Vyc0NvbnRyb2xsZXIgew0KICBAR2V0KCkgbGlzdCgpOiBQcm9taXNlPFVzZXJEdG9bXT4geyByZXR1cm4gbnVsbDsgfQ0KICBAUG9zdCgpIGNyZWF0ZShAQm9keSgpIGJvZHk6IENyZWF0ZUR0byk6IFByb21pc2U8VXNlckR0bz4geyByZXR1cm4gbnVsbDsgfQ0KfQ0K",
+   "src/dto.ts": "77u/ZXhwb3J0IGNsYXNzIFVzZXJEdG8geyAnbsOpJzogc3RyaW5nOyBraW5kOiAnYScgfCAnYic7IGdvbmU/OiBudW1iZXI7IC8qIPCfmIAgKi8gYWdlOiBzdHJpbmc7IH0NCmV4cG9ydCBjbGFzcyBDcmVhdGVEdG8geyBuYW1lPzogc3RyaW5nOyByb2xlOiAnYWRtaW4nIHwgJ3VzZXInOyB9DQo="
+  },
+  "after": {
+   "src/users.controller.ts": "77u/aW1wb3J0IHsgQm9keSwgQ29udHJvbGxlciwgR2V0LCBQb3N0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOw0KaW1wb3J0IHsgQ3JlYXRlRHRvLCBVc2VyRHRvIH0gZnJvbSAnLi9kdG8nOw0KQENvbnRyb2xsZXIoJ3VzZXJzJykNCmV4cG9ydCBjbGFzcyBVc2Vyc0NvbnRyb2xsZXIgew0KICBAR2V0KCkgbGlzdCgpOiBQcm9taXNlPFVzZXJEdG9bXT4geyByZXR1cm4gbnVsbDsgfQ0KICBAUG9zdCgpIGNyZWF0ZShAQm9keSgpIGJvZHk6IENyZWF0ZUR0byk6IFByb21pc2U8VXNlckR0bz4geyByZXR1cm4gbnVsbDsgfQ0KfQ0K",
+   "src/dto.ts": "77u/ZXhwb3J0IGNsYXNzIFVzZXJEdG8geyBraW5kOiAnYScgfCAnYicgfCAnYyc7IC8qIPCfmIAgKi8gYWdlOiBudW1iZXIgfCBudWxsOyB9DQpleHBvcnQgY2xhc3MgQ3JlYXRlRHRvIHsgbmFtZTogc3RyaW5nOyByb2xlOiAnYWRtaW4nOyBleHRyYTogYm9vbGVhbjsgfQ0K"
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-field",
+    "line": 1,
+    "column": 25,
+    "message": "Response property UserDto.né was removed. Clients that read it get undefined. (removed; line 1 is in the version at HEAD)",
+    "file": "src/dto.ts"
+   },
+   {
+    "ruleId": "api-removed-field",
+    "line": 1,
+    "column": 56,
+    "message": "Response property UserDto.gone was removed. Clients that read it get undefined. (removed; line 1 is in the version at HEAD)",
+    "file": "src/dto.ts"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 1,
+    "column": 57,
+    "message": "Property UserDto.age changed type from string to number | null. Clients that parse the old type break.",
+    "file": "src/dto.ts"
+   },
+   {
+    "ruleId": "api-required-input",
+    "line": 2,
+    "column": 26,
+    "message": "Request property CreateDto.name is now required. Clients that omit it get a 400 response.",
+    "file": "src/dto.ts"
+   },
+   {
+    "ruleId": "api-enum-value-removed",
+    "line": 2,
+    "column": 40,
+    "message": "Request property CreateDto.role no longer accepts 'user'. Clients that send it are rejected.",
+    "file": "src/dto.ts"
+   },
+   {
+    "ruleId": "api-required-input",
+    "line": 2,
+    "column": 55,
+    "message": "Request property CreateDto.extra is new and required. Clients that do not send it get a 400 response.",
+    "file": "src/dto.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "dto file removed and controller added",
+  "directory": "",
+  "before": {
+   "src/dto.ts": "ZXhwb3J0IGNsYXNzIFVzZXJEdG8geyAnbsOpJzogc3RyaW5nOyBraW5kOiAnYScgfCAnYic7IGdvbmU/OiBudW1iZXI7IC8qIPCfmIAgKi8gYWdlOiBzdHJpbmc7IH0KZXhwb3J0IGNsYXNzIENyZWF0ZUR0byB7IG5hbWU/OiBzdHJpbmc7IHJvbGU6ICdhZG1pbicgfCAndXNlcic7IH0K"
+  },
+  "after": {
+   "src/users.controller.ts": "aW1wb3J0IHsgQm9keSwgQ29udHJvbGxlciwgR2V0LCBQb3N0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOwppbXBvcnQgeyBDcmVhdGVEdG8sIFVzZXJEdG8gfSBmcm9tICcuL2R0byc7CkBDb250cm9sbGVyKCd1c2VycycpCmV4cG9ydCBjbGFzcyBVc2Vyc0NvbnRyb2xsZXIgewogIEBHZXQoKSBsaXN0KCk6IFByb21pc2U8VXNlckR0b1tdPiB7IHJldHVybiBudWxsOyB9CiAgQFBvc3QoKSBjcmVhdGUoQEJvZHkoKSBib2R5OiBDcmVhdGVEdG8pOiBQcm9taXNlPFVzZXJEdG8+IHsgcmV0dXJuIG51bGw7IH0KfQo="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "dto with broken syntax",
+  "directory": "",
+  "before": {
+   "src/users.controller.ts": "aW1wb3J0IHsgQm9keSwgQ29udHJvbGxlciwgR2V0LCBQb3N0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOwppbXBvcnQgeyBDcmVhdGVEdG8sIFVzZXJEdG8gfSBmcm9tICcuL2R0byc7CkBDb250cm9sbGVyKCd1c2VycycpCmV4cG9ydCBjbGFzcyBVc2Vyc0NvbnRyb2xsZXIgewogIEBHZXQoKSBsaXN0KCk6IFByb21pc2U8VXNlckR0b1tdPiB7IHJldHVybiBudWxsOyB9CiAgQFBvc3QoKSBjcmVhdGUoQEJvZHkoKSBib2R5OiBDcmVhdGVEdG8pOiBQcm9taXNlPFVzZXJEdG8+IHsgcmV0dXJuIG51bGw7IH0KfQo=",
+   "src/dto.ts": "ZXhwb3J0IGNsYXNzIFVzZXJEdG8geyAnbsOpJzogc3RyaW5nOyBraW5kOiAnYScgfCAnYic7IGdvbmU/OiBudW1iZXI7IC8qIPCfmIAgKi8gYWdlOiBzdHJpbmc7IH0KZXhwb3J0IGNsYXNzIENyZWF0ZUR0byB7IG5hbWU/OiBzdHJpbmc7IHJvbGU6ICdhZG1pbicgfCAndXNlcic7IH0K"
+  },
+  "after": {
+   "src/users.controller.ts": "aW1wb3J0IHsgQm9keSwgQ29udHJvbGxlciwgR2V0LCBQb3N0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOwppbXBvcnQgeyBDcmVhdGVEdG8sIFVzZXJEdG8gfSBmcm9tICcuL2R0byc7CkBDb250cm9sbGVyKCd1c2VycycpCmV4cG9ydCBjbGFzcyBVc2Vyc0NvbnRyb2xsZXIgewogIEBHZXQoKSBsaXN0KCk6IFByb21pc2U8VXNlckR0b1tdPiB7IHJldHVybiBudWxsOyB9CiAgQFBvc3QoKSBjcmVhdGUoQEJvZHkoKSBib2R5OiBDcmVhdGVEdG8pOiBQcm9taXNlPFVzZXJEdG8+IHsgcmV0dXJuIG51bGw7IH0KfQo=",
+   "src/dto.ts": "ZXhwb3J0IGNsYXNzIFVzZXJEdG8geyBraW5kOiA7IGFnZQpleHBvcnQgY2xhc3MgQ3JlYXRlRHRvIHs="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-field",
+    "line": 1,
+    "column": 24,
+    "message": "Response property UserDto.né was removed. Clients that read it get undefined. (removed; line 1 is in the version at HEAD)",
+    "file": "src/dto.ts"
+   },
+   {
+    "ruleId": "api-removed-field",
+    "line": 1,
+    "column": 55,
+    "message": "Response property UserDto.gone was removed. Clients that read it get undefined. (removed; line 1 is in the version at HEAD)",
+    "file": "src/dto.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "trpc routes",
+  "directory": "",
+  "before": {
+   "src/factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOwpleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOwo=",
+   "src/router.ts": "aW1wb3J0IHsgeiB9IGZyb20gJ3pvZCc7CmltcG9ydCB7IHQgfSBmcm9tICcuL2ZhY3RvcnkuanMnOwpleHBvcnQgY29uc3QgYXBwUm91dGVyID0gdC5yb3V0ZXIoewogICfDqfCfmIAnOiB0LnByb2NlZHVyZS5xdWVyeSgoKSA9PiBudWxsKSwKICBnZXQ6IHQucHJvY2VkdXJlLmlucHV0KHoub2JqZWN0KHsgaWQ6IHouc3RyaW5nKCkgfSkpLnF1ZXJ5KCgpID0+IG51bGwpLAogIG9sZDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCksCn0pOwo="
+  },
+  "after": {
+   "src/factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOwpleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOwo=",
+   "src/router.ts": "aW1wb3J0IHsgeiB9IGZyb20gJ3pvZCc7CmltcG9ydCB7IHQgfSBmcm9tICcuL2ZhY3RvcnkuanMnOwpleHBvcnQgY29uc3QgYXBwUm91dGVyID0gdC5yb3V0ZXIoewogICfDqfCfmIAnOiB0LnByb2NlZHVyZS5tdXRhdGlvbigoKSA9PiBudWxsKSwKICBnZXQ6IHQucHJvY2VkdXJlLmlucHV0KHoub2JqZWN0KHsgaWQ6IHouc3RyaW5nKCkubWluKDMpLCBtb3JlOiB6Lm51bWJlcigpIH0pKS5xdWVyeSgoKSA9PiBudWxsKSwKfSk7Cg=="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-type-changed",
+    "line": 4,
+    "column": 10,
+    "message": "tRPC procedure appRouter.é😀 changed from query to mutation.",
+    "file": "src/router.ts"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 5,
+    "column": 8,
+    "message": "tRPC procedure appRouter.get accepts a narrower input.",
+    "file": "src/router.ts"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 6,
+    "column": 8,
+    "message": "tRPC procedure appRouter.old was removed. (removed; line 6 is in the version at HEAD)",
+    "file": "src/router.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "trpc with CRLF and byte order mark",
+  "directory": "",
+  "before": {
+   "src/factory.ts": "77u/aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOw0KZXhwb3J0IGNvbnN0IHQgPSBpbml0VFJQQy5jcmVhdGUoKTsNCg==",
+   "src/router.ts": "77u/aW1wb3J0IHsgeiB9IGZyb20gJ3pvZCc7DQppbXBvcnQgeyB0IH0gZnJvbSAnLi9mYWN0b3J5LmpzJzsNCmV4cG9ydCBjb25zdCBhcHBSb3V0ZXIgPSB0LnJvdXRlcih7DQogICfDqfCfmIAnOiB0LnByb2NlZHVyZS5xdWVyeSgoKSA9PiBudWxsKSwNCiAgZ2V0OiB0LnByb2NlZHVyZS5pbnB1dCh6Lm9iamVjdCh7IGlkOiB6LnN0cmluZygpIH0pKS5xdWVyeSgoKSA9PiBudWxsKSwNCiAgb2xkOiB0LnByb2NlZHVyZS5xdWVyeSgoKSA9PiBudWxsKSwNCn0pOw0K"
+  },
+  "after": {
+   "src/factory.ts": "77u/aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOw0KZXhwb3J0IGNvbnN0IHQgPSBpbml0VFJQQy5jcmVhdGUoKTsNCg==",
+   "src/router.ts": "77u/aW1wb3J0IHsgeiB9IGZyb20gJ3pvZCc7DQppbXBvcnQgeyB0IH0gZnJvbSAnLi9mYWN0b3J5LmpzJzsNCmV4cG9ydCBjb25zdCBhcHBSb3V0ZXIgPSB0LnJvdXRlcih7DQogICfDqfCfmIAnOiB0LnByb2NlZHVyZS5tdXRhdGlvbigoKSA9PiBudWxsKSwNCiAgZ2V0OiB0LnByb2NlZHVyZS5pbnB1dCh6Lm9iamVjdCh7IGlkOiB6LnN0cmluZygpLm1pbigzKSwgbW9yZTogei5udW1iZXIoKSB9KSkucXVlcnkoKCkgPT4gbnVsbCksDQp9KTsNCg=="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-type-changed",
+    "line": 4,
+    "column": 10,
+    "message": "tRPC procedure appRouter.é😀 changed from query to mutation.",
+    "file": "src/router.ts"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 5,
+    "column": 8,
+    "message": "tRPC procedure appRouter.get accepts a narrower input.",
+    "file": "src/router.ts"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 6,
+    "column": 8,
+    "message": "tRPC procedure appRouter.old was removed. (removed; line 6 is in the version at HEAD)",
+    "file": "src/router.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "trpc router removed and added",
+  "directory": "",
+  "before": {
+   "src/factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOwpleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOwo=",
+   "src/router.ts": "aW1wb3J0IHsgeiB9IGZyb20gJ3pvZCc7CmltcG9ydCB7IHQgfSBmcm9tICcuL2ZhY3RvcnkuanMnOwpleHBvcnQgY29uc3QgYXBwUm91dGVyID0gdC5yb3V0ZXIoewogICfDqfCfmIAnOiB0LnByb2NlZHVyZS5xdWVyeSgoKSA9PiBudWxsKSwKICBnZXQ6IHQucHJvY2VkdXJlLmlucHV0KHoub2JqZWN0KHsgaWQ6IHouc3RyaW5nKCkgfSkpLnF1ZXJ5KCgpID0+IG51bGwpLAogIG9sZDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCksCn0pOwo="
+  },
+  "after": {
+   "src/factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOwpleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOwo=",
+   "src/other.ts": "ZXhwb3J0IGNvbnN0IHZhbHVlID0gMTsK"
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 4,
+    "column": 10,
+    "message": "tRPC procedure appRouter.é😀 was removed. (removed; line 4 is in the version at HEAD)",
+    "file": "src/router.ts"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 5,
+    "column": 8,
+    "message": "tRPC procedure appRouter.get was removed. (removed; line 5 is in the version at HEAD)",
+    "file": "src/router.ts"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 6,
+    "column": 8,
+    "message": "tRPC procedure appRouter.old was removed. (removed; line 6 is in the version at HEAD)",
+    "file": "src/router.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "trpc broken factory",
+  "directory": "",
+  "before": {
+   "src/factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOwpleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOwo=",
+   "src/router.ts": "aW1wb3J0IHsgeiB9IGZyb20gJ3pvZCc7CmltcG9ydCB7IHQgfSBmcm9tICcuL2ZhY3RvcnkuanMnOwpleHBvcnQgY29uc3QgYXBwUm91dGVyID0gdC5yb3V0ZXIoewogICfDqfCfmIAnOiB0LnByb2NlZHVyZS5xdWVyeSgoKSA9PiBudWxsKSwKICBnZXQ6IHQucHJvY2VkdXJlLmlucHV0KHoub2JqZWN0KHsgaWQ6IHouc3RyaW5nKCkgfSkpLnF1ZXJ5KCgpID0+IG51bGwpLAogIG9sZDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCksCn0pOwo="
+  },
+  "after": {
+   "src/factory.ts": "ZXhwb3J0IGNvbnN0IHQgPSA7",
+   "src/router.ts": "aW1wb3J0IHsgeiB9IGZyb20gJ3pvZCc7CmltcG9ydCB7IHQgfSBmcm9tICcuL2ZhY3RvcnkuanMnOwpleHBvcnQgY29uc3QgYXBwUm91dGVyID0gdC5yb3V0ZXIoewogICfDqfCfmIAnOiB0LnByb2NlZHVyZS5xdWVyeSgoKSA9PiBudWxsKSwKICBnZXQ6IHQucHJvY2VkdXJlLmlucHV0KHoub2JqZWN0KHsgaWQ6IHouc3RyaW5nKCkgfSkpLnF1ZXJ5KCgpID0+IG51bGwpLAogIG9sZDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCksCn0pOwog"
+  },
+  "scannedFiles": 2,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "src/factory.ts: tRPC router source has invalid syntax.",
+   "src/router.ts: tRPC module src/factory.ts has invalid syntax.",
+   "src/router.ts: appRouter router composition is unknown."
+  ]
+ },
+ {
+  "name": "trpc broken router",
+  "directory": "",
+  "before": {
+   "src/factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOwpleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOwo=",
+   "src/router.ts": "aW1wb3J0IHsgeiB9IGZyb20gJ3pvZCc7CmltcG9ydCB7IHQgfSBmcm9tICcuL2ZhY3RvcnkuanMnOwpleHBvcnQgY29uc3QgYXBwUm91dGVyID0gdC5yb3V0ZXIoewogICfDqfCfmIAnOiB0LnByb2NlZHVyZS5xdWVyeSgoKSA9PiBudWxsKSwKICBnZXQ6IHQucHJvY2VkdXJlLmlucHV0KHoub2JqZWN0KHsgaWQ6IHouc3RyaW5nKCkgfSkpLnF1ZXJ5KCgpID0+IG51bGwpLAogIG9sZDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCksCn0pOwo="
+  },
+  "after": {
+   "src/factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOwpleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOwo=",
+   "src/router.ts": "ZXhwb3J0IGNvbnN0IGFwcFJvdXRlciA9IHQucm91dGVyKHs="
+  },
+  "scannedFiles": 1,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "src/router.ts: tRPC router source has invalid syntax."
+  ]
+ },
+ {
+  "name": "protobuf changes",
+  "directory": "",
+  "before": {
+   "api/shop.proto": "c3ludGF4ID0gInByb3RvMyI7CnBhY2thZ2Ugc2hvcDsKaW1wb3J0ICJ0eXBlcy5wcm90byI7Ci8vIMOp8J+YgApzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IHJwYyBEcm9wIChPcmRlcikgcmV0dXJucyAoT3JkZXIpOyB9Cm1lc3NhZ2UgT3JkZXIgeyBzdHJpbmcgaWQgPSAxOyBNb25leSBwcmljZSA9IDI7IG1hcDxzdHJpbmcsIGludDMyPiBjb3VudHMgPSAzOyB9Cg==",
+   "api/types.proto": "c3ludGF4ID0gInByb3RvMyI7CnBhY2thZ2Ugc2hvcDsKbWVzc2FnZSBNb25leSB7IGludDY0IHVuaXRzID0gMTsgfQo="
+  },
+  "after": {
+   "api/shop.proto": "c3ludGF4ID0gInByb3RvMyI7CnBhY2thZ2Ugc2hvcDsKaW1wb3J0ICJ0eXBlcy5wcm90byI7Ci8vIMOp8J+YgApzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0KbWVzc2FnZSBPcmRlciB7IGludDMyIGlkID0gMTsgc3RyaW5nIHByaWNlID0gMjsgbWFwPHN0cmluZywgc3RyaW5nPiBjb3VudHMgPSAzOyB9Cg==",
+   "api/types.proto": "c3ludGF4ID0gInByb3RvMyI7CnBhY2thZ2Ugc2hvcDsKbWVzc2FnZSBNb25leSB7IGludDY0IHVuaXRzID0gMTsgfQo="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 5,
+    "column": 51,
+    "message": "Protobuf RPC shop.Orders.Drop was removed. (removed; line 5 is in the version at HEAD)",
+    "file": "api/shop.proto"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 6,
+    "column": 17,
+    "message": "Protobuf field shop.Order #1 changed from string (length-delimited) to int32 (varint).",
+    "file": "api/shop.proto"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 6,
+    "column": 49,
+    "message": "Protobuf field shop.Order #3 changed from map<string, int32> (map<length-delimited, varint>) to map<string, string> (map<length-delimited, length-delimited>).",
+    "file": "api/shop.proto"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "protobuf with CRLF and byte order mark",
+  "directory": "",
+  "before": {
+   "api/shop.proto": "77u/c3ludGF4ID0gInByb3RvMyI7DQpwYWNrYWdlIHNob3A7DQppbXBvcnQgInR5cGVzLnByb3RvIjsNCi8vIMOp8J+YgA0Kc2VydmljZSBPcmRlcnMgeyBycGMgR2V0IChPcmRlcikgcmV0dXJucyAoT3JkZXIpOyBycGMgRHJvcCAoT3JkZXIpIHJldHVybnMgKE9yZGVyKTsgfQ0KbWVzc2FnZSBPcmRlciB7IHN0cmluZyBpZCA9IDE7IE1vbmV5IHByaWNlID0gMjsgbWFwPHN0cmluZywgaW50MzI+IGNvdW50cyA9IDM7IH0NCg==",
+   "api/types.proto": "77u/c3ludGF4ID0gInByb3RvMyI7DQpwYWNrYWdlIHNob3A7DQptZXNzYWdlIE1vbmV5IHsgaW50NjQgdW5pdHMgPSAxOyB9DQo="
+  },
+  "after": {
+   "api/shop.proto": "77u/c3ludGF4ID0gInByb3RvMyI7DQpwYWNrYWdlIHNob3A7DQppbXBvcnQgInR5cGVzLnByb3RvIjsNCi8vIMOp8J+YgA0Kc2VydmljZSBPcmRlcnMgeyBycGMgR2V0IChPcmRlcikgcmV0dXJucyAoT3JkZXIpOyB9DQptZXNzYWdlIE9yZGVyIHsgaW50MzIgaWQgPSAxOyBzdHJpbmcgcHJpY2UgPSAyOyBtYXA8c3RyaW5nLCBzdHJpbmc+IGNvdW50cyA9IDM7IH0NCg==",
+   "api/types.proto": "77u/c3ludGF4ID0gInByb3RvMyI7DQpwYWNrYWdlIHNob3A7DQptZXNzYWdlIE1vbmV5IHsgaW50NjQgdW5pdHMgPSAxOyB9DQo="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 5,
+    "column": 51,
+    "message": "Protobuf RPC shop.Orders.Drop was removed. (removed; line 5 is in the version at HEAD)",
+    "file": "api/shop.proto"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 6,
+    "column": 17,
+    "message": "Protobuf field shop.Order #1 changed from string (length-delimited) to int32 (varint).",
+    "file": "api/shop.proto"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 6,
+    "column": 49,
+    "message": "Protobuf field shop.Order #3 changed from map<string, int32> (map<length-delimited, varint>) to map<string, string> (map<length-delimited, length-delimited>).",
+    "file": "api/shop.proto"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "protobuf removed, added and import missing",
+  "directory": "",
+  "before": {
+   "api/shop.proto": "c3ludGF4ID0gInByb3RvMyI7CnBhY2thZ2Ugc2hvcDsKaW1wb3J0ICJ0eXBlcy5wcm90byI7Ci8vIMOp8J+YgApzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IHJwYyBEcm9wIChPcmRlcikgcmV0dXJucyAoT3JkZXIpOyB9Cm1lc3NhZ2UgT3JkZXIgeyBzdHJpbmcgaWQgPSAxOyBNb25leSBwcmljZSA9IDI7IG1hcDxzdHJpbmcsIGludDMyPiBjb3VudHMgPSAzOyB9Cg==",
+   "api/types.proto": "c3ludGF4ID0gInByb3RvMyI7CnBhY2thZ2Ugc2hvcDsKbWVzc2FnZSBNb25leSB7IGludDY0IHVuaXRzID0gMTsgfQo="
+  },
+  "after": {
+   "api/types.proto": "c3ludGF4ID0gInByb3RvMyI7CnBhY2thZ2Ugc2hvcDsKbWVzc2FnZSBNb25leSB7IGludDY0IHVuaXRzID0gMTsgfQo=",
+   "api/new.proto": "aW1wb3J0ICJub3doZXJlLnByb3RvIjsK"
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 5,
+    "column": 18,
+    "message": "Protobuf RPC shop.Orders.Get was removed. (removed; line 5 is in the version at HEAD)",
+    "file": "api/shop.proto"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 5,
+    "column": 51,
+    "message": "Protobuf RPC shop.Orders.Drop was removed. (removed; line 5 is in the version at HEAD)",
+    "file": "api/shop.proto"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "protobuf broken",
+  "directory": "",
+  "before": {
+   "api/shop.proto": "c3ludGF4ID0gInByb3RvMyI7CnBhY2thZ2Ugc2hvcDsKaW1wb3J0ICJ0eXBlcy5wcm90byI7Ci8vIMOp8J+YgApzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IHJwYyBEcm9wIChPcmRlcikgcmV0dXJucyAoT3JkZXIpOyB9Cm1lc3NhZ2UgT3JkZXIgeyBzdHJpbmcgaWQgPSAxOyBNb25leSBwcmljZSA9IDI7IG1hcDxzdHJpbmcsIGludDMyPiBjb3VudHMgPSAzOyB9Cg=="
+  },
+  "after": {
+   "api/shop.proto": "c2VydmljZSBPcmRlcnMgeyBycGMgR2V0ICg="
+  },
+  "scannedFiles": 1,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped api/shop.proto: Unclosed block in Protobuf source."
+  ]
+ },
+ {
+  "name": "yaml changes",
+  "directory": "",
+  "before": {
+   "openapi.yaml": "b3BlbmFwaTogMy4wLjAKcGF0aHM6CiAgL8OpOgogICAgZ2V0OgogICAgICByZXNwb25zZXM6CiAgICAgICAgIjIwMCI6CiAgICAgICAgICBjb250ZW50OgogICAgICAgICAgICBhcHBsaWNhdGlvbi9qc29uOgogICAgICAgICAgICAgIHNjaGVtYToge3R5cGU6IG9iamVjdCwgcHJvcGVydGllczogeyLwn5iAIjoge3R5cGU6IHN0cmluZ30sIGtlZXA6ICZrIHt0eXBlOiBzdHJpbmd9LCBvdGhlcjogKmt9fQogIC9nb25lOgogICAgZ2V0OiB7cmVzcG9uc2VzOiB7IjIwMCI6IHtkZXNjcmlwdGlvbjogb2t9fX0K"
+  },
+  "after": {
+   "openapi.yaml": "b3BlbmFwaTogMy4wLjAKcGF0aHM6CiAgL8OpOgogICAgZ2V0OgogICAgICByZXNwb25zZXM6CiAgICAgICAgIjIwMCI6CiAgICAgICAgICBjb250ZW50OgogICAgICAgICAgICBhcHBsaWNhdGlvbi9qc29uOgogICAgICAgICAgICAgIHNjaGVtYToge3R5cGU6IG9iamVjdCwgcHJvcGVydGllczoge2tlZXA6ICZrIHt0eXBlOiBpbnRlZ2VyfSwgb3RoZXI6ICprfX0K"
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-field",
+    "line": 9,
+    "column": 51,
+    "message": "Response field \"😀\" of GET /é (200) was removed. Clients that read it get undefined or fail to parse the response. (removed; line 9 is in the version at HEAD)",
+    "file": "openapi.yaml"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 9,
+    "column": 51,
+    "message": "Response field \"keep\" of GET /é changed type from string to integer. Clients that parse it as string break.",
+    "file": "openapi.yaml"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 9,
+    "column": 77,
+    "message": "Response field \"other\" of GET /é changed type from string to integer. Clients that parse it as string break.",
+    "file": "openapi.yaml"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 11,
+    "column": 5,
+    "message": "Operation GET /gone was removed. Clients that call it get 404 or 405. (removed; line 11 is in the version at HEAD)",
+    "file": "openapi.yaml"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "yaml with CRLF and byte order mark",
+  "directory": "",
+  "before": {
+   "openapi.yml": "77u/b3BlbmFwaTogMy4wLjANCnBhdGhzOg0KICAvw6k6DQogICAgZ2V0Og0KICAgICAgcmVzcG9uc2VzOg0KICAgICAgICAiMjAwIjoNCiAgICAgICAgICBjb250ZW50Og0KICAgICAgICAgICAgYXBwbGljYXRpb24vanNvbjoNCiAgICAgICAgICAgICAgc2NoZW1hOiB7dHlwZTogb2JqZWN0LCBwcm9wZXJ0aWVzOiB7IvCfmIAiOiB7dHlwZTogc3RyaW5nfSwga2VlcDogJmsge3R5cGU6IHN0cmluZ30sIG90aGVyOiAqa319DQogIC9nb25lOg0KICAgIGdldDoge3Jlc3BvbnNlczogeyIyMDAiOiB7ZGVzY3JpcHRpb246IG9rfX19DQo="
+  },
+  "after": {
+   "openapi.yml": "77u/b3BlbmFwaTogMy4wLjANCnBhdGhzOg0KICAvw6k6DQogICAgZ2V0Og0KICAgICAgcmVzcG9uc2VzOg0KICAgICAgICAiMjAwIjoNCiAgICAgICAgICBjb250ZW50Og0KICAgICAgICAgICAgYXBwbGljYXRpb24vanNvbjoNCiAgICAgICAgICAgICAgc2NoZW1hOiB7dHlwZTogb2JqZWN0LCBwcm9wZXJ0aWVzOiB7a2VlcDogJmsge3R5cGU6IGludGVnZXJ9LCBvdGhlcjogKmt9fQ0K"
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-field",
+    "line": 9,
+    "column": 51,
+    "message": "Response field \"😀\" of GET /é (200) was removed. Clients that read it get undefined or fail to parse the response. (removed; line 9 is in the version at HEAD)",
+    "file": "openapi.yml"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 9,
+    "column": 51,
+    "message": "Response field \"keep\" of GET /é changed type from string to integer. Clients that parse it as string break.",
+    "file": "openapi.yml"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 9,
+    "column": 77,
+    "message": "Response field \"other\" of GET /é changed type from string to integer. Clients that parse it as string break.",
+    "file": "openapi.yml"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 11,
+    "column": 5,
+    "message": "Operation GET /gone was removed. Clients that call it get 404 or 405. (removed; line 11 is in the version at HEAD)",
+    "file": "openapi.yml"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "yaml broken",
+  "directory": "",
+  "before": {
+   "openapi.yaml": "b3BlbmFwaTogMy4wLjAKcGF0aHM6CiAgL8OpOgogICAgZ2V0OgogICAgICByZXNwb25zZXM6CiAgICAgICAgIjIwMCI6CiAgICAgICAgICBjb250ZW50OgogICAgICAgICAgICBhcHBsaWNhdGlvbi9qc29uOgogICAgICAgICAgICAgIHNjaGVtYToge3R5cGU6IG9iamVjdCwgcHJvcGVydGllczogeyLwn5iAIjoge3R5cGU6IHN0cmluZ30sIGtlZXA6ICZrIHt0eXBlOiBzdHJpbmd9LCBvdGhlcjogKmt9fQogIC9nb25lOgogICAgZ2V0OiB7cmVzcG9uc2VzOiB7IjIwMCI6IHtkZXNjcmlwdGlvbjogb2t9fX0K"
+  },
+  "after": {
+   "openapi.yaml": "b3BlbmFwaTogMy4wLjAKcGF0aHM6IFsK"
+  },
+  "scannedFiles": 0,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.yaml: incomplete OpenAPI comparison: invalid YAML: Flow sequence in block collection must be sufficiently indented and end with a ]"
+  ]
+ },
+ {
+  "name": "yaml duplicate key",
+  "directory": "",
+  "before": {
+   "swagger.yaml": "b3BlbmFwaTogMy4wLjAKcGF0aHM6CiAgL8OpOgogICAgZ2V0OgogICAgICByZXNwb25zZXM6CiAgICAgICAgIjIwMCI6CiAgICAgICAgICBjb250ZW50OgogICAgICAgICAgICBhcHBsaWNhdGlvbi9qc29uOgogICAgICAgICAgICAgIHNjaGVtYToge3R5cGU6IG9iamVjdCwgcHJvcGVydGllczogeyLwn5iAIjoge3R5cGU6IHN0cmluZ30sIGtlZXA6ICZrIHt0eXBlOiBzdHJpbmd9LCBvdGhlcjogKmt9fQogIC9nb25lOgogICAgZ2V0OiB7cmVzcG9uc2VzOiB7IjIwMCI6IHtkZXNjcmlwdGlvbjogb2t9fX0K"
+  },
+  "after": {
+   "swagger.yaml": "YTogMQphOiAyCg=="
+  },
+  "scannedFiles": 0,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped swagger.yaml: incomplete OpenAPI comparison: invalid YAML: Map keys must be unique"
+  ]
+ },
+ {
+  "name": "yaml recursive alias",
+  "directory": "",
+  "before": {
+   "openapi.yaml": "b3BlbmFwaTogMy4wLjAKcGF0aHM6CiAgL8OpOgogICAgZ2V0OgogICAgICByZXNwb25zZXM6CiAgICAgICAgIjIwMCI6CiAgICAgICAgICBjb250ZW50OgogICAgICAgICAgICBhcHBsaWNhdGlvbi9qc29uOgogICAgICAgICAgICAgIHNjaGVtYToge3R5cGU6IG9iamVjdCwgcHJvcGVydGllczogeyLwn5iAIjoge3R5cGU6IHN0cmluZ30sIGtlZXA6ICZrIHt0eXBlOiBzdHJpbmd9LCBvdGhlcjogKmt9fQogIC9nb25lOgogICAgZ2V0OiB7cmVzcG9uc2VzOiB7IjIwMCI6IHtkZXNjcmlwdGlvbjogb2t9fX0K"
+  },
+  "after": {
+   "openapi.yaml": "aXRlbTogJml0ZW0geyBjaGlsZDogKml0ZW0gfQo="
+  },
+  "scannedFiles": 0,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.yaml: incomplete OpenAPI comparison: Recursive YAML alias. Compare a JSON export instead."
+  ]
+ },
+ {
+  "name": "yaml base broken",
+  "directory": "",
+  "before": {
+   "openapi.yaml": "YTogWw=="
+  },
+  "after": {
+   "openapi.yaml": "b3BlbmFwaTogMy4wLjAKcGF0aHM6CiAgL8OpOgogICAgZ2V0OgogICAgICByZXNwb25zZXM6CiAgICAgICAgIjIwMCI6CiAgICAgICAgICBjb250ZW50OgogICAgICAgICAgICBhcHBsaWNhdGlvbi9qc29uOgogICAgICAgICAgICAgIHNjaGVtYToge3R5cGU6IG9iamVjdCwgcHJvcGVydGllczoge2tlZXA6ICZrIHt0eXBlOiBpbnRlZ2VyfSwgb3RoZXI6ICprfX0K"
+  },
+  "scannedFiles": 0,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.yaml: incomplete OpenAPI comparison: invalid YAML: Flow sequence in block collection must be sufficiently indented and end with a ]"
+  ]
+ },
+ {
+  "name": "json broken",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL2EiOiB7CiAgICAgICJnZXQiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJvayIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K"
+  },
+  "after": {
+   "openapi.json": "eyJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7LH19Cg=="
+  },
+  "scannedFiles": 0,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: Expected property name or '}' in JSON at position 33 (line 2 column 13)"
+  ]
+ },
+ {
+  "name": "json truncated",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL2EiOiB7CiAgICAgICJnZXQiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJvayIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K"
+  },
+  "after": {
+   "openapi.json": "eyJvcGVuYXBpIjogIjMuMC4wIg=="
+  },
+  "scannedFiles": 0,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: Expected ',' or '}' after property value in JSON at position 19 (line 1 column 20)"
+  ]
+ },
+ {
+  "name": "json byte order mark",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL2EiOiB7CiAgICAgICJnZXQiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJvayIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K"
+  },
+  "after": {
+   "openapi.json": "77u/ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL2EiOiB7CiAgICAgICJnZXQiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJvayIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K"
+  },
+  "scannedFiles": 0,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: Unexpected token '﻿', \"﻿{",
+   "  \"open\"... is not valid JSON"
+  ]
+ },
+ {
+  "name": "json non-ASCII error",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL2EiOiB7CiAgICAgICJnZXQiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJvayIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K"
+  },
+  "after": {
+   "openapi.json": "eyJ0aXRsZSI6ICLDqfCfmIDDqfCfmIDDqfCfmIDDqfCfmIDDqfCfmIDDqfCfmIAiLCB4fQ=="
+  },
+  "scannedFiles": 0,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: Expected double-quoted property name in JSON at position 32 (line 1 column 33)"
+  ]
+ },
+ {
+  "name": "json empty",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL2EiOiB7CiAgICAgICJnZXQiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJvayIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K"
+  },
+  "after": {
+   "openapi.json": ""
+  },
+  "scannedFiles": 0,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: Unexpected end of JSON input"
+  ]
+ },
+ {
+  "name": "json base broken",
+  "directory": "",
+  "before": {
+   "openapi.json": "e10="
+  },
+  "after": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL2EiOiB7CiAgICAgICJnZXQiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJvayIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K"
+  },
+  "scannedFiles": 0,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+  ]
+ },
+ {
+  "name": "json not a document",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL2EiOiB7CiAgICAgICJnZXQiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJvayIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K"
+  },
+  "after": {
+   "openapi.json": "WzFd"
+  },
+  "scannedFiles": 0,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: expected an OpenAPI document with object-valued paths, webhooks, and Path Items"
+  ]
+ },
+ {
+  "name": "json parameters not a list",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL2EiOiB7CiAgICAgICJnZXQiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJvayIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K"
+  },
+  "after": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL2EiOiB7CiAgICAgICJnZXQiOiB7CiAgICAgICAgInBhcmFtZXRlcnMiOiB7fSwKICAgICAgICAicmVzcG9uc2VzIjoge30KICAgICAgfQogICAgfQogIH0KfQo="
+  },
+  "scannedFiles": 0,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: (owner.parameters ?? []).entries is not a function or its return value is not iterable"
+  ]
+ },
+ {
+  "name": "missing reference",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL2EiOiB7CiAgICAgICIkcmVmIjogIi4vZ29uZS5qc29uIy9BIgogICAgfQogIH0KfQo=",
+   "gone.json": "eyJBIjp7fX0="
+  },
+  "after": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL2EiOiB7CiAgICAgICIkcmVmIjogIi4vZ29uZS5qc29uIy9BIgogICAgfQogIH0KfQo="
+  },
+  "scannedFiles": 1,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: cannot resolve openapi.json refers to \"./gone.json#/A\" in the working tree"
+  ]
+ },
+ {
+  "name": "broken referenced file",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL2EiOiB7CiAgICAgICIkcmVmIjogIi4vb3RoZXIuanNvbiMvQSIKICAgIH0KICB9Cn0K",
+   "other.json": "eyJBIjp7fX0="
+  },
+  "after": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL2EiOiB7CiAgICAgICIkcmVmIjogIi4vb3RoZXIuanNvbiMvQSIKICAgIH0KICB9Cn0K",
+   "other.json": "ew=="
+  },
+  "scannedFiles": 2,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: cannot resolve openapi.json refers to \"./other.json#/A\" in the working tree"
+  ]
+ },
+ {
+  "name": "dependency-only change with a malformed entry",
+  "directory": "",
+  "before": {
+   "openapi.json": "ew==",
+   "shared.json": "eyJ0eXBlIjoibnVtYmVyIn0="
+  },
+  "after": {
+   "openapi.json": "ew==",
+   "shared.json": "eyJ0eXBlIjoiaW50ZWdlciJ9"
+  },
+  "scannedFiles": 1,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+  ]
+ },
+ {
+  "name": "unsupported schema base",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgImdldCI6IHsKICAgICAgICAicmVzcG9uc2VzIjogewogICAgICAgICAgIjIwMCI6IHsKICAgICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICAgImFwcGxpY2F0aW9uL2pzb24iOiB7CiAgICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgICAiJGlkIjogIm1vZGVscy9iYXNlLmpzb24iLAogICAgICAgICAgICAgICAgICAiJHJlZiI6ICJvcmRlci5qc29uIgogICAgICAgICAgICAgICAgfQogICAgICAgICAgICAgIH0KICAgICAgICAgICAgfQogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfQogICAgfQogIH0KfQo=",
+   "models/order.json": "eyJ0eXBlIjoiaW50ZWdlciJ9"
+  },
+  "after": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgImdldCI6IHsKICAgICAgICAicmVzcG9uc2VzIjogewogICAgICAgICAgIjIwMCI6IHsKICAgICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICAgImFwcGxpY2F0aW9uL2pzb24iOiB7CiAgICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgICAiJGlkIjogIm1vZGVscy9iYXNlLmpzb24iLAogICAgICAgICAgICAgICAgICAiJHJlZiI6ICJvcmRlci5qc29uIgogICAgICAgICAgICAgICAgfQogICAgICAgICAgICAgIH0KICAgICAgICAgICAgfQogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfQogICAgfQogIH0KfQo=",
+   "models/order.json": "eyJ0eXBlIjoic3RyaW5nIn0="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "unchanged external reference",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgImdldCI6IHsKICAgICAgICAicmVzcG9uc2VzIjogewogICAgICAgICAgIjIwMCI6IHsKICAgICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICAgImFwcGxpY2F0aW9uL2pzb24iOiB7CiAgICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgICAiJHJlZiI6ICJodHRwczovL2V4YW1wbGUuaW52YWxpZC9tb2RlbCIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K",
+   "shared.json": "e30="
+  },
+  "after": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgImdldCI6IHsKICAgICAgICAicmVzcG9uc2VzIjogewogICAgICAgICAgIjIwMCI6IHsKICAgICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICAgImFwcGxpY2F0aW9uL2pzb24iOiB7CiAgICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgICAiJHJlZiI6ICJodHRwczovL2V4YW1wbGUuaW52YWxpZC9tb2RlbCIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K",
+   "shared.json": "eyJ0eXBlIjoic3RyaW5nIn0="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "newly added entry",
+  "directory": "",
+  "before": {
+   "shared.json": "eyJ0eXBlIjoibnVtYmVyIn0="
+  },
+  "after": {
+   "shared.json": "eyJ0eXBlIjoibnVtYmVyIn0=",
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL2EiOiB7CiAgICAgICJnZXQiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJvayIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K"
+  },
+  "scannedFiles": 0,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "entries sharing a reference",
+  "directory": "",
+  "before": {
+   "first/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgImdldCI6IHsKICAgICAgICAicmVzcG9uc2VzIjogewogICAgICAgICAgIjIwMCI6IHsKICAgICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICAgImFwcGxpY2F0aW9uL2pzb24iOiB7CiAgICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgICAiJHJlZiI6ICIuLi9zaGFyZWQuanNvbiIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K",
+   "second/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgImdldCI6IHsKICAgICAgICAicmVzcG9uc2VzIjogewogICAgICAgICAgIjIwMCI6IHsKICAgICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICAgImFwcGxpY2F0aW9uL2pzb24iOiB7CiAgICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgICAiJHJlZiI6ICIuLi9zaGFyZWQuanNvbiIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K",
+   "shared.json": "eyJ0eXBlIjoiaW50ZWdlciJ9"
+  },
+  "after": {
+   "first/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgImdldCI6IHsKICAgICAgICAicmVzcG9uc2VzIjogewogICAgICAgICAgIjIwMCI6IHsKICAgICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICAgImFwcGxpY2F0aW9uL2pzb24iOiB7CiAgICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgICAiJHJlZiI6ICIuLi9zaGFyZWQuanNvbiIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K",
+   "second/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgImdldCI6IHsKICAgICAgICAicmVzcG9uc2VzIjogewogICAgICAgICAgIjIwMCI6IHsKICAgICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICAgImFwcGxpY2F0aW9uL2pzb24iOiB7CiAgICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgICAiJHJlZiI6ICIuLi9zaGFyZWQuanNvbiIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K",
+   "shared.json": "eyAidHlwZSI6ICJpbnRlZ2VyIiB9"
+  },
+  "scannedFiles": 3,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "a folder of a repository",
+  "directory": "app",
+  "before": {
+   "app/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL2EiOiB7CiAgICAgICJnZXQiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJvayIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K",
+   "app/api.proto": "c3ludGF4ID0gInByb3RvMyI7CnBhY2thZ2Ugc2hvcDsKaW1wb3J0ICJ0eXBlcy5wcm90byI7Ci8vIMOp8J+YgApzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IHJwYyBEcm9wIChPcmRlcikgcmV0dXJucyAoT3JkZXIpOyB9Cm1lc3NhZ2UgT3JkZXIgeyBzdHJpbmcgaWQgPSAxOyBNb25leSBwcmljZSA9IDI7IG1hcDxzdHJpbmcsIGludDMyPiBjb3VudHMgPSAzOyB9Cg=="
+  },
+  "after": {
+   "app/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7fQp9Cg==",
+   "app/api.proto": "c3ludGF4ID0gInByb3RvMyI7CnBhY2thZ2Ugc2hvcDsKaW1wb3J0ICJ0eXBlcy5wcm90byI7Ci8vIMOp8J+YgApzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0KbWVzc2FnZSBPcmRlciB7IGludDMyIGlkID0gMTsgc3RyaW5nIHByaWNlID0gMjsgbWFwPHN0cmluZywgc3RyaW5nPiBjb3VudHMgPSAzOyB9Cg=="
+  },
+  "scannedFiles": 2,
+  "incomplete": true,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 5,
+    "column": 14,
+    "message": "Operation GET /a was removed. Clients that call it get 404 or 405. (removed; line 5 is in the version at HEAD)",
+    "file": "openapi.json"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 5,
+    "column": 51,
+    "message": "Protobuf RPC shop.Orders.Drop was removed. (removed; line 5 is in the version at HEAD)",
+    "file": "api.proto"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 6,
+    "column": 17,
+    "message": "Protobuf field shop.Order #1 changed from string (length-delimited) to int32 (varint).",
+    "file": "api.proto"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 6,
+    "column": 49,
+    "message": "Protobuf field shop.Order #3 changed from map<string, int32> (map<length-delimited, varint>) to map<string, string> (map<length-delimited, length-delimited>).",
+    "file": "api.proto"
+   }
+  ],
+  "stderr": [
+   "Protobuf import types.proto is unavailable for comparison in api.proto."
+  ]
+ },
+ {
+  "name": "recorded 1036b2a85ea19695",
+  "directory": "",
+  "before": {
+   "API drafts/openapi.yaml": "b3BlbmFwaTogMy4wLjAK",
+   "API samples/swagger.yml": "c3dhZ2dlcjogIjIuMCIK",
+   "a.ts": "ZXhwb3J0IGNvbnN0IHZlcnNpb24gPSAxOwo=",
+   "tsconfig.json": "eyJmaWxlcyI6WyJhLnRzIl19"
+  },
+  "after": {
+   "a.ts": "ZXhwb3J0IGNvbnN0IHZlcnNpb24gPSAxOwo=",
+   "API drafts/openapi.yaml": "b3BlbmFwaTogMy4wLjEK",
+   "API samples/swagger.yml": "c3dhZ2dlcjogIjIuMCIKaW5mbzoge30K",
+   "tsconfig.json": "eyJmaWxlcyI6WyJhLnRzIl19"
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded 13093483b01bccac",
+  "directory": "",
+  "before": {
+   "service.proto": "c3ludGF4ID0gInByb3RvMyI7IHBhY2thZ2UgZXhhbXBsZTsgaW1wb3J0ICJ0eXBlcy5wcm90byI7CiAgICBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IHJwYyBEZWxldGUgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0=",
+   "types.proto": "c3ludGF4ID0gInByb3RvMyI7IHBhY2thZ2UgZXhhbXBsZTsgbWVzc2FnZSBPcmRlciB7IHN0cmluZyBpZCA9IDE7IHN0cmluZyBvbGQgPSAyOyB9"
+  },
+  "after": {
+   "service.proto": "c3ludGF4ID0gInByb3RvMyI7IHBhY2thZ2UgZXhhbXBsZTsgaW1wb3J0ICJ0eXBlcy5wcm90byI7CiAgICBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7ICB9",
+   "types.proto": "c3ludGF4ID0gInByb3RvMyI7IHBhY2thZ2UgZXhhbXBsZTsgbWVzc2FnZSBPcmRlciB7IGludDMyIGlkID0gMTsgcmVzZXJ2ZWQgMjsgc3RyaW5nIGFkZGVkID0gMzsgfQ=="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 2,
+    "column": 55,
+    "message": "Protobuf RPC example.Orders.Delete was removed. (removed; line 2 is in the version at HEAD)",
+    "file": "service.proto"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 1,
+    "column": 53,
+    "message": "Protobuf field example.Order #1 changed from string (length-delimited) to int32 (varint).",
+    "file": "types.proto"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 131e5db46955bdc1",
+  "directory": "",
+  "before": {
+   "openapi.json": "eyJvcGVuYXBpIjoiMy4xLjAiLCJwYXRocyI6eyIvb3JkZXJzIjp7ImdldCI6eyJyZXNwb25zZXMiOnsiMjAwIjp7ImNvbnRlbnQiOnsiYXBwbGljYXRpb24vanNvbiI6eyJzY2hlbWEiOnsiJHJlZiI6Imh0dHBzOi8vZXhhbXBsZS5pbnZhbGlkL21vZGVsIn19fX19fX19fQ==",
+   "shared.json": "e30="
+  },
+  "after": {
+   "openapi.json": "eyJvcGVuYXBpIjoiMy4xLjAiLCJwYXRocyI6eyIvb3JkZXJzIjp7ImdldCI6eyJyZXNwb25zZXMiOnsiMjAwIjp7ImNvbnRlbnQiOnsiYXBwbGljYXRpb24vanNvbiI6eyJzY2hlbWEiOnsiJHJlZiI6Imh0dHBzOi8vZXhhbXBsZS5pbnZhbGlkL21vZGVsIn19fX19fX19fQ==",
+   "shared.json": "eyJ0eXBlIjoic3RyaW5nIn0="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded 13d66798fc238e5c",
+  "directory": "",
+  "before": {
+   "a.ts": "ZXhwb3J0IGNvbnN0IGEgPSAxOwo=",
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL3VzZXJzIjogewogICAgICAiZ2V0IjogewogICAgICAgICJwYXJhbWV0ZXJzIjogWwogICAgICAgICAgewogICAgICAgICAgICAibmFtZSI6ICJsaW1pdCIsCiAgICAgICAgICAgICJpbiI6ICJxdWVyeSIsCiAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgInR5cGUiOiAiaW50ZWdlciIKICAgICAgICAgICAgfQogICAgICAgICAgfQogICAgICAgIF0sCiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICAgInNjaGVtYSI6IHsKICAgICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvVXNlciIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJwb3N0IjogewogICAgICAgICJyZXF1ZXN0Qm9keSI6IHsKICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAiYXBwbGljYXRpb24vanNvbiI6IHsKICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvTmV3VXNlciIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9LAogICAgICAgICJyZXNwb25zZXMiOiB7CiAgICAgICAgICAiMjAxIjogewogICAgICAgICAgICAiZGVzY3JpcHRpb24iOiAiY3JlYXRlZCIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJkZWxldGUiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDQiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJnb25lIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfQogICAgfQogIH0sCiAgImNvbXBvbmVudHMiOiB7CiAgICAic2NoZW1hcyI6IHsKICAgICAgIlVzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJpZCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfSwKICAgICAgIk5ld1VzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicmVxdWlyZWQiOiBbCiAgICAgICAgICAiZW1haWwiCiAgICAgICAgXSwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJyb2xlIjogewogICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciLAogICAgICAgICAgICAiZW51bSI6IFsKICAgICAgICAgICAgICAiYWRtaW4iLAogICAgICAgICAgICAgICJtZW1iZXIiCiAgICAgICAgICAgIF0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0=",
+   "tsconfig.json": "eyJpbmNsdWRlIjpbIioudHMiXX0="
+  },
+  "after": {
+   "a.ts": "ZXhwb3J0IGNvbnN0IGEgPSAxOwo=",
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL3VzZXJzIjogewogICAgICAiZ2V0IjogewogICAgICAgICJwYXJhbWV0ZXJzIjogWwogICAgICAgICAgewogICAgICAgICAgICAibmFtZSI6ICJsaW1pdCIsCiAgICAgICAgICAgICJpbiI6ICJxdWVyeSIsCiAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgInR5cGUiOiAiaW50ZWdlciIKICAgICAgICAgICAgfQogICAgICAgICAgfQogICAgICAgIF0sCiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICAgInNjaGVtYSI6IHsKICAgICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvVXNlciIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJwb3N0IjogewogICAgICAgICJyZXF1ZXN0Qm9keSI6IHsKICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAiYXBwbGljYXRpb24vanNvbiI6IHsKICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvTmV3VXNlciIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9LAogICAgICAgICJyZXNwb25zZXMiOiB7CiAgICAgICAgICAiMjAxIjogewogICAgICAgICAgICAiZGVzY3JpcHRpb24iOiAiY3JlYXRlZCIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9LAogICJjb21wb25lbnRzIjogewogICAgInNjaGVtYXMiOiB7CiAgICAgICJVc2VyIjogewogICAgICAgICJ0eXBlIjogIm9iamVjdCIsCiAgICAgICAgInByb3BlcnRpZXMiOiB7CiAgICAgICAgICAiaWQiOiB7CiAgICAgICAgICAgICJ0eXBlIjogInN0cmluZyIKICAgICAgICAgIH0sCiAgICAgICAgICAiZW1haWwiOiB7CiAgICAgICAgICAgICJ0eXBlIjogInN0cmluZyIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJOZXdVc2VyIjogewogICAgICAgICJ0eXBlIjogIm9iamVjdCIsCiAgICAgICAgInJlcXVpcmVkIjogWwogICAgICAgICAgImVtYWlsIgogICAgICAgIF0sCiAgICAgICAgInByb3BlcnRpZXMiOiB7CiAgICAgICAgICAiZW1haWwiOiB7CiAgICAgICAgICAgICJ0eXBlIjogInN0cmluZyIKICAgICAgICAgIH0sCiAgICAgICAgICAicm9sZSI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIiwKICAgICAgICAgICAgImVudW0iOiBbCiAgICAgICAgICAgICAgImFkbWluIiwKICAgICAgICAgICAgICAibWVtYmVyIgogICAgICAgICAgICBdCiAgICAgICAgICB9CiAgICAgICAgfQogICAgICB9CiAgICB9CiAgfQp9",
+   "tsconfig.json": "eyJpbmNsdWRlIjpbIioudHMiXX0="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 43,
+    "column": 17,
+    "message": "Operation DELETE /users was removed. Clients that call it get 404 or 405. (removed; line 43 is in the version at HEAD)",
+    "file": "openapi.json"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 175cff9f6c24ec9b",
+  "directory": "",
+  "before": {
+   "router.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBjb25zdCB0ID0gaW5pdFRSUEMuY3JlYXRlKCk7IGV4cG9ydCBjb25zdCBhcHBSb3V0ZXIgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7",
+   "service.proto": "c3ludGF4ID0gInByb3RvMyI7IHNlcnZpY2UgT3JkZXJzIHsgcnBjIEdldCAoT3JkZXIpIHJldHVybnMgKE9yZGVyKTsgfQ=="
+  },
+  "after": {},
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 112,
+    "message": "tRPC procedure appRouter.get was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "router.ts"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 37,
+    "message": "Protobuf RPC Orders.Get was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "service.proto"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 1a73ba2a37425f2f",
+  "directory": "",
+  "before": {
+   "other.ts": "ZXhwb3J0IGNvbnN0IHVucmVsYXRlZFJvdXRlciA9IHt9Ow==",
+   "router.ts": "aW1wb3J0IHsgY29uZmlnIH0gZnJvbSAnLi9taXNzaW5nLWNvbmZpZyc7IGV4cG9ydCBjb25zdCBzZXR0aW5ncyA9IGNvbmZpZztpbXBvcnQgeyBpbml0VFJQQyB9IGZyb20gJ0B0cnBjL3NlcnZlcic7IGNvbnN0IHQgPSBpbml0VFJQQy5jcmVhdGUoKTsgZXhwb3J0IGNvbnN0IGFwcFJvdXRlciA9IHQucm91dGVyKHsgZ2V0OiB0LnByb2NlZHVyZS5xdWVyeSgoKSA9PiBudWxsKSB9KTs="
+  },
+  "after": {
+   "other.ts": "ZXhwb3J0IGNvbnN0IHVucmVsYXRlZFJvdXRlciA9IHs=",
+   "router.ts": "aW1wb3J0IHsgY29uZmlnIH0gZnJvbSAnLi9taXNzaW5nLWNvbmZpZyc7IGV4cG9ydCBjb25zdCBzZXR0aW5ncyA9IGNvbmZpZztpbXBvcnQgeyBpbml0VFJQQyB9IGZyb20gJ0B0cnBjL3NlcnZlcic7IGNvbnN0IHQgPSBpbml0VFJQQy5jcmVhdGUoKTsgZXhwb3J0IGNvbnN0IGFwcFJvdXRlciA9IHQucm91dGVyKHsgZ2V0OiB0LnByb2NlZHVyZS5xdWVyeSgoKSA9PiAnb2snKSB9KTs="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded 1b1cc96739f48dff",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgInBvc3QiOiB7CiAgICAgICAgInJlcXVlc3RCb2R5IjogewogICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgICAiJHJlZiI6ICIjL2NvbXBvbmVudHMvc2NoZW1hcy9PcmRlciIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9LAogICJjb21wb25lbnRzIjogewogICAgInNjaGVtYXMiOiB7CiAgICAgICJPcmRlciI6IHsKICAgICAgICAidHlwZSI6ICJvYmplY3QiCiAgICAgIH0KICAgIH0KICB9Cn0="
+  },
+  "after": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgInBvc3QiOiB7CiAgICAgICAgInJlcXVlc3RCb2R5IjogewogICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgICAiJHJlZiI6ICIjL2NvbXBvbmVudHMvc2NoZW1hcy9PcmRlciIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9LAogICJjb21wb25lbnRzIjogewogICAgInNjaGVtYXMiOiB7CiAgICAgICJPcmRlciI6IHsKICAgICAgICAiJHJlZiI6ICIjL2NvbXBvbmVudHMvc2NoZW1hcy9BbGlhcyIKICAgICAgfSwKICAgICAgIkFsaWFzIjogewogICAgICAgICIkcmVmIjogIiMvY29tcG9uZW50cy9zY2hlbWFzL09yZGVyIgogICAgICB9CiAgICB9CiAgfQp9"
+  },
+  "scannedFiles": 1,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: cannot resolve openapi.json refers to \"#/components/schemas/Alias\" in the working tree"
+  ]
+ },
+ {
+  "name": "recorded 1f12d6920fd3a3c0",
+  "directory": "",
+  "before": {
+   "item.proto": "c3ludGF4ID0gInByb3RvMyI7CnBhY2thZ2UgZXhhbXBsZTsKaW1wb3J0ICJnb29nbGUvcHJvdG9idWYvdGltZXN0YW1wLnByb3RvIjsKaW1wb3J0ICJnb29nbGUvYXBpL2Fubm90YXRpb25zLnByb3RvIjsKaW1wb3J0ICJvdGhlci5wcm90byI7Cm1lc3NhZ2UgSXRlbSB7CiAgZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCBjcmVhdGVkX2F0ID0gMTsKICBpbnQzMiBjb3VudCA9IDI7CiAgb3RoZXIuVGhpbmcgdGhpbmcgPSAzOwp9"
+  },
+  "after": {
+   "item.proto": "c3ludGF4ID0gInByb3RvMyI7CnBhY2thZ2UgZXhhbXBsZTsKaW1wb3J0ICJnb29nbGUvcHJvdG9idWYvdGltZXN0YW1wLnByb3RvIjsKaW1wb3J0ICJnb29nbGUvYXBpL2Fubm90YXRpb25zLnByb3RvIjsKaW1wb3J0ICJvdGhlci5wcm90byI7Cm1lc3NhZ2UgSXRlbSB7CiAgZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCBjcmVhdGVkX2F0ID0gMTsKICBzdHJpbmcgY291bnQgPSAyOwogIG90aGVyLlRoaW5nIHRoaW5nID0gMzsKfQ=="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-type-changed",
+    "line": 8,
+    "column": 3,
+    "message": "Protobuf field example.Item #2 changed from int32 (varint) to string (length-delimited).",
+    "file": "item.proto"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 23fadcaadec15784",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL3VzZXJzIjogewogICAgICAiZ2V0IjogewogICAgICAgICJwYXJhbWV0ZXJzIjogWwogICAgICAgICAgewogICAgICAgICAgICAibmFtZSI6ICJsaW1pdCIsCiAgICAgICAgICAgICJpbiI6ICJxdWVyeSIsCiAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgInR5cGUiOiAiaW50ZWdlciIKICAgICAgICAgICAgfQogICAgICAgICAgfQogICAgICAgIF0sCiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICAgInNjaGVtYSI6IHsKICAgICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvVXNlciIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJwb3N0IjogewogICAgICAgICJyZXF1ZXN0Qm9keSI6IHsKICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAiYXBwbGljYXRpb24vanNvbiI6IHsKICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvTmV3VXNlciIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9LAogICAgICAgICJyZXNwb25zZXMiOiB7CiAgICAgICAgICAiMjAxIjogewogICAgICAgICAgICAiZGVzY3JpcHRpb24iOiAiY3JlYXRlZCIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJkZWxldGUiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDQiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJnb25lIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfQogICAgfQogIH0sCiAgImNvbXBvbmVudHMiOiB7CiAgICAic2NoZW1hcyI6IHsKICAgICAgIlVzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJpZCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfSwKICAgICAgIk5ld1VzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicmVxdWlyZWQiOiBbCiAgICAgICAgICAiZW1haWwiCiAgICAgICAgXSwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJyb2xlIjogewogICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciLAogICAgICAgICAgICAiZW51bSI6IFsKICAgICAgICAgICAgICAiYWRtaW4iLAogICAgICAgICAgICAgICJtZW1iZXIiCiAgICAgICAgICAgIF0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0=",
+   "other/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL3VzZXJzIjogewogICAgICAiZ2V0IjogewogICAgICAgICJwYXJhbWV0ZXJzIjogWwogICAgICAgICAgewogICAgICAgICAgICAibmFtZSI6ICJsaW1pdCIsCiAgICAgICAgICAgICJpbiI6ICJxdWVyeSIsCiAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgInR5cGUiOiAiaW50ZWdlciIKICAgICAgICAgICAgfQogICAgICAgICAgfQogICAgICAgIF0sCiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICAgInNjaGVtYSI6IHsKICAgICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvVXNlciIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJwb3N0IjogewogICAgICAgICJyZXF1ZXN0Qm9keSI6IHsKICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAiYXBwbGljYXRpb24vanNvbiI6IHsKICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvTmV3VXNlciIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9LAogICAgICAgICJyZXNwb25zZXMiOiB7CiAgICAgICAgICAiMjAxIjogewogICAgICAgICAgICAiZGVzY3JpcHRpb24iOiAiY3JlYXRlZCIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJkZWxldGUiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDQiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJnb25lIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfQogICAgfQogIH0sCiAgImNvbXBvbmVudHMiOiB7CiAgICAic2NoZW1hcyI6IHsKICAgICAgIlVzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJpZCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfSwKICAgICAgIk5ld1VzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicmVxdWlyZWQiOiBbCiAgICAgICAgICAiZW1haWwiCiAgICAgICAgXSwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJyb2xlIjogewogICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciLAogICAgICAgICAgICAiZW51bSI6IFsKICAgICAgICAgICAgICAiYWRtaW4iLAogICAgICAgICAgICAgICJtZW1iZXIiCiAgICAgICAgICAgIF0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0="
+  },
+  "after": {
+   "openapi.json": "eyJvcGVuYXBpIjo=",
+   "other/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7fSwKICAiY29tcG9uZW50cyI6IHsKICAgICJzY2hlbWFzIjogewogICAgICAiVXNlciI6IHsKICAgICAgICAidHlwZSI6ICJvYmplY3QiLAogICAgICAgICJwcm9wZXJ0aWVzIjogewogICAgICAgICAgImlkIjogewogICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciCiAgICAgICAgICB9LAogICAgICAgICAgImVtYWlsIjogewogICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciCiAgICAgICAgICB9CiAgICAgICAgfQogICAgICB9LAogICAgICAiTmV3VXNlciI6IHsKICAgICAgICAidHlwZSI6ICJvYmplY3QiLAogICAgICAgICJyZXF1aXJlZCI6IFsKICAgICAgICAgICJlbWFpbCIKICAgICAgICBdLAogICAgICAgICJwcm9wZXJ0aWVzIjogewogICAgICAgICAgImVtYWlsIjogewogICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciCiAgICAgICAgICB9LAogICAgICAgICAgInJvbGUiOiB7CiAgICAgICAgICAgICJ0eXBlIjogInN0cmluZyIsCiAgICAgICAgICAgICJlbnVtIjogWwogICAgICAgICAgICAgICJhZG1pbiIsCiAgICAgICAgICAgICAgIm1lbWJlciIKICAgICAgICAgICAgXQogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfQogICAgfQogIH0KfQ=="
+  },
+  "scannedFiles": 1,
+  "incomplete": true,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 5,
+    "column": 14,
+    "message": "Operation GET /users was removed. Clients that call it get 404 or 405. (removed; line 5 is in the version at HEAD)",
+    "file": "other/openapi.json"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 27,
+    "column": 15,
+    "message": "Operation POST /users was removed. Clients that call it get 404 or 405. (removed; line 27 is in the version at HEAD)",
+    "file": "other/openapi.json"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 43,
+    "column": 17,
+    "message": "Operation DELETE /users was removed. Clients that call it get 404 or 405. (removed; line 43 is in the version at HEAD)",
+    "file": "other/openapi.json"
+   }
+  ],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: Unexpected end of JSON input"
+  ]
+ },
+ {
+  "name": "recorded 2d685c153765f0a3",
+  "directory": "",
+  "before": {
+   "schema.graphql": "IyB1c2Vycwp0eXBlIFF1ZXJ5IHsKICBuYW1lOiBTdHJpbmcgIyBzaG93bgp9Cg=="
+  },
+  "after": {
+   "schema.graphql": "IyB1c2Vycw0KdHlwZSBRdWVyeSB7DQogIG90aGVyOiBTdHJpbmcNCn0NCg=="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 3,
+    "column": 3,
+    "message": "Operation Query.name was removed. Clients that call it get a validation error. (removed; line 3 is in the version at HEAD)",
+    "file": "schema.graphql"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 38e1fb693ee9086d",
+  "directory": "",
+  "before": {
+   "router.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBpbXBvcnQgeyB6IH0gZnJvbSAnem9kJzsgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOyBleHBvcnQgY29uc3QgYXBwUm91dGVyID0gdC5yb3V0ZXIoeyBnZXQ6IHQucHJvY2VkdXJlLmlucHV0KHouc3RyaW5nKCkpLnF1ZXJ5KCgpID0+IG51bGwpIH0pOw=="
+  },
+  "after": {
+   "router.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBpbXBvcnQgeyB6IH0gZnJvbSAnem9kJzsgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOyBleHBvcnQgY29uc3QgcmVuYW1lZFJvdXRlciA9IHQucm91dGVyKHsgZ2V0OiB0LnByb2NlZHVyZS5pbnB1dCh6LnN0cmluZygpKS5xdWVyeSgoKSA9PiBudWxsKSB9KTs="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded 3ae2aa0d8ce3c2de",
+  "directory": "",
+  "before": {
+   "app.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vZmFjdG9yeSc7IGltcG9ydCB7IG9yZGVycyB9IGZyb20gJy4vb3JkZXJzJzsgZXhwb3J0IGNvbnN0IGFwcFJvdXRlciA9IHQucm91dGVyKHsgb3JkZXJzLCBvbGQ6IHQucHJvY2VkdXJlLnF1ZXJ5KCgpID0+IG51bGwpLCB1bmNlcnRhaW46IHQucHJvY2VkdXJlLmlucHV0KGN1c3RvbSgpKS5xdWVyeSgoKSA9PiBudWxsKSB9KTs=",
+   "factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOw==",
+   "orders.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vZmFjdG9yeSc7IGV4cG9ydCBjb25zdCBvcmRlcnMgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7"
+  },
+  "after": {
+   "app.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vZmFjdG9yeSc7IGltcG9ydCB7IG9yZGVycyB9IGZyb20gJy4vb3JkZXJzJzsgZXhwb3J0IGNvbnN0IGFwcFJvdXRlciA9IHQucm91dGVyKHsgb3JkZXJzLCBvbGQ6IHQucHJvY2VkdXJlLnF1ZXJ5KCgpID0+IG51bGwpLCB1bmNlcnRhaW46IHQucHJvY2VkdXJlLmlucHV0KGN1c3RvbSgpKS5xdWVyeSgoKSA9PiBudWxsKSB9KTs=",
+   "factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOw==",
+   "orders.ts": "ZXhwb3J0IGNvbnN0IG9yZGVycyA9IHs="
+  },
+  "scannedFiles": 2,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "app.ts: tRPC module orders.ts has invalid syntax.",
+   "app.ts: appRouter.orders router composition is unknown.",
+   "app.ts: appRouter.uncertain input validator is unknown.",
+   "orders.ts: tRPC router source has invalid syntax."
+  ]
+ },
+ {
+  "name": "recorded 3d766de93f53edcd",
+  "directory": "",
+  "before": {
+   "trpc.ts": "CiAgICBpbXBvcnQgeyBpbml0VFJQQyB9IGZyb20gJ0B0cnBjL3NlcnZlcic7CiAgICBpbXBvcnQgeyB6IH0gZnJvbSAnem9kJzsKICAgIGNvbnN0IHQgPSBpbml0VFJQQy5jcmVhdGUoKTsKICAgIGV4cG9ydCBjb25zdCBhcHBSb3V0ZXIgPSB0LnJvdXRlcih7CiAgICAgIGJlZm9yZTogdC5wcm9jZWR1cmUuaW5wdXQoei5vYmplY3QoeyBuYW1lOiB6LnN0cmluZygpIH0pKS5xdWVyeSgoKSA9PiBudWxsKSwKICAgICAgb3B0aW9uYWw6IHQucHJvY2VkdXJlLmlucHV0KHoub2JqZWN0KHsgbmFtZTogei5zdHJpbmcoKSB9KSkucXVlcnkoKCkgPT4gbnVsbCksCiAgICB9KTsKICA="
+  },
+  "after": {
+   "trpc.ts": "CiAgICBpbXBvcnQgeyBpbml0VFJQQyB9IGZyb20gJ0B0cnBjL3NlcnZlcic7CiAgICBpbXBvcnQgeyB6IH0gZnJvbSAnem9kJzsKICAgIGNvbnN0IHQgPSBpbml0VFJQQy5jcmVhdGUoKTsKICAgIGV4cG9ydCBjb25zdCBhcHBSb3V0ZXIgPSB0LnJvdXRlcih7CiAgICAgIGJlZm9yZTogdC5wcm9jZWR1cmUuaW5wdXQoei5vYmplY3QoeyBuYW1lOiB6LnN0cmluZygpLCBhZ2U6IHoubnVtYmVyKCkgfSkpLnF1ZXJ5KCgpID0+IG51bGwpLAogICAgICBvcHRpb25hbDogdC5wcm9jZWR1cmUuaW5wdXQoei5vYmplY3QoeyBuYW1lOiB6LnN0cmluZygpLCBhZ2U6IHoubnVtYmVyKCkub3B0aW9uYWwoKSB9KSkucXVlcnkoKCkgPT4gbnVsbCksCiAgICB9KTsKICA="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-type-changed",
+    "line": 6,
+    "column": 15,
+    "message": "tRPC procedure appRouter.before accepts a narrower input.",
+    "file": "trpc.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 3f1e2ea7d2d72b88",
+  "directory": "",
+  "before": {
+   "api.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vZmFjdG9yeSc7IGV4cG9ydCBjb25zdCBhcGkgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7",
+   "factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IDs="
+  },
+  "after": {
+   "api.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vZmFjdG9yeSc7IGV4cG9ydCBjb25zdCBhcGkgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7",
+   "factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IDsKLy8gY2hhbmdlZA=="
+  },
+  "scannedFiles": 2,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "api.ts: tRPC module factory.ts has invalid syntax.",
+   "factory.ts: tRPC router source has invalid syntax."
+  ]
+ },
+ {
+  "name": "recorded 42536ff338ab0a50",
+  "directory": "",
+  "before": {
+   "changed.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vZmFjdG9yeSc7IGV4cG9ydCBjb25zdCBhcHBSb3V0ZXIgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCksIG9sZDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7",
+   "factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOw=="
+  },
+  "after": {
+   "changed.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vZmFjdG9yeSc7IGV4cG9ydCBjb25zdCBhcHBSb3V0ZXIgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7",
+   "factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOw=="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 109,
+    "message": "tRPC procedure appRouter.old was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "changed.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 482f932954910947",
+  "directory": "",
+  "before": {
+   "changed.ts": "ZXhwb3J0IGNvbnN0IGJlZm9yZSA9ICJAdHJwYy9zZXJ2ZXIiOw==",
+   "untouched.ts": "ZXhwb3J0IGNvbnN0IHN0YWJsZSA9IDE7"
+  },
+  "after": {
+   "changed.ts": "ZXhwb3J0IGNvbnN0IGFmdGVyID0gMjs=",
+   "untouched.ts": "ZXhwb3J0IGNvbnN0IHN0YWJsZSA9IDE7"
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded 48da5330953a1b8a",
+  "directory": "",
+  "before": {
+   "ops.graphql": "cXVlcnkgQSB7IG1lIHsgaWQgfSB9"
+  },
+  "after": {
+   "ops.graphql": "cXVlcnkgQSB7IG1lIH0="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded 4eb2849129048db6",
+  "directory": "",
+  "before": {
+   "router.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBpbXBvcnQgeyB6IH0gZnJvbSAnem9kJzsgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOyBleHBvcnQgY29uc3QgYXBwUm91dGVyID0gdC5yb3V0ZXIoeyBnZXQ6IHQucHJvY2VkdXJlLmlucHV0KHouc3RyaW5nKCkpLnF1ZXJ5KCgpID0+IG51bGwpIH0pOw=="
+  },
+  "after": {
+   "router.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBpbXBvcnQgeyB6IH0gZnJvbSAnem9kJzsgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOyBleHBvcnQgY29uc3QgcmVuYW1lZFJvdXRlciA9IHQucm91dGVyKHsgZ2V0OiB0LnByb2NlZHVyZS5pbnB1dCh6LnN0cmluZygpLm1pbigzKSkucXVlcnkoKCkgPT4gbnVsbCkgfSk7"
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 137,
+    "message": "tRPC procedure appRouter.get was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "router.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 516e3ad9a70d08e1",
+  "directory": "",
+  "before": {
+   "changed.ts": "ZXhwb3J0IGNvbnN0IGJlZm9yZSA9IDE7",
+   "unchanged.ts": "ZXhwb3J0IGNvbnN0IHN0YWJsZSA9IDE7"
+  },
+  "after": {
+   "changed.ts": "ZXhwb3J0IGNvbnN0IGFmdGVyID0gMjs=",
+   "unchanged.ts": "ZXhwb3J0IGNvbnN0IHN0YWJsZSA9IDE7"
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded 53a90488edba9b6d",
+  "directory": "",
+  "before": {
+   "dto.ts/marker.txt": "",
+   "dto/index.ts": "ZXhwb3J0IGNsYXNzIFVzZXJEdG8geyBuYW1lOiBzdHJpbmc7IH0=",
+   "users.controller.ts": "aW1wb3J0IHsgQ29udHJvbGxlciwgR2V0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOwppbXBvcnQgeyBVc2VyRHRvIH0gZnJvbSAnLi9kdG8nOwpAQ29udHJvbGxlcigpIGV4cG9ydCBjbGFzcyBVc2Vyc0NvbnRyb2xsZXIgeyBAR2V0KCkgcmVhZCgpOiBVc2VyRHRvIHsgdGhyb3cgbmV3IEVycm9yKCk7IH0gfQ=="
+  },
+  "after": {
+   "dto/index.ts": "ZXhwb3J0IGNsYXNzIFVzZXJEdG8ge30=",
+   "dto.ts/marker.txt": "",
+   "users.controller.ts": "aW1wb3J0IHsgQ29udHJvbGxlciwgR2V0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOwppbXBvcnQgeyBVc2VyRHRvIH0gZnJvbSAnLi9kdG8nOwpAQ29udHJvbGxlcigpIGV4cG9ydCBjbGFzcyBVc2Vyc0NvbnRyb2xsZXIgeyBAR2V0KCkgcmVhZCgpOiBVc2VyRHRvIHsgdGhyb3cgbmV3IEVycm9yKCk7IH0gfQ=="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-field",
+    "line": 1,
+    "column": 24,
+    "message": "Response property UserDto.name was removed. Clients that read it get undefined. (removed; line 1 is in the version at HEAD)",
+    "file": "dto/index.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 5583467ab4cf1e78",
+  "directory": "",
+  "before": {
+   "one/orders.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0=",
+   "two/orders.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0="
+  },
+  "after": {
+   "one/orders.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIE9yZGVycyB7fQ==",
+   "two/orders.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0KLy8gdW5yZWxhdGVkIGVkaXQ="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 32,
+    "message": "Protobuf RPC shop.Orders.Get was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "one/orders.proto"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 57c3614522fe8223",
+  "directory": "",
+  "before": {
+   "existing.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBjb25zdCB0ID0gaW5pdFRSUEMuY3JlYXRlKCk7IGV4cG9ydCBjb25zdCBhcGkgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7",
+   "old.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBjb25zdCB0ID0gaW5pdFRSUEMuY3JlYXRlKCk7IGV4cG9ydCBjb25zdCBhcGkgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7"
+  },
+  "after": {
+   "existing.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBjb25zdCB0ID0gaW5pdFRSUEMuY3JlYXRlKCk7IGV4cG9ydCBjb25zdCBhcGkgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7CmV4cG9ydCBjb25zdCBvdGhlciA9IDE7"
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 106,
+    "message": "tRPC procedure api.get was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "old.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 58153c848337ee24",
+  "directory": "",
+  "before": {
+   "health.proto": "c3ludGF4ID0gInByb3RvMyI7IHNlcnZpY2UgSGVhbHRoIHsgcnBjIENoZWNrIChTdGF0dXMpIHJldHVybnMgKFN0YXR1cyk7IH0=",
+   "service.proto": "c3ludGF4ID0gInByb3RvMyI7IHNlcnZpY2UgT3JkZXJzIHsgOyBvcHRpb24gZGVwcmVjYXRlZCA9IHRydWU7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcikgeyBvcHRpb24gZGVwcmVjYXRlZCA9IHRydWU7IH0gfQ=="
+  },
+  "after": {
+   "health.proto": "c3ludGF4ID0gInByb3RvMyI7IHNlcnZpY2UgSGVhbHRoIHsgIH0=",
+   "service.proto": "c3ludGF4ID0gInByb3RvMyI7IHNlcnZpY2UgT3JkZXJzIHsgOyBvcHRpb24gZGVwcmVjYXRlZCA9IHRydWU7IHJwY3ggR2V0IChPcmRlcikgcmV0dXJucyAoT3JkZXIpIHsgb3B0aW9uIGRlcHJlY2F0ZWQgPSB0cnVlOyB9IH0="
+  },
+  "scannedFiles": 2,
+  "incomplete": true,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 37,
+    "message": "Protobuf RPC Health.Check was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "health.proto"
+   }
+  ],
+  "stderr": [
+   "Skipped service.proto: Invalid Protobuf service member."
+  ]
+ },
+ {
+  "name": "recorded 58bc71a767a95e4b",
+  "directory": "",
+  "before": {
+   "router.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBjb25zdCB0ID0gaW5pdFRSUEMuY3JlYXRlKCk7IGV4cG9ydCBjb25zdCBhcHBSb3V0ZXIgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7"
+  },
+  "after": {
+   "router.ts": "ZXhwb3J0ICogZnJvbSAnLi9yb3V0ZXMnOw==",
+   "routes.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBjb25zdCB0ID0gaW5pdFRSUEMuY3JlYXRlKCk7IGV4cG9ydCBjb25zdCBhcHBSb3V0ZXIgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7"
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [],
+  "stderr": [
+   "router.ts: appRouter router composition is unknown."
+  ]
+ },
+ {
+  "name": "recorded 59aca3ab76f0a8da",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL3VzZXJzIjogewogICAgICAiZ2V0IjogewogICAgICAgICJwYXJhbWV0ZXJzIjogWwogICAgICAgICAgewogICAgICAgICAgICAibmFtZSI6ICJsaW1pdCIsCiAgICAgICAgICAgICJpbiI6ICJxdWVyeSIsCiAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgInR5cGUiOiAiaW50ZWdlciIKICAgICAgICAgICAgfQogICAgICAgICAgfQogICAgICAgIF0sCiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICAgInNjaGVtYSI6IHsKICAgICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvVXNlciIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJwb3N0IjogewogICAgICAgICJyZXF1ZXN0Qm9keSI6IHsKICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAiYXBwbGljYXRpb24vanNvbiI6IHsKICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvTmV3VXNlciIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9LAogICAgICAgICJyZXNwb25zZXMiOiB7CiAgICAgICAgICAiMjAxIjogewogICAgICAgICAgICAiZGVzY3JpcHRpb24iOiAiY3JlYXRlZCIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJkZWxldGUiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDQiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJnb25lIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfQogICAgfQogIH0sCiAgImNvbXBvbmVudHMiOiB7CiAgICAic2NoZW1hcyI6IHsKICAgICAgIlVzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJpZCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfSwKICAgICAgIk5ld1VzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicmVxdWlyZWQiOiBbCiAgICAgICAgICAiZW1haWwiCiAgICAgICAgXSwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJyb2xlIjogewogICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciLAogICAgICAgICAgICAiZW51bSI6IFsKICAgICAgICAgICAgICAiYWRtaW4iLAogICAgICAgICAgICAgICJtZW1iZXIiCiAgICAgICAgICAgIF0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0="
+  },
+  "after": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL3VzZXJzIjogewogICAgICAiZ2V0IjogewogICAgICAgICJwYXJhbWV0ZXJzIjogWwogICAgICAgICAgewogICAgICAgICAgICAibmFtZSI6ICJsaW1pdCIsCiAgICAgICAgICAgICJpbiI6ICJxdWVyeSIsCiAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgInR5cGUiOiAiaW50ZWdlciIKICAgICAgICAgICAgfQogICAgICAgICAgfQogICAgICAgIF0sCiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICAgInNjaGVtYSI6IHsKICAgICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvVXNlciIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJwb3N0IjogewogICAgICAgICJyZXF1ZXN0Qm9keSI6IHsKICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAiYXBwbGljYXRpb24vanNvbiI6IHsKICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvTmV3VXNlciIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9LAogICAgICAgICJyZXNwb25zZXMiOiB7CiAgICAgICAgICAiMjAxIjogewogICAgICAgICAgICAiZGVzY3JpcHRpb24iOiAiY3JlYXRlZCIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9LAogICJjb21wb25lbnRzIjogewogICAgInNjaGVtYXMiOiB7CiAgICAgICJVc2VyIjogewogICAgICAgICJ0eXBlIjogIm9iamVjdCIsCiAgICAgICAgInByb3BlcnRpZXMiOiB7CiAgICAgICAgICAiaWQiOiB7CiAgICAgICAgICAgICJ0eXBlIjogInN0cmluZyIKICAgICAgICAgIH0sCiAgICAgICAgICAiZW1haWwiOiB7CiAgICAgICAgICAgICJ0eXBlIjogInN0cmluZyIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJOZXdVc2VyIjogewogICAgICAgICJ0eXBlIjogIm9iamVjdCIsCiAgICAgICAgInJlcXVpcmVkIjogWwogICAgICAgICAgImVtYWlsIgogICAgICAgIF0sCiAgICAgICAgInByb3BlcnRpZXMiOiB7CiAgICAgICAgICAiZW1haWwiOiB7CiAgICAgICAgICAgICJ0eXBlIjogInN0cmluZyIKICAgICAgICAgIH0sCiAgICAgICAgICAicm9sZSI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIiwKICAgICAgICAgICAgImVudW0iOiBbCiAgICAgICAgICAgICAgImFkbWluIiwKICAgICAgICAgICAgICAibWVtYmVyIgogICAgICAgICAgICBdCiAgICAgICAgICB9CiAgICAgICAgfQogICAgICB9CiAgICB9CiAgfQp9"
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 43,
+    "column": 17,
+    "message": "Operation DELETE /users was removed. Clients that call it get 404 or 405. (removed; line 43 is in the version at HEAD)",
+    "file": "openapi.json"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 5b9fdd61218c1a15",
+  "directory": "",
+  "before": {
+   "openapi.json": "eyJvcGVuYXBpIjoiMy4wLjAiLCJwYXRocyI6eyIvb3JkZXJzIjp7InBvc3QiOnsicmVxdWVzdEJvZHkiOnsiJHJlZiI6IiMvY29tcG9uZW50cy9yZXF1ZXN0Qm9kaWVzL09yZGVyIn19fX0sImNvbXBvbmVudHMiOnsicmVxdWVzdEJvZGllcyI6eyJPcmRlciI6eyJjb250ZW50Ijp7ImFwcGxpY2F0aW9uL2pzb24iOnsic2NoZW1hIjp7InR5cGUiOiJvYmplY3QifX19fX19fQ==",
+   "swagger.json": "eyJzd2FnZ2VyIjoiMi4wIiwicGF0aHMiOnsiL29yZGVycyI6eyJwYXJhbWV0ZXJzIjpbeyIkcmVmIjoiIy9wYXJhbWV0ZXJzL09yZGVyIn1dLCJwb3N0Ijp7fX19LCJwYXJhbWV0ZXJzIjp7Ik9yZGVyIjp7Im5hbWUiOiJvcmRlciIsImluIjoiYm9keSIsInNjaGVtYSI6eyJ0eXBlIjoib2JqZWN0In0sInJlcXVpcmVkIjp0cnVlfX19"
+  },
+  "after": {
+   "openapi.json": "eyJvcGVuYXBpIjoiMy4wLjAiLCJwYXRocyI6eyIvb3JkZXJzIjp7InBvc3QiOnsicmVxdWVzdEJvZHkiOnsiJHJlZiI6IiMvY29tcG9uZW50cy9yZXF1ZXN0Qm9kaWVzL09yZGVyIn19fX0sImNvbXBvbmVudHMiOnsicmVxdWVzdEJvZGllcyI6eyJPcmRlciI6eyJjb250ZW50Ijp7ImFwcGxpY2F0aW9uL2pzb24iOnsic2NoZW1hIjp7InR5cGUiOiJvYmplY3QifX19LCJyZXF1aXJlZCI6dHJ1ZX19fX0=",
+   "swagger.json": "eyJzd2FnZ2VyIjoiMi4wIiwicGF0aHMiOnsiL29yZGVycyI6eyJwYXJhbWV0ZXJzIjpbeyIkcmVmIjoiIy9wYXJhbWV0ZXJzL09yZGVyIn1dLCJwb3N0Ijp7InBhcmFtZXRlcnMiOlt7IiRyZWYiOiIjL3BhcmFtZXRlcnMvT3JkZXIifV19fX0sInBhcmFtZXRlcnMiOnsiT3JkZXIiOnsibmFtZSI6Im9yZGVyIiwiaW4iOiJib2R5Iiwic2NoZW1hIjp7InR5cGUiOiJvYmplY3QifSwicmVxdWlyZWQiOnRydWV9fX0="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-required-input",
+    "line": 1,
+    "column": 220,
+    "message": "The request body of POST /orders is now required. Clients that omit it are rejected.",
+    "file": "openapi.json"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 5dc726fdcb7c7702",
+  "directory": "",
+  "before": {
+   "router.ts": "CiAgICBpbXBvcnQgeyBpbml0VFJQQyB9IGZyb20gJ0B0cnBjL3NlcnZlcic7CiAgICBpbXBvcnQgeyB6IH0gZnJvbSAnem9kJzsKICAgIGNvbnN0IHQgPSBpbml0VFJQQy5jcmVhdGUoKTsKICAgIGNvbnN0IG9yZGVycyA9IHQucm91dGVyKHsKICAgICAgZ2V0OiB0LnByb2NlZHVyZS5pbnB1dCh6LnN0cmluZygpKS5xdWVyeSgoKSA9PiBudWxsKSwKICAgICAgb2xkOiB0LnByb2NlZHVyZS5xdWVyeSgoKSA9PiBudWxsKSwKICAgICAgdW5jZXJ0YWluOiB0LnByb2NlZHVyZS5pbnB1dChjdXN0b21WYWxpZGF0b3IoKSkucXVlcnkoKCkgPT4gbnVsbCksCiAgICB9KTsKICAgIGV4cG9ydCBjb25zdCBhcHBSb3V0ZXIgPSB0Lm1lcmdlUm91dGVycyh0LnJvdXRlcih7IG9yZGVycyB9KSwgdC5yb3V0ZXIoeyBwaW5nOiB0LnByb2NlZHVyZS5xdWVyeSgoKSA9PiAnb2snKSB9KSk7CiAg"
+  },
+  "after": {
+   "router.ts": "CiAgICBpbXBvcnQgeyBpbml0VFJQQyB9IGZyb20gJ0B0cnBjL3NlcnZlcic7CiAgICBpbXBvcnQgeyB6IH0gZnJvbSAnem9kJzsKICAgIGNvbnN0IHQgPSBpbml0VFJQQy5jcmVhdGUoKTsKICAgIGNvbnN0IG9yZGVycyA9IHQucm91dGVyKHsKICAgICAgZ2V0OiB0LnByb2NlZHVyZS5pbnB1dCh6LmxpdGVyYWwoJ3B1YmxpYycpKS5xdWVyeSgoKSA9PiBudWxsKSwKICAgICAgYWRkZWQ6IHQucHJvY2VkdXJlLnF1ZXJ5KCgpID0+IG51bGwpLAogICAgICB1bmNlcnRhaW46IHQucHJvY2VkdXJlLmlucHV0KGN1c3RvbVZhbGlkYXRvcigpKS5xdWVyeSgoKSA9PiBudWxsKSwKICAgIH0pOwogICAgZXhwb3J0IGNvbnN0IGFwcFJvdXRlciA9IHQubWVyZ2VSb3V0ZXJzKHQucm91dGVyKHsgb3JkZXJzIH0pLCB0LnJvdXRlcih7IHBpbmc6IHQucHJvY2VkdXJlLnF1ZXJ5KCgpID0+ICdvaycpIH0pKTsKICA="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-type-changed",
+    "line": 6,
+    "column": 12,
+    "message": "tRPC procedure appRouter.orders.get accepts a narrower input.",
+    "file": "router.ts"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 7,
+    "column": 12,
+    "message": "tRPC procedure appRouter.orders.old was removed. (removed; line 7 is in the version at HEAD)",
+    "file": "router.ts"
+   }
+  ],
+  "stderr": [
+   "router.ts: appRouter.orders.uncertain input validator is unknown."
+  ]
+ },
+ {
+  "name": "recorded 5f3f15ab2ec85886",
+  "directory": "",
+  "before": {
+   "one/old.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0="
+  },
+  "after": {
+   "one/new.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0=",
+   "one/old.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIE9yZGVycyB7fQ==",
+   "two/new.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0="
+  },
+  "scannedFiles": 3,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded 613e5782ec5bc5a9",
+  "directory": "",
+  "before": {
+   "app.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vZmFjdG9yeSc7IGltcG9ydCB7IG9yZGVycyB9IGZyb20gJy4vb3JkZXJzJzsgZXhwb3J0IGNvbnN0IGFwcFJvdXRlciA9IHQucm91dGVyKHsgb3JkZXJzLCBvbGQ6IHQucHJvY2VkdXJlLnF1ZXJ5KCgpID0+IG51bGwpLCB1bmNlcnRhaW46IHQucHJvY2VkdXJlLmlucHV0KGN1c3RvbSgpKS5xdWVyeSgoKSA9PiBudWxsKSB9KTs=",
+   "factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOw==",
+   "orders.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vZmFjdG9yeSc7IGV4cG9ydCBjb25zdCBvcmRlcnMgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7"
+  },
+  "after": {
+   "app.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vZmFjdG9yeSc7IGltcG9ydCB7IG9yZGVycyB9IGZyb20gJy4vb3JkZXJzJzsgZXhwb3J0IGNvbnN0IGFwcFJvdXRlciA9IHQucm91dGVyKHsgb3JkZXJzLCB1bmNlcnRhaW46IHQucHJvY2VkdXJlLmlucHV0KGN1c3RvbSgpKS5xdWVyeSgoKSA9PiBudWxsKSB9KTs=",
+   "factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOw=="
+  },
+  "scannedFiles": 2,
+  "incomplete": true,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 116,
+    "message": "tRPC procedure appRouter.old was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "app.ts"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 70,
+    "message": "tRPC procedure orders.get was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "orders.ts"
+   }
+  ],
+  "stderr": [
+   "app.ts: tRPC module ./orders from app.ts is unavailable.",
+   "app.ts: appRouter.orders router composition is unknown.",
+   "app.ts: appRouter.uncertain input validator is unknown."
+  ]
+ },
+ {
+  "name": "recorded 629840194f83f181",
+  "directory": "",
+  "before": {
+   "api.proto": "aW1wb3J0ICJ0eXBlcy5wcm90byI7IHNlcnZpY2UgT3JkZXJzIHsgcnBjIEdldCAoT3JkZXIpIHJldHVybnMgKE9yZGVyKTsgfQ==",
+   "api.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vZmFjdG9yeSc7IGV4cG9ydCBjb25zdCBhcGkgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7",
+   "factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOw==",
+   "types.proto": "bWVzc2FnZSBPcmRlciB7IHN0cmluZyBpZCA9IDE7IH0="
+  },
+  "after": {
+   "api.proto": "aW1wb3J0ICJ0eXBlcy5wcm90byI7IHNlcnZpY2UgT3JkZXJzIHsgcnBjIEdldCAoT3JkZXIpIHJldHVybnMgKE9yZGVyKTsgfQ==",
+   "api.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vZmFjdG9yeSc7IGV4cG9ydCBjb25zdCBhcGkgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7",
+   "factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOwovLyBjaGFuZ2Vk",
+   "types.proto": "bWVzc2FnZSBPcmRlciB7IGludDMyIGlkID0gMTsgfQ=="
+  },
+  "scannedFiles": 4,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-type-changed",
+    "line": 1,
+    "column": 17,
+    "message": "Protobuf field Order #1 changed from string (length-delimited) to int32 (varint).",
+    "file": "types.proto"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 6751413b8f98f237",
+  "directory": "",
+  "before": {
+   "cycle.json": "eyIkcmVmIjoiLi9vcmRlci5qc29uIn0=",
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgInBvc3QiOiB7CiAgICAgICAgInJlcXVlc3RCb2R5IjogewogICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgICAiJHJlZiI6ICIuL29yZGVyLmpzb24iCiAgICAgICAgICAgICAgfQogICAgICAgICAgICB9CiAgICAgICAgICB9CiAgICAgICAgfQogICAgICB9CiAgICB9CiAgfSwKICAiY29tcG9uZW50cyI6IHsKICAgICJzY2hlbWFzIjoge30KICB9Cn0=",
+   "order.json": "eyIkcmVmIjoiLi9jeWNsZS5qc29uIn0="
+  },
+  "after": {
+   "cycle.json": "eyIkcmVmIjoiLi9vcmRlci5qc29uIn0=",
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgInBvc3QiOiB7CiAgICAgICAgInJlcXVlc3RCb2R5IjogewogICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgICAiJHJlZiI6ICJodHRwczovLzEyNy4wLjAuMToxL29yZGVyLmpzb24iCiAgICAgICAgICAgICAgfQogICAgICAgICAgICB9CiAgICAgICAgICB9CiAgICAgICAgfQogICAgICB9CiAgICB9CiAgfSwKICAiY29tcG9uZW50cyI6IHsKICAgICJzY2hlbWFzIjoge30KICB9Cn0=",
+   "order.json": "eyIkcmVmIjoiLi9jeWNsZS5qc29uIn0="
+  },
+  "scannedFiles": 1,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: cannot resolve order.json refers to \"./cycle.json\" in the comparison base; openapi.json refers to \"https://127.0.0.1:1/order.json\" in the working tree"
+  ]
+ },
+ {
+  "name": "recorded 67d8dc0b5600e176",
+  "directory": "",
+  "before": {
+   "src/api.proto": "aW1wb3J0ICJ0eXBlcy5wcm90byI7IG1lc3NhZ2UgUmVzdWx0IHsgT3JkZXIgdmFsdWUgPSAxOyB9",
+   "types.proto": "bWVzc2FnZSBPcmRlciB7IHN0cmluZyBpZCA9IDE7IH0="
+  },
+  "after": {
+   "src/api.proto": "aW1wb3J0ICJ0eXBlcy5wcm90byI7IG1lc3NhZ2UgUmVzdWx0IHsgT3JkZXIgdmFsdWUgPSAxOyB9Ci8vIGNoYW5nZWQ=",
+   "types.proto": "bWVzc2FnZSBPcmRlciB7IHN0cmluZyBpZCA9IDE7IH0="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded 68f09aa6cc818c29",
+  "directory": "",
+  "before": {
+   "api.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBjb25zdCB0ID0gaW5pdFRSUEMuY3JlYXRlKCk7IGV4cG9ydCBjb25zdCBhcHBSb3V0ZXIgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7"
+  },
+  "after": {
+   "api.ts": "aW1wb3J0IHsgY3JlYXRlIH0gZnJvbSAnLi9taXNzaW5nJzsgZXhwb3J0IGNvbnN0IHJlbmFtZWRSb3V0ZXIgPSBjcmVhdGUoe30pOw=="
+  },
+  "scannedFiles": 1,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "api.ts: tRPC module ./missing from api.ts is unavailable.",
+   "api.ts: appRouter router composition is unknown after export rename."
+  ]
+ },
+ {
+  "name": "recorded 69694587c84a5ca4",
+  "directory": "",
+  "before": {
+   "src/dto.ts": "CiAgICBleHBvcnQgY2xhc3MgQ3JlYXRlVXNlckR0byB7IGVtYWlsOiBzdHJpbmc7IG5pY2tuYW1lPzogc3RyaW5nOyByb2xlOiAnYScgfCAnYic7IH0KICAgIGV4cG9ydCBjbGFzcyBVc2VyRHRvIHsgaWQ6IHN0cmluZzsgZW1haWw6IHN0cmluZzsgYWdlOiBudW1iZXI7IH0KICBleHBvcnQgY2xhc3MgVW51c2VkIHsgZ29uZTogc3RyaW5nOyBrZXB0OiBzdHJpbmc7IH0=",
+   "src/users.controller.ts": "CiAgICBpbXBvcnQgeyBCb2R5LCBDb250cm9sbGVyLCBHZXQsIFBvc3QgfSBmcm9tICdAbmVzdGpzL2NvbW1vbic7CiAgICBpbXBvcnQgeyBDcmVhdGVVc2VyRHRvLCBVc2VyRHRvIH0gZnJvbSAnLi9kdG8nOwogICAgQENvbnRyb2xsZXIoJ3VzZXJzJykKICAgIGV4cG9ydCBjbGFzcyBVc2Vyc0NvbnRyb2xsZXIgewogICAgICBAUG9zdCgpIGNyZWF0ZShAQm9keSgpIGJvZHk6IENyZWF0ZVVzZXJEdG8pOiBQcm9taXNlPFVzZXJEdG8+IHsgcmV0dXJuIG51bGwgYXMgbmV2ZXI7IH0KICAgICAgQEdldCgpIGxpc3QoKTogUHJvbWlzZTxVc2VyRHRvW10+IHsgcmV0dXJuIG51bGwgYXMgbmV2ZXI7IH0KICAgIH0KICA="
+  },
+  "after": {
+   "src/dto.ts": "CiAgICAgIGV4cG9ydCBjbGFzcyBDcmVhdGVVc2VyRHRvIHsgZW1haWw6IHN0cmluZzsgQElzT3B0aW9uYWwoKSBuaWNrbmFtZTogc3RyaW5nOyByb2xlOiAnYScgfCAnYic7IGV4dHJhPzogbnVtYmVyOyB9CiAgICAgIGV4cG9ydCBjbGFzcyBVc2VyRHRvIHsgaWQ6IHN0cmluZzsgZW1haWw6IHN0cmluZzsgYWdlOiBudW1iZXI7IGFkZGVkOiBzdHJpbmc7IH0KICAgICAgZXhwb3J0IGNsYXNzIFVudXNlZCB7IGdvbmU6IHN0cmluZzsgfQogICAg",
+   "src/users.controller.ts": "CiAgICBpbXBvcnQgeyBCb2R5LCBDb250cm9sbGVyLCBHZXQsIFBvc3QgfSBmcm9tICdAbmVzdGpzL2NvbW1vbic7CiAgICBpbXBvcnQgeyBDcmVhdGVVc2VyRHRvLCBVc2VyRHRvIH0gZnJvbSAnLi9kdG8nOwogICAgQENvbnRyb2xsZXIoJ3VzZXJzJykKICAgIGV4cG9ydCBjbGFzcyBVc2Vyc0NvbnRyb2xsZXIgewogICAgICBAUG9zdCgpIGNyZWF0ZShAQm9keSgpIGJvZHk6IENyZWF0ZVVzZXJEdG8pOiBQcm9taXNlPFVzZXJEdG8+IHsgcmV0dXJuIG51bGwgYXMgbmV2ZXI7IH0KICAgICAgQEdldCgpIGxpc3QoKTogUHJvbWlzZTxVc2VyRHRvW10+IHsgcmV0dXJuIG51bGwgYXMgbmV2ZXI7IH0KICAgIH0KICA="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded 6a75bd64b1da2166",
+  "directory": "",
+  "before": {
+   "service.proto": "c3ludGF4ID0gInByb3RvMyI7IHBhY2thZ2UgZXhhbXBsZTsgaW1wb3J0ICJ0eXBlcy5wcm90byI7CiAgICBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IHJwYyBEZWxldGUgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0=",
+   "types.proto": "c3ludGF4ID0gInByb3RvMyI7IHBhY2thZ2UgZXhhbXBsZTsgbWVzc2FnZSBPcmRlciB7IHN0cmluZyBpZCA9IDE7IHN0cmluZyBvbGQgPSAyOyB9"
+  },
+  "after": {
+   "service.proto": "c3ludGF4ID0gInByb3RvMyI7IHBhY2thZ2UgZXhhbXBsZTsgaW1wb3J0ICJ0eXBlcy5wcm90byI7CiAgICBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7ICB9"
+  },
+  "scannedFiles": 2,
+  "incomplete": true,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 2,
+    "column": 55,
+    "message": "Protobuf RPC example.Orders.Delete was removed. (removed; line 2 is in the version at HEAD)",
+    "file": "service.proto"
+   }
+  ],
+  "stderr": [
+   "Protobuf import types.proto is unavailable for comparison in service.proto."
+  ]
+ },
+ {
+  "name": "recorded 6a88113bb21a3188",
+  "directory": "",
+  "before": {
+   "services/api/a.ts": "ZXhwb3J0IGNvbnN0IGFuc3dlciA9IDE7Cg==",
+   "services/api/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL3VzZXJzIjogewogICAgICAiZ2V0IjogewogICAgICAgICJwYXJhbWV0ZXJzIjogWwogICAgICAgICAgewogICAgICAgICAgICAibmFtZSI6ICJsaW1pdCIsCiAgICAgICAgICAgICJpbiI6ICJxdWVyeSIsCiAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgInR5cGUiOiAiaW50ZWdlciIKICAgICAgICAgICAgfQogICAgICAgICAgfQogICAgICAgIF0sCiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICAgInNjaGVtYSI6IHsKICAgICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvVXNlciIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJwb3N0IjogewogICAgICAgICJyZXF1ZXN0Qm9keSI6IHsKICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAiYXBwbGljYXRpb24vanNvbiI6IHsKICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvTmV3VXNlciIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9LAogICAgICAgICJyZXNwb25zZXMiOiB7CiAgICAgICAgICAiMjAxIjogewogICAgICAgICAgICAiZGVzY3JpcHRpb24iOiAiY3JlYXRlZCIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJkZWxldGUiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDQiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJnb25lIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfQogICAgfQogIH0sCiAgImNvbXBvbmVudHMiOiB7CiAgICAic2NoZW1hcyI6IHsKICAgICAgIlVzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJpZCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfSwKICAgICAgIk5ld1VzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicmVxdWlyZWQiOiBbCiAgICAgICAgICAiZW1haWwiCiAgICAgICAgXSwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJyb2xlIjogewogICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciLAogICAgICAgICAgICAiZW51bSI6IFsKICAgICAgICAgICAgICAiYWRtaW4iLAogICAgICAgICAgICAgICJtZW1iZXIiCiAgICAgICAgICAgIF0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0=",
+   "services/api/tsconfig.json": "eyJpbmNsdWRlIjpbIioudHMiXX0="
+  },
+  "after": {
+   "services/api/a.ts": "ZXhwb3J0IGNvbnN0IGFuc3dlciA9IDE7Cg==",
+   "services/api/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL3VzZXJzIjogewogICAgICAiZ2V0IjogewogICAgICAgICJwYXJhbWV0ZXJzIjogWwogICAgICAgICAgewogICAgICAgICAgICAibmFtZSI6ICJsaW1pdCIsCiAgICAgICAgICAgICJpbiI6ICJxdWVyeSIsCiAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgInR5cGUiOiAiaW50ZWdlciIKICAgICAgICAgICAgfQogICAgICAgICAgfQogICAgICAgIF0sCiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICAgInNjaGVtYSI6IHsKICAgICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvVXNlciIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJwb3N0IjogewogICAgICAgICJyZXF1ZXN0Qm9keSI6IHsKICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAiYXBwbGljYXRpb24vanNvbiI6IHsKICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvTmV3VXNlciIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9LAogICAgICAgICJyZXNwb25zZXMiOiB7CiAgICAgICAgICAiMjAxIjogewogICAgICAgICAgICAiZGVzY3JpcHRpb24iOiAiY3JlYXRlZCIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9LAogICJjb21wb25lbnRzIjogewogICAgInNjaGVtYXMiOiB7CiAgICAgICJVc2VyIjogewogICAgICAgICJ0eXBlIjogIm9iamVjdCIsCiAgICAgICAgInByb3BlcnRpZXMiOiB7CiAgICAgICAgICAiaWQiOiB7CiAgICAgICAgICAgICJ0eXBlIjogInN0cmluZyIKICAgICAgICAgIH0sCiAgICAgICAgICAiZW1haWwiOiB7CiAgICAgICAgICAgICJ0eXBlIjogInN0cmluZyIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJOZXdVc2VyIjogewogICAgICAgICJ0eXBlIjogIm9iamVjdCIsCiAgICAgICAgInJlcXVpcmVkIjogWwogICAgICAgICAgImVtYWlsIgogICAgICAgIF0sCiAgICAgICAgInByb3BlcnRpZXMiOiB7CiAgICAgICAgICAiZW1haWwiOiB7CiAgICAgICAgICAgICJ0eXBlIjogInN0cmluZyIKICAgICAgICAgIH0sCiAgICAgICAgICAicm9sZSI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIiwKICAgICAgICAgICAgImVudW0iOiBbCiAgICAgICAgICAgICAgImFkbWluIiwKICAgICAgICAgICAgICAibWVtYmVyIgogICAgICAgICAgICBdCiAgICAgICAgICB9CiAgICAgICAgfQogICAgICB9CiAgICB9CiAgfQp9",
+   "services/api/tsconfig.json": "eyJpbmNsdWRlIjpbIioudHMiXX0="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 43,
+    "column": 17,
+    "message": "Operation DELETE /users was removed. Clients that call it get 404 or 405. (removed; line 43 is in the version at HEAD)",
+    "file": "services/api/openapi.json"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 6d8990f87d217ce0",
+  "directory": "",
+  "before": {
+   "src/dto.ts": "ZXhwb3J0IGNsYXNzIENyZWF0ZUR0byB7IG5hbWU6IHN0cmluZzsgbm90ZT86IHN0cmluZzsgfQ==",
+   "src/main.ts": "YXBwLnVzZUdsb2JhbFBpcGVzKG5ldyBWYWxpZGF0aW9uUGlwZSh7IHdoaXRlbGlzdDogdHJ1ZSB9KSk7",
+   "src/x.controller.ts": "CiAgICBpbXBvcnQgeyBCb2R5LCBDb250cm9sbGVyLCBQb3N0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOwogICAgaW1wb3J0IHsgQ3JlYXRlRHRvIH0gZnJvbSAnLi9kdG8nOwogICAgQENvbnRyb2xsZXIoJ3gnKQogICAgZXhwb3J0IGNsYXNzIFhDb250cm9sbGVyIHsKICAgICAgQFBvc3QoKSBjcmVhdGUoQEJvZHkoKSBib2R5OiBDcmVhdGVEdG8pOiB2b2lkIHt9CiAgICB9CiAg"
+  },
+  "after": {
+   "src/dto.ts": "ZXhwb3J0IGNsYXNzIENyZWF0ZUR0byB7IG5hbWU6IHN0cmluZzsgfQ==",
+   "src/main.ts": "YXBwLnVzZUdsb2JhbFBpcGVzKG5ldyBWYWxpZGF0aW9uUGlwZSh7IHdoaXRlbGlzdDogdHJ1ZSB9KSk7",
+   "src/x.controller.ts": "CiAgICBpbXBvcnQgeyBCb2R5LCBDb250cm9sbGVyLCBQb3N0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOwogICAgaW1wb3J0IHsgQ3JlYXRlRHRvIH0gZnJvbSAnLi9kdG8nOwogICAgQENvbnRyb2xsZXIoJ3gnKQogICAgZXhwb3J0IGNsYXNzIFhDb250cm9sbGVyIHsKICAgICAgQFBvc3QoKSBjcmVhdGUoQEJvZHkoKSBib2R5OiBDcmVhdGVEdG8pOiB2b2lkIHt9CiAgICB9CiAg"
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded 711bbd6658c320a7",
+  "directory": "",
+  "before": {
+   "one/old.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0="
+  },
+  "after": {
+   "one/another.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0=",
+   "one/new.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0=",
+   "one/old.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIE9yZGVycyB7fQ==",
+   "two/new.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0="
+  },
+  "scannedFiles": 4,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 32,
+    "message": "Protobuf RPC shop.Orders.Get was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "one/old.proto"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 74c4ddc3d79f484c",
+  "directory": "",
+  "before": {
+   "models/order.json": "eyJ0eXBlIjoiaW50ZWdlciJ9",
+   "openapi.json": "eyJvcGVuYXBpIjoiMy4xLjAiLCJwYXRocyI6eyIvb3JkZXJzIjp7ImdldCI6eyJyZXNwb25zZXMiOnsiMjAwIjp7ImNvbnRlbnQiOnsiYXBwbGljYXRpb24vanNvbiI6eyJzY2hlbWEiOnsiJGlkIjoibW9kZWxzL2Jhc2UuanNvbiIsIiRyZWYiOiJvcmRlci5qc29uIn19fX19fX19fQ=="
+  },
+  "after": {
+   "models/order.json": "eyJ0eXBlIjoic3RyaW5nIn0=",
+   "openapi.json": "eyJvcGVuYXBpIjoiMy4xLjAiLCJwYXRocyI6eyIvb3JkZXJzIjp7ImdldCI6eyJyZXNwb25zZXMiOnsiMjAwIjp7ImNvbnRlbnQiOnsiYXBwbGljYXRpb24vanNvbiI6eyJzY2hlbWEiOnsiJGlkIjoibW9kZWxzL2Jhc2UuanNvbiIsIiRyZWYiOiJvcmRlci5qc29uIn19fX19fX19fQ=="
+  },
+  "scannedFiles": 2,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: cannot resolve openapi.json refers to \"order.json\" in the comparison base (schema base URI declared by $id is unsupported); openapi.json refers to \"order.json\" in the working tree (schema base URI declared by $id is unsupported)"
+  ]
+ },
+ {
+  "name": "recorded 794710a9bb4dcb74",
+  "directory": "",
+  "before": {
+   "shared.json": "eyJ0eXBlIjoibnVtYmVyIn0="
+  },
+  "after": {
+   "openapi.json": "eyJvcGVuYXBpIjoiMy4xLjAiLCJwYXRocyI6eyIvb3JkZXJzIjp7ImdldCI6eyJyZXNwb25zZXMiOnsiMjAwIjp7ImRlc2NyaXB0aW9uIjoib2sifX19fX19",
+   "shared.json": "eyJ0eXBlIjoibnVtYmVyIn0="
+  },
+  "scannedFiles": 0,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded 835efdf530dfa897",
+  "directory": "",
+  "before": {
+   "openapi.json": "ew==",
+   "shared.json": "eyJ0eXBlIjoibnVtYmVyIn0="
+  },
+  "after": {
+   "openapi.json": "ew==",
+   "shared.json": "eyJ0eXBlIjoiaW50ZWdlciJ9"
+  },
+  "scannedFiles": 1,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+  ]
+ },
+ {
+  "name": "recorded 89f250a11bb3e65d",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL3VzZXJzIjogewogICAgICAiZ2V0IjogewogICAgICAgICJwYXJhbWV0ZXJzIjogWwogICAgICAgICAgewogICAgICAgICAgICAibmFtZSI6ICJsaW1pdCIsCiAgICAgICAgICAgICJpbiI6ICJxdWVyeSIsCiAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgInR5cGUiOiAiaW50ZWdlciIKICAgICAgICAgICAgfQogICAgICAgICAgfQogICAgICAgIF0sCiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICAgInNjaGVtYSI6IHsKICAgICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvVXNlciIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJwb3N0IjogewogICAgICAgICJyZXF1ZXN0Qm9keSI6IHsKICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAiYXBwbGljYXRpb24vanNvbiI6IHsKICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvTmV3VXNlciIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9LAogICAgICAgICJyZXNwb25zZXMiOiB7CiAgICAgICAgICAiMjAxIjogewogICAgICAgICAgICAiZGVzY3JpcHRpb24iOiAiY3JlYXRlZCIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJkZWxldGUiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDQiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJnb25lIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfQogICAgfQogIH0sCiAgImNvbXBvbmVudHMiOiB7CiAgICAic2NoZW1hcyI6IHsKICAgICAgIlVzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJpZCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfSwKICAgICAgIk5ld1VzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicmVxdWlyZWQiOiBbCiAgICAgICAgICAiZW1haWwiCiAgICAgICAgXSwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJyb2xlIjogewogICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciLAogICAgICAgICAgICAiZW51bSI6IFsKICAgICAgICAgICAgICAiYWRtaW4iLAogICAgICAgICAgICAgICJtZW1iZXIiCiAgICAgICAgICAgIF0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0=",
+   "openapi.yaml": "b3BlbmFwaTogMy4wLjAK"
+  },
+  "after": {
+   "openapi.json": "eyJvcGVuYXBpIjoiMy4wLjAiLCJwYXRocyI6eyIvdXNlcnMiOnsiZ2V0Ijp7InBhcmFtZXRlcnMiOlt7Im5hbWUiOiJsaW1pdCIsImluIjoicXVlcnkiLCJzY2hlbWEiOnsidHlwZSI6ImludGVnZXIifX1dLCJyZXNwb25zZXMiOnsiMjAwIjp7ImNvbnRlbnQiOnsiYXBwbGljYXRpb24vanNvbiI6eyJzY2hlbWEiOnsiJHJlZiI6IiMvY29tcG9uZW50cy9zY2hlbWFzL1VzZXIifX19fX19LCJwb3N0Ijp7InJlcXVlc3RCb2R5Ijp7ImNvbnRlbnQiOnsiYXBwbGljYXRpb24vanNvbiI6eyJzY2hlbWEiOnsiJHJlZiI6IiMvY29tcG9uZW50cy9zY2hlbWFzL05ld1VzZXIifX19fSwicmVzcG9uc2VzIjp7IjIwMSI6eyJkZXNjcmlwdGlvbiI6ImNyZWF0ZWQifX19LCJkZWxldGUiOnsicmVzcG9uc2VzIjp7IjIwNCI6eyJkZXNjcmlwdGlvbiI6ImdvbmUifX19fX0sImNvbXBvbmVudHMiOnsic2NoZW1hcyI6eyJVc2VyIjp7InR5cGUiOiJvYmplY3QiLCJwcm9wZXJ0aWVzIjp7ImlkIjp7InR5cGUiOiJzdHJpbmcifSwiZW1haWwiOnsidHlwZSI6InN0cmluZyJ9LCJuYW1lIjp7InR5cGUiOiJzdHJpbmcifX19LCJOZXdVc2VyIjp7InR5cGUiOiJvYmplY3QiLCJyZXF1aXJlZCI6WyJlbWFpbCJdLCJwcm9wZXJ0aWVzIjp7ImVtYWlsIjp7InR5cGUiOiJzdHJpbmcifSwicm9sZSI6eyJ0eXBlIjoic3RyaW5nIiwiZW51bSI6WyJhZG1pbiIsIm1lbWJlciJdfSwibmlja25hbWUiOnsidHlwZSI6InN0cmluZyJ9fX19fX0=",
+   "openapi.yaml": "b3BlbmFwaTogMy4wLjEK"
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded 8a215c0218ef46d0",
+  "directory": "",
+  "before": {
+   "openapi.json": "eyJvcGVuYXBpIjoiMy4xLjAiLCJwYXRocyI6eyIvb3JkZXJzIjp7ImdldCI6eyJyZXNwb25zZXMiOnsiMjAwIjp7ImRlc2NyaXB0aW9uIjoib2sifX19fX19"
+  },
+  "after": {
+   "openapi.json": "eyJvcGVuYXBpIjoiMy4xLjAiLCJwYXRocyI6e319"
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 46,
+    "message": "Operation GET /orders was removed. Clients that call it get 404 or 405. (removed; line 1 is in the version at HEAD)",
+    "file": "openapi.json"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 8cc8e2c04f6a9139",
+  "directory": "",
+  "before": {
+   "detail.proto": "c3ludGF4ID0gInByb3RvMyI7IHBhY2thZ2UgZXhhbXBsZTsgZW51bSBEZXRhaWwgeyBVTktOT1dOID0gMDsgfQ==",
+   "envelope.proto": "c3ludGF4ID0gInByb3RvMyI7IHBhY2thZ2UgZXhhbXBsZTsgaW1wb3J0ICJkZXRhaWwucHJvdG8iOyBtZXNzYWdlIEVudmVsb3BlIHsgRGV0YWlsIGRldGFpbCA9IDE7IH0="
+  },
+  "after": {
+   "detail.proto": "c3ludGF4ID0gInByb3RvMyI7IHBhY2thZ2UgZXhhbXBsZTsgbWVzc2FnZSBEZXRhaWwgeyBzdHJpbmcgdmFsdWUgPSAxOyB9",
+   "envelope.proto": "c3ludGF4ID0gInByb3RvMyI7IHBhY2thZ2UgZXhhbXBsZTsgaW1wb3J0ICJkZXRhaWwucHJvdG8iOyBtZXNzYWdlIEVudmVsb3BlIHsgRGV0YWlsIGRldGFpbCA9IDE7IH0="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-type-changed",
+    "line": 1,
+    "column": 79,
+    "message": "Protobuf field example.Envelope #1 changed from Detail (varint) to Detail (length-delimited).",
+    "file": "envelope.proto"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 911fd26414f471ee",
+  "directory": "",
+  "before": {
+   "schema.graphql": "dHlwZSBRdWVyeSB7IGYobGltaXQ6IEludCEgPSAxLCBvcHRpb25hbDogSW50ID0gMSk6IEludCB9IGlucHV0IE9wdGlvbnMgeyBhY3RpdmU6IEJvb2xlYW4hID0gdHJ1ZSB9"
+  },
+  "after": {
+   "schema.graphql": "dHlwZSBRdWVyeSB7IGYobGltaXQ6IEludCEsIG9wdGlvbmFsOiBJbnQpOiBJbnQgfSBpbnB1dCBPcHRpb25zIHsgYWN0aXZlOiBCb29sZWFuISB9"
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-required-input",
+    "line": 1,
+    "column": 16,
+    "message": "Argument Query.f(limit) lost its default. Clients that omit it now get a validation error.",
+    "file": "schema.graphql"
+   },
+   {
+    "ruleId": "api-required-input",
+    "line": 1,
+    "column": 67,
+    "message": "Input field Options.active lost its default. Clients that omit it now get a validation error.",
+    "file": "schema.graphql"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 91866be9ffe6d584",
+  "directory": "",
+  "before": {
+   "src/dto.ts": "ZXhwb3J0IGNsYXNzIENyZWF0ZUR0byB7IG5hbWU6IHN0cmluZzsgbm90ZT86IHN0cmluZzsgfQ==",
+   "src/main.ts": "YXBwLnVzZUdsb2JhbFBpcGVzKG5ldyBWYWxpZGF0aW9uUGlwZSh7IHdoaXRlbGlzdDogdHJ1ZSwgZm9yYmlkTm9uV2hpdGVsaXN0ZWQ6IHRydWUgfSkpOw==",
+   "src/x.controller.ts": "CiAgICBpbXBvcnQgeyBCb2R5LCBDb250cm9sbGVyLCBQb3N0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOwogICAgaW1wb3J0IHsgQ3JlYXRlRHRvIH0gZnJvbSAnLi9kdG8nOwogICAgQENvbnRyb2xsZXIoJ3gnKQogICAgZXhwb3J0IGNsYXNzIFhDb250cm9sbGVyIHsKICAgICAgQFBvc3QoKSBjcmVhdGUoQEJvZHkoKSBib2R5OiBDcmVhdGVEdG8pOiB2b2lkIHt9CiAgICB9CiAg"
+  },
+  "after": {
+   "src/dto.ts": "ZXhwb3J0IGNsYXNzIENyZWF0ZUR0byB7IG5hbWU6IHN0cmluZzsgfQ==",
+   "src/main.ts": "YXBwLnVzZUdsb2JhbFBpcGVzKG5ldyBWYWxpZGF0aW9uUGlwZSh7IHdoaXRlbGlzdDogdHJ1ZSwgZm9yYmlkTm9uV2hpdGVsaXN0ZWQ6IHRydWUgfSkpOw==",
+   "src/x.controller.ts": "CiAgICBpbXBvcnQgeyBCb2R5LCBDb250cm9sbGVyLCBQb3N0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOwogICAgaW1wb3J0IHsgQ3JlYXRlRHRvIH0gZnJvbSAnLi9kdG8nOwogICAgQENvbnRyb2xsZXIoJ3gnKQogICAgZXhwb3J0IGNsYXNzIFhDb250cm9sbGVyIHsKICAgICAgQFBvc3QoKSBjcmVhdGUoQEJvZHkoKSBib2R5OiBDcmVhdGVEdG8pOiB2b2lkIHt9CiAgICB9CiAg"
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-field",
+    "line": 1,
+    "column": 40,
+    "message": "Request property CreateDto.note was removed and the app rejects unknown properties (ValidationPipe forbidNonWhitelisted). Clients that still send it now get a 400 response. (removed; line 1 is in the version at HEAD)",
+    "file": "src/dto.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded 9412ed74283c53f0",
+  "directory": "",
+  "before": {
+   "api.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBjb25zdCB0ID0gaW5pdFRSUEMuY3JlYXRlKCk7IGV4cG9ydCBjb25zdCBhcGkgPSB0LnJvdXRlcih7fSk7",
+   "config.ts": "aW1wb3J0IHsgaGVscGVyIH0gZnJvbSAnLi9oZWxwZXInOyBleHBvcnQgY29uc3QgdmFsdWUgPSBoZWxwZXIoKTs=",
+   "helper.ts": "ZXhwb3J0IGNvbnN0IGhlbHBlciA9IDs="
+  },
+  "after": {
+   "api.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBjb25zdCB0ID0gaW5pdFRSUEMuY3JlYXRlKCk7IGV4cG9ydCBjb25zdCBhcGkgPSB0LnJvdXRlcih7fSk7",
+   "config.ts": "aW1wb3J0IHsgaGVscGVyIH0gZnJvbSAnLi9oZWxwZXInOyBleHBvcnQgY29uc3QgdmFsdWUgPSBoZWxwZXIoKTs=",
+   "helper.ts": "ZXhwb3J0IGNvbnN0IGhlbHBlciA9IDsKLy8gY2hhbmdlZA=="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded 98a0eb75bb3e499c",
+  "directory": "",
+  "before": {
+   "openapi.json": "",
+   "shared.json": "e30="
+  },
+  "after": {
+   "openapi.json": "eyJvcGVuYXBpIjoiMy4xLjAiLCJwYXRocyI6eyIvb3JkZXJzIjp7ImdldCI6eyJyZXNwb25zZXMiOnsiMjAwIjp7ImRlc2NyaXB0aW9uIjoib2sifX19fX19",
+   "shared.json": "eyAidHlwZSI6ICJpbnRlZ2VyIiB9"
+  },
+  "scannedFiles": 1,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: Unexpected end of JSON input"
+  ]
+ },
+ {
+  "name": "recorded 9d27bcfdd93a2079",
+  "directory": "",
+  "before": {
+   "first/openapi.json": "eyJvcGVuYXBpIjoiMy4xLjAiLCJwYXRocyI6eyIvb3JkZXJzIjp7ImdldCI6eyJyZXNwb25zZXMiOnsiMjAwIjp7ImNvbnRlbnQiOnsiYXBwbGljYXRpb24vanNvbiI6eyJzY2hlbWEiOnsiJHJlZiI6Ii4uL3NoYXJlZC5qc29uIn19fX19fX19fQ==",
+   "second/openapi.json": "eyJvcGVuYXBpIjoiMy4xLjAiLCJwYXRocyI6eyIvb3JkZXJzIjp7ImdldCI6eyJyZXNwb25zZXMiOnsiMjAwIjp7ImNvbnRlbnQiOnsiYXBwbGljYXRpb24vanNvbiI6eyJzY2hlbWEiOnsiJHJlZiI6Ii4uL3NoYXJlZC5qc29uIn19fX19fX19fQ==",
+   "shared.json": "eyJ0eXBlIjoiaW50ZWdlciJ9"
+  },
+  "after": {
+   "first/openapi.json": "eyJvcGVuYXBpIjoiMy4xLjAiLCJwYXRocyI6eyIvb3JkZXJzIjp7ImdldCI6eyJyZXNwb25zZXMiOnsiMjAwIjp7ImNvbnRlbnQiOnsiYXBwbGljYXRpb24vanNvbiI6eyJzY2hlbWEiOnsiJHJlZiI6Ii4uL3NoYXJlZC5qc29uIn19fX19fX19fQ==",
+   "second/openapi.json": "eyJvcGVuYXBpIjoiMy4xLjAiLCJwYXRocyI6eyIvb3JkZXJzIjp7ImdldCI6eyJyZXNwb25zZXMiOnsiMjAwIjp7ImNvbnRlbnQiOnsiYXBwbGljYXRpb24vanNvbiI6eyJzY2hlbWEiOnsiJHJlZiI6Ii4uL3NoYXJlZC5qc29uIn19fX19fX19fQ==",
+   "shared.json": "eyAidHlwZSI6ICJpbnRlZ2VyIiB9"
+  },
+  "scannedFiles": 3,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded a899e1119a73906c",
+  "directory": "",
+  "before": {
+   "schema.graphql": "CiAgICAiQSB1c2VyIgogICAgdHlwZSBRdWVyeSB7CiAgICAgIHVzZXIoaWQ6IElEISwgdmVyYm9zZTogQm9vbGVhbiA9IGZhbHNlKTogVXNlcgogICAgICB1c2VyczogW1VzZXIhXSEKICAgIH0KICAgIHR5cGUgTXV0YXRpb24geyByZW5hbWUoaWQ6IElEISwgbmFtZTogU3RyaW5nKTogVXNlciB9CiAgICB0eXBlIFVzZXIgeyBpZDogSUQhIG5hbWU6IFN0cmluZyEgbGVnYWN5OiBTdHJpbmcgfQogICAgaW5wdXQgRmlsdGVyIHsgbmFtZTogU3RyaW5nIH0KICAgIGVudW0gUm9sZSB7IEFETUlOIE1FTUJFUiB9CiAg"
+  },
+  "after": {
+   "schema.graphql": "CiAgICAgIHR5cGUgUXVlcnkgewogICAgICAgIHVzZXIoaWQ6IElEISwgdmVyYm9zZTogQm9vbGVhbiA9IGZhbHNlLCB0ZW5hbnQ6IElEISk6IFVzZXIKICAgICAgfQogICAgICB0eXBlIE11dGF0aW9uIHsgcmVuYW1lKGlkOiBJRCEsIG5hbWU6IFN0cmluZyEpOiBVc2VyIH0KICAgICAgdHlwZSBVc2VyIHsgaWQ6IElEISBuYW1lOiBTdHJpbmcgbGVnYWN5OiBTdHJpbmchIH0KICAgICAgaW5wdXQgRmlsdGVyIHsgbmFtZTogU3RyaW5nISB9CiAgICAgIGVudW0gUm9sZSB7IE1FTUJFUiB9CiAgICA="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-required-input",
+    "line": 3,
+    "column": 49,
+    "message": "Argument Query.user(tenant) is new and non-null without a default. Clients that omit it get a validation error.",
+    "file": "schema.graphql"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 5,
+    "column": 7,
+    "message": "Operation Query.users was removed. Clients that call it get a validation error. (removed; line 5 is in the version at HEAD)",
+    "file": "schema.graphql"
+   },
+   {
+    "ruleId": "api-required-input",
+    "line": 5,
+    "column": 39,
+    "message": "Argument Mutation.rename(name) changed from String to String!. Clients that send the old type or omit it get a validation error.",
+    "file": "schema.graphql"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 6,
+    "column": 27,
+    "message": "Field User.name changed from String! to String. Clients that rely on the old type break.",
+    "file": "schema.graphql"
+   },
+   {
+    "ruleId": "api-required-input",
+    "line": 7,
+    "column": 22,
+    "message": "Input field Filter.name changed from String to String!. Clients that send the old type or omit it get a validation error.",
+    "file": "schema.graphql"
+   },
+   {
+    "ruleId": "api-enum-value-removed",
+    "line": 10,
+    "column": 17,
+    "message": "Enum value Role.ADMIN was removed. Clients that send it, or that handle it in a response, break. (removed; line 10 is in the version at HEAD)",
+    "file": "schema.graphql"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded a9a05ae7a03ddc4f",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgInBvc3QiOiB7CiAgICAgICAgInJlcXVlc3RCb2R5IjogewogICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgICAiJHJlZiI6ICIuL29yZGVyLmpzb24jL2RlZmluaXRpb25zL29yZGVyfjFpbnB1dCIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9LAogICJjb21wb25lbnRzIjogewogICAgInNjaGVtYXMiOiB7fQogIH0KfQ==",
+   "order.json": "eyJkZWZpbml0aW9ucyI6eyJvcmRlci9pbnB1dCI6eyJ0eXBlIjoib2JqZWN0In19fQ=="
+  },
+  "after": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgInBvc3QiOiB7CiAgICAgICAgInJlcXVlc3RCb2R5IjogewogICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgICAiJHJlZiI6ICIuL29yZGVyLmpzb24jL2RlZmluaXRpb25zL29yZGVyfjFpbnB1dCIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9LAogICJjb21wb25lbnRzIjogewogICAgInNjaGVtYXMiOiB7fQogIH0KfQ==",
+   "order.json": "eyJkZWZpbml0aW9ucyI6e319"
+  },
+  "scannedFiles": 2,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: cannot resolve openapi.json refers to \"./order.json#/definitions/order~1input\" in the working tree"
+  ]
+ },
+ {
+  "name": "recorded a9db288cf1f2baa7",
+  "directory": "",
+  "before": {
+   "router.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBjb25zdCB0ID0gaW5pdFRSUEMuY3JlYXRlKCk7IGV4cG9ydCBjb25zdCBhcHBSb3V0ZXIgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7"
+  },
+  "after": {
+   "router.ts": "ZXhwb3J0IHR5cGUgKiBmcm9tICcuL3JvdXRlcyc7",
+   "routes.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBjb25zdCB0ID0gaW5pdFRSUEMuY3JlYXRlKCk7IGV4cG9ydCBjb25zdCBhcHBSb3V0ZXIgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7"
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 112,
+    "message": "tRPC procedure appRouter.get was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "router.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded aab9e39ff226f9f9",
+  "directory": "",
+  "before": {
+   "factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOw==",
+   "router.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vZmFjdG9yeSc7IGV4cG9ydCBjb25zdCBhcHBSb3V0ZXIgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7"
+  },
+  "after": {
+   "factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOw==",
+   "server/another.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4uL2ZhY3RvcnknOyBleHBvcnQgY29uc3QgYXBwUm91dGVyID0gdC5yb3V0ZXIoeyBnZXQ6IHQucHJvY2VkdXJlLnF1ZXJ5KCgpID0+IG51bGwpIH0pOw==",
+   "server/router.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4uL2ZhY3RvcnknOyBleHBvcnQgY29uc3QgYXBwUm91dGVyID0gdC5yb3V0ZXIoeyBnZXQ6IHQucHJvY2VkdXJlLnF1ZXJ5KCgpID0+IG51bGwpIH0pOw=="
+  },
+  "scannedFiles": 3,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 73,
+    "message": "tRPC procedure appRouter.get was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "router.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded ab370f3f67829e9a",
+  "directory": "",
+  "before": {
+   "existing.ts": "ZXhwb3J0IGNvbnN0IG90aGVyID0gMTs=",
+   "old.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBjb25zdCB0ID0gaW5pdFRSUEMuY3JlYXRlKCk7IGV4cG9ydCBjb25zdCBhcGkgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7"
+  },
+  "after": {
+   "existing.ts": "ZXhwb3J0IGNvbnN0IG90aGVyID0gMTsKaW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBjb25zdCB0ID0gaW5pdFRSUEMuY3JlYXRlKCk7IGV4cG9ydCBjb25zdCBhcGkgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7"
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded ac36cb5e9c19a754",
+  "directory": "",
+  "before": {
+   "openapi.yaml": "b3BlbmFwaTogMy4wLjAKcGF0aHM6IHt9Cg=="
+  },
+  "after": {
+   "openapi.yaml": "b3BlbmFwaTogMy4wLjAKcGF0aHM6IFt1bmNsb3NlZAogIGtleTogOiA6Cg=="
+  },
+  "scannedFiles": 0,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.yaml: incomplete OpenAPI comparison: invalid YAML: Implicit keys of flow sequence pairs need to be on a single line"
+  ]
+ },
+ {
+  "name": "recorded b1f59eb72c39f025",
+  "directory": "",
+  "before": {
+   "existing.proto": "c3ludGF4ID0gInByb3RvMyI7IHNlcnZpY2UgT3JkZXJzIHsgcnBjIEdldCAoT3JkZXIpIHJldHVybnMgKE9yZGVyKTsgfQ==",
+   "existing.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBjb25zdCB0ID0gaW5pdFRSUEMuY3JlYXRlKCk7IGV4cG9ydCBjb25zdCBhcGkgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7"
+  },
+  "after": {
+   "existing.proto": "c3ludGF4ID0gInByb3RvMyI7IHNlcnZpY2UgT3JkZXJzIHsgcnBjIExpc3QgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0=",
+   "existing.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBjb25zdCB0ID0gaW5pdFRSUEMuY3JlYXRlKCk7IGV4cG9ydCBjb25zdCBhcGkgPSB0LnJvdXRlcih7IGxpc3Q6IHQucHJvY2VkdXJlLnF1ZXJ5KCgpID0+IG51bGwpIH0pOw==",
+   "new.proto": "c3ludGF4ID0gInByb3RvMyI7IHNlcnZpY2UgT3JkZXJzIHsgcnBjIEdldCAoT3JkZXIpIHJldHVybnMgKE9yZGVyKTsgfQ==",
+   "new.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBjb25zdCB0ID0gaW5pdFRSUEMuY3JlYXRlKCk7IGV4cG9ydCBjb25zdCBhcGkgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7"
+  },
+  "scannedFiles": 4,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 106,
+    "message": "tRPC procedure api.get was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "existing.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded b5dcbb968fcfabe6",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgInBvc3QiOiB7CiAgICAgICAgInJlcXVlc3RCb2R5IjogewogICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgICAiJHJlZiI6ICIjL2NvbXBvbmVudHMvc2NoZW1hcy9PcmRlciIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9LAogICJjb21wb25lbnRzIjogewogICAgInNjaGVtYXMiOiB7CiAgICAgICJPcmRlciI6IHsKICAgICAgICAidHlwZSI6ICJvYmplY3QiCiAgICAgIH0KICAgIH0KICB9Cn0="
+  },
+  "after": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgInBvc3QiOiB7CiAgICAgICAgInJlcXVlc3RCb2R5IjogewogICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgICAiJHJlZiI6ICIjL2NvbXBvbmVudHMvc2NoZW1hcy9PcmRlciIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9LAogICJjb21wb25lbnRzIjogewogICAgInNjaGVtYXMiOiB7fQogIH0KfQ=="
+  },
+  "scannedFiles": 1,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: cannot resolve openapi.json refers to \"#/components/schemas/Order\" in the working tree"
+  ]
+ },
+ {
+  "name": "recorded b7b3239aae35ac67",
+  "directory": "",
+  "before": {
+   "item.proto": "c3ludGF4ID0gInByb3RvMyI7CnBhY2thZ2UgZXhhbXBsZTsKaW1wb3J0ICJnb29nbGUvcHJvdG9idWYvdGltZXN0YW1wLnByb3RvIjsKaW1wb3J0ICJnb29nbGUvYXBpL2Fubm90YXRpb25zLnByb3RvIjsKaW1wb3J0ICJvdGhlci5wcm90byI7Cm1lc3NhZ2UgSXRlbSB7CiAgZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCBjcmVhdGVkX2F0ID0gMTsKICBpbnQzMiBjb3VudCA9IDI7CiAgb3RoZXIuVGhpbmcgdGhpbmcgPSAzOwp9"
+  },
+  "after": {
+   "item.proto": "c3ludGF4ID0gInByb3RvMyI7CnBhY2thZ2UgZXhhbXBsZTsKaW1wb3J0ICJnb29nbGUvcHJvdG9idWYvdGltZXN0YW1wLnByb3RvIjsKaW1wb3J0ICJnb29nbGUvYXBpL2Fubm90YXRpb25zLnByb3RvIjsKaW1wb3J0ICJvdGhlci5wcm90byI7Cm1lc3NhZ2UgSXRlbSB7CiAgZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCBjcmVhdGVkX2F0ID0gMTsKICBpbnQzMiBjb3VudCA9IDI7CiAgaW50MzIgdGhpbmcgPSAzOwp9"
+  },
+  "scannedFiles": 1,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "Protobuf import google/api/annotations.proto is unavailable for comparison in item.proto.",
+   "Protobuf import other.proto is unavailable for comparison in item.proto."
+  ]
+ },
+ {
+  "name": "recorded b920bf02d7719976",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL3VzZXJzIjogewogICAgICAiZ2V0IjogewogICAgICAgICJwYXJhbWV0ZXJzIjogWwogICAgICAgICAgewogICAgICAgICAgICAibmFtZSI6ICJsaW1pdCIsCiAgICAgICAgICAgICJpbiI6ICJxdWVyeSIsCiAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgInR5cGUiOiAiaW50ZWdlciIKICAgICAgICAgICAgfQogICAgICAgICAgfQogICAgICAgIF0sCiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICAgInNjaGVtYSI6IHsKICAgICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvVXNlciIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJwb3N0IjogewogICAgICAgICJyZXF1ZXN0Qm9keSI6IHsKICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAiYXBwbGljYXRpb24vanNvbiI6IHsKICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvTmV3VXNlciIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9LAogICAgICAgICJyZXNwb25zZXMiOiB7CiAgICAgICAgICAiMjAxIjogewogICAgICAgICAgICAiZGVzY3JpcHRpb24iOiAiY3JlYXRlZCIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJkZWxldGUiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDQiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJnb25lIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfQogICAgfQogIH0sCiAgImNvbXBvbmVudHMiOiB7CiAgICAic2NoZW1hcyI6IHsKICAgICAgIlVzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJpZCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfSwKICAgICAgIk5ld1VzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicmVxdWlyZWQiOiBbCiAgICAgICAgICAiZW1haWwiCiAgICAgICAgXSwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJyb2xlIjogewogICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciLAogICAgICAgICAgICAiZW51bSI6IFsKICAgICAgICAgICAgICAiYWRtaW4iLAogICAgICAgICAgICAgICJtZW1iZXIiCiAgICAgICAgICAgIF0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0="
+  },
+  "after": {
+   "openapi.json": "eyJvcGVuYXBpIjoiMy4wLjAiLCJwYXRocyI6eyIvdXNlcnMiOnsiZ2V0Ijp7InBhcmFtZXRlcnMiOlt7Im5hbWUiOiJsaW1pdCIsImluIjoicXVlcnkiLCJzY2hlbWEiOnsidHlwZSI6ImludGVnZXIifX1dLCJyZXNwb25zZXMiOnsiMjAwIjp7ImNvbnRlbnQiOnsiYXBwbGljYXRpb24vanNvbiI6eyJzY2hlbWEiOnsiJHJlZiI6IiMvY29tcG9uZW50cy9zY2hlbWFzL1VzZXIifX19fX19LCJwb3N0Ijp7InJlcXVlc3RCb2R5Ijp7ImNvbnRlbnQiOnsiYXBwbGljYXRpb24vanNvbiI6eyJzY2hlbWEiOnsiJHJlZiI6IiMvY29tcG9uZW50cy9zY2hlbWFzL05ld1VzZXIifX19fSwicmVzcG9uc2VzIjp7IjIwMSI6eyJkZXNjcmlwdGlvbiI6ImNyZWF0ZWQifX19LCJkZWxldGUiOnsicmVzcG9uc2VzIjp7IjIwNCI6eyJkZXNjcmlwdGlvbiI6ImdvbmUifX19fSwiL3YyL3VzZXJzIjp7ImdldCI6eyJwYXJhbWV0ZXJzIjpbeyJuYW1lIjoibGltaXQiLCJpbiI6InF1ZXJ5Iiwic2NoZW1hIjp7InR5cGUiOiJpbnRlZ2VyIn19XSwicmVzcG9uc2VzIjp7IjIwMCI6eyJjb250ZW50Ijp7ImFwcGxpY2F0aW9uL2pzb24iOnsic2NoZW1hIjp7InR5cGUiOiJvYmplY3QiLCJwcm9wZXJ0aWVzIjp7fX19fX19fSwicG9zdCI6eyJyZXF1ZXN0Qm9keSI6eyJjb250ZW50Ijp7ImFwcGxpY2F0aW9uL2pzb24iOnsic2NoZW1hIjp7IiRyZWYiOiIjL2NvbXBvbmVudHMvc2NoZW1hcy9OZXdVc2VyIn19fX0sInJlc3BvbnNlcyI6eyIyMDEiOnsiZGVzY3JpcHRpb24iOiJjcmVhdGVkIn19fSwiZGVsZXRlIjp7InJlc3BvbnNlcyI6eyIyMDQiOnsiZGVzY3JpcHRpb24iOiJnb25lIn19fX19LCJjb21wb25lbnRzIjp7InNjaGVtYXMiOnsiVXNlciI6eyJ0eXBlIjoib2JqZWN0IiwicHJvcGVydGllcyI6eyJpZCI6eyJ0eXBlIjoic3RyaW5nIn0sImVtYWlsIjp7InR5cGUiOiJzdHJpbmcifX19LCJOZXdVc2VyIjp7InR5cGUiOiJvYmplY3QiLCJyZXF1aXJlZCI6WyJlbWFpbCJdLCJwcm9wZXJ0aWVzIjp7ImVtYWlsIjp7InR5cGUiOiJzdHJpbmcifSwicm9sZSI6eyJ0eXBlIjoic3RyaW5nIiwiZW51bSI6WyJhZG1pbiIsIm1lbWJlciJdfX19fX19"
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded b96a0deb3f014651",
+  "directory": "",
+  "before": {
+   "item.proto": "c3ludGF4ID0gInByb3RvMyI7CnBhY2thZ2UgZXhhbXBsZTsKaW1wb3J0ICJnb29nbGUvcHJvdG9idWYvdGltZXN0YW1wLnByb3RvIjsKaW1wb3J0ICJnb29nbGUvYXBpL2Fubm90YXRpb25zLnByb3RvIjsKaW1wb3J0ICJvdGhlci5wcm90byI7Cm1lc3NhZ2UgSXRlbSB7CiAgZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCBjcmVhdGVkX2F0ID0gMTsKICBpbnQzMiBjb3VudCA9IDI7CiAgb3RoZXIuVGhpbmcgdGhpbmcgPSAzOwp9"
+  },
+  "after": {
+   "item.proto": "c3ludGF4ID0gInByb3RvMyI7CnBhY2thZ2UgZXhhbXBsZTsKaW1wb3J0ICJnb29nbGUvcHJvdG9idWYvdGltZXN0YW1wLnByb3RvIjsKaW1wb3J0ICJnb29nbGUvYXBpL2Fubm90YXRpb25zLnByb3RvIjsKaW1wb3J0ICJvdGhlci5wcm90byI7Cm1lc3NhZ2UgSXRlbSB7CiAgZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCBjcmVhdGVkX2F0ID0gMTsKICBpbnQzMiBjb3VudCA9IDI7CiAgb3RoZXIuVGhpbmcgdGhpbmcgPSAzOwp9Ci8vIGNvbW1lbnQ="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded b9ea495ef542671a",
+  "directory": "",
+  "before": {
+   "factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOw==",
+   "router.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vZmFjdG9yeSc7IGV4cG9ydCBjb25zdCBhcHBSb3V0ZXIgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7"
+  },
+  "after": {
+   "factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOw==",
+   "server/router.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4uL2ZhY3RvcnknOyBleHBvcnQgY29uc3QgYXBwUm91dGVyID0gdC5yb3V0ZXIoeyBnZXQ6IHQucHJvY2VkdXJlLnF1ZXJ5KCgpID0+IG51bGwpIH0pOw=="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded c2133fc9b3a277e2",
+  "directory": "",
+  "before": {
+   "openapi.yml": "b3BlbmFwaTogMy4wLjAKcGF0aHM6CiAgL29yZGVyczoKICAgIGdldDoKICAgICAgcmVzcG9uc2VzOgogICAgICAgICcyMDAnOgogICAgICAgICAgY29udGVudDoKICAgICAgICAgICAgYXBwbGljYXRpb24vanNvbjoKICAgICAgICAgICAgICBzY2hlbWE6CiAgICAgICAgICAgICAgICB0eXBlOiBvYmplY3QKICAgICAgICAgICAgICAgIHByb3BlcnRpZXM6CiAgICAgICAgICAgICAgICAgIGlkOiAmaWRlbnRpZmllciB7dHlwZTogc3RyaW5nfQogICAgICAgICAgICAgICAgICBwYXJlbnQ6ICppZGVudGlmaWVyCg=="
+  },
+  "after": {
+   "openapi.yml": "b3BlbmFwaTogMy4wLjAKcGF0aHM6CiAgL29yZGVyczoKICAgIGdldDoKICAgICAgcmVzcG9uc2VzOgogICAgICAgICcyMDAnOgogICAgICAgICAgY29udGVudDoKICAgICAgICAgICAgYXBwbGljYXRpb24vanNvbjoKICAgICAgICAgICAgICBzY2hlbWE6CiAgICAgICAgICAgICAgICB0eXBlOiBvYmplY3QKICAgICAgICAgICAgICAgIHByb3BlcnRpZXM6CiAgICAgICAgICAgICAgICAgIGlkOiAmaWRlbnRpZmllciB7dHlwZTogaW50ZWdlcn0KICAgICAgICAgICAgICAgICAgcGFyZW50OiAqaWRlbnRpZmllcgo="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-type-changed",
+    "line": 12,
+    "column": 19,
+    "message": "Response field \"id\" of GET /orders changed type from string to integer. Clients that parse it as string break.",
+    "file": "openapi.yml"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 13,
+    "column": 19,
+    "message": "Response field \"parent\" of GET /orders changed type from string to integer. Clients that parse it as string break.",
+    "file": "openapi.yml"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded c6a1d37f87636517",
+  "directory": "",
+  "before": {
+   "router.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBjb25zdCB0ID0gaW5pdFRSUEMuY3JlYXRlKCk7IGV4cG9ydCBjb25zdCBhcHBSb3V0ZXIgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7",
+   "service.proto": "c3ludGF4ID0gInByb3RvMyI7IHNlcnZpY2UgT3JkZXJzIHsgcnBjIEdldCAoT3JkZXIpIHJldHVybnMgKE9yZGVyKTsgfQ=="
+  },
+  "after": {
+   "router.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBjb25zdCB0ID0gaW5pdFRSUEMuY3JlYXRlKCk7IGV4cG9ydCBjb25zdCBhcHBSb3V0ZXIgPSB0LnJvdXRlcih7",
+   "service.proto": "c3ludGF4ID0gInByb3RvMyI7IHNlcnZpY2UgT3JkZXJzIHsg"
+  },
+  "scannedFiles": 2,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "router.ts: tRPC router source has invalid syntax.",
+   "Skipped service.proto: Unclosed block in Protobuf source."
+  ]
+ },
+ {
+  "name": "recorded c886f0385703aded",
+  "directory": "",
+  "before": {
+   "src/dto.ts": "CiAgICBleHBvcnQgY2xhc3MgQ3JlYXRlVXNlckR0byB7IGVtYWlsOiBzdHJpbmc7IG5pY2tuYW1lPzogc3RyaW5nOyByb2xlOiAnYScgfCAnYic7IH0KICAgIGV4cG9ydCBjbGFzcyBVc2VyRHRvIHsgaWQ6IHN0cmluZzsgZW1haWw6IHN0cmluZzsgYWdlOiBudW1iZXI7IH0KICA=",
+   "src/users.controller.ts": "CiAgICBpbXBvcnQgeyBCb2R5LCBDb250cm9sbGVyLCBHZXQsIFBvc3QgfSBmcm9tICdAbmVzdGpzL2NvbW1vbic7CiAgICBpbXBvcnQgeyBDcmVhdGVVc2VyRHRvLCBVc2VyRHRvIH0gZnJvbSAnLi9kdG8nOwogICAgQENvbnRyb2xsZXIoJ3VzZXJzJykKICAgIGV4cG9ydCBjbGFzcyBVc2Vyc0NvbnRyb2xsZXIgewogICAgICBAUG9zdCgpIGNyZWF0ZShAQm9keSgpIGJvZHk6IENyZWF0ZVVzZXJEdG8pOiBQcm9taXNlPFVzZXJEdG8+IHsgcmV0dXJuIG51bGwgYXMgbmV2ZXI7IH0KICAgICAgQEdldCgpIGxpc3QoKTogUHJvbWlzZTxVc2VyRHRvW10+IHsgcmV0dXJuIG51bGwgYXMgbmV2ZXI7IH0KICAgIH0KICA="
+  },
+  "after": {
+   "src/dto.ts": "CiAgICAgIGV4cG9ydCBjbGFzcyBDcmVhdGVVc2VyRHRvIHsgZW1haWw6IHN0cmluZzsgbmlja25hbWU6IHN0cmluZzsgcGhvbmU6IHN0cmluZzsgcm9sZTogJ2EnOyB9CiAgICAgIGV4cG9ydCBjbGFzcyBVc2VyRHRvIHsgaWQ6IHN0cmluZzsgYWdlOiBzdHJpbmc7IH0KICAgIA==",
+   "src/users.controller.ts": "CiAgICBpbXBvcnQgeyBCb2R5LCBDb250cm9sbGVyLCBHZXQsIFBvc3QgfSBmcm9tICdAbmVzdGpzL2NvbW1vbic7CiAgICBpbXBvcnQgeyBDcmVhdGVVc2VyRHRvLCBVc2VyRHRvIH0gZnJvbSAnLi9kdG8nOwogICAgQENvbnRyb2xsZXIoJ3VzZXJzJykKICAgIGV4cG9ydCBjbGFzcyBVc2Vyc0NvbnRyb2xsZXIgewogICAgICBAUG9zdCgpIGNyZWF0ZShAQm9keSgpIGJvZHk6IENyZWF0ZVVzZXJEdG8pOiBQcm9taXNlPFVzZXJEdG8+IHsgcmV0dXJuIG51bGwgYXMgbmV2ZXI7IH0KICAgICAgQEdldCgpIGxpc3QoKTogUHJvbWlzZTxVc2VyRHRvW10+IHsgcmV0dXJuIG51bGwgYXMgbmV2ZXI7IH0KICAgIH0KICA="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-field",
+    "line": 3,
+    "column": 40,
+    "message": "Response property UserDto.email was removed. Clients that read it get undefined. (removed; line 3 is in the version at HEAD)",
+    "file": "src/dto.ts"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 3,
+    "column": 42,
+    "message": "Property UserDto.age changed type from number to string. Clients that parse the old type break.",
+    "file": "src/dto.ts"
+   },
+   {
+    "ruleId": "api-required-input",
+    "line": 2,
+    "column": 51,
+    "message": "Request property CreateUserDto.nickname is now required. Clients that omit it get a 400 response.",
+    "file": "src/dto.ts"
+   },
+   {
+    "ruleId": "api-enum-value-removed",
+    "line": 2,
+    "column": 84,
+    "message": "Request property CreateUserDto.role no longer accepts 'b'. Clients that send it are rejected.",
+    "file": "src/dto.ts"
+   },
+   {
+    "ruleId": "api-required-input",
+    "line": 2,
+    "column": 69,
+    "message": "Request property CreateUserDto.phone is new and required. Clients that do not send it get a 400 response.",
+    "file": "src/dto.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded cfba99ab4cd82756",
+  "directory": "",
+  "before": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL3VzZXJzIjogewogICAgICAiZ2V0IjogewogICAgICAgICJwYXJhbWV0ZXJzIjogWwogICAgICAgICAgewogICAgICAgICAgICAibmFtZSI6ICJsaW1pdCIsCiAgICAgICAgICAgICJpbiI6ICJxdWVyeSIsCiAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgInR5cGUiOiAiaW50ZWdlciIKICAgICAgICAgICAgfQogICAgICAgICAgfQogICAgICAgIF0sCiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICAgInNjaGVtYSI6IHsKICAgICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvVXNlciIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJwb3N0IjogewogICAgICAgICJyZXF1ZXN0Qm9keSI6IHsKICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAiYXBwbGljYXRpb24vanNvbiI6IHsKICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvTmV3VXNlciIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9LAogICAgICAgICJyZXNwb25zZXMiOiB7CiAgICAgICAgICAiMjAxIjogewogICAgICAgICAgICAiZGVzY3JpcHRpb24iOiAiY3JlYXRlZCIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJkZWxldGUiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDQiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJnb25lIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfQogICAgfQogIH0sCiAgImNvbXBvbmVudHMiOiB7CiAgICAic2NoZW1hcyI6IHsKICAgICAgIlVzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJpZCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfSwKICAgICAgIk5ld1VzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicmVxdWlyZWQiOiBbCiAgICAgICAgICAiZW1haWwiCiAgICAgICAgXSwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJyb2xlIjogewogICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciLAogICAgICAgICAgICAiZW51bSI6IFsKICAgICAgICAgICAgICAiYWRtaW4iLAogICAgICAgICAgICAgICJtZW1iZXIiCiAgICAgICAgICAgIF0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0="
+  },
+  "after": {
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL3VzZXJzIjogewogICAgICAiZ2V0IjogewogICAgICAgICJwYXJhbWV0ZXJzIjogWwogICAgICAgICAgewogICAgICAgICAgICAibmFtZSI6ICJsaW1pdCIsCiAgICAgICAgICAgICJpbiI6ICJxdWVyeSIsCiAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgICB9CiAgICAgICAgICB9CiAgICAgICAgXSwKICAgICAgICAicmVzcG9uc2VzIjogewogICAgICAgICAgIjIwMCI6IHsKICAgICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICAgImFwcGxpY2F0aW9uL2pzb24iOiB7CiAgICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgICAiJHJlZiI6ICIjL2NvbXBvbmVudHMvc2NoZW1hcy9Vc2VyIgogICAgICAgICAgICAgICAgfQogICAgICAgICAgICAgIH0KICAgICAgICAgICAgfQogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfSwKICAgICAgInBvc3QiOiB7CiAgICAgICAgInJlcXVlc3RCb2R5IjogewogICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgICAiJHJlZiI6ICIjL2NvbXBvbmVudHMvc2NoZW1hcy9OZXdVc2VyIgogICAgICAgICAgICAgIH0KICAgICAgICAgICAgfQogICAgICAgICAgfQogICAgICAgIH0sCiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDEiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJjcmVhdGVkIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfQogICAgfQogIH0sCiAgImNvbXBvbmVudHMiOiB7CiAgICAic2NoZW1hcyI6IHsKICAgICAgIlVzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJpZCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfSwKICAgICAgIk5ld1VzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicmVxdWlyZWQiOiBbCiAgICAgICAgICAiZW1haWwiLAogICAgICAgICAgInJvbGUiCiAgICAgICAgXSwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJyb2xlIjogewogICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciLAogICAgICAgICAgICAiZW51bSI6IFsKICAgICAgICAgICAgICAibWVtYmVyIgogICAgICAgICAgICBdCiAgICAgICAgICB9CiAgICAgICAgfQogICAgICB9CiAgICB9CiAgfQp9"
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-field",
+    "line": 60,
+    "column": 20,
+    "message": "Response field \"email\" of GET /users (200) was removed. Clients that read it get undefined or fail to parse the response. (removed; line 60 is in the version at HEAD)",
+    "file": "openapi.json"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 11,
+    "column": 23,
+    "message": "The query parameter \"limit\" of GET /users changed type from integer to string. Clients that send integer are rejected.",
+    "file": "openapi.json"
+   },
+   {
+    "ruleId": "api-required-input",
+    "line": 65,
+    "column": 19,
+    "message": "Request field \"role\" of POST /users is now required. Clients that do not send it get a 400 response.",
+    "file": "openapi.json"
+   },
+   {
+    "ruleId": "api-enum-value-removed",
+    "line": 65,
+    "column": 19,
+    "message": "Request field \"role\" of POST /users no longer accepts \"admin\". Clients that send it are rejected.",
+    "file": "openapi.json"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 43,
+    "column": 17,
+    "message": "Operation DELETE /users was removed. Clients that call it get 404 or 405. (removed; line 43 is in the version at HEAD)",
+    "file": "openapi.json"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded d2163863f56debc0",
+  "directory": "",
+  "before": {
+   "src/api.proto": "aW1wb3J0ICJ0eXBlcy5wcm90byI7IG1lc3NhZ2UgUmVzdWx0IHsgT3JkZXIgdmFsdWUgPSAxOyB9",
+   "src/types.proto": "bWVzc2FnZSBPcmRlciB7IHN0cmluZyBpZCA9IDE7IH0=",
+   "types.proto": "bWVzc2FnZSBPcmRlciB7IHN0cmluZyBpZCA9IDE7IH0="
+  },
+  "after": {
+   "src/api.proto": "aW1wb3J0ICJ0eXBlcy5wcm90byI7IG1lc3NhZ2UgUmVzdWx0IHsgT3JkZXIgdmFsdWUgPSAxOyB9Ci8vIGNoYW5nZWQ=",
+   "src/types.proto": "bWVzc2FnZSBPcmRlciB7IHN0cmluZyBpZCA9IDE7IH0=",
+   "types.proto": "bWVzc2FnZSBPcmRlciB7IHN0cmluZyBpZCA9IDE7IH0="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded d59be9c1e7a55340",
+  "directory": "",
+  "before": {
+   "first.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IHJwYyBEZWxldGUgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0gc2VydmljZSBMZWdhY3kgeyBycGMgUGluZyAoT3JkZXIpIHJldHVybnMgKE9yZGVyKTsgfQ==",
+   "second.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIEJ1bmRsZSB7fQ=="
+  },
+  "after": {
+   "first.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIExlZ2FjeSB7IHJwYyBQaW5nIChPcmRlcikgcmV0dXJucyAoT3JkZXIpOyB9",
+   "second.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIEJ1bmRsZSB7fSBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 65,
+    "message": "Protobuf RPC shop.Orders.Delete was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "first.proto"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded d5abcf1256d890a7",
+  "directory": "",
+  "before": {
+   "openapi.yaml": "b3BlbmFwaTogMy4wLjAKcGF0aHM6CiAgL29yZGVyczoKICAgIGdldDoKICAgICAgcmVzcG9uc2VzOgogICAgICAgICcyMDAnOgogICAgICAgICAgY29udGVudDoKICAgICAgICAgICAgYXBwbGljYXRpb24vanNvbjoKICAgICAgICAgICAgICBzY2hlbWE6CiAgICAgICAgICAgICAgICAkcmVmOiAnIy9jb21wb25lbnRzL3NjaGVtYXMvT3JkZXInCiAgICBkZWxldGU6CiAgICAgIHJlc3BvbnNlczoKICAgICAgICAnMjA0Jzoge2Rlc2NyaXB0aW9uOiBnb25lfQpjb21wb25lbnRzOgogIHNjaGVtYXM6CiAgICBPcmRlcjoKICAgICAgdHlwZTogb2JqZWN0CiAgICAgIHByb3BlcnRpZXM6CiAgICAgICAgaWQ6IHt0eXBlOiBzdHJpbmd9CiAgICAgICAgdG90YWw6IHt0eXBlOiBudW1iZXJ9Cg=="
+  },
+  "after": {
+   "openapi.yaml": "b3BlbmFwaTogMy4wLjAKcGF0aHM6CiAgL29yZGVyczoKICAgIGdldDoKICAgICAgcmVzcG9uc2VzOgogICAgICAgICcyMDAnOgogICAgICAgICAgY29udGVudDoKICAgICAgICAgICAgYXBwbGljYXRpb24vanNvbjoKICAgICAgICAgICAgICBzY2hlbWE6CiAgICAgICAgICAgICAgICAkcmVmOiAnIy9jb21wb25lbnRzL3NjaGVtYXMvT3JkZXInCmNvbXBvbmVudHM6CiAgc2NoZW1hczoKICAgIE9yZGVyOgogICAgICB0eXBlOiBvYmplY3QKICAgICAgcHJvcGVydGllczoKICAgICAgICB0b3RhbDoge3R5cGU6IHN0cmluZ30K"
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-field",
+    "line": 19,
+    "column": 9,
+    "message": "Response field \"id\" of GET /orders (200) was removed. Clients that read it get undefined or fail to parse the response. (removed; line 19 is in the version at HEAD)",
+    "file": "openapi.yaml"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 16,
+    "column": 9,
+    "message": "Response field \"total\" of GET /orders changed type from number to string. Clients that parse it as number break.",
+    "file": "openapi.yaml"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 11,
+    "column": 5,
+    "message": "Operation DELETE /orders was removed. Clients that call it get 404 or 405. (removed; line 11 is in the version at HEAD)",
+    "file": "openapi.yaml"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded d626ad3237a31a01",
+  "directory": "",
+  "before": {
+   "api.ts": "aW1wb3J0IHsgbWFrZSwgcHJvYyB9IGZyb20gJy4vZmFjdG9yeSc7IGV4cG9ydCBjb25zdCBhcGkgPSBtYWtlKHsgZ2V0OiBwcm9jLnF1ZXJ5KCgpID0+IG51bGwpIH0pOw==",
+   "factory.ts": "aW1wb3J0IHsgXHUwMDY5bml0VFJQQyBhcyBpbml0aWFsaXplIH0gZnJvbSAnQHRycGMvXHUwMDczZXJ2ZXInOwogICAgICBjb25zdCB0ID0gaW5pdGlhbGl6ZS5jcmVhdGUoKTsgZXhwb3J0IGNvbnN0IG1ha2UgPSB0LnJvdXRlciwgcHJvYyA9IHQucHJvY2VkdXJlOw=="
+  },
+  "after": {
+   "api.ts": "aW1wb3J0IHsgbWFrZSwgcHJvYyB9IGZyb20gJy4vZmFjdG9yeSc7IGV4cG9ydCBjb25zdCBhcGkgPSBtYWtlKHsgbGlzdDogcHJvYy5xdWVyeSgoKSA9PiBudWxsKSB9KTs=",
+   "factory.ts": "aW1wb3J0IHsgXHUwMDY5bml0VFJQQyBhcyBpbml0aWFsaXplIH0gZnJvbSAnQHRycGMvXHUwMDczZXJ2ZXInOwogICAgICBjb25zdCB0ID0gaW5pdGlhbGl6ZS5jcmVhdGUoKTsgZXhwb3J0IGNvbnN0IG1ha2UgPSB0LnJvdXRlciwgcHJvYyA9IHQucHJvY2VkdXJlOw=="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 72,
+    "message": "tRPC procedure api.get was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "api.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded da28a5d69d52c921",
+  "directory": "",
+  "before": {
+   "app.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vdHJwYyc7IGltcG9ydCB7IG9yZGVycyB9IGZyb20gJy4vb3JkZXJzJzsgZXhwb3J0IGNvbnN0IGFwcFJvdXRlciA9IHQucm91dGVyKHsgb3JkZXJzIH0pOw==",
+   "orders.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vdHJwYyc7IGV4cG9ydCBjb25zdCBvcmRlcnMgPSB0LnJvdXRlcih7IG9sZDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7",
+   "trpc.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOw=="
+  },
+  "after": {
+   "app.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vdHJwYyc7IGltcG9ydCB7IG9yZGVycyB9IGZyb20gJy4vb3JkZXJzJzsgZXhwb3J0IGNvbnN0IGFwcFJvdXRlciA9IHQucm91dGVyKHsgb3JkZXJzIH0pOw==",
+   "orders.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vdHJwYyc7IGV4cG9ydCBjb25zdCBvcmRlcnMgPSB0LnJvdXRlcih7IHJlcGxhY2VtZW50OiB0LnByb2NlZHVyZS5xdWVyeSgoKSA9PiBudWxsKSB9KTs=",
+   "trpc.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOw=="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 89,
+    "message": "tRPC procedure appRouter.orders.old was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "app.ts"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 67,
+    "message": "tRPC procedure orders.old was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "orders.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded db5ca155086cc862",
+  "directory": "",
+  "before": {
+   "one/old.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0="
+  },
+  "after": {
+   "one/old.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIE9yZGVycyB7fQ==",
+   "two/new.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 32,
+    "message": "Protobuf RPC shop.Orders.Get was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "one/old.proto"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded df6c854f264d876a",
+  "directory": "",
+  "before": {
+   "src/base.ts": "ZXhwb3J0IGNsYXNzIEJhc2UgeyBpZDogc3RyaW5nOyBhZ2U6IG51bWJlcjsgfQ==",
+   "src/child.ts": "aW1wb3J0IHsgQmFzZSB9IGZyb20gIi4vYmFzZSI7CmV4cG9ydCBjbGFzcyBDcmVhdGVEdG8gZXh0ZW5kcyBCYXNlIHsgbmFtZTogc3RyaW5nOyB9",
+   "src/obsolete.controller.ts": "ZXhwb3J0IGNsYXNzIE9ic29sZXRlQ29udHJvbGxlciB7fQ==",
+   "src/x.controller.ts": "CiAgICBpbXBvcnQgeyBCb2R5LCBDb250cm9sbGVyLCBQb3N0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOwogICAgaW1wb3J0IHsgQ3JlYXRlRHRvIH0gZnJvbSAnLi9jaGlsZCc7CiAgICBAQ29udHJvbGxlcigneCcpCiAgICBleHBvcnQgY2xhc3MgWENvbnRyb2xsZXIgewogICAgICBAUG9zdCgpIGNyZWF0ZShAQm9keSgpIGJvZHk6IENyZWF0ZUR0byk6IHZvaWQge30KICAgIH0KICA="
+  },
+  "after": {
+   "src/base.ts": "ZXhwb3J0IGNsYXNzIEJhc2UgeyBhZ2U6IHN0cmluZzsgZXh0cmE6IHN0cmluZzsgfQ==",
+   "src/child.ts": "aW1wb3J0IHsgQmFzZSB9IGZyb20gIi4vYmFzZSI7CmV4cG9ydCBjbGFzcyBDcmVhdGVEdG8gZXh0ZW5kcyBCYXNlIHsgbmFtZTogc3RyaW5nOyB9",
+   "src/x.controller.ts": "CiAgICBpbXBvcnQgeyBCb2R5LCBDb250cm9sbGVyLCBQb3N0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOwogICAgaW1wb3J0IHsgQ3JlYXRlRHRvIH0gZnJvbSAnLi9jaGlsZCc7CiAgICBAQ29udHJvbGxlcigneCcpCiAgICBleHBvcnQgY2xhc3MgWENvbnRyb2xsZXIgewogICAgICBAUG9zdCgpIGNyZWF0ZShAQm9keSgpIGJvZHk6IENyZWF0ZUR0byk6IHZvaWQge30KICAgIH0KICA="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-type-changed",
+    "line": 2,
+    "column": 14,
+    "message": "Property CreateDto.age changed type from number to string. Clients that send the old type are rejected.",
+    "file": "src/child.ts"
+   },
+   {
+    "ruleId": "api-required-input",
+    "line": 2,
+    "column": 14,
+    "message": "Request property CreateDto.extra is new and required. Clients that do not send it get a 400 response.",
+    "file": "src/child.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded e004fbb9a30addf5",
+  "directory": "",
+  "before": {
+   "api/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgIiRyZWYiOiAiLi9wYXRocy9vcmRlci5qc29uIgogICAgfQogIH0sCiAgImNvbXBvbmVudHMiOiB7CiAgICAic2NoZW1hcyI6IHsKICAgICAgIlVzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJpZCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfSwKICAgICAgIk5ld1VzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicmVxdWlyZWQiOiBbCiAgICAgICAgICAiZW1haWwiCiAgICAgICAgXSwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJyb2xlIjogewogICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciLAogICAgICAgICAgICAiZW51bSI6IFsKICAgICAgICAgICAgICAiYWRtaW4iLAogICAgICAgICAgICAgICJtZW1iZXIiCiAgICAgICAgICAgIF0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0=",
+   "api/paths/order.json": "eyJnZXQiOnsicmVzcG9uc2VzIjp7IjIwMCI6eyJjb250ZW50Ijp7ImFwcGxpY2F0aW9uL2pzb24iOnsic2NoZW1hIjp7IiRyZWYiOiIuLi9zY2hlbWFzL29yZGVyLmpzb24ifX19fX19fQ==",
+   "api/schemas/order.json": "eyJwcm9wZXJ0aWVzIjp7ImlkIjp7InR5cGUiOiJzdHJpbmcifSwibmFtZSI6eyJ0eXBlIjoic3RyaW5nIn19fQ=="
+  },
+  "after": {
+   "api/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgIiRyZWYiOiAiLi9wYXRocy9vcmRlci5qc29uIgogICAgfQogIH0sCiAgImNvbXBvbmVudHMiOiB7CiAgICAic2NoZW1hcyI6IHsKICAgICAgIlVzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJpZCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfSwKICAgICAgIk5ld1VzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicmVxdWlyZWQiOiBbCiAgICAgICAgICAiZW1haWwiCiAgICAgICAgXSwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJyb2xlIjogewogICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciLAogICAgICAgICAgICAiZW51bSI6IFsKICAgICAgICAgICAgICAiYWRtaW4iLAogICAgICAgICAgICAgICJtZW1iZXIiCiAgICAgICAgICAgIF0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0=",
+   "api/paths/order.json": "eyJnZXQiOnsicmVzcG9uc2VzIjp7IjIwMCI6eyJjb250ZW50Ijp7ImFwcGxpY2F0aW9uL2pzb24iOnsic2NoZW1hIjp7IiRyZWYiOiIuLi9zY2hlbWFzL29yZGVyLmpzb24ifX19fX19fQ==",
+   "api/schemas/order.json": "eyJwcm9wZXJ0aWVzIjp7ImlkIjp7InR5cGUiOiJzdHJpbmcifX19"
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-field",
+    "line": 1,
+    "column": 46,
+    "message": "Response field \"name\" of GET /orders (200) was removed. Clients that read it get undefined or fail to parse the response. (removed; line 1 is in the version at HEAD)",
+    "file": "api/schemas/order.json"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded e71b1f29711eeedc",
+  "directory": "",
+  "before": {
+   "app.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vdHJwYyc7IGltcG9ydCB7IG9yZGVycyB9IGZyb20gJy4vb3JkZXJzJzsgZXhwb3J0IGNvbnN0IGFwcFJvdXRlciA9IHQucm91dGVyKHsgb3JkZXJzIH0pOw==",
+   "orders.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vdHJwYyc7IGV4cG9ydCBjb25zdCBvcmRlcnMgPSB0LnJvdXRlcih7IG9sZDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7",
+   "trpc.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOw=="
+  },
+  "after": {
+   "app.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vdHJwYyc7IGltcG9ydCB7IG9yZGVycyB9IGZyb20gJy4vb3JkZXJzJzsgZXhwb3J0IGNvbnN0IGFwcFJvdXRlciA9IHQucm91dGVyKHsgLi4uZHluYW1pY1JvdXRlcyB9KTs=",
+   "orders.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vdHJwYyc7IGV4cG9ydCBjb25zdCBvcmRlcnMgPSB0LnJvdXRlcih7IHJlcGxhY2VtZW50OiB0LnByb2NlZHVyZS5xdWVyeSgoKSA9PiBudWxsKSB9KTs=",
+   "trpc.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOw=="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 67,
+    "message": "tRPC procedure orders.old was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "orders.ts"
+   }
+  ],
+  "stderr": [
+   "app.ts: appRouter router composition is unknown."
+  ]
+ },
+ {
+  "name": "recorded e8e308516197dd69",
+  "directory": "",
+  "before": {
+   "api.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vZmFjdG9yeSc7IGV4cG9ydCBjb25zdCBhcGkgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7IGNvbnN0IGJyb2tlbiA9IDs=",
+   "factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOw=="
+  },
+  "after": {
+   "api.ts": "aW1wb3J0IHsgdCB9IGZyb20gJy4vZmFjdG9yeSc7IGV4cG9ydCBjb25zdCBhcGkgPSB0LnJvdXRlcih7IGdldDogdC5wcm9jZWR1cmUucXVlcnkoKCkgPT4gbnVsbCkgfSk7IGNvbnN0IGJyb2tlbiA9IDsKLy8gY2hhbmdlZA==",
+   "factory.ts": "aW1wb3J0IHsgaW5pdFRSUEMgfSBmcm9tICdAdHJwYy9zZXJ2ZXInOyBleHBvcnQgY29uc3QgdCA9IGluaXRUUlBDLmNyZWF0ZSgpOw=="
+  },
+  "scannedFiles": 1,
+  "incomplete": true,
+  "findings": [],
+  "stderr": [
+   "api.ts: tRPC router source has invalid syntax."
+  ]
+ },
+ {
+  "name": "recorded ec7ce99bc97c90ef",
+  "directory": "",
+  "before": {
+   "api/definitions/request.json": "eyJvcmRlciI6eyIkcmVmIjoiLi4vc2NoZW1hcy9vcmRlciUyMGZpZWxkcy5qc29uIn19",
+   "api/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgInBvc3QiOiB7CiAgICAgICAgInJlcXVlc3RCb2R5IjogewogICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgICAiJHJlZiI6ICIuL2RlZmluaXRpb25zL3JlcXVlc3QuanNvbiMvb3JkZXIiCiAgICAgICAgICAgICAgfQogICAgICAgICAgICB9CiAgICAgICAgICB9CiAgICAgICAgfQogICAgICB9CiAgICB9CiAgfSwKICAiY29tcG9uZW50cyI6IHsKICAgICJzY2hlbWFzIjoge30KICB9Cn0=",
+   "api/schemas/order fields.json": "ewogICJwcm9wZXJ0aWVzIjogewogICAgInF1YW50aXR5IjogewogICAgICAidHlwZSI6ICJudW1iZXIiCiAgICB9CiAgfQp9"
+  },
+  "after": {
+   "api/definitions/request.json": "eyJvcmRlciI6eyIkcmVmIjoiLi4vc2NoZW1hcy9vcmRlciUyMGZpZWxkcy5qc29uIn19",
+   "api/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgInBvc3QiOiB7CiAgICAgICAgInJlcXVlc3RCb2R5IjogewogICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgICAiJHJlZiI6ICIuL2RlZmluaXRpb25zL3JlcXVlc3QuanNvbiMvb3JkZXIiCiAgICAgICAgICAgICAgfQogICAgICAgICAgICB9CiAgICAgICAgICB9CiAgICAgICAgfQogICAgICB9CiAgICB9CiAgfSwKICAiY29tcG9uZW50cyI6IHsKICAgICJzY2hlbWFzIjoge30KICB9Cn0=",
+   "api/schemas/order fields.json": "ewogICJwcm9wZXJ0aWVzIjogewogICAgInF1YW50aXR5IjogewogICAgICAidHlwZSI6ICJudW1iZXIiCiAgICB9CiAgfSwKICAicmVxdWlyZWQiOiBbCiAgICAicXVhbnRpdHkiCiAgXQp9"
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-required-input",
+    "line": 3,
+    "column": 17,
+    "message": "Request field \"quantity\" of POST /orders is now required. Clients that do not send it get a 400 response.",
+    "file": "api/schemas/order fields.json"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded f1ac66c676fc0866",
+  "directory": "",
+  "before": {
+   "app/dto.ts": "aW1wb3J0IHsgVXNlckR0byBhcyBCYXNlIH0gZnJvbSAnLi4vb3V0c2lkZSc7IGV4cG9ydCBjbGFzcyBVc2VyRHRvIGV4dGVuZHMgQmFzZSB7IGlkOiBzdHJpbmc7IH0=",
+   "app/local.controller.ts": "aW1wb3J0IHsgQ29udHJvbGxlciwgR2V0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOwppbXBvcnQgeyBVc2VyRHRvIH0gZnJvbSAnLi9kdG8nOwpAQ29udHJvbGxlcigpIGV4cG9ydCBjbGFzcyBVc2Vyc0NvbnRyb2xsZXIgeyBAR2V0KCkgcmVhZCgpOiBVc2VyRHRvIHsgdGhyb3cgbmV3IEVycm9yKCk7IH0gfQ==",
+   "app/users.controller.ts": "aW1wb3J0IHsgQ29udHJvbGxlciwgR2V0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOwppbXBvcnQgeyBVc2VyRHRvIH0gZnJvbSAnLi4vb3V0c2lkZSc7CkBDb250cm9sbGVyKCkgZXhwb3J0IGNsYXNzIFVzZXJzQ29udHJvbGxlciB7IEBHZXQoKSByZWFkKCk6IFVzZXJEdG8geyB0aHJvdyBuZXcgRXJyb3IoKTsgfSB9",
+   "outside.ts": "ZXhwb3J0IGNsYXNzIFVzZXJEdG8geyBuYW1lOiBzdHJpbmc7IH0="
+  },
+  "after": {
+   "app/dto.ts": "aW1wb3J0IHsgVXNlckR0byBhcyBCYXNlIH0gZnJvbSAnLi4vb3V0c2lkZSc7IGV4cG9ydCBjbGFzcyBVc2VyRHRvIGV4dGVuZHMgQmFzZSB7IGlkOiBzdHJpbmc7IH0KLy8gY2hhbmdlZA==",
+   "app/local.controller.ts": "aW1wb3J0IHsgQ29udHJvbGxlciwgR2V0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOwppbXBvcnQgeyBVc2VyRHRvIH0gZnJvbSAnLi9kdG8nOwpAQ29udHJvbGxlcigpIGV4cG9ydCBjbGFzcyBVc2Vyc0NvbnRyb2xsZXIgeyBAR2V0KCkgcmVhZCgpOiBVc2VyRHRvIHsgdGhyb3cgbmV3IEVycm9yKCk7IH0gfQ==",
+   "app/users.controller.ts": "aW1wb3J0IHsgQ29udHJvbGxlciwgR2V0IH0gZnJvbSAnQG5lc3Rqcy9jb21tb24nOwppbXBvcnQgeyBVc2VyRHRvIH0gZnJvbSAnLi4vb3V0c2lkZSc7CkBDb250cm9sbGVyKCkgZXhwb3J0IGNsYXNzIFVzZXJzQ29udHJvbGxlciB7IEBHZXQoKSByZWFkKCk6IFVzZXJEdG8geyB0aHJvdyBuZXcgRXJyb3IoKTsgfSB9Ci8vIGNoYW5nZWQ=",
+   "outside.ts": "ZXhwb3J0IGNsYXNzIFVzZXJEdG8ge30="
+  },
+  "scannedFiles": 5,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-field",
+    "line": 1,
+    "column": 24,
+    "message": "Response property UserDto.name was removed. Clients that read it get undefined. (removed; line 1 is in the version at HEAD)",
+    "file": "outside.ts"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded f36064af2a5bbd09",
+  "directory": "",
+  "before": {
+   "openapi.yaml": "eyJvcGVuYXBpIjoiMy4wLjAiLCJwYXRocyI6eyIvYSI6eyJnZXQiOnsicmVzcG9uc2VzIjp7IjIwMCI6eyJkZXNjcmlwdGlvbiI6Im9rIn19fX19fQ=="
+  },
+  "after": {
+   "openapi.yaml": "b3BlbmFwaTogMy4wLjAKcGF0aHM6IHt9Cg=="
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 35,
+    "message": "Operation GET /a was removed. Clients that call it get 404 or 405. (removed; line 1 is in the version at HEAD)",
+    "file": "openapi.yaml"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded f545cc63092e3e46",
+  "directory": "",
+  "before": {
+   "schema.graphql": "CiAgICAiQSB1c2VyIgogICAgdHlwZSBRdWVyeSB7CiAgICAgIHVzZXIoaWQ6IElEISwgdmVyYm9zZTogQm9vbGVhbiA9IGZhbHNlKTogVXNlcgogICAgICB1c2VyczogW1VzZXIhXSEKICAgIH0KICAgIHR5cGUgTXV0YXRpb24geyByZW5hbWUoaWQ6IElEISwgbmFtZTogU3RyaW5nKTogVXNlciB9CiAgICB0eXBlIFVzZXIgeyBpZDogSUQhIG5hbWU6IFN0cmluZyEgbGVnYWN5OiBTdHJpbmcgfQogICAgaW5wdXQgRmlsdGVyIHsgbmFtZTogU3RyaW5nIH0KICAgIGVudW0gUm9sZSB7IEFETUlOIE1FTUJFUiB9CiAg"
+  },
+  "after": {
+   "schema.graphql": "CiAgICAiQSB1c2VyIgogICAgdHlwZSBRdWVyeSB7CiAgICAgIHVzZXIoaWQ6IElEISwgdmVyYm9zZTogQm9vbGVhbiA9IGZhbHNlKTogVXNlcgogICAgICB1c2VycyhmaXJzdDogSW50KTogW1VzZXIhXSEKICAgIH0KICAgIHR5cGUgTXV0YXRpb24geyByZW5hbWUoaWQ6IElEISwgbmFtZTogU3RyaW5nKTogVXNlciB9CiAgICB0eXBlIFVzZXIgeyBpZDogSUQhIG5hbWU6IFN0cmluZyEgbGVnYWN5OiBTdHJpbmchIGV4dHJhOiBJbnQgfQogICAgaW5wdXQgRmlsdGVyIHsgbmFtZTogU3RyaW5nIH0KICAgIGVudW0gUm9sZSB7IEFETUlOIE1FTUJFUiBHVUVTVCB9CiAg"
+  },
+  "scannedFiles": 1,
+  "incomplete": false,
+  "findings": [],
+  "stderr": []
+ },
+ {
+  "name": "recorded f88fb58adeb6fe1a",
+  "directory": "",
+  "before": {
+   "a.ts": "ZXhwb3J0IGNvbnN0IHZlcnNpb24gPSAxOwo=",
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgInBvc3QiOiB7CiAgICAgICAgInJlcXVlc3RCb2R5IjogewogICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgICAiJHJlZiI6ICIuL3NjaGVtYXMvb3JkZXIuanNvbiIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9LAogICJjb21wb25lbnRzIjogewogICAgInNjaGVtYXMiOiB7fQogIH0KfQ==",
+   "other/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL3VzZXJzIjogewogICAgICAiZ2V0IjogewogICAgICAgICJwYXJhbWV0ZXJzIjogWwogICAgICAgICAgewogICAgICAgICAgICAibmFtZSI6ICJsaW1pdCIsCiAgICAgICAgICAgICJpbiI6ICJxdWVyeSIsCiAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgInR5cGUiOiAiaW50ZWdlciIKICAgICAgICAgICAgfQogICAgICAgICAgfQogICAgICAgIF0sCiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICAgInNjaGVtYSI6IHsKICAgICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvVXNlciIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJwb3N0IjogewogICAgICAgICJyZXF1ZXN0Qm9keSI6IHsKICAgICAgICAgICJjb250ZW50IjogewogICAgICAgICAgICAiYXBwbGljYXRpb24vanNvbiI6IHsKICAgICAgICAgICAgICAic2NoZW1hIjogewogICAgICAgICAgICAgICAgIiRyZWYiOiAiIy9jb21wb25lbnRzL3NjaGVtYXMvTmV3VXNlciIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9LAogICAgICAgICJyZXNwb25zZXMiOiB7CiAgICAgICAgICAiMjAxIjogewogICAgICAgICAgICAiZGVzY3JpcHRpb24iOiAiY3JlYXRlZCIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0sCiAgICAgICJkZWxldGUiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDQiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJnb25lIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfQogICAgfQogIH0sCiAgImNvbXBvbmVudHMiOiB7CiAgICAic2NoZW1hcyI6IHsKICAgICAgIlVzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJpZCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfSwKICAgICAgIk5ld1VzZXIiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicmVxdWlyZWQiOiBbCiAgICAgICAgICAiZW1haWwiCiAgICAgICAgXSwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJlbWFpbCI6IHsKICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgfSwKICAgICAgICAgICJyb2xlIjogewogICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciLAogICAgICAgICAgICAiZW51bSI6IFsKICAgICAgICAgICAgICAiYWRtaW4iLAogICAgICAgICAgICAgICJtZW1iZXIiCiAgICAgICAgICAgIF0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0=",
+   "schemas/order.json": "e30=",
+   "tsconfig.json": "eyJmaWxlcyI6WyJhLnRzIl19"
+  },
+  "after": {
+   "a.ts": "ZXhwb3J0IGNvbnN0IHZlcnNpb24gPSAxOwo=",
+   "openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL29yZGVycyI6IHsKICAgICAgInBvc3QiOiB7CiAgICAgICAgInJlcXVlc3RCb2R5IjogewogICAgICAgICAgImNvbnRlbnQiOiB7CiAgICAgICAgICAgICJhcHBsaWNhdGlvbi9qc29uIjogewogICAgICAgICAgICAgICJzY2hlbWEiOiB7CiAgICAgICAgICAgICAgICAiJHJlZiI6ICIuL3NjaGVtYXMvb3JkZXIuanNvbiIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9LAogICJjb21wb25lbnRzIjogewogICAgInNjaGVtYXMiOiB7fQogIH0KfQ==",
+   "other/openapi.json": "ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7fSwKICAiY29tcG9uZW50cyI6IHsKICAgICJzY2hlbWFzIjogewogICAgICAiVXNlciI6IHsKICAgICAgICAidHlwZSI6ICJvYmplY3QiLAogICAgICAgICJwcm9wZXJ0aWVzIjogewogICAgICAgICAgImlkIjogewogICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciCiAgICAgICAgICB9LAogICAgICAgICAgImVtYWlsIjogewogICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciCiAgICAgICAgICB9CiAgICAgICAgfQogICAgICB9LAogICAgICAiTmV3VXNlciI6IHsKICAgICAgICAidHlwZSI6ICJvYmplY3QiLAogICAgICAgICJyZXF1aXJlZCI6IFsKICAgICAgICAgICJlbWFpbCIKICAgICAgICBdLAogICAgICAgICJwcm9wZXJ0aWVzIjogewogICAgICAgICAgImVtYWlsIjogewogICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciCiAgICAgICAgICB9LAogICAgICAgICAgInJvbGUiOiB7CiAgICAgICAgICAgICJ0eXBlIjogInN0cmluZyIsCiAgICAgICAgICAgICJlbnVtIjogWwogICAgICAgICAgICAgICJhZG1pbiIsCiAgICAgICAgICAgICAgIm1lbWJlciIKICAgICAgICAgICAgXQogICAgICAgICAgfQogICAgICAgIH0KICAgICAgfQogICAgfQogIH0KfQ==",
+   "tsconfig.json": "eyJmaWxlcyI6WyJhLnRzIl19"
+  },
+  "scannedFiles": 2,
+  "incomplete": true,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 5,
+    "column": 14,
+    "message": "Operation GET /users was removed. Clients that call it get 404 or 405. (removed; line 5 is in the version at HEAD)",
+    "file": "other/openapi.json"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 27,
+    "column": 15,
+    "message": "Operation POST /users was removed. Clients that call it get 404 or 405. (removed; line 27 is in the version at HEAD)",
+    "file": "other/openapi.json"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 43,
+    "column": 17,
+    "message": "Operation DELETE /users was removed. Clients that call it get 404 or 405. (removed; line 43 is in the version at HEAD)",
+    "file": "other/openapi.json"
+   }
+  ],
+  "stderr": [
+   "Skipped openapi.json: incomplete OpenAPI comparison: cannot resolve openapi.json refers to \"./schemas/order.json\" in the working tree"
+  ]
+ },
+ {
+  "name": "recorded fb20057cf656361a",
+  "directory": "",
+  "before": {
+   "first.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IHJwYyBEZWxldGUgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0gc2VydmljZSBMZWdhY3kgeyBycGMgUGluZyAoT3JkZXIpIHJldHVybnMgKE9yZGVyKTsgfQ==",
+   "second.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIEJ1bmRsZSB7fQ=="
+  },
+  "after": {
+   "second.proto": "cGFja2FnZSBzaG9wOyBzZXJ2aWNlIEJ1bmRsZSB7fSBzZXJ2aWNlIE9yZGVycyB7IHJwYyBHZXQgKE9yZGVyKSByZXR1cm5zIChPcmRlcik7IH0="
+  },
+  "scannedFiles": 2,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 65,
+    "message": "Protobuf RPC shop.Orders.Delete was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "first.proto"
+   },
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 120,
+    "message": "Protobuf RPC shop.Legacy.Ping was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "first.proto"
+   }
+  ],
+  "stderr": []
+ },
+ {
+  "name": "recorded fb9405246dc39a6b",
+  "directory": "",
+  "before": {
+   "old.proto": "c3ludGF4ID0gInByb3RvMyI7IHBhY2thZ2Ugc2hvcDsgc2VydmljZSBPcmRlcnMgeyBycGMgR2V0IChPcmRlcikgcmV0dXJucyAoT3JkZXIpOyBycGMgRGVsZXRlIChPcmRlcikgcmV0dXJucyAoT3JkZXIpOyB9"
+  },
+  "after": {
+   "moved.proto": "c3ludGF4ID0gInByb3RvMyI7IHBhY2thZ2Ugc2hvcDsgc2VydmljZSBPcmRlcnMgeyBycGMgR2V0IChPcmRlcikgcmV0dXJucyAoT3JkZXIpOyB9",
+   "other.proto": "c3ludGF4ID0gInByb3RvMyI7IHBhY2thZ2Ugb3RoZXI7IHNlcnZpY2UgT3JkZXJzIHsgcnBjIERlbGV0ZSAoT3JkZXIpIHJldHVybnMgKE9yZGVyKTsgfQ=="
+  },
+  "scannedFiles": 3,
+  "incomplete": false,
+  "findings": [
+   {
+    "ruleId": "api-removed-operation",
+    "line": 1,
+    "column": 84,
+    "message": "Protobuf RPC shop.Orders.Delete was removed. (removed; line 1 is in the version at HEAD)",
+    "file": "old.proto"
+   }
+  ],
+  "stderr": []
+ }
+]

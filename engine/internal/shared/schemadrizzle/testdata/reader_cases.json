@@ -1,0 +1,5747 @@
+{
+ "programs": [
+  {
+   "virtual-project/main.ts": "",
+   "fixtures/schema/drizzle-app/schema.ts": "import { sql } from 'drizzle-orm';\nimport { pgTable, pgEnum, pgSchema, uuid, text, integer, boolean, timestamp, index, unique, uniqueIndex, primaryKey, check } from 'drizzle-orm/pg-core';\nimport { mysqlTable, int, varchar, timestamp as mysqlTimestamp, index as mysqlIndex } from 'drizzle-orm/mysql-core';\n\nexport const statusEnum = pgEnum('status', ['open', 'closed']);\nexport const organizations = pgTable('organizations', { id: uuid().primaryKey(), slug: text().unique() });\nexport const cases = pgTable(\n  'cases',\n  {\n    id: uuid().primaryKey(),\n    organizationId: uuid('organization_id').notNull().references(() => organizations.id),\n    name: text().notNull(),\n    email: text('email'),\n    archived: boolean('archived'),\n    status: statusEnum('status'),\n    head: integer().notNull().default(0),\n    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),\n    requestKey: uuid('request_key'),\n  },\n  (table) => [\n    check('cases_head_check', sql`${table.head} >= 0`),\n    unique('cases_organization_request_key').on(table.organizationId, table.requestKey),\n    index('cases_organization_updated').on(table.organizationId, table.updatedAt.desc().nullsFirst(), table.id.desc()),\n    index('cases_name_trgm').using('gin', table.name.op('gin_trgm_ops')),\n    index('cases_status').on(table.status).using('gin'),\n    uniqueIndex('cases_email_lower').on(sql`lower(${table.email})`),\n    index('cases_open').on(table.head).where(sql`${table.status} = 'open'`),\n  ],\n);\nexport const memberships = pgTable(\n  'memberships',\n  { organizationId: uuid('organization_id').notNull(), userId: uuid('user_id').notNull() },\n  (table) => ({ pk: primaryKey({ columns: [table.organizationId, table.userId] }) }),\n);\nconst auth = pgSchema('auth');\nexport const sessions = auth.table('sessions', { id: uuid().primaryKey(), token: text() });\nexport const opaque = pgTable('opaque', { id: uuid().primaryKey() }, (table) => [makeIndexes(table)]);\nexport const contacts = pgTable('contacts', { email: text('email') }, ({email: address}) => [index('contact_email').on(address)]);\ndeclare function makeIndexes(table: unknown): unknown;\nexport const abandonedCarts = mysqlTable(\n  'abandoned_carts',\n  {\n    id: int('id').primaryKey(),\n    userId: int('user_id'),\n    guestEmail: varchar('guest_email', { length: 255 }),\n    lastUpdated: mysqlTimestamp('last_updated').notNull().defaultNow(),\n  },\n  (table) => [mysqlIndex('user_last_updated_idx').on(table.userId, table.lastUpdated)],\n);\n",
+   "fixtures/schema/drizzle-app/node_modules/drizzle-orm/package.json": "{\"name\":\"drizzle-orm\",\"types\":\"index.d.ts\"}",
+   "fixtures/schema/drizzle-app/node_modules/drizzle-orm/index.d.ts": "export declare class SQL { as(name: string): SQL }\nexport declare function sql(strings: TemplateStringsArray, ...values: unknown[]): SQL;\nexport declare function eq(left: unknown, right: unknown): SQL;\nexport declare function ne(left: unknown, right: unknown): SQL;\nexport declare function gt(left: unknown, right: unknown): SQL;\nexport declare function gte(left: unknown, right: unknown): SQL;\nexport declare function lt(left: unknown, right: unknown): SQL;\nexport declare function lte(left: unknown, right: unknown): SQL;\nexport declare function inArray(left: unknown, right: unknown[]): SQL;\nexport declare function between(left: unknown, low: unknown, high: unknown): SQL;\nexport declare function like(left: unknown, pattern: string): SQL;\nexport declare function ilike(left: unknown, pattern: string): SQL;\nexport declare function isNull(left: unknown): SQL;\nexport declare function and(...conditions: (SQL | undefined)[]): SQL;\nexport declare function or(...conditions: (SQL | undefined)[]): SQL;\nexport declare function desc(column: unknown): SQL;\nexport declare function asc(column: unknown): SQL;",
+   "fixtures/schema/drizzle-app/node_modules/drizzle-orm/pg-core/package.json": "{\"types\":\"index.d.ts\"}",
+   "fixtures/schema/drizzle-app/node_modules/drizzle-orm/pg-core/index.d.ts": "export declare class Column {\n  notNull(): this; primaryKey(): this; unique(name?: string): this; default(value: unknown): this; defaultNow(): this;\n  references(target: () => unknown, actions?: object): this; desc(): this; asc(): this; nullsFirst(): this;\n  op(name: string): this;\n}\nexport declare class IndexBuilder {\n  on(...columns: unknown[]): this; using(method: string, ...columns: unknown[]): this; where(condition: unknown): this;\n  concurrently(): this;\n}\nexport declare function uuid(name?: string): Column;\nexport declare function text(name?: string, config?: object): Column;\nexport declare function varchar(name?: string, config?: object): Column;\nexport declare function integer(name?: string): Column;\nexport declare function int(name?: string): Column;\nexport declare function boolean(name?: string): Column;\nexport declare function timestamp(name?: string, config?: object): Column;\nexport declare function pgEnum(name: string, values: readonly string[]): (name?: string) => Column;\nexport declare function pgTable<T extends Record<string, Column>>(name: string, columns: T, extra?: (table: T) => unknown): T;\nexport declare function pgSchema(name: string): { table<T extends Record<string, Column>>(name: string, columns: T, extra?: (table: T) => unknown): T };\nexport declare function index(name?: string): IndexBuilder;\nexport declare function uniqueIndex(name?: string): IndexBuilder;\nexport declare function unique(name?: string): IndexBuilder;\nexport declare function primaryKey(config: { columns: Column[] }): IndexBuilder;\nexport declare function check(name: string, condition: unknown): IndexBuilder;\nexport declare class Query extends Promise<unknown[]> {\n  from(table: unknown): this; where(condition: unknown): this; orderBy(...columns: unknown[]): this; limit(count: number): this;\n  innerJoin(table: unknown, on: unknown): this; leftJoin(table: unknown, on: unknown): this; set(values: object): this;\n}\nexport declare class Database { select(fields?: object): Query; update(table: unknown): Query; delete(table: unknown): Query }",
+   "fixtures/schema/drizzle-app/node_modules/drizzle-orm/mysql-core/package.json": "{\"types\":\"index.d.ts\"}",
+   "fixtures/schema/drizzle-app/node_modules/drizzle-orm/mysql-core/index.d.ts": "export declare class Column {\n  notNull(): this; primaryKey(): this; unique(name?: string): this; default(value: unknown): this; defaultNow(): this;\n  references(target: () => unknown, actions?: object): this; desc(): this; asc(): this; nullsFirst(): this;\n  op(name: string): this;\n}\nexport declare class IndexBuilder {\n  on(...columns: unknown[]): this; using(method: string, ...columns: unknown[]): this; where(condition: unknown): this;\n  concurrently(): this;\n}\nexport declare function uuid(name?: string): Column;\nexport declare function text(name?: string, config?: object): Column;\nexport declare function varchar(name?: string, config?: object): Column;\nexport declare function integer(name?: string): Column;\nexport declare function int(name?: string): Column;\nexport declare function boolean(name?: string): Column;\nexport declare function timestamp(name?: string, config?: object): Column;\nexport declare function mysqlEnum(name: string, values: readonly string[]): (name?: string) => Column;\nexport declare function mysqlTable<T extends Record<string, Column>>(name: string, columns: T, extra?: (table: T) => unknown): T;\nexport declare function mysqlSchema(name: string): { table<T extends Record<string, Column>>(name: string, columns: T, extra?: (table: T) => unknown): T };\nexport declare function index(name?: string): IndexBuilder;\nexport declare function uniqueIndex(name?: string): IndexBuilder;\nexport declare function unique(name?: string): IndexBuilder;\nexport declare function primaryKey(config: { columns: Column[] }): IndexBuilder;\nexport declare function check(name: string, condition: unknown): IndexBuilder;\nexport declare class Query extends Promise<unknown[]> {\n  from(table: unknown): this; where(condition: unknown): this; orderBy(...columns: unknown[]): this; limit(count: number): this;\n  innerJoin(table: unknown, on: unknown): this; leftJoin(table: unknown, on: unknown): this; set(values: object): this;\n}\nexport declare class Database { select(fields?: object): Query; update(table: unknown): Query; delete(table: unknown): Query }"
+  },
+  {
+   "virtual-project/main.ts": "export {};",
+   "fixtures/schema/drizzle-app/schema.ts": "import { sql } from 'drizzle-orm';\nimport { pgTable, pgEnum, pgSchema, uuid, text, integer, boolean, timestamp, index, unique, uniqueIndex, primaryKey, check } from 'drizzle-orm/pg-core';\nimport { mysqlTable, int, varchar, timestamp as mysqlTimestamp, index as mysqlIndex } from 'drizzle-orm/mysql-core';\n\nexport const statusEnum = pgEnum('status', ['open', 'closed']);\nexport const organizations = pgTable('organizations', { id: uuid().primaryKey(), slug: text().unique() });\nexport const cases = pgTable(\n  'cases',\n  {\n    id: uuid().primaryKey(),\n    organizationId: uuid('organization_id').notNull().references(() => organizations.id),\n    name: text().notNull(),\n    email: text('email'),\n    archived: boolean('archived'),\n    status: statusEnum('status'),\n    head: integer().notNull().default(0),\n    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),\n    requestKey: uuid('request_key'),\n  },\n  (table) => [\n    check('cases_head_check', sql`${table.head} >= 0`),\n    unique('cases_organization_request_key').on(table.organizationId, table.requestKey),\n    index('cases_organization_updated').on(table.organizationId, table.updatedAt.desc().nullsFirst(), table.id.desc()),\n    index('cases_name_trgm').using('gin', table.name.op('gin_trgm_ops')),\n    index('cases_status').on(table.status).using('gin'),\n    uniqueIndex('cases_email_lower').on(sql`lower(${table.email})`),\n    index('cases_open').on(table.head).where(sql`${table.status} = 'open'`),\n  ],\n);\nexport const memberships = pgTable(\n  'memberships',\n  { organizationId: uuid('organization_id').notNull(), userId: uuid('user_id').notNull() },\n  (table) => ({ pk: primaryKey({ columns: [table.organizationId, table.userId] }) }),\n);\nconst auth = pgSchema('auth');\nexport const sessions = auth.table('sessions', { id: uuid().primaryKey(), token: text() });\nexport const opaque = pgTable('opaque', { id: uuid().primaryKey() }, (table) => [makeIndexes(table)]);\nexport const contacts = pgTable('contacts', { email: text('email') }, ({email: address}) => [index('contact_email').on(address)]);\ndeclare function makeIndexes(table: unknown): unknown;\nexport const abandonedCarts = mysqlTable(\n  'abandoned_carts',\n  {\n    id: int('id').primaryKey(),\n    userId: int('user_id'),\n    guestEmail: varchar('guest_email', { length: 255 }),\n    lastUpdated: mysqlTimestamp('last_updated').notNull().defaultNow(),\n  },\n  (table) => [mysqlIndex('user_last_updated_idx').on(table.userId, table.lastUpdated)],\n);\n",
+   "fixtures/schema/drizzle-app/node_modules/drizzle-orm/package.json": "{\"name\":\"drizzle-orm\",\"types\":\"index.d.ts\"}",
+   "fixtures/schema/drizzle-app/node_modules/drizzle-orm/index.d.ts": "export declare class SQL { as(name: string): SQL }\nexport declare function sql(strings: TemplateStringsArray, ...values: unknown[]): SQL;\nexport declare function eq(left: unknown, right: unknown): SQL;\nexport declare function ne(left: unknown, right: unknown): SQL;\nexport declare function gt(left: unknown, right: unknown): SQL;\nexport declare function gte(left: unknown, right: unknown): SQL;\nexport declare function lt(left: unknown, right: unknown): SQL;\nexport declare function lte(left: unknown, right: unknown): SQL;\nexport declare function inArray(left: unknown, right: unknown[]): SQL;\nexport declare function between(left: unknown, low: unknown, high: unknown): SQL;\nexport declare function like(left: unknown, pattern: string): SQL;\nexport declare function ilike(left: unknown, pattern: string): SQL;\nexport declare function isNull(left: unknown): SQL;\nexport declare function and(...conditions: (SQL | undefined)[]): SQL;\nexport declare function or(...conditions: (SQL | undefined)[]): SQL;\nexport declare function desc(column: unknown): SQL;\nexport declare function asc(column: unknown): SQL;",
+   "fixtures/schema/drizzle-app/node_modules/drizzle-orm/pg-core/package.json": "{\"types\":\"index.d.ts\"}",
+   "fixtures/schema/drizzle-app/node_modules/drizzle-orm/pg-core/index.d.ts": "export declare class Column {\n  notNull(): this; primaryKey(): this; unique(name?: string): this; default(value: unknown): this; defaultNow(): this;\n  references(target: () => unknown, actions?: object): this; desc(): this; asc(): this; nullsFirst(): this;\n  op(name: string): this;\n}\nexport declare class IndexBuilder {\n  on(...columns: unknown[]): this; using(method: string, ...columns: unknown[]): this; where(condition: unknown): this;\n  concurrently(): this;\n}\nexport declare function uuid(name?: string): Column;\nexport declare function text(name?: string, config?: object): Column;\nexport declare function varchar(name?: string, config?: object): Column;\nexport declare function integer(name?: string): Column;\nexport declare function int(name?: string): Column;\nexport declare function boolean(name?: string): Column;\nexport declare function timestamp(name?: string, config?: object): Column;\nexport declare function pgEnum(name: string, values: readonly string[]): (name?: string) => Column;\nexport declare function pgTable<T extends Record<string, Column>>(name: string, columns: T, extra?: (table: T) => unknown): T;\nexport declare function pgSchema(name: string): { table<T extends Record<string, Column>>(name: string, columns: T, extra?: (table: T) => unknown): T };\nexport declare function index(name?: string): IndexBuilder;\nexport declare function uniqueIndex(name?: string): IndexBuilder;\nexport declare function unique(name?: string): IndexBuilder;\nexport declare function primaryKey(config: { columns: Column[] }): IndexBuilder;\nexport declare function check(name: string, condition: unknown): IndexBuilder;\nexport declare class Query extends Promise<unknown[]> {\n  from(table: unknown): this; where(condition: unknown): this; orderBy(...columns: unknown[]): this; limit(count: number): this;\n  innerJoin(table: unknown, on: unknown): this; leftJoin(table: unknown, on: unknown): this; set(values: object): this;\n}\nexport declare class Database { select(fields?: object): Query; update(table: unknown): Query; delete(table: unknown): Query }",
+   "fixtures/schema/drizzle-app/node_modules/drizzle-orm/mysql-core/package.json": "{\"types\":\"index.d.ts\"}",
+   "fixtures/schema/drizzle-app/node_modules/drizzle-orm/mysql-core/index.d.ts": "export declare class Column {\n  notNull(): this; primaryKey(): this; unique(name?: string): this; default(value: unknown): this; defaultNow(): this;\n  references(target: () => unknown, actions?: object): this; desc(): this; asc(): this; nullsFirst(): this;\n  op(name: string): this;\n}\nexport declare class IndexBuilder {\n  on(...columns: unknown[]): this; using(method: string, ...columns: unknown[]): this; where(condition: unknown): this;\n  concurrently(): this;\n}\nexport declare function uuid(name?: string): Column;\nexport declare function text(name?: string, config?: object): Column;\nexport declare function varchar(name?: string, config?: object): Column;\nexport declare function integer(name?: string): Column;\nexport declare function int(name?: string): Column;\nexport declare function boolean(name?: string): Column;\nexport declare function timestamp(name?: string, config?: object): Column;\nexport declare function mysqlEnum(name: string, values: readonly string[]): (name?: string) => Column;\nexport declare function mysqlTable<T extends Record<string, Column>>(name: string, columns: T, extra?: (table: T) => unknown): T;\nexport declare function mysqlSchema(name: string): { table<T extends Record<string, Column>>(name: string, columns: T, extra?: (table: T) => unknown): T };\nexport declare function index(name?: string): IndexBuilder;\nexport declare function uniqueIndex(name?: string): IndexBuilder;\nexport declare function unique(name?: string): IndexBuilder;\nexport declare function primaryKey(config: { columns: Column[] }): IndexBuilder;\nexport declare function check(name: string, condition: unknown): IndexBuilder;\nexport declare class Query extends Promise<unknown[]> {\n  from(table: unknown): this; where(condition: unknown): this; orderBy(...columns: unknown[]): this; limit(count: number): this;\n  innerJoin(table: unknown, on: unknown): this; leftJoin(table: unknown, on: unknown): this; set(values: object): this;\n}\nexport declare class Database { select(fields?: object): Query; update(table: unknown): Query; delete(table: unknown): Query }"
+  },
+  {
+   "virtual-project/main.ts": "import { cases } from '../fixtures/schema/drizzle-app/schema';\nexport const column = cases.organizationId;\nexport const missing = cases.toString;",
+   "fixtures/schema/drizzle-app/schema.ts": "import { sql } from 'drizzle-orm';\nimport { pgTable, pgEnum, pgSchema, uuid, text, integer, boolean, timestamp, index, unique, uniqueIndex, primaryKey, check } from 'drizzle-orm/pg-core';\nimport { mysqlTable, int, varchar, timestamp as mysqlTimestamp, index as mysqlIndex } from 'drizzle-orm/mysql-core';\n\nexport const statusEnum = pgEnum('status', ['open', 'closed']);\nexport const organizations = pgTable('organizations', { id: uuid().primaryKey(), slug: text().unique() });\nexport const cases = pgTable(\n  'cases',\n  {\n    id: uuid().primaryKey(),\n    organizationId: uuid('organization_id').notNull().references(() => organizations.id),\n    name: text().notNull(),\n    email: text('email'),\n    archived: boolean('archived'),\n    status: statusEnum('status'),\n    head: integer().notNull().default(0),\n    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),\n    requestKey: uuid('request_key'),\n  },\n  (table) => [\n    check('cases_head_check', sql`${table.head} >= 0`),\n    unique('cases_organization_request_key').on(table.organizationId, table.requestKey),\n    index('cases_organization_updated').on(table.organizationId, table.updatedAt.desc().nullsFirst(), table.id.desc()),\n    index('cases_name_trgm').using('gin', table.name.op('gin_trgm_ops')),\n    index('cases_status').on(table.status).using('gin'),\n    uniqueIndex('cases_email_lower').on(sql`lower(${table.email})`),\n    index('cases_open').on(table.head).where(sql`${table.status} = 'open'`),\n  ],\n);\nexport const memberships = pgTable(\n  'memberships',\n  { organizationId: uuid('organization_id').notNull(), userId: uuid('user_id').notNull() },\n  (table) => ({ pk: primaryKey({ columns: [table.organizationId, table.userId] }) }),\n);\nconst auth = pgSchema('auth');\nexport const sessions = auth.table('sessions', { id: uuid().primaryKey(), token: text() });\nexport const opaque = pgTable('opaque', { id: uuid().primaryKey() }, (table) => [makeIndexes(table)]);\nexport const contacts = pgTable('contacts', { email: text('email') }, ({email: address}) => [index('contact_email').on(address)]);\ndeclare function makeIndexes(table: unknown): unknown;\nexport const abandonedCarts = mysqlTable(\n  'abandoned_carts',\n  {\n    id: int('id').primaryKey(),\n    userId: int('user_id'),\n    guestEmail: varchar('guest_email', { length: 255 }),\n    lastUpdated: mysqlTimestamp('last_updated').notNull().defaultNow(),\n  },\n  (table) => [mysqlIndex('user_last_updated_idx').on(table.userId, table.lastUpdated)],\n);\n",
+   "fixtures/schema/drizzle-app/node_modules/drizzle-orm/package.json": "{\"name\":\"drizzle-orm\",\"types\":\"index.d.ts\"}",
+   "fixtures/schema/drizzle-app/node_modules/drizzle-orm/index.d.ts": "export declare class SQL { as(name: string): SQL }\nexport declare function sql(strings: TemplateStringsArray, ...values: unknown[]): SQL;\nexport declare function eq(left: unknown, right: unknown): SQL;\nexport declare function ne(left: unknown, right: unknown): SQL;\nexport declare function gt(left: unknown, right: unknown): SQL;\nexport declare function gte(left: unknown, right: unknown): SQL;\nexport declare function lt(left: unknown, right: unknown): SQL;\nexport declare function lte(left: unknown, right: unknown): SQL;\nexport declare function inArray(left: unknown, right: unknown[]): SQL;\nexport declare function between(left: unknown, low: unknown, high: unknown): SQL;\nexport declare function like(left: unknown, pattern: string): SQL;\nexport declare function ilike(left: unknown, pattern: string): SQL;\nexport declare function isNull(left: unknown): SQL;\nexport declare function and(...conditions: (SQL | undefined)[]): SQL;\nexport declare function or(...conditions: (SQL | undefined)[]): SQL;\nexport declare function desc(column: unknown): SQL;\nexport declare function asc(column: unknown): SQL;",
+   "fixtures/schema/drizzle-app/node_modules/drizzle-orm/pg-core/package.json": "{\"types\":\"index.d.ts\"}",
+   "fixtures/schema/drizzle-app/node_modules/drizzle-orm/pg-core/index.d.ts": "export declare class Column {\n  notNull(): this; primaryKey(): this; unique(name?: string): this; default(value: unknown): this; defaultNow(): this;\n  references(target: () => unknown, actions?: object): this; desc(): this; asc(): this; nullsFirst(): this;\n  op(name: string): this;\n}\nexport declare class IndexBuilder {\n  on(...columns: unknown[]): this; using(method: string, ...columns: unknown[]): this; where(condition: unknown): this;\n  concurrently(): this;\n}\nexport declare function uuid(name?: string): Column;\nexport declare function text(name?: string, config?: object): Column;\nexport declare function varchar(name?: string, config?: object): Column;\nexport declare function integer(name?: string): Column;\nexport declare function int(name?: string): Column;\nexport declare function boolean(name?: string): Column;\nexport declare function timestamp(name?: string, config?: object): Column;\nexport declare function pgEnum(name: string, values: readonly string[]): (name?: string) => Column;\nexport declare function pgTable<T extends Record<string, Column>>(name: string, columns: T, extra?: (table: T) => unknown): T;\nexport declare function pgSchema(name: string): { table<T extends Record<string, Column>>(name: string, columns: T, extra?: (table: T) => unknown): T };\nexport declare function index(name?: string): IndexBuilder;\nexport declare function uniqueIndex(name?: string): IndexBuilder;\nexport declare function unique(name?: string): IndexBuilder;\nexport declare function primaryKey(config: { columns: Column[] }): IndexBuilder;\nexport declare function check(name: string, condition: unknown): IndexBuilder;\nexport declare class Query extends Promise<unknown[]> {\n  from(table: unknown): this; where(condition: unknown): this; orderBy(...columns: unknown[]): this; limit(count: number): this;\n  innerJoin(table: unknown, on: unknown): this; leftJoin(table: unknown, on: unknown): this; set(values: object): this;\n}\nexport declare class Database { select(fields?: object): Query; update(table: unknown): Query; delete(table: unknown): Query }",
+   "fixtures/schema/drizzle-app/node_modules/drizzle-orm/mysql-core/package.json": "{\"types\":\"index.d.ts\"}",
+   "fixtures/schema/drizzle-app/node_modules/drizzle-orm/mysql-core/index.d.ts": "export declare class Column {\n  notNull(): this; primaryKey(): this; unique(name?: string): this; default(value: unknown): this; defaultNow(): this;\n  references(target: () => unknown, actions?: object): this; desc(): this; asc(): this; nullsFirst(): this;\n  op(name: string): this;\n}\nexport declare class IndexBuilder {\n  on(...columns: unknown[]): this; using(method: string, ...columns: unknown[]): this; where(condition: unknown): this;\n  concurrently(): this;\n}\nexport declare function uuid(name?: string): Column;\nexport declare function text(name?: string, config?: object): Column;\nexport declare function varchar(name?: string, config?: object): Column;\nexport declare function integer(name?: string): Column;\nexport declare function int(name?: string): Column;\nexport declare function boolean(name?: string): Column;\nexport declare function timestamp(name?: string, config?: object): Column;\nexport declare function mysqlEnum(name: string, values: readonly string[]): (name?: string) => Column;\nexport declare function mysqlTable<T extends Record<string, Column>>(name: string, columns: T, extra?: (table: T) => unknown): T;\nexport declare function mysqlSchema(name: string): { table<T extends Record<string, Column>>(name: string, columns: T, extra?: (table: T) => unknown): T };\nexport declare function index(name?: string): IndexBuilder;\nexport declare function uniqueIndex(name?: string): IndexBuilder;\nexport declare function unique(name?: string): IndexBuilder;\nexport declare function primaryKey(config: { columns: Column[] }): IndexBuilder;\nexport declare function check(name: string, condition: unknown): IndexBuilder;\nexport declare class Query extends Promise<unknown[]> {\n  from(table: unknown): this; where(condition: unknown): this; orderBy(...columns: unknown[]): this; limit(count: number): this;\n  innerJoin(table: unknown, on: unknown): this; leftJoin(table: unknown, on: unknown): this; set(values: object): this;\n}\nexport declare class Database { select(fields?: object): Query; update(table: unknown): Query; delete(table: unknown): Query }"
+  },
+  {
+   "virtual-project/main.ts": "import { AuditLog, Customer, Invoice, Lookup } from '../fixtures/schema/mongoose-app/models';\nexport const references = [AuditLog, Customer, Invoice, Lookup];",
+   "fixtures/schema/mongoose-app/models.ts": "import mongoose, { Schema, model } from 'mongoose';\n\nconst auditLogSchema = new Schema(\n  {\n    tenantId: { type: Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },\n    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },\n    action: { type: String, enum: ['create', 'update'] },\n    resource: String,\n    email: { type: String, unique: true },\n    tags: [{ type: String, index: true }],\n    state: { type: String, index: { partialFilterExpression: { state: 'open' } } },\n    location: { city: String },\n    archived: { type: Boolean, default: false },\n  },\n  { timestamps: { createdAt: true, updatedAt: false } },\n);\nauditLogSchema.index({ tenantId: 1, createdAt: -1 });\nauditLogSchema.index({ resource: 1, userId: 1 }, { unique: true, partialFilterExpression: { archived: false } });\nauditLogSchema.index({ resource: 'text' });\nexport const AuditLog = mongoose.model('AuditLog', auditLogSchema);\n\nconst customerSchema = new mongoose.Schema({ name: String }, { collection: 'clients' });\ncustomerSchema.index({name: 1}).index({name: -1});\ncustomerSchema.plugin(() => undefined);\nexport const Customer = model('Customer', customerSchema);\n\nexport const invoiceSchema = new Schema({ number: String });\nexport const Invoice = model('Invoice', invoiceSchema, 'billing');\nexport const Lookup = mongoose.model('AuditLog');\n",
+   "fixtures/schema/mongoose-app/node_modules/mongoose/package.json": "{\"name\":\"mongoose\",\"types\":\"index.d.ts\"}",
+   "fixtures/schema/mongoose-app/node_modules/mongoose/index.d.ts": "export declare class Query<T> extends Promise<T> {\n  sort(spec: object | string): this; limit(count: number): this; skip(count: number): this; lean(): this;\n  select(fields: object | string): this; exec(): Promise<T>;\n}\nexport declare class Model<T> {\n  static find(filter?: object): Query<unknown[]>;\n  static findOne(filter?: object): Query<unknown>;\n  static countDocuments(filter?: object): Query<number>;\n  static findById(id: unknown): Query<unknown>;\n}\nexport declare namespace Schema { const Types: { ObjectId: unknown; Mixed: unknown } }\nexport declare class Schema<T = unknown> {\n  constructor(definition: object, options?: object);\n  index(spec: object, options?: object): this;\n  plugin(plugin: (schema: Schema) => void): this;\n}\nexport declare function model<T>(name: string, schema?: Schema<T>, collection?: string): typeof Model;\ndeclare const mongoose: { model: typeof model; Schema: typeof Schema };\nexport default mongoose;"
+  },
+  {
+   "virtual-project/main.ts": "import { Category, Organization, Invoice, Payment, Dynamic } from '../fixtures/schema/sequelize-app/models';\nexport const references = [Category, Organization, Invoice, Payment, Dynamic];",
+   "fixtures/schema/sequelize-app/models.ts": "import { Table, Column, Model, DataType, PrimaryKey, ForeignKey, Index, Unique, AllowNull } from 'sequelize-typescript';\nimport { Model as PlainModel, DataTypes, Sequelize } from 'sequelize';\n\n@Table({\n  tableName: 'Categories',\n  paranoid: true,\n  indexes: [\n    { name: 'category_market_index', fields: ['marketId'] },\n    { name: 'category_name_org_market_unique', fields: ['name', 'organizationId', 'marketId'], unique: true, where: { deletedAt: null } },\n    { name: 'category_search', fields: ['name'], using: 'gin', operator: 'gin_trgm_ops' },\n  ],\n})\nexport class Category extends Model<Category> {\n  @PrimaryKey\n  @Column({ type: DataType.UUID, unique: true })\n  id!: string;\n\n  @ForeignKey(() => Organization)\n  @AllowNull(false)\n  @Index\n  @Column(DataType.UUID)\n  organizationId!: string;\n\n  @Column(DataType.UUID)\n  marketId!: string;\n\n  @Column(DataType.STRING)\n  name!: string;\n\n  @Index({ name: 'only_defaults', where: { isDefault: true } })\n  @Column(DataType.BOOLEAN)\n  isDefault!: boolean;\n\n  @Index({ using: 'GIN' })\n  @Column(DataType.STRING)\n  keywords!: string;\n\n  @Index('category_code_branch')\n  @Column({ type: DataType.STRING, field: 'category_code' })\n  code!: string;\n\n  @Index('category_code_branch')\n  @Column(DataType.UUID)\n  branchId!: string;\n\n  @Unique\n  @Column(DataType.STRING)\n  slug!: string;\n}\n\n@Table\nexport class Organization extends Model<Organization> {\n  @Column(DataType.STRING)\n  name!: string;\n}\n\nexport class Invoice extends PlainModel {}\nInvoice.init(\n  {\n    id: { type: DataTypes.INTEGER, primaryKey: true, unique: true },\n    customerId: { type: DataTypes.UUID, references: { model: 'Customers', key: 'id' } },\n    storeId: { type: DataTypes.INTEGER, unique: 'store_reference' },\n    reference: { type: DataTypes.STRING, unique: 'store_reference' },\n    status: { type: DataTypes.ENUM('open', 'paid') },\n  },\n  { sequelize: undefined as never, tableName: 'invoices', underscored: true, indexes: [{ fields: [{ name: 'status', order: 'DESC' }] }] },\n);\n\ndeclare const db: Sequelize;\nexport const Payment = db.define('Payment', { reference: { type: DataTypes.STRING, unique: true } }, { freezeTableName: true });\nexport const Dynamic = db.define('Dynamic', { reference: DataTypes.STRING }, { indexes: buildIndexes() });\ndeclare function buildIndexes(): object[];\n",
+   "fixtures/schema/sequelize-app/node_modules/sequelize/package.json": "{\"name\":\"sequelize\",\"types\":\"index.d.ts\"}",
+   "fixtures/schema/sequelize-app/node_modules/sequelize/index.d.ts": "export interface FindOptions { where?: object; order?: unknown[]; limit?: number; offset?: number; attributes?: unknown }\nexport declare class Model<T = any> {\n  static findAll<M>(this: new () => M, options?: FindOptions): Promise<M[]>;\n  static findOne<M>(this: new () => M, options?: FindOptions): Promise<M | null>;\n  static findAndCountAll<M>(this: new () => M, options?: FindOptions): Promise<{ rows: M[]; count: number }>;\n  static count(options?: FindOptions): Promise<number>;\n  static findByPk<M>(this: new () => M, id: unknown): Promise<M | null>;\n  static init(attributes: object, options: object): void;\n}\nexport declare const DataTypes: { BOOLEAN: unknown; UUID: unknown; STRING: unknown; DATE: unknown; INTEGER: unknown; ENUM(...values: string[]): unknown };\nexport declare const Op: { readonly in: unique symbol; readonly gt: unique symbol; readonly gte: unique symbol; readonly lt: unique symbol; readonly like: unique symbol; readonly iLike: unique symbol; readonly or: unique symbol; readonly ne: unique symbol };\nexport declare class Sequelize {\n  define(name: string, attributes: object, options?: object): typeof Model;\n  query(sql: string, options?: object): Promise<unknown>;\n}",
+   "fixtures/schema/sequelize-app/node_modules/sequelize-typescript/package.json": "{\"name\":\"sequelize-typescript\",\"types\":\"index.d.ts\"}",
+   "fixtures/schema/sequelize-app/node_modules/sequelize-typescript/index.d.ts": "export { Model } from 'sequelize';\nexport declare const DataType: { BOOLEAN: unknown; UUID: unknown; STRING: unknown; DATE: unknown; INTEGER: unknown; ENUM(...values: string[]): unknown };\nexport declare function Table(...args: any[]): (...args: any[]) => any;\nexport declare function Column(...args: any[]): (...args: any[]) => any;\nexport declare function PrimaryKey(...args: any[]): (...args: any[]) => any;\nexport declare function ForeignKey(...args: any[]): (...args: any[]) => any;\nexport declare function BelongsTo(...args: any[]): (...args: any[]) => any;\nexport declare function Default(...args: any[]): (...args: any[]) => any;\nexport declare function AllowNull(...args: any[]): (...args: any[]) => any;\nexport declare function Index(...args: any[]): any;\nexport declare function Unique(...args: any[]): any;"
+  },
+  {
+   "virtual-project/main.ts": "export class Plain {}\nexport const value = Plain;"
+  },
+  {
+   "virtual-project/main.ts": "export {};",
+   "fixtures/schema/typeorm-app/entities.ts": "import { Column, CreateDateColumn, DeleteDateColumn, Entity, Index, JoinColumn, ManyToOne, OneToOne, PrimaryGeneratedColumn, Unique, ViewEntity } from 'typeorm';\n\nexport abstract class BaseEntity {\n  @PrimaryGeneratedColumn('uuid')\n  id!: string;\n  @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })\n  createdAt!: Date;\n  @DeleteDateColumn({ type: 'timestamptz', name: 'deleted_at', nullable: true })\n  deletedAt!: Date | null;\n}\n\nexport abstract class TenantBaseEntity extends BaseEntity {\n  @Index()\n  @Column('uuid', { name: 'school_id' })\n  schoolId!: string;\n}\n\n@Entity('schools')\nexport class School extends BaseEntity {\n  @Column({ type: 'varchar', unique: true })\n  slug!: string;\n}\n\n@Entity('academic_departments')\n@Index(['schoolId', 'code'], { unique: true, where: '\"deleted_at\" IS NULL' })\n@Index(['code'], { fulltext: true })\n@Unique('department_name', ['name', 'schoolId'])\nexport class AcademicDepartment extends TenantBaseEntity {\n  @Column({ type: 'varchar', length: 32 })\n  code!: string;\n  @Column({ type: 'varchar', length: 128 })\n  name!: string;\n  @Index({ spatial: true })\n  @Column({ type: 'geometry' })\n  region!: string;\n  @Column({ type: 'boolean', default: true })\n  active!: boolean;\n  @Column({ type: 'enum', enum: ['a', 'b'] })\n  kind!: string;\n  @Column({ type: 'uuid', name: 'head_teacher_user_id', nullable: true })\n  headTeacherUserId!: string | null;\n  @ManyToOne(() => School)\n  @JoinColumn({ name: 'head_teacher_user_id' })\n  headTeacher!: School;\n  @OneToOne(() => School)\n  @JoinColumn({ name: 'mirror_school_id' })\n  mirror!: School;\n}\n\n@Entity()\nexport class StudentGrade {\n  @PrimaryGeneratedColumn()\n  id!: number;\n  @Index('grade_student', { unique: false })\n  @Column()\n  studentId!: string;\n}\n\n@ViewEntity('department_counts')\nexport class DepartmentCount {\n  @Column()\n  schoolId!: string;\n}\n",
+   "fixtures/schema/typeorm-app/node_modules/typeorm/package.json": "{\"name\":\"typeorm\",\"types\":\"index.d.ts\"}",
+   "fixtures/schema/typeorm-app/node_modules/typeorm/index.d.ts": "export declare function Entity(...args: any[]): (...args: any[]) => any;\nexport declare function ViewEntity(...args: any[]): (...args: any[]) => any;\nexport declare function Column(...args: any[]): (...args: any[]) => any;\nexport declare function PrimaryColumn(...args: any[]): (...args: any[]) => any;\nexport declare function PrimaryGeneratedColumn(...args: any[]): (...args: any[]) => any;\nexport declare function CreateDateColumn(...args: any[]): (...args: any[]) => any;\nexport declare function UpdateDateColumn(...args: any[]): (...args: any[]) => any;\nexport declare function DeleteDateColumn(...args: any[]): (...args: any[]) => any;\nexport declare function Index(...args: any[]): (...args: any[]) => any;\nexport declare function Unique(...args: any[]): (...args: any[]) => any;\nexport declare function ManyToOne(...args: any[]): (...args: any[]) => any;\nexport declare function OneToOne(...args: any[]): (...args: any[]) => any;\nexport declare function OneToMany(...args: any[]): (...args: any[]) => any;\nexport declare function JoinColumn(...args: any[]): (...args: any[]) => any;\nexport declare abstract class BaseEntity { save(): Promise<this> }\nexport declare class FindOperator<T> { readonly value: T }\nexport declare function In<T>(values: T[]): FindOperator<T>;\nexport declare function MoreThan<T>(value: T): FindOperator<T>;\nexport declare function MoreThanOrEqual<T>(value: T): FindOperator<T>;\nexport declare function LessThan<T>(value: T): FindOperator<T>;\nexport declare function Between<T>(from: T, to: T): FindOperator<T>;\nexport declare function Like(value: string): FindOperator<string>;\nexport declare function ILike(value: string): FindOperator<string>;\nexport declare function IsNull(): FindOperator<null>;\nexport declare function Not<T>(value: T): FindOperator<T>;\nexport declare function Raw(sql: string): FindOperator<unknown>;\nexport interface FindManyOptions<T> { where?: object | object[]; order?: object; take?: number; skip?: number; select?: object }\nexport declare class Repository<T> {\n  find(options?: FindManyOptions<T>): Promise<T[]>;\n  findOne(options: FindManyOptions<T>): Promise<T | null>;\n  findBy(where: object): Promise<T[]>;\n  findOneBy(where: object): Promise<T | null>;\n  findAndCount(options?: FindManyOptions<T>): Promise<[T[], number]>;\n  count(options?: FindManyOptions<T>): Promise<number>;\n  countBy(where: object): Promise<number>;\n  query(sql: string, parameters?: unknown[]): Promise<any>;\n}\nexport declare class EntityManager {\n  find<T>(entity: new () => T, options?: FindManyOptions<T>): Promise<T[]>;\n  findOne<T>(entity: new () => T, options: FindManyOptions<T>): Promise<T | null>;\n  getRepository<T>(entity: new () => T): Repository<T>;\n  query(sql: string, parameters?: unknown[]): Promise<any>;\n}\nexport declare class DataSource {\n  manager: EntityManager;\n  getRepository<T>(entity: new () => T): Repository<T>;\n  query(sql: string, parameters?: unknown[]): Promise<any>;\n}\nexport interface QueryRunner { query(sql: string, parameters?: unknown[]): Promise<any> }\nexport declare class BaseEntity { static find<T>(this: new () => T, options?: FindManyOptions<T>): Promise<T[]> }"
+  },
+  {
+   "virtual-project/main.ts": "export {};",
+   "fixtures/schema/typeorm-app/deep.ts": "import { Entity, PrimaryColumn, Column } from 'typeorm';\n    class Base6 { @PrimaryColumn() id!: string; }\n    class Base5 extends Base6 {}\n    class Base4 extends Base5 {}\n    class Base3 extends Base4 {}\n    class Base2 extends Base3 {}\n    class Base1 extends Base2 {}\n    @Entity()\n    export class DeepEntity extends Base1 {\n      @Column() name!: string;\n    }\n  ",
+   "fixtures/schema/typeorm-app/node_modules/typeorm/package.json": "{\"name\":\"typeorm\",\"types\":\"index.d.ts\"}",
+   "fixtures/schema/typeorm-app/node_modules/typeorm/index.d.ts": "export declare function Entity(...args: any[]): (...args: any[]) => any;\nexport declare function ViewEntity(...args: any[]): (...args: any[]) => any;\nexport declare function Column(...args: any[]): (...args: any[]) => any;\nexport declare function PrimaryColumn(...args: any[]): (...args: any[]) => any;\nexport declare function PrimaryGeneratedColumn(...args: any[]): (...args: any[]) => any;\nexport declare function CreateDateColumn(...args: any[]): (...args: any[]) => any;\nexport declare function UpdateDateColumn(...args: any[]): (...args: any[]) => any;\nexport declare function DeleteDateColumn(...args: any[]): (...args: any[]) => any;\nexport declare function Index(...args: any[]): (...args: any[]) => any;\nexport declare function Unique(...args: any[]): (...args: any[]) => any;\nexport declare function ManyToOne(...args: any[]): (...args: any[]) => any;\nexport declare function OneToOne(...args: any[]): (...args: any[]) => any;\nexport declare function OneToMany(...args: any[]): (...args: any[]) => any;\nexport declare function JoinColumn(...args: any[]): (...args: any[]) => any;\nexport declare abstract class BaseEntity { save(): Promise<this> }\nexport declare class FindOperator<T> { readonly value: T }\nexport declare function In<T>(values: T[]): FindOperator<T>;\nexport declare function MoreThan<T>(value: T): FindOperator<T>;\nexport declare function MoreThanOrEqual<T>(value: T): FindOperator<T>;\nexport declare function LessThan<T>(value: T): FindOperator<T>;\nexport declare function Between<T>(from: T, to: T): FindOperator<T>;\nexport declare function Like(value: string): FindOperator<string>;\nexport declare function ILike(value: string): FindOperator<string>;\nexport declare function IsNull(): FindOperator<null>;\nexport declare function Not<T>(value: T): FindOperator<T>;\nexport declare function Raw(sql: string): FindOperator<unknown>;\nexport interface FindManyOptions<T> { where?: object | object[]; order?: object; take?: number; skip?: number; select?: object }\nexport declare class Repository<T> {\n  find(options?: FindManyOptions<T>): Promise<T[]>;\n  findOne(options: FindManyOptions<T>): Promise<T | null>;\n  findBy(where: object): Promise<T[]>;\n  findOneBy(where: object): Promise<T | null>;\n  findAndCount(options?: FindManyOptions<T>): Promise<[T[], number]>;\n  count(options?: FindManyOptions<T>): Promise<number>;\n  countBy(where: object): Promise<number>;\n  query(sql: string, parameters?: unknown[]): Promise<any>;\n}\nexport declare class EntityManager {\n  find<T>(entity: new () => T, options?: FindManyOptions<T>): Promise<T[]>;\n  findOne<T>(entity: new () => T, options: FindManyOptions<T>): Promise<T | null>;\n  getRepository<T>(entity: new () => T): Repository<T>;\n  query(sql: string, parameters?: unknown[]): Promise<any>;\n}\nexport declare class DataSource {\n  manager: EntityManager;\n  getRepository<T>(entity: new () => T): Repository<T>;\n  query(sql: string, parameters?: unknown[]): Promise<any>;\n}\nexport interface QueryRunner { query(sql: string, parameters?: unknown[]): Promise<any> }\nexport declare class BaseEntity { static find<T>(this: new () => T, options?: FindManyOptions<T>): Promise<T[]> }"
+  },
+  {
+   "virtual-project/main.ts": "export {};",
+   "fixtures/schema/typeorm-app/spread.ts": "import { Entity, PrimaryColumn, Column, Index, OneToOne, JoinColumn } from 'typeorm';\n    declare const extra: object;\n    @Entity()\n    @Index(['alias'], { unique: true, ...extra })\n    export class SpreadAccount {\n      @PrimaryColumn() id!: number;\n      @Column({ unique: true, ...extra })\n      email!: string;\n      @Column()\n      alias!: string;\n    }\n    @Entity()\n    export class Profile {\n      @PrimaryColumn() tenantId!: string;\n      @PrimaryColumn() id!: number;\n    }\n    @Entity()\n    export class CompositeOwner {\n      @PrimaryColumn() id!: number;\n      @OneToOne(() => Profile)\n      @JoinColumn([\n        { name: 'tenant_id', referencedColumnName: 'tenantId' },\n        { name: 'profile_id', referencedColumnName: 'id' },\n      ])\n      profile!: Profile;\n    }\n  ",
+   "fixtures/schema/typeorm-app/node_modules/typeorm/package.json": "{\"name\":\"typeorm\",\"types\":\"index.d.ts\"}",
+   "fixtures/schema/typeorm-app/node_modules/typeorm/index.d.ts": "export declare function Entity(...args: any[]): (...args: any[]) => any;\nexport declare function ViewEntity(...args: any[]): (...args: any[]) => any;\nexport declare function Column(...args: any[]): (...args: any[]) => any;\nexport declare function PrimaryColumn(...args: any[]): (...args: any[]) => any;\nexport declare function PrimaryGeneratedColumn(...args: any[]): (...args: any[]) => any;\nexport declare function CreateDateColumn(...args: any[]): (...args: any[]) => any;\nexport declare function UpdateDateColumn(...args: any[]): (...args: any[]) => any;\nexport declare function DeleteDateColumn(...args: any[]): (...args: any[]) => any;\nexport declare function Index(...args: any[]): (...args: any[]) => any;\nexport declare function Unique(...args: any[]): (...args: any[]) => any;\nexport declare function ManyToOne(...args: any[]): (...args: any[]) => any;\nexport declare function OneToOne(...args: any[]): (...args: any[]) => any;\nexport declare function OneToMany(...args: any[]): (...args: any[]) => any;\nexport declare function JoinColumn(...args: any[]): (...args: any[]) => any;\nexport declare abstract class BaseEntity { save(): Promise<this> }\nexport declare class FindOperator<T> { readonly value: T }\nexport declare function In<T>(values: T[]): FindOperator<T>;\nexport declare function MoreThan<T>(value: T): FindOperator<T>;\nexport declare function MoreThanOrEqual<T>(value: T): FindOperator<T>;\nexport declare function LessThan<T>(value: T): FindOperator<T>;\nexport declare function Between<T>(from: T, to: T): FindOperator<T>;\nexport declare function Like(value: string): FindOperator<string>;\nexport declare function ILike(value: string): FindOperator<string>;\nexport declare function IsNull(): FindOperator<null>;\nexport declare function Not<T>(value: T): FindOperator<T>;\nexport declare function Raw(sql: string): FindOperator<unknown>;\nexport interface FindManyOptions<T> { where?: object | object[]; order?: object; take?: number; skip?: number; select?: object }\nexport declare class Repository<T> {\n  find(options?: FindManyOptions<T>): Promise<T[]>;\n  findOne(options: FindManyOptions<T>): Promise<T | null>;\n  findBy(where: object): Promise<T[]>;\n  findOneBy(where: object): Promise<T | null>;\n  findAndCount(options?: FindManyOptions<T>): Promise<[T[], number]>;\n  count(options?: FindManyOptions<T>): Promise<number>;\n  countBy(where: object): Promise<number>;\n  query(sql: string, parameters?: unknown[]): Promise<any>;\n}\nexport declare class EntityManager {\n  find<T>(entity: new () => T, options?: FindManyOptions<T>): Promise<T[]>;\n  findOne<T>(entity: new () => T, options: FindManyOptions<T>): Promise<T | null>;\n  getRepository<T>(entity: new () => T): Repository<T>;\n  query(sql: string, parameters?: unknown[]): Promise<any>;\n}\nexport declare class DataSource {\n  manager: EntityManager;\n  getRepository<T>(entity: new () => T): Repository<T>;\n  query(sql: string, parameters?: unknown[]): Promise<any>;\n}\nexport interface QueryRunner { query(sql: string, parameters?: unknown[]): Promise<any> }\nexport declare class BaseEntity { static find<T>(this: new () => T, options?: FindManyOptions<T>): Promise<T[]> }"
+  },
+  {
+   "virtual-project/main.ts": "export {};",
+   "fixtures/schema/typeorm-app/tricky.ts": "import { BaseEntity, Entity, PrimaryColumn, Column, Index } from 'typeorm';\n    declare const computed: boolean;\n    function mixin<T extends new () => object>(base: T) {\n      return class extends base {};\n    }\n    class Plain {}\n    @Entity()\n    class UnenforcedColumnIndex {\n      @PrimaryColumn() id!: number;\n      @Index({ unique: true, synchronize: false })\n      @Column() slug!: string;\n    }\n    @Entity()\n    @Index(['handle'], { unique: true, synchronize: false })\n    class UnenforcedClassIndex extends BaseEntity {\n      @PrimaryColumn() key!: number;\n      @Column() handle!: string;\n    }\n    @Entity()\n    @Index(['code'], { unique: computed })\n    class ComputedIndexFlag extends BaseEntity {\n      @PrimaryColumn() key!: number;\n      @Column() code!: string;\n    }\n    @Entity()\n    class ComputedColumnFlag extends BaseEntity {\n      @PrimaryColumn() key!: number;\n      @Column({ unique: computed }) email!: string;\n    }\n    @Entity()\n    class MixedBase extends mixin(Plain) {\n      @Column() name!: string;\n    }\n    @Entity()\n    class HelperBase extends BaseEntity {\n      @Column() name!: string;\n    }\n  ",
+   "fixtures/schema/typeorm-app/node_modules/typeorm/package.json": "{\"name\":\"typeorm\",\"types\":\"index.d.ts\"}",
+   "fixtures/schema/typeorm-app/node_modules/typeorm/index.d.ts": "export declare function Entity(...args: any[]): (...args: any[]) => any;\nexport declare function ViewEntity(...args: any[]): (...args: any[]) => any;\nexport declare function Column(...args: any[]): (...args: any[]) => any;\nexport declare function PrimaryColumn(...args: any[]): (...args: any[]) => any;\nexport declare function PrimaryGeneratedColumn(...args: any[]): (...args: any[]) => any;\nexport declare function CreateDateColumn(...args: any[]): (...args: any[]) => any;\nexport declare function UpdateDateColumn(...args: any[]): (...args: any[]) => any;\nexport declare function DeleteDateColumn(...args: any[]): (...args: any[]) => any;\nexport declare function Index(...args: any[]): (...args: any[]) => any;\nexport declare function Unique(...args: any[]): (...args: any[]) => any;\nexport declare function ManyToOne(...args: any[]): (...args: any[]) => any;\nexport declare function OneToOne(...args: any[]): (...args: any[]) => any;\nexport declare function OneToMany(...args: any[]): (...args: any[]) => any;\nexport declare function JoinColumn(...args: any[]): (...args: any[]) => any;\nexport declare abstract class BaseEntity { save(): Promise<this> }\nexport declare class FindOperator<T> { readonly value: T }\nexport declare function In<T>(values: T[]): FindOperator<T>;\nexport declare function MoreThan<T>(value: T): FindOperator<T>;\nexport declare function MoreThanOrEqual<T>(value: T): FindOperator<T>;\nexport declare function LessThan<T>(value: T): FindOperator<T>;\nexport declare function Between<T>(from: T, to: T): FindOperator<T>;\nexport declare function Like(value: string): FindOperator<string>;\nexport declare function ILike(value: string): FindOperator<string>;\nexport declare function IsNull(): FindOperator<null>;\nexport declare function Not<T>(value: T): FindOperator<T>;\nexport declare function Raw(sql: string): FindOperator<unknown>;\nexport interface FindManyOptions<T> { where?: object | object[]; order?: object; take?: number; skip?: number; select?: object }\nexport declare class Repository<T> {\n  find(options?: FindManyOptions<T>): Promise<T[]>;\n  findOne(options: FindManyOptions<T>): Promise<T | null>;\n  findBy(where: object): Promise<T[]>;\n  findOneBy(where: object): Promise<T | null>;\n  findAndCount(options?: FindManyOptions<T>): Promise<[T[], number]>;\n  count(options?: FindManyOptions<T>): Promise<number>;\n  countBy(where: object): Promise<number>;\n  query(sql: string, parameters?: unknown[]): Promise<any>;\n}\nexport declare class EntityManager {\n  find<T>(entity: new () => T, options?: FindManyOptions<T>): Promise<T[]>;\n  findOne<T>(entity: new () => T, options: FindManyOptions<T>): Promise<T | null>;\n  getRepository<T>(entity: new () => T): Repository<T>;\n  query(sql: string, parameters?: unknown[]): Promise<any>;\n}\nexport declare class DataSource {\n  manager: EntityManager;\n  getRepository<T>(entity: new () => T): Repository<T>;\n  query(sql: string, parameters?: unknown[]): Promise<any>;\n}\nexport interface QueryRunner { query(sql: string, parameters?: unknown[]): Promise<any> }\nexport declare class BaseEntity { static find<T>(this: new () => T, options?: FindManyOptions<T>): Promise<T[]> }"
+  }
+ ],
+ "readers": [
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 332,
+   "end": 368,
+   "text": "pgEnum('status', ['open', 'closed'])",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 399,
+   "end": 475,
+   "text": "pgTable('organizations', { id: uuid().primaryKey(), slug: te",
+   "want": {
+    "name": "organizations",
+    "dbName": "organizations",
+    "dialect": "postgres",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 6,
+    "column": 30,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 6,
+       "column": 57
+      }
+     ],
+     [
+      "slug",
+      {
+       "name": "slug",
+       "dbName": "slug",
+       "type": "text",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 6,
+       "column": 82
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 6,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "slug"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "line": 6,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": true
+   }
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 430,
+   "end": 449,
+   "text": "uuid().primaryKey()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 430,
+   "end": 436,
+   "text": "uuid()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 457,
+   "end": 472,
+   "text": "text().unique()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 457,
+   "end": 463,
+   "text": "text()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 498,
+   "end": 1498,
+   "text": "pgTable(\n  'cases',\n  {\n    id: uuid().primaryKey(),\n    org",
+   "want": {
+    "name": "cases",
+    "dbName": "cases",
+    "dialect": "postgres",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 7,
+    "column": 22,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 10,
+       "column": 5
+      }
+     ],
+     [
+      "organizationId",
+      {
+       "name": "organizationId",
+       "dbName": "organization_id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 11,
+       "column": 5,
+       "foreignKey": {
+        "table": "organizations",
+        "column": "id"
+       }
+      }
+     ],
+     [
+      "name",
+      {
+       "name": "name",
+       "dbName": "name",
+       "type": "text",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 12,
+       "column": 5
+      }
+     ],
+     [
+      "email",
+      {
+       "name": "email",
+       "dbName": "email",
+       "type": "text",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 13,
+       "column": 5
+      }
+     ],
+     [
+      "archived",
+      {
+       "name": "archived",
+       "dbName": "archived",
+       "type": "boolean",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 14,
+       "column": 5
+      }
+     ],
+     [
+      "status",
+      {
+       "name": "status",
+       "dbName": "status",
+       "type": "enum",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 15,
+       "column": 5
+      }
+     ],
+     [
+      "head",
+      {
+       "name": "head",
+       "dbName": "head",
+       "type": "integer",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 16,
+       "column": 5
+      }
+     ],
+     [
+      "updatedAt",
+      {
+       "name": "updatedAt",
+       "dbName": "updated_at",
+       "type": "timestamp",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 17,
+       "column": 5
+      }
+     ],
+     [
+      "requestKey",
+      {
+       "name": "requestKey",
+       "dbName": "request_key",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 18,
+       "column": 5
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 10,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "organizationId"
+       },
+       {
+        "column": "requestKey"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "name": "cases_organization_request_key",
+      "line": 22,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "organizationId"
+       },
+       {
+        "direction": "desc",
+        "column": "updatedAt"
+       },
+       {
+        "direction": "desc",
+        "column": "id"
+       }
+      ],
+      "method": "btree",
+      "name": "cases_organization_updated",
+      "line": 23,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "opclass": "gin_trgm_ops",
+        "column": "name"
+       }
+      ],
+      "method": "gin",
+      "name": "cases_name_trgm",
+      "line": 24,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "status"
+       }
+      ],
+      "method": "gin",
+      "name": "cases_status",
+      "line": 25,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "expression": "lower(email)"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "name": "cases_email_lower",
+      "line": 26,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "head"
+       }
+      ],
+      "method": "btree",
+      "name": "cases_open",
+      "predicate": "sql`${table.status} = 'open'`",
+      "line": 27,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": true
+   }
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 530,
+   "end": 549,
+   "text": "uuid().primaryKey()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 530,
+   "end": 536,
+   "text": "uuid()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 571,
+   "end": 639,
+   "text": "uuid('organization_id').notNull().references(() => organizat",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 571,
+   "end": 604,
+   "text": "uuid('organization_id').notNull()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 571,
+   "end": 594,
+   "text": "uuid('organization_id')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 651,
+   "end": 667,
+   "text": "text().notNull()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 651,
+   "end": 657,
+   "text": "text()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 680,
+   "end": 693,
+   "text": "text('email')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 709,
+   "end": 728,
+   "text": "boolean('archived')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 742,
+   "end": 762,
+   "text": "statusEnum('status')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 774,
+   "end": 804,
+   "text": "integer().notNull().default(0)",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 774,
+   "end": 793,
+   "text": "integer().notNull()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 774,
+   "end": 783,
+   "text": "integer()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 821,
+   "end": 891,
+   "text": "timestamp('updated_at', { withTimezone: true }).notNull().de",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 821,
+   "end": 878,
+   "text": "timestamp('updated_at', { withTimezone: true }).notNull()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 821,
+   "end": 868,
+   "text": "timestamp('updated_at', { withTimezone: true })",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 909,
+   "end": 928,
+   "text": "uuid('request_key')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 954,
+   "end": 1004,
+   "text": "check('cases_head_check', sql`${table.head} >= 0`)",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1010,
+   "end": 1093,
+   "text": "unique('cases_organization_request_key').on(table.organizati",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1010,
+   "end": 1050,
+   "text": "unique('cases_organization_request_key')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1099,
+   "end": 1213,
+   "text": "index('cases_organization_updated').on(table.organizationId,",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1099,
+   "end": 1134,
+   "text": "index('cases_organization_updated')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1160,
+   "end": 1195,
+   "text": "table.updatedAt.desc().nullsFirst()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1160,
+   "end": 1182,
+   "text": "table.updatedAt.desc()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1197,
+   "end": 1212,
+   "text": "table.id.desc()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1219,
+   "end": 1287,
+   "text": "index('cases_name_trgm').using('gin', table.name.op('gin_trg",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1219,
+   "end": 1243,
+   "text": "index('cases_name_trgm')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1257,
+   "end": 1286,
+   "text": "table.name.op('gin_trgm_ops')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1293,
+   "end": 1344,
+   "text": "index('cases_status').on(table.status).using('gin')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1293,
+   "end": 1331,
+   "text": "index('cases_status').on(table.status)",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1293,
+   "end": 1314,
+   "text": "index('cases_status')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1350,
+   "end": 1413,
+   "text": "uniqueIndex('cases_email_lower').on(sql`lower(${table.email}",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1350,
+   "end": 1382,
+   "text": "uniqueIndex('cases_email_lower')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1419,
+   "end": 1490,
+   "text": "index('cases_open').on(table.head).where(sql`${table.status}",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1419,
+   "end": 1453,
+   "text": "index('cases_open').on(table.head)",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1419,
+   "end": 1438,
+   "text": "index('cases_open')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1527,
+   "end": 1732,
+   "text": "pgTable(\n  'memberships',\n  { organizationId: uuid('organiza",
+   "want": {
+    "name": "memberships",
+    "dbName": "memberships",
+    "dialect": "postgres",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 30,
+    "column": 28,
+    "columns": [
+     [
+      "organizationId",
+      {
+       "name": "organizationId",
+       "dbName": "organization_id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 32,
+       "column": 5
+      }
+     ],
+     [
+      "userId",
+      {
+       "name": "userId",
+       "dbName": "user_id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 32,
+       "column": 56
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "organizationId"
+       },
+       {
+        "column": "userId"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 33,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": true
+   }
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1573,
+   "end": 1606,
+   "text": "uuid('organization_id').notNull()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1573,
+   "end": 1596,
+   "text": "uuid('organization_id')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1616,
+   "end": 1641,
+   "text": "uuid('user_id').notNull()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1616,
+   "end": 1631,
+   "text": "uuid('user_id')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1665,
+   "end": 1726,
+   "text": "primaryKey({ columns: [table.organizationId, table.userId] }",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1747,
+   "end": 1763,
+   "text": "pgSchema('auth')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1789,
+   "end": 1855,
+   "text": "auth.table('sessions', { id: uuid().primaryKey(), token: tex",
+   "want": {
+    "name": "sessions",
+    "dbName": "auth.sessions",
+    "dialect": "postgres",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 36,
+    "column": 25,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 36,
+       "column": 50
+      }
+     ],
+     [
+      "token",
+      {
+       "name": "token",
+       "dbName": "token",
+       "type": "text",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 36,
+       "column": 75
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 36,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": true
+   }
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1818,
+   "end": 1837,
+   "text": "uuid().primaryKey()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1818,
+   "end": 1824,
+   "text": "uuid()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1846,
+   "end": 1852,
+   "text": "text()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1879,
+   "end": 1958,
+   "text": "pgTable('opaque', { id: uuid().primaryKey() }, (table) => [m",
+   "want": {
+    "name": "opaque",
+    "dbName": "opaque",
+    "dialect": "postgres",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 37,
+    "column": 23,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 37,
+       "column": 43
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 37,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": false
+   }
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1903,
+   "end": 1922,
+   "text": "uuid().primaryKey()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1903,
+   "end": 1909,
+   "text": "uuid()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1938,
+   "end": 1956,
+   "text": "makeIndexes(table)",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1984,
+   "end": 2089,
+   "text": "pgTable('contacts', { email: text('email') }, ({email: addre",
+   "want": {
+    "name": "contacts",
+    "dbName": "contacts",
+    "dialect": "postgres",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 38,
+    "column": 25,
+    "columns": [
+     [
+      "email",
+      {
+       "name": "email",
+       "dbName": "email",
+       "type": "text",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 38,
+       "column": 47
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "email"
+       }
+      ],
+      "method": "btree",
+      "name": "contact_email",
+      "line": 38,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": true
+   }
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2013,
+   "end": 2026,
+   "text": "text('email')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2053,
+   "end": 2087,
+   "text": "index('contact_email').on(address)",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2053,
+   "end": 2075,
+   "text": "index('contact_email')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2176,
+   "end": 2496,
+   "text": "mysqlTable(\n  'abandoned_carts',\n  {\n    id: int('id').prima",
+   "want": {
+    "name": "abandoned_carts",
+    "dbName": "abandoned_carts",
+    "dialect": "mysql",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 40,
+    "column": 31,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "int",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 43,
+       "column": 5
+      }
+     ],
+     [
+      "userId",
+      {
+       "name": "userId",
+       "dbName": "user_id",
+       "type": "int",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 44,
+       "column": 5
+      }
+     ],
+     [
+      "guestEmail",
+      {
+       "name": "guestEmail",
+       "dbName": "guest_email",
+       "type": "varchar",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 45,
+       "column": 5
+      }
+     ],
+     [
+      "lastUpdated",
+      {
+       "name": "lastUpdated",
+       "dbName": "last_updated",
+       "type": "mysqlTimestamp",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 46,
+       "column": 5
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 43,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "userId"
+       },
+       {
+        "column": "lastUpdated"
+       }
+      ],
+      "method": "btree",
+      "name": "user_last_updated_idx",
+      "line": 48,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": true
+   }
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2221,
+   "end": 2243,
+   "text": "int('id').primaryKey()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2221,
+   "end": 2230,
+   "text": "int('id')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2257,
+   "end": 2271,
+   "text": "int('user_id')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2289,
+   "end": 2328,
+   "text": "varchar('guest_email', { length: 255 })",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2347,
+   "end": 2400,
+   "text": "mysqlTimestamp('last_updated').notNull().defaultNow()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2347,
+   "end": 2387,
+   "text": "mysqlTimestamp('last_updated').notNull()",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2347,
+   "end": 2377,
+   "text": "mysqlTimestamp('last_updated')",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2421,
+   "end": 2492,
+   "text": "mysqlIndex('user_last_updated_idx').on(table.userId, table.l",
+   "want": null
+  },
+  {
+   "program": 0,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2421,
+   "end": 2456,
+   "text": "mysqlIndex('user_last_updated_idx')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 332,
+   "end": 368,
+   "text": "pgEnum('status', ['open', 'closed'])",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 399,
+   "end": 475,
+   "text": "pgTable('organizations', { id: uuid().primaryKey(), slug: te",
+   "want": {
+    "name": "organizations",
+    "dbName": "organizations",
+    "dialect": "postgres",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 6,
+    "column": 30,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 6,
+       "column": 57
+      }
+     ],
+     [
+      "slug",
+      {
+       "name": "slug",
+       "dbName": "slug",
+       "type": "text",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 6,
+       "column": 82
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 6,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "slug"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "line": 6,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": true
+   }
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 430,
+   "end": 449,
+   "text": "uuid().primaryKey()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 430,
+   "end": 436,
+   "text": "uuid()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 457,
+   "end": 472,
+   "text": "text().unique()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 457,
+   "end": 463,
+   "text": "text()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 498,
+   "end": 1498,
+   "text": "pgTable(\n  'cases',\n  {\n    id: uuid().primaryKey(),\n    org",
+   "want": {
+    "name": "cases",
+    "dbName": "cases",
+    "dialect": "postgres",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 7,
+    "column": 22,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 10,
+       "column": 5
+      }
+     ],
+     [
+      "organizationId",
+      {
+       "name": "organizationId",
+       "dbName": "organization_id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 11,
+       "column": 5,
+       "foreignKey": {
+        "table": "organizations",
+        "column": "id"
+       }
+      }
+     ],
+     [
+      "name",
+      {
+       "name": "name",
+       "dbName": "name",
+       "type": "text",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 12,
+       "column": 5
+      }
+     ],
+     [
+      "email",
+      {
+       "name": "email",
+       "dbName": "email",
+       "type": "text",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 13,
+       "column": 5
+      }
+     ],
+     [
+      "archived",
+      {
+       "name": "archived",
+       "dbName": "archived",
+       "type": "boolean",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 14,
+       "column": 5
+      }
+     ],
+     [
+      "status",
+      {
+       "name": "status",
+       "dbName": "status",
+       "type": "enum",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 15,
+       "column": 5
+      }
+     ],
+     [
+      "head",
+      {
+       "name": "head",
+       "dbName": "head",
+       "type": "integer",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 16,
+       "column": 5
+      }
+     ],
+     [
+      "updatedAt",
+      {
+       "name": "updatedAt",
+       "dbName": "updated_at",
+       "type": "timestamp",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 17,
+       "column": 5
+      }
+     ],
+     [
+      "requestKey",
+      {
+       "name": "requestKey",
+       "dbName": "request_key",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 18,
+       "column": 5
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 10,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "organizationId"
+       },
+       {
+        "column": "requestKey"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "name": "cases_organization_request_key",
+      "line": 22,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "organizationId"
+       },
+       {
+        "direction": "desc",
+        "column": "updatedAt"
+       },
+       {
+        "direction": "desc",
+        "column": "id"
+       }
+      ],
+      "method": "btree",
+      "name": "cases_organization_updated",
+      "line": 23,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "opclass": "gin_trgm_ops",
+        "column": "name"
+       }
+      ],
+      "method": "gin",
+      "name": "cases_name_trgm",
+      "line": 24,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "status"
+       }
+      ],
+      "method": "gin",
+      "name": "cases_status",
+      "line": 25,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "expression": "lower(email)"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "name": "cases_email_lower",
+      "line": 26,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "head"
+       }
+      ],
+      "method": "btree",
+      "name": "cases_open",
+      "predicate": "sql`${table.status} = 'open'`",
+      "line": 27,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": true
+   }
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 530,
+   "end": 549,
+   "text": "uuid().primaryKey()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 530,
+   "end": 536,
+   "text": "uuid()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 571,
+   "end": 639,
+   "text": "uuid('organization_id').notNull().references(() => organizat",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 571,
+   "end": 604,
+   "text": "uuid('organization_id').notNull()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 571,
+   "end": 594,
+   "text": "uuid('organization_id')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 651,
+   "end": 667,
+   "text": "text().notNull()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 651,
+   "end": 657,
+   "text": "text()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 680,
+   "end": 693,
+   "text": "text('email')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 709,
+   "end": 728,
+   "text": "boolean('archived')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 742,
+   "end": 762,
+   "text": "statusEnum('status')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 774,
+   "end": 804,
+   "text": "integer().notNull().default(0)",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 774,
+   "end": 793,
+   "text": "integer().notNull()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 774,
+   "end": 783,
+   "text": "integer()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 821,
+   "end": 891,
+   "text": "timestamp('updated_at', { withTimezone: true }).notNull().de",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 821,
+   "end": 878,
+   "text": "timestamp('updated_at', { withTimezone: true }).notNull()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 821,
+   "end": 868,
+   "text": "timestamp('updated_at', { withTimezone: true })",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 909,
+   "end": 928,
+   "text": "uuid('request_key')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 954,
+   "end": 1004,
+   "text": "check('cases_head_check', sql`${table.head} >= 0`)",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1010,
+   "end": 1093,
+   "text": "unique('cases_organization_request_key').on(table.organizati",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1010,
+   "end": 1050,
+   "text": "unique('cases_organization_request_key')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1099,
+   "end": 1213,
+   "text": "index('cases_organization_updated').on(table.organizationId,",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1099,
+   "end": 1134,
+   "text": "index('cases_organization_updated')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1160,
+   "end": 1195,
+   "text": "table.updatedAt.desc().nullsFirst()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1160,
+   "end": 1182,
+   "text": "table.updatedAt.desc()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1197,
+   "end": 1212,
+   "text": "table.id.desc()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1219,
+   "end": 1287,
+   "text": "index('cases_name_trgm').using('gin', table.name.op('gin_trg",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1219,
+   "end": 1243,
+   "text": "index('cases_name_trgm')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1257,
+   "end": 1286,
+   "text": "table.name.op('gin_trgm_ops')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1293,
+   "end": 1344,
+   "text": "index('cases_status').on(table.status).using('gin')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1293,
+   "end": 1331,
+   "text": "index('cases_status').on(table.status)",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1293,
+   "end": 1314,
+   "text": "index('cases_status')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1350,
+   "end": 1413,
+   "text": "uniqueIndex('cases_email_lower').on(sql`lower(${table.email}",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1350,
+   "end": 1382,
+   "text": "uniqueIndex('cases_email_lower')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1419,
+   "end": 1490,
+   "text": "index('cases_open').on(table.head).where(sql`${table.status}",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1419,
+   "end": 1453,
+   "text": "index('cases_open').on(table.head)",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1419,
+   "end": 1438,
+   "text": "index('cases_open')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1527,
+   "end": 1732,
+   "text": "pgTable(\n  'memberships',\n  { organizationId: uuid('organiza",
+   "want": {
+    "name": "memberships",
+    "dbName": "memberships",
+    "dialect": "postgres",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 30,
+    "column": 28,
+    "columns": [
+     [
+      "organizationId",
+      {
+       "name": "organizationId",
+       "dbName": "organization_id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 32,
+       "column": 5
+      }
+     ],
+     [
+      "userId",
+      {
+       "name": "userId",
+       "dbName": "user_id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 32,
+       "column": 56
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "organizationId"
+       },
+       {
+        "column": "userId"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 33,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": true
+   }
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1573,
+   "end": 1606,
+   "text": "uuid('organization_id').notNull()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1573,
+   "end": 1596,
+   "text": "uuid('organization_id')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1616,
+   "end": 1641,
+   "text": "uuid('user_id').notNull()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1616,
+   "end": 1631,
+   "text": "uuid('user_id')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1665,
+   "end": 1726,
+   "text": "primaryKey({ columns: [table.organizationId, table.userId] }",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1747,
+   "end": 1763,
+   "text": "pgSchema('auth')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1789,
+   "end": 1855,
+   "text": "auth.table('sessions', { id: uuid().primaryKey(), token: tex",
+   "want": {
+    "name": "sessions",
+    "dbName": "auth.sessions",
+    "dialect": "postgres",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 36,
+    "column": 25,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 36,
+       "column": 50
+      }
+     ],
+     [
+      "token",
+      {
+       "name": "token",
+       "dbName": "token",
+       "type": "text",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 36,
+       "column": 75
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 36,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": true
+   }
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1818,
+   "end": 1837,
+   "text": "uuid().primaryKey()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1818,
+   "end": 1824,
+   "text": "uuid()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1846,
+   "end": 1852,
+   "text": "text()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1879,
+   "end": 1958,
+   "text": "pgTable('opaque', { id: uuid().primaryKey() }, (table) => [m",
+   "want": {
+    "name": "opaque",
+    "dbName": "opaque",
+    "dialect": "postgres",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 37,
+    "column": 23,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 37,
+       "column": 43
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 37,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": false
+   }
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1903,
+   "end": 1922,
+   "text": "uuid().primaryKey()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1903,
+   "end": 1909,
+   "text": "uuid()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1938,
+   "end": 1956,
+   "text": "makeIndexes(table)",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1984,
+   "end": 2089,
+   "text": "pgTable('contacts', { email: text('email') }, ({email: addre",
+   "want": {
+    "name": "contacts",
+    "dbName": "contacts",
+    "dialect": "postgres",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 38,
+    "column": 25,
+    "columns": [
+     [
+      "email",
+      {
+       "name": "email",
+       "dbName": "email",
+       "type": "text",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 38,
+       "column": 47
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "email"
+       }
+      ],
+      "method": "btree",
+      "name": "contact_email",
+      "line": 38,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": true
+   }
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2013,
+   "end": 2026,
+   "text": "text('email')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2053,
+   "end": 2087,
+   "text": "index('contact_email').on(address)",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2053,
+   "end": 2075,
+   "text": "index('contact_email')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2176,
+   "end": 2496,
+   "text": "mysqlTable(\n  'abandoned_carts',\n  {\n    id: int('id').prima",
+   "want": {
+    "name": "abandoned_carts",
+    "dbName": "abandoned_carts",
+    "dialect": "mysql",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 40,
+    "column": 31,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "int",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 43,
+       "column": 5
+      }
+     ],
+     [
+      "userId",
+      {
+       "name": "userId",
+       "dbName": "user_id",
+       "type": "int",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 44,
+       "column": 5
+      }
+     ],
+     [
+      "guestEmail",
+      {
+       "name": "guestEmail",
+       "dbName": "guest_email",
+       "type": "varchar",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 45,
+       "column": 5
+      }
+     ],
+     [
+      "lastUpdated",
+      {
+       "name": "lastUpdated",
+       "dbName": "last_updated",
+       "type": "mysqlTimestamp",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 46,
+       "column": 5
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 43,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "userId"
+       },
+       {
+        "column": "lastUpdated"
+       }
+      ],
+      "method": "btree",
+      "name": "user_last_updated_idx",
+      "line": 48,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": true
+   }
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2221,
+   "end": 2243,
+   "text": "int('id').primaryKey()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2221,
+   "end": 2230,
+   "text": "int('id')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2257,
+   "end": 2271,
+   "text": "int('user_id')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2289,
+   "end": 2328,
+   "text": "varchar('guest_email', { length: 255 })",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2347,
+   "end": 2400,
+   "text": "mysqlTimestamp('last_updated').notNull().defaultNow()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2347,
+   "end": 2387,
+   "text": "mysqlTimestamp('last_updated').notNull()",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2347,
+   "end": 2377,
+   "text": "mysqlTimestamp('last_updated')",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2421,
+   "end": 2492,
+   "text": "mysqlIndex('user_last_updated_idx').on(table.userId, table.l",
+   "want": null
+  },
+  {
+   "program": 1,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2421,
+   "end": 2456,
+   "text": "mysqlIndex('user_last_updated_idx')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 332,
+   "end": 368,
+   "text": "pgEnum('status', ['open', 'closed'])",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 399,
+   "end": 475,
+   "text": "pgTable('organizations', { id: uuid().primaryKey(), slug: te",
+   "want": {
+    "name": "organizations",
+    "dbName": "organizations",
+    "dialect": "postgres",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 6,
+    "column": 30,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 6,
+       "column": 57
+      }
+     ],
+     [
+      "slug",
+      {
+       "name": "slug",
+       "dbName": "slug",
+       "type": "text",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 6,
+       "column": 82
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 6,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "slug"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "line": 6,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": true
+   }
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 430,
+   "end": 449,
+   "text": "uuid().primaryKey()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 430,
+   "end": 436,
+   "text": "uuid()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 457,
+   "end": 472,
+   "text": "text().unique()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 457,
+   "end": 463,
+   "text": "text()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 498,
+   "end": 1498,
+   "text": "pgTable(\n  'cases',\n  {\n    id: uuid().primaryKey(),\n    org",
+   "want": {
+    "name": "cases",
+    "dbName": "cases",
+    "dialect": "postgres",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 7,
+    "column": 22,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 10,
+       "column": 5
+      }
+     ],
+     [
+      "organizationId",
+      {
+       "name": "organizationId",
+       "dbName": "organization_id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 11,
+       "column": 5,
+       "foreignKey": {
+        "table": "organizations",
+        "column": "id"
+       }
+      }
+     ],
+     [
+      "name",
+      {
+       "name": "name",
+       "dbName": "name",
+       "type": "text",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 12,
+       "column": 5
+      }
+     ],
+     [
+      "email",
+      {
+       "name": "email",
+       "dbName": "email",
+       "type": "text",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 13,
+       "column": 5
+      }
+     ],
+     [
+      "archived",
+      {
+       "name": "archived",
+       "dbName": "archived",
+       "type": "boolean",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 14,
+       "column": 5
+      }
+     ],
+     [
+      "status",
+      {
+       "name": "status",
+       "dbName": "status",
+       "type": "enum",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 15,
+       "column": 5
+      }
+     ],
+     [
+      "head",
+      {
+       "name": "head",
+       "dbName": "head",
+       "type": "integer",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 16,
+       "column": 5
+      }
+     ],
+     [
+      "updatedAt",
+      {
+       "name": "updatedAt",
+       "dbName": "updated_at",
+       "type": "timestamp",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 17,
+       "column": 5
+      }
+     ],
+     [
+      "requestKey",
+      {
+       "name": "requestKey",
+       "dbName": "request_key",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 18,
+       "column": 5
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 10,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "organizationId"
+       },
+       {
+        "column": "requestKey"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "name": "cases_organization_request_key",
+      "line": 22,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "organizationId"
+       },
+       {
+        "direction": "desc",
+        "column": "updatedAt"
+       },
+       {
+        "direction": "desc",
+        "column": "id"
+       }
+      ],
+      "method": "btree",
+      "name": "cases_organization_updated",
+      "line": 23,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "opclass": "gin_trgm_ops",
+        "column": "name"
+       }
+      ],
+      "method": "gin",
+      "name": "cases_name_trgm",
+      "line": 24,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "status"
+       }
+      ],
+      "method": "gin",
+      "name": "cases_status",
+      "line": 25,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "expression": "lower(email)"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "name": "cases_email_lower",
+      "line": 26,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "head"
+       }
+      ],
+      "method": "btree",
+      "name": "cases_open",
+      "predicate": "sql`${table.status} = 'open'`",
+      "line": 27,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": true
+   }
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 530,
+   "end": 549,
+   "text": "uuid().primaryKey()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 530,
+   "end": 536,
+   "text": "uuid()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 571,
+   "end": 639,
+   "text": "uuid('organization_id').notNull().references(() => organizat",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 571,
+   "end": 604,
+   "text": "uuid('organization_id').notNull()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 571,
+   "end": 594,
+   "text": "uuid('organization_id')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 651,
+   "end": 667,
+   "text": "text().notNull()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 651,
+   "end": 657,
+   "text": "text()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 680,
+   "end": 693,
+   "text": "text('email')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 709,
+   "end": 728,
+   "text": "boolean('archived')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 742,
+   "end": 762,
+   "text": "statusEnum('status')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 774,
+   "end": 804,
+   "text": "integer().notNull().default(0)",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 774,
+   "end": 793,
+   "text": "integer().notNull()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 774,
+   "end": 783,
+   "text": "integer()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 821,
+   "end": 891,
+   "text": "timestamp('updated_at', { withTimezone: true }).notNull().de",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 821,
+   "end": 878,
+   "text": "timestamp('updated_at', { withTimezone: true }).notNull()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 821,
+   "end": 868,
+   "text": "timestamp('updated_at', { withTimezone: true })",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 909,
+   "end": 928,
+   "text": "uuid('request_key')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 954,
+   "end": 1004,
+   "text": "check('cases_head_check', sql`${table.head} >= 0`)",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1010,
+   "end": 1093,
+   "text": "unique('cases_organization_request_key').on(table.organizati",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1010,
+   "end": 1050,
+   "text": "unique('cases_organization_request_key')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1099,
+   "end": 1213,
+   "text": "index('cases_organization_updated').on(table.organizationId,",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1099,
+   "end": 1134,
+   "text": "index('cases_organization_updated')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1160,
+   "end": 1195,
+   "text": "table.updatedAt.desc().nullsFirst()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1160,
+   "end": 1182,
+   "text": "table.updatedAt.desc()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1197,
+   "end": 1212,
+   "text": "table.id.desc()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1219,
+   "end": 1287,
+   "text": "index('cases_name_trgm').using('gin', table.name.op('gin_trg",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1219,
+   "end": 1243,
+   "text": "index('cases_name_trgm')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1257,
+   "end": 1286,
+   "text": "table.name.op('gin_trgm_ops')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1293,
+   "end": 1344,
+   "text": "index('cases_status').on(table.status).using('gin')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1293,
+   "end": 1331,
+   "text": "index('cases_status').on(table.status)",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1293,
+   "end": 1314,
+   "text": "index('cases_status')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1350,
+   "end": 1413,
+   "text": "uniqueIndex('cases_email_lower').on(sql`lower(${table.email}",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1350,
+   "end": 1382,
+   "text": "uniqueIndex('cases_email_lower')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1419,
+   "end": 1490,
+   "text": "index('cases_open').on(table.head).where(sql`${table.status}",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1419,
+   "end": 1453,
+   "text": "index('cases_open').on(table.head)",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1419,
+   "end": 1438,
+   "text": "index('cases_open')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1527,
+   "end": 1732,
+   "text": "pgTable(\n  'memberships',\n  { organizationId: uuid('organiza",
+   "want": {
+    "name": "memberships",
+    "dbName": "memberships",
+    "dialect": "postgres",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 30,
+    "column": 28,
+    "columns": [
+     [
+      "organizationId",
+      {
+       "name": "organizationId",
+       "dbName": "organization_id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 32,
+       "column": 5
+      }
+     ],
+     [
+      "userId",
+      {
+       "name": "userId",
+       "dbName": "user_id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 32,
+       "column": 56
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "organizationId"
+       },
+       {
+        "column": "userId"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 33,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": true
+   }
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1573,
+   "end": 1606,
+   "text": "uuid('organization_id').notNull()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1573,
+   "end": 1596,
+   "text": "uuid('organization_id')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1616,
+   "end": 1641,
+   "text": "uuid('user_id').notNull()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1616,
+   "end": 1631,
+   "text": "uuid('user_id')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1665,
+   "end": 1726,
+   "text": "primaryKey({ columns: [table.organizationId, table.userId] }",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1747,
+   "end": 1763,
+   "text": "pgSchema('auth')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1789,
+   "end": 1855,
+   "text": "auth.table('sessions', { id: uuid().primaryKey(), token: tex",
+   "want": {
+    "name": "sessions",
+    "dbName": "auth.sessions",
+    "dialect": "postgres",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 36,
+    "column": 25,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 36,
+       "column": 50
+      }
+     ],
+     [
+      "token",
+      {
+       "name": "token",
+       "dbName": "token",
+       "type": "text",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 36,
+       "column": 75
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 36,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": true
+   }
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1818,
+   "end": 1837,
+   "text": "uuid().primaryKey()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1818,
+   "end": 1824,
+   "text": "uuid()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1846,
+   "end": 1852,
+   "text": "text()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1879,
+   "end": 1958,
+   "text": "pgTable('opaque', { id: uuid().primaryKey() }, (table) => [m",
+   "want": {
+    "name": "opaque",
+    "dbName": "opaque",
+    "dialect": "postgres",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 37,
+    "column": 23,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "uuid",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 37,
+       "column": 43
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 37,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": false
+   }
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1903,
+   "end": 1922,
+   "text": "uuid().primaryKey()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1903,
+   "end": 1909,
+   "text": "uuid()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1938,
+   "end": 1956,
+   "text": "makeIndexes(table)",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 1984,
+   "end": 2089,
+   "text": "pgTable('contacts', { email: text('email') }, ({email: addre",
+   "want": {
+    "name": "contacts",
+    "dbName": "contacts",
+    "dialect": "postgres",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 38,
+    "column": 25,
+    "columns": [
+     [
+      "email",
+      {
+       "name": "email",
+       "dbName": "email",
+       "type": "text",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 38,
+       "column": 47
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "email"
+       }
+      ],
+      "method": "btree",
+      "name": "contact_email",
+      "line": 38,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": true
+   }
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2013,
+   "end": 2026,
+   "text": "text('email')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2053,
+   "end": 2087,
+   "text": "index('contact_email').on(address)",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2053,
+   "end": 2075,
+   "text": "index('contact_email')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2176,
+   "end": 2496,
+   "text": "mysqlTable(\n  'abandoned_carts',\n  {\n    id: int('id').prima",
+   "want": {
+    "name": "abandoned_carts",
+    "dbName": "abandoned_carts",
+    "dialect": "mysql",
+    "file": "fixtures/schema/drizzle-app/schema.ts",
+    "line": 40,
+    "column": 31,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "int",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 43,
+       "column": 5
+      }
+     ],
+     [
+      "userId",
+      {
+       "name": "userId",
+       "dbName": "user_id",
+       "type": "int",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 44,
+       "column": 5
+      }
+     ],
+     [
+      "guestEmail",
+      {
+       "name": "guestEmail",
+       "dbName": "guest_email",
+       "type": "varchar",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 45,
+       "column": 5
+      }
+     ],
+     [
+      "lastUpdated",
+      {
+       "name": "lastUpdated",
+       "dbName": "last_updated",
+       "type": "mysqlTimestamp",
+       "file": "fixtures/schema/drizzle-app/schema.ts",
+       "line": 46,
+       "column": 5
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 43,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "userId"
+       },
+       {
+        "column": "lastUpdated"
+       }
+      ],
+      "method": "btree",
+      "name": "user_last_updated_idx",
+      "line": 48,
+      "file": "fixtures/schema/drizzle-app/schema.ts"
+     }
+    ],
+    "orm": "drizzle",
+    "complete": true
+   }
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2221,
+   "end": 2243,
+   "text": "int('id').primaryKey()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2221,
+   "end": 2230,
+   "text": "int('id')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2257,
+   "end": 2271,
+   "text": "int('user_id')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2289,
+   "end": 2328,
+   "text": "varchar('guest_email', { length: 255 })",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2347,
+   "end": 2400,
+   "text": "mysqlTimestamp('last_updated').notNull().defaultNow()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2347,
+   "end": 2387,
+   "text": "mysqlTimestamp('last_updated').notNull()",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2347,
+   "end": 2377,
+   "text": "mysqlTimestamp('last_updated')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2421,
+   "end": 2492,
+   "text": "mysqlIndex('user_last_updated_idx').on(table.userId, table.l",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleTableFromCall",
+   "file": "fixtures/schema/drizzle-app/schema.ts",
+   "start": 2421,
+   "end": 2456,
+   "text": "mysqlIndex('user_last_updated_idx')",
+   "want": null
+  },
+  {
+   "program": 2,
+   "reader": "drizzleColumn",
+   "file": "virtual-project/main.ts",
+   "start": 85,
+   "end": 105,
+   "text": "cases.organizationId",
+   "want": {
+    "table": {
+     "name": "cases",
+     "dbName": "cases",
+     "dialect": "postgres",
+     "file": "fixtures/schema/drizzle-app/schema.ts",
+     "line": 7,
+     "column": 22,
+     "columns": [
+      [
+       "id",
+       {
+        "name": "id",
+        "dbName": "id",
+        "type": "uuid",
+        "file": "fixtures/schema/drizzle-app/schema.ts",
+        "line": 10,
+        "column": 5
+       }
+      ],
+      [
+       "organizationId",
+       {
+        "name": "organizationId",
+        "dbName": "organization_id",
+        "type": "uuid",
+        "file": "fixtures/schema/drizzle-app/schema.ts",
+        "line": 11,
+        "column": 5,
+        "foreignKey": {
+         "table": "organizations",
+         "column": "id"
+        }
+       }
+      ],
+      [
+       "name",
+       {
+        "name": "name",
+        "dbName": "name",
+        "type": "text",
+        "file": "fixtures/schema/drizzle-app/schema.ts",
+        "line": 12,
+        "column": 5
+       }
+      ],
+      [
+       "email",
+       {
+        "name": "email",
+        "dbName": "email",
+        "type": "text",
+        "file": "fixtures/schema/drizzle-app/schema.ts",
+        "line": 13,
+        "column": 5
+       }
+      ],
+      [
+       "archived",
+       {
+        "name": "archived",
+        "dbName": "archived",
+        "type": "boolean",
+        "file": "fixtures/schema/drizzle-app/schema.ts",
+        "line": 14,
+        "column": 5
+       }
+      ],
+      [
+       "status",
+       {
+        "name": "status",
+        "dbName": "status",
+        "type": "enum",
+        "file": "fixtures/schema/drizzle-app/schema.ts",
+        "line": 15,
+        "column": 5
+       }
+      ],
+      [
+       "head",
+       {
+        "name": "head",
+        "dbName": "head",
+        "type": "integer",
+        "file": "fixtures/schema/drizzle-app/schema.ts",
+        "line": 16,
+        "column": 5
+       }
+      ],
+      [
+       "updatedAt",
+       {
+        "name": "updatedAt",
+        "dbName": "updated_at",
+        "type": "timestamp",
+        "file": "fixtures/schema/drizzle-app/schema.ts",
+        "line": 17,
+        "column": 5
+       }
+      ],
+      [
+       "requestKey",
+       {
+        "name": "requestKey",
+        "dbName": "request_key",
+        "type": "uuid",
+        "file": "fixtures/schema/drizzle-app/schema.ts",
+        "line": 18,
+        "column": 5
+       }
+      ]
+     ],
+     "indexes": [
+      {
+       "keys": [
+        {
+         "column": "id"
+        }
+       ],
+       "unique": true,
+       "primary": true,
+       "method": "btree",
+       "line": 10,
+       "file": "fixtures/schema/drizzle-app/schema.ts"
+      },
+      {
+       "keys": [
+        {
+         "column": "organizationId"
+        },
+        {
+         "column": "requestKey"
+        }
+       ],
+       "unique": true,
+       "method": "btree",
+       "name": "cases_organization_request_key",
+       "line": 22,
+       "file": "fixtures/schema/drizzle-app/schema.ts"
+      },
+      {
+       "keys": [
+        {
+         "column": "organizationId"
+        },
+        {
+         "direction": "desc",
+         "column": "updatedAt"
+        },
+        {
+         "direction": "desc",
+         "column": "id"
+        }
+       ],
+       "method": "btree",
+       "name": "cases_organization_updated",
+       "line": 23,
+       "file": "fixtures/schema/drizzle-app/schema.ts"
+      },
+      {
+       "keys": [
+        {
+         "opclass": "gin_trgm_ops",
+         "column": "name"
+        }
+       ],
+       "method": "gin",
+       "name": "cases_name_trgm",
+       "line": 24,
+       "file": "fixtures/schema/drizzle-app/schema.ts"
+      },
+      {
+       "keys": [
+        {
+         "column": "status"
+        }
+       ],
+       "method": "gin",
+       "name": "cases_status",
+       "line": 25,
+       "file": "fixtures/schema/drizzle-app/schema.ts"
+      },
+      {
+       "keys": [
+        {
+         "expression": "lower(email)"
+        }
+       ],
+       "unique": true,
+       "method": "btree",
+       "name": "cases_email_lower",
+       "line": 26,
+       "file": "fixtures/schema/drizzle-app/schema.ts"
+      },
+      {
+       "keys": [
+        {
+         "column": "head"
+        }
+       ],
+       "method": "btree",
+       "name": "cases_open",
+       "predicate": "sql`${table.status} = 'open'`",
+       "line": 27,
+       "file": "fixtures/schema/drizzle-app/schema.ts"
+      }
+     ],
+     "orm": "drizzle",
+     "complete": true
+    },
+    "column": "organizationId"
+   }
+  },
+  {
+   "program": 2,
+   "reader": "drizzleColumn",
+   "file": "virtual-project/main.ts",
+   "start": 130,
+   "end": 144,
+   "text": "cases.toString",
+   "want": null
+  },
+  {
+   "program": 3,
+   "reader": "mongooseTableOf",
+   "file": "virtual-project/main.ts",
+   "start": 121,
+   "end": 129,
+   "text": "AuditLog",
+   "want": {
+    "name": "AuditLog",
+    "dbName": "auditlogs",
+    "dialect": "mongo",
+    "file": "fixtures/schema/mongoose-app/models.ts",
+    "line": 3,
+    "column": 7,
+    "columns": [
+     [
+      "_id",
+      {
+       "name": "_id",
+       "dbName": "_id",
+       "type": "objectid"
+      }
+     ],
+     [
+      "tenantId",
+      {
+       "name": "tenantId",
+       "dbName": "tenantId",
+       "type": "objectid",
+       "file": "fixtures/schema/mongoose-app/models.ts",
+       "line": 5,
+       "column": 5
+      }
+     ],
+     [
+      "userId",
+      {
+       "name": "userId",
+       "dbName": "userId",
+       "type": "objectid",
+       "file": "fixtures/schema/mongoose-app/models.ts",
+       "line": 6,
+       "column": 5
+      }
+     ],
+     [
+      "action",
+      {
+       "name": "action",
+       "dbName": "action",
+       "type": "enum",
+       "file": "fixtures/schema/mongoose-app/models.ts",
+       "line": 7,
+       "column": 5
+      }
+     ],
+     [
+      "resource",
+      {
+       "name": "resource",
+       "dbName": "resource",
+       "type": "string",
+       "file": "fixtures/schema/mongoose-app/models.ts",
+       "line": 8,
+       "column": 5
+      }
+     ],
+     [
+      "email",
+      {
+       "name": "email",
+       "dbName": "email",
+       "type": "string",
+       "file": "fixtures/schema/mongoose-app/models.ts",
+       "line": 9,
+       "column": 5
+      }
+     ],
+     [
+      "tags",
+      {
+       "name": "tags",
+       "dbName": "tags",
+       "type": "string",
+       "file": "fixtures/schema/mongoose-app/models.ts",
+       "line": 10,
+       "column": 5
+      }
+     ],
+     [
+      "state",
+      {
+       "name": "state",
+       "dbName": "state",
+       "type": "string",
+       "file": "fixtures/schema/mongoose-app/models.ts",
+       "line": 11,
+       "column": 5
+      }
+     ],
+     [
+      "location.city",
+      {
+       "name": "location.city",
+       "dbName": "location.city",
+       "type": "string",
+       "file": "fixtures/schema/mongoose-app/models.ts",
+       "line": 12,
+       "column": 17
+      }
+     ],
+     [
+      "archived",
+      {
+       "name": "archived",
+       "dbName": "archived",
+       "type": "boolean",
+       "file": "fixtures/schema/mongoose-app/models.ts",
+       "line": 13,
+       "column": 5
+      }
+     ],
+     [
+      "createdAt",
+      {
+       "name": "createdAt",
+       "dbName": "createdAt",
+       "type": "date"
+      }
+     ],
+     [
+      "updatedAt",
+      {
+       "name": "updatedAt",
+       "dbName": "updatedAt",
+       "type": "date"
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "_id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "file": "fixtures/schema/mongoose-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "tenantId"
+       }
+      ],
+      "method": "btree",
+      "line": 5,
+      "file": "fixtures/schema/mongoose-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "email"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "line": 9,
+      "file": "fixtures/schema/mongoose-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "tags"
+       }
+      ],
+      "method": "btree",
+      "line": 10,
+      "file": "fixtures/schema/mongoose-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "state"
+       }
+      ],
+      "method": "btree",
+      "predicate": "{ state: 'open' }",
+      "line": 11,
+      "file": "fixtures/schema/mongoose-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "tenantId"
+       },
+       {
+        "column": "createdAt",
+        "direction": "desc"
+       }
+      ],
+      "method": "btree",
+      "line": 17,
+      "file": "fixtures/schema/mongoose-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "resource"
+       },
+       {
+        "column": "userId"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "predicate": "{ archived: false }",
+      "line": 18,
+      "file": "fixtures/schema/mongoose-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "resource"
+       }
+      ],
+      "method": "text",
+      "line": 19,
+      "file": "fixtures/schema/mongoose-app/models.ts"
+     }
+    ],
+    "orm": "mongoose",
+    "schemaName": "auditLogSchema",
+    "complete": true
+   }
+  },
+  {
+   "program": 3,
+   "reader": "mongooseTableOf",
+   "file": "virtual-project/main.ts",
+   "start": 131,
+   "end": 139,
+   "text": "Customer",
+   "want": {
+    "name": "Customer",
+    "dbName": "clients",
+    "dialect": "mongo",
+    "file": "fixtures/schema/mongoose-app/models.ts",
+    "line": 22,
+    "column": 7,
+    "columns": [
+     [
+      "_id",
+      {
+       "name": "_id",
+       "dbName": "_id",
+       "type": "objectid"
+      }
+     ],
+     [
+      "name",
+      {
+       "name": "name",
+       "dbName": "name",
+       "type": "string",
+       "file": "fixtures/schema/mongoose-app/models.ts",
+       "line": 22,
+       "column": 46
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "_id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "file": "fixtures/schema/mongoose-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "name"
+       }
+      ],
+      "method": "btree",
+      "line": 23,
+      "file": "fixtures/schema/mongoose-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "name",
+        "direction": "desc"
+       }
+      ],
+      "method": "btree",
+      "line": 23,
+      "file": "fixtures/schema/mongoose-app/models.ts"
+     }
+    ],
+    "orm": "mongoose",
+    "schemaName": "customerSchema",
+    "complete": true,
+    "plugins": true
+   }
+  },
+  {
+   "program": 3,
+   "reader": "mongooseTableOf",
+   "file": "virtual-project/main.ts",
+   "start": 141,
+   "end": 148,
+   "text": "Invoice",
+   "want": {
+    "name": "Invoice",
+    "dbName": "billing",
+    "dialect": "mongo",
+    "file": "fixtures/schema/mongoose-app/models.ts",
+    "line": 27,
+    "column": 14,
+    "columns": [
+     [
+      "_id",
+      {
+       "name": "_id",
+       "dbName": "_id",
+       "type": "objectid"
+      }
+     ],
+     [
+      "number",
+      {
+       "name": "number",
+       "dbName": "number",
+       "type": "string",
+       "file": "fixtures/schema/mongoose-app/models.ts",
+       "line": 27,
+       "column": 43
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "_id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "file": "fixtures/schema/mongoose-app/models.ts"
+     }
+    ],
+    "orm": "mongoose",
+    "schemaName": "invoiceSchema",
+    "complete": false
+   }
+  },
+  {
+   "program": 3,
+   "reader": "mongooseTableOf",
+   "file": "virtual-project/main.ts",
+   "start": 150,
+   "end": 156,
+   "text": "Lookup",
+   "want": null
+  },
+  {
+   "program": 4,
+   "reader": "sequelizeTableOf",
+   "file": "virtual-project/main.ts",
+   "start": 136,
+   "end": 144,
+   "text": "Category",
+   "want": {
+    "name": "Category",
+    "dbName": "Categories",
+    "file": "fixtures/schema/sequelize-app/models.ts",
+    "line": 13,
+    "column": 14,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "uuid",
+       "file": "fixtures/schema/sequelize-app/models.ts",
+       "line": 16,
+       "column": 3
+      }
+     ],
+     [
+      "organizationId",
+      {
+       "name": "organizationId",
+       "dbName": "organizationId",
+       "type": "uuid",
+       "file": "fixtures/schema/sequelize-app/models.ts",
+       "line": 22,
+       "column": 3,
+       "foreignKey": {
+        "table": "Organization",
+        "column": "id"
+       }
+      }
+     ],
+     [
+      "marketId",
+      {
+       "name": "marketId",
+       "dbName": "marketId",
+       "type": "uuid",
+       "file": "fixtures/schema/sequelize-app/models.ts",
+       "line": 25,
+       "column": 3
+      }
+     ],
+     [
+      "name",
+      {
+       "name": "name",
+       "dbName": "name",
+       "type": "string",
+       "file": "fixtures/schema/sequelize-app/models.ts",
+       "line": 28,
+       "column": 3
+      }
+     ],
+     [
+      "isDefault",
+      {
+       "name": "isDefault",
+       "dbName": "isDefault",
+       "type": "boolean",
+       "file": "fixtures/schema/sequelize-app/models.ts",
+       "line": 32,
+       "column": 3
+      }
+     ],
+     [
+      "keywords",
+      {
+       "name": "keywords",
+       "dbName": "keywords",
+       "type": "string",
+       "file": "fixtures/schema/sequelize-app/models.ts",
+       "line": 36,
+       "column": 3
+      }
+     ],
+     [
+      "code",
+      {
+       "name": "code",
+       "dbName": "category_code",
+       "type": "string",
+       "file": "fixtures/schema/sequelize-app/models.ts",
+       "line": 40,
+       "column": 3
+      }
+     ],
+     [
+      "branchId",
+      {
+       "name": "branchId",
+       "dbName": "branchId",
+       "type": "uuid",
+       "file": "fixtures/schema/sequelize-app/models.ts",
+       "line": 44,
+       "column": 3
+      }
+     ],
+     [
+      "slug",
+      {
+       "name": "slug",
+       "dbName": "slug",
+       "type": "string",
+       "file": "fixtures/schema/sequelize-app/models.ts",
+       "line": 48,
+       "column": 3
+      }
+     ],
+     [
+      "createdAt",
+      {
+       "name": "createdAt",
+       "dbName": "createdAt",
+       "type": "date"
+      }
+     ],
+     [
+      "updatedAt",
+      {
+       "name": "updatedAt",
+       "dbName": "updatedAt",
+       "type": "date"
+      }
+     ],
+     [
+      "deletedAt",
+      {
+       "name": "deletedAt",
+       "dbName": "deletedAt",
+       "type": "date"
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "marketId"
+       }
+      ],
+      "method": "btree",
+      "name": "category_market_index",
+      "line": 8,
+      "source": "indexes",
+      "file": "fixtures/schema/sequelize-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "name"
+       },
+       {
+        "column": "organizationId"
+       },
+       {
+        "column": "marketId"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "name": "category_name_org_market_unique",
+      "predicate": "{ deletedAt: null }",
+      "line": 9,
+      "source": "indexes",
+      "file": "fixtures/schema/sequelize-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "name",
+        "opclass": "gin_trgm_ops"
+       }
+      ],
+      "method": "gin",
+      "name": "category_search",
+      "line": 10,
+      "source": "indexes",
+      "file": "fixtures/schema/sequelize-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 16,
+      "file": "fixtures/schema/sequelize-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "line": 16,
+      "source": "unique: true",
+      "constraint": true,
+      "file": "fixtures/schema/sequelize-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "organizationId"
+       }
+      ],
+      "method": "btree",
+      "line": 22,
+      "source": "@Index",
+      "file": "fixtures/schema/sequelize-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "isDefault"
+       }
+      ],
+      "method": "btree",
+      "name": "only_defaults",
+      "line": 32,
+      "source": "@Index",
+      "predicate": "{ isDefault: true }",
+      "file": "fixtures/schema/sequelize-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "keywords"
+       }
+      ],
+      "method": "gin",
+      "line": 36,
+      "source": "@Index",
+      "file": "fixtures/schema/sequelize-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "code"
+       },
+       {
+        "column": "branchId"
+       }
+      ],
+      "method": "btree",
+      "name": "category_code_branch",
+      "line": 40,
+      "source": "@Index",
+      "file": "fixtures/schema/sequelize-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "slug"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "line": 48,
+      "source": "@Unique",
+      "constraint": true,
+      "file": "fixtures/schema/sequelize-app/models.ts"
+     }
+    ],
+    "orm": "sequelize",
+    "complete": true
+   }
+  },
+  {
+   "program": 4,
+   "reader": "sequelizeTableOf",
+   "file": "virtual-project/main.ts",
+   "start": 146,
+   "end": 158,
+   "text": "Organization",
+   "want": {
+    "name": "Organization",
+    "dbName": "Organizations",
+    "file": "fixtures/schema/sequelize-app/models.ts",
+    "line": 52,
+    "column": 14,
+    "columns": [
+     [
+      "name",
+      {
+       "name": "name",
+       "dbName": "name",
+       "type": "string",
+       "file": "fixtures/schema/sequelize-app/models.ts",
+       "line": 54,
+       "column": 3
+      }
+     ],
+     [
+      "createdAt",
+      {
+       "name": "createdAt",
+       "dbName": "createdAt",
+       "type": "date"
+      }
+     ],
+     [
+      "updatedAt",
+      {
+       "name": "updatedAt",
+       "dbName": "updatedAt",
+       "type": "date"
+      }
+     ],
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "integer"
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "file": "fixtures/schema/sequelize-app/models.ts"
+     }
+    ],
+    "orm": "sequelize",
+    "complete": true
+   }
+  },
+  {
+   "program": 4,
+   "reader": "sequelizeTableOf",
+   "file": "virtual-project/main.ts",
+   "start": 160,
+   "end": 167,
+   "text": "Invoice",
+   "want": {
+    "name": "Invoice",
+    "dbName": "invoices",
+    "file": "fixtures/schema/sequelize-app/models.ts",
+    "line": 57,
+    "column": 14,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "integer",
+       "file": "fixtures/schema/sequelize-app/models.ts",
+       "line": 60,
+       "column": 5
+      }
+     ],
+     [
+      "customerId",
+      {
+       "name": "customerId",
+       "dbName": "customer_id",
+       "type": "uuid",
+       "file": "fixtures/schema/sequelize-app/models.ts",
+       "line": 61,
+       "column": 5,
+       "foreignKey": {
+        "table": "Customers",
+        "column": "id"
+       }
+      }
+     ],
+     [
+      "storeId",
+      {
+       "name": "storeId",
+       "dbName": "store_id",
+       "type": "integer",
+       "file": "fixtures/schema/sequelize-app/models.ts",
+       "line": 62,
+       "column": 5
+      }
+     ],
+     [
+      "reference",
+      {
+       "name": "reference",
+       "dbName": "reference",
+       "type": "string",
+       "file": "fixtures/schema/sequelize-app/models.ts",
+       "line": 63,
+       "column": 5
+      }
+     ],
+     [
+      "status",
+      {
+       "name": "status",
+       "dbName": "status",
+       "type": "enum",
+       "file": "fixtures/schema/sequelize-app/models.ts",
+       "line": 64,
+       "column": 5
+      }
+     ],
+     [
+      "createdAt",
+      {
+       "name": "createdAt",
+       "dbName": "created_at",
+       "type": "date"
+      }
+     ],
+     [
+      "updatedAt",
+      {
+       "name": "updatedAt",
+       "dbName": "updated_at",
+       "type": "date"
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 60,
+      "file": "fixtures/schema/sequelize-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "line": 60,
+      "source": "unique: true",
+      "constraint": true,
+      "file": "fixtures/schema/sequelize-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "storeId"
+       },
+       {
+        "column": "reference"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "name": "store_reference",
+      "line": 62,
+      "source": "unique",
+      "constraint": true,
+      "file": "fixtures/schema/sequelize-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "status",
+        "direction": "desc"
+       }
+      ],
+      "method": "btree",
+      "line": 66,
+      "source": "indexes",
+      "file": "fixtures/schema/sequelize-app/models.ts"
+     }
+    ],
+    "orm": "sequelize",
+    "complete": true
+   }
+  },
+  {
+   "program": 4,
+   "reader": "sequelizeTableOf",
+   "file": "virtual-project/main.ts",
+   "start": 169,
+   "end": 176,
+   "text": "Payment",
+   "want": {
+    "name": "Payment",
+    "dbName": "Payment",
+    "file": "fixtures/schema/sequelize-app/models.ts",
+    "line": 70,
+    "column": 24,
+    "columns": [
+     [
+      "reference",
+      {
+       "name": "reference",
+       "dbName": "reference",
+       "type": "string",
+       "file": "fixtures/schema/sequelize-app/models.ts",
+       "line": 70,
+       "column": 47
+      }
+     ],
+     [
+      "createdAt",
+      {
+       "name": "createdAt",
+       "dbName": "createdAt",
+       "type": "date"
+      }
+     ],
+     [
+      "updatedAt",
+      {
+       "name": "updatedAt",
+       "dbName": "updatedAt",
+       "type": "date"
+      }
+     ],
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "integer"
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "reference"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "line": 70,
+      "source": "unique: true",
+      "constraint": true,
+      "file": "fixtures/schema/sequelize-app/models.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "file": "fixtures/schema/sequelize-app/models.ts"
+     }
+    ],
+    "orm": "sequelize",
+    "complete": true
+   }
+  },
+  {
+   "program": 4,
+   "reader": "sequelizeTableOf",
+   "file": "virtual-project/main.ts",
+   "start": 178,
+   "end": 185,
+   "text": "Dynamic",
+   "want": {
+    "name": "Dynamic",
+    "dbName": "Dynamics",
+    "file": "fixtures/schema/sequelize-app/models.ts",
+    "line": 71,
+    "column": 24,
+    "columns": [
+     [
+      "reference",
+      {
+       "name": "reference",
+       "dbName": "reference",
+       "type": "string",
+       "file": "fixtures/schema/sequelize-app/models.ts",
+       "line": 71,
+       "column": 47
+      }
+     ],
+     [
+      "createdAt",
+      {
+       "name": "createdAt",
+       "dbName": "createdAt",
+       "type": "date"
+      }
+     ],
+     [
+      "updatedAt",
+      {
+       "name": "updatedAt",
+       "dbName": "updatedAt",
+       "type": "date"
+      }
+     ],
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "integer"
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "file": "fixtures/schema/sequelize-app/models.ts"
+     }
+    ],
+    "orm": "sequelize",
+    "complete": false
+   }
+  },
+  {
+   "program": 5,
+   "reader": "sequelizeTableOf",
+   "file": "virtual-project/main.ts",
+   "start": 43,
+   "end": 48,
+   "text": "Plain",
+   "want": null
+  },
+  {
+   "program": 6,
+   "reader": "typeormTable",
+   "file": "fixtures/schema/typeorm-app/entities.ts",
+   "start": 704,
+   "end": 1588,
+   "text": "@Entity('academic_departments')\n@Index(['schoolId', 'code'],",
+   "want": {
+    "name": "AcademicDepartment",
+    "dbName": "academic_departments",
+    "file": "fixtures/schema/typeorm-app/entities.ts",
+    "line": 28,
+    "column": 14,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "uuid",
+       "file": "fixtures/schema/typeorm-app/entities.ts",
+       "line": 5,
+       "column": 3
+      }
+     ],
+     [
+      "createdAt",
+      {
+       "name": "createdAt",
+       "dbName": "created_at",
+       "type": "timestamptz",
+       "file": "fixtures/schema/typeorm-app/entities.ts",
+       "line": 7,
+       "column": 3
+      }
+     ],
+     [
+      "deletedAt",
+      {
+       "name": "deletedAt",
+       "dbName": "deleted_at",
+       "type": "timestamptz",
+       "file": "fixtures/schema/typeorm-app/entities.ts",
+       "line": 9,
+       "column": 3
+      }
+     ],
+     [
+      "schoolId",
+      {
+       "name": "schoolId",
+       "dbName": "school_id",
+       "type": "uuid",
+       "file": "fixtures/schema/typeorm-app/entities.ts",
+       "line": 15,
+       "column": 3
+      }
+     ],
+     [
+      "code",
+      {
+       "name": "code",
+       "dbName": "code",
+       "type": "varchar",
+       "file": "fixtures/schema/typeorm-app/entities.ts",
+       "line": 30,
+       "column": 3
+      }
+     ],
+     [
+      "name",
+      {
+       "name": "name",
+       "dbName": "name",
+       "type": "varchar",
+       "file": "fixtures/schema/typeorm-app/entities.ts",
+       "line": 32,
+       "column": 3
+      }
+     ],
+     [
+      "region",
+      {
+       "name": "region",
+       "dbName": "region",
+       "type": "geometry",
+       "file": "fixtures/schema/typeorm-app/entities.ts",
+       "line": 35,
+       "column": 3
+      }
+     ],
+     [
+      "active",
+      {
+       "name": "active",
+       "dbName": "active",
+       "type": "boolean",
+       "file": "fixtures/schema/typeorm-app/entities.ts",
+       "line": 37,
+       "column": 3
+      }
+     ],
+     [
+      "kind",
+      {
+       "name": "kind",
+       "dbName": "kind",
+       "type": "enum",
+       "file": "fixtures/schema/typeorm-app/entities.ts",
+       "line": 39,
+       "column": 3
+      }
+     ],
+     [
+      "headTeacherUserId",
+      {
+       "name": "headTeacherUserId",
+       "dbName": "head_teacher_user_id",
+       "type": "uuid",
+       "file": "fixtures/schema/typeorm-app/entities.ts",
+       "line": 41,
+       "column": 3,
+       "foreignKey": {
+        "table": "School",
+        "column": "id",
+        "explicitName": true,
+        "property": "headTeacher"
+       }
+      }
+     ],
+     [
+      "mirror",
+      {
+       "name": "mirror",
+       "dbName": "mirror_school_id",
+       "type": "relation",
+       "file": "fixtures/schema/typeorm-app/entities.ts",
+       "line": 47,
+       "column": 3,
+       "foreignKey": {
+        "table": "School",
+        "column": "id",
+        "explicitName": true,
+        "property": "mirror"
+       }
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 5,
+      "file": "fixtures/schema/typeorm-app/entities.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "schoolId"
+       }
+      ],
+      "method": "btree",
+      "line": 15,
+      "source": "@Index",
+      "file": "fixtures/schema/typeorm-app/entities.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "region"
+       }
+      ],
+      "method": "spatial",
+      "line": 35,
+      "source": "@Index",
+      "file": "fixtures/schema/typeorm-app/entities.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "mirror_school_id"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "line": 47,
+      "file": "fixtures/schema/typeorm-app/entities.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "schoolId"
+       },
+       {
+        "column": "code"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "predicate": "\"deleted_at\" IS NULL",
+      "line": 28,
+      "source": "@Index",
+      "file": "fixtures/schema/typeorm-app/entities.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "code"
+       }
+      ],
+      "method": "fulltext",
+      "line": 28,
+      "source": "@Index",
+      "file": "fixtures/schema/typeorm-app/entities.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "name"
+       },
+       {
+        "column": "schoolId"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "name": "department_name",
+      "line": 28,
+      "source": "@Unique",
+      "constraint": true,
+      "file": "fixtures/schema/typeorm-app/entities.ts"
+     }
+    ],
+    "orm": "typeorm",
+    "complete": true
+   }
+  },
+  {
+   "program": 6,
+   "reader": "typeormTable",
+   "file": "fixtures/schema/typeorm-app/entities.ts",
+   "start": 579,
+   "end": 702,
+   "text": "@Entity('schools')\nexport class School extends BaseEntity {\n",
+   "want": {
+    "name": "School",
+    "dbName": "schools",
+    "file": "fixtures/schema/typeorm-app/entities.ts",
+    "line": 19,
+    "column": 14,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "uuid",
+       "file": "fixtures/schema/typeorm-app/entities.ts",
+       "line": 5,
+       "column": 3
+      }
+     ],
+     [
+      "createdAt",
+      {
+       "name": "createdAt",
+       "dbName": "created_at",
+       "type": "timestamptz",
+       "file": "fixtures/schema/typeorm-app/entities.ts",
+       "line": 7,
+       "column": 3
+      }
+     ],
+     [
+      "deletedAt",
+      {
+       "name": "deletedAt",
+       "dbName": "deleted_at",
+       "type": "timestamptz",
+       "file": "fixtures/schema/typeorm-app/entities.ts",
+       "line": 9,
+       "column": 3
+      }
+     ],
+     [
+      "slug",
+      {
+       "name": "slug",
+       "dbName": "slug",
+       "type": "varchar",
+       "file": "fixtures/schema/typeorm-app/entities.ts",
+       "line": 21,
+       "column": 3
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 5,
+      "file": "fixtures/schema/typeorm-app/entities.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "slug"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "line": 21,
+      "source": "unique: true",
+      "constraint": true,
+      "file": "fixtures/schema/typeorm-app/entities.ts"
+     }
+    ],
+    "orm": "typeorm",
+    "complete": true
+   }
+  },
+  {
+   "program": 6,
+   "reader": "typeormTable",
+   "file": "fixtures/schema/typeorm-app/entities.ts",
+   "start": 1590,
+   "end": 1751,
+   "text": "@Entity()\nexport class StudentGrade {\n  @PrimaryGeneratedCol",
+   "want": {
+    "name": "StudentGrade",
+    "dbName": "student_grade",
+    "file": "fixtures/schema/typeorm-app/entities.ts",
+    "line": 51,
+    "column": 14,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "unknown",
+       "file": "fixtures/schema/typeorm-app/entities.ts",
+       "line": 53,
+       "column": 3
+      }
+     ],
+     [
+      "studentId",
+      {
+       "name": "studentId",
+       "dbName": "studentId",
+       "type": "unknown",
+       "file": "fixtures/schema/typeorm-app/entities.ts",
+       "line": 56,
+       "column": 3
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 53,
+      "file": "fixtures/schema/typeorm-app/entities.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "studentId"
+       }
+      ],
+      "method": "btree",
+      "name": "grade_student",
+      "line": 56,
+      "source": "@Index",
+      "file": "fixtures/schema/typeorm-app/entities.ts"
+     }
+    ],
+    "orm": "typeorm",
+    "complete": true
+   }
+  },
+  {
+   "program": 6,
+   "reader": "typeormTable",
+   "file": "fixtures/schema/typeorm-app/entities.ts",
+   "start": 1753,
+   "end": 1851,
+   "text": "@ViewEntity('department_counts')\nexport class DepartmentCoun",
+   "want": null
+  },
+  {
+   "program": 6,
+   "reader": "typeormTable",
+   "file": "fixtures/schema/typeorm-app/entities.ts",
+   "start": 443,
+   "end": 577,
+   "text": "export abstract class TenantBaseEntity extends BaseEntity {\n",
+   "want": null
+  },
+  {
+   "program": 7,
+   "reader": "typeormTable",
+   "file": "fixtures/schema/typeorm-app/deep.ts",
+   "start": 276,
+   "end": 366,
+   "text": "@Entity()\n    export class DeepEntity extends Base1 {\n      ",
+   "want": {
+    "name": "DeepEntity",
+    "dbName": "deep_entity",
+    "file": "fixtures/schema/typeorm-app/deep.ts",
+    "line": 9,
+    "column": 18,
+    "columns": [
+     [
+      "name",
+      {
+       "name": "name",
+       "dbName": "name",
+       "type": "unknown",
+       "file": "fixtures/schema/typeorm-app/deep.ts",
+       "line": 10,
+       "column": 17
+      }
+     ]
+    ],
+    "indexes": [],
+    "orm": "typeorm",
+    "complete": false
+   }
+  },
+  {
+   "program": 8,
+   "reader": "typeormTable",
+   "file": "fixtures/schema/typeorm-app/spread.ts",
+   "start": 123,
+   "end": 359,
+   "text": "@Entity()\n    @Index(['alias'], { unique: true, ...extra })\n",
+   "want": {
+    "name": "SpreadAccount",
+    "dbName": "spread_account",
+    "file": "fixtures/schema/typeorm-app/spread.ts",
+    "line": 5,
+    "column": 18,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "unknown",
+       "file": "fixtures/schema/typeorm-app/spread.ts",
+       "line": 6,
+       "column": 24
+      }
+     ],
+     [
+      "email",
+      {
+       "name": "email",
+       "dbName": "email",
+       "type": "unknown",
+       "file": "fixtures/schema/typeorm-app/spread.ts",
+       "line": 8,
+       "column": 7
+      }
+     ],
+     [
+      "alias",
+      {
+       "name": "alias",
+       "dbName": "alias",
+       "type": "unknown",
+       "file": "fixtures/schema/typeorm-app/spread.ts",
+       "line": 10,
+       "column": 7
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 6,
+      "file": "fixtures/schema/typeorm-app/spread.ts"
+     }
+    ],
+    "orm": "typeorm",
+    "complete": false
+   }
+  },
+  {
+   "program": 8,
+   "reader": "typeormTable",
+   "file": "fixtures/schema/typeorm-app/spread.ts",
+   "start": 489,
+   "end": 784,
+   "text": "@Entity()\n    export class CompositeOwner {\n      @PrimaryCo",
+   "want": {
+    "name": "CompositeOwner",
+    "dbName": "composite_owner",
+    "file": "fixtures/schema/typeorm-app/spread.ts",
+    "line": 18,
+    "column": 18,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "unknown",
+       "file": "fixtures/schema/typeorm-app/spread.ts",
+       "line": 19,
+       "column": 24
+      }
+     ],
+     [
+      "tenant_id",
+      {
+       "name": "tenant_id",
+       "dbName": "tenant_id",
+       "type": "relation",
+       "file": "fixtures/schema/typeorm-app/spread.ts",
+       "line": 25,
+       "column": 7,
+       "foreignKey": {
+        "table": "Profile",
+        "column": "tenantId",
+        "explicitName": true
+       }
+      }
+     ],
+     [
+      "profile_id",
+      {
+       "name": "profile_id",
+       "dbName": "profile_id",
+       "type": "relation",
+       "file": "fixtures/schema/typeorm-app/spread.ts",
+       "line": 25,
+       "column": 7,
+       "foreignKey": {
+        "table": "Profile",
+        "column": "id",
+        "explicitName": true
+       }
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 19,
+      "file": "fixtures/schema/typeorm-app/spread.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "tenant_id"
+       },
+       {
+        "column": "profile_id"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "line": 25,
+      "file": "fixtures/schema/typeorm-app/spread.ts"
+     }
+    ],
+    "orm": "typeorm",
+    "complete": true
+   }
+  },
+  {
+   "program": 9,
+   "reader": "typeormTable",
+   "file": "fixtures/schema/typeorm-app/tricky.ts",
+   "start": 236,
+   "end": 403,
+   "text": "@Entity()\n    class UnenforcedColumnIndex {\n      @PrimaryCo",
+   "want": {
+    "name": "UnenforcedColumnIndex",
+    "dbName": "unenforced_column_index",
+    "file": "fixtures/schema/typeorm-app/tricky.ts",
+    "line": 8,
+    "column": 11,
+    "columns": [
+     [
+      "id",
+      {
+       "name": "id",
+       "dbName": "id",
+       "type": "unknown",
+       "file": "fixtures/schema/typeorm-app/tricky.ts",
+       "line": 9,
+       "column": 24
+      }
+     ],
+     [
+      "slug",
+      {
+       "name": "slug",
+       "dbName": "slug",
+       "type": "unknown",
+       "file": "fixtures/schema/typeorm-app/tricky.ts",
+       "line": 11,
+       "column": 17
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "id"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 9,
+      "file": "fixtures/schema/typeorm-app/tricky.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "slug"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "line": 11,
+      "unenforced": true,
+      "source": "@Index",
+      "file": "fixtures/schema/typeorm-app/tricky.ts"
+     }
+    ],
+    "orm": "typeorm",
+    "complete": true
+   }
+  },
+  {
+   "program": 9,
+   "reader": "typeormTable",
+   "file": "fixtures/schema/typeorm-app/tricky.ts",
+   "start": 408,
+   "end": 606,
+   "text": "@Entity()\n    @Index(['handle'], { unique: true, synchronize",
+   "want": {
+    "name": "UnenforcedClassIndex",
+    "dbName": "unenforced_class_index",
+    "file": "fixtures/schema/typeorm-app/tricky.ts",
+    "line": 15,
+    "column": 11,
+    "columns": [
+     [
+      "key",
+      {
+       "name": "key",
+       "dbName": "key",
+       "type": "unknown",
+       "file": "fixtures/schema/typeorm-app/tricky.ts",
+       "line": 16,
+       "column": 24
+      }
+     ],
+     [
+      "handle",
+      {
+       "name": "handle",
+       "dbName": "handle",
+       "type": "unknown",
+       "file": "fixtures/schema/typeorm-app/tricky.ts",
+       "line": 17,
+       "column": 17
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "key"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 16,
+      "file": "fixtures/schema/typeorm-app/tricky.ts"
+     },
+     {
+      "keys": [
+       {
+        "column": "handle"
+       }
+      ],
+      "unique": true,
+      "method": "btree",
+      "line": 15,
+      "unenforced": true,
+      "source": "@Index",
+      "file": "fixtures/schema/typeorm-app/tricky.ts"
+     }
+    ],
+    "orm": "typeorm",
+    "complete": true
+   }
+  },
+  {
+   "program": 9,
+   "reader": "typeormTable",
+   "file": "fixtures/schema/typeorm-app/tricky.ts",
+   "start": 611,
+   "end": 786,
+   "text": "@Entity()\n    @Index(['code'], { unique: computed })\n    cla",
+   "want": {
+    "name": "ComputedIndexFlag",
+    "dbName": "computed_index_flag",
+    "file": "fixtures/schema/typeorm-app/tricky.ts",
+    "line": 21,
+    "column": 11,
+    "columns": [
+     [
+      "key",
+      {
+       "name": "key",
+       "dbName": "key",
+       "type": "unknown",
+       "file": "fixtures/schema/typeorm-app/tricky.ts",
+       "line": 22,
+       "column": 24
+      }
+     ],
+     [
+      "code",
+      {
+       "name": "code",
+       "dbName": "code",
+       "type": "unknown",
+       "file": "fixtures/schema/typeorm-app/tricky.ts",
+       "line": 23,
+       "column": 17
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "key"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 22,
+      "file": "fixtures/schema/typeorm-app/tricky.ts"
+     }
+    ],
+    "orm": "typeorm",
+    "complete": false
+   }
+  },
+  {
+   "program": 9,
+   "reader": "typeormTable",
+   "file": "fixtures/schema/typeorm-app/tricky.ts",
+   "start": 791,
+   "end": 945,
+   "text": "@Entity()\n    class ComputedColumnFlag extends BaseEntity {\n",
+   "want": {
+    "name": "ComputedColumnFlag",
+    "dbName": "computed_column_flag",
+    "file": "fixtures/schema/typeorm-app/tricky.ts",
+    "line": 26,
+    "column": 11,
+    "columns": [
+     [
+      "key",
+      {
+       "name": "key",
+       "dbName": "key",
+       "type": "unknown",
+       "file": "fixtures/schema/typeorm-app/tricky.ts",
+       "line": 27,
+       "column": 24
+      }
+     ],
+     [
+      "email",
+      {
+       "name": "email",
+       "dbName": "email",
+       "type": "unknown",
+       "file": "fixtures/schema/typeorm-app/tricky.ts",
+       "line": 28,
+       "column": 37
+      }
+     ]
+    ],
+    "indexes": [
+     {
+      "keys": [
+       {
+        "column": "key"
+       }
+      ],
+      "unique": true,
+      "primary": true,
+      "method": "btree",
+      "line": 27,
+      "file": "fixtures/schema/typeorm-app/tricky.ts"
+     }
+    ],
+    "orm": "typeorm",
+    "complete": false
+   }
+  },
+  {
+   "program": 9,
+   "reader": "typeormTable",
+   "file": "fixtures/schema/typeorm-app/tricky.ts",
+   "start": 950,
+   "end": 1039,
+   "text": "@Entity()\n    class MixedBase extends mixin(Plain) {\n      @",
+   "want": {
+    "name": "MixedBase",
+    "dbName": "mixed_base",
+    "file": "fixtures/schema/typeorm-app/tricky.ts",
+    "line": 31,
+    "column": 11,
+    "columns": [
+     [
+      "name",
+      {
+       "name": "name",
+       "dbName": "name",
+       "type": "unknown",
+       "file": "fixtures/schema/typeorm-app/tricky.ts",
+       "line": 32,
+       "column": 17
+      }
+     ]
+    ],
+    "indexes": [],
+    "orm": "typeorm",
+    "complete": false
+   }
+  },
+  {
+   "program": 9,
+   "reader": "typeormTable",
+   "file": "fixtures/schema/typeorm-app/tricky.ts",
+   "start": 1044,
+   "end": 1132,
+   "text": "@Entity()\n    class HelperBase extends BaseEntity {\n      @C",
+   "want": {
+    "name": "HelperBase",
+    "dbName": "helper_base",
+    "file": "fixtures/schema/typeorm-app/tricky.ts",
+    "line": 35,
+    "column": 11,
+    "columns": [
+     [
+      "name",
+      {
+       "name": "name",
+       "dbName": "name",
+       "type": "unknown",
+       "file": "fixtures/schema/typeorm-app/tricky.ts",
+       "line": 36,
+       "column": 17
+      }
+     ]
+    ],
+    "indexes": [],
+    "orm": "typeorm",
+    "complete": true
+   }
+  }
+ ]
+}

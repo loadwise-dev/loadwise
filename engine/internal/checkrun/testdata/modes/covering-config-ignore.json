@@ -1,0 +1,17 @@
+{
+ "files": {
+  "package.json": "{\"name\":\"c\"}",
+  "tsconfig.json": "{\"include\":[\"sub/**/*\"],\"compilerOptions\":{\"strict\":true}}",
+  "sub/a.ts": "export async function f(ids: string[]) {\n  const out = [];\n  for (const id of ids) {\n    out.push(await fetch(\"/x/\" + id));\n  }\n  return out;\n}\n",
+  "loadwise.config.json": "{\"ignore\":[\"sub/**\"]}"
+ },
+ "args": [
+  "sub",
+  "--only",
+  "perf",
+  "--all-findings"
+ ],
+ "code": 0,
+ "stdout": "Scope: sub (all files)\nCheckers: perf\n\n== Performance ==\nPerformance: 0 files checked, 0 findings.\n",
+ "stderr": "Note: every source file matches \"ignore\" in <project>\\loadwise.config.json; no files were left to check.\n"
+}

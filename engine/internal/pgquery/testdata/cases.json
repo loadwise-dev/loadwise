@@ -1,0 +1,126 @@
+[
+ {
+  "query": "SELECT 1",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"A_Const\":{\"ival\":{\"ival\":1},\"location\":7}},\"location\":7}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}}}]}"
+ },
+ {
+  "query": "SELECT * FROM users WHERE id = $1",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"ColumnRef\":{\"fields\":[{\"A_Star\":{}}],\"location\":7}},\"location\":7}}],\"fromClause\":[{\"RangeVar\":{\"relname\":\"users\",\"inh\":true,\"relpersistence\":\"p\",\"location\":14}}],\"whereClause\":{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\"=\"}}],\"lexpr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"id\"}}],\"location\":26}},\"rexpr\":{\"ParamRef\":{\"number\":1,\"location\":31}},\"location\":29}},\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}}}]}"
+ },
+ {
+  "query": "INSERT INTO t (a, b) VALUES (1, 'x') RETURNING *",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"InsertStmt\":{\"relation\":{\"relname\":\"t\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cols\":[{\"ResTarget\":{\"name\":\"a\",\"location\":15}},{\"ResTarget\":{\"name\":\"b\",\"location\":18}}],\"selectStmt\":{\"SelectStmt\":{\"valuesLists\":[{\"List\":{\"items\":[{\"A_Const\":{\"ival\":{\"ival\":1},\"location\":29}},{\"A_Const\":{\"sval\":{\"sval\":\"x\"},\"location\":32}}]}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}},\"returningClause\":{\"exprs\":[{\"ResTarget\":{\"val\":{\"ColumnRef\":{\"fields\":[{\"A_Star\":{}}],\"location\":47}},\"location\":47}}]},\"override\":\"OVERRIDING_NOT_SET\"}}}]}"
+ },
+ {
+  "query": "UPDATE t SET a = a + 1 WHERE b IN (SELECT b FROM u)",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"UpdateStmt\":{\"relation\":{\"relname\":\"t\",\"inh\":true,\"relpersistence\":\"p\",\"location\":7},\"targetList\":[{\"ResTarget\":{\"name\":\"a\",\"val\":{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\"+\"}}],\"lexpr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"a\"}}],\"location\":17}},\"rexpr\":{\"A_Const\":{\"ival\":{\"ival\":1},\"location\":21}},\"location\":19}},\"location\":13}}],\"whereClause\":{\"SubLink\":{\"subLinkType\":\"ANY_SUBLINK\",\"testexpr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"b\"}}],\"location\":29}},\"subselect\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"b\"}}],\"location\":42}},\"location\":42}}],\"fromClause\":[{\"RangeVar\":{\"relname\":\"u\",\"inh\":true,\"relpersistence\":\"p\",\"location\":49}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}},\"location\":31}}}}}]}"
+ },
+ {
+  "query": "DELETE FROM t USING u WHERE t.id = u.id",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DeleteStmt\":{\"relation\":{\"relname\":\"t\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"usingClause\":[{\"RangeVar\":{\"relname\":\"u\",\"inh\":true,\"relpersistence\":\"p\",\"location\":20}}],\"whereClause\":{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\"=\"}}],\"lexpr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"t\"}},{\"String\":{\"sval\":\"id\"}}],\"location\":28}},\"rexpr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"u\"}},{\"String\":{\"sval\":\"id\"}}],\"location\":35}},\"location\":33}}}}}]}"
+ },
+ {
+  "query": "CREATE TABLE \"User\" (id serial PRIMARY KEY, email text NOT NULL UNIQUE, created_at timestamptz DEFAULT now())",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"User\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"serial\"}}],\"typemod\":-1,\"location\":24},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_PRIMARY\",\"location\":31}}],\"location\":21}},{\"ColumnDef\":{\"colname\":\"email\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":50},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":55}},{\"Constraint\":{\"contype\":\"CONSTR_UNIQUE\",\"location\":64}}],\"location\":44}},{\"ColumnDef\":{\"colname\":\"created_at\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"timestamptz\"}}],\"typemod\":-1,\"location\":83},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"now\"}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":103}},\"location\":95}}],\"location\":72}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}"
+ },
+ {
+  "query": "CREATE INDEX CONCURRENTLY idx_a ON t USING btree (lower(email)) WHERE deleted_at IS NULL",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"idx_a\",\"relation\":{\"relname\":\"t\",\"inh\":true,\"relpersistence\":\"p\",\"location\":35},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"expr\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"lower\"}}],\"args\":[{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"email\"}}],\"location\":56}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":50}},\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}],\"whereClause\":{\"NullTest\":{\"arg\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"deleted_at\"}}],\"location\":70}},\"nulltesttype\":\"IS_NULL\",\"location\":81}},\"concurrent\":true}}}]}"
+ },
+ {
+  "query": "ALTER TABLE t ADD COLUMN c jsonb DEFAULT '{}'::jsonb",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"t\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"c\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"jsonb\"}}],\"typemod\":-1,\"location\":27},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"TypeCast\":{\"arg\":{\"A_Const\":{\"sval\":{\"sval\":\"{}\"},\"location\":41}},\"typeName\":{\"names\":[{\"String\":{\"sval\":\"jsonb\"}}],\"typemod\":-1,\"location\":47},\"location\":45}},\"location\":33}}],\"location\":25}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}"
+ },
+ {
+  "query": "WITH x AS (DELETE FROM t RETURNING *) SELECT * FROM x",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"ColumnRef\":{\"fields\":[{\"A_Star\":{}}],\"location\":45}},\"location\":45}}],\"fromClause\":[{\"RangeVar\":{\"relname\":\"x\",\"inh\":true,\"relpersistence\":\"p\",\"location\":52}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"withClause\":{\"ctes\":[{\"CommonTableExpr\":{\"ctename\":\"x\",\"ctematerialized\":\"CTEMaterializeDefault\",\"ctequery\":{\"DeleteStmt\":{\"relation\":{\"relname\":\"t\",\"inh\":true,\"relpersistence\":\"p\",\"location\":23},\"returningClause\":{\"exprs\":[{\"ResTarget\":{\"val\":{\"ColumnRef\":{\"fields\":[{\"A_Star\":{}}],\"location\":35}},\"location\":35}}]}}},\"location\":5}}]},\"op\":\"SETOP_NONE\"}}}]}"
+ },
+ {
+  "query": "SELECT pg_advisory_lock(42)",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"pg_advisory_lock\"}}],\"args\":[{\"A_Const\":{\"ival\":{\"ival\":42},\"location\":24}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":7}},\"location\":7}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}}}]}"
+ },
+ {
+  "query": "LISTEN channel_name",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"ListenStmt\":{\"conditionname\":\"channel_name\"}}}]}"
+ },
+ {
+  "query": "SELECT a FROM t ORDER BY b DESC NULLS LAST LIMIT 10 OFFSET 5",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"a\"}}],\"location\":7}},\"location\":7}}],\"fromClause\":[{\"RangeVar\":{\"relname\":\"t\",\"inh\":true,\"relpersistence\":\"p\",\"location\":14}}],\"sortClause\":[{\"SortBy\":{\"node\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"b\"}}],\"location\":25}},\"sortby_dir\":\"SORTBY_DESC\",\"sortby_nulls\":\"SORTBY_NULLS_LAST\",\"location\":-1}}],\"limitOffset\":{\"A_Const\":{\"ival\":{\"ival\":5},\"location\":59}},\"limitCount\":{\"A_Const\":{\"ival\":{\"ival\":10},\"location\":49}},\"limitOption\":\"LIMIT_OPTION_COUNT\",\"op\":\"SETOP_NONE\"}}}]}"
+ },
+ {
+  "query": "SELECT count(*) FILTER (WHERE x > 0) OVER (PARTITION BY y) FROM t",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"count\"}}],\"agg_filter\":{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\">\"}}],\"lexpr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"x\"}}],\"location\":30}},\"rexpr\":{\"A_Const\":{\"ival\":{},\"location\":34}},\"location\":32}},\"over\":{\"partitionClause\":[{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"y\"}}],\"location\":56}}],\"frameOptions\":1058,\"location\":42},\"agg_star\":true,\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":7}},\"location\":7}}],\"fromClause\":[{\"RangeVar\":{\"relname\":\"t\",\"inh\":true,\"relpersistence\":\"p\",\"location\":64}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}}}]}"
+ },
+ {
+  "query": "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; END",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateFunctionStmt\":{\"funcname\":[{\"String\":{\"sval\":\"f\"}}],\"returnType\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":28},\"options\":[{\"DefElem\":{\"defname\":\"language\",\"arg\":{\"String\":{\"sval\":\"sql\"}},\"defaction\":\"DEFELEM_UNSPEC\",\"location\":32,\"arg_location\":-1}}],\"sql_body\":{\"List\":{\"items\":[{\"List\":{\"items\":[{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"A_Const\":{\"ival\":{\"ival\":1},\"location\":65}},\"location\":65}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}}]}}]}}}}}]}"
+ },
+ {
+  "query": "DO $$ BEGIN RAISE NOTICE 'héllo'; END $$",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DoStmt\":{\"args\":[{\"DefElem\":{\"defname\":\"as\",\"arg\":{\"String\":{\"sval\":\" BEGIN RAISE NOTICE 'héllo'; END \"}},\"defaction\":\"DEFELEM_UNSPEC\",\"location\":3,\"arg_location\":3}}]}}}]}"
+ },
+ {
+  "query": "SELECT 'ünïcödé 😀' AS s, E'\\n' AS t",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"name\":\"s\",\"val\":{\"A_Const\":{\"sval\":{\"sval\":\"ünïcödé 😀\"},\"location\":7}},\"location\":7}},{\"ResTarget\":{\"name\":\"t\",\"val\":{\"A_Const\":{\"sval\":{\"sval\":\"\\n\"},\"location\":32}},\"location\":32}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}}}]}"
+ },
+ {
+  "query": "CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy')",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateEnumStmt\":{\"typeName\":[{\"String\":{\"sval\":\"mood\"}}],\"vals\":[{\"String\":{\"sval\":\"sad\"}},{\"String\":{\"sval\":\"ok\"}},{\"String\":{\"sval\":\"happy\"}}]}}}]}"
+ },
+ {
+  "query": "SELECT * FROM t FOR UPDATE SKIP LOCKED",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"ColumnRef\":{\"fields\":[{\"A_Star\":{}}],\"location\":7}},\"location\":7}}],\"fromClause\":[{\"RangeVar\":{\"relname\":\"t\",\"inh\":true,\"relpersistence\":\"p\",\"location\":14}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"lockingClause\":[{\"LockingClause\":{\"strength\":\"LCS_FORUPDATE\",\"waitPolicy\":\"LockWaitSkip\"}}],\"op\":\"SETOP_NONE\"}}}]}"
+ },
+ {
+  "query": "COMMENT ON TABLE t IS 'x'",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CommentStmt\":{\"objtype\":\"OBJECT_TABLE\",\"object\":{\"List\":{\"items\":[{\"String\":{\"sval\":\"t\"}}]}},\"comment\":\"x\"}}}]}"
+ },
+ {
+  "query": "SELECT 1; SELECT 2",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"A_Const\":{\"ival\":{\"ival\":1},\"location\":7}},\"location\":7}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}},\"stmt_len\":8},{\"stmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"A_Const\":{\"ival\":{\"ival\":2},\"location\":17}},\"location\":17}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}},\"stmt_location\":10}]}"
+ },
+ {
+  "query": "SELECT 1.5e10, 12345678901234567890, -0.0, x'1F'",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"A_Const\":{\"fval\":{\"fval\":\"1.5e10\"},\"location\":7}},\"location\":7}},{\"ResTarget\":{\"val\":{\"A_Const\":{\"fval\":{\"fval\":\"12345678901234567890\"},\"location\":15}},\"location\":15}},{\"ResTarget\":{\"val\":{\"A_Const\":{\"fval\":{\"fval\":\"-0.0\"},\"location\":37}},\"location\":37}},{\"ResTarget\":{\"val\":{\"A_Const\":{\"bsval\":{\"bsval\":\"x1F\"},\"location\":43}},\"location\":43}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}}}]}"
+ },
+ {
+  "query": "-- only a comment",
+  "tree": "{\"version\":180006,\"stmts\":[]}"
+ },
+ {
+  "query": "SELECT '\ud800'",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"A_Const\":{\"sval\":{\"sval\":\"�\"},\"location\":7}},\"location\":7}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}}}]}"
+ },
+ {
+  "query": "SELEC * FROM t",
+  "error": "syntax error at or near \"SELEC\"",
+  "cursor": 0
+ },
+ {
+  "query": "SELECT * FROM t WHERE 😀 = 1 AND (",
+  "error": "syntax error at end of input",
+  "cursor": 33
+ },
+ {
+  "query": "SELECT 'unterminated",
+  "error": "unterminated quoted string at or near \"'unterminated\"",
+  "cursor": 7
+ },
+ {
+  "query": "CREATE TABLE t (a int,)",
+  "error": "syntax error at or near \")\"",
+  "cursor": 22
+ },
+ {
+  "query": "",
+  "error": "Query cannot be empty"
+ },
+ {
+  "query": "SELECT 1\u0000",
+  "error": "Query must not contain a NUL (U+0000) character"
+ },
+ {
+  "query": "SELECT ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"A_Const\":{\"ival\":{\"ival\":1},\"location\":207}},\"location\":7}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}}}]}"
+ }
+]

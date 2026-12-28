@@ -1,0 +1,1 @@
+(await prisma.user.count(filter)) > 0

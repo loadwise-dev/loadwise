@@ -69,6 +69,21 @@ test('--changed-since explains how to fetch a ref a shallow checkout lacks', (co
   );
 });
 
+test('a missing ref and a branch without a commit are each explained in one sentence', (context) => {
+  const root = repositoryOnMain(context);
+  assert.throws(() => changedFiles(root, 'origin/main'), {
+    message:
+      '--changed-since could not read git changes: Git cannot find the commit or branch `origin/main`. Check the name, or fetch it first (for example `git fetch origin main`); in GitHub Actions set `fetch-depth: 0` on actions/checkout.',
+  });
+  git(root, 'checkout', '-q', '--orphan', 'empty');
+  for (const since of ['main', 'HEAD']) {
+    assert.throws(() => changedFiles(root, since), {
+      message:
+        '--changed-since could not read git changes: the current branch has no commit yet. Make a first commit, or check the staged files with --staged.',
+    });
+  }
+});
+
 test('a directory that does not exist is not reported as git missing', (context) => {
   const missing = path.join(tempDirectory(context, 'loadwise-changed-git-'), 'missing');
   assert.throws(() => changedFiles(missing, 'HEAD'), /directory not found: .*missing/);

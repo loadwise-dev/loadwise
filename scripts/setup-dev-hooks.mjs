@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
+import { findProgram } from '../.github/scripts/find-program.mjs';
 
 // npm 10 can still run prepare during pack --ignore-scripts. Rebuilding here
 // would overwrite dist while parallel CLI tests are importing those modules.
@@ -22,7 +23,10 @@ if (resolved && path.isAbsolute(resolved) && path.relative(root, resolved) === '
   process.exit(build.status ?? 1);
 }
 
-const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true });
+// An install without git has no hooks to set up.
+const gitProgram = findProgram('git');
+if (!gitProgram) process.exit(0);
+const git = (...args) => spawnSync(gitProgram, args, { cwd: root, encoding: 'utf8', windowsHide: true });
 const gitPath = (result) => realpathSync.native(result.stdout.replace(/\r?\n$/, ''));
 
 const checkout = git('rev-parse', '--show-toplevel');

@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import * as ts from 'typescript';
 import { hasWorkspaceTask, setupWorkspaceTask } from '../../lib/editor/workspace-task.js';
 import { editorSetupHint } from '../../lib/editor/check-setup-hint.js';
+import { handleLauncherRequest } from '../../lib/shared/system/launcher-request.js';
 import { listenForEditorRefresh } from '../../lib/shared/agent/editor-signal.js';
 import { signalDirectory } from '../../lib/shared/agent/notify-editor.js';
 import { temporarySibling } from '../../lib/shared/system/atomic-write.js';
@@ -541,79 +542,37 @@ test('nested stale registrations share one acknowledgment wait', async (context)
   assert.match((await hint) ?? '', /--editor nvim/);
 });
 
-test('an interactive CLI check prints setup guidance before a workspace task is configured', (context) => {
+test('a check that asks the launcher for the editor hint prints setup guidance', async (context) => {
   const directory = tempProject(context, {
     'photo.html': '<img src="photo.png">',
-    'tty.mjs': 'process.stdout.isTTY = true; process.stderr.isTTY = true;',
   });
-  const tty = pathToFileURL(path.join(directory, 'tty.mjs')).href;
-  const env = {
-    ...process.env,
-    CI: '',
-    NVIM: '',
-    TERM_PROGRAM: 'vscode',
-    LOADWISE_AGENT: '0',
-    LOADWISE_EDITOR_SCAN: '0',
-  };
-  const result = spawnSync(process.execPath, ['--import', tty, cli, 'check', '--only', 'a11y'], {
-    cwd: directory,
-    encoding: 'utf8',
-    env,
+  const request = path.join(directory, 'request.json');
+  fs.writeFileSync(request, JSON.stringify({ editorHint: { directory, showSetup: true } }));
+  const saved = { ...process.env };
+  context.after(() => {
+    process.env = saved;
   });
-  assert.ok(result.status === 0 || result.status === 1, result.stderr);
-  assert.match(result.stderr, /npx loadwise editor setup --no-extension/);
+  process.env = { ...saved, TERM_PROGRAM: 'vscode', NVIM: '' };
+  const printed: string[] = [];
+  context.mock.method(console, 'error', (line: string) => printed.push(line));
+  await handleLauncherRequest(request, ['check'], Date.now());
+  assert.match(printed.join('\n'), /npx loadwise editor setup --no-extension/);
 });
 
 for (const format of ['json', 'text'] as const) {
-  test(`interactive ${format} checks request editor refresh without setup guidance`, async (context) => {
-    const directory = tempProject(context, {
-      'page.html': '<p>Home</p>',
-      'terminal.mjs': `
-        import childProcess from 'node:child_process';
-        import { syncBuiltinESMExports } from 'node:module';
-        process.stdout.isTTY = true;
-        process.stderr.isTTY = true;
-        const spawn = childProcess.spawn;
-        const script = process.env.LOADWISE_TEST_CHECK_FORMAT === 'json'
-          ? 'console.log(JSON.stringify({ findings: [] }))'
-          : 'process.exit(2)';
-        childProcess.spawn = (file, args, options) => spawn(file, ['-e', script], options);
-        syncBuiltinESMExports();
-      `,
-    });
+  test(`${format} checks request one editor refresh without setup guidance`, async (context) => {
+    const directory = tempProject(context, { 'page.html': '<p>Home</p>' });
     removeEditorSignalFolder(context, directory);
     let requests = 0;
     const listener = listenForEditorRefresh(directory, () => requests++);
     context.after(() => listener.close());
-    const preload = pathToFileURL(path.join(directory, 'terminal.mjs')).href;
-    const env = {
-      ...process.env,
-      CI: '',
-      LOADWISE_AGENT: '0',
-      LOADWISE_EDITOR_SCAN: '0',
-      LOADWISE_NO_CACHE: '1',
-      LOADWISE_TEST_CHECK_FORMAT: format,
-    };
-    const run = promisify(execFile)(
-      process.execPath,
-      ['--import', preload, cli, 'check', '--only', 'a11y', '--format', format],
-      {
-        cwd: directory,
-        encoding: 'utf8',
-        env,
-      },
-    );
-    if (format === 'json') {
-      const result = await run;
-      assert.ok(JSON.parse(result.stdout).accessibility);
-      assert.doesNotMatch(result.stderr, /editor setup/);
-    } else {
-      await assert.rejects(run, (error: { code?: number; stderr?: string }) => {
-        assert.equal(error.code, 2);
-        assert.doesNotMatch(error.stderr ?? '', /editor setup/);
-        return true;
-      });
-    }
+    const env = { ...process.env, CI: '', LOADWISE_AGENT: '0', LOADWISE_EDITOR_SCAN: '0' };
+    const result = await promisify(execFile)(process.execPath, [cli, 'check', '--only', 'a11y', '--format', format], {
+      cwd: directory,
+      encoding: 'utf8',
+      env,
+    });
+    assert.doesNotMatch(result.stderr, /editor setup/);
     assert.equal(requests, 1);
   });
 }

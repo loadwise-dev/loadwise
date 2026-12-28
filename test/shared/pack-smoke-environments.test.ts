@@ -51,6 +51,8 @@ test('extractDocCommands reads fenced commands without prompts, comments or redi
 });
 
 test('classifyDocCommand runs read-only commands and rejects the unsafe ones', () => {
+  const preview = 'fix --only perf --rule prisma-query-in-loop --all --dry-run';
+  assert.deepEqual(classifyDocCommand('npx loadwise ' + preview, FIXTURE_FILES), { args: preview.split(' ') });
   assert.deepEqual(classifyDocCommand('npx loadwise check --only perf', FIXTURE_FILES), {
     args: ['check', '--only', 'perf'],
   });
@@ -59,6 +61,8 @@ test('classifyDocCommand runs read-only commands and rejects the unsafe ones', (
   });
   for (const command of [
     'npx loadwise fix --only perf',
+    'npx loadwise fix --all -- --dry-run',
+    'npx loadwise fix --apply --dry-run',
     'npx loadwise perf --fix --only abc',
     'npx loadwise sec deps --online',
     'npx loadwise check --staged',

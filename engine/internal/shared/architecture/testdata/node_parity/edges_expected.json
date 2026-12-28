@@ -1,0 +1,484 @@
+{
+  "basic": {
+    "edges": [
+      {
+        "from": "a.ts",
+        "to": "r/side",
+        "line": 3,
+        "column": 8,
+        "kind": "eager"
+      },
+      {
+        "from": "a.ts",
+        "to": "r/y",
+        "line": 8,
+        "column": 19,
+        "kind": "eager"
+      },
+      {
+        "from": "a.ts",
+        "to": "r/all",
+        "line": 10,
+        "column": 15,
+        "kind": "eager"
+      },
+      {
+        "from": "a.ts",
+        "to": "r/x",
+        "line": 1,
+        "column": 19,
+        "kind": "eager"
+      },
+      {
+        "from": "a.ts",
+        "to": "r/ns",
+        "line": 4,
+        "column": 26,
+        "kind": "deferred"
+      },
+      {
+        "from": "a.ts",
+        "to": "r/w",
+        "line": 12,
+        "column": 15,
+        "kind": "eager"
+      }
+    ],
+    "enums": []
+  },
+  "require": {
+    "edges": [
+      {
+        "from": "b.ts",
+        "to": "r/dyn",
+        "line": 8,
+        "column": 8,
+        "kind": "deferred"
+      },
+      {
+        "from": "b.ts",
+        "to": "r/tpl",
+        "line": 9,
+        "column": 8,
+        "kind": "deferred"
+      },
+      {
+        "from": "b.ts",
+        "to": "r/a",
+        "line": 1,
+        "column": 19,
+        "kind": "eager"
+      },
+      {
+        "from": "b.ts",
+        "to": "r/b",
+        "line": 2,
+        "column": 31,
+        "kind": "deferred"
+      },
+      {
+        "from": "b.ts",
+        "to": "r/c",
+        "line": 3,
+        "column": 19,
+        "kind": "deferred"
+      },
+      {
+        "from": "b.ts",
+        "to": "r/d",
+        "line": 4,
+        "column": 27,
+        "kind": "deferred"
+      },
+      {
+        "from": "b.ts",
+        "to": "r/t",
+        "line": 10,
+        "column": 15,
+        "kind": "eager"
+      },
+      {
+        "from": "b.ts",
+        "to": "r/after",
+        "line": 11,
+        "column": 40,
+        "kind": "deferred"
+      },
+      {
+        "from": "b.ts",
+        "to": "r/iife",
+        "line": 12,
+        "column": 24,
+        "kind": "eager"
+      },
+      {
+        "from": "b.ts",
+        "to": "r/async",
+        "line": 13,
+        "column": 24,
+        "kind": "deferred"
+      }
+    ],
+    "enums": []
+  },
+  "constenum": {
+    "edges": [
+      {
+        "from": "c.ts",
+        "to": "r/e",
+        "line": 1,
+        "column": 25,
+        "kind": "eager"
+      },
+      {
+        "from": "c.ts",
+        "to": "r/h",
+        "line": 2,
+        "column": 19,
+        "kind": "deferred",
+        "constEnumNames": ["H"]
+      }
+    ],
+    "enums": []
+  },
+  "constenum-isolated": {
+    "edges": [
+      {
+        "from": "c2.ts",
+        "to": "r/e",
+        "line": 1,
+        "column": 19,
+        "kind": "eager"
+      }
+    ],
+    "enums": []
+  },
+  "constenum-empty": {
+    "edges": [
+      {
+        "from": "c3.ts",
+        "to": "r/n",
+        "line": 2,
+        "column": 19,
+        "kind": "deferred",
+        "constEnumNames": ["N"]
+      }
+    ],
+    "enums": []
+  },
+  "jsx": {
+    "edges": [
+      {
+        "from": "d.tsx",
+        "to": "r/comp",
+        "line": 3,
+        "column": 22,
+        "kind": "eager"
+      }
+    ],
+    "enums": []
+  },
+  "nest": {
+    "edges": [
+      {
+        "from": "e.ts",
+        "to": "r/other",
+        "line": 2,
+        "column": 23,
+        "kind": "eager",
+        "nestForwardRef": true
+      },
+      {
+        "from": "e.ts",
+        "to": "r/third",
+        "line": 3,
+        "column": 23,
+        "kind": "eager"
+      }
+    ],
+    "enums": []
+  },
+  "decorators": {
+    "edges": [
+      {
+        "from": "f.ts",
+        "to": "r/dep",
+        "line": 1,
+        "column": 21,
+        "kind": "eager",
+        "constEnumNames": ["Dep"]
+      },
+      {
+        "from": "f.ts",
+        "to": "r/rel",
+        "line": 2,
+        "column": 21,
+        "kind": "deferred"
+      },
+      {
+        "from": "f.ts",
+        "to": "r/ns",
+        "line": 3,
+        "column": 20,
+        "kind": "eager",
+        "constEnumNames": ["Ns"]
+      }
+    ],
+    "enums": []
+  },
+  "importequals": {
+    "edges": [
+      {
+        "from": "g.ts",
+        "to": "r/ex",
+        "line": 2,
+        "column": 28,
+        "kind": "eager"
+      },
+      {
+        "from": "g.ts",
+        "to": "r/fs",
+        "line": 1,
+        "column": 21,
+        "kind": "eager"
+      }
+    ],
+    "enums": []
+  },
+  "extends": {
+    "edges": [
+      {
+        "from": "h.ts",
+        "to": "r/base",
+        "line": 1,
+        "column": 22,
+        "kind": "eager"
+      },
+      {
+        "from": "h.ts",
+        "to": "r/mixin",
+        "line": 2,
+        "column": 23,
+        "kind": "eager"
+      }
+    ],
+    "enums": []
+  },
+  "flow": {
+    "edges": [
+      {
+        "from": "i.ts",
+        "to": "r/a",
+        "line": 1,
+        "column": 19,
+        "kind": "eager"
+      },
+      {
+        "from": "i.ts",
+        "to": "r/b",
+        "line": 2,
+        "column": 19,
+        "kind": "deferred"
+      },
+      {
+        "from": "i.ts",
+        "to": "r/c",
+        "line": 3,
+        "column": 19,
+        "kind": "deferred"
+      },
+      {
+        "from": "i.ts",
+        "to": "r/d",
+        "line": 4,
+        "column": 19,
+        "kind": "eager"
+      },
+      {
+        "from": "i.ts",
+        "to": "r/e",
+        "line": 5,
+        "column": 19,
+        "kind": "eager"
+      },
+      {
+        "from": "i.ts",
+        "to": "r/f",
+        "line": 6,
+        "column": 19,
+        "kind": "deferred"
+      }
+    ],
+    "enums": []
+  },
+  "js": {
+    "edges": [
+      {
+        "from": "j.js",
+        "to": "r/a",
+        "line": 1,
+        "column": 19,
+        "kind": "eager"
+      },
+      {
+        "from": "j.js",
+        "to": "r/c",
+        "line": 3,
+        "column": 19,
+        "kind": "eager"
+      },
+      {
+        "from": "j.js",
+        "to": "r/b",
+        "line": 2,
+        "column": 19,
+        "kind": "eager"
+      }
+    ],
+    "enums": []
+  },
+  "unicode": {
+    "edges": [
+      {
+        "from": "k.ts",
+        "to": "r/u",
+        "line": 1,
+        "column": 35,
+        "kind": "eager"
+      },
+      {
+        "from": "k.ts",
+        "to": "r/v",
+        "line": 2,
+        "column": 26,
+        "kind": "eager"
+      }
+    ],
+    "enums": []
+  },
+  "shadow": {
+    "edges": [
+      {
+        "from": "l.ts",
+        "to": "r/a",
+        "line": 1,
+        "column": 19,
+        "kind": "deferred"
+      },
+      {
+        "from": "l.ts",
+        "to": "r/b",
+        "line": 6,
+        "column": 19,
+        "kind": "eager"
+      }
+    ],
+    "enums": []
+  },
+  "requireimport": {
+    "edges": [],
+    "enums": []
+  },
+  "declare": {
+    "edges": [
+      {
+        "from": "n.ts",
+        "to": "r/t",
+        "line": 4,
+        "column": 19,
+        "kind": "eager"
+      },
+      {
+        "from": "n.ts",
+        "to": "r/decl",
+        "line": 3,
+        "column": 9,
+        "kind": "eager"
+      }
+    ],
+    "enums": []
+  },
+  "jsx-classic": {
+    "edges": [
+      {
+        "from": "d2.tsx",
+        "to": "r/comp",
+        "line": 2,
+        "column": 22,
+        "kind": "eager"
+      }
+    ],
+    "enums": []
+  },
+  "jsx-pragma": {
+    "edges": [
+      {
+        "from": "d3.tsx",
+        "to": "r/h",
+        "line": 2,
+        "column": 19,
+        "kind": "eager",
+        "constEnumNames": ["h"]
+      }
+    ],
+    "enums": []
+  },
+  "verbatim": {
+    "edges": [
+      {
+        "from": "v.ts",
+        "to": "r/a",
+        "line": 1,
+        "column": 19,
+        "kind": "eager"
+      },
+      {
+        "from": "v.ts",
+        "to": "r/d",
+        "line": 3,
+        "column": 27,
+        "kind": "eager"
+      },
+      {
+        "from": "v.ts",
+        "to": "r/e",
+        "line": 4,
+        "column": 24,
+        "kind": "eager"
+      },
+      {
+        "from": "v.ts",
+        "to": "r/f",
+        "line": 5,
+        "column": 19,
+        "kind": "eager"
+      }
+    ],
+    "enums": []
+  },
+  "export-const-enum": {
+    "edges": [
+      {
+        "from": "ce.ts",
+        "to": "r/imp",
+        "line": 9,
+        "column": 21,
+        "kind": "eager",
+        "constEnumNames": ["Imp"]
+      }
+    ],
+    "enums": ["A", "B", "C", "D", "AA"]
+  },
+  "comma-chain": {
+    "edges": [
+      {
+        "from": "cc.ts",
+        "to": "r/a",
+        "line": 1,
+        "column": 19,
+        "kind": "eager"
+      }
+    ],
+    "enums": []
+  }
+}

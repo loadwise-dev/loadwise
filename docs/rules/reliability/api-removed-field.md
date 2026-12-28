@@ -12,6 +12,8 @@ fixable: manual
 
 A response field, GraphQL type, field, argument or union member, or a DTO property returned to clients, that was removed.
 
+Run `loadwise rel contracts --changed-since <git-ref>` to check for this.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

@@ -1,0 +1,39 @@
+diff --git a/internal/compiler/fileloader.go b/internal/compiler/fileloader.go
+index f8d006e9..55217aa5 100644
+--- a/internal/compiler/fileloader.go
++++ b/internal/compiler/fileloader.go
+@@ -581,6 +581,17 @@ func (p *fileLoader) resolveImportsAndModuleAugmentations(t *parseTask) {
+ 
+ 			mode := getModeForUsageLocation(file.FileName(), meta, entry, optionsForFile)
+ 			resolvedModule, trace := p.resolver.ResolveModuleName(moduleName, fileName, mode, redirect)
++			if !resolvedModule.IsResolved() {
++				// Loadwise: an embedder may resolve what the standard resolver could not (workspace package sources).
++				if fallbackHost, ok := p.opts.Host.(UnresolvedModuleHost); ok {
++					if fallbackFileName := fallbackHost.ResolveUnresolvedModule(moduleName, fileName); fallbackFileName != "" {
++						resolvedModule = &module.ResolvedModule{
++							ResolvedFileName: fallbackFileName,
++							Extension:        tspath.TryGetExtensionFromPath(fallbackFileName),
++						}
++					}
++				}
++			}
+ 			resolutionsInFile[module.ModeAwareCacheKey{Name: moduleName, Mode: mode}] = resolvedModule
+ 			resolutionsTrace = append(resolutionsTrace, trace...)
+ 
+diff --git a/internal/compiler/host.go b/internal/compiler/host.go
+index 17751307..d3f5c474 100644
+--- a/internal/compiler/host.go
++++ b/internal/compiler/host.go
+@@ -20,6 +20,12 @@ type CompilerHost interface {
+ 	GetResolvedProjectReference(fileName string, path tspath.Path) *tsoptions.ParsedCommandLine
+ }
+ 
++// UnresolvedModuleHost is an optional CompilerHost extension (Loadwise patch): it is asked for a file name
++// when standard module resolution fails, and returns "" to leave the import unresolved.
++type UnresolvedModuleHost interface {
++	ResolveUnresolvedModule(moduleName string, containingFile string) string
++}
++
+ var _ CompilerHost = (*compilerHost)(nil)
+ 
+ type compilerHost struct {

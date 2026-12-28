@@ -1,0 +1,195 @@
+trav 1:19 IfStatement leaf true
+trav 1:19 IfStatement leaf1 false
+trav 1:47 IfStatement leaf true
+trav 1:47 IfStatement leaf1 false
+trav 1:94 IfStatement leaf true
+trav 1:94 IfStatement leaf1 false
+trav 1:144 IfStatement leaf true
+trav 1:144 IfStatement leaf1 false
+trav 1:166 IfStatement leaf false
+trav 1:166 IfStatement leaf1 false
+trav 1:192 IfStatement leaf false
+trav 1:192 IfStatement leaf1 false
+trav 1:214 IfStatement leaf true
+trav 1:214 IfStatement leaf1 false
+trav 1:245 IfStatement leaf false
+trav 1:245 IfStatement leaf1 false
+trav 1:292 IfStatement leaf false
+trav 1:292 IfStatement leaf1 false
+trav 1:326 IfStatement leaf false
+trav 1:326 IfStatement leaf1 false
+check 1:1 FunctionDeclaration checklist 3,2 Most decisions select optional literal messages using simple field checks in a flat checklist.
+check 1:1 FunctionDeclaration checklist 4,3 Most decisions select optional literal messages using simple field checks in a flat checklist.
+check 1:1 FunctionDeclaration checklist 6,3 undefined
+check 1:1 FunctionDeclaration checklist 2,2 Most decisions select optional literal messages using simple field checks in a flat checklist.
+check 1:1 FunctionDeclaration checklist 9,5 undefined
+check 1:1 FunctionDeclaration route 0 undefined
+check 1:1 FunctionDeclaration route 1 undefined
+check 2:1 FunctionDeclaration checklist 3,2 Most decisions select optional literal messages using simple field checks in a flat checklist.
+check 2:1 FunctionDeclaration checklist 4,3 undefined
+check 2:1 FunctionDeclaration checklist 6,3 undefined
+check 2:1 FunctionDeclaration checklist 2,2 Most decisions select optional literal messages using simple field checks in a flat checklist.
+check 2:1 FunctionDeclaration checklist 9,5 undefined
+check 2:1 FunctionDeclaration route 0 undefined
+check 2:1 FunctionDeclaration route 1 undefined
+check 3:1 FunctionDeclaration checklist 3,2 undefined
+check 3:1 FunctionDeclaration checklist 4,3 undefined
+check 3:1 FunctionDeclaration checklist 6,3 undefined
+check 3:1 FunctionDeclaration checklist 2,2 undefined
+check 3:1 FunctionDeclaration checklist 9,5 undefined
+check 3:1 FunctionDeclaration route 0 undefined
+check 3:1 FunctionDeclaration route 1 undefined
+check 4:1 FunctionDeclaration checklist 3,2 undefined
+check 4:1 FunctionDeclaration checklist 4,3 undefined
+check 4:1 FunctionDeclaration checklist 6,3 undefined
+check 4:1 FunctionDeclaration checklist 2,2 undefined
+check 4:1 FunctionDeclaration checklist 9,5 undefined
+check 4:1 FunctionDeclaration route 0 undefined
+check 4:1 FunctionDeclaration route 1 undefined
+check 5:1 FunctionDeclaration checklist 3,2 undefined
+check 5:1 FunctionDeclaration checklist 4,3 undefined
+check 5:1 FunctionDeclaration checklist 6,3 undefined
+check 5:1 FunctionDeclaration checklist 2,2 undefined
+check 5:1 FunctionDeclaration checklist 9,5 undefined
+check 5:1 FunctionDeclaration route 0 undefined
+check 5:1 FunctionDeclaration route 1 undefined
+check 6:1 FunctionDeclaration checklist 3,2 undefined
+check 6:1 FunctionDeclaration checklist 4,3 undefined
+check 6:1 FunctionDeclaration checklist 6,3 undefined
+check 6:1 FunctionDeclaration checklist 2,2 undefined
+check 6:1 FunctionDeclaration checklist 9,5 undefined
+check 6:1 FunctionDeclaration route 0 undefined
+check 6:1 FunctionDeclaration route 1 undefined
+check 7:11 ArrowFunction checklist 3,2 undefined
+check 7:11 ArrowFunction checklist 4,3 undefined
+check 7:11 ArrowFunction checklist 6,3 undefined
+check 7:11 ArrowFunction checklist 2,2 undefined
+check 7:11 ArrowFunction checklist 9,5 undefined
+check 7:11 ArrowFunction route 0 undefined
+check 7:11 ArrowFunction route 1 undefined
+check 8:1 FunctionDeclaration checklist 3,2 undefined
+check 8:1 FunctionDeclaration checklist 4,3 undefined
+check 8:1 FunctionDeclaration checklist 6,3 undefined
+check 8:1 FunctionDeclaration checklist 2,2 undefined
+check 8:1 FunctionDeclaration checklist 9,5 undefined
+check 8:1 FunctionDeclaration route 0 undefined
+check 8:1 FunctionDeclaration route 1 undefined
+check 9:1 FunctionDeclaration checklist 3,2 undefined
+check 9:1 FunctionDeclaration checklist 4,3 undefined
+check 9:1 FunctionDeclaration checklist 6,3 undefined
+check 9:1 FunctionDeclaration checklist 2,2 undefined
+check 9:1 FunctionDeclaration checklist 9,5 undefined
+check 9:1 FunctionDeclaration route 0 undefined
+check 9:1 FunctionDeclaration route 1 undefined
+check 10:1 FunctionDeclaration checklist 3,2 undefined
+check 10:1 FunctionDeclaration checklist 4,3 undefined
+check 10:1 FunctionDeclaration checklist 6,3 undefined
+check 10:1 FunctionDeclaration checklist 2,2 undefined
+check 10:1 FunctionDeclaration checklist 9,5 undefined
+check 10:1 FunctionDeclaration route 0 undefined
+check 10:1 FunctionDeclaration route 1 undefined
+route 3:1 FunctionDeclaration checklist 3,2 undefined
+route 3:1 FunctionDeclaration checklist 4,3 undefined
+route 3:1 FunctionDeclaration checklist 6,3 undefined
+route 3:1 FunctionDeclaration checklist 2,2 undefined
+route 3:1 FunctionDeclaration checklist 9,5 undefined
+route 3:1 FunctionDeclaration route 0 undefined
+route 3:1 FunctionDeclaration route 1 undefined
+route 5:25 ArrowFunction checklist 3,2 undefined
+route 5:25 ArrowFunction checklist 4,3 undefined
+route 5:25 ArrowFunction checklist 6,3 undefined
+route 5:25 ArrowFunction checklist 2,2 undefined
+route 5:25 ArrowFunction checklist 9,5 undefined
+route 5:25 ArrowFunction route 4 This memoized table includes static routes conditionally, with labels from a translation hook.
+route 5:25 ArrowFunction route 5 undefined
+route 12:21 ArrowFunction checklist 3,2 undefined
+route 12:21 ArrowFunction checklist 4,3 undefined
+route 12:21 ArrowFunction checklist 6,3 undefined
+route 12:21 ArrowFunction checklist 2,2 undefined
+route 12:21 ArrowFunction checklist 9,5 undefined
+route 12:21 ArrowFunction route 0 undefined
+route 12:21 ArrowFunction route 1 undefined
+route 14:18 ArrowFunction checklist 3,2 undefined
+route 14:18 ArrowFunction checklist 4,3 undefined
+route 14:18 ArrowFunction checklist 6,3 undefined
+route 14:18 ArrowFunction checklist 2,2 undefined
+route 14:18 ArrowFunction checklist 9,5 undefined
+route 14:18 ArrowFunction route 2 This memoized table includes static routes conditionally, with labels from a translation hook.
+route 14:18 ArrowFunction route 3 undefined
+route 16:1 FunctionDeclaration checklist 3,2 undefined
+route 16:1 FunctionDeclaration checklist 4,3 undefined
+route 16:1 FunctionDeclaration checklist 6,3 undefined
+route 16:1 FunctionDeclaration checklist 2,2 undefined
+route 16:1 FunctionDeclaration checklist 9,5 undefined
+route 16:1 FunctionDeclaration route 0 undefined
+route 16:1 FunctionDeclaration route 1 undefined
+route 18:19 ArrowFunction checklist 3,2 undefined
+route 18:19 ArrowFunction checklist 4,3 undefined
+route 18:19 ArrowFunction checklist 6,3 undefined
+route 18:19 ArrowFunction checklist 2,2 undefined
+route 18:19 ArrowFunction checklist 9,5 undefined
+route 18:19 ArrowFunction route 0 undefined
+route 18:19 ArrowFunction route 1 undefined
+route 19:25 ArrowFunction checklist 3,2 undefined
+route 19:25 ArrowFunction checklist 4,3 undefined
+route 19:25 ArrowFunction checklist 6,3 undefined
+route 19:25 ArrowFunction checklist 2,2 undefined
+route 19:25 ArrowFunction checklist 9,5 undefined
+route 19:25 ArrowFunction route 2 undefined
+route 19:25 ArrowFunction route 3 undefined
+route 24:1 FunctionDeclaration checklist 3,2 undefined
+route 24:1 FunctionDeclaration checklist 4,3 undefined
+route 24:1 FunctionDeclaration checklist 6,3 undefined
+route 24:1 FunctionDeclaration checklist 2,2 undefined
+route 24:1 FunctionDeclaration checklist 9,5 undefined
+route 24:1 FunctionDeclaration route 0 undefined
+route 24:1 FunctionDeclaration route 1 undefined
+route 25:25 ArrowFunction checklist 3,2 undefined
+route 25:25 ArrowFunction checklist 4,3 undefined
+route 25:25 ArrowFunction checklist 6,3 undefined
+route 25:25 ArrowFunction checklist 2,2 undefined
+route 25:25 ArrowFunction checklist 9,5 undefined
+route 25:25 ArrowFunction route 2 undefined
+route 25:25 ArrowFunction route 3 undefined
+route 28:1 FunctionDeclaration checklist 3,2 undefined
+route 28:1 FunctionDeclaration checklist 4,3 undefined
+route 28:1 FunctionDeclaration checklist 6,3 undefined
+route 28:1 FunctionDeclaration checklist 2,2 undefined
+route 28:1 FunctionDeclaration checklist 9,5 undefined
+route 28:1 FunctionDeclaration route 0 undefined
+route 28:1 FunctionDeclaration route 1 undefined
+route 30:25 ArrowFunction checklist 3,2 undefined
+route 30:25 ArrowFunction checklist 4,3 undefined
+route 30:25 ArrowFunction checklist 6,3 undefined
+route 30:25 ArrowFunction checklist 2,2 undefined
+route 30:25 ArrowFunction checklist 9,5 undefined
+route 30:25 ArrowFunction route 2 undefined
+route 30:25 ArrowFunction route 3 undefined
+route 33:1 FunctionDeclaration checklist 3,2 undefined
+route 33:1 FunctionDeclaration checklist 4,3 undefined
+route 33:1 FunctionDeclaration checklist 6,3 undefined
+route 33:1 FunctionDeclaration checklist 2,2 undefined
+route 33:1 FunctionDeclaration checklist 9,5 undefined
+route 33:1 FunctionDeclaration route 0 undefined
+route 33:1 FunctionDeclaration route 1 undefined
+route 35:25 ArrowFunction checklist 3,2 undefined
+route 35:25 ArrowFunction checklist 4,3 undefined
+route 35:25 ArrowFunction checklist 6,3 undefined
+route 35:25 ArrowFunction checklist 2,2 undefined
+route 35:25 ArrowFunction checklist 9,5 undefined
+route 35:25 ArrowFunction route 2 undefined
+route 35:25 ArrowFunction route 3 undefined
+route 38:1 FunctionDeclaration checklist 3,2 undefined
+route 38:1 FunctionDeclaration checklist 4,3 undefined
+route 38:1 FunctionDeclaration checklist 6,3 undefined
+route 38:1 FunctionDeclaration checklist 2,2 undefined
+route 38:1 FunctionDeclaration checklist 9,5 undefined
+route 38:1 FunctionDeclaration route 0 undefined
+route 38:1 FunctionDeclaration route 1 undefined
+route 40:25 ArrowFunction checklist 3,2 undefined
+route 40:25 ArrowFunction checklist 4,3 undefined
+route 40:25 ArrowFunction checklist 6,3 undefined
+route 40:25 ArrowFunction checklist 2,2 undefined
+route 40:25 ArrowFunction checklist 9,5 undefined
+route 40:25 ArrowFunction route 2 undefined
+route 40:25 ArrowFunction route 3 undefined

@@ -1,0 +1,5 @@
+FROM node:20
+USER 10001
+COPY <<GUIDE /guide
+USER root
+GUIDE

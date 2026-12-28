@@ -127,7 +127,7 @@ function startLspClient(cwd: string, executable = cli, nodeArgs: readonly string
       if (!send({ id, method, params })) {
         // A failed spawn has no pid. Wait for close to include the spawn error.
         if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null)
-          return exited.then(() => Promise.reject(closed));
+          return exited.then(() => Promise.reject(closed ?? new Error('Language server closed.')));
         return Promise.reject(new Error('Language server input is closed.'));
       }
       return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));

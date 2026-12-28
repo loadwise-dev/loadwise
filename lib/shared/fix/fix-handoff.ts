@@ -14,13 +14,18 @@ interface HandoffFinding extends Finding {
   related?: FindingLocation[];
 }
 
-function fixInstructions(
-  findingCount: number,
-  selected: readonly string[] | undefined,
-  manualCount: number,
-  scopeArgs: readonly string[] = [],
-  rules?: ReadonlySet<string>,
-): string {
+/** What a fix run covered, which its closing instructions repeat for the agent that reviews it. */
+interface FixRunSummary {
+  findingCount: number;
+  selected: readonly string[] | undefined;
+  manualCount: number;
+  scopeArgs?: readonly string[];
+  rules?: ReadonlySet<string>;
+  allFindings?: boolean;
+}
+
+function fixInstructions(run: FixRunSummary): string {
+  const { findingCount, selected, manualCount, scopeArgs = [], rules, allFindings = false } = run;
   if (!isAgentSession()) {
     return findingCount
       ? 'Review the changes and remaining findings, then run your tests.'
@@ -28,7 +33,7 @@ function fixInstructions(
   }
   if (!findingCount)
     return 'For a coding agent reviewing an earlier fix run, use its saved report or working diff to verify the applied changes against callers and tests.';
-  const command = handoffCommand(selected, scopeArgs, rules);
+  const command = handoffCommand(selected, scopeArgs, rules, allFindings);
   return [
     'For the coding agent running this fix: reevaluate every in-scope finding, including fixes already applied and those pending review.',
     'Inspect the actual edited hunks, callers and tests. Correct a mistaken edit within the authorized scope, preserving unrelated work.',
@@ -41,8 +46,9 @@ function handoffCommand(
   selected: readonly string[] | undefined,
   scopeArgs: readonly string[],
   rules?: ReadonlySet<string>,
+  allFindings = false,
 ): string {
-  const args = [...(selected ?? []), ...scopeArgs];
+  const args = [...(selected ?? []), ...scopeArgs, ...(allFindings ? ['--all-findings'] : [])];
   for (const rule of rules ?? []) args.push('--rule', rule);
   return ['loadwise', 'fix', '--handoff', ...args.map(quoteArgument)].join(' ');
 }
@@ -51,9 +57,12 @@ function formatLocation({ file, line, column }: FindingLocation): string {
   return JSON.stringify([file, line, column].filter((part) => part != null).join(':'));
 }
 
-function findingLocations(finding: HandoffFinding): string[] {
+function findingLocations(finding: HandoffFinding, allFindings: boolean): string[] {
   return [
     '    #' + finding.id + ' ' + formatLocation(finding),
+    ...(allFindings && finding.contextualReason
+      ? ['      lower confidence: ' + JSON.stringify(finding.contextualReason)]
+      : []),
     ...(finding.related ?? []).map((related) => '      related: ' + formatLocation(related)),
   ];
 }
@@ -63,13 +72,18 @@ function formatHandoff(
   selected: readonly string[] | undefined,
   scopeArgs: readonly string[] = [],
   rules?: ReadonlySet<string>,
+  allFindings = false,
 ): string {
   const manual = findings.filter((finding: HandoffFinding) => !finding.fix);
   const title = '# Loadwise manual findings';
   if (!manual.length) return title + '\n\nNo manual findings in the selected checkers.';
-  const checkArgs = selected?.length ? ['--only', selected.join(','), ...scopeArgs] : scopeArgs;
+  const checkArgs = [
+    ...(selected?.length ? ['--only', selected.join(',')] : []),
+    ...scopeArgs,
+    ...(allFindings ? ['--all-findings'] : []),
+  ];
   const rescan = rules?.size
-    ? handoffCommand(selected, scopeArgs, rules)
+    ? handoffCommand(selected, scopeArgs, rules, allFindings)
     : ['loadwise', 'check', ...checkArgs.map(quoteArgument), '--json'].join(' ');
   const lines = [
     title,
@@ -84,7 +98,7 @@ function formatHandoff(
     lines.push('', '## ' + group);
     for (const [message, matches] of Map.groupBy(sites, (item) => item.message)) {
       lines.push('', '    ' + JSON.stringify(message));
-      for (const finding of matches) lines.push(...findingLocations(finding));
+      for (const finding of matches) lines.push(...findingLocations(finding, allFindings));
     }
   }
   return lines.join('\n');

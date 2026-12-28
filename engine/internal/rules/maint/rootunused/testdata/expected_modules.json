@@ -1,0 +1,84 @@
+[
+  {
+    "file": "src/lib.ts",
+    "line": 2,
+    "column": 14,
+    "ruleId": "unused-export",
+    "message": "No scanned file imports the export `dead`, but this module uses it. Remove only the `export` keyword, and keep it if external callers or public types need the name.",
+    "exportName": "dead",
+    "fix": {
+      "changes": [{ "file": "src/lib.ts", "line": 2, "before": "export const dead = 1;", "after": "const dead = 1;" }],
+      "requiresReview": true,
+      "safety": "unsafe",
+      "note": "This declaration has local callers. Check external TypeScript consumers, runtime module lookups and test mocks before removing its export."
+    }
+  },
+  {
+    "file": "src/lib.ts",
+    "line": 3,
+    "column": 10,
+    "ruleId": "unused-export",
+    "message": "No scanned file imports the export `a`, but this module uses it. Remove only the `export` keyword, and keep it if external callers or public types need the name.",
+    "exportName": "a",
+    "fix": {
+      "changes": [{ "file": "src/lib.ts", "line": 3, "before": "export { a, b, c };", "after": "export { b, c };" }],
+      "requiresReview": true,
+      "safety": "unsafe",
+      "requiresExplicitSelection": true,
+      "note": "This declaration has local callers. Check external TypeScript consumers, runtime module lookups and test mocks before removing its export."
+    }
+  },
+  {
+    "file": "src/lib.ts",
+    "line": 3,
+    "column": 16,
+    "ruleId": "unused-export",
+    "message": "No scanned file imports the export `c`, but this module uses it. Remove only the `export` keyword, and keep it if external callers or public types need the name.",
+    "exportName": "c",
+    "fix": {
+      "changes": [{ "file": "src/lib.ts", "line": 3, "before": "export { a, b, c };", "after": "export { a, b };" }],
+      "requiresReview": true,
+      "safety": "unsafe",
+      "requiresExplicitSelection": true,
+      "note": "This declaration has local callers. Check external TypeScript consumers, runtime module lookups and test mocks before removing its export."
+    }
+  },
+  {
+    "file": "src/lib.ts",
+    "line": 5,
+    "column": 1,
+    "ruleId": "unused-export",
+    "message": "No scanned file imports the export `hidden`. Check external callers and public types before making it private. Keep the declaration if the module uses it or its initialization has side effects.",
+    "exportName": "hidden",
+    "fix": {
+      "changes": [{ "file": "src/lib.ts", "line": 5, "before": "x", "after": "y" }],
+      "requiresReview": true,
+      "safety": "unsafe",
+      "note": "Removes the re-export and the type-only import that only it used. Check external TypeScript consumers before removing it."
+    }
+  },
+  {
+    "file": "src/lib.ts",
+    "line": 6,
+    "column": 1,
+    "ruleId": "unused-export",
+    "message": "No scanned file imports the export `U`. Check external callers and public types before making it private. Keep the declaration if the module uses it or its initialization has side effects.",
+    "exportName": "U",
+    "suggestedRecipe": "verified-private-types"
+  },
+  {
+    "file": "src/orphan.ts",
+    "line": 1,
+    "column": 1,
+    "ruleId": "unused-export",
+    "message": "No scanned file imports the export `z`. Check external callers and public types before making it private. Keep the declaration if the module uses it or its initialization has side effects.",
+    "exportName": "z"
+  },
+  {
+    "file": "src/barrel.ts",
+    "line": 1,
+    "column": 1,
+    "ruleId": "unreferenced-file",
+    "message": "No scanned file imports this module. Check deployment commands, framework discovery and manual scripts before removing it. For a tool entry point, check its package.json or nest-cli.json configuration."
+  }
+]

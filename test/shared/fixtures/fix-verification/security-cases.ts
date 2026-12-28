@@ -1,7 +1,7 @@
 // One minimal sample per security fix builder, taken from the rule's own tests.
-import { stubs } from '../../../security/helpers.js';
+import { securityStubs as stubs } from './security-stubs.js';
 import * as packages from './package-stubs.js';
-import type { FixVerificationCase } from '../../../types/fix-verification.js';
+import type { FixVerificationCase } from '../../fix-verification-cases.js';
 
 const nosqlRoute = [
   "import express from 'express';",

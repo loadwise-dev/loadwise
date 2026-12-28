@@ -144,6 +144,21 @@ test('a coverage entry with a reason instead of an exit code is not reported as 
   assert.match(formatGithub(entries), /::warning .*performance: Checker report unavailable: no source configuration/);
 });
 
+test('a report that left source files out is not called unavailable', () => {
+  const entries: ReportEntry[] = [
+    {
+      ...entryOf('performance', []),
+      coverage: { status: 'incomplete', reason: 'no-source-config' },
+    },
+  ];
+  const message = /Some JavaScript or TypeScript files were not checked: no source configuration/;
+  for (const format of ['markdown', 'html', 'junit', 'sarif', 'github'] as const) {
+    const output = renderReports(format, entries);
+    assert.match(output, message, format);
+    assert.doesNotMatch(output, /report unavailable/, format);
+  }
+});
+
 test('the job summary lists findings by impact, escaped, and counts the rows it omits', () => {
   const findings: Finding[] = Array.from({ length: 105 }, (_, index) => ({
     ruleId: 'pg-query-in-loop',

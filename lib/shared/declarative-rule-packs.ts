@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BigIntStats } from 'node:fs';
-import { rejectDuplicateKeys } from '../performance/query-loops/query-policy.js';
+import { rejectDuplicateKeys } from './query-policy.js';
 import { isRecord } from './system/is-record.js';
 import { isPathInside } from './system/path-inside.js';
 

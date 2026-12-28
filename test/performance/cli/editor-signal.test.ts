@@ -6,8 +6,8 @@ import { once, EventEmitter } from 'node:events';
 import test from 'node:test';
 import { createTempDirectory, removeTempDirectory } from '../../shared/temp-project.js';
 import type { TestContext } from 'node:test';
-import { listenForEditorRefresh, notifyEditor } from '../../../lib/performance/cli/editor-signal.js';
-import { signalDirectory } from '../../../lib/shared/agent/notify-editor.js';
+import { listenForEditorRefresh } from '../../../lib/shared/agent/editor-signal.js';
+import { notifyEditor, signalDirectory } from '../../../lib/shared/agent/notify-editor.js';
 
 const cli = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 function workspace(context: TestContext) {

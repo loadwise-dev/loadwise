@@ -12,9 +12,13 @@ fixable: inline
 
 A JS/TS function has a weighted branch complexity score of at least 15 by default. With `maxComplexity` set, only scores above that limit are reported.
 
+The score starts at one and adds one for each conditional, loop, switch, catch or ternary. A flat switch counts once.
+
+A simple guard is an `if` at the top of the body, without `else`, that only returns, throws, continues or breaks. When most decisions are simple guards, up to 12 of them count half. So a function made only of guards is reported from 20 guards. The reported score is still the plain count.
+
 ## How to review or fix
 
-Start at one and count each conditional, loop, switch, catch or ternary. A flat switch contributes one decision. When most of a function's decisions are plain bail-outs (an `if` with no `else` that only returns, throws, continues or breaks, at the top of the body), up to twelve of them count half toward the 15 and any further ones count in full, so a function made only of such guards is reported from twenty guards on. The reported score is still the plain count.
+Split the function, or move branches into helper functions.
 
 ## Inline fix
 

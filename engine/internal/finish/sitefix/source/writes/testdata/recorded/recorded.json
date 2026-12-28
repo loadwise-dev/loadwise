@@ -1,0 +1,288 @@
+[
+ {
+  "project": "prisma-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/writes.ts",
+    "line": 28,
+    "column": 22,
+    "ruleId": "prisma-distinct-in-memory",
+    "message": "User.findMany({ distinct: [email] }) reads every matching row and removes duplicates inside Prisma's query engine, not with SQL DISTINCT, so the database still returns all duplicates. Use `groupBy({ by: [email], where })` when only those fields are selected, or a raw `SELECT DISTINCT`/`DISTINCT ON` query otherwise. Ignore this if the schema enables the nativeDistinct preview feature.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "6fb3271664ea",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/writes.ts",
+    "line": 35,
+    "column": 22,
+    "ruleId": "prisma-distinct-in-memory",
+    "message": "User.findMany({ distinct: [email] }) reads every matching row and removes duplicates inside Prisma's query engine, not with SQL DISTINCT, so the database still returns all duplicates. Use `groupBy({ by: [email], where })` when only those fields are selected, or a raw `SELECT DISTINCT`/`DISTINCT ON` query otherwise. Ignore this if the schema enables the nativeDistinct preview feature.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "6df03a415646",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/writes.ts",
+    "line": 43,
+    "column": 22,
+    "ruleId": "prisma-relation-count-in-list",
+    "message": "Paged User.findMany() selects `_count` of relations posts, comments. Prisma computes it with a LEFT JOIN on a GROUP BY over the whole related table, not just this page, so cost grows with the related table instead of `take`. Fetch the page, then run `groupBy({ by: ['fk'], where: { fk: { in: pageIds } }, _count: { _all: true } })` and merge the counts by id. Ignore this if the related table stays small.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "8b544e63b25c",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/writes.ts",
+    "line": 59,
+    "column": 17,
+    "ruleId": "prisma-relation-count-in-list",
+    "message": "Paged User.findMany() selects `_count` of relation posts. Prisma computes it with a LEFT JOIN on a GROUP BY over the whole related table, not just this page, so cost grows with the related table instead of `take`. Fetch the page, then run `groupBy({ by: ['fk'], where: { fk: { in: pageIds } }, _count: { _all: true } })` and merge the counts by id. Ignore this if the related table stays small.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "70af5fa7f0cb",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "prisma/schema.prisma",
+    "line": 22,
+    "column": 3,
+    "ruleId": "index-missing-foreign-key",
+    "message": "`Post.authorId` references `User` and no index starts with it, so deleting or updating a `User` row scans `Post` to check the reference, and joins from `User` cannot use an index. Add `@@index([authorId], map: \"post_author_id_idx\")` to model `Post` (prisma/schema.prisma:18); on a live database build it with `CREATE INDEX CONCURRENTLY \"post_author_id_idx\" ON \"Post\" (\"authorId\");`. PostgreSQL does not create this index for a foreign key automatically. Table size is unknown; pass `--schema` to gate this rule by row count.",
+    "suggestion": "@@index([authorId], map: \"post_author_id_idx\")",
+    "related": [
+     {
+      "file": "prisma/schema.prisma",
+      "line": 18,
+      "column": 7,
+      "message": "Model `Post` is declared here."
+     }
+    ],
+    "id": "2244cc91db73",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "prisma/schema.prisma",
+    "line": 29,
+    "column": 3,
+    "ruleId": "index-missing-foreign-key",
+    "message": "`Comment.authorId` references `User` and no index starts with it, so deleting or updating a `User` row scans `Comment` to check the reference, and joins from `User` cannot use an index. Add `@@index([authorId], map: \"comment_author_id_idx\")` to model `Comment` (prisma/schema.prisma:26); on a live database build it with `CREATE INDEX CONCURRENTLY \"comment_author_id_idx\" ON \"Comment\" (\"authorId\");`. PostgreSQL does not create this index for a foreign key automatically. Table size is unknown; pass `--schema` to gate this rule by row count.",
+    "suggestion": "@@index([authorId], map: \"comment_author_id_idx\")",
+    "related": [
+     {
+      "file": "prisma/schema.prisma",
+      "line": 26,
+      "column": 7,
+      "message": "Model `Comment` is declared here."
+     }
+    ],
+    "id": "ebe434b87aa4",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/writes.ts",
+    "line": 28,
+    "column": 22,
+    "ruleId": "prisma-distinct-in-memory",
+    "message": "User.findMany({ distinct: [email] }) reads every matching row and removes duplicates inside Prisma's query engine, not with SQL DISTINCT, so the database still returns all duplicates. Use `groupBy({ by: [email], where })` when only those fields are selected, or a raw `SELECT DISTINCT`/`DISTINCT ON` query otherwise. Ignore this if the schema enables the nativeDistinct preview feature.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "6fb3271664ea",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/writes.ts",
+       "line": 28,
+       "before": "  return prisma.user.findMany({\n    distinct: ['email'],\n    select: { email: true },\n  });",
+       "after": "  // Loadwise prisma-distinct-in-memory: groupBy de-duplicates in the database, so\n  // only the distinct rows are returned.\n  return prisma.user.groupBy({ by: ['email'] });"
+      }
+     ],
+     "note": "groupBy orders and nulls rows differently from findMany distinct, so the returned order and rows can change. groupBy returns one row per distinct combination; rows come back in unspecified order unless orderBy is set.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It moves de-duplication into the query, which can change ordering and results."
+    }
+   },
+   {
+    "file": "src/writes.ts",
+    "line": 35,
+    "column": 22,
+    "ruleId": "prisma-distinct-in-memory",
+    "message": "User.findMany({ distinct: [email] }) reads every matching row and removes duplicates inside Prisma's query engine, not with SQL DISTINCT, so the database still returns all duplicates. Use `groupBy({ by: [email], where })` when only those fields are selected, or a raw `SELECT DISTINCT`/`DISTINCT ON` query otherwise. Ignore this if the schema enables the nativeDistinct preview feature.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "6df03a415646",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/writes.ts",
+       "line": 35,
+       "before": "  return prisma.user.findMany({\n    distinct: ['email'],\n    select: { email: true },\n    take: 10,\n  });",
+       "after": "  // Loadwise prisma-distinct-in-memory: groupBy de-duplicates in the database, so\n  // only the distinct rows are returned.\n  return prisma.user.groupBy({ by: ['email'], orderBy: { email: 'asc' }, take: 10 });"
+      }
+     ],
+     "note": "groupBy orders and nulls rows differently from findMany distinct, so the returned order and rows can change. groupBy needs an orderBy to page, so this pages through email in ascending order; the original page had no order, so check that callers do not rely on which distinct values the page held.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It moves de-duplication into the query, which can change ordering and results."
+    }
+   },
+   {
+    "file": "src/writes.ts",
+    "line": 43,
+    "column": 22,
+    "ruleId": "prisma-relation-count-in-list",
+    "message": "Paged User.findMany() selects `_count` of relations posts, comments. Prisma computes it with a LEFT JOIN on a GROUP BY over the whole related table, not just this page, so cost grows with the related table instead of `take`. Fetch the page, then run `groupBy({ by: ['fk'], where: { fk: { in: pageIds } }, _count: { _all: true } })` and merge the counts by id. Ignore this if the related table stays small.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "8b544e63b25c",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/writes.ts",
+       "line": 43,
+       "before": "  return prisma.user.findMany({",
+       "after": "  // Loadwise prisma-relation-count-in-list: The counts are read only for the rows\n  // on the page, not computed over the whole related table.\n  return prisma.user.findMany({"
+      },
+      {
+       "file": "src/writes.ts",
+       "line": 47,
+       "before": "      _count: {\n        select: {\n          posts: true,\n          comments: true,\n        },\n      },\n    },\n  });",
+       "after": "    },\n  }).then(async (pageRows) => {\n    const pageIds = pageRows.map((row) => row.id);\n    const [postsGroups, commentsGroups] = await Promise.all([\n      prisma.post.groupBy({ by: [\"authorId\"], where: { authorId: { in: pageIds } }, _count: { _all: true } }),\n      prisma.comment.groupBy({ by: [\"authorId\"], where: { authorId: { in: pageIds } }, _count: { _all: true } }),\n    ]);\n    const postsCountById = new Map(postsGroups.map((group) => [group.authorId, group._count._all]));\n    const commentsCountById = new Map(commentsGroups.map((group) => [group.authorId, group._count._all]));\n    return pageRows.map((row) => ({ ...row, _count: { posts: postsCountById.get(row.id) ?? 0, comments: commentsCountById.get(row.id) ?? 0 } }));\n  });"
+      }
+     ],
+     "note": "Counts are read in separate queries, outside any batch transaction, so they can disagree with the page. The page is read first and the counts come from one groupBy per relation over the page's ids, so they are read in a separate query (inside an interactive transaction keep using its client). Rows keep the `_count` shape.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It rewrites the query shape, which changes the returned objects."
+    }
+   },
+   {
+    "file": "src/writes.ts",
+    "line": 59,
+    "column": 17,
+    "ruleId": "prisma-relation-count-in-list",
+    "message": "Paged User.findMany() selects `_count` of relation posts. Prisma computes it with a LEFT JOIN on a GROUP BY over the whole related table, not just this page, so cost grows with the related table instead of `take`. Fetch the page, then run `groupBy({ by: ['fk'], where: { fk: { in: pageIds } }, _count: { _all: true } })` and merge the counts by id. Ignore this if the related table stays small.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "70af5fa7f0cb",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/writes.ts",
+       "line": 58,
+       "before": "  const [users, total] = await prisma.$transaction([\n    prisma.user.findMany({\n      take,\n      include: {\n        _count: {\n          select: {\n            posts: { where: { published: true } },\n          },\n        },\n      },\n    }),\n    prisma.user.count(),\n  ]);",
+       "after": "  // Loadwise prisma-relation-count-in-list: The counts are read only for the rows\n  // on the page, not computed over the whole related table.\n  const [pageRows, total] = await prisma.$transaction([\n    prisma.user.findMany({\n      take,\n    }),\n    prisma.user.count(),\n  ]);\n  const pageIds = pageRows.map((row) => row.id);\n  const postsGroups = await prisma.post.groupBy({ by: [\"authorId\"], where: { AND: [{ authorId: { in: pageIds } }, { published: true }] }, _count: { _all: true } });\n  const postsCountById = new Map(postsGroups.map((group) => [group.authorId, group._count._all]));\n  const users = pageRows.map((row) => ({ ...row, _count: { posts: postsCountById.get(row.id) ?? 0 } }));"
+      }
+     ],
+     "note": "Counts are read in separate queries, outside any batch transaction, so they can disagree with the page. The batch reads the page without counts, and the counts come from one groupBy per relation over the page's ids right after it, outside the batch transaction. Rows keep the `_count` shape.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It rewrites the query shape, which changes the returned objects."
+    }
+   },
+   {
+    "file": "prisma/schema.prisma",
+    "line": 22,
+    "column": 3,
+    "ruleId": "index-missing-foreign-key",
+    "message": "`Post.authorId` references `User` and no index starts with it, so deleting or updating a `User` row scans `Post` to check the reference, and joins from `User` cannot use an index. Add `@@index([authorId], map: \"post_author_id_idx\")` to model `Post` (prisma/schema.prisma:18); on a live database build it with `CREATE INDEX CONCURRENTLY \"post_author_id_idx\" ON \"Post\" (\"authorId\");`. PostgreSQL does not create this index for a foreign key automatically. Table size is unknown; pass `--schema` to gate this rule by row count.",
+    "suggestion": "@@index([authorId], map: \"post_author_id_idx\")",
+    "related": [
+     {
+      "file": "prisma/schema.prisma",
+      "line": 18,
+      "column": 7,
+      "message": "Model `Post` is declared here."
+     }
+    ],
+    "id": "2244cc91db73",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "prisma/schema.prisma",
+       "line": 24,
+       "before": "}",
+       "after": "  @@index([authorId], map: \"post_author_id_idx\")\n}"
+      }
+     ],
+     "note": "Generate a migration for this index (run `npx prisma migrate dev`).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the database schema or its migrations, which needs a deployment decision."
+    }
+   },
+   {
+    "file": "prisma/schema.prisma",
+    "line": 29,
+    "column": 3,
+    "ruleId": "index-missing-foreign-key",
+    "message": "`Comment.authorId` references `User` and no index starts with it, so deleting or updating a `User` row scans `Comment` to check the reference, and joins from `User` cannot use an index. Add `@@index([authorId], map: \"comment_author_id_idx\")` to model `Comment` (prisma/schema.prisma:26); on a live database build it with `CREATE INDEX CONCURRENTLY \"comment_author_id_idx\" ON \"Comment\" (\"authorId\");`. PostgreSQL does not create this index for a foreign key automatically. Table size is unknown; pass `--schema` to gate this rule by row count.",
+    "suggestion": "@@index([authorId], map: \"comment_author_id_idx\")",
+    "related": [
+     {
+      "file": "prisma/schema.prisma",
+      "line": 26,
+      "column": 7,
+      "message": "Model `Comment` is declared here."
+     }
+    ],
+    "id": "ebe434b87aa4",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "prisma/schema.prisma",
+       "line": 31,
+       "before": "}",
+       "after": "  @@index([authorId], map: \"comment_author_id_idx\")\n}"
+      }
+     ],
+     "note": "Generate a migration for this index (run `npx prisma migrate dev`).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the database schema or its migrations, which needs a deployment decision."
+    }
+   }
+  ]
+ }
+]

@@ -1,0 +1,11 @@
+datasource db {
+  provider = "postgresql"
+}
+
+model Order {
+  id       String @id
+  tenantId String
+  status   String
+  @@index([tenantId])
+  @@index([tenantId, status])
+}

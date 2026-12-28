@@ -3,7 +3,6 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test, type TestContext } from 'node:test';
 import { tempProject } from '../shared/temp-project.js';
-import { executable } from '../../lib/performance/engine/native-runtime.js';
 import type { Finding } from '../../lib/shared/types.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
@@ -53,33 +52,14 @@ function trustedProject(context: TestContext) {
   });
 }
 
-for (const engine of ['js', 'native']) {
-  test(`trusted security bindings preserve findings and add proven context (${engine})`, (context) => {
-    if (engine === 'native') {
-      try {
-        executable();
-      } catch {
-        context.skip('Optional native compiler unavailable');
-        return;
-      }
-    }
-    checkTrustedBindings(context, engine);
-  });
-}
+test('trusted security bindings preserve findings and add proven context', (context) => {
+  checkTrustedBindings(context);
+});
 
-function checkTrustedBindings(context: TestContext, engine: string) {
+function checkTrustedBindings(context: TestContext) {
   const root = trustedProject(context);
-  const baseline = run(root, 'sec', '--json', '--engine', engine, '--include-contextual');
-  const configured = run(
-    root,
-    'sec',
-    '--json',
-    '--engine',
-    engine,
-    '--include-contextual',
-    '--loadwise-config',
-    'policy.json',
-  );
+  const baseline = run(root, 'sec', '--json', '--include-contextual');
+  const configured = run(root, 'sec', '--json', '--include-contextual', '--loadwise-config', 'policy.json');
   // Both rules are hidden by default, so listing their findings does not fail the run.
   assert.equal(baseline.status, 0, baseline.stderr);
   assert.equal(configured.status, 0, configured.stderr);

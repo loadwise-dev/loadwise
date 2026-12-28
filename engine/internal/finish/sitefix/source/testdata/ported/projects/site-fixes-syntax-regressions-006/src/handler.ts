@@ -1,0 +1,1 @@
+import * as bcrypt from 'bcrypt'; async function run() { return values.map((value): string => bcrypt.hashSync(value, 10)); }

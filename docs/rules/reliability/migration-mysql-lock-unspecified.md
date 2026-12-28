@@ -13,12 +13,8 @@ related: [migration-mysql-table-copy]
 
 A MySQL `ALTER TABLE` or `CREATE INDEX` on an existing table lacking both `ALGORITHM=INSTANT` and `LOCK=NONE`. An explicit lock such as `LOCK=SHARED` can still block writes. Detected table copies are reported under `migration-mysql-table-copy`. This rule skips statements that only rename a table.
 
+`loadwise rel migrations` suggests a safer change but does not edit your files. Apply it by hand.
+
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "migration-mysql-lock-unspecified": "off" }
-}
-```
+To skip this rule for one migration scan, run `npx loadwise rel migrations --ignore migration-mysql-lock-unspecified`. The migration command does not read `loadwise.config.json`.

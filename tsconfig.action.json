@@ -1,8 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "compilerOptions": {
-    "types": [],
-    "incremental": false
-  },
-  "include": ["bin/**/*.ts", "lib/**/*.ts", "lib/**/*.cts", "polyglot/**/*.ts"]
-}

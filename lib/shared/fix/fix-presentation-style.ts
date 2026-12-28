@@ -1,9 +1,14 @@
-import type { Node, SourceFile, StringLiteral } from 'typescript';
 import { findLineIndex } from '../../performance/sql/locations.js';
+import { lineStartsOf } from './fix-hunks.js';
 import { scriptFile } from './fix-presentation-prettier.js';
 import { splitRows } from './fix-presentation-rows.js';
+import { diagnoseTexts, syntaxErrorCount } from './fix-safety.js';
+import { syntaxBatch, type SyntaxOutput } from '../system/syntax-engine.js';
 import type { TextEdit } from '../types.js';
-import type { FileStyle, IndentedRow, StyleRegion, TypeScript } from '../types/fix-presentation.js';
+import type { FileStyle, IndentedRow, StyleRegion } from '../types/fix-presentation.js';
+
+/** What the engine reads from a file's syntax tree for its style: the statements, strings and rows inside text. */
+type StyleSyntax = SyntaxOutput<'fileStyle'>;
 
 // Without Prettier, the changed rows of a fix take the file's own style: its semicolons,
 // indentation and string quotes, read from the rows no fix wrote. A style the file does not clearly
@@ -28,21 +33,6 @@ function dominantStyle<Style>(counts: ReadonlyMap<Style, number>): Style | undef
 function countStyle<Style>(counts: Map<Style, number>, style: Style): void {
   counts.set(style, (counts.get(style) ?? 0) + 1);
 }
-
-// Statements that end in a semicolon when the file writes them.
-const semicolonStatement = (ts: TypeScript, node: Node): boolean =>
-  ts.isExpressionStatement(node) ||
-  ts.isVariableStatement(node) ||
-  ts.isReturnStatement(node) ||
-  ts.isThrowStatement(node) ||
-  ts.isBreakStatement(node) ||
-  ts.isContinueStatement(node) ||
-  ts.isDebuggerStatement(node) ||
-  ts.isImportDeclaration(node) ||
-  ts.isImportEqualsDeclaration(node) ||
-  ts.isExportDeclaration(node) ||
-  ts.isExportAssignment(node) ||
-  ts.isTypeAliasDeclaration(node);
 
 const indentationOf = (row: string): string => /^[ \t]*/.exec(row)?.[0] ?? '';
 
@@ -96,57 +86,34 @@ function indentationEdits(
 
 // The file's own style, from the code outside `regions`.
 function fileStyle(
-  ts: TypeScript,
-  sourceFile: SourceFile,
+  syntax: StyleSyntax,
+  text: string,
   rows: readonly string[],
+  lineStarts: readonly number[],
   outside: (row: number) => boolean,
 ): FileStyle {
-  const { text } = sourceFile;
-  const lineStarts = sourceFile.getLineStarts();
   const rowAt = (offset: number) => findLineIndex(lineStarts, offset);
   // Rows that start inside a string, template or comment, whose leading space belongs to that text.
-  const insideText = new Set<number>();
-  const protect = (start: number, end: number) => {
-    for (let row = rowAt(start) + 1; row <= rowAt(end); row++) insideText.add(row);
-  };
-  const nodeStarts = new Set<number>();
-  const statements: Node[] = [];
-  const strings: StringLiteral[] = [];
-  const visit = (node: Node): void => {
-    const start = node.getStart(sourceFile);
-    nodeStarts.add(start);
-    for (const range of ts.getLeadingCommentRanges(text, node.pos) ?? []) protect(range.pos, range.end);
-    if (ts.isStringLiteral(node) || ts.isTemplateLiteral(node) || ts.isJsxText(node)) protect(start, node.end);
-    if (semicolonStatement(ts, node)) statements.push(node);
-    if (ts.isStringLiteral(node) && !ts.isJsxAttribute(node.parent)) strings.push(node);
-    ts.forEachChild(node, visit);
-  };
-  ts.forEachChild(sourceFile, visit);
+  const insideText = new Set(syntax.insideText);
+  const nodeStartRows = new Set(syntax.nodeStartRows);
   const indentSamples: string[] = [];
   rows.forEach((row: string, index: number) => {
-    const indentation = indentationOf(row);
     if (!outside(index) || insideText.has(index) || !row.trim()) return;
-    if (nodeStarts.has(lineStarts[index] + indentation.length)) indentSamples.push(indentation);
+    if (nodeStartRows.has(index)) indentSamples.push(indentationOf(row));
   });
   const semicolonCounts = new Map<boolean, number>();
-  for (const statement of statements) {
-    if (outside(rowAt(statement.end - 1))) countStyle(semicolonCounts, text[statement.end - 1] === ';');
+  for (const { end } of syntax.statements) {
+    if (outside(rowAt(end - 1))) countStyle(semicolonCounts, text[end - 1] === ';');
   }
   const quoteCounts = new Map<string, number>();
-  for (const literal of strings) {
-    const raw = literal.getText(sourceFile);
+  for (const { start, end } of syntax.strings) {
+    const raw = text.slice(start, end);
     // A string holding a quote has its quotes chosen for it.
-    if (
-      !outside(rowAt(literal.getStart(sourceFile))) ||
-      quoteCharacters.some((quote) => raw.slice(1, -1).includes(quote))
-    )
-      continue;
+    if (!outside(rowAt(start)) || quoteCharacters.some((quote) => raw.slice(1, -1).includes(quote))) continue;
     if (quoteCharacters.includes(raw[0])) countStyle(quoteCounts, raw[0]);
   }
   return {
     insideText,
-    statements,
-    strings,
     semicolons: dominantStyle(semicolonCounts),
     quote: dominantStyle(quoteCounts),
     indentation: indentationStyle(indentSamples),
@@ -156,27 +123,21 @@ function fileStyle(
 // Adds or drops the semicolon ending each changed statement. One is dropped only where the next
 // code starts on a later line and could not continue the statement.
 function semicolonEdits(
-  ts: TypeScript,
-  sourceFile: SourceFile,
-  statements: readonly Node[],
+  text: string,
+  statements: StyleSyntax['statements'],
   changedAt: (offset: number) => boolean,
   semicolons: boolean | undefined,
 ): TextEdit[] {
   if (semicolons === undefined) return [];
-  const { text } = sourceFile;
-  const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, sourceFile.languageVariant, text);
   const edits: TextEdit[] = [];
-  for (const { end } of statements) {
+  for (const { end, closesAfter, newLineAfter, nextCharacter } of statements) {
     const hasSemicolon = text[end - 1] === ';';
     if (!changedAt(end - 1) || semicolons === hasSemicolon) continue;
     if (semicolons) {
       edits.push({ start: end, end, text: ';' });
       continue;
     }
-    scanner.setTextPos(end);
-    const token = scanner.scan();
-    const closes = token === ts.SyntaxKind.EndOfFileToken || token === ts.SyntaxKind.CloseBraceToken;
-    if (!closes && (!scanner.hasPrecedingLineBreak() || continuationStarts.has(scanner.getTokenText()[0]))) continue;
+    if (!closesAfter && (!newLineAfter || continuationStarts.has(nextCharacter))) continue;
     edits.push({ start: end - 1, end, text: '' });
   }
   return edits;
@@ -184,37 +145,37 @@ function semicolonEdits(
 
 // Swaps the quotes of changed strings that hold no quote, so no escape changes.
 function quoteEdits(
-  sourceFile: SourceFile,
-  strings: readonly StringLiteral[],
+  text: string,
+  strings: StyleSyntax['strings'],
   changedAt: (offset: number) => boolean,
   quote: string | undefined,
 ): TextEdit[] {
   if (!quote) return [];
   const edits: TextEdit[] = [];
-  for (const literal of strings) {
-    const start = literal.getStart(sourceFile);
-    const raw = sourceFile.text.slice(start, literal.end);
+  for (const { start, end } of strings) {
+    const raw = text.slice(start, end);
     const body = raw.slice(1, -1);
-    if (raw[0] === quote || !quoteCharacters.includes(raw[0]) || !changedAt(start) || !changedAt(literal.end - 1))
-      continue;
+    if (raw[0] === quote || !quoteCharacters.includes(raw[0]) || !changedAt(start) || !changedAt(end - 1)) continue;
     if (!quoteCharacters.some((character) => body.includes(character)))
-      edits.push({ start, end: literal.end, text: quote + body + quote });
+      edits.push({ start, end, text: quote + body + quote });
   }
   return edits;
 }
 
-// The text with the changed rows of `regions` in the file's own style. A row equal to one its
-// change replaced is unchanged code and keeps its text. Never adds or removes a row, so row
-// ownership still holds.
-function matchFileStyle(loadTs: () => TypeScript, file: string, text: string, regions: readonly StyleRegion[]): string {
-  if (!scriptFile.test(file) || !regions.length) return text;
-  const ts = loadTs();
-  const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  if (sourceFile.parseDiagnostics?.length) return text;
-  const lineStarts = sourceFile.getLineStarts();
+/** A file whose changed rows take its own style. */
+interface StyledFile {
+  file: string;
+  text: string;
+  regions: readonly StyleRegion[];
+}
+
+// The text with the changed rows of `regions` in the style `syntax` shows the file has, before it is known to parse.
+function styledText({ text, regions }: StyledFile, syntax: StyleSyntax): string {
+  if (syntax.syntaxErrors) return text;
+  const lineStarts = lineStartsOf(text);
   const rows = splitRows(text);
-  // TypeScript also counts bare CR and Unicode separators. The edit regions count only LF.
-  if (lineStarts.length !== rows.length) return text;
+  // The compiler also counts bare CR and Unicode separators. The edit regions count only LF.
+  if (syntax.lineCount !== rows.length) return text;
   const regionByRow = new Map<number, StyleRegion>();
   for (const region of regions) for (let row = region.start; row < region.end; row++) regionByRow.set(row, region);
   const withoutReturn = (row: string): string => row.replace(/\r$/, '');
@@ -224,21 +185,43 @@ function matchFileStyle(loadTs: () => TypeScript, file: string, text: string, re
     return !region.beforeRows.some((before: string) => withoutReturn(before) === withoutReturn(rows[row]));
   };
   const changedAt = (offset: number): boolean => changed(findLineIndex(lineStarts, offset));
-  const style = fileStyle(ts, sourceFile, rows, (row: number) => !regionByRow.has(row));
+  const style = fileStyle(syntax, text, rows, lineStarts, (row: number) => !regionByRow.has(row));
   const reindentable = (row: number): boolean => changed(row) && !style.insideText.has(row);
   const edits = [
-    ...semicolonEdits(ts, sourceFile, style.statements, changedAt, style.semicolons),
-    ...quoteEdits(sourceFile, style.strings, changedAt, style.quote),
+    ...semicolonEdits(text, syntax.statements, changedAt, style.semicolons),
+    ...quoteEdits(text, syntax.strings, changedAt, style.quote),
     ...regions.flatMap((region: StyleRegion) =>
       indentationEdits(region, rows, lineStarts, reindentable, style.indentation),
     ),
   ];
-  if (!edits.length) return text;
   let styled = text;
   for (const edit of edits.sort((left, right) => right.start - left.start || right.end - left.end)) {
     styled = styled.slice(0, edit.start) + edit.text + styled.slice(edit.end);
   }
-  return ts.createSourceFile(file, styled, ts.ScriptTarget.Latest).parseDiagnostics?.length ? text : styled;
+  return styled;
 }
 
-export { matchFileStyle };
+// Each file's text with the changed rows of its `regions` in the file's own style. A row equal to one its
+// change replaced is unchanged code and keeps its text. Never adds or removes a row, so row
+// ownership still holds. The engine reads every file's syntax in one request, and checks the results in another.
+function matchFileStyles(files: readonly StyledFile[]): string[] {
+  const styleable = files.filter(({ file, regions }) => scriptFile.test(file) && regions.length);
+  const syntaxes = syntaxBatch(
+    'fileStyle',
+    styleable.map(({ file, text }) => ({ file, text })),
+  );
+  const styledByFile = new Map<StyledFile, string>();
+  for (const [index, styledFile] of styleable.entries()) {
+    const syntax = syntaxes[index];
+    if (syntax instanceof Error) throw syntax;
+    styledByFile.set(styledFile, styledText(styledFile, syntax));
+  }
+  diagnoseTexts(Array.from(styledByFile, ([{ file }, text]) => ({ file, text })));
+  return files.map((styledFile) => {
+    const styled = styledByFile.get(styledFile);
+    if (styled === undefined || styled === styledFile.text) return styledFile.text;
+    return syntaxErrorCount(styledFile.file, styled) ? styledFile.text : styled;
+  });
+}
+
+export { matchFileStyles };

@@ -1,0 +1,10 @@
+{
+  "children": [
+    "maint libs/util --json",
+    "perf -p libs/util --with rel,sec --json --skip-hidden-rules"
+  ],
+  "markup": null,
+  "programs": [
+    "<root>\\libs\\util\\tsconfig.json wp=[[\"web\",\"<root>\\\\apps\\\\web\"],[\"util\",\"<root>\\\\libs\\\\util\"]]"
+  ]
+}

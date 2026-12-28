@@ -1,6 +1,6 @@
 // Checks that cached and changed-line scans agree with a clean full scan after realistic edits.
 // Each step edits a Git fixture, then compares, over the same scope:
-// - a warm full scan (scan cache enabled, filled by the previous step) with a clean full scan (cache off);
+// - a warm full scan (result replay on, the store filled by the previous step) with a clean full scan (cache off);
 // - `check --uncommitted` with the clean full scan's findings on the changed lines.
 // Usage: npm run build && node dist/bench/incremental.js [--keep]
 import assert from 'node:assert/strict';
@@ -10,6 +10,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { cleanupBenchmarkFixture } from './cleanup.js';
+import { requireProgram } from '../scripts/find-program.js';
 
 const bin = path.resolve(import.meta.dirname, '../bin/loadwise.js');
 const reportKeys = ['performance', 'reliability', 'maintainability', 'security', 'accessibility'] as const;
@@ -95,11 +96,15 @@ const steps: Step[] = [
 const FIXTURE_COMMIT = ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=.git/empty-hooks', 'commit', '-q', '-m'];
 
 function git(root: string, ...args: string[]) {
-  const run = spawnSync('git', ['-c', 'user.name=bench', '-c', 'user.email=bench@example.com', ...args], {
-    cwd: root,
-    encoding: 'utf8',
-    windowsHide: true,
-  });
+  const run = spawnSync(
+    requireProgram('git'),
+    ['-c', 'user.name=bench', '-c', 'user.email=bench@example.com', ...args],
+    {
+      cwd: root,
+      encoding: 'utf8',
+      windowsHide: true,
+    },
+  );
   assert.equal(run.status, 0, run.stderr);
   return run.stdout;
 }
@@ -140,26 +145,21 @@ function scan(root: string, cacheRoot: string | undefined, ...flags: string[]) {
       // The cache behaviour under test needs the fixture's perf findings, which the strict default hides.
       LOADWISE_SHOW_UNPROVEN_RULES: '1',
       ...(cacheRoot
-        ? { LOADWISE_SCAN_CACHE_ROOT: cacheRoot, LOADWISE_NO_CACHE: '0', LOADWISE_SCAN_CACHE_DEBUG: '1' }
+        ? // Replay is opt-in and off under CI, which would leave nothing to compare.
+          { LOADWISE_SCAN_CACHE_ROOT: cacheRoot, LOADWISE_NO_CACHE: '0', LOADWISE_REPLAY: '1', CI: '' }
         : { LOADWISE_NO_CACHE: '1' }),
     },
   });
   const milliseconds = performance.now() - started;
   assert.ok(run.status === 0 || run.status === 1, `check ${flags.join(' ')} exited ${run.status}\n${run.stderr}`);
   const report: Report = JSON.parse(run.stdout);
-  return { report, stdout: run.stdout, stderr: run.stderr, exitCode: run.status, milliseconds };
+  return { report, stdout: run.stdout, exitCode: run.status, milliseconds };
 }
 
-function assertCacheState({ stderr, report }: ReturnType<typeof scan>, expected: 'miss' | 'hit', step: string) {
-  // The backend fixture runs performance, reliability and security in one child and maintainability separately.
-  for (const key of reportKeys) {
-    if (key !== 'accessibility') assert.ok(report[key], `${step}: missing ${key} report`);
-  }
-  const events = [...stderr.matchAll(/Loadwise scan cache (hit|miss|bypass) for (\w+) at /g)].map(
-    ([, action, command]) => `${command} ${action}`,
-  );
-  events.sort((left, right) => left.localeCompare(right));
-  assert.deepEqual(events, [`maint ${expected}`, `perf ${expected}`], `${step}: incomplete cache ${expected}`);
+// The engine does not say whether it replayed, so this only proves there was a stored result to compare.
+function assertStoredResult(cacheRoot: string, step: string) {
+  const store = path.join(cacheRoot, 'check-replay');
+  assert.ok(fs.existsSync(store) && fs.readdirSync(store).length, `${step}: the warm scan stored no result`);
 }
 
 function findingsOf(report: Report): ReportedFinding[] {
@@ -206,12 +206,11 @@ function main() {
       step.apply(root);
       const clean = scan(root, undefined);
       const warm = scan(root, cacheRoot);
-      assertCacheState(warm, 'miss', step.name);
+      assertStoredResult(cacheRoot, step.name);
       assert.equal(warm.exitCode, clean.exitCode, `${step.name}: the invalidated scan changed the exit code`);
       assert.equal(warm.stdout, clean.stdout, `${step.name}: the cached full scan differs from a clean scan`);
-      // The edit made the warm scan a miss, so an unchanged rescan must replay every checker from the cache.
+      // An unchanged rescan reads what the warm scan stored.
       const replay = scan(root, cacheRoot);
-      assertCacheState(replay, 'hit', step.name);
       assert.equal(replay.exitCode, clean.exitCode, `${step.name}: the replayed scan changed the exit code`);
       assert.equal(replay.stdout, clean.stdout, `${step.name}: the replayed scan differs from a clean scan`);
       const cleanFindings = findingsOf(clean.report);

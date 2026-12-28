@@ -1,0 +1,678 @@
+[
+ {
+  "project": "collections-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/async.ts",
+    "line": 10,
+    "column": 18,
+    "ruleId": "promise-combinator-serial-await",
+    "message": "These calls are awaited one at a time before Promise.all receives them, so their latency adds up. Start them together with `Promise.all([first(), second()])` if ordering and side effects allow it. Starting the calls together can run later work even if an earlier call rejects.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "bddd82bdf185",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/async.ts",
+    "line": 20,
+    "column": 38,
+    "ruleId": "serial-awaits-in-literal",
+    "message": "This array literal awaits 2 values one after another, so it looks parallel but takes the sum of all the waits instead of the slowest one. Independent calls can overlap with `await Promise.all([...])`. Verify that their resources support concurrency and that later calls may start even if an earlier one fails.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "2dc5f9aee6b6",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/async.ts",
+    "line": 26,
+    "column": 19,
+    "ruleId": "serial-awaits-in-literal",
+    "message": "This object literal awaits 3 values one after another, so it looks parallel but takes the sum of all the waits instead of the slowest one. Independent calls can overlap with `await Promise.all([...])`. Verify that their resources support concurrency and that later calls may start even if an earlier one fails.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "3c20c192fe7d",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/collections.ts",
+    "line": 42,
+    "column": 33,
+    "ruleId": "rebuild-lookup-in-loop",
+    "message": "Each iteration rebuilds this Set from the same source, repeating the full copy. Construct it once before the loop and reuse it if the source does not change meanwhile.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "35c7d60b82e1",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/collections.ts",
+    "line": 18,
+    "column": 49,
+    "ruleId": "reduce-copy-accumulator",
+    "message": "Repeatedly copying a growing accumulator can take quadratic time. If intermediate versions are unobserved, build one fresh accumulator while preserving the original item order.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "b7a134bfbcb4",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/collections.ts",
+    "line": 22,
+    "column": 66,
+    "ruleId": "reduce-copy-accumulator",
+    "message": "Repeatedly copying a growing accumulator can take quadratic time. If intermediate versions are unobserved, build one fresh accumulator while preserving the original item order.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "4720e3319512",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/collections.ts",
+    "line": 28,
+    "column": 5,
+    "ruleId": "loop-copy-accumulator",
+    "message": "Each iteration copies the whole accumulated array before adding items, which takes quadratic time. Append in place with `result.push(...items)` on one fresh array if earlier versions are unobserved.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "3c5c985c8a24",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/collections.ts",
+    "line": 36,
+    "column": 5,
+    "ruleId": "loop-copy-accumulator",
+    "message": "Each iteration copies the whole accumulated object before adding keys, which takes quadratic time. Assign in place with `result[key] = value` on one fresh object if earlier versions are unobserved.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "eddeda9bed4d",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/collections.ts",
+    "line": 2,
+    "column": 16,
+    "ruleId": "filter-for-existence",
+    "message": "filter() scans every element and allocates all matches only for an existence check. Use `some()` with the same predicate; it stops at the first match, provided the predicate has no side effects.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "fa30590bbd16",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/collections.ts",
+    "line": 6,
+    "column": 16,
+    "ruleId": "filter-for-existence",
+    "message": "filter() scans every element and allocates all matches only for an existence check. Use `!some()` with the same predicate; it stops at the first match, provided the predicate has no side effects.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "4af5c6e2ac77",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/collections.ts",
+    "line": 10,
+    "column": 22,
+    "ruleId": "numeric-sort-for-extreme",
+    "message": "Sorting the whole array to read one end costs O(n log n). For dense numbers without NaN, track a running minimum in one pass; empty input must still yield undefined and signed-zero ties must keep the element the sort picked.",
+    "verifiedArraySource": "scores",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "48657b9a8763",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/async.ts",
+    "line": 10,
+    "column": 18,
+    "ruleId": "promise-combinator-serial-await",
+    "message": "These calls are awaited one at a time before Promise.all receives them, so their latency adds up. Start them together with `Promise.all([first(), second()])` if ordering and side effects allow it. Starting the calls together can run later work even if an earlier call rejects.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "bddd82bdf185",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/async.ts",
+       "line": 10,
+       "before": "  return Promise.all([await fetchUser(id), await fetchOrders(id)]);",
+       "after": "  // Loadwise promise-combinator-serial-await: The calls are passed to Promise.all\n  // unawaited, so they run concurrently.\n  return Promise.all([fetchUser(id), fetchOrders(id)]);"
+      }
+     ],
+     "note": "The calls now start together. Check that none depends on another finishing first, and that an earlier rejection should not stop later calls from running.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   },
+   {
+    "file": "src/async.ts",
+    "line": 20,
+    "column": 38,
+    "ruleId": "serial-awaits-in-literal",
+    "message": "This array literal awaits 2 values one after another, so it looks parallel but takes the sum of all the waits instead of the slowest one. Independent calls can overlap with `await Promise.all([...])`. Verify that their resources support concurrency and that later calls may start even if an earlier one fails.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "2dc5f9aee6b6",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/async.ts",
+       "line": 20,
+       "before": "  return [await fetchUser(id), await fetchOrders(id)];",
+       "after": "  // Loadwise serial-awaits-in-literal: Promise.all runs the independent awaits\n  // concurrently, so the wait is the slowest one, not their sum.\n  return await Promise.all([fetchUser(id), fetchOrders(id)]);"
+      }
+     ],
+     "note": "Promise.all starts later calls even if the first one fails. Check shared connection or transaction state, side effects, and concurrency limits before applying.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/async.ts",
+    "line": 26,
+    "column": 19,
+    "ruleId": "serial-awaits-in-literal",
+    "message": "This object literal awaits 3 values one after another, so it looks parallel but takes the sum of all the waits instead of the slowest one. Independent calls can overlap with `await Promise.all([...])`. Verify that their resources support concurrency and that later calls may start even if an earlier one fails.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "3c20c192fe7d",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/async.ts",
+       "line": 24,
+       "before": "  return {\n    user: await fetchUser(id),\n    orders: await fetchOrders(id),\n    profile: await fetchProfile(id),",
+       "after": "  // Loadwise serial-awaits-in-literal: Promise.all runs the independent awaits\n  // concurrently, so the wait is the slowest one, not their sum.\n  const [user, orders, profile] = await Promise.all([\n    fetchUser(id),\n    fetchOrders(id),\n    fetchProfile(id),\n  ]);\n  return {\n    user,\n    orders,\n    profile,"
+      }
+     ],
+     "note": "Promise.all starts later calls even if the first one fails. Check shared connection or transaction state, side effects, and concurrency limits before applying.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/collections.ts",
+    "line": 42,
+    "column": 33,
+    "ruleId": "rebuild-lookup-in-loop",
+    "message": "Each iteration rebuilds this Set from the same source, repeating the full copy. Construct it once before the loop and reuse it if the source does not change meanwhile.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "35c7d60b82e1",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/collections.ts",
+       "line": 42,
+       "before": "  return items.filter((item) => new Set(allowed).has(item));",
+       "after": "  // Loadwise rebuild-lookup-in-loop: The lookup is built once before the loop,\n  // since its data does not change between iterations.\n  const allowedSet = new Set(allowed);\n  return items.filter((item) => allowedSet.has(item));"
+      }
+     ],
+     "note": "allowed must not change while the iteration runs; allowedSet is a snapshot taken before it.",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/collections.ts",
+    "line": 18,
+    "column": 49,
+    "ruleId": "reduce-copy-accumulator",
+    "message": "Repeatedly copying a growing accumulator can take quadratic time. If intermediate versions are unobserved, build one fresh accumulator while preserving the original item order.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "b7a134bfbcb4",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/collections.ts",
+       "line": 18,
+       "before": "  return items.reduce<string[]>((acc, item) => [...acc, item], []);",
+       "after": "  // Loadwise reduce-copy-accumulator: The accumulator is updated in place, so\n  // each step no longer copies everything gathered so far.\n  return items.reduce<string[]>((acc, item) => {\n    acc.push(item);\n    return acc;\n  }, []);"
+      }
+     ],
+     "note": "The accumulator is now one fresh array that is changed in place; the initial [] is created per reduce call.",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/collections.ts",
+    "line": 22,
+    "column": 66,
+    "ruleId": "reduce-copy-accumulator",
+    "message": "Repeatedly copying a growing accumulator can take quadratic time. If intermediate versions are unobserved, build one fresh accumulator while preserving the original item order.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "4720e3319512",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/collections.ts",
+       "line": 22,
+       "before": "  return items.reduce((acc: Record<string, boolean>, item) => ({ ...acc, [item]: true }), {});",
+       "after": "  // Loadwise reduce-copy-accumulator: The accumulator is updated in place, so\n  // each step no longer copies everything gathered so far.\n  return items.reduce((acc: Record<string, boolean>, item) => {\n    Object.defineProperty(acc, item, { value: true, writable: true, enumerable: true, configurable: true });\n    return acc;\n  }, {});"
+      }
+     ],
+     "note": "The accumulator is now one fresh object that is changed in place. Computed keys, including \"__proto__\", are defined as own data properties.",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/collections.ts",
+    "line": 28,
+    "column": 5,
+    "ruleId": "loop-copy-accumulator",
+    "message": "Each iteration copies the whole accumulated array before adding items, which takes quadratic time. Append in place with `result.push(...items)` on one fresh array if earlier versions are unobserved.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "3c5c985c8a24",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/collections.ts",
+       "line": 28,
+       "before": "    result = [...result, item];",
+       "after": "    // Loadwise loop-copy-accumulator: The result is updated in place, so each\n    // iteration no longer copies everything gathered so far.\n    result.push(item);"
+      }
+     ],
+     "note": "result is only ever read, returned or extended here, so appending in place keeps the same result without copying it each time.",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/collections.ts",
+    "line": 36,
+    "column": 5,
+    "ruleId": "loop-copy-accumulator",
+    "message": "Each iteration copies the whole accumulated object before adding keys, which takes quadratic time. Assign in place with `result[key] = value` on one fresh object if earlier versions are unobserved.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "eddeda9bed4d",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/collections.ts",
+       "line": 36,
+       "before": "    result = { ...result, [item]: true };",
+       "after": "    // Loadwise loop-copy-accumulator: The result is updated in place, so each\n    // iteration no longer copies everything gathered so far.\n    Object.defineProperty(result, item, { value: true, writable: true, enumerable: true, configurable: true });"
+      }
+     ],
+     "note": "result is only ever read, returned or extended here, so assigning the key in place keeps the same result without copying it each time. Computed keys, including \"__proto__\", are defined as own data properties.",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/collections.ts",
+    "line": 2,
+    "column": 16,
+    "ruleId": "filter-for-existence",
+    "message": "filter() scans every element and allocates all matches only for an existence check. Use `some()` with the same predicate; it stops at the first match, provided the predicate has no side effects.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "fa30590bbd16",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/collections.ts",
+       "line": 2,
+       "before": "  return users.filter((u) => u.active).length > 0;",
+       "after": "  // Loadwise filter-for-existence: some() stops at the first match and builds no\n  // filtered array.\n  return users.some((u) => u.active);"
+      }
+     ],
+     "note": "some() stops at the first match, so the predicate must not rely on running for every element.",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/collections.ts",
+    "line": 6,
+    "column": 16,
+    "ruleId": "filter-for-existence",
+    "message": "filter() scans every element and allocates all matches only for an existence check. Use `!some()` with the same predicate; it stops at the first match, provided the predicate has no side effects.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "4af5c6e2ac77",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/collections.ts",
+       "line": 6,
+       "before": "  return users.filter((u) => u.active).length === 0;",
+       "after": "  // Loadwise filter-for-existence: some() stops at the first match and builds no\n  // filtered array.\n  return !users.some((u) => u.active);"
+      }
+     ],
+     "note": "some() stops at the first match, so the predicate must not rely on running for every element.",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/collections.ts",
+    "line": 10,
+    "column": 22,
+    "ruleId": "numeric-sort-for-extreme",
+    "message": "Sorting the whole array to read one end costs O(n log n). For dense numbers without NaN, track a running minimum in one pass; empty input must still yield undefined and signed-zero ties must keep the element the sort picked.",
+    "verifiedArraySource": "scores",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "48657b9a8763",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/collections.ts",
+       "line": 10,
+       "before": "  return [...scores].sort((a, b) => a - b)[0];",
+       "after": "  // Loadwise numeric-sort-for-extreme: A single pass finds the extreme value\n  // without sorting the whole array.\n  return scores.reduce((min, value) => (value < min ? value : min), scores[0]!);"
+      }
+     ],
+     "note": "Confirm the array has no holes or NaN values. The reduction can return a different result for either input.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "collections-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/async.ts",
+    "line": 32,
+    "column": 22,
+    "ruleId": "async-callback-unhandled-rejection",
+    "message": "This async callback is given to an emitter, timer or scheduler that ignores the promise it returns, so a rejection inside it is unhandled and, on Node 15 and later, crashes the process. Wrap the awaits in try/catch and log or handle the error.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "1ac31556e3d9",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/async.ts",
+    "line": 39,
+    "column": 5,
+    "ruleId": "promise-return-escapes-catch",
+    "message": "A rejection from this returned promise bypasses the local catch because the try does not await it. Use `return await` inside the try if the catch should handle the rejection.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "4cb10ab7b891",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/async.ts",
+    "line": 47,
+    "column": 3,
+    "ruleId": "floating-promise",
+    "message": "`sendEmail()` returns a promise that is neither awaited nor given a rejection handler. The caller carries on before the work is done, and a rejection can go unhandled. Await it, return it, or add `.catch(handler)`. For deliberate background work, mark it with `void` and handle failures with `.catch`, or list the helper under `fireAndForget` in the query policy.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "ac74f94be684",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/async.ts",
+    "line": 51,
+    "column": 9,
+    "ruleId": "floating-promise",
+    "message": "`forEach` ignores the promises its async callback returns, so the loop does not wait for the awaits inside and a rejection can go unhandled. Use `await Promise.all(items.map(async (item) => ...))` to run them together, or a `for...of` loop with `await` to keep them in order.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "d620ea7c1477",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/routes.ts",
+    "line": 7,
+    "column": 27,
+    "ruleId": "async-route-unhandled-rejection",
+    "message": "This async Express route handler has no try/catch around its awaits and no `next`, so on Express 4 a rejection never reaches the error middleware: the request hangs until it times out and Node logs an unhandled rejection. Catch the error and pass it to `next(error)`, wrap the handler (for example with express-async-handler), or upgrade to Express 5, which forwards rejections.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "c23fcce3c3d8",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/async.ts",
+    "line": 32,
+    "column": 22,
+    "ruleId": "async-callback-unhandled-rejection",
+    "message": "This async callback is given to an emitter, timer or scheduler that ignores the promise it returns, so a rejection inside it is unhandled and, on Node 15 and later, crashes the process. Wrap the awaits in try/catch and log or handle the error.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "1ac31556e3d9",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/async.ts",
+       "line": 32,
+       "before": "  emitter.on('sync', async () => {",
+       "after": "  // Loadwise async-callback-unhandled-rejection: Errors are caught and logged, so\n  // a rejection is no longer unhandled.\n  emitter.on('sync', async () => {"
+      },
+      {
+       "file": "src/async.ts",
+       "line": 33,
+       "before": "    await fetchUser('1');",
+       "after": "    try {\n      await fetchUser('1');\n    } catch (error) {\n      globalThis.console.error(error);\n    }"
+      }
+     ],
+     "note": "The callback now catches and logs its errors, which changes what happens when it fails. A rejection inside the callback is now logged instead of becoming an unhandled rejection. Add any retry, cleanup or alerting the callback needs.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It adds error handling that changes how a failing callback behaves."
+    }
+   },
+   {
+    "file": "src/async.ts",
+    "line": 39,
+    "column": 5,
+    "ruleId": "promise-return-escapes-catch",
+    "message": "A rejection from this returned promise bypasses the local catch because the try does not await it. Use `return await` inside the try if the catch should handle the rejection.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "4cb10ab7b891",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/async.ts",
+       "line": 39,
+       "before": "    return fetchUser(id);",
+       "after": "    // Loadwise promise-return-escapes-catch: await keeps the rejection inside the\n    // try, so its catch runs.\n    return await fetchUser(id);"
+      }
+     ],
+     "note": "Rejected promises will now run this catch handler. Verify its recovery, response-writing, logging and retry behavior.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/async.ts",
+    "line": 47,
+    "column": 3,
+    "ruleId": "floating-promise",
+    "message": "`sendEmail()` returns a promise that is neither awaited nor given a rejection handler. The caller carries on before the work is done, and a rejection can go unhandled. Await it, return it, or add `.catch(handler)`. For deliberate background work, mark it with `void` and handle failures with `.catch`, or list the helper under `fireAndForget` in the query policy.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "ac74f94be684",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/async.ts",
+       "line": 47,
+       "before": "  sendEmail(to);",
+       "after": "  // Loadwise floating-promise: The call is awaited, so its failure reaches the\n  // caller instead of going unseen.\n  await sendEmail(to);"
+      }
+     ],
+     "note": "The caller now waits for the call and receives its rejection, which changes ordering and error handling. The caller now waits for this call and receives its rejection. Confirm it was not meant to run in the background; if it was, use `void` with `.catch(handler)` instead.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/async.ts",
+    "line": 51,
+    "column": 9,
+    "ruleId": "floating-promise",
+    "message": "`forEach` ignores the promises its async callback returns, so the loop does not wait for the awaits inside and a rejection can go unhandled. Use `await Promise.all(items.map(async (item) => ...))` to run them together, or a `for...of` loop with `await` to keep them in order.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "d620ea7c1477",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/async.ts",
+       "line": 51,
+       "before": "  items.forEach(async (item) => {\n    await processItem(item);\n  });",
+       "after": "  // Loadwise floating-promise: The call is awaited, so its failure reaches the\n  // caller instead of going unseen.\n  for (const item of items) {\n    await processItem(item);\n  }"
+      }
+     ],
+     "note": "The caller now waits for the call and receives its rejection, which changes ordering and error handling. The items now run one after another and the function waits for them, so a rejection reaches the caller. Use Promise.all over a map if they are independent and may run together.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/routes.ts",
+    "line": 7,
+    "column": 27,
+    "ruleId": "async-route-unhandled-rejection",
+    "message": "This async Express route handler has no try/catch around its awaits and no `next`, so on Express 4 a rejection never reaches the error middleware: the request hangs until it times out and Node logs an unhandled rejection. Catch the error and pass it to `next(error)`, wrap the handler (for example with express-async-handler), or upgrade to Express 5, which forwards rejections.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "c23fcce3c3d8",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/routes.ts",
+       "line": 7,
+       "before": "app.get('/dashboard/:id', async (req, res) => {\n  const data = await loadDashboard(req.params.id);\n  res.json(data);",
+       "after": "// Loadwise async-route-unhandled-rejection: Errors are caught and passed to\n// next(error), so a rejection reaches the error middleware.\napp.get('/dashboard/:id', async (req, res, next) => {\n  try {\n    const data = await loadDashboard(req.params.id);\n    res.json(data);\n  } catch (error) {\n    next(error);\n  }"
+      }
+     ],
+     "note": "The handler now forwards its errors to next(error), which changes how failed requests are answered. Errors from the handler now reach the Express error middleware through next(error). Check that a response is not already sent before the error, and type `next` as NextFunction if the parameters are annotated.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It adds error handling that changes how a failing request responds."
+    }
+   }
+  ]
+ }
+]

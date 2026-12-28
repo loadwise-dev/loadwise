@@ -1,0 +1,415 @@
+[
+ {
+  "project": "shapes-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/app.ts",
+    "line": 15,
+    "column": 14,
+    "ruleId": "index-missing-filter",
+    "message": "`Order.userId` is filtered here and no index starts with it, so this lookup scans the table as it grows. Add `@@index([userId], map: \"order_user_id_idx\")` to model `Order` (prisma/schema.prisma:17); on a live database build it with `CREATE INDEX CONCURRENTLY \"order_user_id_idx\" ON \"Order\" (\"userId\");`. Table size is unknown; pass `--schema` to gate this rule by row count.",
+    "suggestion": "@@index([userId], map: \"order_user_id_idx\")",
+    "related": [
+     {
+      "file": "prisma/schema.prisma",
+      "line": 17,
+      "column": 7,
+      "message": "Model `Order` is declared here."
+     }
+    ],
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "57c961bdac2f",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/app.ts",
+    "line": 54,
+    "column": 11,
+    "ruleId": "external-call-in-transaction",
+    "message": "Awaiting `fetch` inside a database transaction callback keeps the transaction's pooled connection and its row or advisory locks held until the external call returns. Slow upstreams exhaust the pool and serialize writers. Do the call before opening the transaction, or after commit (write an outbox row for side effects that must follow the data). Caveat: a side effect cannot roll back with the transaction, so a failure after it needs compensation.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "9ea2ef450bbd",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "prisma/schema.prisma",
+    "line": 19,
+    "column": 3,
+    "ruleId": "index-missing-foreign-key",
+    "message": "`Order.userId` references `User` and no index starts with it, so deleting or updating a `User` row scans `Order` to check the reference, and joins from `User` cannot use an index. Add `@@index([userId], map: \"order_user_id_idx\")` to model `Order` (prisma/schema.prisma:17); on a live database build it with `CREATE INDEX CONCURRENTLY \"order_user_id_idx\" ON \"Order\" (\"userId\");`. PostgreSQL does not create this index for a foreign key automatically. Table size is unknown; pass `--schema` to gate this rule by row count.",
+    "suggestion": "@@index([userId], map: \"order_user_id_idx\")",
+    "related": [
+     {
+      "file": "prisma/schema.prisma",
+      "line": 17,
+      "column": 7,
+      "message": "Model `Order` is declared here."
+     }
+    ],
+    "id": "ce5ce92a2efe",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/app.ts",
+    "line": 15,
+    "column": 14,
+    "ruleId": "index-missing-filter",
+    "message": "`Order.userId` is filtered here and no index starts with it, so this lookup scans the table as it grows. Add `@@index([userId], map: \"order_user_id_idx\")` to model `Order` (prisma/schema.prisma:17); on a live database build it with `CREATE INDEX CONCURRENTLY \"order_user_id_idx\" ON \"Order\" (\"userId\");`. Table size is unknown; pass `--schema` to gate this rule by row count.",
+    "suggestion": "@@index([userId], map: \"order_user_id_idx\")",
+    "related": [
+     {
+      "file": "prisma/schema.prisma",
+      "line": 17,
+      "column": 7,
+      "message": "Model `Order` is declared here."
+     }
+    ],
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "57c961bdac2f",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "prisma/schema.prisma",
+       "line": 22,
+       "before": "}",
+       "after": "  @@index([userId], map: \"order_user_id_idx\")\n}"
+      }
+     ],
+     "note": "Generate a migration for this index (run `npx prisma migrate dev`).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the database schema or its migrations, which needs a deployment decision."
+    }
+   },
+   {
+    "file": "src/app.ts",
+    "line": 54,
+    "column": 11,
+    "ruleId": "external-call-in-transaction",
+    "message": "Awaiting `fetch` inside a database transaction callback keeps the transaction's pooled connection and its row or advisory locks held until the external call returns. Slow upstreams exhaust the pool and serialize writers. Do the call before opening the transaction, or after commit (write an outbox row for side effects that must follow the data). Caveat: a side effect cannot roll back with the transaction, so a failure after it needs compensation.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "9ea2ef450bbd",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/app.ts",
+       "line": 53,
+       "before": "  return prisma.$transaction(async (tx) => {\n    await fetch('https://example.com/notify');",
+       "after": "  await fetch('https://example.com/notify');\n  return prisma.$transaction(async (tx) => {"
+      }
+     ],
+     "note": "The call now runs just before the transaction opens. It can run even when the transaction fails to start, and a callback retry no longer repeats it. Review those failure and retry semantics before applying.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "prisma/schema.prisma",
+    "line": 19,
+    "column": 3,
+    "ruleId": "index-missing-foreign-key",
+    "message": "`Order.userId` references `User` and no index starts with it, so deleting or updating a `User` row scans `Order` to check the reference, and joins from `User` cannot use an index. Add `@@index([userId], map: \"order_user_id_idx\")` to model `Order` (prisma/schema.prisma:17); on a live database build it with `CREATE INDEX CONCURRENTLY \"order_user_id_idx\" ON \"Order\" (\"userId\");`. PostgreSQL does not create this index for a foreign key automatically. Table size is unknown; pass `--schema` to gate this rule by row count.",
+    "suggestion": "@@index([userId], map: \"order_user_id_idx\")",
+    "related": [
+     {
+      "file": "prisma/schema.prisma",
+      "line": 17,
+      "column": 7,
+      "message": "Model `Order` is declared here."
+     }
+    ],
+    "id": "ce5ce92a2efe",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "prisma/schema.prisma",
+       "line": 22,
+       "before": "}",
+       "after": "  @@index([userId], map: \"order_user_id_idx\")\n}"
+      }
+     ],
+     "note": "Generate a migration for this index (run `npx prisma migrate dev`).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the database schema or its migrations, which needs a deployment decision."
+    }
+   }
+  ]
+ },
+ {
+  "project": "shapes-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/app.ts",
+    "line": 39,
+    "column": 20,
+    "ruleId": "http-call-without-timeout",
+    "message": "`fetch()` has no overall timeout (Node waits up to 5 minutes for response headers and again between body chunks, the undici defaults), so a slow or hung upstream holds this request (and its socket) for that long, and a few stuck upstream calls can exhaust the server. Pass `signal: AbortSignal.timeout(10_000)` (pick a limit that fits this API) and handle the resulting `TimeoutError`. Skip it only for streams that are meant to stay open.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "73a7c1d98f92",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/app.ts",
+    "line": 54,
+    "column": 11,
+    "ruleId": "http-call-without-timeout",
+    "message": "`fetch()` has no overall timeout (Node waits up to 5 minutes for response headers and again between body chunks, the undici defaults), so a slow or hung upstream holds this request (and its socket) for that long, and a few stuck upstream calls can exhaust the server. Pass `signal: AbortSignal.timeout(10_000)` (pick a limit that fits this API) and handle the resulting `TimeoutError`. Skip it only for streams that are meant to stay open.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "7d243e625424",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/app.ts",
+    "line": 11,
+    "column": 1,
+    "ruleId": "retry-without-backoff",
+    "message": "axios-retry waits 0 ms between attempts unless `retryDelay` is set. Add exponential backoff with jitter (for example `delay = base * 2 ** attempt + random jitter`): pass `retryDelay: axiosRetry.exponentialDelay`.",
+    "contextualReason": "Another interceptor or a custom adapter may already delay retries, which this check cannot see.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "043a29a78cfa",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/app.ts",
+    "line": 21,
+    "column": 15,
+    "ruleId": "redis-incr-then-expire",
+    "message": "`redis.incr` and the later `redis.expire` on the same key are two round trips and not atomic: if the process stops or the second command fails in between, the key keeps its count with no TTL and never resets. Send both in one `redis.multi().incr(key).expire(key, ttl, 'NX').exec()` (`NX` needs Redis 7 and keeps the TTL of the first increment), or run both in one Lua script. Caveat: the counter value then comes from the `exec()` reply.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "9123739300d6",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/app.ts",
+    "line": 26,
+    "column": 29,
+    "ruleId": "redis-incr-then-expire",
+    "message": "`redis.incr` and the later `redis.expire` on the same key are two round trips and not atomic: if the process stops or the second command fails in between, the key keeps its count with no TTL and never resets. Send both in one `redis.multi().incr(key).expire(key, ttl, 'NX').exec()` (`NX` needs Redis 7 and keeps the TTL of the first increment), or run both in one Lua script. Caveat: the counter value then comes from the `exec()` reply.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "68c50a7fb05d",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/app.ts",
+    "line": 39,
+    "column": 20,
+    "ruleId": "retry-without-backoff",
+    "message": "This request is retried in a loop with no wait between attempts, so a struggling server is hit again at full speed. Add exponential backoff with jitter (for example `delay = base * 2 ** attempt + random jitter`) before the next attempt.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "914d71c8c4aa",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/app.ts",
+    "line": 39,
+    "column": 20,
+    "ruleId": "http-call-without-timeout",
+    "message": "`fetch()` has no overall timeout (Node waits up to 5 minutes for response headers and again between body chunks, the undici defaults), so a slow or hung upstream holds this request (and its socket) for that long, and a few stuck upstream calls can exhaust the server. Pass `signal: AbortSignal.timeout(10_000)` (pick a limit that fits this API) and handle the resulting `TimeoutError`. Skip it only for streams that are meant to stay open.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "73a7c1d98f92",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/app.ts",
+       "line": 39,
+       "before": "      return await fetch(url);",
+       "after": "      // Loadwise http-call-without-timeout: A timeout makes a stalled call fail\n      // instead of waiting indefinitely.\n      return await fetch(url, { signal: AbortSignal.timeout(10_000) });"
+      }
+     ],
+     "note": "The 10 s limit is a placeholder; tune it to the slowest response this API should ever take.",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/app.ts",
+    "line": 54,
+    "column": 11,
+    "ruleId": "http-call-without-timeout",
+    "message": "`fetch()` has no overall timeout (Node waits up to 5 minutes for response headers and again between body chunks, the undici defaults), so a slow or hung upstream holds this request (and its socket) for that long, and a few stuck upstream calls can exhaust the server. Pass `signal: AbortSignal.timeout(10_000)` (pick a limit that fits this API) and handle the resulting `TimeoutError`. Skip it only for streams that are meant to stay open.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "7d243e625424",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/app.ts",
+       "line": 54,
+       "before": "    await fetch('https://example.com/notify');",
+       "after": "    // Loadwise http-call-without-timeout: A timeout makes a stalled call fail\n    // instead of waiting indefinitely.\n    await fetch('https://example.com/notify', { signal: AbortSignal.timeout(10_000) });"
+      }
+     ],
+     "note": "The 10 s limit is a placeholder; tune it to the slowest response this API should ever take.",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/app.ts",
+    "line": 11,
+    "column": 1,
+    "ruleId": "retry-without-backoff",
+    "message": "axios-retry waits 0 ms between attempts unless `retryDelay` is set. Add exponential backoff with jitter (for example `delay = base * 2 ** attempt + random jitter`): pass `retryDelay: axiosRetry.exponentialDelay`.",
+    "contextualReason": "Another interceptor or a custom adapter may already delay retries, which this check cannot see.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "043a29a78cfa",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/app.ts",
+       "line": 11,
+       "before": "axiosRetry(axios, { retries: 3 });",
+       "after": "// Loadwise retry-without-backoff: The delay between attempts gives the failing\n// service time to recover.\naxiosRetry(axios, { retries: 3, retryDelay: axiosRetry.exponentialDelay });"
+      }
+     ],
+     "note": "axios-retry now waits exponentially longer between attempts (with jitter) instead of 0 ms.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/app.ts",
+    "line": 21,
+    "column": 15,
+    "ruleId": "redis-incr-then-expire",
+    "message": "`redis.incr` and the later `redis.expire` on the same key are two round trips and not atomic: if the process stops or the second command fails in between, the key keeps its count with no TTL and never resets. Send both in one `redis.multi().incr(key).expire(key, ttl, 'NX').exec()` (`NX` needs Redis 7 and keeps the TTL of the first increment), or run both in one Lua script. Caveat: the counter value then comes from the `exec()` reply.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "9123739300d6",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/app.ts",
+       "line": 21,
+       "before": "  await redis.incr(key);\n  await redis.expire(key, 60);",
+       "after": "  // Loadwise redis-incr-then-expire: The increment and its expiry go out together\n  // in one round trip, so the key cannot be left without a TTL.\n  await redis.multi().incr(key).expire(key, 60).exec();"
+      }
+     ],
+     "note": "Both commands now run in one MULTI transaction and one round trip. Check how the caller handles a failed command, which `exec()` now reports.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/app.ts",
+    "line": 26,
+    "column": 29,
+    "ruleId": "redis-incr-then-expire",
+    "message": "`redis.incr` and the later `redis.expire` on the same key are two round trips and not atomic: if the process stops or the second command fails in between, the key keeps its count with no TTL and never resets. Send both in one `redis.multi().incr(key).expire(key, ttl, 'NX').exec()` (`NX` needs Redis 7 and keeps the TTL of the first increment), or run both in one Lua script. Caveat: the counter value then comes from the `exec()` reply.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "68c50a7fb05d",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/app.ts",
+       "line": 26,
+       "before": "  const count = await redis.incr(key);\n  await redis.expire(key, 60);",
+       "after": "  // Loadwise redis-incr-then-expire: The increment and its expiry go out together\n  // in one round trip, so the key cannot be left without a TTL.\n  const counterReplies = await redis.multi().incr(key).expire(key, 60).exec();\n  if (!counterReplies) throw new Error('Redis counter transaction aborted');\n  const counterError = counterReplies[0]?.[0] ?? counterReplies[1]?.[0];\n  if (counterError) throw counterError;\n  const count = Number(counterReplies[0]?.[1]);"
+      }
+     ],
+     "note": "Both commands now run in one MULTI transaction and one round trip. Check how the caller handles a failed command, which `exec()` now reports. With ioredis the counter comes from the first `[error, value]` pair. The edit throws on a WATCH abort or either command error. Redis can still apply the expiry if the increment fails.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/app.ts",
+    "line": 39,
+    "column": 20,
+    "ruleId": "retry-without-backoff",
+    "message": "This request is retried in a loop with no wait between attempts, so a struggling server is hit again at full speed. Add exponential backoff with jitter (for example `delay = base * 2 ** attempt + random jitter`) before the next attempt.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "914d71c8c4aa",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/app.ts",
+       "line": 41,
+       "before": "      console.error('retry failed', err);",
+       "after": "      console.error('retry failed', err);\n      await new Promise((resolve) => setTimeout(resolve, 2 ** attempt * 100 + Math.random() * 100));"
+      }
+     ],
+     "note": "Waits with exponential backoff and jitter after each failed attempt, also after the last one; tune the base delay for this service.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ }
+]

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cliEntryPath, packageManifest } from '../shared/package-root.js';
+import { closeEngineSession } from '../shared/system/engine-session.js';
 import {
   DidChangeConfigurationNotification,
   DidChangeWatchedFilesNotification,
@@ -12,6 +13,7 @@ import {
   RegistrationRequest,
   TextDocuments,
   UnregistrationRequest,
+  WatchKind,
   createConnection,
 } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
@@ -32,10 +34,10 @@ import { inlayHints, recommendationRows } from './line-recommendations.js';
 import { inlineFix, suggestFix } from './inline-fix.js';
 import { createDismissals } from './dismissals.js';
 import { createEditorDocument, readDiskDocument } from './editor-document.js';
-import { createScanSession, explicitProject } from './scan-session.js';
+import { createScanSession, explicitProject, type ConfigProblem } from './scan-session.js';
 import { createProjectWatches } from './project-watches.js';
-import { classifyChange, watchPatternsFor } from './workspace-files.js';
-import { yamlFile } from '../security/files/index.js';
+import { createFileChangeHandler } from './workspace-changes.js';
+import { watchPatternsFor } from './workspace-files.js';
 import { runCommand } from './server-commands.js';
 import { fileKey, filenameOf, isRealPathInside, readEditorSnapshotText } from './workspace-paths.js';
 import { createWorkspaceDiagnostics } from './workspace-diagnostics.js';
@@ -57,6 +59,7 @@ export interface FolderState {
   session: ScanSession;
   dismissals: Dismissals;
   entries: PublishedFinding[];
+  configProblem?: ConfigProblem;
   /** The folder's own settings, read with workspace/configuration. */
   folderSettings: Partial<LoadwiseSettings>;
 }
@@ -65,6 +68,7 @@ export interface FolderState {
 export interface ServerContext {
   connection: Connection;
   folders(): Iterable<FolderState>;
+  dismissalStores(): Iterable<{ folder: FolderState; store: Dismissals }>;
   hasFolder(folder: FolderState): boolean;
   scanWorkspace(): Promise<void>;
   folderFor(filename: string): FolderState | undefined;
@@ -140,6 +144,7 @@ function startServer(connection: Connection): void {
     return openUris.get(fileKey(filename))?.at(-1) ?? pathToFileURL(filename).href;
   }
   const {
+    dismissalStores,
     folderFor,
     foldersFor,
     entriesFor,
@@ -306,7 +311,19 @@ function startServer(connection: Connection): void {
         settings: () => settingsFor(folder),
         log: (text) => connection.console.info(text),
         logError: (text) => connection.console.error(text),
-        onFailure: (coverageGap) => notifyScanFailure(folder, coverageGap),
+        onFailure: (coverageGap, problem) => {
+          if (problem) {
+            folder.configProblem = problem;
+            republish(folder);
+          }
+          notifyScanFailure(folder, problem?.message ?? coverageGap);
+        },
+        onSuccess: () => notifyScanFailure.reset(root),
+        onConfigAccepted() {
+          if (!folder.configProblem) return;
+          delete folder.configProblem;
+          republish(folder);
+        },
         onPolicyFiles: (filenames) => updateInheritedPolicyWatches(folder, filenames),
         onReports: () => {
           openSnapshots = new WeakMap();
@@ -319,8 +336,7 @@ function startServer(connection: Connection): void {
     await pullSettings(folder);
     if (!hasFolder(folder)) return;
     updateProjectWatch(folder);
-    // A nested folder takes over the dismissals and the enabled setting of its files from the
-    // folders around it.
+    // A nested folder takes over settings for its files. Ancestor dismissals still apply.
     republishAll();
     folder.session.schedule();
   }
@@ -334,11 +350,12 @@ function startServer(connection: Connection): void {
     folders.delete(fileKey(root));
     settingsRequests.get(folder)?.resolve();
     settingsRequests.delete(folder);
-    // The enclosing folders own its files again, with their own dismissals and settings.
+    // The enclosing folders own its files again. Nested dismissal files still apply.
     republishAll();
     updateProgress();
   }
   function disposeAll(): void {
+    void closeEngineSession();
     disposed = true;
     progress?.done();
     progress = undefined;
@@ -349,67 +366,7 @@ function startServer(connection: Connection): void {
     settingsRequests.clear();
   }
 
-  // Groups the changes of one notification, so each folder rescans once. A file inside nested
-  // folders changes the scans of each of them.
-  function filesChanged(
-    changes: readonly { filename: string; type: FileChangeType }[],
-    saved?: { knownExisting: boolean },
-  ): void {
-    const knownExisting = saved?.knownExisting ?? true;
-    const touched = new Map<
-      FolderState,
-      {
-        restart: boolean;
-        filesAddedOrRemoved: boolean;
-        /** Every added or removed file, as long as none was removed. */
-        createdFiles?: string[];
-        savedSource?: string;
-        sourceEditsOnly: boolean;
-        yamlChanged: boolean;
-      }
-    >();
-    let dismissalsChanged = false;
-    for (const { filename, type } of changes) {
-      const key = fileKey(filename);
-      const affected = new Set(foldersFor(filename));
-      for (const [folder, watches] of inheritedPolicyWatches) {
-        if (watches.has(key)) affected.add(folder);
-      }
-      for (const folder of affected) {
-        const kind = inheritedPolicyWatches.get(folder)?.has(key)
-          ? 'config'
-          : classifyChange(folder.root, filename, settingsFor(folder).project, type === FileChangeType.Deleted);
-        if (kind === 'ignored') continue;
-        if (kind === 'dismissals') {
-          folder.dismissals.reload();
-          dismissalsChanged = true;
-          continue;
-        }
-        const flags = touched.get(folder) ?? {
-          restart: false,
-          filesAddedOrRemoved: false,
-          createdFiles: [],
-          sourceEditsOnly: true,
-          yamlChanged: false,
-        };
-        touched.set(folder, flags);
-        flags.restart ||= kind === 'config';
-        flags.filesAddedOrRemoved ||= type !== FileChangeType.Changed;
-        if (type === FileChangeType.Created) flags.createdFiles?.push(filename);
-        if (type === FileChangeType.Deleted) flags.createdFiles = undefined;
-        flags.yamlChanged ||= yamlFile.test(filename);
-        if (saved && kind === 'source') flags.savedSource = filename;
-        flags.sourceEditsOnly &&=
-          knownExisting &&
-          type === FileChangeType.Changed &&
-          kind === 'source' &&
-          /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(filename);
-      }
-    }
-    // A nested folder's dismissals also hide its files' findings from the parent folder.
-    if (dismissalsChanged) republishAll();
-    for (const [folder, options] of touched) folder.session.schedule(options);
-  }
+  const filesChanged = createFileChangeHandler({ foldersFor, settingsFor, inheritedPolicyWatches, republishAll });
   function watchedFileEvents(events: readonly FileEvent[]): { filename: string; type: FileChangeType }[] {
     return events.flatMap(({ uri, type }) => {
       const filename = filenameOf(uri);
@@ -449,6 +406,7 @@ function startServer(connection: Connection): void {
   const context: ServerContext = {
     connection,
     folders: () => folders.values(),
+    dismissalStores,
     hasFolder,
     scanWorkspace,
     folderFor,
@@ -472,7 +430,10 @@ function startServer(connection: Connection): void {
       if (capabilities.workspace?.didChangeWatchedFiles?.dynamicRegistration) {
         void connection.client
           .register(DidChangeWatchedFilesNotification.type, {
-            watchers: watchPatternsFor(params.clientInfo?.name).map((globPattern) => ({ globPattern })),
+            watchers: [
+              ...watchPatternsFor(params.clientInfo?.name).map((globPattern) => ({ globPattern })),
+              { globPattern: '**/*', kind: WatchKind.Delete },
+            ],
           })
           .catch((error: unknown) => connection.console.error('Could not watch files: ' + String(error)));
       }

@@ -1,0 +1,102 @@
+[
+ {
+  "source": "const a = <label htmlFor=\"x\" className=\"c\" tabIndex={1} onClick={go} aria-label=\"L\" />;",
+  "elements": [
+   "label 1:11 isIntrinsic",
+   "@for 1:18 static \"x\"",
+   "@class 1:30 static \"c\"",
+   "@tabindex 1:44 static \"1\"",
+   "@onclick 1:57 dynamic",
+   "@aria-label 1:70 static \"L\""
+  ]
+ },
+ {
+  "source": "const a = <input a=\"x\" b={\"y\"} c={1} d={`z`} e={-2} f={value} g={`a${b}`} h />;",
+  "elements": [
+   "input 1:11 isIntrinsic",
+   "@a 1:18 static \"x\"",
+   "@b 1:24 static \"y\"",
+   "@c 1:32 static \"1\"",
+   "@d 1:38 static \"z\"",
+   "@e 1:46 static \"-2\"",
+   "@f 1:53 dynamic",
+   "@g 1:63 dynamic",
+   "@h 1:75 static \"\""
+  ]
+ },
+ {
+  "source": "function view(undefined: string) { return <img alt={undefined} />; }",
+  "elements": [
+   "img 1:43 isIntrinsic",
+   "@alt 1:48 dynamic"
+  ]
+ },
+ {
+  "source": "const a = <img {...props} alt=\"x\" />;",
+  "elements": [
+   "img 1:11 isIntrinsic,hasSpreadAttributes",
+   "@alt 1:27 static \"x\""
+  ]
+ },
+ {
+  "source": "const a = <div><Image /><Foo.Bar /><my-widget /><svg:rect /></div>;",
+  "elements": [
+   "div 1:11 isIntrinsic",
+   "  Image 1:16 ",
+   "  Foo.Bar 1:25 ",
+   "  my-widget 1:36 ",
+   "  svg:rect 1:49 "
+  ]
+ },
+ {
+  "source": "const a = <div />;",
+  "elements": [
+   "div 1:11 isIntrinsic"
+  ]
+ },
+ {
+  "source": "const a = <ul>{ok && <li />}{items.map((item) => <li key={item} />)}<><li /></></ul>;",
+  "elements": [
+   "ul 1:11 isIntrinsic",
+   "  li 1:22 isIntrinsic,isConditional,rendersAsWritten",
+   "  li 1:50 isIntrinsic,isConditional,rendersAsWritten",
+   "  @key 1:54 dynamic",
+   "  li 1:71 isIntrinsic"
+  ]
+ },
+ {
+  "source": "function A() { return <><p /><p /></>; }\nconst b = <section />;",
+  "elements": [
+   "p 1:25 isIntrinsic",
+   "p 1:30 isIntrinsic",
+   "section 2:11 isIntrinsic"
+  ]
+ },
+ {
+  "source": "const a = <Wrapper icon={<img />} />;",
+  "elements": [
+   "Wrapper 1:11 ",
+   "@icon 1:20 dynamic",
+   "  img 1:26 isIntrinsic,isConditional"
+  ]
+ },
+ {
+  "source": "const view = <button data-icon={<i />} children={<span>Delete</span>} data-tooltip={<em>Hint</em>} />;",
+  "elements": [
+   "button 1:14 isIntrinsic,hasOnlyElementChildren",
+   "@data-icon 1:22 dynamic",
+   "@children 1:40 dynamic",
+   "@data-tooltip 1:71 dynamic",
+   "  i 1:33 isIntrinsic,isConditional,isNativePropValue,hasOnlyElementChildren",
+   "  span 1:50 isIntrinsic,isConditional",
+   "  em 1:85 isIntrinsic,isConditional,isNativePropValue"
+  ]
+ },
+ {
+  "source": "const a = (\n  <button type=\"button\" />\n);",
+  "elements": [
+   "button 2:3 isIntrinsic,hasOnlyElementChildren",
+   "@type 2:11 static \"button\""
+  ]
+ }
+]

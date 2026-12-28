@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { printFindings } from '../../../lib/performance/cli/finding-text.js';
+import { printFindings } from '../../../lib/shared/reporting/finding-text.js';
 import type { Finding } from '../../../lib/shared/types.js';
 
 const reason: Finding = {

@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { errorCode } from './system/error-code.js';
 import { isRecord } from './system/is-record.js';
 
@@ -27,12 +26,4 @@ function readJson(filename: string | undefined): Record<string, unknown> | undef
   }
 }
 
-function hasWorkspaceDeclaration(root: string): boolean {
-  return (
-    readJson(path.join(root, 'package.json'))?.workspaces !== undefined ||
-    fs.existsSync(path.join(root, 'pnpm-workspace.yaml')) ||
-    fs.existsSync(path.join(root, 'lerna.json'))
-  );
-}
-
-export { hasWorkspaceDeclaration, readJson, readText };
+export { readJson, readText };

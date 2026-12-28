@@ -5,6 +5,7 @@ import { forgetReviewOutcomes } from '../fix/fix-history.js';
 import { listVerdicts, verdictStats } from './remembered-verdicts.js';
 import { formatSuggestions, savedFalsePositives, suggestModels } from './model-suggestions.js';
 import { findProjectRoot } from '../fix/history-store.js';
+import { terminalSafe } from '../system/terminal-safe.js';
 import type { ListedVerdict, RuleVerdictStats } from './remembered-verdicts.js';
 
 const usage =
@@ -22,7 +23,9 @@ function formatVerdicts(verdicts: readonly ListedVerdict[]): string {
     `${verdict.id} ${verdict.ruleId} ${verdict.file}${verdict.line ? ':' + verdict.line : ''} (${verdict.status})`,
     '  ' + verdict.evidence,
   ]);
-  return [...lines, `${verdicts.length} verdict(s). Revoke one with: loadwise agent verdicts revoke <id>`].join('\n');
+  const summary = `${verdicts.length} verdict(s). Revoke one with: loadwise agent verdicts revoke <id>`;
+  // Saved evidence and file names come from reports and the project.
+  return terminalSafe([...lines, summary].join('\n'));
 }
 
 function formatStats(stats: readonly RuleVerdictStats[]): string {
@@ -62,7 +65,7 @@ function runStats(args: string[]): number {
   console.log(
     values.json
       ? JSON.stringify({ rules: stats, modelSuggestions: suggestions })
-      : [formatStats(stats), ...formatSuggestions(suggestions)].join('\n'),
+      : terminalSafe([formatStats(stats), ...formatSuggestions(suggestions)].join('\n')),
   );
   return 0;
 }

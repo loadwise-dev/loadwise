@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-A server starts and no project file imports a compression middleware. Reported as contextual: a reverse proxy may already compress responses.
+A server starts and no project file imports a compression middleware. Findings are lower confidence, because a reverse proxy may already compress responses.
 
 | Server start                                                    | Middleware that counts                                      |
 | --------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -26,7 +26,7 @@ This rule is hidden by default: its precision on projects Loadwise was not tuned
 
 ## How to review or fix
 
-Test files are skipped.
+Add the middleware from the table, or leave it if your proxy or CDN already compresses. Test files are not checked.
 
 ## Configuration
 

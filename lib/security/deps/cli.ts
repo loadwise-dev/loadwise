@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
-import { scanDependencies, hasLockfile } from './scan.js';
+import { scanDependencies } from './scan.js';
 import { extractBaselineFlags } from '../../shared/reporting/baseline.js';
 import { loadSettings } from '../../shared/config.js';
 import { parseMinImpact } from '../../shared/reporting/impact-levels.js';
@@ -33,11 +33,6 @@ const options = {
 
 const offlineNote = 'Note: dependency vulnerability checks need --online; skipped them.';
 
-// Prints the one-line note when a lockfile exists but the network check was not requested.
-function noteOffline(directory: string) {
-  if (hasLockfile(directory)) console.error(offlineNote);
-}
-
 function parseDepsArgs(args: readonly string[]) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options });
   if (positionals.length > 1) throw new Error('sec deps accepts at most one directory.');
@@ -66,7 +61,6 @@ async function main(args: readonly string[], scanOptions?: VulnerabilityLookupOp
   parseMinImpact(values['min-impact']);
   const settings = loadSettings({ directory, explicit: values['loadwise-config'], ignore: values.ignore });
   const result = await scanDependencies(directory, scanOptions);
-  const pillar = { command: 'sec deps', contractRules: new Set<string>() };
   return printResult(
     result,
     {
@@ -76,8 +70,8 @@ async function main(args: readonly string[], scanOptions?: VulnerabilityLookupOp
       projectDirectory: directory,
       settings,
     },
-    pillar,
+    new Set(),
   );
 }
 
-export { main, noteOffline };
+export { main };

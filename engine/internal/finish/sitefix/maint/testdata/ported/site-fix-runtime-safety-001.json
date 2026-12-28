@@ -1,0 +1,1 @@
+{"options":{"strictnessPreview":false},"before":[{"ruleId":"dependency-cycle","message":"cycle","file":"view.tsx","line":2,"column":19}],"after":[{"ruleId":"dependency-cycle","message":"cycle","file":"view.tsx","line":2,"column":19}]}

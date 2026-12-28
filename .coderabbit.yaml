@@ -62,7 +62,7 @@ reviews:
     - '!bench/corpus/scores.json'
     - '!package-lock.json'
     # Third-party code vendored as is.
-    - '!lib/performance/vendor/**'
+    - '!engine/third_party/**'
   path_instructions:
     - path: '**'
       instructions: >-

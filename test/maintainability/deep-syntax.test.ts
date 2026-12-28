@@ -10,7 +10,8 @@ import { relatedOf } from '../types/finding-related.js';
 import type { FileMap } from '../types/project-files.js';
 const cli = path.join(import.meta.dirname, '../../bin/loadwise.js');
 
-const wideOperandCount = 5000;
+// Under the 3,000 nesting levels past which Loadwise skips a file.
+const wideOperandCount = 2500;
 // Within the duplicate detector's 8192-node body cap, so the long chain is still canonicalized.
 const duplicateOperandCount = 2500;
 
@@ -60,21 +61,21 @@ test('deeply chained expressions inside function bodies scan without exhausting 
     'wide.ts': [
       "import { helper } from './helper';",
       'export function build() {',
-      `  const text = ${stringChain(3000)};`,
+      `  const text = ${stringChain(wideOperandCount)};`,
       '  return helper(text);',
       '}',
     ].join('\n'),
     'server.ts': [
       "import http from 'node:http';",
       'export function render() {',
-      `  const text = ${stringChain(3000)};`,
+      `  const text = ${stringChain(wideOperandCount)};`,
       '  console.log(text);',
       '}',
       'http.createServer(() => render()).listen(3000);',
     ].join('\n'),
     'load.ts': [
       'export async function load(fetcher: () => Promise<string>) {',
-      `  return fetcher().then((value) => value + ${stringChain(8000)});`,
+      `  return fetcher().then((value) => value + ${stringChain(wideOperandCount)});`,
       '}',
     ].join('\n'),
   });
@@ -117,4 +118,14 @@ test('deeply chained expressions scan without exhausting the call stack', (conte
     relatedOf(report.findings[1]).map(({ file, line }) => ({ file, line })),
     [{ file: 'sums.ts', line: 6 }],
   );
+});
+
+test('a file nested past 3,000 levels is skipped and reported instead of crashing the scan', (context) => {
+  const directory = workspace(context, {
+    'ok.ts': 'export const port = 3000;\n',
+    'wide.ts': `export const x = ${operandChain(5000)};\n`,
+  });
+  const result = spawnSync(process.execPath, [cli, 'maint', directory, '--json'], { encoding: 'utf8' });
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /wide\.ts:1:1 The code is nested more than 3000 levels deep/);
 });

@@ -1,0 +1,1 @@
+useEffect(() => { ref.current.addEventListener('click', handler, true); ref.current = replacement; }, []);

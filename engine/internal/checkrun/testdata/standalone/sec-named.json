@@ -1,0 +1,20 @@
+{
+ "files": {
+  "package.json": "{\"name\":\"p1\",\"version\":\"1.0.0\"}\n",
+  "tsconfig.json": "{\"compilerOptions\":{\"strict\":true,\"target\":\"es2022\",\"module\":\"esnext\",\"jsx\":\"preserve\"},\"include\":[\"src\"]}\n",
+  "src/a.ts": "import { PrismaClient } from '@prisma/client'\nconst prisma = new PrismaClient()\nexport async function loadAll(ids: string[]) {\n  for (const id of ids) await prisma.user.findMany({ where: { id } })\n  eval(ids[0])\n}\nexport const key = '__DUMMY_STRIPE_LIVE__'\n",
+  "src/v.tsx": "export const V = () => <img src=\"a.png\" />\n",
+  "web/page.html": "<html><body><img src=\"a.png\"></body></html>\n",
+  "maint.json": "{\"boundaries\":[{\"from\":\"src/domain\",\"disallow\":[\"src/infra\"]}]}\n",
+  "graph.json": "{\"files\":[\"src/domain/user.ts\",\"src/infra/store.ts\"],\"edges\":[{\"from\":\"src/domain/user.ts\",\"to\":\"src/infra/store.ts\",\"line\":1,\"column\":1}]}\n"
+ },
+ "committed": null,
+ "args": [
+  "sec",
+  "src/a.ts",
+  "--all-findings"
+ ],
+ "code": 0,
+ "stdout": "Needs review (lower confidence): 1 finding(s)\nsrc/a.ts:5:8 [code-injection #57bac09e2c31] critical: `ids[0]` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions. (Contextual: the evaluated text comes from a function parameter; confirm callers never pass untrusted input.)\n  Example (generic, adapt it to this code):\n    const operations = { sum: (a, b) => a + b, max: Math.max };\n    const operation = operations[req.body.operation];\n    if (!operation) throw new BadRequestException('Unknown operation');\n1 file(s) checked, 1 finding(s).\n",
+ "stderr": "Note: @prisma/client is imported but not installed or its client is not generated; its checks run with reduced precision from schema.prisma model names until `npm install` and `prisma generate`.\n"
+}

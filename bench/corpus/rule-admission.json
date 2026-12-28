@@ -238,6 +238,16 @@
       "admitted": false
     },
     {
+      "rule": "mongoose-missing-lean",
+      "pillar": "perf",
+      "tp": 25,
+      "n": 54,
+      "repos": 3,
+      "precision": 0.463,
+      "lowerBound": 0.3369,
+      "admitted": false
+    },
+    {
       "rule": "next-missing-route-metadata",
       "pillar": "perf",
       "tp": 0,
@@ -330,12 +340,12 @@
     {
       "rule": "password-hash-sync-in-async",
       "pillar": "perf",
-      "tp": 5,
-      "n": 6,
-      "repos": 3,
-      "precision": 0.8333,
-      "lowerBound": 0.4365,
-      "admitted": false
+      "tp": 8,
+      "n": 11,
+      "repos": 4,
+      "precision": 0.7273,
+      "lowerBound": 0.4344,
+      "admitted": true
     },
     {
       "rule": "pg-first-materialization",

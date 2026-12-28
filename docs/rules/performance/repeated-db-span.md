@@ -14,10 +14,4 @@ Five similar sibling DB calls by default, grouped by resource, trace, parent and
 
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "repeated-db-span": "off" }
-}
-```
+`loadwise perf traces <file>` reports a group from 5 matching calls. Change this with `--threshold <count>` (at least 2). The `rules` setting in `loadwise.config.json` does not apply to trace reports.

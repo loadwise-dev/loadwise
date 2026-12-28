@@ -2,16 +2,15 @@
 // `workspaces` (array or { packages }), pnpm-workspace.yaml and lerna.json, with the globs of lib/shared/system/glob.ts.
 import fs from 'node:fs';
 import path from 'node:path';
-import { hasWorkspaceDeclaration, readJson, readText } from './workspace-manifest.js';
+import { readJson, readText } from './workspace-manifest.js';
 import { patternList, pnpmPatterns } from './workspace-patterns.js';
 import { globExpression } from './system/glob.js';
 import { errorCode } from './system/error-code.js';
 import { noteUnreadable } from './reporting/coverage-notes.js';
 import { isRecord } from './system/is-record.js';
 import { isPathInsideOrEqual } from './system/path-inside.js';
-import { isTempRoot, realDirectory } from './project-root.js';
+import { realDirectory } from './project-root.js';
 import { fileKey } from './system/file-key.js';
-import * as ts from 'typescript';
 import { listFiles, readChildDirectory } from './system/project-files.js';
 import { workspaceGitEntries } from './system/git-inventory.js';
 import { matchUnscopedName, unmatchedWorkspaceMessage } from './workspace-selector-names.js';
@@ -27,7 +26,7 @@ export interface WorkspacePackage extends WorkspaceDirectory {
   config: string;
 }
 
-const projectConfigs = ['tsconfig.json', 'jsconfig.json'];
+export const projectConfigs = ['tsconfig.json', 'jsconfig.json'];
 type WorkspacePath = (filename: string) => string | undefined;
 const declaredPath: WorkspacePath = (filename) => filename;
 
@@ -35,7 +34,7 @@ function statIfPresent(filename: string | undefined): fs.Stats | undefined {
   return filename === undefined ? undefined : fs.statSync(filename, { throwIfNoEntry: false });
 }
 
-function isFile(filename: string | undefined): boolean {
+export function isFile(filename: string | undefined): boolean {
   return statIfPresent(filename)?.isFile() === true;
 }
 
@@ -156,6 +155,7 @@ function declaredWorkspaceDirectories(
   return packageDirectories(root, workspacePatterns(root, resolvePath), undefined, resolvePath);
 }
 
+// The editor extension loads this from the packaged server by path (editor/project-cli.js).
 function isWorkspaceMember(root: string, directory: string): boolean {
   return packageDirectories(root, workspacePatterns(root), directory).some(
     (member) => path.relative(member, directory) === '',
@@ -240,118 +240,6 @@ function projectPathWithin(root: string): WorkspacePath {
       throw error;
     }
   };
-}
-
-function isPackageRoot(directory: string): boolean {
-  return isFile(path.join(directory, 'package.json')) || fs.existsSync(path.join(directory, '.git'));
-}
-
-function includesSourceUnder(config: string, directory: string): boolean {
-  // An uninstalled base config still leaves the include list readable.
-  const parsed = ts.getParsedCommandLineOfConfigFile(
-    config,
-    {},
-    { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} },
-  );
-  return (parsed?.fileNames ?? []).some(
-    (file) => /\.[cm]?[jt]sx?$/i.test(file) && !/\.d\.[cm]?ts$/i.test(file) && isPathInsideOrEqual(directory, file),
-  );
-}
-
-// A folder inside a package is checked with the nearest ancestor config whose program includes
-// files under it, searching no higher than the package or repository root. A folder that is itself
-// that root has no ancestor config.
-function coveringConfig(directory: string): string | undefined {
-  let current = path.resolve(directory);
-  while (!isPackageRoot(current)) {
-    const parent = path.dirname(current);
-    if (parent === current) return undefined;
-    current = parent;
-    const config = projectConfigs
-      .map((name) => path.join(current, name))
-      .find((candidate) => isFile(candidate) && includesSourceUnder(candidate, directory));
-    if (config) return config;
-  }
-  return undefined;
-}
-
-// Empty changed-line scans still need project rule packs, even without a compiler program.
-export function sourceSettingsDirectory(project: string | undefined): string {
-  const input = path.resolve(project ?? '.');
-  if (isFile(input)) return path.dirname(input);
-  const config = projectConfig(input) ?? coveringConfig(input);
-  return config ? path.dirname(config) : input;
-}
-
-function packagesByName(workspaceRoot: string, patterns: readonly string[]): Map<string, string> {
-  const packages = new Map<string, string>();
-  const resolvePath = containedWorkspacePath(workspaceBoundary(workspaceRoot));
-  for (const directory of packageDirectories(workspaceRoot, patterns, undefined, resolvePath)) {
-    try {
-      const name = readJson(resolvePath(path.join(directory, 'package.json')))?.name;
-      if (typeof name === 'string') packages.set(name, directory);
-    } catch {
-      // A sibling with an unreadable manifest cannot resolve an import by package name.
-    }
-  }
-  return packages;
-}
-
-// Maps each workspace package name of the monorepo around `directory` to its folder, so imports of
-// a sibling package can resolve to its source before it is built or linked. A caller looking up
-// many folders of one monorepo passes `packagesByRoot` to list its packages once.
-function workspacePackagesAround(
-  directory: string,
-  packagesByRoot?: Map<string, Map<string, string>>,
-): Map<string, string> {
-  for (let current = path.resolve(directory); ; current = path.dirname(current)) {
-    if (isTempRoot(current)) return new Map<string, string>();
-    const patterns =
-      isFile(path.join(current, 'package.json')) ||
-      isFile(path.join(current, 'pnpm-workspace.yaml')) ||
-      isFile(path.join(current, 'lerna.json'))
-        ? workspacePatterns(current)
-        : [];
-    if (patterns.length) {
-      const packages = packagesByRoot?.get(current) ?? packagesByName(current, patterns);
-      packagesByRoot?.set(current, packages);
-      return packages;
-    }
-    if (path.dirname(current) === current) return new Map<string, string>();
-  }
-}
-
-const sourceExtensions = ['.ts', '.tsx', '.mts', '.cts'];
-const builtFolder = /^(?:dist|build|lib|out)\//;
-
-// The source file behind a workspace package entry, for a package that is not built or linked yet:
-// its declared types or main entry moved from the build folder to src/, then src/index and index. A
-// subpath maps into src/ or the package folder.
-function workspaceSourceEntry(directory: string, subpath: string): string | undefined {
-  let stems = [path.join('src', subpath), subpath];
-  if (!subpath) {
-    let manifest: Record<string, unknown>;
-    try {
-      manifest = readJson(path.join(directory, 'package.json')) ?? {};
-    } catch {
-      manifest = {};
-    }
-    const declared = [manifest.types, manifest.typings, manifest.main]
-      .filter((entry): entry is string => typeof entry === 'string')
-      .map((entry) => entry.replace(/^\.\//, '').replace(/(?:\.d)?\.[cm]?[jt]sx?$/, ''));
-    stems = [...declared.flatMap((stem) => [stem.replace(builtFolder, 'src/'), stem]), 'src/index', 'index'];
-  }
-  const resolvedRoot = path.resolve(directory);
-  for (const stem of stems) {
-    if (stem.includes('\0')) continue;
-    for (const suffix of [...sourceExtensions, ...sourceExtensions.map((extension) => '/index' + extension)]) {
-      const candidate = path.resolve(resolvedRoot, stem + suffix);
-      const relative = path.relative(resolvedRoot, candidate);
-      if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) continue;
-      if (isFile(candidate)) return candidate;
-    }
-  }
-  return undefined;
 }
 
 // A selector is a package name or a path to its folder, relative to the working directory or to the
@@ -446,82 +334,6 @@ function configlessCoverage(directory: string, inventory: WorkspaceFileInventory
   return { sources, skippedSources };
 }
 
-// The sources of a config's folder when the configs it references are not generated yet, checked with the same
-// standalone defaults as a package without a config. Sub-folders with a config of their own are left to it.
-// `isExtraSource` admits files such as Vue components that the caller's program can read.
-function unconfiguredFolderSources(directory: string, isExtraSource: (file: string) => boolean): string[] {
-  const nestedConfig = nestedConfigLookup(directory);
-  return listFiles(directory)
-    .filter((file) => (implementationSource.test(file) || isExtraSource(file)) && !nestedConfig(file))
-    .map((file) => path.resolve(directory, file));
-}
-
-function configlessSources(directory: string): string[] | undefined {
-  const sources = configlessCoverage(directory)?.sources;
-  return sources?.length ? sources : undefined;
-}
-
-// A skipped nested project may contain callers affected by edits to the loose files.
-function requireCompleteConfiglessSources(
-  directory: string,
-  skipped = configlessCoverage(directory)?.skippedSources,
-): void {
-  if (skipped?.length) {
-    throw new Error(
-      `No tsconfig.json or jsconfig.json in ${directory} covers the sources under nested project configs. Run loadwise fix from the project folder, or add a tsconfig.json or jsconfig.json there. No fixes applied.`,
-    );
-  }
-}
-
-// A workspace root that publishes code of its own, as a workspace checked beside its packages.
-function workspaceRootSources(root: string, inventory: WorkspaceFileInventory = listFiles) {
-  if (!workspacePatterns(root).length) return undefined;
-  const coverage = configlessCoverage(root, inventory);
-  if (!coverage) return undefined;
-  const name = readJson(path.join(root, 'package.json'))?.name;
-  return { name: typeof name === 'string' ? name : '.', directory: root, ...coverage };
-}
-
-// Whether a monorepo root has a package the source checkers can read, with its own config or without.
-function hasWorkspaceSources(root: string): boolean {
-  const { packages, withoutConfig } = discoverWorkspaces(root);
-  return packages.length > 0 || withoutConfig.some(({ directory }) => hasConfiglessProjects(directory));
-}
-
-// A package without a config that has loose sources, or admin/server folders with configs of their own.
-function hasConfiglessProjects(directory: string): boolean {
-  const coverage = configlessCoverage(directory);
-  if (!coverage) return false;
-  return coverage.sources.length > 0 || nestedProjectCoverage(directory, coverage.skippedSources).configs.length > 0;
-}
-
-// Why the source checkers find nothing to read in a folder without a config, which has no workspace
-// sources and no configless sources: the clause after "no tsconfig.json or jsconfig.json in <folder>".
-function missingSourcesDetail(directory: string): string {
-  const manifestFile = path.join(directory, 'package.json');
-  if (!isFile(manifestFile)) return '';
-  if (workspacePatterns(directory).length) return missingWorkspaceSourcesDetail(directory);
-  return listFiles(directory).some((file) => implementationSource.test(file))
-    ? ', whose sources sit under sub-folders with their own tsconfig.json or jsconfig.json'
-    : ', which has no JavaScript or TypeScript sources';
-}
-
-// Sources left out for a nested config exist, so they are named rather than reported as absent.
-function missingWorkspaceSourcesDetail(root: string): string {
-  const hasSkippedSources = (directory: string) => Boolean(configlessCoverage(directory)?.skippedSources.length);
-  const nested = 'sit under sub-folders with their own tsconfig.json or jsconfig.json';
-  let rootDetail = 'a workspace root without a main, exports or bin entry of its own';
-  if (hasOwnEntry(readJson(path.join(root, 'package.json')))) {
-    rootDetail = hasSkippedSources(root)
-      ? `a workspace root whose own sources ${nested}`
-      : 'a workspace root with no sources to check outside its workspace packages';
-  }
-  const packageDetail = discoverWorkspaces(root).withoutConfig.some(({ directory }) => hasSkippedSources(directory))
-    ? `workspace package sources ${nested}`
-    : 'no workspace package has sources to check';
-  return `, ${rootDetail}, and ${packageDetail}`;
-}
-
 // Check which files a selected package leaves to nested workspaces, accounting for children
 // selected independently by the outer workspace.
 function workspacePackageCoverage(
@@ -583,79 +395,20 @@ function uncheckedWorkspaces(root: string) {
   );
 }
 
-function requireCompleteWorkspaceSources(unchecked: readonly WorkspaceDirectory[]): void {
-  if (unchecked.length) {
-    throw new Error(
-      'Workspace packages are missing a source config: ' +
-        unchecked.map(({ name }) => name).join(', ') +
-        '. No fixes applied.',
-    );
-  }
-}
-
-const missingFileCode = 6053;
-const unreadableFileCode = 5083;
-// Framework tooling writes these folders on install or build, so a fresh checkout lacks the configs
-// inside; each names the command that regenerates it.
-const generatedConfigHints: readonly (readonly [RegExp, string])[] = [
-  [/(?:^|[\\/])\.nuxt[\\/]/, 'Run `nuxi prepare` for full coverage.'],
-  [/(?:^|[\\/])\.svelte-kit[\\/]/, 'Run `svelte-kit sync` for full coverage.'],
-  [/(?:^|[\\/])\.astro[\\/]/, 'Run `astro sync` for full coverage.'],
-  [/(?:^|[\\/])\.nitro[\\/]/, 'Run `nitro prepare` for full coverage.'],
-  [/(?:^|[\\/])\.next[\\/]/, 'Run `next typegen` for full coverage.'],
-  [/(?:^|[\\/])\.output[\\/]/, 'Run the framework build for full coverage.'],
-  [/(?:^|[\\/])\.react-router[\\/]/, 'Run `react-router typegen` for full coverage.'],
-];
-
-// A missing non-relative tsconfig base (`"extends": "@org/tsconfig/base.json"`) is a package that
-// is not installed, and an unreadable base inside a generated folder (`./.nuxt/tsconfig.json`) is
-// a project that was never prepared; any other missing relative base or input file stays fatal.
-function isGeneratedConfigPath(filename: string): boolean {
-  return generatedConfigHints.some(([folder]) => folder.test(filename));
-}
-
-function missingPackageBase(diagnostic: ts.Diagnostic): string | undefined {
-  const missing = /'([^']+)'/.exec(ts.flattenDiagnosticMessageText(diagnostic.messageText, ' '))?.[1];
-  if (missing === undefined) return undefined;
-  if (diagnostic.code === unreadableFileCode) return isGeneratedConfigPath(missing) ? missing : undefined;
-  if (diagnostic.code !== missingFileCode) return undefined;
-  return !/^(?:\.|\/|[a-z]:)/i.test(missing) ? missing : undefined;
-}
-
-// Names the command that generates a missing base so the note tells the user how to regain coverage.
-function generatedConfigHint(base: string | undefined): string {
-  if (base === undefined) return '';
-  return generatedConfigHints.find(([folder]) => folder.test(base))?.[1] ?? '';
-}
-
 export {
   declaredWorkspaceDirectories,
-  coveringConfig,
   discoverResolvedWorkspaces,
   discoverWorkspaces,
-  generatedConfigHint,
-  isGeneratedConfigPath,
-  missingPackageBase,
+  isWorkspaceMember,
   projectConfig,
   projectPathWithin,
   selectWorkspaces,
-  unconfiguredFolderSources,
-  configlessSources,
   configlessCoverage,
-  requireCompleteConfiglessSources,
-  requireCompleteWorkspaceSources,
-  hasWorkspaceSources,
-  missingSourcesDetail,
   uncheckedWorkspaces,
   workspacePackageCoverage,
   workspaceFileInventory,
-  isWorkspaceMember,
-  hasWorkspaceDeclaration,
   implementationSource,
   subdirectories,
-  workspacePackagesAround,
-  workspaceRootSources,
-  workspaceSourceEntry,
 };
 
 export { isProjectDirectory } from './system/project-directory.js';

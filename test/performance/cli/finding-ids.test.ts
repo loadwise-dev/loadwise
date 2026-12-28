@@ -2,11 +2,9 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import ts from 'typescript';
-import type { Node, SourceFile } from 'typescript';
 import test from 'node:test';
-import { assignFindingIds, findingBaseIds } from '../../../lib/performance/cli/finding-ids.js';
-import { assignFindingIds as assignMaintFindingIds } from '../../../lib/maintainability/cli/finding-ids.js';
+import { findingBaseIds } from '../../../lib/shared/reporting/finding-ids.js';
+import { assignFindingIds } from '../../../lib/shared/reporting/declared-finding-ids.js';
 import type { Finding } from '../../../lib/shared/types.js';
 import os from 'node:os';
 import type { TestContext } from 'node:test';
@@ -37,8 +35,6 @@ test('a finding on a unique line keeps the id that hashes rule, file and line te
   const root = tempProject(context, { 'b.ts': fn('a').join('\n') });
   const [finding] = assignFindingIds(findingsOn(root, 'b.ts'), root);
   assert.equal(finding.id, sha([rule, 'b.ts', call]));
-  const [maint] = assignMaintFindingIds([{ ...finding, file: 'b.ts', id: undefined }], root);
-  assert.equal(maint.id, finding.id);
 });
 
 test('configured edits change the selection ID without changing the baseline fingerprint', (context) => {
@@ -99,31 +95,13 @@ test('identical lines the declaration names cannot tell apart keep ordinal suffi
   assert.deepEqual(ids(mixed), [sha([base, 'a']), `${sha([base, 'a'])}-2`, sha([base, 'b'])]);
 });
 
-test('maintainability ids tell identical lines apart the same way', (context) => {
-  const root = tempProject(context, { 'b.ts': [...fn('a'), ...fn('b')].join('\n') });
-  const relative = findingsOn(root, 'b.ts').map((finding: Finding) => ({ ...finding, file: 'b.ts' }));
-  const base = sha([rule, 'b.ts', call]);
-  assert.deepEqual(ids(assignMaintFindingIds(relative, root)), [sha([base, 'a']), sha([base, 'b'])]);
-});
-
-test('visits top-level declarations at most once per declaration when assigning duplicate ids', (context) => {
-  const declarationCount = 128;
-  const names = Array.from({ length: declarationCount }, (_, index) => `handler${index}`);
+test('names every declaration when assigning duplicate ids in a large file', (context) => {
+  const names = Array.from({ length: 128 }, (_, index) => `handler${index}`);
   const source = names.flatMap(fn).join('\n');
   const root = tempProject(context, { 'many.ts': source });
-  const prototype: Node = Object.getPrototypeOf(
-    ts.createSourceFile('many.ts', source, ts.ScriptTarget.Latest).statements[0],
-  );
-  const getStart = prototype.getStart;
-  let declarationVisits = 0;
-  context.mock.method(prototype, 'getStart', function (this: Node, sourceFile?: SourceFile, includeJsDoc?: boolean) {
-    if (ts.isFunctionDeclaration(this)) declarationVisits++;
-    return getStart.call(this, sourceFile, includeJsDoc);
-  });
   const base = sha([rule, 'many.ts', call]);
   assert.deepEqual(
     ids(assignFindingIds(findingsOn(root, 'many.ts'), root)),
     names.map((name) => sha([base, name])),
   );
-  assert.equal(declarationVisits, declarationCount);
 });

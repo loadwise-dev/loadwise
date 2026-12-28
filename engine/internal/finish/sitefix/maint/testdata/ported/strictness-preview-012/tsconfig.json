@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "strict": false, // Adopt in steps
+    "strictNullChecks": false
+  },
+  "files": ["main.ts"]
+}

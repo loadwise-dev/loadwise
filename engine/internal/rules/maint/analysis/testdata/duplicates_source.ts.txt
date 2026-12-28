@@ -1,0 +1,89 @@
+export function alpha(items: number[], limit: number) {
+  const out: number[] = [];
+  for (const item of items) {
+    if (item > limit) {
+      out.push(item * 2);
+    } else {
+      out.push(item + 1);
+    }
+  }
+  return out.length > 0 ? out : null;
+}
+
+export function beta(items: number[], limit: number) {
+  const out: number[] = [];
+  for (const item of items) {
+    if (item > limit) out.push(item * 2);
+    else out.push(item + 1);
+  }
+  return out.length > 0 ? out : null;
+}
+
+export const gamma = (items: number[], limit: number) => {
+  const out: number[] = [];
+  for (const item of items) {
+    if (item > limit) {
+      out.push(item * 2);
+    } else {
+      out.push(item - 1);
+    }
+  }
+  return out.length > 0 ? out : null;
+};
+
+class Box {
+  async load(user: { profile?: { name: string } }, tags: string[]) {
+    const label = `user:${user.profile?.name ?? 'none'}`;
+    for (const tag of tags) {
+      if (tag.length > 3) {
+        await this.save(label + tag, tag!.length);
+      }
+    }
+    return label.trim();
+  }
+  async fetchIt(user: { profile?: { name: string } }, tags: string[]) {
+    const label = `user:${user.profile!.name ?? 'none'}`;
+    for (const tag of tags) {
+      if (tag.length > 3) {
+        await this.save(label + tag, tag?.length);
+      }
+    }
+    return label.trim();
+  }
+  async save(a: string, b: number) { return a + b; }
+}
+
+function withRegex(text: string) {
+  const re = /ab+c/gi;
+  let count = 0;
+  while (re.test(text)) {
+    count++;
+    if (count > 10) throw new Error("too many " + count);
+  }
+  return count + text.length;
+}
+function withRegexTwo(text: string) {
+  const re = /ab+c/g;
+  let count = 0;
+  while (re.test(text)) {
+    count++;
+    if (count > 10) throw new Error("too many " + count);
+  }
+  return count + text.length;
+}
+function withRegexThree(text: string) {
+  const re = /ab+c/gi;
+  let count = 0;
+  while (re.test(text)) {
+    count++;
+    if (count > 10) throw new Error("too many " + count);
+  }
+  return count + text.length;
+}
+function ünïcode(textü: string) {
+  const reü = "日本語😀";
+  let count = 0;
+  for (const x of textü) { if (x === reü) { count++; } }
+  switch (count) { case 1: return reü + textü; default: break; }
+  return count + textü.length;
+}

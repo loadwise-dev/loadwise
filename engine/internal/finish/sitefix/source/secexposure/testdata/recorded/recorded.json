@@ -1,0 +1,1081 @@
+[
+ {
+  "project": "secexposure-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/server.ts",
+    "line": 29,
+    "column": 1,
+    "ruleId": "express-missing-compression",
+    "message": "This Express server has no response compression middleware (`compression`). Enable `app.use(compression())` (or handle gzip/brotli at your reverse proxy) to reduce JSON and HTML payload sizes.",
+    "contextualReason": "Reverse proxies (Nginx, Cloudflare, ALB) often compress responses outside Node; dismiss if compression is handled at the edge.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "4f3865099b3c",
+    "impactLevel": "low"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/server.ts",
+    "line": 29,
+    "column": 1,
+    "ruleId": "express-missing-compression",
+    "message": "This Express server has no response compression middleware (`compression`). Enable `app.use(compression())` (or handle gzip/brotli at your reverse proxy) to reduce JSON and HTML payload sizes.",
+    "contextualReason": "Reverse proxies (Nginx, Cloudflare, ALB) often compress responses outside Node; dismiss if compression is handled at the edge.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "4f3865099b3c",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/server.ts",
+       "line": 2,
+       "before": "import cors from 'cors';\n\nconst app = express();\n",
+       "after": "import cors from 'cors';\nimport compression from 'compression';\n\nconst app = express();\napp.use(compression());\n"
+      }
+     ],
+     "note": "Ensure `compression` is installed (`npm i compression`) and not duplicated behind a compressing reverse proxy. Adds `compression()` middleware after Express app creation; verify `compression` is installed and not already handled by a reverse proxy.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It adds middleware that changes every response."
+    }
+   }
+  ]
+ },
+ {
+  "project": "secexposure-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/auth.ts",
+    "line": 11,
+    "column": 60,
+    "ruleId": "jwt-none-algorithm",
+    "message": "The `none` algorithm accepts unsigned tokens. Remove it and list only the algorithms you sign with.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "0bea5f82f1ae",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "critical"
+   },
+   {
+    "file": "src/auth.ts",
+    "line": 4,
+    "column": 13,
+    "ruleId": "jwt-sign-without-expiry",
+    "message": "This token is signed without an expiry, so a leaked token works forever. Set `expiresIn` (or an `exp` claim) and rotate with refresh tokens.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "a2025fc35be6",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/auth.ts",
+    "line": 5,
+    "column": 13,
+    "ruleId": "jwt-sign-without-expiry",
+    "message": "This token is signed without an expiry, so a leaked token works forever. Set `expiresIn` (or an `exp` claim) and rotate with refresh tokens.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "23ea2428f658",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/auth.ts",
+    "line": 6,
+    "column": 13,
+    "ruleId": "jwt-sign-without-expiry",
+    "message": "This token is signed without an expiry, so a leaked token works forever. Set `expiresIn` (or an `exp` claim) and rotate with refresh tokens.",
+    "contextualReason": "The token payload is not an object literal, so an `exp` claim may be set elsewhere.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "7f8427514072",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/client.tsx",
+    "line": 4,
+    "column": 3,
+    "ruleId": "dom-xss-sink",
+    "message": "A runtime value reaches `innerHTML` unsanitized, which allows XSS if it holds attacker-controlled input. Use `textContent` for plain text, or sanitize HTML with `DOMPurify.sanitize(...)` first.",
+    "contextualReason": "The value is built at runtime; confirm it cannot contain untrusted input.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "840e8e956545",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/client.tsx",
+    "line": 6,
+    "column": 15,
+    "ruleId": "react-dangerously-set-inner-html",
+    "message": "A runtime value reaches `dangerouslySetInnerHTML` unsanitized, which allows XSS if it holds attacker-controlled input. Sanitize with `DOMPurify.sanitize(...)` or render JSX elements instead.",
+    "contextualReason": "The value is built at runtime; confirm it cannot contain untrusted input.",
+    "hasDomPurify": true,
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "42996c2bd438",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/client.tsx",
+    "line": 5,
+    "column": 3,
+    "ruleId": "postmessage-missing-origin-check",
+    "message": "Calling `postMessage(..., '*')` delivers the message to whatever origin currently occupies the target window. Name the exact recipient origin instead of `'*'`.",
+    "contextualReason": "Posting to '*' is harmless for public data; confirm the message carries nothing sensitive, or name the recipient origin.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "6a4cebf60da4",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 18,
+    "column": 59,
+    "ruleId": "storage-object-public-acl",
+    "message": "This upload makes the stored object publicly readable. Keep objects private and hand out short-lived presigned URLs (for example with getSignedUrl).",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "c9a8077bf4cc",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 26,
+    "column": 15,
+    "ruleId": "secret-in-log",
+    "message": "`password` is written to the log, where it outlives the request and is readable by anyone with log access. Log an identifier or a redacted value instead.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "2b253a17601b",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 27,
+    "column": 17,
+    "ruleId": "secret-in-log",
+    "message": "`password` is written to the log, where it outlives the request and is readable by anyone with log access. Log an identifier or a redacted value instead.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "1e6aa3d615ba",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 28,
+    "column": 23,
+    "ruleId": "secret-in-log",
+    "message": "`password` is written to the log, where it outlives the request and is readable by anyone with log access. Log an identifier or a redacted value instead.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "26b40fc8ff0a",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 7,
+    "column": 13,
+    "ruleId": "nest-validation-without-whitelist",
+    "message": "This `ValidationPipe` keeps properties that the DTO does not declare, so extra fields reach your handlers. Set `whitelist: true` (and `forbidNonWhitelisted: true` to reject them).",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "4a4764541864",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 8,
+    "column": 13,
+    "ruleId": "nest-validation-without-whitelist",
+    "message": "This `ValidationPipe` keeps properties that the DTO does not declare, so extra fields reach your handlers. Set `whitelist: true` (and `forbidNonWhitelisted: true` to reject them).",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "4c6663fb9ef7",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 9,
+    "column": 13,
+    "ruleId": "nest-validation-without-whitelist",
+    "message": "This `ValidationPipe` keeps properties that the DTO does not declare, so extra fields reach your handlers. Set `whitelist: true` (and `forbidNonWhitelisted: true` to reject them).",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "0adb3afd06f9",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 14,
+    "column": 10,
+    "ruleId": "graphql-query-depth-unbounded",
+    "message": "This GraphQL server sets no query depth or cost limit, so one deeply nested query can exhaust it. Cap query depth and cost (for example with graphql-depth-limit, graphql-armor or a complexity rule).",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "cd683445ddbc",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 14,
+    "column": 50,
+    "ruleId": "graphql-introspection-enabled",
+    "message": "GraphQL introspection or the playground is enabled unconditionally, exposing the full schema in production. Enable it only outside production.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "bc2e2ef31866",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 22,
+    "column": 35,
+    "ruleId": "xml-external-entities",
+    "message": "This XML parser resolves external entities, which lets a document read local files or call internal URLs. Remove `noent`/`dtdload`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "94a8132e3883",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/server.ts",
+    "line": 13,
+    "column": 7,
+    "ruleId": "cookie-missing-security-flags",
+    "message": "This session cookie is set without httpOnly, secure, sameSite. Add `httpOnly: true` so scripts cannot read it, `secure: true` in production and `sameSite: 'lax'` or stricter.",
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "869db3edaacf",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/server.ts",
+    "line": 14,
+    "column": 7,
+    "ruleId": "cookie-missing-security-flags",
+    "message": "This session cookie is set without httpOnly, secure, sameSite. Add `httpOnly: true` so scripts cannot read it, `secure: true` in production and `sameSite: 'lax'` or stricter.",
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "622f49b7883c",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/server.ts",
+    "line": 15,
+    "column": 7,
+    "ruleId": "cookie-missing-security-flags",
+    "message": "This session cookie is set without secure, sameSite. Add `secure: true` in production and `sameSite: 'lax'` or stricter.",
+    "contextualReason": "Only secure or sameSite is missing; confirm how the deployment sets them.",
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "686c562f230e",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/server.ts",
+    "line": 7,
+    "column": 16,
+    "ruleId": "cors-credentials-any-origin",
+    "message": "CORS allows credentials from any origin, so any website a user visits can call this API with their cookies. List the allowed origins explicitly.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "24d7b833cf99",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/server.ts",
+    "line": 8,
+    "column": 16,
+    "ruleId": "cors-credentials-any-origin",
+    "message": "CORS allows credentials from any origin, so any website a user visits can call this API with their cookies. List the allowed origins explicitly.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "442d559da362",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/server.ts",
+    "line": 23,
+    "column": 52,
+    "ruleId": "error-stack-in-response",
+    "message": "This response includes the error stack, which reveals file paths, dependencies and code structure. Log the error server-side and return a generic message.",
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "3f641e208827",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/server.ts",
+    "line": 25,
+    "column": 26,
+    "ruleId": "error-stack-in-response",
+    "message": "This response includes the error stack, which reveals file paths, dependencies and code structure. Log the error server-side and return a generic message.",
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "681ccfd872b5",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/server.ts",
+    "line": 6,
+    "column": 24,
+    "ruleId": "cors-origin-regex-unanchored",
+    "message": "This CORS origin regex is not tied to the whole host, so a look-alike origin such as evilexample.com or example.com.evil.com also passes. Anchor the pattern and escape its dots, or compare against an exact list of origins.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "adf9c38182fd",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/server.ts",
+    "line": 29,
+    "column": 1,
+    "ruleId": "express-missing-helmet",
+    "message": "This server app starts without `helmet` security headers middleware. Add `app.use(helmet())` to set `Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options` and other defaults (or set them at your reverse proxy).",
+    "contextualReason": "Reverse proxies and CDNs (Nginx, Cloudflare, ALB) often set security headers outside Node; dismiss if headers are handled at the edge.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "9339058c5c7f",
+    "impactLevel": "low"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/auth.ts",
+    "line": 11,
+    "column": 60,
+    "ruleId": "jwt-none-algorithm",
+    "message": "The `none` algorithm accepts unsigned tokens. Remove it and list only the algorithms you sign with.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "0bea5f82f1ae",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "critical",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/auth.ts",
+       "line": 11,
+       "before": "  return jwt.verify(token, secret, { algorithms: ['HS256', 'none'] });",
+       "after": "  // Loadwise jwt-none-algorithm: Removed the none algorithm from the accepted\n  // list, so an unsigned token is rejected.\n  return jwt.verify(token, secret, { algorithms: ['HS256'] });"
+      }
+     ],
+     "note": "Unsigned tokens are no longer accepted by this algorithm list. Check that nothing still issues or sends tokens with the none algorithm.",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/auth.ts",
+    "line": 4,
+    "column": 13,
+    "ruleId": "jwt-sign-without-expiry",
+    "message": "This token is signed without an expiry, so a leaked token works forever. Set `expiresIn` (or an `exp` claim) and rotate with refresh tokens.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "a2025fc35be6",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/auth.ts",
+       "line": 4,
+       "before": "  const a = jwt.sign({ sub: userId }, secret);",
+       "after": "  // Loadwise jwt-sign-without-expiry: An expiry limits how long a leaked token\n  // stays valid.\n  const a = jwt.sign({ sub: userId }, secret, { expiresIn: '15m' });"
+      }
+     ],
+     "note": "The 15 minute lifetime is a placeholder: set it from how long this token may stay valid, and check that clients refresh or re-authenticate when it ends. Tokens already issued keep their old lifetime. Only an object-literal payload is edited: jsonwebtoken rejects `expiresIn` for a string payload.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/auth.ts",
+    "line": 5,
+    "column": 13,
+    "ruleId": "jwt-sign-without-expiry",
+    "message": "This token is signed without an expiry, so a leaked token works forever. Set `expiresIn` (or an `exp` claim) and rotate with refresh tokens.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "23ea2428f658",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/auth.ts",
+       "line": 5,
+       "before": "  const b = jwt.sign({ sub: userId }, secret, { issuer: 'app' });",
+       "after": "  // Loadwise jwt-sign-without-expiry: An expiry limits how long a leaked token\n  // stays valid.\n  const b = jwt.sign({ sub: userId }, secret, { issuer: 'app', expiresIn: '15m' });"
+      }
+     ],
+     "note": "The 15 minute lifetime is a placeholder: set it from how long this token may stay valid, and check that clients refresh or re-authenticate when it ends. Tokens already issued keep their old lifetime. Only an object-literal payload is edited: jsonwebtoken rejects `expiresIn` for a string payload.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/auth.ts",
+    "line": 6,
+    "column": 13,
+    "ruleId": "jwt-sign-without-expiry",
+    "message": "This token is signed without an expiry, so a leaked token works forever. Set `expiresIn` (or an `exp` claim) and rotate with refresh tokens.",
+    "contextualReason": "The token payload is not an object literal, so an `exp` claim may be set elsewhere.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "7f8427514072",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/client.tsx",
+    "line": 4,
+    "column": 3,
+    "ruleId": "dom-xss-sink",
+    "message": "A runtime value reaches `innerHTML` unsanitized, which allows XSS if it holds attacker-controlled input. Use `textContent` for plain text, or sanitize HTML with `DOMPurify.sanitize(...)` first.",
+    "contextualReason": "The value is built at runtime; confirm it cannot contain untrusted input.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "840e8e956545",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/client.tsx",
+       "line": 4,
+       "before": "  el.innerHTML = html;",
+       "after": "  // Loadwise dom-xss-sink: Untrusted or dynamic HTML reaches an innerHTML-style\n  // DOM sink or a framework raw-HTML API (DOM XSS).\n  el.textContent = html;"
+      }
+     ],
+     "note": "Switching `innerHTML` to `textContent` renders HTML tags as plain text; use `DOMPurify.sanitize()` if markup is intended. Replaced `innerHTML` with `textContent`. If HTML formatting is required, sanitize with `DOMPurify.sanitize(...)` instead.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It rejects or rewrites input that callers may rely on today."
+    }
+   },
+   {
+    "file": "src/client.tsx",
+    "line": 6,
+    "column": 15,
+    "ruleId": "react-dangerously-set-inner-html",
+    "message": "A runtime value reaches `dangerouslySetInnerHTML` unsanitized, which allows XSS if it holds attacker-controlled input. Sanitize with `DOMPurify.sanitize(...)` or render JSX elements instead.",
+    "contextualReason": "The value is built at runtime; confirm it cannot contain untrusted input.",
+    "hasDomPurify": true,
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "42996c2bd438",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/client.tsx",
+       "line": 6,
+       "before": "  return <div dangerouslySetInnerHTML={{ __html: html }} />;",
+       "after": "  // Loadwise react-dangerously-set-inner-html: dangerouslySetInnerHTML receives\n  // HTML that is not a constant or sanitized.\n  return <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html) }} />;"
+      }
+     ],
+     "note": "Confirm `DOMPurify.sanitize` preserves the expected HTML tags and attributes. Sanitizes HTML with `DOMPurify.sanitize(...)`.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It rejects or rewrites input that callers may rely on today."
+    }
+   },
+   {
+    "file": "src/client.tsx",
+    "line": 5,
+    "column": 3,
+    "ruleId": "postmessage-missing-origin-check",
+    "message": "Calling `postMessage(..., '*')` delivers the message to whatever origin currently occupies the target window. Name the exact recipient origin instead of `'*'`.",
+    "contextualReason": "Posting to '*' is harmless for public data; confirm the message carries nothing sensitive, or name the recipient origin.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "6a4cebf60da4",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/client.tsx",
+       "line": 5,
+       "before": "  window.postMessage({ html }, '*');",
+       "after": "  // Loadwise postmessage-missing-origin-check: postMessage targets '*', or a\n  // window message listener reads event.data without checking origin or source.\n  window.postMessage({ html }, window.location.origin);"
+      }
+     ],
+     "note": "Check that the message listener in this window expects messages from its own origin only. Restricted the `postMessage` target origin from `*` to the current origin. A page served from a `file:` URL has the origin `null`, which `postMessage` rejects.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It rejects or rewrites input that callers may rely on today."
+    }
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 18,
+    "column": 59,
+    "ruleId": "storage-object-public-acl",
+    "message": "This upload makes the stored object publicly readable. Keep objects private and hand out short-lived presigned URLs (for example with getSignedUrl).",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "c9a8077bf4cc",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 26,
+    "column": 15,
+    "ruleId": "secret-in-log",
+    "message": "`password` is written to the log, where it outlives the request and is readable by anyone with log access. Log an identifier or a redacted value instead.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "2b253a17601b",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/misc.ts",
+       "line": 26,
+       "before": "  console.log(password);",
+       "after": "  // Loadwise secret-in-log: A log statement can expose a credential, token, or\n  // other secret.\n  console.log('[REDACTED]');"
+      }
+     ],
+     "note": "Replaces the logged secret argument with `'[REDACTED]'`.",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 27,
+    "column": 17,
+    "ruleId": "secret-in-log",
+    "message": "`password` is written to the log, where it outlives the request and is readable by anyone with log access. Log an identifier or a redacted value instead.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "1e6aa3d615ba",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/misc.ts",
+       "line": 27,
+       "before": "  console.log({ password });",
+       "after": "  // Loadwise secret-in-log: A log statement can expose a credential, token, or\n  // other secret.\n  console.log({ password: '[REDACTED]' });"
+      }
+     ],
+     "note": "Replaces the logged secret argument with `'[REDACTED]'`.",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 28,
+    "column": 23,
+    "ruleId": "secret-in-log",
+    "message": "`password` is written to the log, where it outlives the request and is readable by anyone with log access. Log an identifier or a redacted value instead.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "26b40fc8ff0a",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/misc.ts",
+       "line": 28,
+       "before": "  console.log({ pass: password });",
+       "after": "  // Loadwise secret-in-log: A log statement can expose a credential, token, or\n  // other secret.\n  console.log({ pass: '[REDACTED]' });"
+      }
+     ],
+     "note": "Replaces the logged secret argument with `'[REDACTED]'`.",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 7,
+    "column": 13,
+    "ruleId": "nest-validation-without-whitelist",
+    "message": "This `ValidationPipe` keeps properties that the DTO does not declare, so extra fields reach your handlers. Set `whitelist: true` (and `forbidNonWhitelisted: true` to reject them).",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "4a4764541864",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/misc.ts",
+       "line": 7,
+       "before": "  const a = new ValidationPipe();",
+       "after": "  // Loadwise nest-validation-without-whitelist: whitelist drops properties that\n  // are not in the DTO.\n  const a = new ValidationPipe({ whitelist: true });"
+      }
+     ],
+     "note": "With whitelist enabled, DTO properties that carry no validation decorator are stripped from the request. Check each DTO before applying.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 8,
+    "column": 13,
+    "ruleId": "nest-validation-without-whitelist",
+    "message": "This `ValidationPipe` keeps properties that the DTO does not declare, so extra fields reach your handlers. Set `whitelist: true` (and `forbidNonWhitelisted: true` to reject them).",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "4c6663fb9ef7",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/misc.ts",
+       "line": 8,
+       "before": "  const b = new ValidationPipe({ transform: true });",
+       "after": "  // Loadwise nest-validation-without-whitelist: whitelist drops properties that\n  // are not in the DTO.\n  const b = new ValidationPipe({ transform: true, whitelist: true });"
+      }
+     ],
+     "note": "With whitelist enabled, DTO properties that carry no validation decorator are stripped from the request. Check each DTO before applying.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 9,
+    "column": 13,
+    "ruleId": "nest-validation-without-whitelist",
+    "message": "This `ValidationPipe` keeps properties that the DTO does not declare, so extra fields reach your handlers. Set `whitelist: true` (and `forbidNonWhitelisted: true` to reject them).",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "0adb3afd06f9",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/misc.ts",
+       "line": 9,
+       "before": "  const c = new ValidationPipe({ whitelist: false });",
+       "after": "  // Loadwise nest-validation-without-whitelist: whitelist drops properties that\n  // are not in the DTO.\n  const c = new ValidationPipe({ whitelist: true });"
+      }
+     ],
+     "note": "With whitelist enabled, DTO properties that carry no validation decorator are stripped from the request. Check each DTO before applying.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 14,
+    "column": 10,
+    "ruleId": "graphql-query-depth-unbounded",
+    "message": "This GraphQL server sets no query depth or cost limit, so one deeply nested query can exhaust it. Cap query depth and cost (for example with graphql-depth-limit, graphql-armor or a complexity rule).",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "cd683445ddbc",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 14,
+    "column": 50,
+    "ruleId": "graphql-introspection-enabled",
+    "message": "GraphQL introspection or the playground is enabled unconditionally, exposing the full schema in production. Enable it only outside production.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "bc2e2ef31866",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/misc.ts",
+       "line": 14,
+       "before": "  return new ApolloServer({ typeDefs, resolvers, introspection: true });",
+       "after": "  // Loadwise graphql-introspection-enabled: Introspection is off in production,\n  // so the schema is not published to every client.\n  return new ApolloServer({ typeDefs, resolvers, introspection: process.env.NODE_ENV !== 'production' });"
+      }
+     ],
+     "note": "Introspection is switched off in production, which breaks tooling that queries the schema there.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/misc.ts",
+    "line": 22,
+    "column": 35,
+    "ruleId": "xml-external-entities",
+    "message": "This XML parser resolves external entities, which lets a document read local files or call internal URLs. Remove `noent`/`dtdload`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "94a8132e3883",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/misc.ts",
+       "line": 22,
+       "before": "  return libxmljs.parseXml(xml, { noent: true });",
+       "after": "  // Loadwise xml-external-entities: An XML parser allows processing of external\n  // entities.\n  return libxmljs.parseXml(xml, { noent: false });"
+      }
+     ],
+     "note": "Disables XML external entity expansion.",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/server.ts",
+    "line": 13,
+    "column": 7,
+    "ruleId": "cookie-missing-security-flags",
+    "message": "This session cookie is set without httpOnly, secure, sameSite. Add `httpOnly: true` so scripts cannot read it, `secure: true` in production and `sameSite: 'lax'` or stricter.",
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "869db3edaacf",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/server.ts",
+       "line": 12,
+       "before": "  // café non-ASCII prefix",
+       "after": "  // Loadwise cookie-missing-security-flags: httpOnly keeps the cookie away from\n  // browser scripts.\n  // café non-ASCII prefix"
+      },
+      {
+       "file": "src/server.ts",
+       "line": 13,
+       "before": "  res.cookie('session', token);",
+       "after": "  res.cookie('session', token, { httpOnly: true });"
+      }
+     ],
+     "note": "httpOnly hides the cookie from browser scripts, so client code that reads it stops working.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/server.ts",
+    "line": 14,
+    "column": 7,
+    "ruleId": "cookie-missing-security-flags",
+    "message": "This session cookie is set without httpOnly, secure, sameSite. Add `httpOnly: true` so scripts cannot read it, `secure: true` in production and `sameSite: 'lax'` or stricter.",
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "622f49b7883c",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/server.ts",
+       "line": 14,
+       "before": "  res.cookie('session_id', token, { path: '/' });",
+       "after": "  // Loadwise cookie-missing-security-flags: httpOnly keeps the cookie away from\n  // browser scripts.\n  res.cookie('session_id', token, { path: '/', httpOnly: true });"
+      }
+     ],
+     "note": "httpOnly hides the cookie from browser scripts, so client code that reads it stops working.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/server.ts",
+    "line": 15,
+    "column": 7,
+    "ruleId": "cookie-missing-security-flags",
+    "message": "This session cookie is set without secure, sameSite. Add `secure: true` in production and `sameSite: 'lax'` or stricter.",
+    "contextualReason": "Only secure or sameSite is missing; confirm how the deployment sets them.",
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "686c562f230e",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/server.ts",
+    "line": 7,
+    "column": 16,
+    "ruleId": "cors-credentials-any-origin",
+    "message": "CORS allows credentials from any origin, so any website a user visits can call this API with their cookies. List the allowed origins explicitly.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "24d7b833cf99",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/server.ts",
+       "line": 7,
+       "before": "app.use(cors({ origin: '*', credentials: true }));",
+       "after": "// Loadwise cors-credentials-any-origin: A credentialed CORS response allows\n// arbitrary origins.\napp.use(cors({ origin: (process.env.ALLOWED_ORIGINS?.split(',').map(origin => origin.trim()).filter(Boolean) ?? []), credentials: true }));"
+      }
+     ],
+     "note": "Restricts CORS origins to `process.env.ALLOWED_ORIGINS`; configure that env var before deploying. Replaces wildcard/reflecting origin with an explicit `ALLOWED_ORIGINS` env allowlist.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/server.ts",
+    "line": 8,
+    "column": 16,
+    "ruleId": "cors-credentials-any-origin",
+    "message": "CORS allows credentials from any origin, so any website a user visits can call this API with their cookies. List the allowed origins explicitly.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "442d559da362",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/server.ts",
+       "line": 8,
+       "before": "app.use(cors({ origin: true, credentials: true }));",
+       "after": "// Loadwise cors-credentials-any-origin: A credentialed CORS response allows\n// arbitrary origins.\napp.use(cors({ origin: (process.env.ALLOWED_ORIGINS?.split(',').map(origin => origin.trim()).filter(Boolean) ?? []), credentials: true }));"
+      }
+     ],
+     "note": "Restricts CORS origins to `process.env.ALLOWED_ORIGINS`; configure that env var before deploying. Replaces wildcard/reflecting origin with an explicit `ALLOWED_ORIGINS` env allowlist.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/server.ts",
+    "line": 23,
+    "column": 52,
+    "ruleId": "error-stack-in-response",
+    "message": "This response includes the error stack, which reveals file paths, dependencies and code structure. Log the error server-side and return a generic message.",
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "3f641e208827",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/server.ts",
+       "line": 23,
+       "before": "    res.status(500).json({ message: 'fail', stack: err.stack });",
+       "after": "    res.status(500).json({ message: 'fail' });"
+      }
+     ],
+     "note": "Clients that read the removed or replaced field now get a generic value; the status code is unchanged. This fix does not log the error: log it server-side where it is caught if it is not already. This handler may also receive errors that did not come from the database; their messages are replaced as well.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/server.ts",
+    "line": 25,
+    "column": 26,
+    "ruleId": "error-stack-in-response",
+    "message": "This response includes the error stack, which reveals file paths, dependencies and code structure. Log the error server-side and return a generic message.",
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "681ccfd872b5",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/server.ts",
+       "line": 25,
+       "before": "    res.status(500).send(err.stack);",
+       "after": "    res.status(500).send('Internal server error');"
+      }
+     ],
+     "note": "Clients that read the removed or replaced field now get a generic value; the status code is unchanged. This fix does not log the error: log it server-side where it is caught if it is not already. This handler may also receive errors that did not come from the database; their messages are replaced as well.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/server.ts",
+    "line": 6,
+    "column": 24,
+    "ruleId": "cors-origin-regex-unanchored",
+    "message": "This CORS origin regex is not tied to the whole host, so a look-alike origin such as evilexample.com or example.com.evil.com also passes. Anchor the pattern and escape its dots, or compare against an exact list of origins.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "adf9c38182fd",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/server.ts",
+       "line": 6,
+       "before": "app.use(cors({ origin: /^https:\\/\\/example.com/, credentials: true }));",
+       "after": "// Loadwise cors-origin-regex-unanchored: The anchored pattern matches only the\n// intended origins, not look-alike hosts.\napp.use(cors({ origin: /^https:\\/\\/example\\.com$/, credentials: true }));"
+      }
+     ],
+     "note": "Anchoring the pattern changes which origins the server accepts. Anchors the host so only the listed domain and its subdomains match, and escapes its dots. Check that every origin you serve still matches, including ports.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/server.ts",
+    "line": 29,
+    "column": 1,
+    "ruleId": "express-missing-helmet",
+    "message": "This server app starts without `helmet` security headers middleware. Add `app.use(helmet())` to set `Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options` and other defaults (or set them at your reverse proxy).",
+    "contextualReason": "Reverse proxies and CDNs (Nginx, Cloudflare, ALB) often set security headers outside Node; dismiss if headers are handled at the edge.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "9339058c5c7f",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/server.ts",
+       "line": 2,
+       "before": "import cors from 'cors';\n\nconst app = express();",
+       "after": "import cors from 'cors';\nimport helmet from 'helmet';\n\nconst app = express();\napp.use(helmet());"
+      }
+     ],
+     "note": "helmet's default Content-Security-Policy and cross-origin headers can block inline scripts, third-party embeds and cross-origin resources; check they fit the frontend. Install the `helmet` package (`npm install helmet`).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It adds middleware that changes every response header."
+    }
+   }
+  ]
+ }
+]

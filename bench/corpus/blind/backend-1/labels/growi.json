@@ -1,0 +1,373 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/features/change-proposal/server/services/change-proposal-service-user-pages.integ.ts",
+    "line": 334,
+    "verdict": "fp",
+    "note": "topPage is integration-test setup for move proposals at 342 and 359. It runs alongside home and trashed page fixtures outside production traffic."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/features/change-proposal/server/services/operation-handlers/delete-completely.integ.ts",
+    "line": 83,
+    "verdict": "fp",
+    "note": "The delete integration helper explicitly returns Promise<HydratedDocument<PageDocument>> at 82 and passes the retrieved document back at 87."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/features/change-proposal/server/services/operation-handlers/delete-completely.integ.ts",
+    "line": 93,
+    "verdict": "fp",
+    "note": "userHomePage promises a hydrated page at 91 and returns either this lookup or a newly created page. Lean would split the fixture contract."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/features/change-proposal/server/services/operation-handlers/edit.integ.ts",
+    "line": 73,
+    "verdict": "fp",
+    "note": "The edit integration helper at 72 promises a hydrated page and returns the queried object at 77. There is no production read path here."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/features/change-proposal/server/services/operation-handlers/move.integ.ts",
+    "line": 73,
+    "verdict": "fp",
+    "note": "The move integration helper at 72 promises a hydrated page and returns this document at 77. Plain results would violate the test helper contract."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/features/change-proposal/server/services/proposal-applier.test-kit.ts",
+    "line": 113,
+    "verdict": "fp",
+    "note": "The proposal-applier test kit explicitly returns a HydratedDocument at 112. This lookup supplies test pages only."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/features/contribution-graph/server/services/contribution-migration-service.ts",
+    "line": 103,
+    "verdict": "tp",
+    "note": "Activity service at 120–127 needs only the contributor ID and migration timestamp. ensureUserHasMigrated writes through the model, so the fallback lookup can return projected plain fields."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/features/search-attachments/server/routes/attachment-search-routes.integ.ts",
+    "line": 275,
+    "verdict": "fp",
+    "note": "The route integration fixture supplies a query factory to updateOrInsertPages. elasticsearch.ts:802–813 builds a count and aggregation cursor without hydrating those Page.find results."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/features/search-attachments/server/services/attachment-search-performance.integ.ts",
+    "line": 204,
+    "verdict": "fp",
+    "note": "The search performance fixture hands a query factory to updateOrInsertPages. Its count and aggregate cursor at elasticsearch.ts:802–813 never materialize page documents from this find."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/features/search-attachments/server/services/attachment-search-permission.integ.ts",
+    "line": 427,
+    "verdict": "fp",
+    "note": "The permission fixture passes indexed IDs into the same search query factory. elasticsearch.ts:802–813 uses only query criteria for count and aggregation."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/access-token.ts",
+    "line": 138,
+    "verdict": "fp",
+    "note": "The middleware in access-token-parser/access-token.ts:28–36 uses the result to call document.populate(). Lean would remove that method."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/access-token.ts",
+    "line": 149,
+    "verdict": "tp",
+    "note": "get-access-tokens.ts:40 serializes four projected fields for one user. AccessTokenList uses no document methods. Issuance writes scopes explicitly. A lean DTO should retain the empty description and scopes defaults for older records and replace the hydrated return type. This is a personal settings list.",
+    "useful": false
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/external-account.ts",
+    "line": 123,
+    "verdict": "tp",
+    "note": "This secondary lookup runs only after a username miss. The exception consumer passes the user to associate, which reads _id at 169. Narrowing all lookup branches together would be preferable to changing this one.",
+    "useful": false
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/GlobalNotificationSetting/index.ts",
+    "line": 119,
+    "verdict": "tp",
+    "note": "notification-setting.js:247 returns this sorted list as JSON only on an admin settings request. Ordinary writes persist triggerEvents and isEnabled. Preserve the array and enabled defaults for missing fields because GlobalNotificationList calls includes and reads defaultChecked. Change the hydrated return type with the query.",
+    "useful": false
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/GlobalNotificationSetting/index.ts",
+    "line": 154,
+    "verdict": "tp",
+    "note": "page-notifications.ts:34–35 fires both services on page events. Their only result reads are toEmail and slackChannels, plain String discriminator fields with no getter or default. Neither service saves or serializes documents. Lean preserves the consumed values with plain result types on both overloads."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/page-operation.ts",
+    "line": 197,
+    "verdict": "fp",
+    "note": "findMainOps declares PageOperationDocumentHasId[] and forwards caller projection and options. No invocation was found in app/src, so there is no demonstrated hydration cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/page-push-revision.integ.ts",
+    "line": 71,
+    "verdict": "fp",
+    "note": "The page push-revision integration helper explicitly promises a hydrated page at 70 and returns the document unchanged at 73."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/page.ts",
+    "line": 822,
+    "verdict": "fp",
+    "note": "revertDeletedPage assigns this result at 2454, emits it and returns it at 2537 to routes/page.js:604. Page JSON has getters enabled at 281. A plain result would change this branch of the response."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/page.ts",
+    "line": 1429,
+    "verdict": "fp",
+    "note": "findParent promises PageDocument and has no invocation in app/src. No live read-only consumer establishing a worthwhile lean conversion was found."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/subscription.ts",
+    "line": 79,
+    "verdict": "tp",
+    "note": "The page metadata service at 206–219 reads only subscription.status. The subscribe integration test at 53–57 also uses just status, with no instance method or save."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/transfer-key.ts",
+    "line": 34,
+    "verdict": "fp",
+    "note": "findOneActiveTransferKey promises a HydratedDocument with model methods at 33. Only its declaration and definition appear in app/src, with no active read-only caller."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/update-post.ts",
+    "line": 108,
+    "verdict": "tp",
+    "note": "notification-setting.js:240,307 only serializes the admin list. UserNotificationRow reads ordinary fields. Lean can avoid both hydrations, but the API promises a populated creator. Keep populate and preserve User defaults for older records. The User transform is on toObject, while res.apiv3 calls json. A direct lean edit alone cannot guarantee the full legacy response shape.",
+    "useful": false
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/user-group-relation.ts",
+    "line": 95,
+    "verdict": "tp",
+    "note": "removeAllInvalidRelations at 71–80 loads all rows and two populated references, checks them for null and extracts IDs for bulk deletion. No document methods are needed."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/user-group-relation.ts",
+    "line": 109,
+    "verdict": "fp",
+    "note": "findUserByNotRelatedGroup at 229–231 reads relation.relatedUser.id. Lean propagates through populate and loses the User document id virtual used to exclude existing members."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/user-group-relation.ts",
+    "line": 133,
+    "verdict": "tp",
+    "note": "findAllRelationForUserGroups has no call site in the checkout. Group routes call the singular helper. No active request paying this hydration cost was found.",
+    "useful": false
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/user-group-relation.ts",
+    "line": 240,
+    "verdict": "tp",
+    "note": "The group search route at user-group.js:869–881 maps the matching User rows to response objects. user-serializer.ts:21 handles plain objects directly, and the route requires only stored fields."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/user/index.js",
+    "line": 471,
+    "verdict": "fp",
+    "note": "users.js:1470–1484 awaits this query and calls user.toObject({virtuals:true}) on each result. Lean objects cannot satisfy that caller."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/user/index.js",
+    "line": 484,
+    "verdict": "fp",
+    "note": "login.js:65–69 explicitly consumes HydratedDocument[] and passes the admins to notification code that stringifies recipients. Changing this shared helper solely for the statistics count changes that contract."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/user/index.js",
+    "line": 491,
+    "verdict": "fp",
+    "note": "personal-setting/index.js:175–179 calls user.toObject() on the result. A truthiness check in another caller does not make this shared query safe to change."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/user/index.js",
+    "line": 844,
+    "verdict": "tp",
+    "note": "keep.js:68 and note.js:87 each fetch a single user to create a page. create-page-service.js:36–43 can use an ID-bearing object, but this is one lookup per command.",
+    "useful": false
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/user/index.js",
+    "line": 854,
+    "verdict": "tp",
+    "note": "keep.js:211–241 batches message authors and reads only slackMemberId, name and username when annotating messages. This list can skip document hydration."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/models/user/user-activation.integ.ts",
+    "line": 23,
+    "verdict": "tp",
+    "note": "Only the user-activation integration assertions at 70, 83 and 97 call findHomePage to verify existence. No request or bulk read benefits.",
+    "useful": false
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/routes/apiv3/pages/delete-pages.integ.ts",
+    "line": 123,
+    "verdict": "fp",
+    "note": "waitForPageToBeDeleted explicitly returns HydratedDocument<PageDocument> at line 120. A plain object breaks that test-helper contract and the loop only polls test completion."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/service/activity/record-gate.integ.ts",
+    "line": 129,
+    "verdict": "tp",
+    "note": "waitForContribution polls one test record at 50ms intervals until it exists. This is integration synchronization outside the production path.",
+    "useful": false
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/service/import/detect-unique-conflicts.integ.ts",
+    "line": 1379,
+    "verdict": "tp",
+    "note": "The import integration helper verifies fixture presence, then resolveRelatedGroupIds uses only the ID. This is a handful of test lookups.",
+    "useful": false
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/service/import/detect-unique-conflicts.integ.ts",
+    "line": 1387,
+    "verdict": "tp",
+    "note": "The two group fixture assertions at 1527 and 1578 check the returned name. The helper has no application traffic.",
+    "useful": false
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/service/page-operation.ts",
+    "line": 276,
+    "verdict": "fp",
+    "note": "pages/index.js:518–529 forwards the result to resumeRenameSubOperation. page/index.ts:960 calls the document method pageOp.isProcessable()."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/service/page-save/update-page-body.integ.ts",
+    "line": 48,
+    "verdict": "fp",
+    "note": "findPage promises a HydratedDocument and passes it into pageService.updatePage at 80–81. This is a mutation fixture, not an isolated response read."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/service/page/duplicate/duplicate-page.integ.ts",
+    "line": 152,
+    "verdict": "tp",
+    "note": "The duplicate-page integration test polls for disappearance and checks operation fields at 246–252. No request handler consumes this test helper.",
+    "useful": false
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/service/page/index.ts",
+    "line": 1070,
+    "verdict": "fp",
+    "note": "rollbackFailedRename promises PageDocument, which extends Document. When a rename reports failure but committed, lines 789–841 reuse this result as the rename event payload, sub-operation input and return value."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/service/page/page-proposal-options.integ.ts",
+    "line": 65,
+    "verdict": "fp",
+    "note": "The integration helper explicitly returns HydratedDocument<PageDocument>. Lines 217–224 hand the result to pageService.updatePage as its working document."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/service/search-delegator/elasticsearch.ts",
+    "line": 760,
+    "verdict": "fp",
+    "note": "addAllPages supplies a query factory. updateOrInsertPages uses count() and extracts getQuery() for the aggregate cursor at 802–813. No find results are hydrated."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/app/src/server/service/search-delegator/elasticsearch.ts",
+    "line": 768,
+    "verdict": "fp",
+    "note": "The by-ID path feeds the same updateOrInsertPages factory. aggregate-to-index.ts:10 reads the filter and the other query only counts. The apparent findById never loads a document."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/growi-vault-manager/src/models/vault-instruction.ts",
+    "line": 205,
+    "verdict": "fp",
+    "note": "The production watcher at vault-instruction-watcher.ts:200–203 already chains select and lean before awaiting drainCursor. The integration consumer also uses lean."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "apps/growi-vault-manager/src/services/vault-instruction-processor.ts",
+    "line": 88,
+    "verdict": "fp",
+    "note": "The loader returns the working document. recordProcessed and abandon invoke doc.markProcessed() and doc.markAbandoned() at 231 and 257."
+  }
+]

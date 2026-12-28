@@ -1,0 +1,39 @@
+package injectionmysql
+
+import (
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
+)
+
+// Go-only helpers shared by the files of this package.
+
+// skipOuterExpressions is ts.skipOuterExpressions(node) with its default kinds; nil stays nil.
+func skipOuterExpressions(node *ast.Node) *ast.Node {
+	if node == nil {
+		return nil
+	}
+	return ast.SkipOuterExpressions(node, ast.OEKAll)
+}
+
+// libraryModule is `library?.module`, with ok false for undefined.
+func libraryModule(library *model.LibraryCall) (module string, ok bool) {
+	if library == nil || library.Module == nil {
+		return "", false
+	}
+	return *library.Module, true
+}
+
+// startOf is `node.getStart()`: a byte offset in the node's own file.
+func startOf(node *ast.Node) int {
+	return tsx.Start(ast.GetSourceFileOfNode(node), node)
+}
+
+// programOf is `context.program`: the compiler program, nil where the TypeScript has none.
+func programOf(context *model.SecurityRuleContext) *compiler.Program {
+	if context.Program == nil {
+		return nil
+	}
+	return context.Program.TS
+}

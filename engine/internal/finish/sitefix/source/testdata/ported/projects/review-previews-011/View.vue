@@ -1,0 +1,1 @@
+<template><span v-for="item of items" :id="item.id" /></template>

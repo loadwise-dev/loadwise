@@ -23,12 +23,12 @@ const referencingProject = {
   'lib/index.ts': 'export const value = 1;\n',
 };
 
-async function firstWatchOutput(directory: string, editorEvents: boolean): Promise<WatchOutput> {
+async function firstWatchOutput(directory: string): Promise<WatchOutput> {
   const child = spawn(process.execPath, [heapFlag, cliEntryPath, 'perf', '--watch', '--json', '-p', 'tsconfig.json'], {
     cwd: directory,
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, LOADWISE_AGENT: '0', LOADWISE_EDITOR_WATCH_EVENTS: editorEvents ? '1' : '0' },
+    env: { ...process.env, LOADWISE_AGENT: '0' },
   });
   const closed = once(child, 'close');
   const output: WatchOutput = { stdout: '', stderr: '' };
@@ -51,16 +51,9 @@ async function firstWatchOutput(directory: string, editorEvents: boolean): Promi
   return output;
 }
 
-test('perf --watch --json reports watch errors as JSON on stdout for the editor', async (context) => {
+test('perf --watch --json keeps watch errors on stderr', async (context) => {
   const directory = tempProject(context, referencingProject);
-  const output = await firstWatchOutput(directory, true);
-  assert.deepEqual(JSON.parse(output.stdout.trim().split('\n')[0]), { watchError: referenceError });
-  assert.doesNotMatch(output.stderr, /Watch a leaf project/);
-});
-
-test('perf --watch --json keeps watch errors on stderr outside the editor', async (context) => {
-  const directory = tempProject(context, referencingProject);
-  const output = await firstWatchOutput(directory, false);
+  const output = await firstWatchOutput(directory);
   assert.match(output.stderr, /Watch a leaf project with -p\./);
   assert.doesNotMatch(output.stdout, /watchError/);
 });

@@ -1,11 +1,9 @@
 // Performance fix samples for loop, callback and request-handler builders that had no verification
 // sample before.
-import { validateParallelReads } from '../../../../lib/performance/query-loops/parallel-reads.js';
-import type { FixVerificationCase } from '../../../types/fix-verification.js';
+import type { FixVerificationCase } from '../../fix-verification-cases.js';
 import type { FileMap } from '../../../types/project-files.js';
-import type { PerformancePolicy } from '../../../../lib/performance/types/performance-policy.js';
 
-function sample(ruleId: string, files: FileMap, policy?: PerformancePolicy): FixVerificationCase {
+function sample(ruleId: string, files: FileMap, policy?: Record<string, unknown>): FixVerificationCase {
   return { ruleId, files: { 'package.json': '{}', ...files }, policy };
 }
 
@@ -33,20 +31,17 @@ export declare function In<T>(values: T[]): T;`,
 };
 
 const performanceHandlerCases: FixVerificationCase[] = [
-  sample(
-    'llm-call-without-max-tokens',
-    {
-      'src/summary.ts':
-        "import OpenAI from 'openai';\nexport const summary = new OpenAI().responses.create({ model: 'example' });\n",
-      'node_modules/openai/index.d.ts': `export class Responses {
+  sample('llm-call-without-max-tokens', {
+    'src/summary.ts':
+      "import OpenAI from 'openai';\nexport const summary = new OpenAI().responses.create({ model: 'example' });\n",
+    'node_modules/openai/index.d.ts': `export class Responses {
   create(options: { model: string; max_output_tokens?: number }): Promise<unknown>;
 }
 export default class OpenAI { responses: Responses; }`,
-    },
-    {
-      ruleOptions: (ruleId) => (ruleId === 'llm-call-without-max-tokens' ? { maxOutputTokens: 1200 } : undefined),
-    },
-  ),
+    'loadwise.config.json': JSON.stringify({
+      rules: { 'llm-call-without-max-tokens': { level: 'error', options: { maxOutputTokens: 1200 } } },
+    }),
+  }),
   sample('notification-send-in-loop', {
     'src/service.ts': `import { messaging } from 'firebase-admin';
 export async function run(devices: { token: string }[]) {
@@ -172,7 +167,7 @@ export async function dashboard(id: string) {
       'node_modules/@app/reads/index.d.ts': `export function fetchUser(id?: string): Promise<string>;
 export function fetchPosts(id?: string): Promise<string>;`,
     },
-    { parallelReads: validateParallelReads([{ from: '@app/reads', exports: ['fetchUser', 'fetchPosts'] }]) },
+    { parallelReads: [{ from: '@app/reads', exports: ['fetchUser', 'fetchPosts'] }] },
   ),
 ];
 

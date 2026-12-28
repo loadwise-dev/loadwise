@@ -14,7 +14,7 @@ fixable: manual
 
 The rule reports an escaping await, throw, or returned thenable when its failure can leave callers pending. Returning a thenable from inside a `try` lets the async executor adopt it after leaving that handler. Using `return await` sends its rejection through the local `catch`.
 
-Use `loadwise rel --all-findings` to see cases where an unexpected synchronous failure could reject the ignored executor promise, a catch already settled the outer promise before later work failed, or an armed timer can still settle callers after a failure. A plain, non-abortable `node:timers/promises` delay with a numeric delay and a primitive result also does not by itself imply an escaping rejection.
+These cases are marked contextual: an unexpected synchronous failure could reject the ignored executor promise, a catch already settled the outer promise before later work failed, or an armed timer can still settle callers after a failure. A plain, non-abortable `node:timers/promises` delay with a numeric delay and a primitive result also does not by itself imply an escaping rejection.
 
 When the only consumer is a two-way `Promise.race` with an independent timer, the rule can mark the finding contextual. The timer gives that caller a way to settle. The executor can still produce an unhandled rejection, and any separate consumer of the original promise could wait indefinitely.
 

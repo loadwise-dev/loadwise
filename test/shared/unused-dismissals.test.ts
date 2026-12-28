@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
-import { listReviewDirectives } from '../../lib/maintainability/cli/review-directive.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const tsconfig = JSON.stringify({ compilerOptions: { strict: true }, include: ['*.ts'] });
@@ -31,21 +30,6 @@ function loadwise(root: string, ...args: string[]) {
   });
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }
-
-test('listReviewDirectives reads real line comments only', () => {
-  const text = [
-    '// loadwise-reviewed swallowed-error -- first',
-    'const template = `',
-    '// loadwise-reviewed swallowed-error -- inside a template',
-    '`;',
-    '/*',
-    '// loadwise-reviewed swallowed-error -- inside a block comment',
-    '*/',
-    '',
-  ].join('\n');
-  assert.deepEqual(listReviewDirectives('a.ts', text), [{ ruleId: 'swallowed-error', reason: 'first', line: 1 }]);
-  assert.deepEqual(listReviewDirectives('a.md', text), []);
-});
 
 test('--report-unused-dismissals reports only the comment that dismisses nothing', (context) => {
   const root = project(context, { 'index.ts': source });

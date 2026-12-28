@@ -2,6 +2,7 @@
 import { CodeActionKind } from 'vscode-languageserver';
 import type { CodeAction, CodeActionParams, CodeLens, Command, Diagnostic, Range } from 'vscode-languageserver';
 import { samePosition } from './editor-document.js';
+import { canDismiss } from '../shared/system/can-dismiss.js';
 import { bulkFixesFor, fixAllEdit, fixEdit, missingFolders } from './fix-edits.js';
 import type { FixWorkspace } from './fix-edits.js';
 import { currentIssueRange, mayHaveMovedToLine, type PublishedFinding, type WorkspaceFix } from './diagnostics.js';
@@ -98,6 +99,7 @@ function quickFixes(
   for (const entry of selected) {
     const { fix, dismissal, ruleId } = entry.anchor;
     if (fix) actions.push(applyFixAction(entry, fix, workspace));
+    if (!canDismiss(ruleId)) continue;
     actions.push(dismissAction(entry, 'Dismiss this finding (' + ruleId + ')', dismissal));
     if (fileWide.has(ruleId)) continue;
     fileWide.add(ruleId);
@@ -219,10 +221,12 @@ function codeLenses(
     }
     const line = current.start.line;
     const range = { start: { line, character: 0 }, end: { line, character: 0 } };
-    lenses.push(
-      { range, command: command(individualFixTitle(anchor.ruleId, anchor.fix), commands.applyFix, anchor.fix) },
-      { range, command: command('Dismiss', commands.dismiss, anchor.dismissal) },
-    );
+    lenses.push({
+      range,
+      command: command(individualFixTitle(anchor.ruleId, anchor.fix), commands.applyFix, anchor.fix),
+    });
+    if (canDismiss(anchor.ruleId))
+      lenses.push({ range, command: command('Dismiss', commands.dismiss, anchor.dismissal) });
   }
   // The command takes a URI, so it cannot be restricted to just the still-visible fixes.
   const bulkCount = hasStaleFix ? 0 : bulkFixesFor(entries).eligible.length;

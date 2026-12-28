@@ -1,0 +1,546 @@
+[
+ {
+  "input": {
+   "op": "diagnostics",
+   "file": "/project/sample.ts",
+   "text": "#!/usr/bin/env node\n'use strict';\nimport fs, { readFile as read } from 'node:fs'; // eslint-disable-line\nimport type { Stats } from 'node:fs';\nimport * as path from './other.js';\n\n/* A leading comment. */\nconst greeting = `hello\n  world`;\nexport class Reader {\n  constructor() {}\n  load(name: string) {\n    const target = path.join(name, \"data\")\n    ;[target].forEach((entry) => read(entry, () => {}));\n    return { open: () => fs.openSync(target) }\n  }\n}\nexport function twice(value: number): number;\nexport function twice(value: string): string;\nexport function twice(value: any) { return value }\nexport const make = (stats: Stats) => path.join(greeting, String(stats.size));\n",
+   "bind": true
+  },
+  "result": {
+   "binding": [],
+   "syntax": []
+  }
+ },
+ {
+  "input": {
+   "op": "diagnostics",
+   "file": "/project/sample.ts",
+   "text": "const = ;\nlet twice = 1;\nlet twice = 2;\nfunction again() {}\nfunction again() {}\n",
+   "bind": true
+  },
+  "result": {
+   "binding": [
+    "Cannot redeclare block-scoped variable 'twice'.",
+    "Cannot redeclare block-scoped variable 'twice'.",
+    "duplicate implementation of again"
+   ],
+   "syntax": [
+    {
+     "message": "Variable declaration expected.",
+     "line": 1
+    }
+   ]
+  }
+ },
+ {
+  "input": {
+   "op": "importBlock",
+   "text": "import a, { b as c, type d } from 'x';\nimport type * as e from './y.js';"
+  },
+  "result": {
+   "edits": [
+    {
+     "moduleSpecifier": "x",
+     "named": [
+      "b as c",
+      "type d"
+     ],
+     "defaultName": "a",
+     "isTypeOnly": false
+    },
+    {
+     "moduleSpecifier": "./y.js",
+     "named": [],
+     "namespaceName": "e",
+     "isTypeOnly": true
+    }
+   ]
+  }
+ },
+ {
+  "input": {
+   "op": "importBlock",
+   "text": "import a from 'x'; // why"
+  },
+  "result": {
+   "edits": [
+    {
+     "moduleSpecifier": "x",
+     "named": [],
+     "defaultName": "a",
+     "isTypeOnly": false
+    }
+   ]
+  }
+ },
+ {
+  "input": {
+   "op": "mergeImports",
+   "file": "/project/sample.ts",
+   "text": "#!/usr/bin/env node\n'use strict';\nimport fs, { readFile as read } from 'node:fs'; // eslint-disable-line\nimport type { Stats } from 'node:fs';\nimport * as path from './other.js';\n\n/* A leading comment. */\nconst greeting = `hello\n  world`;\nexport class Reader {\n  constructor() {}\n  load(name: string) {\n    const target = path.join(name, \"data\")\n    ;[target].forEach((entry) => read(entry, () => {}));\n    return { open: () => fs.openSync(target) }\n  }\n}\nexport function twice(value: number): number;\nexport function twice(value: string): string;\nexport function twice(value: any) { return value }\nexport const make = (stats: Stats) => path.join(greeting, String(stats.size));\n",
+   "edits": [
+    {
+     "moduleSpecifier": "node:fs",
+     "named": [
+      "statSync"
+     ]
+    },
+    {
+     "moduleSpecifier": "it's",
+     "defaultName": "quoted"
+    }
+   ]
+  },
+  "result": {
+   "leadingHeader": true,
+   "matchesImport": true,
+   "textEdits": [
+    {
+     "start": 34,
+     "end": 81,
+     "text": "import fs, { readFile as read, statSync } from 'node:fs';"
+    },
+    {
+     "start": 178,
+     "end": 178,
+     "text": "\nimport quoted from \"it's\";"
+    }
+   ]
+  }
+ },
+ {
+  "input": {
+   "op": "mergeImports",
+   "file": "/project/sample.ts",
+   "text": "#!/usr/bin/env node\n'use strict';\nimport fs, { readFile as read } from 'node:fs'; // eslint-disable-line\nimport type { Stats } from 'node:fs';\nimport * as path from './other.js';\n\n/* A leading comment. */\nconst greeting = `hello\n  world`;\nexport class Reader {\n  constructor() {}\n  load(name: string) {\n    const target = path.join(name, \"data\")\n    ;[target].forEach((entry) => read(entry, () => {}));\n    return { open: () => fs.openSync(target) }\n  }\n}\nexport function twice(value: number): number;\nexport function twice(value: string): string;\nexport function twice(value: any) { return value }\nexport const make = (stats: Stats) => path.join(greeting, String(stats.size));\n",
+   "edits": [
+    {
+     "moduleSpecifier": "./other.js",
+     "named": [
+      "join"
+     ]
+    }
+   ]
+  },
+  "result": {
+   "leadingHeader": true,
+   "matchesImport": true,
+   "textEdits": [
+    {
+     "start": 178,
+     "end": 178,
+     "text": "\nimport { join } from './other.js';"
+    }
+   ]
+  }
+ },
+ {
+  "input": {
+   "op": "combineBindings",
+   "ruleId": "unused-import",
+   "before": "import first, { second, third } from 'x';",
+   "afters": [
+    "import first, { third } from 'x';",
+    "import first, { second } from 'x';"
+   ]
+  },
+  "result": {
+   "after": "import first from 'x';"
+  }
+ },
+ {
+  "input": {
+   "op": "combineBindings",
+   "ruleId": "unused-import",
+   "before": "import { second, third } from 'x';",
+   "afters": [
+    "import { third } from 'x';",
+    "import { second } from 'x';"
+   ]
+  },
+  "result": {
+   "after": null
+  }
+ },
+ {
+  "input": {
+   "op": "combineBindings",
+   "ruleId": "unused-export",
+   "before": "export { one, two, three };",
+   "afters": [
+    "export { two, three };",
+    "export { one, three };"
+   ]
+  },
+  "result": {
+   "after": "export { three };"
+  }
+ },
+ {
+  "input": {
+   "op": "formatSiblings",
+   "file": "/project/sample.ts",
+   "text": "const a = {x:1};\nconst b = [1,2];\n",
+   "formatted": "const a = { x: 1 };\nconst b = [1, 2];\n",
+   "rangeStart": 0,
+   "rangeEnd": 16
+  },
+  "result": {
+   "text": "const a = { x: 1 };\nconst b = [1,2];\n"
+  }
+ },
+ {
+  "input": {
+   "op": "fileStyle",
+   "file": "/project/view.tsx",
+   "text": "import { useState } from 'react';\nimport { format } from './format';\n\nexport function View({ date }: { date: string }) {\n  const [open, setOpen] = useState(false);\n  const label = format(date);\n  return (\n    <div className=\"box\" onClick={() => setOpen(!open)}>\n      {label}\n    </div>\n  );\n}\n"
+  },
+  "result": {
+   "insideText": [],
+   "lineCount": 13,
+   "nodeStartRows": [
+    0,
+    1,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    12
+   ],
+   "statements": [
+    {
+     "end": 33,
+     "closesAfter": false,
+     "newLineAfter": true,
+     "nextCharacter": "i"
+    },
+    {
+     "end": 68,
+     "closesAfter": false,
+     "newLineAfter": true,
+     "nextCharacter": "e"
+    },
+    {
+     "end": 163,
+     "closesAfter": false,
+     "newLineAfter": true,
+     "nextCharacter": "c"
+    },
+    {
+     "end": 193,
+     "closesAfter": false,
+     "newLineAfter": true,
+     "nextCharacter": "r"
+    },
+    {
+     "end": 291,
+     "closesAfter": true,
+     "newLineAfter": true,
+     "nextCharacter": "}"
+    }
+   ],
+   "strings": [
+    {
+     "start": 25,
+     "end": 32
+    },
+    {
+     "start": 57,
+     "end": 67
+    }
+   ],
+   "syntaxErrors": 0
+  }
+ },
+ {
+  "input": {
+   "op": "fileStyle",
+   "file": "/project/sample.ts",
+   "text": "#!/usr/bin/env node\n'use strict';\nimport fs, { readFile as read } from 'node:fs'; // eslint-disable-line\nimport type { Stats } from 'node:fs';\nimport * as path from './other.js';\n\n/* A leading comment. */\nconst greeting = `hello\n  world`;\nexport class Reader {\n  constructor() {}\n  load(name: string) {\n    const target = path.join(name, \"data\")\n    ;[target].forEach((entry) => read(entry, () => {}));\n    return { open: () => fs.openSync(target) }\n  }\n}\nexport function twice(value: number): number;\nexport function twice(value: string): string;\nexport function twice(value: any) { return value }\nexport const make = (stats: Stats) => path.join(greeting, String(stats.size));\n"
+  },
+  "result": {
+   "insideText": [
+    8
+   ],
+   "lineCount": 22,
+   "nodeStartRows": [
+    1,
+    2,
+    3,
+    4,
+    7,
+    9,
+    10,
+    11,
+    12,
+    14,
+    17,
+    18,
+    19,
+    20,
+    21
+   ],
+   "statements": [
+    {
+     "end": 33,
+     "closesAfter": false,
+     "newLineAfter": true,
+     "nextCharacter": "i"
+    },
+    {
+     "end": 81,
+     "closesAfter": false,
+     "newLineAfter": true,
+     "nextCharacter": "i"
+    },
+    {
+     "end": 142,
+     "closesAfter": false,
+     "newLineAfter": true,
+     "nextCharacter": "i"
+    },
+    {
+     "end": 178,
+     "closesAfter": false,
+     "newLineAfter": true,
+     "nextCharacter": "c"
+    },
+    {
+     "end": 238,
+     "closesAfter": false,
+     "newLineAfter": true,
+     "nextCharacter": "e"
+    },
+    {
+     "end": 351,
+     "closesAfter": false,
+     "newLineAfter": false,
+     "nextCharacter": "["
+    },
+    {
+     "end": 402,
+     "closesAfter": false,
+     "newLineAfter": true,
+     "nextCharacter": "r"
+    },
+    {
+     "end": 449,
+     "closesAfter": true,
+     "newLineAfter": true,
+     "nextCharacter": "}"
+    },
+    {
+     "end": 596,
+     "closesAfter": true,
+     "newLineAfter": false,
+     "nextCharacter": "}"
+    },
+    {
+     "end": 677,
+     "closesAfter": true,
+     "newLineAfter": true,
+     "nextCharacter": ""
+    }
+   ],
+   "strings": [
+    {
+     "start": 20,
+     "end": 32
+    },
+    {
+     "start": 71,
+     "end": 80
+    },
+    {
+     "start": 132,
+     "end": 141
+    },
+    {
+     "start": 165,
+     "end": 177
+    },
+    {
+     "start": 338,
+     "end": 344
+    }
+   ],
+   "syntaxErrors": 0
+  }
+ },
+ {
+  "input": {
+   "op": "anchors",
+   "locations": [
+    {
+     "file": "/project/sample.ts",
+     "line": 13,
+     "column": 5
+    },
+    {
+     "file": "/project/sample.ts",
+     "line": 14,
+     "column": 6
+    },
+    {
+     "file": "/project/sample.ts",
+     "line": 15
+    },
+    {
+     "file": "/project/sample.ts",
+     "line": 9
+    }
+   ],
+   "texts": {
+    "/project/sample.ts": "#!/usr/bin/env node\n'use strict';\nimport fs, { readFile as read } from 'node:fs'; // eslint-disable-line\nimport type { Stats } from 'node:fs';\nimport * as path from './other.js';\n\n/* A leading comment. */\nconst greeting = `hello\n  world`;\nexport class Reader {\n  constructor() {}\n  load(name: string) {\n    const target = path.join(name, \"data\")\n    ;[target].forEach((entry) => read(entry, () => {}));\n    return { open: () => fs.openSync(target) }\n  }\n}\nexport function twice(value: number): number;\nexport function twice(value: string): string;\nexport function twice(value: any) { return value }\nexport const make = (stats: Stats) => path.join(greeting, String(stats.size));\n"
+   }
+  },
+  "result": {
+   "anchors": [
+    {
+     "declarationPath": [
+      "Reader",
+      "load"
+     ],
+     "contextFingerprint": "970e744e59f6",
+     "statementLine": "\u0000baseline-tokens-v1\u0000[false,[\"const\",\"target\",\"=\",\"path\",\".\",\"join\",\"(\",\"name\",\",\",\"\\\"data\\\"\",\")\"]]"
+    },
+    {
+     "declarationPath": [
+      "Reader",
+      "load"
+     ],
+     "contextFingerprint": "8b7c8b18d2bb",
+     "statementLine": "\u0000baseline-tokens-v1\u0000[true,[\";\",\"[\",\"target\",\"]\",\".\",\"forEach\",\"(\",\"(\",\"entry\",\")\",\"=>\",\"read\",\"(\",\"entry\",\",\",\"(\",\")\",\"=>\",\"{\",\"}\",\")\",\")\"]]"
+    },
+    {
+     "declarationPath": [
+      "Reader",
+      "load"
+     ],
+     "contextFingerprint": "d3e6067f6694",
+     "statementLine": "\u0000baseline-tokens-v1\u0000[true,[\"return\",\"{\",\"open\",\":\",\"(\",\")\",\"=>\",\"fs\",\".\",\"openSync\",\"(\",\"target\",\")\",\"}\"]]"
+    },
+    {
+     "declarationPath": [
+      "greeting"
+     ],
+     "contextFingerprint": "f829bfffb757"
+    }
+   ]
+  }
+ },
+ {
+  "input": {
+   "op": "anchors",
+   "locations": [
+    {
+     "file": "/project/view.tsx",
+     "line": 8,
+     "column": 5
+    },
+    {
+     "file": "/project/view.tsx",
+     "line": 10
+    }
+   ],
+   "texts": {
+    "/project/view.tsx": "import { useState } from 'react';\nimport { format } from './format';\n\nexport function View({ date }: { date: string }) {\n  const [open, setOpen] = useState(false);\n  const label = format(date);\n  return (\n    <div className=\"box\" onClick={() => setOpen(!open)}>\n      {label}\n    </div>\n  );\n}\n"
+   },
+   "independent": true
+  },
+  "result": {
+   "anchors": [
+    {
+     "declarationPath": [
+      "View"
+     ],
+     "contextFingerprint": "c5d646b8589a"
+    },
+    {
+     "declarationPath": [
+      "View"
+     ],
+     "contextFingerprint": "c5d646b8589a"
+    }
+   ]
+  }
+ },
+ {
+  "input": {
+   "op": "importedCalls",
+   "file": "/project/sample.ts",
+   "text": "#!/usr/bin/env node\n'use strict';\nimport fs, { readFile as read } from 'node:fs'; // eslint-disable-line\nimport type { Stats } from 'node:fs';\nimport * as path from './other.js';\n\n/* A leading comment. */\nconst greeting = `hello\n  world`;\nexport class Reader {\n  constructor() {}\n  load(name: string) {\n    const target = path.join(name, \"data\")\n    ;[target].forEach((entry) => read(entry, () => {}));\n    return { open: () => fs.openSync(target) }\n  }\n}\nexport function twice(value: number): number;\nexport function twice(value: string): string;\nexport function twice(value: any) { return value }\nexport const make = (stats: Stats) => path.join(greeting, String(stats.size));\n",
+   "lines": [
+    13,
+    14,
+    23
+   ]
+  },
+  "result": {
+   "calls": [
+    [
+     {
+      "module": "./other.js",
+      "exported": "*",
+      "member": "join"
+     },
+     {
+      "module": "./other.js",
+      "exported": "*",
+      "member": "join"
+     }
+    ],
+    [
+     {
+      "module": "./other.js",
+      "exported": "*",
+      "member": "join"
+     },
+     {
+      "module": "node:fs",
+      "exported": "readFile"
+     }
+    ],
+    []
+   ]
+  }
+ },
+ {
+  "input": {
+   "op": "scopes",
+   "file": "/project/sample.ts",
+   "text": "#!/usr/bin/env node\n'use strict';\nimport fs, { readFile as read } from 'node:fs'; // eslint-disable-line\nimport type { Stats } from 'node:fs';\nimport * as path from './other.js';\n\n/* A leading comment. */\nconst greeting = `hello\n  world`;\nexport class Reader {\n  constructor() {}\n  load(name: string) {\n    const target = path.join(name, \"data\")\n    ;[target].forEach((entry) => read(entry, () => {}));\n    return { open: () => fs.openSync(target) }\n  }\n}\nexport function twice(value: number): number;\nexport function twice(value: string): string;\nexport function twice(value: any) { return value }\nexport const make = (stats: Stats) => path.join(greeting, String(stats.size));\n",
+   "locations": [
+    {
+     "line": 13,
+     "column": 5
+    },
+    {
+     "line": 15,
+     "column": 22
+    },
+    {
+     "line": 1,
+     "column": 1
+    }
+   ]
+  },
+  "result": {
+   "scopes": [
+    [
+     "Reader",
+     "load"
+    ],
+    [
+     "Reader",
+     "load",
+     "open"
+    ],
+    []
+   ]
+  }
+ }
+]

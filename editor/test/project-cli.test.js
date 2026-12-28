@@ -31,6 +31,32 @@ async function installFixture(root, overrides = {}) {
   return realpath(checker);
 }
 
+test('an install with engine pins needs its platform binary before it replaces the bundled checkers', async (context) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'loadwise-project-'));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const environment = process.env;
+  process.env = {};
+  context.after(() => {
+    process.env = environment;
+  });
+  const target = `${process.platform}-${process.arch}`;
+  const checker = await installFixture(root, {
+    version: releaseVersion,
+    loadwiseEngine: { sha256: { [target]: 'dummy' } },
+  });
+  const messages = [];
+  const select = () => projectCli(root, undefined, { log: (message) => messages.push(message) });
+  assert.equal(await select(), undefined);
+  assert.match(messages.pop(), /platform engine/);
+  const engine = path.join(root, 'node_modules', '@loadwise', 'engine-' + target);
+  await mkdir(path.join(engine, 'bin'), { recursive: true });
+  await writeFile(path.join(engine, 'package.json'), '{}');
+  assert.equal(await select(), undefined);
+  const executable = process.platform === 'win32' ? 'loadwise-engine.exe' : 'loadwise-engine';
+  await writeFile(path.join(engine, 'bin', executable), '', { mode: 0o755 });
+  assert.equal(await select(), checker);
+});
+
 test('selects the nearest compatible project installation, including hoisted dependencies', async (context) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'loadwise-project-'));
   context.after(() => rm(root, { recursive: true, force: true }));
@@ -80,6 +106,10 @@ test('follows the bundled server version and explains each rejected installation
   assert.equal(await select('0.12.0'), next);
   assert.equal(await select('0.11.4'), undefined);
   assert.match(messages.pop(), /0\.12\.3 is newer than the bundled server 0\.11\.4/);
+
+  const releaseCandidate = `${releaseVersion.split('-')[0]}-test.1`;
+  const candidate = await installFixture(root, { version: releaseCandidate });
+  assert.equal(await select(releaseCandidate), candidate, 'a prerelease matches the server of the same version');
 
   await installFixture(root, { version: '0.5.1' });
   assert.equal(await select('0.11.0'), undefined);

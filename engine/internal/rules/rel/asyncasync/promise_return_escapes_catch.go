@@ -1,0 +1,432 @@
+package asyncasync
+
+import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
+)
+
+const promiseReturnRuleID = "promise-return-escapes-catch"
+
+var standardPromiseInterfaces = jskit.SetOf("Promise", "PromiseLike")
+
+// hasAsteriskToken is `'asteriskToken' in node && node.asteriskToken`.
+func hasAsteriskToken(function *ast.Node) bool {
+	switch function.Kind {
+	case ast.KindFunctionDeclaration:
+		return function.AsFunctionDeclaration().AsteriskToken != nil
+	case ast.KindFunctionExpression:
+		return function.AsFunctionExpression().AsteriskToken != nil
+	case ast.KindMethodDeclaration:
+		return function.AsMethodDeclaration().AsteriskToken != nil
+	}
+	return false
+}
+
+func cleanupMethod(block *ast.Node) string {
+	method := ""
+	containsCall(block, func(call *ast.Node) bool {
+		callee := skipOuterExpressions(call.Expression())
+		if !ast.IsPropertyAccessExpression(callee) {
+			return false
+		}
+		switch name := callee.Name().Text(); name {
+		case "release", "unlock", "close", "dispose", "end", "rm":
+			method = name
+		}
+		return method != ""
+	})
+	return method
+}
+
+func afterAwaitUsing(block, child *ast.Node) bool {
+	if block.SubtreeFacts()&ast.SubtreeContainsUsing == 0 {
+		return false
+	}
+	for _, step := range tsx.Statements(block) {
+		if step == child {
+			break
+		}
+		if ast.IsVariableStatement(step) && ast.IsVarAwaitUsing(step.AsVariableStatement().DeclarationList) {
+			return true
+		}
+	}
+	return false
+}
+
+// A catch retains the existing rejection advice. Cleanup-only findings require
+// a fresh call, since a returned identifier may already have settled.
+func returnGuards(statement *ast.Node, freshCall bool) (caught bool, cleanup string) {
+	owner := tsx.FindAncestor(statement, ast.IsFunctionLike)
+	if owner == nil || hasAsteriskToken(owner) || !coresyntaxast.IsAsyncFunction(owner) {
+		return false, ""
+	}
+	child := statement
+	for parent := tsx.Parent(child); parent != owner; child, parent = parent, tsx.Parent(parent) {
+		if ast.IsTryStatement(parent) {
+			guard := parent.AsTryStatement()
+			if child == guard.TryBlock && guard.CatchClause != nil {
+				caught = true
+			}
+			if freshCall && !caught && cleanup == "" && guard.FinallyBlock != nil && child != guard.FinallyBlock {
+				cleanup = cleanupMethod(guard.FinallyBlock)
+			}
+		} else if freshCall && !caught && cleanup == "" && ast.IsBlock(parent) && afterAwaitUsing(parent, child) {
+			cleanup = "await using"
+		}
+	}
+	return caught, cleanup
+}
+
+func guardingCatch(statement *ast.Node) *ast.Node {
+	child := statement
+	for parent := tsx.Parent(child); parent != nil && !ast.IsFunctionLike(parent); child, parent = parent, tsx.Parent(parent) {
+		if parent.Kind == ast.KindTryStatement && child == parent.AsTryStatement().TryBlock &&
+			parent.AsTryStatement().CatchClause != nil {
+			return parent.AsTryStatement().CatchClause
+		}
+	}
+	return nil
+}
+
+func containsCall(node *ast.Node, matches func(call *ast.Node) bool) bool {
+	if ast.IsFunctionLike(node) {
+		return false
+	}
+	return (node.Kind == ast.KindCallExpression && matches(node)) ||
+		tsx.ForEachChildUntil(node, func(child *ast.Node) bool { return containsCall(child, matches) })
+}
+
+// CatchRepeatsEscapedCall is catchRepeatsEscapedCall.
+// `try { return withCache(load) } catch { return load() }`: the catch is a fallback that reruns the
+// returned work, so awaiting would run that work a second time after it rejects.
+func CatchRepeatsEscapedCall(statement *ast.Node) bool {
+	if statement.Expression() == nil {
+		return false
+	}
+	value := skipOuterExpressions(statement.Expression())
+	guard := guardingCatch(statement)
+	if guard == nil || value.Kind != ast.KindCallExpression {
+		return false
+	}
+	sourceFile := ast.GetSourceFileOfNode(statement)
+	repeatedCallees := map[string]bool{tsx.Text(sourceFile, expressionOf(value)): true}
+	for _, argument := range astkit.Arguments(value) {
+		if argument.Kind == ast.KindIdentifier {
+			repeatedCallees[argument.Text()] = true
+		}
+	}
+	return containsCall(guard.AsCatchClause().Block, func(call *ast.Node) bool {
+		return repeatedCallees[tsx.Text(sourceFile, skipOuterExpressions(expressionOf(call)))]
+	})
+}
+
+const explicitRejectionReason = "This line rejects on purpose and the catch has a `Promise.reject` of its own, so the caller is probably meant to receive this rejection as it is."
+
+// `return Promise.reject(error)` rejects on purpose. It does no work that a catch could repeat.
+func isExplicitRejection(value *ast.Node, context *rule.Context) bool {
+	if value.Kind != ast.KindCallExpression {
+		return false
+	}
+	access := skipOuterExpressions(expressionOf(value))
+	if access.Kind != ast.KindPropertyAccessExpression || access.Name().Text() != "reject" {
+		return false
+	}
+	receiver := expressionOf(access)
+	return receiver.Kind == ast.KindIdentifier && receiver.Text() == "Promise" && isGlobalPromiseConstructor(receiver, context)
+}
+
+const downstreamRecoveryReason = "The following promise catch calls another operation. If the local catch recovers, adding await can skip that retry or fallback."
+
+func switchAlwaysThrows(statement *ast.Node, tailThrows bool) bool {
+	clauses := statement.AsSwitchStatement().CaseBlock.AsCaseBlock().Clauses.Nodes
+	hasDefault := false
+	for _, clause := range clauses {
+		if clause.Kind == ast.KindDefaultClause {
+			hasDefault = true
+			break
+		}
+	}
+	if !tailThrows && !hasDefault {
+		return false
+	}
+	for index := len(clauses) - 1; index >= 0; index-- {
+		if !statementsAlwaysThrow(tsx.Statements(clauses[index]), tailThrows) {
+			return false
+		}
+		// Earlier cases can fall through into this case, which always throws.
+		tailThrows = true
+	}
+	return true
+}
+
+// Only offer an edit through a downstream handler when the local catch provably rejects on every path.
+func statementsAlwaysThrow(steps []*ast.Node, tailThrows bool) bool {
+	for index := len(steps) - 1; index >= 0; index-- {
+		step := steps[index]
+		switch step.Kind {
+		case ast.KindThrowStatement:
+			tailThrows = true
+		case ast.KindBlock:
+			tailThrows = statementsAlwaysThrow(tsx.Statements(step), tailThrows)
+		case ast.KindIfStatement:
+			ifStatement := step.AsIfStatement()
+			thenThrows := statementsAlwaysThrow([]*ast.Node{ifStatement.ThenStatement}, tailThrows)
+			elseThrows := tailThrows
+			if thenThrows && ifStatement.ElseStatement != nil {
+				elseThrows = statementsAlwaysThrow([]*ast.Node{ifStatement.ElseStatement}, tailThrows)
+			}
+			tailThrows = thenThrows && elseThrows
+		case ast.KindSwitchStatement:
+			tailThrows = switchAlwaysThrows(step, tailThrows)
+		case ast.KindExpressionStatement, ast.KindVariableStatement, ast.KindEmptyStatement:
+		default:
+			tailThrows = false
+		}
+	}
+	return tailThrows
+}
+
+func mayRecoverLocally(statement *ast.Node) bool {
+	child := statement
+	for parent := tsx.Parent(child); parent != nil && !ast.IsFunctionLike(parent); child, parent = parent, tsx.Parent(parent) {
+		if parent.Kind != ast.KindTryStatement {
+			continue
+		}
+		tryStatement := parent.AsTryStatement()
+		if tryStatement.FinallyBlock != nil {
+			return true
+		}
+		if child != tryStatement.TryBlock || tryStatement.CatchClause == nil {
+			continue
+		}
+		if !statementsAlwaysThrow(tsx.Statements(tryStatement.CatchClause.AsCatchClause().Block), false) {
+			return true
+		}
+	}
+	return false
+}
+
+// HasDownstreamRecovery is hasDownstreamRecovery.
+// A recovering local catch can bypass the following handler regardless of which operation it calls.
+func HasDownstreamRecovery(statement *ast.Node) bool {
+	enclosing := coresyntaxast.EnclosingFunction(statement)
+	if enclosing == nil {
+		return false
+	}
+	handler := sharedmisc.OutermostExpression(enclosing)
+	then := tsx.Parent(handler)
+	if then == nil || then.Kind != ast.KindCallExpression || argumentAt(then, 0) != handler ||
+		expressionOf(then).Kind != ast.KindPropertyAccessExpression || expressionOf(then).Name().Text() != "then" {
+		return false
+	}
+	chain := sharedmisc.OutermostExpression(then)
+	member := tsx.Parent(chain)
+	if member == nil || member.Kind != ast.KindPropertyAccessExpression || expressionOf(member) != chain ||
+		member.Name().Text() != "catch" {
+		return false
+	}
+	catcher := tsx.Parent(member)
+	if catcher == nil || catcher.Kind != ast.KindCallExpression || expressionOf(catcher) != member {
+		return false
+	}
+	fallback := sharedmisc.UnwrapExpression(argumentAt(catcher, 0))
+	if fallback == nil || !isArrowOrFunctionExpression(fallback) {
+		return false
+	}
+	return containsCall(fallback.Body(), func(*ast.Node) bool { return true }) && mayRecoverLocally(statement)
+}
+
+func isStandardPromise(typ *checker.Type, context *rule.Context) bool {
+	if typ.IsUnion() {
+		for _, member := range typ.Types() {
+			if !isStandardPromise(member, context) {
+				return false
+			}
+		}
+		return true
+	}
+	then := context.Checker.GetPropertyOfType(typ, "then")
+	if then == nil {
+		return false
+	}
+	for _, declaration := range then.Declarations {
+		owner := tsx.Parent(declaration)
+		if owner != nil && owner.Kind == ast.KindInterfaceDeclaration &&
+			standardPromiseInterfaces[owner.Name().Text()] &&
+			reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(declaration)) {
+			return true
+		}
+	}
+	return false
+}
+
+func callsResolver(call, parameter *ast.Node, context *rule.Context) bool {
+	callee := skipOuterExpressions(expressionOf(call))
+	name := parameter.Name()
+	if callee.Kind != ast.KindIdentifier || name.Kind != ast.KindIdentifier || callee.Text() != name.Text() {
+		return false
+	}
+	symbol := context.Checker.GetSymbolAtLocation(callee)
+	return symbol != nil && symbol.ValueDeclaration == parameter
+}
+
+// Even without a reject parameter, resolve can adopt another promise's rejection.
+func isResolveOnlyNewPromise(value *ast.Node, context *rule.Context) bool {
+	if value.Kind != ast.KindNewExpression || expressionOf(value).Kind != ast.KindIdentifier ||
+		expressionOf(value).Text() != "Promise" {
+		return false
+	}
+	first := argumentAt(value, 0)
+	if first == nil {
+		return false
+	}
+	executor := skipOuterExpressions(first)
+	if !isArrowOrFunctionExpression(executor) {
+		return false
+	}
+	parameters := tsx.Parameters(executor)
+	if len(parameters) > 1 || (len(parameters) > 0 && parameters[0].AsParameterDeclaration().DotDotDotToken != nil) {
+		return false
+	}
+	return !executorCanReject(executor.Body(), parameters, expressionOf(value), context)
+}
+
+func executorCanReject(body *ast.Node, parameters []*ast.Node, constructor *ast.Node, context *rule.Context) bool {
+	var resolution *ast.Node
+	multiple := false
+	var visit func(node *ast.Node) bool
+	visit = func(node *ast.Node) bool {
+		if ast.IsFunctionLike(node) {
+			return false
+		}
+		if node.Kind == ast.KindThrowStatement {
+			return true
+		}
+		if node.Kind == ast.KindCallExpression && len(parameters) == 1 && callsResolver(node, parameters[0], context) {
+			multiple = resolution != nil
+			resolution = node
+		}
+		return tsx.ForEachChildUntil(node, visit)
+	}
+	if visit(body) {
+		return true
+	}
+	// Only the first settlement takes effect. Avoid guessing which call wins across branches.
+	if resolution == nil || multiple {
+		return false
+	}
+	argument := argumentAt(resolution, 0)
+	return argument != nil && !isFulfilledPromise(skipOuterExpressions(argument), context) &&
+		isStandardPromise(context.Checker.GetTypeAtLocation(argument), context) && isGlobalPromiseConstructor(constructor, context)
+}
+
+// `const Promise = globalThis.Promise` or an ambient `declare var Promise: PromiseConstructor` still names the
+// global constructor.
+func isGlobalPromiseAlias(declaration *ast.Node) bool {
+	if declaration.Kind != ast.KindVariableDeclaration {
+		return false
+	}
+	if declaration.Initializer() != nil {
+		initializer := skipOuterExpressions(declaration.Initializer())
+		return initializer.Kind == ast.KindPropertyAccessExpression &&
+			expressionOf(initializer).Kind == ast.KindIdentifier &&
+			expressionOf(initializer).Text() == "globalThis" &&
+			initializer.Name().Text() == "Promise"
+	}
+	sourceFile := ast.GetSourceFileOfNode(declaration)
+	declaredType := tsx.DeclaredType(declaration)
+	return sourceFile.IsDeclarationFile &&
+		declaredType != nil &&
+		declaredType.Kind == ast.KindTypeReference &&
+		tsx.Text(sourceFile, declaredType.AsTypeReferenceNode().TypeName) == "PromiseConstructor"
+}
+
+// `Promise.resolve()` or `Promise.resolve('done')` is already fulfilled. Any other argument may be a
+// promise that it adopts, rejection included, and a local `Promise` binding may resolve to anything.
+func isFulfilledPromise(value *ast.Node, context *rule.Context) bool {
+	if value.Kind != ast.KindCallExpression || expressionOf(value).Kind != ast.KindPropertyAccessExpression {
+		return false
+	}
+	access := expressionOf(value)
+	receiver := expressionOf(access)
+	name := access.Name()
+	if receiver.Kind != ast.KindIdentifier || receiver.Text() != "Promise" || name.Text() != "resolve" {
+		return false
+	}
+	if !isGlobalPromiseConstructor(receiver, context) {
+		return false
+	}
+	argument := argumentAt(value, 0)
+	return argument == nil || ast.IsLiteralExpression(argument) ||
+		argument.Kind == ast.KindTrueKeyword || argument.Kind == ast.KindFalseKeyword || argument.Kind == ast.KindNullKeyword
+}
+
+func isGlobalPromiseConstructor(receiver *ast.Node, context *rule.Context) bool {
+	symbol := context.Checker.GetSymbolAtLocation(receiver)
+	if symbol == nil || len(symbol.Declarations) == 0 {
+		return false
+	}
+	for _, declaration := range symbol.Declarations {
+		if !reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(declaration)) &&
+			!isGlobalPromiseAlias(declaration) {
+			return false
+		}
+	}
+	return true
+}
+
+// CheckPromiseReturnEscapesCatch is checkPromiseReturnEscapesCatch.
+func CheckPromiseReturnEscapesCatch(statement *ast.Node, context *rule.Context) {
+	if statement.Expression() == nil {
+		return
+	}
+	value := skipOuterExpressions(statement.Expression())
+	if value.Kind == ast.KindAwaitExpression {
+		return
+	}
+	caught, cleanup := returnGuards(statement, ast.IsCallExpression(value))
+	if !caught && cleanup == "" {
+		return
+	}
+	if isResolveOnlyNewPromise(value, context) || isFulfilledPromise(value, context) {
+		return
+	}
+	if !isStandardPromise(context.Checker.GetTypeAtLocation(value), context) {
+		return
+	}
+	reason := ""
+	if !caught {
+		action := "The finally block can call `" + cleanup + "()`"
+		if cleanup == "await using" {
+			action = "Disposal of the `await using` resource can start"
+		}
+		if cleanup != "release" && cleanup != "unlock" {
+			reason = "Check whether this work depends on the resource and whether cleanup waits for pending operations."
+		}
+		context.Report(statement, promiseReturnRuleID,
+			action+" before the returned promise settles. Use `return await` if the work needs the resource until it finishes.", reason, nil)
+		return
+	}
+	if CatchRepeatsEscapedCall(statement) {
+		reason = "The catch runs the same work again as a fallback, so letting this rejection escape is likely deliberate: awaiting it would run that work twice."
+		if isExplicitRejection(value, context) {
+			reason = explicitRejectionReason
+		}
+	} else if HasDownstreamRecovery(statement) {
+		reason = downstreamRecoveryReason
+	}
+	context.Report(
+		statement,
+		promiseReturnRuleID,
+		"A rejection from this returned promise bypasses the local catch because the try does not await it. Use `return await` inside the try if the catch should handle the rejection.",
+		reason,
+		nil,
+	)
+}

@@ -5,10 +5,12 @@ import fs from 'node:fs';
 import { runGit as spawnGit } from './system/git.js';
 import type { GitResult } from './system/git.js';
 import { unquoteGitPath } from './system/git-paths.js';
+import { isSourceInput } from './system/source-input.js';
 import { terminalSafe } from './system/terminal-safe.js';
 import type { ChangedRanges, ChangeSelection, LineRange } from './types/changed-lines.js';
 
 const hunkHeader = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
+const otherCheckedCode = /\.(?:prisma|vue|svelte|py|go|java|cs|rs|php|rb|kts?|c|h|cc|cpp|cxx|hh|hpp|hxx)$/i;
 const wholeFile: readonly LineRange[] = [[1, Infinity]];
 const maximumDiffBytes = 256 * 1024 * 1024;
 const gitTimeoutMs = 60_000;
@@ -41,11 +43,31 @@ function readGit(directory: string, args: readonly string[]): GitResult {
 }
 
 // Every git read here fails with the flag that asked for it, so the CLI error names the user's input.
-function runGit(directory: string, args: readonly string[], flag: string): string {
+function runGit(directory: string, args: readonly string[], flag: string, explain?: () => string | undefined): string {
   const result = readGit(directory, args);
   const reason = failureReason(directory, result);
-  if (reason !== undefined) throw new Error(`${flag} could not read git changes: ${reason}`);
+  if (reason !== undefined) throw new Error(`${flag} could not read git changes: ${explain?.() ?? reason}`);
   return result.stdout;
+}
+
+// Git is asked by exit status, since its messages follow the user's language.
+function unresolved(directory: string, revision: string): boolean {
+  return readGit(directory, ['rev-parse', '--verify', '--quiet', revision]).status === 1;
+}
+
+// Why nothing can be compared before the first commit of a branch. HEAD alone still resolves where it names a
+// commit the repository has lost, which is another problem.
+function branchWithoutCommit(directory: string): string | undefined {
+  if (!unresolved(directory, headRef)) return undefined;
+  return 'the current branch has no commit yet. Make a first commit, or check the staged files with --staged.';
+}
+
+// Why a comparison with `ref` failed, when Git cannot find its commit or HEAD has none.
+function missingCommit(directory: string, ref: string): string | undefined {
+  const withoutCommit = branchWithoutCommit(directory);
+  if (withoutCommit !== undefined) return withoutCommit;
+  if (!unresolved(directory, `${ref}^{commit}`)) return undefined;
+  return `Git cannot find the commit or branch \`${ref}\`. Check the name, or fetch it first (for example \`git fetch origin main\`); in GitHub Actions set \`fetch-depth: 0\` on actions/checkout.`;
 }
 
 // The commit the working tree is compared with: where the branch left `ref`, so lines the ref gained since
@@ -66,13 +88,34 @@ function comparisonBase(directory: string, ref: string, flag: string): string {
     }
     return ref;
   }
-  throw new Error(`${flag} could not read git changes: ${failureReason(directory, result) ?? 'no merge base found.'}`);
+  const reason = missingCommit(directory, ref) ?? failureReason(directory, result) ?? 'no merge base found.';
+  throw new Error(`${flag} could not read git changes: ${reason}`);
 }
 
 // Diff headers end a file's name with a tab when it contains spaces; a quoted name holds no raw tab.
 function newSidePath(headerLine: string): string | undefined {
   const name = unquoteGitPath(headerLine.slice('+++ '.length).split('\t', 1)[0]);
   return name === '/dev/null' ? undefined : name.replace(/^b\//, '');
+}
+
+// The new-side path of `Binary files a/old and b/new differ`, where it names code. Git prints no hunks for UTF-16
+// source or a file marked `-diff`, which the scan still reads; an image or another real binary stays left out.
+function codeTakenForBinary(line: string): string | undefined {
+  if (!line.startsWith('Binary files ') || !line.endsWith(' differ')) return undefined;
+  const sides = line.slice(0, -' differ'.length);
+  const start = Math.max(sides.lastIndexOf(' and b/'), sides.lastIndexOf(' and "b/'));
+  if (start < 0) return undefined;
+  const file = unquoteGitPath(sides.slice(start + ' and '.length)).replace(/^b\//, '');
+  return isSourceInput(file) || otherCheckedCode.test(file) ? file : undefined;
+}
+
+// The new-side lines of a hunk header. A zero-length hunk only deleted lines; nothing on the new side changed.
+function newSideRange(headerLine: string): LineRange | undefined {
+  const match = hunkHeader.exec(headerLine);
+  if (!match) return undefined;
+  const start = Number(match[1]);
+  const count = match[2] === undefined ? 1 : Number(match[2]);
+  return count === 0 ? undefined : [start, start + count - 1];
 }
 
 // Reads `git diff -U0` text into a map of file -> [start, end] line ranges on the new side. A hunk body
@@ -84,7 +127,10 @@ function parseChangedRanges(diffText: string): ChangedRanges {
   let addedFile = false;
   let currentFile: string | undefined;
   for (const line of diffText.split(/\r?\n/)) {
-    if (line.startsWith('diff --git ')) {
+    const binaryCode = inHeader ? codeTakenForBinary(line) : undefined;
+    if (binaryCode) {
+      changes.set(binaryCode, [...wholeFile]);
+    } else if (line.startsWith('diff --git ')) {
       inHeader = true;
       addedFile = false;
       currentFile = undefined;
@@ -102,13 +148,8 @@ function parseChangedRanges(diffText: string): ChangedRanges {
       if (currentFile && addedFile) changes.set(currentFile, [...wholeFile]);
     } else if (line.startsWith('@@')) {
       inHeader = false;
-      const match = hunkHeader.exec(line);
-      if (!match || !currentFile || addedFile) continue;
-      const start = Number(match[1]);
-      const count = match[2] === undefined ? 1 : Number(match[2]);
-      // A zero-length hunk only deleted lines; nothing on the new side changed.
-      if (count === 0) continue;
-      const range: LineRange = [start, start + count - 1];
+      const range = newSideRange(line);
+      if (!range || !currentFile || addedFile) continue;
       const list = changes.get(currentFile);
       if (list) list.push(range);
       else changes.set(currentFile, [range]);
@@ -160,6 +201,8 @@ function readChangedRanges(
       ...pathspecs,
     ],
     flag,
+    // HEAD is compared with unchecked, so only its diff finds out that there is no commit yet.
+    since === headRef ? () => branchWithoutCommit(directory) : undefined,
   );
   const changes = parseChangedRanges(diffText);
   if (!keepUnchangedRenames) {
@@ -172,8 +215,4 @@ function readChangedRanges(
   return changes;
 }
 
-function overlapsChangedRange(ranges: readonly LineRange[], firstLine: number, lastLine: number): boolean {
-  return ranges.some(([start, end]) => firstLine <= end && lastLine >= start);
-}
-
-export { overlapsChangedRange, parseChangedRanges, readChangedRanges, runGit };
+export { parseChangedRanges, readChangedRanges, runGit };

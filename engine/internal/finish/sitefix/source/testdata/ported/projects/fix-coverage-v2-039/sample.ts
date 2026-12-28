@@ -1,0 +1,1 @@
+import path from './local';function inspect() { return file.originalname; }

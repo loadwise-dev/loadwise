@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "config": "tsconfig.json"
+    },
+    {
+      "config": "jsconfig.json",
+      "companion": true
+    }
+  ]
+}

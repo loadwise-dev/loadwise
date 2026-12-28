@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "typeRoots": [
+      "../a/types"
+    ]
+  },
+  "include": [
+    "src",
+    "../a/src"
+  ]
+}

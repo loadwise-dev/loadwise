@@ -1,0 +1,1229 @@
+[
+ {
+  "project": "syncio-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/bcrypt.ts",
+    "line": 5,
+    "column": 10,
+    "ruleId": "password-hash-sync-in-async",
+    "message": "`bcrypt.hashSync` blocks the event loop for the whole hash (about 50–100 ms at cost 10), stalling every other request. Use `await bcrypt.hash(password, rounds)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "9756821fe379",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/bcrypt.ts",
+    "line": 9,
+    "column": 10,
+    "ruleId": "password-hash-sync-in-async",
+    "message": "`bcrypt.compareSync` blocks the event loop for the whole hash (about 50–100 ms at cost 10), stalling every other request. Use `await bcrypt.compare(password, hash)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "1c525e8bb3c8",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/bcrypt.ts",
+    "line": 13,
+    "column": 10,
+    "ruleId": "password-hash-sync-in-async",
+    "message": "`bcrypt.genSaltSync` blocks the event loop for the whole hash (about 50–100 ms at cost 10), stalling every other request. Use `await bcrypt.genSalt(rounds)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "81a3462a9659",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/bcrypt.ts",
+    "line": 17,
+    "column": 32,
+    "ruleId": "password-hash-sync-in-async",
+    "message": "`bcrypt.hashSync` blocks the event loop for the whole hash (about 50–100 ms at cost 10), stalling every other request. Use `await bcrypt.hash(password, rounds)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "b2622b05bc28",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/bcrypt.ts",
+    "line": 21,
+    "column": 19,
+    "ruleId": "password-hash-sync-in-async",
+    "message": "`bcryptjs.hashSync` blocks the event loop for the whole hash (about 50–100 ms at cost 10), stalling every other request. Use `await bcryptjs.hash(password, rounds)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "0f65aefada90",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/fs-cjs.cjs",
+    "line": 5,
+    "column": 10,
+    "ruleId": "node-sync-fs-in-async",
+    "message": "fs.readFileSync blocks the event loop inside this async function. Await the `node:fs/promises` equivalent, for example `await readFile(path)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "2eb39e9a949d",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/fs-cjs.cjs",
+    "line": 9,
+    "column": 3,
+    "ruleId": "node-sync-fs-in-async",
+    "message": "fs.writeFileSync blocks the event loop inside this async function. Await the `node:fs/promises` equivalent, for example `await readFile(path)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "786e6c0fc52e",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/fs-single.ts",
+    "line": 4,
+    "column": 10,
+    "ruleId": "node-sync-fs-in-async",
+    "message": "fs.readFileSync blocks the event loop inside this async function. Await the `node:fs/promises` equivalent, for example `await readFile(path)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "25e7eab31692",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/fs-sync.ts",
+    "line": 6,
+    "column": 10,
+    "ruleId": "node-sync-fs-in-async",
+    "message": "fs.readFileSync blocks the event loop inside this async function. Await the `node:fs/promises` equivalent, for example `await readFile(path)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "24a2fa55d0a9",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/fs-sync.ts",
+    "line": 10,
+    "column": 16,
+    "ruleId": "node-sync-fs-in-async",
+    "message": "fs.readFileSync blocks the event loop inside this async function. Await the `node:fs/promises` equivalent, for example `await readFile(path)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "94e49ca655a2",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/fs-sync.ts",
+    "line": 11,
+    "column": 3,
+    "ruleId": "node-sync-fs-in-async",
+    "message": "fs.writeFileSync blocks the event loop inside this async function. Await the `node:fs/promises` equivalent, for example `await readFile(path)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "ab3e8effa7c5",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/fs-sync.ts",
+    "line": 15,
+    "column": 10,
+    "ruleId": "node-sync-fs-in-async",
+    "message": "fs.readFileSync blocks the event loop inside this async function. Await the `node:fs/promises` equivalent, for example `await readFile(path)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "9461cfc55dd3",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/fs-sync.ts",
+    "line": 19,
+    "column": 10,
+    "ruleId": "node-sync-fs-in-async",
+    "message": "fs.readFileSync blocks the event loop inside this async function. Await the `node:fs/promises` equivalent, for example `await readFile(path)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "d9b0c3f4a269",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/http-loop.ts",
+    "line": 4,
+    "column": 23,
+    "ruleId": "sequential-http-in-loop",
+    "message": "Awaiting an HTTP request inside a loop runs the requests one after another, so total latency grows with the number of items. Start independent requests together with `Promise.all`, or with a bounded pool such as `p-limit` when the list can be large or the API rate-limits.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "impact": {
+     "kind": "estimated",
+     "before": "N",
+     "after": 1,
+     "unit": "round trips",
+     "method": "query count model"
+    },
+    "id": "69ec95f03771",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/server-cjs.cjs",
+    "line": 8,
+    "column": 1,
+    "ruleId": "express-missing-compression",
+    "message": "This Express server has no response compression middleware (`compression`). Enable `app.use(compression())` (or handle gzip/brotli at your reverse proxy) to reduce JSON and HTML payload sizes.",
+    "contextualReason": "Reverse proxies (Nginx, Cloudflare, ALB) often compress responses outside Node; dismiss if compression is handled at the edge.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "882e95b1c0ad",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/server.ts",
+    "line": 8,
+    "column": 1,
+    "ruleId": "express-missing-compression",
+    "message": "This Express server has no response compression middleware (`compression`). Enable `app.use(compression())` (or handle gzip/brotli at your reverse proxy) to reduce JSON and HTML payload sizes.",
+    "contextualReason": "Reverse proxies (Nginx, Cloudflare, ALB) often compress responses outside Node; dismiss if compression is handled at the edge.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "4f3865099b3c",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/zlib-crypto.ts",
+    "line": 14,
+    "column": 10,
+    "ruleId": "node-sync-crypto-in-async",
+    "message": "crypto.scryptSync blocks the event loop inside this async function. Use the callback form through `util.promisify`, for example `await promisify(crypto.scrypt)(password, salt, keyLength)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "7e2aa023a34f",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/zlib-crypto.ts",
+    "line": 18,
+    "column": 3,
+    "ruleId": "node-sync-process-in-async",
+    "message": "child_process.execSync blocks the event loop inside this async function. Use `await promisify(execFile)(file, args)` or `spawn` with event handlers.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "af4e2a357bcb",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/zlib-crypto.ts",
+    "line": 22,
+    "column": 3,
+    "ruleId": "node-sync-process-in-async",
+    "message": "child_process.execFileSync blocks the event loop inside this async function. Use `await promisify(execFile)(file, args)` or `spawn` with event handlers.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "ed7b6d7f6cdf",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/zlib-crypto.ts",
+    "line": 6,
+    "column": 10,
+    "ruleId": "node-sync-compression-in-async",
+    "message": "zlib.gzipSync blocks the event loop inside this async function. Use the callback form through `util.promisify`, for example `await promisify(zlib.gzip)(buffer)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "7a9422460e0b",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/zlib-crypto.ts",
+    "line": 10,
+    "column": 10,
+    "ruleId": "node-sync-compression-in-async",
+    "message": "zlib.gunzipSync blocks the event loop inside this async function. Use the callback form through `util.promisify`, for example `await promisify(zlib.gzip)(buffer)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "327d11c9938c",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/bcrypt.ts",
+    "line": 5,
+    "column": 10,
+    "ruleId": "password-hash-sync-in-async",
+    "message": "`bcrypt.hashSync` blocks the event loop for the whole hash (about 50–100 ms at cost 10), stalling every other request. Use `await bcrypt.hash(password, rounds)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "9756821fe379",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/bcrypt.ts",
+       "line": 1,
+       "before": "import { hashSync, compareSync, genSaltSync } from 'bcrypt';",
+       "after": "import { hashSync, compareSync, genSaltSync, hash } from 'bcrypt';"
+      },
+      {
+       "file": "src/bcrypt.ts",
+       "line": 5,
+       "before": "  return hashSync(pw, 10);",
+       "after": "  // Loadwise password-hash-sync-in-async: The async bcrypt call hashes off the\n  // event loop, so other requests keep being served.\n  return await hash(pw, 10);"
+      }
+     ],
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/bcrypt.ts",
+    "line": 9,
+    "column": 10,
+    "ruleId": "password-hash-sync-in-async",
+    "message": "`bcrypt.compareSync` blocks the event loop for the whole hash (about 50–100 ms at cost 10), stalling every other request. Use `await bcrypt.compare(password, hash)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "1c525e8bb3c8",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/bcrypt.ts",
+       "line": 1,
+       "before": "import { hashSync, compareSync, genSaltSync } from 'bcrypt';",
+       "after": "import { hashSync, compareSync, genSaltSync, compare } from 'bcrypt';"
+      },
+      {
+       "file": "src/bcrypt.ts",
+       "line": 9,
+       "before": "  return compareSync(pw, digest);",
+       "after": "  // Loadwise password-hash-sync-in-async: The async bcrypt call hashes off the\n  // event loop, so other requests keep being served.\n  return await compare(pw, digest);"
+      }
+     ],
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/bcrypt.ts",
+    "line": 13,
+    "column": 10,
+    "ruleId": "password-hash-sync-in-async",
+    "message": "`bcrypt.genSaltSync` blocks the event loop for the whole hash (about 50–100 ms at cost 10), stalling every other request. Use `await bcrypt.genSalt(rounds)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "81a3462a9659",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/bcrypt.ts",
+       "line": 1,
+       "before": "import { hashSync, compareSync, genSaltSync } from 'bcrypt';",
+       "after": "import { hashSync, compareSync, genSaltSync, genSalt } from 'bcrypt';"
+      },
+      {
+       "file": "src/bcrypt.ts",
+       "line": 13,
+       "before": "  return genSaltSync(12);",
+       "after": "  // Loadwise password-hash-sync-in-async: The async bcrypt call hashes off the\n  // event loop, so other requests keep being served.\n  return await genSalt(12);"
+      }
+     ],
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/bcrypt.ts",
+    "line": 17,
+    "column": 32,
+    "ruleId": "password-hash-sync-in-async",
+    "message": "`bcrypt.hashSync` blocks the event loop for the whole hash (about 50–100 ms at cost 10), stalling every other request. Use `await bcrypt.hash(password, rounds)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "b2622b05bc28",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/bcrypt.ts",
+       "line": 1,
+       "before": "import { hashSync, compareSync, genSaltSync } from 'bcrypt';",
+       "after": "import { hashSync, compareSync, genSaltSync, hash } from 'bcrypt';"
+      },
+      {
+       "file": "src/bcrypt.ts",
+       "line": 17,
+       "before": "  return passwords.map((pw) => hashSync(pw, 10));",
+       "after": "  // Loadwise password-hash-sync-in-async: The async bcrypt call hashes off the\n  // event loop, so other requests keep being served.\n  return await Promise.all(passwords.map(async (pw) => await hash(pw, 10)));"
+      }
+     ],
+     "note": "The hashes in the map callback now run concurrently, so their order and error timing change. The map callback becomes async under `Promise.all`, so the hashes run in parallel and keep their order.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/bcrypt.ts",
+    "line": 21,
+    "column": 19,
+    "ruleId": "password-hash-sync-in-async",
+    "message": "`bcryptjs.hashSync` blocks the event loop for the whole hash (about 50–100 ms at cost 10), stalling every other request. Use `await bcryptjs.hash(password, rounds)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "0f65aefada90",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/fs-cjs.cjs",
+    "line": 5,
+    "column": 10,
+    "ruleId": "node-sync-fs-in-async",
+    "message": "fs.readFileSync blocks the event loop inside this async function. Await the `node:fs/promises` equivalent, for example `await readFile(path)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "2eb39e9a949d",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/fs-cjs.cjs",
+       "line": 1,
+       "before": "const { readFileSync } = require('fs');",
+       "after": "const { readFileSync } = require('fs');\nconst { readFile } = require('fs/promises');"
+      },
+      {
+       "file": "src/fs-cjs.cjs",
+       "line": 5,
+       "before": "  return readFileSync(filePath, 'utf8');",
+       "after": "  // Loadwise node-sync-fs-in-async: The async fs call lets the event loop serve\n  // other requests while the file operation runs.\n  return await readFile(filePath, 'utf8');"
+      }
+     ],
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/fs-cjs.cjs",
+    "line": 9,
+    "column": 3,
+    "ruleId": "node-sync-fs-in-async",
+    "message": "fs.writeFileSync blocks the event loop inside this async function. Await the `node:fs/promises` equivalent, for example `await readFile(path)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "786e6c0fc52e",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/fs-cjs.cjs",
+       "line": 9,
+       "before": "  fs.writeFileSync(filePath, text);",
+       "after": "  // Loadwise node-sync-fs-in-async: The async fs call lets the event loop serve\n  // other requests while the file operation runs.\n  await fs.promises.writeFile(filePath, text);"
+      }
+     ],
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/fs-single.ts",
+    "line": 4,
+    "column": 10,
+    "ruleId": "node-sync-fs-in-async",
+    "message": "fs.readFileSync blocks the event loop inside this async function. Await the `node:fs/promises` equivalent, for example `await readFile(path)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "25e7eab31692",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/fs-single.ts",
+       "line": 1,
+       "before": "import { readFileSync } from 'node:fs';\n\nexport async function readSingle(path: string): Promise<string> {\n  return readFileSync(path, 'utf8');",
+       "after": "import { readFile } from 'node:fs/promises';\n\nexport async function readSingle(path: string): Promise<string> {\n  // Loadwise node-sync-fs-in-async: The async fs call lets the event loop serve\n  // other requests while the file operation runs.\n  return await readFile(path, 'utf8');"
+      }
+     ],
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/fs-sync.ts",
+    "line": 6,
+    "column": 10,
+    "ruleId": "node-sync-fs-in-async",
+    "message": "fs.readFileSync blocks the event loop inside this async function. Await the `node:fs/promises` equivalent, for example `await readFile(path)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "24a2fa55d0a9",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/fs-sync.ts",
+       "line": 2,
+       "before": "import { readFileSync, writeFileSync } from 'node:fs';",
+       "after": "import { readFileSync, writeFileSync } from 'node:fs';\nimport { readFile, writeFile } from 'node:fs/promises';"
+      },
+      {
+       "file": "src/fs-sync.ts",
+       "line": 6,
+       "before": "  return readFileSync(path, 'utf8');",
+       "after": "  // Loadwise node-sync-fs-in-async: The async fs call lets the event loop serve\n  // other requests while the file operation runs.\n  return await readFile(path, 'utf8');"
+      }
+     ],
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/fs-sync.ts",
+    "line": 10,
+    "column": 16,
+    "ruleId": "node-sync-fs-in-async",
+    "message": "fs.readFileSync blocks the event loop inside this async function. Await the `node:fs/promises` equivalent, for example `await readFile(path)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "94e49ca655a2",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/fs-sync.ts",
+       "line": 2,
+       "before": "import { readFileSync, writeFileSync } from 'node:fs';",
+       "after": "import { readFileSync, writeFileSync } from 'node:fs';\nimport { readFile, writeFile } from 'node:fs/promises';"
+      },
+      {
+       "file": "src/fs-sync.ts",
+       "line": 10,
+       "before": "  const data = readFileSync(src, 'utf8');",
+       "after": "  // Loadwise node-sync-fs-in-async: The async fs call lets the event loop serve\n  // other requests while the file operation runs.\n  const data = await readFile(src, 'utf8');"
+      }
+     ],
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/fs-sync.ts",
+    "line": 11,
+    "column": 3,
+    "ruleId": "node-sync-fs-in-async",
+    "message": "fs.writeFileSync blocks the event loop inside this async function. Await the `node:fs/promises` equivalent, for example `await readFile(path)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "ab3e8effa7c5",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/fs-sync.ts",
+       "line": 2,
+       "before": "import { readFileSync, writeFileSync } from 'node:fs';",
+       "after": "import { readFileSync, writeFileSync } from 'node:fs';\nimport { readFile, writeFile } from 'node:fs/promises';"
+      },
+      {
+       "file": "src/fs-sync.ts",
+       "line": 11,
+       "before": "  writeFileSync(dst, data);",
+       "after": "  // Loadwise node-sync-fs-in-async: The async fs call lets the event loop serve\n  // other requests while the file operation runs.\n  await writeFile(dst, data);"
+      }
+     ],
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/fs-sync.ts",
+    "line": 15,
+    "column": 10,
+    "ruleId": "node-sync-fs-in-async",
+    "message": "fs.readFileSync blocks the event loop inside this async function. Await the `node:fs/promises` equivalent, for example `await readFile(path)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "9461cfc55dd3",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/fs-sync.ts",
+       "line": 15,
+       "before": "  return fsNs.readFileSync(path, 'utf8').trim();",
+       "after": "  // Loadwise node-sync-fs-in-async: The async fs call lets the event loop serve\n  // other requests while the file operation runs.\n  return (await fsNs.promises.readFile(path, 'utf8')).trim();"
+      }
+     ],
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/fs-sync.ts",
+    "line": 19,
+    "column": 10,
+    "ruleId": "node-sync-fs-in-async",
+    "message": "fs.readFileSync blocks the event loop inside this async function. Await the `node:fs/promises` equivalent, for example `await readFile(path)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "d9b0c3f4a269",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/http-loop.ts",
+    "line": 4,
+    "column": 23,
+    "ruleId": "sequential-http-in-loop",
+    "message": "Awaiting an HTTP request inside a loop runs the requests one after another, so total latency grows with the number of items. Start independent requests together with `Promise.all`, or with a bounded pool such as `p-limit` when the list can be large or the API rate-limits.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "impact": {
+     "kind": "estimated",
+     "before": "N",
+     "after": 1,
+     "unit": "round trips",
+     "method": "query count model"
+    },
+    "id": "69ec95f03771",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/http-loop.ts",
+       "line": 3,
+       "before": "  for (const url of urls) {\n    const res = await fetch(url);\n    results.push(await res.text());\n  }",
+       "after": "  // Loadwise sequential-http-in-loop: Independent requests overlap instead of\n  // waiting for each other.\n  {\n    const requestItems = Array.from(urls);\n    for (let requestOffset = 0; requestOffset < requestItems.length; requestOffset += 8) {\n      await Promise.all(requestItems.slice(requestOffset, requestOffset + 8).map(async (url) => {\n    const res = await fetch(url);\n    results.push(await res.text());\n  }));\n    }\n  }"
+      }
+     ],
+     "note": "Confirm the requests are independent, their results are not collected in loop order, and the API tolerates concurrent calls. Runs up to 8 requests concurrently. Verify the service rate limits and the cost of materializing the iterable.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   },
+   {
+    "file": "src/server-cjs.cjs",
+    "line": 8,
+    "column": 1,
+    "ruleId": "express-missing-compression",
+    "message": "This Express server has no response compression middleware (`compression`). Enable `app.use(compression())` (or handle gzip/brotli at your reverse proxy) to reduce JSON and HTML payload sizes.",
+    "contextualReason": "Reverse proxies (Nginx, Cloudflare, ALB) often compress responses outside Node; dismiss if compression is handled at the edge.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "882e95b1c0ad",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/server-cjs.cjs",
+       "line": 1,
+       "before": "const express = require('express');\n\nconst app = express();\napp.get('/ping', (_req, res) => {",
+       "after": "const express = require('express');\nconst compression = require('compression');\n\nconst app = express();\n// Loadwise express-missing-compression: A Node server (Express, NestJS,\n// Fastify, Koa or Hono) registers no response compression middleware.\napp.use(compression());\napp.get('/ping', (_req, res) => {"
+      }
+     ],
+     "note": "Ensure `compression` is installed (`npm i compression`) and not duplicated behind a compressing reverse proxy. Adds `compression()` middleware after Express app creation; verify `compression` is installed and not already handled by a reverse proxy.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It adds middleware that changes every response."
+    }
+   },
+   {
+    "file": "src/server.ts",
+    "line": 8,
+    "column": 1,
+    "ruleId": "express-missing-compression",
+    "message": "This Express server has no response compression middleware (`compression`). Enable `app.use(compression())` (or handle gzip/brotli at your reverse proxy) to reduce JSON and HTML payload sizes.",
+    "contextualReason": "Reverse proxies (Nginx, Cloudflare, ALB) often compress responses outside Node; dismiss if compression is handled at the edge.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "4f3865099b3c",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/server.ts",
+       "line": 1,
+       "before": "import express from 'express';\n\nconst app = express();\napp.get('/health', (_req, res) => {",
+       "after": "import express from 'express';\nimport compression from 'compression';\n\nconst app = express();\n// Loadwise express-missing-compression: A Node server (Express, NestJS,\n// Fastify, Koa or Hono) registers no response compression middleware.\napp.use(compression());\napp.get('/health', (_req, res) => {"
+      }
+     ],
+     "note": "Ensure `compression` is installed (`npm i compression`) and not duplicated behind a compressing reverse proxy. Adds `compression()` middleware after Express app creation; verify `compression` is installed and not already handled by a reverse proxy.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It adds middleware that changes every response."
+    }
+   },
+   {
+    "file": "src/zlib-crypto.ts",
+    "line": 14,
+    "column": 10,
+    "ruleId": "node-sync-crypto-in-async",
+    "message": "crypto.scryptSync blocks the event loop inside this async function. Use the callback form through `util.promisify`, for example `await promisify(crypto.scrypt)(password, salt, keyLength)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "7e2aa023a34f",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/zlib-crypto.ts",
+       "line": 1,
+       "before": "import { gzipSync, gunzipSync } from 'node:zlib';",
+       "after": "import { gzipSync, gunzipSync } from 'node:zlib';\nimport { gzip, gunzip } from 'node:zlib';\nimport { promisify } from 'node:util';\nimport { exec, execFile } from 'node:child_process';"
+      },
+      {
+       "file": "src/zlib-crypto.ts",
+       "line": 14,
+       "before": "  return crypto.scryptSync(password, salt, 32);",
+       "after": "  // Loadwise node-sync-crypto-in-async: The async crypto call runs the work off\n  // the event loop.\n  return await promisify(crypto.scrypt)(password, salt, 32);"
+      }
+     ],
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/zlib-crypto.ts",
+    "line": 18,
+    "column": 3,
+    "ruleId": "node-sync-process-in-async",
+    "message": "child_process.execSync blocks the event loop inside this async function. Use `await promisify(execFile)(file, args)` or `spawn` with event handlers.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "af4e2a357bcb",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/zlib-crypto.ts",
+       "line": 1,
+       "before": "import { gzipSync, gunzipSync } from 'node:zlib';",
+       "after": "import { gzipSync, gunzipSync } from 'node:zlib';\nimport { gzip, gunzip } from 'node:zlib';\nimport { promisify } from 'node:util';\nimport { exec, execFile } from 'node:child_process';"
+      },
+      {
+       "file": "src/zlib-crypto.ts",
+       "line": 18,
+       "before": "  execSync(cmd);",
+       "after": "  // Loadwise node-sync-process-in-async: The async child_process call does not\n  // block the event loop while the process runs.\n  await promisify(exec)(cmd);"
+      }
+     ],
+     "note": "The child process no longer shares the parent stdio and its failure surfaces as a rejection. Output is no longer forwarded to the parent stderr.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/zlib-crypto.ts",
+    "line": 22,
+    "column": 3,
+    "ruleId": "node-sync-process-in-async",
+    "message": "child_process.execFileSync blocks the event loop inside this async function. Use `await promisify(execFile)(file, args)` or `spawn` with event handlers.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "ed7b6d7f6cdf",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/zlib-crypto.ts",
+       "line": 1,
+       "before": "import { gzipSync, gunzipSync } from 'node:zlib';",
+       "after": "import { gzipSync, gunzipSync } from 'node:zlib';\nimport { gzip, gunzip } from 'node:zlib';\nimport { promisify } from 'node:util';\nimport { exec, execFile } from 'node:child_process';"
+      },
+      {
+       "file": "src/zlib-crypto.ts",
+       "line": 22,
+       "before": "  execFileSync(bin, args, { cwd: '/tmp' });",
+       "after": "  // Loadwise node-sync-process-in-async: The async child_process call does not\n  // block the event loop while the process runs.\n  await promisify(execFile)(bin, args, { cwd: '/tmp' });"
+      }
+     ],
+     "note": "The child process no longer shares the parent stdio and its failure surfaces as a rejection. Output is no longer forwarded to the parent stderr.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/zlib-crypto.ts",
+    "line": 6,
+    "column": 10,
+    "ruleId": "node-sync-compression-in-async",
+    "message": "zlib.gzipSync blocks the event loop inside this async function. Use the callback form through `util.promisify`, for example `await promisify(zlib.gzip)(buffer)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "7a9422460e0b",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/zlib-crypto.ts",
+       "line": 1,
+       "before": "import { gzipSync, gunzipSync } from 'node:zlib';",
+       "after": "import { gzipSync, gunzipSync } from 'node:zlib';\nimport { gzip, gunzip } from 'node:zlib';\nimport { promisify } from 'node:util';\nimport { exec, execFile } from 'node:child_process';"
+      },
+      {
+       "file": "src/zlib-crypto.ts",
+       "line": 6,
+       "before": "  return gzipSync(input);",
+       "after": "  // Loadwise node-sync-compression-in-async: The async zlib call runs the\n  // compression off the event loop.\n  return await promisify(gzip)(input);"
+      }
+     ],
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/zlib-crypto.ts",
+    "line": 10,
+    "column": 10,
+    "ruleId": "node-sync-compression-in-async",
+    "message": "zlib.gunzipSync blocks the event loop inside this async function. Use the callback form through `util.promisify`, for example `await promisify(zlib.gzip)(buffer)`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "327d11c9938c",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/zlib-crypto.ts",
+       "line": 1,
+       "before": "import { gzipSync, gunzipSync } from 'node:zlib';",
+       "after": "import { gzipSync, gunzipSync } from 'node:zlib';\nimport { gzip, gunzip } from 'node:zlib';\nimport { promisify } from 'node:util';\nimport { exec, execFile } from 'node:child_process';"
+      },
+      {
+       "file": "src/zlib-crypto.ts",
+       "line": 10,
+       "before": "  return gunzipSync(input);",
+       "after": "  // Loadwise node-sync-compression-in-async: The async zlib call runs the\n  // compression off the event loop.\n  return await promisify(gunzip)(input);"
+      }
+     ],
+     "safety": "safe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "syncio-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/http-loop.ts",
+    "line": 4,
+    "column": 23,
+    "ruleId": "http-call-without-timeout",
+    "message": "`fetch()` has no overall timeout (Node waits up to 5 minutes for response headers and again between body chunks, the undici defaults), so a slow or hung upstream holds this request (and its socket) for that long, and a few stuck upstream calls can exhaust the server. Pass `signal: AbortSignal.timeout(10_000)` (pick a limit that fits this API) and handle the resulting `TimeoutError`. Skip it only for streams that are meant to stay open.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "0426599f3e7f",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/http-loop.ts",
+    "line": 13,
+    "column": 23,
+    "ruleId": "http-call-without-timeout",
+    "message": "`fetch()` has no overall timeout (Node waits up to 5 minutes for response headers and again between body chunks, the undici defaults), so a slow or hung upstream holds this request (and its socket) for that long, and a few stuck upstream calls can exhaust the server. Pass `signal: AbortSignal.timeout(10_000)` (pick a limit that fits this API) and handle the resulting `TimeoutError`. Skip it only for streams that are meant to stay open.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "ff6733f5cc43",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/streams-cjs.cjs",
+    "line": 4,
+    "column": 3,
+    "ruleId": "stream-pipe-unhandled-error",
+    "message": "`.pipe()` does not forward errors: if the source or destination stream errors and nothing listens for `error`, the process crashes or the file descriptor and socket leak. Use `await pipeline(source, ...destinations)` from `node:stream/promises`, or attach an `error` handler to every stream.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "cc661aa2b03c",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/streams.ts",
+    "line": 7,
+    "column": 3,
+    "ruleId": "stream-pipe-unhandled-error",
+    "message": "`.pipe()` does not forward errors: if the source or destination stream errors and nothing listens for `error`, the process crashes or the file descriptor and socket leak. Use `await pipeline(source, ...destinations)` from `node:stream/promises`, or attach an `error` handler to every stream.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "ac75186078e0",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/streams.ts",
+    "line": 12,
+    "column": 17,
+    "ruleId": "request-number-unvalidated",
+    "message": "This number is parsed from request input and used without a check, so `abc` becomes `NaN` and a huge or negative value passes straight through to the query or calculation. Check `Number.isFinite` (or `Number.isInteger`) and the allowed range before using it, or validate the input with a schema.",
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "a4f69de3c8d6",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/http-loop.ts",
+    "line": 4,
+    "column": 23,
+    "ruleId": "http-call-without-timeout",
+    "message": "`fetch()` has no overall timeout (Node waits up to 5 minutes for response headers and again between body chunks, the undici defaults), so a slow or hung upstream holds this request (and its socket) for that long, and a few stuck upstream calls can exhaust the server. Pass `signal: AbortSignal.timeout(10_000)` (pick a limit that fits this API) and handle the resulting `TimeoutError`. Skip it only for streams that are meant to stay open.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "0426599f3e7f",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/http-loop.ts",
+       "line": 4,
+       "before": "    const res = await fetch(url);",
+       "after": "    // Loadwise http-call-without-timeout: A timeout makes a stalled call fail\n    // instead of waiting indefinitely.\n    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });"
+      }
+     ],
+     "note": "The 10 s limit is a placeholder; tune it to the slowest response this API should ever take.",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/http-loop.ts",
+    "line": 13,
+    "column": 23,
+    "ruleId": "http-call-without-timeout",
+    "message": "`fetch()` has no overall timeout (Node waits up to 5 minutes for response headers and again between body chunks, the undici defaults), so a slow or hung upstream holds this request (and its socket) for that long, and a few stuck upstream calls can exhaust the server. Pass `signal: AbortSignal.timeout(10_000)` (pick a limit that fits this API) and handle the resulting `TimeoutError`. Skip it only for streams that are meant to stay open.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "ff6733f5cc43",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/http-loop.ts",
+       "line": 13,
+       "before": "    const res = await fetch(url);",
+       "after": "    // Loadwise http-call-without-timeout: A timeout makes a stalled call fail\n    // instead of waiting indefinitely.\n    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });"
+      }
+     ],
+     "note": "The 10 s limit is a placeholder; tune it to the slowest response this API should ever take.",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/streams-cjs.cjs",
+    "line": 4,
+    "column": 3,
+    "ruleId": "stream-pipe-unhandled-error",
+    "message": "`.pipe()` does not forward errors: if the source or destination stream errors and nothing listens for `error`, the process crashes or the file descriptor and socket leak. Use `await pipeline(source, ...destinations)` from `node:stream/promises`, or attach an `error` handler to every stream.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "cc661aa2b03c",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/streams-cjs.cjs",
+       "line": 1,
+       "before": "const { createReadStream, createWriteStream } = require('node:fs');",
+       "after": "const { createReadStream, createWriteStream } = require('node:fs');\nconst { pipeline } = require('node:stream/promises');"
+      },
+      {
+       "file": "src/streams-cjs.cjs",
+       "line": 4,
+       "before": "  createReadStream(src).pipe(createWriteStream(dst));",
+       "after": "  // Loadwise stream-pipe-unhandled-error: pipeline() handles errors and cleans up\n  // both streams, which pipe() does not.\n  await pipeline(createReadStream(src), createWriteStream(dst));"
+      }
+     ],
+     "note": "`await pipeline(...)` destroys every stream when one fails and rejects with the error, so the caller now waits for the copy to finish and must handle that rejection. Check that nothing after this line expected the copy to keep running in the background.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/streams.ts",
+    "line": 7,
+    "column": 3,
+    "ruleId": "stream-pipe-unhandled-error",
+    "message": "`.pipe()` does not forward errors: if the source or destination stream errors and nothing listens for `error`, the process crashes or the file descriptor and socket leak. Use `await pipeline(source, ...destinations)` from `node:stream/promises`, or attach an `error` handler to every stream.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "ac75186078e0",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/streams.ts",
+       "line": 3,
+       "before": "import type { Request, Response } from 'express';",
+       "after": "import type { Request, Response } from 'express';\nimport { pipeline } from 'node:stream/promises';"
+      },
+      {
+       "file": "src/streams.ts",
+       "line": 7,
+       "before": "  createReadStream(src).pipe(upper).pipe(createWriteStream(dst));",
+       "after": "  // Loadwise stream-pipe-unhandled-error: pipeline() handles errors and cleans up\n  // both streams, which pipe() does not.\n  await pipeline(createReadStream(src), upper, createWriteStream(dst));"
+      }
+     ],
+     "note": "`await pipeline(...)` destroys every stream when one fails and rejects with the error, so the caller now waits for the copy to finish and must handle that rejection. Check that nothing after this line expected the copy to keep running in the background.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/streams.ts",
+    "line": 12,
+    "column": 17,
+    "ruleId": "request-number-unvalidated",
+    "message": "This number is parsed from request input and used without a check, so `abc` becomes `NaN` and a huge or negative value passes straight through to the query or calculation. Check `Number.isFinite` (or `Number.isInteger`) and the allowed range before using it, or validate the input with a schema.",
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "a4f69de3c8d6",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/streams.ts",
+       "line": 12,
+       "before": "  const limit = parseInt(req.query.limit as string, 10);",
+       "after": "  // Loadwise request-number-unvalidated: The guard answers 400 for a NaN or\n  // out-of-range number before it reaches a query or calculation.\n  const limit = parseInt(req.query.limit as string, 10);\n  if (!Number.isFinite(limit)) return res.status(400).json({ error: 'Invalid limit' });"
+      }
+     ],
+     "note": "Invalid input now gets a 400 response before it is used. Add the range this value may take (for example a maximum page size) to the same check.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "syncio-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/server-cjs.cjs",
+    "line": 8,
+    "column": 1,
+    "ruleId": "express-missing-helmet",
+    "message": "This server app starts without `helmet` security headers middleware. Add `app.use(helmet())` to set `Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options` and other defaults (or set them at your reverse proxy).",
+    "contextualReason": "Reverse proxies and CDNs (Nginx, Cloudflare, ALB) often set security headers outside Node; dismiss if headers are handled at the edge.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "7bb367ae6886",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/server.ts",
+    "line": 8,
+    "column": 1,
+    "ruleId": "express-missing-helmet",
+    "message": "This server app starts without `helmet` security headers middleware. Add `app.use(helmet())` to set `Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options` and other defaults (or set them at your reverse proxy).",
+    "contextualReason": "Reverse proxies and CDNs (Nginx, Cloudflare, ALB) often set security headers outside Node; dismiss if headers are handled at the edge.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "9339058c5c7f",
+    "impactLevel": "low"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/server-cjs.cjs",
+    "line": 8,
+    "column": 1,
+    "ruleId": "express-missing-helmet",
+    "message": "This server app starts without `helmet` security headers middleware. Add `app.use(helmet())` to set `Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options` and other defaults (or set them at your reverse proxy).",
+    "contextualReason": "Reverse proxies and CDNs (Nginx, Cloudflare, ALB) often set security headers outside Node; dismiss if headers are handled at the edge.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "7bb367ae6886",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/server-cjs.cjs",
+       "line": 1,
+       "before": "const express = require('express');\n\nconst app = express();",
+       "after": "const express = require('express');\nconst helmet = require('helmet');\n\nconst app = express();\napp.use(helmet());"
+      }
+     ],
+     "note": "helmet's default Content-Security-Policy and cross-origin headers can block inline scripts, third-party embeds and cross-origin resources; check they fit the frontend. Install the `helmet` package (`npm install helmet`).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It adds middleware that changes every response header."
+    }
+   },
+   {
+    "file": "src/server.ts",
+    "line": 8,
+    "column": 1,
+    "ruleId": "express-missing-helmet",
+    "message": "This server app starts without `helmet` security headers middleware. Add `app.use(helmet())` to set `Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options` and other defaults (or set them at your reverse proxy).",
+    "contextualReason": "Reverse proxies and CDNs (Nginx, Cloudflare, ALB) often set security headers outside Node; dismiss if headers are handled at the edge.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "9339058c5c7f",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/server.ts",
+       "line": 1,
+       "before": "import express from 'express';\n\nconst app = express();",
+       "after": "import express from 'express';\nimport helmet from 'helmet';\n\nconst app = express();\napp.use(helmet());"
+      }
+     ],
+     "note": "helmet's default Content-Security-Policy and cross-origin headers can block inline scripts, third-party embeds and cross-origin resources; check they fit the frontend. Install the `helmet` package (`npm install helmet`).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It adds middleware that changes every response header."
+    }
+   }
+  ]
+ }
+]

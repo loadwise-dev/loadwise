@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { requireProgram } from './find-program.mjs';
 
 // The Zed extension has its own version, bumped only when files under integrations/zed change.
 const ZED_DIR = 'integrations/zed';
@@ -37,7 +38,7 @@ export function zedVersionError(changedFiles, previousManifest, currentManifest,
   return `${changedFiles.join(', ')} changed since the last release. Bump ${MANIFEST} above ${previous}.`;
 }
 
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+const git = (...args) => execFileSync(requireProgram('git'), args, { encoding: 'utf8' }).trim();
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   // HEAD is the tagged release commit, so the previous release tag is found from its parent.

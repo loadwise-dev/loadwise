@@ -1,0 +1,309 @@
+[
+ {
+  "config": "extends/tsconfig.json",
+  "options": "{\"strict\":true,\"target\":9,\"lib\":[\"lib.dom.d.ts\",\"lib.es2020.d.ts\",\"lib.es2018.asynciterable.d.ts\"],\"paths\":{\"~/*\":[\"./src/*\"]},\"types\":[],\"pathsBasePath\":\"<root>/extends\",\"module\":99,\"moduleResolution\":100,\"outDir\":\"<root>/extends/out\",\"declaration\":true,\"jsx\":4,\"baseUrl\":\"<root>/extends\",\"noEmit\":false,\"rootDirs\":[\"<root>/extends/src\",\"<root>/extends/generated\"],\"configFilePath\":\"<root>/extends/tsconfig.json\"}",
+  "settings": "{\"strict\":true,\"target\":9,\"lib\":[\"lib.dom.d.ts\",\"lib.es2020.d.ts\",\"lib.es2018.asynciterable.d.ts\"],\"paths\":{\"~/*\":[\"./src/*\"]},\"types\":[],\"pathsBasePath\":\"<root>/extends\",\"module\":99,\"moduleResolution\":100,\"jsx\":4,\"baseUrl\":\"<root>/extends\",\"noEmit\":true,\"rootDirs\":[\"<root>/extends/src\",\"<root>/extends/generated\"],\"configFilePath\":\"<root>/extends/tsconfig.json\",\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [
+   "<root>/extends/src/a.ts",
+   "<root>/extends/src/deep/b.ts",
+   "<root>/extends/src/deep/c.d.ts",
+   "<root>/extends/top.ts"
+  ],
+  "projectReferences": null,
+  "errors": []
+ },
+ {
+  "config": "pkg/tsconfig.json",
+  "options": "{\"strictNullChecks\":false,\"skipLibCheck\":true,\"typeRoots\":[\"<root>/pkg/node_modules/@scope/cfg/types\"],\"module\":1,\"esModuleInterop\":true,\"noUnusedLocals\":true,\"configFilePath\":\"<root>/pkg/tsconfig.json\"}",
+  "settings": "{\"strictNullChecks\":false,\"skipLibCheck\":true,\"typeRoots\":[\"<root>/pkg/node_modules/@scope/cfg/types\"],\"module\":1,\"esModuleInterop\":true,\"noUnusedLocals\":true,\"configFilePath\":\"<root>/pkg/tsconfig.json\",\"noEmit\":true,\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [
+   "<root>/pkg/src/index.ts"
+  ],
+  "projectReferences": null,
+  "errors": []
+ },
+ {
+  "config": "pkg/node_modules/@scope/cfg/tsconfig.json",
+  "options": "{\"strictNullChecks\":false,\"module\":1,\"esModuleInterop\":true,\"configFilePath\":\"<root>/pkg/node_modules/@scope/cfg/tsconfig.json\"}",
+  "settings": "{\"strictNullChecks\":false,\"module\":1,\"esModuleInterop\":true,\"configFilePath\":\"<root>/pkg/node_modules/@scope/cfg/tsconfig.json\",\"noEmit\":true,\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [],
+  "projectReferences": null,
+  "errors": [
+   {
+    "code": 18003,
+    "category": 1,
+    "text": "No inputs were found in config file '<root>/pkg/node_modules/@scope/cfg/tsconfig.json'. Specified 'include' paths were '[\"**/*\"]' and 'exclude' paths were '[]'.",
+    "file": null,
+    "start": null,
+    "length": null
+   }
+  ]
+ },
+ {
+  "config": "pkg/node_modules/@scope/cfg/tsconfig.base.json",
+  "options": "{\"strictNullChecks\":true,\"skipLibCheck\":true,\"typeRoots\":[\"<root>/pkg/node_modules/@scope/cfg/types\"],\"configFilePath\":\"<root>/pkg/node_modules/@scope/cfg/tsconfig.base.json\"}",
+  "settings": "{\"strictNullChecks\":true,\"skipLibCheck\":true,\"typeRoots\":[\"<root>/pkg/node_modules/@scope/cfg/types\"],\"configFilePath\":\"<root>/pkg/node_modules/@scope/cfg/tsconfig.base.json\",\"noEmit\":true,\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [],
+  "projectReferences": null,
+  "errors": [
+   {
+    "code": 18003,
+    "category": 1,
+    "text": "No inputs were found in config file '<root>/pkg/node_modules/@scope/cfg/tsconfig.base.json'. Specified 'include' paths were '[\"lib\"]' and 'exclude' paths were '[]'.",
+    "file": null,
+    "start": null,
+    "length": null
+   }
+  ]
+ },
+ {
+  "config": "configdir/tsconfig.json",
+  "options": "{\"outDir\":\"<root>/configdir/dist\",\"rootDir\":\"<root>/configdir/src\",\"paths\":{\"@/*\":[\"<root>/configdir/src/*\"]},\"tsBuildInfoFile\":\"<root>/configdir/.cache/build.tsbuildinfo\",\"pathsBasePath\":\"<root>/shared\",\"configFilePath\":\"<root>/configdir/tsconfig.json\"}",
+  "settings": "{\"paths\":{\"@/*\":[\"<root>/configdir/src/*\"]},\"pathsBasePath\":\"<root>/shared\",\"configFilePath\":\"<root>/configdir/tsconfig.json\",\"noEmit\":true,\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [
+   "<root>/configdir/src/main.ts"
+  ],
+  "projectReferences": null,
+  "errors": []
+ },
+ {
+  "config": "files/tsconfig.json",
+  "options": "{\"allowJs\":true,\"configFilePath\":\"<root>/files/tsconfig.json\"}",
+  "settings": "{\"allowJs\":true,\"configFilePath\":\"<root>/files/tsconfig.json\",\"noEmit\":true,\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [
+   "<root>/files/a.ts",
+   "<root>/files/b.ts",
+   "<root>/files/missing.ts"
+  ],
+  "projectReferences": null,
+  "errors": []
+ },
+ {
+  "config": "js/tsconfig.json",
+  "options": "{\"allowJs\":true,\"checkJs\":true,\"resolveJsonModule\":true,\"module\":199,\"configFilePath\":\"<root>/js/tsconfig.json\"}",
+  "settings": "{\"allowJs\":true,\"checkJs\":true,\"resolveJsonModule\":true,\"module\":199,\"configFilePath\":\"<root>/js/tsconfig.json\",\"noEmit\":true,\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [
+   "<root>/js/src/a.ts",
+   "<root>/js/src/b.mjs",
+   "<root>/js/src/c.cjs",
+   "<root>/js/src/d.d.mts",
+   "<root>/js/src/e.mts",
+   "<root>/js/config/settings.json"
+  ],
+  "projectReferences": null,
+  "errors": []
+ },
+ {
+  "config": "components/tsconfig.json",
+  "options": "{\"allowJs\":true,\"configFilePath\":\"<root>/components/tsconfig.json\"}",
+  "settings": "{\"allowJs\":true,\"configFilePath\":\"<root>/components/tsconfig.json\",\"noEmit\":true,\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [
+   "<root>/components/src/App.vue",
+   "<root>/components/src/Card.svelte",
+   "<root>/components/src/main.ts",
+   "<root>/components/src/util.js"
+  ],
+  "projectReferences": null,
+  "errors": []
+ },
+ {
+  "config": "refs/tsconfig.json",
+  "options": "{\"configFilePath\":\"<root>/refs/tsconfig.json\"}",
+  "settings": "{\"configFilePath\":\"<root>/refs/tsconfig.json\",\"noEmit\":true,\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [],
+  "projectReferences": [
+   {
+    "path": "<root>/refs/a",
+    "originalPath": "./a"
+   },
+   {
+    "path": "<root>/refs/b/tsconfig.custom.json",
+    "originalPath": "./b/tsconfig.custom.json",
+    "prepend": true
+   },
+   {
+    "path": "<root>/missing-ref",
+    "originalPath": "../missing-ref",
+    "circular": true
+   }
+  ],
+  "errors": []
+ },
+ {
+  "config": "refs/a/tsconfig.json",
+  "options": "{\"composite\":true,\"configFilePath\":\"<root>/refs/a/tsconfig.json\"}",
+  "settings": "{\"configFilePath\":\"<root>/refs/a/tsconfig.json\",\"noEmit\":true,\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [
+   "<root>/refs/a/index.ts"
+  ],
+  "projectReferences": null,
+  "errors": []
+ },
+ {
+  "config": "refs/b/tsconfig.custom.json",
+  "options": "{\"composite\":true,\"outFile\":\"<root>/refs/b/out.js\",\"configFilePath\":\"<root>/refs/b/tsconfig.custom.json\"}",
+  "settings": "{\"configFilePath\":\"<root>/refs/b/tsconfig.custom.json\",\"noEmit\":true,\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [
+   "<root>/refs/b/index.ts"
+  ],
+  "projectReferences": null,
+  "errors": []
+ },
+ {
+  "config": "missing/tsconfig.json",
+  "options": "{\"jsx\":1,\"configFilePath\":\"<root>/missing/tsconfig.json\"}",
+  "settings": "{\"jsx\":1,\"configFilePath\":\"<root>/missing/tsconfig.json\",\"noEmit\":true,\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [
+   "<root>/missing/src/view.tsx"
+  ],
+  "projectReferences": null,
+  "errors": [
+   {
+    "code": 6053,
+    "category": 1,
+    "text": "File '@missing/pkg/tsconfig.json' not found.",
+    "file": "<root>\\missing\\tsconfig.json",
+    "start": 31,
+    "length": 28
+   },
+   {
+    "code": 18051,
+    "category": 1,
+    "text": "Compiler option 'extends' cannot be given an empty string.",
+    "file": "<root>\\missing\\tsconfig.json",
+    "start": 61,
+    "length": 2
+   },
+   {
+    "code": 5083,
+    "category": 1,
+    "text": "Cannot read file '<root>/missing/nope.json'.",
+    "file": null,
+    "start": null,
+    "length": null
+   }
+  ]
+ },
+ {
+  "config": "missingbase/tsconfig.json",
+  "options": "{\"configFilePath\":\"<root>/missingbase/tsconfig.json\"}",
+  "settings": "{\"configFilePath\":\"<root>/missingbase/tsconfig.json\",\"jsx\":1,\"noEmit\":true,\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [
+   "<root>/missingbase/src/view.tsx"
+  ],
+  "projectReferences": null,
+  "errors": [
+   {
+    "code": 6053,
+    "category": 1,
+    "text": "File '@uninstalled/config' not found.",
+    "file": "<root>\\missingbase\\tsconfig.json",
+    "start": 13,
+    "length": 21
+   }
+  ]
+ },
+ {
+  "config": "empty/tsconfig.json",
+  "options": "{\"configFilePath\":\"<root>/empty/tsconfig.json\"}",
+  "settings": "{\"configFilePath\":\"<root>/empty/tsconfig.json\",\"noEmit\":true,\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [],
+  "projectReferences": null,
+  "errors": [
+   {
+    "code": 18003,
+    "category": 1,
+    "text": "No inputs were found in config file '<root>/empty/tsconfig.json'. Specified 'include' paths were '[\"src\",\"lib/**/*\"]' and 'exclude' paths were '[\"dist\"]'.",
+    "file": null,
+    "start": null,
+    "length": null
+   }
+  ]
+ },
+ {
+  "config": "nofiles/tsconfig.json",
+  "options": "{\"configFilePath\":\"<root>/nofiles/tsconfig.json\"}",
+  "settings": "{\"configFilePath\":\"<root>/nofiles/tsconfig.json\",\"noEmit\":true,\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [],
+  "projectReferences": null,
+  "errors": [
+   {
+    "code": 18002,
+    "category": 1,
+    "text": "The 'files' list in config file '<root>/nofiles/tsconfig.json' is empty.",
+    "file": "<root>\\nofiles\\tsconfig.json",
+    "start": 11,
+    "length": 2
+   }
+  ]
+ },
+ {
+  "config": "jsconfig/jsconfig.json",
+  "options": "{\"allowJs\":true,\"maxNodeModuleJsDepth\":2,\"allowSyntheticDefaultImports\":true,\"skipLibCheck\":true,\"noEmit\":true,\"checkJs\":true,\"configFilePath\":\"<root>/jsconfig/jsconfig.json\"}",
+  "settings": "{\"allowJs\":true,\"maxNodeModuleJsDepth\":2,\"allowSyntheticDefaultImports\":true,\"skipLibCheck\":true,\"noEmit\":true,\"checkJs\":true,\"configFilePath\":\"<root>/jsconfig/jsconfig.json\",\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [
+   "<root>/jsconfig/a.js",
+   "<root>/jsconfig/b.ts"
+  ],
+  "projectReferences": null,
+  "errors": []
+ },
+ {
+  "config": "invalid/tsconfig.json",
+  "options": "{\"target\":99,\"lib\":[\"lib.es2020.d.ts\"],\"moduleDetection\":3,\"configFilePath\":\"<root>/invalid/tsconfig.json\"}",
+  "settings": "{\"target\":99,\"lib\":[\"lib.es2020.d.ts\"],\"moduleDetection\":3,\"configFilePath\":\"<root>/invalid/tsconfig.json\",\"noEmit\":true,\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [
+   "<root>/invalid/src/a.ts"
+  ],
+  "projectReferences": null,
+  "errors": [
+   {
+    "code": 5024,
+    "category": 1,
+    "text": "Compiler option 'strict' requires a value of type boolean.",
+    "file": "<root>\\invalid\\tsconfig.json",
+    "start": 60,
+    "length": 5
+   },
+   {
+    "code": 5024,
+    "category": 1,
+    "text": "Compiler option 'module' requires a value of type string.",
+    "file": "<root>\\invalid\\tsconfig.json",
+    "start": 143,
+    "length": 1
+   },
+   {
+    "code": 5024,
+    "category": 1,
+    "text": "Compiler option 'include' requires a value of type Array.",
+    "file": "<root>\\invalid\\tsconfig.json",
+    "start": 235,
+    "length": 5
+   }
+  ]
+ },
+ {
+  "config": "wildcards/tsconfig.json",
+  "options": "{\"configFilePath\":\"<root>/wildcards/tsconfig.json\"}",
+  "settings": "{\"configFilePath\":\"<root>/wildcards/tsconfig.json\",\"noEmit\":true,\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [
+   "<root>/wildcards/src/a.ts",
+   "<root>/wildcards/src/deep/x.ts",
+   "<root>/wildcards/src/deep/types.d.ts"
+  ],
+  "projectReferences": null,
+  "errors": []
+ },
+ {
+  "config": "linked/tsconfig.json",
+  "options": "{\"configFilePath\":\"<root>/linked/tsconfig.json\"}",
+  "settings": "{\"configFilePath\":\"<root>/linked/tsconfig.json\",\"noEmit\":true,\"ignoreDeprecations\":\"6.0\"}",
+  "fileNames": [
+   "<root>/linked/alias/a.ts",
+   "<root>/linked/alias/inner/b.ts"
+  ],
+  "projectReferences": null,
+  "errors": []
+ }
+]

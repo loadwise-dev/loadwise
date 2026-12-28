@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { pillarOfRule, pillarOrder, rulesByPillar } from '../../lib/shared/rule-registry.js';
-import { polyglotRules } from '../../lib/reliability/rule-ids.js';
+import { polyglotRules } from '../../lib/shared/rules/reliability/rule-ids.js';
 import { rubyModelEvidenceRule } from '../../lib/performance/polyglot.js';
 import { javaDesModeEvidenceRule } from '../../lib/security/polyglot.js';
 import { packageRoot } from '../../lib/shared/package-root.js';

@@ -68,10 +68,7 @@ function fixture(root, scenario) {
 async function measure(scenario, implementation) {
   const { applyBulkFixes } = await import(pathToFileURL(implementation).href);
   const requireFromImplementation = createRequire(implementation);
-  const ts = requireFromImplementation('typescript');
   const root = createTempDirectory('loadwise-fix-verification-bench-');
-  const realRead = ts.sys.readFile;
-  let configReads = 0;
   try {
     const fixes = fixture(root, scenario);
     const format = scenario === 'formatted';
@@ -84,15 +81,9 @@ async function measure(scenario, implementation) {
         `module.exports = require(${JSON.stringify(requireFromImplementation.resolve('prettier'))});`,
       );
     }
-    ts.sys.readFile = (filename, ...args) => {
-      if (path.relative(root, filename) === 'tsconfig.json') configReads++;
-      return realRead(filename, ...args);
-    };
-    ts.performance.enable();
     const started = performance.now();
     const outcome = applyBulkFixes(fixes, root, { format });
     const milliseconds = performance.now() - started;
-    const programs = ts.performance.getCount('beforeProgram');
     const applied = outcome.applied.map(({ id }) => id);
     const refusals = outcome.refused.map(({ finding: { id }, reason }) => ({
       id,
@@ -110,15 +101,11 @@ async function measure(scenario, implementation) {
     if (format) assert.match(outputs[0][1], /value = \{ key: 2 \}/);
     return {
       scenario,
-      configReads,
-      programs,
       milliseconds,
       peakRssKiB: process.resourceUsage().maxRSS,
       behavior: { applied, refusals, outputs },
     };
   } finally {
-    ts.sys.readFile = realRead;
-    ts.performance.disable();
     removeTempDirectory(root);
   }
 }

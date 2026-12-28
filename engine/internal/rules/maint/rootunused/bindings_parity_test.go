@@ -1,0 +1,162 @@
+package rootunused
+
+import (
+	"os"
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+)
+
+// expectedBindingFindings were produced by dist/bin/loadwise.js maint --json --all-findings on the sources in testdata.
+type bindingFinding struct {
+	file    string
+	line    int
+	column  int
+	ruleID  string
+	message string
+}
+
+var expectedBindingFindings = []bindingFinding{
+	{"src/scopes.tsx", 1, 17, "unused-import", "'Fragment' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/scopes.tsx", 1, 27, "unused-import", "'useState' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/scopes.tsx", 2, 10, "unused-import", "'A' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/scopes.tsx", 2, 13, "unused-import", "'B' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/scopes.tsx", 2, 19, "unused-import", "'D' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/scopes.tsx", 2, 22, "unused-import", "'E' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/scopes.tsx", 2, 28, "unused-import", "'G' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/scopes.tsx", 2, 31, "unused-import", "'H' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/scopes.tsx", 2, 34, "unused-import", "'I' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/scopes.tsx", 2, 37, "unused-import", "'J' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/scopes.tsx", 2, 43, "unused-import", "'L' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/scopes.tsx", 3, 15, "unused-import", "'M' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/scopes.tsx", 4, 8, "unused-import", "'def' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/scopes.tsx", 6, 10, "unused-import", "'Tpl' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/scopes.tsx", 6, 15, "unused-import", "'Cond' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/scopes.tsx", 21, 7, "unused-local-variable", "'fnExpr' is declared but never read. Delete it, or prefix it with an underscore if the value is kept on purpose. If the initializer has side effects, keep the expression and drop only the name."},
+	{"src/scopes.tsx", 22, 7, "unused-local-variable", "'tag' is declared but never read. Delete it, or prefix it with an underscore if the value is kept on purpose. If the initializer has side effects, keep the expression and drop only the name."},
+	{"src/scopes.tsx", 23, 10, "unused-local-function", "'Unused2' is a local function with no references. Remove the declaration if it is not needed."},
+	{"src/js.js", 5, 7, "unused-local-variable", "'dead' is declared but never read. Delete it, or prefix it with an underscore if the value is kept on purpose. If the initializer has side effects, keep the expression and drop only the name."},
+	{"src/main.ts", 2, 8, "unused-import", "'fs' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/main.ts", 2, 14, "unused-import", "'readFile' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/main.ts", 2, 24, "unused-import", "'wf' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/main.ts", 3, 8, "unused-import", "'ns' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/main.ts", 4, 15, "unused-import", "'Foo' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."},
+	{"src/main.ts", 8, 7, "unused-local-variable", "'unusedLocal' is declared but never read. Delete it, or prefix it with an underscore if the value is kept on purpose. If the initializer has side effects, keep the expression and drop only the name."},
+	{"src/main.ts", 11, 7, "unused-local-variable", "'é' is declared but never read. Delete it, or prefix it with an underscore if the value is kept on purpose. If the initializer has side effects, keep the expression and drop only the name."},
+	{"src/main.ts", 13, 10, "unused-local-function", "'unusedFn' is a local function with no references. Remove the declaration if it is not needed."},
+	{"src/main.ts", 17, 9, "unused-local-variable", "'inner' is declared but never read. Delete it, or prefix it with an underscore if the value is kept on purpose. If the initializer has side effects, keep the expression and drop only the name."},
+	{"src/main.ts", 18, 12, "unused-local-function", "'innerFn' is a local function with no references. Remove the declaration if it is not needed."},
+	{"src/main.ts", 22, 21, "unused-local-variable", "'deadEmoji' is declared but never read. Delete it, or prefix it with an underscore if the value is kept on purpose. If the initializer has side effects, keep the expression and drop only the name."},
+	{"src/main.ts", 23, 7, "unused-local-variable", "'onlyEmoji' is declared but never read. Delete it, or prefix it with an underscore if the value is kept on purpose. If the initializer has side effects, keep the expression and drop only the name."},
+	{"src/main.ts", 23, 33, "unused-local-variable", "'deadAfter' is declared but never read. Delete it, or prefix it with an underscore if the value is kept on purpose. If the initializer has side effects, keep the expression and drop only the name."},
+}
+
+func parseTestdata(test testing.TB, name string, kind core.ScriptKind) *ast.SourceFile {
+	test.Helper()
+	text, err := os.ReadFile("testdata/" + name)
+	if err != nil {
+		test.Fatal(err)
+	}
+	fileName := "/project/src/" + name
+	return parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: fileName, Path: tspath.Path(fileName)}, string(text), kind)
+}
+
+func TestStaticBlockUsesAndShadowsImports(test *testing.T) {
+	const file = "/project/src/app.module.ts"
+	const text = `import { registerSchemas, controllers, local } from './registry';
+export class ApiModule {
+	static {
+		registerSchemas({ controllers });
+		if (controllers.length) { var local = controllers[0]; }
+		registerSchemas(local);
+	}
+}`
+	source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: file, Path: file}, text, core.ScriptKindTS)
+	unused := UnusedImportBindings(source, nil)
+	if len(unused) != 1 || unused[0].Name != "local" {
+		test.Fatalf("unused imports = %v, want only the binding shadowed by the static block's var", unused)
+	}
+}
+
+func TestUnusedBindingsIgnoreMemberNames(test *testing.T) {
+	const file = "src/members.ts"
+	const fileName = "/project/" + file
+	const source = `import { fromProperty, used } from './inputs';
+const local = 1;
+function callback() {}
+const obj = { fromProperty: 2, local: 3, callback() {}, used };
+export const result = obj.fromProperty + obj.local + obj.callback() + late();
+import './setup';
+import { late } from './helpers';`
+	parse := func(text string) *ast.SourceFile {
+		return parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: fileName, Path: fileName}, text, core.ScriptKindTS)
+	}
+	got := CheckUnusedBindings(parse(source), file, nil)
+	want := []string{"unused-import", "unused-local-variable", "unused-local-function"}
+	if len(got) != len(want) {
+		test.Fatalf("got %d findings, want %d", len(got), len(want))
+	}
+	for index, finding := range got {
+		if finding.RuleID() != want[index] || finding.Line() != index+1 {
+			test.Errorf("got %s on line %d, want %s on line %d", finding.RuleID(), finding.Line(), want[index], index+1)
+		}
+	}
+	if findings := CheckUnusedBindings(parse(source+"\nobj.eval();"), file, nil); len(findings) != 0 {
+		test.Errorf("dynamic scope produced %d findings", len(findings))
+	}
+}
+
+func BenchmarkCheckUnusedBindings(benchmark *testing.B) {
+	for _, sample := range []struct {
+		file string
+		kind core.ScriptKind
+	}{
+		{"main.ts", core.ScriptKindTS},
+		{"scopes.tsx", core.ScriptKindTSX},
+	} {
+		benchmark.Run(sample.file, func(benchmark *testing.B) {
+			source := parseTestdata(benchmark, sample.file, sample.kind)
+			file := "src/" + sample.file
+			benchmark.ReportAllocs()
+			for benchmark.Loop() {
+				CheckUnusedBindings(source, file, nil)
+			}
+		})
+	}
+}
+
+func TestCheckUnusedBindingsMatchesTheTypeScript(t *testing.T) {
+	sources := map[string]core.ScriptKind{"main.ts": core.ScriptKindTS, "js.js": core.ScriptKindJS, "scopes.tsx": core.ScriptKindTSX}
+	for name, kind := range sources {
+		sourceFile := parseTestdata(t, name, kind)
+		file := "src/" + name
+		got := []bindingFinding{}
+		for _, finding := range CheckUnusedBindings(sourceFile, file, nil) {
+			got = append(got, bindingFinding{finding.File(), finding.Line(), finding.Column(), finding.RuleID(), finding.String("message")})
+		}
+		want := []bindingFinding{}
+		for _, expected := range expectedBindingFindings {
+			if expected.file == file {
+				want = append(want, expected)
+			}
+		}
+		// The TypeScript report sorts by position; the function returns imports, then variables, then functions.
+		if len(got) != len(want) {
+			t.Fatalf("%s: %d findings, want %d: %v", name, len(got), len(want), got)
+		}
+		for _, expected := range want {
+			found := false
+			for _, finding := range got {
+				if finding == expected {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("%s: missing %v in %v", name, expected, got)
+			}
+		}
+	}
+}

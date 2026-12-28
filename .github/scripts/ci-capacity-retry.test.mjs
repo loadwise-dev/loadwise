@@ -39,6 +39,12 @@ test('retries a failed run whose only causes are capacity cancellations', () => 
   assert.match(decision.reason, /VSIX/);
 });
 
+test('retries a run without a summary job, which ends as cancelled, but not one a person or a newer push stopped', () => {
+  const run = { runConclusion: 'cancelled', runAttempt: 1, jobs: [job(2, 'macos', 'cancelled')] };
+  assert.equal(decideRetry({ ...run, annotationsByJobId: { 2: [capacityMessage] } }).retry, true);
+  assert.equal(decideRetry(run).retry, false);
+});
+
 test('never hides a real failure', () => {
   const jobs = [
     job(1, 'tests', 'failure', [doneStep]),
@@ -48,9 +54,8 @@ test('never hides a real failure', () => {
   assert.equal(decideRetry({ runConclusion: 'failure', runAttempt: 1, jobs }).retry, false);
 });
 
-test('stops at the attempt limit and ignores runs that were cancelled or passed', () => {
+test('stops at the attempt limit and ignores runs that passed', () => {
   const jobs = [job(2, 'VSIX', 'cancelled')];
   assert.equal(decideRetry({ runConclusion: 'failure', runAttempt: 3, jobs }).retry, false);
-  assert.equal(decideRetry({ runConclusion: 'cancelled', runAttempt: 1, jobs }).retry, false);
   assert.equal(decideRetry({ runConclusion: 'success', runAttempt: 1, jobs: [] }).retry, false);
 });

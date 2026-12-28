@@ -1,0 +1,97 @@
+[
+ {
+  "template": "<li *ngFor=\"let item of items\" [id]=\"item.kind\"></li>",
+  "expression": "let item of items",
+  "candidate": {
+   "list": "items",
+   "property": "kind",
+   "end": 29,
+   "separator": "; "
+  }
+ },
+ {
+  "template": "<my-row *ngFor=\"let item of items\" [id]=\"item.kind\"></my-row>",
+  "expression": "let item of items",
+  "candidate": null
+ },
+ {
+  "template": "<my-row *ngFor=\"let item of items\" [attr.id]=\"item.kind\"></my-row>",
+  "expression": "let item of items",
+  "candidate": {
+   "list": "items",
+   "property": "kind",
+   "end": 33,
+   "separator": "; "
+  }
+ },
+ {
+  "template": "<ng-container *ngIf=\"otherItems as items\"><li *ngFor=\"let item of items\" [id]=\"item.kind\"></li></ng-container>",
+  "expression": "let item of items",
+  "candidate": null
+ },
+ {
+  "template": "<ng-template let-items><li *ngFor=\"let item of items\" [id]=\"item.kind\"></li></ng-template>",
+  "expression": "let item of items",
+  "candidate": null
+ },
+ {
+  "template": "<input #items><li *ngFor=\"let item of items\" [id]=\"item.kind\"></li>",
+  "expression": "let item of items",
+  "candidate": null
+ },
+ {
+  "template": "<ng-container *ngIf=\"otherItems &#97;s items\"><li *ngFor=\"let item of items\" [id]=\"item.kind\"></li></ng-container>",
+  "expression": "let item of items",
+  "candidate": null
+ },
+ {
+  "template": "@let items = otherItems; <li *ngFor=\"let item of items\" [id]=\"item.kind\"></li>",
+  "expression": "let item of items",
+  "candidate": null
+ },
+ {
+  "template": "@for (items of groups; track items) { <li *ngFor=\"let item of items\" [id]=\"item.kind\"></li> }",
+  "expression": "let item of items",
+  "candidate": null
+ },
+ {
+  "template": "<ng-container *ngIf=\"visible as shown\"><li *ngFor=\"let item of items\" [id]=\"item.kind\"></li></ng-container>",
+  "expression": "let item of items",
+  "candidate": {
+   "list": "items",
+   "property": "kind",
+   "end": 68,
+   "separator": "; "
+  }
+ },
+ {
+  "template": "<input #trackListItem2><li *ngFor=\"let item of items\" [id]=\"item.kind\"></li>",
+  "expression": "let item of items",
+  "candidate": {
+   "list": "items",
+   "property": "kind",
+   "end": 52,
+   "separator": "; "
+  }
+ },
+ {
+  "template": "<li *ngFor=\"let item of _items\" [attr.id]=\"item.kind\"></li>",
+  "expression": "let item of _items",
+  "candidate": {
+   "list": "_items",
+   "property": "kind",
+   "end": 30,
+   "separator": "; "
+  }
+ },
+ {
+  "template": "<ng-container *ngIf=\"otherItems as &lowbar;items\"><li *ngFor=\"let item of _items\" [attr.id]=\"item.kind\"></li></ng-container>",
+  "expression": "let item of _items",
+  "candidate": null
+ },
+ {
+  "template": "<ng-container *ngIf=\"otherItems as &UnderBar;items\"><li *ngFor=\"let item of _items\" [attr.id]=\"item.kind\"></li></ng-container>",
+  "expression": "let item of _items",
+  "candidate": null
+ }
+]

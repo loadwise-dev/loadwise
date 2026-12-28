@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { listenForEditorRefresh } from './agent/editor-signal.js';
 import { skipEditorRefreshVariable } from './agent/notify-editor.js';
+import { engineStartFailure } from '../../bin/go-check.js';
 import { watchCheckInputs } from './check-watch-inputs.js';
 import {
   checkerGroupVariable,
@@ -10,10 +11,10 @@ import {
   stopWatchWorker,
   verifyClosedWatchWorker,
 } from './check-watch-process.js';
-import { cliEntryPath } from './package-root.js';
+import { engineCommand } from './system/go-binary.js';
 import { terminalSafe } from './system/terminal-safe.js';
 import { childEnvironment } from './system/child-environment.js';
-import { nextEnvAncestorDependencies } from './analysis/next-env-config.js';
+import { nextEnvAncestorDependencies } from './system/next-env-dependencies.js';
 import { editorScanEnd, editorScanReady, editorScanStart } from './formats/editor.js';
 
 interface WatchInput {
@@ -22,17 +23,47 @@ interface WatchInput {
   format: 'text' | 'json' | 'editor';
   dependencyFiles: readonly string[];
   inheritedConfigFiles?: () => readonly string[];
+  /** The command each change reruns, when it is not `check`. */
+  scanner?: Scanner;
+}
+
+/** A source checker that watches: it prints its own errors, so a scan without a report adds nothing. */
+interface Scanner {
+  command: string;
+  env: NodeJS.ProcessEnv;
+  /** Written to each scan's standard input. */
+  input(): string;
 }
 
 const settleMilliseconds = 150;
+const maximumWaitMilliseconds = 2000;
 const editorTimeoutMinutes = 10;
 const editorTimeoutMilliseconds = editorTimeoutMinutes * 60 * 1000;
 const maximumReportChars = 64 * 1024 * 1024;
 const stopSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
-function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigFiles }: WatchInput): Promise<number> {
+// Each change runs one scan of the engine, without the --watch that the environment stands in for.
+function scanEngine(scanner: Scanner | undefined, args: readonly string[]) {
+  const command = scanner ? ['checker', scanner.command] : ['check'];
+  const scanArgs = scanner ? args.filter((argument) => argument !== '--watch') : args;
+  return engineCommand([...command, ...scanArgs]);
+}
+
+// Throws when there is no engine to start, so a watch that could never scan ends at once.
+function watchCheck({
+  args,
+  directory,
+  format,
+  dependencyFiles,
+  inheritedConfigFiles,
+  scanner,
+}: WatchInput): Promise<number> {
+  const engine = scanEngine(scanner, args);
   return new Promise((resolve) => {
     let debounce: NodeJS.Timeout | undefined;
+    let maximumWait: NodeJS.Timeout | undefined;
+    let superseded = false;
+    let allowCompletion = false;
     let worker: ChildProcess | undefined;
     let dirty = false;
     let closing = false;
@@ -62,18 +93,36 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
       if (closing) return;
       closing = true;
       if (dirty || worker) exitCode = 2;
-      if (debounce) clearTimeout(debounce);
+      clearPendingScan();
       refreshListener?.close();
       inputs.close();
       if (!worker) return finish();
       stopScan(worker);
     }
 
+    function clearPendingScan(): void {
+      clearTimeout(debounce);
+      clearTimeout(maximumWait);
+      debounce = maximumWait = undefined;
+    }
+
+    function refresh(): void {
+      clearPendingScan();
+      if (closing || stopping) return;
+      if (!worker) return scan();
+      if (allowCompletion) return;
+      // Wait for the entire tree to stop before starting the replacement.
+      superseded = true;
+      stopScan(worker, true);
+    }
+
     function rerun(): void {
+      if (closing) return;
       dirty = true;
-      if (closing || worker) return;
-      if (debounce) clearTimeout(debounce);
-      debounce = setTimeout(scan, settleMilliseconds);
+      if (stopping || (worker && allowCompletion)) return;
+      clearTimeout(debounce);
+      debounce = setTimeout(refresh, settleMilliseconds);
+      maximumWait ??= setTimeout(refresh, maximumWaitMilliseconds);
     }
 
     function printWatchError(message: string): void {
@@ -82,25 +131,58 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
       else console.error(terminalSafe(message));
     }
 
-    function scan(): void {
+    function publishReport(code: number | null, stdout: string): void {
+      if (format === 'editor') {
+        // An interrupted or incomplete scan must not clear previous findings.
+        if (exitCode === 2) printWatchError('Loadwise scan did not complete. See the task output for details.');
+        else process.stdout.write(editorScanStart + '\n' + stdout + editorScanEnd + '\n');
+      } else if (format === 'json' && (!scanner || stdout.trim())) {
+        try {
+          console.log(JSON.stringify(JSON.parse(stdout)));
+        } catch {
+          printWatchError(`Check exited with status ${code} without a JSON report. See stderr for details.`);
+        }
+      }
+    }
+
+    function printWaiting(): void {
+      if (format === 'text') console.log('-- Watching for changes. Press Ctrl+C to stop. --');
+    }
+
+    function scan(replacement = false): void {
       if (closing || worker) return;
       dirty = false;
+      superseded = false;
+      // Sustained edits should not cancel every scan before any report arrives.
+      allowCompletion = replacement;
       const inherited = inheritedConfigFiles?.() ?? [];
       inputs.updateDependencies([...dependencyFiles, ...inherited, ...nextEnvAncestorDependencies(directory)]);
       let stdout = '';
       let errorMessage: string | undefined;
-      // No childHeapFlags here: `check` only orchestrates, and it passes them to each checker it spawns.
-      const child = spawn(process.execPath, [cliEntryPath, 'check', ...args], {
-        detached: process.platform !== 'win32',
-        windowsHide: true,
-        stdio: ['ignore', 'pipe', 'inherit'],
-        env: childEnvironment({
-          LOADWISE_AGENT: '0',
-          [checkerGroupVariable]: '1',
-          ...(format === 'editor' ? { [skipEditorRefreshVariable]: '1' } : {}),
-        }),
-      });
+      let child: ChildProcess;
+      try {
+        child = spawn(engine.binary, engine.args, {
+          detached: process.platform !== 'win32',
+          windowsHide: true,
+          stdio: [scanner ? 'pipe' : 'ignore', 'pipe', 'inherit'],
+          env: childEnvironment({
+            ...scanner?.env,
+            ...engine.env,
+            LOADWISE_AGENT: '0',
+            [checkerGroupVariable]: '1',
+            ...(format === 'editor' ? { [skipEditorRefreshVariable]: '1' } : {}),
+          }),
+        });
+      } catch (error) {
+        // Thrown rather than emitted, so there is no process to wait for; the next change tries again.
+        if (!(error instanceof Error)) throw error;
+        printWatchError(engineStartFailure(error));
+        printWaiting();
+        return;
+      }
       worker = child;
+      // A scan that ends without reading its input is reported by its exit, not by the broken pipe.
+      child.stdin?.on('error', () => {}).end(scanner?.input());
       let settled = false;
       const complete = (treeStopped: boolean, code: number | null): void => {
         if (settled) return;
@@ -117,22 +199,12 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
           return closing ? finish() : close();
         }
         if (closing) return finish();
+        if (superseded) return scan(true);
         exitCode = code === 0 || code === 1 ? code : 2;
         if (errorMessage) printWatchError(errorMessage);
-        else if (format === 'editor') {
-          // Publish complete snapshots only. An interrupted or incomplete scan must not clear previous findings.
-          if (exitCode === 2) printWatchError('Loadwise scan did not complete. See the task output for details.');
-          else {
-            process.stdout.write(editorScanStart + '\n' + stdout + editorScanEnd + '\n');
-          }
-        } else if (format === 'json') {
-          try {
-            console.log(JSON.stringify(JSON.parse(stdout)));
-          } catch {
-            printWatchError(`Check exited with status ${code} without a JSON report. See stderr for details.`);
-          }
-        }
-        if (dirty) rerun();
+        else publishReport(code, stdout);
+        printWaiting();
+        if (dirty && !debounce) rerun();
       };
       onStopFailed = () => complete(false, null);
       const deadline =
@@ -143,10 +215,13 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
               stopScan(child, true);
             }, editorTimeoutMilliseconds)
           : undefined;
-      child.stdout.setEncoding('utf8').on('data', (text: string) => {
-        if (settled || closing || errorMessage) return;
-        if (format === 'text') process.stdout.write(text);
-        else if (stdout.length + text.length <= maximumReportChars) stdout += text;
+      child.stdout?.setEncoding('utf8').on('data', (text: string) => {
+        if (settled || closing || superseded || errorMessage) return;
+        if (format === 'text') {
+          // Never interrupt a report already being streamed to the terminal.
+          allowCompletion = true;
+          process.stdout.write(text);
+        } else if (stdout.length + text.length <= maximumReportChars) stdout += text;
         else {
           errorMessage = 'Watch report exceeded the output limit.';
           stopScan(child, true);
@@ -154,7 +229,7 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
       });
       child.on('error', (error: Error) => {
         if (settled) return;
-        errorMessage = error.message;
+        errorMessage = child.pid === undefined ? engineStartFailure(error) : error.message;
         // A failed spawn has no process tree to wait for. A later close is harmless.
         if (child.pid === undefined) complete(true, null);
       });
@@ -162,8 +237,7 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
         if (settled) return;
         clearTimeout(deadline);
         // Checker pipes belong to the worker, so the leader can close while its group is still running.
-        const expectedExit = expectedWatchExit(code, signal);
-        stopping ??= verifyClosedWatchWorker(child.pid, expectedExit).catch(() => false);
+        stopping ??= verifyClosedWatchWorker(child.pid, expectedWatchExit(code, signal)).catch(() => false);
         void stopping.then((treeStopped) => complete(treeStopped, code));
       });
     }

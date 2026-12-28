@@ -8,7 +8,7 @@ interface LoadwiseManifest {
   engines: { node: string };
 }
 
-// The build emits into dist/, but the manifest, polyglot rules, schema and vendored compiler stay at
+// The build emits into dist/, but the manifest, polyglot rules and schema stay at
 // the package root, so they are found from the nearest folder above this module that has a
 // package.json, both in a checkout and in node_modules/loadwise.
 function findPackageRoot(directory: string): string {

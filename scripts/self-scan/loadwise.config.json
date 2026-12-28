@@ -1,9 +1,10 @@
 {
   "ignore": [
-    "../../lib/performance/vendor/**",
-    "../../lib/*/types/typescript-*.ts",
     "../../bench/**",
     "../../dist/**",
+    "../../engine/**/testdata/**",
+    "../../engine/**/*_test.go",
+    "../../engine/third_party/**",
     "../../examples/**",
     "../../hooks/**",
     "../../agent/**",

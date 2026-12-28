@@ -21,7 +21,7 @@ function uninstalledProject(context: TestContext, tsconfig: FixtureTsconfig) {
 }
 
 function runIn(directory: string, args: readonly string[]) {
-  return spawnSync(process.execPath, [bin, 'perf', '--engine', 'js', ...args], { cwd: directory, encoding: 'utf8' });
+  return spawnSync(process.execPath, [bin, 'perf', ...args], { cwd: directory, encoding: 'utf8' });
 }
 
 test('a missing `types` entry is noted on stderr instead of aborting the scan', (context) => {

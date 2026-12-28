@@ -1,0 +1,2 @@
+var shipped = () => 1;
+export { shipped };

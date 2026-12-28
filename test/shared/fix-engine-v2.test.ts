@@ -7,8 +7,6 @@ import { applyChangesToText } from '../../lib/editor/apply-fix.js';
 import { applyBulkFixes } from '../../lib/shared/fix.js';
 import { introducedTypeErrors } from '../../lib/shared/fix/fix-typecheck.js';
 import { coalesceImportChanges } from '../../lib/shared/fix/fix-imports.js';
-import { importTextEdits, type ImportEdit } from '../../lib/shared/fix/import-text-edits.js';
-import { applyEdits, validFix } from '../../lib/shared/fix/fix-hunks.js';
 import type { Finding } from '../../lib/shared/types.js';
 import { tempProject } from './temp-project.js';
 import { withReviewFirstOptIn } from './show-review-first.js';
@@ -22,128 +20,7 @@ function fixture(context: test.TestContext, files: Record<string, string>) {
   return optedInProject(context, files, { isolate: false, prefix: 'loadwise-fix-v2-' });
 }
 
-function applyImportEdits(text: string, edits: ImportEdit[]): string {
-  return applyEdits(text, importTextEdits(text, edits, 'file.ts'));
-}
-
-test('import insertions preserve CRLF across headers and between imports', () => {
-  const edits = [
-    { moduleSpecifier: 'one', defaultName: 'one' },
-    { moduleSpecifier: 'two', defaultName: 'two' },
-  ];
-  const body = 'run();\r\n';
-  for (const header of ['', '#!/usr/bin/env node\r\n', "'use strict';\r\n", "import other from 'other';\r\n"]) {
-    assert.equal(
-      applyImportEdits(header + body, edits),
-      header + "import one from 'one';\r\nimport two from 'two';\r\n" + body,
-    );
-  }
-});
-
-test('insertions at a replacement boundary work in either order, but interior insertions conflict', () => {
-  const entry = { text: 'old()', filename: 'app.ts', absolute: 'app.ts', lineStarts: [0] };
-  const replacement = { start: 0, end: 3, text: 'run' };
-  const insertion = { start: 0, end: 0, text: 'await ' };
-  const inside = { ...insertion, start: 1, end: 1 };
-  for (const edits of [
-    [replacement, insertion],
-    [insertion, replacement],
-  ]) {
-    assert.equal(validFix(entry, edits), true);
-    assert.equal(applyEdits(entry.text, edits), 'await run()');
-  }
-  assert.equal(validFix(entry, [replacement, inside]), false);
-  assert.equal(validFix(entry, [inside, replacement]), false);
-});
-
-test('fix-imports: coalesces same-module imports in 1 pass without line-1 collisions', (context) => {
-  const root = fixture(context, {
-    'app.ts': "import { a } from 'node:fs';\nexport const x = a;\n",
-  });
-  const file = path.join(root, 'app.ts');
-  const findings: Finding[] = [
-    {
-      id: 'f1',
-      ruleId: 'r1',
-      checker: 'perf',
-      file: 'app.ts',
-      line: 1,
-      message: 'add b',
-      fix: {
-        changes: [
-          {
-            file,
-            line: 1,
-            before: "import { a } from 'node:fs';",
-            after: "import { a, b } from 'node:fs';",
-          },
-        ],
-      },
-    },
-    {
-      id: 'f2',
-      ruleId: 'r2',
-      checker: 'perf',
-      file: 'app.ts',
-      line: 1,
-      message: 'add c',
-      fix: {
-        changes: [
-          {
-            file,
-            line: 1,
-            before: "import { a } from 'node:fs';",
-            after: "import { a, c } from 'node:fs';",
-          },
-        ],
-      },
-    },
-  ];
-  const result = applyBulkFixes(findings, root, { verifyTypes: false });
-  assert.equal(result.applied.length, 2);
-  assert.equal(result.refused.length, 0);
-  const updated = fs.readFileSync(file, 'utf8');
-  assert.match(updated, /import \{ a, b, c \} from 'node:fs';/);
-
-  const direct = applyImportEdits("import { x } from 'mod';\n", [
-    { moduleSpecifier: 'mod', named: ['y', 'x'] },
-    { moduleSpecifier: 'other', defaultName: 'other' },
-  ]);
-  assert.match(direct, /import \{ x, y \} from 'mod';/);
-  assert.match(direct, /import other from 'other';/);
-
-  // Named imports must not merge into an existing namespace import (`import * as ns, { foo }` is illegal syntax).
-  const namespaceMerge = applyImportEdits("import * as ns from 'mod';\n", [{ moduleSpecifier: 'mod', named: ['foo'] }]);
-  assert.doesNotMatch(namespaceMerge, /\* as ns,\s*\{/);
-  assert.match(namespaceMerge, /import \* as ns from 'mod';/);
-  assert.match(namespaceMerge, /import \{ foo \} from 'mod';/);
-});
-
-test('import coalescing preserves inline types and leaves incompatible declarations separate', () => {
-  const source = "import { type Shape as Local, draw } from 'm';\n";
-  assert.equal(
-    applyImportEdits(source, [{ moduleSpecifier: 'm', named: ['paint'] }]),
-    "import { type Shape as Local, draw, paint } from 'm';\n",
-  );
-  const attributed = `import config from './data.json' with { type: 'json' };`;
-  assert.throws(
-    () => applyImportEdits(attributed, [{ moduleSpecifier: './data.json', defaultName: 'other' }]),
-    /import attributes/,
-  );
-  assert.equal(
-    applyImportEdits("import one from 'm';", [{ moduleSpecifier: 'm', defaultName: 'two' }]),
-    "import one from 'm';\nimport two from 'm';",
-  );
-  assert.equal(
-    applyImportEdits('', [
-      { moduleSpecifier: 'm', namespaceName: 'first' },
-      { moduleSpecifier: 'm', namespaceName: 'second' },
-    ]),
-    "import * as first from 'm';\nimport * as second from 'm';\n",
-  );
-});
-
-test('fix --apply keeps an existing inline type import when two compression fixes need promisify', (context) => {
+test('reviewing two compression fixes adds promisify once and keeps the inline type import', (context) => {
   const root = fixture(context, {
     'package.json': '{"private":true}',
     'tsconfig.json':
@@ -171,7 +48,7 @@ export async function packTwo(buffer: string) {
   const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
   const run = (args: string[]) =>
     JSON.parse(
-      execFileSync(process.execPath, [cli, 'fix', ...args, '--json'], {
+      execFileSync(process.execPath, [cli, 'fix', '--only', 'perf', ...args, '--json'], {
         cwd: root,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -179,9 +56,21 @@ export async function packTwo(buffer: string) {
     );
   const readSource = () => fs.readFileSync(path.join(root, 'pack.ts'), 'utf8');
   const before = readSource();
-  assert.equal(run([]).applied.length, 2);
+  const preview = run([]);
+  assert.deepEqual(preview.applied, []);
+  assert.equal(preview.pendingReview.length, 2);
+  const ids = preview.pendingReview.map(({ id, ruleId, fix }: Finding) => {
+    assert.equal(ruleId, 'node-sync-compression-in-async');
+    assert.equal(fix?.safety, 'unsafe');
+    assert.ok(id);
+    return id;
+  });
   assert.equal(readSource(), before);
-  assert.equal(run(['--apply']).applied.length, 2);
+  assert.deepEqual(run(['--apply']).applied, []);
+  assert.equal(readSource(), before);
+  const selected = run(['--id', ids.join(',')]);
+  assert.deepEqual(selected.applied.map(({ id }: Finding) => id).sort(), ids.sort());
+  assert.deepEqual(selected.pendingReview, []);
   const updated = readSource();
   assert.match(updated, /^import \{ type InspectOptions, format, promisify \} from 'util';$/m);
   assert.equal(updated.match(/promisify\(zlib\.gzip\)/g)?.length, 2);
@@ -274,195 +163,6 @@ test('fix-typecheck: refuses a mock fixer introducing TS2304 while applying vali
   assert.match(result.refused[0].reason, /TS2304/);
   assert.equal(fs.readFileSync(badFile, 'utf8'), 'export const value: number = 1;\n');
   assert.equal(fs.readFileSync(goodFile, 'utf8'), 'export const ok: number = 2;\n');
-});
-
-test('fix-imports: preserves shebang and directive prologues and merges single-change matching imports', (context) => {
-  const shebangResult = applyImportEdits("#!/usr/bin/env node\nconsole.log('hi');\n", [
-    { moduleSpecifier: 'node:fs', named: ['readFileSync'] },
-  ]);
-  assert.equal(shebangResult, "#!/usr/bin/env node\nimport { readFileSync } from 'node:fs';\nconsole.log('hi');\n");
-
-  const directiveResult = applyImportEdits("'use server';\nexport async function run() {}\n", [
-    { moduleSpecifier: 'node:path', defaultName: 'path' },
-  ]);
-  assert.equal(directiveResult, "'use server';\nimport path from 'node:path';\nexport async function run() {}\n");
-
-  const root = fixture(context, {
-    'single.ts': "import { a } from 'node:fs';\nexport const v = a;\n",
-  });
-  const file = path.join(root, 'single.ts');
-  const result = applyBulkFixes(
-    [
-      {
-        id: 's1',
-        ruleId: 'r1',
-        checker: 'perf',
-        file: 'single.ts',
-        line: 1,
-        message: 'add b',
-        fix: { changes: [{ file, line: 1, before: '', after: "import { b } from 'node:fs';" }] },
-      },
-    ],
-    root,
-    { verifyTypes: false },
-  );
-  assert.equal(result.applied.length, 1);
-  assert.equal(fs.readFileSync(file, 'utf8'), "import { a, b } from 'node:fs';\nexport const v = a;\n");
-
-  const multiRoot = fixture(context, {
-    'coalesce.ts': "'use strict';\nimport { x } from 'node:path';\nimport { a } from 'node:fs';\nexport const v = a;\n",
-  });
-  const multiFile = path.join(multiRoot, 'coalesce.ts');
-  const coalesced = applyBulkFixes(
-    [
-      {
-        id: 'c1',
-        ruleId: 'r1',
-        checker: 'perf',
-        file: 'coalesce.ts',
-        line: 1,
-        message: 'add b',
-        fix: { changes: [{ file: multiFile, line: 1, before: '', after: "import { b } from 'node:fs';" }] },
-      },
-      {
-        id: 'c2',
-        ruleId: 'r2',
-        checker: 'perf',
-        file: 'coalesce.ts',
-        line: 2,
-        message: 'rename x',
-        fix: {
-          changes: [
-            {
-              file: multiFile,
-              line: 2,
-              before: "import { x } from 'node:path';",
-              after: "import { join } from 'node:path';",
-            },
-          ],
-        },
-      },
-    ],
-    multiRoot,
-    { verifyTypes: false },
-  );
-  assert.equal(coalesced.applied.length, 2);
-  assert.equal(coalesced.refused.length, 0);
-  assert.equal(
-    fs.readFileSync(multiFile, 'utf8'),
-    "'use strict';\nimport { join } from 'node:path';\nimport { a, b } from 'node:fs';\nexport const v = a;\n",
-  );
-
-  // The first import moves to line 3 during merging and conflicts with the replacement there.
-  const conflicting: Finding[] = [
-    {
-      id: 'cf1',
-      ruleId: 'r1',
-      checker: 'perf',
-      file: 'coalesce.ts',
-      line: 1,
-      message: 'add c',
-      fix: { changes: [{ file: multiFile, line: 1, before: '', after: "import { c } from 'node:fs';" }] },
-    },
-    {
-      id: 'cf2',
-      ruleId: 'r2',
-      checker: 'perf',
-      file: 'coalesce.ts',
-      line: 3,
-      message: 'replace fs',
-      fix: {
-        changes: [
-          {
-            file: multiFile,
-            line: 3,
-            before: "import { a, b } from 'node:fs';",
-            after: "import { d } from 'node:fs';",
-          },
-        ],
-      },
-    },
-    {
-      id: 'cf3',
-      ruleId: 'r3',
-      checker: 'perf',
-      file: 'coalesce.ts',
-      line: 4,
-      message: 'change value',
-      fix: { changes: [{ file: multiFile, line: 4, before: 'export const v = a;', after: 'export const v = b;' }] },
-    },
-  ];
-  const beforeConflict = fs.readFileSync(multiFile, 'utf8');
-  assert.throws(
-    () => applyBulkFixes(conflicting, multiRoot, { verifyTypes: false, requireAll: true }),
-    /overlapping changes/,
-  );
-  assert.equal(fs.readFileSync(multiFile, 'utf8'), beforeConflict);
-  const resolved = applyBulkFixes(conflicting, multiRoot, { verifyTypes: false });
-  assert.deepEqual(
-    resolved.applied.map(({ id }) => id),
-    ['cf1', 'cf3'],
-  );
-  assert.deepEqual(
-    resolved.refused.map(({ finding }) => finding.id),
-    ['cf2'],
-  );
-  assert.equal(
-    fs.readFileSync(multiFile, 'utf8'),
-    "'use strict';\nimport { join } from 'node:path';\nimport { a, b, c } from 'node:fs';\nexport const v = b;\n",
-  );
-
-  // Appending an import after a directive without a trailing newline or before an edited statement succeeds.
-  const noNewlineRoot = fixture(context, {
-    'no-newline.ts': "'use strict';",
-    'with-stmt.ts': "'use strict';\nconst value = 1;\n",
-  });
-  const noNewlineFile = path.join(noNewlineRoot, 'no-newline.ts');
-  const noNewlineRes = applyBulkFixes(
-    [
-      {
-        id: 'nn1',
-        ruleId: 'r1',
-        checker: 'perf',
-        file: 'no-newline.ts',
-        line: 1,
-        message: 'add a',
-        fix: { changes: [{ file: noNewlineFile, line: 1, before: '', after: "import { a } from 'node:fs';" }] },
-      },
-    ],
-    noNewlineRoot,
-    { verifyTypes: false },
-  );
-  assert.equal(noNewlineRes.applied.length, 1);
-  assert.equal(fs.readFileSync(noNewlineFile, 'utf8'), "'use strict';\nimport { a } from 'node:fs';");
-
-  const stmtFile = path.join(noNewlineRoot, 'with-stmt.ts');
-  const stmtRes = applyBulkFixes(
-    [
-      {
-        id: 'st1',
-        ruleId: 'r1',
-        checker: 'perf',
-        file: 'with-stmt.ts',
-        line: 1,
-        message: 'add a',
-        fix: { changes: [{ file: stmtFile, line: 1, before: '', after: "import { a } from 'node:fs';" }] },
-      },
-      {
-        id: 'st2',
-        ruleId: 'r2',
-        checker: 'perf',
-        file: 'with-stmt.ts',
-        line: 2,
-        message: 'update value',
-        fix: { changes: [{ file: stmtFile, line: 2, before: 'const value = 1;', after: 'const value = 2;' }] },
-      },
-    ],
-    noNewlineRoot,
-    { verifyTypes: false },
-  );
-  assert.equal(stmtRes.applied.length, 2);
-  assert.equal(fs.readFileSync(stmtFile, 'utf8'), "'use strict';\nimport { a } from 'node:fs';\nconst value = 2;\n");
 });
 
 test('fix-typecheck: resolves per-package tsconfig.json in monorepos without a root tsconfig', (context) => {

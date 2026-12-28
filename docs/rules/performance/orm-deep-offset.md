@@ -32,7 +32,7 @@ Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
 }
 ```
 
-This rule checks JavaScript and TypeScript files only; other languages are not checked. An object with a `level` and `options` sets the literal-offset threshold. It takes a `maxOffset` option, a positive integer number of skipped rows. The rule then reports a numeric literal offset above `maxOffset`, wherever the list query is written. Without the option, the threshold is 10000.
+This rule checks JavaScript and TypeScript files only; other languages are not checked. To change the limit of 10000, set the rule to an object with `level` and `options.maxOffset` (a positive whole number). The rule then reports a numeric literal offset above `maxOffset`.
 
 ```json
 {

@@ -1,0 +1,341 @@
+{
+ "options": {
+  "projectFiles": [
+   "src/plain.ts",
+   "src/other.ts",
+   "src/script.js",
+   "src/strict.cjs",
+   "tsconfig.json",
+   ".prettierrc"
+  ]
+ },
+ "before": [
+  {
+   "id": "long-parameter-list-listing-0",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 1,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-1",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 7,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-2",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 12,
+   "column": 7
+  },
+  {
+   "id": "long-parameter-list-listing-3",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 15,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-4",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 21,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-5",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 27,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-6",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 32,
+   "column": 17
+  },
+  {
+   "id": "long-parameter-list-listing-7",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 36,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-8",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 42,
+   "column": 11
+  },
+  {
+   "id": "long-parameter-list-listing-9",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 51,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-10",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 56,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-11",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/script.js",
+   "line": 1,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-12",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/script.js",
+   "line": 10,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-13",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/script.js",
+   "line": 15,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-14",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/strict.cjs",
+   "line": 2,
+   "column": 10
+  }
+ ],
+ "after": [
+  {
+   "id": "long-parameter-list-listing-0",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 1,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-1",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 7,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-2",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 12,
+   "column": 7
+  },
+  {
+   "id": "long-parameter-list-listing-3",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 15,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-4",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 21,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-5",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 27,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-6",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 32,
+   "column": 17
+  },
+  {
+   "id": "long-parameter-list-listing-7",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 36,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-8",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 42,
+   "column": 11,
+   "fix": {
+    "changes": [
+     {
+      "file": "src/plain.ts",
+      "line": 42,
+      "before": "  private paint(x: number, y: string, z: boolean, w: bigint) {",
+      "after": "  // Loadwise long-parameter-list: The parameters are grouped, so call sites name\n  // each value.\n  private paint({ x, y, z, w }: {\n    x: number;\n    y: string;\n    z: boolean;\n    w: bigint;\n  }) {"
+     },
+     {
+      "file": "src/plain.ts",
+      "line": 46,
+      "before": "    return this.paint(1, \"y\", false, 2n);",
+      "after": "    return this.paint({ x: 1, y: \"y\", z: false, w: 2n });"
+     }
+    ],
+    "note": "Names the arguments at the known internal calls to this TypeScript-private method. Check runtime hooks, external callers and dynamically constructed method names before applying.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "long-parameter-list-listing-9",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 51,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-10",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/plain.ts",
+   "line": 56,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-11",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/script.js",
+   "line": 1,
+   "column": 10,
+   "fix": {
+    "changes": [
+     {
+      "file": "src/script.js",
+      "line": 1,
+      "before": "function make(name, size, color, label) {\n  return name + size + color + label;\n}\nexport const a = make(\"a\", 1, \"red\", \"l\");",
+      "after": "// Loadwise long-parameter-list: The parameters are grouped, so call sites name\n// each value.\nfunction make({ name, size, color, label }) {\n  return name + size + color + label;\n}\nexport const a = make({ name: \"a\", size: 1, color: \"red\", label: \"l\" });"
+     }
+    ],
+    "note": "Names the grouped arguments of this local helper at every direct call site.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "long-parameter-list-listing-12",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/script.js",
+   "line": 10,
+   "column": 10
+  },
+  {
+   "id": "long-parameter-list-listing-13",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/script.js",
+   "line": 15,
+   "column": 10,
+   "fix": {
+    "changes": [
+     {
+      "file": "src/script.js",
+      "line": 15,
+      "before": "function partial(name, size, color, label) {\n  return name + size + color + (label || \"\");\n}\nexport const c = partial(\"a\", 1, \"red\");\nexport const d = partial(\"b\", 2, \"blue\");",
+      "after": "// Loadwise long-parameter-list: The parameters are grouped, so call sites name\n// each value.\nfunction partial({ name, size, color }, label) {\n  return name + size + color + (label || \"\");\n}\nexport const c = partial({ name: \"a\", size: 1, color: \"red\" });\nexport const d = partial({ name: \"b\", size: 2, color: \"blue\" });"
+     }
+    ],
+    "note": "Names the grouped arguments of this local helper at every direct call site.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "long-parameter-list-listing-14",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "long-parameter-list",
+   "file": "src/strict.cjs",
+   "line": 2,
+   "column": 10,
+   "fix": {
+    "changes": [
+     {
+      "file": "src/strict.cjs",
+      "line": 2,
+      "before": "function make(name, size, color, label) {\n  return name + size + color + label;\n}\nexports.a = make(\"a\", 1, \"red\", \"l\");",
+      "after": "// Loadwise long-parameter-list: The parameters are grouped, so call sites name\n// each value.\nfunction make({ name, size, color, label }) {\n  return name + size + color + label;\n}\nexports.a = make({ name: \"a\", size: 1, color: \"red\", label: \"l\" });"
+     }
+    ],
+    "note": "Names the grouped arguments of this local helper at every direct call site.",
+    "safety": "safe"
+   }
+  }
+ ]
+}

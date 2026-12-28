@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-A static HTML table has a nonblank caption or explicit label, at least two rows and columns, and no header cells or header roles. Inline styles and grids with a native form control in every cell make visibility or data-table intent uncertain.
+A static HTML table has a nonblank caption or explicit label, at least two rows and columns, and no header cells or header roles. Tables with inline styles, or with a form control in every cell, are not reported, because Loadwise cannot tell whether they show data.
 
 ## How to review or fix
 

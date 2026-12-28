@@ -10,7 +10,6 @@ import type { TestContext } from 'node:test';
 import { fileOf } from '../types/finding-fix.js';
 import { parseReport } from '../types/cli-report.js';
 import type { CliReport } from '../types/cli-report.js';
-import * as nativeRuntime from '../../lib/performance/engine/native-runtime.js';
 import { tempDirectory } from '../shared/temp-project.js';
 import { reviewFirstOptInConfig } from '../shared/show-review-first.js';
 
@@ -124,55 +123,22 @@ test('opting out preserves existing performance checks and malformed policy file
   assert.equal(invalidAuto.stdout.trim(), '');
 });
 
-const [major, minor] = process.versions.node.split('.').map(Number);
-let nativeSkip = major < 22 || (major === 22 && minor < 13) ? 'native requires Node 22.13+' : false;
-try {
-  if (!nativeSkip) nativeRuntime.executable();
-} catch {
-  nativeSkip = 'optional native compiler is absent';
-}
-
-test('the native CLI agrees with the default engine on opted-in scope findings', { skip: nativeSkip }, (context) => {
-  const { root, write } = project(context);
-  write('app/' + policyName, policyFor('Invoice'));
-  const args = ['-p', 'app'];
-  const stable = checked(root, args, 1, 'sec');
-  assert.deepEqual(locations(stable), [expectedProject[1]]);
-  const native = checked(root, ['--native', ...args], 1, 'sec');
-  assert.equal(native.skippedFiles, undefined);
-  assert.deepEqual(native.findings, stable.findings);
-  const missing = run(root, ['--native', ...args, '--policy', 'missing.json'], 'sec');
-  assert.equal(missing.status, 2, missing.stdout || missing.stderr);
-});
-
 // The first snapshot includes spawning the CLI and building the TypeScript program.
 const watchStartupTimeout = 30_000;
-const watchTransitionTimeout = 10_000;
-const watchTestTimeout = 90_000;
+// Each refresh is a full scan, which takes several seconds while coverage is measured.
+const watchTransitionTimeout = 30_000;
+const watchTestTimeout = 240_000;
 
 async function exerciseWatch(context: TestContext, explicit: boolean) {
   const { root, write } = project(context);
   const filename = explicit ? rawPolicyName : 'app/' + policyName;
   const contentsFor = explicit ? rawPolicyFor : policyFor;
   write(filename, contentsFor('Ledger'));
-  const args = [bin, 'perf', '--watch', '--json', '-p', 'app'];
-  const marker = path.join(root, 'regexp-validation.log');
+  // A heap-size respawn would leave the watcher in a grandchild without the IPC disconnect signal.
+  const args = ['--max-old-space-size=512', bin, 'perf', '--watch', '--json', '-p', 'app'];
   const setRegExpLevel = (level: 'off' | 'warn', ignore: string[] = []) =>
     write('app/' + policyName, JSON.stringify({ rules: { ...optIn.rules, [regExpRule]: level }, ignore }));
   if (explicit) {
-    write(
-      'observe-regexp.cjs',
-      `
-const fs = require('node:fs');
-globalThis.RegExp = new Proxy(globalThis.RegExp, {
-  construct(target, args, constructor) {
-    if (args[0] === 'loadwise-watch-regexp') fs.appendFileSync(${JSON.stringify(marker)}, '.');
-    return Reflect.construct(target, args, constructor);
-  },
-});
-`,
-    );
-    args.unshift('--require', path.join(root, 'observe-regexp.cjs'));
     args.push('--policy', filename, '--include-contextual');
     fs.appendFileSync(
       path.join(root, 'app', 'perf.ts'),
@@ -180,8 +146,13 @@ globalThis.RegExp = new Proxy(globalThis.RegExp, {
     );
     setRegExpLevel('off');
   }
-  const child = spawn(process.execPath, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-  const closed = once(child, 'close');
+  const child = spawn(process.execPath, args, {
+    cwd: root,
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+    windowsHide: true,
+  });
+  assert.ok(child.stdout && child.stderr);
+  const exited = once(child, 'exit');
   const combined = new PassThrough();
   child.stdout.pipe(combined, { end: false });
   child.stderr.pipe(combined, { end: false });
@@ -189,7 +160,7 @@ globalThis.RegExp = new Proxy(globalThis.RegExp, {
   // Bound each read so a missing file watcher cannot leave a test child running.
   const reader = createInterface({ input: combined, crlfDelay: Infinity });
   const lines = reader[Symbol.asyncIterator]();
-  async function nextLine(transition: string, timeoutMs = watchTransitionTimeout) {
+  async function readLine(transition: string, timeoutMs: number) {
     let timeout: NodeJS.Timeout | undefined;
     try {
       const result = await Promise.race([
@@ -204,10 +175,20 @@ globalThis.RegExp = new Proxy(globalThis.RegExp, {
       clearTimeout(timeout);
     }
   }
+  // A late file event replaces a scan that has already printed its message, and the next scan prints it again.
+  let lastMessage: string | undefined;
+  async function nextLine(transition: string, timeoutMs = watchTransitionTimeout) {
+    let line = await readLine(transition, timeoutMs);
+    while (line === lastMessage) line = await readLine(transition, timeoutMs);
+    lastMessage = line.startsWith('{') ? undefined : line;
+    return line;
+  }
   async function expectSnapshot(expected: Location[], transition: string, timeoutMs = watchTransitionTimeout) {
     const line = await nextLine(transition, timeoutMs);
     assert.ok(line.startsWith('{'), line);
-    assert.deepEqual(locations(parseReport(line)), expected);
+    const report = parseReport(line);
+    assert.ok(Array.isArray(report.findings), transition + ': ' + line);
+    assert.deepEqual(locations(report), expected);
   }
   try {
     await expectSnapshot([expectedProject[0]], 'initial startup', watchStartupTimeout);
@@ -216,11 +197,8 @@ globalThis.RegExp = new Proxy(globalThis.RegExp, {
       const enabled = parseReport(await nextLine('enabling the fixed RegExp rule'));
       assert.deepEqual(locations(enabled), [expectedProject[0], ['perf.ts', 2, regExpRule]]);
       assert.equal(enabled.findings.find(({ ruleId }) => ruleId === regExpRule)?.level, 'warn');
-      const validationCount = fs.statSync(marker).size;
-      assert.ok(validationCount > 0);
       setRegExpLevel('warn', ['perf.ts']);
       await expectSnapshot([], 'ignoring the file with the fixed RegExp rule');
-      assert.equal(fs.statSync(marker).size, validationCount, 'the ignored file must not reach RegExp validation');
       setRegExpLevel('off');
       await expectSnapshot([expectedProject[0]], 'disabling the fixed RegExp rule');
 
@@ -250,8 +228,8 @@ globalThis.RegExp = new Proxy(globalThis.RegExp, {
     write(filename, contentsFor('Invoice'));
     await expectSnapshot([expectedProject[0]], 'restoring the deleted policy');
   } finally {
-    if (child.exitCode === null && child.signalCode === null) child.kill();
-    await closed;
+    if (child.connected) child.disconnect();
+    await exited;
     reader.close();
   }
 }

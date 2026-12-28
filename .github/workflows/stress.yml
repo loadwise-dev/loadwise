@@ -40,6 +40,7 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts ${{ runner.os == 'Linux' && '--include=optional' || '' }}
       - run: npm run build
+      - uses: ./.github/actions/build-scan-engine
       - name: Run the shard under CPU load
         env:
           SHARD: ${{ matrix.shard }}

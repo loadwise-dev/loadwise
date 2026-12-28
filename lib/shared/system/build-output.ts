@@ -3,6 +3,23 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+const ignoredFolders = new Set([
+  '.git',
+  '.hg',
+  '.svn',
+  'node_modules',
+  '.next',
+  '.nuxt',
+  '.turbo',
+  '.yarn',
+  '.cache',
+  '.worktrees',
+  '.venv',
+  '__pycache__',
+  '.tox',
+  '.pytest_cache',
+]);
+
 const buildOutputNames = new Set(['build', 'coverage', 'dist', 'target', 'vendor']);
 const manifests = [
   'package.json',
@@ -21,4 +38,14 @@ function isBuildOutputFolder(root: string, relative: string) {
   return parent === '.' || manifests.some((manifest) => fs.existsSync(path.join(root, parent, manifest)));
 }
 
-export { isBuildOutputFolder };
+// Watch inputs and project discovery must agree even when src/build or src/dist contains source.
+function isIgnoredProjectFolder(root: string, relative: string): boolean {
+  const name = path.posix.basename(relative);
+  return (
+    ignoredFolders.has(name) ||
+    isBuildOutputFolder(root, relative) ||
+    (name === 'venv' && fs.existsSync(path.join(root, relative, 'pyvenv.cfg')))
+  );
+}
+
+export { buildOutputNames, ignoredFolders, isBuildOutputFolder, isIgnoredProjectFolder };

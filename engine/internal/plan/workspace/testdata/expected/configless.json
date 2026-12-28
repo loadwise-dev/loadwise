@@ -1,0 +1,10 @@
+{
+  "children": [
+    "maint . --json",
+    "perf -p . --with rel,sec --json --skip-hidden-rules"
+  ],
+  "markup": null,
+  "programs": [
+    "<sweep> wp=[]"
+  ]
+}

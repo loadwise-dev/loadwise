@@ -1,0 +1,15 @@
+{
+ "files": {
+  "src/a.ts": "import express from 'express';\nconst app = express();\nexport async function loadAll(ids: string[], db: any) {\n  const out = [];\n  for (const id of ids) {\n    out.push(await db.user.findMany({ where: { id } }));\n  }\n  return out;\n}\nexport async function fire(job: () => Promise<void>) {\n  job();\n  Promise.resolve().then(() => job());\n}\napp.get('/x', async (req: any, res: any) => {\n  const secret = '__DUMMY_STRIPE_LIVE__';\n  eval(req.query.code);\n  res.send(req.query.name);\n});\n",
+  "Dockerfile": "FROM node:latest\nUSER root\nENV API_KEY=__DUMMY_STRIPE_LIVE__\nCOPY . .\n"
+ },
+ "args": [
+  "--only",
+  "sec",
+  "--json",
+  "--all-findings"
+ ],
+ "code": 0,
+ "stdout": "{\n  \"security\": {\n    \"scannedFiles\": 2,\n    \"findings\": [\n      {\n        \"file\": \"Dockerfile\",\n        \"column\": 1,\n        \"ruleId\": \"dockerfile-runs-as-root\",\n        \"line\": 2,\n        \"message\": \"The final USER is root, so the container runs as root. Switch to a non-root account.\",\n        \"example\": {\n          \"language\": \"dockerfile\",\n          \"code\": \"RUN adduser --system app\\nUSER app\",\n          \"note\": \"Create or reuse a non-root account in the final stage and switch to it with USER.\"\n        },\n        \"id\": \"c9b8f7187b62\",\n        \"contextualReason\": \"This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \\\"warn\\\" or \\\"error\\\" under `rules` in the Loadwise config.\",\n        \"impactLevel\": \"medium\",\n        \"fixable\": false\n      },\n      {\n        \"file\": \"Dockerfile\",\n        \"column\": 1,\n        \"ruleId\": \"dockerfile-unpinned-base-image\",\n        \"line\": 1,\n        \"message\": \"Base image \\\"node:latest\\\" uses the :latest tag. Pin a version tag, or a digest for reproducible builds.\",\n        \"example\": {\n          \"language\": \"dockerfile\",\n          \"code\": \"FROM node:22.11-alpine\",\n          \"note\": \"Pin a version tag, or an image digest for fully reproducible builds.\"\n        },\n        \"id\": \"88f1f67e95bd\",\n        \"contextualReason\": \"This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \\\"warn\\\" or \\\"error\\\" under `rules` in the Loadwise config.\",\n        \"impactLevel\": \"low\",\n        \"fixable\": false\n      }\n    ],\n    \"engine\": \"go\",\n    \"sourceScannedFiles\": 0,\n    \"contextualFindingCount\": 2\n  }\n}\n",
+ "stderr": "Note: <project> has no tsconfig.json, jsconfig.json or package.json, so its JavaScript and TypeScript sources were not checked. Pass source files explicitly or add a tsconfig.json.\n"
+}

@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { knownRules } from '../../lib/performance/rule-ids.js';
+import { knownRules } from '../../lib/shared/rules/performance/rule-ids.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 
 const root = packageRoot;

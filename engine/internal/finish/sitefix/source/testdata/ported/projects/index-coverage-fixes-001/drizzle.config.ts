@@ -1,0 +1,1 @@
+export default { dialect: 'mysql', out: './drizzle' };

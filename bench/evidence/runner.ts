@@ -1,10 +1,11 @@
 // After building, run npm run bench:evidence -- [--json].
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { compareOpenApi } from '../../lib/performance/contracts/openapi.js';
 import { inspectPlan } from '../../lib/performance/evidence/plans.js';
 import { packagePath } from '../../lib/shared/package-root.js';
+import { requireProgram } from '../../scripts/find-program.js';
 
 type Profile = 'migrations' | 'contracts' | 'plans';
 
@@ -23,9 +24,27 @@ interface Summary {
   passedControls: number;
 }
 
-interface MigrationReport {
+interface CliReport {
   scannedFiles: number;
   findings: { file: string; ruleId: string }[];
+}
+
+function cliReport(args: string[], cwd: string): CliReport {
+  const run = spawnSync(process.execPath, [packagePath('dist/bin/loadwise.js'), ...args, '--json'], {
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, LOADWISE_AGENT: '0' },
+    timeout: 30_000,
+  });
+  if (run.error) throw run.error;
+  if ((run.status !== 0 && run.status !== 1) || !run.stdout) throw new Error(run.stderr || `${args.join(' ')} failed`);
+  const report: CliReport = JSON.parse(run.stdout);
+  if (
+    !Array.isArray(report?.findings) ||
+    report.findings.some((finding) => typeof finding?.file !== 'string' || typeof finding.ruleId !== 'string')
+  )
+    throw new Error(`${args.join(' ')} did not print a findings report`);
+  return report;
 }
 
 const migrationInputs: [string, string[]][] = [
@@ -37,28 +56,11 @@ const migrationInputs: [string, string[]][] = [
 function migrationCases(): EvidenceCase[] {
   const files = migrationInputs.map(([file]) => file);
   const cwd = packagePath('bench', 'evidence');
-  const run = spawnSync(
-    process.execPath,
-    [
-      packagePath('dist/bin/loadwise.js'),
-      'rel',
-      'migrations',
-      ...files.map((file) => packagePath(file)),
-      '--dialect',
-      'postgres',
-      '--json',
-    ],
-    { cwd, encoding: 'utf8', timeout: 30_000 },
+  const report = cliReport(
+    ['rel', 'migrations', ...files.map((file) => packagePath(file)), '--dialect', 'postgres'],
+    cwd,
   );
-  if (run.error) throw run.error;
-  if ((run.status !== 0 && run.status !== 1) || !run.stdout) throw new Error(run.stderr || 'Migration check failed');
-  const report: MigrationReport = JSON.parse(run.stdout);
-  if (
-    report?.scannedFiles !== files.length ||
-    !Array.isArray(report.findings) ||
-    report.findings.some((finding) => typeof finding?.file !== 'string' || typeof finding.ruleId !== 'string')
-  )
-    throw new Error('Migration report did not cover the requested fixtures');
+  if (report.scannedFiles !== files.length) throw new Error('Migration report did not cover the requested fixtures');
   const findings = report.findings.map((finding) => ({
     ...finding,
     file: path.relative(packagePath(), path.resolve(cwd, finding.file)).replaceAll(path.sep, '/'),
@@ -87,20 +89,38 @@ function contractDocument(parameters: ContractParameter[] = []) {
   });
 }
 
+function git(cwd: string, ...args: string[]): void {
+  const identity = ['-c', 'user.name=bench', '-c', 'user.email=bench@example.com', '-c', 'commit.gpgsign=false'];
+  const run = spawnSync(requireProgram('git'), [...identity, '-c', 'core.hooksPath=.git/no-hooks', ...args], {
+    cwd,
+    encoding: 'utf8',
+    timeout: 30_000,
+  });
+  if (run.status !== 0) throw run.error ?? new Error(run.stderr);
+}
+
+// `rel contracts` compares the working tree with a commit, so each revision is written over a committed original.
 function contractCases(): EvidenceCase[] {
-  const original = contractDocument();
   const limit = { in: 'query', name: 'limit', schema: { type: 'integer' } };
   const revisions: [string, string, string[]][] = [
     ['remove-order-operation', JSON.stringify({ openapi: '3.0.0', paths: {} }), ['api-removed-operation']],
     ['require-order-limit', contractDocument([{ ...limit, required: true }]), ['api-required-input']],
     ['add-optional-order-limit', contractDocument([limit]), []],
   ];
-  return revisions.map(([id, revision, expected]) => ({
-    profile: 'contracts',
-    id,
-    expected,
-    findings: compareOpenApi(original, revision),
-  }));
+  const repository = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-evidence-'));
+  const document = path.join(repository, 'openapi.json');
+  try {
+    fs.writeFileSync(document, contractDocument());
+    git(repository, 'init', '-q');
+    git(repository, 'add', '-A');
+    git(repository, 'commit', '-q', '-m', 'base');
+    return revisions.map(([id, revision, expected]) => {
+      fs.writeFileSync(document, revision);
+      return { profile: 'contracts', id, expected, findings: cliReport(['rel', 'contracts'], repository).findings };
+    });
+  } finally {
+    fs.rmSync(repository, { recursive: true, force: true });
+  }
 }
 
 function planCases(): EvidenceCase[] {

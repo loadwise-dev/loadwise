@@ -1,0 +1,10 @@
+{
+  "children": [
+    "maint . --json",
+    "perf -p . --with rel,sec --json --skip-hidden-rules"
+  ],
+  "markup": null,
+  "programs": [
+    "<root>\\packages\\a\\tsconfig.json wp=[[\"@demo/a\",\"<root>\\\\packages\\\\a\"],[\"@demo/b\",\"<root>\\\\packages\\\\b\"]]"
+  ]
+}

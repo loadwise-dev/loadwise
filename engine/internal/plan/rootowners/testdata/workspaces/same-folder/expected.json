@@ -1,0 +1,15 @@
+{
+  "every": false,
+  "calls": [
+    [
+      "tsconfig.json",
+      "src/a.ts",
+      true
+    ],
+    [
+      "tsconfig.app.json",
+      "src/a.ts",
+      false
+    ]
+  ]
+}

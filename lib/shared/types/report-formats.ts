@@ -29,6 +29,8 @@ export interface ReportEntry {
   pillar: FormatPillar;
   root: string;
   repositoryDirectory?: string;
+  /** Fallback repository root for an Action workspace without Git metadata. */
+  workspace?: string;
   report: FormatReport | null | undefined;
   coverage?: ReportCoverage;
 }

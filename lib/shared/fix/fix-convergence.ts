@@ -4,9 +4,11 @@ import { realTarget } from '../system/real-target.js';
 import { explainPassLimit } from './fix-safety.js';
 import { errorCode, errorMessage } from '../system/error-code.js';
 import { CliUsageError } from '../system/sentry.js';
-import { isPureImportChange } from './fix-imports.js';
+import { terminalSafe } from '../system/terminal-safe.js';
+import { isPureImportChange, parseImportChanges } from './fix-imports.js';
 import { leftoverTemporaryFiles, leftoverTemporaryNote, typeCheckSkippedNote } from './fix-run-notes.js';
-import { checkStagedTypes } from './fix-typecheck.js';
+import { checkStagedTypes, startTypeCheckRun } from './fix-typecheck.js';
+import { halves, splitByTypeErrors } from './fix-type-split.js';
 import { changeKey, matchingChange, showFormattedChanges, stageFixes, withoutByteOrderMark } from './fix-staging.js';
 import type { StagedHistory } from './fix-typecheck.js';
 import { projectFileAccess, writeFixUpdates } from './project-file-access.js';
@@ -18,14 +20,9 @@ import {
 } from './fix-source-snapshot.js';
 import { isProjectConfigurationFile, isProjectMembershipFile } from './fix-project-membership.js';
 import type { Finding, FixChange, FixSourceSnapshot } from '../types.js';
-import type { FileUpdate, FixableFinding, UpdateHunk } from '../types/fix-run.js';
+import type { FileUpdate, FixableFinding, RefusedFinding, UpdateHunk } from '../types/fix-run.js';
 
 const MAX_FIX_PASSES = 4;
-
-interface RefusedFinding {
-  finding: Finding;
-  reason: string;
-}
 
 interface AppliedFileEdits {
   before: string[];
@@ -145,6 +142,8 @@ function wrapperPriority(ranges: readonly ChangeRange[], earlier: ReadonlyMap<st
 // Keep scan order for conflicts unless a wrapper can carry every earlier edit it overlaps. The
 // wrapper then runs first so its preserved hunks can be relocated for the next pass.
 function splitOverlapConflicts(findings: readonly FixableFinding[], directory: string): Split {
+  // Every pair of overlapping changes is asked whether both only add imports: parse them all in one engine request.
+  parseImportChanges(findings.flatMap((finding) => finding.fix.changes.map(matchingChange)));
   const claimed = new Map<string, ClaimedRange[]>();
   const earlier = new Map<string, ChangeRange[]>();
   const refusedFindings = new Set<FixableFinding>();
@@ -373,7 +372,7 @@ interface SinglePassInput {
   diskOriginals: Map<string, string | undefined>;
   uncheckedFiles: Map<string, string>;
   // One per fix run, so a type-check trial reuses the parsed config, file caches and program of the one before.
-  baselinePrograms: NonNullable<StagedHistory['baselinePrograms']>;
+  typeCheckRun: string;
 }
 
 function recordStagedUpdates(
@@ -388,10 +387,11 @@ function recordStagedUpdates(
 }
 
 // Earlier-file diagnostics have no current file to attribute them to. Check each addition against
-// the accepted subset so independent fixes survive and an unsafe combination cannot pass.
+// the accepted subset so independent fixes survive and an unsafe combination cannot pass. A refused
+// part is halved until the fix that causes the error is alone.
 function splitEarlierTypeError(
   findings: readonly FixableFinding[],
-  { directory, virtualFiles, uncheckedFiles, baselinePrograms }: SinglePassInput,
+  { directory, virtualFiles, uncheckedFiles, typeCheckRun }: SinglePassInput,
   earlierError: string,
   watchedFiles: ReadonlyMap<string, string>,
 ): Split {
@@ -400,27 +400,60 @@ function splitEarlierTypeError(
   const history: StagedHistory = {
     virtualFiles,
     watchedFiles,
-    baselinePrograms,
+    run: typeCheckRun,
     unchecked: uncheckedFiles,
   };
-  for (const finding of findings) {
-    const candidate = [...kept, finding];
+  const waiting = halves(findings);
+  for (let part = waiting.shift(); part; part = waiting.shift()) {
+    const candidate = [...kept, ...part];
     let reason: string | undefined;
     try {
       const staged = stageFixes(candidate, directory, virtualFiles);
-      const ownFiles = new Set(finding.fix.changes.map((change) => realTarget(path.resolve(directory, change.file))));
+      const ownFiles = new Set(
+        part.flatMap(({ fix }) => fix.changes.map((change) => realTarget(path.resolve(directory, change.file)))),
+      );
       reason = checkStagedTypes(directory, staged, history, ownFiles) ?? staged.refusals.values().next().value;
     } catch (error) {
       if (errorCode(error)) throw error;
       reason = errorMessage(error);
     }
-    if (reason) refused.push({ finding, reason });
-    else kept.push(finding);
+    if (!reason) kept.push(...part);
+    else if (part.length === 1) refused.push({ finding: part[0], reason });
+    else waiting.unshift(...halves(part));
   }
   // Without an attributed refusal, avoid retrying the same failing batch.
   return refused.length
     ? { kept, refused }
     : { kept: [], refused: findings.map((finding) => ({ finding, reason: earlierError })) };
+}
+
+// The refused files stay watched, so an error that a fix elsewhere causes in one of them is not lost with its own fixes.
+function splitTypeRefusals(
+  findings: readonly FixableFinding[],
+  input: SinglePassInput,
+  refusals: ReadonlyMap<string, string>,
+  watchedFiles: ReadonlyMap<string, string>,
+): Split {
+  const { directory, virtualFiles, uncheckedFiles, typeCheckRun } = input;
+  const history: StagedHistory = { virtualFiles, watchedFiles, run: typeCheckRun, unchecked: uncheckedFiles };
+  const byFileKey = (reasons: ReadonlyMap<string, string>) =>
+    new Map([...reasons].map(([file, reason]) => [fileKey(file), reason]));
+  const split = splitByTypeErrors(findings, byFileKey(refusals), {
+    filesOf: (finding) => finding.fix.changes.map((change) => targetKey(directory, change.file)),
+    check: (candidates) => {
+      try {
+        const staged = stageFixes(candidates, directory, virtualFiles);
+        if (staged.refusals.size || checkStagedTypes(directory, staged, history)) return undefined;
+        return byFileKey(staged.refusals);
+      } catch (error) {
+        if (errorCode(error)) throw error;
+        // Some fixes can only be staged together, such as imports merged with those of another fix.
+        return undefined;
+      }
+    },
+  });
+  const [firstReason] = refusals.values();
+  return split ?? splitEarlierTypeError(findings, input, firstReason, watchedFiles);
 }
 
 function watchFirstEdits(
@@ -439,8 +472,7 @@ function runSinglePass(input: SinglePassInput): {
   deferred: RefusedFinding[];
   priorEdits: Map<string, AppliedFileEdits | undefined>;
 } {
-  const { pending, directory, format, verifyTypes, virtualFiles, diskOriginals, uncheckedFiles, baselinePrograms } =
-    input;
+  const { pending, directory, format, verifyTypes, virtualFiles, diskOriginals, uncheckedFiles, typeCheckRun } = input;
   const conflicts = splitCreateConflicts(pending, directory);
   const overlaps = splitOverlapConflicts(conflicts.kept, directory);
   let remaining = overlaps.kept;
@@ -448,17 +480,24 @@ function runSinglePass(input: SinglePassInput): {
   // The unchanged text of the files a rejected batch first edited, so that splitting it cannot lose sight of an
   // error one fix causes in a file only another fix edits.
   const watchedFiles = new Map<string, string>();
-  const history: StagedHistory = { virtualFiles, watchedFiles, baselinePrograms, unchecked: uncheckedFiles };
+  const history: StagedHistory = { virtualFiles, watchedFiles, run: typeCheckRun, unchecked: uncheckedFiles };
 
   for (;;) {
     const staged = stageFixes(remaining, directory, virtualFiles);
     const { updates, refusals, hunksByFile } = staged;
+    // Fixes that cannot be staged leave first, so that every refusal after this is a type error.
+    if (refusals.size) {
+      const split = splitRefusedFiles(remaining, directory, staged, virtualFiles);
+      refused.push(...split.refused);
+      remaining = split.kept;
+      continue;
+    }
     const earlierError = verifyTypes && updates.length ? checkStagedTypes(directory, staged, history) : undefined;
     if (refusals.size || earlierError) {
-      if (earlierError) watchFirstEdits(updates, virtualFiles, watchedFiles);
+      watchFirstEdits(updates, virtualFiles, watchedFiles);
       const split = earlierError
         ? splitEarlierTypeError(remaining, input, earlierError, watchedFiles)
-        : splitRefusedFiles(remaining, directory, staged, virtualFiles);
+        : splitTypeRefusals(remaining, input, refusals, watchedFiles);
       refused.push(...split.refused);
       remaining = split.kept;
       continue;
@@ -550,7 +589,7 @@ export function writeFixes(
   const allApplied: FixableFinding[] = [];
   const allRefused: RefusedFinding[] = [];
   const uncheckedFiles = new Map<string, string>();
-  const baselinePrograms: SinglePassInput['baselinePrograms'] = new Map();
+  const typeCheckRun = startTypeCheckRun();
   let pending: FixableFinding[] = [...findings];
 
   for (let pass = 1; pass <= MAX_FIX_PASSES && pending.length; pass++) {
@@ -562,7 +601,7 @@ export function writeFixes(
       virtualFiles,
       diskOriginals,
       uncheckedFiles,
-      baselinePrograms,
+      typeCheckRun,
     });
     allApplied.push(...passResult.applied);
     allRefused.push(...passResult.refused);
@@ -595,10 +634,10 @@ export function writeFixes(
   // Trials also check edits that were later refused, which the note must not name.
   const finalReasons = new Set(finalUpdates.flatMap(({ file }) => uncheckedFiles.get(file) ?? []));
   const skippedNote = verifyTypes && finalUpdates.length ? typeCheckSkippedNote(finalReasons) : undefined;
-  if (skippedNote) console.error(skippedNote);
+  if (skippedNote) console.error(terminalSafe(skippedNote));
   if (finalUpdates.length && !dryRun) {
     const leftoverNote = leftoverTemporaryNote(leftoverTemporaryFiles(finalUpdates.map(({ file }) => file)));
-    if (leftoverNote) console.error(leftoverNote);
+    if (leftoverNote) console.error(terminalSafe(leftoverNote));
   }
   if (finalUpdates.length) {
     if (dryRun) validateSourceSnapshots(allApplied, directory);

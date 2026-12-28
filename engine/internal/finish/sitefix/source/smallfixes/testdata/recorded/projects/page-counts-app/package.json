@@ -1,0 +1,9 @@
+{
+  "name": "page-counts-app",
+  "version": "1.0.0",
+  "dependencies": {
+    "typeorm": "^0.3.20",
+    "@prisma/client": "^5.0.0",
+    "sequelize": "^6.37.0"
+  }
+}

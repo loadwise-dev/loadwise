@@ -1,0 +1,40 @@
+{
+  "every": false,
+  "calls": [
+    [
+      "tsconfig.json",
+      "shared/util.ts",
+      true
+    ],
+    [
+      "packages/a/tsconfig.json",
+      "packages/a/src/index.ts",
+      true
+    ],
+    [
+      "packages/a/tsconfig.json",
+      "shared/util.ts",
+      true
+    ],
+    [
+      "packages/b/tsconfig.json",
+      "packages/b/src/index.ts",
+      true
+    ],
+    [
+      "packages/b/tsconfig.json",
+      "packages/a/src/index.ts",
+      false
+    ],
+    [
+      "packages/c/tsconfig.json",
+      "packages/c/src/index.ts",
+      true
+    ],
+    [
+      "packages/c/tsconfig.json",
+      "packages/a/src/index.ts",
+      false
+    ]
+  ]
+}

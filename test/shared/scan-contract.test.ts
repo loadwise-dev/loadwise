@@ -87,6 +87,25 @@ test('explicit checker names and aliases require a report even when another chec
   assert.equal(scanResponse(0, noFrontend, '', ['perf', 'a11y']).status, 'complete');
 });
 
+test('maintainability with no supported sources is complete, and mismatched pairs stay incomplete', () => {
+  const skipped = (checker: string, reason: string) =>
+    JSON.stringify({ [checker]: null, _coverage: { [checker]: { status: 'not-applicable', reason } } });
+  const supported = skipped('maintainability', 'no-supported-sources');
+  assert.equal(scanResponse(0, supported, '', ['maint']).status, 'complete');
+  for (const [checker, reason] of [
+    ['maintainability', 'no-frontend-sources'],
+    ['accessibility', 'no-supported-sources'],
+    ['security', 'no-supported-sources'],
+  ] as const)
+    assert.equal(scanResponse(0, skipped(checker, reason), '', [checker]).status, 'incomplete');
+});
+
+test('the combined schema lists both not-applicable reasons and no others', () => {
+  const { status, reason } = schema('check').definitions.notApplicable.properties;
+  assert.equal(status.const, 'not-applicable');
+  assert.deepEqual(reason.enum, ['no-frontend-sources', 'no-supported-sources']);
+});
+
 test('a checker that could not start for lack of source configuration is incomplete with that reason', () => {
   const [, , , , noSourceConfig] = schema('check').examples;
   const result = scanResponse(0, JSON.stringify(noSourceConfig), '', ['perf']);

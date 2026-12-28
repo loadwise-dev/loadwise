@@ -1,0 +1,7 @@
+{
+  "name": "writes-prisma-fixture",
+  "private": true,
+  "dependencies": {
+    "@prisma/client": "^5.0.0"
+  }
+}

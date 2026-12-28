@@ -33,7 +33,7 @@ interface GitResult {
   status: number | null;
   stdout: string;
   stderr: string;
-  /** Why git did not run to completion: the spawn, timeout or buffer error. */
+  /** Why git did not run to completion (spawn, timeout, buffer or signal), or why it refuses the repository. */
   error?: Error;
   /** The spawn failed with ENOENT: git is not on PATH (or, with `useCwd`, the directory is missing). */
   notFound: boolean;
@@ -63,6 +63,11 @@ const filterKeyPattern = /^filter\.(.*)\.(?:clean|smudge|process|required)$/s;
 // An empty command means "no filter" to git; a required filter that is switched off must not fail the command.
 const filterOverrides = ['clean=', 'smudge=', 'process=', 'required=false'];
 const gitFatalStatus = 128;
+// What Git advises when another user owns the repository, whatever language it speaks.
+const trustCommandPattern = /git config --global --add safe\.directory .+/;
+// Git's reason when files of the repository itself are damaged or closed to the user.
+const unreadableRepositoryPattern =
+  /^(?:fatal|error): (.*(?:\bindex file (?:corrupt|smaller than expected|open failed)|bad signature 0x|bad config (?:line|file)|unknown repository extension|Expected git repo version|Permission denied).*)/m;
 // `git config --get` exits 1 when the key is unset.
 const listingStatuses = new Set([0, 1]);
 // Git's own name for the partial-clone remote, written in lower case as `config --list` prints keys.
@@ -274,9 +279,23 @@ function inspectionFailure(error: Error): FilterNeutralization {
   return inspectionRefusal(error.message);
 }
 
+// The error to show when Git, which said `detail`, would not read a repository for a reason its user has to
+// settle; undefined for any other failure.
+function repositoryRefusal(detail: string): string | undefined {
+  const trustCommand = trustCommandPattern.exec(detail)?.[0].trim();
+  if (trustCommand) {
+    return `Git refuses to read this repository because another user owns it. If you trust it, run \`${trustCommand}\`, then run Loadwise again.`;
+  }
+  const problem = unreadableRepositoryPattern.exec(detail)?.[1].trimEnd().replace(/\.$/, '');
+  if (problem === undefined) return undefined;
+  return `Git cannot read this repository: ${problem}. Run \`git status\` in it, fix what Git reports, then run Loadwise again.`;
+}
+
 function inspectionRefusal(detail: string): FilterNeutralization {
   return {
-    refusal: `Could not inspect the repository's git filters. Check Git configuration and permissions: ${detail}`,
+    refusal:
+      repositoryRefusal(detail) ??
+      `Could not inspect the repository's git filters. Check Git configuration and permissions: ${detail}`,
   };
 }
 
@@ -398,6 +417,16 @@ function rejectedLazyFetchOption(spawnArguments: readonly string[], run: { statu
   );
 }
 
+// Why git did not run to completion, or would not read the repository, so every reader of the result says the same.
+function runError(run: ReturnType<typeof spawnSync>): Error | undefined {
+  if (run.error) return run.error;
+  // A killed git has no status to tell it apart from one that answered "no".
+  if (run.signal) return new Error(`git was stopped by ${run.signal}`);
+  if (run.status !== gitFatalStatus) return undefined;
+  const refusal = repositoryRefusal(String(run.stderr));
+  return refusal === undefined ? undefined : new Error(refusal);
+}
+
 function runGit(directory: string, args: readonly string[], options: GitRunOptions = {}): GitResult {
   const prepared = prepareGit(directory, args, options);
   if ('failure' in prepared) return prepared.failure;
@@ -416,22 +445,9 @@ function runGit(directory: string, args: readonly string[], options: GitRunOptio
     // A spawn that never started leaves no output streams.
     stdout: run.stdout ?? '',
     stderr: run.stderr ?? '',
-    error: run.error,
+    error: runError(run),
     notFound: errorCode(run.error) === 'ENOENT',
   };
-}
-
-// Raw stdout for output measured in bytes, such as `git cat-file --batch`; undefined unless git exited with 0.
-function gitBytes(directory: string, args: readonly string[], options: GitRunOptions = {}): Buffer | undefined {
-  const prepared = prepareGit(directory, args, options);
-  if ('failure' in prepared) return undefined;
-  const run = withOrphanCleanup(prepared.executable, () =>
-    spawnSync(prepared.executable, prepared.spawnArguments, {
-      ...spawnOptions(directory, options),
-      input: options.input === undefined ? undefined : Buffer.from(options.input),
-    }),
-  );
-  return !run.error && run.status === 0 ? run.stdout : undefined;
 }
 
 interface AsyncGitOptions {
@@ -471,5 +487,5 @@ function gitOutputOrThrow(directory: string, args: readonly string[], options: G
   return result.stdout;
 }
 
-export { hardeningConfig as gitHardeningArguments, gitBytes, gitExecutable, gitOutputAsync, gitOutputOrThrow, runGit };
+export { hardeningConfig as gitHardeningArguments, gitExecutable, gitOutputAsync, gitOutputOrThrow, runGit };
 export type { GitResult };

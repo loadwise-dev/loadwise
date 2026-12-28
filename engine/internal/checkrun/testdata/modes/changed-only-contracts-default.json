@@ -1,0 +1,18 @@
+{
+ "committed": {
+  "openapi.json": "{\"openapi\":\"3.0.0\",\"info\":{\"title\":\"t\",\"version\":\"1\"},\"paths\":{\"/users\":{\"get\":{\"parameters\":[{\"name\":\"q\",\"in\":\"query\",\"required\":false,\"schema\":{\"type\":\"string\"}}],\"responses\":{\"200\":{\"description\":\"ok\",\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"required\":[\"id\",\"name\"],\"properties\":{\"id\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"}}}}}}}},\"delete\":{\"responses\":{\"204\":{\"description\":\"gone\"}}}}}}\n"
+ },
+ "files": {
+  "openapi.json": "{\r\n \"openapi\": \"3.0.0\",\r\n \"info\": {\r\n  \"title\": \"t\",\r\n  \"version\": \"1\"\r\n },\r\n \"paths\": {\r\n  \"/users\": {\r\n   \"get\": {\r\n    \"parameters\": [\r\n     {\r\n      \"name\": \"q\",\r\n      \"in\": \"query\",\r\n      \"required\": true,\r\n      \"schema\": {\r\n       \"type\": \"string\"\r\n      }\r\n     }\r\n    ],\r\n    \"responses\": {\r\n     \"200\": {\r\n      \"description\": \"ok\",\r\n      \"content\": {\r\n       \"application/json\": {\r\n        \"schema\": {\r\n         \"type\": \"object\",\r\n         \"required\": [\r\n          \"id\"\r\n         ],\r\n         \"properties\": {\r\n          \"id\": {\r\n           \"type\": \"string\"\r\n          },\r\n          \"name\": {\r\n           \"type\": \"string\"\r\n          }\r\n         }\r\n        }\r\n       }\r\n      }\r\n     }\r\n    }\r\n   }\r\n  }\r\n }\r\n}",
+  "package.json": "{\"name\":\"c\",\"version\":\"1.0.0\"}\n",
+  "tsconfig.json": "{\"compilerOptions\":{\"strict\":true,\"target\":\"es2022\",\"module\":\"esnext\"},\"include\":[\"src\"]}\n",
+  "src/a.ts": "export async function loadAll(ids: string[], db: any) {\n  const out = [];\n  for (const id of ids) out.push(id);\n  return out;\n}\n"
+ },
+ "args": [
+  "--uncommitted",
+  "--json"
+ ],
+ "code": 1,
+ "stdout": "{\n  \"performance\": {\n    \"scannedFiles\": 0,\n    \"findings\": [],\n    \"engine\": \"go\"\n  },\n  \"reliability\": {\n    \"scannedFiles\": 0,\n    \"standaloneCoverage\": {\n      \"checked\": 0,\n      \"skipped\": 0,\n      \"excluded\": 1\n    },\n    \"findings\": [\n      {\n        \"ruleId\": \"api-required-input\",\n        \"line\": 11,\n        \"column\": 6,\n        \"message\": \"The query parameter \\\"q\\\" of GET /users is now required. Clients that omit it get a 400 response.\",\n        \"file\": \"openapi.json\",\n        \"id\": \"3b8f0f7ad287\",\n        \"impactLevel\": \"high\"\n      },\n      {\n        \"ruleId\": \"api-removed-operation\",\n        \"line\": 1,\n        \"column\": 365,\n        \"message\": \"Operation DELETE /users was removed. Clients that call it get 404 or 405. (removed; line 1 is in the version at HEAD)\",\n        \"file\": \"openapi.json\",\n        \"id\": \"904087446c2f\",\n        \"impactLevel\": \"critical\"\n      }\n    ],\n    \"engine\": \"go\"\n  },\n  \"maintainability\": {\n    \"mode\": \"source\",\n    \"scannedFiles\": 0,\n    \"findings\": [],\n    \"contractFindingCount\": 0\n  },\n  \"security\": {\n    \"scannedFiles\": 0,\n    \"findings\": [],\n    \"engine\": \"go\"\n  },\n  \"accessibility\": null,\n  \"_coverage\": {\n    \"accessibility\": {\n      \"status\": \"not-applicable\",\n      \"reason\": \"no-frontend-sources\"\n    }\n  }\n}\n",
+ "stderr": "Note: no frontend sources (JSX, HTML, Vue, Svelte or Angular templates) in <project>; skipped the accessibility checker.\n"
+}

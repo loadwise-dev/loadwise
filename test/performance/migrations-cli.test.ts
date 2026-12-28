@@ -8,8 +8,7 @@ import type { TestContext } from 'node:test';
 import type { Finding } from '../../lib/shared/types.js';
 import { localStatements } from '../../lib/performance/sql/local-statements.js';
 
-const CLI = path.join(import.meta.dirname, '..', '..', 'lib', 'performance', 'migrations', 'cli.js');
-const RUNNER = `import(require('node:url').pathToFileURL(${JSON.stringify(CLI)}).href).then((m) => m.run(process.argv.slice(1))).then((code) => { process.exitCode = code; });`;
+const CLI = path.join(import.meta.dirname, '..', '..', 'bin', 'loadwise.js');
 // A database URL that cannot resolve: the checks must succeed without ever using it.
 const SENTINEL_DATABASE_URL = 'postgres://sentinel:sentinel@sentinel.invalid:1/never';
 const OLD_MIGRATION = 'prisma/migrations/20240101_init/migration.sql';
@@ -34,7 +33,7 @@ function write(root: string, name: string, text: string) {
 // Asynchronous so the independent subtests below can run their CLI processes side by side.
 function migrations(cwd: string, ...args: string[]) {
   return new Promise<{ code: number; stdout: string; stderr: string }>((resolve, reject) => {
-    const child = spawn(process.execPath, ['-e', RUNNER, '--', ...args], {
+    const child = spawn(process.execPath, [CLI, 'rel', 'migrations', ...args], {
       cwd,
       env: { ...process.env, DATABASE_URL: SENTINEL_DATABASE_URL },
       timeout: migrationCliTimeoutMs,
@@ -56,6 +55,14 @@ function migrations(cwd: string, ...args: string[]) {
 
 // Bound the child CLI processes independently of the runner's concurrent test files.
 describe('loadwise rel migrations', { concurrency: migrationTestConcurrency }, () => {
+  test('a skipped provider name is printed without control characters', async (context) => {
+    const root = temporaryProject(context);
+    write(root, 'prisma/migrations/migration_lock.toml', 'provider = "mongo\u001b[2Jdb"\n');
+    const result = await migrations(root, '--json');
+    assert.match(result.stderr, /Skipped prisma mongo\uFFFD\[2Jdb migrations/);
+    assert.ok(!result.stderr.includes('\u001b'));
+  });
+
   test('a Postgres driver next to a SQLite driver is checked as Postgres with a note', async (context) => {
     const root = tempDirectory(context, 'loadwise-mixed-driver-migration-');
     write(root, 'package.json', '{"dependencies":{"knex":"3","pg":"8","sqlite3":"5"}}');

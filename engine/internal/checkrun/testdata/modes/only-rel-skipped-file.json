@@ -1,0 +1,17 @@
+{
+ "files": {
+  "package.json": "{\"name\":\"p1\",\"version\":\"1.0.0\",\"dependencies\":{\"express\":\"4.18.0\"}}\n",
+  "tsconfig.json": "{\"compilerOptions\":{\"strict\":true,\"target\":\"es2022\",\"module\":\"esnext\"},\"include\":[\"src\"]}\n",
+  "src/a.ts": "import express from 'express';\nconst app = express();\nexport async function loadAll(ids: string[], db: any) {\n  const out = [];\n  for (const id of ids) {\n    out.push(await db.user.findMany({ where: { id } }));\n  }\n  return out;\n}\nexport async function fire(job: () => Promise<void>) {\n  job();\n  Promise.resolve().then(() => job());\n}\napp.get('/x', async (req: any, res: any) => {\n  const secret = '__DUMMY_STRIPE_LIVE__';\n  eval(req.query.code);\n  res.send(req.query.name);\n});\n",
+  "src/c.ts": "// loadwise-reviewed large-module -- file level stale\nexport async function all(ids: string[], db: any) {\n  for (const id of ids) {\n    // loadwise-reviewed n-plus-one -- known\n    await db.user.findMany({ where: { id } })\n  }\n  // loadwise-reviewed floating-promise -- stale\n  const value = 1\n  // loadwise-reviewed eval-usage -- stale security\n  /* // loadwise-reviewed floating-promise -- in a block */\n  const text = `\n  // loadwise-reviewed floating-promise -- in a template\n  `\n  // loadwise-reviewed explicit-any -- stale any\n  return [value, text]\n}\n",
+  "src/broken.ts": "export function x( {\n  for (;;) await\n"
+ },
+ "args": [
+  "--only",
+  "rel",
+  "--json"
+ ],
+ "code": 2,
+ "stdout": "{\n  \"reliability\": {\n    \"scannedFiles\": 2,\n    \"findings\": [],\n    \"skippedFiles\": [\n      {\n        \"file\": \"src/broken.ts\",\n        \"reason\": \"<project>/src/broken.ts(2,7) ':' expected. (TS1005)\"\n      }\n    ],\n    \"engine\": \"go\",\n    \"contextualFindingCount\": 2\n  },\n  \"_coverage\": {\n    \"reliability\": {\n      \"status\": \"incomplete\",\n      \"exitCode\": 2\n    }\n  }\n}\n",
+ "stderr": "Note: <project>/src/broken.ts(2,7) ':' expected. (TS1005) Skipped that file, which does not parse.\n"
+}

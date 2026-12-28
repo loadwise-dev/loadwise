@@ -72,7 +72,155 @@ test('tag release retains release verification and gates on main CI instead of r
     assert.equal(step['continue-on-error'], undefined, `Optional release command: ${command}`);
   }
   assert.ok(jobs.verify.steps.every((step) => !['npm run check', 'npm test'].includes(step.run)));
-  assert.deepEqual(jobs.release.needs, ['pack-smoke', 'editor-package', 'verify', 'main-ci-green']);
+  assert.deepEqual(jobs.release.needs, [
+    'pack-smoke',
+    'editor-package',
+    'verify',
+    'main-ci-green',
+    'engine-verification',
+  ]);
+});
+
+const engineTargets = ['win32-x64', 'win32-arm64', 'linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64'];
+
+function enginePackages(runner) {
+  const directory = path.join(runner, 'engine-packages');
+  fs.mkdirSync(directory);
+  for (const target of engineTargets)
+    fs.writeFileSync(path.join(directory, `loadwise-engine-${target}-${version}.tgz`), `packed ${target}`);
+  return directory;
+}
+
+// The digest pack-smoke hands to the jobs that stage and verify the engine packages, computed as its step does.
+function engineDigest(directory) {
+  const bash = process.env.LOADWISE_TEST_BASH || 'bash';
+  const command = 'cd "$1" && sha256sum loadwise-engine-*.tgz | LC_ALL=C sort | sha256sum';
+  const result = spawnSync(bash, ['--noprofile', '--norc', '-e', '-c', command, 'bash', directory], {
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.split(' ')[0];
+}
+
+test('the tagged run builds the engine packages, pins them before packing and stages them before loadwise', () => {
+  const { jobs } = parse(workflow);
+  assert.equal(jobs.engine.uses, './.github/workflows/go-engine.yml');
+  assert.equal(jobs.engine.if, "github.event_name == 'push'");
+  assert.deepEqual(jobs['pack-smoke'].needs, ['engine']);
+  assert.deepEqual(jobs['engine-release'].needs, ['pack-smoke', 'editor-package', 'verify', 'main-ci-green']);
+  assert.deepEqual(jobs['engine-verification'].needs, ['pack-smoke', 'engine-release']);
+  assert.equal(jobs['engine-verification'].if, "github.event_name == 'push'");
+  // Only the two jobs that publish to npm, and the job that signs the release assets, may mint an OIDC token.
+  const tokenJobs = Object.keys(jobs).filter((name) => jobs[name].permissions?.['id-token'] === 'write');
+  assert.deepEqual(tokenJobs, ['engine-release', 'release', 'github-release']);
+  assert.deepEqual(jobs['engine-release'].permissions, { 'id-token': 'write' });
+  assert.deepEqual(jobs['engine-verification'].permissions, { contents: 'read' });
+
+  const steps = jobs['pack-smoke'].steps;
+  const position = (name) => steps.findIndex((step) => step.name === name);
+  const install = steps.findIndex((step) => step.run === 'npm ci --ignore-scripts');
+  const pin = position('Pin the engine packages in package.json');
+  const verify = position('Verify the release tarball');
+  assert.ok(install >= 0 && install < pin && pin < verify);
+  assert.match(steps[pin].run, /engine-pins\.mjs --inject "\$RUNNER_TEMP\/engine-packages\/engine-pins\.json"$/);
+  const [packed, checked, smoked] = [
+    'npm pack ',
+    'engine-pins.mjs --check "$tarball" ',
+    'pack-smoke.js "$tarball"',
+  ].map((command) => steps[verify].run.indexOf(command));
+  assert.ok(packed >= 0 && packed < checked && checked < smoked);
+  // The Go engine is tested from the two tarballs that are published, not from a build in the checkout.
+  const engineSmoke = steps[position('Run a check on the installed Go engine')];
+  assert.match(engineSmoke.run, /release-package\/loadwise-\$version\.tgz/);
+  assert.match(engineSmoke.run, /engine-packages\/loadwise-engine-linux-x64-\$version\.tgz/);
+  // The engine packages are not on npm yet, so the package smoke test is given this run's binary.
+  assert.match(
+    steps[verify].run,
+    /LOADWISE_ENGINE_BINARY="\$RUNNER_TEMP\/smoke-engine\/package\/bin\/loadwise-engine"/,
+  );
+});
+
+test('engine packages already on npm are skipped, and tarballs pack-smoke did not check are never staged', (context) => {
+  const runner = withFixture(context);
+  const directory = enginePackages(runner);
+  const digest = engineDigest(directory);
+  const log = path.join(runner, 'npm.log');
+  const stubs = `npm() {
+      if [[ $1 == view ]]; then [[ $2 == @loadwise/engine-linux-x64@${version} ]]; return; fi
+      echo "$*" >> "$RUNNER_TEMP/npm.log"
+    }`;
+  const env = { RUNNER_TEMP: runner, GITHUB_STEP_SUMMARY: path.join(runner, 'summary'), ENGINE_SHA256: digest };
+  const staged = () => fs.readFileSync(log, 'utf8').trim().split('\n');
+  runStep('Stage the engine packages', stubs, { ...env, GITHUB_REF_NAME: `v${version}` });
+  const expected = engineTargets.filter((target) => target !== 'linux-x64');
+  assert.equal(staged().length, expected.length);
+  for (const [index, target] of expected.entries()) {
+    assert.match(staged()[index], /^stage publish \S+ --ignore-scripts --provenance --access public$/);
+    assert.ok(staged()[index].includes(`engine-packages/loadwise-engine-${target}-${version}.tgz`), staged()[index]);
+  }
+  const summary = fs.readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
+  assert.match(
+    summary,
+    /Approve @loadwise\/engine-darwin-arm64@0\.7\.0 at https:\/\/www\.npmjs\.com\/package\/@loadwise\/engine-darwin-arm64 /,
+  );
+  assert.doesNotMatch(summary, /engine-linux-x64/);
+
+  fs.rmSync(log);
+  fs.writeFileSync(path.join(directory, `loadwise-engine-win32-x64-${version}.tgz`), 'replaced after the check');
+  runStep('Stage the engine packages', stubs, { ...env, GITHUB_REF_NAME: `v${version}` }, 1);
+  assert.equal(fs.existsSync(log), false);
+});
+
+test('a prerelease stages its engine packages under the next tag', (context) => {
+  const runner = withFixture(context);
+  const directory = path.join(runner, 'engine-packages');
+  fs.mkdirSync(directory);
+  for (const target of engineTargets)
+    fs.writeFileSync(path.join(directory, `loadwise-engine-${target}-${version}-rc.1.tgz`), target);
+  const stubs = 'npm() { if [[ $1 == view ]]; then return 1; fi; echo "$*" >> "$RUNNER_TEMP/npm.log"; }';
+  runStep('Stage the engine packages', stubs, {
+    RUNNER_TEMP: runner,
+    GITHUB_STEP_SUMMARY: path.join(runner, 'summary'),
+    ENGINE_SHA256: engineDigest(directory),
+    GITHUB_REF_NAME: `v${version}-rc.1`,
+  });
+  const staged = fs.readFileSync(path.join(runner, 'npm.log'), 'utf8').trim().split('\n');
+  assert.equal(staged.length, engineTargets.length);
+  for (const line of staged) assert.match(line, / --access public --tag next$/);
+});
+
+test('loadwise is staged only after npm holds the exact engine packages of this run', (context) => {
+  const runner = withFixture(context);
+  const directory = enginePackages(runner);
+  const metadata = (target, bytes = `packed ${target}`) =>
+    fs.writeFileSync(
+      path.join(runner, `registry-${target}.json`),
+      JSON.stringify({
+        name: `@loadwise/engine-${target}`,
+        version,
+        dist: { integrity: 'sha512-' + createHash('sha512').update(bytes).digest('base64') },
+      }),
+    );
+  for (const target of engineTargets) metadata(target);
+  const stubs = `npm() {
+      if [[ $# != 3 || $1 != view || $3 != --json ]]; then return 1; fi
+      local target=\${2#@loadwise/engine-}
+      cat "$RUNNER_TEMP/registry-\${target%@${version}}.json"
+    }
+    git() { if [[ $# == 2 && $1 == rev-parse && $2 == HEAD ]]; then echo '${commit}'; else return 1; fi; }`;
+  const step = 'Verify the approved engine packages before staging loadwise';
+  const env = { RUNNER_TEMP: runner, ENGINE_SHA256: engineDigest(directory) };
+  const verifier = workflowJob(workflow, 'engine-verification');
+  assert.ok(
+    verifier.indexOf(`- name: ${step}`) > verifier.indexOf('- name: Wait for the npm approvals of the engine packages'),
+  );
+  runStep(step, stubs, env);
+  // npm holds other bytes for one package: published by hand, or by an earlier run of other sources.
+  metadata('darwin-x64', 'another build');
+  const mismatch = runStep(step, stubs, env, 1);
+  assert.match(mismatch.stderr, /different integrity hash/);
+  metadata('darwin-x64');
+  runStep(step, stubs, { ...env, ENGINE_SHA256: 'f'.repeat(64) }, 1);
 });
 
 test('manual release resumption requires the exact default branch before verifying the original run', () => {

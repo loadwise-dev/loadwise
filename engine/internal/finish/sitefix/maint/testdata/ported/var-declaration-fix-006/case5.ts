@@ -1,0 +1,1 @@
+export function read() { var item = `count ${first()}`; function first() { return item; } }

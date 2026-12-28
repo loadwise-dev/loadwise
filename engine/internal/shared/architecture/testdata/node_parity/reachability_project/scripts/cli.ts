@@ -1,0 +1,10 @@
+import { helper } from '../src/lib/helper';
+import { shared } from '../src/lib/shared';
+import { aliased } from '@lib/aliased';
+import { c1 } from '../src/lib/cycle1';
+import { jsExt } from '../src/lib/js-ext.js';
+import { deep } from '../src/lib/deep1';
+const r = module.require('../src/lib/req');
+import type { T } from '../src/lib/typed';
+define(['../src/lib/amd', 'x'], function () {});
+console.log(process.argv, helper, shared, aliased, c1, jsExt, deep, r);

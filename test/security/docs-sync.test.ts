@@ -7,8 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import ts from 'typescript';
-import { securityRules, polyglotRules, ruleInfo } from '../../lib/security/rule-ids.js';
-import { knownRules } from '../../lib/performance/rule-ids.js';
+import { securityRules, polyglotRules, ruleInfo } from '../../lib/shared/rules/security/rule-ids.js';
+import { knownRules } from '../../lib/shared/rules/performance/rule-ids.js';
 import { exampleFor } from '../../lib/editor/security-examples.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 

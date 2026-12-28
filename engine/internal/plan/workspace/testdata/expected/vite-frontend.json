@@ -1,0 +1,19 @@
+{
+  "children": [
+    "maint . --json",
+    "perf -p . --with rel,sec,a11y --json --skip-hidden-rules"
+  ],
+  "markup": {
+    "mode": "perf",
+    "files": [
+      "<root>/index.html",
+      "<root>/src/App.vue",
+      "<root>/src/Empty.vue"
+    ],
+    "astroSources": {},
+    "astroErrors": {}
+  },
+  "programs": [
+    "<root>\\tsconfig.json wp=[]"
+  ]
+}

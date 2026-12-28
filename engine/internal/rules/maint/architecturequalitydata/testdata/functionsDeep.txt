@@ -1,0 +1,26 @@
+function deep(items: number[]) {
+  for (const a of items) {
+    if (a > 1) {
+      for (const b of items) {
+        if (b > 2) {
+          console.log(a, b);
+        }
+      }
+    }
+  }
+}
+function flip(rows: number[][]) {
+  for (const row of rows) {
+    for (const cell of row) {
+      if (cell > 0) {
+        if (cell > 5) {
+          big(cell);
+        }
+        other(cell);
+      } else {
+        small(cell);
+      }
+      continue;
+    }
+  }
+}

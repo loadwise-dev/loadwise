@@ -1,0 +1,274 @@
+[
+ {
+  "project": "rel-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/logic.js",
+    "line": 2,
+    "column": 7,
+    "ruleId": "assignment-in-condition",
+    "message": "This condition assigns with = instead of comparing, so it overwrites the variable and tests the assigned value. Use === to compare, or wrap the assignment in an extra pair of parentheses if it is intended.",
+    "id": "aa1f5243263f",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/logic.js",
+    "line": 9,
+    "column": 7,
+    "ruleId": "nan-comparison",
+    "message": "This comparison with NaN is always false, because NaN is not equal to anything, itself included. Use Number.isNaN(value) to test for it.",
+    "id": "c305dd8d53f5",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/logic.js",
+    "line": 12,
+    "column": 10,
+    "ruleId": "nan-comparison",
+    "message": "This comparison with NaN is always true, because NaN is not equal to anything, itself included. Use Number.isNaN(value) to test for it.",
+    "id": "bd79702f0d5c",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/logic.js",
+    "line": 16,
+    "column": 23,
+    "ruleId": "invalid-typeof-comparison",
+    "message": "typeof never returns 'strng', so this comparison can never match. Compare with one of undefined, object, boolean, number, bigint, string, symbol, function.",
+    "id": "5d52dec31eeb",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/logic.js",
+    "line": 21,
+    "column": 19,
+    "ruleId": "loop-index-past-length",
+    "message": "This loop runs while i <= items.length, so it can read items[i] past the end and get undefined. Use < to stop before length.",
+    "id": "9ba21c2e2fea",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/resources.ts",
+    "line": 16,
+    "column": 9,
+    "ruleId": "file-handle-not-closed",
+    "message": "`handle` is a file handle and `handle.close()` is never called, so its file descriptor stays open. Close it in a finally block, or declare it with `await using`.",
+    "id": "799ed44b5c97",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/resources.ts",
+    "line": 30,
+    "column": 9,
+    "ruleId": "browser-not-closed",
+    "message": "`browser` is a launched browser and `browser.close()` is never called, so its browser process keeps running. Close it in a finally block.",
+    "id": "30c46d8ba81b",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/resources.ts",
+    "line": 11,
+    "column": 30,
+    "ruleId": "unguarded-boundary-access",
+    "message": "`req.body.name.trim` reads two levels into request input that has no declared type, so the compiler cannot warn when `req.body.name` is missing. Absent data throws a TypeError here; read it with optional chaining and handle the missing case, or validate the value first.",
+    "id": "4d06b8dc27d6",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/logic.js",
+    "line": 2,
+    "column": 7,
+    "ruleId": "assignment-in-condition",
+    "message": "This condition assigns with = instead of comparing, so it overwrites the variable and tests the assigned value. Use === to compare, or wrap the assignment in an extra pair of parentheses if it is intended.",
+    "id": "aa1f5243263f",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/logic.js",
+       "line": 2,
+       "before": "  if (flag = true) {",
+       "after": "  // Loadwise assignment-in-condition: The condition compares the values instead\n  // of assigning one to the other.\n  if (flag === true) {"
+      }
+     ],
+     "note": "The condition no longer assigns, so later code that relied on the new value of the variable needs the assignment as its own statement.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/logic.js",
+    "line": 9,
+    "column": 7,
+    "ruleId": "nan-comparison",
+    "message": "This comparison with NaN is always false, because NaN is not equal to anything, itself included. Use Number.isNaN(value) to test for it.",
+    "id": "c305dd8d53f5",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/logic.js",
+       "line": 9,
+       "before": "  if (x === NaN) {",
+       "after": "  // Loadwise nan-comparison: Number.isNaN detects NaN, which no equality\n  // comparison can.\n  if (Number.isNaN(x)) {"
+      }
+     ],
+     "note": "Number.isNaN is true only for the NaN value itself, which is what the comparison was meant to test.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/logic.js",
+    "line": 12,
+    "column": 10,
+    "ruleId": "nan-comparison",
+    "message": "This comparison with NaN is always true, because NaN is not equal to anything, itself included. Use Number.isNaN(value) to test for it.",
+    "id": "bd79702f0d5c",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/logic.js",
+       "line": 12,
+       "before": "  return x !== Number.NaN;",
+       "after": "  // Loadwise nan-comparison: Number.isNaN detects NaN, which no equality\n  // comparison can.\n  return !Number.isNaN(x);"
+      }
+     ],
+     "note": "Number.isNaN is true only for the NaN value itself, which is what the comparison was meant to test.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/logic.js",
+    "line": 16,
+    "column": 23,
+    "ruleId": "invalid-typeof-comparison",
+    "message": "typeof never returns 'strng', so this comparison can never match. Compare with one of undefined, object, boolean, number, bigint, string, symbol, function.",
+    "id": "5d52dec31eeb",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/logic.js",
+       "line": 16,
+       "before": "  return typeof x === 'strng';",
+       "after": "  // Loadwise invalid-typeof-comparison: The comparison names a type typeof can\n  // return, so the branch can run.\n  return typeof x === 'string';"
+      }
+     ],
+     "note": "'strng' looks like a misspelling of 'string'.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/logic.js",
+    "line": 21,
+    "column": 19,
+    "ruleId": "loop-index-past-length",
+    "message": "This loop runs while i <= items.length, so it can read items[i] past the end and get undefined. Use < to stop before length.",
+    "id": "9ba21c2e2fea",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/logic.js",
+       "line": 21,
+       "before": "  for (let i = 0; i <= items.length; i++) {",
+       "after": "  // Loadwise loop-index-past-length: The loop stops at the last valid index\n  // instead of reading one past the end.\n  for (let i = 0; i < items.length; i++) {"
+      }
+     ],
+     "note": "Valid indexes run from 0 to length - 1, so the loop stops before length.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/resources.ts",
+    "line": 16,
+    "column": 9,
+    "ruleId": "file-handle-not-closed",
+    "message": "`handle` is a file handle and `handle.close()` is never called, so its file descriptor stays open. Close it in a finally block, or declare it with `await using`.",
+    "id": "799ed44b5c97",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/resources.ts",
+       "line": 16,
+       "before": "  const handle = await open(path, 'r');\n  const data = await handle.readFile('utf8');\n  return data;",
+       "after": "  // Loadwise file-handle-not-closed: The handle closes in finally, so an error no\n  // longer leaks the file descriptor.\n  const handle = await open(path, 'r');\n  try {\n  const data = await handle.readFile('utf8');\n  return data;\n  } finally {\n    await handle.close();\n  }"
+      }
+     ],
+     "note": "The statements after the acquisition now sit in a try block, so the release also runs when one of them throws. Re-indent them with your formatter and check that nothing declared inside is used after the block.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/resources.ts",
+    "line": 30,
+    "column": 9,
+    "ruleId": "browser-not-closed",
+    "message": "`browser` is a launched browser and `browser.close()` is never called, so its browser process keeps running. Close it in a finally block.",
+    "id": "30c46d8ba81b",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/resources.ts",
+       "line": 30,
+       "before": "  const browser = await chromium.launch();\n  const page = await browser.newPage();\n  await page.goto(url);\n  return await page.title();",
+       "after": "  // Loadwise browser-not-closed: The browser closes in finally, so a failure no\n  // longer leaves the process running.\n  const browser = await chromium.launch();\n  try {\n  const page = await browser.newPage();\n  await page.goto(url);\n  return await page.title();\n  } finally {\n    await browser.close();\n  }"
+      }
+     ],
+     "note": "The statements after the acquisition now sit in a try block, so the release also runs when one of them throws. Re-indent them with your formatter and check that nothing declared inside is used after the block.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/resources.ts",
+    "line": 11,
+    "column": 30,
+    "ruleId": "unguarded-boundary-access",
+    "message": "`req.body.name.trim` reads two levels into request input that has no declared type, so the compiler cannot warn when `req.body.name` is missing. Absent data throws a TypeError here; read it with optional chaining and handle the missing case, or validate the value first.",
+    "id": "4d06b8dc27d6",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/resources.ts",
+       "line": 11,
+       "before": "  const name = req.body.name.trim();",
+       "after": "  // Loadwise unguarded-boundary-access: Optional chaining yields undefined\n  // instead of throwing when the input lacks the value.\n  const name = req.body.name?.trim();"
+      }
+     ],
+     "note": "The read now yields undefined instead of throwing when the value is missing, and that undefined flows on to the caller. Add a `?? default` where a value is needed, or answer with a 400 when the input is required.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ }
+]

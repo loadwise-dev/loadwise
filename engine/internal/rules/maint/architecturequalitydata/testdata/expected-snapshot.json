@@ -1,0 +1,146 @@
+{
+  "files": [
+    "handoffs/run1/before/src/a/b.ts",
+    "handoff/after/src/a/b.ts",
+    "src/a/b.ts",
+    "archive/baseline/x/y.ts",
+    "Snapshots/q/BEFORE/lib/m/n.ts",
+    "lib/m/n.ts",
+    "other/before/only.ts",
+    "archives/before/deep/er/file.ts",
+    "deep/er/file.ts"
+  ],
+  "cases": [
+    {
+      "ruleId": "high-branch-complexity",
+      "file": "src/a.test.ts"
+    },
+    {
+      "ruleId": "query-mutates-state",
+      "file": "db/seeds/one.ts"
+    },
+    {
+      "ruleId": "deep-control-flow",
+      "file": "scripts/run.ts"
+    },
+    {
+      "ruleId": "deep-control-flow",
+      "file": "prisma/seed.ts"
+    },
+    {
+      "ruleId": "deep-control-flow",
+      "file": "gen/a.ts"
+    },
+    {
+      "ruleId": "deep-control-flow",
+      "file": "snap/a.ts"
+    },
+    {
+      "ruleId": "deep-control-flow",
+      "file": "bundle/a.ts"
+    },
+    {
+      "ruleId": "deep-control-flow",
+      "file": "vendor/lib.min.js"
+    },
+    {
+      "ruleId": "deep-control-flow",
+      "file": "src/plain.ts"
+    },
+    {
+      "ruleId": "large-module",
+      "file": "src/a.test.ts"
+    },
+    {
+      "ruleId": "duplicate-implementation",
+      "file": "bundle/a.ts",
+      "related": [
+        {
+          "file": "bundle/b.ts"
+        }
+      ]
+    },
+    {
+      "ruleId": "duplicate-implementation",
+      "file": "bundle/a.ts",
+      "related": [
+        {
+          "file": "src/x.ts"
+        }
+      ]
+    },
+    {
+      "ruleId": "duplicate-implementation",
+      "file": "snap/a.ts",
+      "related": [
+        {
+          "file": "src/x.ts"
+        }
+      ]
+    },
+    {
+      "ruleId": "duplicate-implementation",
+      "file": "snap/a.ts",
+      "related": [
+        {
+          "file": "snap/b.ts"
+        }
+      ]
+    },
+    {
+      "ruleId": "duplicate-implementation",
+      "file": "src/y.ts",
+      "related": [
+        {
+          "file": "src/x.ts"
+        }
+      ]
+    },
+    {
+      "ruleId": "duplicate-implementation",
+      "file": "src/y.ts"
+    }
+  ],
+  "archived": [
+    "handoffs/run1/before/src/a/b.ts",
+    "handoff/after/src/a/b.ts",
+    "Snapshots/q/BEFORE/lib/m/n.ts",
+    "archives/before/deep/er/file.ts"
+  ],
+  "contexts": [
+    "This source is a test rather than a request path.",
+    "This source is seed or script tooling rather than a request path.",
+    "This source is seed or script tooling rather than a request path.",
+    "This source is seed or script tooling rather than a request path.",
+    "This source is marked as generated; review the generator.",
+    "Archived before/after source has a corresponding live project file.",
+    "This source appears to be a bundled library with upstream attribution.",
+    "This source is vendored or minified.",
+    null,
+    null,
+    "Attributed library bundles account for the duplicate group.",
+    "Attributed library bundles account for the duplicate group.",
+    "Historical snapshot locations account for the duplicate group.",
+    "Historical snapshot locations account for the duplicate group.",
+    null,
+    null
+  ],
+  "contextsNoBundles": [
+    "This source is a test rather than a request path.",
+    "This source is seed or script tooling rather than a request path.",
+    "This source is seed or script tooling rather than a request path.",
+    "This source is seed or script tooling rather than a request path.",
+    "This source is marked as generated; review the generator.",
+    "Archived before/after source has a corresponding live project file.",
+    null,
+    "This source is vendored or minified.",
+    null,
+    null,
+    null,
+    null,
+    "Historical snapshot locations account for the duplicate group.",
+    "Historical snapshot locations account for the duplicate group.",
+    null,
+    null
+  ]
+}

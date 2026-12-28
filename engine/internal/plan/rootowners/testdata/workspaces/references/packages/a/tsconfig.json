@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "composite": true
+  },
+  "include": [
+    "src"
+  ]
+}

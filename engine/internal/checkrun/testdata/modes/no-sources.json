@@ -1,0 +1,11 @@
+{
+ "files": {
+  "package.json": "{\"name\":\"p1\",\"version\":\"1.0.0\",\"dependencies\":{\"express\":\"4.18.0\"}}\n",
+  "tsconfig.json": "{\"compilerOptions\":{\"strict\":true,\"target\":\"es2022\",\"module\":\"esnext\"},\"include\":[\"src\"]}\n",
+  "src/readme.txt": "x\n"
+ },
+ "args": [],
+ "code": 2,
+ "stdout": "Scope: . (all files)\nCheckers: perf, rel, maint, sec, a11y\n\n== Performance ==\nNo result: the performance checker failed (exit code 2); see the notes below.\n\n== Reliability ==\nNo result: the reliability checker failed (exit code 2); see the notes below.\n\n== Maintainability ==\nNo result: the maintainability checker failed (exit code 2); see the notes below.\n\n== Security ==\nNo result: the security checker failed (exit code 2); see the notes below.\n\n== Accessibility ==\n\nTotal: 0 findings reported (scan incomplete).\n",
+ "stderr": "No JavaScript or TypeScript source files to check.\nNo supported source files or placement rules in this directory. Use --graph for a dependency graph from another language.\nNote: no frontend sources (JSX, HTML, Vue, Svelte or Angular templates) in <project>; skipped the accessibility checker.\n"
+}

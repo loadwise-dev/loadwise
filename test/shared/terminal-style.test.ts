@@ -1,13 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  stylePatchLine,
-  styleSectionHeader,
-  styleTerminalLine,
-  styleTerminalText,
-} from '../../lib/shared/system/terminal-style.js';
+import { stylePatchLine, styleTerminalLine } from '../../lib/shared/system/terminal-style.js';
 import { terminalSafe } from '../../lib/shared/system/terminal-safe.js';
-import { formatCheckText } from '../../lib/shared/reporting/check-text.js';
 
 const envKeys = [
   'NO_COLOR',
@@ -35,33 +29,33 @@ test('default styling respects NO_COLOR, TERM=dumb, FORCE_COLOR, and AI agent se
     for (const key of envKeys) delete process.env[key];
 
     Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
-    assert.equal(styleSectionHeader('Performance'), '== Performance ==');
+    assert.equal(stylePatchLine('+x'), '+x');
 
     Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
-    assert.ok(styleSectionHeader('Performance').includes('\x1b[1;36m'));
+    assert.ok(stylePatchLine('+x').startsWith('\x1b[32m'));
 
     process.env.NO_COLOR = '1';
-    assert.equal(styleSectionHeader('Performance'), '== Performance ==');
+    assert.equal(stylePatchLine('+x'), '+x');
     delete process.env.NO_COLOR;
 
     process.env.TERM = 'dumb';
-    assert.equal(styleSectionHeader('Performance'), '== Performance ==');
+    assert.equal(stylePatchLine('+x'), '+x');
     delete process.env.TERM;
 
     process.env.FORCE_COLOR = '0';
-    assert.equal(styleSectionHeader('Performance'), '== Performance ==');
+    assert.equal(stylePatchLine('+x'), '+x');
     process.env.FORCE_COLOR = 'false';
-    assert.equal(styleSectionHeader('Performance'), '== Performance ==');
+    assert.equal(stylePatchLine('+x'), '+x');
     delete process.env.FORCE_COLOR;
 
     for (const key of ['AI_AGENT', 'CLAUDECODE', 'CURSOR_AGENT'] as const) {
       process.env[key] = '1';
-      assert.equal(styleSectionHeader('Performance'), '== Performance ==');
+      assert.equal(stylePatchLine('+x'), '+x');
       process.env.LOADWISE_AGENT = '0';
-      assert.ok(styleSectionHeader('Performance').includes('\x1b[1;36m'));
+      assert.ok(stylePatchLine('+x').startsWith('\x1b[32m'));
       delete process.env.LOADWISE_AGENT;
       process.env.FORCE_COLOR = '1';
-      assert.ok(styleSectionHeader('Performance').includes('\x1b[1;36m'));
+      assert.ok(stylePatchLine('+x').startsWith('\x1b[32m'));
       delete process.env.FORCE_COLOR;
       delete process.env[key];
     }
@@ -75,31 +69,15 @@ test('default styling respects NO_COLOR, TERM=dumb, FORCE_COLOR, and AI agent se
 });
 
 test('disabled styling preserves plain text byte-for-byte', () => {
-  assert.equal(styleSectionHeader('Performance', false), '== Performance ==');
-  const sample = 'src/a.ts:1:2 [array-repeated-find #abc] high: Repeated lookup.\n1 file(s) checked, 1 finding(s).\n';
-  assert.equal(styleTerminalText(sample, false), sample);
+  const sample = 'src/a.ts:1:2 [array-repeated-find #abc] high: Repeated lookup.';
+  assert.equal(styleTerminalLine(sample, false), sample);
 });
 
-test('combined explanations wrap with a hanging indent and leave exact edits and commands alone', () => {
-  const finding = 'src/a.ts:1:2 [array-repeated-find #abc] high: Use a lookup table to reuse entries in the loop.';
-  const details =
-    "    + const exactValue = 'two  spaces and a long line';\n  fix: npx loadwise perf --fix --only abc\n";
-  const display = formatCheckText(finding + '\n' + details, 28);
-  assert.equal(
-    display,
-    'src/a.ts:1:2 [array-repeated-find #abc] high\n  Why: Use a lookup table to\n       reuse entries in the\n       loop.\n' +
-      details,
-  );
-});
-
-test('enabled styling formats headers, severities, diffs, and clean summaries', () => {
+test('enabled styling formats severities, diffs, and clean summaries', () => {
   assert.equal(stylePatchLine('-removed', false), '-removed');
   assert.ok(stylePatchLine('-removed', true).startsWith('\x1b[31m'));
   assert.ok(stylePatchLine('+added', true).startsWith('\x1b[32m'));
   assert.ok(stylePatchLine('@@ -1,1 +1,1 @@', true).startsWith('\x1b[36m'));
-  const header = styleSectionHeader('Reliability', true);
-  assert.ok(header.includes('\x1b[1;36m━━ Reliability '));
-
   const finding = styleTerminalLine('src/tx.ts:4:14 [pg-transaction-on-pool #245ca194d514] critical: Pool tx', true);
   assert.ok(finding.includes('\x1b[36msrc/tx.ts:4:14\x1b[0m'));
   assert.ok(finding.includes('\x1b[1;31mcritical\x1b[0m'));
@@ -136,8 +114,6 @@ test('enabled styling formats headers, severities, diffs, and clean summaries', 
     ),
   );
   assert.equal(styleTerminalLine('', true), '');
-  assert.equal(styleTerminalText('', true), '');
-  assert.equal(styleTerminalText('line1\n', true), 'line1\n');
 });
 
 test('terminalSafe neutralizes untrusted escape sequences before styling', () => {

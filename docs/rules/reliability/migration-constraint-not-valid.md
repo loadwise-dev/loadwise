@@ -13,12 +13,8 @@ related: [migration-set-not-null-scan, migration-constraint-without-index]
 
 Adding a PostgreSQL `CHECK` or foreign key constraint to an existing table without `NOT VALID`, or validating a constraint in the same transaction that added it `NOT VALID`.
 
+`loadwise rel migrations` suggests a safer change but does not edit your files. Apply it by hand.
+
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "migration-constraint-not-valid": "off" }
-}
-```
+To skip this rule for one migration scan, run `npx loadwise rel migrations --ignore migration-constraint-not-valid`. The migration command does not read `loadwise.config.json`.

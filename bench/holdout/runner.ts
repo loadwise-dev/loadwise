@@ -8,7 +8,6 @@ import { packagePath } from '../../lib/shared/package-root.js';
 import type { Finding } from '../../lib/shared/types.js';
 
 type Checker = 'perf' | 'rel' | 'sec' | 'a11y' | 'maint';
-type Engine = 'js' | 'native';
 
 interface ReviewCheck {
   rule: string;
@@ -19,7 +18,6 @@ interface ReviewCheck {
   purpose?: string;
   reason: string;
   checker?: Checker;
-  engines?: Engine[];
 }
 
 interface Entry {
@@ -33,7 +31,6 @@ interface Entry {
 }
 
 interface CheckerReport {
-  engine?: Engine;
   scannedFiles: number;
   findings: Finding[];
   skippedFiles?: { file: string; reason: string }[];
@@ -47,7 +44,6 @@ interface ScanResult {
 
 interface CheckGroup {
   checker: Checker;
-  engine: Engine;
   checks: { entry: Entry; check: ReviewCheck }[];
 }
 
@@ -58,11 +54,9 @@ type Coverage =
       path: string;
       coverage: 'flow-scanned' | 'flow-skipped' | 'packaging-verified';
       checker?: Checker;
-      engine?: Engine;
     }
   | {
       checker: Checker;
-      engine: Engine;
       coverage: 'incomplete';
       expectedFiles: string[];
       scannedFiles: number;
@@ -159,8 +153,8 @@ async function loadEvidence(entry: Entry, useNetwork: boolean, cacheDirectory: s
   return { bytes, lines };
 }
 
-function scan(files: string[], scanDirectory: string, checker: Checker = 'perf', engine: Engine = 'js'): ScanResult {
-  const targets = checker === 'maint' ? ['.'] : [...files, '--engine', engine];
+function scan(files: string[], scanDirectory: string, checker: Checker = 'perf'): ScanResult {
+  const targets = checker === 'maint' ? ['.'] : files;
   const result = spawnSync(process.execPath, [cliPath, checker, ...targets, '--json'], {
     cwd: scanDirectory,
     env: { ...process.env, LOADWISE_CRASH_REPORTS: '0', LOADWISE_SENTRY_DSN: '', LOADWISE_NO_CACHE: '1' },
@@ -181,13 +175,13 @@ function scan(files: string[], scanDirectory: string, checker: Checker = 'perf',
       stderr: `Scanner could not produce JSON. Build Loadwise before running the holdout. ${result.stderr.trim()}`,
     };
   }
-  if (!data || (checker !== 'maint' && data.engine !== engine) || !Array.isArray(data.findings)) {
-    return { status: 2, stderr: result.stderr.trim() || `Expected a ${checker}/${engine} report` };
+  if (!data || !Array.isArray(data.findings)) {
+    return { status: 2, stderr: result.stderr.trim() || `Expected a ${checker} report` };
   }
   return { data, status: result.status, stderr: result.stderr };
 }
 
-function resultFor(entry: Entry, check: ReviewCheck, { checker, engine }: CheckGroup, findings: Finding[]) {
+function resultFor(entry: Entry, check: ReviewCheck, { checker }: CheckGroup, findings: Finding[]) {
   const matching = findings.filter(
     (finding) =>
       typeof finding.file === 'string' &&
@@ -203,7 +197,6 @@ function resultFor(entry: Entry, check: ReviewCheck, { checker, engine }: CheckG
     commit: entry.commit,
     path: entry.path,
     checker,
-    engine,
     rule: check.rule,
     purpose: check.purpose ?? 'holdout',
     line: check.line,
@@ -233,33 +226,25 @@ function flowCoverage(entry: Entry, lines: string[], scanDirectory: string): Cov
     commit: entry.commit,
     path: entry.path,
     checker: 'perf',
-    engine: 'js',
     coverage: scanned ? 'flow-scanned' : 'flow-skipped',
   };
 }
 
 function groupChecks(entries: Entry[]) {
-  const groups = new Map<string, CheckGroup>();
+  const groups = new Map<Checker, CheckGroup>();
   for (const entry of entries) {
     if (!entry.checks?.length) throw new Error(`Missing reviewed checks for ${entry.repository}/${entry.path}`);
     for (const check of entry.checks) {
       const checker = check.checker ?? 'perf';
-      const engines = check.engines ?? ['js' as const];
       if (
         !['perf', 'rel', 'sec', 'a11y', 'maint'].includes(checker) ||
-        (checker === 'maint' && engines.includes('native')) ||
-        !['holdout', 'regression', 'tuning'].includes(check.purpose ?? 'holdout') ||
-        !engines.length ||
-        engines.some((engine) => !['js', 'native'].includes(engine))
+        !['holdout', 'regression', 'tuning'].includes(check.purpose ?? 'holdout')
       ) {
-        throw new Error(`Unsupported checker or engine for ${entry.repository}/${entry.path} ${check.rule}`);
+        throw new Error(`Unsupported checker or purpose for ${entry.repository}/${entry.path} ${check.rule}`);
       }
-      for (const engine of new Set(engines)) {
-        const key = `${checker}/${engine}`;
-        const group = groups.get(key) ?? { checker, engine, checks: [] };
-        group.checks.push({ entry, check });
-        groups.set(key, group);
-      }
+      const group = groups.get(checker) ?? { checker, checks: [] };
+      group.checks.push({ entry, check });
+      groups.set(checker, group);
     }
   }
   return groups.values();
@@ -293,7 +278,7 @@ async function collectChecks(manifest: Entry[], useNetwork: boolean, cacheDirect
   }
 
   for (const group of groupChecks(sourceEntries)) {
-    const { checker, engine, checks } = group;
+    const { checker, checks } = group;
     const expectedFiles = new Set(checks.map(({ entry }) => entry.file));
     // Maintainability scans a directory. Do not mix its inventory with files for other checkers.
     let directory = scanDirectory;
@@ -301,11 +286,10 @@ async function collectChecks(manifest: Entry[], useNetwork: boolean, cacheDirect
       directory = await mkdtemp(join(scanDirectory, 'maint-'));
       for (const file of expectedFiles) await copyFile(join(scanDirectory, file), join(directory, file));
     }
-    const { data, status, stderr } = scan([...expectedFiles], directory, checker, engine);
+    const { data, status, stderr } = scan([...expectedFiles], directory, checker);
     if (status === 2 || data?.scannedFiles !== expectedFiles.size || data?.skippedFiles?.length) {
       coverage.push({
         checker,
-        engine,
         coverage: 'incomplete',
         expectedFiles: [...expectedFiles],
         scannedFiles: data?.scannedFiles ?? 0,
@@ -346,11 +330,11 @@ async function main(args: string[]) {
   } else {
     for (const entry of diagnostics) {
       console.log(
-        `${entry.verdict} [${entry.checker}/${entry.engine}] ${entry.repository}/${entry.path}:${entry.line} ${entry.rule} (${entry.observed} observed, ${entry.expected} expected)`,
+        `${entry.verdict} [${entry.checker}] ${entry.repository}/${entry.path}:${entry.line} ${entry.rule} (${entry.observed} observed, ${entry.expected} expected)`,
       );
     }
     for (const entry of coverage) {
-      if (entry.coverage === 'incomplete') console.log(`incomplete [${entry.checker}/${entry.engine}] ${entry.reason}`);
+      if (entry.coverage === 'incomplete') console.log(`incomplete [${entry.checker}] ${entry.reason}`);
       else console.log(`${entry.coverage} ${entry.repository}/${entry.path}`);
     }
     console.log(

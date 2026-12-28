@@ -1,0 +1,45 @@
+const many = (a: number) => {
+  if (a === 1) { x(); }
+  if (a === 2) { x(); }
+  if (a === 3) { x(); }
+  if (a === 4) { x(); }
+  if (a === 5) { x(); }
+  if (a === 6) { x(); }
+  if (a === 7) { x(); }
+  if (a === 8) { x(); }
+  if (a === 9) { x(); }
+  if (a === 10) { x(); }
+  if (a === 11) { x(); }
+  if (a === 12) { x(); }
+  if (a === 13) { x(); }
+  if (a === 14) { x(); }
+  if (a === 15) { x(); }
+  switch (a) { case 1: break; default: break; }
+  return a ? 1 : 2;
+};
+const guards = {
+  run(a: number) {
+    if (a === 1) return;
+    if (a === 2) return;
+    if (a === 3) return;
+    if (a === 4) return;
+    if (a === 5) return;
+    if (a === 6) return;
+    if (a === 7) return;
+    if (a === 8) return;
+    if (a === 9) return;
+    if (a === 10) return;
+    if (a === 11) return;
+    if (a === 12) return;
+    if (a === 13) return;
+    if (a === 14) return;
+    if (a === 15) return;
+    if (a === 16) return;
+  },
+};
+function chain(a: number) {
+  if (a === 1) { x(); } else if (a === 2) { y(); } else { z(); }
+  try { w(); } catch (error) { if (error) { v(); } }
+  while (a) { if (a > 2) { q(); } a--; }
+  const f = (n: number) => (n > 1 ? n < 5 ? 1 : 2 : 3);
+}

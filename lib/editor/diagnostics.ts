@@ -2,7 +2,6 @@
 // an anchor with what the code actions, code lenses and hovers need: the reported site, the
 // scanner's fix and the dismissal entry.
 import { createHash } from 'node:crypto';
-import * as ts from 'typescript';
 import { pathToFileURL } from 'node:url';
 import { DiagnosticSeverity } from 'vscode-languageserver';
 import type { Diagnostic, DiagnosticRelatedInformation, Position, Range } from 'vscode-languageserver';
@@ -22,6 +21,7 @@ import {
 } from './editor-document.js';
 import { fileKey, insideRoot, isRealPathInside, realPathChecker } from './workspace-paths.js';
 import { editorSnapshotFileLimit, resolveSourceSnapshot } from '../shared/fix/fix-source-snapshot.js';
+import { syntaxBatch } from '../shared/system/syntax-engine.js';
 import { ruleDocUrl } from '../shared/reporting/rule-docs.js';
 import { hoverMarkdown, readable } from './hover-markdown.js';
 import type { EditorDocument, LocatedSite } from './editor-document.js';
@@ -54,6 +54,7 @@ export interface PublishedFinding {
 }
 
 interface PublishOptions {
+  logError?(message: string): void;
   isDismissed?(entry: DismissalEntry): boolean;
   /** The loadwise.severity setting: one level for every finding, or 'default'. */
   severity?: string;
@@ -446,6 +447,9 @@ function publishedFinding(reported: Finding, report: ReportContext): PublishedFi
         ? finding.target
         : undefined;
   const dismissal: DismissalEntry = { file: site.filename, ruleId: finding.ruleId, lineText };
+  // The engine sees the whole matching group before any report filters run.
+  if ('dismissalOccurrence' in finding && typeof finding.dismissalOccurrence === 'string')
+    dismissal.occurrence = finding.dismissalOccurrence;
   const anchor: DiagnosticAnchor = {
     source,
     ruleId: finding.ruleId,
@@ -469,7 +473,10 @@ function publishedFinding(reported: Finding, report: ReportContext): PublishedFi
 
 type ScopeAt = (line: number, column: number) => readonly string[];
 
-// Python reports use source lines rather than TypeScript nodes. Keep the enclosing declaration
+const scriptFile = /\.[cm]?[jt]sx?$/i;
+const pythonFile = /\.py$/i;
+
+// Python reports use source lines rather than syntax nodes. Keep the enclosing declaration
 // headers in the fingerprint so replacing the first function also invalidates its dismissal.
 function indexPythonScopes(text: string): ScopeAt {
   const declarations: { indent: number; names: readonly string[] }[] = [];
@@ -490,54 +497,46 @@ function indexPythonScopes(text: string): ScopeAt {
   return (line) => scopes[line - 1] ?? [];
 }
 
-// Walk a repeated-finding file once. Every named scope records its entry and exit offsets in
-// source order, so lookups never rescan all sibling declarations for each diagnostic.
-function indexScopes(file: string, text: string): ScopeAt {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false);
-  type Boundary = { offset: number; names: readonly string[] };
-  const boundaries: Boundary[] = [];
-  // Long binary expressions can exceed the JS call stack. Queue each scope's exit after its children.
-  const pending: (ts.Node | Boundary)[] = [source];
-  const children: ts.Node[] = [];
-  let names: readonly string[] = [];
-  for (let item = pending.pop(); item; item = pending.pop()) {
-    if ('offset' in item) {
-      boundaries.push(item);
-      names = item.names;
-      continue;
-    }
-    const node = item;
-    const named =
-      ts.isFunctionLike(node) ||
-      ts.isClassLike(node) ||
-      ts.isModuleDeclaration(node) ||
-      ts.isVariableDeclaration(node) ||
-      ts.isPropertyAssignment(node);
-    if (named && node.name) {
-      pending.push({ offset: node.end, names });
-      names = [...names, node.name.getText(source)];
-      boundaries.push({ offset: node.getStart(source), names });
-    }
-    children.length = 0;
-    ts.forEachChild(node, (child) => {
-      children.push(child);
-    });
-    for (let index = children.length - 1; index >= 0; index--) pending.push(children[index]);
+/**
+ * The enclosing declarations of each repeated finding, by file. The JavaScript and TypeScript files of a report are
+ * asked of the engine in one request.
+ */
+function indexScopes(
+  groups: readonly DiagnosticAnchor[][],
+  options: PublishOptions,
+  snapshots: SavedSnapshots,
+): Map<string, ScopeAt> {
+  const repeated = new Map<string, DiagnosticAnchor[]>();
+  for (const anchor of groups.filter((matches) => matches.length > 1).flat()) {
+    const { file } = anchor.dismissal;
+    repeated.set(file, [...(repeated.get(file) ?? []), anchor]);
   }
-  const starts = source.getLineStarts();
-  return (line, column) => {
-    const start = starts[line - 1];
-    if (start === undefined) return [];
-    const offset = start + column - 1;
-    let lower = 0;
-    let upper = boundaries.length;
-    while (lower < upper) {
-      const middle = Math.floor((lower + upper) / 2);
-      if (boundaries[middle].offset <= offset) lower = middle + 1;
-      else upper = middle;
-    }
-    return boundaries[lower - 1]?.names ?? [];
-  };
+  const textOf = (file: string) => savedSnapshot(file, options, snapshots)?.getText() ?? '';
+  const scopesByFile = new Map<string, ScopeAt>();
+  for (const file of repeated.keys())
+    if (pythonFile.test(file)) scopesByFile.set(file, indexPythonScopes(textOf(file)));
+  const scripts = [...repeated]
+    .filter(([file]) => scriptFile.test(file))
+    .map(([file, anchors]) => ({
+      file,
+      text: textOf(file),
+      locations: anchors.map(({ line, column }) => ({ line, column })),
+    }));
+  // Scopes refine dismissal identities. A missing helper must not prevent publication.
+  try {
+    syntaxBatch('scopes', scripts).forEach((answer, index) => {
+      const { file, locations } = scripts[index];
+      if (answer instanceof Error) {
+        options.logError?.(`Could not index diagnostic scopes for ${file}: ${answer.message}`);
+        return;
+      }
+      const scopes = new Map(locations.map(({ line, column }, at) => [line + ':' + column, answer.scopes[at]]));
+      scopesByFile.set(file, (line, column) => scopes.get(line + ':' + column) ?? []);
+    });
+  } catch (error) {
+    options.logError?.('Could not index diagnostic scopes: ' + String(error));
+  }
+  return scopesByFile;
 }
 
 function identifyOccurrences(
@@ -553,10 +552,6 @@ function identifyOccurrences(
   matches.sort((left, right) => left.line - right.line || left.column - right.column);
   const file = matches[0].dismissal.file;
   const snapshot = savedSnapshot(file, options, snapshots);
-  if (!scopesByFile.has(file) && /\.(?:[cm]?[jt]sx?|py)$/i.test(file)) {
-    const text = snapshot?.getText() ?? '';
-    scopesByFile.set(file, /\.py$/i.test(file) ? indexPythonScopes(text) : indexScopes(file, text));
-  }
   const scopesAt = scopesByFile.get(file);
   const contexts = matches.map(({ line, column }) =>
     JSON.stringify([
@@ -593,13 +588,15 @@ function buildDiagnostics(
   const entries = findings.flatMap((finding) => publishedFinding(finding, report) ?? []);
   const matchingLines = new Map<string, DiagnosticAnchor[]>();
   for (const { anchor } of entries) {
+    // Older project CLIs leave the occurrence calculation to the editor.
+    if (anchor.dismissal.occurrence !== undefined) continue;
     const { file, ruleId, lineText } = anchor.dismissal;
     const key = JSON.stringify([fileKey(file), ruleId, lineText]);
     const matches = matchingLines.get(key);
     if (matches) matches.push(anchor);
     else matchingLines.set(key, [anchor]);
   }
-  const scopesByFile = new Map<string, ScopeAt>();
+  const scopesByFile = indexScopes([...matchingLines.values()], options, snapshots);
   for (const matches of matchingLines.values()) identifyOccurrences(matches, options, snapshots, scopesByFile);
   return entries.filter(({ anchor }) => !options.isDismissed?.(anchor.dismissal));
 }

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadSettings } from '../config.js';
 import { selectPillars } from './pillars.js';
-import { mergeBaseSince } from '../../performance/migrations/enforce.js';
+import { mergeBaseSince } from '../system/git-merge-base.js';
 import { isRecord } from '../system/is-record.js';
 import { runGit } from '../system/git.js';
 import type { Finding } from '../types.js';

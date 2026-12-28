@@ -1,0 +1,1 @@
+export interface Config { columns: Array<{ key: string; parse(value: unknown, row?: number): unknown; format(value: unknown): unknown }> };

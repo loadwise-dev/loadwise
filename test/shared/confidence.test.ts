@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseCheckArgs } from '../../lib/shared/check.js';
+import { parseCheckArgs } from '../../lib/shared/check-args.js';
 import { scan } from '../../lib/shared/node-scan.js';
 import { explainFinding } from '../../lib/shared/reporting/confidence.js';
 import { unprovenRuleReason } from '../../lib/shared/review-first-rules.js';

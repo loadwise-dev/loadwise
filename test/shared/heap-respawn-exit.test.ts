@@ -13,6 +13,7 @@ import { shouldRespawnWithLargerHeap } from '../../lib/shared/system/heap-limit.
 import { packageRoot } from '../../lib/shared/package-root.js';
 import { withoutHeapCap } from './heap-cap.js';
 import { tempDirectory } from './temp-project.js';
+import { showUnprovenRulesInChildren } from './show-review-first.js';
 
 const bin = path.join(packageRoot, 'dist/bin/loadwise.js');
 const respawnLogVariable = 'LOADWISE_TEST_RESPAWN_LOG';
@@ -27,9 +28,14 @@ const commandTimeoutMs = 300_000;
 const exitWithFindings = 1;
 const exitWithUsageError = 2;
 
+// The findings exit code needs the rules that are hidden by default.
+showUnprovenRulesInChildren();
 const uncappedEnv = withoutHeapCap(process.env);
 // A machine whose default heap is already as large as the recommended one never re-spawns.
 const skip = shouldRespawnWithLargerHeap(uncappedEnv) ? false : 'this machine runs the checkers without re-spawning';
+
+// The Go engine runs a checker itself, so no Node child is re-spawned for it.
+const checkerRespawns = 0;
 
 function runRespawned(context: TestContext, args: readonly string[]) {
   const directory = tempDirectory(context, 'loadwise-heap-respawn-');
@@ -57,7 +63,7 @@ function runRespawned(context: TestContext, args: readonly string[]) {
 
 test('a re-spawned perf run keeps the findings exit code and its JSON output', { skip }, (context) => {
   const result = runRespawned(context, ['perf', 'examples/slow.ts', '--json']);
-  assert.equal(result.respawns, 1, 'the checker ran in one re-spawned child');
+  assert.equal(result.respawns, checkerRespawns);
   assert.equal(result.status, exitWithFindings, result.stderr);
   const report: { findings?: unknown[] } = JSON.parse(result.stdout);
   assert.ok(Array.isArray(report.findings) && report.findings.length > 0);
@@ -79,8 +85,16 @@ test('checker help and version requests run without re-spawning', { skip }, (con
   assert.equal(version.status, exitWithUsageError, version.stderr);
 });
 
+test('evidence subcommands diagnose invalid arguments without a larger-heap restart', { skip }, (context) => {
+  for (const command of ['plan', 'traces']) {
+    const result = runRespawned(context, ['perf', command, '--no-such-flag']);
+    assert.equal(result.respawns, 0, command);
+    assert.equal(result.status, exitWithUsageError, result.stderr);
+  }
+});
+
 test('a re-spawned perf run keeps the usage error exit code', { skip }, (context) => {
   const result = runRespawned(context, ['perf', '--no-such-flag']);
-  assert.equal(result.respawns, 1, 'the checker ran in one re-spawned child');
+  assert.equal(result.respawns, checkerRespawns);
   assert.equal(result.status, exitWithUsageError, result.stderr);
 });

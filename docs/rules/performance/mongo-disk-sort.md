@@ -19,10 +19,4 @@ Check whether earlier filtering or an index can reduce sorting work.
 
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "mongo-disk-sort": "off" }
-}
-```
+`loadwise perf plan <file>` checks an exported query plan. The `rules` setting in `loadwise.config.json` does not apply to plan reports.

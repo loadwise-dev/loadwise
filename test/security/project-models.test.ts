@@ -3,7 +3,6 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test, type TestContext } from 'node:test';
 import { tempProject } from '../shared/temp-project.js';
-import { executable } from '../../lib/performance/engine/native-runtime.js';
 import type { Finding } from '../../lib/shared/types.js';
 import { reviewFirstOptInConfig, withReviewFirstOptIn } from '../shared/show-review-first.js';
 
@@ -337,8 +336,8 @@ function modelledProject(context: TestContext, extraFiles: Record<string, string
   });
 }
 
-function scan(root: string, engine: string, ...args: string[]) {
-  const result = run(root, 'sec', '--json', '--engine', engine, ...args);
+function scan(root: string, ...args: string[]) {
+  const result = run(root, 'sec', '--json', ...args);
   assert.equal(result.status, 1, result.stderr);
   const findings: Finding[] = JSON.parse(result.stdout).findings;
   return { stdout: result.stdout, findings };
@@ -354,10 +353,10 @@ function reasonAt(findings: Finding[], file: string, line: number, ruleId: strin
 
 const declaredReason = /security\.models\./;
 
-function checkDeclarations(context: TestContext, engine: string) {
+function checkDeclarations(context: TestContext) {
   const root = modelledProject(context);
-  const baseline = scan(root, engine, '--include-contextual');
-  const configured = scan(root, engine, '--include-contextual', '--loadwise-config', 'models.json');
+  const baseline = scan(root, '--include-contextual');
+  const configured = scan(root, '--include-contextual', '--loadwise-config', 'models.json');
   const identity = ({ file, line, column, ruleId, message }: Finding) => ({ file, line, column, ruleId, message });
 
   // A declaration only gives an existing finding a reason: the same findings are reported either way.
@@ -424,7 +423,7 @@ function checkDeclarations(context: TestContext, engine: string) {
   assert.match(markup(5), /passes through \.\/src\/lib\/urls#escapeMarkup.*sanitizers\[2\].*`html`/);
 
   // Covered findings leave the default output and stay available with --include-contextual.
-  const visible = scan(root, engine, '--loadwise-config', 'models.json').findings;
+  const visible = scan(root, '--loadwise-config', 'models.json').findings;
   const visibleRedirects = visible
     .filter(({ file, ruleId }) => file === 'src/routes.ts' && ruleId === 'open-redirect')
     .map(({ line }) => line);
@@ -434,22 +433,12 @@ function checkDeclarations(context: TestContext, engine: string) {
   );
 
   // No declarations, no difference: the report is the same text as without the section.
-  assert.equal(scan(root, engine, '--include-contextual', '--loadwise-config', 'empty.json').stdout, baseline.stdout);
+  assert.equal(scan(root, '--include-contextual', '--loadwise-config', 'empty.json').stdout, baseline.stdout);
 }
 
-for (const engine of ['js', 'native']) {
-  test(`declared project models move covered findings to the contextual list (${engine})`, (context) => {
-    if (engine === 'native') {
-      try {
-        executable();
-      } catch {
-        context.skip('Optional native compiler unavailable');
-        return;
-      }
-    }
-    checkDeclarations(context, engine);
-  });
-}
+test('declared project models move covered findings to the contextual list', (context) => {
+  checkDeclarations(context);
+});
 
 test('a declared limiter mounted in another file covers routes, through unified check', (context) => {
   const root = modelledProject(context, { 'src/admin-app.ts': adminApp('admin.use(guard, adminRouter);') });

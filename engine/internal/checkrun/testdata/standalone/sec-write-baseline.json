@@ -1,0 +1,19 @@
+{
+ "files": {
+  "package.json": "{\"name\":\"p1\",\"version\":\"1.0.0\"}\n",
+  "tsconfig.json": "{\"compilerOptions\":{\"strict\":true,\"target\":\"es2022\",\"module\":\"esnext\",\"jsx\":\"preserve\"},\"include\":[\"src\"]}\n",
+  "src/a.ts": "import { PrismaClient } from '@prisma/client'\nconst prisma = new PrismaClient()\nexport async function loadAll(ids: string[]) {\n  for (const id of ids) await prisma.user.findMany({ where: { id } })\n  eval(ids[0])\n}\nexport const key = '__DUMMY_STRIPE_LIVE__'\n",
+  "src/v.tsx": "export const V = () => <img src=\"a.png\" />\n",
+  "web/page.html": "<html><body><img src=\"a.png\"></body></html>\n",
+  "maint.json": "{\"boundaries\":[{\"from\":\"src/domain\",\"disallow\":[\"src/infra\"]}]}\n",
+  "graph.json": "{\"files\":[\"src/domain/user.ts\",\"src/infra/store.ts\"],\"edges\":[{\"from\":\"src/domain/user.ts\",\"to\":\"src/infra/store.ts\",\"line\":1,\"column\":1}]}\n"
+ },
+ "committed": null,
+ "args": [
+  "sec",
+  "--write-baseline"
+ ],
+ "code": 0,
+ "stdout": "Wrote 0 finding(s) to loadwise-baseline.json.\n",
+ "stderr": "Note: @prisma/client is imported but not installed or its client is not generated; its checks run with reduced precision from schema.prisma model names until `npm install` and `prisma generate`.\n"
+}

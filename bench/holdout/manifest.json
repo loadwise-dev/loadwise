@@ -123,7 +123,6 @@
       {
         "rule": "mongoose-missing-lean",
         "line": 4258,
-        "engines": ["js", "native"],
         "anchor": "this.constructor.findOne(options)",
         "expected": 0,
         "reason": "The SQL ORM reload retrieves a Sequelize model instance through its own findOne API."

@@ -1,0 +1,8 @@
+{
+  "name": "writes-drizzle-fixture",
+  "private": true,
+  "dependencies": {
+    "drizzle-orm": "^0.30.0",
+    "mysql2": "^3.9.0"
+  }
+}

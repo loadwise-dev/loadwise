@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
 import { checkSecurityPolyglot, javaDesModeEvidenceRule } from '../../lib/security/polyglot.js';
-import { main as securityMain } from '../../lib/security/cli.js';
+import { runSecurityPolyglot } from '../../lib/security/polyglot-command.js';
 import { resolveAstGrepBinary, scanPolyglot } from '../../lib/performance/polyglot.js';
 import { loadSettings } from '../../lib/shared/config.js';
 import { packagePath } from '../../lib/shared/package-root.js';
@@ -275,7 +275,7 @@ test(
     );
     const logged = context.mock.method(console, 'log', () => {});
     const runPlain = (config: string) =>
-      securityMain(['polyglot', '--json', '--loadwise-config', path.join(root, config), path.join(root, 'Plain.java')]);
+      runSecurityPolyglot(['--json', '--loadwise-config', path.join(root, config), path.join(root, 'Plain.java')]);
     assert.equal(await runPlain('with-defaults.json'), 1);
     assert.match(String(logged.mock.calls.at(-1)?.arguments[0]), /The operation mode is not visible here/);
     assert.equal(await runPlain('loadwise.config.json'), 0);

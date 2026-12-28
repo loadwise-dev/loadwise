@@ -11,15 +11,38 @@ related: [drizzle-query-in-loop, orm-query-in-loop, orm-count-materialization, t
 
 ## What it flags
 
-`orm-query-in-loop`, `drizzle-query-in-loop` and `orm-count-materialization` preserve the distinction between building a lazy statement and executing it. Counts with pagination, grouping, joins, hooks or scopes need particular care. TypeORM checks also identify entity reads used only for existence (`typeorm-existence-materialization`), unused wide columns in a direct DTO projection (`typeorm-wide-projection`), and a loop calling a local private helper that starts a transaction (`typeorm-transaction-in-loop`). Before changing a projection or an existence check, verify entity-load side effects. For per-row transactions, check rollback, ordering and error reporting before batching. The adapters recognize specific typed APIs. Custom methods with the same name, raw queries and wrappers often have different semantics.
+A loop that calls, once per item, a private method of the same class that opens a transaction.
 
 This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Example from the editor
 
+### Flagged example
+
 ```typescript
-for (const batch of batches) {
-  await dataSource.transaction(manager => writeBatch(manager, batch));
+class BatchImporter {
+  constructor(private readonly dataSource: DataSource) {}
+
+  async saveAll(batches: Batch[]) {
+    for (const batch of batches) {
+      await this.saveBatch(batch);
+    }
+  }
+
+  private async saveBatch(batch: Batch) {
+    await this.dataSource.transaction((manager) => writeBatch(manager, batch));
+  }
+}
+```
+
+### Possible rewrite
+
+```typescript
+class BatchImporter {
+  constructor(private readonly dataSource: DataSource) {}
+  saveAll(batches: Batch[]) {
+    return this.dataSource.transaction((manager) => writeBatches(manager, batches));
+  }
 }
 ```
 

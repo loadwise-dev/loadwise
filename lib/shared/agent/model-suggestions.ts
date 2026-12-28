@@ -2,9 +2,9 @@
 // the same project helper. The suggestion is only text for a person to review: nothing here writes a config.
 import fs from 'node:fs';
 import path from 'node:path';
-import * as ts from 'typescript';
-import { coveredRules } from '../../security/project-model-coverage.js';
-import { ruleSinkKinds } from '../../security/project-model-barriers.js';
+import { coveredRules, ruleSinkKinds } from '../project-model-rules.js';
+import { syntaxBatch } from '../system/syntax-engine.js';
+import type { ImportedCall } from '../system/syntax-engine.js';
 import { normalizeSlashes } from '../system/posix-path.js';
 import { findProjectRoot } from '../fix/history-store.js';
 import { listVerdicts } from './remembered-verdicts.js';
@@ -46,7 +46,6 @@ const tracedKindByRule: Readonly<Record<string, SinkKind>> = {
 };
 const sourceExtension = /\.[cm]?[jt]sx?$/;
 const moduleExtensions = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
-const maxVariableHops = 3;
 
 interface ModelFor {
   group: ModelGroup;
@@ -58,85 +57,6 @@ function modelFor(ruleId: string): ModelFor | undefined {
   if (covered) return { group: covered.group };
   const kind = ruleSinkKinds.has(ruleId) ? ruleSinkKinds.get(ruleId) : tracedKindByRule[ruleId];
   return kind ? { group: 'sanitizers', kind } : undefined;
-}
-
-interface ImportedName {
-  module: string;
-  /** The exported name, `default`, or `*` for a namespace import. */
-  exported: string;
-}
-
-function importedNames(source: ts.SourceFile): Map<string, ImportedName> {
-  const names = new Map<string, ImportedName>();
-  for (const statement of source.statements) {
-    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
-    const clause = statement.importClause;
-    if (!clause || clause.isTypeOnly) continue;
-    const module = statement.moduleSpecifier.text;
-    if (clause.name) names.set(clause.name.text, { module, exported: 'default' });
-    const bindings = clause.namedBindings;
-    if (bindings && ts.isNamespaceImport(bindings)) names.set(bindings.name.text, { module, exported: '*' });
-    if (!bindings || !ts.isNamedImports(bindings)) continue;
-    for (const element of bindings.elements.filter((candidate) => !candidate.isTypeOnly))
-      names.set(element.name.text, { module, exported: (element.propertyName ?? element.name).text });
-  }
-  return names;
-}
-
-function lineOf(source: ts.SourceFile, node: ts.Node): number {
-  return source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-}
-
-// The calls that start on `line`, and the calls that build the local variables those lines read, a few hops back.
-// A variable is followed to the declaration its name binds to, so a same-named one elsewhere is not.
-function callsReaching(file: ParsedFile, line: number): ts.CallExpression[] {
-  const { source, checker } = file;
-  const calls: ts.CallExpression[] = [];
-  const visited = new Set<ts.Node>();
-  function visit(region: ts.Node, atLine: number | undefined, hops: number): void {
-    (function walk(node: ts.Node): void {
-      if (atLine !== undefined && lineOf(source, node) > atLine && !ts.isSourceFile(node)) return;
-      if (ts.isCallExpression(node) && (atLine === undefined || lineOf(source, node) === atLine)) calls.push(node);
-      if (ts.isIdentifier(node) && hops < maxVariableHops) followVariable(node, hops);
-      ts.forEachChild(node, walk);
-    })(region);
-  }
-  function followVariable(identifier: ts.Identifier, hops: number): void {
-    const declaration = checker.getSymbolAtLocation(identifier)?.valueDeclaration;
-    if (!declaration || !ts.isVariableDeclaration(declaration) || declaration.getSourceFile() !== source) return;
-    if (!declaration.initializer || visited.has(declaration)) return;
-    visited.add(declaration);
-    visit(declaration.initializer, undefined, hops + 1);
-  }
-  (function findLine(node: ts.Node): void {
-    if (
-      ts.isStatement(node) &&
-      !ts.isBlock(node) &&
-      lineOf(source, node) <= line &&
-      source.getLineAndCharacterOfPosition(node.getEnd()).line + 1 >= line &&
-      !isContainer(node)
-    ) {
-      visit(node, line, 0);
-      return;
-    }
-    ts.forEachChild(node, findLine);
-  })(source);
-  return calls;
-}
-
-// Statements that hold other statements are searched through rather than read as a whole.
-function isContainer(statement: ts.Statement): boolean {
-  return (
-    ts.isFunctionDeclaration(statement) ||
-    ts.isClassDeclaration(statement) ||
-    ts.isIfStatement(statement) ||
-    ts.isForStatement(statement) ||
-    ts.isForOfStatement(statement) ||
-    ts.isForInStatement(statement) ||
-    ts.isWhileStatement(statement) ||
-    ts.isTryStatement(statement) ||
-    ts.isModuleDeclaration(statement)
-  );
 }
 
 function projectModule(fromFile: string, specifier: string, projectRoot: string): string | undefined {
@@ -153,80 +73,65 @@ function projectModule(fromFile: string, specifier: string, projectRoot: string)
   return './' + relative;
 }
 
-/** A file and a checker over it alone, enough to tell which declaration each name in it binds to. */
-interface ParsedFile {
-  source: ts.SourceFile;
-  checker: ts.TypeChecker;
-}
-
-const bindingOptions: ts.CompilerOptions = { noLib: true, noResolve: true, allowJs: true, types: [] };
-
-function bindingChecker(source: ts.SourceFile): ts.TypeChecker {
-  const host = ts.createCompilerHost(bindingOptions);
-  const isSource = (fileName: string) => path.resolve(fileName) === path.resolve(source.fileName);
-  host.getSourceFile = (fileName) => (isSource(fileName) ? source : undefined);
-  host.fileExists = isSource;
-  return ts.createProgram({ rootNames: [source.fileName], options: bindingOptions, host }).getTypeChecker();
-}
-
-const filesByPath = new Map<string, ParsedFile | undefined>();
-function parsed(file: string): ParsedFile | undefined {
-  if (!filesByPath.has(file)) {
-    try {
-      const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
-      filesByPath.set(file, { source, checker: bindingChecker(source) });
-    } catch {
-      filesByPath.set(file, undefined);
-    }
-  }
-  return filesByPath.get(file);
-}
-
-// Whether `name` binds to one of the file's imports rather than a local that shadows it.
-function bindsToImport(name: ts.Identifier, checker: ts.TypeChecker): boolean {
-  const declaration = checker.getSymbolAtLocation(name)?.declarations?.[0];
-  return (
-    !!declaration &&
-    (ts.isImportSpecifier(declaration) || ts.isImportClause(declaration) || ts.isNamespaceImport(declaration))
-  );
-}
-
 interface HelperCall {
   module: string;
   export: string;
 }
 
-/** The helpers imported from this project that the code at `site` calls. */
-function helperCallsAt(site: TraceSite, projectRoot: string): HelperCall[] {
-  const file = parsed(site.file);
-  if (!file) return [];
-  const { source, checker } = file;
-  const imports = importedNames(source);
-  const helpers: HelperCall[] = [];
-  for (const call of callsReaching(file, site.line)) {
-    const callee = call.expression;
-    const namespaced = ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression);
-    const name = ts.isIdentifier(callee) ? callee : namespaced ? callee.expression : undefined;
-    const imported = name && bindsToImport(name, checker) ? imports.get(name.text) : undefined;
-    if (!imported) continue;
-    const exported = imported.exported === '*' ? (namespaced ? callee.name.text : undefined) : imported.exported;
-    const module = exported && projectModule(site.file, imported.module, projectRoot);
-    if (module && exported && !ts.isIdentifier(callee) === (imported.exported === '*'))
-      helpers.push({ module, export: exported });
+// The helper a call goes through, when it is imported from this project.
+function projectHelper(call: ImportedCall, fromFile: string, projectRoot: string): HelperCall | undefined {
+  const namespaced = call.exported === '*';
+  const exported = namespaced ? call.member : call.exported;
+  const module = exported && projectModule(fromFile, call.module, projectRoot);
+  // A named import called as `helper.method()` calls a method, not the helper.
+  if (module && exported && Boolean(call.member) === namespaced) return { module, export: exported };
+}
+
+function readSource(file: string): string | undefined {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return undefined;
   }
-  return helpers;
+}
+
+/** The helpers imported from this project that the code at each site calls, asked of the engine in one request. */
+function helperCalls(sites: readonly TraceSite[], projectRoot: string): (site: TraceSite) => readonly HelperCall[] {
+  const linesByFile = new Map<string, Set<number>>();
+  for (const { file, line } of sites) linesByFile.set(file, (linesByFile.get(file) ?? new Set()).add(line));
+  const sources = [...linesByFile].flatMap(([file, lines]) => {
+    const text = readSource(file);
+    return text === undefined ? [] : [{ file, text, lines: [...lines] }];
+  });
+  const found = new Map<string, HelperCall[]>();
+  const lineKey = ({ file, line }: TraceSite) => file + '\0' + line;
+  syntaxBatch('importedCalls', sources).forEach((answer, index) => {
+    if (answer instanceof Error) throw answer;
+    const { file, lines } = sources[index];
+    lines.forEach((line, position) => {
+      const helpers = answer.calls[position].flatMap((call) => projectHelper(call, file, projectRoot) ?? []);
+      found.set(lineKey({ file, line }), helpers);
+    });
+  });
+  return (site) => found.get(lineKey(site)) ?? [];
 }
 
 /** The entries to review, for helpers that at least `minimumVerdicts` false-positive verdicts go through. */
 function suggestModels(verdicts: readonly FalsePositiveVerdict[], projectRoot: string): ModelSuggestion[] {
   const groups = new Map<string, { suggestion: ModelSuggestion }>();
-  for (const verdict of verdicts) {
+  const modelled = verdicts.flatMap((verdict) => {
     const model = modelFor(verdict.ruleId);
-    if (!model) continue;
+    return model ? [{ verdict, model }] : [];
+  });
+  // Too few to suggest anything, so no source needs reading.
+  if (modelled.length < minimumVerdicts) return [];
+  const helpersAt = helperCalls(
+    modelled.flatMap(({ verdict }) => verdict.sites),
+    projectRoot,
+  );
+  for (const { verdict, model } of modelled) {
     const helpers = new Map(
-      verdict.sites
-        .flatMap((site) => helperCallsAt(site, projectRoot))
-        .map((helper) => [`${helper.module}#${helper.export}`, helper]),
+      verdict.sites.flatMap(helpersAt).map((helper) => [`${helper.module}#${helper.export}`, helper]),
     );
     for (const [key, helper] of helpers) {
       const groupKey = `${model.group}\0${key}`;
@@ -280,5 +185,5 @@ function formatSuggestions(suggestions: readonly ModelSuggestion[]): string[] {
   ]);
 }
 
-export { formatSuggestions, helperCallsAt, minimumVerdicts, savedFalsePositives, siteKey, suggestModels };
+export { formatSuggestions, helperCalls, minimumVerdicts, savedFalsePositives, siteKey, suggestModels };
 export type { FalsePositiveVerdict, ModelSuggestion, TraceSite };

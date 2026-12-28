@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-A link says only "click here" or "read more", so it means nothing out of context.
+A link's whole text is generic, so it means nothing out of context: "click here", "click", "tap here", "here", "read more", "more", "link" or "this link". "Learn more" and "more info" are not reported.
 
 ## How to review or fix
 

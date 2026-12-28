@@ -3,47 +3,61 @@ title: "Troubleshooting"
 description: "Symptoms, causes and fixes for incomplete scans, memory and time limits, shallow clones, configuration files, the editor extension and refused fixes."
 ---
 
+If a problem started when you moved from 0.12, read [Upgrade to 0.13](/guides/upgrade-0.13) first. It lists what changed and how to [report a problem](/guides/upgrade-0.13#report-a-problem).
+
 ## Exit code 2 or an incomplete scan
 
 **Symptom.** `loadwise check` exits 2, text output labels the total as partial, or the Node `scan()` API returns `incomplete`.
 
-**Cause.** Exit 2 means invalid input or configuration, a checker that produced no result, or a scan that skipped a file. Exit 1 only means a checker met its threshold.
+**Cause.** Exit 2 means invalid input, a configuration error, a checker failure or incomplete file coverage. Exit 1 means a checker met its threshold.
 
 **What to do.** Read stderr first; it names the checker and the reason. Then run `loadwise check --json` and read `_coverage`:
 
 - `{ "status": "incomplete", "exitCode": 2 }` is a checker that failed. The notes on stderr say why.
-- `{ "status": "incomplete", "reason": "no-source-config" }` is a checker that could not start because the project has no `tsconfig.json` or `jsconfig.json`. Add one; see [Commands](/commands).
+- `{ "status": "incomplete", "reason": "no-source-config" }` means a source checker left JavaScript or TypeScript files out, or could not start, because the project has no source configuration. This alone leaves the exit code unchanged. See [Commands](/commands) for when to add a `tsconfig.json` or `jsconfig.json`.
 - `{ "status": "not-applicable", "reason": "no-frontend-sources" }` is accessibility on a project with no frontend sources. It needs no action.
-- `skippedFiles` lists JavaScript or TypeScript files that did not parse. Every other file is still reported.
+- `{ "status": "not-applicable", "reason": "no-supported-sources" }` is maintainability on a project with no source file it can check, such as an empty folder or only markup. It needs no action.
+- Each checker’s `skippedFiles` lists files that left coverage incomplete. Ordinary syntax errors in tests and fixtures produce a note on stderr without adding a skipped file. Unsupported Flow syntax still counts as a skip.
+- If a `.ts` file fails to parse and a second pass as TSX finds valid JSX, Loadwise checks that syntax tree and prints a warning. Rename the file to `.tsx` and check your TypeScript configuration. A successful scan does not mean the original file compiles.
 
-## "no tsconfig.json or jsconfig.json ... skipped the source checks"
+## "no tsconfig.json or jsconfig.json ... skipped the ... checker"
 
-**Cause.** The source checkers read the directory's `tsconfig.json` or `jsconfig.json`. Without one, and without workspace packages or recognizable sources, the checker does not run.
+**Cause.** The source checkers read the directory's `tsconfig.json` or `jsconfig.json`. Without one, and without a `package.json`, workspace packages or [sub-folder projects](/commands) that Loadwise can discover, the checker does not run.
 
 **What to do.** Run from the project folder that holds the config, pass that folder as the directory (`loadwise check ./apps/web`), or select a workspace package with `--workspace`. See the "Projects and workspaces" paragraph in [Commands](/commands).
 
-## A checker ran out of memory or time
+## A scan ran out of memory or time
 
-**Symptom.** Stderr says a checker "ran out of memory (allowed N MB)", "was stopped by SIGKILL", "ended unexpectedly with exit code N" or "did not finish within N ms".
+**Symptom.** The system stops the engine, or stderr says a checker "did not finish within N ms".
 
-**Cause.** Each checker gets the full machine-derived heap limit, so several large scans running together can exceed the physical memory. A checker the system kills or that crashes is named with its signal or exit code. `LOADWISE_CHECKER_TIMEOUT_MS` is off by default; when you set it, a checker that runs longer is stopped and reported as incomplete.
+**Cause.** A large project needs more memory than the machine or container has free. `LOADWISE_CHECKER_TIMEOUT_MS` is off by default; when you set it, a check that runs longer is stopped, prints no report and exits 2.
 
 **What to do.**
 
 - Run fewer checkers at once with `--only`, or narrow the scan with a directory or `--workspace`.
-- Raise the limit with `NODE_OPTIONS=--max-old-space-size=<megabytes>`. A value you set is never overridden.
-- Try `--engine native`, which uses less memory on most projects.
+- Set `GOMEMLIMIT`, for example `8GiB`, to give the engine a soft memory limit.
 - Lower `--concurrency`, or set `--concurrency off`, so fewer TypeScript programs are in memory at once.
 - Raise or unset `LOADWISE_CHECKER_TIMEOUT_MS` if the time limit was yours.
-- A checker whose output exceeds the size limit is named with the limit; narrow the scan the same way.
+
+## The engine is missing or does not match
+
+**Symptom.** Loadwise exits 2 and says it "needs the Go engine binary", that the installed `@loadwise/engine-*` version differs from `loadwise`, that the package is installed without its binary, or that the binary's SHA-256 is not the pinned one.
+
+**Cause.** The scan engine is an optional npm package for your platform. It is left out by `--omit=optional` (pnpm: `--no-optional`, Yarn: `--ignore-optional`), by a `node_modules` folder copied from another operating system, or by a registry mirror that does not serve `@loadwise/*`. A damaged or changed install fails the version or SHA-256 check.
+
+**What to do.** Delete the package folder the message names, or `node_modules`, and install again on the system that runs the scan, with optional dependencies. On a platform without a package, set `LOADWISE_ENGINE_BINARY` to an engine built from source.
+
+## The engine cannot start
+
+If the message says “Loadwise could not start its scan engine” and includes `EACCES`, the system denied permission to run the file. Check the path in the message. On Linux and macOS, use `ls -l` to check its execute permissions. If a copy step dropped the execute bit, reinstall Loadwise on the system that runs it. If the filesystem is mounted with `noexec`, install on a volume where your system allows programs to run. For other errors, the file may be missing, damaged or blocked by security software. Install Loadwise again, or allow the file.
 
 ## `--changed-since` fails or compares too much
 
-**Symptom.** The error mentions a bad revision, an unknown revision, no merge base or a shallow clone. Git reports the ref as missing.
+**Symptom.** The error says that Git cannot find the commit or branch, that the current branch has no commit yet, that another user owns the repository, or that the path is too long for Git.
 
 **Cause.** `--changed-since <ref>` compares with the merge base of the ref and `HEAD`. A CI checkout that fetched only one commit has neither the ref nor the history to find that merge base. When the two share no history, Loadwise compares with the ref itself and prints a note.
 
-**What to do.** Fetch the ref and its history, for example `git fetch origin main`, or `git fetch --unshallow`. In GitHub Actions set `fetch-depth: 0` on `actions/checkout`.
+**What to do.** Fetch the ref and its history, for example `git fetch origin main`, or `git fetch --unshallow`. In GitHub Actions set `fetch-depth: 0` on `actions/checkout`. If the branch has no commit, make a first one or use `--staged`. If another user owns the repository and you trust it, run the `git config` command in the message. If the path is too long, move the project to a shorter one.
 
 ## The config file is not picked up
 

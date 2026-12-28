@@ -1,0 +1,1 @@
+function Panel(controller) { useEffect(() => { controller.abort(); fetch(url, { method: 'GET' /* keep, retry */, }); }, [url]); }

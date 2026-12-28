@@ -1,0 +1,1 @@
+scripts/go-engine/build.mjs copies `libpg-query.wasm` here from `node_modules/libpg-query/wasm/` after checking its sha256 against `engine/libpg-query.pin.json`; `pgquery` embeds it. This file keeps the directory, so the package builds without the copy (the parser then fails to load).

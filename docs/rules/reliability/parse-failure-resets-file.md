@@ -18,9 +18,9 @@ A parse failure can leave a recoverable file on disk, for example after a typo i
 
 The rule skips rethrows, exit handlers, error checks such as `ENOENT` or `instanceof SyntaxError`, and handlers that first preserve the broken file with a recognizable move or copy. It skips cache and temporary paths and options that preserve existing contents such as `flag: 'wx'`, `'a'`, or `force: false` on `cp`. It checks common unconditional write wrappers and direct awaited async reader calls. An intervening branch that may exit or a conditional reader call can prevent the rule from establishing that the write follows recovery.
 
-Loadwise reports likely persistent settings resets by default. The reader must return a default after a failure and use a matching fixed path. For example, `loadConfig()` reading a constant `CONFIG_FILE` or `readSettings()` reading `settingsPath` qualifies when the path is a literal or resolves relative to the source file. The same check applies to preferences.
+A likely reset of saved settings or preferences is the most serious case. The reader must return a default after a failure and use a matching fixed path. For example, `loadConfig()` reading a constant `CONFIG_FILE` or `readSettings()` reading `settingsPath` qualifies when the path is a literal or resolves relative to the source file.
 
-Other matches, including paths supplied by callers, appear with `--all-findings` because the program may intend to rebuild the file.
+Other matches, including paths supplied by callers, are marked contextual because the program may intend to rebuild the file.
 
 This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 

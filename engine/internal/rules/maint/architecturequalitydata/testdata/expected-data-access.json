@@ -1,0 +1,291 @@
+{
+  "emit": [
+    {
+      "file": "src/service/a.ts",
+      "line": 1,
+      "column": 16,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 2,
+      "column": 22,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 10,
+      "column": 21,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 11,
+      "column": 24,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 12,
+      "column": 20,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 13,
+      "column": 15,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 14,
+      "column": 19,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 16,
+      "column": 21,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 19,
+      "column": 21,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    }
+  ],
+  "node": [
+    {
+      "file": "src/service/a.ts",
+      "line": 1,
+      "column": 16,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 2,
+      "column": 22,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 4,
+      "column": 24,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 5,
+      "column": 16,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 10,
+      "column": 21,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 11,
+      "column": 24,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 12,
+      "column": 20,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 13,
+      "column": 15,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 14,
+      "column": 19,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 16,
+      "column": 21,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 19,
+      "column": 21,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    }
+  ],
+  "verbatim": [
+    {
+      "file": "src/service/a.ts",
+      "line": 1,
+      "column": 16,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 2,
+      "column": 22,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 4,
+      "column": 24,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 5,
+      "column": 16,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 10,
+      "column": 21,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 11,
+      "column": 24,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 12,
+      "column": 20,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 13,
+      "column": 15,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 14,
+      "column": 19,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 16,
+      "column": 21,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 19,
+      "column": 21,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    }
+  ],
+  "allowed": [],
+  "localRel": [
+    {
+      "file": "src/service/a.ts",
+      "line": 1,
+      "column": 16,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 2,
+      "column": 22,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 10,
+      "column": 21,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 11,
+      "column": 24,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 12,
+      "column": 20,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 13,
+      "column": 15,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 14,
+      "column": 19,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 16,
+      "column": 21,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 19,
+      "column": 21,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    }
+  ]
+}

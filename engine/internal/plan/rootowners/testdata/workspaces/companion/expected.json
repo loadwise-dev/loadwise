@@ -1,0 +1,20 @@
+{
+  "every": false,
+  "calls": [
+    [
+      "tsconfig.json",
+      "src/a.ts",
+      true
+    ],
+    [
+      "jsconfig.json",
+      "src/a.ts",
+      true
+    ],
+    [
+      "jsconfig.json",
+      "src/b.js",
+      true
+    ]
+  ]
+}

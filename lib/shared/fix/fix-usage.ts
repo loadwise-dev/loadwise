@@ -15,6 +15,7 @@ Examples
   loadwise fix --apply --unsafe-fixes         Also apply unsafe fixes after reviewing the preview
   loadwise fix --all --only perf,sec          Also apply review-marked edits eligible for bulk application
   loadwise fix --handoff                      Print a brief of manual findings for a coding agent
+  loadwise fix --all-findings                 Also preview fixes of hidden and lower-confidence findings
 
 Edit mode
   --apply, --yes                    Apply safe fixes only (behaviour-preserving). Unsafe fixes are listed with a count
@@ -31,7 +32,10 @@ Edit mode
 Scope
   [directory]                       Project folder (default: current folder). Use ./perf for a folder named like a checker
   --only <checkers>                 Select checkers by name. Spaces or commas separate multiple names
-  --rule <id>                       Limit fixes to the named rule ID (repeatable)
+  --rule <id>                       Limit fixes to the named rule ID (repeatable). A rule hidden by default is scanned too
+  --all-findings                    Also scan hidden rules and lower-confidence findings, each listed with its reason
+                                    (alias: --include-contextual). Test sources, reviewed lines and saved verdicts
+                                    are applied only by --id or individual approval. --id finds hidden ones without it
   --workspace <name|path>           Restrict edits to selected packages (repeatable)
   --uncommitted                     Limit edits to changes since HEAD, including untracked files
   --staged | --changed-since <ref>  Limit edits to changed lines

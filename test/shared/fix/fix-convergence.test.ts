@@ -6,15 +6,14 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
 import { applyBulkFixes } from '../../../lib/shared/fix.js';
-import { checkStagedTypes } from '../../../lib/shared/fix/fix-typecheck.js';
+import { checkStagedTypes, startTypeCheckRun } from '../../../lib/shared/fix/fix-typecheck.js';
 import type { Finding, FixChange } from '../../../lib/shared/types.js';
 import { withReviewFirstOptIn } from '../show-review-first.js';
 
 const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 
-test('type-check trials reuse an identical baseline program without hiding an earlier-file error', (context) => {
+test('type-check trials of one run do not hide an earlier-file error', (context) => {
   const reader = 'export const value = 1;\n';
   const route = "import { value } from './reader.js';\nexport const result: number = value;\n";
   const root = tempProject(context, {
@@ -26,40 +25,21 @@ test('type-check trials reuse an identical baseline program without hiding an ea
   const history = {
     virtualFiles: new Map([[path.join(root, 'route.ts'), route]]),
     watchedFiles: new Map([[readerPath, reader]]),
-    baselinePrograms: new Map(),
+    run: startTypeCheckRun(),
   };
-  const performance = 'performance' in ts ? ts.performance : undefined;
-  assert.ok(
-    performance &&
-      typeof performance === 'object' &&
-      'enable' in performance &&
-      typeof performance.enable === 'function' &&
-      'disable' in performance &&
-      typeof performance.disable === 'function' &&
-      'getCount' in performance &&
-      typeof performance.getCount === 'function',
-  );
-  performance.enable();
-  try {
-    const trialCount = 8;
-    const before = performance.getCount('beforeProgram');
-    for (let index = 0; index < trialCount; index++) {
-      const value = index === trialCount - 1 ? "'mistake'" : String(index + 2);
-      const error = checkStagedTypes(
-        root,
-        {
-          updates: [{ file: readerPath, before: reader, after: `export const value = ${value};\n` }],
-          refusals: new Map(),
-        },
-        history,
-      );
-      if (index === trialCount - 1) assert.match(error ?? '', /earlier staged edit \(TS2322:/);
-      else assert.equal(error, undefined);
-    }
-    const programs = performance.getCount('beforeProgram') - before;
-    assert.ok(programs <= trialCount + 1, `Created ${programs} TypeScript programs for ${trialCount} trials.`);
-  } finally {
-    performance.disable();
+  const trialCount = 8;
+  for (let index = 0; index < trialCount; index++) {
+    const value = index === trialCount - 1 ? "'mistake'" : String(index + 2);
+    const error = checkStagedTypes(
+      root,
+      {
+        updates: [{ file: readerPath, before: reader, after: `export const value = ${value};\n` }],
+        refusals: new Map(),
+      },
+      history,
+    );
+    if (index === trialCount - 1) assert.match(error ?? '', /earlier staged edit \(TS2322:/);
+    else assert.equal(error, undefined);
   }
 });
 
@@ -926,6 +906,200 @@ test('a type error seen in the rejected batch is still checked while that batch 
   );
   assert.match(result.refused[0].reason, /consumer[.]ts: the fix would introduce a type error [(]TS2322:/);
   assert.doesNotMatch(fs.readFileSync(path.join(root, 'reader.ts'), 'utf8'), /changed/);
+});
+
+const labelImport = "import { label } from './names.js';";
+const threeFunctions =
+  "export function first() {\n  return 'a';\n}\nexport function second() {\n  return 'b';\n}\nexport function third() {\n  return 'c';\n}\n";
+
+// Fix changes that add an import carry the import already on the first line.
+function addImport(statement: string): FixChange {
+  return { file: 'values.ts', line: 1, before: labelImport, after: `${labelImport}\n${statement}` };
+}
+
+test('a type-refused fix leaves the other fixes and their imports in its file applied', (context) => {
+  const original = `${labelImport}\n${threeFunctions}`;
+  const root = tempProject(context, {
+    'tsconfig.json': typedProjectConfig,
+    'names.ts': "export const label = 'label';\nexport const one = 'one';\nexport const two = 'two';\n",
+    'values.ts': original,
+  });
+  const findings = [
+    convergenceFinding('first', [
+      { file: 'values.ts', line: 3, before: "  return 'a';", after: '  return one;' },
+      addImport("import { one } from './names.js';"),
+    ]),
+    convergenceFinding('missing-module', [
+      { file: 'values.ts', line: 6, before: "  return 'b';", after: '  return absent;' },
+      addImport("import { absent } from 'absent-package';"),
+    ]),
+    convergenceFinding('third', [
+      { file: 'values.ts', line: 9, before: "  return 'c';", after: '  return one + two;' },
+      addImport("import { one, two } from './names.js';"),
+    ]),
+  ];
+  const text = () => fs.readFileSync(path.join(root, 'values.ts'), 'utf8');
+
+  assert.throws(() => applyBulkFixes(findings, root, { requireAll: true }), /#missing-module: .*absent-package/);
+  assert.equal(text(), original);
+  const result = applyBulkFixes(findings, root);
+
+  assert.deepEqual(
+    result.applied.map(({ id }) => id),
+    ['first', 'third'],
+  );
+  assert.deepEqual(
+    result.refused.map(({ finding }) => finding.id),
+    ['missing-module'],
+  );
+  assert.match(result.refused[0].reason, /values\.ts: the fix would introduce a type error \(TS2307: .*absent-package/);
+  assert.match(text(), /import \{ label, one, two \} from '.\/names.js';/);
+  assert.equal(text().match(/import /g)?.length, 1);
+  assert.match(text(), /return one;[^]*return 'b';[^]*return one \+ two;/);
+});
+
+test('each type-refused fix in a file is reported with its own error', (context) => {
+  const root = tempProject(context, { 'tsconfig.json': typedProjectConfig, 'values.ts': threeFunctions });
+  const changeReturn = (id: string, line: number, before: string, after: string) =>
+    convergenceFinding(id, [{ file: 'values.ts', line, before: `  return ${before};`, after: `  return ${after};` }]);
+  const result = applyBulkFixes(
+    [
+      changeReturn('unknown-alpha', 2, "'a'", 'alpha'),
+      changeReturn('valid', 5, "'b'", "'changed'"),
+      changeReturn('unknown-gamma', 8, "'c'", 'gamma'),
+    ],
+    root,
+  );
+
+  assert.deepEqual(
+    result.applied.map(({ id }) => id),
+    ['valid'],
+  );
+  const reasons = new Map(result.refused.map(({ finding, reason }) => [finding.id, reason]));
+  assert.deepEqual([...reasons.keys()].sort(), ['unknown-alpha', 'unknown-gamma']);
+  assert.match(reasons.get('unknown-alpha') ?? '', /Cannot find name 'alpha'/);
+  assert.match(reasons.get('unknown-gamma') ?? '', /Cannot find name 'gamma'/);
+});
+
+test('a type error caused from another file refuses the fix that causes it', (context) => {
+  const route =
+    "import { read } from './reader.js';\nexport const result: number = read();\nexport const label = 'old';\n";
+  const reader = 'export function read() {\n  return 1;\n}\n';
+  const root = tempProject(context, { 'tsconfig.json': typedProjectConfig, 'route.ts': route, 'reader.ts': reader });
+  const result = applyBulkFixes(
+    [
+      convergenceFinding('label', [
+        { file: 'route.ts', line: 3, before: "export const label = 'old';", after: "export const label = 'new';" },
+      ]),
+      convergenceFinding('breaks-route', [
+        { file: 'reader.ts', line: 2, before: '  return 1;', after: "  return 'changed';" },
+      ]),
+    ],
+    root,
+  );
+
+  assert.deepEqual(
+    result.applied.map(({ id }) => id),
+    ['label'],
+  );
+  assert.deepEqual(
+    result.refused.map(({ finding }) => finding.id),
+    ['breaks-route'],
+  );
+  assert.match(result.refused[0].reason, /route\.ts: .*TS2322:/);
+  assert.equal(fs.readFileSync(path.join(root, 'reader.ts'), 'utf8'), reader);
+});
+
+test('a fix is not refused for the error that a refused fix of another file causes in it', (context) => {
+  const route =
+    "import { read } from './reader.js';\nexport const result: number = read();\nexport const label = 'old';\nexport const title = 'old';\n";
+  const reader = 'export function read() {\n  return 1;\n}\nexport function other() {\n  return 2;\n}\n';
+  const root = tempProject(context, { 'tsconfig.json': typedProjectConfig, 'route.ts': route, 'reader.ts': reader });
+  const result = applyBulkFixes(
+    [
+      convergenceFinding('label', [
+        { file: 'route.ts', line: 3, before: "export const label = 'old';", after: "export const label = 'new';" },
+      ]),
+      convergenceFinding('title', [
+        { file: 'route.ts', line: 4, before: "export const title = 'old';", after: "export const title = 'new';" },
+      ]),
+      convergenceFinding('breaks-route', [
+        { file: 'reader.ts', line: 2, before: '  return 1;', after: "  return 'changed';" },
+      ]),
+      convergenceFinding('breaks-reader', [
+        { file: 'reader.ts', line: 5, before: '  return 2;', after: '  return missing;' },
+      ]),
+    ],
+    root,
+  );
+
+  assert.deepEqual(
+    result.applied.map(({ id }) => id),
+    ['label', 'title'],
+  );
+  const reasons = new Map(result.refused.map(({ finding, reason }) => [finding.id, reason]));
+  assert.deepEqual([...reasons.keys()].sort(), ['breaks-reader', 'breaks-route']);
+  assert.match(reasons.get('breaks-route') ?? '', /route\.ts: .*TS2322:/);
+  assert.match(reasons.get('breaks-reader') ?? '', /Cannot find name 'missing'/);
+  assert.equal(fs.readFileSync(path.join(root, 'reader.ts'), 'utf8'), reader);
+  assert.match(fs.readFileSync(path.join(root, 'route.ts'), 'utf8'), /label = 'new'[^]*title = 'new'/);
+});
+
+test('a fix that cannot be staged without the others does not stop a type-error split', (context) => {
+  const root = tempProject(context, {
+    'tsconfig.json': typedProjectConfig,
+    'names.ts': "export const one = 'one';\nexport const two = 'two';\n",
+    'values.ts': threeFunctions,
+  });
+  // Merged imports use only the added statements, but a lone import has to match the first line of the file.
+  const staleImport = (name: string): FixChange => ({
+    file: 'values.ts',
+    line: 1,
+    before: "import { gone } from './gone.js';",
+    after: `import { gone } from './gone.js';\nimport { ${name} } from './names.js';`,
+  });
+  const result = applyBulkFixes(
+    [
+      convergenceFinding('first-import', [staleImport('one')]),
+      convergenceFinding('valid', [
+        { file: 'values.ts', line: 5, before: "  return 'b';", after: "  return 'changed';" },
+      ]),
+      convergenceFinding('second-import', [staleImport('two')]),
+    ],
+    root,
+  );
+
+  assert.deepEqual(
+    result.applied.map(({ id }) => id),
+    ['valid'],
+  );
+  assert.equal(fs.readFileSync(path.join(root, 'values.ts'), 'utf8'), threeFunctions.replace("'b'", "'changed'"));
+});
+
+test('splitting type errors keeps CRLF and earlier errors, and a preview shows what is written', (context) => {
+  const original = `const earlier: number = 'baseline';\n${threeFunctions}`.replaceAll('\n', '\r\n');
+  const root = tempProject(context, { 'tsconfig.json': typedProjectConfig, 'values.ts': original });
+  const findings = [
+    convergenceFinding('valid', [{ file: 'values.ts', line: 3, before: "  return 'a';", after: "  return 'new';" }]),
+    convergenceFinding('unknown', [{ file: 'values.ts', line: 6, before: "  return 'b';", after: '  return beta;' }]),
+    convergenceFinding('overlaps', [{ file: 'values.ts', line: 6, before: "  return 'b';", after: "  return 'd';" }]),
+  ];
+  const text = () => fs.readFileSync(path.join(root, 'values.ts'), 'utf8');
+
+  const preview = applyBulkFixes(findings, root, { dryRun: true });
+  assert.equal(text(), original);
+  const result = applyBulkFixes(findings, root);
+
+  assert.deepEqual(
+    result.refused.map(({ finding }) => finding.id),
+    preview.refused.map(({ finding }) => finding.id),
+  );
+  assert.equal(preview.updates[0].after, text());
+  assert.equal(text(), original.replace("'a'", "'new'").replace("'b'", "'d'"));
+  assert.deepEqual(
+    result.applied.map(({ id }) => id),
+    ['valid', 'overlaps'],
+  );
 });
 
 test('formatting that would introduce a type error is not written', (context) => {

@@ -12,7 +12,7 @@
       }
     },
     "engine": {
-      "enum": ["js", "native"]
+      "enum": ["js", "native", "go"]
     },
     "scannedFiles": {
       "type": "integer",
@@ -84,6 +84,10 @@
     "contextualFindingCount": {
       "type": "integer",
       "minimum": 0
+    },
+    "skippedUnprovenRules": {
+      "description": "Present when a default report left unproven rules unrun; contextualFindingCount then counts only the rules that ran. --all-findings runs them.",
+      "type": "boolean"
     },
     "contractFindingCount": {
       "type": "integer",

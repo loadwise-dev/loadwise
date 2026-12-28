@@ -1,0 +1,9 @@
+{
+ "files": {
+  "index.html": "<img src=\"x\">\n"
+ },
+ "args": [],
+ "code": 2,
+ "stdout": "Scope: . (all files)\nCheckers: perf, rel, maint, sec, a11y\n\n== Performance ==\nPerformance: 1 file checked, 0 findings.\n\n== Maintainability ==\nNo result: the maintainability checker failed (exit code 2); see the notes below.\n\n== Accessibility ==\nindex.html:1:1 [a11y-img-missing-alt #320ed9dd6683] high\n  Why: <img> has no alt attribute, so screen readers announce its file name or nothing. Add alt text\n       that says what it shows, or alt=\"\" when it is purely decorative.\n  Example (generic, adapt it to this code):\n    <img src=\"logo.png\" alt=\"Company logo\">\n\nAccessibility: 1 file checked, 1 finding.\n\nTotal: 1 finding reported (scan incomplete).\n\nTo include the skipped checkers, run loadwise from the folder that holds the tsconfig.json or jsconfig.json, or add one to the project.\n",
+ "stderr": "Note: no tsconfig.json or jsconfig.json in <project>; skipped the reliability and security checkers.\nNo supported source files or placement rules in this directory. Use --graph for a dependency graph from another language.\n"
+}

@@ -1,0 +1,97 @@
+{
+ "options": {},
+ "before": [
+  {
+   "id": "var-declaration-0",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "var-declaration",
+   "file": "a.ts",
+   "line": 2,
+   "column": 3
+  },
+  {
+   "id": "var-declaration-1",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "var-declaration",
+   "file": "a.ts",
+   "line": 8,
+   "column": 3
+  },
+  {
+   "id": "var-declaration-2",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "var-declaration",
+   "file": "a.ts",
+   "line": 14,
+   "column": 3
+  }
+ ],
+ "after": [
+  {
+   "id": "var-declaration-0",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "var-declaration",
+   "file": "a.ts",
+   "line": 2,
+   "column": 3,
+   "fix": {
+    "changes": [
+     {
+      "file": "a.ts",
+      "line": 2,
+      "before": "  var count = 0;",
+      "after": "  // Loadwise var-declaration: A var declaration in a module or TypeScript file,\n  // where let or const would be block-scoped.\n  let count = 0;"
+     }
+    ],
+    "note": "The first local declaration can keep its assignments with a block-scoped let.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "var-declaration-1",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "var-declaration",
+   "file": "a.ts",
+   "line": 8,
+   "column": 3,
+   "fix": {
+    "changes": [
+     {
+      "file": "a.ts",
+      "line": 8,
+      "before": "  var name = 'x';",
+      "after": "  // Loadwise var-declaration: A var declaration in a module or TypeScript file,\n  // where let or const would be block-scoped.\n  let name = 'x';"
+     }
+    ],
+    "note": "The first local declaration can keep its assignments with a block-scoped let.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "var-declaration-2",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "var-declaration",
+   "file": "a.ts",
+   "line": 14,
+   "column": 3,
+   "fix": {
+    "changes": [
+     {
+      "file": "a.ts",
+      "line": 14,
+      "before": "  var early = 1;",
+      "after": "  // Loadwise var-declaration: A var declaration in a module or TypeScript file,\n  // where let or const would be block-scoped.\n  let early = 1;"
+     }
+    ],
+    "note": "The first local declaration can keep its assignments with a block-scoped let.",
+    "safety": "safe"
+   }
+  }
+ ]
+}

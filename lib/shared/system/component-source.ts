@@ -45,13 +45,3 @@ export function readBoundedSourceBytes(file: string, description: string, readOv
     fs.closeSync(descriptor);
   }
 }
-
-function readBoundedSource(file: string, description: string): string {
-  return readBoundedSourceBytes(file, description).toString('utf8');
-}
-
-function readComponentSource(file: string, framework: 'Astro' | 'Jinja' | 'Svelte' | 'Vue'): string {
-  return readBoundedSource(file, framework);
-}
-
-export { readBoundedSource, readComponentSource };

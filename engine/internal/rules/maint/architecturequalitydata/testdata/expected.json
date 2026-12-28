@@ -1,0 +1,487 @@
+{
+  "functionsDeep#0": [
+    {
+      "file": "src/a.ts",
+      "line": 5,
+      "column": 9,
+      "ruleId": "deep-control-flow",
+      "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+      "suggestion": "Extract the work selected by the condition at lines 5–7, keeping the original return paths and side-effect order.",
+      "rangeStartLine": 1,
+      "rangeEndLine": 11
+    },
+    {
+      "file": "src/a.ts",
+      "line": 16,
+      "column": 9,
+      "ruleId": "deep-control-flow",
+      "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+      "suggestion": "Isolate the branch starting at line 15 as one operation, keeping its nested conditions and state updates in order.",
+      "comparison": {
+        "line": 15,
+        "before": "if (cell > 0) {\n  if (cell > 5) {\n    big(cell);\n  }\n  other(cell);\n} else {\n  small(cell);\n}\ncontinue;",
+        "code": "if (!(cell > 0)) {\n  small(cell);\n  continue;\n}\nif (cell > 5) {\n  big(cell);\n}\nother(cell);\ncontinue;",
+        "inline": "if (cell > 0) { … } else { … } → if (!(cell > 0)) { …; continue; }",
+        "note": "Run the original else body and continue immediately when the condition is false. The true path now sits one level closer to the loop.",
+        "language": "typescript"
+      },
+      "rangeStartLine": 12,
+      "rangeEndLine": 26
+    }
+  ],
+  "functionsDeep#1": [
+    {
+      "file": "src/a.ts",
+      "line": 5,
+      "column": 9,
+      "ruleId": "deep-control-flow",
+      "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+      "suggestion": "Extract the work selected by the condition at lines 5–7, keeping the original return paths and side-effect order.",
+      "rangeStartLine": 1,
+      "rangeEndLine": 11
+    },
+    {
+      "file": "src/a.ts",
+      "line": 1,
+      "column": 10,
+      "ruleId": "high-branch-complexity",
+      "message": "This function has a branch complexity of 5. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases.",
+      "suggestion": "Extract the per-iteration work at lines 2–10, keeping iteration order and early exits in the loop.",
+      "rangeStartLine": 1,
+      "rangeEndLine": 11
+    },
+    {
+      "file": "src/a.ts",
+      "line": 16,
+      "column": 9,
+      "ruleId": "deep-control-flow",
+      "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+      "suggestion": "Isolate the branch starting at line 15 as one operation, keeping its nested conditions and state updates in order.",
+      "comparison": {
+        "line": 15,
+        "before": "if (cell > 0) {\n  if (cell > 5) {\n    big(cell);\n  }\n  other(cell);\n} else {\n  small(cell);\n}\ncontinue;",
+        "code": "if (!(cell > 0)) {\n  small(cell);\n  continue;\n}\nif (cell > 5) {\n  big(cell);\n}\nother(cell);\ncontinue;",
+        "inline": "if (cell > 0) { … } else { … } → if (!(cell > 0)) { …; continue; }",
+        "note": "Run the original else body and continue immediately when the condition is false. The true path now sits one level closer to the loop.",
+        "language": "typescript"
+      },
+      "rangeStartLine": 12,
+      "rangeEndLine": 26
+    },
+    {
+      "file": "src/a.ts",
+      "line": 12,
+      "column": 10,
+      "ruleId": "high-branch-complexity",
+      "message": "This function has a branch complexity of 5. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases.",
+      "suggestion": "Extract the per-iteration work at lines 13–25, keeping iteration order and early exits in the loop.",
+      "rangeStartLine": 12,
+      "rangeEndLine": 26
+    }
+  ],
+  "functionsQuery#0": [
+    {
+      "file": "src/a.ts",
+      "line": 4,
+      "column": 17,
+      "ruleId": "query-mutates-state",
+      "message": "This method is marked @maintainabilityQuery and writes through this. A query that changes state surprises callers who expect a read. Move the write into a separate command method that callers invoke explicitly, or remove `@maintainabilityQuery` if the write is intentional."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 5,
+      "column": 5,
+      "ruleId": "query-mutates-state",
+      "message": "This method is marked @maintainabilityQuery and writes through this. A query that changes state surprises callers who expect a read. Move the write into a separate command method that callers invoke explicitly, or remove `@maintainabilityQuery` if the write is intentional."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 7,
+      "column": 6,
+      "ruleId": "query-mutates-state",
+      "message": "This method is marked @maintainabilityQuery and writes through this. A query that changes state surprises callers who expect a read. Move the write into a separate command method that callers invoke explicitly, or remove `@maintainabilityQuery` if the write is intentional."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 7,
+      "column": 14,
+      "ruleId": "query-mutates-state",
+      "message": "This method is marked @maintainabilityQuery and writes through this. A query that changes state surprises callers who expect a read. Move the write into a separate command method that callers invoke explicitly, or remove `@maintainabilityQuery` if the write is intentional."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 8,
+      "column": 11,
+      "ruleId": "query-mutates-state",
+      "message": "This method is marked @maintainabilityQuery and writes through this. A query that changes state surprises callers who expect a read. Move the write into a separate command method that callers invoke explicitly, or remove `@maintainabilityQuery` if the write is intentional."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 9,
+      "column": 12,
+      "ruleId": "query-mutates-state",
+      "message": "This method is marked @maintainabilityQuery and writes through this. A query that changes state surprises callers who expect a read. Move the write into a separate command method that callers invoke explicitly, or remove `@maintainabilityQuery` if the write is intentional."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 10,
+      "column": 14,
+      "ruleId": "query-mutates-state",
+      "message": "This method is marked @maintainabilityQuery and writes through this. A query that changes state surprises callers who expect a read. Move the write into a separate command method that callers invoke explicitly, or remove `@maintainabilityQuery` if the write is intentional."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 11,
+      "column": 10,
+      "ruleId": "query-mutates-state",
+      "message": "This method is marked @maintainabilityQuery and writes through this. A query that changes state surprises callers who expect a read. Move the write into a separate command method that callers invoke explicitly, or remove `@maintainabilityQuery` if the write is intentional."
+    }
+  ],
+  "functionsQuery#1": [
+    {
+      "file": "src/a.ts",
+      "line": 4,
+      "column": 17,
+      "ruleId": "query-mutates-state",
+      "message": "This method is marked @maintainabilityQuery and writes through this. A query that changes state surprises callers who expect a read. Move the write into a separate command method that callers invoke explicitly, or remove `@maintainabilityQuery` if the write is intentional."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 5,
+      "column": 5,
+      "ruleId": "query-mutates-state",
+      "message": "This method is marked @maintainabilityQuery and writes through this. A query that changes state surprises callers who expect a read. Move the write into a separate command method that callers invoke explicitly, or remove `@maintainabilityQuery` if the write is intentional."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 7,
+      "column": 6,
+      "ruleId": "query-mutates-state",
+      "message": "This method is marked @maintainabilityQuery and writes through this. A query that changes state surprises callers who expect a read. Move the write into a separate command method that callers invoke explicitly, or remove `@maintainabilityQuery` if the write is intentional."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 7,
+      "column": 14,
+      "ruleId": "query-mutates-state",
+      "message": "This method is marked @maintainabilityQuery and writes through this. A query that changes state surprises callers who expect a read. Move the write into a separate command method that callers invoke explicitly, or remove `@maintainabilityQuery` if the write is intentional."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 8,
+      "column": 11,
+      "ruleId": "query-mutates-state",
+      "message": "This method is marked @maintainabilityQuery and writes through this. A query that changes state surprises callers who expect a read. Move the write into a separate command method that callers invoke explicitly, or remove `@maintainabilityQuery` if the write is intentional."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 9,
+      "column": 12,
+      "ruleId": "query-mutates-state",
+      "message": "This method is marked @maintainabilityQuery and writes through this. A query that changes state surprises callers who expect a read. Move the write into a separate command method that callers invoke explicitly, or remove `@maintainabilityQuery` if the write is intentional."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 10,
+      "column": 14,
+      "ruleId": "query-mutates-state",
+      "message": "This method is marked @maintainabilityQuery and writes through this. A query that changes state surprises callers who expect a read. Move the write into a separate command method that callers invoke explicitly, or remove `@maintainabilityQuery` if the write is intentional."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 11,
+      "column": 10,
+      "ruleId": "query-mutates-state",
+      "message": "This method is marked @maintainabilityQuery and writes through this. A query that changes state surprises callers who expect a read. Move the write into a separate command method that callers invoke explicitly, or remove `@maintainabilityQuery` if the write is intentional."
+    }
+  ],
+  "functionsComplex#0": [
+    {
+      "file": "src/a.ts",
+      "line": 1,
+      "column": 7,
+      "ruleId": "high-branch-complexity",
+      "message": "This function has a branch complexity of 18. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases.",
+      "suggestion": "Group related decisions that share an outcome. A change should simplify more than one independent guard.",
+      "rangeStartLine": 1,
+      "rangeEndLine": 19
+    }
+  ],
+  "functionsComplex#1": [
+    {
+      "file": "src/a.ts",
+      "line": 1,
+      "column": 7,
+      "ruleId": "high-branch-complexity",
+      "message": "This function has a branch complexity of 18. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases.",
+      "suggestion": "Group related decisions that share an outcome. A change should simplify more than one independent guard.",
+      "rangeStartLine": 1,
+      "rangeEndLine": 19
+    },
+    {
+      "file": "src/a.ts",
+      "line": 21,
+      "column": 3,
+      "ruleId": "high-branch-complexity",
+      "message": "This function has a branch complexity of 17. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases.",
+      "suggestion": "Group related decisions that share an outcome. A change should simplify more than one independent guard.",
+      "rangeStartLine": 21,
+      "rangeEndLine": 38
+    },
+    {
+      "file": "src/a.ts",
+      "line": 40,
+      "column": 10,
+      "ruleId": "high-branch-complexity",
+      "message": "This function has a branch complexity of 7. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases.",
+      "suggestion": "Extract the work selected by the condition at line 41, keeping the original return paths and side-effect order.",
+      "rangeStartLine": 40,
+      "rangeEndLine": 45
+    }
+  ],
+  "deprecated": [
+    {
+      "file": "src/a.ts",
+      "line": 4,
+      "column": 1,
+      "ruleId": "deprecated-node-api",
+      "message": "Built-in `node:punycode` is deprecated (DEP0040). Use a maintained userland package or appropriate WHATWG URL host conversion API."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 6,
+      "column": 11,
+      "ruleId": "deprecated-node-api",
+      "message": "`new Buffer()` is deprecated (DEP0005) and can expose uninitialized memory depending on its argument. Use `Buffer.alloc(size)` for a zero-filled buffer or `Buffer.from(value)` to copy existing data."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 7,
+      "column": 1,
+      "ruleId": "deprecated-node-api",
+      "message": "`fs.exists()` is deprecated because its callback has no error argument. Use `fs.existsSync(path)`, or `fs.promises.access(path)` when the check must not block."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 8,
+      "column": 1,
+      "ruleId": "deprecated-node-api",
+      "message": "`url.parse()` is deprecated and mis-parses some hostnames, which has led to spoofing bugs. Use `new URL(input, base)` and read `hostname`, `pathname` and `searchParams` from it."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 9,
+      "column": 1,
+      "ruleId": "deprecated-node-api",
+      "message": "`crypto.createCipher()` was removed in Node.js 22 (DEP0106). Review key derivation and IV handling before migrating to `createCipheriv()`."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 10,
+      "column": 1,
+      "ruleId": "deprecated-node-api",
+      "message": "Recursive `rmdir()` was removed in Node.js 25 (DEP0147). Use the matching `rm(..., { recursive: true })` API and choose whether missing paths should fail."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 12,
+      "column": 1,
+      "ruleId": "deprecated-node-api",
+      "message": "Recursive `rmdir()` was removed in Node.js 25 (DEP0147). Use the matching `rm(..., { recursive: true })` API and choose whether missing paths should fail."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 14,
+      "column": 1,
+      "ruleId": "deprecated-node-api",
+      "message": "`crypto.createDecipher()` was removed in Node.js 22 (DEP0106). Preserve the existing data format and review key derivation and IV handling before migrating to `createDecipheriv()`."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 15,
+      "column": 1,
+      "ruleId": "deprecated-node-api",
+      "message": "Built-in `node:domain` is deprecated (DEP0032). Migrate error handling explicitly and use AsyncLocalStorage where context propagation is needed."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 17,
+      "column": 14,
+      "ruleId": "deprecated-node-api",
+      "message": "Built-in `node:punycode` is deprecated (DEP0040). Use a maintained userland package or appropriate WHATWG URL host conversion API."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 19,
+      "column": 1,
+      "ruleId": "deprecated-node-api",
+      "message": "`fs.exists()` is deprecated because its callback has no error argument. Use `fs.existsSync(path)`, or `fs.promises.access(path)` when the check must not block."
+    }
+  ],
+  "deprecatedShadowed": [],
+  "modern": [
+    {
+      "file": "src/a.ts",
+      "line": 2,
+      "column": 1,
+      "ruleId": "var-declaration",
+      "message": "`var` is function-scoped and hoisted, so the name leaks out of its block and loop and can be read before it is assigned. Use `const`, or `let` when the variable is reassigned."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 4,
+      "column": 13,
+      "ruleId": "then-chain-in-async",
+      "message": "This async function awaits or returns a `.then()` chain, mixing two promise styles. Write `const value = await promise;` and handle failures with try/catch, so the function reads top to bottom and one error path covers every step.",
+      "contextualReason": "The chain only maps or probes the settled value in one step, which reads about as clearly as a separate `await`."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 5,
+      "column": 17,
+      "ruleId": "then-chain-in-async",
+      "message": "This async function awaits or returns a `.then()` chain, mixing two promise styles. Write `const value = await promise;` and handle failures with try/catch, so the function reads top to bottom and one error path covers every step.",
+      "contextualReason": "The chain turns success and failure into one value for a variable, which `try`/`catch` would need a `let` for."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 7,
+      "column": 17,
+      "ruleId": "then-chain-in-async",
+      "message": "This async function awaits or returns a `.then()` chain, mixing two promise styles. Write `const value = await promise;` and handle failures with try/catch, so the function reads top to bottom and one error path covers every step."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 8,
+      "column": 3,
+      "ruleId": "then-chain-in-async",
+      "message": "This async function awaits or returns a `.then()` chain, mixing two promise styles. Write `const value = await promise;` and handle failures with try/catch, so the function reads top to bottom and one error path covers every step."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 10,
+      "column": 23,
+      "ruleId": "arguments-object",
+      "message": "The `arguments` object is array-like, has no type and does not exist in arrow functions. Declare a rest parameter (`function name(...args)`) and use the real array instead."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 12,
+      "column": 47,
+      "ruleId": "arguments-object",
+      "message": "The `arguments` object is array-like, has no type and does not exist in arrow functions. Declare a rest parameter (`function name(...args)`) and use the real array instead."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 14,
+      "column": 11,
+      "ruleId": "redundant-promise-wrapper",
+      "message": "`new Promise` here only forwards another promise to `resolve` and `reject`. Return that promise directly, or `await` it in an async function; the wrapper adds nothing and is easy to break by dropping `reject`."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 15,
+      "column": 12,
+      "ruleId": "redundant-promise-wrapper",
+      "message": "`new Promise` here only forwards another promise to `resolve` and `reject`. Return that promise directly, or `await` it in an async function; the wrapper adds nothing and is easy to break by dropping `reject`."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 17,
+      "column": 6,
+      "ruleId": "var-declaration",
+      "message": "`var` is function-scoped and hoisted, so the name leaks out of its block and loop and can be read before it is assigned. Use `const`, or `let` when the variable is reassigned."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 21,
+      "column": 1,
+      "ruleId": "node-callback-api",
+      "message": "`fs.readFile()` is called with a callback, the older Node.js style. Import `readFile` from `node:fs/promises` and `await` it inside try/catch, so its errors follow the same path as the rest of the async code instead of a separate `err` argument."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 22,
+      "column": 1,
+      "ruleId": "node-callback-api",
+      "message": "`fs.mkdir()` is called with a callback, the older Node.js style. Import `mkdir` from `node:fs/promises` and `await` it inside try/catch, so its errors follow the same path as the rest of the async code instead of a separate `err` argument."
+    }
+  ],
+  "modernScript": [],
+  "modernTest": [
+    {
+      "file": "src/a.test.ts",
+      "line": 4,
+      "column": 13,
+      "ruleId": "then-chain-in-async",
+      "message": "This async function awaits or returns a `.then()` chain, mixing two promise styles. Write `const value = await promise;` and handle failures with try/catch, so the function reads top to bottom and one error path covers every step.",
+      "contextualReason": "This source is a test, where asserting on a request or client chain inside `.then()` is a common style."
+    },
+    {
+      "file": "src/a.test.ts",
+      "line": 5,
+      "column": 17,
+      "ruleId": "then-chain-in-async",
+      "message": "This async function awaits or returns a `.then()` chain, mixing two promise styles. Write `const value = await promise;` and handle failures with try/catch, so the function reads top to bottom and one error path covers every step.",
+      "contextualReason": "This source is a test, where asserting on a request or client chain inside `.then()` is a common style."
+    },
+    {
+      "file": "src/a.test.ts",
+      "line": 7,
+      "column": 17,
+      "ruleId": "then-chain-in-async",
+      "message": "This async function awaits or returns a `.then()` chain, mixing two promise styles. Write `const value = await promise;` and handle failures with try/catch, so the function reads top to bottom and one error path covers every step.",
+      "contextualReason": "This source is a test, where asserting on a request or client chain inside `.then()` is a common style."
+    },
+    {
+      "file": "src/a.test.ts",
+      "line": 8,
+      "column": 3,
+      "ruleId": "then-chain-in-async",
+      "message": "This async function awaits or returns a `.then()` chain, mixing two promise styles. Write `const value = await promise;` and handle failures with try/catch, so the function reads top to bottom and one error path covers every step.",
+      "contextualReason": "This source is a test, where asserting on a request or client chain inside `.then()` is a common style."
+    },
+    {
+      "file": "src/a.test.ts",
+      "line": 10,
+      "column": 23,
+      "ruleId": "arguments-object",
+      "message": "The `arguments` object is array-like, has no type and does not exist in arrow functions. Declare a rest parameter (`function name(...args)`) and use the real array instead."
+    },
+    {
+      "file": "src/a.test.ts",
+      "line": 12,
+      "column": 47,
+      "ruleId": "arguments-object",
+      "message": "The `arguments` object is array-like, has no type and does not exist in arrow functions. Declare a rest parameter (`function name(...args)`) and use the real array instead."
+    },
+    {
+      "file": "src/a.test.ts",
+      "line": 14,
+      "column": 11,
+      "ruleId": "redundant-promise-wrapper",
+      "message": "`new Promise` here only forwards another promise to `resolve` and `reject`. Return that promise directly, or `await` it in an async function; the wrapper adds nothing and is easy to break by dropping `reject`."
+    },
+    {
+      "file": "src/a.test.ts",
+      "line": 15,
+      "column": 12,
+      "ruleId": "redundant-promise-wrapper",
+      "message": "`new Promise` here only forwards another promise to `resolve` and `reject`. Return that promise directly, or `await` it in an async function; the wrapper adds nothing and is easy to break by dropping `reject`."
+    },
+    {
+      "file": "src/a.test.ts",
+      "line": 21,
+      "column": 1,
+      "ruleId": "node-callback-api",
+      "message": "`fs.readFile()` is called with a callback, the older Node.js style. Import `readFile` from `node:fs/promises` and `await` it inside try/catch, so its errors follow the same path as the rest of the async code instead of a separate `err` argument."
+    },
+    {
+      "file": "src/a.test.ts",
+      "line": 22,
+      "column": 1,
+      "ruleId": "node-callback-api",
+      "message": "`fs.mkdir()` is called with a callback, the older Node.js style. Import `mkdir` from `node:fs/promises` and `await` it inside try/catch, so its errors follow the same path as the rest of the async code instead of a separate `err` argument."
+    }
+  ]
+}

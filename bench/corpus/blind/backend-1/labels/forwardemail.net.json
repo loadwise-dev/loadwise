@@ -1,0 +1,19 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "app/controllers/web/auth.js",
+    "line": 786,
+    "verdict": "fp",
+    "note": "getChangeEmailUser returns this document to the caller at 827, which mutates it and calls user.save() at 834. A plain object would break that path."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "helpers/process-imip-reply.js",
+    "line": 678,
+    "verdict": "tp",
+    "note": "A single existing invite is returned directly at 688 on one branch. Update and create paths return documents at 732 and 775. A lean read changes just one result shape for limited gain.",
+    "useful": false
+  }
+]

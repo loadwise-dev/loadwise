@@ -1,0 +1,183 @@
+{
+ "options": {},
+ "before": [
+  {
+   "id": "unused-function-0",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-function",
+   "file": "a.ts",
+   "line": 3,
+   "column": 10
+  },
+  {
+   "id": "unused-function-1",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-function",
+   "file": "a.ts",
+   "line": 7,
+   "column": 10
+  },
+  {
+   "id": "unused-function-2",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-function",
+   "file": "a.ts",
+   "line": 12,
+   "column": 10
+  },
+  {
+   "id": "unused-function-3",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-function",
+   "file": "b.js",
+   "line": 1,
+   "column": 10
+  },
+  {
+   "id": "unused-function-4",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-function",
+   "file": "c.mjs",
+   "line": 2,
+   "column": 10
+  },
+  {
+   "id": "unused-function-5",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-function",
+   "file": "d.tsx",
+   "line": 1,
+   "column": 10
+  },
+  {
+   "id": "unused-function-6",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-function",
+   "file": "d.tsx",
+   "line": 4,
+   "column": 30
+  }
+ ],
+ "after": [
+  {
+   "id": "unused-function-0",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-function",
+   "file": "a.ts",
+   "line": 3,
+   "column": 10,
+   "fix": {
+    "changes": [
+     {
+      "file": "a.ts",
+      "line": 2,
+      "before": "\nfunction plain() {\n  return 1;\n}",
+      "after": ""
+     }
+    ],
+    "note": "Removes a private function with no references.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "unused-function-1",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-function",
+   "file": "a.ts",
+   "line": 7,
+   "column": 10,
+   "fix": {
+    "changes": [
+     {
+      "file": "a.ts",
+      "line": 6,
+      "before": "\nfunction usesImport() {\n  return helper();\n}",
+      "after": ""
+     }
+    ],
+    "note": "Removing this function may elide an import or JSX runtime dependency and skip the imported module’s side effects.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "unused-function-2",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-function",
+   "file": "a.ts",
+   "line": 12,
+   "column": 10
+  },
+  {
+   "id": "unused-function-3",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-function",
+   "file": "b.js",
+   "line": 1,
+   "column": 10
+  },
+  {
+   "id": "unused-function-4",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-function",
+   "file": "c.mjs",
+   "line": 2,
+   "column": 10,
+   "fix": {
+    "changes": [
+     {
+      "file": "c.mjs",
+      "line": 1,
+      "before": "import './side-effect.js';\nfunction meta() {\n  return import.meta.url;\n}",
+      "after": "import './side-effect.js';"
+     }
+    ],
+    "note": "Removes a private function with no references.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "unused-function-5",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-function",
+   "file": "d.tsx",
+   "line": 1,
+   "column": 10,
+   "fix": {
+    "changes": [
+     {
+      "file": "d.tsx",
+      "line": 1,
+      "before": "function View() {\n  return <div />;\n}\nexport const y = 1; function inline() {}",
+      "after": "export const y = 1; function inline() {}"
+     }
+    ],
+    "note": "Removing this function may elide an import or JSX runtime dependency and skip the imported module’s side effects.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "unused-function-6",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-function",
+   "file": "d.tsx",
+   "line": 4,
+   "column": 30
+  }
+ ]
+}

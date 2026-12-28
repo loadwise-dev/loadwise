@@ -1,0 +1,17 @@
+{
+  "files": {
+    "package.json": "{\"name\":\"p\",\"version\":\"1.0.0\"}",
+    "tsconfig.json": "{\"compilerOptions\":{\"strict\":true},\"include\":[\"src\"]}",
+    "src/a.ts": "export async function all(ids: string[], db: any) {\n  for (const id of ids) {\n    await db.user.findMany({ where: { id } })\n  }\n}\n"
+  },
+  "committed": null,
+  "args": [
+    "--only",
+    "maint",
+    "--write-baseline=package.json/x.json"
+  ],
+  "code": 2,
+  "stdout": "Scope: . (all files)\nCheckers: maint\n\n== Maintainability ==\nNo result: the maintainability checker failed (exit code 2); see the notes below.\n",
+  "stderr": "Cannot write the baseline to <project>\\package.json\\x.json: <project>\\package.json is a file, not a folder. Choose another path.\n",
+  "baseline": ""
+}

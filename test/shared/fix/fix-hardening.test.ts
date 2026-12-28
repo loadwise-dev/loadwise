@@ -3,11 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import * as ts from 'typescript';
 import { projectPrettier } from '../../../lib/shared/fix/fix-presentation.js';
 import { leftoverTemporaryFiles, printRunNotes } from '../../../lib/shared/fix/fix-run-notes.js';
 import { reversalProof, reverseTarget } from '../../../lib/shared/fix/fix-reversal-proof.js';
-import { introducedTypeErrors } from '../../../lib/shared/fix/fix-typecheck.js';
+import { introducedTypeErrors, startTypeCheckRun } from '../../../lib/shared/fix/fix-typecheck.js';
 import { tempProject } from '../temp-project.js';
 
 function installPrettier(directory: string): void {
@@ -204,34 +203,48 @@ test('the type gate keeps the referenced strict setting and reports a file no re
   assert.match(unchecked.get(script) ?? '', /no project referenced by .*tsconfig\.json includes/);
 });
 
-test('type gate trials with different preimages reuse the parsed project and its file reads', (context) => {
-  const unchanged = 'export const unchanged = 1;\n';
-  const root = tempProject(context, { 'tsconfig.json': tsconfig, 'a.ts': 'export const a = 1;\n', 'b.ts': unchanged });
+test('type gate trials in one run read an unchanged file once, and a new run reads it again', (context) => {
+  const imported = "import { unchanged } from './b.js';\n";
+  const root = tempProject(context, {
+    'tsconfig.json': tsconfig,
+    'a.ts': imported + 'export const a = unchanged;\n',
+    'b.ts': 'export const unchanged = 1;\n',
+  });
   const file = path.join(root, 'a.ts');
-  const baselinePrograms = new Map();
-  const trial = (before: string, after: string) =>
-    introducedTypeErrors(root, new Map([[file, before]]), new Map([[file, after]]), undefined, { baselinePrograms });
-  assert.equal(trial('export const a = 1;\n', 'export const a = 2;\n').size, 0);
-  const reads = context.mock.method(ts.sys, 'readFile');
-  assert.equal(trial('export const a = 2;\n', 'export const a = 3;\n').size, 0);
-  const sourceReads = reads.mock.calls.filter(({ arguments: [name] }) => String(name).endsWith('b.ts'));
-  assert.equal(sourceReads.length, 0);
+  const trial = (run: string) =>
+    introducedTypeErrors(
+      root,
+      new Map([[file, imported + 'export const a = unchanged;\n']]),
+      new Map([[file, imported + 'export const a: number = unchanged;\n']]),
+      undefined,
+      { run },
+    );
+  const run = startTypeCheckRun();
+  assert.equal(trial(run).size, 0);
+  // Only a second read of the file would see the text that makes the annotation an error.
+  fs.writeFileSync(path.join(root, 'b.ts'), "export const unchanged = 'text';\n");
+  assert.equal(trial(run).size, 0);
+  assert.equal(trial(startTypeCheckRun()).size, 1);
 });
 
 test('type gate trials in one run read a solution-style tsconfig and its references once', (context) => {
   const root = solutionProject(context, {}, { 'src/a.ts': 'export const a = 1;\n' });
   const file = path.join(root, 'src', 'a.ts');
-  const trial = (run: Parameters<typeof introducedTypeErrors>[4], before: string, after: string) =>
-    introducedTypeErrors(root, new Map([[file, before]]), new Map([[file, after]]), undefined, run);
-  const run = { baselinePrograms: new Map() };
-  assert.equal(trial(run, 'export const a = 1;\n', 'export const a = 2;\n').size, 0);
-  const reads = context.mock.method(ts.sys, 'readFile');
-  const configReads = () => reads.mock.calls.filter(({ arguments: [name] }) => /tsconfig/.test(String(name))).length;
-  assert.equal(trial(run, 'export const a = 2;\n', 'export const a = 3;\n').size, 0);
-  assert.equal(configReads(), 0);
+  const trial = (run: string) =>
+    introducedTypeErrors(
+      root,
+      new Map([[file, 'export const a = 1;\n']]),
+      new Map([[file, 'export const a: string = 1;\n']]),
+      undefined,
+      { run },
+    );
+  const run = startTypeCheckRun();
+  assert.equal(trial(run).size, 1);
+  // Only a second read of the configs would find that no project includes the file any more.
+  fs.writeFileSync(path.join(root, 'tsconfig.app.json'), '{ "include": ["other"] }');
+  assert.equal(trial(run).size, 1);
   // A new run, such as the next `--watch` pass, reads the configs again.
-  assert.equal(trial({ baselinePrograms: new Map() }, 'export const a = 3;\n', 'export const a = 4;\n').size, 0);
-  assert.ok(configReads() > 0);
+  assert.equal(trial(startTypeCheckRun()).size, 0);
 });
 
 function captureLog(context: test.TestContext): string[] {
@@ -332,13 +345,11 @@ test('a small project reports no truncated importer scan', (context) => {
 });
 
 test('a non-LF line separator cannot move a style edit onto an unrelated statement', async () => {
-  const { matchFileStyle } = await import('../../../lib/shared/fix/fix-presentation-style.js');
+  const { matchFileStyles } = await import('../../../lib/shared/fix/fix-presentation-style.js');
   for (const separator of ['\r', '\u2028', '\u2029']) {
     const text = 'one();\ntwo();\nthree();\n// comment' + separator + 'untouched()\nchanged()\n';
-    assert.equal(
-      matchFileStyle(() => ts, 'app.ts', text, [{ start: 4, end: 5, beforeRows: ['original()'] }]),
-      text,
-    );
+    const regions = [{ start: 4, end: 5, beforeRows: ['original()'] }];
+    assert.deepEqual(matchFileStyles([{ file: 'app.ts', text, regions }]), [text]);
   }
 });
 
@@ -359,7 +370,7 @@ test('Prettier respects package and repository ignore files inside the Git bound
     text: 'const  value = 1;\n',
     ranges: [{ start: 0, end: 1 }],
   }));
-  const output = await formatInChild({ root, files }, { projectPrettier, loadTs: () => ts });
+  const output = await formatInChild({ root, files }, { projectPrettier });
   assert.deepEqual(
     output.results?.map(({ steps }) => steps.length),
     [0, 0, 1],
@@ -393,7 +404,6 @@ test('an external EditorConfig cannot style files under an independent project',
           return text;
         },
       }),
-      loadTs: () => ts,
     },
   );
   assert.equal(editorconfig, false);
@@ -413,10 +423,9 @@ test('a Prettier config above the project boundary is not executed and the lines
   const file = path.join(project, 'a.ts');
   const text = 'const   value = 1;\n';
   const { formatInChild } = await import('../../../lib/shared/fix/fix-presentation-prettier.js');
-  const ts = await import('typescript');
   const output = await formatInChild(
     { root: project, files: [{ file, text, ranges: [{ start: 0, end: 1 }] }] },
-    { projectPrettier, loadTs: () => ts },
+    { projectPrettier },
   );
   assert.equal(fs.existsSync(marker), false);
   // Prettier's defaults would give the lines a style the project may not use.
@@ -458,13 +467,12 @@ for (const innerConfig of [false, true]) {
     fs.writeFileSync(path.join(prettier, 'package.json'), '{"name":"prettier","main":"index.js"}');
     fs.writeFileSync(path.join(prettier, 'index.js'), loadingLookupPrettier);
     const { formatInChild } = await import('../../../lib/shared/fix/fix-presentation-prettier.js');
-    const ts = await import('typescript');
     const output = await formatInChild(
       {
         root: project,
         files: [{ file: path.join(project, 'a.ts'), text: 'const   value = 1;\n', ranges: [{ start: 0, end: 1 }] }],
       },
-      { projectPrettier, loadTs: () => ts },
+      { projectPrettier },
     );
     assert.equal(fs.existsSync(marker), false);
     assert.deepEqual(output.results?.[0].steps, []);
@@ -476,10 +484,9 @@ test('a Prettier config inside the project is still used', async (context) => {
   installPrettier(project);
   const file = path.join(project, 'a.ts');
   const { formatInChild } = await import('../../../lib/shared/fix/fix-presentation-prettier.js');
-  const ts = await import('typescript');
   const output = await formatInChild(
     { root: project, files: [{ file, text: 'const value = 1;\n', ranges: [{ start: 0, end: 1 }] }] },
-    { projectPrettier, loadTs: () => ts },
+    { projectPrettier },
   );
   assert.ok(output.results?.[0].steps.some((step) => !step.includes(';')));
 });

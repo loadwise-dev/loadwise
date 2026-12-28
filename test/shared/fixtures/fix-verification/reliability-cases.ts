@@ -1,6 +1,6 @@
 // One minimal sample per reliability fix builder, taken from the rule's own detectors.
 import { anyNodeModules } from './package-stubs.js';
-import type { FixVerificationCase } from '../../../types/fix-verification.js';
+import type { FixVerificationCase } from '../../fix-verification-cases.js';
 import type { FileMap } from '../../../types/project-files.js';
 
 const packageManifest = JSON.stringify({ private: true, type: 'module' });
@@ -148,11 +148,10 @@ const reliabilityCases: FixVerificationCase[] = [
       'node_modules/pg/package.json': '{"name":"pg","types":"index.d.ts"}',
       'node_modules/pg/index.d.ts':
         'export declare class Pool { constructor(config: { max?: number; connectionTimeoutMillis?: number }); }',
+      'loadwise.config.json': JSON.stringify({
+        rules: { 'pool-without-connection-timeout': { level: 'error', options: { connectionTimeoutMillis: 2400 } } },
+      }),
     }),
-    policy: {
-      ruleOptions: (ruleId) =>
-        ruleId === 'pool-without-connection-timeout' ? { connectionTimeoutMillis: 2400 } : undefined,
-    },
   },
 ];
 

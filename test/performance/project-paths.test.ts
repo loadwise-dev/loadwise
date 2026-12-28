@@ -4,31 +4,19 @@ import path from 'node:path';
 import test from 'node:test';
 import { tempDirectory, createTempDirectory, removeTempDirectory } from '../shared/temp-project.js';
 import { spawnSync } from 'node:child_process';
-import { analyzeProgram, analyzeSources } from '../../lib/performance/projects.js';
-import { withProgram } from './helpers.js';
-import type { Program, SourceFile } from 'typescript';
-import type { ProgramAdapter } from '../../lib/shared/types.js';
 import { fileOf } from '../types/finding-fix.js';
-import * as nativeRuntime from '../../lib/performance/engine/native-runtime.js';
+import { parseReport } from '../types/cli-report.js';
 import { reviewFirstOptInConfig } from '../shared/show-review-first.js';
 
-// The JS engine hands the rules a real TypeScript program; `analyzeProgram` needs its root-file
-// listing.
-function isTypeScriptProgram(program: ProgramAdapter): program is Program {
-  return 'getRootFileNames' in program;
+const bin = path.join(import.meta.dirname, '../../bin/loadwise.js');
+
+function perf(cwd: string, args: readonly string[]) {
+  const result = spawnSync(process.execPath, [bin, 'perf', '--json', ...args], { cwd, encoding: 'utf8' });
+  assert.ok(result.status === 0 || result.status === 1, result.stderr);
+  return { report: parseReport(result.stdout), stderr: result.stderr };
 }
 
-test('the same logical source passed twice is counted and analyzed once', () => {
-  withProgram('async function read() { return 1; }', {}, (program: ProgramAdapter, source: SourceFile) => {
-    assert.ok(isTypeScriptProgram(program));
-    assert.deepEqual(analyzeProgram({ program, inputs: [source.fileName, source.fileName] }), {
-      scannedFiles: 1,
-      findings: [],
-    });
-  });
-});
-
-test('one-shot probes see newly installed declarations on the next run', (context) => {
+test('newly installed declarations are seen on the next run', (context) => {
   const root = tempDirectory(context, 'loadwise-probes-');
   fs.writeFileSync(path.join(root, 'loadwise.config.json'), reviewFirstOptInConfig);
   const source = path.join(root, 'query.ts');
@@ -41,22 +29,19 @@ test('one-shot probes see newly installed declarations on the next run', (contex
   );
   // The uninstalled client is still reported at reduced precision from its annotation, so the
   // missing-package note is what shows whether a run resolved pg's declarations.
-  const stderr = context.mock.method(console, 'error', () => {});
+  const note =
+    'Note: pg is imported but not installed; its checks run with reduced precision from client construction in the source until `npm install`.';
   const scan = () => {
-    stderr.mock.resetCalls();
-    const ruleIds = analyzeSources({ files: [source] }).findings.map((finding) => finding.ruleId);
-    const notes = stderr.mock.calls.map((call) => String(call.arguments[0]));
-    return { ruleIds, notes };
+    const result = perf(root, [source]);
+    return {
+      ruleIds: result.report.findings.map((finding) => finding.ruleId),
+      noted: result.stderr.includes(note),
+    };
   };
-  assert.deepEqual(scan(), {
-    ruleIds: ['pg-query-in-loop'],
-    notes: [
-      'Note: pg is imported but not installed; its checks run with reduced precision from client construction in the source until `npm install`.',
-    ],
-  });
+  assert.deepEqual(scan(), { ruleIds: ['pg-query-in-loop'], noted: true });
   fs.mkdirSync(driver, { recursive: true });
   fs.writeFileSync(declaration, 'export declare class Pool {query(text:string):Promise<unknown>}');
-  assert.deepEqual(scan(), { ruleIds: ['pg-query-in-loop'], notes: [] });
+  assert.deepEqual(scan(), { ruleIds: ['pg-query-in-loop'], noted: false });
 });
 
 test('linked entry paths resolve their imports independently', (context) => {
@@ -94,46 +79,23 @@ test('linked entry paths resolve their imports independently', (context) => {
     }
     links.push(link);
   }
-  const result = analyzeSources({ files: links.map((link) => path.join(link, 'check.ts')) });
-  assert.equal(result.scannedFiles, 2);
+  const { report } = perf(root, [
+    '--loadwise-config',
+    path.join(root, 'loadwise.config.json'),
+    ...links.map((link) => path.join(link, 'check.ts')),
+  ]);
+  assert.equal(report.scannedFiles, 2);
   assert.deepEqual(
-    result.findings.map((finding) => finding.ruleId),
+    report.findings.map((finding) => finding.ruleId),
     ['pg-query-in-loop'],
   );
-  assert.match(fileOf(result.findings[0]), /\/live\/entry\/check\.ts$/);
-  const [major, minor] = process.versions.node.split('.').map(Number);
-  if (major < 22 || (major === 22 && minor < 13)) return;
-  try {
-    nativeRuntime.executable();
-  } catch {
-    return;
-  }
-  const bin = path.join(import.meta.dirname, '../../bin/loadwise.js');
-  const checked = spawnSync(
-    process.execPath,
-    [
-      bin,
-      'perf',
-      '--native',
-      '--json',
-      '--loadwise-config',
-      path.join(root, 'loadwise.config.json'),
-      ...links.map((link) => path.join(link, 'check.ts')),
-    ],
-    { encoding: 'utf8' },
-  );
-  assert.equal(checked.status, 1, checked.stderr);
-  // The CLI adds each rule's fix example, id and fixable flag; everything else must match the
-  // library result.
-  const printed = JSON.parse(checked.stdout);
-  delete printed.engine;
-  for (const finding of printed.findings) {
-    delete finding.example;
-    delete finding.id;
-    delete finding.fixable;
-    delete finding.impactLevel;
-    // A configured rule level is applied after analysis, so the analyzer result has none.
-    delete finding.level;
-  }
-  assert.deepEqual(printed, result);
+  assert.match(fileOf(report.findings[0]), /(^|\/)live\/entry\/check\.ts$/);
+});
+
+test('the same file passed twice is counted and analyzed once', (context) => {
+  const root = tempDirectory(context, 'loadwise-paths-twice-');
+  fs.writeFileSync(path.join(root, 'read.ts'), 'export async function read() { return 1; }\n');
+  const { report } = perf(root, ['read.ts', 'read.ts']);
+  assert.equal(report.scannedFiles, 1);
+  assert.deepEqual(report.findings, []);
 });

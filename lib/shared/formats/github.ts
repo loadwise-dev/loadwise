@@ -99,17 +99,17 @@ function limitAnnotations(annotations: readonly Annotation[]): string[] {
 // entries: [{ pillar, root, report }] with a null report for a checker that did not run.
 function formatGithub(entries: readonly ReportEntry[]): string {
   const annotations = entries.flatMap(
-    ({ pillar, root, repositoryDirectory, report, coverage }: ReportEntry): Annotation[] => {
+    ({ pillar, root, repositoryDirectory, workspace, report, coverage }: ReportEntry): Annotation[] => {
       const warnings: Annotation[] = [];
       if (coverage?.status === 'incomplete') {
         warnings.push({
           level: 'warning',
           rank: Number.POSITIVE_INFINITY,
-          command: `::warning title=loadwise::${escapeData(pillar + ': ' + incompleteReason(coverage))}`,
+          command: `::warning title=loadwise::${escapeData(pillar + ': ' + incompleteReason(coverage, report))}`,
         });
       }
       if (!report) return warnings;
-      const repositoryPath = repositoryPathFor(root, repositoryDirectory);
+      const repositoryPath = repositoryPathFor(root, repositoryDirectory, workspace);
       const findingFile = findingFileFor(repositoryPath, repositoryDirectory ?? root);
       return [
         ...warnings,

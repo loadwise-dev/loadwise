@@ -1,0 +1,1 @@
+export function read() { observe(item); var item = 1; }

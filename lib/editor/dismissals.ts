@@ -12,8 +12,9 @@ import { writeResolvedFileAtomic } from '../shared/system/atomic-write.js';
 import { realTarget } from '../shared/system/real-target.js';
 import { errorCode, errorMessage } from '../shared/system/error-code.js';
 import { isRecord } from '../shared/system/is-record.js';
+import { canDismiss } from '../shared/system/can-dismiss.js';
 import { samePathSpelling } from './workspace-paths.js';
-import { isPathInsideOrEqual } from '../shared/system/path-inside.js';
+import { isPathInside, isPathInsideOrEqual } from '../shared/system/path-inside.js';
 import type { DismissalEntry, Dismissals } from './types/dismissal.js';
 import { relativePosix, toPosixPath } from '../shared/system/posix-path.js';
 
@@ -57,15 +58,20 @@ function dismissalIndex(entries: readonly DismissalEntry[]) {
 
 function storedEntry(root: string, stored: unknown): DismissalEntry | undefined {
   if (!isRecord(stored) || typeof stored.file !== 'string' || typeof stored.ruleId !== 'string') return;
-  if (stored.file.includes('\0')) return;
+  if (!stored.file || !stored.ruleId || stored.file.includes('\0')) return;
+  if (stored.lineText !== undefined && typeof stored.lineText !== 'string') return;
   const entry: DismissalEntry = { file: path.resolve(root, stored.file), ruleId: stored.ruleId };
+  if (!isPathInside(root, entry.file)) return;
   if (typeof stored.lineText === 'string') {
     const marker = stored.lineText.lastIndexOf(occurrenceMarker);
     entry.lineText = marker < 0 ? stored.lineText : stored.lineText.slice(0, marker);
-    if (marker >= 0) entry.occurrence = stored.lineText.slice(marker + occurrenceMarker.length);
+    if (marker >= 0) {
+      entry.occurrence = stored.lineText.slice(marker + occurrenceMarker.length);
+      if (!entry.occurrence) return;
+    }
   }
   if (stored.occurrence !== undefined) {
-    if (entry.lineText === undefined || typeof stored.occurrence !== 'string') return;
+    if (entry.lineText === undefined || typeof stored.occurrence !== 'string' || !stored.occurrence) return;
     entry.occurrence = stored.occurrence;
   }
   return entry;
@@ -81,7 +87,8 @@ function readEntries(filename: string, root: string): StoredDismissals {
       if (stat.size > maxDismissalBytes) {
         return { problem: 'is larger than ' + maxDismissalBytes / 1024 / 1024 + ' MB' };
       }
-      stored = JSON.parse(fs.readFileSync(descriptor, 'utf8'));
+      // Windows editors may save the hand-editable file with a byte order mark.
+      stored = JSON.parse(fs.readFileSync(descriptor, 'utf8').replace(/^\uFEFF/, ''));
     } finally {
       fs.closeSync(descriptor);
     }
@@ -90,7 +97,13 @@ function readEntries(filename: string, root: string): StoredDismissals {
     return { problem: 'cannot be read: ' + errorMessage(error) };
   }
   if (!Array.isArray(stored)) return { problem: 'does not hold a list of dismissals' };
-  return { entries: stored.flatMap((item: unknown) => storedEntry(root, item) ?? []) };
+  const entries: DismissalEntry[] = [];
+  for (const item of stored) {
+    const entry = storedEntry(root, item);
+    if (!entry) return { problem: 'has an invalid dismissal at entry ' + (entries.length + 1) };
+    entries.push(entry);
+  }
+  return { entries };
 }
 
 function serialize(root: string, entries: readonly DismissalEntry[]): string {
@@ -127,12 +140,11 @@ function createDismissals(root: string, { onProblem }: DismissalsOptions): Dismi
     current = next;
     matches = dismissalIndex(current);
   }
-  // A file that does not parse keeps the dismissals already shown: it may be mid-rewrite by a
-  // checkout, and an edit the user is still making should not flood the editor with findings.
+  // A broken file cannot suppress a finding, including a decision from a previous successful read.
   function load(): void {
     const stored = readEntries(filename, root);
-    if (stored.entries) replace(stored.entries);
-    else onProblem(describe(stored.problem));
+    replace(stored.entries ?? []);
+    if (stored.problem) onProblem(describe(stored.problem));
   }
   // Writes run one after another, each on the latest saved entries, so quick dismissals never lose
   // one. The shown state changes only once the file holds it.
@@ -169,11 +181,13 @@ function createDismissals(root: string, { onProblem }: DismissalsOptions): Dismi
   return {
     entries: () => [...current],
     has(site) {
+      if (!canDismiss(site.ruleId)) return false;
       if (matches(site) || matches({ file: site.file, ruleId: site.ruleId })) return true;
       // Older line-only entries are safe only when exactly one finding currently matches.
       return site.occurrence === '1/1' && matches({ ...site, occurrence: undefined });
     },
     add(entry) {
+      if (!canDismiss(entry.ruleId)) return Promise.resolve();
       const matchesNew = dismissalIndex([entry]);
       return update((entries) => (entries.some(matchesNew) ? entries : [...entries, entry]));
     },

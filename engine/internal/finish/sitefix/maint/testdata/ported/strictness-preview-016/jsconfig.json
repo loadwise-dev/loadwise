@@ -1,0 +1,1 @@
+{"extends":"./tsconfig","compilerOptions":{"allowJs":true,"checkJs":true},"files":["client/only.js"]}

@@ -1,0 +1,148 @@
+{
+ "programs": [
+  {
+   "main.ts": "import { exec } from 'node:child_process';\nexec('ls');"
+  },
+  {
+   "main.ts": "import * as cp from 'child_process';\ncp.exec('ls');"
+  },
+  {
+   "main.ts": "const { exec: run } = require('child_process');\nrun('ls');"
+  },
+  {
+   "main.ts": "import { exec } from 'node:child_process';\nexec('ls');",
+   "node_modules/@types/node/index.d.ts": "declare module 'child_process' {\n  export function exec(command: string): void;\n  export function execFile(file: string, args: string[]): void;\n}\ndeclare module 'node:child_process' { export * from 'child_process'; }"
+  },
+  {
+   "main.ts": "import { DataSource } from 'typeorm';\nexport class Reports { constructor(private readonly db: DataSource) {} run() { return this.db.query('x'); } }"
+  },
+  {
+   "main.ts": "import { DataSource } from 'typeorm';\ndeclare function connect(): DataSource;\nconst db = connect();\ndb.query('x');",
+   "node_modules/typeorm/index.d.ts": "export declare class DataSource { query(text: string, parameters?: unknown[]): Promise<unknown>;\n  createQueryBuilder(alias: string): SelectQueryBuilder }\nexport declare class SelectQueryBuilder { where(text: string, parameters?: object): SelectQueryBuilder }"
+  },
+  {
+   "main.ts": "import { DataSource } from 'typeorm';\ndeclare function connect(): DataSource;\nconst db = connect();\ndb.query('x');"
+  },
+  {
+   "main.ts": "declare const prisma: any;\nprisma.$queryRawUnsafe('x');"
+  },
+  {
+   "main.ts": "function exec(command: string) {}\nexec('ls');"
+  }
+ ],
+ "calls": [
+  {
+   "program": 0,
+   "file": "main.ts",
+   "start": 43,
+   "end": 53,
+   "want": {
+    "module": "child_process",
+    "exported": "exec",
+    "tier": "import"
+   }
+  },
+  {
+   "program": 1,
+   "file": "main.ts",
+   "start": 37,
+   "end": 50,
+   "want": {
+    "module": "child_process",
+    "exported": "exec",
+    "tier": "import"
+   }
+  },
+  {
+   "program": 2,
+   "file": "main.ts",
+   "start": 22,
+   "end": 46,
+   "want": null
+  },
+  {
+   "program": 2,
+   "file": "main.ts",
+   "start": 48,
+   "end": 57,
+   "want": {
+    "module": "child_process",
+    "exported": "exec",
+    "tier": "import"
+   }
+  },
+  {
+   "program": 3,
+   "file": "main.ts",
+   "start": 43,
+   "end": 53,
+   "want": {
+    "module": "child_process",
+    "exported": "exec",
+    "tier": "import"
+   }
+  },
+  {
+   "program": 4,
+   "file": "main.ts",
+   "start": 124,
+   "end": 142,
+   "want": {
+    "module": "typeorm",
+    "exported": "DataSource",
+    "method": "query",
+    "tier": "import"
+   }
+  },
+  {
+   "program": 5,
+   "file": "main.ts",
+   "start": 89,
+   "end": 98,
+   "want": null
+  },
+  {
+   "program": 5,
+   "file": "main.ts",
+   "start": 100,
+   "end": 113,
+   "want": {
+    "module": "typeorm",
+    "exported": "DataSource",
+    "method": "query",
+    "tier": "type"
+   }
+  },
+  {
+   "program": 6,
+   "file": "main.ts",
+   "start": 89,
+   "end": 98,
+   "want": null
+  },
+  {
+   "program": 6,
+   "file": "main.ts",
+   "start": 100,
+   "end": 113,
+   "want": null
+  },
+  {
+   "program": 7,
+   "file": "main.ts",
+   "start": 27,
+   "end": 54,
+   "want": {
+    "method": "$queryRawUnsafe",
+    "tier": "name"
+   }
+  },
+  {
+   "program": 8,
+   "file": "main.ts",
+   "start": 34,
+   "end": 44,
+   "want": null
+  }
+ ]
+}

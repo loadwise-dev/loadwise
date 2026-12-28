@@ -8,3 +8,6 @@ server/node_modules/vscode-languageserver*/**
 server/node_modules/vscode-jsonrpc/**
 !server/node_modules/vscode-*/License.txt
 !server/node_modules/vscode-*/thirdpartynotices.txt
+
+# A dependency publishes its own tests. Name each folder: a folder called test elsewhere may hold runtime files.
+server/node_modules/@turingpointde/cvss.js/test/**

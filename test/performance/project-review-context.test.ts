@@ -7,9 +7,8 @@ import { tempDirectory } from '../shared/temp-project.js';
 import type { Finding } from '../../lib/shared/types.js';
 import { reasonOf } from '../types/finding-reason.js';
 import { parseReport } from '../types/cli-report.js';
-import * as nativeRuntime from '../../lib/performance/engine/native-runtime.js';
 
-test('overlapping projects retain the visible advisory in either reference order', async (context) => {
+test('overlapping projects retain the visible advisory in either reference order', (context) => {
   const root = tempDirectory(context, 'loadwise-review-context-');
   const callback = 'declare function it(name: string, work: () => Promise<void>): void;';
   const jestDeclaration = 'node_modules/@types/jest/index.d.ts';
@@ -36,36 +35,23 @@ test('overlapping projects retain the visible advisory in either reference order
   for (const [name, source] of Object.entries(files)) fs.writeFileSync(path.join(root, name), source);
 
   const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
-  for (const native of [false, true]) {
-    await context.test(native ? 'native compiler' : 'TypeScript compiler', (subtest) => {
-      if (native) {
-        const [major, minor] = process.versions.node.split('.').map(Number);
-        if (major < 22 || (major === 22 && minor < 13)) return subtest.skip('Native requires Node 22.13+');
-        try {
-          nativeRuntime.executable();
-        } catch {
-          return subtest.skip('Optional native compiler is absent');
-        }
-      }
-      function scan(config: string, ...options: string[]) {
-        const args = [bin, 'perf', ...(native ? ['--native'] : []), '-p', config, '--json', ...options];
-        const result = spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8' });
-        const report = parseReport(result.stdout);
-        // Listed contextual findings never count toward the exit code.
-        const counted = report.findings.some((finding: Finding) => !finding.contextualReason);
-        assert.equal(result.status, counted ? 1 : 0, result.stderr || result.stdout);
-        return report;
-      }
-      const fixture = scan('jest.json', '--include-contextual');
-      assert.equal(fixture.contextualFindingCount, 1);
-      assert.match(reasonOf(fixture.findings[0]), /unit-test/);
-      const service = scan('jest-first.json');
-      assert.deepEqual(service, scan('service-first.json'));
-      assert.equal(service.scannedFiles, 1);
-      assert.deepEqual(
-        service.findings.map((finding: Finding) => [finding.ruleId, finding.contextualReason]),
-        [['node-sync-fs-in-async', undefined]],
-      );
-    });
+  function scan(config: string, ...options: string[]) {
+    const args = [bin, 'perf', '-p', config, '--json', ...options];
+    const result = spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8' });
+    const report = parseReport(result.stdout);
+    // Listed contextual findings never count toward the exit code.
+    const counted = report.findings.some((finding: Finding) => !finding.contextualReason);
+    assert.equal(result.status, counted ? 1 : 0, result.stderr || result.stdout);
+    return report;
   }
+  const fixture = scan('jest.json', '--include-contextual');
+  assert.equal(fixture.contextualFindingCount, 1);
+  assert.match(reasonOf(fixture.findings[0]), /unit-test/);
+  const service = scan('jest-first.json');
+  assert.deepEqual(service, scan('service-first.json'));
+  assert.equal(service.scannedFiles, 1);
+  assert.deepEqual(
+    service.findings.map((finding: Finding) => [finding.ruleId, finding.contextualReason]),
+    [['node-sync-fs-in-async', undefined]],
+  );
 });

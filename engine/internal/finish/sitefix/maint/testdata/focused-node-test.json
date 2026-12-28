@@ -1,0 +1,115 @@
+{
+ "options": {},
+ "before": [
+  {
+   "id": "focused-node-test-0",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "focused-test-committed",
+   "file": "c.test.mjs",
+   "line": 4,
+   "column": 1
+  },
+  {
+   "id": "focused-node-test-1",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "focused-test-committed",
+   "file": "d.test.cjs",
+   "line": 4,
+   "column": 3
+  },
+  {
+   "id": "focused-node-test-2",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "focused-test-committed",
+   "file": "e.test.cjs",
+   "line": 3,
+   "column": 1
+  }
+ ],
+ "after": [
+  {
+   "id": "focused-node-test-0",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "focused-test-committed",
+   "file": "c.test.mjs",
+   "line": 4,
+   "column": 1,
+   "fix": {
+    "changes": [
+     {
+      "file": "c.test.mjs",
+      "line": 4,
+      "before": "test.only('adds', () => {",
+      "after": "// Loadwise focused-test-committed: A committed .only, only: true, fit or\n// fdescribe can make the test runner skip other tests.\ntest('adds', () => {"
+     }
+    ],
+    "note": "This test or suite will run with the other selected tests.",
+    "sourceSnapshot": {
+     "files": [
+      "c.test.mjs"
+     ],
+     "hash": "e45fb5a15e21f14c6a5d26e657fba76beb1a2a841b12947e9610a4ec0b733eb8"
+    },
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "focused-node-test-1",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "focused-test-committed",
+   "file": "d.test.cjs",
+   "line": 4,
+   "column": 3,
+   "fix": {
+    "changes": [
+     {
+      "file": "d.test.cjs",
+      "line": 4,
+      "before": "  it.only('y', () => {});",
+      "after": "  // Loadwise focused-test-committed: A committed .only, only: true, fit or\n  // fdescribe can make the test runner skip other tests.\n  it('y', () => {});"
+     }
+    ],
+    "note": "This test or suite will run with the other selected tests.",
+    "sourceSnapshot": {
+     "files": [
+      "d.test.cjs"
+     ],
+     "hash": "bbc0fc447568fdf324d55303312111354faa3eaf7e7991f2182ac692b0589e92"
+    },
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "focused-node-test-2",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "focused-test-committed",
+   "file": "e.test.cjs",
+   "line": 3,
+   "column": 1,
+   "fix": {
+    "changes": [
+     {
+      "file": "e.test.cjs",
+      "line": 3,
+      "before": "test.describe.only('x', () => {",
+      "after": "// Loadwise focused-test-committed: A committed .only, only: true, fit or\n// fdescribe can make the test runner skip other tests.\ntest.describe('x', () => {"
+     }
+    ],
+    "note": "This test or suite will run with the other selected tests.",
+    "sourceSnapshot": {
+     "files": [
+      "e.test.cjs"
+     ],
+     "hash": "a6f3ba117e347bbdeb0c82d7ae48c7cb7a969fa6b9cd1599cd2a3298918ee407"
+    },
+    "safety": "safe"
+   }
+  }
+ ]
+}

@@ -1,0 +1,4 @@
+{
+  // comments are allowed
+  "compilerOptions": { "baseUrl": ".", "paths": { "@app/*": ["src/model/*"] } },
+}

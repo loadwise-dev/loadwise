@@ -31,6 +31,27 @@ fs.writeFileSync(localCli, '');
 assert.equal(await projectCli(member), fs.realpathSync.native(localCli));
 assert.equal(await projectCli(independent), undefined);
 
+// The extension carries the scan engine, and its CLI finds and verifies it without anything installed in the project.
+const engineProject = path.join(project, 'engine');
+fs.mkdirSync(engineProject);
+fs.writeFileSync(path.join(engineProject, 'clean.ts'), 'export const answer = 42;\n');
+fs.writeFileSync(path.join(engineProject, 'tsconfig.json'), '{}');
+const engine = spawnSync(process.execPath, [cli, 'check', '.'], {
+  cwd: engineProject,
+  env: { ...process.env, LOADWISE_SCAN_CACHE_ROOT: path.join(project, 'cache') },
+  encoding: 'utf8',
+  timeout: 60_000,
+});
+assert.equal(engine.status, 0, engine.stderr || engine.error?.message);
+const bundled = path.join(
+  extension,
+  'server',
+  'node_modules',
+  '@loadwise',
+  `engine-${process.platform}-${process.arch}`,
+);
+assert.ok(fs.statSync(path.join(bundled, 'THIRD-PARTY-NOTICES.txt')).size > 0);
+
 const python = path.join(project, 'scan.py');
 fs.writeFileSync(python, 'import re\nfor item in items:\n    re.compile("ab")\n');
 const scan = spawnSync(process.execPath, [cli, 'perf', 'polyglot', python, '--json'], {
@@ -43,24 +64,6 @@ const scan = spawnSync(process.execPath, [cli, 'perf', 'polyglot', python, '--js
 assert.equal(scan.status, 1, scan.stderr || scan.error?.message);
 assert.ok(JSON.parse(scan.stdout).findings.some((finding) => finding.ruleId === 'python-fixed-regex-in-loop'));
 
-// Exercise the packaged worker path on hosts with enough cores for parallel maintainability scans.
-const workerProject = path.join(project, 'parallel');
-fs.mkdirSync(workerProject);
-const parallelFileCount = 600;
-for (let index = 0; index < parallelFileCount; index++) {
-  fs.writeFileSync(
-    path.join(workerProject, 'source-' + index + '.ts'),
-    'export const value' + index + ' = ' + index + ';\n',
-  );
-}
-const parallel = spawnSync(process.execPath, [cli, 'maint', '.', '--json'], {
-  cwd: workerProject,
-  encoding: 'utf8',
-  timeout: 60_000,
-});
-assert.equal(parallel.status, 0, parallel.stderr || parallel.error?.message);
-assert.equal(JSON.parse(parallel.stdout).scannedFiles, parallelFileCount);
-
 const analysis = path.join(project, 'analysis');
 fs.mkdirSync(analysis);
 fs.writeFileSync(path.join(analysis, 'tsconfig.json'), '{}');
@@ -72,14 +75,14 @@ fs.writeFileSync(
 );
 const source = path.join(analysis, 'slow.ts');
 fs.copyFileSync(path.join(extension, 'server/examples/slow.ts'), source);
-const native = spawnSync(process.execPath, [cli, 'perf', '--native', '--json'], {
+const analyzed = spawnSync(process.execPath, [cli, 'perf', '--json'], {
   cwd: analysis,
   encoding: 'utf8',
   timeout: 30_000,
 });
-assert.equal(native.status, 1, native.stderr || native.error?.message);
-const report = JSON.parse(native.stdout);
-assert.equal(report.engine, 'native');
+assert.equal(analyzed.status, 1, analyzed.stderr || analyzed.error?.message);
+const report = JSON.parse(analyzed.stdout);
+assert.equal(report.engine, 'go');
 assert.ok(report.findings.some((finding) => finding.ruleId === 'array-repeated-membership'));
 
 const uri = pathToFileURL(source).href;

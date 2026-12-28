@@ -1,0 +1,1 @@
+{"options":{"strictnessPreview":false},"before":[{"file":"day.mjs","line":1,"column":17,"ruleId":"duplicate-implementation","message":"duplicate","related":[{"file":"day.mjs","line":7,"column":17}]}],"after":[{"file":"day.mjs","line":1,"column":17,"ruleId":"duplicate-implementation","message":"duplicate","related":[{"file":"day.mjs","line":7,"column":17}]}]}

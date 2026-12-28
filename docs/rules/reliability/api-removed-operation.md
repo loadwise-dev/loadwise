@@ -12,6 +12,8 @@ fixable: manual
 
 An OpenAPI path and method, or a GraphQL `Query`, `Mutation` or `Subscription` field, that no longer exists.
 
+Run `loadwise rel contracts --changed-since <git-ref>` to check for this.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

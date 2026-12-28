@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { parseSecReport } from './helpers.js';
 import type { TestContext } from 'node:test';
 import type { Finding } from '../../lib/shared/types.js';
 import type { SecReport } from '../types/security.js';
@@ -19,6 +18,7 @@ interface BaselineFile {
   pillars: Record<string, { findings: Finding[] }>;
 }
 
+const parseReport = (stdout: string): SecReport => JSON.parse(stdout);
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 
 function fixture(context: TestContext) {
@@ -62,11 +62,11 @@ test('security applies impact and config warning levels in standalone and combin
   for (const args of [['sec'], ['check', '--only', 'perf,sec']]) {
     const reported = run(directory, ...args, '--json');
     assert.equal(reported.status, 0, reported.stderr);
-    const report = parseSecReport(reported.stdout);
+    const report = parseReport(reported.stdout);
     assert.equal((report.security ?? report).findings[0].impactLevel, 'low');
     const filtered = run(directory, ...args, '--json', '--min-impact', 'medium');
     assert.equal(filtered.status, 0, filtered.stderr);
-    const result = parseSecReport(filtered.stdout);
+    const result = parseReport(filtered.stdout);
     assert.deepEqual((result.security ?? result).findings, []);
   }
 });
@@ -77,7 +77,7 @@ test('unattended security fixes leave ValidationPipe whitelisting for individual
   const source = "import { ValidationPipe } from '@nestjs/common';\nexport const pipe = new ValidationPipe();\n";
   fs.writeFileSync(file, source);
   const before = run(directory, 'sec', '--json');
-  const finding = parseSecReport(before.stdout).findings.find(
+  const finding = parseReport(before.stdout).findings.find(
     ({ ruleId }) => ruleId === 'nest-validation-without-whitelist',
   );
   assert.equal(finding?.fixable, true);

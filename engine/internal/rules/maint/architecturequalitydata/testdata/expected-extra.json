@@ -1,0 +1,468 @@
+{
+  "flipTs": [
+    {
+      "file": "src/a.ts",
+      "line": 6,
+      "column": 9,
+      "ruleId": "deep-control-flow",
+      "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+      "suggestion": "Isolate the branch starting at line 5 as one operation, keeping its nested conditions and state updates in order.",
+      "comparison": {
+        "line": 5,
+        "before": "if (\"é\" === cell) {\n  if (cell.length > 5) {\n    big(cell);\n  }\n  other(cell);\n} else {\n  small(cell);\n}\ncontinue;",
+        "code": "if (\"é\" !== cell) {\n  small(cell);\n  continue;\n}\nif (cell.length > 5) {\n  big(cell);\n}\nother(cell);\ncontinue;",
+        "inline": "if (\"é\" === cell) { … } else { … } → if (\"é\" !== cell) { …; continue; }",
+        "note": "Run the original else body and continue immediately when the condition is false. The true path now sits one level closer to the loop.",
+        "language": "typescript"
+      },
+      "rangeStartLine": 1,
+      "rangeEndLine": 16
+    },
+    {
+      "file": "src/a.ts",
+      "line": 21,
+      "column": 9,
+      "ruleId": "deep-control-flow",
+      "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+      "suggestion": "Isolate the branch starting at line 20 as one operation, keeping its nested conditions and state updates in order.",
+      "comparison": {
+        "line": 20,
+        "before": "if (cell !== \"日本\") {\n  if (cell.length > 5) {\n    big(cell);\n  }\n} else {\n  small(cell);\n}\ncontinue;",
+        "code": "if (cell === \"日本\") {\n  small(cell);\n  continue;\n}\nif (cell.length > 5) {\n  big(cell);\n}\ncontinue;",
+        "inline": "if (cell !== \"日本\") { … } else { … } → if (cell === \"日本\") { …; continue; }",
+        "note": "Run the original else body and continue immediately when the condition is false. The true path now sits one level closer to the loop.",
+        "language": "typescript"
+      },
+      "rangeStartLine": 17,
+      "rangeEndLine": 30
+    },
+    {
+      "file": "src/a.ts",
+      "line": 35,
+      "column": 9,
+      "ruleId": "deep-control-flow",
+      "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+      "suggestion": "Isolate the branch starting at line 34 as one operation, keeping its nested conditions and state updates in order.",
+      "rangeStartLine": 31,
+      "rangeEndLine": 44
+    }
+  ],
+  "flipJs": [
+    {
+      "file": "src/a.js",
+      "line": 6,
+      "column": 9,
+      "ruleId": "deep-control-flow",
+      "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+      "suggestion": "Isolate the branch starting at line 5 as one operation, keeping its nested conditions and state updates in order.",
+      "comparison": {
+        "line": 5,
+        "before": "if (\"é\" === cell) {\n  if (cell.length > 5) {\n    big(cell);\n  }\n  other(cell);\n} else {\n  small(cell);\n}\ncontinue;",
+        "code": "if (\"é\" !== cell) {\n  small(cell);\n  continue;\n}\nif (cell.length > 5) {\n  big(cell);\n}\nother(cell);\ncontinue;",
+        "inline": "if (\"é\" === cell) { … } else { … } → if (\"é\" !== cell) { …; continue; }",
+        "note": "Run the original else body and continue immediately when the condition is false. The true path now sits one level closer to the loop.",
+        "language": "javascript"
+      },
+      "rangeStartLine": 1,
+      "rangeEndLine": 16
+    },
+    {
+      "file": "src/a.js",
+      "line": 21,
+      "column": 9,
+      "ruleId": "deep-control-flow",
+      "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+      "suggestion": "Isolate the branch starting at line 20 as one operation, keeping its nested conditions and state updates in order.",
+      "comparison": {
+        "line": 20,
+        "before": "if (cell !== \"日本\") {\n  if (cell.length > 5) {\n    big(cell);\n  }\n} else {\n  small(cell);\n}\ncontinue;",
+        "code": "if (cell === \"日本\") {\n  small(cell);\n  continue;\n}\nif (cell.length > 5) {\n  big(cell);\n}\ncontinue;",
+        "inline": "if (cell !== \"日本\") { … } else { … } → if (cell === \"日本\") { …; continue; }",
+        "note": "Run the original else body and continue immediately when the condition is false. The true path now sits one level closer to the loop.",
+        "language": "javascript"
+      },
+      "rangeStartLine": 17,
+      "rangeEndLine": 30
+    },
+    {
+      "file": "src/a.js",
+      "line": 35,
+      "column": 9,
+      "ruleId": "deep-control-flow",
+      "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+      "suggestion": "Isolate the branch starting at line 34 as one operation, keeping its nested conditions and state updates in order.",
+      "rangeStartLine": 31,
+      "rangeEndLine": 44
+    }
+  ],
+  "flipTsx": [
+    {
+      "file": "src/a.tsx",
+      "line": 6,
+      "column": 9,
+      "ruleId": "deep-control-flow",
+      "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+      "suggestion": "Isolate the branch starting at line 5 as one operation, keeping its nested conditions and state updates in order.",
+      "rangeStartLine": 1,
+      "rangeEndLine": 16
+    },
+    {
+      "file": "src/a.tsx",
+      "line": 21,
+      "column": 9,
+      "ruleId": "deep-control-flow",
+      "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+      "suggestion": "Isolate the branch starting at line 20 as one operation, keeping its nested conditions and state updates in order.",
+      "rangeStartLine": 17,
+      "rangeEndLine": 30
+    },
+    {
+      "file": "src/a.tsx",
+      "line": 35,
+      "column": 9,
+      "ruleId": "deep-control-flow",
+      "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+      "suggestion": "Isolate the branch starting at line 34 as one operation, keeping its nested conditions and state updates in order.",
+      "rangeStartLine": 31,
+      "rangeEndLine": 44
+    }
+  ],
+  "flipLimits": [
+    {
+      "file": "src/a.ts",
+      "line": 6,
+      "column": 9,
+      "ruleId": "deep-control-flow",
+      "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+      "suggestion": "Isolate the branch starting at line 5 as one operation, keeping its nested conditions and state updates in order.",
+      "comparison": {
+        "line": 5,
+        "before": "if (\"é\" === cell) {\n  if (cell.length > 5) {\n    big(cell);\n  }\n  other(cell);\n} else {\n  small(cell);\n}\ncontinue;",
+        "code": "if (\"é\" !== cell) {\n  small(cell);\n  continue;\n}\nif (cell.length > 5) {\n  big(cell);\n}\nother(cell);\ncontinue;",
+        "inline": "if (\"é\" === cell) { … } else { … } → if (\"é\" !== cell) { …; continue; }",
+        "note": "Run the original else body and continue immediately when the condition is false. The true path now sits one level closer to the loop.",
+        "language": "typescript"
+      },
+      "rangeStartLine": 1,
+      "rangeEndLine": 16
+    },
+    {
+      "file": "src/a.ts",
+      "line": 1,
+      "column": 10,
+      "ruleId": "high-branch-complexity",
+      "message": "This function has a branch complexity of 7. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases.",
+      "suggestion": "Extract the per-iteration work at lines 3–15, keeping iteration order and early exits in the loop.",
+      "rangeStartLine": 1,
+      "rangeEndLine": 16
+    },
+    {
+      "file": "src/a.ts",
+      "line": 21,
+      "column": 9,
+      "ruleId": "deep-control-flow",
+      "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+      "suggestion": "Isolate the branch starting at line 20 as one operation, keeping its nested conditions and state updates in order.",
+      "comparison": {
+        "line": 20,
+        "before": "if (cell !== \"日本\") {\n  if (cell.length > 5) {\n    big(cell);\n  }\n} else {\n  small(cell);\n}\ncontinue;",
+        "code": "if (cell === \"日本\") {\n  small(cell);\n  continue;\n}\nif (cell.length > 5) {\n  big(cell);\n}\ncontinue;",
+        "inline": "if (cell !== \"日本\") { … } else { … } → if (cell === \"日本\") { …; continue; }",
+        "note": "Run the original else body and continue immediately when the condition is false. The true path now sits one level closer to the loop.",
+        "language": "typescript"
+      },
+      "rangeStartLine": 17,
+      "rangeEndLine": 30
+    },
+    {
+      "file": "src/a.ts",
+      "line": 17,
+      "column": 10,
+      "ruleId": "high-branch-complexity",
+      "message": "This function has a branch complexity of 5. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases.",
+      "suggestion": "Extract the per-iteration work at lines 18–29, keeping iteration order and early exits in the loop.",
+      "rangeStartLine": 17,
+      "rangeEndLine": 30
+    },
+    {
+      "file": "src/a.ts",
+      "line": 35,
+      "column": 9,
+      "ruleId": "deep-control-flow",
+      "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+      "suggestion": "Isolate the branch starting at line 34 as one operation, keeping its nested conditions and state updates in order.",
+      "rangeStartLine": 31,
+      "rangeEndLine": 44
+    },
+    {
+      "file": "src/a.ts",
+      "line": 31,
+      "column": 10,
+      "ruleId": "high-branch-complexity",
+      "message": "This function has a branch complexity of 5. Many branches in one function are hard to read and to test. Extract each distinct decision into a named function, or replace a chain of mutually exclusive cases with a lookup table of handlers. Keep the behavior for unmatched cases.",
+      "suggestion": "Extract the per-iteration work at lines 32–43, keeping iteration order and early exits in the loop.",
+      "rangeStartLine": 31,
+      "rangeEndLine": 44
+    }
+  ],
+  "modernTs": [
+    {
+      "file": "src/a.ts",
+      "line": 1,
+      "column": 20,
+      "ruleId": "var-declaration",
+      "message": "`var` is function-scoped and hoisted, so the name leaks out of its block and loop and can be read before it is assigned. Use `const`, or `let` when the variable is reassigned."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 2,
+      "column": 28,
+      "ruleId": "arguments-object",
+      "message": "The `arguments` object is array-like, has no type and does not exist in arrow functions. Declare a rest parameter (`function name(...args)`) and use the real array instead."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 5,
+      "column": 3,
+      "ruleId": "then-chain-in-async",
+      "message": "This async function awaits or returns a `.then()` chain, mixing two promise styles. Write `const value = await promise;` and handle failures with try/catch, so the function reads top to bottom and one error path covers every step.",
+      "contextualReason": "The chain only maps or probes the settled value in one step, which reads about as clearly as a separate `await`."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 7,
+      "column": 11,
+      "ruleId": "redundant-promise-wrapper",
+      "message": "`new Promise` here only forwards another promise to `resolve` and `reject`. Return that promise directly, or `await` it in an async function; the wrapper adds nothing and is easy to break by dropping `reject`."
+    }
+  ],
+  "modernMts": [
+    {
+      "file": "src/a.mts",
+      "line": 1,
+      "column": 20,
+      "ruleId": "var-declaration",
+      "message": "`var` is function-scoped and hoisted, so the name leaks out of its block and loop and can be read before it is assigned. Use `const`, or `let` when the variable is reassigned."
+    },
+    {
+      "file": "src/a.mts",
+      "line": 2,
+      "column": 28,
+      "ruleId": "arguments-object",
+      "message": "The `arguments` object is array-like, has no type and does not exist in arrow functions. Declare a rest parameter (`function name(...args)`) and use the real array instead."
+    },
+    {
+      "file": "src/a.mts",
+      "line": 5,
+      "column": 3,
+      "ruleId": "then-chain-in-async",
+      "message": "This async function awaits or returns a `.then()` chain, mixing two promise styles. Write `const value = await promise;` and handle failures with try/catch, so the function reads top to bottom and one error path covers every step.",
+      "contextualReason": "The chain only maps or probes the settled value in one step, which reads about as clearly as a separate `await`."
+    },
+    {
+      "file": "src/a.mts",
+      "line": 7,
+      "column": 11,
+      "ruleId": "redundant-promise-wrapper",
+      "message": "`new Promise` here only forwards another promise to `resolve` and `reject`. Return that promise directly, or `await` it in an async function; the wrapper adds nothing and is easy to break by dropping `reject`."
+    }
+  ],
+  "modernJs": [
+    {
+      "file": "src/a.js",
+      "line": 1,
+      "column": 20,
+      "ruleId": "var-declaration",
+      "message": "`var` is function-scoped and hoisted, so the name leaks out of its block and loop and can be read before it is assigned. Use `const`, or `let` when the variable is reassigned."
+    },
+    {
+      "file": "src/a.js",
+      "line": 2,
+      "column": 28,
+      "ruleId": "arguments-object",
+      "message": "The `arguments` object is array-like, has no type and does not exist in arrow functions. Declare a rest parameter (`function name(...args)`) and use the real array instead."
+    },
+    {
+      "file": "src/a.js",
+      "line": 5,
+      "column": 3,
+      "ruleId": "then-chain-in-async",
+      "message": "This async function awaits or returns a `.then()` chain, mixing two promise styles. Write `const value = await promise;` and handle failures with try/catch, so the function reads top to bottom and one error path covers every step.",
+      "contextualReason": "The chain only maps or probes the settled value in one step, which reads about as clearly as a separate `await`."
+    },
+    {
+      "file": "src/a.js",
+      "line": 7,
+      "column": 11,
+      "ruleId": "redundant-promise-wrapper",
+      "message": "`new Promise` here only forwards another promise to `resolve` and `reject`. Return that promise directly, or `await` it in an async function; the wrapper adds nothing and is easy to break by dropping `reject`."
+    }
+  ],
+  "emitted": [
+    {
+      "file": "src/a.mjs",
+      "line": 1,
+      "column": 1,
+      "ruleId": "var-declaration",
+      "message": "`var` is function-scoped and hoisted, so the name leaks out of its block and loop and can be read before it is assigned. Use `const`, or `let` when the variable is reassigned.",
+      "contextualReason": "This module resembles bundled output beside a TypeScript source. Review the source before editing it."
+    }
+  ],
+  "emittedNoResolve": [
+    {
+      "file": "src/a.mjs",
+      "line": 1,
+      "column": 1,
+      "ruleId": "var-declaration",
+      "message": "`var` is function-scoped and hoisted, so the name leaks out of its block and loop and can be read before it is assigned. Use `const`, or `let` when the variable is reassigned."
+    }
+  ],
+  "dataEmit": [
+    {
+      "file": "src/service/a.ts",
+      "line": 1,
+      "column": 36,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 2,
+      "column": 8,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 3,
+      "column": 8,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 4,
+      "column": 15,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 8,
+      "column": 19,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    }
+  ],
+  "dataNode": [
+    {
+      "file": "src/service/a.ts",
+      "line": 1,
+      "column": 36,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 2,
+      "column": 8,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 3,
+      "column": 8,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 4,
+      "column": 15,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 6,
+      "column": 16,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 7,
+      "column": 24,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    },
+    {
+      "file": "src/service/a.ts",
+      "line": 8,
+      "column": 19,
+      "ruleId": "data-access-boundary",
+      "message": "Project policy allows this database module to be imported only from approved paths. Call the reviewed data-access function exported by an approved module instead of importing the driver here."
+    }
+  ],
+  "deprecatedTs": [
+    {
+      "file": "src/a.ts",
+      "line": 1,
+      "column": 27,
+      "ruleId": "deprecated-node-api",
+      "message": "`new Buffer()` is deprecated (DEP0005) and can expose uninitialized memory depending on its argument. Use `Buffer.alloc(size)` for a zero-filled buffer or `Buffer.from(value)` to copy existing data."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 4,
+      "column": 1,
+      "ruleId": "deprecated-node-api",
+      "message": "`fs.exists()` is deprecated because its callback has no error argument. Use `fs.existsSync(path)`, or `fs.promises.access(path)` when the check must not block."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 8,
+      "column": 1,
+      "ruleId": "deprecated-node-api",
+      "message": "Built-in `node:punycode` is deprecated (DEP0040). Use a maintained userland package or appropriate WHATWG URL host conversion API."
+    },
+    {
+      "file": "src/a.ts",
+      "line": 9,
+      "column": 1,
+      "ruleId": "deprecated-node-api",
+      "message": "Built-in `node:domain` is deprecated (DEP0032). Migrate error handling explicitly and use AsyncLocalStorage where context propagation is needed."
+    }
+  ],
+  "deprecatedJs": [
+    {
+      "file": "src/a.js",
+      "line": 1,
+      "column": 27,
+      "ruleId": "deprecated-node-api",
+      "message": "`new Buffer()` is deprecated (DEP0005) and can expose uninitialized memory depending on its argument. Use `Buffer.alloc(size)` for a zero-filled buffer or `Buffer.from(value)` to copy existing data."
+    },
+    {
+      "file": "src/a.js",
+      "line": 4,
+      "column": 1,
+      "ruleId": "deprecated-node-api",
+      "message": "`fs.exists()` is deprecated because its callback has no error argument. Use `fs.existsSync(path)`, or `fs.promises.access(path)` when the check must not block."
+    },
+    {
+      "file": "src/a.js",
+      "line": 8,
+      "column": 1,
+      "ruleId": "deprecated-node-api",
+      "message": "Built-in `node:punycode` is deprecated (DEP0040). Use a maintained userland package or appropriate WHATWG URL host conversion API."
+    },
+    {
+      "file": "src/a.js",
+      "line": 9,
+      "column": 1,
+      "ruleId": "deprecated-node-api",
+      "message": "Built-in `node:domain` is deprecated (DEP0032). Migrate error handling explicitly and use AsyncLocalStorage where context propagation is needed."
+    }
+  ]
+}

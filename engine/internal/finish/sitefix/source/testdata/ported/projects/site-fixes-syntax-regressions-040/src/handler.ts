@@ -1,0 +1,1 @@
+const low = Array.from(values).sort((first, second) => first - second)[0];

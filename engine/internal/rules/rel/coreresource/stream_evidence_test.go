@@ -1,0 +1,127 @@
+package coreresource
+
+import (
+	"maps"
+	"strings"
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
+)
+
+// pipeReports maps the line text of every reported pipe to "confirmed", "names" or "plain".
+func pipeReports(t *testing.T, source string) map[string]string {
+	t.Helper()
+	project := testprogram.New(t, map[string]string{"server.ts": source, "log.ts": `
+export const watch = (stream: any) => { stream.on("error", console.error) };
+export const count = (stream: any) => { stream.on("data", console.log) };`})
+	file := project.File(t, "server.ts")
+	context := rule.NewContext(project.Engine.Scan, project.Engine, file, "rel")
+	reports := map[string]string{}
+	context.Reporter = func(_ *rule.Context, report rule.Report) {
+		state := "plain"
+		if strings.HasPrefix(report.ContextualReason, "Only the names") {
+			state = "names"
+		}
+		if report.Details != nil {
+			state = "confirmed"
+		}
+		reports[tsx.Text(file, report.Node)] = state
+	}
+	for _, node := range tsx.Preorder(file) {
+		if ast.IsCallExpression(node) {
+			checkPipe(node, context)
+		}
+	}
+	return reports
+}
+
+func TestPipeStreamEvidence(t *testing.T) {
+	got := pipeReports(t, `
+import fs from "node:fs";
+import net from "node:net";
+import { PassThrough } from "node:stream";
+import { count, watch } from "./log";
+declare const form: any, library: any, busboy: any, server: any;
+export function assigned(file: any) { let output: any = null; output = fs.createWriteStream("a"); file.pipe(output) }
+export function named(uploadStream: any) { uploadStream.pipe(library.target) }
+busboy.on("file", (name: string, upload: any) => { upload.pipe(library.disk) });
+form.on("file", (name: string, other: any) => { other.pipe(library.disk) });
+server.on("upgrade", (req: any, socket: any) => {
+  const upstream = net.connect(1, () => { upstream.pipe(socket); socket.pipe(upstream) });
+  upstream.on("error", () => socket.destroy());
+  socket.on("error", () => upstream.destroy());
+});
+export function helped() { const first = new PassThrough(), second = new PassThrough(); watch(first); watch(second); first.pipe(second) }
+export function counted() { const third = new PassThrough(), fourth = new PassThrough(); count(third); count(fourth); third.pipe(fourth) }
+export function chained(inner: any) { const client = net.connect(1).setNoDelay().on("error", console.error); client.pipe(client) }
+export function registered() { const peer = net.connect(2).on("error", console.error).on("close", console.log); peer.pipe(peer) }
+`)
+	want := map[string]string{
+		"file.pipe(output)":                 "plain",
+		"uploadStream.pipe(library.target)": "names",
+		"upload.pipe(library.disk)":         "plain",
+		"third.pipe(fourth)":                "plain",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("reports = %v, want %v", got, want)
+	}
+}
+
+func TestPipeCrashEvidence(t *testing.T) {
+	got := pipeReports(t, `
+import fs from "node:fs";
+import { Readable } from "node:stream";
+declare const app: any, axios: any, upstreamBody: any;
+app.get("/read", (req: any, res: any) => { fs.createReadStream("a").pipe(res) });
+app.get("/heard", (req: any, res: any) => { const heard = fs.createReadStream("a"); heard.on("error", console.error); heard.pipe(res) });
+app.put("/write", (req: any, res: any) => { const disk = fs.createWriteStream("b"); req.pipe(disk) });
+app.get("/proxy", async (req: any, res: any) => { const image = await axios.get("u", { responseType: "stream" }); image.data.pipe(res) });
+app.get("/web", (req: any, res: any) => { Readable.fromWeb(upstreamBody).pipe(res) });
+export function job(target: any) { fs.createReadStream("job").pipe(target) }
+export const plugin = { configureServer(server: any) { server.use((req: any, res: any) => { fs.createReadStream("dev").pipe(res) }) } };
+`)
+	want := map[string]string{
+		`fs.createReadStream("a").pipe(res)`:       "confirmed",
+		"heard.pipe(res)":                          "plain",
+		"req.pipe(disk)":                           "confirmed",
+		"image.data.pipe(res)":                     "plain",
+		"Readable.fromWeb(upstreamBody).pipe(res)": "confirmed",
+		`fs.createReadStream("job").pipe(target)`:  "plain",
+		`fs.createReadStream("dev").pipe(res)`:     "plain",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("reports = %v, want %v", got, want)
+	}
+}
+
+func TestCrashEvidenceNeedsStreamNobodyElseHandles(t *testing.T) {
+	got := pipeReports(t, `
+import fs from "node:fs";
+import { once } from "node:events";
+declare const app: any, guard: any, library: any, events: string[], store: any;
+class Files { createReadStream(name: string) { const file = fs.createReadStream(name); file.on("error", console.error); return file } }
+const files = new Files();
+app.put("/executor", async (req: any, res: any) => { const saved = fs.createWriteStream("a"); library.gzip().on("error", console.error).pipe(saved); await new Promise((done, fail) => { saved.on("finish", done); saved.on("error", fail) }); res.end() });
+app.put("/once", async (req: any, res: any) => { const waited = fs.createWriteStream("a"); library.gzip().on("error", console.error).pipe(waited); await once(waited, "finish"); res.end() });
+app.get("/guarded", (req: any, res: any) => { const guarded = fs.createReadStream("a"); guard(guarded); guarded.pipe(res) });
+app.get("/alias", (req: any, res: any) => { const first = fs.createReadStream("a"); const second = first; second.on("error", console.error); first.pipe(res) });
+app.get("/shorthand", (req: any, res: any) => { const tracked = fs.createReadStream("a"); library.track({ tracked }); tracked.pipe(res) });
+app.get("/dynamic", (req: any, res: any) => { const looped = fs.createReadStream("a"); for (const event of events) looped.on(event, console.error); looped.pipe(res) });
+app.get("/project", (req: any, res: any) => { files.createReadStream("a").pipe(res) });
+app.get("/bucket", (req: any, res: any) => { store.file("b").createReadStream().pipe(res) });
+app.get("/closed", (req: any, res: any) => { const closed = fs.createReadStream("a"); closed.on("close", () => res.end()); req.on("close", () => closed.destroy()); closed.pipe(res) });
+app.put("/later", (req: any, res: any) => { let output: any = null; output = fs.createWriteStream("a"); req.pipe(output); req.on("end", () => { if (output !== null) res.end() }) });
+`)
+	want := map[string]string{
+		"guarded.pipe(res)": "plain", "first.pipe(res)": "plain", "tracked.pipe(res)": "plain", "looped.pipe(res)": "plain",
+		`files.createReadStream("a").pipe(res)`:        "plain",
+		`store.file("b").createReadStream().pipe(res)`: "confirmed",
+		"closed.pipe(res)":                             "confirmed", "req.pipe(output)": "confirmed",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("reports = %v, want %v", got, want)
+	}
+}

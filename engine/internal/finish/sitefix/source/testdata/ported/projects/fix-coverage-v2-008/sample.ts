@@ -1,0 +1,1 @@
+useEffect(() => { window.addEventListener('click', handler); return () => window.removeEventListener('click', handler); }, []);

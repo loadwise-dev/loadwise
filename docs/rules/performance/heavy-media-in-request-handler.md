@@ -18,7 +18,7 @@ This rule is hidden by default: its precision on projects Loadwise was not tuned
 
 ## How to review or fix
 
-Move it to a job queue or worker thread. Contextual, because offloading changes the API.
+Move it to a job queue or worker thread. Findings are lower confidence, because offloading changes the API.
 
 ## Configuration
 

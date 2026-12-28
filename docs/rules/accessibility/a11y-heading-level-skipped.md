@@ -12,6 +12,8 @@ fixable: manual
 
 A heading jumps more than one level down, which leaves a gap in the page outline.
 
+Use `--all-findings` to inspect heading gaps in TypeDoc's generated theme. Check the theme for generated headings and the source Markdown for headings you wrote.
+
 ## How to review or fix
 
 Review the outline and use the next heading level, styling it with CSS as needed.

@@ -1,0 +1,127 @@
+[
+ {
+  "name": "basic",
+  "file": "a.ts",
+  "source": "import { x } from './x';\nimport type { T } from './t';\nimport './side';\nimport def, * as ns from './ns';\nimport { unused } from './unused';\nconsole.log(x);\nfunction f() { return def; }\nexport { y } from './y';\nexport type { Z } from './z';\nexport * from './all';\nexport { w as ww };\nimport w from './w';\n"
+ },
+ {
+  "name": "require",
+  "file": "b.ts",
+  "source": "const a = require('./a');\nfunction f() { return require('./b'); }\nif (cond) require('./c');\nconst d = cond && require('./d');\nmodule.require('./m');\nfunction g(require) { return require('./shadow'); }\nrequire('./e', 1);\nimport('./dyn');\nimport(`./tpl`);\ntry { require('./t'); } catch {}\n(() => { if (!enabled) return; require('./after'); })();\n(function () { require('./iife'); })();\n(async () => { require('./async'); })();\n"
+ },
+ {
+  "name": "constenum",
+  "file": "c.ts",
+  "source": "import { E, F, G } from './e';\nimport { H } from './h';\nconsole.log(E.A, E['B'], F.x);\nlet q = G;\nfunction f() { return H.a; }\n",
+  "options": {}
+ },
+ {
+  "name": "constenum-isolated",
+  "file": "c2.ts",
+  "source": "import { E } from './e';\nconsole.log(E.A);\n",
+  "options": {
+   "isolatedModules": true
+  }
+ },
+ {
+  "name": "constenum-empty",
+  "file": "c3.ts",
+  "source": "import { E } from './e';\nimport { N } from './n';\nconsole.log(typeof 1);\nfunction f() { return N.a; }\n"
+ },
+ {
+  "name": "jsx",
+  "file": "d.tsx",
+  "source": "import React from 'react';\nimport { Frag } from './frag';\nimport { Comp } from './comp';\nconst x = <Comp />;\nconst y = <>hi</>;\n",
+  "options": {
+   "jsx": 1
+  }
+ },
+ {
+  "name": "nest",
+  "file": "e.ts",
+  "source": "import { Module, forwardRef } from '@nestjs/common';\nimport { Other } from './other';\nimport { Third } from './third';\n@Module({ imports: [forwardRef(() => Other), Third] })\nexport class AppModule {}\n"
+ },
+ {
+  "name": "decorators",
+  "file": "f.ts",
+  "source": "import { Dep } from './dep';\nimport { Rel } from './rel';\nimport { Ns } from './ns';\n@Injectable()\nexport class S { constructor(private dep: Dep, @Inject(() => Rel) r: Rel) {}\n  @Prop() field: Ns.Inner;\n  @Prop(() => Rel) other: Rel;\n}\n",
+  "options": {
+   "emitDecoratorMetadata": true,
+   "experimentalDecorators": true
+  }
+ },
+ {
+  "name": "importequals",
+  "file": "g.ts",
+  "source": "import fs = require('./fs');\nexport import ex = require('./ex');\nimport type tt = require('./tt');\nconsole.log(fs);\n"
+ },
+ {
+  "name": "extends",
+  "file": "h.ts",
+  "source": "import { Base } from './base';\nimport { Mixin } from './mixin';\nclass A extends Base {}\nclass B extends Mixin(Object) {}\ninterface I extends Base {}\ndeclare const z: typeof Mixin;\n"
+ },
+ {
+  "name": "flow",
+  "file": "i.ts",
+  "source": "import { a } from './a';\nimport { b } from './b';\nimport { c } from './c';\nimport { d } from './d';\nimport { e } from './e';\nimport { f } from './f';\nfunction one() { return a; }\nconst t = cond ? b : 1;\nif (cond) { c; }\nfor (const q of d) {}\nwhile (e) { f; }\nclass K { static s = a; p = b; @dec() m() { return c; } }\n"
+ },
+ {
+  "name": "js",
+  "file": "j.js",
+  "source": "import { a } from './a';\nconst b = require('./b');\nexport { c } from './c';\n/** @type {import('./t').T} */\nconst v = a;\n"
+ },
+ {
+  "name": "unicode",
+  "file": "k.ts",
+  "source": "const s = '\ud83d\ude00'; import { u } from './u'; console.log(u);\nconst t = '\ud83d\ude00' + require('./v');\n"
+ },
+ {
+  "name": "shadow",
+  "file": "l.ts",
+  "source": "import { a } from './a';\nfunction f(a) { return a; }\nfunction g() { const { a } = obj; return a; }\nfunction h() { return a; }\ntry {} catch (a) { a; }\nimport { b } from './b'; const o = { b, c: 1 };\n"
+ },
+ {
+  "name": "requireimport",
+  "file": "m.ts",
+  "source": "import require = require('./r');\nconst q = require('./nope');\n"
+ },
+ {
+  "name": "declare",
+  "file": "n.ts",
+  "source": "declare module 'x' { import { a } from './a'; const v: typeof a; }\ndeclare const require: any;\nrequire('./decl');\nimport { t } from './t';\nlet u: t;\nexport const val = t;\n"
+ },
+ {
+  "name": "jsx-classic",
+  "file": "d2.tsx",
+  "source": "import React from 'react';\nimport { Comp } from './comp';\nconst x = <Comp />;\nconst y = <>hi</>;\n",
+  "options": {
+   "jsx": 2
+  }
+ },
+ {
+  "name": "jsx-pragma",
+  "file": "d3.tsx",
+  "source": "/** @jsx h */\nimport { h } from './h';\nimport { Fragment } from './frag';\nconst x = <div />;\n",
+  "options": {
+   "jsx": 2
+  }
+ },
+ {
+  "name": "verbatim",
+  "file": "v.ts",
+  "source": "import { a } from './a';\nimport type { b } from './b';\nimport { type c, d } from './d';\nexport { type e } from './e';\nexport { f } from './f';\n",
+  "options": {
+   "verbatimModuleSyntax": true
+  }
+ },
+ {
+  "name": "export-const-enum",
+  "file": "ce.ts",
+  "source": "export const enum A { X }\nconst enum B { Y }\nexport { B };\nexport const enum C { Z }\nexport declare const enum D {}\nexport const enum E {}\nnamespace E { export const q = 1; }\nexport { A as AA };\nimport { Imp } from './imp';\nexport { Imp };\nexport const enum Imp { W }\n"
+ },
+ {
+  "name": "comma-chain",
+  "file": "cc.ts",
+  "source": "import { a } from './a';\nconst v = (0, a)();\nconst s = a?.b;\nconst t = a?.[0];\nconst u = x?.(a);\nlet y = z || a;\nlet w = z ??= a;\nswitch (a) { case 1: break; }\n"
+ }
+]

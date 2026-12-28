@@ -55,7 +55,11 @@ When the package depends on the framework, Nuxt auto-loaded folders (including `
 
 The text report labels a rule's generic example "Example (generic, adapt it to this code):" rather than as a proposed edit.
 
-JS and TS use the TypeScript parser; the optional ast-grep executable supplies parsers for Python, Go, Java, C#, Rust, PHP, Ruby, Kotlin, C and C++ (a `.h` file uses the C grammar). Direct import extraction is provided for JS/TS: it resolves project-local modules and TypeScript paths and ignores type-only imports. Discovery uses tracked and nonignored untracked Git files where available and a directory walk elsewhere, skipping dependency directories and minified files; `build`, `dist`, `coverage`, `target` and `vendor` are skipped only at the scanned root or beside a project manifest such as `package.json`.
+JS and TS use the TypeScript parser. The optional ast-grep executable supplies parsers for Python, Go, Java, C#, Rust, PHP, Ruby, Kotlin, C and C++. Loadwise selects C or C++ for `.h` files based on their contents. Headers with Objective-C markers such as `#import` fall outside this coverage. Direct import extraction for JS/TS resolves project-local modules and TypeScript paths and ignores type-only imports. Discovery uses tracked and nonignored untracked Git files where available and a directory walk elsewhere, skipping dependency directories and files it recognizes as minified. `build`, `dist`, `coverage`, `target` and `vendor` are skipped only at the scanned root or beside a project manifest such as `package.json`.
+
+Some generated code sits inside files that pass discovery. Use `--all-findings` to review complexity warnings in recognized JSweet classes, line-wrapped bundles and patched library copies. A JSweet class can share a file with hand-written code that still gets the usual checks.
+
+Findings whose fix would edit a [copied or generated file](/false-positives#generated-and-copied-code) are also only shown with `--all-findings`. A duplicate or a dependency cycle is only hidden when every file in the group qualifies, and an [unreferenced file](/rules/maintainability/unreferenced-file) that is only build output is still reported.
 
 ### Native parser limits
 

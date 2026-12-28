@@ -1,0 +1,23 @@
+import fs from 'fs';
+var topLevel = 1;
+async function f(p: Promise<number>) {
+  const v = await p.then((x) => x + 1);
+  const found = await probe().then(() => true, (error) => { log(error); return false; });
+  const lazy = await import('./m').then((m) => m.x);
+  const multi = await a().then(b).then(c);
+  return fetch('u').then((r) => r.json()).then((j) => j);
+}
+function g() { return arguments.length; }
+function h(a) { return arguments[0]; }
+const arrowOwner = function () { return () => arguments; };
+function push() { dataLayer.push(arguments); }
+const w = new Promise((resolve, reject) => other().then(resolve, reject));
+const w2 = new Promise((resolve) => { return src().then(resolve); });
+const w3 = new Promise(async (resolve) => resolve(1));
+for (var i = 0; i < 2; i++) {}
+declare var ambient: number;
+// eslint-disable-next-line no-var
+var kept = 1;
+fs.readFile('a', (err, data) => {});
+fs.mkdir('a', (error) => cb(error));
+export {};

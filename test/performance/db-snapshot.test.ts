@@ -4,7 +4,9 @@ import test from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
 import { buildPostgresModel } from '../../lib/performance/db/checks.js';
 import { measureRoundTrip, snapshotTables, buildSnapshot, writeSnapshot } from '../../lib/performance/db/snapshot.js';
-import { loadSnapshot } from '../../lib/performance/schema/context.js';
+import type { SchemaSnapshot } from '../../lib/performance/types/db-snapshot.js';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 
 function catalog() {
   return {
@@ -72,7 +74,7 @@ test('the round trip is the median of timed probes after warm-up, labelled measu
   assert.deepEqual(result, { medianMs: 1.5, runs: 3, kind: 'measured', measuredFrom: 'cli-host' });
 });
 
-test('a snapshot written by db is read back by the schema context reader', (t) => {
+test('a snapshot written by db is accepted by --schema', (t) => {
   const directory = tempDirectory(t, 'bpc-db-snapshot-');
   const filename = path.join(directory, 'new', 'nested', 'snapshot.json');
   const snapshot = buildSnapshot({
@@ -84,7 +86,14 @@ test('a snapshot written by db is read back by the schema context reader', (t) =
     capturedAt: new Date('2026-11-18T09:30:00Z'),
   });
   writeSnapshot(filename, snapshot);
-  const loaded = loadSnapshot(filename);
+  fs.writeFileSync(path.join(directory, 'app.ts'), 'export {};\n');
+  const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
+  const scan = spawnSync(process.execPath, [bin, 'perf', 'app.ts', '--schema', filename], {
+    cwd: directory,
+    encoding: 'utf8',
+  });
+  assert.equal(scan.status, 0, scan.stderr);
+  const loaded: SchemaSnapshot = JSON.parse(fs.readFileSync(filename, 'utf8'));
   assert.deepEqual(loaded, snapshot);
   assert.equal(loaded.version, 1);
   assert.equal(loaded.statsAgeDays, 12.3);

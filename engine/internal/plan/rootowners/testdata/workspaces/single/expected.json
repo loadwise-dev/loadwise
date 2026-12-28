@@ -1,0 +1,10 @@
+{
+  "every": true,
+  "calls": [
+    [
+      "tsconfig.json",
+      "src/index.ts",
+      true
+    ]
+  ]
+}

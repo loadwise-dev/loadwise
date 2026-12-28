@@ -1,0 +1,1 @@
+logger.info(next() || password);

@@ -3,11 +3,9 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import ts from 'typescript';
-import { listFiles, createResolver } from '../../../lib/maintainability/cli/inputs.js';
+import { listFiles } from '../../../lib/shared/system/project-files.js';
 import type { TestContext } from 'node:test';
 import type { FileMap } from '../../types/project-files.js';
-import type { UnscannedLocation } from '../../../lib/maintainability/types/module-resolver.js';
 import { tempProject, temporaryRoot } from '../../shared/temp-project.js';
 import { workspaceGitEntries } from '../../../lib/shared/system/git-inventory.js';
 
@@ -164,140 +162,6 @@ test('a replaced tracked directory cannot pull external files into the inventory
   assert.deepEqual(listFiles(root), []);
 });
 
-test('nearest inherited aliases and emitted .js imports resolve only to inventoried implementations', (context) => {
-  const root = fixture(context, {
-    'tsconfig.json': '{"extends":"./configs/base.json"}',
-    'configs/base.json': '{"compilerOptions":{"baseUrl":"..","paths":{"@core/*":["src/core/*"]}}}',
-    'src/entry.ts': '',
-    'src/core/item.ts': '',
-    'src/core/types.d.ts': '',
-    'feature/jsconfig.json':
-      '{"extends":"../configs/base.json","compilerOptions":{"baseUrl":".","verbatimModuleSyntax":true,"paths":{"@core/*":["local/*"]}}}',
-    'feature/entry.js': '',
-    'feature/local/item.ts': '',
-    'feature/local/missing.ts': '',
-    'node_modules/library/package.json': '{"main":"index.js"}',
-    'node_modules/library/index.js': '',
-  });
-  const files = new Set(listFiles(root, ['feature/local/missing.ts']));
-  const resolve = createResolver(root, files);
-  const primary = path.join(root, 'src/entry.ts');
-  const nested = path.join(root, 'feature/entry.js');
-  const nestedOptions = resolve.optionsFor(nested);
-  const primaryOptions = resolve.optionsFor(primary);
-  assert.ok(nestedOptions && primaryOptions);
-  assert.equal(nestedOptions.verbatimModuleSyntax, true);
-  assert.equal(primaryOptions.verbatimModuleSyntax, undefined);
-  assert.equal(resolve('@core/item', primary), 'src/core/item.ts');
-  assert.equal(resolve('./core/item.js', primary), 'src/core/item.ts');
-  assert.equal(resolve('@core/item', nested), 'feature/local/item.ts');
-  assert.equal(resolve('@core/missing', nested), undefined);
-  assert.equal(resolve('@core/types', primary), undefined);
-  assert.equal(resolve('library', primary), undefined);
-  assert.equal(resolve('node:fs', primary), undefined);
-});
-
-test('repeated external imports share a physical lookup but still notify every caller', (context) => {
-  const root = fixture(context, {
-    'src/a.ts': '',
-    'src/b.ts': '',
-    'node_modules/library/package.json': '{"main":"index.js"}',
-    'node_modules/library/index.js': '',
-  });
-  const files = ['src/a.ts', 'src/b.ts'];
-  const resolve = createResolver(root, files);
-  const physical = context.mock.method(fs.realpathSync, 'native');
-  const outside = context.mock.fn();
-  const lookup = (file: string) => resolve('library', path.join(root, file), undefined, outside);
-  assert.equal(lookup(files[0]), undefined);
-  const initial = physical.mock.callCount();
-  assert.ok(initial > 0);
-  assert.equal(lookup(files[1]), undefined);
-  assert.equal(physical.mock.callCount(), initial);
-  assert.equal(outside.mock.callCount(), 2);
-});
-
-test('an unscanned import target is reported as an installed package or as an unscanned project file', (context) => {
-  const root = fixture(context, {
-    'src/a.ts': '',
-    'dist/util.d.ts': 'export declare const util: number;',
-    'node_modules/library/package.json': '{"main":"index.js"}',
-    'node_modules/library/index.js': '',
-  });
-  const resolve = createResolver(root, ['src/a.ts']);
-  const locationOf = (specifier: string) => {
-    const locations: UnscannedLocation[] = [];
-    resolve(specifier, path.join(root, 'src/a.ts'), undefined, (location) => locations.push(location));
-    return locations;
-  };
-  assert.deepEqual(locationOf('library'), ['package']);
-  assert.deepEqual(locationOf('../dist/util.js'), ['project']);
-  assert.deepEqual(locationOf('./missing'), []);
-});
-
-test('a base config from an uninstalled package keeps local settings while a missing relative base fails', (context) => {
-  const root = fixture(context, {
-    'tsconfig.json':
-      '{"extends":"@workspace/tsconfig/library.json","compilerOptions":{"baseUrl":".","paths":{"@core/*":["src/core/*"]}}}',
-    'src/entry.ts': '',
-    'src/core/item.ts': '',
-  });
-  const resolve = createResolver(root, new Set(listFiles(root)));
-  assert.equal(resolve('@core/item', path.join(root, 'src/entry.ts')), 'src/core/item.ts');
-
-  fs.writeFileSync(path.join(root, 'tsconfig.json'), '{"extends":"./configs/missing.json"}');
-  const broken = createResolver(root, new Set(listFiles(root)));
-  assert.throws(() => broken('./core/item', path.join(root, 'src/entry.ts')), /Invalid compiler configuration/);
-});
-
-test('a missing base is reported once per resolver and remains visible on a later scan', (context) => {
-  const root = fixture(context, {
-    'tsconfig.json': '{"extends":"@project/base-config/tsconfig.json"}',
-    'src/entry.ts': '',
-    'src/item.ts': '',
-  });
-  const notes = context.mock.method(console, 'error', () => {});
-  for (let index = 0; index < 2; index++) {
-    const resolve = createResolver(root, listFiles(root));
-    resolve('./item', path.join(root, 'src/entry.ts'));
-    resolve('./entry', path.join(root, 'src/item.ts'));
-  }
-  assert.equal(notes.mock.callCount(), 2);
-});
-
-test('an explicit JSONC base supplies inherited compiler aliases', (context) => {
-  const root = fixture(context, {
-    'tsconfig.json': '{"extends":"./base.jsonc"}',
-    'base.jsonc': '{// shared settings\n"compilerOptions":{"paths":{"@core/*":["./src/core/*"]}}}',
-    'src/entry.ts': '',
-    'src/core/item.ts': '',
-  });
-  const resolve = createResolver(root, listFiles(root));
-  assert.equal(resolve('@core/item', path.join(root, 'src/entry.ts')), 'src/core/item.ts');
-});
-
-test('conditional package imports respect the usage-site resolution mode', (context) => {
-  const source = "import '#impl'; import value = require('#impl');";
-  const root = fixture(context, {
-    'package.json': '{"type":"module","imports":{"#impl":{"import":"./esm.js","require":"./cjs.js"}}}',
-    'tsconfig.json': '{"compilerOptions":{"module":"NodeNext","moduleResolution":"NodeNext"}}',
-    'entry.ts': source,
-    'esm.ts': '',
-    'cjs.ts': '',
-  });
-  const filename = path.join(root, 'entry.ts');
-  const parsed = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true);
-  const resolve = createResolver(root, listFiles(root));
-  const [importDeclaration, importEquals] = parsed.statements;
-  assert.ok(importDeclaration && ts.isImportDeclaration(importDeclaration));
-  assert.ok(ts.isStringLiteralLike(importDeclaration.moduleSpecifier));
-  assert.ok(importEquals && ts.isImportEqualsDeclaration(importEquals));
-  assert.ok(ts.isExternalModuleReference(importEquals.moduleReference));
-  assert.ok(ts.isStringLiteralLike(importEquals.moduleReference.expression));
-  assert.equal(resolve('#impl', filename, importDeclaration.moduleSpecifier), 'esm.ts');
-  assert.equal(resolve('#impl', filename, importEquals.moduleReference.expression), 'cjs.ts');
-});
-
 test('build-output folder names are skipped only at the root or beside a manifest, not as source folders', (context) => {
   const root = fixture(context, {
     'build/out.ts': '',
@@ -317,13 +181,6 @@ test('build-output folder names are skipped only at the root or beside a manifes
   ]);
 });
 
-test('solution references resolve aliases for files in the corresponding project', (context) => {
-  const root = fixture(context, {
-    'tsconfig.json': '{"files":[],"references":[{"path":"./tsconfig.app.json"}]}',
-    'tsconfig.app.json': '{"compilerOptions":{"paths":{"@/*":["./src/*"]}},"include":["src"]}',
-    'src/app.ts': '',
-    'src/lib.ts': '',
-  });
-  const resolve = createResolver(root, ['src/app.ts', 'src/lib.ts']);
-  assert.equal(resolve('@/lib', path.join(root, 'src/app.ts')), 'src/lib.ts');
-});
+// Paired with TestResolverEmptyPathCapture and TestResolverEmptyCaptureIgnoresSubstitutionDecoys in
+// engine/internal/shared/maintinputs/empty_capture_test.go. An empty wildcard capture leaves the
+// target alone instead of substituting an empty string; exact keys and nonempty captures still win.

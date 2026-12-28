@@ -227,9 +227,7 @@ test('producer fingerprints the compiled CLI and rule packs across checkout path
     'dist/bin/loadwise.js',
     'dist/scripts/score-corpus.js',
     'dist/lib/rule.js',
-    'dist/polyglot/check.cjs',
     'polyglot/pack/rules.yml',
-    'lib/performance/vendor/typescript/index.js',
     'package-lock.json',
     'node_modules/parser/package.json',
   ];
@@ -261,6 +259,26 @@ test('producer fingerprints the compiled CLI and rule packs across checkout path
   assert.notEqual(second(), first);
 });
 
+test('producer fingerprints the engine binary that scans', (context) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-engine-digest-'));
+  const configured = process.env.LOADWISE_ENGINE_BINARY;
+  context.after(() => {
+    if (configured === undefined) delete process.env.LOADWISE_ENGINE_BINARY;
+    else process.env.LOADWISE_ENGINE_BINARY = configured;
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+  for (const file of ['dist/bin/loadwise.js', 'dist/lib/rule.js']) {
+    fs.mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
+    fs.writeFileSync(path.join(directory, file), 'compiled');
+  }
+  process.env.LOADWISE_ENGINE_BINARY = path.join(directory, 'engine-binary');
+  const digestWith = (binary: string) => {
+    fs.writeFileSync(path.join(directory, 'engine-binary'), binary);
+    return producer(directory, 'same-commit', {}, 'labels').runtimeDigest;
+  };
+  assert.notEqual(digestWith('rebuilt'), digestWith('original'));
+});
+
 test('replay verifies input versions, observed pins, timing, engine and the actual saved report bytes', (context) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-evidence-'));
   context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
@@ -269,8 +287,6 @@ test('replay verifies input versions, observed pins, timing, engine and the actu
   const producer = {
     commit: 'test-sha',
     node: process.version,
-    typescript: '6',
-    nativeTypescript: '7',
     runtimeDigest: 'runtime',
     manifestDigest: 'manifest',
     labelDigest: 'labels',

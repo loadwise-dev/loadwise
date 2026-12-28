@@ -7,8 +7,6 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { applyChangesToText } from '../../../lib/editor/apply-fix.js';
-import { applyEdits, hunksFor, lineStartsOf, normalize } from '../../../lib/shared/fix/fix-hunks.js';
 import { isRecord } from '../../../lib/shared/system/is-record.js';
 import { introducedSyntaxError } from '../../../lib/shared/fix/fix-safety.js';
 import { formatBiome, projectBiome } from '../../../lib/shared/fix/fix-presentation-biome.js';
@@ -16,15 +14,12 @@ import { formatRanges } from '../../../lib/shared/fix/fix-presentation-prettier.
 import { labelledLines } from '../../../lib/shared/fix/fix-terminal.js';
 import {
   createWriteTracker,
-  dropConflictingComments,
   formatUpdates,
   missingPrettierNote,
-  rememberCommentRow,
   whyComment,
-  withWhyComment,
   withoutWhyComment,
 } from '../../../lib/shared/fix/fix-presentation.js';
-import type { Finding, FixChange, LoadedFile, TextEdit } from '../../../lib/shared/types.js';
+import type { Finding, FixChange } from '../../../lib/shared/types.js';
 import type { FixableFinding } from '../../types/findings.js';
 import type { TestContext } from 'node:test';
 import { exampleFor } from '../../../lib/editor/performance-examples.js';
@@ -39,49 +34,6 @@ const comment =
   '// Loadwise array-repeated-membership: A Set answers each membership test in\n// constant time, where includes scanned the whole array.';
 // The comment as inserted above a statement indented by two spaces.
 const indentedComment = comment.replaceAll(/^/gm, '  ');
-const hunkJoinDistance = 3;
-
-function entryFor(text: string, filename = 'site.ts') {
-  return {
-    filename,
-    absolute: path.resolve(filename),
-    text,
-    lineStarts: lineStartsOf(text),
-    sourceFile: ts.createSourceFile(filename, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS),
-    scriptKind: ts.ScriptKind.TS,
-  };
-}
-
-// Replaces the first `find` after `after` with `replace`.
-function replaceEdit(text: string, find: string, replace: string, after = '') {
-  const start = text.indexOf(find, after ? text.indexOf(after) : 0);
-  return { start, end: start + find.length, text: replace };
-}
-
-// The text after the fix, with or without its why-comment, for an edit at the finding.
-function commented(text: string, edit: TextEdit, findingText = text.slice(edit.start, edit.end)) {
-  const entry = entryFor(text);
-  const result = withWhyComment({ ruleId, entry, edits: [edit], findingOffset: text.indexOf(findingText) });
-  assert.ok(result.edits);
-  return { ...result, text: applyEdits(text, result.edits) };
-}
-
-// Builds a fix the way the site-fix modules do.
-function buildFix(entry: LoadedFile, edits: TextEdit[], findingOffset: number) {
-  const result = withWhyComment({ ruleId, entry, edits, findingOffset });
-  assert.ok(result.edits);
-  const changes = hunksFor(entry, result.edits, hunkJoinDistance).map((hunk) => ({
-    ...hunk,
-    before: normalize(hunk.before),
-    after: normalize(hunk.after),
-  }));
-  const fix = { changes };
-  if (result.comment) {
-    assert.ok(result.row !== undefined);
-    rememberCommentRow(fix, entry.filename, result.row);
-  }
-  return fix;
-}
 
 // The fixtures' rules are hidden by default; `loadwise fix` sees them only when the config opts in.
 function temporaryDirectory(context: TestContext, prefix: string) {
@@ -115,12 +67,52 @@ test('the why-comment is the rule description, cut to its first sentence', () =>
   assert.equal(whyComment('not-a-rule'), undefined);
 });
 
-test('the why-comment starts after the byte order mark in both raw edits and rendered hunks', () => {
-  const text = '\uFEFFconst hit = ids.includes(1);';
-  const edit = replaceEdit(text, 'ids.includes(1)', 'new Set(ids).has(1)');
-  const expected = '\uFEFF' + comment + '\nconst hit = new Set(ids).has(1);';
-  assert.equal(commented(text, edit).text, expected);
-  assert.equal(buildFix(entryFor(text), [edit], edit.start).changes[0].after, expected);
+test('the why-comment goes above the statement once, indented like it, and --no-comments leaves it out', (context) => {
+  const directory = temporaryDirectory(context, 'loadwise-comment-placement-');
+  const lookup = 'rows.filter((row) => ids.includes(row))';
+  const signature = '(rows: number[], ids: number[]) {';
+  const source = [
+    'export function above' + signature,
+    '  const hit = ' + lookup + ';',
+    '  return hit;',
+    '}',
+    'export function reviewed' + signature,
+    '  // loadwise-reviewed other-rule -- checked',
+    '  /** The hit. */',
+    '  const hit = ' + lookup + ';',
+    '  return hit;',
+    '}',
+    'export function inCatch' + signature,
+    '  try {',
+    '    return rows;',
+    '  } catch {',
+    '    return ' + lookup + ';',
+    '  }',
+    '}',
+    '',
+  ].join('\n');
+  fs.writeFileSync(path.join(directory, 'package.json'), '{}');
+  fs.writeFileSync(path.join(directory, 'site.ts'), source);
+  const preview = (...args: string[]) => {
+    const run = spawnSync(
+      process.execPath,
+      [bin, 'fix', '--only', 'perf', '--rule', ruleId, '--all-findings', '--json', ...args],
+      { cwd: directory, encoding: 'utf8' },
+    );
+    const report: { pendingReview: FixableFinding[] } = JSON.parse(run.stdout);
+    return report.pendingReview.map((finding) => finding.fix.changes.map((change) => change.after).join('\n'));
+  };
+
+  const [above, reviewed, inCatch] = preview();
+  const inserted = indentedComment + '\n  const idsSet = new Set(ids);';
+  assert.ok(above.includes(inserted), above);
+  assert.equal(above.split(indentedComment).length, 2);
+  // A review directive and a JSDoc stay attached to their statement.
+  assert.ok(reviewed.startsWith(indentedComment), reviewed);
+  assert.ok(!reviewed.slice(indentedComment.length).includes('Loadwise'), reviewed);
+  assert.doesNotMatch(comment, /^\/\/\s+loadwise-reviewed\b/);
+  assert.doesNotMatch(inCatch, /Loadwise/);
+  for (const change of preview('--no-comments')) assert.doesNotMatch(change, /Loadwise/);
 });
 
 test('the why-comment wraps at 80 columns, and removing it keeps a project comment matching one of its lines', () => {
@@ -181,146 +173,6 @@ test('the why-comment names no identifier of the rule example that the fixed fil
     exampleOnly.filter((name) => words.has(name)),
     [],
   );
-});
-
-test('the why-comment goes on its own line above the statement holding the fixed site', () => {
-  const text = ['function find(ids: number[]) {', '  const hit = ids.includes(1);', '  return hit;', '}', ''].join(
-    '\n',
-  );
-  const result = commented(text, replaceEdit(text, 'ids.includes(1)', 'new Set(ids).has(1)'));
-  assert.equal(
-    result.text,
-    [
-      'function find(ids: number[]) {',
-      indentedComment,
-      '  const hit = new Set(ids).has(1);',
-      '  return hit;',
-      '}',
-      '',
-    ].join('\n'),
-  );
-});
-
-test('a decorated member takes the why-comment above its decorators', () => {
-  const text = ['class Controller {', '  @Get()', '  find(id: string) {}', '}', ''].join('\n');
-  const result = commented(text, replaceEdit(text, 'id: string', '{ id }: { id: string }'));
-  assert.equal(
-    result.text,
-    ['class Controller {', indentedComment, '  @Get()', '  find({ id }: { id: string }) {}', '}', ''].join('\n'),
-  );
-});
-
-test('no why-comment inside a template, after code on the same line, or in a catch block', () => {
-  const template = ['const html = `${[1].map((value) => {', '  return value;', '})}`;', ''].join('\n');
-  const inTemplate = commented(template, replaceEdit(template, 'value;', 'value + 1;'));
-  assert.equal(inTemplate.comment, undefined);
-  assert.doesNotMatch(inTemplate.text, /Loadwise/);
-  const sameLine = 'if (ready) { run(ids.includes(1)); }\n';
-  assert.equal(commented(sameLine, replaceEdit(sameLine, 'ids.includes(1)', 'set.has(1)')).comment, undefined);
-  const inCatch = 'try {\n  load();\n} catch {\n  report(ids.includes(1));\n}\n';
-  assert.equal(commented(inCatch, replaceEdit(inCatch, 'ids.includes(1)', 'set.has(1)')).comment, undefined);
-});
-
-test('the why-comment is added once, and a review directive or JSDoc above the statement stays attached', () => {
-  const already = ['function find(ids: number[]) {', indentedComment, '  const hit = ids.includes(1);', '}', ''].join(
-    '\n',
-  );
-  const repeated = commented(already, replaceEdit(already, 'ids.includes(1)', 'set.has(1)'));
-  assert.equal(repeated.comment, undefined);
-  assert.equal(repeated.text.split(indentedComment).length, 2);
-  const reviewed = [
-    'function find(ids: number[]) {',
-    '  // loadwise-reviewed other-rule -- checked',
-    '  /** The hit. */',
-    '  const hit = ids.includes(1);',
-    '}',
-    '',
-  ].join('\n');
-  assert.equal(
-    commented(reviewed, replaceEdit(reviewed, 'ids.includes(1)', 'set.has(1)')).text,
-    [
-      'function find(ids: number[]) {',
-      indentedComment,
-      '  // loadwise-reviewed other-rule -- checked',
-      '  /** The hit. */',
-      '  const hit = set.has(1);',
-      '}',
-      '',
-    ].join('\n'),
-  );
-  // The comment is not a review directive, so a rescan still reports the site.
-  assert.doesNotMatch(comment, /^\/\/\s+loadwise-reviewed\b/);
-});
-
-test('code inserted at the statement, such as a helper, takes the why-comment above it', () => {
-  const text = ['const hit = ids.includes(1);', ''].join('\n');
-  const helper = 'const set = new Set(ids);\n';
-  const result = withWhyComment({
-    ruleId,
-    entry: entryFor(text),
-    edits: [{ start: 0, end: 0, text: helper }, replaceEdit(text, 'ids.includes(1)', 'set.has(1)')],
-    findingOffset: text.indexOf('ids'),
-  });
-  assert.ok(result.edits);
-  assert.equal(applyEdits(text, result.edits), comment + '\n' + helper + 'const hit = set.has(1);\n');
-});
-
-test('two fixes anchored on one statement share a single why-comment and apply together', () => {
-  const text = [
-    'function find(ids: number[]) {',
-    '  const hit =',
-    '    ids.includes(1) ||',
-    '    ids.includes(2);',
-    '}',
-    '',
-  ].join('\n');
-  const entry = entryFor(text);
-  const findings = [1, 2].map((value): FixableFinding => {
-    const edit = replaceEdit(text, `ids.includes(${value})`, `set.has(${value})`);
-    return { ruleId, message: ruleId, fix: buildFix(entry, [edit], edit.start) };
-  });
-  assert.ok(findings.every((finding) => finding.fix.changes.some((change) => change.after.includes(indentedComment))));
-  dropConflictingComments(findings);
-  // Both keep the same comment-only change, so applying them together writes the comment once.
-  const commentChanges = findings.map((finding) =>
-    JSON.stringify(finding.fix.changes.filter((change) => change.after.includes(indentedComment))),
-  );
-  assert.equal(commentChanges[0], commentChanges[1]);
-  // `loadwise fix` writes a change shared by several fixes once.
-  const shared = new Map(
-    findings.flatMap((finding) => finding.fix.changes).map((change) => [JSON.stringify(change), change]),
-  );
-  const applied = applyChangesToText(text, [...shared.values()], { exactLocation: true });
-  assert.equal(
-    applied.text,
-    [
-      'function find(ids: number[]) {',
-      indentedComment,
-      '  const hit =',
-      '    set.has(1) ||',
-      '    set.has(2);',
-      '}',
-      '',
-    ].join('\n'),
-  );
-});
-
-test('--no-comments gives exactly the hunks built without the comment', () => {
-  const text = [
-    'function find(ids: number[]) {',
-    '  const hit = check(',
-    '    a,',
-    '    ids.includes(1),',
-    '  );',
-    '}',
-    '',
-  ].join('\n');
-  const entry = entryFor(text);
-  const edit = replaceEdit(text, 'ids.includes(1)', 'set.has(1)');
-  const withComment = buildFix(entry, [edit], edit.start);
-  assert.equal(withComment.changes.length, 2, 'the comment row is outside the code hunk');
-  const plain = hunksFor(entry, [edit], hunkJoinDistance).map((hunk) => ({ ...hunk, after: normalize(hunk.after) }));
-  assert.deepEqual(withoutWhyComment(withComment, ruleId).changes, plain);
 });
 
 test('--no-comments and --no-format are refused without a fix run', (context) => {

@@ -1,11 +1,11 @@
 // One minimal sample per maintainability fix builder, taken from the rule's own tests.
 import { nodeModules } from './package-stubs.js';
-import type { MaintainabilityVerificationCase } from '../../../types/fix-verification.js';
+import type { FixVerificationCase } from '../../fix-verification-cases.js';
 import type { FileMap } from '../../../types/project-files.js';
 
 const packageManifest = JSON.stringify({ private: true, type: 'module' });
 
-function sample(ruleId: string, files: FileMap): MaintainabilityVerificationCase {
+function sample(ruleId: string, files: FileMap): FixVerificationCase {
   return { ruleId, files: { 'package.json': packageManifest, ...files } };
 }
 
@@ -127,7 +127,7 @@ const deprecatedBuffer = [
   '',
 ].join('\n');
 
-const maintainabilityCases: MaintainabilityVerificationCase[] = [
+const maintainabilityCases: FixVerificationCase[] = [
   sample('deep-control-flow', { 'collect.js': nestedLoops }),
   sample('high-branch-complexity', { 'score.js': branchyScore }),
   sample('duplicate-implementation', { 'utils/day.mjs': sharedFunction, 'usage.mjs': copiedFunction }),

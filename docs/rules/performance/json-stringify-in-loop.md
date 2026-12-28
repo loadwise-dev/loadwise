@@ -22,7 +22,7 @@ A `const` set to `JSON.stringify(...)` in its declaration is accepted when its o
 
 A variable declared inside the loop can also hold the serialized value through a later `=` assignment, directly or through a conditional branch. On this path, every read of it in the loop must pass it to recognized output or store it in an indexed record, such as `res[key] = { body: stringifiedBody }`. The serialized value must still depend on the current item or index. Any other read, such as passing the variable to a project function, keeps the finding.
 
-Use `--all-findings` to review per-item encodings in output records and migration loops. When the payload changes on each iteration, moving serialization outside the loop would reuse the wrong value. Check whether the same item is encoded more than once.
+Per-item encodings in output records and migration loops are marked lower confidence. When the payload changes on each iteration, moving serialization outside the loop would reuse the wrong value. Check whether the same item is encoded more than once.
 
 This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 

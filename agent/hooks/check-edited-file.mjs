@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
-// Keep compound HTML templates aligned with accessibility/frontend-detect.ts.
+// Keep compound HTML templates aligned with shared/frontend-detect.ts.
 const MARKUP_FILE = /\.(?:html?(?:\.(?:jinja2?|j2))?|vue|svelte|astro)$/i;
 const JSX_EXTENSIONS = new Set(['.tsx', '.jsx']);
 const SHARED_POLYGLOT_CHECKERS = ['perf', 'rel', 'sec'];

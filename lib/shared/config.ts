@@ -23,7 +23,7 @@ import type {
   RuleOptions,
   RuleSetting,
 } from './types/settings.js';
-import { rejectDuplicateKeys } from '../performance/query-loops/query-policy.js';
+import { rejectDuplicateKeys } from './query-policy.js';
 import { loadEditorRulePacks, loadRulePacks } from './declarative-rule-packs.js';
 import type { DeclarativeImportRule } from './declarative-rule-packs.js';
 import {
@@ -36,7 +36,7 @@ import {
 import { normalizeSlashes } from './system/posix-path.js';
 import { didYouMean } from './system/nearest-match.js';
 import { noteIgnoredJsoncConfig } from './config-jsonc-note.js';
-import { validateAccessibilityPolicy } from '../accessibility/component-settings.js';
+import { validateAccessibilityPolicy } from './component-settings.js';
 import { validateSecurityModels } from './project-models.js';
 
 const configFileName = 'loadwise.config.json';
@@ -493,12 +493,26 @@ function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly st
     accessibility: config.accessibility,
     checkers: config.checkers,
     ...(loaded?.declarativeRules && { declarativeRules: loaded.declarativeRules }),
+    ruleLayers: layers.map(({ directory, config }) => ({
+      directory,
+      ...(config.rules && { rules: config.rules }),
+      overrides: config.overrides ?? [],
+    })),
     ruleOptions,
     mayEnableRule: (ruleId: string): boolean => !isRuleOffEverywhere(ruleId),
     isRuleEnabled(ruleId: string, fileBaseOrFilename: string, file?: string): boolean {
       return levelFor(ruleId, path.resolve(fileBaseOrFilename, file ?? '')) !== 'off';
     },
     isRuleOffEverywhere,
+    mayShowHiddenRule(ruleId: string): boolean {
+      if (showUnprovenRules) return true;
+      const shows = (setting: RuleSetting) => ['warn', 'error'].includes(levelOf(setting) ?? '');
+      return layers.some(
+        ({ config, overrides }) =>
+          (config.rules !== undefined && Object.hasOwn(config.rules, ruleId) && shows(config.rules[ruleId])) ||
+          overrides.some(({ rules }) => Object.hasOwn(rules, ruleId) && shows(rules[ruleId])),
+      );
+    },
     // Drops ignored paths and "off" rules and tags the rest with their "warn" or "error" level.
     // fileBase is the folder the findings' file paths are relative to.
     apply(findings: Finding[], fileBase: string): Finding[] {

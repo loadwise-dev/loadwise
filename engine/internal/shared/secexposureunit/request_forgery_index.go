@@ -1,0 +1,27 @@
+// Keyed by ts.SyntaxKind name; each check is (node, context) => void and reports through
+// context.report.
+package secexposureunit
+
+import (
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/sec"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/authcryptoplaintext"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/requestforgeryrootcookie"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestforgeryupload"
+)
+
+// The SSRF, zip slip, tar preserve paths, upload client name and file route rate limit checks have no unit of their
+// own; they run through the entries below.
+func init() {
+	const (
+		ssrfRule      = "ssrf-request-url"
+		zipSlipRule   = "zip-slip-extraction"
+		rateLimitRule = "auth-route-without-rate-limit"
+	)
+	registerCheck(sec.HookCall, "request-forgery/ssrf#checkRequestUrl", requestforgeryrootcookie.CheckRequestUrl, ssrfRule)
+	registerCheck(sec.HookCall, "request-forgery/zip-slip#checkArchiveWrite", requestforgeryrootcookie.CheckArchiveWrite, zipSlipRule)
+	registerCheck(sec.HookCall, "request-forgery/tar-preserve-paths#checkTarExtract", requestforgeryrootcookie.CheckTarExtract, zipSlipRule)
+	registerCheck(sec.HookCall, "request-forgery/upload-client-names#checkUploadWrite", requestforgeryupload.CheckUploadWrite, authcryptoplaintext.RuleId)
+	registerCheck(sec.HookNew, "request-forgery/tar-preserve-paths#checkTarUnpack", requestforgeryrootcookie.CheckTarUnpack, zipSlipRule)
+	registerCheck(sec.HookNew, "request-forgery/upload-client-names#checkFormidableRename", requestforgeryupload.CheckFormidableRename, authcryptoplaintext.RuleId)
+	registerCheck(sec.HookSourceFile, "auth-crypto/file-route-rate-limits#checkFileRoutes", requestforgeryupload.CheckFileRoutes, rateLimitRule)
+}

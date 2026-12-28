@@ -1,0 +1,3835 @@
+{
+ "discover": [
+  {
+   "files": {
+    "package.json": "{\"dependencies\":{\"@prisma/client\":\"6\"}}",
+    "prisma/migrations/20240101_a/migration.sql": "SELECT 1;",
+    "prisma/migrations/20240102_b/migration.sql": "SELECT 1;",
+    "prisma/migrations/migration_lock.toml": "provider = \"postgresql\"\n",
+    "prisma/schema.prisma": ""
+   },
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "prisma/migrations/20240101_a/migration.sql",
+      "framework": "prisma",
+      "dialect": "postgres"
+     },
+     {
+      "path": "prisma/migrations/20240102_b/migration.sql",
+      "framework": "prisma",
+      "dialect": "postgres"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    "db/migrations/1_a/migration.sql": "SELECT 1;",
+    "db/migrations/migration_lock.toml": "provider = \"sqlite\"\n",
+    "package.json": "{\"prisma\":{\"schema\":\"db/schema.prisma\"}}"
+   },
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "db/migrations/1_a/migration.sql",
+      "framework": "prisma",
+      "dialect": "sqlite"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    "drizzle.config.ts": "export default defineConfig({ dialect: 'turso', out: './migrations' });",
+    "migrations/0000_init.sql": "CREATE TABLE data (id INTEGER);"
+   },
+   "dialect": "",
+   "want": {
+    "files": [],
+    "skipped": [
+     "drizzle turso"
+    ],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    "db/out/0000_a.sql": "SELECT 1;",
+    "db/out/0001_b.sql": "SELECT 1;",
+    "db/out/meta/_journal.json": "{}",
+    "drizzle.config.ts": "export default defineConfig({ dialect: 'mysql', out: './db/out', schema: './s.ts' });"
+   },
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "db/out/0000_a.sql",
+      "framework": "drizzle",
+      "dialect": "mysql"
+     },
+     {
+      "path": "db/out/0001_b.sql",
+      "framework": "drizzle",
+      "dialect": "mysql"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    ".private/migrations/y.sql": "",
+    "dist/migrations/1-A.js": "",
+    "node_modules/lib/migrations/x.js": "",
+    "package.json": "{\"dependencies\":{\"pg\":\"8\",\"typeorm\":\"0.3\"}}",
+    "src/database/migrations/1-A.ts": "",
+    "src/database/migrations/10-C.ts": "",
+    "src/database/migrations/2-B.ts": "",
+    "src/database/migrations/a.spec.ts": "",
+    "src/database/migrations/b.db-spec.ts": "",
+    "src/database/migrations/notes.md": "",
+    "src/database/migrations/types.d.ts": ""
+   },
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "src/database/migrations/1-A.ts",
+      "framework": "code",
+      "dialect": "postgres"
+     },
+     {
+      "path": "src/database/migrations/2-B.ts",
+      "framework": "code",
+      "dialect": "postgres"
+     },
+     {
+      "path": "src/database/migrations/10-C.ts",
+      "framework": "code",
+      "dialect": "postgres"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    ".sequelizerc": "module.exports = { 'migrations-path': path.resolve('db', 'sequelize') };",
+    "db/knex/001_a.js": "",
+    "db/sequelize/002_b.cjs": "",
+    "knexfile.js": "module.exports = { client: 'mysql2', migrations: { directory: './db/knex' } };",
+    "package.json": "{\"dependencies\":{\"mysql2\":\"3\"}}"
+   },
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "db/knex/001_a.js",
+      "framework": "code",
+      "dialect": "mysql"
+     },
+     {
+      "path": "db/sequelize/002_b.cjs",
+      "framework": "code",
+      "dialect": "mysql"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    "migrations/1.sql": "SELECT 1;",
+    "package.json": "{\"dependencies\":{\"pg\":\"8\",\"mysql2\":\"3\"}}"
+   },
+   "dialect": "",
+   "error": "This project uses multiple migration dialects. Pass --dialect postgres, mysql, sqlite, or sqlserver."
+  },
+  {
+   "files": {
+    "migrations/1.sql": "SELECT 1;",
+    "package.json": "{\"dependencies\":{\"pg\":\"8\",\"mysql2\":\"3\"}}"
+   },
+   "dialect": "mysql",
+   "want": {
+    "files": [
+     {
+      "path": "migrations/1.sql",
+      "framework": "sql",
+      "dialect": "mysql"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    "migrations/1.js": "exports.up = () => {};",
+    "package.json": "{\"dependencies\":{\"knex\":\"3\",\"pg\":\"8\",\"sqlite3\":\"5\"}}"
+   },
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "migrations/1.js",
+      "framework": "code",
+      "dialect": "postgres"
+     }
+    ],
+    "skipped": [],
+    "notes": [
+     "Checked migrations as postgres: package.json lists a postgres driver and a SQLite driver. Pass --dialect sqlite to check them as SQLite."
+    ]
+   }
+  },
+  {
+   "files": {
+    "migrations/1.js": "exports.up = () => {};",
+    "package.json": "{\"dependencies\":{\"knex\":\"3\",\"pg\":\"8\",\"sqlite3\":\"5\"}}"
+   },
+   "dialect": "sqlite",
+   "want": {
+    "files": [
+     {
+      "path": "migrations/1.js",
+      "framework": "code",
+      "dialect": "sqlite"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    "migrations/1.js": "exports.up = () => {};",
+    "package.json": "{\"devDependencies\":{\"pg\":\"8\",\"better-sqlite3\":\"12\"}}"
+   },
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "migrations/1.js",
+      "framework": "code",
+      "dialect": "postgres"
+     }
+    ],
+    "skipped": [],
+    "notes": [
+     "Checked migrations as postgres: package.json lists a postgres driver and a SQLite driver. Pass --dialect sqlite to check them as SQLite."
+    ]
+   }
+  },
+  {
+   "files": {
+    "migrations/1.js": "exports.up = () => {};",
+    "package.json": "{\"devDependencies\":{\"pg\":\"8\",\"better-sqlite3\":\"12\"}}"
+   },
+   "dialect": "sqlite",
+   "want": {
+    "files": [
+     {
+      "path": "migrations/1.js",
+      "framework": "code",
+      "dialect": "sqlite"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    "migrations/1.js": "exports.up = () => {};",
+    "package.json": "{\"dependencies\":{\"mysql2\":\"3\",\"better-sqlite3\":\"12\"}}"
+   },
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "migrations/1.js",
+      "framework": "code",
+      "dialect": "mysql"
+     }
+    ],
+    "skipped": [],
+    "notes": [
+     "Checked migrations as mysql: package.json lists a mysql driver and a SQLite driver. Pass --dialect sqlite to check them as SQLite."
+    ]
+   }
+  },
+  {
+   "files": {
+    "migrations/1.js": "exports.up = () => {};",
+    "package.json": "{\"dependencies\":{\"mysql2\":\"3\",\"better-sqlite3\":\"12\"}}"
+   },
+   "dialect": "sqlite",
+   "want": {
+    "files": [
+     {
+      "path": "migrations/1.js",
+      "framework": "code",
+      "dialect": "sqlite"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    "migrations/1.sql": "SELECT 1;",
+    "package.json": "{\"dependencies\":{\"pg\":\"8\",\"mssql\":\"11\"},\"devDependencies\":{\"better-sqlite3\":\"12\"}}"
+   },
+   "dialect": "",
+   "error": "This project uses multiple migration dialects. Pass --dialect postgres, mysql, sqlite, or sqlserver."
+  },
+  {
+   "files": {
+    "migrations/1.sql": "SELECT 1;",
+    "package.json": "{\"dependencies\":{\"pg\":\"8\",\"mssql\":\"11\"},\"devDependencies\":{\"better-sqlite3\":\"12\"}}"
+   },
+   "dialect": "sqlserver",
+   "want": {
+    "files": [
+     {
+      "path": "migrations/1.sql",
+      "framework": "sql",
+      "dialect": "sqlserver"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    "migrations/1.sql": "SELECT 1;",
+    "package.json": "{\"dependencies\":{\"pg\":\"1\"},\"devDependencies\":{\"better-sqlite3\":\"12\"}}"
+   },
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "migrations/1.sql",
+      "framework": "sql",
+      "dialect": "postgres"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    "migrations/1.sql": "SELECT 1;",
+    "package.json": "{\"dependencies\":{\"mysql2\":\"1\"},\"devDependencies\":{\"better-sqlite3\":\"12\"}}"
+   },
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "migrations/1.sql",
+      "framework": "sql",
+      "dialect": "mysql"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    "migrations/1.sql": "SELECT 1;",
+    "package.json": "{\"dependencies\":{\"mssql\":\"1\"},\"devDependencies\":{\"better-sqlite3\":\"12\"}}"
+   },
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "migrations/1.sql",
+      "framework": "sql",
+      "dialect": "sqlserver"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    "migrations/1.sql": "SELECT 1;",
+    "package.json": "{\"dependencies\":{\"pg\":\"1\"},\"devDependencies\":{\"mssql\":\"11\"}}"
+   },
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "migrations/1.sql",
+      "framework": "sql",
+      "dialect": "postgres"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    "migrations/1.sql": "SELECT 1;",
+    "package.json": "{\"dependencies\":{\"mysql2\":\"1\"},\"devDependencies\":{\"mssql\":\"11\"}}"
+   },
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "migrations/1.sql",
+      "framework": "sql",
+      "dialect": "mysql"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    "migrations/1.sql": "SELECT 1;",
+    "package.json": "{\"devDependencies\":{\"better-sqlite3\":\"12\",\"mssql\":\"11\"}}"
+   },
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "migrations/1.sql",
+      "framework": "sql",
+      "dialect": "sqlite"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    "drizzle/1.sql": "SELECT 1;",
+    "drizzle.config.ts": "export default { dialect: 'postgresql', out: './drizzle' };",
+    "migrations/1.sql": "SELECT 1;",
+    "package.json": "{\"devDependencies\":{\"mssql\":\"11\"}}"
+   },
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "drizzle/1.sql",
+      "framework": "drizzle",
+      "dialect": "postgres"
+     },
+     {
+      "path": "migrations/1.sql",
+      "framework": "sql",
+      "dialect": "postgres"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    "migrations/1.sql": "SELECT 1;",
+    "package.json": "{\"devDependencies\":{\"mssql\":\"11\"}}"
+   },
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "migrations/1.sql",
+      "framework": "sql",
+      "dialect": "sqlserver"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "files": {
+    "package.json": "{\"dependencies\":{\"pg\":\"8\"}}",
+    "app/package.json": "{\"devDependencies\":{\"mssql\":\"11\"}}",
+    "app/migrations/1.sql": "SELECT 1;"
+   },
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "migrations/1.sql",
+      "framework": "sql",
+      "dialect": "postgres"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   },
+   "root": "app"
+  },
+  {
+   "files": {
+    "drizzle/1.sql": "SELECT 1;",
+    "drizzle.config.ts": "export default { dialect: 'postgresql', out: './drizzle' };",
+    "migrations/1.sql": "SELECT 1;",
+    "package.json": "{\"dependencies\":{\"mssql\":\"11\"}}"
+   },
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "drizzle/1.sql",
+      "framework": "drizzle",
+      "dialect": "postgres"
+     },
+     {
+      "path": "migrations/1.sql",
+      "framework": "sql",
+      "dialect": "postgres"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  }
+ ],
+ "paths": [
+  {
+   "inputs": [
+    "prisma/migrations/1_a/migration.sql",
+    "loose"
+   ],
+   "dialect": "",
+   "want": {
+    "files": [
+     {
+      "path": "prisma/migrations/1_a/migration.sql",
+      "framework": "prisma",
+      "dialect": "postgres"
+     },
+     {
+      "path": "loose/one.sql",
+      "framework": "sql",
+      "dialect": "postgres"
+     }
+    ],
+    "skipped": [],
+    "notes": []
+   }
+  },
+  {
+   "inputs": [
+    "missing.sql"
+   ],
+   "dialect": "",
+   "error": "Migration path does not exist: missing.sql"
+  }
+ ],
+ "sql": [
+  {
+   "dialect": "sqlserver",
+   "file": "m.sql",
+   "text": "CREATE INDEX a ON dbo.orders (id) INCLUDE (amount) WHERE active = 1 ON [PRIMARY];\nCREATE INDEX b ON dbo.orders (id) WHERE note = 'WITH (ONLINE = ON)' WITH (FILLFACTOR=80,ONLINE=OFF);\nCREATE INDEX c ON dbo.orders (id) INCLUDE ([ONLINE = ON]) WITH (FILLFACTOR=80, ONLINE=ON) ON data;\nCREATE INDEX d ON dbo.orders (id) WITH (ONLINE = ON (WAIT_AT_LOW_PRIORITY (MAX_DURATION=1 MINUTES, ABORT_AFTER_WAIT=SELF)));\nCREATE SPATIAL INDEX e ON dbo.orders (geo);",
+   "statementCount": 5,
+   "operations": [
+    {
+     "table": "[\"dbo\",\"orders\"]",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "CREATE INDEX a ON dbo.orders (id) INCLUDE (amount) WHERE active = 1 ON [PRIMARY]",
+     "file": "m.sql",
+     "line": 1,
+     "column": 1,
+     "kind": "create-index",
+     "index": "a",
+     "online": false
+    },
+    {
+     "table": "[\"dbo\",\"orders\"]",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "CREATE INDEX b ON dbo.orders (id) WHERE note = 'WITH (ONLINE = ON)' WITH (FILLFACTOR=80,ONLINE=OFF)",
+     "file": "m.sql",
+     "line": 2,
+     "column": 1,
+     "kind": "create-index",
+     "index": "b",
+     "online": false
+    },
+    {
+     "table": "[\"dbo\",\"orders\"]",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "CREATE INDEX c ON dbo.orders (id) INCLUDE ([ONLINE = ON]) WITH (FILLFACTOR=80, ONLINE=ON) ON data",
+     "file": "m.sql",
+     "line": 3,
+     "column": 1,
+     "kind": "create-index",
+     "index": "c",
+     "online": true
+    },
+    {
+     "table": "[\"dbo\",\"orders\"]",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "CREATE INDEX d ON dbo.orders (id) WITH (ONLINE = ON (WAIT_AT_LOW_PRIORITY (MAX_DURATION=1 MINUTES, ABORT_AFTER_WAIT=SELF)))",
+     "file": "m.sql",
+     "line": 4,
+     "column": 1,
+     "kind": "create-index",
+     "index": "d",
+     "online": true
+    }
+   ]
+  },
+  {
+   "dialect": "postgres",
+   "file": "m.sql",
+   "text": "VACUUM (FULL false) a;",
+   "statementCount": 1,
+   "operations": [
+    {
+     "table": null,
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "VACUUM (FULL false) a",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "other",
+     "line": 1,
+     "column": 1
+    }
+   ]
+  },
+  {
+   "dialect": "postgres",
+   "file": "m.sql",
+   "text": "REINDEX (CONCURRENTLY false) TABLE a;",
+   "statementCount": 1,
+   "operations": [
+    {
+     "table": "a",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "REINDEX (CONCURRENTLY false) TABLE a",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "table-rewrite-command",
+     "command": "REINDEX",
+     "line": 1,
+     "column": 1
+    }
+   ]
+  },
+  {
+   "dialect": "postgres",
+   "file": "m.sql",
+   "text": "VACUUM (FULL off) a;",
+   "statementCount": 1,
+   "operations": [
+    {
+     "table": null,
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "VACUUM (FULL off) a",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "other",
+     "line": 1,
+     "column": 1
+    }
+   ]
+  },
+  {
+   "dialect": "postgres",
+   "file": "m.sql",
+   "text": "REINDEX (CONCURRENTLY off) TABLE a;",
+   "statementCount": 1,
+   "operations": [
+    {
+     "table": "a",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "REINDEX (CONCURRENTLY off) TABLE a",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "table-rewrite-command",
+     "command": "REINDEX",
+     "line": 1,
+     "column": 1
+    }
+   ]
+  },
+  {
+   "dialect": "postgres",
+   "file": "m.sql",
+   "text": "VACUUM (FULL 0) a;",
+   "statementCount": 1,
+   "operations": [
+    {
+     "table": null,
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "VACUUM (FULL 0) a",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "other",
+     "line": 1,
+     "column": 1
+    }
+   ]
+  },
+  {
+   "dialect": "postgres",
+   "file": "m.sql",
+   "text": "REINDEX (CONCURRENTLY 0) TABLE a;",
+   "statementCount": 1,
+   "operations": [
+    {
+     "table": "a",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "REINDEX (CONCURRENTLY 0) TABLE a",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "table-rewrite-command",
+     "command": "REINDEX",
+     "line": 1,
+     "column": 1
+    }
+   ]
+  },
+  {
+   "dialect": "postgres",
+   "file": "m.sql",
+   "text": "REINDEX (CONCURRENTLY on) TABLE a;",
+   "statementCount": 1,
+   "operations": [
+    {
+     "table": "a",
+     "columnName": null,
+     "concurrent": true,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "REINDEX (CONCURRENTLY on) TABLE a",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "table-rewrite-command",
+     "command": "REINDEX",
+     "line": 1,
+     "column": 1
+    }
+   ]
+  },
+  {
+   "dialect": "postgres",
+   "file": "m.sql",
+   "text": "VACUUM (FULL 1) a, b; VACUUM FULL;",
+   "statementCount": 2,
+   "operations": [
+    {
+     "table": "a",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "VACUUM (FULL 1) a, b",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "table-rewrite-command",
+     "command": "VACUUM FULL",
+     "line": 1,
+     "column": 1
+    },
+    {
+     "table": "b",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "VACUUM (FULL 1) a, b",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "table-rewrite-command",
+     "command": "VACUUM FULL",
+     "line": 1,
+     "column": 1
+    },
+    {
+     "table": null,
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "VACUUM FULL",
+     "file": "m.sql",
+     "statementStart": 22,
+     "kind": "table-rewrite-command",
+     "command": "VACUUM FULL",
+     "line": 1,
+     "column": 23
+    }
+   ]
+  },
+  {
+   "dialect": "postgres",
+   "file": "m.sql",
+   "text": "-- header\nSET lock_timeout = '5s';\nCREATE TABLE \"Fresh\" (id int, name varchar(20));\nCREATE INDEX CONCURRENTLY i ON t (a);\nDROP TABLE a, b;\nDROP INDEX CONCURRENTLY j;\nALTER TABLE t RENAME COLUMN a TO b;\nALTER TABLE t RENAME TO u;\nALTER INDEX i RENAME TO k;\nBEGIN;\nCOMMIT;\nVACUUM FULL t;\nCLUSTER t USING i;\nREINDEX INDEX CONCURRENTLY i;\nINSERT INTO t VALUES (1);\nCREATE TRIGGER g BEFORE UPDATE ON t FOR EACH ROW EXECUTE FUNCTION f();",
+   "statementCount": 15,
+   "operations": [
+    {
+     "table": null,
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "SET lock_timeout = '5s'",
+     "file": "m.sql",
+     "statementStart": 10,
+     "kind": "set-lock-timeout",
+     "changesSearchPath": false,
+     "lockTimeout": {
+      "value": "enabled",
+      "scope": "session"
+     },
+     "line": 2,
+     "column": 1
+    },
+    {
+     "table": "Fresh",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "CREATE TABLE \"Fresh\" (id int, name varchar(20))",
+     "file": "m.sql",
+     "statementStart": 35,
+     "kind": "create-table",
+     "columns": [
+      {
+       "name": "id",
+       "type": {
+        "name": "int4",
+        "modifiers": [],
+        "array": false
+       }
+      },
+      {
+       "name": "name",
+       "type": {
+        "name": "varchar",
+        "modifiers": [
+         20
+        ],
+        "array": false
+       }
+      }
+     ],
+     "line": 3,
+     "column": 1
+    },
+    {
+     "table": "t",
+     "columnName": null,
+     "concurrent": true,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "CREATE INDEX CONCURRENTLY i ON t (a)",
+     "file": "m.sql",
+     "statementStart": 84,
+     "kind": "create-index",
+     "index": "i",
+     "unique": false,
+     "onlyParent": false,
+     "line": 4,
+     "column": 1
+    },
+    {
+     "table": "a",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "DROP TABLE a, b",
+     "file": "m.sql",
+     "statementStart": 122,
+     "kind": "drop-table",
+     "line": 5,
+     "column": 1
+    },
+    {
+     "table": "b",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "DROP TABLE a, b",
+     "file": "m.sql",
+     "statementStart": 122,
+     "kind": "drop-table",
+     "line": 5,
+     "column": 1
+    },
+    {
+     "table": null,
+     "columnName": null,
+     "concurrent": true,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "DROP INDEX CONCURRENTLY j",
+     "file": "m.sql",
+     "statementStart": 139,
+     "kind": "drop-index",
+     "index": "j",
+     "dropIndexes": [
+      {
+       "name": "j"
+      }
+     ],
+     "dropCascade": false,
+     "line": 6,
+     "column": 1
+    },
+    {
+     "table": "t",
+     "columnName": "a",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE t RENAME COLUMN a TO b",
+     "file": "m.sql",
+     "statementStart": 166,
+     "kind": "rename-column",
+     "newName": "b",
+     "line": 7,
+     "column": 1
+    },
+    {
+     "table": "t",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE t RENAME TO u",
+     "file": "m.sql",
+     "statementStart": 202,
+     "kind": "rename-table",
+     "newName": "u",
+     "line": 8,
+     "column": 1
+    },
+    {
+     "table": null,
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER INDEX i RENAME TO k",
+     "file": "m.sql",
+     "statementStart": 229,
+     "kind": "other",
+     "line": 9,
+     "column": 1
+    },
+    {
+     "table": null,
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "BEGIN",
+     "file": "m.sql",
+     "statementStart": 256,
+     "kind": "transaction-begin",
+     "line": 10,
+     "column": 1
+    },
+    {
+     "table": null,
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "COMMIT",
+     "file": "m.sql",
+     "statementStart": 263,
+     "kind": "transaction-end",
+     "transactionRollback": false,
+     "line": 11,
+     "column": 1
+    },
+    {
+     "table": "t",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "VACUUM FULL t",
+     "file": "m.sql",
+     "statementStart": 271,
+     "kind": "table-rewrite-command",
+     "command": "VACUUM FULL",
+     "line": 12,
+     "column": 1
+    },
+    {
+     "table": "t",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "CLUSTER t USING i",
+     "file": "m.sql",
+     "statementStart": 286,
+     "kind": "table-rewrite-command",
+     "command": "CLUSTER",
+     "line": 13,
+     "column": 1
+    },
+    {
+     "table": "i",
+     "columnName": null,
+     "concurrent": true,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "REINDEX INDEX CONCURRENTLY i",
+     "file": "m.sql",
+     "statementStart": 305,
+     "kind": "table-rewrite-command",
+     "command": "REINDEX",
+     "line": 14,
+     "column": 1
+    },
+    {
+     "table": null,
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "INSERT INTO t VALUES (1)",
+     "file": "m.sql",
+     "statementStart": 335,
+     "kind": "data",
+     "line": 15,
+     "column": 1
+    },
+    {
+     "table": "t",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "CREATE TRIGGER g BEFORE UPDATE ON t FOR EACH ROW EXECUTE FUNCTION f()",
+     "file": "m.sql",
+     "statementStart": 361,
+     "kind": "alter-table-other",
+     "subtype": "trigger",
+     "line": 16,
+     "column": 1
+    }
+   ]
+  },
+  {
+   "dialect": "postgres",
+   "file": "m.sql",
+   "text": "ALTER TABLE t\n  ADD COLUMN a uuid NOT NULL DEFAULT gen_random_uuid(),\n  ALTER COLUMN b TYPE numeric(12,2) USING b::numeric,\n  ALTER COLUMN c SET NOT NULL,\n  ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES u(id) NOT VALID,\n  ADD CONSTRAINT nn CHECK (c IS NOT NULL) NOT VALID,\n  ADD CONSTRAINT uq UNIQUE USING INDEX uq_idx,\n  VALIDATE CONSTRAINT fk,\n  DROP COLUMN d,\n  ALTER COLUMN e SET DEFAULT 1;",
+   "statementCount": 1,
+   "operations": [
+    {
+     "table": "t",
+     "columnName": "a",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE t\n  ADD COLUMN a uuid NOT NULL DEFAULT gen_random_uuid(),\n  ALTER COLUMN b TYPE numeric(12,2) USING b::numeric,\n  ALTER COLUMN c SET NOT NULL,\n  ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES u(id) NOT VALID,\n  ADD CONSTRAINT nn CHECK (c IS NOT NULL) NOT VALID,\n  ADD CONSTRAINT uq UNIQUE USING INDEX uq_idx,\n  VALIDATE CONSTRAINT fk,\n  DROP COLUMN d,\n  ALTER COLUMN e SET DEFAULT 1",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "add-column",
+     "type": {
+      "name": "uuid",
+      "modifiers": [],
+      "array": false
+     },
+     "notNull": true,
+     "hasDefault": true,
+     "defaultExpression": {
+      "FuncCall": {
+       "funcname": [
+        {
+         "String": {
+          "sval": "gen_random_uuid"
+         }
+        }
+       ],
+       "funcformat": "COERCE_EXPLICIT_CALL",
+       "location": 51
+      }
+     },
+     "identity": false,
+     "generatedStored": false,
+     "serial": false,
+     "line": 2,
+     "column": 14
+    },
+    {
+     "table": "t",
+     "columnName": "b",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE t\n  ADD COLUMN a uuid NOT NULL DEFAULT gen_random_uuid(),\n  ALTER COLUMN b TYPE numeric(12,2) USING b::numeric,\n  ALTER COLUMN c SET NOT NULL,\n  ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES u(id) NOT VALID,\n  ADD CONSTRAINT nn CHECK (c IS NOT NULL) NOT VALID,\n  ADD CONSTRAINT uq UNIQUE USING INDEX uq_idx,\n  VALIDATE CONSTRAINT fk,\n  DROP COLUMN d,\n  ALTER COLUMN e SET DEFAULT 1",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "alter-column-type",
+     "type": {
+      "name": "numeric",
+      "modifiers": [
+       12,
+       2
+      ],
+      "array": false
+     },
+     "hasUsing": true,
+     "line": 3,
+     "column": 16
+    },
+    {
+     "table": "t",
+     "columnName": "c",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE t\n  ADD COLUMN a uuid NOT NULL DEFAULT gen_random_uuid(),\n  ALTER COLUMN b TYPE numeric(12,2) USING b::numeric,\n  ALTER COLUMN c SET NOT NULL,\n  ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES u(id) NOT VALID,\n  ADD CONSTRAINT nn CHECK (c IS NOT NULL) NOT VALID,\n  ADD CONSTRAINT uq UNIQUE USING INDEX uq_idx,\n  VALIDATE CONSTRAINT fk,\n  DROP COLUMN d,\n  ALTER COLUMN e SET DEFAULT 1",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "set-not-null",
+     "line": 4,
+     "column": 16
+    },
+    {
+     "table": "t",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": true,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE t\n  ADD COLUMN a uuid NOT NULL DEFAULT gen_random_uuid(),\n  ALTER COLUMN b TYPE numeric(12,2) USING b::numeric,\n  ALTER COLUMN c SET NOT NULL,\n  ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES u(id) NOT VALID,\n  ADD CONSTRAINT nn CHECK (c IS NOT NULL) NOT VALID,\n  ADD CONSTRAINT uq UNIQUE USING INDEX uq_idx,\n  VALIDATE CONSTRAINT fk,\n  DROP COLUMN d,\n  ALTER COLUMN e SET DEFAULT 1",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "add-constraint",
+     "constraintType": "foreign",
+     "constraintName": "fk",
+     "checkNotNullColumn": null,
+     "line": 5,
+     "column": 7
+    },
+    {
+     "table": "t",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": true,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE t\n  ADD COLUMN a uuid NOT NULL DEFAULT gen_random_uuid(),\n  ALTER COLUMN b TYPE numeric(12,2) USING b::numeric,\n  ALTER COLUMN c SET NOT NULL,\n  ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES u(id) NOT VALID,\n  ADD CONSTRAINT nn CHECK (c IS NOT NULL) NOT VALID,\n  ADD CONSTRAINT uq UNIQUE USING INDEX uq_idx,\n  VALIDATE CONSTRAINT fk,\n  DROP COLUMN d,\n  ALTER COLUMN e SET DEFAULT 1",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "add-constraint",
+     "constraintType": "check",
+     "constraintName": "nn",
+     "checkNotNullColumn": "c",
+     "line": 6,
+     "column": 7
+    },
+    {
+     "table": "t",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": true,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE t\n  ADD COLUMN a uuid NOT NULL DEFAULT gen_random_uuid(),\n  ALTER COLUMN b TYPE numeric(12,2) USING b::numeric,\n  ALTER COLUMN c SET NOT NULL,\n  ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES u(id) NOT VALID,\n  ADD CONSTRAINT nn CHECK (c IS NOT NULL) NOT VALID,\n  ADD CONSTRAINT uq UNIQUE USING INDEX uq_idx,\n  VALIDATE CONSTRAINT fk,\n  DROP COLUMN d,\n  ALTER COLUMN e SET DEFAULT 1",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "add-constraint",
+     "constraintType": "unique",
+     "constraintName": "uq",
+     "checkNotNullColumn": null,
+     "line": 7,
+     "column": 7
+    },
+    {
+     "table": "t",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE t\n  ADD COLUMN a uuid NOT NULL DEFAULT gen_random_uuid(),\n  ALTER COLUMN b TYPE numeric(12,2) USING b::numeric,\n  ALTER COLUMN c SET NOT NULL,\n  ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES u(id) NOT VALID,\n  ADD CONSTRAINT nn CHECK (c IS NOT NULL) NOT VALID,\n  ADD CONSTRAINT uq UNIQUE USING INDEX uq_idx,\n  VALIDATE CONSTRAINT fk,\n  DROP COLUMN d,\n  ALTER COLUMN e SET DEFAULT 1",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "validate-constraint",
+     "constraintName": "fk",
+     "line": 8,
+     "column": 23
+    },
+    {
+     "table": "t",
+     "columnName": "d",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE t\n  ADD COLUMN a uuid NOT NULL DEFAULT gen_random_uuid(),\n  ALTER COLUMN b TYPE numeric(12,2) USING b::numeric,\n  ALTER COLUMN c SET NOT NULL,\n  ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES u(id) NOT VALID,\n  ADD CONSTRAINT nn CHECK (c IS NOT NULL) NOT VALID,\n  ADD CONSTRAINT uq UNIQUE USING INDEX uq_idx,\n  VALIDATE CONSTRAINT fk,\n  DROP COLUMN d,\n  ALTER COLUMN e SET DEFAULT 1",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "drop-column",
+     "line": 9,
+     "column": 15
+    },
+    {
+     "table": "t",
+     "columnName": "e",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE t\n  ADD COLUMN a uuid NOT NULL DEFAULT gen_random_uuid(),\n  ALTER COLUMN b TYPE numeric(12,2) USING b::numeric,\n  ALTER COLUMN c SET NOT NULL,\n  ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES u(id) NOT VALID,\n  ADD CONSTRAINT nn CHECK (c IS NOT NULL) NOT VALID,\n  ADD CONSTRAINT uq UNIQUE USING INDEX uq_idx,\n  VALIDATE CONSTRAINT fk,\n  DROP COLUMN d,\n  ALTER COLUMN e SET DEFAULT 1",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "alter-table-other",
+     "subtype": "AT_ColumnDefault",
+     "line": 10,
+     "column": 16
+    }
+   ]
+  },
+  {
+   "dialect": "postgres",
+   "file": "m.sql",
+   "text": "ALTER TABLE t ADD COLUMN id bigserial;\nALTER TABLE t ADD COLUMN n int GENERATED ALWAYS AS IDENTITY;\nSET lock_timeout = 0;\nSELECT set_config('lock_timeout', '5s', true);",
+   "statementCount": 4,
+   "operations": [
+    {
+     "table": "t",
+     "columnName": "id",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE t ADD COLUMN id bigserial",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "add-column",
+     "type": {
+      "name": "bigserial",
+      "modifiers": [],
+      "array": false
+     },
+     "notNull": false,
+     "hasDefault": false,
+     "defaultExpression": null,
+     "identity": false,
+     "generatedStored": false,
+     "serial": true,
+     "line": 1,
+     "column": 26
+    },
+    {
+     "table": "t",
+     "columnName": "n",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE t ADD COLUMN n int GENERATED ALWAYS AS IDENTITY",
+     "file": "m.sql",
+     "statementStart": 39,
+     "kind": "add-column",
+     "type": {
+      "name": "int4",
+      "modifiers": [],
+      "array": false
+     },
+     "notNull": false,
+     "hasDefault": false,
+     "defaultExpression": null,
+     "identity": true,
+     "generatedStored": false,
+     "serial": false,
+     "line": 2,
+     "column": 26
+    },
+    {
+     "table": null,
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "SET lock_timeout = 0",
+     "file": "m.sql",
+     "statementStart": 100,
+     "kind": "other",
+     "changesSearchPath": false,
+     "lockTimeout": {
+      "value": "disabled",
+      "scope": "session"
+     },
+     "line": 3,
+     "column": 1
+    },
+    {
+     "table": null,
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "SELECT set_config('lock_timeout', '5s', true)",
+     "file": "m.sql",
+     "statementStart": 122,
+     "kind": "set-lock-timeout",
+     "changesSearchPath": false,
+     "lockTimeout": {
+      "value": "enabled",
+      "scope": "local"
+     },
+     "line": 4,
+     "column": 1
+    }
+   ]
+  },
+  {
+   "dialect": "postgres",
+   "file": "m.sql",
+   "text": "CREATE INDEX i ON t (a);\nCREATE INDX j ON t (b);\nCREATE INDEX k ON __bpc_dynamic_0 (c);",
+   "statementCount": 3,
+   "operations": [
+    {
+     "table": "t",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "CREATE INDEX i ON t (a)",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "create-index",
+     "index": "i",
+     "unique": false,
+     "onlyParent": false,
+     "line": 1,
+     "column": 1
+    },
+    {
+     "table": null,
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "CREATE INDX j ON t (b)",
+     "file": "m.sql",
+     "statementStart": 25,
+     "kind": "unparsed",
+     "parseError": {
+      "message": "syntax error at or near \"INDX\"",
+      "line": 2,
+      "column": 8
+     },
+     "line": 2,
+     "column": 1
+    },
+    {
+     "table": "__bpc_dynamic_0",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": true,
+     "sql": "CREATE INDEX k ON __bpc_dynamic_0 (c)",
+     "file": "m.sql",
+     "statementStart": 49,
+     "kind": "create-index",
+     "index": "k",
+     "unique": false,
+     "onlyParent": false,
+     "line": 3,
+     "column": 1
+    }
+   ]
+  },
+  {
+   "dialect": "postgres",
+   "file": "m.sql",
+   "text": "﻿CREATE INDEX i ON t (a);",
+   "statementCount": 1,
+   "operations": [
+    {
+     "table": "t",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "CREATE INDEX i ON t (a)",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "create-index",
+     "index": "i",
+     "unique": false,
+     "onlyParent": false,
+     "line": 1,
+     "column": 1
+    }
+   ]
+  },
+  {
+   "dialect": "postgres",
+   "file": "m.sql",
+   "text": "INSERT INTO t (name) VALUES ('مرحبا بالعالم');\nCREATE INDEX i ON \"العملاء\" (a);",
+   "statementCount": 2,
+   "operations": [
+    {
+     "table": null,
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "INSERT INTO t (name) VALUES ('مرحبا بالعالم')",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "data",
+     "line": 1,
+     "column": 1
+    },
+    {
+     "table": "العملاء",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "CREATE INDEX i ON \"العملاء\" (a)",
+     "file": "m.sql",
+     "statementStart": 47,
+     "kind": "create-index",
+     "index": "i",
+     "unique": false,
+     "onlyParent": false,
+     "line": 2,
+     "column": 1
+    }
+   ]
+  },
+  {
+   "dialect": "mysql",
+   "file": "m.sql",
+   "text": "ALTER TABLE users ADD COLUMN a INT NOT NULL, DROP COLUMN b, MODIFY c BIGINT, ALGORITHM=INPLACE, LOCK=NONE;\nALTER TABLE users CHANGE old_name new_name INT, DROP PRIMARY KEY, CONVERT TO CHARACTER SET utf8mb4;\nALTER TABLE users ADD UNIQUE INDEX u (a), RENAME COLUMN x TO y, RENAME TO people;",
+   "statementCount": 3,
+   "operations": [
+    {
+     "table": "users",
+     "columnName": "a",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE users ADD COLUMN a INT NOT NULL, DROP COLUMN b, MODIFY c BIGINT, ALGORITHM=INPLACE, LOCK=NONE",
+     "file": "m.sql",
+     "statementStart": 0,
+     "statementKind": "alter-table",
+     "algorithm": "INPLACE",
+     "lock": "NONE",
+     "kind": "add-column",
+     "notNull": true,
+     "hasDefault": false,
+     "serial": false,
+     "line": 1,
+     "column": 19
+    },
+    {
+     "table": "users",
+     "columnName": "b",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE users ADD COLUMN a INT NOT NULL, DROP COLUMN b, MODIFY c BIGINT, ALGORITHM=INPLACE, LOCK=NONE",
+     "file": "m.sql",
+     "statementStart": 0,
+     "statementKind": "alter-table",
+     "algorithm": "INPLACE",
+     "lock": "NONE",
+     "kind": "drop-column",
+     "line": 1,
+     "column": 46
+    },
+    {
+     "table": "users",
+     "columnName": "c",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE users ADD COLUMN a INT NOT NULL, DROP COLUMN b, MODIFY c BIGINT, ALGORITHM=INPLACE, LOCK=NONE",
+     "file": "m.sql",
+     "statementStart": 0,
+     "statementKind": "alter-table",
+     "algorithm": "INPLACE",
+     "lock": "NONE",
+     "kind": "alter-column-type",
+     "line": 1,
+     "column": 61
+    },
+    {
+     "table": "users",
+     "columnName": "old_name",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE users CHANGE old_name new_name INT, DROP PRIMARY KEY, CONVERT TO CHARACTER SET utf8mb4",
+     "file": "m.sql",
+     "statementStart": 107,
+     "statementKind": "alter-table",
+     "algorithm": null,
+     "lock": null,
+     "kind": "rename-column",
+     "newName": "new_name",
+     "line": 2,
+     "column": 19
+    },
+    {
+     "table": "users",
+     "columnName": "new_name",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE users CHANGE old_name new_name INT, DROP PRIMARY KEY, CONVERT TO CHARACTER SET utf8mb4",
+     "file": "m.sql",
+     "statementStart": 107,
+     "statementKind": "alter-table",
+     "algorithm": null,
+     "lock": null,
+     "kind": "alter-column-type",
+     "line": 2,
+     "column": 19
+    },
+    {
+     "table": "users",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE users CHANGE old_name new_name INT, DROP PRIMARY KEY, CONVERT TO CHARACTER SET utf8mb4",
+     "file": "m.sql",
+     "statementStart": 107,
+     "statementKind": "alter-table",
+     "algorithm": null,
+     "lock": null,
+     "kind": "drop-primary-key",
+     "line": 2,
+     "column": 49
+    },
+    {
+     "table": "users",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE users CHANGE old_name new_name INT, DROP PRIMARY KEY, CONVERT TO CHARACTER SET utf8mb4",
+     "file": "m.sql",
+     "statementStart": 107,
+     "statementKind": "alter-table",
+     "algorithm": null,
+     "lock": null,
+     "kind": "convert-charset",
+     "line": 2,
+     "column": 67
+    },
+    {
+     "table": "users",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE users ADD UNIQUE INDEX u (a), RENAME COLUMN x TO y, RENAME TO people",
+     "file": "m.sql",
+     "statementStart": 207,
+     "statementKind": "alter-table",
+     "algorithm": null,
+     "lock": null,
+     "kind": "create-index",
+     "unique": true,
+     "line": 3,
+     "column": 19
+    },
+    {
+     "table": "users",
+     "columnName": "x",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE users ADD UNIQUE INDEX u (a), RENAME COLUMN x TO y, RENAME TO people",
+     "file": "m.sql",
+     "statementStart": 207,
+     "statementKind": "alter-table",
+     "algorithm": null,
+     "lock": null,
+     "kind": "rename-column",
+     "newName": "y",
+     "line": 3,
+     "column": 43
+    },
+    {
+     "table": "users",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE users ADD UNIQUE INDEX u (a), RENAME COLUMN x TO y, RENAME TO people",
+     "file": "m.sql",
+     "statementStart": 207,
+     "statementKind": "alter-table",
+     "algorithm": null,
+     "lock": null,
+     "kind": "rename-table",
+     "newName": "people",
+     "line": 3,
+     "column": 65
+    }
+   ]
+  },
+  {
+   "dialect": "mysql",
+   "file": "m.sql",
+   "text": "ALTER TABLE users\n  DROP COLUMN IF EXISTS a,\n  ADD COLUMN IF NOT EXISTS b INT,\n  MODIFY c BIGINT;",
+   "statementCount": 1,
+   "operations": [
+    {
+     "table": "users",
+     "columnName": "a",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE users\n  DROP COLUMN IF EXISTS a,\n  ADD COLUMN IF NOT EXISTS b INT,\n  MODIFY c BIGINT",
+     "file": "m.sql",
+     "statementStart": 0,
+     "statementKind": "alter-table",
+     "algorithm": null,
+     "lock": null,
+     "kind": "drop-column",
+     "line": 2,
+     "column": 3
+    },
+    {
+     "table": "users",
+     "columnName": "b",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE users\n  DROP COLUMN IF EXISTS a,\n  ADD COLUMN IF NOT EXISTS b INT,\n  MODIFY c BIGINT",
+     "file": "m.sql",
+     "statementStart": 0,
+     "statementKind": "alter-table",
+     "algorithm": null,
+     "lock": null,
+     "kind": "add-column",
+     "notNull": false,
+     "hasDefault": false,
+     "serial": false,
+     "line": 3,
+     "column": 3
+    },
+    {
+     "table": "users",
+     "columnName": "c",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE users\n  DROP COLUMN IF EXISTS a,\n  ADD COLUMN IF NOT EXISTS b INT,\n  MODIFY c BIGINT",
+     "file": "m.sql",
+     "statementStart": 0,
+     "statementKind": "alter-table",
+     "algorithm": null,
+     "lock": null,
+     "kind": "alter-column-type",
+     "line": 4,
+     "column": 3
+    }
+   ]
+  },
+  {
+   "dialect": "mysql",
+   "file": "m.sql",
+   "text": "CREATE TABLE IF NOT EXISTS `orders` (id INT);\nCREATE INDEX i ON orders (a) ALGORITHM=COPY;\nDROP TABLE a, b;\nRENAME TABLE a TO b;\nINSERT INTO t VALUES (1);\nDROP INDEX i ON orders;",
+   "statementCount": 6,
+   "operations": [
+    {
+     "table": "orders",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "CREATE TABLE IF NOT EXISTS `orders` (id INT)",
+     "file": "m.sql",
+     "statementStart": 0,
+     "statementKind": "other",
+     "kind": "create-table",
+     "createIfAbsent": true,
+     "line": 1,
+     "column": 1
+    },
+    {
+     "table": "orders",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "CREATE INDEX i ON orders (a) ALGORITHM=COPY",
+     "file": "m.sql",
+     "statementStart": 46,
+     "statementKind": "create-index",
+     "kind": "create-index",
+     "index": "i",
+     "unique": false,
+     "algorithm": "COPY",
+     "lock": null,
+     "line": 2,
+     "column": 1
+    },
+    {
+     "table": "a",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "DROP TABLE a, b",
+     "file": "m.sql",
+     "statementStart": 91,
+     "statementKind": "drop-table",
+     "kind": "drop-table",
+     "line": 3,
+     "column": 1
+    },
+    {
+     "table": "b",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "DROP TABLE a, b",
+     "file": "m.sql",
+     "statementStart": 91,
+     "statementKind": "drop-table",
+     "kind": "drop-table",
+     "line": 3,
+     "column": 1
+    },
+    {
+     "table": "a",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "RENAME TABLE a TO b",
+     "file": "m.sql",
+     "statementStart": 108,
+     "statementKind": "rename-table",
+     "kind": "rename-table",
+     "newName": "b",
+     "line": 4,
+     "column": 1
+    },
+    {
+     "table": null,
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "INSERT INTO t VALUES (1)",
+     "file": "m.sql",
+     "statementStart": 129,
+     "statementKind": "other",
+     "kind": "data",
+     "line": 5,
+     "column": 1
+    },
+    {
+     "table": "orders",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "DROP INDEX i ON orders",
+     "file": "m.sql",
+     "statementStart": 155,
+     "statementKind": "drop-index",
+     "kind": "drop-index",
+     "index": "i",
+     "algorithm": null,
+     "lock": null,
+     "line": 6,
+     "column": 1
+    }
+   ]
+  },
+  {
+   "dialect": "postgres",
+   "file": "m.sql",
+   "text": "ALTER TABLE \"a\" DROP COLUMN \"a\",\n  DROP COLUMN b,\n  ALTER COLUMN \"C\" SET NOT NULL,\n  VALIDATE CONSTRAINT c;",
+   "statementCount": 1,
+   "operations": [
+    {
+     "table": "a",
+     "columnName": "a",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE \"a\" DROP COLUMN \"a\",\n  DROP COLUMN b,\n  ALTER COLUMN \"C\" SET NOT NULL,\n  VALIDATE CONSTRAINT c",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "drop-column",
+     "line": 1,
+     "column": 29
+    },
+    {
+     "table": "a",
+     "columnName": "b",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE \"a\" DROP COLUMN \"a\",\n  DROP COLUMN b,\n  ALTER COLUMN \"C\" SET NOT NULL,\n  VALIDATE CONSTRAINT c",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "drop-column",
+     "line": 2,
+     "column": 15
+    },
+    {
+     "table": "a",
+     "columnName": "C",
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE \"a\" DROP COLUMN \"a\",\n  DROP COLUMN b,\n  ALTER COLUMN \"C\" SET NOT NULL,\n  VALIDATE CONSTRAINT c",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "set-not-null",
+     "line": 3,
+     "column": 16
+    },
+    {
+     "table": "a",
+     "columnName": null,
+     "concurrent": false,
+     "notValid": false,
+     "usingIndex": false,
+     "inTransaction": false,
+     "createdInSameUnit": false,
+     "emptiedInSameUnit": false,
+     "dynamic": false,
+     "sql": "ALTER TABLE \"a\" DROP COLUMN \"a\",\n  DROP COLUMN b,\n  ALTER COLUMN \"C\" SET NOT NULL,\n  VALIDATE CONSTRAINT c",
+     "file": "m.sql",
+     "statementStart": 0,
+     "kind": "validate-constraint",
+     "constraintName": "c",
+     "line": 4,
+     "column": 23
+    }
+   ]
+  }
+ ],
+ "code": [
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "const sql = 'DROP TABLE users'; export async function up(queryRunner, sql) {  await queryRunner.query(sql); }",
+   "framework": "typeorm",
+   "units": [
+    {
+     "inTransaction": true,
+     "operations": []
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "const sql = 'DROP TABLE users'; export async function up(queryRunner) { let sql = getSql(); await queryRunner.query(sql); }",
+   "framework": "typeorm",
+   "units": [
+    {
+     "inTransaction": true,
+     "operations": []
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "const sql = 'DROP TABLE users'; export async function up(queryRunner, values) { const {sql} = values; await queryRunner.query(sql); }",
+   "framework": "typeorm",
+   "units": [
+    {
+     "inTransaction": true,
+     "operations": []
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "function migrate(queryRunner) { return queryRunner.query('DROP TABLE users'); } export async function up(queryRunner, migrate) { await migrate(queryRunner); }",
+   "framework": "typeorm",
+   "units": [
+    {
+     "inTransaction": true,
+     "operations": []
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "export function up(queryRunner) { queryRunner.query(); queryRunner.query('DROP TABLE old'); }",
+   "framework": "typeorm",
+   "units": [
+    {
+     "inTransaction": true,
+     "operations": [
+      {
+       "table": "old",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "DROP TABLE old",
+       "file": "migration.ts",
+       "statementStart": 0,
+       "kind": "drop-table",
+       "line": 1,
+       "column": 75,
+       "explicitTransaction": false
+      }
+     ]
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "exports.up = knex => { knex.raw(); knex.raw('DROP TABLE old'); };",
+   "framework": "knex",
+   "units": [
+    {
+     "inTransaction": true,
+     "operations": [
+      {
+       "table": "old",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "DROP TABLE old",
+       "file": "migration.ts",
+       "statementStart": 0,
+       "kind": "drop-table",
+       "line": 1,
+       "column": 46,
+       "explicitTransaction": false
+      }
+     ]
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "import { Migration } from '@mikro-orm/migrations'; class Demo extends Migration { up() { this.addSql(); this.addSql('DROP TABLE old'); } }",
+   "framework": "mikro-orm",
+   "units": [
+    {
+     "inTransaction": true,
+     "operations": [
+      {
+       "table": "old",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "DROP TABLE old",
+       "file": "migration.ts",
+       "statementStart": 0,
+       "kind": "drop-table",
+       "line": 1,
+       "column": 118,
+       "explicitTransaction": false
+      }
+     ]
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "export function up(queryRunner) {\n      queryRunner.dropIndex('orders', 'single');\n      queryRunner.dropIndices('orders', [new TableIndex({ name: 'fast', isConcurrent: true }), 'plain']);\n    }",
+   "framework": "typeorm",
+   "units": [
+    {
+     "inTransaction": true,
+     "operations": [
+      {
+       "table": "orders",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryRunner.dropIndex('orders', 'single')",
+       "file": "migration.ts",
+       "line": 2,
+       "column": 7,
+       "builder": true,
+       "kind": "drop-index",
+       "index": "single",
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": null,
+       "concurrent": true,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryRunner.dropIndices('orders', [new TableIndex({ name: 'fast', isConcurrent: true }), 'plain'])",
+       "file": "migration.ts",
+       "line": 3,
+       "column": 7,
+       "builder": true,
+       "kind": "drop-index",
+       "index": "fast",
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryRunner.dropIndices('orders', [new TableIndex({ name: 'fast', isConcurrent: true }), 'plain'])",
+       "file": "migration.ts",
+       "line": 3,
+       "column": 7,
+       "builder": true,
+       "kind": "drop-index",
+       "index": "plain",
+       "explicitTransaction": false
+      }
+     ]
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "\n      import { QueryRunner, TableColumn } from 'typeorm';\n      export class AddKeys {\n        async up(queryRunner: QueryRunner) {\n          await queryRunner.addColumns('users', [\n            new TableColumn({ name: 'external', type: 'int', isPrimary: true }),\n            new TableColumn({ name: 'id', type: 'int', isPrimary: true, isGenerated: true }),\n            new TableColumn({ name: 'age', type: 'int', isNullable: true })\n          ]);\n        }\n      }\n    ",
+   "framework": "typeorm",
+   "units": [
+    {
+     "inTransaction": true,
+     "operations": [
+      {
+       "table": "users",
+       "columnName": "external",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryRunner.addColumns('users', [\n            new TableColumn({ name: 'external', type: 'int', isPrimary: true }),\n            new TableColumn({ name: 'id', type: 'int', isPrimary: true, isGenerated: true }),\n            new TableColumn({ name: 'age', type: 'int', isNullable: true })\n          ])",
+       "file": "migration.ts",
+       "line": 5,
+       "column": 17,
+       "builder": true,
+       "kind": "add-column",
+       "notNull": true,
+       "hasDefault": false,
+       "defaultExpression": null,
+       "explicitTransaction": false
+      },
+      {
+       "table": "users",
+       "columnName": "id",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryRunner.addColumns('users', [\n            new TableColumn({ name: 'external', type: 'int', isPrimary: true }),\n            new TableColumn({ name: 'id', type: 'int', isPrimary: true, isGenerated: true }),\n            new TableColumn({ name: 'age', type: 'int', isNullable: true })\n          ])",
+       "file": "migration.ts",
+       "line": 5,
+       "column": 17,
+       "builder": true,
+       "kind": "add-column",
+       "notNull": true,
+       "hasDefault": true,
+       "defaultExpression": {
+        "FuncCall": {
+         "funcname": [
+          {
+           "String": {
+            "sval": "nextval"
+           }
+          }
+         ]
+        }
+       },
+       "explicitTransaction": false
+      },
+      {
+       "table": "users",
+       "columnName": "age",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryRunner.addColumns('users', [\n            new TableColumn({ name: 'external', type: 'int', isPrimary: true }),\n            new TableColumn({ name: 'id', type: 'int', isPrimary: true, isGenerated: true }),\n            new TableColumn({ name: 'age', type: 'int', isNullable: true })\n          ])",
+       "file": "migration.ts",
+       "line": 5,
+       "column": 17,
+       "builder": true,
+       "kind": "add-column",
+       "notNull": false,
+       "hasDefault": false,
+       "defaultExpression": null,
+       "explicitTransaction": false
+      }
+     ]
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "import { QueryRunner } from 'typeorm';\nexport class RemoveTables {\n  async up(queryRunner: QueryRunner) {\n    function run(runner: QueryRunner, sql: string) { return runner.query(sql); }\n    await run(queryRunner, 'DROP TABLE legacy');\n    await run(queryRunner, 'DROP TABLE stale');\n  }\n}",
+   "framework": "typeorm",
+   "units": [
+    {
+     "inTransaction": true,
+     "operations": [
+      {
+       "table": "legacy",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "DROP TABLE legacy",
+       "file": "migration.ts",
+       "statementStart": 0,
+       "kind": "drop-table",
+       "line": 5,
+       "column": 11,
+       "explicitTransaction": false
+      },
+      {
+       "table": "stale",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "DROP TABLE stale",
+       "file": "migration.ts",
+       "statementStart": 0,
+       "kind": "drop-table",
+       "line": 6,
+       "column": 11,
+       "explicitTransaction": false
+      }
+     ]
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "import { MigrationInterface, QueryRunner } from 'typeorm';\nexport class AddIndex1 implements MigrationInterface {\n  public async up(queryRunner: QueryRunner): Promise<void> {\n    await queryRunner.query(`CREATE TABLE \"fresh\" (id int)`);\n    await queryRunner.query(`\n      CREATE INDEX \"idx_orders\" ON \"orders\" (\"customer_id\")`);\n    await queryRunner.query('DROP TABLE \"legacy\"');\n  }\n  public async down(queryRunner: QueryRunner): Promise<void> {\n    await queryRunner.query(`DROP INDEX \"idx_orders\"`);\n  }\n}",
+   "framework": "typeorm",
+   "units": [
+    {
+     "inTransaction": true,
+     "operations": [
+      {
+       "table": "fresh",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "CREATE TABLE \"fresh\" (id int)",
+       "file": "migration.ts",
+       "statementStart": 0,
+       "kind": "create-table",
+       "columns": [
+        {
+         "name": "id",
+         "type": {
+          "name": "int4",
+          "modifiers": [],
+          "array": false
+         }
+        }
+       ],
+       "line": 4,
+       "column": 30,
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "CREATE INDEX \"idx_orders\" ON \"orders\" (\"customer_id\")",
+       "file": "migration.ts",
+       "statementStart": 7,
+       "kind": "create-index",
+       "index": "idx_orders",
+       "unique": false,
+       "onlyParent": false,
+       "line": 6,
+       "column": 7,
+       "explicitTransaction": false
+      },
+      {
+       "table": "legacy",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "DROP TABLE \"legacy\"",
+       "file": "migration.ts",
+       "statementStart": 0,
+       "kind": "drop-table",
+       "line": 7,
+       "column": 30,
+       "explicitTransaction": false
+      }
+     ]
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "export class Loop implements MigrationInterface {\n  transaction = false;\n  async up(queryRunner) {\n    for (const column of this.columns) {\n      await queryRunner.query(`ALTER TABLE \"admissions\" ALTER COLUMN \"${column}\" DROP NOT NULL`);\n    }\n    await queryRunner.query(`ALTER TABLE \"${name}\" ADD COLUMN a int; CREATE INDEX i ON t (a)`);\n  }\n}",
+   "framework": "typeorm",
+   "units": [
+    {
+     "inTransaction": false,
+     "operations": [
+      {
+       "table": "admissions",
+       "columnName": "__bpc_dynamic_0",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": true,
+       "sql": "ALTER TABLE \"admissions\" ALTER COLUMN \"__bpc_dynamic_0\" DROP NOT NULL",
+       "file": "migration.ts",
+       "statementStart": 0,
+       "kind": "alter-table-other",
+       "subtype": "AT_DropNotNull",
+       "line": 5,
+       "column": 70,
+       "explicitTransaction": false
+      },
+      {
+       "table": "__bpc_dynamic_0",
+       "columnName": "a",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": true,
+       "sql": "ALTER TABLE \"__bpc_dynamic_0\" ADD COLUMN a int",
+       "file": "migration.ts",
+       "statementStart": 0,
+       "kind": "add-column",
+       "type": {
+        "name": "int4",
+        "modifiers": [],
+        "array": false
+       },
+       "notNull": false,
+       "hasDefault": false,
+       "defaultExpression": null,
+       "identity": false,
+       "generatedStored": false,
+       "serial": false,
+       "line": 7,
+       "column": 63,
+       "explicitTransaction": false
+      },
+      {
+       "table": "t",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "CREATE INDEX i ON t (a)",
+       "file": "migration.ts",
+       "statementStart": 48,
+       "kind": "create-index",
+       "index": "i",
+       "unique": false,
+       "onlyParent": false,
+       "line": 7,
+       "column": 70,
+       "explicitTransaction": false
+      }
+     ]
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "const indexSql = `CREATE INDEX i ON orders (a)`;\nexport class C implements MigrationInterface {\n  async up(queryRunner: QueryRunner) {\n    await queryRunner.query(indexSql);\n    await queryRunner.query('ALTER TABLE \\'x\\' ; DROP TABLE t');\n  }\n}",
+   "framework": "typeorm",
+   "units": [
+    {
+     "inTransaction": true,
+     "operations": [
+      {
+       "table": "orders",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "CREATE INDEX i ON orders (a)",
+       "file": "migration.ts",
+       "statementStart": 0,
+       "kind": "create-index",
+       "index": "i",
+       "unique": false,
+       "onlyParent": false,
+       "line": 1,
+       "column": 19,
+       "explicitTransaction": false
+      },
+      {
+       "table": null,
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "ALTER TABLE 'x' ",
+       "file": "migration.ts",
+       "statementStart": 0,
+       "kind": "unparsed",
+       "parseError": {
+        "message": "syntax error at or near \"'x'\"",
+        "line": 5,
+        "column": 30
+       },
+       "line": 5,
+       "column": 30,
+       "explicitTransaction": false
+      },
+      {
+       "table": "t",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "DROP TABLE t",
+       "file": "migration.ts",
+       "statementStart": 18,
+       "kind": "drop-table",
+       "line": 5,
+       "column": 30,
+       "explicitTransaction": false
+      }
+     ]
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "export class B implements MigrationInterface {\n  async up(queryRunner: QueryRunner) {\n    await queryRunner.createTable(new Table({ name: 'fresh', columns: [] }));\n    await queryRunner.createIndex('orders', new TableIndex({ columnNames: ['a'] }));\n    await queryRunner.addColumn('orders', new TableColumn({ name: 'state', type: 'varchar' }));\n    await queryRunner.addColumn('orders', new TableColumn({ name: 'note', type: 'text', isNullable: true }));\n    await queryRunner.addColumn('orders', new TableColumn({ name: 'id2', type: 'uuid', default: 'gen_random_uuid()' }));\n    await queryRunner.dropColumn('orders', 'legacy');\n    await queryRunner.renameColumn('orders', 'a', 'b');\n    await queryRunner.createForeignKey('orders', new TableForeignKey({}));\n  }\n}",
+   "framework": "typeorm",
+   "units": [
+    {
+     "inTransaction": true,
+     "operations": [
+      {
+       "table": "fresh",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryRunner.createTable(new Table({ name: 'fresh', columns: [] }))",
+       "file": "migration.ts",
+       "line": 3,
+       "column": 11,
+       "builder": true,
+       "kind": "create-table",
+       "createIfAbsent": false,
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryRunner.createIndex('orders', new TableIndex({ columnNames: ['a'] }))",
+       "file": "migration.ts",
+       "line": 4,
+       "column": 11,
+       "builder": true,
+       "kind": "create-index",
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": "state",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryRunner.addColumn('orders', new TableColumn({ name: 'state', type: 'varchar' }))",
+       "file": "migration.ts",
+       "line": 5,
+       "column": 11,
+       "builder": true,
+       "kind": "add-column",
+       "notNull": true,
+       "hasDefault": false,
+       "defaultExpression": null,
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": "note",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryRunner.addColumn('orders', new TableColumn({ name: 'note', type: 'text', isNullable: true }))",
+       "file": "migration.ts",
+       "line": 6,
+       "column": 11,
+       "builder": true,
+       "kind": "add-column",
+       "notNull": false,
+       "hasDefault": false,
+       "defaultExpression": null,
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": "id2",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryRunner.addColumn('orders', new TableColumn({ name: 'id2', type: 'uuid', default: 'gen_random_uuid()' }))",
+       "file": "migration.ts",
+       "line": 7,
+       "column": 11,
+       "builder": true,
+       "kind": "add-column",
+       "notNull": true,
+       "hasDefault": true,
+       "defaultExpression": {
+        "FuncCall": {
+         "funcname": [
+          {
+           "String": {
+            "sval": "gen_random_uuid"
+           }
+          }
+         ],
+         "funcformat": "COERCE_EXPLICIT_CALL",
+         "location": 7
+        }
+       },
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": "legacy",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryRunner.dropColumn('orders', 'legacy')",
+       "file": "migration.ts",
+       "line": 8,
+       "column": 11,
+       "builder": true,
+       "kind": "drop-column",
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": "a",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryRunner.renameColumn('orders', 'a', 'b')",
+       "file": "migration.ts",
+       "line": 9,
+       "column": 11,
+       "builder": true,
+       "kind": "rename-column",
+       "newName": "b",
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryRunner.createForeignKey('orders', new TableForeignKey({}))",
+       "file": "migration.ts",
+       "line": 10,
+       "column": 11,
+       "builder": true,
+       "kind": "add-constraint",
+       "constraintType": "foreign",
+       "explicitTransaction": false
+      }
+     ]
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "export function up(knex) { const config = { transaction: false }; }",
+   "framework": "knex",
+   "units": [
+    {
+     "inTransaction": true,
+     "operations": []
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "const config = { transaction: false }; export function up(knex) { const config = { transaction: false }; }",
+   "framework": "knex",
+   "units": [
+    {
+     "inTransaction": true,
+     "operations": []
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "export const config = { transaction: false } as const; export function up(knex) { const config = { transaction: false }; }",
+   "framework": "knex",
+   "units": [
+    {
+     "inTransaction": false,
+     "operations": []
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "module.exports = { config: {transaction: false}, up(knex) {} };",
+   "framework": "knex",
+   "units": [
+    {
+     "inTransaction": false,
+     "operations": []
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "const config = { transaction: false }; module.exports = { config, up(knex) {} };",
+   "framework": "knex",
+   "units": [
+    {
+     "inTransaction": false,
+     "operations": []
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "const config = { transaction: false }; export { config }; export function up(knex) { const config = { transaction: false }; }",
+   "framework": "knex",
+   "units": [
+    {
+     "inTransaction": false,
+     "operations": []
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.ts",
+   "text": "exports.up = knex => knex.schema.alterTable('orders', table => {\n      table.string('code').unique();\n      table.integer('user_id').index().references('id').inTable('users');\n      table.foreign('created_by').references('id').inTable('users');\n    });",
+   "framework": "knex",
+   "units": [
+    {
+     "inTransaction": true,
+     "operations": [
+      {
+       "table": "orders",
+       "columnName": "code",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "table.string('code')",
+       "file": "migration.ts",
+       "line": 2,
+       "column": 7,
+       "builder": true,
+       "kind": "add-column",
+       "notNull": false,
+       "serial": false,
+       "hasDefault": false,
+       "defaultExpression": null,
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "table.string('code').unique()",
+       "file": "migration.ts",
+       "line": 2,
+       "column": 7,
+       "builder": true,
+       "kind": "add-constraint",
+       "constraintType": "unique",
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": "user_id",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "table.integer('user_id')",
+       "file": "migration.ts",
+       "line": 3,
+       "column": 7,
+       "builder": true,
+       "kind": "add-column",
+       "notNull": false,
+       "serial": false,
+       "hasDefault": false,
+       "defaultExpression": null,
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "table.integer('user_id').index()",
+       "file": "migration.ts",
+       "line": 3,
+       "column": 7,
+       "builder": true,
+       "kind": "create-index",
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "table.integer('user_id').index().references('id')",
+       "file": "migration.ts",
+       "line": 3,
+       "column": 7,
+       "builder": true,
+       "kind": "add-constraint",
+       "constraintType": "foreign",
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "table.foreign('created_by')",
+       "file": "migration.ts",
+       "line": 4,
+       "column": 7,
+       "builder": true,
+       "kind": "add-constraint",
+       "constraintType": "foreign",
+       "explicitTransaction": false
+      }
+     ]
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.js",
+   "text": "exports.config = { transaction: false };\nexports.up = async function (knex) {\n  await knex.schema.createTable('fresh', (t) => { t.increments('id'); t.index('id'); });\n  await knex.schema.alterTable('orders', (table) => {\n    table.string('state').notNullable();\n    table.string('note').notNullable().defaultTo('x');\n    table.integer('total').notNullable().alter();\n    table.index(['customer_id']);\n    table.unique(['code']);\n    table.dropColumn('legacy');\n    table.renameColumn('a', 'b');\n  });\n  await knex.raw('CREATE INDEX CONCURRENTLY i ON orders (a)');\n  await knex.schema.dropTable('old');\n};\nexports.down = async function (knex) {\n  await knex.schema.dropTable('fresh');\n};",
+   "framework": "knex",
+   "units": [
+    {
+     "inTransaction": false,
+     "operations": [
+      {
+       "table": "fresh",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "knex.schema.createTable('fresh', (t) => { t.increments('id'); t.index('id'); })",
+       "file": "migration.js",
+       "line": 3,
+       "column": 9,
+       "builder": true,
+       "kind": "create-table",
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": "state",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "table.string('state')",
+       "file": "migration.js",
+       "line": 5,
+       "column": 5,
+       "builder": true,
+       "kind": "add-column",
+       "notNull": true,
+       "serial": false,
+       "hasDefault": false,
+       "defaultExpression": null,
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": "note",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "table.string('note')",
+       "file": "migration.js",
+       "line": 6,
+       "column": 5,
+       "builder": true,
+       "kind": "add-column",
+       "notNull": true,
+       "serial": false,
+       "hasDefault": true,
+       "defaultExpression": null,
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": "total",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "table.integer('total')",
+       "file": "migration.js",
+       "line": 7,
+       "column": 5,
+       "builder": true,
+       "kind": "alter-column-type",
+       "type": null,
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": "total",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "table.integer('total')",
+       "file": "migration.js",
+       "line": 7,
+       "column": 5,
+       "builder": true,
+       "kind": "set-not-null",
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "table.index(['customer_id'])",
+       "file": "migration.js",
+       "line": 8,
+       "column": 5,
+       "builder": true,
+       "kind": "create-index",
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "table.unique(['code'])",
+       "file": "migration.js",
+       "line": 9,
+       "column": 5,
+       "builder": true,
+       "kind": "add-constraint",
+       "constraintType": "unique",
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": "legacy",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "table.dropColumn('legacy')",
+       "file": "migration.js",
+       "line": 10,
+       "column": 5,
+       "builder": true,
+       "kind": "drop-column",
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": "a",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "table.renameColumn('a', 'b')",
+       "file": "migration.js",
+       "line": 11,
+       "column": 5,
+       "builder": true,
+       "kind": "rename-column",
+       "newName": "b",
+       "explicitTransaction": false
+      },
+      {
+       "table": "orders",
+       "columnName": null,
+       "concurrent": true,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "CREATE INDEX CONCURRENTLY i ON orders (a)",
+       "file": "migration.js",
+       "statementStart": 0,
+       "kind": "create-index",
+       "index": "i",
+       "unique": false,
+       "onlyParent": false,
+       "line": 13,
+       "column": 19,
+       "explicitTransaction": false
+      },
+      {
+       "table": "old",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "knex.schema.dropTable('old')",
+       "file": "migration.js",
+       "line": 14,
+       "column": 9,
+       "builder": true,
+       "kind": "drop-table",
+       "explicitTransaction": false
+      }
+     ]
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.js",
+   "text": "exports.up = (knex) => knex.raw('CREATE INDEX i ON t (a)');",
+   "framework": "knex",
+   "units": [
+    {
+     "inTransaction": true,
+     "operations": [
+      {
+       "table": "t",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "CREATE INDEX i ON t (a)",
+       "file": "migration.js",
+       "statementStart": 0,
+       "kind": "create-index",
+       "index": "i",
+       "unique": false,
+       "onlyParent": false,
+       "line": 1,
+       "column": 34,
+       "explicitTransaction": false
+      }
+     ]
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "migration.cjs",
+   "text": "'use strict';\nmodule.exports = {\n  async up(queryInterface, Sequelize) {\n    await queryInterface.addColumn('Reports', 'image', { type: Sequelize.STRING, allowNull: true });\n    await queryInterface.addColumn('Reports', 'code', { type: Sequelize.STRING, allowNull: false });\n    await queryInterface.addColumn('Reports', 'uid', { type: Sequelize.UUID, allowNull: false, defaultValue: Sequelize.UUIDV4 });\n    await queryInterface.addIndex('Reports', ['code'], { concurrently: true });\n    await queryInterface.addIndex('Reports', ['image']);\n    await queryInterface.sequelize.transaction(async (transaction) => {\n      await queryInterface.removeColumn('Reports', 'old', { transaction });\n      await queryInterface.sequelize.query('ALTER TABLE \"Reports\" RENAME COLUMN a TO b', { transaction });\n    });\n    await queryInterface.addConstraint('Reports', { type: 'unique', fields: ['code'] });\n    await queryInterface.changeColumn('Reports', 'total', { type: Sequelize.INTEGER, allowNull: false });\n    await queryInterface.bulkInsert('Reports', [{ name: 'تقرير' }]);\n  },\n  async down(queryInterface) {\n    await queryInterface.dropTable('Reports');\n  },\n};",
+   "framework": "sequelize",
+   "units": [
+    {
+     "inTransaction": false,
+     "operations": [
+      {
+       "table": "Reports",
+       "columnName": "image",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryInterface.addColumn('Reports', 'image', { type: Sequelize.STRING, allowNull: true })",
+       "file": "migration.cjs",
+       "line": 4,
+       "column": 11,
+       "builder": true,
+       "kind": "add-column",
+       "notNull": false,
+       "serial": false,
+       "hasDefault": false,
+       "defaultExpression": null,
+       "explicitTransaction": false
+      },
+      {
+       "table": "Reports",
+       "columnName": "code",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryInterface.addColumn('Reports', 'code', { type: Sequelize.STRING, allowNull: false })",
+       "file": "migration.cjs",
+       "line": 5,
+       "column": 11,
+       "builder": true,
+       "kind": "add-column",
+       "notNull": true,
+       "serial": false,
+       "hasDefault": false,
+       "defaultExpression": null,
+       "explicitTransaction": false
+      },
+      {
+       "table": "Reports",
+       "columnName": "uid",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryInterface.addColumn('Reports', 'uid', { type: Sequelize.UUID, allowNull: false, defaultValue: Sequelize.UUIDV4 })",
+       "file": "migration.cjs",
+       "line": 6,
+       "column": 11,
+       "builder": true,
+       "kind": "add-column",
+       "notNull": true,
+       "serial": false,
+       "hasDefault": false,
+       "defaultExpression": null,
+       "explicitTransaction": false
+      },
+      {
+       "table": "Reports",
+       "columnName": null,
+       "concurrent": true,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryInterface.addIndex('Reports', ['code'], { concurrently: true })",
+       "file": "migration.cjs",
+       "line": 7,
+       "column": 11,
+       "builder": true,
+       "kind": "create-index",
+       "explicitTransaction": false
+      },
+      {
+       "table": "Reports",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryInterface.addIndex('Reports', ['image'])",
+       "file": "migration.cjs",
+       "line": 8,
+       "column": 11,
+       "builder": true,
+       "kind": "create-index",
+       "explicitTransaction": false
+      },
+      {
+       "table": "Reports",
+       "columnName": "old",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryInterface.removeColumn('Reports', 'old', { transaction })",
+       "file": "migration.cjs",
+       "line": 10,
+       "column": 13,
+       "builder": true,
+       "kind": "drop-column",
+       "explicitTransaction": true,
+       "transactionScope": 589,
+       "transactionConnectionScope": 589,
+       "transactionAncestorScopes": []
+      },
+      {
+       "table": "Reports",
+       "columnName": "a",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "ALTER TABLE \"Reports\" RENAME COLUMN a TO b",
+       "file": "migration.cjs",
+       "statementStart": 0,
+       "kind": "rename-column",
+       "newName": "b",
+       "line": 11,
+       "column": 45,
+       "explicitTransaction": true,
+       "transactionScope": 589,
+       "transactionConnectionScope": 589,
+       "transactionAncestorScopes": []
+      },
+      {
+       "table": "Reports",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryInterface.addConstraint('Reports', { type: 'unique', fields: ['code'] })",
+       "file": "migration.cjs",
+       "line": 13,
+       "column": 11,
+       "builder": true,
+       "kind": "add-constraint",
+       "constraintType": "unique",
+       "explicitTransaction": false
+      },
+      {
+       "table": "Reports",
+       "columnName": "total",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryInterface.changeColumn('Reports', 'total', { type: Sequelize.INTEGER, allowNull: false })",
+       "file": "migration.cjs",
+       "line": 14,
+       "column": 11,
+       "builder": true,
+       "kind": "alter-column-type",
+       "type": null,
+       "explicitTransaction": false
+      },
+      {
+       "table": "Reports",
+       "columnName": "total",
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryInterface.changeColumn('Reports', 'total', { type: Sequelize.INTEGER, allowNull: false })",
+       "file": "migration.cjs",
+       "line": 14,
+       "column": 11,
+       "builder": true,
+       "kind": "set-not-null",
+       "explicitTransaction": false
+      },
+      {
+       "table": "Reports",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "queryInterface.bulkInsert('Reports', [{ name: 'تقرير' }])",
+       "file": "migration.cjs",
+       "line": 15,
+       "column": 11,
+       "builder": true,
+       "kind": "data",
+       "explicitTransaction": false
+      }
+     ]
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "Migration1.ts",
+   "text": "import { Migration } from '@medusajs/framework/mikro-orm/migrations';\nexport class Migration1 extends Migration {\n  override async up(): Promise<void> {\n    this.addSql('ALTER TABLE \"order\" ADD CONSTRAINT \"order_address_fk\" FOREIGN KEY (\"address_id\") REFERENCES \"order_address\" (\"id\");');\n    this.addSql('create index if not exists \"IDX_order_status\" on \"order\" (\"status\");');\n  }\n  override async down(): Promise<void> {\n    this.addSql('drop index if exists \"IDX_order_status\";');\n  }\n}",
+   "framework": "mikro-orm",
+   "units": [
+    {
+     "inTransaction": true,
+     "operations": [
+      {
+       "table": "order",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "ALTER TABLE \"order\" ADD CONSTRAINT \"order_address_fk\" FOREIGN KEY (\"address_id\") REFERENCES \"order_address\" (\"id\")",
+       "file": "Migration1.ts",
+       "statementStart": 0,
+       "kind": "add-constraint",
+       "constraintType": "foreign",
+       "constraintName": "order_address_fk",
+       "checkNotNullColumn": null,
+       "line": 4,
+       "column": 42,
+       "explicitTransaction": false
+      },
+      {
+       "table": "order",
+       "columnName": null,
+       "concurrent": false,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "create index if not exists \"IDX_order_status\" on \"order\" (\"status\")",
+       "file": "Migration1.ts",
+       "statementStart": 0,
+       "kind": "create-index",
+       "index": "IDX_order_status",
+       "unique": false,
+       "onlyParent": false,
+       "line": 5,
+       "column": 18,
+       "explicitTransaction": false
+      }
+     ]
+    }
+   ],
+   "helpersTruncated": false
+  },
+  {
+   "dialect": "postgres",
+   "file": "Migration1.ts",
+   "text": "import { Migration } from '@mikro-orm/migrations';\nexport class Migration2 extends Migration {\n  isTransactional(): boolean {\n    return false;\n  }\n  async up(): Promise<void> {\n    this.addSql('create index concurrently \"IDX_order_status\" on \"order\" (\"status\");');\n  }\n}",
+   "framework": "mikro-orm",
+   "units": [
+    {
+     "inTransaction": false,
+     "operations": [
+      {
+       "table": "order",
+       "columnName": null,
+       "concurrent": true,
+       "notValid": false,
+       "usingIndex": false,
+       "inTransaction": false,
+       "createdInSameUnit": false,
+       "emptiedInSameUnit": false,
+       "dynamic": false,
+       "sql": "create index concurrently \"IDX_order_status\" on \"order\" (\"status\")",
+       "file": "Migration1.ts",
+       "statementStart": 0,
+       "kind": "create-index",
+       "index": "IDX_order_status",
+       "unique": false,
+       "onlyParent": false,
+       "line": 7,
+       "column": 18,
+       "explicitTransaction": false
+      }
+     ]
+    }
+   ],
+   "helpersTruncated": false
+  }
+ ],
+ "transaction": [
+  {
+   "framework": "prisma",
+   "statements": 1,
+   "want": false
+  },
+  {
+   "framework": "prisma",
+   "statements": 2,
+   "want": true
+  },
+  {
+   "framework": "drizzle",
+   "statements": 1,
+   "want": true
+  },
+  {
+   "framework": "sql",
+   "statements": 5,
+   "want": false
+  }
+ ],
+ "hash": [
+  {
+   "text": "SELECT 1;\r\nSELECT 2;\r\n",
+   "want": "82efb67f3010c6eb7ead02e4f6d9550633dbc1407f99aa487468e7b2567aebbc"
+  },
+  {
+   "text": "﻿SELECT 1;\nSELECT 2;\n",
+   "want": "82efb67f3010c6eb7ead02e4f6d9550633dbc1407f99aa487468e7b2567aebbc"
+  },
+  {
+   "text": "SELECT 1;",
+   "want": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a"
+  },
+  {
+   "text": "SELECT 2;",
+   "want": "8e7003d62f9d8cbd28da2f243bb0d215bfd4622c716be09be89a8764d9f4c7cb"
+  }
+ ],
+ "review": [
+  {
+   "findings": [
+    {
+     "line": 2,
+     "ruleId": "migration-breaking-drop",
+     "had": "Reviewed in source: No release reads it since 2.4.",
+     "want": "Reviewed in source: No release reads it since 2.4."
+    },
+    {
+     "line": 3,
+     "ruleId": "migration-breaking-drop",
+     "had": "",
+     "want": ""
+    }
+   ],
+   "text": "-- loadwise-reviewed migration-breaking-drop -- No release reads it since 2.4.\nDROP TABLE old;\nDROP TABLE other;",
+   "sqlFile": true
+  },
+  {
+   "findings": [
+    {
+     "line": 2,
+     "ruleId": "migration-breaking-drop",
+     "had": "Reviewed in source: Unused.",
+     "want": "Reviewed in source: Unused."
+    }
+   ],
+   "text": "-- loadwise-reviewed migration-breaking-drop -- Unused.\nDROP TABLE old;",
+   "sqlFile": true
+  },
+  {
+   "findings": [
+    {
+     "line": 2,
+     "ruleId": "migration-breaking-drop",
+     "had": "Reviewed in source: Unused.",
+     "want": "Reviewed in source: Unused."
+    }
+   ],
+   "text": "// loadwise-reviewed migration-breaking-drop -- Unused.\nawait queryRunner.query(`DROP TABLE old`);",
+   "sqlFile": false
+  },
+  {
+   "findings": [
+    {
+     "line": 2,
+     "ruleId": "migration-breaking-rename",
+     "had": "",
+     "want": ""
+    }
+   ],
+   "text": "-- loadwise-reviewed migration-breaking-drop -- reason\nALTER TABLE t RENAME TO u;",
+   "sqlFile": true
+  },
+  {
+   "findings": [
+    {
+     "line": 2,
+     "ruleId": "migration-breaking-drop",
+     "had": "Reviewed in source: Unused since 2.4.",
+     "want": "Reviewed in source: Unused since 2.4."
+    }
+   ],
+   "text": "    // loadwise-reviewed migration-breaking-drop -- Unused since 2.4.\n    await queryRunner.query(`DROP TABLE old`);",
+   "sqlFile": false
+  }
+ ]
+}

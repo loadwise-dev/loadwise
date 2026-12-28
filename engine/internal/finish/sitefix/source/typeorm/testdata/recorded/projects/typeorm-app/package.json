@@ -1,0 +1,8 @@
+{
+  "name": "typeorm-app",
+  "version": "1.0.0",
+  "type": "module",
+  "dependencies": {
+    "typeorm": "^0.3.20"
+  }
+}

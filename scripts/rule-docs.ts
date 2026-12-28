@@ -18,7 +18,7 @@ import prettier from 'prettier';
 import {
   impactByRule as accessibilityImpact,
   descriptionByRule as accessibilityDescriptions,
-} from '../lib/accessibility/rule-ids.js';
+} from '../lib/shared/rules/accessibility/rule-ids.js';
 import { exampleFor as accessibilityExample } from '../lib/editor/accessibility-examples.js';
 import { exampleFor as maintainabilityExample } from '../lib/editor/maintainability-examples.js';
 import { exampleFor as performanceExample } from '../lib/editor/performance-examples.js';
@@ -27,23 +27,31 @@ import { exampleFor as securityExample } from '../lib/editor/security-examples.j
 import {
   impactByRule as maintainabilityImpact,
   descriptionByRule as maintainabilityDescriptions,
-} from '../lib/maintainability/rule-ids.js';
+} from '../lib/shared/rules/maintainability/rule-ids.js';
 import {
+  databaseRules,
   impactByRule as performanceImpact,
   descriptionByRule as performanceDescriptions,
-} from '../lib/performance/rule-ids.js';
+  polyglotRules as performancePolyglotRules,
+} from '../lib/shared/rules/performance/rule-ids.js';
 import {
   impactByRule as reliabilityImpact,
   descriptionByRule as reliabilityDescriptions,
-} from '../lib/reliability/rule-ids.js';
-import { descriptionByRule as securityDescriptions } from '../lib/security/rule-descriptions.js';
+  polyglotRules as reliabilityPolyglotRules,
+} from '../lib/shared/rules/reliability/rule-ids.js';
+import { descriptionByRule as securityDescriptions } from '../lib/shared/rules/security/rule-descriptions.js';
 import { repositoryUrl, undocumentedRules } from '../lib/shared/reporting/rule-docs.js';
 import {
   impactByRule as securityImpact,
   polyglotRules as securityPolyglotRules,
   securityRules,
-} from '../lib/security/rule-ids.js';
-import { defaultAdmittedRules, isRuleHiddenByDefault, reviewFirstRules } from '../lib/shared/review-first-rules.js';
+} from '../lib/shared/rules/security/rule-ids.js';
+import {
+  defaultAdmittedRules,
+  isRuleHiddenByDefault,
+  reviewFirstRules,
+  shownWhenConfirmed,
+} from '../lib/shared/review-first-rules.js';
 import { packageRoot } from '../lib/shared/package-root.js';
 import { writeFileAtomic, writeResolvedFileAtomic } from '../lib/shared/system/atomic-write.js';
 import { isRecord } from '../lib/shared/system/is-record.js';
@@ -92,16 +100,46 @@ const publishedExampleLanguages = new Map([
 const HIDDEN_BY_DEFAULT_LINK = '[Rules hidden by default](/false-positives#rules-hidden-by-default)';
 const VISIBILITY_PARAGRAPH = /^This rule is (?:hidden|shown) by default\b.*\n\n?/gm;
 const WHAT_IT_FLAGS_HEADING = '## What it flags\n';
+// Only `loadwise perf db` reports these, and it reads neither the Loadwise config nor the default-hiding policy.
+const databaseOnlyRules: ReadonlySet<string> = new Set(databaseRules);
+// Only the `polyglot` subcommands run these, so `check` and `agent triage` never list them.
+const polyglotCommandByRule: ReadonlyMap<string, string> = new Map([
+  ...performancePolyglotRules.map((ruleId) => [ruleId, 'perf'] as const),
+  ...reliabilityPolyglotRules.map((ruleId) => [ruleId, 'rel'] as const),
+  ...securityPolyglotRules.map((ruleId) => [ruleId, 'sec'] as const),
+]);
+// lib/performance/polyglot.ts runs these only with `--all-findings`, whatever `rules` says.
+const allFindingsOnlyRules: ReadonlySet<string> = new Set([
+  'go-http-call-without-deadline',
+  'python-requests-without-timeout',
+]);
+
 const visibilityText = {
   admitted: `This rule is shown by default: labelled sites from projects Loadwise was not tuned on admitted it. See ${HIDDEN_BY_DEFAULT_LINK}.`,
   unproven: `This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with \`--all-findings\` and in \`loadwise agent triage --include-review-first\`, which lists findings the rule marks \`confidence: "confirmed"\` first. Set it to \`"warn"\` or \`"error"\` under \`rules\` in the Loadwise config to show it by default. See ${HIDDEN_BY_DEFAULT_LINK}.`,
+  confirmedShown: `This rule is hidden by default, except for the findings it marks \`confidence: "confirmed"\`, which show: in those, a request handler pipes a file or network stream and nothing handles its error, so one failed stream crashes the program. Its other findings appear with \`--all-findings\` and in \`loadwise agent triage --include-review-first\`. Set it to \`"warn"\` or \`"error"\` under \`rules\` in the Loadwise config to show all of them by default. See ${HIDDEN_BY_DEFAULT_LINK}.`,
   reviewFirst: `This rule is hidden by default because it is often wrong without project context that Loadwise cannot see. Show its findings with \`--all-findings\`, or set it to \`"warn"\` or \`"error"\` under \`rules\` in the Loadwise config to show it by default. See ${HIDDEN_BY_DEFAULT_LINK}.`,
 };
 
+function databaseVisibility(ruleId: string): string {
+  return `This rule is shown by default by \`loadwise perf db\`, the only command that reports it. The \`rules\` setting in the Loadwise config does not apply to it: pass \`--ignore ${ruleId}\` to leave it out. Lower-confidence findings appear only with \`--all-findings\`.`;
+}
+
+function polyglotVisibility(ruleId: string, checker: string): string {
+  const only = `\`loadwise check\` and \`loadwise agent triage\` do not run it. Only \`loadwise ${checker} polyglot <paths...>\` does, and it needs the optional ast-grep program.`;
+  if (allFindingsOnlyRules.has(ruleId))
+    return `This rule is hidden by default. ${only} It runs only with \`--all-findings\`, even when \`rules\` sets it to \`"warn"\` or \`"error"\`.`;
+  return `This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. ${only} Add \`--all-findings\` to see its findings, or set it to \`"warn"\` or \`"error"\` under \`rules\` in the Loadwise config. See ${HIDDEN_BY_DEFAULT_LINK}.`;
+}
+
 function visibilityFor(ruleId: string): string | undefined {
+  if (databaseOnlyRules.has(ruleId)) return databaseVisibility(ruleId);
+  const polyglotChecker = polyglotCommandByRule.get(ruleId);
+  if (polyglotChecker && isRuleHiddenByDefault(ruleId)) return polyglotVisibility(ruleId, polyglotChecker);
   if (reviewFirstRules.has(ruleId)) return visibilityText.reviewFirst;
   if (defaultAdmittedRules.has(ruleId)) return visibilityText.admitted;
-  return isRuleHiddenByDefault(ruleId) ? visibilityText.unproven : undefined;
+  if (!isRuleHiddenByDefault(ruleId)) return undefined;
+  return shownWhenConfirmed.has(ruleId) ? visibilityText.confirmedShown : visibilityText.unproven;
 }
 
 /** The page text with its visibility paragraph regenerated; `text` uses LF line endings. */

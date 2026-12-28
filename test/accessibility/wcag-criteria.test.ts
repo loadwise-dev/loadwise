@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { knownRules } from '../../lib/accessibility/rule-ids.js';
-import { wcagCriteriaByRule } from '../../lib/accessibility/wcag-criteria.js';
+import { knownRules } from '../../lib/shared/rules/accessibility/rule-ids.js';
+import { wcagCriteriaByRule } from '../../lib/shared/rules/accessibility/wcag-criteria.js';
 import { explainRule } from '../../lib/shared/explain.js';
 import { formatSarif } from '../../lib/shared/formats/sarif.js';
 

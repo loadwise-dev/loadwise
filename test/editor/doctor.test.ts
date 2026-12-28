@@ -39,7 +39,6 @@ test('editor doctor diagnoses a selected workspace without printing machine path
       project: 'packages/application/tsconfig.json',
     },
   ]);
-  assert.match(report.native.status, /^(available|unavailable)$/);
   assert.equal(report.editor.status, 'not-requested');
   assert.equal(fs.readdirSync(directory).length, 3);
 
@@ -89,15 +88,8 @@ test('editor doctor resolves inherited checkers within the enclosing Git reposit
   assert.match(configuration().reason, /configuration could not be read/i);
 });
 
-test('editor doctor reports missing native binaries and stale extension versions without exposing paths', async () => {
-  const { extensionStatus, nativeStatus } = await import('../../lib/editor/doctor.js');
-  const missing = nativeStatus(() => {
-    throw new Error('private/path/to/native/binary');
-  });
-  assert.equal(missing.status, 'unavailable');
-  assert.match(missing.reason ?? '', /npm install --include=optional/);
-  assert.doesNotMatch(JSON.stringify(missing), /private\/path/);
-  assert.equal(nativeStatus(() => process.execPath).status, 'available');
+test('editor doctor reports stale extension versions', async () => {
+  const { extensionStatus } = await import('../../lib/editor/doctor.js');
   assert.equal(extensionStatus('other.editor@1.2.3\r\nloadwise.loadwise@0.6.2', '0.7.0').status, 'mismatch');
   assert.match(extensionStatus('loadwise.loadwise@0.6.2', '0.7.0').reason ?? '', /Rerun loadwise editor setup/);
   assert.match(extensionStatus('loadwise.loadwise@0.10.0', '0.7.0').reason ?? '', /Update the Loadwise CLI/);
@@ -159,7 +151,6 @@ test('editor doctor reports malformed workspace manifests in path-free JSON and 
       const report = JSON.parse(result.stdout);
       assert.deepEqual(report.workspaces, []);
       assert.match(report.workspaceReason, /workspace manifests/i);
-      assert.match(report.native.status, /^(available|unavailable)$/);
     } else {
       assert.match(result.stdout, /workspace manifests/i);
     }
@@ -288,23 +279,4 @@ test('editor doctor reports only root config files that resolve within the selec
   assert.equal(runDoctor([directory, '--json']), 0);
   const [localOutput] = log.mock.calls[1].arguments;
   assert.deepEqual(JSON.parse(localOutput).config, { file: 'loadwise.config.json', checkers: ['rel'] });
-});
-
-test('editor doctor checks POSIX execute access while preserving Windows behavior', async (context) => {
-  const { nativeStatus } = await import('../../lib/editor/doctor.js');
-  const resolve = () => process.execPath;
-  const access = context.mock.method(fs, 'accessSync', () => {
-    throw new Error('private/path/to/native/binary');
-  });
-
-  const denied = nativeStatus(resolve, 'linux');
-  assert.equal(denied.status, 'unavailable');
-  assert.doesNotMatch(JSON.stringify(denied), /private\/path/);
-  assert.deepEqual(access.mock.calls[0].arguments, [process.execPath, fs.constants.X_OK]);
-
-  assert.equal(nativeStatus(resolve, 'win32').status, 'available');
-  assert.equal(access.mock.callCount(), 1);
-  access.mock.mockImplementation(() => {});
-  assert.equal(nativeStatus(resolve, 'linux').status, 'available');
-  assert.equal(access.mock.callCount(), 2);
 });

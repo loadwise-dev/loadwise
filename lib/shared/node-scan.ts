@@ -75,6 +75,7 @@ function hasInvalidShape(options: ScanOptions): boolean {
 
 // The CLI rejects these combinations before running anything; fail the same way without a child process.
 async function selectionError(options: ScanOptions): Promise<string | undefined> {
+  if (options.workspace?.some((selector) => !selector.trim())) return '--workspace needs a name.';
   if (options.checkers !== undefined && options.skip?.length) return 'Choose either checkers or skip.';
   if (options.checkers?.length === 0) return 'checkers requires at least one checker.';
   if (options.config !== undefined && !options.config.trim()) return 'config requires a file path.';
@@ -96,12 +97,12 @@ async function runScan(options: ScanOptions, root: string, signal?: AbortSignal)
     baseline: options.baseline === undefined ? undefined : path.resolve(root, options.baseline),
   });
   const { spawnChecker } = await import('./reporting/spawn-checker.js');
-  const { code, stdout, stderr } = await spawnChecker(['check', '--json', ...args], root, undefined, undefined, signal);
+  const { code, stdout, stderr } = await spawnChecker(['check', '--json', ...args], root, signal);
   if (signal?.aborted) return abortedResult;
   const notes = stderr.trim();
   if (!stdout.trim()) {
     // A checker can stop before emitting JSON. Only a failed CLI argument/config check establishes invalid input.
-    const { parseCheckArgs } = await import('./check.js');
+    const { parseCheckArgs } = await import('./check-args.js');
     try {
       parseCheckArgs(['--json', ...args, root]);
     } catch (error) {
@@ -120,5 +121,13 @@ export async function scan(options: ScanOptions = {}): Promise<ScanResult> {
   if (!(await isProjectDirectory(root))) return invalidInput('Expected a project directory.');
   const { signal } = options;
   if (signal?.aborted) return abortedResult;
+  if (options.workspace?.length) {
+    const { discoverWorkspaces } = await import('./workspaces.js');
+    try {
+      discoverWorkspaces(root, options.workspace, root);
+    } catch (error) {
+      return invalidInput(error instanceof Error ? error.message : String(error));
+    }
+  }
   return runScan(options, root, signal);
 }

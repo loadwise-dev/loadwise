@@ -1,0 +1,638 @@
+[
+ {
+  "files": {
+   "migrations/001-Init.ts": "export class Init {\n  async up(queryRunner) {\n    await queryRunner.query(`\n      CREATE TABLE \"form_versions\" (\n        \"id\" uuid NOT NULL DEFAULT gen_random_uuid(),\n        \"school_id\" uuid NOT NULL,\n        \"version_number\" integer NOT NULL,\n        \"status\" text NOT NULL DEFAULT 'unique' CHECK (\"status\" IN ('unique', 'draft')),\n        \"slug\" text UNIQUE,\n        CONSTRAINT \"PK_form_versions\" PRIMARY KEY (\"id\"),\n        CONSTRAINT \"FK_form_versions_school\" FOREIGN KEY (\"school_id\") REFERENCES \"schools\"(\"id\"),\n        CONSTRAINT \"UQ_form_versions_school_version\" UNIQUE (\"school_id\", \"version_number\")\n      )\n    `);\n    await queryRunner.query('CREATE TABLE IF NOT EXISTS tags (id serial PRIMARY KEY, name text)');\n  }\n}",
+   "package.json": "{}"
+  },
+  "want": [
+   [
+    "form_versions",
+    {
+     "opaque": false,
+     "indexes": [
+      {
+       "keys": [
+        {
+         "column": "slug"
+        }
+       ],
+       "unique": true,
+       "primary": false,
+       "method": "btree"
+      },
+      {
+       "keys": [
+        {
+         "column": "id"
+        }
+       ],
+       "unique": true,
+       "primary": false,
+       "method": "btree"
+      },
+      {
+       "keys": [
+        {
+         "column": "school_id"
+        },
+        {
+         "column": "version_number"
+        }
+       ],
+       "unique": true,
+       "primary": false,
+       "method": "btree"
+      }
+     ],
+     "others": [],
+     "mentioned": {
+      "$set": []
+     },
+     "expressionColumns": {
+      "$set": []
+     },
+     "patternColumns": {
+      "$set": []
+     }
+    }
+   ],
+   [
+    "tags",
+    {
+     "opaque": false,
+     "indexes": [
+      {
+       "keys": [
+        {
+         "column": "id"
+        }
+       ],
+       "unique": true,
+       "primary": false,
+       "method": "btree"
+      }
+     ],
+     "others": [],
+     "mentioned": {
+      "$set": []
+     },
+     "expressionColumns": {
+      "$set": []
+     },
+     "patternColumns": {
+      "$set": []
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "files": {
+   "migrations/001_init.sql": "CREATE TABLE orders (id int, code text, CONSTRAINT orders_code_key UNIQUE (code));",
+   "migrations/002_drop.sql": "ALTER TABLE orders DROP CONSTRAINT orders_code_key;",
+   "package.json": "{}"
+  },
+  "want": []
+ },
+ {
+  "files": {
+   "migrations/001_init.sql": "CREATE INDEX \"IDX_versions_school_id\" ON versions (school_id);\nCREATE INDEX \"IDX_versions_status\" ON versions (status);",
+   "migrations/002-DropRedundant.ts": "const REDUNDANT = [{ indexName: 'IDX_versions_school_id', tableName: 'versions' }] as const;\nexport class DropRedundant {\n  async up(queryRunner) {\n    for (const { indexName } of REDUNDANT) {\n      await queryRunner.query(`DROP INDEX CONCURRENTLY IF EXISTS \"${indexName}\"`);\n    }\n  }\n}",
+   "package.json": "{}"
+  },
+  "want": [
+   [
+    "versions",
+    {
+     "opaque": false,
+     "indexes": [
+      {
+       "keys": [
+        {
+         "column": "status"
+        }
+       ],
+       "unique": false,
+       "primary": false,
+       "method": "btree"
+      }
+     ],
+     "others": [],
+     "mentioned": {
+      "$set": []
+     },
+     "expressionColumns": {
+      "$set": []
+     },
+     "patternColumns": {
+      "$set": []
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "files": {
+   "migrations/1700000000001-Init.ts": "export class Init {\n  async up({ schemaBuilder: { createTable, createIndex, column } }) {\n    await createTable('chat_hub_tools')\n      .withColumns(column('id').uuid.primary, column('ownerId').uuid.notNull, column('name').varchar(64))\n      .withIndexOn(['ownerId', 'name'], true)\n      .withIndexOn('name')\n      .withUniqueConstraintOn('id').withTimestamps;\n    await createIndex('shared_workflow', ['projectId']);\n    await createIndex('user', ['apiKey'], true);\n    await createIndex('execution_entity', ['waitTill'], false, 'IDX_wait', '\"waitTill\" IS NOT NULL');\n  }\n  async down({ schemaBuilder: { dropIndex } }) {\n    await dropIndex('shared_workflow', ['projectId']);\n  }\n}",
+   "migrations/1700000000002-Typeorm.ts": "export class Typeorm {\n  async up(queryRunner) {\n    await queryRunner.createIndex('orders', new TableIndex({ name: 'IDX_orders_customer', columnNames: ['customerId'], isUnique: true }));\n  }\n}",
+   "package.json": "{}"
+  },
+  "want": [
+   [
+    "chat_hub_tools",
+    {
+     "opaque": false,
+     "indexes": [
+      {
+       "keys": [
+        {
+         "column": "ownerid"
+        },
+        {
+         "column": "name"
+        }
+       ],
+       "unique": true,
+       "primary": false,
+       "method": "btree"
+      },
+      {
+       "keys": [
+        {
+         "column": "name"
+        }
+       ],
+       "unique": false,
+       "primary": false,
+       "method": "btree"
+      },
+      {
+       "keys": [
+        {
+         "column": "id"
+        }
+       ],
+       "unique": true,
+       "primary": false,
+       "method": "btree"
+      }
+     ],
+     "others": [],
+     "mentioned": {
+      "$set": []
+     },
+     "expressionColumns": {
+      "$set": []
+     },
+     "patternColumns": {
+      "$set": []
+     }
+    }
+   ],
+   [
+    "shared_workflow",
+    {
+     "opaque": false,
+     "indexes": [
+      {
+       "keys": [
+        {
+         "column": "projectid"
+        }
+       ],
+       "unique": false,
+       "primary": false,
+       "method": "btree"
+      }
+     ],
+     "others": [],
+     "mentioned": {
+      "$set": []
+     },
+     "expressionColumns": {
+      "$set": []
+     },
+     "patternColumns": {
+      "$set": []
+     }
+    }
+   ],
+   [
+    "user",
+    {
+     "opaque": false,
+     "indexes": [
+      {
+       "keys": [
+        {
+         "column": "apikey"
+        }
+       ],
+       "unique": true,
+       "primary": false,
+       "method": "btree"
+      }
+     ],
+     "others": [],
+     "mentioned": {
+      "$set": []
+     },
+     "expressionColumns": {
+      "$set": []
+     },
+     "patternColumns": {
+      "$set": []
+     }
+    }
+   ],
+   [
+    "execution_entity",
+    {
+     "opaque": false,
+     "indexes": [],
+     "others": [
+      {
+       "unique": false,
+       "keys": [
+        {
+         "column": "waittill"
+        }
+       ],
+       "method": "btree",
+       "partial": true
+      }
+     ],
+     "mentioned": {
+      "$set": [
+       "waittill"
+      ]
+     },
+     "expressionColumns": {
+      "$set": []
+     },
+     "patternColumns": {
+      "$set": []
+     }
+    }
+   ],
+   [
+    "orders",
+    {
+     "opaque": false,
+     "indexes": [
+      {
+       "keys": [
+        {
+         "column": "customerid"
+        }
+       ],
+       "unique": true,
+       "primary": false,
+       "method": "btree"
+      }
+     ],
+     "others": [],
+     "mentioned": {
+      "$set": []
+     },
+     "expressionColumns": {
+      "$set": []
+     },
+     "patternColumns": {
+      "$set": []
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "files": {
+   "migrations/1700000000001-Init.ts": "export class Init {\n  async up({ schemaBuilder: { createIndex } }) {\n    await createIndex('execution_entity', ['stoppedAt']);\n    await createIndex('execution_entity', ['deletedAt']);\n    await createIndex('execution_entity', ['status'], false, 'IDX_status');\n  }\n}",
+   "migrations/1700000000002-Drop.ts": "export class Drop {\n  async up({ schemaBuilder: { dropIndex } }) {\n    await dropIndex('execution_entity', ['stoppedAt']);\n    await dropIndex('execution_entity', ['status'], { customIndexName: 'IDX_status' });\n  }\n}",
+   "package.json": "{}"
+  },
+  "want": [
+   [
+    "execution_entity",
+    {
+     "opaque": false,
+     "indexes": [
+      {
+       "keys": [
+        {
+         "column": "deletedat"
+        }
+       ],
+       "unique": false,
+       "primary": false,
+       "method": "btree"
+      }
+     ],
+     "others": [],
+     "mentioned": {
+      "$set": []
+     },
+     "expressionColumns": {
+      "$set": []
+     },
+     "patternColumns": {
+      "$set": []
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "files": {
+   "migrations/001.sql": "CREATE INDEX by_author ON \"Book\" (\"authorId\");",
+   "package.json": "{}",
+   "schema.prisma": "datasource db {\n  provider = \"postgresql\"\n}\nmodel Author {\n  id Int @id\n  books Book[]\n  notes Note[]\n}\nmodel Book {\n  id Int @id\n  authorId Int\n  author Author @relation(fields: [authorId], references: [id])\n}\nmodel Note {\n  id Int @id\n  authorId Int\n  author Author @relation(fields: [authorId], references: [id])\n}"
+  },
+  "want": [
+   [
+    "book",
+    {
+     "opaque": false,
+     "indexes": [
+      {
+       "keys": [
+        {
+         "column": "authorid"
+        }
+       ],
+       "unique": false,
+       "primary": false,
+       "method": "btree"
+      }
+     ],
+     "others": [],
+     "mentioned": {
+      "$set": []
+     },
+     "expressionColumns": {
+      "$set": []
+     },
+     "patternColumns": {
+      "$set": []
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "files": {
+   "migrations/001.sql": "CREATE TABLE users (email text, KEY by_email (email));\n-- +goose Down\nDROP TABLE users;",
+   "migrations/002.sql": "CREATE INDEX by_name ON accounts(name);\n-- migrate:down\nDROP INDEX by_name;",
+   "package.json": "{}"
+  },
+  "want": [
+   [
+    "users",
+    {
+     "opaque": false,
+     "indexes": [
+      {
+       "keys": [
+        {
+         "column": "email"
+        }
+       ],
+       "unique": false,
+       "primary": false,
+       "method": "btree"
+      }
+     ],
+     "others": [],
+     "mentioned": {
+      "$set": []
+     },
+     "expressionColumns": {
+      "$set": []
+     },
+     "patternColumns": {
+      "$set": []
+     }
+    }
+   ],
+   [
+    "accounts",
+    {
+     "opaque": false,
+     "indexes": [
+      {
+       "keys": [
+        {
+         "column": "name"
+        }
+       ],
+       "unique": false,
+       "primary": false,
+       "method": "btree"
+      }
+     ],
+     "others": [],
+     "mentioned": {
+      "$set": []
+     },
+     "expressionColumns": {
+      "$set": []
+     },
+     "patternColumns": {
+      "$set": []
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "files": {
+   "migrations/001.sql": "CREATE TABLE items (key VARCHAR(255) NOT NULL, indexed VARCHAR(20), KEY by_item (indexed));\nCREATE TABLE records (label TEXT, keyword(30), INDEX DECIMAL(12, 2), KEY (label));\nALTER TABLE records ADD key ENUM('a', 'b');\nALTER TABLE items ADD INDEXED(30);\nALTER TABLE items ADD INDEX `by_name` (indexed);\nALTER TABLE records ADD KEY by_label (label);",
+   "package.json": "{}"
+  },
+  "want": [
+   [
+    "items",
+    {
+     "opaque": false,
+     "indexes": [
+      {
+       "keys": [
+        {
+         "column": "indexed"
+        }
+       ],
+       "unique": false,
+       "primary": false,
+       "method": "btree"
+      },
+      {
+       "keys": [
+        {
+         "column": "indexed"
+        }
+       ],
+       "unique": false,
+       "primary": false,
+       "method": "btree"
+      }
+     ],
+     "others": [],
+     "mentioned": {
+      "$set": []
+     },
+     "expressionColumns": {
+      "$set": []
+     },
+     "patternColumns": {
+      "$set": []
+     }
+    }
+   ],
+   [
+    "records",
+    {
+     "opaque": false,
+     "indexes": [
+      {
+       "keys": [
+        {
+         "column": "label"
+        }
+       ],
+       "unique": false,
+       "primary": false,
+       "method": "btree"
+      },
+      {
+       "keys": [
+        {
+         "column": "label"
+        }
+       ],
+       "unique": false,
+       "primary": false,
+       "method": "btree"
+      }
+     ],
+     "others": [],
+     "mentioned": {
+      "$set": []
+     },
+     "expressionColumns": {
+      "$set": []
+     },
+     "patternColumns": {
+      "$set": []
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "files": {
+   "migrations/001_users.sql": "CREATE UNIQUE INDEX \"ux_users_email\" ON users (lower(\"email\"));",
+   "package.json": "{}"
+  },
+  "want": [
+   [
+    "users",
+    {
+     "opaque": false,
+     "indexes": [],
+     "others": [
+      {
+       "unique": true,
+       "keys": [
+        {
+         "columns": [
+          "email"
+         ]
+        }
+       ],
+       "method": "btree",
+       "partial": false
+      }
+     ],
+     "mentioned": {
+      "$set": []
+     },
+     "expressionColumns": {
+      "$set": [
+       "email"
+      ]
+     },
+     "patternColumns": {
+      "$set": []
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "files": {
+   "migrations/001_init.sql": "CREATE INDEX \"AuditLog_entityType_entityId_idx\" ON \"AuditLog\"(\"entityType\", \"entityId\");\nCREATE INDEX \"AuditLog_createdAt_idx\" ON \"AuditLog\"(\"createdAt\");\nCREATE INDEX \"orders_status_idx\" ON orders (status) WHERE paid;",
+   "migrations/002_drop.sql": "DROP INDEX IF EXISTS \"public\".\"AuditLog_entityType_entityId_idx\", \"orders_status_idx\";",
+   "migrations/003_drop_constraint.sql": "ALTER TABLE orders ADD CONSTRAINT \"orders_code_key\" UNIQUE (code);\nALTER TABLE orders DROP CONSTRAINT \"orders_code_key\";",
+   "migrations/004-Rollback.ts": "export class Rollback {\n  async up(queryRunner) {\n    await queryRunner.query('CREATE INDEX \"orders_total_idx\" ON orders (total)');\n  }\n  async down(queryRunner) {\n    await queryRunner.query('DROP INDEX \"orders_total_idx\"');\n    await queryRunner.query('CREATE INDEX \"AuditLog_entityType_entityId_idx\" ON \"AuditLog\"(\"entityType\", \"entityId\")');\n  }\n}",
+   "package.json": "{}"
+  },
+  "want": [
+   [
+    "auditlog",
+    {
+     "opaque": false,
+     "indexes": [
+      {
+       "keys": [
+        {
+         "column": "createdat"
+        }
+       ],
+       "unique": false,
+       "primary": false,
+       "method": "btree"
+      }
+     ],
+     "others": [],
+     "mentioned": {
+      "$set": []
+     },
+     "expressionColumns": {
+      "$set": []
+     },
+     "patternColumns": {
+      "$set": []
+     }
+    }
+   ],
+   [
+    "orders",
+    {
+     "opaque": false,
+     "indexes": [
+      {
+       "keys": [
+        {
+         "column": "total"
+        }
+       ],
+       "unique": false,
+       "primary": false,
+       "method": "btree"
+      }
+     ],
+     "others": [],
+     "mentioned": {
+      "$set": []
+     },
+     "expressionColumns": {
+      "$set": []
+     },
+     "patternColumns": {
+      "$set": []
+     }
+    }
+   ]
+  ]
+ }
+]

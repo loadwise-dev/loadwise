@@ -3,7 +3,9 @@ title: "Quickstart"
 description: "Install Loadwise, run a first check and apply a fix to a bundled example."
 ---
 
-Use Node.js 22.24.0 or later. From the project root, run a read-only check and preview the available automatic edits.
+Use Node.js 22.24.0 or later. This guide covers Loadwise 0.13. If `npx loadwise --version` reports 0.12, some options below, including `--all-findings`, are unavailable. Upgrade to 0.13 once npm offers it. To try it before then, [build from source](https://github.com/loadwise-dev/loadwise/blob/main/CONTRIBUTING.md#prerequisites) and use `node /path/to/loadwise/dist/bin/loadwise.js` in place of `npx loadwise`.
+
+From the project root, run a read-only check and preview the available automatic edits.
 
 ```sh
 npx loadwise check
@@ -12,11 +14,11 @@ npx loadwise fix
 
 To pin an exact version in the project, run `npm install --save-dev --save-exact loadwise`. Run `npx loadwise --version` to check the installed version. [Editor integration](/editor) is optional.
 
-The [browser demo](https://loadwise.192-248-182-211.sslip.io/) includes a saved Loadwise 0.9.0 sample with no recorded engine. For a reproducible comparison, run `npx loadwise --version` and check `engine` in `npx loadwise perf --json` locally.
+The [browser demo](https://loadwise.192-248-182-211.sslip.io/) includes a saved Loadwise 0.9.0 sample. Current versions can report differently, so compare with `npx loadwise check` on your machine.
 
-For a smaller installation, `npm install --save-dev --omit=optional loadwise` keeps JavaScript and TypeScript checks but omits the native compiler and ast-grep polyglot checks. See [optional dependencies](/checkers/performance#optional-dependencies).
+Do not install with `--omit=optional`: the scan engine is an optional package for your platform, and Loadwise cannot scan without it. See [engine package](/checkers/performance#engine-package). Coming from 0.12? Read [Upgrade to 0.13](/guides/upgrade-0.13).
 
-By default `loadwise check` selects all five checkers. Check the coverage notes for skipped inputs and checkers that do not apply. See the [0.12.3 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.3.md) for measured precision and recall across open-source projects.
+By default `loadwise check` selects all five checkers. Check the coverage notes for skipped inputs and checkers that do not apply. See the [0.13 candidate accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.13-candidate.md) for measured precision and recall across open-source projects.
 
 Run `npx loadwise check --all-findings` to see lower-priority findings and their reasons. For example, copying an accumulator over a fixed table of settings may have little cost compared with doing the same work on a growing list of orders.
 
@@ -29,7 +31,9 @@ npx loadwise fix --uncommitted
 
 After reviewing the preview, use `npx loadwise fix --uncommitted --apply` to keep edits within those changes. Run `npx loadwise check --uncommitted` again to verify the result.
 
-For the whole project, `npx loadwise fix --apply` writes automatic fixes and runs a post-edit typecheck for TypeScript projects. [Fix modes](/commands#fixes) explains how to approve review-marked edits. Here is a typical change.
+For the whole project, `npx loadwise fix --apply` writes safe fixes and runs a post-edit typecheck for TypeScript projects.
+
+The following `array-repeated-find` edit needs review. A `Map` built before the loop can miss updates to `customers` during the loop. Run `npx loadwise fix --only perf --rule array-repeated-find --all --dry-run` to see the proposed diff for this hidden rule. After checking that the lookup stays valid, use `npx loadwise fix --only perf --id FINDING_ID` to approve just that edit. See [Fix modes](/commands#fixes).
 
 ```diff
 - const names = visible.map((order) => customers.find((c) => c.id === order.customerId)?.name ?? 'Unknown');
@@ -43,7 +47,7 @@ For the whole project, `npx loadwise fix --apply` writes automatic fixes and run
 
 Static analysis reads your code without running it and reports patterns that tend to cause trouble. It does not prove a bug. Each result is a finding for you to judge.
 
-A finding looks like this.
+A finding looks like this. This rule is [hidden by default](/false-positives#rules-hidden-by-default), so it shows with `--all-findings`.
 
 ```text
 src/server.ts:14:1 [auth-route-without-rate-limit #454c4d32d788] medium
@@ -59,7 +63,7 @@ src/server.ts:14:1 [auth-route-without-rate-limit #454c4d32d788] medium
 - `medium` is the impact. It says how costly the pattern is likely to be: `critical` for data loss or an outage, `high` for a cost that scales with each request, `medium` for a local cost or real maintenance debt, and `low` for small costs. It is not a measurement of your system. See [impact levels](/configuration#impact-levels).
 - `Why` says what Loadwise saw and what to do. A `Fix` block, when present, is a diff Loadwise can apply for you.
 
-Findings come in two kinds. Default findings are the ones Loadwise expects you to act on. Contextual findings are hidden unless you ask for them with `--all-findings`. Loadwise saw the pattern but found a reason it may be harmless, such as a dismissal comment in your code or a bounded loop. Neither kind is proof. Read the code before you change it. [False positives](/false-positives) covers what to do when a finding is wrong.
+Findings come in two kinds. Default findings are the ones Loadwise expects you to act on. Contextual findings are hidden unless you ask for them with `--all-findings`. Loadwise saw the pattern but found a reason it may be harmless, such as a dismissal comment in your code or a bounded loop, or the rule's precision is not proven yet. Most performance, reliability and security rules are in the last group. Neither kind is proof. Read the code before you change it. [False positives](/false-positives) covers what to do when a finding is wrong.
 
 What to do first.
 
@@ -77,26 +81,26 @@ From a project where you ran `npm install --save-dev loadwise`, copy the bundled
 
 ```sh
 node -e "require('node:fs').copyFileSync(require.resolve('loadwise/examples/slow.ts'), 'loadwise-demo.ts', require('node:fs').constants.COPYFILE_EXCL)"
-npx loadwise perf loadwise-demo.ts
+npx loadwise perf loadwise-demo.ts --all-findings
 npx loadwise explain array-repeated-membership
 ```
 
-The sample reports three findings and exits 1. The membership finding shows repeated array searches for allowed customer IDs. Read its diff and note, then replace `FINDING_ID` below with the ID printed after `#` on that finding.
+The sample reports three findings. Their rules are hidden by default, so the command needs `--all-findings`, and hidden findings do not change the exit code. The membership finding shows repeated array searches for allowed customer IDs. Read its diff and note, then replace `FINDING_ID` below with the ID printed after `#` on that finding.
 
 ```sh
 npx loadwise perf loadwise-demo.ts --fix --only FINDING_ID
-npx loadwise perf loadwise-demo.ts
+npx loadwise perf loadwise-demo.ts --all-findings
 ```
 
 The second scan should report two findings. Remove the disposable copy when finished. In your own application, install its dependencies and generate any ORM client it uses, then run `npx loadwise check` from its root. Check the coverage notes for skipped inputs. Start with `--min-impact high` to triage a large report, then run without that filter to review the rest.
 
 ## Use Loadwise alongside an AI reviewer
 
-An AI reviewer reads the diff and the context that fits in its window, so it can miss a cost that spans files, such as a loop in the changed file that calls an imported helper running one query per item. Loadwise loads the whole project with the TypeScript compiler and follows calls between files, so it reports that loop as `service-query-in-loop` with the helper's query location. The [README example](https://github.com/loadwise-dev/loadwise#why-use-it-alongside-an-ai-reviewer) shows the two files, the finding and the batched fix that clears it.
+An AI reviewer reads the diff and the context that fits in its window, so it can miss a cost that spans files, such as a loop in the changed file that calls an imported helper running one query per item. Loadwise loads the whole project with TypeScript's Go compiler and follows calls between files, so it can report that loop as `service-query-in-loop` with the helper's query location (with `--all-findings`). The [README example](https://github.com/loadwise-dev/loadwise#why-use-it-alongside-an-ai-reviewer) shows the two files, the finding and the batched fix that clears it.
 
 ## Use Loadwise alongside a linter
 
-Keep your existing linter for syntax-level rules and use Loadwise for checks that depend on how code behaves. In a local comparison with Oxlint 1.95.0 and Loadwise 0.7.0 at revision `f3a3342d`, Oxlint's `no-debugger` caught an added debugger statement. Loadwise's `array-repeated-membership` caught repeated array searches in the bundled example. Both reported a JSX image without alt text when the comparison enabled Oxlint's `jsx-a11y/alt-text` rule. Other projects may enable different rules and have different results. [Oxlint no-debugger](https://oxc.rs/docs/guide/usage/linter/rules/eslint/no-debugger) · [Oxlint rule reference](https://oxc.rs/docs/guide/usage/linter/rules)
+Keep your existing linter for syntax-level rules and use Loadwise for checks that depend on how code behaves. In a local comparison with Oxlint 1.95.0 and Loadwise 0.7.0 at revision `f3a3342d`, Oxlint's `no-debugger` caught an added debugger statement. Loadwise's `array-repeated-membership` caught repeated array searches in the bundled example. Current versions hide that rule by default. Both reported a JSX image without alt text when the comparison enabled Oxlint's `jsx-a11y/alt-text` rule. Other projects may enable different rules and have different results. [Oxlint no-debugger](https://oxc.rs/docs/guide/usage/linter/rules/eslint/no-debugger) · [Oxlint rule reference](https://oxc.rs/docs/guide/usage/linter/rules)
 
 Create a fresh companion file with this command.
 
@@ -113,7 +117,7 @@ export const Picture = () => <img src="/placeholder.png" />;
 ```sh
 npm install --save-dev --save-exact oxlint@1.95.0
 npx oxlint -A all -D no-debugger -D jsx-a11y/alt-text --jsx-a11y-plugin companion-demo.ts picture.tsx
-npx loadwise perf companion-demo.ts
+npx loadwise perf companion-demo.ts --all-findings
 npx loadwise a11y picture.tsx
 ```
 

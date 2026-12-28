@@ -1,6 +1,8 @@
 * text=auto eol=lf
-lib/performance/vendor/** -text
-lib/performance/vendor/** linguist-vendored
+*.pgo binary
+# Recorded inputs, some with CRLF on purpose: keep their exact bytes.
+engine/internal/**/testdata/** -text
+engine/third_party/** linguist-vendored
 /package-lock.json linguist-generated
 /editor/package-lock.json linguist-generated
 /bench/corpus/scores.json linguist-generated

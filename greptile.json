@@ -12,6 +12,6 @@
   "statusCheck": true,
   "fixWithAI": false,
   "hideFooter": true,
-  "ignorePatterns": "lib/performance/vendor/**\nbench/recall/cases/**\nbench/corpus/scores.json\nexamples/**\npackage-lock.json\nscripts/self-scan/loadwise-baseline.json",
+  "ignorePatterns": "engine/third_party/**\nbench/recall/cases/**\nbench/corpus/scores.json\nexamples/**\npackage-lock.json\nscripts/self-scan/loadwise-baseline.json",
   "instructions": "Comment only on problems that change behavior or safety: bugs, false positives, crashes, wrong output, wrong fixes, security holes, data loss, broken docs or config, and breaches of the CONTRIBUTING.md rules. Skip style, wording and formatting suggestions, and test-hardening suggestions unless the current test would miss a real regression. Loadwise is precision-first: a false positive costs more than a missed detection, so mark a suggestion that only widens recall as optional. CHANGELOG.md is edited only at release by `npm run changelog`; changes go in fragments under changes/."
 }

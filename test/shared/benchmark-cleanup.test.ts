@@ -54,7 +54,7 @@ test('a failed first write cleans the directory already created for the benchmar
 });
 
 test('the large benchmark requires a directory after --reuse', () => {
-  for (const args of [['--reuse'], ['--reuse', ''], ['--reuse', '--native']])
+  for (const args of [['--reuse'], ['--reuse', ''], ['--reuse', '--keep']])
     assert.throws(() => benchmarkLarge(args), /--reuse requires a fixture directory/);
 });
 

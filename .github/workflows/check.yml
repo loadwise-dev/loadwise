@@ -36,6 +36,8 @@ jobs:
       serial: ${{ steps.scope.outputs.serial }}
       build-vsix: ${{ steps.scope.outputs.build-vsix }}
       full-matrix: ${{ steps.scope.outputs.full-matrix }}
+      compat-matrix: ${{ steps.scope.outputs.compat-matrix }}
+      engine-targets: ${{ steps.scope.outputs.engine-targets }}
       macos: ${{ steps.scope.outputs.macos }}
       macos-full: ${{ steps.scope.outputs.macos-full }}
       docs-only: ${{ steps.scope.outputs.docs-only }}
@@ -74,132 +76,163 @@ jobs:
               git fetch --quiet --no-tags --depth=1 origin "$base" || echo "::notice::Could not fetch push base $base."
             fi
           fi
+          # An unknown base covers everything.
+          docs_only=false
+          package_smoke=true
+          detection_bench=true
+          build_vsix=true
+          windows=true
+          full=true
+          macos=true
+          macos_full=false
+          serial=false
           if ! git rev-parse --verify "$base^{commit}" >/dev/null 2>&1; then
-            echo "docs-only=false" >> "$GITHUB_OUTPUT"
-            echo "build-vsix=true" >> "$GITHUB_OUTPUT"
-            echo "full-matrix=true" >> "$GITHUB_OUTPUT"
             # A merge group leaves macOS to the push to main even when its scope is unknown.
-            if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
-              echo "macos=false" >> "$GITHUB_OUTPUT"
-            else
-              echo "macos=true" >> "$GITHUB_OUTPUT"
-            fi
-            echo "macos-full=false" >> "$GITHUB_OUTPUT"
-            echo "serial=false" >> "$GITHUB_OUTPUT"
-            echo "package-smoke=true" >> "$GITHUB_OUTPUT"
-            echo "detection-bench=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            echo "serial=false" >> "$GITHUB_OUTPUT"
-            HAS_FULL_CI_LABEL=false
+            if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then macos=false; fi
           else
-            # GitHub starts jobs in the order they were queued. When many pull requests arrive together, parallel jobs
-            # leave each one waiting behind all the others for its last job. A busy queue therefore runs the tests
-            # in one job, so pull requests finish one after another.
-            queue_seconds=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
-              --jq '.jobs[] | select(.name == "scope") | "\(.created_at) \(.started_at)"' |
-              { read -r created_at started_at && echo $(($(date -d "$started_at" +%s) - $(date -d "$created_at" +%s))); }) || queue_seconds=0
-            queue_seconds=${queue_seconds:-0}
-            if ((queue_seconds > BUSY_QUEUE_SECONDS)); then
-              echo "serial=true" >> "$GITHUB_OUTPUT"
-              echo "::notice::The first job waited ${queue_seconds}s for a runner; running this pull request's tests in one job."
-            else
-              echo "serial=false" >> "$GITHUB_OUTPUT"
-            fi
-
-            # Read labels live: a re-run replays the original event, which would miss a label added since.
-            if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
               HAS_FULL_CI_LABEL=false
-            elif ! HAS_FULL_CI_LABEL=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" --jq 'any(.[]; .name == "full-ci")'); then
-              echo "::notice::Could not read the pull request labels; running the full matrix as if the 'full-ci' label were set."
-              HAS_FULL_CI_LABEL=true
-            fi
-          fi
-
-          docs_excludes=(
-            ':(exclude)docs/**'
-            ':(exclude)changes/**'
-            ':(exclude)CONTRIBUTING.md'
-            ':(exclude)CODE_OF_CONDUCT.md'
-            ':(exclude)SECURITY.md'
-            ':(exclude)GOVERNANCE.md'
-            ':(exclude)ROADMAP.md'
-            ':(exclude)CHANGELOG.md'
-            ':(exclude)AGENTS.md'
-            ':(exclude)CLAUDE.md'
-            ':(exclude)README.md'
-            ':(exclude).sonarcloud.properties'
-            ':(exclude).github/ISSUE_TEMPLATE/**'
-            ':(exclude).github/FUNDING.yml'
-            ':(exclude).github/pull_request_template.md'
-          )
-          if [[ "$HAS_FULL_CI_LABEL" != "true" ]] && git diff --quiet --no-renames "$base" HEAD -- . "${docs_excludes[@]}"; then
-            docs_only=true
-            echo "docs-only=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::Documentation-only changes. Running fast docs-sync checks only."
-          else
-            docs_only=false
-            echo "docs-only=false" >> "$GITHUB_OUTPUT"
-          fi
-
-          # The npm package ships compiled runtime code as well as source assets.
-          if git diff --quiet --no-renames "$base" HEAD -- package.json package-lock.json npm-shrinkwrap.json .npmrc \
-            ':(top,glob)tsconfig*.json' ':(top,glob)scripts/pack-*.ts' test/editor/lsp-client.ts .github/workflows/check.yml \
-            agent/ bin/ lib/ polyglot/ integrations/sublime/ integrations/zed/ schema/ types/ examples/ \
-            docs/assets/cli-workflow.gif ':(glob)docs/assets/cli-workflow-*.png' README.md LICENSE PERFORMANCE.md \
-            ':(glob)**/.npmignore' ':(glob)**/.gitignore'; then
-            echo "package-smoke=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::No packaging inputs changed; skipping the package smoke test."
-          else
-            echo "package-smoke=true" >> "$GITHUB_OUTPUT"
-          fi
-
-          # Detection depends on the checkers, the CLI, the polyglot engine and the analyzer dependency versions.
-          if git diff --quiet --no-renames "$base" HEAD -- lib/ bench/ bin/ polyglot/ scripts/engine-parity.ts package.json package-lock.json \
-            npm-shrinkwrap.json ':(top,glob)tsconfig*.json' .github/workflows/check.yml; then
-            echo "detection-bench=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "detection-bench=true" >> "$GITHUB_OUTPUT"
-          fi
-
-          # release.yml builds and signs all 6 VSIXs on tag push, so CI builds VSIXs only when editor/packaging inputs change or full-ci is set.
-          if [[ "$HAS_FULL_CI_LABEL" == "true" ]] || ! git diff --quiet --no-renames "$base" HEAD -- \
-            editor/ lib/editor/ package.json package-lock.json npm-shrinkwrap.json ':(top,glob)tsconfig*.json' \
-            .github/workflows/editor-package.yml .github/scripts/smoke-editor-package.mjs \
-            bin/ lib/shared/ polyglot/ README.md LICENSE; then
-            echo "build-vsix=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "build-vsix=false" >> "$GITHUB_OUTPUT"
-          fi
-
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            if [[ "$docs_only" == "true" ]]; then
-              echo "full-matrix=false" >> "$GITHUB_OUTPUT"
-              echo "macos=false" >> "$GITHUB_OUTPUT"
-              echo "macos-full=false" >> "$GITHUB_OUTPUT"
             else
-              echo "full-matrix=true" >> "$GITHUB_OUTPUT"
-              echo "macos=true" >> "$GITHUB_OUTPUT"
-              echo "macos-full=false" >> "$GITHUB_OUTPUT"
+              # GitHub starts jobs in the order they were queued. When many pull requests arrive together, parallel
+              # jobs leave each one waiting behind all the others for its last job. A busy queue therefore runs the
+              # tests in one job, so pull requests finish one after another.
+              queue_seconds=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+                --jq '.jobs[] | select(.name == "scope") | "\(.created_at) \(.started_at)"' |
+                { read -r created_at started_at && echo $(($(date -d "$started_at" +%s) - $(date -d "$created_at" +%s))); }) || queue_seconds=0
+              queue_seconds=${queue_seconds:-0}
+              if ((queue_seconds > BUSY_QUEUE_SECONDS)); then
+                serial=true
+                echo "::notice::The first job waited ${queue_seconds}s for a runner; running this pull request's tests in one job."
+              fi
+
+              # Read labels live: a re-run replays the original event, which would miss a label added since.
+              if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+                HAS_FULL_CI_LABEL=false
+              elif ! HAS_FULL_CI_LABEL=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" --jq 'any(.[]; .name == "full-ci")'); then
+                echo "::notice::Could not read the pull request labels; running the full matrix as if the 'full-ci' label were set."
+                HAS_FULL_CI_LABEL=true
+              fi
             fi
-          else
-            echo "macos=$HAS_FULL_CI_LABEL" >> "$GITHUB_OUTPUT"
-            echo "macos-full=$HAS_FULL_CI_LABEL" >> "$GITHUB_OUTPUT"
+
+            docs_excludes=(
+              ':(exclude)docs/**'
+              ':(exclude)changes/**'
+              ':(exclude)CONTRIBUTING.md'
+              ':(exclude)CODE_OF_CONDUCT.md'
+              ':(exclude)SECURITY.md'
+              ':(exclude)GOVERNANCE.md'
+              ':(exclude)ROADMAP.md'
+              ':(exclude)CHANGELOG.md'
+              ':(exclude)AGENTS.md'
+              ':(exclude)CLAUDE.md'
+              ':(exclude)README.md'
+              ':(exclude).sonarcloud.properties'
+              ':(exclude).github/ISSUE_TEMPLATE/**'
+              ':(exclude).github/FUNDING.yml'
+              ':(exclude).github/pull_request_template.md'
+            )
+            if [[ "$HAS_FULL_CI_LABEL" != "true" ]] && git diff --quiet --no-renames "$base" HEAD -- . "${docs_excludes[@]}"; then
+              docs_only=true
+              echo "::notice::Documentation-only changes. Running fast docs-sync checks only."
+            fi
+
+            # The npm package ships compiled runtime code as well as source assets.
+            if git diff --quiet --no-renames "$base" HEAD -- package.json package-lock.json npm-shrinkwrap.json .npmrc \
+              ':(top,glob)tsconfig*.json' ':(top,glob)scripts/pack-*.ts' scripts/find-program.ts .github/scripts/find-program.mjs test/editor/lsp-client.ts .github/workflows/check.yml \
+              agent/ bin/ lib/ polyglot/ integrations/sublime/ integrations/zed/ schema/ types/ examples/ \
+              docs/assets/cli-workflow.gif ':(glob)docs/assets/cli-workflow-*.png' README.md LICENSE PERFORMANCE.md \
+              ':(glob)**/.npmignore' ':(glob)**/.gitignore'; then
+              package_smoke=false
+              echo "::notice::No packaging inputs changed; skipping the package smoke test."
+            fi
+
+            # Detection depends on the engine, the CLI, the polyglot rules and the dependency versions.
+            if git diff --quiet --no-renames "$base" HEAD -- engine/ scripts/go-engine/ lib/ bench/ bin/ polyglot/ package.json package-lock.json \
+              npm-shrinkwrap.json ':(top,glob)tsconfig*.json' .github/workflows/check.yml; then
+              detection_bench=false
+            fi
+
+            # release.yml builds and signs all 6 VSIXs on tag push, so CI builds VSIXs only when editor/packaging inputs change or full-ci is set.
+            if [[ "$HAS_FULL_CI_LABEL" != "true" ]] && git diff --quiet --no-renames "$base" HEAD -- \
+              editor/ lib/editor/ package.json package-lock.json npm-shrinkwrap.json ':(top,glob)tsconfig*.json' \
+              .github/workflows/editor-package.yml .github/scripts/smoke-editor-package.mjs \
+              .github/actions/prepare-engine-packaging/ \
+              bin/ lib/shared/ polyglot/ README.md LICENSE; then
+              build_vsix=false
+            fi
+
+            # Windows runners start for what can behave differently there: the launcher, the hooks, the editor, the files
+            # setup writes, the path and process code, and the build and test tooling with the workflow parts check.yml
+            # uses. Other .github files, the polyglot rule data (the engine reads the same bytes everywhere) and scripts
+            # that no Windows job runs are left to Linux.
+            windows_paths=(
+              editor/ hooks/ bin/ agent/ scripts/ lib/editor/ lib/shared/system/ lib/shared/changed-lines.ts
+              package.json package-lock.json ':(top,glob)tsconfig*.json'
+              .github/workflows/check.yml .github/workflows/editor-package.yml .github/actions/build-scan-engine/
+              .github/actions/scan-engine/ .github/actions/prepare-engine-packaging/
+              .github/scripts/smoke-editor-package.mjs .github/scripts/find-program.mjs
+              ':(exclude,glob)scripts/go-engine/*.test.mjs' ':(exclude,glob)scripts/go-engine/compare-engines.*'
+              ':(exclude,glob)scripts/go-engine/cpu-*' ':(exclude)scripts/go-engine/cpu-probe'
+              ':(exclude)scripts/go-engine/measure-process.ps1' ':(exclude)scripts/go-engine/yaml-parity.mjs'
+              ':(exclude)scripts/plan-editor-registry.py'
+            )
+            macos=$HAS_FULL_CI_LABEL
+            macos_full=$HAS_FULL_CI_LABEL
+            full=false
+            windows=false
             if [[ "$docs_only" == "true" ]]; then
-              echo "full-matrix=false" >> "$GITHUB_OUTPUT"
-              echo "::notice::Documentation-only PR; skipping Windows and Node 22 matrices."
-            elif [[ "$HAS_FULL_CI_LABEL" == "true" ]] || ! git diff --quiet --no-renames "$base" HEAD -- \
-              .github/ editor/ hooks/ bin/ package.json package-lock.json ':(top,glob)tsconfig*.json' \
-              scripts/ agent/ polyglot/ lib/editor/ lib/performance/vendor/ lib/shared/system/ \
-              lib/shared/analysis/scan-cache.ts lib/shared/changed-lines.ts lib/maintainability/cli/changed-lines.ts; then
-              echo "full-matrix=true" >> "$GITHUB_OUTPUT"
+              macos=false
+              echo "::notice::Documentation-only change; skipping the Windows, Node 22 and macOS jobs."
+            elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
+              full=true
+              windows=true
+              macos=true
+            elif [[ "$HAS_FULL_CI_LABEL" == "true" ]]; then
+              full=true
+              windows=true
+            elif ! git diff --quiet --no-renames "$base" HEAD -- "${windows_paths[@]}"; then
+              windows=true
             else
-              echo "full-matrix=false" >> "$GITHUB_OUTPUT"
-              echo "::notice::Scoped PR run; skipping Windows and Node 22 matrices (add the 'full-ci' label and re-run all jobs to force)."
+              echo "::notice::Scoped PR run; skipping the Windows jobs (add the 'full-ci' label and re-run all jobs to force)."
             fi
           fi
+
+          # Only the engines a job of this run consumes are built. linux-x64 has a job of its own, so that the Linux
+          # jobs do not wait for the others.
+          compat=()
+          if [[ "$full" == "true" ]]; then
+            for shard in 1 2 3 4; do
+              compat+=("{\"os\":\"ubuntu-latest\",\"node\":\"^22.24.0\",\"shard\":$shard,\"of\":4}")
+            done
+          fi
+          if [[ "$windows" == "true" ]]; then
+            windows_shards=2
+            if [[ "$full" == "true" ]]; then windows_shards=4; fi
+            for ((shard = 1; shard <= windows_shards; shard++)); do
+              compat+=("{\"os\":\"windows-latest\",\"node\":24,\"shard\":$shard,\"of\":$windows_shards}")
+            done
+          fi
+          targets=()
+          if [[ "$docs_only" != "true" || "$package_smoke" == "true" ]]; then
+            if [[ "$windows" == "true" || "$build_vsix" == "true" ]]; then targets+=(win32-x64); fi
+            if [[ "$build_vsix" == "true" && "$full" == "true" ]]; then targets+=(win32-arm64 linux-arm64); fi
+            if [[ "$build_vsix" == "true" && "$macos" == "true" ]]; then targets+=(darwin-x64); fi
+            # The macOS test runners and the arm64 macOS VSIX use this one.
+            if [[ "$macos" == "true" ]]; then targets+=(darwin-arm64); fi
+          fi
+          quoted=("${targets[@]/#/\"}")
+          quoted=("${quoted[@]/%/\"}")
+          {
+            echo "docs-only=$docs_only"
+            echo "package-smoke=$package_smoke"
+            echo "detection-bench=$detection_bench"
+            echo "build-vsix=$build_vsix"
+            echo "full-matrix=$full"
+            echo "macos=$macos"
+            echo "macos-full=$macos_full"
+            echo "serial=$serial"
+            (IFS=,; echo "compat-matrix=[${compat[*]-}]"; echo "engine-targets=[${quoted[*]-}]")
+          } >> "$GITHUB_OUTPUT"
 
   # Compiles TypeScript once and shares dist/ with every downstream test and benchmark job.
   build:
@@ -224,6 +257,52 @@ jobs:
           compression-level: 1
           if-no-files-found: error
           overwrite: true
+
+  # Provides the scan engine to the Linux test jobs. A commit whose engine sources were built before takes it from the
+  # cache.
+  engine:
+    name: scan engine (${{ matrix.target }})
+    needs: scope
+    if: needs.scope.outputs.docs-only != 'true' || needs.scope.outputs.package-smoke == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux-x64]
+    steps: &engine-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: ./.github/actions/build-scan-engine
+        with:
+          target: ${{ matrix.target }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-${{ matrix.target }}
+          path: engine/bin
+          retention-days: 3
+          if-no-files-found: error
+          overwrite: true
+
+  # The engines of the other systems this run has a job for. After a merge they build a few at a time, which leaves
+  # runners to open pull requests.
+  engine-other:
+    name: scan engine (${{ matrix.target }})
+    needs: scope
+    if: needs.scope.outputs.engine-targets != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ github.ref == 'refs/heads/main' && 3 || 6 }}
+      matrix:
+        target: ${{ fromJSON(needs.scope.outputs.engine-targets) }}
+    steps: *engine-steps
 
   # Formatting and lint run once; they do not depend on the Node version.
   lint:
@@ -281,21 +360,22 @@ jobs:
         with:
           name: dist
           path: dist
+      - uses: ./.github/actions/build-scan-engine
       - run: node dist/scripts/run-tests.js dist/test/shared/docs-sync.test.js dist/test/shared/site-docs.test.js
 
   # Ubuntu + Node 24 shards run on code changes, unless a busy queue moves them into `check-serial`.
   check:
     env:
       LOADWISE_REQUIRE_AST_GREP: '1'
-    name: tests (ubuntu-latest, node 24, shard ${{ matrix.shard }}/4)
-    needs: [scope, build]
+    name: tests (ubuntu-latest, node 24, shard ${{ matrix.shard }}/2)
+    needs: [scope, build, engine]
     if: needs.scope.outputs.docs-only != 'true' && needs.scope.outputs.serial != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -309,30 +389,25 @@ jobs:
         with:
           name: dist
           path: dist
-      - run: node dist/scripts/run-tests.js --ci-shard=${{ matrix.shard }}/4
+      - uses: ./.github/actions/scan-engine
+      - run: node dist/scripts/run-tests.js --ci-shard=${{ matrix.shard }}/2
 
-  # Node 22 and Windows run on main code pushes and on OS/packaging/CI-sensitive PRs (or with the `full-ci` label).
+  # Node 22 runs on main code pushes and with the `full-ci` label. Windows also runs, on fewer shards, on pull requests
+  # that change OS, packaging or CI-sensitive paths.
   check-compat:
     env:
       LOADWISE_REQUIRE_AST_GREP: '1'
-    name: tests (${{ matrix.os }}, node ${{ matrix.node }}, shard ${{ matrix.shard }}/4)
-    needs: [scope, build]
-    if: needs.scope.outputs.full-matrix != 'false'
+    name: tests (${{ matrix.os }}, node ${{ matrix.node }}, shard ${{ matrix.shard }}/${{ matrix.of }})
+    needs: [scope, build, engine, engine-other]
+    if: needs.scope.outputs.compat-matrix != '[]'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.ref == 'refs/heads/main' && 3 || 8 }}
       matrix:
-        include:
-          # A bare major can select a cached runner version below engines.node.
-          - { os: ubuntu-latest, node: '^22.24.0', shard: 1 }
-          - { os: ubuntu-latest, node: '^22.24.0', shard: 2 }
-          - { os: ubuntu-latest, node: '^22.24.0', shard: 3 }
-          - { os: ubuntu-latest, node: '^22.24.0', shard: 4 }
-          - { os: windows-latest, node: 24, shard: 1 }
-          - { os: windows-latest, node: 24, shard: 2 }
-          - { os: windows-latest, node: 24, shard: 3 }
-          - { os: windows-latest, node: 24, shard: 4 }
+        # A bare Node major can select a cached runner version below engines.node, so scope names a range.
+        include: ${{ fromJSON(needs.scope.outputs.compat-matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -346,16 +421,14 @@ jobs:
         with:
           name: dist
           path: dist
-      - name: Smoke-test the installed tarball
-        if: matrix.os == 'windows-latest' && matrix.shard == 1 && needs.scope.outputs.package-smoke == 'true'
-        run: node dist/scripts/pack-smoke.js
-      - run: node dist/scripts/run-tests.js --ci-shard=${{ matrix.shard }}/4
+      - uses: ./.github/actions/scan-engine
+      - run: node dist/scripts/run-tests.js --ci-shard=${{ matrix.shard }}/${{ matrix.of }}
 
   # The Node 22 shards allow newer 22.x releases. Pin the exact engines.node minimum to catch newer runtime APIs.
   # It also runs the package and recall smoke tests, which kept the first Node 24 shard on the critical path.
   node-minimum:
     name: smoke test (ubuntu-latest, node 22.24.0)
-    needs: [scope, build]
+    needs: [scope, build, engine]
     if: needs.scope.outputs.docs-only != 'true' || needs.scope.outputs.package-smoke == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -373,6 +446,7 @@ jobs:
         with:
           name: dist
           path: dist
+      - uses: ./.github/actions/scan-engine
       - run: node dist/bin/loadwise.js --version
       - run: node dist/bin/loadwise.js check examples/clean
       - name: Smoke-test the installed tarball
@@ -383,15 +457,41 @@ jobs:
       - name: Run representative recall cases
         if: github.event_name != 'push' && needs.scope.outputs.docs-only != 'true' && needs.scope.outputs.serial != 'true'
         run: |
-          ./node_modules/.bin/ast-grep --version
+          LOADWISE_REQUIRE_AST_GREP=1 node dist/test/shared/optional-ast-grep.js
           npm run bench:recall:smoke
+
+  # Beside the Windows shards, not in one of them: it takes as long as a whole shard.
+  windows-smoke:
+    env:
+      LOADWISE_REQUIRE_AST_GREP: '1'
+    name: smoke test (windows-latest, node 24)
+    needs: [scope, build, engine-other]
+    if: needs.scope.outputs.full-matrix != 'false' && needs.scope.outputs.package-smoke == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - uses: ./.github/actions/scan-engine
+      - name: Smoke-test the installed tarball
+        run: node dist/scripts/pack-smoke.js
 
   # The detection benchmark takes a few minutes, so it runs beside the tests instead of on their path. It fails
   # on a miss or false positive that bench/detection/known-failures.json does not list, or when a rule's cases
   # differ from the inventory in that file.
   detection-bench:
     name: detection benchmark
-    needs: [scope, build]
+    needs: [scope, build, engine]
     if: needs.scope.outputs.detection-bench == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -408,9 +508,9 @@ jobs:
         with:
           name: dist
           path: dist
+      - uses: ./.github/actions/scan-engine
       - run: npm run bench:detection -- --expected bench/detection/known-failures.json
       - run: npm run bench:incremental
-      - run: npm run bench:parity:fixtures
       # Compares against the baseline for this runner's platform in bench/perf-baseline.json; without one it only reports.
       # Seed linux-x64 from this job's own output, never from a local machine (see bench/perf-gate.ts).
       - run: npm run bench:perf-gate -- --runs 3
@@ -418,9 +518,10 @@ jobs:
   # Two macOS runners cover platform-sensitive suites on main code pushes, and full macOS shards when `full-ci` is set.
   macos:
     name: tests (macos-latest, node 24, shards ${{ matrix.first }} and ${{ matrix.second }} of 4)
-    needs: [scope, build, editor-package]
+    needs: [scope, build, engine-other, editor-package]
     if: >-
       !cancelled() && needs.scope.result == 'success' && needs.build.result == 'success' &&
+      needs.engine-other.result == 'success' &&
       needs.scope.outputs.macos != 'false'
     runs-on: macos-latest
     timeout-minutes: 45
@@ -428,14 +529,14 @@ jobs:
       LOADWISE_REQUIRE_AST_GREP: '1'
       FIRST_SHARD: ${{ matrix.first }}
       SECOND_SHARD: ${{ matrix.second }}
-      NATIVE_SHARD: ${{ matrix.native }}
+      PLATFORM_SHARD: ${{ matrix.half }}
     strategy:
       fail-fast: false
       matrix:
-        # `native` is this runner's half of the native-engine files: the same split as the native-engine job.
+        # `half` is this runner's share of the platform-sensitive suites.
         include:
-          - { first: 1, second: 3, native: 1 }
-          - { first: 2, second: 4, native: 2 }
+          - { first: 1, second: 3, half: 1 }
+          - { first: 2, second: 4, half: 2 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -449,88 +550,39 @@ jobs:
         with:
           name: dist
           path: dist
-      - name: Run full JavaScript test shards
+      - uses: ./.github/actions/scan-engine
+      - name: Run full test shards
         if: needs.scope.outputs.macos-full == 'true'
         run: node dist/scripts/run-tests.js --ci-shard="$FIRST_SHARD,$SECOND_SHARD/4"
-      - name: Run full native test shards
-        if: needs.scope.outputs.macos-full == 'true'
-        run: >-
-          node dist/scripts/run-tests.js --ci-shard="$NATIVE_SHARD/2" --test-concurrency=2 --
-          dist/test/performance/*.test.js dist/test/performance/*/*.test.js
-          dist/test/shared/analysis/ast-semantics.test.js
-          dist/test/reliability/switch-exhaustive.test.js
-          dist/test/reliability/cli.test.js
-        env:
-          PERF_CHECK_TEST_NATIVE: '1'
-      - name: Run platform-sensitive JavaScript test suites
+      - name: Run platform-sensitive test suites
         if: needs.scope.outputs.macos-full != 'true'
         run: >-
-          node dist/scripts/run-tests.js --ci-shard="$NATIVE_SHARD/2" --
+          node dist/scripts/run-tests.js --ci-shard="$PLATFORM_SHARD/2" --
           dist/test/editor/*.test.js
           dist/test/shared/*.test.js
           dist/test/shared/*/*.test.js
           dist/test/agent-hooks/*.test.js
-          dist/test/performance/engine/native.test.js
           dist/test/performance/tooling-fs-context.test.js
           dist/test/performance/cli.test.js
-      - name: Run native-engine smoke tests
-        if: needs.scope.outputs.macos-full != 'true'
-        run: >-
-          node dist/scripts/run-tests.js --ci-shard="$NATIVE_SHARD/2" --test-concurrency=2 --
-          dist/test/performance/engine/native.test.js
           dist/test/reliability/cli.test.js
-        env:
-          PERF_CHECK_TEST_NATIVE: '1'
-
-  native-engine:
-    name: performance tests on the native engine (shard ${{ matrix.shard }}/2)
-    needs: [scope, build]
-    if: needs.scope.outputs.docs-only != 'true' && needs.scope.outputs.serial != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dist
-          path: dist
-      # Weighted like the other shards, so the two halves of the native files finish closer together.
-      - run: >-
-          node dist/scripts/run-tests.js --ci-shard=${{ matrix.shard }}/2 --test-concurrency=2 --
-          dist/test/performance/*.test.js dist/test/performance/*/*.test.js
-          dist/test/shared/analysis/ast-semantics.test.js
-          dist/test/reliability/switch-exhaustive.test.js
-          dist/test/reliability/cli.test.js
-        env:
-          PERF_CHECK_TEST_NATIVE: '1'
 
   editor-package:
-    needs: [scope, build]
+    needs: [scope, build, engine, engine-other]
     if: needs.scope.outputs.build-vsix != 'false'
     uses: ./.github/workflows/editor-package.yml
     with:
       dist-artifact: dist
+      engine-artifacts: engine-*
       macos: ${{ needs.scope.outputs.macos != 'false' }}
       arm64: ${{ needs.scope.outputs.full-matrix != 'false' }}
 
-  # While the hosted runners are busy the tests run in this one job instead of the `check` and `native-engine` jobs, so
-  # pull requests finish one after another.
+  # While the hosted runners are busy the tests run in this one job instead of the `check` jobs, so pull requests
+  # finish one after another.
   check-serial:
     env:
       LOADWISE_REQUIRE_AST_GREP: '1'
     name: tests (serial)
-    needs: [scope, build]
+    needs: [scope, build, engine]
     if: needs.scope.outputs.docs-only != 'true' && needs.scope.outputs.serial == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -547,6 +599,7 @@ jobs:
         with:
           name: dist
           path: dist
+      - uses: ./.github/actions/scan-engine
       - name: Smoke-test the installed tarball
         if: needs.scope.outputs.package-smoke == 'true'
         run: node dist/scripts/pack-smoke.js
@@ -554,16 +607,8 @@ jobs:
       - name: Run representative recall cases
         if: github.event_name != 'push'
         run: |
-          ./node_modules/.bin/ast-grep --version
+          LOADWISE_REQUIRE_AST_GREP=1 node dist/test/shared/optional-ast-grep.js
           npm run bench:recall:smoke
-      - run: >-
-          node dist/scripts/run-tests.js --test-concurrency=2 --
-          dist/test/performance/*.test.js dist/test/performance/*/*.test.js
-          dist/test/shared/analysis/ast-semantics.test.js
-          dist/test/reliability/switch-exhaustive.test.js
-          dist/test/reliability/cli.test.js
-        env:
-          PERF_CHECK_TEST_NATIVE: '1'
 
   # The one check the main branch requires, so jobs can be added, split or renamed without editing the ruleset.
   passed:
@@ -572,14 +617,16 @@ jobs:
     needs:
       - scope
       - build
+      - engine
+      - engine-other
       - lint
       - docs-tests
       - check
       - check-serial
       - check-compat
       - node-minimum
+      - windows-smoke
       - macos
-      - native-engine
       - editor-package
       - detection-bench
     # This job only reads the completed job results and needs no checkout or dependencies.
@@ -597,16 +644,19 @@ jobs:
           const skipEditor = outputs['build-vsix'] === 'false';
           const skipFullMatrix = outputs['full-matrix'] === 'false';
           const serial = outputs.serial === 'true';
+          const noEngineTargets = outputs['engine-targets'] === '[]';
           const skippedWhen = {
+            engine: docsOnly && outputs['package-smoke'] !== 'true',
+            'engine-other': noEngineTargets,
             'docs-tests': !docsOnly,
             check: docsOnly || serial,
             'check-serial': docsOnly || !serial,
             'editor-package': skipEditor,
-            'check-compat': skipFullMatrix,
+            'check-compat': outputs['compat-matrix'] === '[]',
+            'windows-smoke': skipFullMatrix || outputs['package-smoke'] !== 'true',
             'node-minimum': docsOnly && outputs['package-smoke'] !== 'true',
             'detection-bench': outputs['detection-bench'] !== 'true',
             macos: outputs.macos === 'false',
-            'native-engine': docsOnly || serial,
           };
           const failures = [];
           for (const [job, { result }] of Object.entries(results)) {

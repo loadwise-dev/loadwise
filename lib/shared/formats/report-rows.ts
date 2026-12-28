@@ -27,8 +27,8 @@ export function escapeMarkup(text: string): string {
   );
 }
 
-export function reportRows({ pillar, root, repositoryDirectory, report }: ReportEntry) {
-  const repositoryPath = repositoryPathFor(root, repositoryDirectory);
+export function reportRows({ pillar, root, repositoryDirectory, workspace, report }: ReportEntry) {
+  const repositoryPath = repositoryPathFor(root, repositoryDirectory, workspace);
   return (report?.findings ?? []).map((finding: Finding) => ({
     finding,
     file: repositoryFilePath(repositoryPath, finding.file),
@@ -41,9 +41,15 @@ const incompleteReasonText: Readonly<Record<string, string>> = {
   [noSourceConfigReason]: 'no source configuration (tsconfig.json or jsconfig.json) was found',
 };
 
-export function incompleteReason(coverage: Extract<ReportCoverage, { status: 'incomplete' }>): string {
+export function incompleteReason(
+  coverage: Extract<ReportCoverage, { status: 'incomplete' }>,
+  report: ReportEntry['report'],
+): string {
   if (coverage.exitCode !== undefined) return `Incomplete checker run (exit ${coverage.exitCode}).`;
-  return `Checker report unavailable: ${incompleteReasonText[coverage.reason] ?? coverage.reason}.`;
+  const description = incompleteReasonText[coverage.reason] ?? coverage.reason;
+  return report
+    ? `Some JavaScript or TypeScript files were not checked: ${description}.`
+    : `Checker report unavailable: ${description}.`;
 }
 
 interface CoverageNote {
@@ -54,16 +60,23 @@ interface CoverageNote {
   notApplicable?: true;
 }
 
-export function coverageNotes({ pillar, root, repositoryDirectory, report, coverage }: ReportEntry): CoverageNote[] {
+export function coverageNotes({
+  pillar,
+  root,
+  repositoryDirectory,
+  workspace,
+  report,
+  coverage,
+}: ReportEntry): CoverageNote[] {
   const notes: CoverageNote[] = [];
   if (coverage?.status === 'not-applicable') {
     notes.push({ pillar, reason: `Not applicable. ${coverage.reason}`, notApplicable: true });
   } else if (coverage?.status === 'incomplete') {
-    notes.push({ pillar, reason: incompleteReason(coverage) });
+    notes.push({ pillar, reason: incompleteReason(coverage, report) });
   } else if (!report) {
     notes.push({ pillar, reason: 'Checker report unavailable.' });
   }
-  const repositoryPath = repositoryPathFor(root, repositoryDirectory);
+  const repositoryPath = repositoryPathFor(root, repositoryDirectory, workspace);
   for (const { file, reason } of skippedFileNotes(report?.skippedFiles)) {
     const location = repositoryFilePath(repositoryPath, file);
     notes.push({ pillar, reason, ...(location && { file: location }) });

@@ -1,0 +1,10 @@
+{
+  "children": [
+    "maint . --workspace packages/b --json",
+    "perf -p . --workspace packages/b --with rel,sec --json --skip-hidden-rules"
+  ],
+  "markup": null,
+  "programs": [
+    "<sweep> wp=[]"
+  ]
+}

@@ -1,0 +1,1 @@
+async function run() { class Job { static { for (let attempt=0; attempt<3; attempt++) { try { fetch(url) } catch (error) {  } } } } }

@@ -38,7 +38,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      # A tag can only publish a commit that is on main and whose main check, codeql and scorecard runs all passed.
+      # A tag can only publish a commit that is on main and whose main check, codeql and scorecard runs all passed. The
+      # path-filtered workflows (go-engine, its platform and CPU runs, install smoke and the Action smoke) must be green
+      # too: each one's newest main run at or before this commit. The engine job below also runs go-engine for every tag.
       - name: Require a green main CI for the tagged commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -48,13 +50,21 @@ jobs:
     if: github.event_name == 'push'
     uses: ./.github/workflows/editor-package.yml
 
+  # Vets and tests the Go engine, builds its six binaries twice from empty caches, compares them, and packs the six
+  # `@loadwise/engine-<platform>-<arch>` packages with their pins, all from the tagged commit.
+  engine:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/go-engine.yml
+
   pack-smoke:
     name: package smoke test
+    needs: [engine]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
       package-sha256: ${{ steps.verify.outputs.sha256 }}
+      engine-sha256: ${{ steps.verify.outputs.engine-sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,6 +85,15 @@ jobs:
         run: |
           rustup target add wasm32-wasip2
           npm run build:zed
+      - name: Download the engine packages built from this commit
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: go-engine-npm-packages
+          path: ${{ runner.temp }}/engine-packages
+      # The repository's package.json cannot name the engine packages: `npm ci` would look for a version that does not
+      # exist until this release publishes it. So they are added here, after the install and before the pack.
+      - name: Pin the engine packages in package.json
+        run: node scripts/go-engine/engine-pins.mjs --inject "$RUNNER_TEMP/engine-packages/engine-pins.json"
       - name: Verify the release tarball
         id: verify
         run: |
@@ -83,6 +102,11 @@ jobs:
           npm pack --ignore-scripts --pack-destination "$destination"
           tarball="$destination/loadwise-${GITHUB_REF_NAME#v}.tgz"
           tar -tzf "$tarball" | grep -qx 'package/integrations/zed/extension.wasm'
+          # The tarball must name the six engine packages at its own exact version, and each packed engine package
+          # must hold the binary the tarball pins, executable.
+          node scripts/go-engine/engine-pins.mjs --check "$tarball" "$RUNNER_TEMP/engine-packages"
+          engine_sha256=$(cd "$RUNNER_TEMP/engine-packages" && sha256sum loadwise-engine-*.tgz | LC_ALL=C sort | sha256sum)
+          echo "engine-sha256=${engine_sha256%% *}" >> "$GITHUB_OUTPUT"
           # The two newest published releases, installed from the registry to test upgrades from them.
           previous=$(npm view loadwise versions --json | node -e '
             const versions = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -90,7 +114,12 @@ jobs:
             const current = process.argv[1];
             console.log(stable.filter((version) => version !== current).slice(-2).reverse().join(","));
           ' "${GITHUB_REF_NAME#v}")
-          node dist/scripts/pack-smoke.js "$tarball" ${previous:+--previous-versions "$previous"}
+          # pack-smoke.js installs loadwise alone and the engine packages are not on npm yet, so it is given the binary of
+          # this run's Linux package.
+          mkdir "$RUNNER_TEMP/smoke-engine"
+          tar -xzf "$RUNNER_TEMP/engine-packages/loadwise-engine-linux-x64-${GITHUB_REF_NAME#v}.tgz" -C "$RUNNER_TEMP/smoke-engine"
+          LOADWISE_ENGINE_BINARY="$RUNNER_TEMP/smoke-engine/package/bin/loadwise-engine" \
+            node dist/scripts/pack-smoke.js "$tarball" ${previous:+--previous-versions "$previous"}
           sha256=$(sha256sum "$tarball")
           echo "sha256=${sha256%% *}" >> "$GITHUB_OUTPUT"
       - name: Upload the verified tarball
@@ -100,6 +129,19 @@ jobs:
           path: ${{ runner.temp }}/release-package/*.tgz
           if-no-files-found: error
           compression-level: 0
+      # Installs the Linux engine package beside loadwise, as npm does once both are published. A binary that cannot be
+      # found, does not match its pin or cannot start fails the release here, before anything is staged.
+      - name: Run a check on the installed Go engine
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir "$RUNNER_TEMP/engine-smoke"
+          cd "$RUNNER_TEMP/engine-smoke"
+          echo '{ "name": "loadwise-engine-smoke", "version": "1.0.0", "private": true }' > package.json
+          npm install --ignore-scripts --no-audit --no-fund --no-package-lock \
+            "$RUNNER_TEMP/release-package/loadwise-$version.tgz" \
+            "$RUNNER_TEMP/engine-packages/loadwise-engine-linux-x64-$version.tgz"
+          node_modules/@loadwise/engine-linux-x64/bin/loadwise-engine hello
+          npm exec --no -- loadwise check "$GITHUB_WORKSPACE/examples/clean"
 
   verify:
     name: verify release sources
@@ -126,6 +168,9 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm run build
+      - uses: ./.github/actions/build-scan-engine
+        with:
+          cache: false
       - run: npm run bench:recall
 
   sentry-maps:
@@ -162,9 +207,98 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # loadwise names its engine packages at its own exact version, so they are staged first. loadwise is staged only
+  # after all six are approved and engine-verification finds this run's bytes on npm.
+  engine-release:
+    name: stage npm engine packages
+    needs: [pack-smoke, editor-package, verify, main-ci-green]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    timeout-minutes: 15
+    steps:
+      - name: Download the verified engine packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: go-engine-npm-packages
+          path: ${{ runner.temp }}/engine-packages
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '^26.15.0'
+          registry-url: 'https://registry.npmjs.org'
+      - name: Stage the engine packages
+        env:
+          ENGINE_SHA256: ${{ needs.pack-smoke.outputs.engine-sha256 }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          cd "$RUNNER_TEMP/engine-packages"
+          # Only the six tarballs pack-smoke checked against the pins inside the verified loadwise tarball are staged.
+          actual=$(sha256sum loadwise-engine-*.tgz | LC_ALL=C sort | sha256sum)
+          test "${actual%% *}" = "$ENGINE_SHA256"
+          for target in win32-x64 win32-arm64 linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+            name="@loadwise/engine-$target"
+            tarball="$RUNNER_TEMP/engine-packages/loadwise-engine-$target-$version.tgz"
+            # A version already on npm skips the publish, so a run that failed partway can be repeated.
+            # engine-verification accepts it only when its registry integrity matches this run's tarball.
+            if npm view "$name@$version" version > /dev/null 2>&1; then
+              echo "$name@$version is already on npm"
+              continue
+            fi
+            if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+              npm stage publish "$tarball" --ignore-scripts --provenance --access public --tag next
+            else
+              npm stage publish "$tarball" --ignore-scripts --provenance --access public
+            fi
+            echo "Approve $name@$version at https://www.npmjs.com/package/$name to make it live." >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  engine-verification:
+    name: verify approved npm engine packages
+    needs: [pack-smoke, engine-release]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Wait for the npm approvals of the engine packages
+        run: |
+          for target in win32-x64 win32-arm64 linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+            until npm view "@loadwise/engine-$target@${RELEASE_TAG#v}" version > /dev/null 2>&1; do
+              sleep 30
+            done
+          done
+      - name: Download the engine packages from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: go-engine-npm-packages
+          path: ${{ runner.temp }}/engine-packages
+      - name: Verify the approved engine packages before staging loadwise
+        env:
+          ENGINE_SHA256: ${{ needs.pack-smoke.outputs.engine-sha256 }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          commit=$(git rev-parse HEAD)
+          verifier="$PWD/.github/scripts/verify-npm-release.mjs"
+          cd "$RUNNER_TEMP/engine-packages"
+          actual=$(sha256sum loadwise-engine-*.tgz | LC_ALL=C sort | sha256sum)
+          test "${actual%% *}" = "$ENGINE_SHA256"
+          for target in win32-x64 win32-arm64 linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+            npm view "@loadwise/engine-$target@$version" --json > "$RUNNER_TEMP/npm-engine.json"
+            node "$verifier" "$version" "$commit" "$RUNNER_TEMP/npm-engine.json" \
+              "loadwise-engine-$target-$version.tgz" "@loadwise/engine-$target"
+          done
+
   release:
     name: stage npm release
-    needs: [pack-smoke, editor-package, verify, main-ci-green]
+    needs: [pack-smoke, editor-package, verify, main-ci-green, engine-verification]
     runs-on: ubuntu-latest
     permissions:
       id-token: write

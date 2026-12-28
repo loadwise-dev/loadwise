@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { before, describe, test } from 'node:test';
 
-import { byteOffsetToPosition, createPositionIndex, positionInTemplate } from '../../lib/performance/sql/locations.js';
+import { createPositionIndex } from '../../lib/performance/sql/locations.js';
 import { ensureLoaded, parseExplainCandidate, parseStatements } from '../../lib/performance/sql/pg-parser.js';
 import { parseMysqlStatements } from '../../lib/performance/sql/mysql-tokens.js';
 import type { AlterTableCmd } from '@pgsql/types';
@@ -70,15 +70,12 @@ describe('locations', () => {
   test('converts UTF-8 byte offsets to line and UTF-16 column', () => {
     const text = 'a\nمرحبا x\n😀y';
     const bytesBeforeX = Buffer.byteLength('a\nمرحبا ');
-    assert.deepEqual(byteOffsetToPosition(text, bytesBeforeX), { line: 2, column: 7 });
-    assert.deepEqual(byteOffsetToPosition(text, Buffer.byteLength('a\nمرحبا x\n😀')), { line: 3, column: 3 });
+    assert.deepEqual(createPositionIndex(text).fromByteOffset(bytesBeforeX), { line: 2, column: 7 });
+    assert.deepEqual(createPositionIndex(text).fromByteOffset(Buffer.byteLength('a\nمرحبا x\n😀')), {
+      line: 3,
+      column: 3,
+    });
     assert.deepEqual(createPositionIndex(text).fromByteOffset(0), { line: 1, column: 1 });
-  });
-
-  test('maps template literal offsets to file positions', () => {
-    const start = { line: 10, column: 5 };
-    assert.deepEqual(positionInTemplate(start, 'SELECT 1', 7), { line: 10, column: 12 });
-    assert.deepEqual(positionInTemplate(start, 'a\n  b', 4), { line: 11, column: 3 });
   });
 });
 

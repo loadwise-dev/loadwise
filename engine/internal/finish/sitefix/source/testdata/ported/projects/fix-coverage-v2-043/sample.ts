@@ -1,0 +1,1 @@
+NextResponse.redirect(target);

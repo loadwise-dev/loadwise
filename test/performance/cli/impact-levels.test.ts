@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { tempDirectory } from '../../shared/temp-project.js';
 import type { TestContext } from 'node:test';
-import { knownRules, impactByRule } from '../../../lib/performance/rule-ids.js';
+import { knownRules, impactByRule } from '../../../lib/shared/rules/performance/rule-ids.js';
 import { impactLevels } from '../../../lib/shared/reporting/impact-levels.js';
 import { showReviewFirst } from '../../shared/show-review-first.js';
 import { showUnprovenRulesInChildren } from '../../shared/show-review-first.js';

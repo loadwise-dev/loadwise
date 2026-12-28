@@ -1,0 +1,17 @@
+[
+  {
+    "name": "trav",
+    "file": "t.ts",
+    "source": "for (a) for (b) { if (x[i] < y) { y = x[i]; } if (!seen[k]) { seen[k] = true; out.push(k); } if (!seen[k] && ok) { seen[k] = 1; out.push(k); } if (a > b) { b = a; } if (a > b) b = a; else c; if (a > a) { a = a; } if ((a as any) < b) { b = a; } if (!seen[k]) { seen[k] = true; out.push(j); } if (!seen[k]) { seen[k] = true; } if (!seen?.[k]) { seen?.[k] = true; } }"
+  },
+  {
+    "name": "check",
+    "file": "c.tsx",
+    "source": "function a(x) { return [...(x.a ? ['A'] : []), ...(x.b && x.c ? [] : ['B']), ...(x.d.e > 1 ? ['C'] : [])]; }\nfunction b(k) { switch (k) { case 'x': return [...(f.a ? ['A'] : [])]; case 1: return [...(f.b ? ['B'] : [])]; default: return [...(f() ? ['C'] : [])]; } }\nfunction c(k) { switch (k) { case y: return []; } }\nfunction d(k) { return [...(k ? ['A', 'B'] : [])]; }\nfunction e(k) { return [...(k ? [1] : [])]; }\nfunction f(k) { return [...(k ? [] : [`t`])]; }\nconst g = (k) => { const z = 1; return []; };\nfunction h(k) { return [...(k ? [''] : [''])]; }\nfunction i(k) { return [...((k as any) ?? '' ? ['A'] : [])]; }\nfunction j(k) { switch (k) { case 'a': case 'b': return [...(k ? ['A'] : [])]; } }\n"
+  },
+  {
+    "name": "route",
+    "file": "r.tsx",
+    "source": "import { useMemo } from 'react';\nimport { useTranslation } from 'react-i18next';\nexport function Nav({ can, canB, hasFlag }) {\n  const { t } = useTranslation();\n  const items = useMemo(() => [\n    ...(can ? [{ to: '/a', label: t('a') }] : []),\n    ...(can && canB ? [{ to: '/b', label: 'B' }] : []),\n    ...(hasFlag ? [] : [{ to: '/c', label: t('c', 'x') }]),\n  ], [can, canB, t, hasFlag]);\n  return items;\n}\nexport const Nav2 = ({ can }) => {\n  const { t: tr } = useTranslation();\n  return useMemo(() => [...(can ? [{ to: '/a', label: tr('a') }] : [])], [can, tr]);\n};\nexport function Nav3({ can }) {\n  const { t } = useTranslation();\n  const hasFlag = () => true;\n  const items = useMemo(() => [\n    ...(can && hasFlag ? [{ to: '/a', label: t('a') }] : []),\n  ], [can, hasFlag, t]);\n  return items;\n}\nexport function Nav4({ can }) {\n  const items = useMemo(() => [...(can ? [{ to: '/a', label: 'x' }] : [])], [can]);\n  return items;\n}\nexport function Nav5({ can }) {\n  const { t } = useTranslation();\n  const items = useMemo(() => [...(can ? [{ to: 'a', label: t('a') }] : [])], [can, t]);\n  return items;\n}\nexport function Nav6({ can }) {\n  const { t } = useTranslation();\n  const items = useMemo(() => [...(can ? [{ to: '/a', label: t(x) }] : [])], [can, t]);\n  return items;\n}\nexport function Nav7({ can }) {\n  const { t } = useTranslation();\n  const items = useMemo(() => [...(can ? [{ to: '/a', label: t('a'), x: 1 }] : [])], [can, t]);\n  return items;\n}\n"
+  }
+]

@@ -1,7 +1,7 @@
 // Scores observed findings against reviewed labels and checks score regressions.
 import path from 'node:path';
 import { normalizeSlashes } from '../lib/shared/system/posix-path.js';
-import { crossFileRules, partiallyCheckedRules } from '../lib/maintainability/rule-ids.js';
+import { crossFileRules, partiallyCheckedRules } from '../lib/shared/rules/maintainability/rule-ids.js';
 import { STANDALONE_RELIABILITY_RULE } from './score-corpus-runner.js';
 import type { ScoredFinding } from './score-corpus-runner.js';
 import type { TimingBaseline } from './score-corpus-timings.js';

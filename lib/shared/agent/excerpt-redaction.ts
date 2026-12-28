@@ -3,7 +3,7 @@
 // excerpt line the scan flagged as a credential, or that looks like it holds one, is replaced. When in doubt a line
 // is hidden: a redacted line costs some context, a leaked one cannot be taken back.
 import path from 'node:path';
-import { providerCredentialMarker } from '../../security/provider-credentials.js';
+import { providerCredentialMarker } from '../provider-credentials.js';
 
 // Rules whose flagged line is the credential itself.
 const credentialRules = new Set([

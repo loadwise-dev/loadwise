@@ -9,17 +9,7 @@ import { packageRoot } from '../../lib/shared/package-root.js';
 // budgets did on main. A speed test compares two input sizes with assertLinearTime (test/shared/linear-time.ts), which
 // scripts/run-tests.ts also runs apart from the parallel suites.
 // Each entry counts the budgets it allows, so a further budget in the same file still fails.
-const allowedBudgets = new Map([
-  [
-    'test/performance/schema-prisma.test.ts',
-    {
-      budgets: 1,
-      reason:
-        'The 500 ms budget is about 100 times the parse time, and it guards the absolute cost of a large schema, ' +
-        'which a growth ratio does not measure.',
-    },
-  ],
-]);
+const allowedBudgets = new Map<string, { budgets: number; reason: string }>();
 
 const thisFile = 'test/shared/timing-budgets.test.ts';
 // Folders the tsconfig excludes hold fixture sources, not test code.

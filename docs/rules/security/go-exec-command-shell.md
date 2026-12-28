@@ -12,7 +12,7 @@ fixable: manual
 
 `exec.Command` or `exec.CommandContext` invokes a known shell in command mode. This includes literal paths to `sh`, `bash`, `dash`, `ash`, `zsh` and `ksh` with `-c` or combined flags ending in `c`, Windows Command Prompt with `/c` or `/k`, and PowerShell with `-Command` or `-c`. Execute the target binary directly with explicit arguments.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. `loadwise check` and `loadwise agent triage` do not run it. Only `loadwise sec polyglot <paths...>` does, and it needs the optional ast-grep program. Add `--all-findings` to see its findings, or set it to `"warn"` or `"error"` under `rules` in the Loadwise config. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

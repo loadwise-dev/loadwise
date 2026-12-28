@@ -1,8 +1,10 @@
 package-lock.json
-lib/performance/vendor/
 examples/**/*.ts
 examples/**/*.html
 test/performance/integration/orms/app.ts
+
+# Go parity fixtures preserve the source positions recorded by the JavaScript tests.
+engine/**/testdata/**
 
 # Compiled output of npm run build
 dist/

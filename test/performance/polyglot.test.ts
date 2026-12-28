@@ -380,21 +380,20 @@ test(
 test('explicit polyglot scans report unavailable coverage when the optional scanner is absent', (context) => {
   const directory = fixture(context, {
     'clean.py': 'def ok(): return 1\n',
-    'without-scanner.mjs':
-      "import { register } from 'node:module'; register('./missing-scanner.mjs', import.meta.url);",
-    'missing-scanner.mjs': [
-      'export async function resolve(specifier, context, nextResolve) {',
-      "  if (specifier === '@ast-grep/cli/postinstall.js') {",
-      "    throw Object.assign(new Error('Optional scanner omitted'), { code: 'ERR_MODULE_NOT_FOUND' });",
-      '  }',
-      '  return nextResolve(specifier, context);',
-      '}',
+    'without-scanner.cjs': [
+      "const Module = require('node:module');",
+      'const resolve = Module._resolveFilename;',
+      'Module._resolveFilename = function (request, ...rest) {',
+      "  if (request.startsWith('@ast-grep/cli-'))",
+      "    throw Object.assign(new Error('Optional scanner omitted'), { code: 'MODULE_NOT_FOUND' });",
+      '  return resolve.call(this, request, ...rest);',
+      '};',
     ].join('\n'),
   });
   for (const required of ['0', '1']) {
     const helper = spawnSync(
       process.execPath,
-      ['--import', './without-scanner.mjs', packagePath('dist/test/shared/optional-ast-grep.js')],
+      ['--import', './without-scanner.cjs', packagePath('dist/test/shared/optional-ast-grep.js')],
       {
         cwd: directory,
         encoding: 'utf8',
@@ -413,7 +412,7 @@ test('explicit polyglot scans report unavailable coverage when the optional scan
       process.execPath,
       [
         '--import',
-        './without-scanner.mjs',
+        './without-scanner.cjs',
         packagePath('dist/bin/loadwise.js'),
         pillar,
         'polyglot',
@@ -432,7 +431,7 @@ test('explicit polyglot scans report unavailable coverage when the optional scan
     assert.deepEqual(report.findings, []);
     assert.equal(report.skippedFiles.length, 1);
     assert.equal(report.skippedFiles[0].file, 'clean.py');
-    assert.match(report.skippedFiles[0].reason, /@ast-grep\/cli/);
+    assert.match(report.skippedFiles[0].reason, /ast-grep binary is unavailable/);
     assert.match(run.stderr, /npm install --include=optional/);
   }
 });

@@ -9,7 +9,6 @@ import test from 'node:test';
 import type { Finding } from '../../lib/shared/types.js';
 import type { TestContext } from 'node:test';
 import type { FileMap } from '../types/project-files.js';
-import { isTestSource } from '../../lib/performance/analysis/review-context.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from './temp-project.js';
 import { showReviewFirst } from './show-review-first.js';
@@ -139,13 +138,11 @@ test('perf reports only files under the config folder, not files its include pul
     'app/tsconfig.json': JSON.stringify({ include: ['*.ts', '../core/*.ts'] }),
     'app/slow.ts': slowSource,
   });
-  for (const engine of ['js', 'auto']) {
-    const run = loadwise(path.join(root, 'app'), 'perf', '--json', '--engine', engine);
-    assert.equal(run.code, 1, run.stderr);
-    const report = JSON.parse(run.stdout);
-    assert.deepEqual(files(report), ['slow.ts'], engine);
-    assert.equal(report.scannedFiles, 1, engine);
-  }
+  const run = loadwise(path.join(root, 'app'), 'perf', '--json');
+  assert.equal(run.code, 1, run.stderr);
+  const report = JSON.parse(run.stdout);
+  assert.deepEqual(files(report), ['slow.ts']);
+  assert.equal(report.scannedFiles, 1);
 });
 
 test('a referenced config that inherits an uninstalled package base through a relative base is checked', (context) => {
@@ -163,7 +160,7 @@ test('a referenced config that inherits an uninstalled package base through a re
     'other/tsconfig.json': base,
     'other/index.ts': 'export const two = 2;\n',
   });
-  const run = loadwise(path.join(root, 'app'), 'perf', '--json', '--engine', 'js');
+  const run = loadwise(path.join(root, 'app'), 'perf', '--json');
   assert.equal(run.code, 1, run.stderr);
   // Each missing base is noted once, however many referenced projects inherit it.
   assert.equal(run.stderr.match(/'@org\/tsconfig\/base\.json' not found\. Checked with/g)?.length, 1, run.stderr);
@@ -175,7 +172,7 @@ test('a missing relative base config stays fatal', (context) => {
     'tsconfig.json': JSON.stringify({ extends: './missing.json', include: ['*.ts'] }),
     'slow.ts': slowSource,
   });
-  const run = loadwise(root, 'perf', '--json', '--engine', 'js');
+  const run = loadwise(root, 'perf', '--json');
   assert.equal(run.code, 2);
   assert.match(run.stderr, /missing\.json/);
 });
@@ -216,7 +213,7 @@ function workspaceWithUnbuiltDatabasePackage(extra = {}) {
 
 test('an import of an unbuilt workspace package resolves to its source, so typed query rules report', (context) => {
   const root = project(context, workspaceWithUnbuiltDatabasePackage());
-  const run = loadwise(path.join(root, 'packages/api'), 'perf', '--json', '--engine', 'js');
+  const run = loadwise(path.join(root, 'packages/api'), 'perf', '--json');
   assert.equal(run.code, 1, run.stderr);
   assert.deepEqual(
     JSON.parse(run.stdout).findings.map(({ line, ruleId }: Finding) => [line, ruleId]),
@@ -234,7 +231,7 @@ test('a package outside the workspace with a missing entry stays unresolved', (c
       'package.json': JSON.stringify({ private: true, workspaces: ['packages/api'] }),
     }),
   );
-  const run = loadwise(path.join(root, 'packages/api'), 'perf', '--json', '--engine', 'js');
+  const run = loadwise(path.join(root, 'packages/api'), 'perf', '--json');
   assert.equal(run.code, 0, run.stderr);
   assert.deepEqual(JSON.parse(run.stdout).findings, []);
 });
@@ -251,7 +248,7 @@ test('a query client the package depends on, directly or through a workspace pac
     'packages/api/node_modules/mongoose/package.json': '{"name":"mongoose"}',
     'packages/api/index.ts': 'export const one = 1;\n',
   });
-  const run = loadwise(path.join(root, 'packages/api'), 'perf', '--json', '--engine', 'js');
+  const run = loadwise(path.join(root, 'packages/api'), 'perf', '--json');
   assert.equal(run.code, 0, run.stderr);
   assert.match(run.stderr, /Note: knex is a dependency but not installed/);
   assert.match(run.stderr, /Note: @prisma\/client is a dependency but not installed/);
@@ -264,13 +261,18 @@ test('a query client the package depends on, directly or through a workspace pac
   assert.doesNotMatch(run.stderr, /mongoose|express/);
 });
 
-test('e2e sources and folders are test sources; similar names are not', () => {
-  for (const file of ['src/booking.e2e.ts', 'src/booking.e2e-ee.ts', 'src/booking.e2e-spec.ts', 'apps/api/e2e/x.ts']) {
-    assert.equal(isTestSource(path.resolve(file)), true, file);
-  }
-  for (const file of ['src/e2ee.ts', 'src/e2e-keys.ts', 'src/e2eHelpers/x.ts']) {
-    assert.equal(isTestSource(path.resolve(file)), false, file);
-  }
+test('e2e sources and folders are test sources; similar names are not', (context) => {
+  const production = ['src/e2ee.ts', 'src/e2e-keys.ts', 'src/e2eHelpers/x.ts'];
+  const testSources = ['src/booking.e2e.ts', 'src/booking.e2e-ee.ts', 'src/booking.e2e-spec.ts', 'apps/api/e2e/x.ts'];
+  const root = project(context, {
+    'package.json': '{"name":"e2e"}',
+    'tsconfig.json': JSON.stringify({ include: ['src', 'apps'] }),
+    ...Object.fromEntries([...production, ...testSources].map((file) => [file, slowSource])),
+  });
+  // Without --include-contextual, which `loadwise` adds, so findings in test sources are left out.
+  const run = spawnSync(process.execPath, [cli, 'perf', '--json'], { cwd: root, encoding: 'utf8', windowsHide: true });
+  assert.equal(run.status, 1, run.stderr);
+  assert.deepEqual(files(JSON.parse(run.stdout)), [...production].sort());
 });
 
 test('maint resolves path aliases of the ancestor config when scanning a folder without one', (context) => {

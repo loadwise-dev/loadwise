@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveEngineBinary } from '../lib/shared/system/engine-binary.js';
 import { writeFileAtomic } from '../lib/shared/system/atomic-write.js';
 import { parseJsonFile } from '../lib/shared/system/read-json.js';
 import type { CorpusRepo } from './score-corpus-runner.js';
@@ -13,8 +14,6 @@ import type { StoredScores } from './score-corpus-metrics.js';
 export interface Producer {
   commit: string | null;
   node: string;
-  typescript: string | null;
-  nativeTypescript: string | null;
   runtimeDigest: string | null;
   manifestDigest: string;
   labelDigest: string;
@@ -40,14 +39,7 @@ export function runtimeDigest(root: string, scorerRoot: string): string | null {
   const files: string[] = [];
   // --loadwise selects the checker installation. The scorer still runs from its own package.
   const resolveInput = (file: string) => path.join(file.startsWith('dist/scripts/') ? scorerRoot : root, file);
-  for (const folder of [
-    'dist/bin',
-    'dist/lib',
-    'dist/polyglot',
-    'polyglot',
-    'lib/performance/vendor',
-    'dist/scripts',
-  ]) {
+  for (const folder of ['dist/bin', 'dist/lib', 'polyglot', 'dist/scripts']) {
     const directory = resolveInput(folder + '/');
     if (!fs.existsSync(directory)) continue;
     for (const entry of fs.readdirSync(directory, { recursive: true, withFileTypes: true })) {
@@ -77,6 +69,9 @@ export function runtimeDigest(root: string, scorerRoot: string): string | null {
     const content = fs.readFileSync(resolveInput(file), 'utf8').replaceAll('\r\n', '\n');
     hash.update(file).update('\0').update(digest(content));
   }
+  // The engine binary does the scanning, and a rebuilt one changes no file above.
+  const engine = resolveEngineBinary({ packageRoot: root, environment: process.env, cwd: process.cwd() }, false);
+  if (engine) hash.update(createHash('sha256').update(fs.readFileSync(engine)).digest('hex'));
   return hash.digest('hex');
 }
 
@@ -87,15 +82,9 @@ export function producer(
   labelDigest: string,
   scorerRoot = root,
 ): Producer {
-  const version = (folder: string) => {
-    const file = path.join(root, folder, 'package.json');
-    return fs.existsSync(file) ? parseJsonFile<{ version: string }>(file).version : null;
-  };
   return {
     commit: commit ?? null,
     node: process.version,
-    typescript: version('node_modules/typescript'),
-    nativeTypescript: version('lib/performance/vendor/typescript'),
     // Undefined means exploratory mode. Even a failed Git lookup (null) should record the build.
     runtimeDigest: commit === undefined ? null : runtimeDigest(root, scorerRoot),
     manifestDigest: digest(JSON.stringify(manifest)),
@@ -154,15 +143,7 @@ interface EvidenceCheck {
 export function evidenceFailures({ expected, observed, repos, units, engines, replay }: EvidenceCheck): string[] {
   if (!observed) return ['Missing corpus-run.json. Save new reports from the pinned checkouts.'];
   const errors: string[] = [];
-  for (const key of [
-    'commit',
-    'node',
-    'typescript',
-    'nativeTypescript',
-    'runtimeDigest',
-    'manifestDigest',
-    'labelDigest',
-  ] as const) {
+  for (const key of ['commit', 'node', 'runtimeDigest', 'manifestDigest', 'labelDigest'] as const) {
     if (!observed[key] || expected[key] !== observed[key])
       errors.push('Missing or different corpus provenance: ' + key);
   }

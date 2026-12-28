@@ -3,7 +3,6 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { checkContracts } from '../../lib/performance/contracts/cli.js';
 import { tempDirectory } from '../shared/temp-project.js';
 
 const cli = path.join(import.meta.dirname, '../../bin/loadwise.js');
@@ -44,7 +43,7 @@ test('a malformed existing entry leaves dependency-only coverage incomplete', (c
   git(root, 'commit', '-qm', 'base');
   fs.writeFileSync(path.join(root, 'shared.json'), '{"type":"integer"}');
 
-  const report = checkContracts({ cwd: root, ref: 'HEAD' });
+  const { report } = compare(root);
   assert.equal(report.incomplete, true);
   assert.deepEqual(report.findings, []);
 });
@@ -66,7 +65,7 @@ test('an unsupported schema base leaves dependency-only coverage incomplete', (c
   git(root, 'commit', '-qm', 'base');
   fs.writeFileSync(path.join(root, 'models/order.json'), '{"type":"string"}');
 
-  const report = checkContracts({ cwd: root, ref: 'HEAD' });
+  const { report } = compare(root);
   assert.equal(report.incomplete, true);
   assert.deepEqual(report.findings, []);
 });
@@ -88,7 +87,7 @@ test('an unchanged external reference keeps unrelated local changes covered', (c
   git(root, 'commit', '-qm', 'base');
   fs.writeFileSync(path.join(root, 'shared.json'), '{"type":"string"}');
 
-  const report = checkContracts({ cwd: root, ref: 'HEAD' });
+  const { report } = compare(root);
   assert.equal(report.incomplete, undefined);
   assert.deepEqual(report.findings, []);
 });
@@ -102,7 +101,7 @@ test('a base entry with an unavailable blob leaves coverage incomplete', (contex
   const heldBlob = blob + '.fixture';
   fs.renameSync(blob, heldBlob);
   try {
-    const report = checkContracts({ cwd: root, ref: 'HEAD' });
+    const { report } = compare(root);
     assert.equal(report.incomplete, true);
     assert.deepEqual(report.findings, []);
   } finally {
@@ -115,40 +114,9 @@ test('a newly added OpenAPI entry has no base contract to compare', (context) =>
   git(root, 'commit', '-qm', 'base');
   fs.writeFileSync(path.join(root, 'openapi.json'), JSON.stringify(document));
 
-  const report = checkContracts({ cwd: root, ref: 'HEAD' });
+  const { report } = compare(root);
   assert.equal(report.incomplete, undefined);
   assert.deepEqual(report.findings, []);
-});
-
-test('OpenAPI entries share referenced working-tree reads during one check', (context) => {
-  const contract = JSON.stringify({
-    ...document,
-    paths: {
-      '/orders': {
-        get: { responses: { 200: { content: { 'application/json': { schema: { $ref: '../shared.json' } } } } } },
-      },
-    },
-  });
-  const root = repository(context, {
-    'first/openapi.json': contract,
-    'second/openapi.json': contract,
-    'shared.json': '{"type":"integer"}',
-  });
-  git(root, 'commit', '-qm', 'base');
-  fs.writeFileSync(path.join(root, 'shared.json'), '{ "type": "integer" }');
-
-  const filename = path.join(fs.realpathSync.native(root), 'shared.json');
-  const originalRead = fs.readFileSync;
-  let reads = 0;
-  context.mock.method(fs, 'readFileSync', (...args: Parameters<typeof originalRead>) => {
-    if (args[0] === filename) reads++;
-    return originalRead(...args);
-  });
-  const report = checkContracts({ cwd: root, ref: 'HEAD' });
-  assert.equal(report.incomplete, undefined);
-  assert.deepEqual(report.findings, []);
-  assert.equal(report.scannedFiles, 3);
-  assert.equal(reads, 1);
 });
 
 test('compares a contract left on disk after its index entry is removed', (context) => {

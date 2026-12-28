@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import childProcess, { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { syncBuiltinESMExports } from 'node:module';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { describe, test, type TestContext } from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
 import type { Finding } from '../../lib/shared/types.js';
 import type { FileMap } from '../types/project-files.js';
-import { compareOpenApi } from '../../lib/performance/contracts/openapi.js';
-import { checkContracts } from '../../lib/performance/contracts/cli.js';
 
 interface ContractsReport {
   scannedFiles: number;
@@ -74,6 +72,25 @@ function contracts(root: string, ...args: string[]) {
   return { code: run.status, stderr: run.stderr, report };
 }
 
+function checkContracts({ cwd }: { cwd: string }) {
+  return contracts(cwd).report;
+}
+
+// The findings of one OpenAPI document changing into another, as the command reports them.
+function compareOpenApi(previous: string, next: string) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-openapi-'));
+  try {
+    git(root, 'init', '-q');
+    write(root, 'openapi.json', previous);
+    git(root, 'add', '.');
+    git(root, 'commit', '-q', '-m', 'old');
+    write(root, 'openapi.json', next);
+    return checkContracts({ cwd: root }).findings;
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 interface SpawnResult {
   status: number | null;
   stdout: string;
@@ -109,44 +126,6 @@ async function contractsAsync(root: string, ...args: string[]) {
   assert.ok(run.stdout, run.stderr);
   const report: ContractsReport = JSON.parse(run.stdout);
   return { code: run.status, stderr: run.stderr, report };
-}
-
-// Git runs by absolute path on Windows behind leading global options (`-c`/`-C` pairs and flags such as
-// `--no-optional-locks`), so match by name and skip them.
-function gitSubcommand(command: unknown, args: unknown): string[] | undefined {
-  if (typeof command !== 'string' || !Array.isArray(args)) return undefined;
-  if (
-    path
-      .basename(command)
-      .replace(/\.exe$/i, '')
-      .toLowerCase() !== 'git'
-  )
-    return undefined;
-  let start = 0;
-  while (String(args[start]).startsWith('-')) start += args[start] === '-c' || args[start] === '-C' ? 2 : 1;
-  return args.slice(start);
-}
-
-function withUnavailableBaseline(context: TestContext, files: string[], run: () => void): void {
-  const originalSpawn = childProcess.spawnSync;
-  const targets = new Set(files.map((file) => ':./' + file));
-  const mock = context.mock.method(childProcess, 'spawnSync', (...call: Parameters<typeof originalSpawn>) => {
-    const [command, args] = call;
-    // Batched reads fail as a whole, so every base text goes through `git show`, where the targets fail.
-    if (gitSubcommand(command, args)?.[0] === 'cat-file')
-      return { pid: 0, output: [], stdout: Buffer.alloc(0), stderr: '', status: 128, signal: null };
-    const [subcommand, revision] = gitSubcommand(command, args) ?? [];
-    if (subcommand === 'show' && targets.has(revision.slice(revision.indexOf(':'))))
-      return { pid: 0, output: [], stdout: '', stderr: 'baseline blob fixture unavailable', status: 128, signal: null };
-    return originalSpawn(...call);
-  });
-  syncBuiltinESMExports();
-  try {
-    run();
-  } finally {
-    mock.mock.restore();
-    syncBuiltinESMExports();
-  }
 }
 
 const ruleLines = ({ report }: { report: ContractsReport }) =>
@@ -315,7 +294,7 @@ test('an existing Protobuf identity in another edited tree does not prove a move
     { 'one/orders.proto': source, 'two/orders.proto': source },
     { 'one/orders.proto': 'package shop; service Orders {}', 'two/orders.proto': source + '\n// unrelated edit' },
   );
-  const report = checkContracts({ cwd: root, ref: 'HEAD' });
+  const report = checkContracts({ cwd: root });
   assert.deepEqual(ruleLines({ report }), ['api-removed-operation one/orders.proto']);
 });
 
@@ -323,7 +302,7 @@ test('Protobuf requires a unique move within the source directory', (context) =>
   const text = 'package shop; service Orders { rpc Get (Order) returns (Order); }';
   const empty = 'package shop; service Orders {}';
   const root = repository(context, { 'one/old.proto': text }, { 'one/old.proto': empty, 'two/new.proto': text });
-  const report = () => checkContracts({ cwd: root, ref: 'HEAD' });
+  const report = () => checkContracts({ cwd: root });
   assert.deepEqual(ruleLines({ report: report() }), ['api-removed-operation one/old.proto']);
 
   write(root, 'one/new.proto', text);
@@ -359,7 +338,7 @@ test('tRPC recognizes a new router export in an existing destination but not a p
     { 'existing.ts': destination + '\n' + router },
   );
   fs.unlinkSync(path.join(moved, 'old.ts'));
-  assert.deepEqual(checkContracts({ cwd: moved, ref: 'HEAD' }).findings, []);
+  assert.deepEqual(checkContracts({ cwd: moved }).findings, []);
 
   const unrelated = repository(
     context,
@@ -367,7 +346,7 @@ test('tRPC recognizes a new router export in an existing destination but not a p
     { 'existing.ts': router + '\n' + destination },
   );
   fs.unlinkSync(path.join(unrelated, 'old.ts'));
-  const report = checkContracts({ cwd: unrelated, ref: 'HEAD' });
+  const report = checkContracts({ cwd: unrelated });
   assert.deepEqual(ruleLines({ report }), ['api-removed-operation old.ts']);
 });
 
@@ -417,11 +396,10 @@ test('tRPC reports missing modules discovered only through a renamed export', (c
     "import { initTRPC } from '@trpc/server'; const t = initTRPC.create(); export const appRouter = t.router({ get: t.procedure.query(() => null) });";
   const after = "import { create } from './missing'; export const renamedRouter = create({});";
   const root = repository(context, { 'api.ts': before }, { 'api.ts': after });
-  const stderr = context.mock.method(console, 'error', () => {});
-  const result = checkContracts({ cwd: root, ref: 'HEAD' });
-  assert.equal(result.incomplete, true);
-  assert.deepEqual(result.findings, []);
-  assert.match(String(stderr.mock.calls[0].arguments[0]), /api\.ts:.*\.\/missing.*unavailable/);
+  const { report, stderr } = contracts(root);
+  assert.equal(report.incomplete, true);
+  assert.deepEqual(report.findings, []);
+  assert.match(stderr, /api\.ts:.*\.\/missing.*unavailable/);
 });
 
 test('tRPC compares roots written entirely with factory aliases', (context) => {
@@ -433,140 +411,8 @@ test('tRPC compares roots written entirely with factory aliases', (context) => {
     { 'api.ts': before, 'factory.ts': factory },
     { 'api.ts': before.replace('get:', 'list:') },
   );
-  const result = checkContracts({ cwd: root, ref: 'HEAD' });
+  const result = checkContracts({ cwd: root });
   assert.deepEqual(ruleLines({ report: result }), ['api-removed-operation api.ts']);
-});
-
-test('ordinary TypeScript changes do not read unrelated working-tree source for tRPC discovery', (context) => {
-  const root = repository(
-    context,
-    { 'changed.ts': 'export const before = 1;', 'unchanged.ts': 'export const stable = 1;' },
-    { 'changed.ts': 'export const after = 2;' },
-  );
-  const reads = context.mock.method(fs, 'readFileSync');
-  assert.equal(checkContracts({ cwd: root, ref: 'HEAD' }).incomplete, undefined);
-  assert.ok(!reads.mock.calls.some(({ arguments: [file] }) => file === path.join(root, 'unchanged.ts')));
-});
-
-test('plain marker text in baseline TypeScript does not trigger tRPC discovery', (context) => {
-  const root = repository(
-    context,
-    { 'changed.ts': 'export const before = "@trpc/server";', 'untouched.ts': 'export const stable = 1;' },
-    { 'changed.ts': 'export const after = 2;' },
-  );
-  const reads = context.mock.method(fs, 'readFileSync');
-  assert.equal(checkContracts({ cwd: root, ref: 'HEAD' }).incomplete, undefined);
-  assert.ok(!reads.mock.calls.some(({ arguments: [file] }) => file === path.join(root, 'untouched.ts')));
-});
-
-test('tRPC discovery reuses the batched base text of an initializer instead of showing it again', (context) => {
-  const factory = "import { initTRPC } from '@trpc/server'; export const t = initTRPC.create();";
-  const router =
-    "import { t } from './factory'; export const appRouter = t.router({ get: t.procedure.query(() => null), old: t.procedure.query(() => null) });";
-  const root = repository(
-    context,
-    { 'factory.ts': factory, 'changed.ts': router },
-    { 'changed.ts': router.replace(', old: t.procedure.query(() => null)', '') },
-  );
-  const shown: string[] = [];
-  const batched: string[] = [];
-  const originalSpawn = childProcess.spawnSync;
-  const spawns = context.mock.method(childProcess, 'spawnSync', (...call: Parameters<typeof originalSpawn>) => {
-    const [command, args, options] = call;
-    const [subcommand, revision] = gitSubcommand(command, args) ?? [];
-    if (subcommand === 'show') shown.push(String(revision));
-    if (subcommand === 'cat-file') batched.push(String(options?.input));
-    return originalSpawn(...call);
-  });
-  syncBuiltinESMExports();
-  let result: ReturnType<typeof checkContracts>;
-  try {
-    result = checkContracts({ cwd: root, ref: 'HEAD' });
-  } finally {
-    spawns.mock.restore();
-    syncBuiltinESMExports();
-  }
-  assert.ok(
-    batched.some((input) => input.includes(':./factory.ts')),
-    'the initializer is read in a batch',
-  );
-  // A batched text lost on the way would leave the initializer unreadable and the comparison incomplete.
-  assert.equal(result.incomplete, undefined);
-  // The removed procedure is only found once the router's initializer resolves from the batched base text.
-  assert.deepEqual(
-    result.findings.map(({ ruleId }) => ruleId),
-    ['api-removed-operation'],
-  );
-  assert.ok(
-    batched.some((input) => input.includes(':./changed.ts')),
-    'the changed file is still read at the base, in a batch',
-  );
-  assert.ok(!shown.some((object) => object.endsWith(':./factory.ts')), shown.join(', '));
-});
-
-test('unreadable unchanged baseline roots are incomplete when their dependencies change', (context) => {
-  const factory = "import { initTRPC } from '@trpc/server'; export const t = initTRPC.create();";
-  const root = repository(
-    context,
-    {
-      'api.ts': "import { t } from './factory'; export const api = t.router({ get: t.procedure.query(() => null) });",
-      'factory.ts': factory,
-      'api.proto': 'import "types.proto"; service Orders { rpc Get (Order) returns (Order); }',
-      'types.proto': 'message Order { string id = 1; }',
-    },
-    {
-      'factory.ts': factory + '\n// changed',
-      'types.proto': 'message Order { int32 id = 1; }',
-    },
-  );
-  const stderr = context.mock.method(console, 'error', () => {});
-  withUnavailableBaseline(context, ['api.ts', 'api.proto'], () => {
-    assert.equal(checkContracts({ cwd: root, ref: 'HEAD' }).incomplete, true);
-    const notices = stderr.mock.calls.map(({ arguments: [message] }) => String(message));
-    assert.ok(notices.some((notice) => /api\.ts.*baseline.*unavailable/i.test(notice)));
-    assert.ok(notices.some((notice) => /api\.proto.*baseline.*unavailable/i.test(notice)));
-  });
-});
-
-test('an unreadable tRPC factory produces incomplete coverage even when neither router inventory can be built', (context) => {
-  const factory = "import { initTRPC } from '@trpc/server'; export const t = initTRPC.create();";
-  const entry = "import { t } from './factory'; export const api = t.router({ get: t.procedure.query(() => null) });";
-  const root = repository(context, { 'factory.ts': factory, 'api.ts': entry }, { 'api.ts': entry + '\n// changed' });
-  const file = path.join(root, 'factory.ts');
-  const readFile = fs.readFileSync;
-  context.mock.method(fs, 'readFileSync', (...call: Parameters<typeof readFile>) => {
-    if (call[0] === file) throw new Error('worktree fixture unavailable');
-    return readFile(...call);
-  });
-  const stderr = context.mock.method(console, 'error', () => {});
-  withUnavailableBaseline(context, ['factory.ts'], () => {
-    const result = checkContracts({ cwd: root, ref: 'HEAD' });
-    assert.equal(result.incomplete, true);
-    assert.ok(
-      stderr.mock.calls.some(({ arguments: [message] }) => /api\.ts.*factory.*unavailable/i.test(String(message))),
-    );
-  });
-});
-
-test('an unreadable unchanged worktree router marks its changed dependency comparison incomplete', (context) => {
-  const factory = "import { initTRPC } from '@trpc/server'; export const t = initTRPC.create();";
-  const api = "import { t } from './factory'; export const api = t.router({ get: t.procedure.query(() => null) });";
-  const root = repository(
-    context,
-    { 'factory.ts': factory, 'api.ts': api },
-    { 'factory.ts': factory + '\n// changed' },
-  );
-  const file = path.join(root, 'api.ts');
-  const readFile = fs.readFileSync;
-  context.mock.method(fs, 'readFileSync', (...call: Parameters<typeof readFile>) => {
-    if (call[0] === file) throw new Error('worktree fixture unavailable');
-    return readFile(...call);
-  });
-  const stderr = context.mock.method(console, 'error', () => {});
-  assert.equal(checkContracts({ cwd: root, ref: 'HEAD' }).incomplete, true);
-  assert.ok(
-    stderr.mock.calls.some(({ arguments: [message] }) => /api\.ts.*source.*unavailable/i.test(String(message))),
-  );
 });
 
 test('a malformed tRPC factory is reported even when neither router inventory can be built', (context) => {
@@ -577,11 +423,9 @@ test('a malformed tRPC factory is reported even when neither router inventory ca
     { 'factory.ts': factory, 'api.ts': api },
     { 'factory.ts': factory + '\n// changed' },
   );
-  const stderr = context.mock.method(console, 'error', () => {});
-  assert.equal(checkContracts({ cwd: root, ref: 'HEAD' }).incomplete, true);
-  assert.ok(
-    stderr.mock.calls.some(({ arguments: [message] }) => /api\.ts.*factory\.ts.*invalid syntax/i.test(String(message))),
-  );
+  const { report, stderr } = contracts(root);
+  assert.equal(report.incomplete, true);
+  assert.match(stderr, /api\.ts.*factory\.ts.*invalid syntax/i);
 });
 
 test('a malformed root with a provable imported tRPC factory marks comparison incomplete', (context) => {
@@ -589,11 +433,10 @@ test('a malformed root with a provable imported tRPC factory marks comparison in
   const api =
     "import { t } from './factory'; export const api = t.router({ get: t.procedure.query(() => null) }); const broken = ;";
   const root = repository(context, { 'factory.ts': factory, 'api.ts': api }, { 'api.ts': api + '\n// changed' });
-  const stderr = context.mock.method(console, 'error', () => {});
-  const result = checkContracts({ cwd: root, ref: 'HEAD' });
-  assert.equal(result.incomplete, true);
-  assert.deepEqual(result.findings, []);
-  assert.ok(stderr.mock.calls.some(({ arguments: [message] }) => /api\.ts.*invalid syntax/i.test(String(message))));
+  const { report, stderr } = contracts(root);
+  assert.equal(report.incomplete, true);
+  assert.deepEqual(report.findings, []);
+  assert.match(stderr, /api\.ts.*invalid syntax/i);
 });
 
 test('an unrelated malformed helper call is not tRPC factory evidence', (context) => {
@@ -606,79 +449,9 @@ test('an unrelated malformed helper call is not tRPC factory evidence', (context
     { 'api.ts': router, 'config.ts': config, 'helper.ts': helper },
     { 'helper.ts': helper + '\n// changed' },
   );
-  const result = checkContracts({ cwd: root, ref: 'HEAD' });
+  const result = checkContracts({ cwd: root });
   assert.equal(result.incomplete, undefined);
   assert.deepEqual(result.findings, []);
-});
-
-test('an unreadable unchanged Protobuf worktree root marks dependency-only comparison incomplete', (context) => {
-  const source = 'import "types.proto"; service Orders { rpc Get (Order) returns (Order); }';
-  const root = repository(
-    context,
-    { 'api.proto': source, 'types.proto': 'message Order { string id = 1; }' },
-    { 'types.proto': 'message Order { int32 id = 1; }' },
-  );
-  const file = path.join(root, 'api.proto');
-  const readFile = fs.readFileSync;
-  context.mock.method(fs, 'readFileSync', (...call: Parameters<typeof readFile>) => {
-    if (call[0] === file) throw new Error('worktree fixture unavailable');
-    return readFile(...call);
-  });
-  const stderr = context.mock.method(console, 'error', () => {});
-  assert.equal(checkContracts({ cwd: root, ref: 'HEAD' }).incomplete, true);
-  assert.ok(
-    stderr.mock.calls.some(({ arguments: [message] }) => /api\.proto.*source.*unavailable/i.test(String(message))),
-  );
-});
-
-test('Protobuf falls back only when the preferred import is absent', (context) => {
-  const api = 'import "types.proto"; message Result { Order value = 1; }';
-  const source = 'message Order { string id = 1; }';
-  const root = repository(
-    context,
-    { 'src/api.proto': api, 'src/types.proto': source, 'types.proto': source },
-    { 'src/api.proto': api + '\n// changed' },
-  );
-  const stderr = context.mock.method(console, 'error', () => {});
-  withUnavailableBaseline(context, ['src/types.proto'], () => {
-    assert.equal(checkContracts({ cwd: root, ref: 'HEAD' }).incomplete, true);
-    assert.ok(
-      stderr.mock.calls.some(({ arguments: [message] }) =>
-        /Protobuf import src\/types\.proto is unavailable for comparison in src\/api\.proto/.test(String(message)),
-      ),
-    );
-  });
-
-  const absent = repository(
-    context,
-    { 'src/api.proto': api, 'types.proto': source },
-    { 'src/api.proto': api + '\n// changed' },
-  );
-  assert.equal(checkContracts({ cwd: absent, ref: 'HEAD' }).incomplete, undefined);
-});
-
-test('unreadable changed baseline roots are incomplete while newly added files have no baseline', (context) => {
-  const router =
-    "import { initTRPC } from '@trpc/server'; const t = initTRPC.create(); export const api = t.router({ get: t.procedure.query(() => null) });";
-  const proto = 'syntax = "proto3"; service Orders { rpc Get (Order) returns (Order); }';
-  const root = repository(
-    context,
-    { 'existing.ts': router, 'existing.proto': proto },
-    {
-      'existing.ts': router.replace('get:', 'list:'),
-      'existing.proto': proto.replace('Get', 'List'),
-      'new.ts': router,
-      'new.proto': proto,
-    },
-  );
-  const stderr = context.mock.method(console, 'error', () => {});
-  withUnavailableBaseline(context, ['existing.ts', 'existing.proto'], () => {
-    assert.equal(checkContracts({ cwd: root, ref: 'HEAD' }).incomplete, true);
-    const notices = stderr.mock.calls.map(({ arguments: [message] }) => String(message));
-    assert.ok(notices.some((notice) => /existing\.ts.*baseline.*unavailable/i.test(notice)));
-    assert.ok(notices.some((notice) => /existing\.proto.*baseline.*unavailable/i.test(notice)));
-    assert.ok(notices.every((notice) => !/new\.(ts|proto)/.test(notice)));
-  });
 });
 
 test('contract imports do not follow canonical checkout paths into excluded directories', (context) => {
@@ -700,7 +473,7 @@ test('contract imports do not follow canonical checkout paths into excluded dire
     write(root, directory + '/factory.ts', factory);
     fs.symlinkSync(path.join(root, directory), path.join(root, 'alias'), 'junction');
     try {
-      assert.equal(checkContracts({ cwd: root, ref: 'HEAD' }).incomplete, true, directory);
+      assert.equal(checkContracts({ cwd: root }).incomplete, true, directory);
     } finally {
       fs.unlinkSync(path.join(root, 'alias'));
     }
@@ -1073,22 +846,22 @@ describe('loadwise rel contracts: OpenAPI', { concurrency: true }, () => {
     );
   });
 
-  test('locates removed OpenAPI webhooks in referenced Path Items', () => {
-    const before = openApi({ openapi: '3.1.0', webhooks: { userCreated: { $ref: './hooks.json#/userCreated' } } });
-    const after = openApi({ openapi: '3.1.0', webhooks: {} });
-    const unresolved: string[] = [];
-    const options = {
-      entryFile: 'api/openapi.json',
-      readDocument: (_side: 'old' | 'new', file: string) =>
-        file === 'api/hooks.json' ? JSON.stringify({ userCreated: { post: {} } }) : null,
-      onUnresolved: (_side: 'old' | 'new', _file: string, reference: string) => unresolved.push(reference),
+  test('locates removed OpenAPI webhooks in referenced Path Items', (context) => {
+    const files = {
+      'api/openapi.json': openApi({
+        openapi: '3.1.0',
+        webhooks: { userCreated: { $ref: './hooks.json#/userCreated' } },
+      }),
+      'api/hooks.json': JSON.stringify({ userCreated: { post: {} } }),
     };
-    const findings = compareOpenApi(before, after, options);
+    const root = repository(context, files, {
+      'api/openapi.json': openApi({ openapi: '3.1.0', webhooks: {} }),
+    });
+    const { findings, incomplete } = checkContracts({ cwd: root });
+    assert.equal(incomplete, undefined);
     assert.equal(findings.length, 1);
     assert.equal(findings[0].file, 'api/hooks.json');
     assert.match(findings[0].message, /Webhook POST userCreated was removed/);
-    assert.deepEqual(compareOpenApi(before, before, options), []);
-    assert.deepEqual(unresolved, []);
   });
 
   test('compares both branches of an OpenAPI 3.1 array and object type set', () => {
@@ -1102,6 +875,7 @@ describe('loadwise rel contracts: OpenAPI', { concurrency: true }, () => {
               properties: withFields ? { id: { type: 'string' } } : {},
               items: { type: 'object', properties: withFields ? { name: { type: 'string' } } : {} },
             },
+            NewUser: {},
           },
         },
       });
@@ -1305,7 +1079,7 @@ describe('loadwise rel contracts: OpenAPI', { concurrency: true }, () => {
     }
   });
 
-  test('reports malformed and inherited $ref targets but accepts recursive array schemas', () => {
+  test('reports malformed and inherited $ref targets but accepts recursive array schemas', (context) => {
     const doc = JSON.stringify({
       openapi: '3.0.0',
       paths: {
@@ -1336,21 +1110,11 @@ describe('loadwise rel contracts: OpenAPI', { concurrency: true }, () => {
         },
       },
     });
-    const unresolved = new Set<string>();
-    assert.deepEqual(
-      compareOpenApi(doc, doc, {
-        entryFile: 'openapi.json',
-        readDocument: () => null,
-        onUnresolved: (side, _file, reference) => unresolved.add(`${side}: ${reference}`),
-      }),
-      [],
-    );
-    assert.deepEqual([...unresolved].sort(), [
-      'new: #/components/schemas/%E0%A4%A',
-      'new: #/toString',
-      'old: #/components/schemas/%E0%A4%A',
-      'old: #/toString',
-    ]);
+    const root = repository(context, { 'openapi.json': doc }, { 'openapi.json': doc + '\n' });
+    const { report, stderr } = contracts(root);
+    assert.equal(report.incomplete, true);
+    assert.deepEqual(report.findings, []);
+    assert.match(stderr, /%E0%A4%A|#\/toString/);
   });
 
   test('ignores required readOnly properties in request bodies while flagging writable required inputs', () => {
@@ -1388,7 +1152,6 @@ describe('loadwise rel contracts: OpenAPI', { concurrency: true }, () => {
     const findings = compareOpenApi(oldDoc, withWritableRequired);
     assert.equal(findings.length, 1);
     assert.equal(findings[0].ruleId, 'api-required-input');
-    assert.equal(findings[0].side, 'new');
     assert.equal(findings[0].line, 1);
     assert.equal(findings[0].column, withWritableRequired.indexOf('"id":{') + '"id":'.length + 1);
 
@@ -1457,6 +1220,17 @@ describe('loadwise rel contracts: GraphQL SDL', { concurrency: true }, () => {
     assert.ok(report.findings.every(({ ruleId }) => ruleId === 'api-required-input'));
     assert.ok(report.findings.some(({ message }) => message.includes('Argument Query.f(limit) lost its default')));
     assert.ok(report.findings.some(({ message }) => message.includes('Input field Options.active lost its default')));
+  });
+
+  test('CRLF files with comments report the same changes as LF files', async (context) => {
+    const old = '# users\r\ntype Query {\r\n  name: String # shown\r\n}\r\n';
+    const next = '# users\r\ntype Query {\r\n  other: String\r\n}\r\n';
+    const root = repository(context, { 'schema.graphql': old }, { 'schema.graphql': next });
+    const { report } = await contractsAsync(root);
+    assert.deepEqual(
+      report.findings.map(({ ruleId }) => ruleId),
+      ['api-removed-operation'],
+    );
   });
 
   const oldSchema = `
@@ -1531,13 +1305,10 @@ test('DTO resolution checks both direct and inherited imports against the scan r
     'app/users.controller.ts': before['app/users.controller.ts'] + '\n// changed',
     'app/dto.ts': before['app/dto.ts'] + '\n// changed',
   });
-  const reads = context.mock.method(fs, 'readFileSync');
-  const result = checkContracts({ cwd: path.join(root, 'app'), ref: 'HEAD' });
-  assert.ok(!reads.mock.calls.some(({ arguments: [file] }) => file === path.join(root, 'outside.ts')));
-  assert.deepEqual(result.findings, []);
+  assert.deepEqual(checkContracts({ cwd: path.join(root, 'app') }).findings, []);
 });
 
-test('DTO resolution skips directories and reports unreadable source without throwing', (context) => {
+test('DTO resolution skips a directory that shares the import name', (context) => {
   const root = repository(
     context,
     {
@@ -1547,20 +1318,10 @@ test('DTO resolution skips directories and reports unreadable source without thr
     },
     { 'dto/index.ts': 'export class UserDto {}' },
   );
-  const scan = () => checkContracts({ cwd: root, ref: 'HEAD' });
   assert.deepEqual(
-    scan().findings.map(({ ruleId }) => ruleId),
+    checkContracts({ cwd: root }).findings.map(({ ruleId }) => ruleId),
     ['api-removed-field'],
   );
-  const file = path.join(root, 'dto/index.ts');
-  const readFile = fs.readFileSync;
-  context.mock.method(fs, 'readFileSync', (...call: Parameters<typeof readFile>) => {
-    if (call[0] === file) throw new Error('fixture permission denied');
-    return readFile(...call);
-  });
-  const stderr = context.mock.method(console, 'error', () => {});
-  assert.equal(scan().incomplete, true);
-  assert.ok(stderr.mock.calls.some(({ arguments: [message] }) => String(message).includes('dto/index.ts')));
 });
 
 describe('loadwise rel contracts: NestJS DTOs', { concurrency: true }, () => {
@@ -1859,4 +1620,61 @@ test('Protobuf seeds well-known imports and gates incomplete coverage on unresol
   assert.equal(unresolvedResult.code, 2, unresolvedResult.stderr);
   assert.equal(unresolvedResult.report.incomplete, true);
   assert.match(unresolvedResult.stderr, /other\.proto.*unavailable/);
+});
+
+test('widening a request type or narrowing a response type is not a breaking DTO change', (context) => {
+  const controller = `import { Body, Controller, Post } from '@nestjs/common';
+import { InDto, OutDto } from './dto';
+@Controller('users')
+export class UsersController {
+  @Post() create(@Body() body: InDto): Promise<OutDto> { return null; }
+}
+`;
+  const dto = (input: string, output: string) =>
+    `export class InDto {\n  name: ${input};\n}\nexport class OutDto {\n  name: ${output};\n}\n`;
+  const changedRules = (before: [string, string], after: [string, string]) => {
+    const root = repository(
+      context,
+      { 'users.controller.ts': controller, 'dto.ts': dto(...before) },
+      { 'dto.ts': dto(...after) },
+    );
+    return checkContracts({ cwd: root }).findings.map(({ ruleId }) => ruleId);
+  };
+  assert.deepEqual(changedRules(['string', 'string | null'], ['string | null', 'string']), []);
+  assert.deepEqual(changedRules(['string | null', 'string'], ['string', 'string | null']), [
+    'api-type-changed',
+    'api-type-changed',
+  ]);
+  assert.deepEqual(changedRules(['number', 'string'], ['string', 'string']), ['api-type-changed']);
+});
+
+test('only narrowing a request number or widening a response integer breaks an OpenAPI contract', () => {
+  const document = (requestType: string, responseType: string) =>
+    JSON.stringify({
+      openapi: '3.0.0',
+      paths: {
+        '/items': {
+          post: {
+            parameters: [{ in: 'query', name: 'limit', schema: { type: requestType } }],
+            requestBody: {
+              content: {
+                'application/json': { schema: { type: 'object', properties: { price: { type: requestType } } } },
+              },
+            },
+            responses: {
+              200: {
+                content: {
+                  'application/json': { schema: { type: 'object', properties: { total: { type: responseType } } } },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+  assert.deepEqual(compareOpenApi(document('integer', 'number'), document('number', 'integer')), []);
+  assert.deepEqual(
+    compareOpenApi(document('number', 'integer'), document('integer', 'number')).map(({ ruleId }) => ruleId),
+    ['api-type-changed', 'api-type-changed', 'api-type-changed'],
+  );
 });

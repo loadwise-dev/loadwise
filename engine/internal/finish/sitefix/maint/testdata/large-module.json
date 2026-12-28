@@ -1,0 +1,743 @@
+{
+ "options": {},
+ "before": [
+  {
+   "id": "large-module-0",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/gap.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-1",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/direct.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-2",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/blank-below.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-3",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/end.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-4",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/rich.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-5",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/crlf.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-6",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/exported.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-7",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/commented.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-8",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/generic.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-9",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/heritage.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-10",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/reexported.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-11",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/local-ref.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-12",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/merged.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-13",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/small.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-14",
+   "message": "This module has 300 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/far.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-15",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/same-line.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-16",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/ambient.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-17",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/taken.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-18",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/script.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-19",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/control.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-20",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "esm/alone.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-21",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "cjs/alone.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-22",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "next/alone.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-23",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "bundled/alone.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-24",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "plain.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-nomessage",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/gap.ts",
+   "line": 1,
+   "column": 1
+  }
+ ],
+ "after": [
+  {
+   "id": "large-module-0",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/gap.ts",
+   "line": 1,
+   "column": 1,
+   "fix": {
+    "changes": [
+     {
+      "file": "src/gap.ts",
+      "line": 2,
+      "before": "import os from 'node:os';",
+      "after": "// Loadwise large-module: A self-contained record moved to its own module, so\n// this file is shorter.\nimport type { Gap } from './gap.types.js';\nimport os from 'node:os';"
+     },
+     {
+      "file": "src/gap.ts",
+      "line": 9,
+      "before": "\ninterface Gap {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}",
+      "after": ""
+     },
+     {
+      "file": "src/gap.types.ts",
+      "line": 1,
+      "before": "",
+      "after": "export interface Gap {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}\n",
+      "create": true
+     }
+    ],
+    "note": "Moves the 24-line private record into a sibling type module. Verify your build includes the companion file when publishing declarations.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "large-module-1",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/direct.ts",
+   "line": 1,
+   "column": 1,
+   "fix": {
+    "changes": [
+     {
+      "file": "src/direct.ts",
+      "line": 2,
+      "before": "interface Direct {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}",
+      "after": "// Loadwise large-module: A self-contained record moved to its own module, so\n// this file is shorter.\nimport type { Direct } from './direct.types';"
+     },
+     {
+      "file": "src/direct.types.ts",
+      "line": 1,
+      "before": "",
+      "after": "export interface Direct {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}\n",
+      "create": true
+     }
+    ],
+    "note": "Moves the 24-line private record into a sibling type module. Verify your build includes the companion file when publishing declarations.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "large-module-2",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/blank-below.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-3",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/end.ts",
+   "line": 1,
+   "column": 1,
+   "fix": {
+    "changes": [
+     {
+      "file": "src/end.ts",
+      "line": 1,
+      "before": "import { helper } from './helper.js';",
+      "after": "// Loadwise large-module: A self-contained record moved to its own module, so\n// this file is shorter.\nimport type { Ending } from './end.types.js';\nimport { helper } from './helper.js';"
+     },
+     {
+      "file": "src/end.ts",
+      "line": 7,
+      "before": "export const fifth = helper('e');\ntype Ending = {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n};",
+      "after": "export const fifth = helper('e');"
+     },
+     {
+      "file": "src/end.types.ts",
+      "line": 1,
+      "before": "",
+      "after": "export type Ending = {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n};\n",
+      "create": true
+     }
+    ],
+    "note": "Moves the 23-line private record into a sibling type module. Verify your build includes the companion file when publishing declarations.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "large-module-4",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/rich.ts",
+   "line": 1,
+   "column": 1,
+   "fix": {
+    "changes": [
+     {
+      "file": "src/rich.ts",
+      "line": 1,
+      "before": "import { helper } from './helper.js';",
+      "after": "// Loadwise large-module: A self-contained record moved to its own module, so\n// this file is shorter.\nimport type { Rich } from './rich.types.js';\nimport { helper } from './helper.js';"
+     },
+     {
+      "file": "src/rich.ts",
+      "line": 8,
+      "before": "\ninterface Rich {\n  title: string;\n  count: number;\n  flag: boolean;\n  missing: undefined;\n  other: unknown;\n  when: Date;\n  tags: string[];\n  list: Array<string>;\n  frozen: ReadonlyArray<number>;\n  mode: 'on' | 'off' | null;\n  nested: { inner: string; deeper: { leaf: boolean } };\n  grid: string[][];\n  maybe: string | undefined;\n  a1: string;\n  a2: string;\n  a3: string;\n  a4: string;\n  a5: string;\n  a6: string;\n  a7: string;\n}",
+      "after": ""
+     },
+     {
+      "file": "src/rich.types.ts",
+      "line": 1,
+      "before": "",
+      "after": "export interface Rich {\n  title: string;\n  count: number;\n  flag: boolean;\n  missing: undefined;\n  other: unknown;\n  when: Date;\n  tags: string[];\n  list: Array<string>;\n  frozen: ReadonlyArray<number>;\n  mode: 'on' | 'off' | null;\n  nested: { inner: string; deeper: { leaf: boolean } };\n  grid: string[][];\n  maybe: string | undefined;\n  a1: string;\n  a2: string;\n  a3: string;\n  a4: string;\n  a5: string;\n  a6: string;\n  a7: string;\n}\n",
+      "create": true
+     }
+    ],
+    "note": "Moves the 22-line private record into a sibling type module. Verify your build includes the companion file when publishing declarations.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "large-module-5",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/crlf.ts",
+   "line": 1,
+   "column": 1,
+   "fix": {
+    "changes": [
+     {
+      "file": "src/crlf.ts",
+      "line": 1,
+      "before": "import { helper } from './helper.js';",
+      "after": "// Loadwise large-module: A self-contained record moved to its own module, so\n// this file is shorter.\nimport type { Windows } from './crlf.types.js';\nimport { helper } from './helper.js';"
+     },
+     {
+      "file": "src/crlf.ts",
+      "line": 8,
+      "before": "\ninterface Windows {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}",
+      "after": ""
+     },
+     {
+      "file": "src/crlf.types.ts",
+      "line": 1,
+      "before": "",
+      "after": "export interface Windows {\r\n  field0: string;\r\n  field1: string;\r\n  field2: string;\r\n  field3: string;\r\n  field4: string;\r\n  field5: string;\r\n  field6: string;\r\n  field7: string;\r\n  field8: string;\r\n  field9: string;\r\n  field10: string;\r\n  field11: string;\r\n  field12: string;\r\n  field13: string;\r\n  field14: string;\r\n  field15: string;\r\n  field16: string;\r\n  field17: string;\r\n  field18: string;\r\n  field19: string;\r\n  field20: string;\r\n  field21: string;\r\n}\r\n",
+      "create": true
+     }
+    ],
+    "note": "Moves the 24-line private record into a sibling type module. Verify your build includes the companion file when publishing declarations.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "large-module-6",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/exported.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-7",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/commented.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-8",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/generic.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-9",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/heritage.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-10",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/reexported.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-11",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/local-ref.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-12",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/merged.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-13",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/small.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-14",
+   "message": "This module has 300 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/far.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-15",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/same-line.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-16",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/ambient.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-17",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/taken.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-18",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/script.ts",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "id": "large-module-19",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/control.ts",
+   "line": 1,
+   "column": 1,
+   "fix": {
+    "changes": [
+     {
+      "file": "src/control.ts",
+      "line": 2,
+      "before": "\ninterface Control {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}",
+      "after": "import type { Control } from './control.types.js';"
+     },
+     {
+      "file": "src/control.types.ts",
+      "line": 1,
+      "before": "",
+      "after": "export interface Control {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}\n",
+      "create": true
+     }
+    ],
+    "note": "Moves the 24-line private record into a sibling type module. Verify your build includes the companion file when publishing declarations.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "large-module-20",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "esm/alone.ts",
+   "line": 1,
+   "column": 1,
+   "fix": {
+    "changes": [
+     {
+      "file": "esm/alone.ts",
+      "line": 3,
+      "before": "interface Alone {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}",
+      "after": "// Loadwise large-module: A self-contained record moved to its own module, so\n// this file is shorter.\nimport type { Alone } from './alone.types.js';"
+     },
+     {
+      "file": "esm/alone.types.ts",
+      "line": 1,
+      "before": "",
+      "after": "export interface Alone {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}\n",
+      "create": true
+     }
+    ],
+    "note": "Moves the 24-line private record into a sibling type module. Verify your build includes the companion file when publishing declarations.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "large-module-21",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "cjs/alone.ts",
+   "line": 1,
+   "column": 1,
+   "fix": {
+    "changes": [
+     {
+      "file": "cjs/alone.ts",
+      "line": 3,
+      "before": "interface Alone {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}",
+      "after": "// Loadwise large-module: A self-contained record moved to its own module, so\n// this file is shorter.\nimport type { Alone } from './alone.types';"
+     },
+     {
+      "file": "cjs/alone.types.ts",
+      "line": 1,
+      "before": "",
+      "after": "export interface Alone {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}\n",
+      "create": true
+     }
+    ],
+    "note": "Moves the 24-line private record into a sibling type module. Verify your build includes the companion file when publishing declarations.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "large-module-22",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "next/alone.ts",
+   "line": 1,
+   "column": 1,
+   "fix": {
+    "changes": [
+     {
+      "file": "next/alone.ts",
+      "line": 3,
+      "before": "interface Alone {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}",
+      "after": "// Loadwise large-module: A self-contained record moved to its own module, so\n// this file is shorter.\nimport type { Alone } from './alone.types.js';"
+     },
+     {
+      "file": "next/alone.types.ts",
+      "line": 1,
+      "before": "",
+      "after": "export interface Alone {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}\n",
+      "create": true
+     }
+    ],
+    "note": "Moves the 24-line private record into a sibling type module. Verify your build includes the companion file when publishing declarations.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "large-module-23",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "bundled/alone.ts",
+   "line": 1,
+   "column": 1,
+   "fix": {
+    "changes": [
+     {
+      "file": "bundled/alone.ts",
+      "line": 3,
+      "before": "interface Alone {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}",
+      "after": "// Loadwise large-module: A self-contained record moved to its own module, so\n// this file is shorter.\nimport type { Alone } from './alone.types';"
+     },
+     {
+      "file": "bundled/alone.types.ts",
+      "line": 1,
+      "before": "",
+      "after": "export interface Alone {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}\n",
+      "create": true
+     }
+    ],
+    "note": "Moves the 24-line private record into a sibling type module. Verify your build includes the companion file when publishing declarations.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "large-module-24",
+   "message": "This module has 120 lines of code (limit 100, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate.",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "plain.ts",
+   "line": 1,
+   "column": 1,
+   "fix": {
+    "changes": [
+     {
+      "file": "plain.ts",
+      "line": 3,
+      "before": "interface Alone {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}",
+      "after": "// Loadwise large-module: A self-contained record moved to its own module, so\n// this file is shorter.\nimport type { Alone } from './plain.types';"
+     },
+     {
+      "file": "plain.types.ts",
+      "line": 1,
+      "before": "",
+      "after": "export interface Alone {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}\n",
+      "create": true
+     }
+    ],
+    "note": "Moves the 24-line private record into a sibling type module. Verify your build includes the companion file when publishing declarations.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "large-module-nomessage",
+   "severity": "warning",
+   "ruleId": "large-module",
+   "file": "src/gap.ts",
+   "line": 1,
+   "column": 1,
+   "fix": {
+    "changes": [
+     {
+      "file": "src/gap.ts",
+      "line": 2,
+      "before": "import os from 'node:os';",
+      "after": "// Loadwise large-module: A self-contained record moved to its own module, so\n// this file is shorter.\nimport type { Gap } from './gap.types.js';\nimport os from 'node:os';"
+     },
+     {
+      "file": "src/gap.ts",
+      "line": 9,
+      "before": "\ninterface Gap {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}",
+      "after": ""
+     },
+     {
+      "file": "src/gap.types.ts",
+      "line": 1,
+      "before": "",
+      "after": "export interface Gap {\n  field0: string;\n  field1: string;\n  field2: string;\n  field3: string;\n  field4: string;\n  field5: string;\n  field6: string;\n  field7: string;\n  field8: string;\n  field9: string;\n  field10: string;\n  field11: string;\n  field12: string;\n  field13: string;\n  field14: string;\n  field15: string;\n  field16: string;\n  field17: string;\n  field18: string;\n  field19: string;\n  field20: string;\n  field21: string;\n}\n",
+      "create": true
+     }
+    ],
+    "note": "Moves the 24-line private record into a sibling type module. Verify your build includes the companion file when publishing declarations.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  }
+ ]
+}

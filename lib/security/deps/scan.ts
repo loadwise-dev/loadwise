@@ -211,5 +211,4 @@ function incompleteDependencyCoverage(
     return `the dependency scan skipped ${skipped} ${skipped === 1 ? 'identity' : 'identities'} in ${dependencyCoverage.lockfile}`;
 }
 
-export const hasLockfile = (directory: string) => Boolean(findLockfile(directory));
 export { scanDependencies, incompleteDependencyCoverage };

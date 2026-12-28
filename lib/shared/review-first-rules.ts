@@ -14,6 +14,7 @@ const strictPillars: ReadonlySet<PillarName> = new Set(['performance', 'reliabil
 export const defaultAdmittedRules: ReadonlySet<string> = new Set([
   // performance
   'index-redundant-prefix',
+  'password-hash-sync-in-async',
   'react-component-defined-in-component',
   // reliability
   'unreachable-code',
@@ -79,14 +80,27 @@ const secretEvidence: ReadonlySet<string> = new Set([providerTokenEvidence, comp
 const secretRules: ReadonlySet<string> = new Set(['hardcoded-secret', 'committed-secret']);
 const dependencyRule = 'dependency-known-vulnerability';
 
+// The engine gives this reason to a stream failure it proves ends a serving process. The text must match the one in
+// engine/internal/rules/rel/relevidence, which keeps the same exemption.
+export const serverCrashEvidence =
+  'This request handler pipes a file or network stream, which reports a failed read, write or download through an `error` event, and no code here listens for it, so one failure becomes an uncaught exception, which ends a Node process by default.';
+
+/** Hidden rules mapped to the only confidence reason that shows their findings by default. */
+export const shownWhenConfirmed: ReadonlyMap<string, string> = new Map([
+  ['stream-pipe-unhandled-error', serverCrashEvidence],
+]);
+
 // A rule's own `confidence: 'confirmed'` does not show a hidden rule: on two holdouts of projects Loadwise was not
 // tuned on, confirmed findings of hidden rules were right in 1 of 23 labelled sites. Only these confirmations are
-// checkable facts rather than judgements: an advisory whose affected versions hold the locked version, a value in a
-// provider's token format, and a private key block that decodes to a whole key.
+// facts the code or data proves rather than judgements: an advisory whose affected versions hold the locked version, a
+// value in a provider's token format, a private key block that decodes to a whole key, and a stream failure that ends
+// a serving process.
 /** True when the finding's confirmation shows it despite the strict default. */
 export function isFactualConfirmation(finding: Pick<Finding, 'ruleId' | 'confidence' | 'confidenceReason'>): boolean {
   if (finding.confidence !== 'confirmed') return false;
   if (finding.ruleId === dependencyRule) return true;
+  const requiredEvidence = shownWhenConfirmed.get(finding.ruleId);
+  if (requiredEvidence !== undefined) return finding.confidenceReason === requiredEvidence;
   return secretRules.has(finding.ruleId) && secretEvidence.has(finding.confidenceReason ?? '');
 }
 

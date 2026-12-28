@@ -1,0 +1,20 @@
+name: Keep the compiled Go packages
+description: >-
+  Saves what this job compiled for later runs, without the packages it restored and did not use. Needs prepare-go-tests
+  earlier in the same job.
+inputs:
+  path:
+    description: The cache-path output of prepare-go-tests.
+    required: true
+  key:
+    description: The cache-key output of prepare-go-tests.
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: node .github/actions/prepare-go-tests/keep/prune-go-cache.mjs
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}

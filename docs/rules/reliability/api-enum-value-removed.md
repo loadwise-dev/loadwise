@@ -12,6 +12,8 @@ fixable: manual
 
 An enum value or string-literal option that requests (or, in GraphQL, any client) can no longer use.
 
+Run `loadwise rel contracts --changed-since <git-ref>` to check for this.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

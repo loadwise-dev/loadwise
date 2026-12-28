@@ -1,0 +1,103 @@
+name: Build the scan engine
+description: >-
+  Puts the Go scan engine of this checkout into engine/bin/<target>, from the cache when the same sources were built
+  before. Needs Node.
+inputs:
+  target:
+    description: >-
+      The <platform>-<arch> to build. Without one, this runner's own engine is built and also put where the command line
+      of a source checkout looks for it.
+    default: ''
+  cache:
+    description: Use and fill the caches. Release builds turn it off and compile everything from the checkout.
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - id: engine
+      shell: bash
+      env:
+        REQUESTED: ${{ inputs.target }}
+      run: |
+        # Assigned first: a failing command inside echo would go unnoticed and leave the key without its digest.
+        own=$(node -p 'process.platform + "-" + process.arch')
+        digest=$(node .github/actions/build-scan-engine/engine-cache.mjs digest)
+        echo "target=${REQUESTED:-$own}" >> "$GITHUB_OUTPUT"
+        echo "digest=$digest" >> "$GITHUB_OUTPUT"
+    - id: restored
+      if: inputs.cache == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          engine/bin/${{ steps.engine.outputs.target }}
+          engine/bin/${{ steps.engine.outputs.target }}.json
+        key: scan-engine-${{ steps.engine.outputs.target }}-${{ steps.engine.outputs.digest }}
+        # The archive is the same for every runner system: one build serves them all.
+        enableCrossOsArchive: true
+    - id: verified
+      if: steps.restored.outputs.cache-hit == 'true'
+      shell: bash
+      env:
+        TARGET: ${{ steps.engine.outputs.target }}
+      run: |
+        if problem=$(node .github/actions/build-scan-engine/engine-cache.mjs verify "$TARGET" 2>&1); then
+          echo "usable=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning::Building the $TARGET engine again: $problem"
+        fi
+    - if: steps.verified.outputs.usable != 'true'
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        # The toolchain of go-engine.yml.
+        go-version: '1.27.5'
+        cache: false
+    # Compiled packages for the next engine change. Go looks each one up by the content it was built from, so an old
+    # entry saves less but never yields a wrong binary.
+    - id: packages
+      if: inputs.cache == 'true' && steps.verified.outputs.usable != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ runner.temp }}/engine-build-cache
+          ~/go/pkg/mod/cache/download
+        key: >-
+          engine-packages-${{ steps.engine.outputs.target }}-${{ runner.os }}-${{ hashFiles('engine/go.mod', 'engine/go.sum',
+          'engine/typescript-go.pin.json', 'engine/patches/**', 'engine/_tsgo-additions/**',
+          'engine/cmd/loadwise-engine/default.pgo', 'scripts/go-engine/build.mjs',
+          'scripts/go-engine/compiler-module.mjs', '.github/actions/build-scan-engine/action.yml') }}
+        restore-keys: engine-packages-${{ steps.engine.outputs.target }}-${{ runner.os }}-
+    - if: steps.verified.outputs.usable != 'true'
+      shell: bash
+      env:
+        TARGET: ${{ steps.engine.outputs.target }}
+        GOCACHE: ${{ runner.temp }}/engine-build-cache
+        # Stops Go from downloading a different toolchain mid-build.
+        GOTOOLCHAIN: local
+      run: |
+        # The build embeds the PostgreSQL parser of this package.
+        if [[ ! -d node_modules/libpg-query ]]; then npm ci --omit=dev --omit=optional --ignore-scripts; fi
+        rm -rf "engine/bin/$TARGET"
+        node scripts/go-engine/build.mjs --require --target "$TARGET"
+        node .github/actions/build-scan-engine/engine-cache.mjs record "$TARGET"
+    - if: inputs.cache == 'true' && steps.verified.outputs.usable != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          engine/bin/${{ steps.engine.outputs.target }}
+          engine/bin/${{ steps.engine.outputs.target }}.json
+        key: scan-engine-${{ steps.engine.outputs.target }}-${{ steps.engine.outputs.digest }}
+        enableCrossOsArchive: true
+    - if: inputs.cache == 'true' && steps.verified.outputs.usable != 'true' && steps.packages.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ runner.temp }}/engine-build-cache
+          ~/go/pkg/mod/cache/download
+        key: ${{ steps.packages.outputs.cache-primary-key }}
+    - if: inputs.target == ''
+      shell: bash
+      env:
+        TARGET: ${{ steps.engine.outputs.target }}
+      run: |
+        cp engine/bin/"$TARGET"/loadwise-engine* engine/bin/
+        chmod 755 engine/bin/loadwise-engine*

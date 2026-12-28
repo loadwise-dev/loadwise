@@ -1,0 +1,17 @@
+class Box {
+  value = 0;
+  /** @maintainabilityQuery */
+  read(first = (this.defaulted = 1)) {
+    this.value++;
+    this.items.push(1);
+    [this.a, this.b] = [1, 2];
+    ({ x: this.c } = obj);
+    delete this.d;
+    (() => { this.z = 1; })();
+    for (this.k of list) {}
+    class Inner { m() { this.nope = 1; } }
+  }
+  static /** x */ other() { this.q = 1; }
+  /** @maintainabilityQuery */
+  static stat() { this.s = 1; }
+}

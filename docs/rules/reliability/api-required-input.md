@@ -12,6 +12,8 @@ fixable: manual
 
 A request field, parameter, GraphQL argument or input field that is new and required, or changed from optional to required.
 
+Run `loadwise rel contracts --changed-since <git-ref>` to check for this.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

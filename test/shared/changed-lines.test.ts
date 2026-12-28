@@ -1,12 +1,10 @@
-// Both checkers read `--staged` and `--changed-since` through one git diff parser; these tests run the
-// same real-repository scenarios against each checker's entry point.
+// `--staged` and `--changed-since` read a git diff; these tests run real-repository scenarios.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { collectChangedLines, fileKey } from '../../lib/performance/cli/changed-lines.js';
-import { readChangedRanges } from '../../lib/maintainability/cli/changed-lines.js';
+import { collectChangedLines, fileKey } from '../../lib/shared/reporting/changed-findings.js';
 import { parseChangedRanges } from '../../lib/shared/changed-lines.js';
 import type { LineRange } from '../../lib/shared/types/changed-lines.js';
 import { tempDirectory } from './temp-project.js';
@@ -46,20 +44,9 @@ function performanceRanges(root: string, { staged, since }: Selection, allFiles 
   return sorted(Object.fromEntries(entries));
 }
 
-function maintainabilityRanges(root: string, selection: Selection): Ranges {
-  return sorted(Object.fromEntries(readChangedRanges(root, selection)));
-}
-
-// Maintainability keeps a file moved without edits for file-placement; performance and security
-// only keep findings on changed lines, so they leave it out.
-// Performance also folds case on Windows, where its keys must match compiler paths.
-const checkers: { name: string; read: (root: string, selection: Selection) => Ranges; movedFile: Ranges }[] = [
-  { name: 'performance', read: performanceRanges, movedFile: {} },
-  { name: 'maintainability', read: maintainabilityRanges, movedFile: { 'moved.ts': [] } },
-];
-
-function expectedFor(checker: string, ranges: Ranges): Ranges {
-  if (checker !== 'performance' || process.platform !== 'win32') return sorted(ranges);
+// Performance folds case on Windows, where its keys must match compiler paths.
+function expectedRanges(ranges: Ranges): Ranges {
+  if (process.platform !== 'win32') return sorted(ranges);
   return sorted(Object.fromEntries(Object.entries(ranges).map(([file, lines]) => [file.toLowerCase(), lines])));
 }
 
@@ -118,60 +105,61 @@ test('staged type changes report replacement source but never a new symlink targ
   assert.deepEqual(performanceRanges(root, { staged: true }), {});
 });
 
-for (const { name, read, movedFile } of checkers) {
-  test(`${name} --staged reads edits, additions, renames, CRLF and spaced names, not deletions or binaries`, (context) => {
-    const root = changedRepository(context);
-    assert.deepEqual(read(root, { staged: true }), expectedFor(name, { ...trackedChanges, ...movedFile }));
-  });
+test('--staged reads edits, additions, renames, CRLF and spaced names, not deletions or binaries', (context) => {
+  const root = changedRepository(context);
+  assert.deepEqual(performanceRanges(root, { staged: true }), expectedRanges(trackedChanges));
+});
 
-  test(`${name} --changed-since also counts untracked files as wholly changed`, (context) => {
-    const root = changedRepository(context);
-    const expected = { ...trackedChanges, ...movedFile, ...untrackedChange };
-    assert.deepEqual(read(root, { since: 'HEAD' }), expectedFor(name, expected));
-  });
+test('--changed-since also counts untracked files as wholly changed', (context) => {
+  const root = changedRepository(context);
+  const expected = { ...trackedChanges, ...untrackedChange };
+  assert.deepEqual(performanceRanges(root, { since: 'HEAD' }), expectedRanges(expected));
+});
 
-  test(`${name} reports a git failure with the flag that needed it`, (context) => {
-    const root = tempDirectory(context, 'loadwise-changed-lines-');
-    assert.throws(() => read(root, { staged: true }), /^Error: --staged could not read git changes: /);
-    assert.throws(() => read(root, { since: 'HEAD' }), /^Error: --changed-since could not read git changes: /);
-  });
+test('reports a git failure with the flag that needed it', (context) => {
+  const root = tempDirectory(context, 'loadwise-changed-lines-');
+  assert.throws(() => performanceRanges(root, { staged: true }), /^Error: --staged could not read git changes: /);
+  assert.throws(
+    () => performanceRanges(root, { since: 'HEAD' }),
+    /^Error: --changed-since could not read git changes: /,
+  );
+});
 
-  test(`${name} explains that git must be on PATH`, (context) => {
-    const root = changedRepository(context);
-    const originalPath = process.env.PATH;
-    process.env.PATH = '';
-    try {
-      assert.throws(() => read(root, { staged: true }), /git must be on PATH/);
-    } finally {
-      process.env.PATH = originalPath;
-    }
-  });
+test('explains that git must be on PATH', (context) => {
+  const root = changedRepository(context);
+  const originalPath = process.env.PATH;
+  process.env.PATH = '';
+  try {
+    assert.throws(() => performanceRanges(root, { staged: true }), /git must be on PATH/);
+  } finally {
+    process.env.PATH = originalPath;
+  }
+});
 
-  test(`${name} keeps nearby edits apart when git config sets diff.interHunkContext`, (context) => {
-    const root = tempDirectory(context, 'loadwise-changed-lines-');
-    git(root, 'init', '-q');
-    git(root, 'config', 'diff.interHunkContext', '5');
-    write(root, 'edited.ts', fourLines);
-    git(root, 'add', '.');
-    git(root, 'commit', '-qm', 'base');
-    write(root, 'edited.ts', fourLines.replace('one = 1', 'one = 10').replace('four = 4', 'four = 40'));
-    git(root, 'add', '.');
-    const expected = expectedFor(name, {
-      'edited.ts': [
-        [1, 1],
-        [4, 4],
-      ],
-    });
-    assert.deepEqual(read(root, { staged: true }), expected);
-    assert.deepEqual(read(root, { since: 'HEAD' }), expected);
+test('keeps nearby edits apart when git config sets diff.interHunkContext', (context) => {
+  const root = tempDirectory(context, 'loadwise-changed-lines-');
+  git(root, 'init', '-q');
+  git(root, 'config', 'diff.interHunkContext', '5');
+  write(root, 'edited.ts', fourLines);
+  git(root, 'add', '.');
+  git(root, 'commit', '-qm', 'base');
+  write(root, 'edited.ts', fourLines.replace('one = 1', 'one = 10').replace('four = 4', 'four = 40'));
+  git(root, 'add', '.');
+  const expected = expectedRanges({
+    'edited.ts': [
+      [1, 1],
+      [4, 4],
+    ],
   });
+  assert.deepEqual(performanceRanges(root, { staged: true }), expected);
+  assert.deepEqual(performanceRanges(root, { since: 'HEAD' }), expected);
+});
 
-  test(`${name} rejects an empty ref or one that git would read as an option`, (context) => {
-    const root = changedRepository(context);
-    for (const since of ['', '--output=x'])
-      assert.throws(() => read(root, { since }), /--changed-since needs a git ref/);
-  });
-}
+test('rejects an empty ref or one that git would read as an option', (context) => {
+  const root = changedRepository(context);
+  for (const since of ['', '--output=x'])
+    assert.throws(() => performanceRanges(root, { since }), /--changed-since needs a git ref/);
+});
 
 test('every-file mode for security adds changed non-source text files but not binaries', (context) => {
   const root = changedRepository(context);
@@ -217,4 +205,18 @@ test('diff parsing keeps the path of a pure copy like a pure rename', () => {
       ['moved.ts', []],
     ],
   );
+});
+
+test('a file Git takes for binary counts as wholly changed', (context) => {
+  const root = tempDirectory(context, 'loadwise-binary-diff-');
+  git(root, 'init', '-q');
+  write(root, '.gitattributes', 'marked.ts -diff\n');
+  write(root, 'wide.ts', Buffer.from('\uFEFF' + fourLines, 'utf16le'));
+  write(root, 'marked.ts', fourLines);
+  write(root, 'logo.png', Buffer.from([137, 80, 0, 1]));
+  git(root, 'add', '.');
+  assert.deepEqual(sorted(performanceRanges(root, { staged: true })), {
+    'marked.ts': [[1, Infinity]],
+    'wide.ts': [[1, Infinity]],
+  });
 });

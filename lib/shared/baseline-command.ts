@@ -1,6 +1,7 @@
 // `loadwise baseline prune`: drops baseline rows whose findings no longer occur, so the file shrinks as code is fixed.
 import { parseCheckArgs, requireFullScan } from './check-args.js';
-import { parsedReport, requireCompleteRun, scanCheck, sourceCoverageGap } from './check.js';
+import { parsedReport, requireCompleteRun, sourceCoverageGap } from './reporting/check-runs.js';
+import { printEngineNotes, startEngine, type EngineRuns } from './fix/fix-scan.js';
 import { incompleteDependencyCoverage } from '../security/deps/scan.js';
 import { pruneBaseline } from './reporting/baseline.js';
 import { CliUsageError } from './system/sentry.js';
@@ -20,6 +21,8 @@ Options
   --only <checkers> | --skip <checkers>
   --config <file>                   Use a different Loadwise configuration
   --online                          Include dependency advisories; match how the baseline was written`;
+
+type CheckOptions = ReturnType<typeof parseCheckArgs>;
 
 interface PruneArguments {
   dryRun: boolean;
@@ -42,6 +45,34 @@ function parsePruneArguments(args: readonly string[]): PruneArguments {
     } else parsed.scanArgs.push(argument);
   }
   return parsed;
+}
+
+// Options that only change how `check` prints or records its result, which the scan for a prune does not do.
+const outputFlags = new Set(['--json', '--review', '--confidence', '--report-unused-dismissals']);
+
+function scanFlags(args: readonly string[]): string[] {
+  return args.filter(
+    (argument, index) =>
+      !outputFlags.has(argument) &&
+      argument !== '--format' &&
+      !argument.startsWith('--format=') &&
+      args[index - 1] !== '--format',
+  );
+}
+
+// Hidden contextual findings stay in the comparison, so a baseline that recorded them keeps those rows.
+async function scanWithEngine(options: CheckOptions, args: readonly string[]) {
+  const { code, stdout, stderr } = await startEngine([
+    'check',
+    '--runs',
+    '--json',
+    '--include-contextual',
+    ...scanFlags(args),
+  ]);
+  if (code !== 0) throw new CliUsageError(stderr.replace(/\r?\n$/, ''));
+  const report: EngineRuns = JSON.parse(stdout);
+  printEngineNotes(report);
+  return options.selected.map(({ name }) => report.runs.find(({ checker }) => checker === name));
 }
 
 // Dependency rows of identities an online scan could not check would look stale.
@@ -93,13 +124,7 @@ async function runBaseline(args: readonly string[]): Promise<number> {
   // stale, so every report is validated before anything is written.
   const sourceGap = sourceCoverageGap(options);
   if (sourceGap) throw new Error(`Cannot prune the baseline because ${sourceGap}. No baseline entries were removed.`);
-  // Hidden contextual findings stay in the comparison, so a baseline that recorded them keeps those rows.
-  const runs = await scanCheck({
-    ...options,
-    format: 'json',
-    baselineOptions: {},
-    values: { ...values, 'include-contextual': true },
-  });
+  const runs = await scanWithEngine(options, scanArgs);
   const reports = selected.map((pillar, index) => {
     requireCompleteRun(runs[index], pillar.title, 'No baseline entries were removed.');
     const report = runs[index]?.notApplicable ? undefined : parsedReport(runs[index]);
@@ -110,7 +135,8 @@ async function runBaseline(args: readonly string[]): Promise<number> {
       throw new Error(`Cannot prune the baseline because ${dependencyGap}. No baseline entries were removed.`);
     return report;
   });
-  let failed = false;
+  // Every checker reads the same baseline file, so one problem with it must print once.
+  const failures = new Set<string>();
   selected.forEach((pillar, index) => {
     const report = reports[index];
     if (!report) return;
@@ -130,11 +156,11 @@ async function runBaseline(args: readonly string[]): Promise<number> {
       });
       console.log(`${pillar.title}: ${summary(dryRun, result.file, result)}`);
     } catch (error) {
-      failed = true;
-      console.error(terminalSafe(error instanceof Error ? error.message : String(error)));
+      failures.add(error instanceof Error ? error.message : String(error));
     }
   });
-  return failed ? 2 : 0;
+  for (const failure of failures) console.error(terminalSafe(failure));
+  return failures.size ? 2 : 0;
 }
 
 export { runBaseline };

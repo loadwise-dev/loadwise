@@ -160,7 +160,6 @@ test(
 
     const savedAt = performance.now();
     const before = publishes(client, ordersUri).length;
-    const logsAtFirstSave = client.logs().length;
     save(client, project, 'orders.ts', cleanSource, 2);
     await until(() => !ruleIds(client, ordersUri).includes(sequentialRule), 'diagnostics after save', scanTimeoutMs);
     const latency = Math.round(performance.now() - savedAt);
@@ -172,47 +171,25 @@ test(
       [],
     );
 
-    // Once the first save of a kind has been seen, a script edit leaves security's project files alone.
-    // The first save of a script reruns security; waiting for that run keeps the second save out of its
-    // debounce window, where the two would merge into one scan. It also proves security runs at all, so an
-    // empty check below means it was skipped.
-    await until(
-      () =>
-        client
-          .logs()
-          .slice(logsAtFirstSave)
-          .some((line) => /loadwise sec — \d+ finding/.test(line)),
-      'security after the first save of a script',
-      scanTimeoutMs,
-    );
     await until(() => scanIdle(client), 'the running scan to finish', scanTimeoutMs);
     const logsBefore = client.logs().length;
     const secondSaveAt = performance.now();
     save(client, project, 'orders.ts', slowSource, 3);
+    // An editor's file watcher reports the same save shortly after, which must not start a second scan.
+    client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: ordersUri, type: 2 }] });
     await until(
       () => ruleIds(client, ordersUri).includes(sequentialRule),
       'diagnostics after a second save',
       scanTimeoutMs,
     );
     context.diagnostic(`second save to updated diagnostics: ${Math.round(performance.now() - secondSaveAt)} ms`);
-    await until(
-      () =>
-        client
-          .logs()
-          .slice(logsBefore)
-          .some((line) => /loadwise maint — \d+ finding/.test(line)),
-      'maintainability after the second save',
-      scanTimeoutMs,
-    );
     await until(() => scanIdle(client), 'the scan after the second save to finish', scanTimeoutMs);
-    assert.deepEqual(
-      client
-        .logs()
-        .slice(logsBefore)
-        .filter((line) => /loadwise sec — \d+ finding/.test(line)),
-      [],
-      'security project files were not rescanned',
-    );
+    // One save is one scan, which reports each checker once.
+    const reported = client
+      .logs()
+      .slice(logsBefore)
+      .filter((line) => /loadwise maint — \d+ finding/.test(line));
+    assert.equal(reported.length, 1, client.logs().slice(logsBefore).join('\n'));
   },
 );
 

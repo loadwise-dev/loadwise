@@ -4,7 +4,6 @@
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import * as ts from 'typescript';
 import { packagePath } from '../package-root.js';
 import { pillarOfRule, rulesByPillar } from '../rule-registry.js';
 import { readFixText } from './read-fix-text.js';
@@ -29,7 +28,7 @@ import {
   splitRows,
   styleRegions,
 } from './fix-presentation-rows.js';
-import { matchFileStyle } from './fix-presentation-style.js';
+import { matchFileStyles } from './fix-presentation-style.js';
 import type { Finding, FindingFix, FixChange } from '../types.js';
 import type {
   FormatFile,
@@ -38,7 +37,6 @@ import type {
   PrettierApi,
   RowSegment,
   RuleDescriptions,
-  TypeScript,
   WriteTracker,
   WrittenChange,
 } from '../types/fix-presentation.js';
@@ -49,10 +47,6 @@ const presentationScript = packagePath('dist/lib/shared/fix/fix-presentation.js'
 function checkerFor(ruleId: string): RuleDescriptions | undefined {
   const pillar = pillarOfRule(ruleId);
   return pillar && rulesByPillar[pillar];
-}
-
-function loadTs(): TypeScript {
-  return ts;
 }
 
 const loadProjectModule = createRequire(import.meta.url);
@@ -92,8 +86,9 @@ const fixPresentation = (values: {
   format: !values['no-format'],
 });
 
-const { ruleWhy, whyComment, withWhyComment, rememberCommentRow, dropConflictingComments, withoutWhyComment } =
-  createWhyCommentTools({ checkerFor, loadTs });
+const { ruleWhy, whyComment, rememberCommentRow, dropConflictingComments, withoutWhyComment } = createWhyCommentTools({
+  checkerFor,
+});
 
 // `--no-comments`: drops the why-comment from each fix.
 function withoutComments(findings: Finding[], comments = true): void {
@@ -120,26 +115,36 @@ function formatUpdates(root: string, updates: readonly HunkedFileUpdate[]): Form
     });
   }
   const resultsByFile = formatRanges(presentationScript, root, files);
+  const formatted = updates
+    .filter((update) => segmentsByFile.has(update.file))
+    .map((update) => ({
+      update,
+      result: resultsByFile?.get(update.file),
+      originalRows: update.before === undefined ? [] : splitRows(update.before),
+      segments: segmentsByFile.get(update.file) ?? [],
+    }));
+  // A file the project's formatter did not format takes its own style, read for all of them at once.
+  const unformatted = formatted.filter(({ result }) => !result?.steps.length);
+  const styledTexts = matchFileStyles(
+    unformatted.map(({ update, originalRows, segments }) => ({
+      file: update.file,
+      text: update.after,
+      regions: styleRegions(segments, (segment: RowSegment, originalRow: number) =>
+        originalRows.slice(originalRow, originalRow + segment.originalLength),
+      ),
+    })),
+  );
+  const styledByFile = new Map(unformatted.map(({ update }, index) => [update.file, styledTexts[index]]));
   const texts = new Map<string, string>();
   const hunks = new Map<string, FormattedHunk>();
-  for (const update of updates) {
-    if (!segmentsByFile.has(update.file)) continue;
-    const result = resultsByFile?.get(update.file);
-    const originalRows = update.before === undefined ? [] : splitRows(update.before);
-    let segments = segmentsByFile.get(update.file) ?? [];
-    let formattedText: string;
-    if (result?.steps.length) {
-      formattedText = result.steps.at(-1) ?? update.after;
-      segments = followSteps(segments, update.after, result);
-    } else {
-      const regions = styleRegions(segments, (segment: RowSegment, originalRow: number) =>
-        originalRows.slice(originalRow, originalRow + segment.originalLength),
-      );
-      formattedText = matchFileStyle(loadTs, update.file, update.after, regions);
-    }
+  for (const { update, result, originalRows, segments } of formatted) {
+    const formattedText = result?.steps.length
+      ? (result.steps.at(-1) ?? update.after)
+      : (styledByFile.get(update.file) ?? update.after);
     if (formattedText === update.after) continue;
     texts.set(update.file, formattedText);
-    for (const [key, hunk] of ownedHunks(segments, originalRows, splitRows(formattedText))) {
+    const formattedSegments = result?.steps.length ? followSteps(segments, update.after, result) : segments;
+    for (const [key, hunk] of ownedHunks(formattedSegments, originalRows, splitRows(formattedText))) {
       if (typeof key === 'string') hunks.set(key, hunk);
     }
   }
@@ -239,13 +244,17 @@ function createWriteTracker(): WriteTracker {
         root,
         files.map(({ file, text, ranges }) => ({ file, text, ranges })),
       );
+      const beforeRowsOf = (segment: RowSegment): string[] =>
+        [...(segment.owners ?? [])].flatMap((owner: Owner) => beforeRowsByOwner.get(owner) ?? []);
+      // A file the project's formatter did not format takes its own style, read for all of them at once.
+      const unformatted = files.filter(({ file }) => !resultsByFile?.get(file)?.steps.length);
+      const styledTexts = matchFileStyles(
+        unformatted.map(({ file, text, segments }) => ({ file, text, regions: styleRegions(segments, beforeRowsOf) })),
+      );
+      const styledByFile = new Map(unformatted.map(({ file }, index) => [file, styledTexts[index]]));
       for (const { file, segments, text, writeFormatted } of files) {
         const result = resultsByFile?.get(file);
-        const beforeRowsOf = (segment: RowSegment): string[] =>
-          [...(segment.owners ?? [])].flatMap((owner: Owner) => beforeRowsByOwner.get(owner) ?? []);
-        const formattedText = result?.steps.length
-          ? (result.steps.at(-1) ?? text)
-          : matchFileStyle(loadTs, file, text, styleRegions(segments, beforeRowsOf));
+        const formattedText = result?.steps.length ? (result.steps.at(-1) ?? text) : (styledByFile.get(file) ?? text);
         if (!writeFormatted(formattedText)) continue;
         const formatted = ownedHunks(
           result?.steps.length ? followSteps(segments, text, result) : segments,
@@ -260,7 +269,7 @@ function createWriteTracker(): WriteTracker {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === presentationScript) {
   const input: FormatRequest = JSON.parse(readFileSync(0, 'utf8'));
-  formatInChild(input, { projectPrettier, loadTs })
+  formatInChild(input, { projectPrettier })
     .then((output) => process.stdout.write(JSON.stringify(output)))
     .catch((error: unknown) => {
       console.error(error);
@@ -279,7 +288,6 @@ export {
   rememberCommentRow,
   ruleWhy,
   whyComment,
-  withWhyComment,
   withoutComment,
   withoutComments,
   withoutWhyComment,

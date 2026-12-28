@@ -7,19 +7,7 @@ export interface ChildRun {
   code: number;
   stdout: string;
   stderr: string;
-  hasAutomaticFixes?: true;
-  findingCount?: number;
-  notApplicable?: 'no-frontend-sources';
-}
-
-/** What `loadwise check` hands each pillar. */
-export interface PillarRunOptions {
-  directory: string;
-  flags: string[];
-  workspaces: readonly string[];
-  relative: (target: string) => string;
-  online?: boolean;
-  contractFlags?: string[];
+  notApplicable?: 'no-frontend-sources' | 'no-supported-sources';
 }
 
 /** A checker `loadwise check` can run. */
@@ -30,10 +18,6 @@ export interface PillarDefinition {
   ruleIds(): ReadonlySet<string>;
   /** The folder the checker's finding paths are relative to. */
   findingRoot(directory: string): string;
-  /**
-   * Resolves to the child's run, or to undefined when the pillar does not apply to the directory.
-   */
-  run(options: PillarRunOptions): Promise<ChildRun | undefined>;
 }
 
 /** The scan reports a checker prints with `--json`. */

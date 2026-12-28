@@ -1,0 +1,1 @@
+exports.amd = 1;

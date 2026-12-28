@@ -1,0 +1,14 @@
+{
+ "files": {
+  "package.json": "{\"name\":\"a\"}",
+  "tsconfig.json": "{\"compilerOptions\":{\"jsx\":\"preserve\"},\"include\":[\"src\"]}",
+  "src/a.tsx": "export const A = () => <img src=\"x\" />;\n"
+ },
+ "args": [
+  "--only",
+  "a11y"
+ ],
+ "code": 1,
+ "stdout": "Scope: . (all files)\nCheckers: a11y\n\n== Accessibility ==\nsrc/a.tsx:1:24 [a11y-img-missing-alt #6824c76d07a9] high\n  Why: <img> has no alt attribute, so screen readers announce its file name or nothing. Add alt text\n       that says what it shows, or alt=\"\" when it is purely decorative.\n  Example (generic, adapt it to this code):\n    <img src={logo} alt=\"Company logo\" />\n\nAccessibility: 1 file checked, 1 finding.\n\nReview the findings above. Run npx loadwise explain <rule-id> for rule details.\n",
+ "stderr": ""
+}

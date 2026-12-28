@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "config": "tsconfig.json"
+    },
+    {
+      "config": "packages/a/tsconfig.json"
+    },
+    {
+      "config": "packages/b/tsconfig.json"
+    },
+    {
+      "config": "packages/c/tsconfig.json"
+    }
+  ]
+}

@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-The viewport meta tag disables zoom, so people with low vision cannot enlarge the page.
+The viewport meta tag sets `user-scalable=no` or `0`, or a `maximum-scale` below 2, so people with low vision cannot enlarge the page.
 
 ## How to review or fix
 

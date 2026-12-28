@@ -1,0 +1,91 @@
+package checkrun
+
+import (
+	"errors"
+	iofs "io/fs"
+	"os"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/formats"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
+)
+
+var renderedFormats = formats.RenderedFormats()
+
+// renderReport is printStructuredReport's renderReports call for a format other than json: one entry per selected
+// checker, with maintainability's findings relative to the checked folder and the others' to the working directory.
+func (c *Context) renderReport(check *lwconfig.CheckOptions, selected []text.Checker, parsed []*jsv.Object,
+	coverage *jsv.Object) (string, error) {
+	entries := make([]formats.Entry, len(selected))
+	for index, checker := range selected {
+		root := c.Options.Cwd
+		if checker.Name == "maint" {
+			root = check.Directory
+		}
+		entry := formats.Entry{Pillar: checker.JSONKey, Root: root, RepositoryDirectory: check.Directory, Report: parsed[index]}
+		if coverage != nil {
+			entry.Coverage = coverage.Object(checker.JSONKey)
+		}
+		entries[index] = entry
+	}
+	return formats.Render(check.Format, entries, formats.NativeHost(osFS{}, c.Options.Cwd))
+}
+
+// osFS answers the formats' file system questions from the disk.
+type osFS struct{}
+
+func (osFS) Exists(path string) bool {
+	_, err := observed.Stat(path)
+	return err == nil
+}
+
+func (osFS) IsFile(path string) bool {
+	info, err := observed.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func (osFS) Realpath(path string) (string, error) {
+	return nativeRealpath(path)
+}
+
+func (osFS) Readlink(path string) (string, bool, error) {
+	info, err := observed.Lstat(path)
+	if errors.Is(err, iofs.ErrNotExist) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	// Go reports a junction as irregular; lstat in Node reports it as a link.
+	if info.Mode()&(os.ModeSymlink|os.ModeIrregular) == 0 {
+		return "", false, nil
+	}
+	target, err := observed.Readlink(path)
+	if err != nil && info.Mode()&os.ModeSymlink == 0 {
+		return "", false, nil
+	}
+	return target, err == nil, err
+}
+
+func (fileSystem osFS) ReadSource(path string, maxSize int64) ([]byte, bool, error) {
+	info, err := observed.Lstat(path)
+	if err != nil {
+		return nil, false, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxSize {
+		return nil, false, nil
+	}
+	if links, err := linkCount(path); err != nil || links != 1 {
+		return nil, false, err
+	}
+	if real, err := fileSystem.Realpath(path); err != nil || real != path {
+		return nil, false, err
+	}
+	data, err := observed.ReadFile(path)
+	if err != nil {
+		return nil, false, err
+	}
+	return data, true, nil
+}

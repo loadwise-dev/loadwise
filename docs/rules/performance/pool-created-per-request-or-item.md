@@ -13,7 +13,9 @@ related: [pg-unreleased-checkout]
 
 A recognized client or pool is created on a repeated path (a loop, an array callback or an inline route handler), or a chained pg checkout loses the client reference. Scope reuse to the right credentials and release checked-out clients.
 
-Recognized creations, each verified against the package's own typings:
+For [Prisma 8 SQL](/guides/prisma-typeorm-drizzle#prisma-8), the rule recognizes the default client factories from the `/runtime` entry points of `@prisma/orm-postgres`, `@prisma/orm-sqlite`, `@prisma/orm-mysql` and `@prisma/orm-mariadb`. Creating a PostgreSQL client with `postgres({ contract, url })` in each request can trigger the rule. Calling `.connect()` per request on a shared `postgresServerless(...)` client is quiet.
+
+Other recognized creations, each verified against the package's own typings:
 
 - pg `new Pool()`, Prisma `new PrismaClient()`, MongoDB `new MongoClient()`, node-redis `createClient()`;
 - ioredis `new Redis()` and `new Cluster()`;

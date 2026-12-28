@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import nodeModule from 'node:module';
 import { test } from 'node:test';
+import { dispatch } from '../../lib/shared/cli-dispatch.js';
 import { cliEntryPath, packageRoot } from '../../lib/shared/package-root.js';
 
 const guard =
@@ -34,3 +36,34 @@ for (const flag of ['--help', '--version', 'import']) {
     assert.doesNotMatch(result.stderr, /TypeScript loaded during startup/);
   });
 }
+
+test('checker dispatch enables a cold compile cache before import and respects help and cache settings', async (context) => {
+  const previous = process.env.NODE_DISABLE_COMPILE_CACHE;
+  context.after(() => {
+    if (previous === undefined) delete process.env.NODE_DISABLE_COMPILE_CACHE;
+    else process.env.NODE_DISABLE_COMPILE_CACHE = previous;
+  });
+  delete process.env.NODE_DISABLE_COMPILE_CACHE;
+  const events: string[] = [];
+  let cacheDirectory: string | undefined;
+  context.mock.method(nodeModule, 'getCompileCacheDir', () => cacheDirectory);
+  context.mock.method(nodeModule, 'enableCompileCache', () => {
+    events.push('enable');
+    cacheDirectory = packageRoot;
+    return { status: nodeModule.constants.compileCacheStatus.ENABLED, directory: cacheDirectory };
+  });
+  // The commands below are refused before they scan or watch anything.
+  async function startup(...args: string[]) {
+    await assert.rejects(dispatch(args));
+    return events.splice(0);
+  }
+  for (const command of ['perf', 'rel', 'a11y']) {
+    cacheDirectory = undefined;
+    assert.deepEqual(await startup(command, '--watch', '--yes'), ['enable']);
+    assert.deepEqual(await startup(command, '--watch', '--yes'), []);
+  }
+  cacheDirectory = undefined;
+  assert.deepEqual(await startup('perf', '--watch', '--version'), []);
+  process.env.NODE_DISABLE_COMPILE_CACHE = '1';
+  assert.deepEqual(await startup('perf', '--watch', '--yes'), []);
+});

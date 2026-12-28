@@ -1,0 +1,59 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "backend/controllers/orderController.js",
+    "line": 65,
+    "verdict": "tp",
+    "note": "ProfileScreen:22 requests the /mine route. It serializes the entire order history with orderItems directly. Hydrating every order and its subdocuments is avoidable."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "backend/controllers/orderController.js",
+    "line": 73,
+    "verdict": "tp",
+    "note": "OrderScreen:24 loads a populated order with nested orderItems. This GET only checks presence then calls res.json, with no document methods or custom serialization on either model."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "backend/controllers/orderController.js",
+    "line": 147,
+    "verdict": "tp",
+    "note": "OrderListScreen:9 requests all orders. Both the order list and populated user records are only serialized, so skipping hydration scales across this unbounded response."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "backend/controllers/productController.js",
+    "line": 35,
+    "verdict": "tp",
+    "note": "ProductScreen and ProductEditScreen both call this GET. A product embeds reviews, which can grow substantially. The handler only checks existence and sends JSON."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "backend/controllers/productController.js",
+    "line": 152,
+    "verdict": "tp",
+    "note": "ProductCarousel:7 loads the top products. Three parent rows can still contain many review subdocuments. The endpoint sorts, limits and sends the results directly."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "backend/controllers/userController.js",
+    "line": 121,
+    "verdict": "tp",
+    "note": "UserListScreen:14 fetches the full collection. The GET passes the array directly to res.json, with no document operation or custom JSON transform."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "mongoose-missing-lean",
+    "file": "backend/controllers/userController.js",
+    "line": 148,
+    "verdict": "tp",
+    "note": "UserEditScreen:25 requests one projected user per admin edit. Plain JSON is sufficient, but this single small lookup has no populated or nested collection to amplify hydration.",
+    "useful": false
+  }
+]

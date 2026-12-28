@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import semver from 'semver';
-import { executable } from '../performance/engine/native-runtime.js';
 import { loadEditorConfigFile, projectConfigFile } from '../shared/config.js';
 import { packageManifest } from '../shared/package-root.js';
 import { relativePosix } from '../shared/system/posix-path.js';
@@ -88,26 +87,6 @@ function workspaceStatus(
       workspaceReason: 'Workspace configuration could not be read. Check the workspace manifests for errors.',
     };
   }
-}
-
-export function nativeStatus(
-  resolveExecutable: () => string = executable,
-  platform: NodeJS.Platform = process.platform,
-) {
-  try {
-    const filename = resolveExecutable();
-    if (fs.statSync(filename, { throwIfNoEntry: false })?.isFile()) {
-      if (platform !== 'win32') fs.accessSync(filename, fs.constants.X_OK);
-      return { status: 'available' };
-    }
-  } catch {
-    // The loader's error can contain machine paths, which are excluded from this report.
-  }
-  return {
-    status: 'unavailable',
-    reason:
-      'The optional native TypeScript binary is missing, incompatible, or cannot be executed. Run npm install --include=optional.',
-  };
 }
 
 function installedVersion(lines: readonly string[], id: string): string | undefined {
@@ -263,7 +242,6 @@ export function runDoctor(args: readonly string[]): number {
     ...workspaces,
     ...runtime,
     ...doctorWorkspace(directory, extensionInstalled),
-    native: nativeStatus(),
     editor,
     selectionAdvice: selectionAdvice(values.editor),
   };
@@ -284,7 +262,6 @@ export function runDoctor(args: readonly string[]): number {
           ...report.workspaces.map(
             ({ name, location, project }) => `Workspace  ${name} (${location})  ${project ?? 'no config'}`,
           ),
-          diagnosticLine('Native TypeScript', report.native),
           diagnosticLine('Per-user server', report.server),
           diagnosticLine('Watch task', report.task),
           diagnosticLine('Refresh listener', report.listener),

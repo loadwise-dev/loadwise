@@ -45,6 +45,8 @@ function repository(context: TestContext, files: Record<string, string>): string
   git(root, 'add', '.');
   git(root, 'commit', '--quiet', '-m', 'Initialize fixture');
   fs.cpSync(packagePath(hookDirectory), path.join(root, hookDirectory), { recursive: true });
+  const findProgram = '.github/scripts/find-program.mjs';
+  fs.cpSync(packagePath(findProgram), path.join(root, findProgram));
   return root;
 }
 

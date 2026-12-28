@@ -1,0 +1,1 @@
+{"options":{"strictnessPreview":false},"before":[{"ruleId":"high-branch-complexity","message":"complex","file":"service.ts","line":1,"column":10}],"after":[{"ruleId":"high-branch-complexity","message":"complex","file":"service.ts","line":1,"column":10}]}

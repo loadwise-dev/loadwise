@@ -24,7 +24,7 @@ reviews:
       - 'package-lock.json'
       - 'scripts/self-scan/loadwise-baseline.json'
       # Third-party code vendored as is.
-      - 'lib/performance/vendor/**'
+      - 'engine/third_party/**'
     head_branches:
       - 'dependabot/**'
     max_changed_lines: 5000

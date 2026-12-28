@@ -1,0 +1,7 @@
+const note = "😀"; var tail = 1;
+function g() { return "é", arguments; }
+export const arrow = () => 1;
+async function f(p: Promise<number>) {
+  return p.then((x) => x).catch(() => 0);
+}
+const w = new Promise((resolve, reject) => { src().then(resolve).catch(reject); });

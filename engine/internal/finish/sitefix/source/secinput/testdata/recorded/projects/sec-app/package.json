@@ -1,0 +1,11 @@
+{
+  "name": "sec-app",
+  "version": "1.0.0",
+  "dependencies": {
+    "bcrypt": "^5.1.1",
+    "express": "^4.18.2",
+    "jsonwebtoken": "^9.0.0",
+    "mysql2": "^3.6.0",
+    "@prisma/client": "^5.0.0"
+  }
+}

@@ -1,14 +1,13 @@
 // One minimal sample per performance fix builder, taken from the rule's own tests.
 import * as packages from './package-stubs.js';
-import type { FixVerificationCase } from '../../../types/fix-verification.js';
+import type { FixVerificationCase } from '../../fix-verification-cases.js';
 import type { FileMap } from '../../../types/project-files.js';
-import type { PerformancePolicy } from '../../../../lib/performance/types/performance-policy.js';
 
 function sample(
   ruleId: string,
   source: string,
   extraFiles: FileMap = {},
-  policy?: PerformancePolicy,
+  policy?: Record<string, unknown>,
 ): FixVerificationCase {
   return { ruleId, files: { 'package.json': '{}', 'src/app.ts': source, ...extraFiles }, policy };
 }

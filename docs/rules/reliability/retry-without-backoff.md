@@ -12,6 +12,8 @@ fixable: inline
 
 A network call is retried in a loop, or axios-retry is set up, with no wait between attempts.
 
+A loop counts as a retry loop when it is `for (;;)` or `while (true)`, or its condition uses a name such as `attempt` or `retries`. A plain `for (let i = 0; i < 3; i++)` is not checked.
+
 It also flags job queue retry options that retry immediately:
 
 - BullMQ and bull `queue.add(..., { attempts: N })` with N of 2 or more and no `backoff`. When the queue's `new Queue(...)` initialises a `const` or `readonly` binding and its `defaultJobOptions` set `backoff`, nothing is reported; when the construction is not visible or the binding may be reassigned, the finding is contextual.

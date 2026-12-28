@@ -1,0 +1,1 @@
+export function read() { for (var item of list) use(item); }

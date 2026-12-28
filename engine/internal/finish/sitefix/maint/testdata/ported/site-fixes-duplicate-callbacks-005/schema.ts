@@ -1,0 +1,1 @@
+export interface Config { fields: Array<{ parse(value: unknown): unknown; format(value: unknown): unknown }> };

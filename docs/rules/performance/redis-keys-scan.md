@@ -14,10 +14,4 @@ One Redis or Valkey `KEYS` command can scan the keyspace. For incremental iterat
 
 ## Configuration
 
-Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
-
-```json
-{
-  "rules": { "redis-keys-scan": "off" }
-}
-```
+`loadwise perf traces <file>` reports even one `KEYS` call. Neither `--threshold` nor the `rules` setting in `loadwise.config.json` suppresses it.

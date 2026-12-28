@@ -1,0 +1,20 @@
+{
+  "every": false,
+  "calls": [
+    [
+      "tsconfig.json",
+      "packages/a/index.ts",
+      false
+    ],
+    [
+      "tsconfig.json",
+      "packages/b/index.ts",
+      true
+    ],
+    [
+      "config/tsconfig.a.json",
+      "packages/a/index.ts",
+      true
+    ]
+  ]
+}

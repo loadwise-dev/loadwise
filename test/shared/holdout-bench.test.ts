@@ -8,7 +8,7 @@ import { packagePath } from '../../lib/shared/package-root.js';
 import { pillarOfRule } from '../../lib/shared/rule-registry.js';
 import { tempProject } from './temp-project.js';
 
-function runHoldout(context: test.TestContext, incompleteNative = false, responseStatuses?: number[]) {
+function runHoldout(context: test.TestContext, incompleteSecurity = false, responseStatuses?: number[]) {
   const file = 'sample.ts';
   const text = 'const observed = true;\n';
   const digest = (input: string) => createHash('sha256').update(input).digest('hex');
@@ -20,7 +20,7 @@ function runHoldout(context: test.TestContext, incompleteNative = false, respons
       file,
       sha256: digest(text),
       checks: [
-        { rule: 'perf-rule', line: 1, anchor: 'const observed', expected: 1, engines: ['js', 'native'] },
+        { rule: 'perf-rule', line: 1, anchor: 'const observed', expected: 1 },
         { rule: 'rel-rule', line: 1, anchor: 'const observed', expected: 1, checker: 'rel' },
         { rule: 'sec-rule', line: 1, anchor: 'const observed', expected: 1, checker: 'sec', purpose: 'regression' },
         { rule: 'a11y-rule', line: 1, anchor: 'const observed', expected: 1, checker: 'a11y' },
@@ -47,11 +47,11 @@ function runHoldout(context: test.TestContext, incompleteNative = false, respons
     [`${cacheBase}/loadwise-heldout-upstream/${digest(manifest)}/maint.ts`]: text,
     'dist/bin/loadwise.js': `
 import fs from 'node:fs';
-const [checker, target, , engine] = process.argv.slice(2);
+const [checker, target] = process.argv.slice(2);
 const file = checker === 'maint' ? 'maint.ts' : target;
-if (checker === 'maint' && (target !== '.' || engine || fs.readdirSync(target).join() !== file)) process.exit(2);
-const incomplete = engine === 'native' && ${incompleteNative};
-console.log(JSON.stringify({ engine, scannedFiles: incomplete ? 0 : 1,
+if (checker === 'maint' && (target !== '.' || fs.readdirSync(target).join() !== file)) process.exit(2);
+const incomplete = checker === 'sec' && ${incompleteSecurity};
+console.log(JSON.stringify({ scannedFiles: incomplete ? 0 : 1,
   skippedFiles: incomplete ? [{ file, reason: 'synthetic skip' }] : [],
   findings: [{ id: 'finding', ruleId: checker + '-rule', file, line: 1 }],
 }));
@@ -130,27 +130,25 @@ test('independent holdout checks use repositories outside the main corpus', () =
   }
 });
 
-test('holdout scans each reviewed checker and engine combination', (context) => {
+test('holdout scans each reviewed checker', (context) => {
   const run = runHoldout(context);
   assert.equal(run.status, 0, run.stderr);
   const report = JSON.parse(run.stdout);
   assert.deepEqual(
-    report.diagnostics
-      .map(({ checker, engine, verdict }: Record<string, string>) => [checker, engine, verdict].join('/'))
-      .sort(),
-    ['a11y/js/pass', 'maint/js/pass', 'perf/js/pass', 'perf/native/pass', 'rel/js/pass', 'sec/js/pass'],
+    report.diagnostics.map(({ checker, verdict }: Record<string, string>) => [checker, verdict].join('/')).sort(),
+    ['a11y/pass', 'maint/pass', 'perf/pass', 'rel/pass', 'sec/pass'],
   );
-  assert.deepEqual(report.holdout, { checks: 4, passed: 4 });
+  assert.deepEqual(report.holdout, { checks: 3, passed: 3 });
 });
 
-test('holdout treats an unavailable or partially scanned engine as incomplete', (context) => {
+test('holdout treats a partially scanned checker as incomplete', (context) => {
   const run = runHoldout(context, true);
   assert.equal(run.status, 2, run.stderr || run.stdout);
   const report = JSON.parse(run.stdout);
   assert.ok(
     report.coverage.some(
-      ({ engine, coverage }: Record<string, string>) => engine === 'native' && coverage === 'incomplete',
+      ({ checker, coverage }: Record<string, string>) => checker === 'sec' && coverage === 'incomplete',
     ),
   );
-  assert.ok(report.diagnostics.every(({ engine }: Record<string, string>) => engine !== 'native'));
+  assert.ok(report.diagnostics.every(({ checker }: Record<string, string>) => checker !== 'sec'));
 });

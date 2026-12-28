@@ -11,15 +11,15 @@ import {
 } from './finding-location.js';
 import type { FindingFileLookup } from './finding-location.js';
 import { conflictingFixes, createFixVerification, proposeFixes } from './sarif-fixes.js';
-import type { BatchedConfig, Finding, ImpactLevel } from '../types.js';
-import { incompleteReason, skippedFileNotes, type SkippedFileNote } from './report-rows.js';
+import type { Finding, ImpactLevel } from '../types.js';
+import { incompleteReason, skippedFileNotes } from './report-rows.js';
 import type { FormatPillar, ReportCoverage, ReportEntry, RepositoryPath } from '../types/report-formats.js';
 import type { VerifiedChange, VerifiedFix } from './sarif-fixes.js';
 import { rulesByPillar } from '../rule-registry.js';
 import { repositoryUrl, ruleDocUrl } from '../reporting/rule-docs.js';
 import { isRecord } from '../system/is-record.js';
 import { securityCwe } from './security-cwe.js';
-import { wcagCriteriaOf } from '../../accessibility/wcag-criteria.js';
+import { wcagCriteriaOf } from '../rules/accessibility/wcag-criteria.js';
 
 const sarifSchema = 'https://json.schemastore.org/sarif-2.1.0.json';
 const fingerprintKey = 'loadwise/findingId/v1';
@@ -209,13 +209,14 @@ function resultFor(
 // config is only a caveat on cross-file findings, so it stays a successful run with a note.
 function invocationsFor(
   repositoryPath: RepositoryPath,
-  skippedFiles: readonly SkippedFileNote[],
-  batchedConfigs: readonly BatchedConfig[] | undefined,
+  report: ReportEntry['report'],
   coverage: ReportCoverage | undefined,
 ) {
+  const skippedFiles = skippedFileNotes(report?.skippedFiles);
+  const batchedConfigs = report?.batchedConfigs;
   const incomplete = coverage?.status === 'incomplete';
   if (!skippedFiles.length && !batchedConfigs?.length && !incomplete) return {};
-  const failures = incomplete ? [{ level: 'error', message: { text: incompleteReason(coverage) } }] : [];
+  const failures = incomplete ? [{ level: 'error', message: { text: incompleteReason(coverage, report) } }] : [];
   const skipNotifications = skippedFiles.map(({ file, reason }) => {
     const location = repositoryFilePath(repositoryPath, file);
     return {
@@ -283,7 +284,7 @@ function runFor(
     originalUriBaseIds: { [sourceRootId]: { description: { text: 'Root of the checked repository or project.' } } },
     ...(artifacts.size && { artifacts: [...artifacts.values()] }),
     results: findings.map((finding, index) => resultFor(pillar, repositoryPath, findingFile, finding, fixes[index])),
-    ...invocationsFor(repositoryPath, skippedFileNotes(report?.skippedFiles), report?.batchedConfigs, coverage),
+    ...invocationsFor(repositoryPath, report, coverage),
   };
 }
 
@@ -292,7 +293,7 @@ function formatSarif(entries: readonly ReportEntry[]): string {
   const prepared = entries
     .filter((entry) => entry.report || entry.coverage?.status === 'incomplete')
     .map((entry) => {
-      const repositoryPath = repositoryPathFor(entry.root, entry.repositoryDirectory);
+      const repositoryPath = repositoryPathFor(entry.root, entry.repositoryDirectory, entry.workspace);
       return {
         entry,
         repositoryPath,

@@ -1,0 +1,12 @@
+{
+  "name": "shapes-fixture",
+  "private": true,
+  "dependencies": {
+    "@prisma/client": "^5.0.0",
+    "typeorm": "^0.3.20",
+    "ioredis": "^5.4.0",
+    "bullmq": "^5.0.0",
+    "axios": "^1.7.0",
+    "axios-retry": "^4.3.0"
+  }
+}

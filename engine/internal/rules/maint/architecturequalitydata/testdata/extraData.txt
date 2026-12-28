@@ -1,0 +1,8 @@
+const é = "😀"; const pg = require("pg");
+import "mysql2";
+import("mongodb");
+export * from "pg/lib/client";
+import type { X } from "pg";
+import {} from "pg";
+import { type Y } from "pg";
+import local from "./db/conn";

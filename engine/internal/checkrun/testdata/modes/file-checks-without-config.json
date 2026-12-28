@@ -1,0 +1,13 @@
+{
+ "files": {
+  "deploy.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: a\nspec:\n  template:\n    spec:\n      containers:\n        - name: a\n          image: nginx:latest\n          securityContext:\n            privileged: true\n",
+  "notes.yaml": "a: 1\n"
+ },
+ "args": [
+  "--only",
+  "perf,sec"
+ ],
+ "code": 0,
+ "stdout": "Scope: . (all files)\nCheckers: perf, sec\n\n== Security ==\nSecurity: 2 files checked, 0 findings.\nSecurity: 1 lower-confidence finding hidden: add --all-findings to show them, or run `loadwise agent triage` to have them checked.\n\nTotal: 0 findings reported (scan incomplete).\n\nTo include the skipped checkers, run loadwise from the folder that holds the tsconfig.json or jsconfig.json, or add one to the project.\n",
+ "stderr": "Note: no tsconfig.json or jsconfig.json in <project>; skipped the source checks.\n"
+}

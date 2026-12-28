@@ -5,7 +5,8 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { checkSecurityPolyglot } from '../../lib/security/polyglot.js';
-import { main as securityMain, usage as securityUsage } from '../../lib/security/cli.js';
+import { runSecurityPolyglot } from '../../lib/security/polyglot-command.js';
+import { specializedUsage } from '../../lib/shared/usage/security.js';
 import type { FileMap } from '../types/project-files.js';
 import { nativeOnly } from '../shared/optional-ast-grep.js';
 import { packagePath } from '../../lib/shared/package-root.js';
@@ -161,10 +162,10 @@ test('security polyglot sgconfig.yml and rule YAML files exist with expected rul
 });
 
 test('loadwise sec polyglot validates arguments and prints usage on --help', async () => {
-  assert.match(securityUsage, /loadwise sec polyglot/);
-  const code = await securityMain(['polyglot', '--help']);
+  assert.match(specializedUsage('polyglot'), /loadwise sec polyglot/);
+  const code = await runSecurityPolyglot(['--help']);
   assert.equal(code, 0);
-  await assert.rejects(securityMain(['polyglot']), /Pass at least one/);
+  await assert.rejects(runSecurityPolyglot([]), /Pass at least one/);
 });
 
 test('security polyglot scans Python, Go, Java, C# and Rust security patterns', nativeOnly, async (context) => {

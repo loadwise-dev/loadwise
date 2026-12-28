@@ -1,0 +1,1 @@
+useEffect(() => { fetch(url, { 'method': `PUT` }).catch((error) => { if (error.name === 'AbortError') return; throw error; }); }, [id])

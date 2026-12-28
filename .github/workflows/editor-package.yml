@@ -7,6 +7,10 @@ on:
         description: Compiled JavaScript from this check run. Releases always build from their checkout.
         type: string
         default: ''
+      engine-artifacts:
+        description: Name pattern of this check run's engine binaries. Releases always build from their checkout.
+        type: string
+        default: ''
       macos:
         description: Build the macOS targets. Hosted macOS runners are scarce, so pull requests leave them to main.
         type: boolean
@@ -19,8 +23,49 @@ on:
 permissions:
   contents: read
 
+env:
+  # The toolchain of go-engine.yml, so the packaged binaries are byte for byte the ones a release publishes.
+  GO_VERSION: '1.27.5'
+  GOTOOLCHAIN: local
+
 jobs:
+  # One job packages every target: each VSIX job takes its engine package from here and needs no Go.
+  engine:
+    name: VSIX engine packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: inputs.engine-artifacts == ''
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - run: npm ci --omit=dev --omit=optional --ignore-scripts
+      - name: Build the six engines
+        if: inputs.engine-artifacts == ''
+        run: node scripts/go-engine/build.mjs --require --all
+      - uses: ./.github/actions/prepare-engine-packaging
+        if: inputs.engine-artifacts != ''
+        with:
+          artifacts: ${{ inputs.engine-artifacts }}
+      # A check run hands over only the engines of the VSIXs it builds; a release builds and packages all six.
+      - name: Package the engines
+        run: node scripts/go-engine/package-platforms.mjs ${{ inputs.engine-artifacts != '' && '--allow-missing' || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: editor-engine-packages
+          path: out/go-engine-npm/
+          if-no-files-found: error
+          overwrite: true
+
   vsix:
+    needs: engine
     name: VSIX (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -31,6 +76,8 @@ jobs:
       npm_config_fetch_retry_maxtimeout: 120000
     strategy:
       fail-fast: false
+      # On main, leave runners to open pull requests. A release tag is not held back.
+      max-parallel: ${{ github.ref == 'refs/heads/main' && 2 || 6 }}
       matrix:
         include: >-
           ${{ fromJSON(format('[{0}{1}{2}]',
@@ -56,6 +103,10 @@ jobs:
           path: dist
       - if: inputs.dist-artifact == ''
         run: npm ci --prefer-offline --omit=optional --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: editor-engine-packages
+          path: out/go-engine-npm
       # The platform-specific bundler comes from a locked optional package. Its install hook is unnecessary.
       - run: npm ci --prefer-offline --prefix editor --include=optional --ignore-scripts
       - run: npm test --prefix editor

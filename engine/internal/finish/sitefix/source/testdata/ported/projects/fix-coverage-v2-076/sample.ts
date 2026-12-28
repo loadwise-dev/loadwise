@@ -1,0 +1,1 @@
+new Container(text.match(query));

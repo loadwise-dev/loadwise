@@ -5,8 +5,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { findProjectRoot, readableHistory, reviewFile, storedRecords } from '../fix/history-store.js';
 import { relativePosix } from '../system/posix-path.js';
-import { createContextFingerprintReader } from '../analysis/context-fingerprint.js';
-import { withoutSourceObservation } from '../analysis/scan-cache-sources.js';
+import { readAnchors } from '../reporting/anchors.js';
 import type { Finding } from '../types.js';
 import type { HistoryStorage, ReviewOutcome } from '../types/review-history.js';
 
@@ -32,9 +31,9 @@ function hashLine(text: string): string {
   return createHash('sha1').update(text.replaceAll(/\s+/g, ' ').trim()).digest('hex').slice(0, lineHashLength);
 }
 
-function readLine(file: string, line: number): string | undefined {
+function readSource(file: string): string | undefined {
   try {
-    return fs.readFileSync(file, 'utf8').split(/\r\n|\n|\r/)[line - 1];
+    return fs.readFileSync(file, 'utf8');
   } catch {
     return undefined;
   }
@@ -48,23 +47,89 @@ function realFile(file: string): string | undefined {
   }
 }
 
+interface VerdictSite {
+  real: string;
+  text: string;
+  line: number;
+  column?: number;
+}
+
+// Component files have no context hash.
+const scriptFile = /\.[cm]?[jt]sx?$/i;
+// Each hash with the text it was read from, so an edited file is read again.
+const contextsBySite = new Map<string, { text: string; hash: string | undefined }>();
+const siteOf = ({ real, line, column }: Omit<VerdictSite, 'text'>) => [real, line, column].join('\0');
+
+// Verdicts are matched independently: a second finding in one statement keeps the ordinal it has as the only line
+// asked about.
+function readContextHashes(sites: readonly VerdictSite[]): void {
+  const unread = sites.filter(
+    (site) => scriptFile.test(site.real) && contextsBySite.get(siteOf(site))?.text !== site.text,
+  );
+  if (!unread.length) return;
+  const anchors = readAnchors(
+    unread.map(({ real, line, column }) => ({ file: real, line, column })),
+    { texts: Object.fromEntries(unread.map(({ real, text }) => [real, text])), independent: true },
+  );
+  unread.forEach((site, index) =>
+    contextsBySite.set(siteOf(site), { text: site.text, hash: anchors[index]?.contextFingerprint }),
+  );
+}
+
+function contextHashAt(site: VerdictSite): string | undefined {
+  readContextHashes([site]);
+  return contextsBySite.get(siteOf(site))?.hash;
+}
+
+/**
+ * Reads the context hashes of many findings in one engine request, ahead of the calls that ask for them one at a
+ * time. Paths are absolute.
+ */
+function primeVerdictContexts(locations: readonly { file: string; line?: number; column?: number }[]): void {
+  const sources = new Map<string, { real: string; text: string } | undefined>();
+  const sourceOf = (file: string) => {
+    if (!sources.has(file)) {
+      const real = realFile(file);
+      const text = real === undefined ? undefined : readSource(real);
+      sources.set(file, real !== undefined && text !== undefined ? { real, text } : undefined);
+    }
+    return sources.get(file);
+  };
+  readContextHashes(
+    locations.flatMap(({ file, line, column }) => {
+      const source = line ? sourceOf(file) : undefined;
+      return source && line ? [{ ...source, line, column }] : [];
+    }),
+  );
+}
+
+function hashesAt(site: VerdictSite): Pick<VerdictAnchor, 'lineHash' | 'contextHash'> | undefined {
+  const flagged = site.text.split(/\r\n|\n|\r/)[site.line - 1];
+  if (flagged === undefined) return;
+  const contextHash = contextHashAt(site);
+  return { lineHash: hashLine(flagged), ...(contextHash && { contextHash }) };
+}
+
+function createVerdictSourceReader() {
+  return (real: string, line: number, column?: number) => {
+    const text = readSource(real);
+    if (text !== undefined) return hashesAt({ real, text, line, column });
+  };
+}
+
 /** Anchors a saved decision to its line, or undefined when the file or line cannot be read. */
 function verdictAnchor(
   historyRoot: string,
   absoluteFile: string,
   line: number | undefined,
   column?: number,
+  read = createVerdictSourceReader(),
 ): VerdictAnchor | undefined {
   if (!line) return;
   const real = realFile(absoluteFile);
-  const text = real === undefined ? undefined : readLine(real, line);
-  if (real === undefined || text === undefined) return;
-  const contextHash = contextHashOf(real, line, column);
-  return { rootFile: relativePosix(historyRoot, real), lineHash: hashLine(text), ...(contextHash && { contextHash }) };
-}
-
-function contextHashOf(realFilePath: string, line: number, column: number | undefined): string | undefined {
-  return createContextFingerprintReader(new Map([[realFilePath, new Set([line])]]))(realFilePath, line, column);
+  if (real === undefined) return;
+  const hashes = read(real, line, column);
+  if (hashes) return { rootFile: relativePosix(historyRoot, real), ...hashes };
 }
 
 /** The flagged line's hashes as a report captured them, so a verdict saved later is checked against the same code. */
@@ -74,10 +139,7 @@ function sourceFingerprint(
   column: number | undefined,
 ): Pick<VerdictAnchor, 'lineHash' | 'contextHash'> | undefined {
   const real = realFile(absoluteFile);
-  const text = real === undefined ? undefined : readLine(real, line);
-  if (real === undefined || text === undefined) return;
-  const contextHash = contextHashOf(real, line, column);
-  return { lineHash: hashLine(text), ...(contextHash && { contextHash }) };
+  if (real !== undefined) return createVerdictSourceReader()(real, line, column);
 }
 
 function verdictKey(ruleId: string, rootFile: string, lineHash: string): string {
@@ -152,8 +214,7 @@ interface VerdictStore {
 }
 
 // All stores of one project share its root, so they form one merged index.
-function loadVerdicts(project: string): VerdictStore[] {
-  const histories = readHistories(project);
+function loadVerdicts(histories: readonly HistoryStorage[]): VerdictStore[] {
   if (!histories.length) return [];
   const { byLine, byContext } = verdictsIn(mergedReviewOutcomes(histories));
   const byFile = new Map<string, ReviewOutcome[]>();
@@ -186,6 +247,7 @@ function noteHiddenByVerdict(finding: FindingLocation, absoluteFile: string): vo
 /** One file's lines, read once per lookup, with how many lines share each hash. */
 interface FileLines {
   real: string;
+  text: string;
   hashes: string[];
   hashCounts: Map<string, number>;
 }
@@ -202,7 +264,7 @@ function readFileLines(absoluteFile: string): FileLines | undefined {
   const hashes = text.split(/\r\n|\n|\r/).map(hashLine);
   const hashCounts = new Map<string, number>();
   for (const hash of hashes) hashCounts.set(hash, (hashCounts.get(hash) ?? 0) + 1);
-  return { real, hashes, hashCounts };
+  return { real, text, hashes, hashCounts };
 }
 
 /**
@@ -228,11 +290,7 @@ function rememberedVerdicts(
     }
     let stores = storesByProject.get(project);
     if (!stores) {
-      const loadProject = project;
-      // The scan cache keys the history of the project it scans (verdictsFingerprint), so reading that history need
-      // not count as an outside input; another project's history is not keyed and stays observed.
-      stores =
-        project === keyedProject() ? withoutSourceObservation(() => loadVerdicts(loadProject)) : loadVerdicts(project);
+      stores = loadVerdicts(readHistories(project));
       storesByProject.set(project, stores);
     }
     return stores;
@@ -241,12 +299,6 @@ function rememberedVerdicts(
   const linesOf = (absolute: string) => {
     if (!filesByPath.has(absolute)) filesByPath.set(absolute, readFileLines(absolute));
     return filesByPath.get(absolute);
-  };
-  const contexts = new Map<string, string | undefined>();
-  const contextOf = (real: string, line: number, column: number | undefined) => {
-    const key = [real, line, column].join('\0');
-    if (!contexts.has(key)) contexts.set(key, contextHashOf(real, line, column));
-    return contexts.get(key);
   };
   // A repeated question about the same finding gets the same answer; no verdict hides two findings, including two
   // findings of one rule on one line, told apart by column.
@@ -269,7 +321,7 @@ function rememberedVerdicts(
         (outcome) =>
           outcome.lineHash === lineHash &&
           claimable(outcome, asker) &&
-          (!repeated || sameSite(outcome, contextOf(file.real, line, column), line)),
+          (!repeated || sameSite(outcome, contextHashAt({ ...file, line, column }), line)),
       );
       const fallback =
         direct ??
@@ -278,7 +330,7 @@ function rememberedVerdicts(
             outcome.contextHash !== undefined &&
             !file.hashCounts.has(outcome.lineHash ?? '') &&
             claimable(outcome, asker) &&
-            outcome.contextHash === contextOf(file.real, line, column),
+            outcome.contextHash === contextHashAt({ ...file, line, column }),
         );
       if (!fallback) continue;
       claimedBy.set(fallback, asker);
@@ -373,35 +425,16 @@ function verdictStats(project: string): RuleVerdictStats[] {
   );
 }
 
-// The project whose review history verdictsFingerprint reads for the scan cache key.
-function keyedProject(): string {
-  return findProjectRoot(path.resolve(process.cwd()));
-}
-
-/** Changes whenever saved review decisions change, so a cached report is not replayed across a new verdict. */
-function verdictsFingerprint(fileBase: string): string {
-  const hash = createHash('sha256');
-  for (const { directory } of readHistories(fileBase)) {
-    for (const name of fs
-      .readdirSync(directory)
-      .filter((entry) => reviewFile.test(entry))
-      .sort()) {
-      const { size, mtimeMs } = fs.statSync(path.join(directory, name));
-      hash.update(`${name}\0${size}\0${mtimeMs}\n`);
-    }
-  }
-  return hash.digest('hex').slice(0, lineHashLength);
-}
-
 export {
+  createVerdictSourceReader,
   hashLine,
   isRemembered,
   listVerdicts,
+  primeVerdictContexts,
   reasonPrefix,
   rememberedVerdicts,
   sourceFingerprint,
   verdictAnchor,
   verdictStats,
-  verdictsFingerprint,
 };
 export type { ListedVerdict, RuleVerdictStats, VerdictAnchor };

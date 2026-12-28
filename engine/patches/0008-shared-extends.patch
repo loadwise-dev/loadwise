@@ -1,0 +1,37 @@
+Reuse successfully parsed tsconfig bases within a single branched extends resolution.
+
+diff --git a/internal/tsoptions/tsconfigparsing.go b/internal/tsoptions/tsconfigparsing.go
+--- a/internal/tsoptions/tsconfigparsing.go
++++ b/internal/tsoptions/tsconfigparsing.go
+@@ -155,6 +155,21 @@
+ 	GetExtendedConfig(fileName string, path tspath.Path, resolutionStack []tspath.Path, host ParseConfigHost) *ExtendedConfigCacheEntry
+ }
+ 
++// Loadwise: share completed bases across branches of a single config parse.
++// Circularity diagnostics depend on the current resolution stack.
++type localExtendedConfigs map[tspath.Path]*ExtendedConfigCacheEntry
++
++func (cache localExtendedConfigs) GetExtendedConfig(fileName string, path tspath.Path, resolutionStack []tspath.Path, host ParseConfigHost) *ExtendedConfigCacheEntry {
++	if cached := cache[path]; cached != nil {
++		return cached
++	}
++	entry := ParseExtendedConfig(fileName, path, resolutionStack, host, cache)
++	if len(entry.errors) == 0 {
++		cache[path] = entry
++	}
++	return entry
++}
++
+ type ExtendedConfigCacheEntry struct {
+ 	extendedResult *TsConfigSourceFile
+ 	extendedConfig *parsedTsconfig
+@@ -1141,6 +1156,9 @@
+ 		if reflect.TypeOf(ownConfig.extendedConfigPath).Kind() == reflect.String {
+ 			applyExtendedConfig(result, ownConfig.extendedConfigPath.(string))
+ 		} else if configPath, ok := ownConfig.extendedConfigPath.([]string); ok {
++			if extendedConfigCache == nil && len(configPath) > 1 {
++				extendedConfigCache = make(localExtendedConfigs)
++			}
+ 			for _, extendedConfigPath := range configPath {
+ 				applyExtendedConfig(result, extendedConfigPath)
+ 			}

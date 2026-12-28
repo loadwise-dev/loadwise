@@ -1,0 +1,8 @@
+import { Repository } from 'typeorm';
+import { User } from '@app/user';
+export async function rename(users: Repository<User>, id: number, name: string) {
+  const user = await users.findOneBy({ id });
+  if (!user) throw new Error('missing');
+  user.name = name;
+  await users.save(user);
+}

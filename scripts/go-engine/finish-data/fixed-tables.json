@@ -1,0 +1,660 @@
+{
+  "examples": {
+    "maintainability": {
+      "arguments-object": {
+        "before": ["function sum() {", "  return Array.from(arguments).reduce((a, b) => a + b, 0);", "}"],
+        "after": ["function sum(...values: number[]) {", "  return values.reduce((a, b) => a + b, 0);", "}"]
+      },
+      "data-access-boundary": {
+        "before": [
+          "// src/http/handler.ts",
+          "import { Pool } from \"pg\";",
+          "const rows = await new Pool().query(sql);"
+        ],
+        "after": [
+          "// src/http/handler.ts",
+          "import { loadUsers } from \"../data/users\";",
+          "const rows = await loadUsers();"
+        ]
+      },
+      "deep-control-flow": {
+        "before": ["for (const item of items) {", "  if (item.ready) {", "    if (item.valid) save(item);", "  }", "}"],
+        "after": ["for (const item of items) {", "  if (!item.ready || !item.valid) continue;", "  save(item);", "}"]
+      },
+      "dependency-cycle": {
+        "before": ["// a.ts: import { total } from \"./b\";", "// b.ts: import { total } from \"./a\";"],
+        "after": [
+          "// shared.ts: export const total = (xs) => xs.length;",
+          "// a.ts and b.ts: import { total } from \"./shared\";"
+        ]
+      },
+      "deprecated-node-api": {
+        "before": ["const zeroed = new Buffer(16);", "const copy = new Buffer('hi', 'utf8');"],
+        "after": ["const zeroed = Buffer.alloc(16);", "const copy = Buffer.from('hi', 'utf8');"]
+      },
+      "double-type-assertion": {
+        "before": ["const response = await fetchUser();", "const user = response as unknown as User;"],
+        "after": ["const response = await fetchUser();", "const user = parseUser(response);"]
+      },
+      "duplicate-implementation": {
+        "before": ["const okA = (n) => n >= 1 && n <= 9;", "const okB = (n) => n >= 1 && n <= 9;"],
+        "after": ["export const inRange = (n) => n >= 1 && n <= 9;", "// call inRange(n) from both sites"]
+      },
+      "explicit-any": {
+        "before": ["export function total(order: any): number {", "  return order.items.length;", "}"],
+        "after": ["export function total(order: Order): number {", "  return order.items.length;", "}"]
+      },
+      "file-placement": {
+        "before": ["// outside the declared folder", "src/user.controller.ts"],
+        "after": ["// moved, imports updated", "src/http/user.controller.ts"]
+      },
+      "focused-test-committed": {
+        "before": ["describe.only('checkout', () => {", "  it('adds an item', () => {});", "});"],
+        "after": ["describe('checkout', () => {", "  it('adds an item', () => {});", "});"]
+      },
+      "folder-boundary": {
+        "before": [
+          "// inner/service.ts",
+          "import { loadCount } from \"../outer/db\";",
+          "export const run = () => loadCount();"
+        ],
+        "after": [
+          "// inner/service.ts",
+          "export const run = (count: number) => ({ count });",
+          "// outer/handler.ts (allowed to use both)",
+          "run(await loadCount());"
+        ]
+      },
+      "high-branch-complexity": {
+        "before": [
+          "if (kind === \"a\") return doA(x);",
+          "if (kind === \"b\") return doB(x);",
+          "if (kind === \"c\") return doC(x);",
+          "return reject(x);"
+        ],
+        "after": [
+          "const handlers = { a: doA, b: doB, c: doC };",
+          "const handle = handlers[kind] ?? reject;",
+          "return handle(x);"
+        ]
+      },
+      "large-class": {
+        "before": [
+          "class OrderService {",
+          "  create() {}  cancel() {}  refund() {}  invoice() {}",
+          "  // 30+ more methods",
+          "}"
+        ],
+        "after": [
+          "class OrderService { create() {}  cancel() {} }",
+          "class RefundService { refund() {} }",
+          "class InvoiceService { invoice() {} }"
+        ]
+      },
+      "large-module": {
+        "before": ["// orders.ts: 600+ lines", "export function createOrder() {}", "export function sendInvoice() {}"],
+        "after": [
+          "// orders/create.ts: createOrder",
+          "// orders/invoice.ts: sendInvoice",
+          "// orders/index.ts: re-exports both"
+        ]
+      },
+      "long-parameter-list": {
+        "before": ["function send(to, from, subject, body, cc, bcc) {", "  // ...", "}", "send(a, b, c, d, e, f);"],
+        "after": [
+          "function send({ to, from, subject, body, cc, bcc }) {",
+          "  // ...",
+          "}",
+          "send({ to: a, from: b, subject: c, body: d });"
+        ]
+      },
+      "node-callback-api": {
+        "before": [
+          "import fs from 'node:fs';",
+          "fs.readFile(path, \"utf8\", (err, text) => {",
+          "  if (err) return done(err);",
+          "  done(null, text);",
+          "});"
+        ],
+        "after": ["import { readFile } from 'node:fs/promises';", "const text = await readFile(path, \"utf8\");"]
+      },
+      "python-interactive-debugger": {
+        "before": ["def run():", "    breakpoint()", "    return load()"],
+        "after": ["def run():", "    return load()"]
+      },
+      "query-mutates-state": {
+        "before": ["/** @maintainabilityQuery */", "current() { this.count += 1; return this.count; }"],
+        "after": [
+          "/** @maintainabilityQuery */",
+          "current() { return this.count; }",
+          "increment() { this.count += 1; }"
+        ]
+      },
+      "redundant-promise-wrapper": {
+        "before": [
+          "function load(id) {",
+          "  return new Promise((resolve, reject) => {",
+          "    fetchUser(id).then(resolve, reject);",
+          "  });",
+          "}"
+        ],
+        "after": ["function load(id) {", "  return fetchUser(id);", "}"]
+      },
+      "stray-console": {
+        "before": ["export function placeOrder(order: Order) {", "  console.log('placing', order.id);", "}"],
+        "after": [
+          "export function placeOrder(order: Order) {",
+          "  logger.info({ orderId: order.id }, 'placing order');",
+          "}"
+        ]
+      },
+      "then-chain-in-async": {
+        "before": [
+          "async function loadProfile(id) {",
+          "  return fetch(`/users/${id}`)",
+          "    .then((res) => res.json())",
+          "    .then((user) => user.profile);",
+          "}"
+        ],
+        "after": [
+          "async function loadProfile(id) {",
+          "  const res = await fetch(`/users/${id}`);",
+          "  const user = await res.json();",
+          "  return user.profile;",
+          "}"
+        ]
+      },
+      "ts-suppression-without-reason": {
+        "before": ["// @ts-ignore", "legacyClient.connect(options);"],
+        "after": ["// @ts-expect-error legacyClient types omit the options argument", "legacyClient.connect(options);"]
+      },
+      "tsconfig-strict-disabled": {
+        "before": ["// tsconfig.json", "{ \"compilerOptions\": { \"strict\": false } }"],
+        "after": ["// tsconfig.json", "{ \"compilerOptions\": { \"strict\": true } }"]
+      },
+      "unreferenced-file": {
+        "before": [
+          "// src/legacy-export.ts",
+          "// imported by nothing, not an entry point",
+          "export const run = () => {};"
+        ],
+        "after": ["// delete src/legacy-export.ts, or import it", "// from the file that really uses it"]
+      },
+      "unsafe-wide-type": {
+        "before": ["export function on(name: string, handler: Function) {", "  handlers.set(name, handler);", "}"],
+        "after": [
+          "export function on(name: string, handler: (event: AppEvent) => void) {",
+          "  handlers.set(name, handler);",
+          "}"
+        ]
+      },
+      "unused-dependency": {
+        "before": ["// package.json declares \"legacy-formatter\"", "// No source or configuration references it."],
+        "after": ["// Verify deployment and plug-in usage.", "// If unused, remove it with your package manager."]
+      },
+      "unused-export": {
+        "before": ["// helpers.ts", "export const used = () => 1;", "export const neverImported = () => 2;"],
+        "after": ["// helpers.ts", "export const used = () => 1;", "const neverImported = () => 2; // or delete it"]
+      },
+      "unused-import": {
+        "before": ["import { readFile, writeFile } from 'node:fs/promises';", "await writeFile(path, text);"],
+        "after": ["import { writeFile } from 'node:fs/promises';", "await writeFile(path, text);"]
+      },
+      "unused-local-function": {
+        "before": ["function obsolete() { return 0; }", "export function total() {", "  return 1;", "}"],
+        "after": ["export function total() {", "  return 1;", "}"]
+      },
+      "unused-local-variable": {
+        "before": [
+          "function total(items) {",
+          "  const label = 'sum';",
+          "  return items.reduce((sum, item) => sum + item, 0);",
+          "}"
+        ],
+        "after": ["function total(items) {", "  return items.reduce((sum, item) => sum + item, 0);", "}"]
+      },
+      "var-declaration": {
+        "before": ["for (var i = 0; i < items.length; i++) {", "  var item = items[i];", "}"],
+        "after": ["for (let i = 0; i < items.length; i++) {", "  const item = items[i];", "}"]
+      }
+    }
+  },
+  "maint": {
+    "fixRuleIds": [
+      "large-module",
+      "deep-control-flow",
+      "high-branch-complexity",
+      "long-parameter-list",
+      "duplicate-implementation",
+      "dependency-cycle",
+      "unused-import",
+      "unused-local-function",
+      "unused-local-variable",
+      "stray-console",
+      "deprecated-node-api",
+      "focused-test-committed",
+      "var-declaration"
+    ]
+  },
+  "sitefix": {
+    "builderModules": [
+      {
+        "module": "site-fixes/sync-calls",
+        "rules": [
+          "node-sync-fs-in-async",
+          "node-sync-compression-in-async",
+          "node-sync-crypto-in-async",
+          "node-sync-process-in-async",
+          "password-hash-sync-in-async"
+        ]
+      },
+      {
+        "module": "site-fixes/typeorm",
+        "rules": ["typeorm-existence-materialization", "typeorm-wide-projection", "orm-count-materialization"]
+      },
+      {
+        "module": "site-fixes/collections",
+        "rules": [
+          "array-repeated-membership",
+          "array-repeated-find",
+          "filter-for-existence",
+          "numeric-sort-for-extreme",
+          "reduce-copy-accumulator",
+          "loop-copy-accumulator",
+          "rebuild-lookup-in-loop",
+          "promise-combinator-serial-await",
+          "known-reads-awaited-serially"
+        ]
+      },
+      {
+        "module": "site-fixes/query-loops",
+        "rules": [
+          "prisma-query-in-loop",
+          "pg-query-in-loop",
+          "redis-command-in-loop",
+          "prisma-count-materialization",
+          "prisma-first-materialization",
+          "prisma-filter-materialization",
+          "prisma-top-k-materialization",
+          "pg-first-materialization",
+          "pg-count-materialization"
+        ]
+      },
+      {
+        "module": "site-fixes/batch-loops",
+        "rules": ["drizzle-query-in-loop", "orm-query-in-loop", "notification-send-in-loop"]
+      },
+      {
+        "module": "site-fixes/error-handling",
+        "rules": ["async-route-unhandled-rejection", "async-callback-unhandled-rejection"]
+      },
+      {
+        "module": "site-fixes/streams",
+        "rules": ["stream-pipe-unhandled-error", "request-number-unvalidated"]
+      },
+      {
+        "module": "site-fixes/small-rewrites",
+        "rules": [
+          "json-roundtrip-clone",
+          "return-in-finally",
+          "return-newline",
+          "prisma-count-for-existence",
+          "typeorm-unused-count"
+        ]
+      },
+      {
+        "module": "site-fixes/query-shapes",
+        "rules": ["orm-cartesian-include", "redis-incr-then-expire", "index-redundant-prefix", "retry-without-backoff"]
+      },
+      {
+        "module": "site-fixes/list-queries",
+        "rules": ["unbounded-list-query", "list-query-overfetch"]
+      },
+      {
+        "module": "site-fixes/indexes",
+        "rules": [
+          "index-missing-filter",
+          "index-missing-order",
+          "index-unusable-pattern",
+          "index-unusable-expression",
+          "index-missing-foreign-key"
+        ]
+      },
+      {
+        "module": "site-fixes/writes",
+        "rules": ["prisma-read-modify-write", "pg-dynamic-query-text", "prisma-dependent-writes"]
+      },
+      {
+        "module": "site-fixes/service-loops",
+        "rules": ["service-query-in-loop"]
+      },
+      {
+        "module": "site-fixes/http-timeouts",
+        "rules": ["http-call-without-timeout"]
+      },
+      {
+        "module": "site-fixes/literal-awaits",
+        "rules": ["serial-awaits-in-literal"]
+      },
+      {
+        "module": "site-fixes/typeorm-updates",
+        "rules": ["typeorm-load-then-save"]
+      },
+      {
+        "module": "site-fixes/queue-loops",
+        "rules": ["queue-add-in-loop"]
+      },
+      {
+        "module": "site-fixes/last-insert-id",
+        "rules": ["drizzle-last-insert-id"]
+      },
+      {
+        "module": "site-fixes/workbook-decodes",
+        "rules": ["repeated-workbook-decode"]
+      },
+      {
+        "module": "site-fixes/upload-limits",
+        "rules": ["upload-without-size-limit"]
+      },
+      {
+        "module": "site-fixes/llm-max-tokens",
+        "rules": ["llm-call-without-max-tokens"]
+      },
+      {
+        "module": "site-fixes/frontend-fixes",
+        "rules": [
+          "dom-unthrottled-scroll-resize",
+          "angular-default-change-detection",
+          "react-fetch-in-effect-no-abort",
+          "dom-listener-without-cleanup",
+          "angular-subscribe-without-cleanup",
+          "frontend-barrel-heavy-import",
+          "angular-ngfor-missing-trackby",
+          "vue-v-for-missing-key"
+        ]
+      },
+      {
+        "module": "site-fixes/backend-mastery-fixes",
+        "rules": ["sequential-http-in-loop", "express-missing-compression"]
+      },
+      {
+        "module": "site-fixes/prisma-aggregates",
+        "rules": ["prisma-distinct-in-memory", "prisma-relation-count-in-list"]
+      },
+      {
+        "module": "site-fixes/transaction-io",
+        "rules": ["external-call-in-transaction"]
+      },
+      {
+        "module": "site-fixes/pure-js-hashing",
+        "rules": ["password-hash-pure-js"]
+      },
+      {
+        "module": "site-fixes/page-counts",
+        "rules": ["count-then-page-serial"]
+      },
+      {
+        "module": "site-fixes/redis-keys",
+        "rules": ["redis-keys-command"]
+      },
+      {
+        "module": "site-fixes/promise-catch",
+        "rules": ["promise-return-escapes-catch", "floating-promise"]
+      },
+      {
+        "module": "site-fixes/delete-preflight",
+        "rules": ["drizzle-write-preflight"]
+      },
+      {
+        "module": "site-fixes/guard-queries",
+        "rules": ["guard-query-per-request"]
+      },
+      {
+        "module": "site-fixes/integrity",
+        "rules": [
+          "pg-unreleased-checkout",
+          "pg-transaction-on-pool",
+          "pool-created-per-request-or-item",
+          "prisma-transaction-client-escape",
+          "prisma-scope-unverified",
+          "drizzle-scope-unverified",
+          "drizzle-unfiltered-write"
+        ]
+      },
+      {
+        "module": "site-fixes/await-before-early-exit",
+        "rules": ["await-before-early-exit"]
+      },
+      {
+        "module": "site-fixes/migrations",
+        "rules": [
+          "migration-index-not-concurrent",
+          "migration-concurrent-in-transaction",
+          "migration-not-null-without-default",
+          "migration-volatile-default",
+          "migration-column-type-rewrite",
+          "migration-set-not-null-scan",
+          "migration-constraint-not-valid",
+          "migration-constraint-without-index",
+          "migration-breaking-drop",
+          "migration-breaking-rename",
+          "migration-missing-lock-timeout",
+          "migration-table-rewrite-command",
+          "migration-mysql-table-copy",
+          "migration-mysql-lock-unspecified"
+        ]
+      },
+      {
+        "module": "site-fixes/database",
+        "rules": [
+          "db-unindexed-foreign-key",
+          "db-missing-index",
+          "db-slow-query-plan",
+          "db-unused-index",
+          "db-duplicate-index"
+        ]
+      },
+      {
+        "module": "site-fixes/transaction-escape",
+        "rules": ["typeorm-transaction-client-escape"]
+      },
+      {
+        "module": "site-fixes/json-parse",
+        "rules": ["json-parse-unguarded"]
+      },
+      {
+        "module": "reliability/site-fixes/suspicious-logic",
+        "rules": [
+          "assignment-in-condition",
+          "nan-comparison",
+          "invalid-typeof-comparison",
+          "unreachable-code",
+          "loop-index-past-length"
+        ]
+      },
+      {
+        "module": "reliability/site-fixes/boundary-access",
+        "rules": ["unguarded-boundary-access"]
+      },
+      {
+        "module": "reliability/site-fixes/crlf-line-split",
+        "rules": ["crlf-unsafe-line-split"]
+      },
+      {
+        "module": "reliability/site-fixes/resource-leaks",
+        "rules": ["file-handle-not-closed", "query-runner-not-released", "browser-not-closed"]
+      },
+      {
+        "module": "reliability/site-fixes/error-values",
+        "rules": ["error-rethrown-without-cause", "throw-non-error"]
+      },
+      {
+        "module": "accessibility/site-fixes/positive-tabindex",
+        "rules": ["a11y-positive-tabindex"]
+      },
+      {
+        "module": "reliability/site-fixes/pool-timeout",
+        "rules": ["pool-without-connection-timeout"]
+      },
+      {
+        "module": "accessibility/site-fixes/buttons",
+        "rules": ["a11y-button-missing-type"]
+      },
+      {
+        "module": "accessibility/site-fixes/aria-typo",
+        "rules": ["a11y-invalid-aria"]
+      },
+      {
+        "module": "accessibility/site-fixes/html-language",
+        "rules": ["a11y-html-missing-lang", "a11y-html-invalid-lang"]
+      },
+      {
+        "module": "accessibility/site-fixes/email-autocomplete",
+        "rules": ["a11y-input-missing-autocomplete"]
+      },
+      {
+        "module": "accessibility/site-fixes/viewport",
+        "rules": ["a11y-viewport-zoom-disabled"]
+      },
+      {
+        "module": "accessibility/site-fixes/media-autoplay",
+        "rules": ["a11y-media-autoplay"]
+      },
+      {
+        "module": "security/site-fixes/injection",
+        "rules": [
+          "nosql-operator-injection",
+          "regex-from-input",
+          "mysql-dynamic-query-text",
+          "prisma-raw-unsafe-dynamic"
+        ]
+      },
+      {
+        "module": "security/site-fixes/request-forgery",
+        "rules": ["upload-client-filename", "open-redirect", "path-traversal"]
+      },
+      {
+        "module": "security/site-fixes/auth-crypto",
+        "rules": [
+          "tls-verification-disabled",
+          "bcrypt-low-cost",
+          "insecure-random-for-secret",
+          "jwt-verify-without-algorithms",
+          "insecure-cipher"
+        ]
+      },
+      {
+        "module": "security/site-fixes/secret-comparison",
+        "rules": ["secret-compared-non-constant-time"]
+      },
+      {
+        "module": "security/site-fixes/exposure",
+        "rules": [
+          "cookie-missing-security-flags",
+          "cors-origin-regex-unanchored",
+          "cors-credentials-any-origin",
+          "storage-object-public-acl",
+          "secret-in-log",
+          "xml-external-entities",
+          "graphql-introspection-enabled",
+          "nest-validation-without-whitelist"
+        ]
+      },
+      {
+        "module": "security/site-fixes/error-responses",
+        "rules": ["error-stack-in-response", "database-error-in-response"]
+      },
+      {
+        "module": "security/site-fixes/jwt",
+        "rules": ["jwt-none-algorithm", "jwt-sign-without-expiry"]
+      },
+      {
+        "module": "security/site-fixes/template-autoescape",
+        "rules": ["template-autoescape-disabled"]
+      },
+      {
+        "module": "security/site-fixes/frontend-security-fixes",
+        "rules": ["dom-xss-sink", "postmessage-missing-origin-check", "react-dangerously-set-inner-html"]
+      },
+      {
+        "module": "security/site-fixes/backend-security-fixes",
+        "rules": ["express-missing-helmet"]
+      },
+      {
+        "module": "security/site-fixes/files",
+        "rules": ["dockerfile-runs-as-root", "dockerfile-add-remote-url"]
+      }
+    ],
+    "unsafeFixReasons": {
+      "password-hash-sync-in-async": "Adding an await can let another request change shared state between a read and a write.",
+      "node-sync-fs-in-async": "Adding an await can let another request change shared state between a read and a write.",
+      "node-sync-crypto-in-async": "Adding an await can let another request change shared state between a read and a write.",
+      "node-sync-compression-in-async": "Adding an await can let another request change shared state between a read and a write.",
+      "array-repeated-find": "A cached lookup can miss changes to the collection made during the loop.",
+      "rebuild-lookup-in-loop": "Building the lookup only once can miss changes to its source during the loop.",
+      "http-call-without-timeout": "A new timeout can interrupt a long request or a streaming response.",
+      "sequential-http-in-loop": "It changes the order, timing or concurrency of the calls, which can change results.",
+      "promise-combinator-serial-await": "It changes the order, timing or concurrency of the calls, which can change results.",
+      "known-reads-awaited-serially": "It changes the order, timing or concurrency of the calls, which can change results.",
+      "count-then-page-serial": "It changes the order, timing or concurrency of the calls, which can change results.",
+      "service-query-in-loop": "It changes the order, timing or concurrency of the calls, which can change results.",
+      "pg-query-in-loop": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys.",
+      "prisma-query-in-loop": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys.",
+      "drizzle-query-in-loop": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys.",
+      "orm-query-in-loop": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys.",
+      "redis-command-in-loop": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys.",
+      "await-before-early-exit": "It moves an await relative to an early exit, which reorders side effects.",
+      "async-route-unhandled-rejection": "It adds error handling that changes how a failing request responds.",
+      "async-callback-unhandled-rejection": "It adds error handling that changes how a failing callback behaves.",
+      "guard-query-per-request": "It caches a query result, which can serve stale data.",
+      "unbounded-list-query": "It adds a row limit, which changes what the query returns.",
+      "list-query-overfetch": "It narrows the selected columns, which changes the returned objects.",
+      "prisma-distinct-in-memory": "It moves de-duplication into the query, which can change ordering and results.",
+      "prisma-relation-count-in-list": "It rewrites the query shape, which changes the returned objects.",
+      "json-parse-unguarded": "It catches a parse failure, which changes what callers see on bad input.",
+      "express-missing-compression": "It adds middleware that changes every response.",
+      "express-missing-helmet": "It adds middleware that changes every response header.",
+      "prisma-read-modify-write": "It changes transaction or write semantics, which can change stored data.",
+      "prisma-dependent-writes": "It changes transaction or write semantics, which can change stored data.",
+      "pg-dynamic-query-text": "It rewrites query text, which can change what the query matches.",
+      "pg-transaction-on-pool": "It changes transaction or write semantics, which can change stored data.",
+      "pg-unreleased-checkout": "It changes transaction or write semantics, which can change stored data.",
+      "pool-created-per-request-or-item": "It moves a connection pool to shared state, which changes its lifetime.",
+      "prisma-transaction-client-escape": "It changes transaction or write semantics, which can change stored data.",
+      "prisma-scope-unverified": "It changes transaction or write semantics, which can change stored data.",
+      "drizzle-scope-unverified": "It changes transaction or write semantics, which can change stored data.",
+      "drizzle-unfiltered-write": "It changes transaction or write semantics, which can change stored data.",
+      "typeorm-transaction-client-escape": "It changes transaction or write semantics, which can change stored data.",
+      "db-unindexed-foreign-key": "It changes the database schema or its migrations, which needs a deployment decision.",
+      "db-missing-index": "It changes the database schema or its migrations, which needs a deployment decision.",
+      "db-slow-query-plan": "It changes the database schema or its migrations, which needs a deployment decision.",
+      "db-unused-index": "It changes the database schema or its migrations, which needs a deployment decision.",
+      "db-duplicate-index": "It changes the database schema or its migrations, which needs a deployment decision.",
+      "index-missing-filter": "It changes the database schema or its migrations, which needs a deployment decision.",
+      "index-missing-order": "It changes the database schema or its migrations, which needs a deployment decision.",
+      "index-unusable-pattern": "It changes the database schema or its migrations, which needs a deployment decision.",
+      "index-unusable-expression": "It changes the database schema or its migrations, which needs a deployment decision.",
+      "index-missing-foreign-key": "It changes the database schema or its migrations, which needs a deployment decision.",
+      "index-redundant-prefix": "It changes the database schema or its migrations, which needs a deployment decision.",
+      "dom-xss-sink": "It rejects or rewrites input that callers may rely on today.",
+      "postmessage-missing-origin-check": "It rejects or rewrites input that callers may rely on today.",
+      "react-dangerously-set-inner-html": "It rejects or rewrites input that callers may rely on today.",
+      "nosql-operator-injection": "It rejects or rewrites input that callers may rely on today.",
+      "regex-from-input": "It rejects or rewrites input that callers may rely on today.",
+      "mysql-dynamic-query-text": "It rejects or rewrites input that callers may rely on today.",
+      "prisma-raw-unsafe-dynamic": "It rejects or rewrites input that callers may rely on today.",
+      "upload-client-filename": "It rejects or rewrites input that callers may rely on today.",
+      "open-redirect": "It rejects or rewrites input that callers may rely on today.",
+      "path-traversal": "It rejects or rewrites input that callers may rely on today.",
+      "secret-compared-non-constant-time": "Constant-time comparison needs equal-length buffers, which can change the result.",
+      "dockerfile-runs-as-root": "Running as a non-root user can break file permissions in the image.",
+      "dockerfile-add-remote-url": "It changes runtime behaviour, not only how the code is written."
+    }
+  },
+  "text": {
+    "reviewDirective": {
+      "protectedRules": ["file-placement", "folder-boundary", "data-access-boundary", "query-mutates-state"],
+      "extensions": [".ts", ".mts", ".cts", ".tsx", ".js", ".cjs", ".mjs", ".jsx"]
+    }
+  }
+}

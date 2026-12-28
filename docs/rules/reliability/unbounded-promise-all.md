@@ -10,7 +10,9 @@ fixable: manual
 
 ## What it flags
 
-Mapping an unbounded input to asynchronous tasks before awaiting `Promise.all` can start too much work at once. The rule recognizes common concurrency limits, including configured `p-limit` and `p-queue` calls in a mapper, and skips recognized chunking loops.
+Starting one asynchronous task per item of a list with no size limit, then awaiting `Promise.all`, can start too much work at once.
+
+When the list is built inside the call, as in `Promise.all(items.map(...))`, it is reported only if `items` comes from outside data: a variable named `req` or `request` (such as `req.body.ids`), `request.json()`, or the result of `findMany`, `find` or `readdir`, also after steps such as `filter`, `map` or `split`. A plain function parameter such as `urls` is not reported there. An array built first and then passed by name is reported unless Loadwise can see that it is small. Maps that run a database read such as `findUnique` or `query` are left out. The rule recognizes common concurrency limits, including configured `p-limit` and `p-queue` calls in a mapper, and skips recognized chunking loops.
 
 A queue can limit active work while a loop keeps appending promises to an array. If the loop submits every item before calling `Promise.all(jobs)`, the array can retain a pending promise per item. Process bounded batches or wait for queue capacity before submitting more work.
 

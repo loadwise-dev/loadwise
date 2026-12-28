@@ -121,7 +121,7 @@ test('explicit config inheritance refuses destinations it cannot safely resolve'
   await assert.rejects(read(new AbortController().signal), /exceeds the limit of 256 KiB/);
 });
 
-test('empty staged scopes validate ignored project rules against the covering config', async (context) => {
+test('empty staged scopes validate ignored project rules against the covering config', (context) => {
   const root = project(context, {
     'package.json': {},
     'tsconfig.json': tsconfig,
@@ -136,15 +136,21 @@ test('empty staged scopes validate ignored project rules against the covering co
   });
   const init = spawnSync('git', ['init', '--quiet'], { cwd: root, encoding: 'utf8' });
   assert.equal(init.status, 0, init.stderr);
-  const { checkCode } = await import('../../lib/performance/cli/cli-scan.js');
-  const { main: checkSecurity } = await import('../../lib/security/cli.js');
-  context.mock.method(console, 'log', () => {});
-  for (const check of [checkCode, checkSecurity]) {
-    const args = ['--staged', '--ignore', localRuleId, '-p'];
-    assert.equal(await check([...args, path.join(root, 'src')]), 0);
+  for (const checker of ['perf', 'sec']) {
+    const args = [checker, '--staged', '--ignore', localRuleId, '-p'];
+    assert.equal(loadwise(root, ...args, path.join(root, 'src')).code, 0);
     const configless = path.join(root, 'plain');
-    await assert.rejects(check([...args, configless]), /Unknown source rule/);
-    assert.equal(await check([...args, configless, '--loadwise-config', path.join(root, 'loadwise.config.json')]), 0);
+    const unknown = loadwise(root, ...args, configless);
+    assert.equal(unknown.code, 2);
+    assert.match(unknown.stderr, /Unknown source rule/);
+    const configured = loadwise(
+      root,
+      ...args,
+      configless,
+      '--loadwise-config',
+      path.join(root, 'loadwise.config.json'),
+    );
+    assert.equal(configured.code, 0, configured.stderr);
   }
 });
 

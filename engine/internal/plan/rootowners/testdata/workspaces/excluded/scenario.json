@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "config": "tsconfig.json"
+    },
+    {
+      "config": "packages/a/tsconfig.json",
+      "excludedRoots": [
+        "packages/a/src/skip.ts"
+      ]
+    }
+  ]
+}

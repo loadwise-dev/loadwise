@@ -1,0 +1,229 @@
+[
+ {
+  "project": "page-counts-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/paging.ts",
+    "line": 48,
+    "column": 35,
+    "ruleId": "count-then-page-serial",
+    "message": "count() and findMany() with the same `where` run one after the other, so the page waits for the count and costs two round trips. Start both together with `const [total, rows] = await Promise.all([model.count({ where }), model.findMany({ where, skip, take })])`. Ignore inside an interactive transaction, where both share one connection.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "071eed0108d6",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/paging.ts",
+    "line": 55,
+    "column": 35,
+    "ruleId": "count-then-page-serial",
+    "message": "count() and findMany() with the same `where` run one after the other, so the page waits for the count and costs two round trips. Start both together with `const [total, rows] = await Promise.all([model.count({ where }), model.findMany({ where, skip, take })])`. Ignore inside an interactive transaction, where both share one connection.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "f81a4c57726a",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/paging.ts",
+    "line": 48,
+    "column": 35,
+    "ruleId": "count-then-page-serial",
+    "message": "count() and findMany() with the same `where` run one after the other, so the page waits for the count and costs two round trips. Start both together with `const [total, rows] = await Promise.all([model.count({ where }), model.findMany({ where, skip, take })])`. Ignore inside an interactive transaction, where both share one connection.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "071eed0108d6",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/paging.ts",
+       "line": 48,
+       "before": "  const total = await prisma.user.count({ where: { active: true } });\n  const rows = await prisma.user.findMany({ where: { active: true }, skip, take });",
+       "after": "  // Loadwise count-then-page-serial: Promise.all runs the count and the page\n  // query concurrently, since neither needs the other result.\n  const [total, rows] = await Promise.all([\n    prisma.user.count({ where: { active: true } }),\n    prisma.user.findMany({ where: { active: true }, skip, take }),\n  ]);"
+      }
+     ],
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   },
+   {
+    "file": "src/paging.ts",
+    "line": 55,
+    "column": 35,
+    "ruleId": "count-then-page-serial",
+    "message": "count() and findMany() with the same `where` run one after the other, so the page waits for the count and costs two round trips. Start both together with `const [total, rows] = await Promise.all([model.count({ where }), model.findMany({ where, skip, take })])`. Ignore inside an interactive transaction, where both share one connection.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "f81a4c57726a",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/paging.ts",
+       "line": 55,
+       "before": "  const total = await prisma.user.count({ where: { active: true, organizationId } });\n  const rows = await prisma.user.findMany({ where: { active: true, organizationId }, skip, take });",
+       "after": "  // Loadwise count-then-page-serial: Promise.all runs the count and the page\n  // query concurrently, since neither needs the other result.\n  const [total, rows] = await Promise.all([\n    prisma.user.count({ where: { active: true, organizationId } }),\n    prisma.user.findMany({ where: { active: true, organizationId }, skip, take }),\n  ]);"
+      }
+     ],
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   }
+  ]
+ },
+ {
+  "project": "small-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/app.ts",
+    "line": 8,
+    "column": 40,
+    "ruleId": "template-autoescape-disabled",
+    "message": "HTML escaping is turned off for every template this engine renders, so a user-controlled value shown in any view can run as script. Keep escaping on and mark trusted HTML one value at a time.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "9c594490996e",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "Dockerfile",
+    "column": 1,
+    "ruleId": "dockerfile-add-remote-url",
+    "line": 3,
+    "message": "ADD fetches a remote URL without verification. Download with curl and check a checksum, or COPY a local file.",
+    "example": {
+     "language": "dockerfile",
+     "code": "RUN curl -fsSL -o app.tgz https://example.com/app.tgz \\\n && echo \"<sha256>  app.tgz\" | sha256sum -c -",
+     "note": "Download with curl and verify a checksum, or COPY a file you vendored."
+    },
+    "id": "2d2a8a13a1af",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "Dockerfile",
+    "column": 1,
+    "ruleId": "dockerfile-runs-as-root",
+    "line": 4,
+    "message": "The final USER is root, so the container runs as root. Switch to a non-root account.",
+    "example": {
+     "language": "dockerfile",
+     "code": "RUN adduser --system app\nUSER app",
+     "note": "Create or reuse a non-root account in the final stage and switch to it with USER."
+    },
+    "id": "c9b8f7187b62",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/app.ts",
+    "line": 8,
+    "column": 40,
+    "ruleId": "template-autoescape-disabled",
+    "message": "HTML escaping is turned off for every template this engine renders, so a user-controlled value shown in any view can run as script. Keep escaping on and mark trusted HTML one value at a time.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "9c594490996e",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/app.ts",
+       "line": 8,
+       "before": "  return nunjucks.configure('views', { autoescape: false });",
+       "after": "  // Loadwise template-autoescape-disabled: Autoescape is on, so rendered values\n  // are HTML-escaped.\n  return nunjucks.configure('views', { autoescape: true });"
+      }
+     ],
+     "note": "Every value this engine renders is HTML-escaped again, so a template that prints trusted markup, or HTML escaped earlier, shows visible tags or doubled entities. Check each view, and mark trusted values individually (`| safe` in nunjucks and swig, triple braces in Handlebars).",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "Dockerfile",
+    "column": 1,
+    "ruleId": "dockerfile-add-remote-url",
+    "line": 3,
+    "message": "ADD fetches a remote URL without verification. Download with curl and check a checksum, or COPY a local file.",
+    "example": {
+     "language": "dockerfile",
+     "code": "RUN curl -fsSL -o app.tgz https://example.com/app.tgz \\\n && echo \"<sha256>  app.tgz\" | sha256sum -c -",
+     "note": "Download with curl and verify a checksum, or COPY a file you vendored."
+    },
+    "id": "2d2a8a13a1af",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "Dockerfile",
+       "line": 3,
+       "before": "ADD https://example.com/tool.bin /usr/local/bin/tool.bin",
+       "after": "RUN curl -fsSL 'https://example.com/tool.bin' -o '/usr/local/bin/tool.bin'"
+      }
+     ],
+     "note": "Ensure `curl` is installed in the image and verify a SHA-256 checksum for the downloaded file. Replaces `ADD <url>` with `RUN curl -fsSL`; add a checksum verification step if available.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes runtime behaviour, not only how the code is written."
+    }
+   },
+   {
+    "file": "Dockerfile",
+    "column": 1,
+    "ruleId": "dockerfile-runs-as-root",
+    "line": 4,
+    "message": "The final USER is root, so the container runs as root. Switch to a non-root account.",
+    "example": {
+     "language": "dockerfile",
+     "code": "RUN adduser --system app\nUSER app",
+     "note": "Create or reuse a non-root account in the final stage and switch to it with USER."
+    },
+    "id": "c9b8f7187b62",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "Dockerfile",
+       "line": 4,
+       "before": "USER root",
+       "after": "USER 1000"
+      }
+     ],
+     "note": "Confirm the earlier UID is appropriate for runtime and can access the required files. Restores the numeric USER selected earlier in the final stage.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "Running as a non-root user can break file permissions in the image."
+    }
+   }
+  ]
+ }
+]

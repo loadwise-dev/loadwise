@@ -1,12 +1,12 @@
 // Generic fix examples for security rules. Each group keeps its own [code, note] entries in
 // lib/security/examples.
-import movedExamples from '../security/examples/moved.js';
-import injectionExamples from '../security/examples/injection.js';
-import requestForgeryExamples from '../security/examples/request-forgery.js';
-import authCryptoExamples from '../security/examples/auth-crypto.js';
-import exposureExamples from '../security/examples/exposure.js';
-import depsExamples from '../security/examples/deps.js';
-import fileExamples from '../security/examples/files.js';
+import movedExamples from '../shared/rules/security/examples/moved.js';
+import injectionExamples from '../shared/rules/security/examples/injection.js';
+import requestForgeryExamples from '../shared/rules/security/examples/request-forgery.js';
+import authCryptoExamples from '../shared/rules/security/examples/auth-crypto.js';
+import exposureExamples from '../shared/rules/security/examples/exposure.js';
+import depsExamples from '../shared/rules/security/examples/deps.js';
+import fileExamples from '../shared/rules/security/examples/files.js';
 import type { FixExample } from './types/fix-example.js';
 
 // Keep sorted by rule id; test/shared/registry-order.test.ts checks it.

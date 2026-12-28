@@ -94,7 +94,7 @@ async function fixRuleIds(pillar: string): Promise<Set<string>> {
 function classifyStatus(
   labelTotal: number,
   pillarScanned = true,
-  { tp, fp }: { tp: number; fp: number } = { tp: 0, fp: 0 },
+  { tp = 0, fp = 0 }: { tp?: number; fp?: number } = {},
 ): RuleStatus {
   if (!pillarScanned) return 'not-scanned';
   if (labelTotal === 0) return 'unmeasured';

@@ -8,10 +8,10 @@
     "browser": false
   },
   "ignorePatterns": [
-    "lib/performance/vendor/**",
     "examples/**",
     "test/performance/integration/orms/app.ts",
     "bench/recall/cases/**",
+    "engine/**/testdata/**",
     "dist/**"
   ],
   "plugins": ["typescript", "unicorn"],

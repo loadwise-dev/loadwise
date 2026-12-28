@@ -20,6 +20,8 @@ To focus on front-end rules first:
 npx loadwise check --only perf,rel,a11y
 ```
 
+Many rules in this guide are [hidden by default](/false-positives#rules-hidden-by-default), so a default check does not show them. Run `npx loadwise check --all-findings` to see them, or set the rules you care about to `"warn"` under `rules` in `loadwise.config.json`.
+
 ## React
 
 | Rule                                                                                    | Checker       | What it catches                                                                            |

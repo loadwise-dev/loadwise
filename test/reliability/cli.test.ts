@@ -88,8 +88,7 @@ test('pg acquisition timeout fixes use an explicit project budget and require re
       'export const wrappedZero = new PgPool({ connectionTimeoutMillis: 0 satisfies 0 });',
     ].join('\n'),
   });
-  const engine = process.env.PERF_CHECK_TEST_NATIVE === '1' ? ['--engine', 'native'] : [];
-  const unconfigured = loadwise(directory, 'rel', ...engine, '--json');
+  const unconfigured = loadwise(directory, 'rel', '--json');
   const plain: SourceReport = JSON.parse(unconfigured.stdout);
   const rule = 'pool-without-connection-timeout';
   const warnings = plain.findings.filter(({ ruleId }) => ruleId === rule);
@@ -118,7 +117,7 @@ test('pg acquisition timeout fixes use an explicit project budget and require re
       ],
     }),
   );
-  const configured = loadwise(directory, 'rel', ...engine, '--json');
+  const configured = loadwise(directory, 'rel', '--json');
   assert.equal(configured.code, 0, configured.stderr);
   const report: SourceReport = JSON.parse(configured.stdout);
   const configuredWarnings = report.findings.filter(({ ruleId }) => ruleId === rule);
@@ -145,7 +144,7 @@ test('pg acquisition timeout fixes use an explicit project budget and require re
 
   const filename = path.join(directory, 'pool.ts');
   const before = fs.readFileSync(filename, 'utf8');
-  const applied = loadwise(directory, 'rel', ...engine, '--fix', '--yes', '--no-format');
+  const applied = loadwise(directory, 'rel', '--fix', '--yes', '--no-format');
   assert.equal(applied.code, 0, applied.stderr);
   assert.equal(fs.readFileSync(filename, 'utf8'), before);
 });
@@ -167,12 +166,13 @@ test('rel and perf split one source pass by pillar, and check reports the same f
   );
 });
 
-test('rel text output names the reliability fix command', (context) => {
+test('rel offers the HTTP timeout only after individual review', (context) => {
   const directory = project(context);
   const run = loadwise(directory, 'rel');
   assert.equal(run.code, 1, run.stderr);
   assert.match(run.stdout, /\[http-call-without-timeout #[0-9a-f]{12}\]/);
-  assert.match(run.stdout, /Fix all: npx loadwise rel .*--fix --only [0-9a-f]{12}\n/);
+  assert.match(run.stdout, /After individual review: npx loadwise rel .*--fix --only [0-9a-f]{12}\n/);
+  assert.doesNotMatch(run.stdout, /^Fix all:/m);
 });
 
 test('rel --help lists its own commands', (context) => {
@@ -231,7 +231,6 @@ test('perf --fix --only still applies a moved rule, with a note naming rel', (co
 
 test('rel scans process listeners and pool timeouts with the selected compiler', (context) => {
   const directory = project(context);
-  const engine = process.env.PERF_CHECK_TEST_NATIVE === '1' ? 'native' : 'js';
   const bluebirdDirectory = path.join(directory, 'node_modules', 'bluebird');
   fs.mkdirSync(bluebirdDirectory, { recursive: true });
   fs.writeFileSync(
@@ -287,7 +286,7 @@ test('rel scans process listeners and pool timeouts with the selected compiler',
       '});',
     ].join('\n'),
   );
-  const scan = loadwise(directory, 'rel', '--engine', engine, '--json');
+  const scan = loadwise(directory, 'rel', '--json');
   assert.equal(scan.code, 1, scan.stderr);
   const report: SourceReport & { skippedFiles?: unknown[] } = JSON.parse(scan.stdout);
   assert.deepEqual(report.skippedFiles ?? [], []);

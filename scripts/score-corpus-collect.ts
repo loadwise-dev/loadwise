@@ -42,6 +42,8 @@ function cleanCheckout(repoDir: string): boolean {
   const result = runGit(
     repoDir,
     [
+      '-c',
+      'core.longpaths=true',
       '--no-optional-locks',
       'status',
       '--porcelain=v1',

@@ -1,0 +1,163 @@
+[
+  {
+    "name": "walk",
+    "steps": [
+      { "op": "write", "path": "index.ts", "text": "export {};\n" },
+      { "op": "write", "path": ".gitignore", "text": "ignored.ts\nsrc/\n" },
+      { "op": "write", "path": "ignored.ts", "text": "" },
+      { "op": "write", "path": "src/app.ts", "text": "" },
+      { "op": "write", "path": "src/build/keep.ts", "text": "" },
+      { "op": "write", "path": "src/skip/a.ts", "text": "" },
+      { "op": "write", "path": "src/ignored.ts", "text": "" },
+      { "op": "write", "path": "deep/inner/x.ts", "text": "" },
+      { "op": "write", "path": "node_modules/pkg/index.js", "text": "" },
+      { "op": "write", "path": "dist/out.js", "text": "" },
+      { "op": "write", "path": "pkg/package.json", "text": "{}" },
+      { "op": "write", "path": "pkg/dist/out.js", "text": "" },
+      { "op": "write", "path": "pkg/coverage/lcov.info", "text": "" },
+      { "op": "write", "path": "lib/vendor/v.js", "text": "" },
+      { "op": "write", "path": "venv/pyvenv.cfg", "text": "" },
+      { "op": "write", "path": "venv/lib/site.py", "text": "" },
+      { "op": "write", "path": "other/venv/x.py", "text": "" },
+      { "op": "write", "path": "assets/app.min.js", "text": "" },
+      { "op": "write", "path": "assets/app.MIN.CSS", "text": "" },
+      { "op": "write", "path": "assets/app.js.map", "text": "" },
+      { "op": "write", "path": "assets/app.mjs", "text": "" },
+      { "op": "write", "path": "b/c.ts", "text": "" },
+      { "op": "write", "path": ".cache/c.json", "text": "" },
+      { "op": "write", "path": "__pycache__/m.pyc", "text": "" },
+      { "op": "mkdir", "path": "empty/dir" }
+    ],
+    "cases": [
+      { "root": "." },
+      {
+        "root": ".",
+        "exclude": ["src/skip", "./b/", "assets\\app.mjs"],
+        "ignoredFiles": ["src/ignored.ts", "index.ts"],
+        "ignoredSubtrees": ["deep", "index.ts"]
+      },
+      { "root": ".", "exclude": ["."] },
+      { "root": "src" }
+    ]
+  },
+  {
+    "name": "walk-links",
+    "steps": [
+      { "op": "write", "path": "real/file.ts", "text": "" },
+      { "op": "write", "path": "top.ts", "text": "" },
+      { "op": "junction", "path": "junction", "target": "real" },
+      { "op": "junction", "path": "node_modules", "target": "real" },
+      { "op": "junction", "path": "broken", "target": "missing" },
+      { "op": "write", "path": "locked/secret.ts", "text": "" },
+      { "op": "write", "path": "sub/locked/inner.ts", "text": "" },
+      { "op": "deny", "path": "locked" },
+      { "op": "deny", "path": "sub/locked" }
+    ],
+    "cases": [
+      { "root": "." },
+      { "root": ".", "ignoredSubtrees": ["junction", "locked"] },
+      { "root": ".", "noCoverage": true }
+    ]
+  },
+  {
+    "name": "walk-symlinks",
+    "symlinks": true,
+    "steps": [
+      { "op": "write", "path": "real/file.ts", "text": "" },
+      { "op": "symlink", "path": "file-link.ts", "target": "real/file.ts" },
+      { "op": "symlink", "path": "dir-link", "target": "real", "directory": true },
+      { "op": "symlink", "path": "dangling.ts", "target": "missing.ts" }
+    ],
+    "cases": [{ "root": "." }]
+  },
+  {
+    "name": "git",
+    "steps": [
+      { "op": "git", "args": ["init", "-q"] },
+      { "op": "write", "path": ".gitignore", "text": "# comment\n*.log\n/build/\n!keep.log\ntmp/\ndocs/**/*.draft\n\\#hash\ntrailing.txt   \n**/gen/\nCase.TXT\n" },
+      { "op": "write", "path": ".git/info/exclude", "text": "local-only.ts\n" },
+      { "op": "write", "path": "src/index.ts", "text": "" },
+      { "op": "write", "path": "src/.gitignore", "text": "*.tmp.ts\n!important.tmp.ts\n" },
+      { "op": "write", "path": "src/a.tmp.ts", "text": "" },
+      { "op": "write", "path": "src/important.tmp.ts", "text": "" },
+      { "op": "write", "path": "src/gen/out.ts", "text": "" },
+      { "op": "write", "path": "app.log", "text": "" },
+      { "op": "write", "path": "keep.log", "text": "" },
+      { "op": "write", "path": "build/out.js", "text": "" },
+      { "op": "write", "path": "nested/build/out.js", "text": "" },
+      { "op": "write", "path": "tmp/t.ts", "text": "" },
+      { "op": "write", "path": "docs/a/b/x.draft", "text": "" },
+      { "op": "write", "path": "docs/readme.md", "text": "" },
+      { "op": "write", "path": "#hash", "text": "" },
+      { "op": "write", "path": "trailing.txt", "text": "" },
+      { "op": "write", "path": "case.txt", "text": "" },
+      { "op": "write", "path": "local-only.ts", "text": "" },
+      { "op": "write", "path": "tracked-ignored.log", "text": "" },
+      { "op": "write", "path": "untracked.ts", "text": "" },
+      { "op": "write", "path": "deleted.ts", "text": "" },
+      { "op": "write", "path": "vendor/lib.js", "text": "" },
+      { "op": "write", "path": "package.json", "text": "{}" },
+      { "op": "write", "path": "link-entry", "text": "src/index.ts" },
+      { "op": "write", "path": "min/app.min.js", "text": "" },
+      { "op": "write", "path": "node_modules/dep/index.js", "text": "" },
+      { "op": "git", "args": ["add", "src/index.ts", ".gitignore", "src/.gitignore", "package.json", "deleted.ts", "vendor/lib.js", "min/app.min.js", "docs/readme.md"] },
+      { "op": "git", "args": ["add", "-f", "tracked-ignored.log", "node_modules/dep/index.js"] },
+      { "op": "linkentry", "path": "link-entry" },
+      { "op": "remove", "path": "deleted.ts" }
+    ],
+    "cases": [
+      { "root": "." },
+      { "root": ".", "exclude": ["src"], "ignoredFiles": ["untracked.ts", "keep.log"], "ignoredSubtrees": ["keep.log", "vendor"] },
+      { "root": "src" },
+      { "root": "docs" }
+    ]
+  },
+  {
+    "name": "git-nested",
+    "steps": [
+      { "op": "git", "args": ["init", "-q"] },
+      { "op": "write", "path": ".gitignore", "text": "ignored-dir/\n" },
+      { "op": "write", "path": "main.ts", "text": "" },
+      { "op": "write", "path": "sub/.gitignore", "text": "*.skip\n" },
+      { "op": "write", "path": "sub/inner.ts", "text": "" },
+      { "op": "write", "path": "sub/x.skip", "text": "" },
+      { "op": "git", "dir": "sub", "args": ["init", "-q"] },
+      { "op": "write", "path": "mod/m.ts", "text": "" },
+      { "op": "git", "dir": "mod", "args": ["init", "-q"] },
+      { "op": "git", "dir": "mod", "args": ["add", "m.ts"] },
+      { "op": "git", "dir": "mod", "args": ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "m"] },
+      { "op": "write", "path": "ignored-dir/inner/f.ts", "text": "" },
+      { "op": "write", "path": "plain/p.ts", "text": "" },
+      { "op": "junction", "path": "plain/junction", "target": "sub" },
+      { "op": "git", "args": ["add", "main.ts", ".gitignore", "mod"] }
+    ],
+    "cases": [
+      { "root": "." },
+      { "root": ".", "exclude": ["sub"], "ignoredSubtrees": ["mod"] },
+      { "root": "ignored-dir/inner" },
+      { "root": "sub" }
+    ]
+  },
+  {
+    "name": "walk-nested-git",
+    "steps": [
+      { "op": "write", "path": "outer.ts", "text": "" },
+      { "op": "write", "path": "repo/.gitignore", "text": "*.out\n" },
+      { "op": "write", "path": "repo/a.ts", "text": "" },
+      { "op": "write", "path": "repo/b.out", "text": "" },
+      { "op": "git", "dir": "repo", "args": ["init", "-q"] },
+      { "op": "write", "path": "empty-git/.git/placeholder", "text": "" },
+      { "op": "write", "path": "empty-git/e.ts", "text": "" }
+    ],
+    "cases": [{ "root": "." }, { "root": ".", "exclude": ["repo/b.out"], "ignoredSubtrees": ["repo/a.ts"] }]
+  },
+  {
+    "name": "walk-bad-gitfile",
+    "steps": [
+      { "op": "write", "path": "outer.ts", "text": "" },
+      { "op": "write", "path": "fake/.git", "text": "not a repository\n" },
+      { "op": "write", "path": "fake/f.ts", "text": "" }
+    ],
+    "cases": [{ "root": "." }]
+  }
+]

@@ -16,3 +16,5 @@ related: [migration-missing-lock-timeout]
 ## How to review or fix
 
 Check what the migration needs to protect. Use a weaker mode if it provides the required protection, or schedule the operation and minimize the work performed while holding the lock.
+
+This rule also checks `DETACH PARTITION` and `REFRESH MATERIALIZED VIEW` without `CONCURRENTLY` on existing objects. Check whether the partition layout allows a concurrent detach outside the transaction. For a concurrent refresh, check that the view is populated and has a suitable unique index.

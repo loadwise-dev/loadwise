@@ -1,0 +1,1569 @@
+[
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "array-hole-values/a.ts",
+    "line": 3,
+    "column": 36,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "array-hole-values/a.ts",
+    "line": 3,
+    "column": 36,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "array-hole-values/a.ts",
+       "line": 2,
+       "before": "  for (const [, id] of entries.entries()) {\n    const user = await prisma.user.findUnique({ where: { id } });",
+       "after": "  const users = await prisma.user.findMany({ where: { id: { in: Array.from(entries.entries(), ([, id]) => id) } } });\n  const usersById = new Map(users.map((user) => [user.id, user] as const));\n  for (const [, id] of entries.entries()) {\n    // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n    // per loop iteration.\n    const user = usersById.get(id) ?? null;"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "array-pair-index/a.ts",
+    "line": 3,
+    "column": 36,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "array-pair-index/a.ts",
+    "line": 3,
+    "column": 36,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "array-pair-index/a.ts",
+       "line": 2,
+       "before": "  for (const [index, id] of ids.entries()) {\n    const user = await prisma.user.findUnique({ where: { id } });",
+       "after": "  const users = await prisma.user.findMany({ where: { id: { in: ids.map((id) => id) } } });\n  const usersById = new Map(users.map((user) => [user.id, user] as const));\n  for (const [index, id] of ids.entries()) {\n    // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n    // per loop iteration.\n    const user = usersById.get(id) ?? null;"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "array-pattern-default/a.ts",
+    "line": 3,
+    "column": 36,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "array-pattern-default/a.ts",
+    "line": 3,
+    "column": 36,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "array-pattern-default/a.ts",
+       "line": 2,
+       "before": "  for (const [kind, id = 'x'] of pairs) {\n    const user = await prisma.user.findUnique({ where: { id } });",
+       "after": "  const users = await prisma.user.findMany({ where: { id: { in: pairs.map(([, id = 'x']) => id) } } });\n  const usersById = new Map(users.map((user) => [user.id, user] as const));\n  for (const [kind, id = 'x'] of pairs) {\n    // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n    // per loop iteration.\n    const user = usersById.get(id) ?? null;"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "jsdoc-array-parameter/a.js",
+    "line": 4,
+    "column": 36,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "jsdoc-array-parameter/a.js",
+    "line": 4,
+    "column": 36,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-array-parameter/a.js",
+       "line": 3,
+       "before": "  for (const id of ids) {\n    const user = await prisma.user.findUnique({ where: { id } });",
+       "after": "  const users = await prisma.user.findMany({ where: { id: { in: Array.from(ids) } } });\n  const usersById = new Map(users.map((user) => [user.id, user]));\n  for (const id of ids) {\n    // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n    // per loop iteration.\n    const user = usersById.get(id) ?? null;"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "jsdoc-iterable-parameter/a.js",
+    "line": 4,
+    "column": 36,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "jsdoc-iterable-parameter/a.js",
+    "line": 4,
+    "column": 36,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-iterable-parameter/a.js",
+       "line": 3,
+       "before": "  for (const id of ids) {\n    const user = await prisma.user.findUnique({ where: { id } });",
+       "after": "  const users = await prisma.user.findMany({ where: { id: { in: Array.from(ids) } } });\n  const usersById = new Map(users.map((user) => [user.id, user]));\n  for (const id of ids) {\n    // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n    // per loop iteration.\n    const user = usersById.get(id) ?? null;"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "jsdoc-cast-collection/a.js",
+    "line": 3,
+    "column": 36,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "jsdoc-cast-collection/a.js",
+    "line": 3,
+    "column": 36,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-cast-collection/a.js",
+       "line": 2,
+       "before": "  for (const id of /** @type {string[]} */ (ids)) {\n    const user = await prisma.user.findUnique({ where: { id } });",
+       "after": "  const users = await prisma.user.findMany({ where: { id: { in: Array.from(ids) } } });\n  const usersById = new Map(users.map((user) => [user.id, user]));\n  for (const id of /** @type {string[]} */ (ids)) {\n    // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n    // per loop iteration.\n    const user = usersById.get(id) ?? null;"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "jsdoc-cast-initializer/a.js",
+    "line": 4,
+    "column": 36,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "jsdoc-cast-initializer/a.js",
+    "line": 4,
+    "column": 36,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-cast-initializer/a.js",
+       "line": 3,
+       "before": "  for (const id of ids) {\n    const user = await prisma.user.findUnique({ where: { id } });",
+       "after": "  const users = await prisma.user.findMany({ where: { id: { in: ids } } });\n  const usersById = new Map(users.map((user) => [user.id, user]));\n  for (const id of ids) {\n    // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n    // per loop iteration.\n    const user = usersById.get(id) ?? null;"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "jsdoc-cast-read/a.js",
+    "line": 3,
+    "column": 56,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "jsdoc-cast-read/a.js",
+    "line": 3,
+    "column": 56,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-cast-read/a.js",
+       "line": 2,
+       "before": "  for (const id of ids) {\n    const user = /** @type {any} */ (await prisma.user.findUnique({ where: { id } }));",
+       "after": "  const users = await prisma.user.findMany({ where: { id: { in: Array.from(ids) } } });\n  const usersById = new Map(users.map((user) => [user.id, user]));\n  for (const id of ids) {\n    // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n    // per loop iteration.\n    const user = /** @type {any} */ (usersById.get(id) ?? null);"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "jsdoc-cast-key/a.js",
+    "line": 3,
+    "column": 36,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "jsdoc-cast-key/a.js",
+    "line": 3,
+    "column": 36,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-cast-key/a.js",
+       "line": 2,
+       "before": "  for (const item of items) {\n    const user = await prisma.user.findUnique({ where: { id: /** @type {string} */ (item.id) } });",
+       "after": "  const users = await prisma.user.findMany({ where: { id: { in: Array.from(items, (item) => (item.id)) } } });\n  const usersById = new Map(users.map((user) => [user.id, user]));\n  for (const item of items) {\n    // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n    // per loop iteration.\n    const user = usersById.get((item.id)) ?? null;"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-count-materialization",
+    "file": "jsdoc-cast-count/a.js",
+    "line": 2,
+    "column": 50,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-count-materialization",
+    "file": "jsdoc-cast-count/a.js",
+    "line": 2,
+    "column": 50,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-cast-count/a.js",
+       "line": 2,
+       "before": "  return /** @type {any[]} */ (await prisma.user.findMany()).length;",
+       "after": "  // Loadwise prisma-count-materialization: count() makes the database count the\n  // rows instead of loading them all to take the length.\n  return /** @type {any[]} */ await prisma.user.count();"
+      }
+     ],
+     "safety": "safe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-filter-materialization",
+    "file": "jsdoc-cast-filter/a.js",
+    "line": 2,
+    "column": 64,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-filter-materialization",
+    "file": "jsdoc-cast-filter/a.js",
+    "line": 2,
+    "column": 64,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-cast-filter/a.js",
+       "line": 2,
+       "before": "  return (/** @type {any[]} */ (await prisma.user.findMany())).filter((user) => user.age === 3);",
+       "after": "  // Loadwise prisma-filter-materialization: The equality filter runs in the\n  // database, so only matching rows are loaded.\n  return await prisma.user.findMany({ where: { age: 3 } });"
+      }
+     ],
+     "note": "The database now compares the value: check case-insensitive collations, and Decimal, BigInt or DateTime fields that JavaScript `===` never matched.",
+     "safety": "safe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "jsdoc-cast-data/a.js",
+    "line": 3,
+    "column": 23,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "jsdoc-cast-data/a.js",
+    "line": 3,
+    "column": 23,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-cast-data/a.js",
+       "line": 2,
+       "before": "  for (const item of items) {\n    await prisma.user.create({ data: { name: /** @type {string} */ (item.name) } });\n  }",
+       "after": "  // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n  // per loop iteration.\n  await prisma.user.createMany({ data: Array.from(items, (item) => ({ name: /** @type {string} */ (item.name) })) });"
+      }
+     ],
+     "note": "createMany inserts every row in one statement: it returns only a count, runs no nested writes, and one failing row now rejects the whole batch.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "prisma-count/a.ts",
+    "line": 3,
+    "column": 37,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "prisma-count/a.ts",
+    "line": 3,
+    "column": 37,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "prisma-count/a.ts",
+       "line": 2,
+       "before": "  for (const user of users) {\n    const total = await prisma.post.count({ where: { authorId: user.id, live: true } });",
+       "after": "  const postCounts = await prisma.post.groupBy({ by: ['authorId'], where: { authorId: { in: users.map((user) => user.id) }, live: true }, _count: { _all: true } });\n  const postCountByAuthorId = new Map(postCounts.map((row) => [row.authorId, row._count._all] as const));\n  for (const user of users) {\n    // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n    // per loop iteration.\n    const total = postCountByAuthorId.get(user.id) ?? 0;"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "prisma-aggregate/a.ts",
+    "line": 3,
+    "column": 37,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "prisma-aggregate/a.ts",
+    "line": 3,
+    "column": 37,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "prisma-aggregate/a.ts",
+       "line": 2,
+       "before": "  for (const user of users) {\n    const total = await prisma.post.aggregate({ where: { authorId: user.id }, _sum: { views: true }, _count: { id: true } });",
+       "after": "  const postTotals = await prisma.post.groupBy({ by: ['authorId'], where: { authorId: { in: users.map((user) => user.id) } }, _sum: { views: true }, _count: { id: true } });\n  const postTotalByAuthorId = new Map(postTotals.map((row) => [row.authorId, row] as const));\n  for (const user of users) {\n    // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n    // per loop iteration.\n    const total = postTotalByAuthorId.get(user.id) ?? { _sum: { views: null }, _count: { id: 0 } };"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "prisma-list-select/a.ts",
+    "line": 3,
+    "column": 37,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "prisma-list-select/a.ts",
+    "line": 3,
+    "column": 37,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "prisma-list-select/a.ts",
+       "line": 2,
+       "before": "  for (const user of users) {\n    const posts = await prisma.post.findMany({ where: { authorId: user.key }, select: { title: true }, orderBy: { id: 'asc' } });",
+       "after": "  const existingPosts = await prisma.post.findMany({ where: { authorId: { in: users.map((user) => user.key) } }, select: { title: true, authorId: true }, orderBy: { id: 'asc' } });\n  const existingPostsByAuthorId = new Map<unknown, typeof existingPosts>();\n  for (const post of existingPosts) {\n    const group = existingPostsByAuthorId.get(post.authorId) ?? [];\n    group.push(post);\n    existingPostsByAuthorId.set(post.authorId, group);\n  }\n  for (const user of users) {\n    // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n    // per loop iteration.\n    const posts = [...(existingPostsByAuthorId.get(user.key) ?? [])];"
+      }
+     ],
+     "note": "Rows are grouped through a Map in query order, so the key must be a string or number of the same type the column comes back as (not a Date, Decimal, Buffer or a bigint read as a string), and is compared exactly, without a case-insensitive collation. An item whose key is null or undefined now gets no rows, where its own query matched rows with a null key (or, for undefined, no filter at all). The select now also reads `authorId` to group rows by item.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "prisma-guarded/a.ts",
+    "line": 4,
+    "column": 36,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "prisma-guarded/a.ts",
+    "line": 4,
+    "column": 36,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "prisma-guarded/a.ts",
+       "line": 2,
+       "before": "  for (const user of users) {\n    if (!user.team) continue;\n    const post = await prisma.post.findFirst({ where: { slug: user.team.lead.slug } });",
+       "after": "  const posts = await prisma.post.findMany({ where: { slug: { in: users.map((user) => user.team?.lead?.slug).filter((key) => key != null) } } });\n  const postsBySlug = new Map(posts.map((post) => [post.slug, post] as const).reverse());\n  for (const user of users) {\n    if (!user.team) continue;\n    // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n    // per loop iteration.\n    const post = postsBySlug.get(user.team.lead.slug) ?? null;"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer). If several rows share a key, the Map keeps the first one the batched query returns; without an explicit order that may not be the row the per-item query returned. The read now runs once before the loop, so rows the loop itself writes are not seen by later items: check that no two items share a key.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "prisma-inlined-local/a.ts",
+    "line": 4,
+    "column": 36,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "prisma-inlined-local/a.ts",
+    "line": 4,
+    "column": 36,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "prisma-inlined-local/a.ts",
+       "line": 2,
+       "before": "  for (const user of users) {\n    const slug = user.name + '-x';\n    const post = await prisma.post.findUnique({ where: { slug } });",
+       "after": "  const posts = await prisma.post.findMany({ where: { slug: { in: users.map((user) => user.name + '-x') } } });\n  const postsBySlug = new Map(posts.map((post) => [post.slug, post] as const));\n  for (const user of users) {\n    const slug = user.name + '-x';\n    // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n    // per loop iteration.\n    const post = postsBySlug.get(slug) ?? null;"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "prisma-update-transaction/a.ts",
+    "line": 3,
+    "column": 23,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "prisma-update-transaction/a.ts",
+    "line": 3,
+    "column": 23,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "prisma-update-transaction/a.ts",
+       "line": 2,
+       "before": "  for (const user of users) {\n    await prisma.post.update({ where: { id: user.id }, data: { name: user.name } });\n  }",
+       "after": "  // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n  // per loop iteration.\n  await prisma.$transaction(users.map((user) => prisma.post.update({ where: { id: user.id }, data: { name: user.name } })));"
+      }
+     ],
+     "note": "The writes now run in one transaction: if one fails, the earlier ones roll back instead of staying applied.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "prisma-long-update/a.ts",
+    "line": 3,
+    "column": 23,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "prisma-long-update/a.ts",
+    "line": 3,
+    "column": 23,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "prisma-long-update/a.ts",
+       "line": 2,
+       "before": "  for (const user of users) {\n    await prisma.post.update({",
+       "after": "  // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n  // per loop iteration.\n  await prisma.$transaction(users.map((user) => prisma.post.update({"
+      },
+      {
+       "file": "prisma-long-update/a.ts",
+       "line": 9,
+       "before": "    });\n  }",
+       "after": "    })));"
+      }
+     ],
+     "note": "The writes now run in one transaction: if one fails, the earlier ones roll back instead of staying applied.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "prisma-create-map/a.ts",
+    "line": 2,
+    "column": 53,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "prisma-create-map/a.ts",
+    "line": 2,
+    "column": 53,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "prisma-create-map/a.ts",
+       "line": 2,
+       "before": "  await Promise.all(users.map((user) => prisma.post.create({ data: { name: user.name } })));",
+       "after": "  // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n  // per loop iteration.\n  await prisma.post.createMany({ data: users.map((user) => ({ name: user.name })) });"
+      }
+     ],
+     "note": "createMany inserts every row in one statement: it returns only a count, runs no nested writes, and one failing row now rejects the whole batch.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-top-k-materialization",
+    "file": "prisma-top-k/a.ts",
+    "line": 2,
+    "column": 92,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-top-k-materialization",
+    "file": "prisma-top-k/a.ts",
+    "line": 2,
+    "column": 92,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "prisma-top-k/a.ts",
+       "line": 2,
+       "before": "  return (await prisma.post.findMany({ where: { live: true }, orderBy: [{ id: 'asc' }] })).sort((a, b) => b.score - a.score).slice(0, 1_0);",
+       "after": "  // Loadwise prisma-top-k-materialization: The database sorts and returns only\n  // the top rows, so the rest are never loaded.\n  return await prisma.post.findMany({ where: { live: true }, orderBy: [{ score: 'desc' }, { id: 'asc' }], take: 10 });"
+      }
+     ],
+     "note": "Check NULL placement: the database orders NULLs itself, while the JavaScript comparator treated them as 0.",
+     "safety": "safe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-first-materialization",
+    "file": "prisma-first-null-safe/a.ts",
+    "line": 2,
+    "column": 35,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-first-materialization",
+    "file": "prisma-first-null-safe/a.ts",
+    "line": 2,
+    "column": 35,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "prisma-first-null-safe/a.ts",
+       "line": 2,
+       "before": "  const post = (await prisma.post.findMany({ where: { live: true } }))[0];",
+       "after": "  // Loadwise prisma-first-materialization: The query reads only the first row\n  // instead of loading every match.\n  const post = await prisma.post.findFirst({ where: { live: true } });"
+      }
+     ],
+     "safety": "safe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-first-materialization",
+    "file": "jsdoc-satisfies-first/a.js",
+    "line": 3,
+    "column": 35,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-first-materialization",
+    "file": "jsdoc-satisfies-first/a.js",
+    "line": 3,
+    "column": 35,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-satisfies-first/a.js",
+       "line": 2,
+       "before": "  /** @satisfies {object} */",
+       "after": "  // Loadwise prisma-first-materialization: The query reads only the first row\n  // instead of loading every match.\n  /** @satisfies {object} */"
+      },
+      {
+       "file": "jsdoc-satisfies-first/a.js",
+       "line": 3,
+       "before": "  const post = (await prisma.post.findMany())[0];",
+       "after": "  const post = await prisma.post.findFirst();"
+      }
+     ],
+     "safety": "safe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-count-materialization",
+    "file": "jsdoc-satisfies-count/a.js",
+    "line": 3,
+    "column": 36,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-count-materialization",
+    "file": "jsdoc-satisfies-count/a.js",
+    "line": 3,
+    "column": 36,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-satisfies-count/a.js",
+       "line": 2,
+       "before": "  /** @satisfies {number} */",
+       "after": "  // Loadwise prisma-count-materialization: count() makes the database count the\n  // rows instead of loading them all to take the length.\n  /** @satisfies {number} */"
+      },
+      {
+       "file": "jsdoc-satisfies-count/a.js",
+       "line": 3,
+       "before": "  const total = (await prisma.post.findMany()).length;",
+       "after": "  const total = await prisma.post.count();"
+      }
+     ],
+     "safety": "safe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "jsdoc-typed-return-create/a.js",
+    "line": 4,
+    "column": 24,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "prisma-query-in-loop",
+    "file": "jsdoc-typed-return-create/a.js",
+    "line": 4,
+    "column": 24,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "jsdoc-typed-return-create/a.js",
+       "line": 2,
+       "before": "  await Promise.all(names.map((name) => {\n    /** @type {any} */\n    return prisma.user.create({ data: { name } });\n  }));",
+       "after": "  // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n  // per loop iteration.\n  await prisma.user.createMany({ data: names.map((name) => ({ name })) });"
+      }
+     ],
+     "note": "createMany inserts every row in one statement: it returns only a count, runs no nested writes, and one failing row now rejects the whole batch.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "pg-query-in-loop",
+    "file": "pg-aliased-rows/a.ts",
+    "line": 3,
+    "column": 41,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "pg-query-in-loop",
+    "file": "pg-aliased-rows/a.ts",
+    "line": 3,
+    "column": 41,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "pg-aliased-rows/a.ts",
+       "line": 2,
+       "before": "  for (const user of users) {\n    const { rows: orders } = await pool.query('SELECT id, o_items.User_Id FROM public.o_items WHERE User_Id = $1', [user.id]);",
+       "after": "  const { rows: oItems } = await pool.query('SELECT id, o_items.User_Id FROM public.o_items WHERE User_Id = ANY($1)', [users.map((user) => user.id)]);\n  const oItemsByUserId = new Map();\n  for (const row of oItems) { const group = oItemsByUserId.get(String(row.user_id)); if (group) group.push(row); else oItemsByUserId.set(String(row.user_id), [row]); }\n  for (const user of users) {\n    // Loadwise pg-query-in-loop: One query for all the items replaces one query per\n    // loop iteration.\n    const orders = oItemsByUserId.get(String(user.id)) ?? [];"
+      }
+     ],
+     "note": "Rows are grouped by String(key) because pg returns bigint and numeric columns as strings; check date or case-insensitive keys.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "pg-count-materialization",
+    "file": "pg-non-ascii/a.ts",
+    "line": 2,
+    "column": 104,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "pg-count-materialization",
+    "file": "pg-non-ascii/a.ts",
+    "line": 2,
+    "column": 104,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "pg-non-ascii/a.ts",
+       "line": 2,
+       "before": "  const label = 'é😀'; const total = (await pool.query('SELECT id, naïve FROM café WHERE x = 1')).rows.length;",
+       "after": "  const label = 'é😀'; const total = Number((await pool.query('SELECT COUNT(*) AS total FROM café WHERE x = 1')).rows[0].total);"
+      }
+     ],
+     "safety": "safe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "redis-command-in-loop",
+    "file": "redis-get/a.ts",
+    "line": 4,
+    "column": 30,
+    "message": "use `client.mget(...)`"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "redis-command-in-loop",
+    "file": "redis-get/a.ts",
+    "line": 4,
+    "column": 30,
+    "message": "use `client.mget(...)`",
+    "fix": {
+     "changes": [
+      {
+       "file": "redis-get/a.ts",
+       "line": 2,
+       "before": "  for (const item of items) {\n    const key = `user:${item.id}`;\n    const hit = await client.get(key);",
+       "after": "  const keys = items.map((item) => `user:${item.id}`);\n  const values = keys.length ? await client.mget(keys) : [];\n  const hitByKey = new Map(keys.map((key, index) => [key, values[index]] as const));\n  for (const item of items) {\n    const key = `user:${item.id}`;\n    // Loadwise redis-command-in-loop: The commands are sent together, so the loop\n    // costs one round trip instead of one per key.\n    const hit = hitByKey.get(key) ?? null;"
+      }
+     ],
+     "note": "On Redis Cluster every key must hash to the same slot (use a {hash tag}), or keep one command per slot.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "redis-command-in-loop",
+    "file": "redis-del-all/a.ts",
+    "line": 2,
+    "column": 44,
+    "message": "use `client.del(...keys)`"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "redis-command-in-loop",
+    "file": "redis-del-all/a.ts",
+    "line": 2,
+    "column": 44,
+    "message": "use `client.del(...keys)`",
+    "fix": {
+     "changes": [
+      {
+       "file": "redis-del-all/a.ts",
+       "line": 2,
+       "before": "  await Promise.all(ids.map((id) => client.del(`user:${id}`)));",
+       "after": "  // Loadwise redis-command-in-loop: The commands are sent together, so the loop\n  // costs one round trip instead of one per key.\n  const keysToDelete = ids.map((id) => `user:${id}`);\n  for (let deleteOffset = 0; deleteOffset < keysToDelete.length; deleteOffset += 1000) await client.del(...keysToDelete.slice(deleteOffset, deleteOffset + 1000));"
+      }
+     ],
+     "note": "On Redis Cluster every key must hash to the same slot (use a {hash tag}), or keep one command per slot.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "redis-command-in-loop",
+    "file": "redis-set-pipeline/a.ts",
+    "line": 2,
+    "column": 44,
+    "message": "use `client.pipeline()`"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "redis-command-in-loop",
+    "file": "redis-set-pipeline/a.ts",
+    "line": 2,
+    "column": 44,
+    "message": "use `client.pipeline()`",
+    "fix": {
+     "changes": [
+      {
+       "file": "redis-set-pipeline/a.ts",
+       "line": 2,
+       "before": "  await Promise.all(ids.map((id) => client.set(id, \"1\", 'EX', 60)));",
+       "after": "  // Loadwise redis-command-in-loop: The commands are sent together, so the loop\n  // costs one round trip instead of one per key.\n  await client.pipeline(ids.map((id) => [\"set\", id, \"1\", 'EX', 60])).exec().then((replies) => (replies ?? []).map(([error, reply]) => { if (error) throw error; return reply; }));"
+      }
+     ],
+     "note": "A pipeline sends every command in one round trip; it resolves to unknown[] replies, so retype any use of the result.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "drizzle-query-in-loop",
+    "file": "drizzle-select/a.ts",
+    "line": 4,
+    "column": 48,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "drizzle-query-in-loop",
+    "file": "drizzle-select/a.ts",
+    "line": 4,
+    "column": 48,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "drizzle-select/a.ts",
+       "line": 1,
+       "before": "import { eq } from 'drizzle-orm';\nexport async function run(items: Item[]) {\n  for (const item of items) {\n    const rows = await db.select().from(users).where(eq(users.teamId, item.teamId));",
+       "after": "import { eq, inArray } from 'drizzle-orm';\nexport async function run(items: Item[]) {\n  const userTeamIds = items.map((item) => item.teamId);\n  const userRows = userTeamIds.length ? await db.select().from(users).where(inArray(users.teamId, userTeamIds)) : [];\n  const userRowsByTeamId = new Map<unknown, typeof userRows>();\n  for (const user of userRows) {\n    const group = userRowsByTeamId.get(user.teamId) ?? [];\n    group.push(user);\n    userRowsByTeamId.set(user.teamId, group);\n  }\n  for (const item of items) {\n    // Loadwise drizzle-query-in-loop: One batched statement for all the items\n    // replaces one statement per loop iteration.\n    const rows = [...(userRowsByTeamId.get(item.teamId) ?? [])];"
+      }
+     ],
+     "note": "Rows are grouped through a Map in query order, so the key must be a string or number of the same type the column comes back as (not a Date, Decimal, Buffer or a bigint read as a string), and is compared exactly, without a case-insensitive collation. The query is skipped when there are no keys, since older Drizzle versions reject an empty list.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "drizzle-query-in-loop",
+    "file": "drizzle-first/a.ts",
+    "line": 4,
+    "column": 38,
+    "message": ""
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "drizzle-query-in-loop",
+    "file": "drizzle-first/a.ts",
+    "line": 4,
+    "column": 38,
+    "message": "",
+    "fix": {
+     "changes": [
+      {
+       "file": "drizzle-first/a.ts",
+       "line": 1,
+       "before": "import { eq } from 'drizzle-orm';\nexport async function run(items: Item[]) {\n  for (const item of items) {\n    const row = await db.query.users.findFirst({ where: eq(users.email, item.email), with: { team: true } });",
+       "after": "import { eq, inArray } from 'drizzle-orm';\nexport async function run(items: Item[]) {\n  const userEmails = items.map((item) => item.email);\n  const userRows = userEmails.length ? await db.query.users.findMany({ where: inArray(users.email, userEmails), with: { team: true } }) : [];\n  const userRowsByEmail = new Map(userRows.map((user) => [user.email, user] as const).reverse());\n  for (const item of items) {\n    // Loadwise drizzle-query-in-loop: One batched statement for all the items\n    // replaces one statement per loop iteration.\n    const row = userRowsByEmail.get(item.email);"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer). If several rows share a key, the Map keeps the first one the batched query returns; without an explicit order that may not be the row the per-item query returned. The query is skipped when there are no keys, since older Drizzle versions reject an empty list.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "mongoose-lean/a.ts",
+    "line": 3,
+    "column": 65,
+    "message": "Mongoose `User.findOne()` runs per item"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "mongoose-lean/a.ts",
+    "line": 3,
+    "column": 65,
+    "message": "Mongoose `User.findOne()` runs per item",
+    "fix": {
+     "changes": [
+      {
+       "file": "mongoose-lean/a.ts",
+       "line": 2,
+       "before": "  for (const item of items) {\n    const user = await UserModel.findOne({ email: item.email }).lean();",
+       "after": "  const users = await UserModel.find({ email: { $in: items.map((item) => item.email) } }).lean();\n  const usersByEmail = new Map(users.map((user) => [String(user.email), user] as const).reverse());\n  for (const item of items) {\n    // Loadwise orm-query-in-loop: One batched operation for all the items replaces\n    // one operation per loop iteration.\n    const user = usersByEmail.get(String(item.email)) ?? null;"
+      }
+     ],
+     "note": "Documents are matched by String(key), so ObjectId and string keys meet; check keys of other types, and that the projection or `lean()` still returns the key field. If several rows share a key, the Map keeps the first one the batched query returns; without an explicit order that may not be the row the per-item query returned. An item whose key is null or undefined now gets no rows, where its own query matched rows with a null key (or, for undefined, no filter at all).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "mongoose-find-by-id/a.ts",
+    "line": 3,
+    "column": 35,
+    "message": "Mongoose `User.findById()` runs per item"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "mongoose-find-by-id/a.ts",
+    "line": 3,
+    "column": 35,
+    "message": "Mongoose `User.findById()` runs per item",
+    "fix": {
+     "changes": [
+      {
+       "file": "mongoose-find-by-id/a.ts",
+       "line": 2,
+       "before": "  for (const item of items) {\n    const user = await models.Bus.findById(item.id);",
+       "after": "  const bus = await models.Bus.find({ _id: { $in: items.map((item) => item.id) } });\n  const busBy_id = new Map(bus.map((row) => [String(row._id), row] as const));\n  for (const item of items) {\n    // Loadwise orm-query-in-loop: One batched operation for all the items replaces\n    // one operation per loop iteration.\n    const user = busBy_id.get(String(item.id)) ?? null;"
+      }
+     ],
+     "note": "Documents are matched by String(key), so ObjectId and string keys meet; check keys of other types, and that the projection or `lean()` still returns the key field.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "mongoose-non-ascii-model/a.ts",
+    "line": 3,
+    "column": 30,
+    "message": "Mongoose `Élève.findById()` runs per item"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "mongoose-non-ascii-model/a.ts",
+    "line": 3,
+    "column": 30,
+    "message": "Mongoose `Élève.findById()` runs per item"
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "sequelize-find-one/a.ts",
+    "line": 4,
+    "column": 29,
+    "message": "Sequelize.findOne runs per item"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "sequelize-find-one/a.ts",
+    "line": 4,
+    "column": 29,
+    "message": "Sequelize.findOne runs per item",
+    "fix": {
+     "changes": [
+      {
+       "file": "sequelize-find-one/a.ts",
+       "line": 1,
+       "before": "import { Model } from 'sequelize';\nexport async function run(items: Item[]) {\n  for (const item of items) {\n    const user = await User.findOne({ where: { email: item.email }, raw: true });",
+       "after": "import { Model, Op } from 'sequelize';\nexport async function run(items: Item[]) {\n  const users = await User.findAll({ where: { email: { [Op.in]: items.map((item) => item.email) } }, raw: true });\n  const usersByEmail = new Map(users.map((user) => [user.email, user] as const).reverse());\n  for (const item of items) {\n    // Loadwise orm-query-in-loop: One batched operation for all the items replaces\n    // one operation per loop iteration.\n    const user = usersByEmail.get(item.email) ?? null;"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number of the same type the column comes back as (BIGINT and DECIMAL columns often come back as strings). If several rows share a key, the Map keeps the first one the batched query returns; without an explicit order that may not be the row the per-item query returned. An item whose key is null or undefined now gets no rows, where its own query matched rows with a null key (or, for undefined, no filter at all).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "sequelize-find-all/a.ts",
+    "line": 4,
+    "column": 29,
+    "message": "Sequelize.findAll runs per item"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "sequelize-find-all/a.ts",
+    "line": 4,
+    "column": 29,
+    "message": "Sequelize.findAll runs per item",
+    "fix": {
+     "changes": [
+      {
+       "file": "sequelize-find-all/a.ts",
+       "line": 1,
+       "before": "import { Model } from 'sequelize';\nexport async function run(items: Item[]) {\n  for (const item of items) {\n    const list = await User.findAll({ where: { teamId: item.id }, order: [['id', 'ASC']] });",
+       "after": "import { Model, Op } from 'sequelize';\nexport async function run(items: Item[]) {\n  const users = await User.findAll({ where: { teamId: { [Op.in]: items.map((item) => item.id) } }, order: [['id', 'ASC']] });\n  const usersByTeamId = new Map<unknown, typeof users>();\n  for (const user of users) {\n    const group = usersByTeamId.get(user.teamId) ?? [];\n    group.push(user);\n    usersByTeamId.set(user.teamId, group);\n  }\n  for (const item of items) {\n    // Loadwise orm-query-in-loop: One batched operation for all the items replaces\n    // one operation per loop iteration.\n    const list = usersByTeamId.get(item.id) ?? [];"
+      }
+     ],
+     "note": "Rows are grouped through a Map in query order, so the key must be a string or number of the same type the column comes back as (not a Date, Decimal, Buffer or a bigint read as a string), and is compared exactly, without a case-insensitive collation.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "typeorm-find/a.ts",
+    "line": 4,
+    "column": 41,
+    "message": "TypeORM.find runs per item"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "typeorm-find/a.ts",
+    "line": 4,
+    "column": 41,
+    "message": "TypeORM.find runs per item",
+    "fix": {
+     "changes": [
+      {
+       "file": "typeorm-find/a.ts",
+       "line": 1,
+       "before": "import { Repository } from 'typeorm';\nexport async function run(items: Item[]) {\n  for (const item of items) {\n    const result = await userRepository.find({ where: { teamId: item.teamId } });",
+       "after": "import { Repository, In } from 'typeorm';\nexport async function run(items: Item[]) {\n  const users = await userRepository.find({ where: { teamId: In(items.map((item) => item.teamId)) } });\n  const usersByTeamId = new Map<unknown, typeof users>();\n  for (const user of users) {\n    const group = usersByTeamId.get(user.teamId) ?? [];\n    group.push(user);\n    usersByTeamId.set(user.teamId, group);\n  }\n  for (const item of items) {\n    // Loadwise orm-query-in-loop: One batched operation for all the items replaces\n    // one operation per loop iteration.\n    const result = [...(usersByTeamId.get(item.teamId) ?? [])];"
+      }
+     ],
+     "note": "Rows are grouped through a Map in query order, so the key must be a string or number of the same type the column comes back as (not a Date, Decimal, Buffer or a bigint read as a string), and is compared exactly, without a case-insensitive collation. An item whose key is null or undefined now gets no rows, where its own query matched rows with a null key (or, for undefined, no filter at all).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "typeorm-findOne/a.ts",
+    "line": 4,
+    "column": 41,
+    "message": "TypeORM.findOne runs per item"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "typeorm-findOne/a.ts",
+    "line": 4,
+    "column": 41,
+    "message": "TypeORM.findOne runs per item",
+    "fix": {
+     "changes": [
+      {
+       "file": "typeorm-findOne/a.ts",
+       "line": 1,
+       "before": "import { Repository } from 'typeorm';\nexport async function run(items: Item[]) {\n  for (const item of items) {\n    const result = await userRepository.findOne({ where: { teamId: item.teamId } });",
+       "after": "import { Repository, In } from 'typeorm';\nexport async function run(items: Item[]) {\n  const users = await userRepository.find({ where: { teamId: In(items.map((item) => item.teamId)) } });\n  const usersByTeamId = new Map(users.map((user) => [user.teamId, user] as const).reverse());\n  for (const item of items) {\n    // Loadwise orm-query-in-loop: One batched operation for all the items replaces\n    // one operation per loop iteration.\n    const result = usersByTeamId.get(item.teamId) ?? null;"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer). If several rows share a key, the Map keeps the first one the batched query returns; without an explicit order that may not be the row the per-item query returned.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "typeorm-exists/a.ts",
+    "line": 4,
+    "column": 41,
+    "message": "TypeORM.exists runs per item"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "typeorm-exists/a.ts",
+    "line": 4,
+    "column": 41,
+    "message": "TypeORM.exists runs per item",
+    "fix": {
+     "changes": [
+      {
+       "file": "typeorm-exists/a.ts",
+       "line": 1,
+       "before": "import { Repository } from 'typeorm';\nexport async function run(items: Item[]) {\n  for (const item of items) {\n    const result = await userRepository.exists({ where: { teamId: item.teamId } });",
+       "after": "import { Repository, In } from 'typeorm';\nexport async function run(items: Item[]) {\n  const users = await userRepository.find({ where: { teamId: In(items.map((item) => item.teamId)) }, select: { teamId: true } });\n  const userTeamIds = new Set(users.map((row) => row.teamId));\n  for (const item of items) {\n    // Loadwise orm-query-in-loop: One batched operation for all the items replaces\n    // one operation per loop iteration.\n    const result = userTeamIds.has(item.teamId);"
+      }
+     ],
+     "note": "Keys are matched through a Set, so the key must be a string or number value (not a Date, Decimal or Buffer).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "typeorm-count/a.ts",
+    "line": 4,
+    "column": 41,
+    "message": "TypeORM.count runs per item"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "typeorm-count/a.ts",
+    "line": 4,
+    "column": 41,
+    "message": "TypeORM.count runs per item",
+    "fix": {
+     "changes": [
+      {
+       "file": "typeorm-count/a.ts",
+       "line": 1,
+       "before": "import { Repository } from 'typeorm';\nexport async function run(items: Item[]) {\n  for (const item of items) {\n    const result = await userRepository.count({ where: { teamId: item.teamId } });",
+       "after": "import { Repository, In } from 'typeorm';\nexport async function run(items: Item[]) {\n  const userCounts = await userRepository\n    .createQueryBuilder('row')\n    .select('row.teamId', 'groupKey')\n    .addSelect('COUNT(*)', 'total')\n    .where({ teamId: In(items.map((item) => item.teamId)) })\n    .groupBy('row.teamId')\n    .getRawMany();\n  const userCountByTeamId = new Map(userCounts.map((row) => [row.groupKey, Number(row.total)] as const));\n  for (const item of items) {\n    // Loadwise orm-query-in-loop: One batched operation for all the items replaces\n    // one operation per loop iteration.\n    const result = userCountByTeamId.get(item.teamId) ?? 0;"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "typeorm-promise-all/a.ts",
+    "line": 3,
+    "column": 56,
+    "message": "TypeORM.findOneBy runs per item"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "orm-query-in-loop",
+    "file": "typeorm-promise-all/a.ts",
+    "line": 3,
+    "column": 56,
+    "message": "TypeORM.findOneBy runs per item",
+    "fix": {
+     "changes": [
+      {
+       "file": "typeorm-promise-all/a.ts",
+       "line": 1,
+       "before": "import { Repository } from 'typeorm';\nexport async function run(ids: string[]) {\n  const users = await Promise.all(ids.map((id) => repo.findOneBy({ id })));",
+       "after": "import { Repository, In } from 'typeorm';\nexport async function run(ids: string[]) {\n  // Loadwise orm-query-in-loop: One batched operation for all the items replaces\n  // one operation per loop iteration.\n  const rows = await repo.findBy({ id: In(ids) });\n  const rowsById = new Map(rows.map((row) => [row.id, row] as const));\n  const users = ids.map((id) => rowsById.get(id) ?? null);"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "notification-send-in-loop",
+    "file": "send-firebase/a.ts",
+    "line": 3,
+    "column": 21,
+    "message": "sends one firebase-admin messaging message per item, so"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "notification-send-in-loop",
+    "file": "send-firebase/a.ts",
+    "line": 3,
+    "column": 21,
+    "message": "sends one firebase-admin messaging message per item, so",
+    "fix": {
+     "changes": [
+      {
+       "file": "send-firebase/a.ts",
+       "line": 2,
+       "before": "  for (const token of tokens) {\n    await messaging.send({ token, data: { a: '1' } });\n  }",
+       "after": "  // Loadwise notification-send-in-loop: The messages go out in one batch call\n  // instead of one request per loop iteration.\n  for (let start = 0; start < tokens.length; start += 500) {\n    await messaging.sendEach(tokens.slice(start, start + 500).map((token) => ({ token, data: { a: '1' } })));\n  }"
+      }
+     ],
+     "note": "Messages now go out through sendEach in batches of 500, which resolves with a per-message BatchResponse instead of rejecting: a bad token no longer throws or stops the remaining sends, so check `failureCount` if failures matter.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ },
+ {
+  "project": "cases",
+  "stderr": "",
+  "findings": [
+   {
+    "ruleId": "notification-send-in-loop",
+    "file": "send-expo/a.ts",
+    "line": 3,
+    "column": 16,
+    "message": "sends one expo-server-sdk message per item, so"
+   }
+  ],
+  "after": [
+   {
+    "ruleId": "notification-send-in-loop",
+    "file": "send-expo/a.ts",
+    "line": 3,
+    "column": 16,
+    "message": "sends one expo-server-sdk message per item, so",
+    "fix": {
+     "changes": [
+      {
+       "file": "send-expo/a.ts",
+       "line": 2,
+       "before": "  for (const user of users) {\n    await expo.sendPushNotificationsAsync([{ to: user.token, body: 'x' }]);\n  }",
+       "after": "  // Loadwise notification-send-in-loop: The messages go out in one batch call\n  // instead of one request per loop iteration.\n  for (const chunk of expo.chunkPushNotifications(Array.from(users, (user) => ({ to: user.token, body: 'x' })))) {\n    await expo.sendPushNotificationsAsync(chunk);\n  }"
+      }
+     ],
+     "note": "Messages now go out in Expo chunks of up to 100 per request: a failed request loses its whole chunk and stops later chunks, and per-message errors still come back only as tickets.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   }
+  ]
+ }
+]

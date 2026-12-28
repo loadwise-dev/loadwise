@@ -1,0 +1,220 @@
+[
+ {
+  "project": "typeorm-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/curriculum.ts",
+    "line": 7,
+    "column": 75,
+    "ruleId": "service-query-in-loop",
+    "message": "`this.lookup.gradeIdsByStage()` can run a database call while processing an item (grades.find in lookup.ts:14). Calls for different items passed to `Promise.all` can overlap and increase concurrent load. Consider a batch variant (one `In(ids)` read) and call it once outside the loop only if it preserves branch conditions, per-item validation, input order, failure handling and transaction scope. Batch only the ids that would take each operation's branch. Check whether later items must remain unattempted after a failure.",
+    "related": [
+     {
+      "file": "src/lookup.ts",
+      "line": 14,
+      "column": 36,
+      "message": "`grades.find` can run here when the loop calls `this.lookup.gradeIdsByStage()`."
+     }
+    ],
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "bde15e4fc815",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/curriculum.ts",
+    "line": 14,
+    "column": 39,
+    "ruleId": "service-query-in-loop",
+    "message": "`this.lookup.findGrade()` can run a database call while processing an item (grades.findOne in lookup.ts:19). Calling it in the loop can repeat this work for multiple items. Consider a batch variant (one `In(ids)` read) and call it once outside the loop only if it preserves branch conditions, per-item validation, input order, failure handling and transaction scope. Batch only the ids that would take each operation's branch. Check whether later items must remain unattempted after a failure.",
+    "related": [
+     {
+      "file": "src/lookup.ts",
+      "line": 19,
+      "column": 24,
+      "message": "`grades.findOne` can run here when the loop calls `this.lookup.findGrade()`."
+     }
+    ],
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "008175d04292",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/curriculum.ts",
+    "line": 24,
+    "column": 39,
+    "ruleId": "service-query-in-loop",
+    "message": "`this.lookup.findGradeBy()` can run a database call while processing an item (grades.findOneBy in lookup.ts:23). Calling it in the loop can repeat this work for multiple items. Consider a batch variant (one `In(ids)` read) and call it once outside the loop only if it preserves branch conditions, per-item validation, input order, failure handling and transaction scope. Batch only the ids that would take each operation's branch. Check whether later items must remain unattempted after a failure.",
+    "related": [
+     {
+      "file": "src/lookup.ts",
+      "line": 23,
+      "column": 24,
+      "message": "`grades.findOneBy` can run here when the loop calls `this.lookup.findGradeBy()`."
+     }
+    ],
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "4361056ee0c8",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/curriculum.ts",
+    "line": 7,
+    "column": 75,
+    "ruleId": "service-query-in-loop",
+    "message": "`this.lookup.gradeIdsByStage()` can run a database call while processing an item (grades.find in lookup.ts:14). Calls for different items passed to `Promise.all` can overlap and increase concurrent load. Consider a batch variant (one `In(ids)` read) and call it once outside the loop only if it preserves branch conditions, per-item validation, input order, failure handling and transaction scope. Batch only the ids that would take each operation's branch. Check whether later items must remain unattempted after a failure.",
+    "related": [
+     {
+      "file": "src/lookup.ts",
+      "line": 14,
+      "column": 36,
+      "message": "`grades.find` can run here when the loop calls `this.lookup.gradeIdsByStage()`."
+     }
+    ],
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "bde15e4fc815",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/curriculum.ts",
+       "line": 7,
+       "before": "    const lists = await Promise.all(stageIds.map((stageId) => this.lookup.gradeIdsByStage(stageId)));",
+       "after": "    // Loadwise service-query-in-loop: The query runs once for all the items through\n    // a batch sibling of the helper, or the calls run a few at a time.\n    const lists = await this.lookup.gradeIdsByStageMany(stageIds);"
+      },
+      {
+       "file": "src/lookup.ts",
+       "line": 1,
+       "before": "import { Repository } from 'typeorm';",
+       "after": "import { Repository, In } from 'typeorm';"
+      },
+      {
+       "file": "src/lookup.ts",
+       "line": 16,
+       "before": "  }",
+       "after": "  }\n\n  async gradeIdsByStageMany(stageIds: string[]): Promise<string[][]> {\n    if (!stageIds.length) return [];\n    const schoolId = this.tenant.schoolId();\n    const batchRows = await this.grades.find({ where: { schoolId, stageId: In(stageIds) }, select: ['id', 'stageId'] });\n    const batchRowsByStageId = new Map<unknown, typeof batchRows>();\n    for (const batchRow of batchRows) { const group = batchRowsByStageId.get(batchRow.stageId); if (group) group.push(batchRow); else batchRowsByStageId.set(batchRow.stageId, [batchRow]); }\n    return stageIds.map((stageId) => {\n      const rows = [...(batchRowsByStageId.get(stageId) ?? [])];\n      return rows.map((row) => row.id);\n    });\n  }"
+      }
+     ],
+     "note": "Adds gradeIdsByStageMany(): find() per item becomes one find() over all keys, matched back with === on `stageId`. The rows now also select `stageId`. The lines before the query run once per batch instead of once per item.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   },
+   {
+    "file": "src/curriculum.ts",
+    "line": 14,
+    "column": 39,
+    "ruleId": "service-query-in-loop",
+    "message": "`this.lookup.findGrade()` can run a database call while processing an item (grades.findOne in lookup.ts:19). Calling it in the loop can repeat this work for multiple items. Consider a batch variant (one `In(ids)` read) and call it once outside the loop only if it preserves branch conditions, per-item validation, input order, failure handling and transaction scope. Batch only the ids that would take each operation's branch. Check whether later items must remain unattempted after a failure.",
+    "related": [
+     {
+      "file": "src/lookup.ts",
+      "line": 19,
+      "column": 24,
+      "message": "`grades.findOne` can run here when the loop calls `this.lookup.findGrade()`."
+     }
+    ],
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "008175d04292",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/curriculum.ts",
+       "line": 13,
+       "before": "    for (const item of items) {\n      const grade = await this.lookup.findGrade(item.gradeId);",
+       "after": "    const ids = items.map((item) => item.gradeId);\n    const findGradeByKey = new Map((await this.lookup.findGradeMany(ids)).map((result, index) => [ids[index], result]));\n    for (const item of items) {\n      // Loadwise service-query-in-loop: The query runs once for all the items through\n      // a batch sibling of the helper, or the calls run a few at a time.\n      const grade = findGradeByKey.get(item.gradeId) ?? null;"
+      },
+      {
+       "file": "src/lookup.ts",
+       "line": 1,
+       "before": "import { Repository } from 'typeorm';",
+       "after": "import { Repository, In } from 'typeorm';"
+      },
+      {
+       "file": "src/lookup.ts",
+       "line": 20,
+       "before": "  }",
+       "after": "  }\n\n  async findGradeMany(ids: string[]) {\n    if (!ids.length) return [];\n    const rows = await this.grades.find({ where: { id: In(ids) } });\n    const rowsById = new Map(rows.map((row) => [row.id, row] as const).reverse());\n    return ids.map((id) => rowsById.get(id) ?? null);\n  }"
+      }
+     ],
+     "note": "Adds findGradeMany(): findOne() per item becomes one find() over all keys, looked up by `id` in a Map (first match, null when missing). All keys are read before the loop, so rows the loop writes before reading them are not seen, and items the loop skips are still fetched.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   },
+   {
+    "file": "src/curriculum.ts",
+    "line": 24,
+    "column": 39,
+    "ruleId": "service-query-in-loop",
+    "message": "`this.lookup.findGradeBy()` can run a database call while processing an item (grades.findOneBy in lookup.ts:23). Calling it in the loop can repeat this work for multiple items. Consider a batch variant (one `In(ids)` read) and call it once outside the loop only if it preserves branch conditions, per-item validation, input order, failure handling and transaction scope. Batch only the ids that would take each operation's branch. Check whether later items must remain unattempted after a failure.",
+    "related": [
+     {
+      "file": "src/lookup.ts",
+      "line": 23,
+      "column": 24,
+      "message": "`grades.findOneBy` can run here when the loop calls `this.lookup.findGradeBy()`."
+     }
+    ],
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "4361056ee0c8",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/curriculum.ts",
+       "line": 23,
+       "before": "    for (const id of unique) {\n      const grade = await this.lookup.findGradeBy(id);",
+       "after": "    const ids = Array.from(unique);\n    const findGradeByByKey = new Map((await this.lookup.findGradeByMany(ids)).map((result, index) => [ids[index], result]));\n    for (const id of unique) {\n      // Loadwise service-query-in-loop: The query runs once for all the items through\n      // a batch sibling of the helper, or the calls run a few at a time.\n      const grade = findGradeByByKey.get(id) ?? null;"
+      },
+      {
+       "file": "src/lookup.ts",
+       "line": 1,
+       "before": "import { Repository } from 'typeorm';",
+       "after": "import { Repository, In } from 'typeorm';"
+      },
+      {
+       "file": "src/lookup.ts",
+       "line": 24,
+       "before": "  }",
+       "after": "  }\n\n  async findGradeByMany(ids: string[]): Promise<(Grade | null)[]> {\n    if (!ids.length) return [];\n    const rows = await this.grades.findBy({ id: In(ids) });\n    const rowsById = new Map(rows.map((row) => [row.id, row] as const).reverse());\n    return ids.map((id) => rowsById.get(id) ?? null);\n  }"
+      }
+     ],
+     "note": "Adds findGradeByMany(): findOneBy() per item becomes one findBy() over all keys, looked up by `id` in a Map (first match, null when missing). All keys are read before the loop, so rows the loop writes before reading them are not seen, and items the loop skips are still fetched.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   }
+  ]
+ }
+]

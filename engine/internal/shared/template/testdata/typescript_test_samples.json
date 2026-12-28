@@ -1,0 +1,2924 @@
+[
+ {
+  "name": "comments, doctype and CDATA hold no elements #0",
+  "dialect": "html",
+  "text": "<!doctype html><!-- <img src=x> --><![CDATA[ <b> ]]><p>a</p>",
+  "start": 0,
+  "end": 60,
+  "result": {
+   "file": "f",
+   "standaloneHtml": true,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "p",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 53
+    }
+   ]
+  }
+ },
+ {
+  "name": "script and style bodies are not parsed as markup #1",
+  "dialect": "html",
+  "text": "<script>var s = \"<img src=x>\"; if (a < b) {}</script><style>a > b {}</style><p>x</p>",
+  "start": 0,
+  "end": 84,
+  "result": {
+   "file": "f",
+   "standaloneHtml": true,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "script",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    },
+    {
+     "tagName": "style",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 54
+    },
+    {
+     "tagName": "p",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 77
+    }
+   ]
+  }
+ },
+ {
+  "name": "a > inside a quoted attribute value does not end the tag #2",
+  "dialect": "html",
+  "text": "<a title=\"a > b\" href='x>y'>go</a>",
+  "start": 0,
+  "end": 34,
+  "result": {
+   "file": "f",
+   "standaloneHtml": true,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "a",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "title",
+       "value": {
+        "kind": "static",
+        "text": "a > b"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 4
+      },
+      {
+       "name": "href",
+       "value": {
+        "kind": "static",
+        "text": "x>y"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 18
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": "go",
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "unquoted and valueless attributes #3",
+  "dialect": "html",
+  "text": "<input type=text disabled value=a/b>",
+  "start": 0,
+  "end": 36,
+  "result": {
+   "file": "f",
+   "standaloneHtml": true,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "input",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "type",
+       "value": {
+        "kind": "static",
+        "text": "text"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 8
+      },
+      {
+       "name": "disabled",
+       "value": {
+        "kind": "static",
+        "text": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 18
+      },
+      {
+       "name": "value",
+       "value": {
+        "kind": "static",
+        "text": "a/b"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 27
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "void elements and self-closing tags take no children #4",
+  "dialect": "vue",
+  "text": "<div><img src=\"a\"><br><input>text<Foo/><hr/></div>",
+  "start": 0,
+  "end": 50,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "div",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [
+      {
+       "tagName": "img",
+       "isIntrinsic": true,
+       "attributes": [
+        {
+         "name": "src",
+         "value": {
+          "kind": "static",
+          "text": "a"
+         },
+         "nonActivating": false,
+         "preventsDefault": false,
+         "twoWayBinding": false,
+         "line": 1,
+         "column": 11
+        }
+       ],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 6
+      },
+      {
+       "tagName": "br",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 19
+      },
+      {
+       "tagName": "input",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 23
+      },
+      {
+       "tagName": "Foo",
+       "isIntrinsic": false,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 34
+      },
+      {
+       "tagName": "hr",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 40
+      }
+     ],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "standalone HTML keeps non-void tags open and preserves foreign self-closing tags #5",
+  "dialect": "html",
+  "text": "<main><input/><div/><p>Nested</p></div><svg><g/><rect/></svg></main>",
+  "start": 0,
+  "end": 68,
+  "result": {
+   "file": "f",
+   "standaloneHtml": true,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "main",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [
+      {
+       "tagName": "input",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 7
+      },
+      {
+       "tagName": "div",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [
+        {
+         "tagName": "p",
+         "isIntrinsic": true,
+         "attributes": [],
+         "hasSpreadAttributes": false,
+         "staticText": null,
+         "hasOnlyElementChildren": false,
+         "isConditional": false,
+         "rendersAsWritten": false,
+         "vuePre": false,
+         "scopedNames": null,
+         "children": [],
+         "line": 1,
+         "column": 21
+        }
+       ],
+       "line": 1,
+       "column": 15
+      },
+      {
+       "tagName": "svg",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [
+        {
+         "tagName": "g",
+         "isIntrinsic": true,
+         "attributes": [],
+         "hasSpreadAttributes": false,
+         "staticText": null,
+         "hasOnlyElementChildren": false,
+         "isConditional": false,
+         "rendersAsWritten": false,
+         "vuePre": false,
+         "scopedNames": null,
+         "children": [],
+         "line": 1,
+         "column": 45
+        },
+        {
+         "tagName": "rect",
+         "isIntrinsic": true,
+         "attributes": [],
+         "hasSpreadAttributes": false,
+         "staticText": null,
+         "hasOnlyElementChildren": false,
+         "isConditional": false,
+         "rendersAsWritten": false,
+         "vuePre": false,
+         "scopedNames": null,
+         "children": [],
+         "line": 1,
+         "column": 49
+        }
+       ],
+       "line": 1,
+       "column": 40
+      }
+     ],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "standalone HTML keeps non-void tags open and preserves foreign self-closing tags #6",
+  "dialect": "vue",
+  "text": "<main><div/><p>Sibling</p></main>",
+  "start": 0,
+  "end": 33,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "main",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [
+      {
+       "tagName": "div",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 7
+      },
+      {
+       "tagName": "p",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 13
+      }
+     ],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "standalone HTML keeps non-void tags open and preserves foreign self-closing tags #7",
+  "dialect": "svelte",
+  "text": "<main><div/><p>Sibling</p></main>",
+  "start": 0,
+  "end": 33,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "main",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [
+      {
+       "tagName": "div",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 7
+      },
+      {
+       "tagName": "p",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 13
+      }
+     ],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "standalone HTML keeps non-void tags open and preserves foreign self-closing tags #8",
+  "dialect": "angular",
+  "text": "<main><div/><p>Sibling</p></main>",
+  "start": 0,
+  "end": 33,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "main",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [
+      {
+       "tagName": "div",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 7
+      },
+      {
+       "tagName": "p",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 13
+      }
+     ],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "unclosed elements close at the end and unmatched end tags are ignored #9",
+  "dialect": "html",
+  "text": "</span><div><p>one<span>two</div></b><p>three",
+  "start": 0,
+  "end": 45,
+  "result": {
+   "file": "f",
+   "standaloneHtml": true,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "div",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [
+      {
+       "tagName": "p",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [
+        {
+         "tagName": "span",
+         "isIntrinsic": true,
+         "attributes": [],
+         "hasSpreadAttributes": false,
+         "staticText": null,
+         "hasOnlyElementChildren": false,
+         "isConditional": false,
+         "rendersAsWritten": false,
+         "vuePre": false,
+         "scopedNames": null,
+         "children": [],
+         "line": 1,
+         "column": 19
+        }
+       ],
+       "line": 1,
+       "column": 13
+      }
+     ],
+     "line": 1,
+     "column": 8
+    },
+    {
+     "tagName": "p",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 38
+    }
+   ]
+  }
+ },
+ {
+  "name": "HTML tag names are case-insensitive #10",
+  "dialect": "html",
+  "text": "<IMG SRC=\"a.png\" ALT=\"x\">",
+  "start": 0,
+  "end": 25,
+  "result": {
+   "file": "f",
+   "standaloneHtml": true,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "img",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "src",
+       "value": {
+        "kind": "static",
+        "text": "a.png"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 6
+      },
+      {
+       "name": "alt",
+       "value": {
+        "kind": "static",
+        "text": "x"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 18
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "list items and table cells close implicitly in HTML #11",
+  "dialect": "html",
+  "text": "<ul><li>a<li>b</ul><table><tr><td>1<td>2<tr><td>3</table>",
+  "start": 0,
+  "end": 57,
+  "result": {
+   "file": "f",
+   "standaloneHtml": true,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "ul",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [
+      {
+       "tagName": "li",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 5
+      },
+      {
+       "tagName": "li",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 10
+      }
+     ],
+     "line": 1,
+     "column": 1
+    },
+    {
+     "tagName": "table",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [
+      {
+       "tagName": "tr",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [
+        {
+         "tagName": "td",
+         "isIntrinsic": true,
+         "attributes": [],
+         "hasSpreadAttributes": false,
+         "staticText": null,
+         "hasOnlyElementChildren": false,
+         "isConditional": false,
+         "rendersAsWritten": false,
+         "vuePre": false,
+         "scopedNames": null,
+         "children": [],
+         "line": 1,
+         "column": 31
+        },
+        {
+         "tagName": "td",
+         "isIntrinsic": true,
+         "attributes": [],
+         "hasSpreadAttributes": false,
+         "staticText": null,
+         "hasOnlyElementChildren": false,
+         "isConditional": false,
+         "rendersAsWritten": false,
+         "vuePre": false,
+         "scopedNames": null,
+         "children": [],
+         "line": 1,
+         "column": 36
+        }
+       ],
+       "line": 1,
+       "column": 27
+      },
+      {
+       "tagName": "tr",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [
+        {
+         "tagName": "td",
+         "isIntrinsic": true,
+         "attributes": [],
+         "hasSpreadAttributes": false,
+         "staticText": null,
+         "hasOnlyElementChildren": false,
+         "isConditional": false,
+         "rendersAsWritten": false,
+         "vuePre": false,
+         "scopedNames": null,
+         "children": [],
+         "line": 1,
+         "column": 45
+        }
+       ],
+       "line": 1,
+       "column": 41
+      }
+     ],
+     "line": 1,
+     "column": 20
+    }
+   ]
+  }
+ },
+ {
+  "name": "title and textarea bodies are raw text #12",
+  "dialect": "html",
+  "text": "<title>a <b> c</title><textarea><i></textarea>",
+  "start": 0,
+  "end": 46,
+  "result": {
+   "file": "f",
+   "standaloneHtml": true,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "title",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    },
+    {
+     "tagName": "textarea",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 23
+    }
+   ]
+  }
+ },
+ {
+  "name": "Vue click.capture keeps the capture phase on the click attribute #13",
+  "dialect": "vue",
+  "text": "<div @click.capture=\"track\">x</div>",
+  "start": 0,
+  "end": 35,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "div",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "onclick",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 6
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "Vue click.capture keeps the capture phase on the click attribute #14",
+  "dialect": "vue",
+  "text": "<div v-on:click.capture=\"track\">x</div>",
+  "start": 0,
+  "end": 39,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "div",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "onclick",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 6
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "Vue click.capture keeps the capture phase on the click attribute #15",
+  "dialect": "vue",
+  "text": "<div @click=\"track\">x</div>",
+  "start": 0,
+  "end": 27,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "div",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "onclick",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 6
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "Vue click.capture keeps the capture phase on the click attribute #16",
+  "dialect": "vue",
+  "text": "<div @click.capture.prevent=\"track\">x</div>",
+  "start": 0,
+  "end": 43,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "div",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "onclick",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": true,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 6
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "Vue click.capture keeps the capture phase on the click attribute #17",
+  "dialect": "vue",
+  "text": "<div @click.ctrl.capture.prevent=\"track\">x</div>",
+  "start": 0,
+  "end": 48,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "div",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "onclick",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 6
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "Vue attribute bindings are unwrapped #18",
+  "dialect": "vue",
+  "text": "<img :alt=\"a\" v-bind:src=\"b\" @click.prevent=\"f\" v-on:keydown.enter=\"g\" v-model=\"m\" v-if=\"x\" class=\"c\" #default>",
+  "start": 0,
+  "end": 111,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "img",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "alt",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 6
+      },
+      {
+       "name": "src",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 15
+      },
+      {
+       "name": "onclick",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": true,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 30
+      },
+      {
+       "name": "onkeydown",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 49
+      },
+      {
+       "name": "value",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": true,
+       "line": 1,
+       "column": 72
+      },
+      {
+       "name": "class",
+       "value": {
+        "kind": "static",
+        "text": "c"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 93
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": true,
+     "rendersAsWritten": true,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "Vue v-bind object and dynamic argument are spreads; interpolated values are dynamic #19",
+  "dialect": "vue",
+  "text": "<img v-bind=\"props\">",
+  "start": 0,
+  "end": 20,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "img",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": true,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "Vue v-bind object and dynamic argument are spreads; interpolated values are dynamic #20",
+  "dialect": "vue",
+  "text": "<img :[name]=\"x\">",
+  "start": 0,
+  "end": 17,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "img",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": true,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "Vue v-bind object and dynamic argument are spreads; interpolated values are dynamic #21",
+  "dialect": "vue",
+  "text": "<img alt=\"{{ x }}\">",
+  "start": 0,
+  "end": 19,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "img",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "alt",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 6
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "Angular property bindings keep a non-ARIA aria-prefixed input name out of the aria- check #22",
+  "dialect": "angular",
+  "text": "<a [ariaCurrentWhenActive]=\"mode\" [ariaLabel]=\"label\"></a>",
+  "start": 0,
+  "end": 58,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "a",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "ariacurrentwhenactive",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 4
+      },
+      {
+       "name": "aria-label",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 35
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": "",
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "an empty handler registers no click handler #23",
+  "dialect": "vue",
+  "text": "<div @click=\"() => {}\">x</div>",
+  "start": 0,
+  "end": 30,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "div",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "an empty handler registers no click handler #24",
+  "dialect": "angular",
+  "text": "<div (click)=\"{}\">x</div>",
+  "start": 0,
+  "end": 25,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "div",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "an empty handler registers no click handler #25",
+  "dialect": "svelte",
+  "text": "<div on:click={() => {}}>x</div>",
+  "start": 0,
+  "end": 32,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "div",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "Angular bindings are unwrapped and structural directives ignored #26",
+  "dialect": "angular",
+  "text": "<img [alt]=\"a\" [attr.aria-label]=\"b\" (click)=\"f()\" (keydown.enter)=\"g()\" [(ngModel)]=\"m\" *ngIf=\"x\" #ref [class.on]=\"y\" [ariaLabel]=\"z\" alt2=\"{{ q }}\">",
+  "start": 0,
+  "end": 150,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "img",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "alt",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 6
+      },
+      {
+       "name": "aria-label",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 16
+      },
+      {
+       "name": "onclick",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 38
+      },
+      {
+       "name": "onkeydown",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 52
+      },
+      {
+       "name": "aria-label",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 120
+      },
+      {
+       "name": "alt2",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 136
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": true,
+     "rendersAsWritten": true,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "Svelte bindings, spreads and blocks #27",
+  "dialect": "svelte",
+  "text": "<img alt={a} {src} {...props} on:click|preventDefault={f} bind:value class:on={x} use:tip bind:this={el} title=\"plain\">",
+  "start": 0,
+  "end": 119,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "img",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "alt",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 6
+      },
+      {
+       "name": "src",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 14
+      },
+      {
+       "name": "onclick",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": true,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 31
+      },
+      {
+       "name": "value",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": true,
+       "line": 1,
+       "column": 59
+      },
+      {
+       "name": "use:tip",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 83
+      },
+      {
+       "name": "title",
+       "value": {
+        "kind": "static",
+        "text": "plain"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 106
+      }
+     ],
+     "hasSpreadAttributes": true,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "Svelte bindings, spreads and blocks #28",
+  "dialect": "svelte",
+  "text": "<ul>{#each items as item}<li>{item}</li>{/each}</ul>",
+  "start": 0,
+  "end": 52,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "ul",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [
+      {
+       "tagName": "li",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": true,
+       "rendersAsWritten": true,
+       "vuePre": false,
+       "scopedNames": [
+        "item"
+       ],
+       "children": [],
+       "line": 1,
+       "column": 26
+      }
+     ],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "Svelte bindings, spreads and blocks #29",
+  "dialect": "svelte",
+  "text": "<div>{#if a < b}<img src=\"x\">{/if}</div>",
+  "start": 0,
+  "end": 40,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "div",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [
+      {
+       "tagName": "img",
+       "isIntrinsic": true,
+       "attributes": [
+        {
+         "name": "src",
+         "value": {
+          "kind": "static",
+          "text": "x"
+         },
+         "nonActivating": false,
+         "preventsDefault": false,
+         "twoWayBinding": false,
+         "line": 1,
+         "column": 22
+        }
+       ],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": true,
+       "rendersAsWritten": true,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 17
+      }
+     ],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "Svelte bindings, spreads and blocks #30",
+  "dialect": "svelte",
+  "text": "<img {...$$restProps}>",
+  "start": 0,
+  "end": 22,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "img",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": true,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "framework bindings inside a plain HTML file are understood #31",
+  "dialect": "html",
+  "text": "<img :alt=\"a\" x-bind:src=\"b\" [title]=\"c\" @click=\"d\">",
+  "start": 0,
+  "end": 52,
+  "result": {
+   "file": "f",
+   "standaloneHtml": true,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "img",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "alt",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 6
+      },
+      {
+       "name": "src",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 15
+      },
+      {
+       "name": "title",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 30
+      },
+      {
+       "name": "onclick",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 42
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "components are not intrinsic #32",
+  "dialect": "vue",
+  "text": "<Button/>",
+  "start": 0,
+  "end": 9,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "Button",
+     "isIntrinsic": false,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "components are not intrinsic #33",
+  "dialect": "vue",
+  "text": "<button/>",
+  "start": 0,
+  "end": 9,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "button",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": true,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "components are not intrinsic #34",
+  "dialect": "angular",
+  "text": "<app-root></app-root>",
+  "start": 0,
+  "end": 21,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "app-root",
+     "isIntrinsic": false,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "components are not intrinsic #35",
+  "dialect": "svelte",
+  "text": "<Foo.Bar/>",
+  "start": 0,
+  "end": 10,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "Foo.Bar",
+     "isIntrinsic": false,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "components are not intrinsic #36",
+  "dialect": "svelte",
+  "text": "<svelte:head></svelte:head>",
+  "start": 0,
+  "end": 27,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "svelte:head",
+     "isIntrinsic": false,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "template and ng-container wrappers are transparent #37",
+  "dialect": "vue",
+  "text": "<div><template v-if=\"a\"><img src=\"x\"><template #foo>hi</template></template></div>",
+  "start": 0,
+  "end": 82,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "div",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [
+      {
+       "tagName": "img",
+       "isIntrinsic": true,
+       "attributes": [
+        {
+         "name": "src",
+         "value": {
+          "kind": "static",
+          "text": "x"
+         },
+         "nonActivating": false,
+         "preventsDefault": false,
+         "twoWayBinding": false,
+         "line": 1,
+         "column": 30
+        }
+       ],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": true,
+       "rendersAsWritten": true,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 25
+      }
+     ],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "template and ng-container wrappers are transparent #38",
+  "dialect": "angular",
+  "text": "<ul><ng-container *ngIf=\"a\"><li>x</li></ng-container><ng-template #t><li>y</li></ng-template></ul>",
+  "start": 0,
+  "end": 98,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "ul",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [
+      {
+       "tagName": "li",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": true,
+       "rendersAsWritten": true,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 29
+      },
+      {
+       "tagName": "li",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": true,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 70
+      }
+     ],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "template and ng-container wrappers are transparent #39",
+  "dialect": "html",
+  "text": "<template><p>x</p></template>",
+  "start": 0,
+  "end": 29,
+  "result": {
+   "file": "f",
+   "standaloneHtml": true,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "template",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [
+      {
+       "tagName": "p",
+       "isIntrinsic": true,
+       "attributes": [],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 11
+      }
+     ],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "server template constructs: attributes and text are treated as unknown, not as missing #40",
+  "dialect": "html",
+  "text": "<img src=\"{{ url }}\" alt=\"<%= alt %>\" {% if a %}class=\"x\"{% endif %}>",
+  "start": 0,
+  "end": 69,
+  "result": {
+   "file": "f",
+   "standaloneHtml": true,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "img",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "src",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 6
+      },
+      {
+       "name": "alt",
+       "value": {
+        "kind": "dynamic",
+        "boundField": "",
+        "valueField": "",
+        "focusTarget": ""
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 22
+      },
+      {
+       "name": "class",
+       "value": {
+        "kind": "static",
+        "text": "x"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 49
+      }
+     ],
+     "hasSpreadAttributes": true,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "server template constructs: attributes and text are treated as unknown, not as missing #41",
+  "dialect": "html",
+  "text": "<div>{% if a < b %}<img src=\"x\">{% endif %}</div>",
+  "start": 0,
+  "end": 49,
+  "result": {
+   "file": "f",
+   "standaloneHtml": true,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "div",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [
+      {
+       "tagName": "img",
+       "isIntrinsic": true,
+       "attributes": [
+        {
+         "name": "src",
+         "value": {
+          "kind": "static",
+          "text": "x"
+         },
+         "nonActivating": false,
+         "preventsDefault": false,
+         "twoWayBinding": false,
+         "line": 1,
+         "column": 25
+        }
+       ],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 1,
+       "column": 20
+      }
+     ],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "positions are 1-based lines and columns of the whole text #42",
+  "dialect": "html",
+  "text": "line one\n  <div\n    class=\"a\">\n    <img src=\"x\"></div>",
+  "start": 0,
+  "end": 54,
+  "result": {
+   "file": "f",
+   "standaloneHtml": true,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "div",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "class",
+       "value": {
+        "kind": "static",
+        "text": "a"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 3,
+       "column": 5
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [
+      {
+       "tagName": "img",
+       "isIntrinsic": true,
+       "attributes": [
+        {
+         "name": "src",
+         "value": {
+          "kind": "static",
+          "text": "x"
+         },
+         "nonActivating": false,
+         "preventsDefault": false,
+         "twoWayBinding": false,
+         "line": 4,
+         "column": 10
+        }
+       ],
+       "hasSpreadAttributes": false,
+       "staticText": null,
+       "hasOnlyElementChildren": false,
+       "isConditional": false,
+       "rendersAsWritten": false,
+       "vuePre": false,
+       "scopedNames": null,
+       "children": [],
+       "line": 4,
+       "column": 5
+      }
+     ],
+     "line": 2,
+     "column": 3
+    }
+   ]
+  }
+ },
+ {
+  "name": "inline Angular templates point into the .ts file #43",
+  "dialect": "angular",
+  "text": "import { Component } from '@angular/core';\n@Component({\n  selector: 'app-x',\n  template: `\n    <img src=\"a.png\">\n  `,\n})\nexport class X {}\n@Component({ template: '<button>{{ a }}</button>' })\nexport class Y {}\n@Component({ template: `<p>${dynamic}</p>` })\nexport class Z {}\n@Other({ template: \"<b></b>\" })\nexport class W {}",
+  "start": 90,
+  "end": 115,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "img",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "src",
+       "value": {
+        "kind": "static",
+        "text": "a.png"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 5,
+       "column": 10
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 5,
+     "column": 5
+    }
+   ]
+  }
+ },
+ {
+  "name": "inline Angular templates point into the .ts file #44",
+  "dialect": "angular",
+  "text": "import { Component } from '@angular/core';\n@Component({\n  selector: 'app-x',\n  template: `\n    <img src=\"a.png\">\n  `,\n})\nexport class X {}\n@Component({ template: '<button>{{ a }}</button>' })\nexport class Y {}\n@Component({ template: `<p>${dynamic}</p>` })\nexport class Z {}\n@Other({ template: \"<b></b>\" })\nexport class W {}",
+  "start": 163,
+  "end": 187,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "button",
+     "isIntrinsic": true,
+     "attributes": [],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 9,
+     "column": 25
+    }
+   ]
+  }
+ },
+ {
+  "name": "unclosed Angular block conditions parse in linear time #45",
+  "dialect": "angular",
+  "text": "<img src=\"a.png\">@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n@if(\n",
+  "start": 0,
+  "end": 10017,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "img",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "src",
+       "value": {
+        "kind": "static",
+        "text": "a.png"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 6
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "a bounded sibling scan keeps uncertain Angular style overrides local to component templates #46",
+  "dialect": "angular",
+  "text": "<img style=\"display:none\" src=\"a.png\">\n<img style=\"display:none !important\" src=\"b.png\">",
+  "start": 0,
+  "end": 88,
+  "result": {
+   "file": "f",
+   "standaloneHtml": false,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "img",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "style",
+       "value": {
+        "kind": "static",
+        "text": "display:none"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 6
+      },
+      {
+       "name": "src",
+       "value": {
+        "kind": "static",
+        "text": "a.png"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 27
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    },
+    {
+     "tagName": "img",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "style",
+       "value": {
+        "kind": "static",
+        "text": "display:none !important"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 2,
+       "column": 6
+      },
+      {
+       "name": "src",
+       "value": {
+        "kind": "static",
+        "text": "b.png"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 2,
+       "column": 38
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 2,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "a bounded sibling scan keeps uncertain Angular style overrides local to component templates #47",
+  "dialect": "html",
+  "text": "<img style=\"display:none\" src=\"a.png\">\n<img style=\"display:none !important\" src=\"b.png\">",
+  "start": 0,
+  "end": 88,
+  "result": {
+   "file": "f",
+   "standaloneHtml": true,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "img",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "style",
+       "value": {
+        "kind": "static",
+        "text": "display:none"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 6
+      },
+      {
+       "name": "src",
+       "value": {
+        "kind": "static",
+        "text": "a.png"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 27
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    },
+    {
+     "tagName": "img",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "style",
+       "value": {
+        "kind": "static",
+        "text": "display:none !important"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 2,
+       "column": 6
+      },
+      {
+       "name": "src",
+       "value": {
+        "kind": "static",
+        "text": "b.png"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 2,
+       "column": 38
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 2,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "generated and report folders are excluded at any depth #48",
+  "dialect": "html",
+  "text": "<img src=\"a\">",
+  "start": 0,
+  "end": 13,
+  "result": {
+   "file": "f",
+   "standaloneHtml": true,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "img",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "src",
+       "value": {
+        "kind": "static",
+        "text": "a"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 6
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ },
+ {
+  "name": "Jinja-only folders and named HTML templates are recognized as accessibility inputs #49",
+  "dialect": "html",
+  "text": "<img src=\"/hero.png\">",
+  "start": 0,
+  "end": 21,
+  "result": {
+   "file": "f",
+   "standaloneHtml": true,
+   "componentStyles": false,
+   "scopedDisplay": null,
+   "roots": [
+    {
+     "tagName": "img",
+     "isIntrinsic": true,
+     "attributes": [
+      {
+       "name": "src",
+       "value": {
+        "kind": "static",
+        "text": "/hero.png"
+       },
+       "nonActivating": false,
+       "preventsDefault": false,
+       "twoWayBinding": false,
+       "line": 1,
+       "column": 6
+      }
+     ],
+     "hasSpreadAttributes": false,
+     "staticText": null,
+     "hasOnlyElementChildren": false,
+     "isConditional": false,
+     "rendersAsWritten": false,
+     "vuePre": false,
+     "scopedNames": null,
+     "children": [],
+     "line": 1,
+     "column": 1
+    }
+   ]
+  }
+ }
+]
