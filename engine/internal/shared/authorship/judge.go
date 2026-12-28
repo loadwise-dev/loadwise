@@ -103,6 +103,8 @@ type Judge struct {
 	python []string
 	// Whether a folder holds pages that a browser saved, keyed by folder.
 	savedTrees map[string]bool
+	// The folders of unpacked e-books that others wrote, nil until asked.
+	books map[string]bool
 }
 
 // NewJudge returns nil without a project to judge. list names the project's files relative to root and runs at most
@@ -310,6 +312,9 @@ func (copies *Judge) findOrigin(file string) string {
 	}
 	if reason := copies.releasedPage(file, text); reason != "" {
 		return reason
+	}
+	if copies.inCollectedBook(file) {
+		return collectedBookReason
 	}
 	if copies.isUpstream(file, text) {
 		return upstreamReason
