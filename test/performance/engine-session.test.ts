@@ -245,6 +245,35 @@ test('awaiting closeEngineSession waits for the worker to exit', async (context)
 });
 
 test(
+  'closeEngineSession terminates a hung worker whose engine ignores stdin EOF',
+  { timeout: 10_000 },
+  async (context) => {
+    const hungEngine = `
+let buffer = Buffer.alloc(0);
+process.stdin.on('data', (chunk) => {
+  buffer = Buffer.concat([buffer, chunk]);
+  for (;;) {
+    const newline = buffer.indexOf(10);
+    if (newline === -1) return;
+    const length = Number(buffer.subarray(0, newline).toString());
+    if (buffer.length < newline + 1 + length) return;
+    buffer = buffer.subarray(newline + 1 + length);
+    process.stdout.write(JSON.stringify({ kind: 'end', status: 0 }) + '\\n');
+  }
+});
+// Keep the child alive even after stdin closes.
+setInterval(() => {}, 60_000);
+`;
+    const root = tempProject(context, { 'hung-engine.cjs': hungEngine });
+    resetEngineSession(() => ({ command: process.execPath, args: [path.join(root, 'hung-engine.cjs')] }));
+    context.after(() => resetEngineSession());
+    assert.equal(startEngineRun('hung-engine', '{}').wait().status, 0);
+    await closeEngineSession();
+    assert.equal(closeEngineSession(), undefined);
+  },
+);
+
+test(
   'the engine session answers like one-shot scans, failures included',
   { skip: !fs.existsSync(binary) && 'Go engine is not built' },
   (context) => {

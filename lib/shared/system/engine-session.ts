@@ -35,6 +35,7 @@ const pollMilliseconds = 1000;
 // The worker beats every second from an otherwise idle event loop, so only a worker that never started or has died
 // stays silent this long.
 const silenceLimitMilliseconds = 30_000;
+const shutdownGraceMilliseconds = 1_000;
 const answeredSlot = 0;
 const heartbeatSlot = 1;
 // Bundled editor entry points have different import.meta URLs but share one worker.
@@ -107,18 +108,24 @@ class EngineSession {
     return undefined;
   }
 
-  close(keepEventLoop = false): Promise<void> {
+  close(keepEventLoop = false, force = false): Promise<void> {
     this.closed = true;
     // Closing the channel lets the worker deliver EOF to the engine before it exits.
     this.port.close();
     if (this.worker.threadId === -1) return Promise.resolve();
+    if (force) return this.worker.terminate().then(() => undefined);
     if (keepEventLoop) this.worker.ref();
-    return new Promise((resolve) =>
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        void this.worker.terminate();
+      }, shutdownGraceMilliseconds);
+      timer.unref();
       this.worker.once('exit', () => {
+        clearTimeout(timer);
         this.worker.unref();
         resolve();
-      }),
-    );
+      });
+    });
   }
 }
 
@@ -165,7 +172,7 @@ function startEngineRun(binary: string, input: string): PendingEngineRun {
       if (answer) return { status: answer.status, stdout: answer.stdout, stderr: answer.stderr };
       if (current) {
         sessionFailed = true;
-        void session?.close();
+        void session?.close(false, true);
         session = undefined;
       }
       return scanOnce(binary, input);

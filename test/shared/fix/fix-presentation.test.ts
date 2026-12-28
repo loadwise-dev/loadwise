@@ -19,6 +19,8 @@ import {
   whyComment,
   withoutWhyComment,
 } from '../../../lib/shared/fix/fix-presentation.js';
+import { withTargetClaim } from '../../../lib/shared/fix/project-file-access.js';
+import { ReversalLockBusy } from '../../../lib/shared/fix/reversal-lock.js';
 import type { Finding, FixChange } from '../../../lib/shared/types.js';
 import type { FixableFinding } from '../../types/findings.js';
 import type { TestContext } from 'node:test';
@@ -641,6 +643,31 @@ test('tracked formatting refuses new syntax errors, changed links and edits duri
   assert.equal(fs.readFileSync(retry.file, 'utf8'), 'const userEdit = true;');
   for (const owner of [invalid, redirected, linked, unrelated]) assert.equal(fs.readFileSync(owner.file, 'utf8'), text);
   for (const owner of owners) assert.equal(owner.after, text);
+});
+
+test('tracked formatting holds the per-target claim lock while replacing a file', (context) => {
+  const root = temporaryDirectory(context, 'loadwise-tracked-claim-');
+  const file = path.join(root, 'locked.ts');
+  const text = 'const value=2;';
+  const formatted = 'const value = 2;';
+  fs.writeFileSync(file, text);
+  const owner = { file, line: 1, before: 'const value=1;', after: text };
+  const tracker = createWriteTracker();
+  tracker.recordWrites([{ ...owner, owner }]);
+  const formatter = context.mock.method(childProcess, 'spawnSync', () => ({
+    stdout: JSON.stringify({ results: [{ file, steps: [formatted] }] }),
+  }));
+  syncBuiltinESMExports();
+  try {
+    withTargetClaim(fs.realpathSync.native(file), () => {
+      assert.throws(() => tracker.format(root), ReversalLockBusy);
+    });
+  } finally {
+    formatter.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(fs.readFileSync(file, 'utf8'), text);
+  assert.equal(owner.after, text);
 });
 
 test('the per-checker --fix records the text formatting left for each written change', (context) => {

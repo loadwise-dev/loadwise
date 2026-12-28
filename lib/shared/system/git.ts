@@ -187,6 +187,7 @@ function gitExecutable(directory: string): string | undefined {
 function spawnOptions(directory: string, { timeoutMs, maxBuffer, useCwd = false }: GitRunOptions) {
   return {
     cwd: useCwd ? directory : undefined,
+    env: childEnvironment(),
     maxBuffer,
     timeout: timeoutMs,
     windowsHide: true,
@@ -469,6 +470,7 @@ async function gitOutputAsync(
   if (executable === undefined) throw missingGitError();
   const { stdout } = await runGitFile(executable, gitArguments(directory, args, {}), {
     ...options,
+    env: childEnvironment(),
     encoding: 'utf8',
     windowsHide: true,
   });

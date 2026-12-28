@@ -111,6 +111,7 @@ function startSession({ command, args, port, signal, maxReplyLength }: SessionWo
       if (replyLength > maxReplyLength) {
         lose('the engine session reply exceeded the string length limit');
         engine.stdin.end();
+        engine.kill();
         return;
       }
       if (!piece.endsWith('\n')) continue;

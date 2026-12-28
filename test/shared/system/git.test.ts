@@ -8,7 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { parseCheckArgs } from '../../../lib/shared/check-args.js';
 import { errorCode } from '../../../lib/shared/system/error-code.js';
-import { gitExecutable, gitOutputOrThrow, runGit } from '../../../lib/shared/system/git.js';
+import { gitExecutable, gitOutputAsync, gitOutputOrThrow, runGit } from '../../../lib/shared/system/git.js';
 import { isExpectedCliError } from '../../../lib/shared/system/sentry.js';
 
 const gitNotARepositoryStatus = 128;
@@ -603,4 +603,30 @@ test('a Git that was stopped stays an unexpected failure', (context) => {
   );
   const inspection = "Could not inspect the repository's git filters. Check Git configuration and permissions: ";
   assert.equal(isExpectedCliError(new Error(`${inspection}spawnSync git ETIMEDOUT`)), false);
+});
+
+test('runGit and gitOutputAsync omit connection variables but keep ordinary settings', async (context) => {
+  const repository = temporaryRepository(context);
+  const savedDatabase = process.env.DATABASE_URL;
+  const savedPassword = process.env.PGPASSWORD;
+  const savedKeep = process.env.LOADWISE_TEST_KEEP;
+  context.after(() => {
+    if (savedDatabase === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = savedDatabase;
+    if (savedPassword === undefined) delete process.env.PGPASSWORD;
+    else process.env.PGPASSWORD = savedPassword;
+    if (savedKeep === undefined) delete process.env.LOADWISE_TEST_KEEP;
+    else process.env.LOADWISE_TEST_KEEP = savedKeep;
+  });
+  process.env.DATABASE_URL = 'postgres://user:pass@localhost/db';
+  process.env.PGPASSWORD = 'secret';
+  process.env.LOADWISE_TEST_KEEP = 'yes';
+  const expected = { database: false, pgPassword: false, kept: 'yes' };
+  const probe =
+    "node -e \"console.log(JSON.stringify({database: 'DATABASE_URL' in process.env, pgPassword: 'PGPASSWORD' in process.env, kept: process.env.LOADWISE_TEST_KEEP}))\"";
+  const syncResult = runGit(repository, ['-c', `alias.envprobe=!${probe}`, 'envprobe']);
+  assert.equal(syncResult.ok, true, syncResult.error?.message ?? syncResult.stderr);
+  assert.deepEqual(JSON.parse(syncResult.stdout), expected);
+  const asyncOutput = await gitOutputAsync(repository, ['-c', `alias.envprobe=!${probe}`, 'envprobe']);
+  assert.deepEqual(JSON.parse(asyncOutput), expected);
 });
