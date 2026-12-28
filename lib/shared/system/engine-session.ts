@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import { MessageChannel, Worker, receiveMessageOnPort, type MessagePort } from 'node:worker_threads';
 import { packagePath } from '../package-root.js';
 import { childEnvironment } from './child-environment.js';
+import { errorCode } from './error-code.js';
 import type { SessionAnswer, SessionRequest, SessionWorkerData } from './engine-session-worker.js';
 
 /** What an engine process left, as spawnSync reports it. */
@@ -38,6 +39,7 @@ const silenceLimitMilliseconds = 30_000;
 const shutdownGraceMilliseconds = 1_000;
 const answeredSlot = 0;
 const heartbeatSlot = 1;
+const pidSlot = 2;
 // Bundled editor entry points have different import.meta URLs but share one worker.
 const workerModule = packagePath('dist/lib/shared/system/engine-session-worker.js');
 
@@ -45,7 +47,7 @@ class EngineSession {
   readonly key: string;
   private readonly worker: Worker;
   private readonly port: MessagePort;
-  private readonly signal = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT * 2));
+  private readonly signal = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT * 3));
   private readonly answers = new Map<number, SessionAnswer>();
   private nextId = 0;
   private closed = false;
@@ -108,15 +110,34 @@ class EngineSession {
     return undefined;
   }
 
+  private stopEngineChild(): void {
+    const pid = Atomics.load(this.signal, pidSlot);
+    if (pid <= 0) return;
+    Atomics.store(this.signal, pidSlot, 0);
+    try {
+      process.kill(pid);
+    } catch (error) {
+      const code = errorCode(error);
+      if (code !== 'ESRCH' && code !== 'EPERM') throw error;
+    }
+  }
+
   close(keepEventLoop = false, force = false): Promise<void> {
     this.closed = true;
     // Closing the channel lets the worker deliver EOF to the engine before it exits.
     this.port.close();
-    if (this.worker.threadId === -1) return Promise.resolve();
-    if (force) return this.worker.terminate().then(() => undefined);
+    if (this.worker.threadId === -1) {
+      this.stopEngineChild();
+      return Promise.resolve();
+    }
+    if (force) {
+      this.stopEngineChild();
+      return this.worker.terminate().then(() => undefined);
+    }
     if (keepEventLoop) this.worker.ref();
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
+        this.stopEngineChild();
         void this.worker.terminate();
       }, shutdownGraceMilliseconds);
       timer.unref();
@@ -181,8 +202,8 @@ function startEngineRun(binary: string, input: string): PendingEngineRun {
 }
 
 /** Detach immediately. Await the worker exit before removing its working directory on Windows. */
-function closeEngineSession(): Promise<void> | undefined {
-  const exited = session?.close(true);
+function closeEngineSession(force = false): Promise<void> | undefined {
+  const exited = session?.close(true, force);
   session = undefined;
   return exited;
 }

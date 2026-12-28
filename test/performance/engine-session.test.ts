@@ -13,6 +13,7 @@ import {
   scanOnce,
   startEngineRun,
 } from '../../lib/shared/system/engine-session.js';
+import { errorCode } from '../../lib/shared/system/error-code.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from '../shared/temp-project.js';
 
@@ -244,11 +245,28 @@ test('awaiting closeEngineSession waits for the worker to exit', async (context)
   assert.equal(closeEngineSession(), undefined);
 });
 
-test(
-  'closeEngineSession terminates a hung worker whose engine ignores stdin EOF',
-  { timeout: 10_000 },
-  async (context) => {
-    const hungEngine = `
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return errorCode(error) !== 'ESRCH';
+  }
+}
+
+async function waitForProcessExit(pid: number, timeoutMs = 3_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!isProcessAlive(pid)) return true;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return !isProcessAlive(pid);
+}
+
+const hungEngineScript = `
+const fs = require('node:fs');
+const pidFile = process.argv[2];
+if (pidFile) fs.writeFileSync(pidFile, String(process.pid));
 let buffer = Buffer.alloc(0);
 process.stdin.on('data', (chunk) => {
   buffer = Buffer.concat([buffer, chunk]);
@@ -264,14 +282,47 @@ process.stdin.on('data', (chunk) => {
 // Keep the child alive even after stdin closes.
 setInterval(() => {}, 60_000);
 `;
-    const root = tempProject(context, { 'hung-engine.cjs': hungEngine });
-    resetEngineSession(() => ({ command: process.execPath, args: [path.join(root, 'hung-engine.cjs')] }));
-    context.after(() => resetEngineSession());
-    assert.equal(startEngineRun('hung-engine', '{}').wait().status, 0);
+
+function startHungEngine(context: TestContext): number {
+  const root = tempProject(context, { 'hung-engine.cjs': hungEngineScript });
+  const pidFile = path.join(root, 'child.pid');
+  resetEngineSession(() => ({ command: process.execPath, args: [path.join(root, 'hung-engine.cjs'), pidFile] }));
+  context.after(() => {
+    resetEngineSession();
+    if (!fs.existsSync(pidFile)) return;
+    const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+    if (Number.isInteger(pid) && pid > 0 && isProcessAlive(pid)) {
+      try {
+        process.kill(pid);
+      } catch {
+        // Already exited.
+      }
+    }
+  });
+  assert.equal(startEngineRun('hung-engine', '{}').wait().status, 0);
+  const childPid = Number(fs.readFileSync(pidFile, 'utf8'));
+  assert.equal(Number.isInteger(childPid) && childPid > 0, true);
+  assert.equal(isProcessAlive(childPid), true);
+  return childPid;
+}
+
+test(
+  'closeEngineSession terminates a hung worker and its engine child that ignores stdin EOF',
+  { timeout: 10_000 },
+  async (context) => {
+    const childPid = startHungEngine(context);
     await closeEngineSession();
     assert.equal(closeEngineSession(), undefined);
+    assert.equal(await waitForProcessExit(childPid), true, `expected hung child PID ${childPid} to exit`);
   },
 );
+
+test('force-closing an engine session terminates a hung child process', { timeout: 10_000 }, async (context) => {
+  const childPid = startHungEngine(context);
+  await closeEngineSession(true);
+  assert.equal(closeEngineSession(), undefined);
+  assert.equal(await waitForProcessExit(childPid), true, `expected force-closed child PID ${childPid} to exit`);
+});
 
 test(
   'the engine session answers like one-shot scans, failures included',
