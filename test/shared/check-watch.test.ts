@@ -247,12 +247,15 @@ test('a source checker watch starts the engine without --watch and hands it the 
   });
   const existing = new Set(process.rawListeners('SIGTERM'));
   const scanner = { command: 'rel', env: { LOADWISE_MARKER: '1' }, input: () => 'context' };
-  const args = ['--watch', '-p', 'tsconfig.json'];
+  const args = ['--watch', '-p', 'tsconfig.json', '--', '--watch'];
   const stopped = watchCheck({ args, directory: root, format: 'text', dependencyFiles: [], scanner });
   const close = process.rawListeners('SIGTERM').find((listener) => !existing.has(listener));
   assert.ok(close);
   await until(() => launch.mock.callCount() === 1, 'the engine scan');
-  assert.deepEqual(launch.mock.calls[0]?.arguments.slice(0, 2), [binary, ['checker', 'rel', '-p', 'tsconfig.json']]);
+  assert.deepEqual(launch.mock.calls[0]?.arguments.slice(0, 2), [
+    binary,
+    ['checker', 'rel', '-p', 'tsconfig.json', '--', '--watch'],
+  ]);
   assert.equal(environment.LOADWISE_MARKER, '1');
   assert.equal(String(engine.stdin.read()), 'context');
   engine.emit('close', 0, null);

@@ -184,7 +184,10 @@ function unusedIndexFindings(
   }
   for (const stat of indexStats) {
     const spec = specByName.get(stat.name);
-    if (!spec || !isRemovable(spec) || Number(stat.accesses?.ops) !== 0) continue;
+    const ops = stat.accesses?.ops;
+    const isZeroAccess =
+      (typeof ops === 'number' || (typeof ops === 'string' && ops.trim() !== '')) && Number(ops) === 0;
+    if (!spec || !isRemovable(spec) || !isZeroAccess) continue;
     const since = stat.accesses?.since;
     const started = since === undefined ? Number.NaN : new Date(since).getTime();
     const days = Number.isFinite(started) ? Math.max(0, (now - started) / millisecondsPerDay) : undefined;

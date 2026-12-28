@@ -23,6 +23,16 @@ test('rejects empty selections and blank config paths before opening the project
     assert.equal(result.status, 'invalid-input');
     assert.match(result.notes, /config requires a file path/);
   }
+  for (const baseline of ['', '  ']) {
+    const result = await scan({ directory, baseline });
+    assert.equal(result.status, 'invalid-input');
+    assert.match(result.notes, /baseline requires a file path/);
+  }
+  for (const changedSince of ['', '  ']) {
+    const result = await scan({ directory, changedSince });
+    assert.equal(result.status, 'invalid-input');
+    assert.match(result.notes, /changedSince requires a Git ref/);
+  }
 });
 
 test('a missing or blank workspace is invalid input', async (context) => {

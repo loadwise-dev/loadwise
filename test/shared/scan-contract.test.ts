@@ -101,7 +101,9 @@ test('maintainability with no supported sources is complete, and mismatched pair
 });
 
 test('the combined schema lists both not-applicable reasons and no others', () => {
-  const { status, reason } = schema('check').definitions.notApplicable.properties;
+  const check = schema('check');
+  assert.equal(check.properties._coverage.properties.maintainability.$ref, '#/definitions/coverage');
+  const { status, reason } = check.definitions.notApplicable.properties;
   assert.equal(status.const, 'not-applicable');
   assert.deepEqual(reason.enum, ['no-frontend-sources', 'no-supported-sources']);
 });
