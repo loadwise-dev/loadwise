@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
@@ -39,6 +40,8 @@ type scanRun struct {
 	listed  listedNames
 	// sink receives each reply; it is safe for concurrent use.
 	sink func(*protocol.Reply)
+	// aborted reports whether the caller's output stream has failed.
+	aborted func() bool
 }
 
 // Hello describes the binary: protocol version, compiler version and what is ported.
@@ -59,7 +62,18 @@ func Hello() *protocol.Reply {
 func Run(request *protocol.Request, output io.Writer) error {
 	buffered := bufio.NewWriterSize(output, 1<<16)
 	var mutex sync.Mutex
+	var writeFailed atomic.Bool
+	var writeErr error
+	recordWriteErr := func(err error) {
+		writeFailed.Store(true)
+		if writeErr == nil {
+			writeErr = err
+		}
+	}
 	send := func(reply *protocol.Reply) {
+		if writeFailed.Load() {
+			return
+		}
 		encoded, err := json.Marshal(reply)
 		if err != nil {
 			index := -1
@@ -70,12 +84,28 @@ func Run(request *protocol.Request, output io.Writer) error {
 		}
 		mutex.Lock()
 		defer mutex.Unlock()
-		buffered.Write(encoded)
-		buffered.WriteByte('\n')
-		buffered.Flush()
+		if writeFailed.Load() {
+			return
+		}
+		if _, err := buffered.Write(encoded); err != nil {
+			recordWriteErr(err)
+			return
+		}
+		if err := buffered.WriteByte('\n'); err != nil {
+			recordWriteErr(err)
+			return
+		}
+		if err := buffered.Flush(); err != nil {
+			recordWriteErr(err)
+		}
 	}
-	if err := runRequest(request, newDiskScanFS(), &sharedParses{}, send); err != nil {
+	if err := runRequestWithAbort(request, newDiskScanFS(), &sharedParses{}, send, writeFailed.Load); err != nil {
 		return err
+	}
+	mutex.Lock()
+	defer mutex.Unlock()
+	if writeErr != nil {
+		return writeErr
 	}
 	return buffered.Flush()
 }
@@ -83,6 +113,13 @@ func Run(request *protocol.Request, output io.Writer) error {
 // runRequest answers request over fileSystem and parses, handing each reply to send as it is ready. send may be
 // called from several goroutines at once.
 func runRequest(request *protocol.Request, fileSystem *scanFS, parses *sharedParses, send func(*protocol.Reply)) error {
+	return runRequestWithAbort(request, fileSystem, parses, send, nil)
+}
+
+func runRequestWithAbort(request *protocol.Request, fileSystem *scanFS, parses *sharedParses, send func(*protocol.Reply), aborted func() bool) error {
+	if aborted == nil {
+		aborted = func() bool { return false }
+	}
 	if request.Version < protocol.OldestVersion || request.Version > protocol.Version {
 		return fmt.Errorf("the CLI speaks engine protocol %d and this binary speaks %d; rebuild the engine", request.Version, protocol.Version)
 	}
@@ -96,6 +133,7 @@ func runRequest(request *protocol.Request, fileSystem *scanFS, parses *sharedPar
 		libPath: bundled.LibPath(),
 		parses:  parses,
 		sink:    send,
+		aborted: aborted,
 	}
 	if len(request.Scans) > 0 && request.Version < protocol.ScansVersion {
 		return fmt.Errorf("the request names scans, which need engine protocol %d; it speaks %d", protocol.ScansVersion, request.Version)
@@ -108,19 +146,31 @@ func runRequest(request *protocol.Request, fileSystem *scanFS, parses *sharedPar
 	var wait sync.WaitGroup
 	// Largest first, as the worker pool schedules: the longest program then bounds the scan instead of trailing it.
 	for _, index := range largestFirst(request.Jobs) {
+		if run.aborted() {
+			break
+		}
 		job := &request.Jobs[index]
 		slots <- struct{}{}
 		wait.Go(func() {
 			defer func() { <-slots }()
+			if run.aborted() {
+				return
+			}
 			run.send(run.runJob(job))
 		})
 	}
 	wait.Wait()
-	if len(request.Standalone) > 0 {
+	if !run.aborted() && len(request.Standalone) > 0 {
 		run.send(run.standaloneReply())
 	}
 	for index := range request.Scans {
+		if run.aborted() {
+			break
+		}
 		run.send(run.runScanKind(&request.Scans[index]))
+	}
+	if run.aborted() {
+		return nil
 	}
 	run.send(&protocol.Reply{Kind: "done", ObservedInputs: run.watch.snapshot(), Timings: &protocol.Timings{
 		WallMs:    milliseconds(time.Since(start)),

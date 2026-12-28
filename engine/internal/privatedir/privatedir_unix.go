@@ -29,10 +29,23 @@ func Open(directory string) (*Folder, error) {
 	if !closedWay(directory, true) {
 		return nil, errNotPrivate
 	}
-	if err := os.MkdirAll(directory, ownerOnly); err != nil {
+	// Resolve the deepest existing prefix before creating missing directories so a user- or root-owned
+	// symlink into a shared directory cannot cause os.MkdirAll to create subdirectories there.
+	prefix, suffix, err := resolveExistingPrefix(directory)
+	if err != nil {
 		return nil, err
 	}
-	real, err := filepath.EvalSymlinks(directory)
+	if !closedWay(prefix, false) {
+		return nil, errNotPrivate
+	}
+	target := prefix
+	if suffix != "" {
+		target = filepath.Join(prefix, suffix)
+	}
+	if err := os.MkdirAll(target, ownerOnly); err != nil {
+		return nil, err
+	}
+	real, err := filepath.EvalSymlinks(target)
 	if err != nil {
 		return nil, err
 	}
@@ -40,6 +53,35 @@ func Open(directory string) (*Folder, error) {
 		return nil, errNotPrivate
 	}
 	return &Folder{Path: real}, nil
+}
+
+// resolveExistingPrefix resolves the deepest existing prefix of path through symlinks and returns that
+// real path alongside any missing trailing components.
+func resolveExistingPrefix(path string) (string, string, error) {
+	var missing []string
+	current := filepath.Clean(path)
+	for {
+		_, err := os.Lstat(current)
+		if err == nil {
+			real, err := filepath.EvalSymlinks(current)
+			if err != nil {
+				return "", "", err
+			}
+			for left, right := 0, len(missing)-1; left < right; left, right = left+1, right-1 {
+				missing[left], missing[right] = missing[right], missing[left]
+			}
+			return real, filepath.Join(missing...), nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", "", err
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return "", "", err
+		}
+		missing = append(missing, filepath.Base(current))
+		current = parent
+	}
 }
 
 // ownClosedFolder reports whether path is a folder of the user's that no one else can write in.

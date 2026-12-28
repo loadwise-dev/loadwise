@@ -55,6 +55,8 @@ func ParseChangedRanges(diffText string) Changes {
 	inHeader := true
 	addedFile := false
 	currentFile := ""
+	diffHeader := ""
+	renameTarget := ""
 
 	rest := diffText
 	for {
@@ -73,6 +75,8 @@ func ParseChangedRanges(diffText string) Changes {
 			inHeader = true
 			addedFile = false
 			currentFile = ""
+			diffHeader = line[len("diff --git "):]
+			renameTarget = ""
 		case inHeader && (line == "new file mode 120000" || line == "new file mode 160000"):
 			inHeader = false
 		case inHeader && line == "--- /dev/null":
@@ -80,6 +84,7 @@ func ParseChangedRanges(diffText string) Changes {
 		case inHeader && (strings.HasPrefix(line, "rename to ") || strings.HasPrefix(line, "copy to ")):
 			destination := UnquoteGitPath(line[strings.Index(line, " to ")+len(" to "):])
 			if destination != "" {
+				renameTarget = destination
 				if _, exists := changes.Ranges[destination]; !exists {
 					changes.Files = append(changes.Files, destination)
 					changes.Ranges[destination] = []LineRange{}
@@ -88,7 +93,11 @@ func ParseChangedRanges(diffText string) Changes {
 		// Git prints no hunks for a file it takes for binary, such as UTF-16 source or one marked `-diff`, which the
 		// scan still reads: every line of it counts.
 		case inHeader && strings.HasPrefix(line, "Binary files ") && strings.HasSuffix(line, " differ"):
-			if file := binaryNewSidePath(line); isCheckedCode(file) {
+			file := renameTarget
+			if file == "" {
+				file = binaryNewSidePath(line, diffHeader)
+			}
+			if isCheckedCode(file) {
 				setFile(&changes, file, WholeFile())
 			}
 		case inHeader && strings.HasPrefix(line, "+++ "):
@@ -205,8 +214,29 @@ func isCheckedCode(file string) bool {
 }
 
 // binaryNewSidePath is the new-side path of "Binary files a/old and b/new differ".
-func binaryNewSidePath(line string) string {
+// When diffHeader (from "diff --git <old> <new>") is available, it disambiguates
+// paths that themselves contain " and b/".
+func binaryNewSidePath(line string, diffHeader string) string {
 	sides := strings.TrimSuffix(line, " differ")
+	if newSide, ok := strings.CutPrefix(sides, "Binary files /dev/null and "); ok {
+		return strings.TrimPrefix(UnquoteGitPath(newSide), "b/")
+	}
+	body, hasPrefix := strings.CutPrefix(sides, "Binary files ")
+	if hasPrefix && diffHeader != "" {
+		for offset := 0; offset < len(body); {
+			rel := strings.Index(body[offset:], " and ")
+			if rel < 0 {
+				break
+			}
+			split := offset + rel
+			oldSide := body[:split]
+			newSide := body[split+len(" and "):]
+			if (strings.HasPrefix(newSide, "b/") || strings.HasPrefix(newSide, `"b/`)) && oldSide+" "+newSide == diffHeader {
+				return strings.TrimPrefix(UnquoteGitPath(newSide), "b/")
+			}
+			offset = split + len(" and ")
+		}
+	}
 	start := max(strings.LastIndex(sides, " and b/"), strings.LastIndex(sides, ` and "b/`))
 	if start < 0 {
 		return ""
