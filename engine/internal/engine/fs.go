@@ -346,6 +346,12 @@ func (fileSystem *scanFS) listingOf(directory string) *directoryListing {
 	return listing
 }
 
+// mayHideEntries is whether a folder that lists nothing can still hold something. A folder looks empty when the user may
+// enter it but not list it, and on Windows while another program has it open for deletion.
+func (listing *directoryListing) mayHideEntries() bool {
+	return listing.exists && len(listing.files) == 0 && len(listing.directories) == 0
+}
+
 // isDirectory answers from the parent's listing when that is already read: asking the disk about a folder costs a third
 // of listing it.
 func (fileSystem *scanFS) isDirectory(directory string) bool {
@@ -430,6 +436,9 @@ func (fileSystem *scanFS) FileExists(path string) bool {
 	listing := fileSystem.listingOf(directory)
 	key := fileSystem.entryName(name)
 	_, found := listing.files[key]
+	if !found && listing.mayHideEntries() {
+		found = fileSystem.FS.FileExists(path)
+	}
 	observed.File(path, found)
 	if fileSystem.watch != nil {
 		// Existence checks try both kinds, including on ancestor and temporary directories.
@@ -449,7 +458,11 @@ func (fileSystem *scanFS) DirectoryExists(path string) bool {
 	if !ok || bundled.IsBundled(path) {
 		return fileSystem.FS.DirectoryExists(path)
 	}
-	_, found := fileSystem.listingOf(directory).directories[fileSystem.entryName(name)]
+	listing := fileSystem.listingOf(directory)
+	_, found := listing.directories[fileSystem.entryName(name)]
+	if !found && listing.mayHideEntries() {
+		found = fileSystem.FS.DirectoryExists(path)
+	}
 	observed.Directory(path, found)
 	return found
 }
