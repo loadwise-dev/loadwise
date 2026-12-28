@@ -18,10 +18,16 @@ func (copies *Judge) marksForeign(file, text string) string {
 	switch {
 	case copies.linguist().marks(file):
 		return linguistReason
+	case copies.inDeclaredExamples(file):
+		return linguistReason
+	case copies.inListedUpstream(file):
+		return upstreamListedReason
 	case copies.besideCopied(path.Dir(file))[path.Base(file)]:
 		return statedCopyReason
 	case isPlainScript(file) && copies.hasVendoredOriginal(file, text):
 		return twinCopyReason
+	case copies.isTemplateGuide(file, text):
+		return templateGuideReason
 	}
 	return ""
 }

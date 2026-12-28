@@ -24,6 +24,9 @@ func (copies *Judge) unservedPage(file, text string) string {
 	if fillerTitle.MatchString(firstBytes(text, headerBytes)) {
 		return fillerReason
 	}
+	if copies.isScreenshotSource(text) {
+		return screenshotReason
+	}
 	folder := path.Dir(file)
 	// The readme of a project speaks of its sources and builds, not of the pages beside it.
 	if folder == "." {

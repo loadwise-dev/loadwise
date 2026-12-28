@@ -82,6 +82,27 @@ type Judge struct {
 	regions map[string][]lineRange
 	// Keyed by folder.
 	vendoredSources map[string]string
+	// Keyed by folder and the holders that sign it.
+	signedModules map[string]bool
+	// Keyed by file name, nil until asked.
+	named map[string][]string
+	// The scripts that can render pages, nil until asked.
+	writers      []pageWriter
+	concatenated []concatenation
+	// The pages that build files copy with cp, read together with concatenated.
+	duplicated []pageCopy
+	// Keyed by file.
+	templates map[string]pageTemplate
+	// The folders that an UPSTREAM.md covers, nil until asked.
+	upstreams map[string]bool
+	// The folders of the packages that .gitattributes marks as vendored, nil until read.
+	declared []string
+	// The files that the Go generators write, nil until read.
+	goWritten []string
+	// The Python scripts of the project, nil until asked.
+	python []string
+	// Whether a folder holds pages that a browser saved, keyed by folder.
+	savedTrees map[string]bool
 }
 
 // NewJudge returns nil without a project to judge. list names the project's files relative to root and runs at most
@@ -100,6 +121,7 @@ func NewJudge(files vfs.FS, root string, list func() []string) *Judge {
 		notices:       make(map[string][]noticedFile),
 		snapshots:     make(map[string][]*regexp.Regexp),
 		regions:       make(map[string][]lineRange), vendoredSources: make(map[string]string),
+		signedModules: make(map[string]bool), templates: make(map[string]pageTemplate), savedTrees: make(map[string]bool),
 		installations: make(map[string]installation), beyond: make(map[string]bool), manifests: make(map[packageKey]*packageManifest),
 	}
 }
@@ -284,6 +306,9 @@ func (copies *Judge) findOrigin(file string) string {
 		return ""
 	}
 	if reason := copies.productCopy(file, text); reason != "" {
+		return reason
+	}
+	if reason := copies.releasedPage(file, text); reason != "" {
 		return reason
 	}
 	if copies.isUpstream(file, text) {

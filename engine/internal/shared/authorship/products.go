@@ -47,6 +47,7 @@ var (
 	// The sources of a release carry no number, so their link to the repository has to follow.
 	// A team starts a module of its own from one of them and keeps the link, so the title has to be one that ships.
 	semanticBanner = pattern(`(?i)` + commentLine + `(?:Semantic|Fomantic)[ -]UI(?: \d+\.\d+(?:\.\d+)? - |(?: x\.x)? - (?:` + strings.Join(strings.Fields(semanticTitles), "|") + `)(?: Validation| Bar)?[ \t\r]*\n[\s*#]*https?://github\.com/(?:semantic-org/semantic-ui|fomantic/fomantic-ui))`)
+	htmlPurifier   = pattern(`HTML Purifier is an HTML filter`)
 	documentSkill  = pattern(`(?m)^license: Proprietary\. LICENSE\.txt has complete terms`)
 	// Teams add dialogs, source plugins and server scripts to an editor, so only the dialogs that it ships count.
 	ueditorFiles = pattern(`^(?:dialogs/(?:(?:anchor|attachment|background|charts|emotion|formula|gmap|help|image|insertframe|link|map|music|preview|scrawl|searchreplace|snapscreen|spechars|table|template|video|webapp|wordimage)/[\w-]+\.(?:js|css|html)|internal\.js)|lang/(?:en|zh-cn)/[\w-]+\.js|(?:themes|third-party)/.*\.(?:js|css))$`)
@@ -104,9 +105,17 @@ var products = []*product{
 	{name: "Anthropic's document skills", keys: []string{"anthropics", "anthropicskills"}, body: documentSkill,
 		anchors: []string{"scripts/thumbnail.py", "SKILL.md"}, proof: "SKILL.md", covers: pattern(`^scripts/(?:html2pptx\.js|(?:inventory|rearrange|replace|thumbnail)\.py)$`)},
 	{name: "draw.io", keys: []string{"drawio", "mxgraph", "jgraph"}, hint: "Copyright (c)", banner: drawio,
-		anchors: []string{"js/diagramly/EditorUi.js"}, covers: pattern(`^(?:js/(?:diagramly|grapheditor)|shapes|stencils|mxgraph)/`)},
+		anchors: []string{"js/diagramly/EditorUi.js"}, covers: pattern(`^(?:js/(?:diagramly|grapheditor)|shapes|stencils|mxgraph)/|^(?:clear|dropbox|export3|github|gitlab|onedrive3|open|teams)\.html$`)},
 	{name: "mxGraph", keys: []string{"mxgraph", "jgraph", "drawio"}, hint: "JGraph", banner: drawio,
 		anchors: []string{"src/view/mxGraph.js"}, covers: pattern(`^(?:src|resources|css|images)/|^mxClient`)},
+	{name: "HTML Purifier", keys: []string{"htmlpurifier"}, body: htmlPurifier,
+		anchors: []string{"library/HTMLPurifier.php"}, covers: pattern(`^library/HTMLPurifier[./]`)},
+	// An application can keep the library among its own folders, so the rest of a release needs its maintenance scripts.
+	{name: "HTML Purifier", keys: []string{"htmlpurifier"}, body: htmlPurifier,
+		anchors: []string{"library/HTMLPurifier.php", "library/HTMLPurifier.auto.php", "maintenance/generate-includes.php"},
+		covers:  pattern(`^(?:benchmarks|configdoc|docs|extras|maintenance|plugins|smoketests|tests)/`)},
+	{name: "the Qt Toolkit", keys: []string{"qt", "qt5", "qt6", "qtproject", "qtwebchannel", "qtbase", "qtdeclarative", "qtwebengine", "qtwebkit", "qtquick", "qttools", "qtscript", "qtdoc", "qtcreator"}, hint: "Qt Toolkit",
+		banner: pattern(commentLine + `This file is part of the Qt\w+ module of the Qt Toolkit`)},
 	{name: "CodeIgniter", keys: []string{"codeigniter"}, hint: "CodeIgniter", path: pattern(`(?:^|/)system/`),
 		banner: pattern(commentLine + `(?:@package[ \t]+CodeIgniter\b|This file is part of CodeIgniter 4|CodeIgniter[ \t\r]*\n[\s*]*An open source application development framework)`),
 		// The pages that keep a web server from listing its folders carry no banner.

@@ -46,12 +46,14 @@ func (copies *Judge) toolOutput(file string) string {
 		return savedPageReason
 	case isPage(file) && copies.isToolPage(file, copies.recentText(file)):
 		return generatorReason
+	case isPage(file) && copies.isRenderedPage(file):
+		return renderedReason
 	case isPlainScript(file) && copies.hasSourceTwin(file):
 		return twinReason
 	case isScript(file) && copies.isWritten(file):
 		return writtenReason
 	}
-	return ""
+	return copies.builtPageReason(file)
 }
 
 func isScript(file string) bool {

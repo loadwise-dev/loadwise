@@ -42,7 +42,14 @@ var (
 	// "See .../graphs/contributors for the full list of contributors" lists a library's authors; it cites no source that
 	// the code follows.
 	contributorsPointer = regexp.MustCompile(`(?i)\bsee\b([^\n]{0,20}?https?://(?:www\.)?(?:github|gitlab)\.com/[\w.-]+/[\w.-]+/(?:-/)?(?:graphs/)?contributors\b)`)
-	localWork           = regexp.MustCompile(`(?i)\b(?:adapt(?:ed|ation)|modified\b|our\s+(?:own\s+)?(?:fixes|changes)\b|edit\s+(?:[\w']+\s+){0,3}?(?:here|directly|freely)\b|modifications?\s+(?:by|copyright|made)|(?:is|are|was)\s+modified|based\s+(?:up)?on|derived\s+from|portions?\s+of|inspir\w+|customi[sz]ed|rewrote|rewritten|reworked|ported\s+(?:from|to)|drop-in|replacement\s+for|contains\s+code|follows\b|credits?\b|references?\b|see\b[^\n]{0,20}https?:|similar\s+to)`)
+	// "See <address> for more info." right after the licence points at the home page of the work. Elsewhere it can cite an
+	// article that the code follows.
+	furtherReading = regexp.MustCompile(`(?i)\b(licen[cs]e)\.?[ \t]*(?:\r?\n[ \t*/#]*)?see\b[^\n]{0,20}?https?://[^\s)>]+[\s*/#]+for[\s*/#]+(?:more|further)[\s*/#]+(?:info(?:rmation)?|details)\b`)
+	// "Keyboard is a small shortcut library for ..." names the library that the file holds. "A helper around the jQuery library"
+	// names another one.
+	selfDescribedLibrary = regexp.MustCompile(`(?m)^[\s/*!#]*([\w.-]+) is an? ([^\n]{0,60})\blibrary\b`)
+	namesAnotherWork     = regexp.MustCompile(`(?i)\b(?:for|around|of|on|to|from|with|using|in|by|that|which|over|above|the)\b`)
+	localWork            = regexp.MustCompile(`(?i)\b(?:adapt(?:ed|ation)|modified\b|our\s+(?:own\s+)?(?:fixes|changes)\b|edit\s+(?:[\w']+\s+){0,3}?(?:here|directly|freely)\b|modifications?\s+(?:by|copyright|made)|(?:is|are|was)\s+modified|based\s+(?:up)?on|derived\s+from|portions?\s+of|inspir\w+|customi[sz]ed|rewrote|rewritten|reworked|ported\s+(?:from|to)|drop-in|replacement\s+for|contains\s+code|follows\b|credits?\b|references?\b|see\b[^\n]{0,20}https?:|similar\s+to)`)
 	// The same words about a file that nobody changed, a date, or what a licence permits.
 	untouchedWork = regexp.MustCompile(`(?i)\b(?:(?:not|never|last|date|be|or)[\s*/:-]+(?:been\s+)?modified|(?:not|don['’]t|never)\s+(?:\w+\s+)?edit)\b`)
 	// What a library says about its own history, which does not make the copy a local work.
@@ -187,6 +194,7 @@ func lineLength(text string) int {
 func isLocalWork(text string) bool {
 	if strings.Contains(text, "://") {
 		text = contributorsPointer.ReplaceAllString(termsPointer.ReplaceAllString(text, "$1"), "$1")
+		text = furtherReading.ReplaceAllString(text, "$1")
 	}
 	return localWork.MatchString(text) && localWork.MatchString(untouchedWork.ReplaceAllString(text, ""))
 }
@@ -229,7 +237,7 @@ func (copies *Judge) isUpstream(file, text string) bool {
 		return true
 	}
 	comments := fileComments(file, text)
-	if copies.saysCopied(comments) {
+	if copies.saysCopied(comments) || copies.pointsAtForeignRoot(file, comments) {
 		return true
 	}
 	for _, comment := range comments {
@@ -415,6 +423,11 @@ func publishedNames(comment string) map[string]bool {
 	names := make(map[string]bool)
 	for _, pattern := range []*regexp.Regexp{homepageHost, releaseTitle, copyrightedBy, pluginTitle, projectPage} {
 		for _, match := range pattern.FindAllStringSubmatch(comment, -1) {
+			names[productName(match[1])] = true
+		}
+	}
+	for _, match := range selfDescribedLibrary.FindAllStringSubmatch(comment, -1) {
+		if !namesAnotherWork.MatchString(match[2]) {
 			names[productName(match[1])] = true
 		}
 	}

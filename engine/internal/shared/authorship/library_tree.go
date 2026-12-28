@@ -2,6 +2,7 @@ package authorship
 
 import (
 	"encoding/json"
+	"net"
 	"path"
 	"regexp"
 	"slices"
@@ -26,9 +27,9 @@ var (
 	thirdPartyFolder = regexp.MustCompile(`(?i)^[_.]*(?:third[-_]?party|3(?:rd[-_]?)?party|vendored)[_.]*$|^_vendor$`)
 	// name-1.9.4, name@2.0.1, name_v1.2.3-min
 	releasedName = regexp.MustCompile(`(?i)^([a-z][\w.-]*?)[-_@.]v?(\d+(?:\.\d+)+)(?:[-_.]?(?:alpha|beta|rc|src|source|dist|min|custom|release|stable|final|all|full|debug|packed|pack|build|bundle|umd|esm|module)[\w.]*)*$`)
-	bareRelease  = regexp.MustCompile(`^v?\d+\.\d+\.\d+$`)
+	bareRelease  = regexp.MustCompile(`^v?\d+\.\d+(?:\.\d+)+$`)
 	// statement-2024.01.15 is named after a day.
-	namedDay = regexp.MustCompile(`^(?:19|20)\d\d\.\d{1,2}\.\d{1,2}$`)
+	namedDay = regexp.MustCompile(`^(?:19|20)\d\d\.\d{1,2}\.\d{1,2}(?:\.\d+)*$`)
 	// Numbers in these folders count fixtures, steps or releases of the project itself.
 	ownVersionFolder = regexp.MustCompile(`(?i)(?:^|/)(?:tests?|__\w+__|specs?|e2e|fixtures?|examples?|samples?|templates?|migrations?|upgrades?|updates?|releases?|changelogs?|docs?|versions?)/`)
 	// A folder of numbered steps or of this project's own releases, not of a library.
@@ -98,6 +99,8 @@ func (copies *Judge) judgeFolder(folder string) string {
 		return holderReason
 	case copies.hasLibraryMain(folder):
 		return mainReason
+	case copies.isH5PLibrary(folder):
+		return h5pReason
 	}
 	return copies.documentedOrigin(folder)
 }
@@ -124,8 +127,8 @@ func (copies *Judge) isReleasedFolder(folder string) bool {
 		// Two numbers also name a revision of the project's own page, such as checkout-v2.1.
 		return isLibraryRelease(match[2]) && copies.namesLibrary(match[1])
 	}
-	// prettier/1.15.1/ among the served libraries.
-	return bareRelease.MatchString(name) && isLibraryRelease(name) && libraryPath.MatchString(path.Dir(parent)+"/") && copies.namesLibrary(path.Base(parent))
+	// prettier/1.15.1/ among the served libraries. Four small numbers can be the address of a device.
+	return bareRelease.MatchString(name) && isLibraryRelease(name) && net.ParseIP(name) == nil && libraryPath.MatchString(path.Dir(parent)+"/") && copies.namesLibrary(path.Base(parent))
 }
 
 func isLibraryRelease(number string) bool {

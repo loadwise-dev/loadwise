@@ -66,6 +66,9 @@ func (copies *Judge) productOf(file, text string) *product {
 	if found := bannerProduct(file, text); found != nil {
 		return found
 	}
+	if found := demoPageProduct(file, text); found != nil {
+		return found
+	}
 	index := copies.productFolders()
 	for folder := path.Dir(file); ; folder = path.Dir(folder) {
 		below := strings.TrimPrefix(file, folder+"/")
