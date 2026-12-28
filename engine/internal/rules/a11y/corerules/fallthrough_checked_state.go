@@ -6,6 +6,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // Vue passes a caller's attributes on to the single root element of a component. When every use of the component
@@ -28,18 +29,31 @@ var publishedEntry = regexp.MustCompile(`"(?:main|module|exports|types|typings)"
 type fallthroughMemo struct{}
 
 func checkedByCallers(element *template.MarkupElement, context *RuleContext) bool {
+	name := fallthroughComponent(element, context)
+	if name == "" || declaresCheckedState.MatchString(context.Document.Text) {
+		return false
+	}
+	return context.Document.Memo(fallthroughMemo{}, func() any {
+		uses := vueComponentUses(context, name, func(tag string) bool {
+			return passesCheckedState.MatchString(tag) && !passesNoState.MatchString(tag)
+		})
+		return uses.allFound && uses.passing > 0 && uses.lacking == 0
+	}).(bool)
+}
+
+// fallthroughComponent is the Vue component whose only root the element is, or "" when Vue hands the element nothing.
+func fallthroughComponent(element *template.MarkupElement, context *RuleContext) string {
 	document := context.Document
 	file := tspath.NormalizePath(document.File)
 	name, isVue := strings.CutSuffix(file[strings.LastIndex(file, "/")+1:], ".vue")
 	// A name such as "index" or "Switch" does not tell this component's tags from another's.
 	if !isVue || context.FileSystem == nil || !isAbsolutePath(file) || !isDistinctiveComponentName(name) {
-		return false
+		return ""
 	}
-	if len(context.Ancestors) > 1 || isRepeatedOrBesideText(element, document) || inheritsNoAttributes.MatchString(document.Text) ||
-		declaresCheckedState.MatchString(document.Text) {
-		return false
+	if len(context.Ancestors) > 1 || isRepeatedOrBesideText(element, document) || inheritsNoAttributes.MatchString(document.Text) {
+		return ""
 	}
-	return document.Memo(fallthroughMemo{}, func() any { return everyUsePassesCheckedState(context, name) }).(bool)
+	return name
 }
 
 // isDistinctiveComponentName asks for two capitals, as in "ToggleSwitch" and "VPSwitch".
@@ -49,16 +63,22 @@ func isDistinctiveComponentName(name string) bool {
 
 var distinctiveName = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*$`)
 
-// everyUsePassesCheckedState reads every mention of the component's name in the package. A mention other than its import
-// and a tag with the state, such as a dynamic component, a render function or another local name, may be a use without it.
-func everyUsePassesCheckedState(context *RuleContext, name string) bool {
+// componentUses counts the tags of a component by whether they pass an attribute. allFound is false when another mention
+// of the component, such as a dynamic component, a render function or another local name, may be a use too.
+type componentUses struct {
+	passing, lacking int
+	allFound         bool
+}
+
+// vueComponentUses reads every mention of the component's name in the package.
+func vueComponentUses(context *RuleContext, name string, passes func(tag string) bool) componentUses {
 	directory := nearestPackage(context.FileSystem, context.Document.File)
 	if directory == "" {
-		return false
+		return componentUses{}
 	}
 	manifest, readable := context.FileSystem.ReadFile(tspath.CombinePaths(directory, "package.json"))
 	if !readable || publishedEntry.MatchString(manifest) {
-		return false
+		return componentUses{}
 	}
 	kebab := strings.ToLower(componentWordStart.ReplaceAllString(name, "${1}-${2}"))
 	either := `(?:` + name + `|` + kebab + `)`
@@ -66,24 +86,35 @@ func everyUsePassesCheckedState(context *RuleContext, name string) bool {
 	harmless := regexp.MustCompile(`(?s)<!--.*?-->|</` + either + `\s*>|\bexport\s+default\s+` + name + `\b|` +
 		`\bimport\s+` + name + `\s+from\s+['"](?:[^'"]*/)?` + name + `(?:\.vue)?['"]`)
 	mention := regexp.MustCompile(either + `\b`)
-	uses, unproven := 0, false
+	uses, unproven := componentUses{}, false
 	read := func(source string) bool {
 		if source == context.Document.Text || !strings.Contains(source, name) && !strings.Contains(source, kebab) {
 			return false
 		}
 		rest := tags.ReplaceAllStringFunc(harmless.ReplaceAllString(source, " "), func(tag string) string {
-			if !passesCheckedState.MatchString(tag) || passesNoState.MatchString(tag) {
-				return tag
+			if passes(tag) {
+				uses.passing++
+			} else {
+				uses.lacking++
 			}
-			uses++
 			return " "
 		})
 		unproven = mention.MatchString(rest)
 		return unproven
 	}
 	remaining := maxLanguageSources
-	_, complete := searchSourceFolder(context.FileSystem, directory, &remaining, read)
-	return complete && uses > 0 && !unproven && remaining > 0
+	hasNamesake := false
+	excluded := func(path string, entry vfs.DirEntry) bool {
+		// The tags of another component with the same file name would count as uses of this one.
+		if entry.Name() == name+".vue" && !strings.EqualFold(tspath.NormalizePath(path), tspath.NormalizePath(context.Document.File)) {
+			hasNamesake = true
+		}
+		// A committed bundle repeats the uses that its sources show.
+		return entry.IsDir() && entry.Name() == "dist"
+	}
+	_, complete := searchSourceFolderExcept(context.FileSystem, directory, &remaining, excluded, read)
+	uses.allFound = complete && !unproven && !hasNamesake && remaining > 0
+	return uses
 }
 
 var componentWordStart = regexp.MustCompile(`([a-z0-9]|[A-Z])([A-Z][a-z])`)

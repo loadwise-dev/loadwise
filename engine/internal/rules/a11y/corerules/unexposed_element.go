@@ -68,7 +68,7 @@ func unexposedReason(chain []*template.MarkupElement, context *RuleContext) stri
 		return odooInvisibleReason
 	case unrenderedInSelect(chain, context):
 		return selectButtonReason
-	case hiddenByOwnStylesheet(chain[len(chain)-1], context):
+	case hiddenByOwnStylesheet(chain[len(chain)-1], context), hiddenByQualifiedStyle(chain, context):
 		return ownStyleHiddenReason
 	case controlHiddenByOwnStylesheet(chain[len(chain)-1], context):
 		return ownStyleControlReason

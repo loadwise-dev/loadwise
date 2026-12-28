@@ -277,7 +277,7 @@ func imgMissingAlt(element *template.MarkupElement, context *RuleContext) []*rul
 			someElement(ancestors, func(ancestor *template.MarkupElement) bool {
 				return !ancestor.IsIntrinsic || ancestor.TagName == "label"
 			}) ||
-			(id != nil && template.LabelMayTargetId(id, context.FormContext)) {
+			(id != nil && (template.LabelMayTargetId(id, context.FormContext) || labelledInSameTemplate(id, context))) {
 			return nil
 		}
 		return []*rule.Finding{
@@ -308,6 +308,8 @@ func imgMissingAlt(element *template.MarkupElement, context *RuleContext) []*rul
 		result.Set("contextualReason", scriptWrittenAltReason)
 	} else if isInsideNamedButton(element, context) {
 		result.Set("contextualReason", namedButtonImageReason)
+	} else if altPassedByCallers(element, context) {
+		result.Set("contextualReason", fallthroughAltReason)
 	}
 	return []*rule.Finding{result}
 }
@@ -519,7 +521,7 @@ func hasLabelFromContext(element *template.MarkupElement, context *RuleContext) 
 			})) {
 		return true
 	}
-	return template.LabelMayTargetId(id, context.FormContext)
+	return template.LabelMayTargetId(id, context.FormContext) || labelledInSameTemplate(id, context)
 }
 
 func missingFormLabel(element *template.MarkupElement, context *RuleContext) []*rule.Finding {
@@ -1150,7 +1152,7 @@ func newElementRules(fileSystem vfs.FS) []ElementRule {
 		coreautofocus.ButtonMissingName,
 		buttonMissingType,
 		coreautofocus.NestedInteractive,
-		coreautofocus.ClickableNonInteractive,
+		clickableNonInteractive,
 		invalidAria,
 		func(element *template.MarkupElement, context *RuleContext) []*rule.Finding {
 			return coreautofocus.InvalidIdReference(element, context.DocumentReference())

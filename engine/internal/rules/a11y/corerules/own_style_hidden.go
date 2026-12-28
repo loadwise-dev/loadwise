@@ -39,17 +39,14 @@ type styleDeclaration struct {
 // hiddenByOwnStylesheet is true for a file input that script clicks, when a plain rule of the component's own styles for
 // its class or id takes it off the page at every width, and no rule or script of the component puts it back.
 func hiddenByOwnStylesheet(element *template.MarkupElement, context *RuleContext) bool {
-	if element.TagName != "input" || !template.IsStaticValue(element, "type", "file") || element.HasSpreadAttributes ||
-		bindsClassOrStyle(element) || template.HasAttribute(element, "style") {
+	if !isPlainFilePicker(element) {
 		return false
 	}
 	names := staticSelectorNames(element)
 	if len(names) == 0 || !plainRuleHides(element, names, ownStyleDeclarations(context)) {
 		return false
 	}
-	class := componentClass(context)
-	return clickedByScript(element, context.Document, context.Document.Text+"\n"+class) &&
-		!scriptShows.MatchString(context.Document.Text) && !scriptShows.MatchString(class)
+	return opensUnseen(element, context)
 }
 
 // plainRuleHides is false as soon as a rule that shows something may mean this element, or names its class or id at all.
@@ -110,29 +107,36 @@ func ownStyleDeclarations(context *RuleContext) []styleDeclaration {
 // ownStylesheets are the style blocks of a single file component, or the stylesheets an Angular component names.
 func ownStylesheets(context *RuleContext) []string {
 	document := context.Document
-	var sources []string
 	vue := strings.HasSuffix(document.File, ".vue")
 	if vue || scopedByDefault.MatchString(document.File) {
 		blocks := styleBlock.FindAllStringSubmatch(document.Text, -1)
 		// A Vue file without a scoped block leaves the class to the styles of the whole application.
-		if vue && !slices.ContainsFunc(blocks, func(block []string) bool { return scopedAttribute.MatchString(block[1]) }) {
+		if vue && !slices.ContainsFunc(blocks, isScopedBlock) {
 			return nil
 		}
-		for _, block := range blocks {
-			if sourceAttribute.MatchString(block[1]) {
-				return nil
-			}
-			if media := mediaAttribute.FindStringSubmatch(block[1]); media != nil && !appliesOnScreen(media[1]) {
-				continue
-			}
-			// A module block renames its classes, so it says nothing about the written ones.
-			if !moduleAttribute.MatchString(block[1]) {
-				sources = append(sources, block[2])
-			}
-		}
-		return sources
+		return styleBlockSources(blocks)
 	}
 	return componentStylesheets(context)
+}
+
+func isScopedBlock(block []string) bool { return scopedAttribute.MatchString(block[1]) }
+
+// styleBlockSources are the texts of the blocks, or none when another file holds one of them.
+func styleBlockSources(blocks [][]string) []string {
+	var sources []string
+	for _, block := range blocks {
+		if sourceAttribute.MatchString(block[1]) {
+			return nil
+		}
+		if media := mediaAttribute.FindStringSubmatch(block[1]); media != nil && !appliesOnScreen(media[1]) {
+			continue
+		}
+		// A module block renames its classes, so it says nothing about the written ones.
+		if !moduleAttribute.MatchString(block[1]) {
+			sources = append(sources, block[2])
+		}
+	}
+	return sources
 }
 
 // componentStylesheets are all the stylesheets an Angular component names, or none when one of them cannot be read.
