@@ -87,6 +87,8 @@ func (module *exportingModule) reasonFor(finding *rule.Finding) string {
 		return documentExportReason
 	case name != defaultExportName && module.assertsType(name):
 		return typeAssertionReason
+	case name != defaultExportName && module.assertsConstantType(name):
+		return constantAssertionReason
 	}
 	return ""
 }

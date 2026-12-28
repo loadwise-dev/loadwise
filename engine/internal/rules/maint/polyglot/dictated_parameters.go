@@ -49,6 +49,17 @@ func (s *scan) dictatedParameters(file, extension, before, after string) string 
 		if s.onlyPassedAsValue(file, before) {
 			return registeredHandlerReason
 		}
+		if isEmptyGoFunction(after) {
+			return emptyGoFunctionReason
+		}
+	case ".java":
+		if injectedByFramework(before, after) {
+			return injectedMethodReason
+		}
+	case ".py":
+		if isFrappeCallback(before, after) {
+			return frappeCallbackReason
+		}
 	case ".cs":
 		if csharpOverride.MatchString(linesOfDeclaration(before)) {
 			return overriddenMethodReason

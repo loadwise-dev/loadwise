@@ -490,6 +490,7 @@ func ContextualizeVendoredModule(files vfs.FS, source *ast.SourceFile, root, fil
 	contextualizeForeignCopy(files, source, root, file, findings)
 	contextualizeUpstreamRelease(files, source, root, file, findings)
 	contextualizeForeignPackage(files, root, file, findings)
+	contextualizeBundlerConfigCopy(file, findings)
 }
 
 const foreignPackageReason = "This file belongs to a separately licensed package whose composer.json names another vendor and other authors than the project's. Check upstream before editing the copy."

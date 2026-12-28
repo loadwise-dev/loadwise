@@ -30,14 +30,49 @@ func componentKitFolders(project scannedProject, inventory []string) []string {
 		}
 		alias, _ := valueOf(aliases, "ui").(string)
 		if components, _ := valueOf(aliases, "components").(string); alias == "" && components != "" {
-			alias = components + "/ui"
+			alias = defaultKitAlias(components)
 		}
 		directory := nodepath.Posix.Dirname(file)
-		for _, folder := range kitFolderCandidates(alias) {
+		for _, folder := range project.kitAliasFolders(directory, alias) {
 			folders = append(folders, nodepath.Posix.Join(directory, folder))
 		}
 	}
 	return folders
+}
+
+// defaultKitAlias is where the CLI writes without a `ui` alias. A components alias that already ends in `components/ui`
+// names the folder of the kit itself; a folder such as `@/ui` can hold the components of the project too.
+func defaultKitAlias(components string) string {
+	if strings.HasSuffix(components, "/"+defaultKitFolder) {
+		return components
+	}
+	return components + "/ui"
+}
+
+// kitAliasFolders reads an alias through the subpath imports of package.json, such as `#comp/*`, before guessing. Like
+// Node, it takes the longest key that fits.
+func (project scannedProject) kitAliasFolders(directory, alias string) []string {
+	if !strings.HasPrefix(alias, "#") {
+		return kitFolderCandidates(alias)
+	}
+	manifest := project.readConfig(nodepath.Posix.Join(directory, "package.json"))
+	imports, isObject := asJSONObject(valueOf(manifest, "imports"))
+	if !isObject {
+		return kitFolderCandidates(alias)
+	}
+	longest, folder := -1, ""
+	for key := range imports.Keys() {
+		prefix, isPattern := strings.CutSuffix(key, "*")
+		rest, matched := strings.CutPrefix(alias, prefix)
+		target, _ := valueOf(imports, key).(string)
+		if isPattern && matched && len(prefix) > longest && strings.Contains(target, "*") {
+			longest, folder = len(prefix), strings.Replace(target, "*", rest, 1)
+		}
+	}
+	if folder != "" {
+		return []string{folder}
+	}
+	return kitFolderCandidates(alias)
 }
 
 // kitFolderCandidates reads an alias such as `@/components/ui`, `~/components/ui` or `$lib/components/ui` as the

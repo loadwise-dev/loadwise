@@ -22,6 +22,9 @@ func deliberateArgumentsContext(node *ast.Node) string {
 	}) {
 		return restBesideArgumentsReason
 	}
+	if callsDojoSuperclass(owner) {
+		return dojoSuperclassReason
+	}
 	if queuesCallsForLoader(owner) {
 		return loaderQueueReason
 	}

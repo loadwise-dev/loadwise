@@ -162,6 +162,9 @@ func hasPythonDecorator(lines []string, defLine int) bool {
 
 var lineBreak = regexp.MustCompile(`\r?\n`)
 
+// dictatedByLanguage are the extensions whose sources are read to see who decides a signature.
+var dictatedByLanguage = map[string]bool{".go": true, ".rs": true, ".cs": true, ".java": true, ".py": true}
+
 func (s *scan) recordParameterLists(file string, matches []*match) error {
 	if generatedName.MatchString(file) || reportcontext.TestPathKind(file) != "" || polyglotTestFile.MatchString(file) {
 		return nil
@@ -252,7 +255,7 @@ func (s *scan) recordParameterLists(file string, matches []*match) error {
 	if generated {
 		return nil
 	}
-	if extension == ".go" || extension == ".rs" || extension == ".cs" {
+	if dictatedByLanguage[extension] {
 		content, err := observed.ReadFile(absolute)
 		if err != nil {
 			return err

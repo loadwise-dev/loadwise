@@ -1,5 +1,5 @@
 // Bundler calls that load every file matching a literal pattern: Vite's `import.meta.glob(...)` and
-// webpack's `require.context(...)`. The matching files are used even though no specifier names them.
+// `import.meta.globEager(...)`, and webpack's `require.context(...)`. The matching files are used even though no specifier names them.
 package architecture
 
 import (
@@ -88,7 +88,9 @@ func isImportMetaGlob(callee *ast.Node) bool {
 		return false
 	}
 	target := tsx.Unreparse(callee.Expression())
-	return callee.Name().Text() == "glob" &&
+	// Vite 2 spells the eager form as its own function.
+	name := callee.Name().Text()
+	return (name == "glob" || name == "globEager") &&
 		ast.IsMetaProperty(target) &&
 		target.AsMetaProperty().KeywordToken == ast.KindImportKeyword
 }

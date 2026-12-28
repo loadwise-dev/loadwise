@@ -1388,6 +1388,8 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 			finding.Set("contextualReason", reason)
 		} else if isColouredOutput(hoisted, sourceFile, node, method) && !hasLoggerImport() && lacksLogger() {
 			finding.Set("contextualReason", colouredOutputReason)
+		} else if relaysChildOutput(node) {
+			finding.Set("contextualReason", childOutputReason)
 		} else if printsJSONRecord(hoisted, node) {
 			finding.Set("contextualReason", jsonRecordReason)
 		} else if isLoggerFallback(sourceFile, node) {

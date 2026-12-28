@@ -220,5 +220,5 @@ func fileContextReason(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 	case lacksServerProof(fileSystem, sourceFile, file):
 		return noServerProofReason
 	}
-	return ""
+	return harnessReason(fileSystem, sourceFile, file)
 }

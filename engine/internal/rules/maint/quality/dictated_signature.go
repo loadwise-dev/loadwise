@@ -45,14 +45,14 @@ func dictatedSignatureContext(source *ast.SourceFile, node *ast.Node) string {
 		return dependencyListReason
 	case passedToConstructor(node):
 		return constructorReason
-	case listensToEvent(node, frameworkEvents):
+	case listensToEvent(source, node, frameworkEvents):
 		return listenerReason
-	case listensToEvent(node, libraryEvents):
+	case listensToEvent(source, node, libraryEvents):
 		return libraryListenerReason
 	case onlyReplaces(source, node):
 		return replaceCallbackReason
 	}
-	return ""
+	return libraryCallbackContext(source, node)
 }
 
 func overridesBaseMethod(source *ast.SourceFile, node *ast.Node) bool {
@@ -107,14 +107,19 @@ func passedToConstructor(node *ast.Node) bool {
 	return isInlineFunction(node) && ast.IsNewExpression(tsx.Parent(node)) && slices.Contains(tsx.Arguments(tsx.Parent(node)), node)
 }
 
-// listensToEvent is for `app.on('certificate-error', (event, contents, ...) => {})`.
-func listensToEvent(node *ast.Node, events *jskit.Set[string]) bool {
-	if !isInlineFunction(node) || !ast.IsCallExpression(tsx.Parent(node)) {
+// listensToEvent is for `app.on('certificate-error', (event, contents, ...) => {})`, and for a function that is declared
+// under a name and registered by it.
+func listensToEvent(source *ast.SourceFile, node *ast.Node, events *jskit.Set[string]) bool {
+	return isInlineFunction(node) && registersListener(tsx.Parent(node), node, events) || registeredByName(source, node, events)
+}
+
+func registersListener(call, listener *ast.Node, events *jskit.Set[string]) bool {
+	if call == nil || !ast.IsCallExpression(call) {
 		return false
 	}
-	callee, arguments := tsx.Parent(node).Expression(), tsx.Arguments(tsx.Parent(node))
+	callee, arguments := call.Expression(), tsx.Arguments(call)
 	return ast.IsPropertyAccessExpression(callee) && listenerMethods.Has(callee.Name().Text()) &&
-		len(arguments) == 2 && ast.IsStringLiteralLike(arguments[0]) && events.Has(arguments[0].Text()) && arguments[1] == node
+		len(arguments) == 2 && ast.IsStringLiteralLike(arguments[0]) && events.Has(arguments[0].Text()) && arguments[1] == listener
 }
 
 // matchesDependencyList finds one entry for each parameter: `define(['a', 'b'], function (a, b) {})`,

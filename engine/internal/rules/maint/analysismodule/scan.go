@@ -678,7 +678,9 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	authorship.NewJudge(fileSystem, root, func() []string { return inventory }).Contextualize(findings, host.WorkerLimit)
 	explainImplicitUse(project, inventory, findings)
 	explainHostExports(project, inventory, findings)
+	explainKeptCode(project, inventory, jsFiles, usages, findings)
 	if len(enabledRules(options, "unreferenced-file")) > 0 {
+		explainLoadedByConfiguration(project, inventory, jsFiles, usages, findings)
 		explainUnusedFiles(project, inventory, usages, findings)
 	}
 	result := model.SourceScan{

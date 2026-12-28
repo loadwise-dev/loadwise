@@ -37,6 +37,9 @@ func isPassedOnWhole(node *ast.Node) bool {
 		call := tsx.Parent(parent)
 		return (ast.IsCallExpression(call) || ast.IsNewExpression(call)) && !worksOnValues(call.Expression())
 	}
+	if isForwardedThroughReflect(value, parent) {
+		return true
+	}
 	if !ast.IsCallExpression(parent) || !ast.IsPropertyAccessExpression(parent.Expression()) || parent.Expression().Name().Text() != "apply" {
 		return false
 	}

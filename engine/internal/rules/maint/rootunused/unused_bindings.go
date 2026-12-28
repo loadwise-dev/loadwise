@@ -603,6 +603,7 @@ func unusedFunctionFindings(sourceFile *ast.SourceFile, file string, options *co
 			comments, commentsRead = blockComments(sourceFile), true
 		}
 		finding.SetIf(!probes[declaration] && calledInComments(comments, name.Text()), "contextualReason", commentedCallReason)
+		finding.SetIf(!probes[declaration] && holdsOnlyCompileChecks(sourceFile, declaration), "contextualReason", compileCheckReason)
 		findings = append(findings, finding)
 	}
 	return findings
