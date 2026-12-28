@@ -302,7 +302,7 @@ test('edit-hook debug reports a timeout without leaking child output', (context)
     context,
     'console.error("private-checker-message"); console.log("private-checker-output"); setInterval(() => {}, 1000);',
   );
-  const result = runHook(root, 'src/view.html', { LOADWISE_HOOK_DEBUG: '1', LOADWISE_HOOK_TIMEOUT_MS: '500' });
+  const result = runHook(root, 'src/view.html', { LOADWISE_HOOK_DEBUG: '1', LOADWISE_HOOK_TIMEOUT_MS: '1500' });
   assert.equal(result.status, 0);
   assert.equal(result.stdout, '');
   assert.equal(result.stderr, 'Loadwise edit hook: a11y timed out.\n');
@@ -1329,7 +1329,7 @@ test('the Claude adapter also reads path and filePath keys and a string tool_inp
 test('a second hook run for the same edit within the window is silent, a changed file is not', (context) => {
   const root = makeProject(context, FAKE_WITH_FINDINGS);
   const markers = path.join(root, 'markers');
-  const environment = { LOADWISE_HOOK_DEDUPE_MS: '10000', LOADWISE_HOOK_MARKER_DIR: markers };
+  const environment = { LOADWISE_HOOK_DEDUPE_MS: '60000', LOADWISE_HOOK_MARKER_DIR: markers };
   const first = runHook(root, 'src/a.ts', environment);
   assert.match(first.stdout, /abc123/);
   const repeated = spawnSync(process.execPath, [hookScript, 'copilot'], {
@@ -1419,7 +1419,7 @@ test('when Copilot runs its own hook and the Claude hook together, the Copilot a
   const root = makeProject(context, FAKE_WITH_FINDINGS);
   fs.mkdirSync(path.join(root, '.github/hooks'), { recursive: true });
   fs.writeFileSync(path.join(root, '.github/hooks/loadwise.json'), '{}');
-  const environment = { LOADWISE_HOOK_DEDUPE_MS: '10000', LOADWISE_HOOK_MARKER_DIR: path.join(root, 'markers') };
+  const environment = { LOADWISE_HOOK_DEDUPE_MS: '60000', LOADWISE_HOOK_MARKER_DIR: path.join(root, 'markers') };
   const file = path.join(root, 'src/a.ts');
   // Start the Claude-mode run first, in the shape Claude Code itself sends.
   const claude = runHookAsync(

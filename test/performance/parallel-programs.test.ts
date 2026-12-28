@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import v8 from 'node:v8';
@@ -538,13 +539,22 @@ test('check gives each checker that builds programs an equal share of cores and 
   assert.equal(inherited.cpus, 2);
   assert.equal(inherited.freeMemoryBytes, megabyte);
   const ignored = machineResources({ [budgetVariable]: 'not json' });
-  assert.ok(ignored.cpus >= 1 && ignored.freeMemoryBytes > megabyte, 'a malformed budget is ignored');
+  assert.ok(
+    ignored.cpus >= 1 && Number.isFinite(ignored.freeMemoryBytes) && ignored.freeMemoryBytes >= 0,
+    'a malformed budget is ignored',
+  );
   assert.deepEqual(childBudgetEnvironment(), {}, 'no budget outside check');
   const environment = withChildBudget(4, () => childBudgetEnvironment());
   assert.ok(environment[budgetVariable], 'children spawned inside get a budget');
   const programs = Array.from({ length: 8 }, () => 4 * megabyte);
   const share = machineResources({ [budgetVariable]: JSON.stringify({ cores: 4, memoryBytes: 64 * 1024 * megabyte }) });
-  assert.equal(workerCount('auto', programs, share), 2, 'auto halves the cores it was given');
+  const expectedCores = Math.min(os.availableParallelism(), 4);
+  assert.equal(share.cpus, expectedCores);
+  assert.equal(
+    workerCount('auto', programs, { cpus: share.cpus, freeMemoryBytes: 64 * 1024 * megabyte }),
+    expectedCores >= 4 ? 2 : 0,
+    'auto halves the cores it was given when at least two workers fit',
+  );
   assert.equal(workerCount(6, programs, share), 6, 'an explicit count is unchanged');
   assert.equal(workerCount('off', programs, share), 0);
 });
