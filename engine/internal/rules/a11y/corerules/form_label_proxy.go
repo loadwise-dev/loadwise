@@ -60,9 +60,12 @@ func bindsCallerModel(element *template.MarkupElement, document *template.Markup
 // openedByScript: the source clicks the file input itself, which is how a styled button stands in for it. Markup that
 // may show the input is left to the style checks.
 func openedByScript(element *template.MarkupElement, document *template.MarkupDocument) bool {
-	if element.TagName != "input" || !template.IsStaticValue(element, "type", "file") || !mayBeUndisplayed(element, document) {
-		return false
-	}
+	return element.TagName == "input" && template.IsStaticValue(element, "type", "file") && mayBeUndisplayed(element, document) &&
+		clickedByScript(element, document, document.Text)
+}
+
+// clickedByScript: the source calls click() on the element through its reference or id.
+func clickedByScript(element *template.MarkupElement, document *template.MarkupDocument, source string) bool {
 	var clicks []string
 	if reference := elementReference(element, document); reference != "" {
 		clicks = append(clicks, `(?:^|[^\w$])`+regexp.QuoteMeta(reference)+`(?:\s+as\s+[\w$]+\))?(?:[?!]?\.(?:current|value|nativeElement))?[?!]?\.click\(`)
@@ -70,10 +73,10 @@ func openedByScript(element *template.MarkupElement, document *template.MarkupDo
 	if id, _ := template.StaticAttributeText(element, "id"); id != "" {
 		clicks = append(clicks, `getElementById\(\s*['"]`+regexp.QuoteMeta(id)+`['"]\s*\)[^;\n]{0,40}\.click\(`)
 	}
-	if len(clicks) == 0 || !strings.Contains(document.Text, ".click(") {
+	if len(clicks) == 0 || !strings.Contains(source, ".click(") {
 		return false
 	}
-	return regexp.MustCompile(strings.Join(clicks, "|")).MatchString(document.Text)
+	return regexp.MustCompile(strings.Join(clicks, "|")).MatchString(source)
 }
 
 // elementReference is the name code uses for the element, from `ref="name"`, `ref={name}` or `#name`, or "".

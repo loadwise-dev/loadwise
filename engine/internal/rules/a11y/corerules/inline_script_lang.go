@@ -240,6 +240,9 @@ func provenLanguage(node *ast.Node, known map[string]bool) bool {
 }
 
 func isDocumentElement(node *ast.Node) bool {
+	if isRootElementLookup(node) {
+		return true
+	}
 	elementAccess := tsx.SkipParentheses(node)
 	if elementAccess == nil || !ast.IsPropertyAccessExpression(elementAccess) || elementAccess.AsPropertyAccessExpression().QuestionDotToken != nil || elementAccess.Name().Text() != "documentElement" {
 		return false

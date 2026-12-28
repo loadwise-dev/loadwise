@@ -304,6 +304,10 @@ func imgMissingAlt(element *template.MarkupElement, context *RuleContext) []*rul
 		result.Set("contextualReason", "The surrounding custom element loads this file as an asset and does not show it as page content.")
 	} else if reason := suppliedByParentReason(element, context); reason != "" {
 		result.Set("contextualReason", reason)
+	} else if element.TagName == "img" && altWrittenWithSource(element, context) {
+		result.Set("contextualReason", scriptWrittenAltReason)
+	} else if isInsideNamedButton(element, context) {
+		result.Set("contextualReason", namedButtonImageReason)
 	}
 	return []*rule.Finding{result}
 }
@@ -587,6 +591,10 @@ func missingFormLabel(element *template.MarkupElement, context *RuleContext) []*
 		result.Set("contextualReason", reason)
 	} else if reason := unusableFieldReason(element, context.Document); reason != "" {
 		result.Set("contextualReason", reason)
+	} else if labelledByCallers(element, context) {
+		result.Set("contextualReason", callerLabelReason)
+	} else if labelledByIncluders(element, context) {
+		result.Set("contextualReason", fragmentLabelReason)
 	}
 	return []*rule.Finding{result}
 }
@@ -672,7 +680,7 @@ func htmlMissingLang(fileSystem vfs.FS) ElementRule {
 			return nil
 		}
 		lang, written := template.StaticAttributeText(element, "lang")
-		if (written && jskit.Trim(lang) == "") || !template.HasAttribute(element, "lang") {
+		if (written && jskit.Trim(lang) == "") || !template.HasAttribute(element, "lang") && !mergesRootLanguage(document) {
 			result := finding(
 				document,
 				element.Line,
@@ -715,6 +723,11 @@ func htmlMissingLang(fileSystem vfs.FS) ElementRule {
 			}
 			if result.String("contextualReason") == "" && document.StandaloneHtml {
 				if reason := languageFromElsewhereReason(fileSystem, document); reason != "" {
+					result.Set("contextualReason", reason)
+				}
+			}
+			if result.String("contextualReason") == "" && document.StandaloneHtml {
+				if reason := startupLanguageReason(fileSystem, document); reason != "" {
 					result.Set("contextualReason", reason)
 				}
 			}
@@ -1168,6 +1181,8 @@ func checkElement(element *template.MarkupElement, context *RuleContext, element
 			for _, result := range elementRule(element, context) {
 				explainTemplateMarkup(result, element, context)
 				explainElementState(result, element, context)
+				explainActionLabel(result, element, context)
+				explainUnexposedElement(result, element, context)
 				*findings = append(*findings, result)
 			}
 		}
@@ -1249,6 +1264,7 @@ func CheckMarkupInFileSystem(fileSystem vfs.FS, document *template.MarkupDocumen
 		}
 		markPageAudience(context, result)
 		markCopiedPage(context, result)
+		markUnservedPage(context, result)
 	}
 	return findings
 }

@@ -17,6 +17,7 @@ var attributesThatSettle = map[string][]string{
 	"a11y-iframe-missing-title":       {"title", "aria-label", "aria-labelledby"},
 	"a11y-button-missing-name":        {"title", "aria-label", "aria-labelledby"},
 	"a11y-missing-form-label":         {"title", "aria-label", "aria-labelledby"},
+	"a11y-aria-role-missing-checked":  {"aria-checked"},
 	"a11y-svg-image-missing-name":     {"title", "aria-label", "aria-labelledby"},
 	"a11y-link-text-not-descriptive":  {"aria-label", "aria-labelledby"},
 	"a11y-placeholder-link-action":    {"href"},
@@ -24,17 +25,17 @@ var attributesThatSettle = map[string][]string{
 }
 
 // Prefixes that make a template engine or a script write the attribute named after them: Thymeleaf, QWeb, Alpine, Vue,
-// AngularJS, JSF pass-through attributes, Datastar and the usual translation attributes.
+// AngularJS, angular-translate, JSF pass-through attributes, Datastar and the usual translation attributes.
 var bindingPrefixes = []string{
 	"th:", "data-th-", "t-att-", "t-attf-", "x-bind:", "v-bind:", ":", "ng-attr-", "data-ng-attr-", "pt:", "jsf:",
-	"data-attr-", "data-bind-", "data-i18n-", "data-l10n-",
+	"data-attr-", "data-bind-", "data-i18n-", "data-l10n-", "translate-attr-", "data-translate-attr-",
 }
 
 // Thymeleaf sets two attributes at once with these.
 var pairedBindings = map[string][]string{"alt-title": {"alt", "title"}, "lang-xmllang": {"lang"}}
 
 // Attributes whose value lists the attributes to write.
-var attributeList = regexp.MustCompile(`^(?:(?:data-)?th[:-]attr(?:append|prepend)?|tal:attributes|i18n:attributes|py:attrs|data-bind|wicket:message|t-att|x-bind|data-attrs?|data-i18n(?:-attrs?)?|data-l10n-attrs)$`)
+var attributeList = regexp.MustCompile(`^(?:(?:data-)?th[:-]attr(?:append|prepend)?|tal:attributes|i18n:attributes|py:attrs|data-bind|wicket:message|t-att|x-bind|data-attrs?|data-i18n(?:-attrs?)?|data-l10n-attrs|(?:data-)?translate-attr)$`)
 
 // Attributes that replace the text of the element.
 var contentBindings = []string{
@@ -61,6 +62,12 @@ func explainTemplateMarkup(result *rule.Finding, element *template.MarkupElement
 
 func templateMarkupReason(ruleID string, element *template.MarkupElement, context *RuleContext) string {
 	switch {
+	case attributesThatSettle[ruleID] != nil && isRenderDefault(element, context.Document):
+		return renderDefaultReason
+	case ruleID == "a11y-placeholder-link-action" && operatedByTabDirective(element, context):
+		return tabDirectiveReason
+	case ruleID == "a11y-placeholder-link-action" && hrefWrittenOnLoad(element, context):
+		return scriptWrittenHrefReason
 	case suppliesAny(element, attributesThatSettle[ruleID], context.Document),
 		slices.Contains(textRules, ruleID) && hasContentBinding(element):
 		return suppliedByTemplateReason
@@ -74,6 +81,8 @@ func templateMarkupReason(ruleID string, element *template.MarkupElement, contex
 		return keyedAttributeReason
 	case ruleID == "a11y-button-missing-name" && namedByPageScript(element, context):
 		return scriptNamedButtonReason
+	case slices.Contains(jqueryNamedRules, ruleID) && namedByJqueryOnLoad(element, context):
+		return jqueryNameReason
 	case ruleID == "a11y-html-missing-lang":
 		return unrenderedWrapperReason(element, context)
 	case replacedAtRunTime(element, context):
@@ -85,7 +94,7 @@ func templateMarkupReason(ruleID string, element *template.MarkupElement, contex
 	case ruleID == "a11y-img-missing-alt" && componentWritesAlt(element, context):
 		return "The component class behind this markup sets this attribute. Check the value it supplies."
 	}
-	return ""
+	return scriptWrittenNameReason(ruleID, element, context)
 }
 
 func suppliesAny(element *template.MarkupElement, names []string, document *template.MarkupDocument) bool {
@@ -94,7 +103,7 @@ func suppliesAny(element *template.MarkupElement, names []string, document *temp
 	}
 	return slices.ContainsFunc(element.Attributes, func(attribute *template.MarkupAttribute) bool {
 		return slices.ContainsFunc(names, func(name string) bool {
-			return bindsAttribute(attribute, name) || listsAttribute(attribute, name, document)
+			return bindsAttribute(attribute, name) && !lacksTranslateDirective(element, attribute) || listsAttribute(attribute, name, document)
 		})
 	})
 }

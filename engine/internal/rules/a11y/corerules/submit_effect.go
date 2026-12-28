@@ -41,6 +41,9 @@ func submitEffectReason(element, form *template.MarkupElement, click *template.M
 		if isOnlySubmitOfItsForm(element, form, document) {
 			return "This is the form's only submit button and it is disabled while the form is invalid, so it is the form's submit action and the default type fits it."
 		}
+		if swallowsSubmit(element, form, click, context) {
+			return swallowedSubmitReason
+		}
 		return ""
 	}
 	if onlyCancels(submit, document) {

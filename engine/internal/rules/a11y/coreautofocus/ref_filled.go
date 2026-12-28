@@ -27,7 +27,7 @@ func hasFilledRef(element *template.MarkupElement, context *RuleContext) bool {
 			if component == nil || start < component.Pos() || start >= component.End() {
 				continue
 			}
-			fills := document.Memo(refFillsKey{declaration}, func() any { return readRefFills(code, component, name) }).(*refFills)
+			fills := document.Memo(refFillsKey{declaration}, func() any { return readRefFills(code, component, name, hostNames(context, code)) }).(*refFills)
 			if fills.fillButtonAt(start) {
 				return true
 			}
@@ -68,7 +68,7 @@ type refButton struct {
 
 type refWrite struct{ node, target, text *ast.Node }
 
-func readRefFills(code *componentCode, component *ast.Node, name string) *refFills {
+func readRefFills(code *componentCode, component *ast.Node, name string, names map[string]rendererArguments) *refFills {
 	fills := &refFills{code: code, component: component, name: name, file: ast.GetSourceFileOfNode(component)}
 	declared := 0
 	for _, declaration := range code.variables[name] {
@@ -84,6 +84,8 @@ func readRefFills(code *componentCode, component *ast.Node, name string) *refFil
 		if ast.IsJsxAttribute(node) && node.Name().Text() == "ref" {
 			fills.addButton(node)
 		} else if write, writes := code.nameWriteOf(node); writes {
+			fills.writes = append(fills.writes, write)
+		} else if write, writes := hostWrite(node, names); writes {
 			fills.writes = append(fills.writes, write)
 		}
 	})

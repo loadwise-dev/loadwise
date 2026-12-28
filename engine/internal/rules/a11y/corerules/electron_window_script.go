@@ -279,7 +279,7 @@ func (script *windowScript) creationsOf(name *ast.Node) []openingWindow {
 // preloadSetsLanguage requires every script the preload path may mean to write the language whenever it runs.
 func (window openingWindow) preloadSetsLanguage(preloads map[string]bool) bool {
 	names := window.script.names
-	preload := names.property(names.property(window.options, "webPreferences"), "preload")
+	preload := names.property(names.property(window.preferredOptions(), "webPreferences"), "preload")
 	if preload == nil {
 		return false
 	}

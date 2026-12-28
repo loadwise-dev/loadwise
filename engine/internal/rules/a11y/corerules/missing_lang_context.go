@@ -91,13 +91,42 @@ func textlessPageReason(fileSystem vfs.FS, document *template.MarkupDocument) st
 	return ""
 }
 
+// documentLanguageWrite are the statements that set the language, each short and with its `lang` near the end.
 var documentLanguageWrite = regexp.MustCompile(`documentElement[?!]?\.lang\s*=[^=]|` +
 	`documentElement[?!]?\.setAttribute\(\s*["'\x60]lang["'\x60]|` +
+	`(?:^|[^.\w$]|\bwindow\.)document\.(?:head|body)[?!]*\.parent(?:Element|Node)[?!]*\.(?:lang\s*=[^=]|setAttribute\(\s*["'\x60]lang["'\x60])|` +
 	`\bhtml(?:El|Element|Tag|Node|Root)?[?!]?\.lang\s*=[^=]|` +
 	`(?:querySelector\(\s*["'\x60]html["'\x60]\s*\)|getElementsByTagName\(\s*["'\x60]html["'\x60]\s*\)\[0\]|\bhtml(?:El|Element|Tag)?)[?!]*\.(?:lang\s*=[^=]|setAttribute\(\s*["'\x60]lang["'\x60])|` +
-	`\$\(\s*["'\x60](?:html|:root)["'\x60]\s*\)\.(?:attr|prop)\(\s*(?:\{\s*)?["'\x60]?lang\b|` +
-	`\bhtmlAttrs\s*:\s*\{[^{}]*\blang\b|` +
+	`\$\(\s*["'\x60](?:html|:root)["'\x60]\s*\)\.(?:attr|prop)\(\s*(?:\{\s*)?["'\x60]?lang\b`)
+
+// Head managers take the language among other attributes, which can stand far from the name of the element.
+var headManagerLanguage = regexp.MustCompile(`\bhtmlAttrs\s*:\s*\{[^{}]*\blang\b|` +
 	`<Helmet\b[^<>]*>(?:[^<]|<[^h/]|</[^H])*<html\s[^<>]*\blang=`)
+
+// What stands before and after the `lang` of a statement that sets the language.
+const (
+	languageWriteLead = 200
+	languageWriteTail = 40
+)
+
+// matchesLanguageWrite looks only around each `lang`: the pattern is slow over whole files, and every source file of a
+// project may be searched.
+func matchesLanguageWrite(source string) bool {
+	if (strings.Contains(source, "htmlAttrs") || strings.Contains(source, "<Helmet")) && headManagerLanguage.MatchString(source) {
+		return true
+	}
+	for from := 0; ; {
+		next := strings.Index(source[from:], "lang")
+		if next < 0 {
+			return false
+		}
+		at := from + next
+		from = at + len("lang")
+		if documentLanguageWrite.MatchString(source[max(0, at-languageWriteLead):min(len(source), from+languageWriteTail)]) {
+			return true
+		}
+	}
+}
 
 // nearestPackage is the closest folder above the file that holds a package.json.
 func nearestPackage(fileSystem vfs.FS, file string) string {
@@ -220,9 +249,7 @@ func searchSourceFolderExcept(fileSystem vfs.FS, root string, remaining *int, ex
 }
 
 func writesDocumentLanguage(source string) bool {
-	return (strings.Contains(source, "documentElement") || strings.Contains(source, "htmlAttrs") || strings.Contains(source, "<Helmet") ||
-		strings.Contains(source, "lang") && strings.Contains(source, "html")) &&
-		documentLanguageWrite.MatchString(source) && documentLanguageWrite.MatchString(withoutComments(source))
+	return matchesLanguageWrite(source) && matchesLanguageWrite(withoutComments(source))
 }
 
 var outputFlag = regexp.MustCompile(`(?:^|\s)(?:-o|-d|--out|--output|--out-dir|--outDir|--output-dir|--dest|--destination)[=\s]+["']?([^\s"'&|;]+)`)
@@ -313,6 +340,9 @@ func unreadDocumentReason(fileSystem vfs.FS, document *template.MarkupDocument) 
 
 const maxPageScripts = 20
 
+// Older applications list every file of theirs in the page, the one that sets the language often far down.
+const maxLanguagePageScripts = 60
+
 // pageScriptSetsLanguage reads the page's own script files, not libraries or other sites'.
 func pageScriptSetsLanguage(fileSystem vfs.FS, document *template.MarkupDocument) bool {
 	if fileSystem == nil || !isAbsolutePath(document.File) {
@@ -326,7 +356,7 @@ func pageScriptSetsLanguage(fileSystem vfs.FS, document *template.MarkupDocument
 		if element.TagName != "script" || !strings.HasSuffix(source, ".js") || strings.HasSuffix(source, ".min.js") || strings.Contains(source, "//") {
 			continue
 		}
-		if read++; read > maxPageScripts {
+		if read++; read > maxLanguagePageScripts {
 			return false
 		}
 		path := tspath.NormalizePath(tspath.CombinePaths(directory, strings.TrimPrefix(source, "/")))

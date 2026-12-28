@@ -47,17 +47,22 @@ func namedByPageScript(element *template.MarkupElement, context *RuleContext) bo
 		if !mentionsHook(script.source, hooks) {
 			continue
 		}
-		if script.reading == nil {
-			script.reading = newScriptReading(script.root)
-			script.reading.calledByHost = strings.Contains(script.source, "webkit.messageHandlers.controller")
-		}
-		writes, clears := script.reading.namesGivenTo(hooks, script.runsBefore(element))
+		writes, clears := script.read().namesGivenTo(hooks, script.runsBefore(element))
 		if clears {
 			return false
 		}
 		named = named || writes
 	}
 	return named
+}
+
+// read indexes the script on first use.
+func (script *pageScript) read() *scriptReading {
+	if script.reading == nil {
+		script.reading = newScriptReading(script.root)
+		script.reading.calledByHost = strings.Contains(script.source, "webkit.messageHandlers.controller")
+	}
+	return script.reading
 }
 
 // ownHooks are the selectors that find this element and no other: a second holder would be the one a script finds.
@@ -112,7 +117,7 @@ func (script *pageScript) runsBefore(element *template.MarkupElement) bool {
 type pageScript struct {
 	line, column int
 	deferred     bool
-	source       string
+	path, source string
 	root         *ast.Node
 	// reading is made on first use and serves every button of the page.
 	reading *scriptReading
@@ -156,7 +161,7 @@ func readPageScript(fileSystem vfs.FS, path string) *pageScript {
 	if parsed == nil || len(parsed.Diagnostics()) != 0 {
 		return nil
 	}
-	return &pageScript{source: source, root: parsed.AsNode()}
+	return &pageScript{path: path, source: source, root: parsed.AsNode()}
 }
 
 // scriptReading indexes one script: what each name is bound to, where it is mentioned and what may write a name.

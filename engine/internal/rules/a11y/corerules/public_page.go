@@ -52,10 +52,15 @@ func publicDocumentReason(context *RuleContext) string {
 	if isCordovaStarter(document) {
 		return cordovaPageReason
 	}
+	if isOfficeFunctionFile(document) {
+		return officeFunctionReason
+	}
 	if context.FileSystem == nil || !isAbsolutePath(document.File) {
 		return ""
 	}
 	switch {
+	case isHandoffBundlePage(context):
+		return handoffBundleReason
 	case isDrawioCopyPage(context):
 		return drawioPageReason
 	case isDesignExport(context):

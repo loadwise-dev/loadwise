@@ -78,6 +78,7 @@ func labelledByPageScript(element *template.MarkupElement, context *RuleContext)
 		names := map[string]bool{}
 		for _, script := range document.Memo(pageScriptsKey{}, func() any { return readPageScripts(context) }).([]*pageScript) {
 			addKeyedAttributesWriting(script.source, names, true)
+			addImportedKeyedAttributes(context, script, names)
 		}
 		return names
 	}).(map[string]bool)
@@ -158,10 +159,14 @@ func addKeyedAttributesWriting(source string, names map[string]bool, labelOnly b
 	if !quotedKeyedSelector.MatchString(source) || !messageTable.MatchString(source) && !strings.Contains(source, "t(") {
 		return
 	}
-	root := parseTranslator(source)
-	if root == nil {
-		return
+	if root := parseTranslator(source); root != nil {
+		addKeyedLoops(root, names, labelOnly, func(_ *ast.Node, _ elementLoop) bool { return true })
 	}
+}
+
+// addKeyedLoops adds the attributes of the loops below root that write a message, as far as accepts takes the loop over
+// that selection.
+func addKeyedLoops(root *ast.Node, names map[string]bool, labelOnly bool, accepts func(selection *ast.Node, loop elementLoop) bool) {
 	selections := map[string]int{}
 	var visit func(*ast.Node) bool
 	visit = func(node *ast.Node) bool {
@@ -169,7 +174,7 @@ func addKeyedAttributesWriting(source string, names map[string]bool, labelOnly b
 			selections[name]++
 			for _, loop := range loopsOver(node) {
 				loop.labelOnly = labelOnly
-				if loop.writesMessageOf(name) {
+				if accepts(node, loop) && loop.writesMessageOf(name) {
 					names[name] = true
 				}
 			}

@@ -37,6 +37,36 @@ type styleRule struct {
 	conditional bool
 }
 
+// displayRule is a rule that hides or shows what it selects. It is read once, because every element of a page is
+// compared with every such rule.
+type displayRule struct {
+	selectors    []string
+	subjects     [][]string
+	hides, shows bool
+	conditional  bool
+}
+
+type displayRulesKey struct{}
+
+func displayRules(context *RuleContext) []displayRule {
+	return context.Document.Memo(displayRulesKey{}, func() any {
+		var rules []displayRule
+		for _, styles := range pageStyles(context) {
+			read := displayRule{hides: hidingDeclaration.MatchString(styles.body), shows: showingDeclaration.MatchString(styles.body), conditional: styles.conditional}
+			if !read.hides && !read.shows {
+				continue
+			}
+			for _, selector := range styles.selectors {
+				selector = strings.TrimSpace(selector)
+				read.selectors = append(read.selectors, selector)
+				read.subjects = append(read.subjects, selectorPart.FindAllString(lastCompound.FindString(selector), -1))
+			}
+			rules = append(rules, read)
+		}
+		return rules
+	}).([]displayRule)
+}
+
 type pageStylesKey struct{}
 
 // pageStyles is the rules of the document's own style blocks and, for a plain page, of the local stylesheets it links.
@@ -140,17 +170,13 @@ func hiddenByPageStylesheet(element *template.MarkupElement, context *RuleContex
 		return false
 	}
 	hidden := false
-	for _, rule := range pageStyles(context) {
-		hides, shows := hidingDeclaration.MatchString(rule.body), showingDeclaration.MatchString(rule.body)
-		for _, selector := range rule.selectors {
-			selector = strings.TrimSpace(selector)
-			if hides && !rule.conditional && slices.Contains(names, selector) {
-				hidden = true
-			}
-			// `display: flex; visibility: hidden` hides all the same.
-			if shows && !hides && appliesAsWritten(selector, names) {
-				return false
-			}
+	for _, rule := range displayRules(context) {
+		if rule.hides && !rule.conditional && slices.ContainsFunc(rule.selectors, func(selector string) bool { return slices.Contains(names, selector) }) {
+			hidden = true
+		}
+		// `display: flex; visibility: hidden` hides all the same.
+		if rule.shows && !rule.hides && rule.appliesAsWritten(names) {
+			return false
 		}
 	}
 	return hidden
@@ -174,8 +200,9 @@ func staticSelectorNames(element *template.MarkupElement) []string {
 	return names
 }
 
-// appliesAsWritten is true when the selector's subject names the element and asks for nothing it does not hold.
-func appliesAsWritten(selector string, names []string) bool {
-	parts := selectorPart.FindAllString(lastCompound.FindString(selector), -1)
-	return len(parts) > 0 && !slices.ContainsFunc(parts, func(part string) bool { return !slices.Contains(names, part) })
+// appliesAsWritten is true when a selector's subject names the element and asks for nothing it does not hold.
+func (rule displayRule) appliesAsWritten(names []string) bool {
+	return slices.ContainsFunc(rule.subjects, func(parts []string) bool {
+		return len(parts) > 0 && !slices.ContainsFunc(parts, func(part string) bool { return !slices.Contains(names, part) })
+	})
 }
