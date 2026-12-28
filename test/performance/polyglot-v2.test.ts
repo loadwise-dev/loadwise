@@ -438,6 +438,9 @@ namespace Cache;
 class Record {}
 class Order extends Record {}
 function load($ids) { foreach ($ids as $id) { Order::find($id); } }`,
+    'global.php': `<?php
+class Order extends Illuminate\\Database\\Eloquent\\Model {}
+function load($ids) { foreach ($ids as $id) { Order::find($id); } }`,
   });
   const scan = await checkPolyglot([directory]);
   assert.deepEqual(
@@ -445,6 +448,7 @@ function load($ids) { foreach ($ids as $id) { Order::find($id); } }`,
     [
       ['bracketed.php', 5, 'php-eloquent-query-in-loop'],
       ['bracketed.php', 14, 'php-eloquent-query-in-loop'],
+      ['global.php', 3, 'php-eloquent-query-in-loop'],
       ['namespaces.rb', 4, 'ruby-active-record-query-in-loop'],
       ['semicolon.php', 5, 'php-eloquent-query-in-loop'],
     ],

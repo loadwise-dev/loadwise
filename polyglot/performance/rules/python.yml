@@ -76,34 +76,30 @@ rule:
             - kind: lambda
     - not:
         inside:
-          kind: function_definition
           stopBy: end
-          any:
-            - has:
-                field: parameters
+          any: [{ kind: module }, { kind: function_definition }]
+          has:
+            stopBy:
+              any:
+                - kind: function_definition
+                - kind: class_definition
+            any:
+              - kind: parameters
                 has: { kind: identifier, regex: '^requests$', stopBy: end }
-            - has:
-                field: body
+              - kind: aliased_import
+                has: { field: alias, regex: '^requests$' }
+                not: { has: { field: name, regex: '^requests$' } }
+              - any: [{ kind: assignment }, { kind: for_statement }]
                 has:
-                  kind: assignment
-                  has:
-                    field: left
-                    any:
-                      - kind: identifier
-                        regex: '^requests$'
-                      - any:
-                          - kind: pattern_list
-                          - kind: tuple_pattern
-                          - kind: list_pattern
-                        has: { kind: identifier, regex: '^requests$' }
-                  stopBy:
-                    any:
-                      - kind: function_definition
-                      - kind: class_definition
-                stopBy:
+                  field: left
                   any:
-                    - kind: function_definition
-                    - kind: class_definition
+                    - kind: identifier
+                      regex: '^requests$'
+                    - any:
+                        - kind: pattern_list
+                        - kind: tuple_pattern
+                        - kind: list_pattern
+                      has: { kind: identifier, regex: '^requests$' }
 
 ---
 id: python-blocking-sleep-in-async
