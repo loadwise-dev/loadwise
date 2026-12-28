@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { buildDiagnostics, findingFixIsApplied, hoverFor } from '../../lib/editor/diagnostics.js';
 import { inlayHints, recommendationRows } from '../../lib/editor/line-recommendations.js';
 import { codeLenses } from '../../lib/editor/actions.js';
+import { createDismissals } from '../../lib/editor/dismissals.js';
 import { createEditorDocument } from '../../lib/editor/editor-document.js';
 import { hoverMarkdown } from '../../lib/editor/hover-markdown.js';
 import { fixEdit } from '../../lib/editor/fix-edits.js';
@@ -234,4 +235,41 @@ test('a long index recommendation is sent in full at the end of the flagged line
   assert.ok(hint.tooltip && typeof hint.tooltip === 'object');
   const block = hint.tooltip.value.split('**Suggested replacement**')[1].match(/```typescript\n([\s\S]*?)\n```/);
   assert.equal(block?.[1].replaceAll('\n', ''), after.trim() + editedLine);
+});
+
+test('hover preview keeps whitespace-only fix blocks instead of collapsing lines to empty strings', (context) => {
+  const file = 'blank.ts';
+  const before = '   \n\t';
+  const after = '  \n   ';
+  const root = tempProject(context, { [file]: before });
+  const document = createEditorDocument(path.join(root, file), before, { version: 1 });
+  const [entry] = buildDiagnostics(
+    root,
+    'loadwise maint',
+    [
+      {
+        file,
+        line: 1,
+        column: 1,
+        ruleId: 'whitespace-test',
+        message: 'Normalize blank lines.',
+        fix: { changes: [{ file, line: 1, before, after }] },
+      },
+    ],
+    { documentFor: () => document },
+  );
+  const markdown = hoverFor(document, [entry], { line: 0, character: 0 }, root)?.markdown;
+  assert.ok(markdown);
+  const blocks = [...markdown.matchAll(/```typescript\n([\s\S]*?)\n```/g)].map((match) => match[1]);
+  assert.deepEqual(blocks, [before.replaceAll('\t', '    '), after]);
+});
+
+test('dismissals.add refuses the workspace root path so dismissed.json stays valid', async (context) => {
+  const root = tempProject(context, { 'a.ts': 'const a = 1;\n' });
+  const problems: string[] = [];
+  const store = createDismissals(root, { onProblem: (message) => problems.push(message) });
+  await store.add({ file: root, ruleId: 'test-rule', lineText: 'const a = 1;' });
+  assert.equal(store.entries().length, 0);
+  store.reload();
+  assert.deepEqual(problems, []);
 });

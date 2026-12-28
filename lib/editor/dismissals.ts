@@ -187,7 +187,7 @@ function createDismissals(root: string, { onProblem }: DismissalsOptions): Dismi
       return site.occurrence === '1/1' && matches({ ...site, occurrence: undefined });
     },
     add(entry) {
-      if (!canDismiss(entry.ruleId)) return Promise.resolve();
+      if (!canDismiss(entry.ruleId) || !isPathInside(root, entry.file)) return Promise.resolve();
       const matchesNew = dismissalIndex([entry]);
       return update((entries) => (entries.some(matchesNew) ? entries : [...entries, entry]));
     },

@@ -27,19 +27,68 @@ function spawnFailed(error) {
     if (error.code === 'ENOENT') return failed(hint);
     failed('Could not start Loadwise with ' + command + ': ' + error.message);
 }
-function packageCli(directory) {
+function parseSemver(version) {
+    if (typeof version !== 'string' || version.length > 256) return;
+    const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9a-z-]+(?:\.[0-9a-z-]+)*))?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i;
+    const parsed = semver.exec(version);
+    if (!parsed || parsed[4]?.split('.').some(id => /^0\d+$/.test(id))) return;
+    return { major: Number(parsed[1]), minor: Number(parsed[2]), patch: Number(parsed[3]), prerelease: parsed[4] };
+}
+function versionCompatible(version, referenceVersion) {
+    const parsed = parseSemver(version);
+    if (!parsed) return false;
+    if (parsed.major === 0 && parsed.minor < 6) return false;
+    if (referenceVersion !== undefined) {
+        if (version === referenceVersion || version === '0.9.0-rc.1') return true;
+        const ref = parseSemver(referenceVersion);
+        if (ref && (parsed.major > ref.major || (parsed.major === ref.major && parsed.minor > ref.minor))) return false;
+        return !parsed.prerelease;
+    }
+    return !parsed.prerelease || version === '0.9.0-rc.1';
+}
+function registeredVersion() {
+    if (!args.length || typeof args[0] !== 'string' || !path.isAbsolute(args[0])) return;
+    for (let dir = path.dirname(args[0]); ; dir = path.dirname(dir)) {
+        try {
+            const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+            if (manifest?.name === 'loadwise' && typeof manifest.version === 'string') return manifest.version;
+        } catch {
+            // Keep walking up to the package root.
+        }
+        if (path.dirname(dir) === dir) return;
+    }
+}
+function executable(file) {
+    try {
+        if (!fs.statSync(file).isFile()) return false;
+        fs.accessSync(file, fs.constants.X_OK);
+        return true;
+    } catch {
+        return false;
+    }
+}
+function missingEngine(packageRoot, manifest) {
+    if (process.env.LOADWISE_ENGINE_BINARY !== undefined || !Object.keys(manifest.loadwiseEngine?.sha256 ?? {}).length)
+        return false;
+    const file = process.platform === 'win32' ? 'loadwise-engine.exe' : 'loadwise-engine';
+    if (executable(path.join(packageRoot, 'engine', 'bin', file))) return false;
+    const name = `@loadwise/engine-${process.platform}-${process.arch}`;
+    try {
+        const installed = require('node:module').createRequire(path.join(packageRoot, 'package.json')).resolve(name + '/package.json');
+        return !executable(path.join(path.dirname(installed), 'bin', file));
+    } catch {
+        return true;
+    }
+}
+function packageCli(directory, referenceVersion) {
     if (!directory) return;
     try {
         const root = fs.realpathSync.native(directory);
         const manifestFile = path.join(root, 'package.json');
         if (!fs.lstatSync(manifestFile).isFile()) return;
-        const { name, version, bin, engines } = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
-        if (name !== 'loadwise' || typeof version !== 'string' || version.length > 256) return;
-        const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9a-z-]+(?:\.[0-9a-z-]+)*))?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i;
-        const parsed = semver.exec(version);
-        if (!parsed || parsed[4]?.split('.').some(id => /^0\d+$/.test(id))) return;
-        if (parsed[1] === '0' && Number(parsed[2]) < 6) return;
-        if (parsed[4] && version !== '0.9.0-rc.1') return;
+        const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+        const { name, version, bin, engines } = manifest;
+        if (name !== 'loadwise' || !versionCompatible(version, referenceVersion)) return;
         if (engines?.node !== undefined) {
             // Resolve the CLI's own semver dependency, independent of the editor's cwd.
             const { satisfies } = require('node:module').createRequire(manifestFile)('semver');
@@ -49,7 +98,9 @@ function packageCli(directory) {
         const script = fs.realpathSync.native(path.resolve(root, bin.loadwise));
         const relative = path.relative(root, script);
         if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return;
-        if (fs.statSync(script).isFile()) return script;
+        if (!fs.statSync(script).isFile()) return;
+        if (missingEngine(root, manifest)) return;
+        return script;
     } catch {
         // Missing files and invalid manifests fall back to the installed server.
     }
@@ -75,7 +126,7 @@ function installedCli(command) {
     }
 }
 async function launch() {
-    const cli = packageCli(localPackage);
+    const cli = packageCli(localPackage, registeredVersion());
     if (cli) {
         try {
             return await runCli(cli, serverArgs);
@@ -440,6 +491,87 @@ mod tests {
         assert!(String::from_utf8_lossy(&failed.stderr).contains("runtime failure"));
         assert!(!started.status.success());
         assert_eq!(String::from_utf8_lossy(&started.stdout).trim(), "started");
+    }
+
+    #[test]
+    fn prerelease_and_upper_bound_follow_the_registered_server_version() {
+        let root = std::env::temp_dir().join(format!("zed version {}", std::process::id()));
+        let package = root.join(LOCAL_PACKAGE);
+        let server_dir = root.join("server");
+        let server_bin = server_dir.join("dist").join("bin");
+        fs::create_dir_all(&package).unwrap();
+        fs::create_dir_all(&server_bin).unwrap();
+        fs::write(package.join("local.mjs"), "console.log('local')").unwrap();
+        fs::write(
+            server_dir.join("package.json"),
+            r#"{"name":"loadwise","version":"0.13.0-rc.1"}"#,
+        )
+        .unwrap();
+        let server_script = server_bin.join("loadwise.js");
+        fs::write(&server_script, "console.log('fallback')").unwrap();
+        let run = |manifest: &str| {
+            fs::write(package.join("package.json"), manifest).unwrap();
+            let output = with_package(&package)
+                .arg("node")
+                .arg(&server_script)
+                .args(["lsp", "--stdio"])
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{:?}", output.stderr);
+            String::from_utf8_lossy(&output.stdout).trim().to_owned()
+        };
+        assert_eq!(run(&MANIFEST.replace("0.12.0", "0.13.0-rc.1")), "local");
+        assert_eq!(run(&MANIFEST.replace("0.12.0", "0.9.0-rc.1")), "local");
+        assert_eq!(run(&MANIFEST.replace("0.12.0", "0.13.0")), "local");
+        assert_eq!(run(&MANIFEST.replace("0.12.0", "0.13.0-rc.2")), "fallback");
+        assert_eq!(run(&MANIFEST.replace("0.12.0", "0.14.0")), "fallback");
+        assert_eq!(run(&MANIFEST.replace("0.12.0", "1.0.0")), "fallback");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn pinned_engine_package_must_have_an_executable_binary() {
+        let root = std::env::temp_dir().join(format!("zed engine {}", std::process::id()));
+        let package = root.join(LOCAL_PACKAGE);
+        fs::create_dir_all(&package).unwrap();
+        fs::write(package.join("local.mjs"), "console.log('local')").unwrap();
+        let pinned = MANIFEST.replace(
+            r#""bin""#,
+            r#""loadwiseEngine":{"sha256":{"linux-x64":"deadbeef"}},"bin""#,
+        );
+        fs::write(package.join("package.json"), &pinned).unwrap();
+        let missing = with_package(&package)
+            .env_remove("LOADWISE_ENGINE_BINARY")
+            .args(["node", "-e", "console.log('fallback')"])
+            .output()
+            .unwrap();
+        assert!(missing.status.success(), "{:?}", missing.stderr);
+        assert_eq!(String::from_utf8_lossy(&missing.stdout).trim(), "fallback");
+        let binary_name = if cfg!(windows) {
+            "loadwise-engine.exe"
+        } else {
+            "loadwise-engine"
+        };
+        let engine_dir = package.join("engine").join("bin");
+        fs::create_dir_all(&engine_dir).unwrap();
+        fs::write(engine_dir.join(binary_name), "").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = fs::metadata(engine_dir.join(binary_name))
+                .unwrap()
+                .permissions();
+            perms.set_mode(0o755);
+            fs::set_permissions(engine_dir.join(binary_name), perms).unwrap();
+        }
+        let present = with_package(&package)
+            .env_remove("LOADWISE_ENGINE_BINARY")
+            .args(["node", "-e", "console.log('fallback')"])
+            .output()
+            .unwrap();
+        assert!(present.status.success(), "{:?}", present.stderr);
+        assert_eq!(String::from_utf8_lossy(&present.stdout).trim(), "local");
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

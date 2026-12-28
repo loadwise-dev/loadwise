@@ -354,8 +354,8 @@ function startServer(connection: Connection): void {
     republishAll();
     updateProgress();
   }
-  function disposeAll(): void {
-    void closeEngineSession();
+  function disposeAll(): Promise<void> {
+    const closing = closeEngineSession();
     disposed = true;
     progress?.done();
     progress = undefined;
@@ -364,6 +364,7 @@ function startServer(connection: Connection): void {
     inheritedPolicyWatches.clear();
     for (const pending of settingsRequests.values()) pending.resolve();
     settingsRequests.clear();
+    return closing ?? Promise.resolve();
   }
 
   const filesChanged = createFileChangeHandler({ foldersFor, settingsFor, inheritedPolicyWatches, republishAll });
@@ -576,11 +577,11 @@ function startServer(connection: Connection): void {
   connection.onShutdown(() => {
     // The protocol is still open here, so unregister watches before dropping their handles.
     projectWatches.stop();
-    disposeAll();
+    return disposeAll();
   });
   function closeAll(): void {
     projectWatches.close();
-    disposeAll();
+    void disposeAll();
   }
   connection.onExit(closeAll);
   // The protocol library exits the process when the editor goes away; the checkers must not outlive it.
