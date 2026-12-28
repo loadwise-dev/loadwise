@@ -132,3 +132,26 @@ func TestTheRunsOfAFixNameAMistakeOnce(t *testing.T) {
 		t.Errorf("named %d times:\n%s", count, result.Stdout)
 	}
 }
+
+func TestEmptyDirectoryStillValidatesBaseline(t *testing.T) {
+	const recreate = ". Fix the file, or delete it and record a new one with --write-baseline.\n"
+	for _, test := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"missing baseline", []string{"--only", "perf,rel,sec,a11y", "--baseline=none.json"},
+			"Baseline not found: <project>/none.json. Create it with --write-baseline.\n"},
+		{"broken baseline", []string{"--only", "perf,rel,sec,a11y", "--baseline=broken.json"},
+			"Baseline file contains invalid JSON: <project>/broken.json" + recreate},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			project := writeProject(t, map[string]string{"broken.json": "{not json"})
+			result := runMode(t, project, test.args)
+			stderr := strings.ReplaceAll(neutralPaths(result.Stderr, project), `\`, "/")
+			if result.Code != invalidInputCode || stderr != test.want {
+				t.Errorf("exit code %d, stderr\n%s\nwant\n%s", result.Code, stderr, test.want)
+			}
+		})
+	}
+}

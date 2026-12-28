@@ -144,6 +144,8 @@ func runRequestWithAbort(request *protocol.Request, fileSystem *scanFS, parses *
 
 	slots := make(chan struct{}, run.concurrency())
 	var wait sync.WaitGroup
+	var lastOutcomeMutex sync.Mutex
+	var lastOutcome *protocol.Reply
 	// Largest first, as the worker pool schedules: the longest program then bounds the scan instead of trailing it.
 	for _, index := range largestFirst(request.Jobs) {
 		if run.aborted() {
@@ -156,10 +158,30 @@ func runRequestWithAbort(request *protocol.Request, fileSystem *scanFS, parses *
 			if run.aborted() {
 				return
 			}
-			run.send(run.runJob(job))
+			reply := run.runJob(job)
+			if reply.Kind != "outcome" {
+				run.send(reply)
+				return
+			}
+			// Hold back the most recent outcome until all jobs finish so modelUsage
+			// is drained once without concurrent jobs stealing or dropping each other's records.
+			lastOutcomeMutex.Lock()
+			previous := lastOutcome
+			lastOutcome = reply
+			lastOutcomeMutex.Unlock()
+			if previous != nil {
+				run.send(previous)
+			}
 		})
 	}
 	wait.Wait()
+	modelUsage := takeModelUsage(request.Pillars)
+	if lastOutcome != nil {
+		lastOutcome.Outcome.ModelUsage = append(lastOutcome.Outcome.ModelUsage, modelUsage...)
+		if !run.aborted() {
+			run.send(lastOutcome)
+		}
+	}
 	if !run.aborted() && len(request.Standalone) > 0 {
 		run.send(run.standaloneReply())
 	}
@@ -351,11 +373,6 @@ func (r *scanRun) scanProgram(loaded *loadedProgram) (*protocol.Outcome, []proto
 	results, taintHits := r.analyzeInputs(loaded, inputs)
 	plans := mergeResults(program, results, outcome, len(taintHits))
 	outcome.ToolingFunctions = toolingFunctionEntries(results)
-	for _, pillar := range r.request.Pillars {
-		if analyzer := rule.AnalyzerFor(pillar); analyzer != nil && analyzer.TakeModelUsage != nil {
-			outcome.ModelUsage = append(outcome.ModelUsage, analyzer.TakeModelUsage()...)
-		}
-	}
 	if totals, reached := taintpath.ShardTaintTotals(taintHits...); reached {
 		outcome.TaintTotals, _ = json.Marshal(struct {
 			CallDepth   int `json:"callDepth"`
@@ -364,6 +381,16 @@ func (r *scanRun) scanProgram(loaded *loadedProgram) (*protocol.Outcome, []proto
 		}{totals.CallDepth, totals.HelperSize, totals.CallSiteCap})
 	}
 	return outcome, plans, nil
+}
+
+func takeModelUsage(pillars []string) []json.RawMessage {
+	var usage []json.RawMessage
+	for _, pillar := range pillars {
+		if analyzer := rule.AnalyzerFor(pillar); analyzer != nil && analyzer.TakeModelUsage != nil {
+			usage = append(usage, analyzer.TakeModelUsage()...)
+		}
+	}
+	return usage
 }
 
 // recordSkippedFile is recordSkippedFile of lib/shared/reporting/coverage-notes.ts: a skipped file is listed and

@@ -293,6 +293,9 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*che
 				if check.Baseline.WriteBaseline != nil && len(check.Selected) > 1 {
 					return errInSequence
 				}
+				if err := context.validateBaseline(check); err != nil {
+					return &plan.Error{Message: err.Error(), ExitCode: invalidInputCode}
+				}
 				context.startDismissals(check.Directory)
 				return nil
 			},

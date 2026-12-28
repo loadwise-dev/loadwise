@@ -204,6 +204,9 @@ func (s *scan) startEarlyLargeGo(rules string, files []string) {
 			slots <- struct{}{}
 			defer func() { <-slots; close(early.done) }()
 			defer func() { early.panicked = recover() }()
+			if s.ctx.Err() != nil {
+				return
+			}
 			early.matches = s.retryLargeGo(rules, filename)
 		}()
 	}

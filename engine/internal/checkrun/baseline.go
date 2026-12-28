@@ -57,6 +57,22 @@ type baselineScan struct {
 	projectRules []lwconfig.DeclarativeImportRule
 }
 
+// validateBaseline checks a --baseline file eagerly before planning can skip every checker.
+func (c *Context) validateBaseline(check *lwconfig.CheckOptions) error {
+	if check.Baseline.WriteBaseline != nil || check.Baseline.Baseline == nil {
+		return nil
+	}
+	file := filepath.Join(c.Env.Resolve(check.Directory), defaultBaselineFileName)
+	if check.Baseline.Baseline.File != nil {
+		file = c.Env.Resolve(*check.Baseline.Baseline.File)
+	}
+	document, err := readBaseline(file, file)
+	if err == nil && document == nil {
+		err = &baselineError{"Baseline not found: " + file + ". Create it with --write-baseline."}
+	}
+	return err
+}
+
 // baselineFor is the step a report applies under --baseline or --write-baseline; nil without them.
 func (c *Context) baselineFor(scan baselineScan) finish.ApplyBaseline {
 	options := c.check.Baseline
