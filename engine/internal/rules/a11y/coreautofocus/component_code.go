@@ -24,6 +24,7 @@ type componentCode struct {
 	folder string
 	// parsed is false for a script with a syntax error, whose names say nothing.
 	parsed bool
+	root   *ast.Node
 }
 
 type importedComponent struct{ module, name string }
@@ -37,7 +38,7 @@ func codeOf(context *RuleContext) *componentCode {
 	return context.Document.Memo(componentCodeKey{}, func() any {
 		code := newComponentCode()
 		if file := componentFile(context); file != nil {
-			code.parsed = true
+			code.parsed, code.root = true, file.AsNode()
 			tsx.ForEachDescendant(file.AsNode(), code.declare)
 		}
 		return code

@@ -19,6 +19,9 @@ func otherControlDoesIt(element *template.MarkupElement, context *RuleContext) s
 	if reason := escapeRunsBackdrop(element, context); reason != "" {
 		return reason
 	}
+	if reason := bubblesFromControl(element, context); reason != "" {
+		return reason
+	}
 	switch {
 	case widensInnerChoice(element, context):
 		return widenedChoiceReason

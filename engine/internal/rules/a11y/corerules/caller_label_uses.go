@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -263,25 +264,46 @@ type packageSource struct{ path, text string }
 // How much code of one package is held for the scan.
 const maxPackageCode = 64 << 20
 
-var packageCodeKey = rule.NewKey[*sync.Map]("a11y.package-component-sources")
+var packageFilesKey = rule.NewKey[*sync.Map]("a11y.package-component-sources")
 
-// packageCode is the code of one package, read once per scan. It is nil when the package cannot be read whole.
+// packageFiles is the code of one package.
+type packageFiles struct {
+	// hasPages: the package holds pages of a documentation or content site, which use components in a syntax of their own.
+	hasPages bool
+	// sources reads the files, once. It is nil when the package cannot be read whole.
+	sources func() []packageSource
+	// cloning are the sources that copy elements, perhaps with props added.
+	cloning func() []packageSource
+}
+
+const clonesElement = "cloneElement"
+
+// packageCode is the code of one package, read once per scan. It is nil when the package cannot be read whole, or
+// when it holds pages in a syntax that is not read here.
 func packageCode(fileSystem vfs.FS, directory string) []packageSource {
-	read := func() []packageSource { return readPackageCode(fileSystem, directory) }
+	files := filesOfPackage(fileSystem, directory)
+	if files.hasPages {
+		return nil
+	}
+	return files.sources()
+}
+
+func filesOfPackage(fileSystem vfs.FS, directory string) *packageFiles {
+	list := func() *packageFiles { return listPackage(fileSystem, directory) }
 	carrier, ok := fileSystem.(interface{ LoadwiseScan() *rule.Scan })
 	if !ok || carrier.LoadwiseScan() == nil || !carrier.LoadwiseScan().SharesDiskAnswers {
-		return read()
+		return list()
 	}
-	shared := packageCodeKey.InScan(carrier.LoadwiseScan(), func() *sync.Map { return &sync.Map{} })
-	once, _ := shared.LoadOrStore(directory, sync.OnceValue(read))
-	return once.(func() []packageSource)()
+	shared := packageFilesKey.InScan(carrier.LoadwiseScan(), func() *sync.Map { return &sync.Map{} })
+	once, _ := shared.LoadOrStore(directory, sync.OnceValue(list))
+	return once.(func() *packageFiles)()
 }
 
 var errUnreadPackage = errors.New("package cannot be read whole")
 
-func readPackageCode(fileSystem vfs.FS, directory string) []packageSource {
-	var sources []packageSource
-	size := 0
+func listPackage(fileSystem vfs.FS, directory string) *packageFiles {
+	files := &packageFiles{}
+	var paths []string
 	err := fileSystem.WalkDir(directory, func(file string, entry vfs.DirEntry, err error) error {
 		switch {
 		case err != nil:
@@ -290,26 +312,62 @@ func readPackageCode(fileSystem vfs.FS, directory string) []packageSource {
 			return fs.SkipDir
 		case entry.IsDir():
 			return nil
-		case strings.HasSuffix(entry.Name(), ".astro") || strings.HasSuffix(entry.Name(), ".mdx"):
-			// These pages use components as well, in a syntax that is not read here.
-			return errUnreadPackage
+		case isComponentPage(entry.Name()):
+			files.hasPages = true
 		case !isLanguageSource(entry.Name()):
 			return nil
 		}
-		text, err := system.ReadBoundedSource(fileSystem, file, "Component source")
-		var oversized *system.RangeError
-		if errors.As(err, &oversized) {
-			return nil
-		}
-		size += len(text)
-		if err != nil || size > maxPackageCode || len(sources) == maxReferenceSources {
+		if len(paths) == maxReferenceSources {
 			return errUnreadPackage
 		}
-		sources = append(sources, packageSource{tspath.NormalizePath(file), text})
+		paths = append(paths, file)
 		return nil
 	})
-	if err != nil {
+	files.sources = sync.OnceValue(func() []packageSource {
+		if err != nil {
+			return nil
+		}
+		return readPackageCode(fileSystem, paths)
+	})
+	files.cloning = sync.OnceValue(func() []packageSource {
+		return slices.DeleteFunc(slices.Clone(files.sources()), func(source packageSource) bool { return !strings.Contains(source.text, clonesElement) })
+	})
+	return files
+}
+
+// Pages of a documentation or content site, which import and render components as a script does.
+func isComponentPage(name string) bool {
+	return strings.HasSuffix(name, ".mdx") || strings.HasSuffix(name, ".astro")
+}
+
+// How many files of a package are read at the same time.
+const packageReaders = 8
+
+// readPackageCode leaves out files that are too large to be written by hand. It is nil when any other cannot be read.
+func readPackageCode(fileSystem vfs.FS, paths []string) []packageSource {
+	read := make([]packageSource, len(paths))
+	var next, size atomic.Int64
+	var failed atomic.Bool
+	var readers sync.WaitGroup
+	for range min(packageReaders, len(paths)) {
+		readers.Go(func() {
+			for index := next.Add(1) - 1; index < int64(len(paths)) && !failed.Load(); index = next.Add(1) - 1 {
+				text, err := system.ReadBoundedSource(fileSystem, paths[index], "Component source")
+				var oversized *system.RangeError
+				if errors.As(err, &oversized) {
+					continue
+				}
+				if err != nil || size.Add(int64(len(text))) > maxPackageCode {
+					failed.Store(true)
+					return
+				}
+				read[index] = packageSource{tspath.NormalizePath(paths[index]), text}
+			}
+		})
+	}
+	readers.Wait()
+	if failed.Load() {
 		return nil
 	}
-	return sources
+	return slices.DeleteFunc(read, func(source packageSource) bool { return source.path == "" })
 }
