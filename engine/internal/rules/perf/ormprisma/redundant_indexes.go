@@ -196,6 +196,10 @@ func isCoveredBy(index comparableIndex, indexPosition int, covering comparableIn
 // The highest-ranked replacement is named, so a primary key wins over a unique index with the same keys. One that is
 // known to be on the same table wins over any other.
 func redundantIndexes(indexes []comparableIndex) []redundantIndex {
+	return redundantIndexesForDialect(indexes, func(index comparableIndex) string { return index.dialect })
+}
+
+func redundantIndexesForDialect(indexes []comparableIndex, dialectOf func(comparableIndex) string) []redundantIndex {
 	var found []redundantIndex
 	for position, index := range indexes {
 		if index.primary || !isComparable(index) {
@@ -204,7 +208,7 @@ func redundantIndexes(indexes []comparableIndex) []redundantIndex {
 		var covering *comparableIndex
 		for candidatePosition, candidate := range indexes {
 			if candidatePosition != position && mayCoexist(index, candidate) && isCoveredBy(index, position, candidate, candidatePosition) &&
-				(covering == nil || isBetterReplacement(index, candidate, *covering)) {
+				(covering == nil || isBetterReplacement(index, candidate, *covering, dialectOf(index))) {
 				covering = &indexes[candidatePosition]
 			}
 		}
@@ -215,8 +219,8 @@ func redundantIndexes(indexes []comparableIndex) []redundantIndex {
 	return found
 }
 
-func isBetterReplacement(index, candidate, current comparableIndex) bool {
-	doubted, currentDoubted := doubtSameTable(index, candidate, "") != "", doubtSameTable(index, current, "") != ""
+func isBetterReplacement(index, candidate, current comparableIndex, dialect string) bool {
+	doubted, currentDoubted := doubtSameTable(index, candidate, dialect) != "", doubtSameTable(index, current, dialect) != ""
 	if doubted != currentDoubted {
 		return currentDoubted
 	}
@@ -875,13 +879,13 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 		for position := range group {
 			group[position].unprovenEngine = unprovenEngines[group[position].file]
 		}
-		redundant := redundantIndexes(group)
+		redundant := redundantIndexesForDialect(group, adviceDialect)
 		// The search path and the engines that run each index decide which replacement is sure, so they are read
 		// before the final choice.
 		if len(redundant) > 0 {
 			selected := selectsSchemas(group)
 			if markCoexistence(group, layoutOf) || selected {
-				redundant = redundantIndexes(group)
+				redundant = redundantIndexesForDialect(group, adviceDialect)
 			}
 		}
 		for _, found := range redundant {

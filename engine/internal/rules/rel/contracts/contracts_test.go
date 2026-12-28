@@ -49,6 +49,31 @@ func TestCompareOpenApiReportsRemovedOperationAndField(t *testing.T) {
 	}
 }
 
+func TestCompareOpenApiMatchesHeadersCaseInsensitively(t *testing.T) {
+	const original = `{"openapi":"3.0.3","paths":{"/orders":{"get":{"parameters":[
+		{"in":"header","name":"X-Trace","required":true,"schema":{"type":"string","enum":["one","two"]}}
+	],"responses":{"200":{"description":"ok"}}}}}}`
+	renamed := strings.Replace(original, "X-Trace", "x-trace", 1)
+	asQuery := func(document string) string { return strings.Replace(document, `"header"`, `"query"`, 1) }
+	for _, change := range []struct{ before, after, wantRule string }{
+		{original, renamed, ""},
+		{original, strings.Replace(renamed, `,"two"`, "", 1), "api-enum-value-removed"},
+		{original, strings.Replace(renamed, `"string","enum":["one","two"]`, `"integer"`, 1), "api-type-changed"},
+		{asQuery(original), asQuery(renamed), "api-required-input"},
+	} {
+		findings, err := compareOpenApi(change.before, change.after, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if change.wantRule == "" && len(findings) == 0 {
+			continue
+		}
+		if len(findings) != 1 || findings[0].RuleID() != change.wantRule || !strings.Contains(findings[0].String("message"), "x-trace") {
+			t.Errorf("want rule %q, got %s", change.wantRule, findingsJSON(findings))
+		}
+	}
+}
+
 func TestCompareOpenApiReadsReferencedFiles(t *testing.T) {
 	entry := `{"openapi":"3.1.0","webhooks":{"userCreated":{"$ref":"hooks.json#/userCreated"}}}`
 	options := &referenceOptions{entryFile: "api/openapi.json", readDocument: func(side string, file string) (string, bool) {

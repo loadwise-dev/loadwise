@@ -42,6 +42,10 @@ func TestLoopThatNamesNothingNew(t *testing.T) {
 		return projectExample{name, page, "a11y-button-missing-name", map[string]string{page: markup, "/p/popup.js": code}, contextual}
 	}
 	const plain = `<button class="tool"></button>`
+	const second = `<span class="tool"></span>` + plain
+	counted := func(step string, contextual bool) projectExample {
+		return example("counted step "+step, second, `const tools = document.querySelectorAll('.tool'); for (let i = 0; i < tools.length; `+step+`) { tools[i].title = 'Crop'; }`, contextual)
+	}
 	checkProjects(t, []projectExample{
 		example("title copied from the empty text", plain, `document.querySelectorAll('.tool').forEach(tool => { tool.title = tool.textContent.trim(); });`, false),
 		example("label copied from the missing title", plain, `document.querySelectorAll('.tool').forEach(tool => { tool.setAttribute('aria-label', tool.title); });`, false),
@@ -49,7 +53,13 @@ func TestLoopThatNamesNothingNew(t *testing.T) {
 		example("data the element has", `<button class="tool" data-tip="Crop"></button>`, `document.querySelectorAll('.tool').forEach(tool => { tool.title = tool.dataset.tip; });`, true),
 		example("attribute the element lacks", plain, `for (const tool of document.querySelectorAll('.tool')) { tool.title = tool.getAttribute('data-tip'); }`, false),
 		example("selection reassigned", plain, `let tools = document.querySelectorAll('.tool'); tools = document.querySelectorAll('.other'); tools.forEach(tool => { tool.title = 'Crop'; });`, false),
-		example("counted loop", plain, `const tools = document.querySelectorAll('.tool'); for (let i = 0; i < tools.length; i++) { tools[i].title = 'Crop'; }`, true),
+		counted("i++", true),
+		counted("++i", true),
+		counted("i += 1", true),
+		counted("i += 2", false),
+		counted("i--", false),
+		counted("j++", false),
+		counted("", false),
 		example("counted loop that skips the first", plain, `const tools = document.querySelectorAll('.tool'); for (let i = 1; i < tools.length; i++) { tools[i].title = 'Crop'; }`, false),
 		example("first element in a counted loop", `<span class="tool"></span>`+plain, `const tools = document.querySelectorAll('.tool'); for (let i = 0; i < 3; i++) { tools[0].title = 'Crop'; }`, false),
 		example("loop in a function nobody calls", plain, `function paint() { document.querySelectorAll('.tool').forEach(tool => { tool.title = 'Crop'; }); }`, false),

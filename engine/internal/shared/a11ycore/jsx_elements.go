@@ -52,20 +52,8 @@ var omittableProps = map[string]bool{
 	"alt":      true, "title": true, "onchange": true, "oninput": true, "aria-label": true, "aria-labelledby": true,
 }
 
-// A bare React prop is true, while an explicit empty string or numeric zero switches autoplay off.
-func isFalsyAutoplay(attribute *ast.Node) bool {
-	initializer := attribute.AsJsxAttribute().Initializer
-	if initializer == nil {
-		return false
-	}
-	expression := initializer
-	if ast.IsJsxExpression(initializer) {
-		expression = initializer.AsJsxExpression().Expression
-	}
-	if expression == nil {
-		return false
-	}
-	literal := unwrapExpression(expression)
+// React omits a native boolean set to numeric zero or an empty string, but not the string "0".
+func isFalsyBooleanLiteral(literal *ast.Node) bool {
 	text, isStatic := staticExpressionText(literal)
 	if ast.IsStringLiteral(literal) || ast.IsNoSubstitutionTemplateLiteral(literal) {
 		return isStatic && text == ""
@@ -315,16 +303,22 @@ func isOmittedJsxAttribute(attribute *ast.Node, name string, typeChecker *checke
 	if initializer == nil {
 		return !nativeBoolean && !aria
 	}
+	if ast.IsStringLiteral(initializer) {
+		return nativeBoolean && initializer.Text() == ""
+	}
 	if !ast.IsJsxExpression(initializer) || initializer.AsJsxExpression().Expression == nil {
 		return false
 	}
-	value := unwrapExpression(initializer.AsJsxExpression().Expression)
+	value := skipOuterExpressions(initializer.AsJsxExpression().Expression)
 	// React serializes ARIA booleans as tokens. Only nullish values remove these attributes.
 	if value.Kind == ast.KindTrueKeyword {
 		return !nativeBoolean && !aria
 	}
 	if value.Kind == ast.KindFalseKeyword {
 		return !aria
+	}
+	if nativeBoolean && isFalsyBooleanLiteral(value) {
+		return true
 	}
 	return value.Kind == ast.KindNullKeyword ||
 		ast.IsVoidExpression(value) ||
@@ -373,9 +367,6 @@ func translateAttributes(
 				continue
 			}
 			preventsDefault = name == "onclick" && cancelsDefaultFirst(attribute, handler, typeChecker)
-		}
-		if name == "autoplay" && isFalsyAutoplay(attribute) {
-			continue
 		}
 		capturePhase := name == "onclick" && strings.HasSuffix(writtenName, "Capture")
 		line, column := position(sourceFile, attribute.Name())

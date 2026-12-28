@@ -48,7 +48,7 @@ func (reader targetReader) target(expression *ast.Node, steps int) (scriptTarget
 	return scriptTarget{}, false
 }
 
-// countedLoop is the body of `for (let i = 0; i < buttons.length; ...)` around `buttons[i]`, nil for any other index.
+// countedLoop is the body of `for (let i = 0; i < buttons.length; i++)` around `buttons[i]`, nil for any other loop.
 func countedLoop(access *ast.ElementAccessExpression) *ast.Node {
 	selection := propertyChain(access.Expression)
 	loop := ast.FindAncestor(access.Expression, func(node *ast.Node) bool { return node.Kind == ast.KindForStatement })
@@ -69,7 +69,32 @@ func countedLoop(access *ast.ElementAccessExpression) *ast.Node {
 		propertyChain(condition.Left) != index || propertyChain(condition.Right) != selection+".length" {
 		return nil
 	}
+	if !stepsByOne(counted.Incrementor, index) {
+		return nil
+	}
 	return counted.Statement
+}
+
+func stepsByOne(incrementor *ast.Node, index string) bool {
+	if incrementor == nil {
+		return false
+	}
+	node := ast.SkipOuterExpressions(incrementor, ast.OEKAll)
+	switch {
+	case ast.IsPostfixUnaryExpression(node):
+		unary := node.AsPostfixUnaryExpression()
+		return unary.Operator == ast.KindPlusPlusToken && propertyChain(unary.Operand) == index
+	case ast.IsPrefixUnaryExpression(node):
+		unary := node.AsPrefixUnaryExpression()
+		return unary.Operator == ast.KindPlusPlusToken && propertyChain(unary.Operand) == index
+	case ast.IsBinaryExpression(node):
+		binary := node.AsBinaryExpression()
+		right := ast.SkipOuterExpressions(binary.Right, ast.OEKAll)
+		return binary.OperatorToken.Kind == ast.KindPlusEqualsToken &&
+			propertyChain(binary.Left) == index &&
+			right != nil && ast.IsNumericLiteral(right) && right.Text() == "1"
+	}
+	return false
 }
 
 // lookup reads `document.getElementById(x)`, `document.querySelector(x)` and a shorthand of the first.

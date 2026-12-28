@@ -97,6 +97,8 @@ func TestTablesOfTwoSchemas(t *testing.T) {
 		{"moved to another schema", "CREATE INDEX by_code ON old.items (code); ALTER TABLE old.items SET SCHEMA app; CREATE INDEX again ON app.items (code);", 0, 1},
 		{"sure replacement first", "CREATE INDEX by_code ON app.items (code); CREATE UNIQUE INDEX other ON old.items (code); CREATE INDEX again ON app.items (code);", 1, 1},
 		{"search path of each part", "SET search_path TO app; CREATE INDEX by_code ON items (code); SET search_path = old, public; CREATE INDEX again ON items (code);", 0, 1},
+		{"mixed-case search path setting", "SET Search_Path TO app; CREATE INDEX by_code ON items (code); SET Search_Path = old, public; CREATE INDEX again ON items (code);", 0, 1},
+		{"mixed-case setting with quoted schema", "SET Search_Path TO \"app\"; CREATE INDEX by_code ON items (code); CREATE INDEX again ON \"app\".items (code);", 1, 0},
 		{"constraint on the second search path", "SET search_path TO old; CREATE TABLE items (code int UNIQUE); SET search_path TO app; CREATE TABLE items (code int UNIQUE); CREATE INDEX by_code ON items (code);", 1, 0},
 		{"replacement on the same search path", "SET search_path TO old; CREATE INDEX a ON items (code); SET search_path TO app; CREATE INDEX b ON items (code); CREATE INDEX c ON items (code);", 1, 1},
 		{"comment before the search path", "SELECT 'é🪴'; /* app */ -- next\nSET search_path TO app; CREATE INDEX a ON items (code); -- old\n/* it's ** old */ SET search_path TO old; CREATE INDEX b ON items (code);", 0, 1},
@@ -111,6 +113,26 @@ func TestTablesOfTwoSchemas(t *testing.T) {
 	} {
 		t.Run(example.name, func(t *testing.T) {
 			checkMigrationCounts(t, map[string]string{"migrations/001.sql": example.script}, example.shown, example.hidden)
+		})
+	}
+}
+
+func TestPostgresSchemaCase(t *testing.T) {
+	for _, example := range []struct {
+		name, script  string
+		shown, hidden int
+	}{
+		{"distinct quoted schemas", `CREATE INDEX a ON "Tenant".items (code); CREATE INDEX b ON "tenant".items (code);`, 0, 1},
+		{"distinct search paths", `SET search_path TO "Tenant"; CREATE INDEX a ON items (code); SET search_path TO "tenant"; CREATE INDEX b ON items (code);`, 0, 1},
+		{"matching quoted schema", `SET search_path TO "Tenant"; CREATE INDEX a ON items (code); CREATE INDEX b ON "Tenant".items (code);`, 1, 0},
+		{"unquoted schema folds to lower case", `SET search_path TO Tenant; CREATE INDEX a ON items (code); CREATE INDEX b ON "tenant".items (code);`, 1, 0},
+		{"same schema wins", `CREATE INDEX a ON "Tenant".items (code); CREATE INDEX b ON "tenant".items (code); CREATE INDEX c ON "tenant".items (code);`, 1, 1},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			checkMigrationCounts(t, map[string]string{
+				"package.json":       `{"dependencies":{"pg":"*"}}`,
+				"migrations/001.sql": example.script,
+			}, example.shown, example.hidden)
 		})
 	}
 }

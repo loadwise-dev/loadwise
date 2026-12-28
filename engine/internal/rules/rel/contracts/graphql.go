@@ -231,11 +231,22 @@ func isNameToken(token *sdlToken) bool {
 // contractError is a failure deep in a comparison, which panics with it; recoverContractError turns it into an error.
 type contractError struct{ message string }
 
+// operationDocumentError marks a client GraphQL operation document so it is skipped quietly without hiding broken schemas.
+type operationDocumentError struct{ message string }
+
+func (e operationDocumentError) Error() string { return e.message }
+
+var operationDocumentStarts = map[string]bool{
+	"query": true, "mutation": true, "subscription": true, "fragment": true, "{": true,
+}
+
 func recoverContractError(err *error) {
 	switch failure := recover().(type) {
 	case nil:
 	case contractError:
 		*err = errors.New(failure.message)
+	case operationDocumentError:
+		*err = failure
 	default:
 		panic(failure)
 	}
@@ -433,24 +444,28 @@ func definitionFor(types *jskit.Map[string, *typeDefinition], kind string, token
 	return created
 }
 
-func (p *sdlParser) definitionKeyword() *sdlToken {
+func (p *sdlParser) definitionKeyword(atStart bool, extended bool) *sdlToken {
 	keyword := p.next()
 	if keyword == nil {
 		panic(contractError{message: `Unexpected end of file after "extend"`})
 	}
 	if !definitionKeywords[keyword.value] {
-		panic(contractError{message: `"` + keyword.value + `" at line ` + strconv.Itoa(keyword.line) + " is not a type-system definition"})
+		message := `"` + keyword.value + `" at line ` + strconv.Itoa(keyword.line) + " is not a type-system definition"
+		if atStart && !extended && operationDocumentStarts[keyword.value] {
+			panic(operationDocumentError{message: message})
+		}
+		panic(contractError{message: message})
 	}
 	return keyword
 }
 
-func (p *sdlParser) parseDefinition(document *sdlDocument) {
+func (p *sdlParser) parseDefinition(document *sdlDocument, atStart bool) {
 	p.skipDescription()
 	if p.peek() == nil {
 		return
 	}
 	extended := p.accept("extend")
-	keyword := p.definitionKeyword()
+	keyword := p.definitionKeyword(atStart, extended)
 	switch keyword.value {
 	case "schema":
 		p.skipDirectives()
@@ -523,8 +538,10 @@ func parseSdl(text string) (document *sdlDocument, err error) {
 	parser := &sdlParser{tokens: tokenize(text)}
 	document = &sdlDocument{types: jskit.NewMap[string, *typeDefinition](), rootNames: map[string]string{}}
 	defer recoverContractError(&err)
+	atStart := true
 	for parser.peek() != nil {
-		parser.parseDefinition(document)
+		parser.parseDefinition(document, atStart)
+		atStart = false
 	}
 	return document, nil
 }

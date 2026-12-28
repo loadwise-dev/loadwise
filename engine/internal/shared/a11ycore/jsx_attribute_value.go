@@ -54,7 +54,7 @@ func attributeValue(attribute *ast.Node, name string) template.MarkupAttributeVa
 	if !ast.IsJsxExpression(initializer) || initializer.AsJsxExpression().Expression == nil {
 		return template.MarkupAttributeValue{Kind: template.MarkupValueDynamic}
 	}
-	value := unwrapExpression(initializer.AsJsxExpression().Expression)
+	value := skipOuterExpressions(initializer.AsJsxExpression().Expression)
 	if name == "style" {
 		if styleText, isStyle := staticStyleText(value, staticExpressionText); isStyle {
 			return template.MarkupAttributeValue{Kind: template.MarkupValueStatic, Text: styleText}
