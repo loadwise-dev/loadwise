@@ -12,7 +12,7 @@ permissions: {}
 jobs:
   retry:
     name: retry runner capacity failures
-    if: contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion) && github.event.workflow_run.run_attempt < 3
+    if: contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion) && github.event.workflow_run.run_attempt < 5
     runs-on: ubuntu-slim
     timeout-minutes: 5
     # The job declares its own permissions: Scorecard fails a workflow that grants write access at the top level.

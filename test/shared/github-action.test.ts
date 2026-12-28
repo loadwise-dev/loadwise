@@ -758,6 +758,16 @@ test('the cache key includes the staging script itself', (context) => {
   assert.notEqual(prepare(), original);
 });
 
+test('a runtime cached with an external engine cannot replace one that needs the published package', (context) => {
+  const script = cacheFixtureScript(context);
+  const env = { ...process.env, RUNNER_TEMP: tempDirectory(context) };
+  const prepare = (binary: string) =>
+    runNode(script, ['--prepare-cache'], { env: { ...env, LOADWISE_ENGINE_BINARY: binary } }).stdout;
+  const external = prepare('first-engine');
+  assert.equal(prepare('second-engine'), external);
+  assert.notEqual(prepare(''), external);
+});
+
 test('a failed cache restore leaves an unbuilt runtime ready for cold setup', (context) => {
   const script = cacheFixtureScript(context);
   const runnerTemp = tempDirectory(context);

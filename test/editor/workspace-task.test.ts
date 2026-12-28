@@ -146,16 +146,18 @@ test('extension-free setup falls back after a stalled npm install and cleans the
   const { env, server, servers } = perUserFixture(scratch, true);
   const preload = path.join(scratch, 'short-timeout.mjs');
   const installMarker = path.join(scratch, 'install-attempted');
-  // Only shorten a real installation timeout. Without one the stand-in succeeds and the assertion fails.
+  // Only stall a timed install. Otherwise the stand-in succeeds and the assertion fails.
   fs.writeFileSync(
     preload,
     `
     import childProcess from 'node:child_process';
-    import { writeFileSync } from 'node:fs';
+    import { appendFileSync, writeFileSync } from 'node:fs';
     import { syncBuiltinESMExports } from 'node:module';
     const execute = childProcess.execFile;
     childProcess.execFile = (command, args, options, callback) => {
       if (args.includes('--install-links') && options.timeout > 0 && options.killSignal === 'SIGKILL') {
+        // Keep npm alive on its stdin pipe even if the parent is slow to run the timeout.
+        appendFileSync(${JSON.stringify(env.npm_execpath)}, '\\nprocess.stdin.resume();');
         writeFileSync(${JSON.stringify(installMarker)}, String(options.timeout));
         return execute(command, args, { ...options, timeout: 1 }, callback);
       }

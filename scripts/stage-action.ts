@@ -26,6 +26,7 @@ const engineBinaryName = `loadwise-engine${process.platform === 'win32' ? '.exe'
 const builtEngine = `engine/bin/${engineBinaryName}`;
 const engineTarget = `${process.platform}-${process.arch}`;
 const enginePackage = `@loadwise/engine-${engineTarget}`;
+const needsEnginePackage = !process.env.LOADWISE_ENGINE_BINARY && !fs.existsSync(path.join(source, builtEngine));
 const releasePinsPath = 'engine/release-pins.json';
 const executableMode = 0o700;
 const compiledRoots = ['bin', 'lib'];
@@ -88,7 +89,7 @@ function readJson(filename: string) {
 // Writes the release's binary hash into the staged manifest, which is what the engine lookup verifies against, and
 // returns the package to fetch. Returns nothing when a built binary or LOADWISE_ENGINE_BINARY is used instead.
 async function pinEnginePackage(runtime: string): Promise<string | undefined> {
-  if (process.env.LOADWISE_ENGINE_BINARY || fs.existsSync(path.join(source, builtEngine))) return undefined;
+  if (!needsEnginePackage) return undefined;
   const releasePins = await import(pathToFileURL(path.join(source, 'scripts/go-engine/release-pins.mjs')).href);
   const manifestFile = path.join(runtime, 'package.json');
   const manifest = readJson(manifestFile);
@@ -178,6 +179,7 @@ function fingerprint(root: string, entries: readonly string[], skipMaps = false)
 function cacheKey(): string {
   const content = createHash('sha256')
     .update(cacheFormat)
+    .update(needsEnginePackage ? enginePackage : 'no-engine-package')
     .update(fs.readFileSync(import.meta.filename));
   const keyedEntries = ['action.yml', releasePinsPath, ...runtimeEntries()];
   for (const [file, digest] of Object.entries(fingerprint(source, keyedEntries, true))) {
