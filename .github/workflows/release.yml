@@ -132,16 +132,7 @@ jobs:
       # Installs the Linux engine package beside loadwise, as npm does once both are published. A binary that cannot be
       # found, does not match its pin or cannot start fails the release here, before anything is staged.
       - name: Run a check on the installed Go engine
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          mkdir "$RUNNER_TEMP/engine-smoke"
-          cd "$RUNNER_TEMP/engine-smoke"
-          echo '{ "name": "loadwise-engine-smoke", "version": "1.0.0", "private": true }' > package.json
-          npm install --ignore-scripts --no-audit --no-fund --no-package-lock \
-            "$RUNNER_TEMP/release-package/loadwise-$version.tgz" \
-            "$RUNNER_TEMP/engine-packages/loadwise-engine-linux-x64-$version.tgz"
-          node_modules/@loadwise/engine-linux-x64/bin/loadwise-engine hello
-          npm exec --no -- loadwise check "$GITHUB_WORKSPACE/examples/clean"
+        run: node scripts/go-engine/smoke-release-tarballs.mjs "$GITHUB_REF_NAME" "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
 
   verify:
     name: verify release sources
