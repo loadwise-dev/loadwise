@@ -1,6 +1,8 @@
 package polyglot
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -70,8 +72,17 @@ func TestPHPNulInSingleQuotedLiteral(t *testing.T) {
 func TestWindowsCallingConvention(t *testing.T) {
 	const header = "#include <Windows.h>\r\n"
 	const declaration = "BOOL WINAPI Dispatch(DWORD key) { return TRUE; }"
+	const callback = "  static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message);"
 	for source, recoverable := range map[string]bool{
-		header + declaration:                                   true,
+		header + declaration:                               true,
+		header + "static " + declaration:                   true,
+		header + callback:                                  true,
+		header + "LRESULT CALLBACK Dispatch(HWND hwnd) {}": true,
+		callback: false,
+		header + "#define CALLBACK custom\n" + callback:        false,
+		header + "#undef CALLBACK\n" + callback:                false,
+		header + "return CALLBACK Dispatch(hwnd);":             false,
+		header + "static LRESULT CALLBACK value;":              false,
 		"\ufeff" + header + declaration:                        true,
 		declaration:                                            false,
 		header + "#undef WINAPI\n" + declaration:               false,
@@ -79,17 +90,89 @@ func TestWindowsCallingConvention(t *testing.T) {
 		header + "return WINAPI Dispatch(key);":                false,
 		header + "BOOL WINAPI value;":                          false,
 	} {
-		start := strings.LastIndex(source, "WINAPI")
-		evidence := match{RuleID: "syntax-error", Language: "Cpp", Text: "WINAPI"}
+		convention := "WINAPI"
+		if strings.Contains(source, "CALLBACK") {
+			convention = "CALLBACK"
+		}
+		start := strings.LastIndex(source, convention)
+		evidence := match{RuleID: "syntax-error", Text: convention}
 		evidence.Range.Start = &position{Column: start - strings.LastIndex(source[:start], "\n") - 1}
 		evidence.Range.ByteOffset.Start, evidence.Range.ByteOffset.End = start, start+len(evidence.Text)
-		updated := applyRewrites("Cpp", []*match{&evidence}, []byte(source))
-		if recoverable {
-			if string(updated) != strings.Replace(source, "WINAPI", "      ", 1) {
-				t.Errorf("unexpected rewrite for %q: %q", source, updated)
+		for _, language := range []string{"C", "Cpp"} {
+			evidence.Language = language
+			matches := []*match{&evidence}
+			if probe, keep := probePlan(language, matches, []byte(source)); recoverable && (probe || !keep) {
+				t.Errorf("%s should retry %q without a grammar probe", language, source)
 			}
-		} else if updated != nil {
-			t.Errorf("unexpected recovery of %q", source)
+			updated := applyRewrites(language, matches, []byte(source))
+			if recoverable {
+				if string(updated) != strings.Replace(source, convention, strings.Repeat(" ", len(convention)), 1) {
+					t.Errorf("unexpected %s rewrite for %q: %q", language, source, updated)
+				}
+			} else if updated != nil {
+				t.Errorf("unexpected %s recovery of %q", language, source)
+			}
+		}
+	}
+}
+
+func TestWindowsCallbackRetryKeepsOriginalFindingsAndErrors(t *testing.T) {
+	root, err := filepath.Abs("../../../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parser := &scan{ctx: t.Context(), binary: resolveAstGrepBinary(root), config: ruleConfig(root, "sgconfig.yml")}
+	if parser.binary == "" {
+		t.Skip("ast-grep is not installed")
+	}
+	languageFor, err := (Request{}).languages()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const inner = "if (d) { return 0; }"
+	const valid = "#include <Windows.h>\r\nstatic LRESULT CALLBACK WindowProc(HWND h, UINT u, WPARAM w, LPARAM l) {\n" +
+		"  if (a) { if (b) { if (c) { " + inner + " } } }\n  return 1;\n}\n"
+	const broken = "#include <Windows.h>\r\nLRESULT CALLBACK WindowProc(HWND h,, UINT u) { return 0; }\n"
+	directory := t.TempDir()
+	for _, spec := range []struct {
+		language, ext string
+	}{
+		{"C", ".c"},
+		{"Cpp", ".cpp"},
+	} {
+		var jobs []compatRetryJob
+		for _, sample := range []struct {
+			label, text string
+		}{
+			{"valid", valid},
+			{"broken", broken},
+		} {
+			file := sample.label + spec.ext
+			filename := filepath.Join(directory, file)
+			if err := os.WriteFile(filename, []byte(sample.text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			start := strings.Index(sample.text, "CALLBACK")
+			lineStart := strings.LastIndex(sample.text[:start], "\n") + 1
+			evidence := &match{RuleID: "syntax-error", Language: spec.language, Text: "CALLBACK"}
+			evidence.Range.Start = &position{Column: start - lineStart}
+			evidence.Range.ByteOffset.Start, evidence.Range.ByteOffset.End = start, start+len("CALLBACK")
+			jobs = append(jobs, compatRetryJob{
+				file:     file,
+				filename: filename,
+				evidence: []*match{evidence},
+			})
+		}
+		validKey := "valid" + spec.ext
+		brokenKey := "broken" + spec.ext
+
+		results := parser.retryCompatibilityBatch(languageFor(validKey).Rules, jobs)
+		gotValid := results[validKey]
+		if gotValid.err != nil || len(gotValid.matches) != 1 || gotValid.matches[0].RuleID != "deep-control-flow" || gotValid.matches[0].Text != inner {
+			t.Fatalf("%s valid CALLBACK recovery mismatch: %+v", spec.language, gotValid)
+		}
+		if gotBroken, found := results[brokenKey]; !found || gotBroken.err != nil || gotBroken.matches != nil {
+			t.Fatalf("%s unexpected recovery of malformed CALLBACK: %+v", spec.language, gotBroken)
 		}
 	}
 }

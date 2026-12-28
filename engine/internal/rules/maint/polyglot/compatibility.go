@@ -221,7 +221,9 @@ func (s *scan) retryCompatibility(rules string, filename string, evidence []*mat
 	return nil, nil
 }
 
-func isCandidate(parsed *match) bool { return compatibilityCandidates[parsed.RuleID] }
+func isCandidate(parsed *match) bool {
+	return compatibilityCandidates[parsed.RuleID] || (parsed.Language == "C" && windowsConventionError(parsed))
+}
 
 // hasGoNewCallCandidate checks whether original contains a standalone `new` identifier followed by
 // optional latin1 whitespace and `(`. Without one, goNewCandidateID can never rewrite the file.
@@ -280,6 +282,9 @@ func withOriginalText(matches []*match, original []byte) []*match {
 func applyRewrites(language string, evidence []*match, source []byte) []byte {
 	if language == "Cpp" {
 		return maskCppGrammarGaps(evidence, source)
+	}
+	if language == "C" && containsMatch(evidence, windowsConventionError) {
+		return maskWindowsCallingConvention(evidence, source)
 	}
 	input := bytes.Clone(source)
 	changed := false
@@ -382,6 +387,30 @@ func isPHPIdentifierByte(value byte) bool {
 
 func isPHPIdentifierStart(value byte) bool {
 	return value == '_' || value >= 0x80 || (value|0x20 >= 'a' && value|0x20 <= 'z')
+}
+
+// The PHP parser mistakes the leading name in e123::run() or e123\Model::class for a number.
+func isPHPExponentClass(source []byte, start int) bool {
+	if start > 0 {
+		previous := source[start-1]
+		if isPHPIdentifierByte(previous) || previous == '$' || previous == '\\' {
+			return false
+		}
+	}
+	end := start + 1
+	for end < len(source) && source[end] >= '0' && source[end] <= '9' {
+		end++
+	}
+	if end == start+1 {
+		return false
+	}
+	for end+1 < len(source) && source[end] == '\\' && isPHPIdentifierStart(source[end+1]) {
+		end += 2
+		for end < len(source) && isPHPIdentifierByte(source[end]) {
+			end++
+		}
+	}
+	return bytes.HasPrefix(source[end:], []byte("::"))
 }
 
 func indexFrom(source []byte, search string, from int) int {
@@ -546,6 +575,10 @@ func maskPhpTemplate(source []byte) []byte {
 				} else {
 					index += 3
 				}
+			case (character == 'e' || character == 'E') && isPHPExponentClass(source, index):
+				input[index] = '_'
+				masked = true
+				index++
 			case character == '?' && at(index+1) == '>':
 				input[index] = ';'
 				input[index+1] = ' '
