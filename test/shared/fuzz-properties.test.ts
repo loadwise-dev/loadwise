@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { parseConfigFile } from '../../lib/shared/config.js';
 import { maskJsonComments } from '../../lib/shared/system/jsonc-config.js';
 
@@ -31,9 +31,9 @@ function renderWithComments(value: unknown, gaps: string[]): string {
   return `${gap()}${render(value)}${gap()}`;
 }
 
-test('maskJsonComments keeps every JSON value, including strings that look like comments', () => {
-  fc.assert(
-    fc.property(fc.jsonValue(), comments, (value, gaps) => {
+test('maskJsonComments keeps every JSON value, including strings that look like comments', async () => {
+  await fc.assert(
+    fc.asyncProperty(fc.jsonValue(), comments, async (value, gaps) => {
       const masked = maskJsonComments(filename, renderWithComments(value, gaps));
       assert.deepEqual(JSON.parse(masked), JSON.parse(JSON.stringify(value)));
     }),
@@ -41,10 +41,10 @@ test('maskJsonComments keeps every JSON value, including strings that look like 
   );
 });
 
-test('maskJsonComments preserves offsets and line breaks and is idempotent', () => {
+test('maskJsonComments preserves offsets and line breaks and is idempotent', async () => {
   const source = fc.string({ unit: fc.constantFrom('"', '\\', '/', '*', '\n', '\r', ' ', 'a', '{', '}', ',') });
-  fc.assert(
-    fc.property(source, (text) => {
+  await fc.assert(
+    fc.asyncProperty(source, async (text) => {
       let masked: string;
       try {
         masked = maskJsonComments(filename, text);
@@ -62,22 +62,26 @@ test('maskJsonComments preserves offsets and line breaks and is idempotent', () 
   );
 });
 
-test('parseConfigFile only ever rejects arbitrary config text with a plain Error', () => {
+test('parseConfigFile only ever rejects arbitrary config text with a plain Error', async () => {
   const configText = fc.oneof(
     fc.string(),
     fc.json(),
     fc.jsonValue().map((value) => JSON.stringify({ rules: value, checkers: value, extends: value })),
     fc.string({ unit: fc.constantFrom('{', '}', '[', ']', '"', ':', ',', '/', '*', '\\', ' ', 'a', '1') }),
   );
-  fc.assert(
-    fc.property(configText, fc.constantFrom('loadwise.config.json', 'loadwise.config.jsonc'), (source, name) => {
-      try {
-        parseConfigFile(name, source);
-      } catch (error) {
-        assert.ok(error instanceof Error, 'a rejection must be an Error');
-        assert.equal(error.constructor, Error, `unexpected ${error.constructor.name}: ${error.message}`);
-      }
-    }),
+  await fc.assert(
+    fc.asyncProperty(
+      configText,
+      fc.constantFrom('loadwise.config.json', 'loadwise.config.jsonc'),
+      async (source, name) => {
+        try {
+          parseConfigFile(name, source);
+        } catch (error) {
+          assert.ok(error instanceof Error, 'a rejection must be an Error');
+          assert.equal(error.constructor, Error, `unexpected ${error.constructor.name}: ${error.message}`);
+        }
+      },
+    ),
     runs,
   );
 });
