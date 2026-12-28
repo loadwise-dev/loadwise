@@ -111,6 +111,25 @@ test('retained diagnostics withhold ambiguous duplicate lines on insertion and d
   }
 });
 
+test('quick fixes exclude the next line when a selection ends at its first column', () => {
+  const root = path.resolve('workspace');
+  const file = 'orders.ts';
+  const document = createEditorDocument(path.join(root, file), 'first();\nsecond();');
+  const workspace = { ...diskWorkspace(root), documentFor: () => document };
+  const report = [{ file, line: 2, column: 1, ruleId: 'array-repeated-membership', message: 'Repeated.' }];
+  const [entry] = buildDiagnostics(root, 'loadwise perf', report, workspace);
+  const textDocument = { uri: entry.uri };
+  for (const diagnostics of [[], [entry.diagnostic]]) {
+    const actions = (startLine: number, endCharacter: number) => {
+      const range = { start: { line: startLine, character: 0 }, end: { line: 1, character: endCharacter } };
+      return codeActions([entry], { textDocument, range, context: { diagnostics } }, workspace, root);
+    };
+    assert.deepEqual(actions(0, 0), []);
+    assert.ok(actions(0, 1).length);
+    assert.ok(actions(1, 0).length);
+  }
+});
+
 test('a hover follows the flagged token after an unsaved indentation change', (context) => {
   const root = tempDirectory(context, 'loadwise-indent-');
   const filename = path.join(root, 'orders.ts');
@@ -758,7 +777,7 @@ test('templates, and a project setting with any file name, are inputs that resca
   assert.equal(classifyChange(root, path.join(root, 'index.html')), 'source');
   assert.equal(classifyChange(root, path.join(root, 'config', 'editor.json')), 'ignored');
   assert.equal(classifyChange(root, path.join(root, 'config', 'editor.json'), 'config/editor.json'), 'config');
-  assert.match(watchedGlobs[0], /svelte/);
+  assert.ok(watchedGlobs.some((glob) => path.posix.matchesGlob('App.svelte', glob)));
 });
 
 test('Eglot can register the full watcher list and match root and nested inputs', () => {
@@ -773,6 +792,10 @@ test('Eglot can register the full watcher list and match root and nested inputs'
   const patterns = globs.map((glob) => glob.replaceAll(/(?<!\*)\*(?!\*)/g, '?*'));
   for (const name of [
     'orders.ts',
+    'orders.TS',
+    'view.HTML.Jinja2',
+    'service.YAML',
+    '.Loadwise-Rules.json',
     'Jenkinsfile',
     'JENKINSFILE.build',
     'ci.Jenkinsfile',
@@ -784,9 +807,13 @@ test('Eglot can register the full watcher list and match root and nested inputs'
     'tsconfig.json',
     'jsconfig.json',
     '.env',
+    '.ENV',
     'Dockerfile',
+    'DOCKERFILE',
     'api.Dockerfile',
+    'api.DOCKERFILE',
     'Dockerfile.prod',
+    'DockeRfile.prod',
   ]) {
     for (const file of [name, 'packages/app/' + name])
       assert.ok(
@@ -821,16 +848,30 @@ test('watch globs and source classification agree on template and infrastructure
 
 test('the files the security checker reads without a config are inputs that rescan', () => {
   const root = path.resolve('workspace');
-  for (const name of ['Dockerfile', 'api.Dockerfile', '.env.production', 'docker-compose.yml', 'compose.yaml']) {
+  for (const name of [
+    'Dockerfile',
+    'api.Dockerfile',
+    '.env',
+    '.env.production',
+    'docker-compose.yml',
+    'compose.yaml',
+  ]) {
     assert.equal(classifyChange(root, path.join(root, 'deploy', name)), 'source', name);
+    assert.ok(
+      watchedGlobs.some((glob) => path.posix.matchesGlob('deploy/' + name, glob)),
+      name,
+    );
   }
-  assert.ok(watchedGlobs.includes('**/*{Dockerfile,dockerfile}*'));
-  assert.ok(watchedGlobs.includes('**/.env*'));
 });
 
 test('both Loadwise config spellings are watched config inputs', () => {
   const root = path.resolve('workspace');
-  for (const file of ['loadwise.config.json', 'loadwise.config.jsonc', 'packages/api/loadwise.config.jsonc']) {
+  for (const file of [
+    'loadwise.config.json',
+    'loadwise.config.jsonc',
+    'packages/api/loadwise.config.jsonc',
+    'api.Loadwise-Rules.JSON',
+  ]) {
     assert.ok(
       watchedGlobs.some((glob) => path.posix.matchesGlob(file, glob)),
       file,

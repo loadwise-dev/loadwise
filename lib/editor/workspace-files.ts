@@ -38,34 +38,37 @@ const configPatterns = [
   /\.sql$/,
 ];
 
-// Security also scans these files in projects without a tsconfig. Match the case-insensitive
-// filenames accepted by isNamedConfigFile and the extension's startup search.
-const infrastructureGlobs = [
+// A case-sensitive client must watch the same spellings as the workspace probe and startup search.
+function caseInsensitiveGlob(glob: string): string {
+  return glob.replaceAll(/[a-z]/gi, (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`);
+}
+
+const caseInsensitiveInputs = [
+  '**/*.{' + [...sourceSuffixes, ...markupSuffixes].join(',') + '}',
+  '**/*.{html,htm}.{jinja,jinja2,j2}',
+  '**/*.loadwise-rules.json',
+  '**/.env*',
+  '**/*Dockerfile*',
+  // A Kubernetes workload is recognized by content, regardless of its YAML filename.
+  '**/*.{yml,yaml}',
   '**/*.tf',
   '**/{Jenkinsfile,Jenkinsfile.*,*.jenkinsfile,.htaccess}',
   '**/{nginx,httpd,apache,apache2}.{conf,conf.template,*.conf,*.conf.template}',
   '**/{nginx,httpd,apache,apache2,conf.d,sites-available,sites-enabled}/**/*.{conf,conf.template}',
-].map((glob) => glob.replaceAll(/[a-z]/gi, (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`));
+].map(caseInsensitiveGlob);
 
 /** The globs the server asks the editor to watch. */
 const watchedGlobs = [
-  '**/*.{' + [...sourceSuffixes, ...markupSuffixes].join(',') + '}',
+  ...caseInsensitiveInputs,
   '**/schema.prisma',
-  '**/*.{html,htm}.{jinja,jinja2,j2}',
   '**/*.sql',
   '**/migrations/**',
   '**/package.json',
   '**/tsconfig*.json',
   '**/jsconfig*.json',
   '**/{' + loadwiseConfigFileNames.join(',') + '}',
-  '**/*.loadwise-rules.json',
   '**/{.gitignore,.ignore}',
-  // A Kubernetes workload is recognized by content, regardless of its YAML filename.
-  '**/.env*',
-  '**/*{Dockerfile,dockerfile}*',
-  '**/*.{yml,yaml}',
   '**/{vercel.json,netlify.toml,_headers,_redirects}',
-  ...infrastructureGlobs,
   '**/' + toPosixPath(dismissalsPath),
 ];
 
@@ -84,9 +87,10 @@ function watchPatternsFor(clientName?: string): readonly string[] {
   // Eglot 30.2 requires a single star to consume at least one character.
   return [
     ...watchedGlobs.flatMap(eglotPatterns),
-    '**/{tsconfig.json,jsconfig.json,.env,Dockerfile,dockerfile}',
-    '**/{Dockerfile,dockerfile}*',
-    '**/*{Dockerfile,dockerfile}',
+    '**/{tsconfig.json,jsconfig.json}',
+    ...['**/.env', '**/.loadwise-rules.json', '**/Dockerfile', '**/Dockerfile*', '**/*Dockerfile'].map(
+      caseInsensitiveGlob,
+    ),
   ];
 }
 
