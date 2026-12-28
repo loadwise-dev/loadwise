@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import * as ts from 'typescript';
 import { hasWorkspaceTask, setupWorkspaceTask } from '../../lib/editor/workspace-task.js';
@@ -573,6 +574,9 @@ for (const format of ['json', 'text'] as const) {
       env,
     });
     assert.doesNotMatch(result.stderr, /editor setup/);
+    // On macOS listenForEditorRefresh polls every 250 ms, so the Go engine can exit before the first tick fires.
+    const deadline = performance.now() + 2000;
+    while (requests < 1 && performance.now() < deadline) await delay(25);
     assert.equal(requests, 1);
   });
 }

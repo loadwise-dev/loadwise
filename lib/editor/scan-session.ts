@@ -1,6 +1,7 @@
 // One workspace folder's scans. After a change, debounced, one `loadwise check` reports every checker; only the
 // standalone scans of other languages, and a folder with a `project` setting, run one command per checker.
 // Rapid changes coalesce into one scan. After a save cancels a scan, let its replacement publish even during autosave.
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { once } from 'node:events';
@@ -51,19 +52,31 @@ export interface ConfigProblem {
   message: string;
 }
 
+function canonicalPath(target: string): string {
+  try {
+    return fsSync.realpathSync.native(target);
+  } catch {
+    return target;
+  }
+}
+
 // Both the project reader and the checker name the offending config. Older CLIs may omit a location.
 function configProblem(root: string, reason: string): ConfigProblem | undefined {
   const match = /^Invalid (?:JSON in )?(.+?\.jsonc?)(?::(\d+):(\d+))?:(?:\s*)([^\r\n]*)/im.exec(reason);
   if (!match) return;
   const [, name, line, column, detail] = match;
   const file = path.resolve(root, name);
-  if (!isPathInside(root, file) || !loadwiseConfigFileNames.includes(path.basename(file))) return;
+  const canonicalRoot = canonicalPath(root);
+  const canonicalFile = canonicalPath(file);
+  if (!isPathInside(canonicalRoot, canonicalFile) || !loadwiseConfigFileNames.includes(path.basename(canonicalFile)))
+    return;
+  const relative = path.relative(canonicalRoot, canonicalFile);
   const location = line ? ':' + line + ':' + column : '';
   return {
-    file,
+    file: path.join(root, relative),
     line: Number(line ?? 1),
     column: Number(column ?? 1),
-    message: path.relative(root, file) + location + ': ' + (detail || 'Invalid configuration'),
+    message: relative + location + ': ' + (detail || 'Invalid configuration'),
   };
 }
 
