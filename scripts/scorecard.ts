@@ -91,11 +91,8 @@ async function fixRuleIds(pillar: string): Promise<Set<string>> {
 
 // A rule with enough labels stays provisional until its precision lower bound reaches the floor;
 // with no scored TP or FP there is no precision evidence at all.
-function classifyStatus(
-  labelTotal: number,
-  pillarScanned = true,
-  { tp = 0, fp = 0 }: { tp?: number; fp?: number } = {},
-): RuleStatus {
+function classifyStatus(labelTotal: number, pillarScanned = true, counts?: { tp?: number; fp?: number }): RuleStatus {
+  const { tp = 0, fp = 0 } = counts ?? {};
   if (!pillarScanned) return 'not-scanned';
   if (labelTotal === 0) return 'unmeasured';
   if (labelTotal < MEASURED_LABEL_COUNT) return 'thin';

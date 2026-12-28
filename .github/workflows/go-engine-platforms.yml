@@ -134,7 +134,7 @@ jobs:
     strategy:
       fail-fast: false
       # On main, leave runners to open pull requests.
-      max-parallel: ${{ github.ref == 'refs/heads/main' && 2 || 5 }}
+      max-parallel: ${{ github.ref == 'refs/heads/main' && 3 || 5 }}
       matrix:
         include: >-
           ${{ fromJSON(format('[{0}{1}]',
@@ -142,7 +142,8 @@ jobs:
           {"os":"windows-latest","shard":"checks","packages":"cmd/loadwise-engine internal/checkrun"},
           {"os":"windows-latest","shard":"rest","except":"internal/engine cmd/loadwise-engine internal/checkrun"}',
           github.event_name != 'pull_request' && ',{"os":"macos-latest","shard":"engine","packages":"internal/engine"},
-          {"os":"macos-latest","shard":"rest","except":"internal/engine"}' || '')) }}
+          {"os":"macos-latest","shard":"checks","packages":"cmd/loadwise-engine internal/checkrun"},
+          {"os":"macos-latest","shard":"rest","except":"internal/engine cmd/loadwise-engine internal/checkrun"}' || '')) }}
     defaults:
       run:
         shell: bash

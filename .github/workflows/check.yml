@@ -518,7 +518,7 @@ jobs:
   # Two macOS runners cover platform-sensitive suites on main code pushes, and full macOS shards when `full-ci` is set.
   macos:
     name: tests (macos-latest, node 24, shards ${{ matrix.first }} and ${{ matrix.second }} of 4)
-    needs: [scope, build, engine-other, editor-package]
+    needs: [scope, build, engine-other]
     if: >-
       !cancelled() && needs.scope.result == 'success' && needs.build.result == 'success' &&
       needs.engine-other.result == 'success' &&
