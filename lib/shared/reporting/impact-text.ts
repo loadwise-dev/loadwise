@@ -35,7 +35,20 @@ function formatImpact(impact: PrintableImpact | undefined): string | undefined {
   if (!impact) return;
   if (impact.unit === 'ms' && impact.kind !== 'measured' && !impact.measured?.length) return;
   const method = String(impact.method).replace(/\.$/, '');
-  return `Impact: ${formatSide(impact, 'before')} -> ${formatSide(impact, 'after')}; method: ${method}.`;
+  let before = formatSide(impact, 'before');
+  let after = formatSide(impact, 'after');
+  if (
+    before === after &&
+    impact.kind === 'measured' &&
+    impact.unit === 'ms' &&
+    typeof impact.before === 'number' &&
+    typeof impact.after === 'number' &&
+    impact.before !== impact.after
+  ) {
+    before = `${impact.before} ms measured`;
+    after = `${impact.after} ms measured`;
+  }
+  return `Impact: ${before} -> ${after}; method: ${method}.`;
 }
 
 export { formatImpact };

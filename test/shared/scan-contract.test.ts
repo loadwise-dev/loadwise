@@ -12,10 +12,15 @@ function schema(name: string) {
   return JSON.parse(fs.readFileSync(packagePath('schema/loadwise.' + name + '.schema.json'), 'utf8'));
 }
 
-test('combined report schema covers registered checkers and their coverage keys', () => {
+test('combined report schema covers registered checkers, unusedDismissals and their coverage keys', () => {
   const { properties, examples } = schema('check');
-  assert.deepEqual(Object.keys(properties), [...pillarOrder, '_coverage']);
+  assert.deepEqual(Object.keys(properties), [...pillarOrder, 'unusedDismissals', '_coverage']);
   assert.deepEqual(Object.keys(properties._coverage.properties), pillarOrder);
+  assert.equal(properties.unusedDismissals.type, 'array');
+  assert.deepEqual(properties.unusedDismissals.items.required, ['ruleId', 'dismissedRule', 'file', 'line', 'message']);
+  assert.equal(properties.unusedDismissals.items.properties.ruleId.const, 'unused-dismissal');
+  assert.equal(properties.unusedDismissals.items.properties.line.minimum, 1);
+  assert.equal(properties.unusedDismissals.items.additionalProperties, false);
   assert.deepEqual(examples[0].performance, schema('checker').examples[0]);
   assert.deepEqual(examples[0].maintainability, schema('checker').examples[1]);
   assert.equal(examples[1]._coverage.accessibility.reason, 'no-frontend-sources');
@@ -101,7 +106,9 @@ test('maintainability with no supported sources is complete, and mismatched pair
 });
 
 test('the combined schema lists both not-applicable reasons and no others', () => {
-  const { status, reason } = schema('check').definitions.notApplicable.properties;
+  const check = schema('check');
+  assert.equal(check.properties._coverage.properties.maintainability.$ref, '#/definitions/coverage');
+  const { status, reason } = check.definitions.notApplicable.properties;
   assert.equal(status.const, 'not-applicable');
   assert.deepEqual(reason.enum, ['no-frontend-sources', 'no-supported-sources']);
 });
@@ -111,6 +118,17 @@ test('a checker that could not start for lack of source configuration is incompl
   const result = scanResponse(0, JSON.stringify(noSourceConfig), '', ['perf']);
   assert.equal(result.status, 'incomplete');
   assert.deepEqual(result.incompleteCheckers, [{ checker: 'performance', reason: 'no-source-config' }]);
+});
+
+test('explicitly incomplete coverage stays incomplete without a usable reason or exit code', () => {
+  for (const detail of [{}, { reason: null }, { exitCode: null }, { exitCode: 0 }, { exitCode: 2 }]) {
+    const performance = { status: 'incomplete', ...detail };
+    const stdout = JSON.stringify({ performance: null, _coverage: { performance } });
+    const result = scanResponse(0, stdout, '', ['perf']);
+    assert.equal(result.status, 'incomplete');
+    const reason = detail.exitCode === 2 ? 'exit-code-2' : 'no-report';
+    assert.deepEqual(result.incompleteCheckers, [{ checker: 'performance', reason }]);
+  }
 });
 
 test('invalid Node input matches the public example and has no report', async () => {

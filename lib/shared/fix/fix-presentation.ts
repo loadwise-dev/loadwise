@@ -7,6 +7,7 @@ import path from 'node:path';
 import { packagePath } from '../package-root.js';
 import { pillarOfRule, rulesByPillar } from '../rule-registry.js';
 import { readFixText } from './read-fix-text.js';
+import { withTargetClaim } from './project-file-access.js';
 import { writeResolvedFileAtomic } from '../system/atomic-write.js';
 import { isPathInside, isPathInsideOrEqual } from '../system/path-inside.js';
 import { introducedSyntaxError } from './fix-safety.js';
@@ -171,8 +172,10 @@ function trackedFormatFile(root: string, physicalRoot: string, file: string) {
       if (formatted === text || introducedSyntaxError(file, text, formatted) || !unchanged()) return false;
       const stale = new Error('File changed during formatting: ' + file);
       try {
-        writeResolvedFileAtomic(target, formatted, () => {
-          if (!unchanged()) throw stale;
+        withTargetClaim(target, () => {
+          writeResolvedFileAtomic(target, formatted, () => {
+            if (!unchanged()) throw stale;
+          });
         });
       } catch (error) {
         if (error === stale) return false;

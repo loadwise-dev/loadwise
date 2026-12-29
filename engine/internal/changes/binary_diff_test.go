@@ -23,3 +23,35 @@ func TestBinaryDiffKeepsTheWholeFile(t *testing.T) {
 		}
 	}
 }
+
+func TestBinaryDiffKeepsMarkupAndSkipsAssets(t *testing.T) {
+	for _, file := range []string{"index.html", "page.HTM", "Page.astro", "item.html.jinja", "item.htm.jinja2", "home.html.j2", "page.ejs", "layout.pug"} {
+		diff := "diff --git a/" + file + " b/" + file + "\nBinary files /dev/null and b/" + file + " differ\n" +
+			"diff --git a/icon.png b/icon.png\nBinary files /dev/null and b/icon.png differ\n"
+		changed := ParseChangedRanges(diff)
+		if !slices.Equal(changed.Files, []string{file}) || !slices.Equal(changed.Ranges[file], WholeFile()) {
+			t.Errorf("expected only the whole file %q, got %v", file, changed)
+		}
+	}
+}
+
+func TestBinaryDiffHandlesAndBSlashInFilename(t *testing.T) {
+	diff := "diff --git a/src/a and b/c.ts b/src/a and b/c.ts\n" +
+		"index 1111111..2222222 100644\n" +
+		"Binary files a/src/a and b/c.ts and b/src/a and b/c.ts differ\n" +
+		"diff --git a/old.ts b/src/x and b/y.ts\n" +
+		"similarity index 100%\n" +
+		"rename from old.ts\n" +
+		"rename to src/x and b/y.ts\n" +
+		"Binary files a/old.ts and b/src/x and b/y.ts differ\n"
+	changed := ParseChangedRanges(diff)
+	want := []string{"src/a and b/c.ts", "src/x and b/y.ts"}
+	if !slices.Equal(changed.Files, want) {
+		t.Fatalf("files = %q, want %q", changed.Files, want)
+	}
+	for _, file := range want {
+		if !slices.Equal(changed.Ranges[file], WholeFile()) {
+			t.Errorf("%s: ranges = %v, want the whole file", file, changed.Ranges[file])
+		}
+	}
+}

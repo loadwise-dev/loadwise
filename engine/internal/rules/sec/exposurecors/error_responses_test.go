@@ -104,7 +104,12 @@ func TestResponseFilterNames(t *testing.T) {
 	}
 	if !registeredGlobally("app.useGlobalFilters(new\u00a0First())", "First") ||
 		!registeredGlobally("{provide: APP_FILTER, useClass: Last}", "Last") ||
-		registeredGlobally("app.useGlobalFilters(new FirstOther())", "First") {
+		registeredGlobally("app.useGlobalFilters(new FirstOther())", "First") ||
+		!registeredGlobally("app.useGlobalFilters(new HttpFilter$())", "HttpFilter$") ||
+		!registeredGlobally("{provide: APP_FILTER, useClass: $Filter}", "$Filter") ||
+		registeredGlobally("app.useGlobalFilters(new HttpFilter$Extra())", "HttpFilter$") ||
+		registeredGlobally("app.useGlobalFilters(new HttpFilter())", "HttpFilter$") ||
+		registeredGlobally("app.useGlobalFilters(new First$())", "First") {
 		t.Error("filter registration should respect JS whitespace and word boundaries")
 	}
 }

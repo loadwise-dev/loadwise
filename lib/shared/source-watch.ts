@@ -43,11 +43,12 @@ async function watchSource(
   }
   const directory = values.projectDirectory;
   const config = resolveConfig(values.project ?? '.');
+  const schema = values.schema === undefined ? undefined : path.resolve(values.schema);
   const settingsFilename = values.settings.filename ?? path.join(directory, configFileName);
   const requiredSettings = settingsFilename === policyFilename ? settingsFilename : values['loadwise-config'];
   let previousSettings: LoadedConfig | null = null;
-  let settingsChain: string[] = [];
-  function rememberSettings(): void {
+  let validSettingsChain: string[] = [];
+  function rememberSettings(): string[] {
     const attempted: string[] = [];
     try {
       const loaded = loadConfig({
@@ -56,24 +57,24 @@ async function watchSource(
         onParent: (filename) => attempted.push(filename),
       });
       previousSettings = loaded ?? null;
-      settingsChain = attempted;
+      validSettingsChain = attempted;
+      return attempted;
     } catch {
       // Keep watching the last valid chain and any new parent, so their repair triggers a scan.
-      settingsChain = [...settingsChain, ...attempted];
+      return [...validSettingsChain, ...attempted];
     }
   }
   // Loaded here so one-shot scans do not load the watcher.
   const { watchCheck } = await import('./check-watch.js');
-  await watchCheck({
+  return watchCheck({
     args,
     directory: watchedRoot(directory),
     format: resolveFormat(values) === 'json' ? 'json' : 'text',
-    dependencyFiles: [settingsFilename, policyFilename, config].filter((file) => file !== undefined),
+    dependencyFiles: [settingsFilename, policyFilename, config, schema].filter((file) => file !== undefined),
     inheritedConfigFiles: () => {
-      rememberSettings();
       // Extended configs can live in node_modules or outside the repository, where the folder watch does not look.
       // The scan reports what is wrong with a config, and the folder watch sees its repair.
-      return [...settingsChain, ...readTsconfig(config).extendedFiles];
+      return [...rememberSettings(), ...readTsconfig(config).extendedFiles];
     },
     scanner: {
       command,
@@ -89,7 +90,6 @@ async function watchSource(
       },
     },
   });
-  return 0;
 }
 
 export { watchSource };

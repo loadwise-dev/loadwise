@@ -187,6 +187,7 @@ function gitExecutable(directory: string): string | undefined {
 function spawnOptions(directory: string, { timeoutMs, maxBuffer, useCwd = false }: GitRunOptions) {
   return {
     cwd: useCwd ? directory : undefined,
+    env: childEnvironment(),
     maxBuffer,
     timeout: timeoutMs,
     windowsHide: true,
@@ -321,10 +322,90 @@ function missingWorktreeConfig({ directory, timeoutMs }: ProbeTarget): boolean {
   }
 }
 
+const includeKeyPattern = /^include(?:if)?\./i;
+const gitConfigEnvOverrides = ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_CONFIG'];
+const maxConfigProbeCacheEntries = 64;
+const maxGitdirFileBytes = 4096;
+const configProbeCache = new Map<string, string[]>();
+
+type RepositoryConfigPaths = { gitDir: string; commonDir: string };
+
+function statStamp(stat: fs.BigIntStats | undefined): string {
+  if (!stat) return 'absent';
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+}
+
+function resolveGitDirPaths(directory: string): RepositoryConfigPaths | undefined {
+  let folder = path.resolve(directory);
+  for (;;) {
+    const marker = path.join(folder, '.git');
+    const stat = fs.lstatSync(marker, { throwIfNoEntry: false });
+    if (!stat) {
+      const parent = path.dirname(folder);
+      if (parent === folder) return undefined;
+      folder = parent;
+      continue;
+    }
+    let gitDir: string;
+    if (stat.isDirectory()) {
+      gitDir = marker;
+    } else if (stat.isFile() && stat.size <= maxGitdirFileBytes) {
+      const match = /^gitdir:\s*(.+?)\r?\n?$/m.exec(fs.readFileSync(marker, 'utf8'));
+      if (!match) return undefined;
+      gitDir = path.resolve(folder, match[1]);
+    } else {
+      return undefined;
+    }
+    const commonFile = path.join(gitDir, 'commondir');
+    const commonStat = fs.lstatSync(commonFile, { throwIfNoEntry: false });
+    const commonDir =
+      commonStat?.isFile() && commonStat.size <= maxGitdirFileBytes
+        ? path.resolve(gitDir, fs.readFileSync(commonFile, 'utf8').trim())
+        : gitDir;
+    return {
+      gitDir: fs.realpathSync.native(gitDir),
+      commonDir: fs.realpathSync.native(commonDir),
+    };
+  }
+}
+
+// A cache key exists only when the repository config files can be statted cleanly without env overrides.
+function configProbeCacheKey(directory: string): string | undefined {
+  if (gitConfigEnvOverrides.some((name) => process.env[name] !== undefined)) return undefined;
+  try {
+    const paths = resolveGitDirPaths(directory);
+    if (!paths) return undefined;
+    const configStat = fs.statSync(path.join(paths.commonDir, 'config'), { bigint: true });
+    if (!configStat.isFile()) return undefined;
+    const worktreeStat = fs.statSync(path.join(paths.gitDir, 'config.worktree'), {
+      bigint: true,
+      throwIfNoEntry: false,
+    });
+    if (worktreeStat && !worktreeStat.isFile()) return undefined;
+    return `${paths.gitDir}\0${paths.commonDir}\0${statStamp(configStat)}\0${statStamp(worktreeStat)}`;
+  } catch {
+    return undefined;
+  }
+}
+
+function cacheConfigProbe(key: string, args: string[]): void {
+  if (configProbeCache.has(key)) configProbeCache.delete(key);
+  else if (configProbeCache.size >= maxConfigProbeCacheEntries) {
+    const oldest = configProbeCache.keys().next().value;
+    if (oldest !== undefined) configProbeCache.delete(oldest);
+  }
+  configProbeCache.set(key, args);
+}
+
 // Reads the filters and fetch settings the repository's own config (local, included and per-worktree files) defines.
 // The global and system config belong to the user and stay trusted. A directory that is not a repository has none;
 // any other failure to read a scope git would read refuses to run git.
 function probeRepositoryConfig(target: ProbeTarget): FilterNeutralization | undefined {
+  const cacheKey = configProbeCacheKey(target.directory);
+  if (cacheKey !== undefined) {
+    const cached = configProbeCache.get(cacheKey);
+    if (cached !== undefined) return { arguments: cached };
+  }
   const local = readScopeEntries(target, '--local');
   if (local.error) return inspectionFailure(local.error);
   if (
@@ -345,7 +426,16 @@ function probeRepositoryConfig(target: ProbeTarget): FilterNeutralization | unde
   }
   const filters = neutralizeFilters(new Set(filterNames(entries)));
   if (filters.refusal !== undefined) return filters;
-  return { arguments: [...lazyFetchArguments(entries), ...filters.arguments] };
+  const neutralizationArgs = [...lazyFetchArguments(entries), ...filters.arguments];
+  // Included configs live in external files whose edits would not alter config/config.worktree stats.
+  if (
+    cacheKey !== undefined &&
+    !entries.some(({ key }) => includeKeyPattern.test(key)) &&
+    configProbeCacheKey(target.directory) === cacheKey
+  ) {
+    cacheConfigProbe(cacheKey, neutralizationArgs);
+  }
+  return { arguments: neutralizationArgs };
 }
 
 function subcommandIndex(args: readonly string[]): number {
@@ -469,6 +559,7 @@ async function gitOutputAsync(
   if (executable === undefined) throw missingGitError();
   const { stdout } = await runGitFile(executable, gitArguments(directory, args, {}), {
     ...options,
+    env: childEnvironment(),
     encoding: 'utf8',
     windowsHide: true,
   });

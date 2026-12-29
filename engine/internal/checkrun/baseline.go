@@ -57,6 +57,22 @@ type baselineScan struct {
 	projectRules []lwconfig.DeclarativeImportRule
 }
 
+// validateBaseline checks a --baseline file when every selected checker was skipped without applying it.
+func (c *Context) validateBaseline(check *lwconfig.CheckOptions) error {
+	if check.Baseline.WriteBaseline != nil || check.Baseline.Baseline == nil {
+		return nil
+	}
+	file := filepath.Join(c.Env.Resolve(check.Directory), defaultBaselineFileName)
+	if check.Baseline.Baseline.File != nil {
+		file = c.Env.Resolve(*check.Baseline.Baseline.File)
+	}
+	document, err := readBaseline(file, file)
+	if err == nil && document == nil {
+		err = &baselineError{"Baseline not found: " + file + ". Create it with --write-baseline."}
+	}
+	return err
+}
+
 // baselineFor is the step a report applies under --baseline or --write-baseline; nil without them.
 func (c *Context) baselineFor(scan baselineScan) finish.ApplyBaseline {
 	options := c.check.Baseline
@@ -72,6 +88,7 @@ func (c *Context) baselineFor(scan baselineScan) finish.ApplyBaseline {
 		file = c.Env.Resolve(*option.File)
 	}
 	return func(report *jsv.Object, findings []*jsv.Object) finish.BaselineResult {
+		c.baselineChecked.Store(true)
 		if options.WriteBaseline != nil {
 			return c.writeBaseline(file, scan, report, findings)
 		}
@@ -533,7 +550,7 @@ func (c *Context) outsideScan(baselineFile string, scan baselineScan) (func(base
 	var workspaces []string
 	if len(scan.workspaces) > 0 {
 		root := c.Env.Resolve(scan.projectRoot)
-		folders, err := workspace.SelectedDirectories(root, scan.workspaces)
+		folders, err := workspace.SelectedDirectoriesFrom(c.Env.Cwd, root, scan.workspaces)
 		if err != nil {
 			return nil, &baselineError{err.Error()}
 		}

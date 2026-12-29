@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { commands } from './actions.js';
 import { bulkFixesFor, fixAllEdit, fixEdit, missingFolders, targetError } from './fix-edits.js';
+import { isPathInside } from '../shared/system/path-inside.js';
 import { isRealPathInside, realPathChecker, samePathSpelling } from './workspace-paths.js';
 import { editorSnapshotFileLimit, resolveSourceSnapshot } from '../shared/fix/fix-source-snapshot.js';
 import { errorCode, errorMessage } from '../shared/system/error-code.js';
@@ -73,7 +74,7 @@ function dismissalArgument(context: ServerContext, value: unknown): FolderDismis
   if (!isRecord(value) || typeof value.file !== 'string' || typeof value.ruleId !== 'string') return;
   if (value.file.includes('\0') || !path.isAbsolute(value.file)) return;
   const folder = context.folderFor(value.file);
-  if (!folder) return;
+  if (!folder || !isPathInside(folder.root, value.file)) return;
   const entry: DismissalEntry = { file: value.file, ruleId: value.ruleId };
   if (typeof value.lineText === 'string') entry.lineText = value.lineText;
   if (typeof value.occurrence === 'string' && typeof value.lineText === 'string') entry.occurrence = value.occurrence;

@@ -209,6 +209,10 @@ func addParameter(parameters *jskit.Map[string, parameterPart], document *openAP
 	}
 	name := memberOf(parameter, "name")
 	key := jsString(location) + ":" + jsString(name)
+	if location == "header" {
+		// HTTP field names are case-insensitive. Keep the original spelling in the report.
+		key = strings.ToLower(key)
+	}
 	if text, isText := name.(string); isText && location == "path" {
 		if position, ok := pathPositions.Get(text); ok {
 			key = "path:" + strconv.Itoa(position)

@@ -207,6 +207,55 @@ test('diff parsing keeps the path of a pure copy like a pure rename', () => {
   );
 });
 
+test('binary paths containing the Git separator retain their full new-side name', () => {
+  const diff = [
+    'diff --git a/src/a and b/c.ts b/src/a and b/c.ts',
+    'Binary files a/src/a and b/c.ts and b/src/a and b/c.ts differ',
+    'diff --git a/old.ts b/src/x and b/y.ts',
+    'similarity index 91%',
+    'rename from old.ts',
+    'rename to src/x and b/y.ts',
+    'Binary files a/old.ts and b/src/x and b/y.ts differ',
+    'diff --git a/src/a and b/new.ts b/src/a and b/new.ts',
+    'new file mode 100644',
+    'Binary files /dev/null and b/src/a and b/new.ts differ',
+    'diff --git "a/q\\t and b/file.ts" "b/q\\t and b/file.ts"',
+    'Binary files "a/q\\t and b/file.ts" and "b/q\\t and b/file.ts" differ',
+    'diff --git a/src/a and b/removed.ts b/src/a and b/removed.ts',
+    'deleted file mode 100644',
+    'Binary files a/src/a and b/removed.ts and /dev/null differ',
+  ].join('\n');
+  assert.deepEqual(
+    [...parseChangedRanges(diff)],
+    [
+      ['src/a and b/c.ts', [[1, Infinity]]],
+      ['src/x and b/y.ts', [[1, Infinity]]],
+      ['src/a and b/new.ts', [[1, Infinity]]],
+      ['q\t and b/file.ts', [[1, Infinity]]],
+    ],
+  );
+});
+
+test('binary diffs keep supported markup and skip binary assets', () => {
+  const markup = [
+    'index.html',
+    'page.HTM',
+    'Page.astro',
+    'item.html.jinja',
+    'item.htm.jinja2',
+    'home.html.j2',
+    'page.ejs',
+    'layout.pug',
+  ];
+  const diff = [...markup, 'icon.png', 'photo.jpg']
+    .map((file) => 'diff --git a/' + file + ' b/' + file + '\nBinary files /dev/null and b/' + file + ' differ')
+    .join('\n');
+  assert.deepEqual(
+    [...parseChangedRanges(diff)],
+    markup.map((file) => [file, [[1, Infinity]]]),
+  );
+});
+
 test('a file Git takes for binary counts as wholly changed', (context) => {
   const root = tempDirectory(context, 'loadwise-binary-diff-');
   git(root, 'init', '-q');

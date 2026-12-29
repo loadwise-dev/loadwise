@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -31,11 +30,10 @@ const maxWitnessesPerName = 2
 
 // Long-parameter-list findings point at the method name. Extra plain names are harmless:
 // Node only asks about private methods and still guards any unfamiliar or escaped spelling.
-func previewName(text string, finding *rule.Finding) string {
+func previewName(text string, lines core.ECMALineStarts, finding *rule.Finding) string {
 	if !strings.Contains(text, "private") || finding.Line() < 1 || finding.Column() < 1 {
 		return ""
 	}
-	lines := core.ComputeECMALineStarts(text)
 	start := scanner.ComputePositionOfLineAndUTF16Character(lines, finding.Line()-1, core.UTF16Offset(finding.Column()-1), text, true)
 	suffix := text[start:]
 	for offset, character := range suffix {
@@ -57,7 +55,7 @@ func previewText(files *kindFS, root, file string) (string, bool) {
 	if !content.ok || bytes.HasPrefix(content.raw, []byte("\xff\xfe")) || bytes.HasPrefix(content.raw, []byte("\xfe\xff")) {
 		return "", false
 	}
-	return content.text, utf8.ValidString(content.text)
+	return content.text, content.isValidUTF8()
 }
 
 // identifierWitnesses returns [name, inventory files] pairs. The owner can be one
@@ -69,6 +67,7 @@ func identifierWitnesses(files *kindFS, request *protocol.MaintRequest, findings
 		return nil
 	}
 	var names []string
+	lineStartsByFile := map[string]core.ECMALineStarts{}
 	anchors := 0
 	for _, finding := range findings {
 		if finding.RuleID() != "long-parameter-list" || !isSourceInput(finding.File()) {
@@ -82,7 +81,15 @@ func identifierWitnesses(files *kindFS, request *protocol.MaintRequest, findings
 		if !covered {
 			return nil
 		}
-		if name := previewName(text, finding); name != "" && !slices.Contains(names, name) {
+		if !strings.Contains(text, "private") || finding.Line() < 1 || finding.Column() < 1 {
+			continue
+		}
+		lines, cached := lineStartsByFile[finding.File()]
+		if !cached {
+			lines = core.ComputeECMALineStarts(text)
+			lineStartsByFile[finding.File()] = lines
+		}
+		if name := previewName(text, lines, finding); name != "" && !slices.Contains(names, name) {
 			names = append(names, name)
 		}
 	}

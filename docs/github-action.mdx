@@ -53,7 +53,9 @@ For `changed-only`, a pull request uses its base SHA, a push uses its `before` S
 
 An event-derived push base must be an ancestor of `HEAD`. Rollbacks and divergent force pushes fall back to a full source scan since a common ancestor can omit files reintroduced by the push. If you pass the previous tip as `base-sha` for such a push, the comparison starts at its common ancestor with `HEAD`.
 
-When Reliability is selected, a changed-lines run requires a usable API comparison base when you ask for the comparison: a pull request with `scope: changed` or `changed-only: true`, any `base-sha` override, and any run using `fail-on: contract`. This holds under the default `scope: auto` too. If the comparison is unavailable, the action runs the full source scan and reports exit code 2 without uploading incomplete SARIF. Only a default `scope: auto` pull request with neither `base-sha` nor `fail-on: contract` falls back to a warned full scan instead. A new-branch push with an all-zero event base still uses the source-only fallback under the default or `all` threshold.
+When Reliability is selected, a changed-lines run requires a usable API comparison base if you set `base-sha` or `fail-on: contract`. Pull requests also require a base if you explicitly set `scope: changed` or `changed-only: true`. If a required comparison is unavailable, the action runs the full source scan, reports exit code 2 and withholds SARIF.
+
+Without `base-sha` or `fail-on: contract`, a pull request using the default `scope: auto` falls back to a full scan with a warning. Pushes and merge queue runs use the same fallback even with `scope: changed` or `changed-only: true`. This includes a new-branch push with an all-zero event base.
 
 With `online: true` and Security selected, the action starts dependency discovery in the scan directory and searches eligible ancestors. The nearest npm, pnpm, or Yarn lockfile takes precedence. If none is found, the action selects the nearest Cargo, Deno, or Bun lockfile. Advisory lookups can send eligible package names, ecosystems, and pinned versions from that inventory to OSV, including when `changed-only` is enabled.
 
@@ -69,13 +71,13 @@ The examples use only the inputs in the table above.
 
 ### Check only the lines a pull request changes
 
-Pull requests gate on new code by default. With `scope: auto`, a pull request fails only on findings on lines it touched, and the log ends with "Findings outside the changed lines are not checked in this run (run `loadwise check` to see them)." The run does not count them, because that needs a full scan. Set `count-existing: true` to run that second scan and print "N existing findings outside the changed lines are not shown (run loadwise check to see them)" in the log and job summary; it roughly doubles the run time. Other events still gate on every finding. Set `scope: all` to gate pull requests on every finding, or`scope: changed` to apply the changed-lines gate to every event with a base commit.
+Pull requests gate on new code by default. With `scope: auto`, a pull request fails only on findings on lines it touched, and the log ends with "Findings outside the changed lines are not checked in this run (run `loadwise check` to see them)." The run does not count them, because that needs a full scan. Set `count-existing: true` to run that second scan and print "N existing findings outside the changed lines are not shown (run loadwise check to see them)" in the log and job summary; it roughly doubles the run time. Other events still gate on every finding. Set `scope: all` to gate pull requests on every finding, or `scope: changed` to apply the changed-lines gate to every event with a base commit.
 
 **Upgrade note.** Earlier versions gated every event on all findings. With `scope: auto`, a pull request whose base commit is available (for example with `fetch-depth: 0`) now passes when its only findings sit outside the diff, and findings that land on unchanged lines, such as cross-file ones, no longer fail it. Every changed-line run says so in the log and the job summary: "Gating on changed lines only (scope: auto). Set `scope: all` to gate on every finding." Set `scope: all` to restore the old behaviour.
 
 Scan contributor code with `on: pull_request`, as in the examples on this page. Under `pull_request_target`, the default checkout is the base branch, so there is nothing to compare. By default the action warns and gates on every finding. Setting `base-sha` cannot supply the missing pull request changes. For changed-line runs with Reliability selected, a required comparison (including an explicit `base-sha`) fails with exit code 2 after the full scan and the action withholds SARIF. Do not check out the pull request head in a `pull_request_target` workflow to work around this, and never run `npm ci` or other build steps on such a checkout. That workflow has a write token and the repository's secrets, so the contributor's install scripts would run with them. Loadwise's own `github-actions-pull-request-target-checkout` rule reports this pattern. If you need privileged steps, such as commenting on the pull request, run them in a separate workflow that does not execute the pull request's code.
 
-Changed-line gating needs the base commit, so check out the full history. A shallow checkout (the `actions/checkout` default of `fetch-depth: 1`) cannot be compared: the action warns that the checkout is shallow, runs a full scan and gates on every finding, so nothing passes silently. Set `fetch-depth: 0` to gate on new code. An explicit `scope: changed`, `changed-only: true`, `base-sha` or `fail-on: contract` keeps its stricter behavior: with Reliability selected, an unusable base fails the run with exit code 2. For example, a pull request run with the default `scope: auto` and `base-sha` set to a commit missing from a `fetch-depth: 1` checkout ends with exit code 2, while the same run without `base-sha` warns and gates on every finding.
+Changed-line gating needs the base commit. Set `fetch-depth: 0` to check out the full history. If the default `fetch-depth: 1` checkout lacks the base, the action warns and runs a full scan. On a pull request with Reliability selected, setting `base-sha`, `fail-on: contract`, or an explicit `scope: changed` or `changed-only: true` requires the base commit and exits 2 with SARIF withheld when unavailable. Otherwise (for example, default `scope: auto` without `base-sha` or `fail-on: contract`), the action uses the full scan's exit code.
 
 The plain `loadwise check` command is unchanged and checks the whole project. The pre-commit hook that `loadwise agent init --hook` installs runs `loadwise check --staged`, so it gates on the staged lines only and skips the second scan.
 
@@ -97,7 +99,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: '24'
           cache: npm
       - run: npm ci
       - uses: loadwise-dev/loadwise@v0
@@ -180,7 +182,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: '24'
           cache: npm
       - run: npm ci
       - uses: loadwise-dev/loadwise@v0

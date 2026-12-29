@@ -29,7 +29,8 @@ func filterLiquibaseDrops(fileSystem vfs.FS, changelogs []string, engines map[st
 			seeds[index.File] = seed
 		}
 		table := TableKey(index.Table)
-		if index.Table == table || (dialect == "postgres" && index.Table == "public."+table) {
+		lowerTable := strings.ToLower(index.Table)
+		if !strings.ContainsAny(index.Table, "\"`[") && (lowerTable == table || (dialect == "postgres" && lowerTable == "public."+table)) {
 			seed.tables[table] = append(seed.tables[table], index)
 		}
 	}
@@ -128,20 +129,22 @@ func (seed *liquibaseSeed) apply(file string, change *yamlkit.Map, pending map[*
 	if key == nil || fields == nil || fields.Has("schemaName") || fields.Has("catalogName") || !matchesLiquibaseDB(fields, seed.dialect) {
 		return
 	}
-	table := liquibaseValue(fields, "tableName")
+	table := TableKey(liquibaseValue(fields, "tableName"))
 	constraint := liquibaseValue(fields, "constraintName")
+	constraintKey := strings.ToLower(constraint)
 	name := liquibaseValue(fields, "indexName")
+	nameKey := strings.ToLower(name)
 	for _, index := range seed.tables[table] {
 		switch key.Value {
 		case "dropTable":
 			delete(pending, index)
 		case "dropIndex":
-			if index.File == "" || index.Constraint || name == "" || index.Name != name {
+			if index.File == "" || index.Constraint || nameKey == "" || index.Name != nameKey {
 				continue
 			}
 			pending[index] = true
 		case "dropUniqueConstraint":
-			if index.File == "" || !index.Constraint || !index.Unique || index.Primary || constraint == "" || index.Name != constraint {
+			if index.File == "" || !index.Constraint || !index.Unique || index.Primary || constraintKey == "" || index.Name != constraintKey {
 				continue
 			}
 			pending[index] = true
@@ -149,17 +152,18 @@ func (seed *liquibaseSeed) apply(file string, change *yamlkit.Map, pending map[*
 			if !pending[index] || index.Constraint != (key.Value == "addUniqueConstraint") {
 				continue
 			}
+			replacementName, replacementKey := name, nameKey
 			if index.Constraint {
-				name = constraint
-			} else if index.Name != name {
+				replacementName, replacementKey = constraint, constraintKey
+			} else if index.Name != nameKey {
 				continue
 			}
 			delete(pending, index)
 			columns := liquibaseReplacementColumns(fields, index.Constraint)
-			if name != "" && liquibaseColumns.MatchString(columns) {
+			if replacementName != "" && liquibaseColumns.MatchString(columns) {
 				index.File, index.At = file, change.Range[0]
 				index.IndexCreation = model.IndexCreation{
-					Table: index.Table, Name: strings.ToLower(name), Spelling: name, Keys: readKeys(columns),
+					Table: index.Table, Name: replacementKey, Spelling: replacementName, Keys: readKeys(columns),
 					Unique: index.Constraint || fields.Get("unique", false) == true, Constraint: index.Constraint, PlainKeys: true,
 				}
 			}

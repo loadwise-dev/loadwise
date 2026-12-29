@@ -107,7 +107,9 @@ test('an abort signal settles the scan as incomplete with an aborted note', asyn
   const controller = new AbortController();
   const running = scan({ directory, signal: controller.signal });
   controller.abort();
-  assert.deepEqual(await running, alreadyAborted);
+  const aborted = await running;
+  assert.deepEqual(aborted, alreadyAborted);
+  assert.notStrictEqual(aborted, alreadyAborted);
 });
 
 test('aborting while the checker child runs settles the scan as aborted and releases the child', async (context) => {

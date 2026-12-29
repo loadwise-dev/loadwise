@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/filesci"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
@@ -161,5 +162,24 @@ func TestTrackedFilesBelowAClosedFolderAreReportedAsSkipped(t *testing.T) {
 	if !slices.Equal(listed.Files, []string{folder + "/kept.ts"}) ||
 		!slices.Equal(listed.UnverifiedTrackedFiles, []string{closed + "/inner/Preview.ts"}) {
 		t.Errorf("files %v, unverified %v", listed.Files, listed.UnverifiedTrackedFiles)
+	}
+}
+
+func TestActionsLockRequiresWorkflowsPathBoundary(t *testing.T) {
+	folder := trackedProject(t, map[string]string{
+		".github/workflows/actions.lock":    "{}\n",
+		"foo.github/workflows/actions.lock": "{}\n",
+	})
+	s := &scanner{
+		options:    Options{FS: osvfs.FS(), CurrentDirectory: folder, Roots: []string{folder}},
+		fileSystem: newCwdFS(osvfs.FS(), folder),
+	}
+	lockFiles := jskit.NewMap[string, string]()
+	s.filesToRead(folder, jskit.NewSet[string](), lockFiles)
+	if !lockFiles.Has(folder + "/.github/workflows/actions.lock") {
+		t.Errorf("expected .github/workflows/actions.lock in %v", lockFiles.Keys())
+	}
+	if lockFiles.Has(folder + "/foo.github/workflows/actions.lock") {
+		t.Errorf("unexpected foo.github/workflows/actions.lock in %v", lockFiles.Keys())
 	}
 }

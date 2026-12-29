@@ -256,6 +256,7 @@ type storing struct {
 // storeRecorded ends the recording and stores the result.
 func (attempt *Attempt) storeRecorded(outcome Outcome) storing {
 	began := time.Now()
+	// Close and drain follow workers before Stop so model reads stay in record.Paths.
 	followed := attempt.queries.finished()
 	done := storing{steps: fmt.Sprintf("queries at work %v, ", time.Since(began).Round(time.Microsecond))}
 	record := observed.Stop()

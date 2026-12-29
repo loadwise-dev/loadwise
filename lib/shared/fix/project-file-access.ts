@@ -291,4 +291,4 @@ function writeFixUpdates(
   }
 }
 
-export { currentText, projectFileAccess, writeFixUpdates };
+export { currentText, projectFileAccess, withTargetClaim, writeFixUpdates };

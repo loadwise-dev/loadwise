@@ -71,7 +71,7 @@ If the message says “Loadwise could not start its scan engine” and includes 
 
 **Symptom.** No Loadwise diagnostics, or a start-failure message from the language client with a **Go to output** button.
 
-**Cause.** The language server failed to start. The extension uses the project's `loadwise` when its version is at least 0.6.0 and below the next minor after the bundled server, and otherwise its bundled checkers.
+**Cause.** The language server failed to start. The extension uses the project's `loadwise` when its version is a stable release at least 0.6.0 and below the next minor after the bundled server, `0.9.0-rc.1`, or a prerelease that exactly matches the bundled server version, and otherwise its bundled checkers.
 
 **What to do.** Choose **Go to output** and read the log; it says which CLI was chosen and why a project CLI was ignored. Update or remove the project dependency, set `loadwise.cli` to an absolute script path, then reload the window. Run `loadwise editor doctor` for an offline diagnostic. See [Editor](/editor).
 

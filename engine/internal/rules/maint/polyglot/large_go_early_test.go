@@ -1,11 +1,34 @@
 package polyglot
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestCanceledEarlyGoRetryDoesNotStartTheRetryBudget(t *testing.T) {
+	root := t.TempDir()
+	const name = "large.go"
+	const line = "// a long comment\n"
+	content := strings.Repeat(line, largeGoEarlyLines+1)
+	if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	scanner := &scan{ctx: ctx, request: Request{Root: root}}
+	scanner.startEarlyLargeGo("", []string{name})
+	retry := scanner.largeGoEarly[name]
+	if retry == nil {
+		t.Fatal("expected a queued retry for the large file")
+	}
+	<-retry.done
+	if retry.panicked != nil || !scanner.largeGoDeadline.IsZero() {
+		t.Fatalf("canceled retry started work: deadline %v, panic %v", scanner.largeGoDeadline, retry.panicked)
+	}
+}
 
 func TestLargeGoRetryUsesEarlyResult(t *testing.T) {
 	early := &earlyRetry{done: make(chan struct{}), matches: []*match{{}}}

@@ -113,6 +113,10 @@ func TestALinkTheUserMadeLeadsToTheRealFolder(t *testing.T) {
 	}
 	makeFolder(t, filepath.Join(base, "disk"), 0o777)
 	refused(t, filepath.Join(link, "loadwise"), "the link leads below a folder that is open to all")
+	refused(t, filepath.Join(link, "fresh", "cache"), "the missing folder is below the same open ancestor")
+	if _, err := os.Lstat(filepath.Join(target, "fresh")); !os.IsNotExist(err) {
+		t.Errorf("expected no folder to be created through the link, got %v", err)
+	}
 }
 
 // Another account's folders and links need the right to give files away.

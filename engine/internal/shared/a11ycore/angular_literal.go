@@ -85,6 +85,9 @@ func isLowSurrogateEscape(spelling string) bool {
 func angularLiteralDocument(file string, sourceFile *ast.SourceFile, literal *ast.Node) *template.MarkupDocument {
 	start := tsx.Start(sourceFile, literal) + 1
 	end := literal.End() - 1
+	if start < 0 || start > end || end > len(sourceFile.Text()) {
+		return nil
+	}
 	raw := sourceFile.Text()[start:end]
 	if raw == literal.Text() {
 		return template.TemplateDocument(file, sourceFile.Text(), template.DialectAngular, &template.TemplateDocumentOptions{Start: start, End: &end})

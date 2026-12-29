@@ -617,15 +617,29 @@ var unlocatedCommandKinds = map[string]bool{
 // findName is the UTF-16 offset of identifier `name` (quoted exactly, or unquoted case-insensitively) at or after
 // `from`, else -1.
 func findName(statement *sourceText, input *jsre.Input, name string, from int) int {
-	pattern, err := jsre.Compile(`"`+system.EscapeRegExp(strings.ReplaceAll(name, `"`, `""`))+`"|(?<![\w$"])`+system.EscapeRegExp(name)+`(?![\w$"])`, "gi")
-	if err != nil || from > statement.length() {
+	if from > statement.length() {
 		return -1
 	}
-	match := pattern.ExecInput(input, statement.byteOffset(from))
-	if match == nil {
+	quoted, err := jsre.Compile(`"`+system.EscapeRegExp(strings.ReplaceAll(name, `"`, `""`))+`"`, "g")
+	if err != nil {
 		return -1
 	}
-	return statement.charOffset(match.Index)
+	unquoted, err := jsre.Compile(`(?<![\w$"])`+system.EscapeRegExp(name)+`(?![\w$"])`, "gi")
+	if err != nil {
+		return -1
+	}
+	start := statement.byteOffset(from)
+	best := -1
+	if match := quoted.ExecInput(input, start); match != nil {
+		best = match.Index
+	}
+	if match := unquoted.ExecInput(input, start); match != nil && (best == -1 || match.Index < best) {
+		best = match.Index
+	}
+	if best == -1 {
+		return -1
+	}
+	return statement.charOffset(best)
 }
 
 func isLocation(value any) (int, bool) {

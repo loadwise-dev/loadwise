@@ -11,6 +11,7 @@ import ts from 'typescript';
 import { defaultTestTimeoutMilliseconds } from '../../scripts/test-timeout.js';
 import type { Finding, Pillar } from '../../lib/shared/types.js';
 import { packagePath } from '../../lib/shared/package-root.js';
+import type { ScanReport } from '../../types/scan.js';
 import { TEMPLATE_MARKER_EXTENSION, templateCommentRanges } from './template-markers.js';
 import {
   type InventoryChange,
@@ -51,13 +52,13 @@ interface RuleResult {
 const CASES_DIR = packagePath('bench/recall/cases');
 const MANIFEST_DIRECTORY = packagePath('bench/detection');
 const CLI_PATH = packagePath('dist/bin/loadwise.js');
-const PILLAR_KEYS: Record<Pillar, string> = {
+const PILLAR_KEYS = {
   perf: 'performance',
   rel: 'reliability',
   maint: 'maintainability',
   sec: 'security',
   a11y: 'accessibility',
-};
+} as const satisfies Record<Pillar, string>;
 const SOURCE_EXTENSION = /\.[cm]?[jt]sx?$/;
 // The performance scan also reads Vue and Svelte components; the other checkers do not count them.
 const PERF_SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?|vue|svelte)$/;
@@ -343,10 +344,16 @@ interface CheckerReport {
   skippedFiles?: number | unknown[];
 }
 
-function pillarFindings(project: string, pillar: Pillar, output: Record<string, CheckerReport | undefined>): Finding[] {
+type CombinedReport = Partial<Record<(typeof PILLAR_KEYS)[Pillar], CheckerReport | null>> &
+  Pick<ScanReport, '_coverage'>;
+
+function pillarFindings(project: string, pillar: Pillar, output: CombinedReport): Finding[] {
   const projectDir = path.join(CASES_DIR, project);
   const incomplete = `Incomplete scan for ${project} (${pillar})`;
-  const report = output[PILLAR_KEYS[pillar]];
+  const key = PILLAR_KEYS[pillar];
+  if (output._coverage?.[key]?.status === 'incomplete')
+    throw new Error(`${incomplete}: checker reported incomplete coverage.`);
+  const report = output[key];
   if (!report || !Array.isArray(report.findings)) throw new Error(`${incomplete}: missing checker findings.`);
   const expectedFiles = sourceFiles(projectDir, pillar === 'perf' ? PERF_SOURCE_EXTENSION : SOURCE_EXTENSION).length;
   // The security total also counts auxiliary files (CI, IaC, configs); compare its source-only count.

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { scanDependencies } from '../../lib/security/deps/scan.js';
 import { applyBaselineOptions } from '../../lib/shared/reporting/baseline.js';
 import { assignFindingIds } from '../../lib/shared/reporting/declared-finding-ids.js';
-import { findLockfile, readLockfilePackages } from '../../lib/security/deps/lockfiles.js';
+import { findLockfile, manifestLocation, readLockfilePackages } from '../../lib/security/deps/lockfiles.js';
 import { cvssScore } from '../../lib/security/deps/cvss-score.js';
 import { main as depsMain } from '../../lib/security/deps/cli.js';
 import { findVulnerabilities } from '../../lib/security/deps/osv.js';
@@ -850,6 +850,56 @@ test('pnpm peer variants retain one importer declaration per manifest key', (con
   const entry = packagesOf(root)['alpha@1.0.0'];
   assert.deepEqual(entry.declarations, [{ directory: root, name: 'alpha' }]);
   assert.equal(entry.dev, false);
+});
+
+test('pnpm importer paths outside the project root are excluded from declarations while keeping the package', (context) => {
+  const outer = tempDirectory(context, 'loadwise-pnpm-outer-');
+  const escapedDir = path.join(outer, 'outside');
+  const root = path.join(outer, 'nested', 'project');
+  fs.mkdirSync(escapedDir, { recursive: true });
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(
+    path.join(escapedDir, 'package.json'),
+    JSON.stringify({ name: 'outside', dependencies: { alpha: '^1.0.0' } }, null, 2),
+  );
+  const lock = `lockfileVersion: '9.0'
+
+importers:
+
+  ../../outside:
+    dependencies:
+      alpha:
+        specifier: ^1.0.0
+        version: 1.0.0
+
+packages:
+
+  alpha@1.0.0:
+    resolution: {integrity: sha512-aaa}
+`;
+  fs.writeFileSync(path.join(root, 'pnpm-lock.yaml'), lock);
+  const entry = packagesOf(root)['alpha@1.0.0'];
+  assert.ok(entry);
+  assert.equal(entry.direct, false);
+  assert.deepEqual(entry.declarations, []);
+  assert.equal(manifestLocation(entry.declarations, root), undefined);
+});
+
+test('manifest locations follow workspace links only within the lockfile root', (context) => {
+  const root = project(context, { 'local/package.json': manifest });
+  const external = project(context, { 'package.json': manifest });
+  const workspaceLink = path.join(root, 'workspace');
+  const externalLink = path.join(root, 'external');
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  fs.symlinkSync(path.join(root, 'local'), workspaceLink, linkType);
+  fs.symlinkSync(external, externalLink, linkType);
+  const outside = { directory: externalLink, name: 'alpha' };
+  const inside = { directory: workspaceLink, name: 'alpha' };
+  assert.equal(manifestLocation([outside], root), undefined);
+  assert.deepEqual(manifestLocation([outside, inside], root), {
+    file: path.join(workspaceLink, 'package.json'),
+    line: 4,
+  });
 });
 
 test('yarn.lock v1 and berry give resolved versions and skip workspace entries', (context) => {

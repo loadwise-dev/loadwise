@@ -92,7 +92,11 @@ npx loadwise agent verify --save --outcomes outcomes.json before.json triage.jso
 
 Use the [outcomes JSON Schema](https://raw.githubusercontent.com/loadwise-dev/loadwise/main/schema/loadwise.outcomes.schema.json) to check the file structure in your editor or application. For a project with Loadwise installed, the schema is also available at `node_modules/loadwise/schema/loadwise.outcomes.schema.json`. The verifier checks evidence and accounting against the selected reports.
 
-The first command checks coverage. `--save` also retains successful review decisions for the next session in a recognized agent session or an explicitly initialized checkout. A missing decision or skipped checker is reported as incomplete; a reasoned deferral counts as reviewed and stays visible as deferred. Code review and relevant tests establish whether a change works. For a standalone JSON scan, pass its checker, for example `--checker maint`: `perf` for performance and database reports, `rel` for reliability, migration and contract reports, `maint`, `sec` or `a11y`, one checker per invocation. Combined scans and history keep their original checker selection.
+The first command checks coverage. `--save` also retains successful review decisions for the next session in a recognized agent session or an explicitly initialized checkout. A missing decision or skipped checker is reported as incomplete. A reasoned deferral counts as reviewed and stays visible as deferred. Code review and relevant tests establish whether a change works.
+
+For standalone checker scans and `--fix --only <id> --json` reports, pass `--checker` even when the lists are empty. Use `perf` for performance and database reports, `rel` for reliability, migration and contract reports, or `maint`, `sec` or `a11y` for the other checkers. Verify one checker at a time. Combined scans, `loadwise fix --json` and history keep their original checker selection.
+
+For example, if you saved the JSON from `loadwise perf --fix --only <id> --json` to `fix.json`, run `npx loadwise agent verify --checker perf --outcomes outcomes.json before.json fix.json after.json` with the performance scans from before and after the edit. Include outcomes for failed edits too. Skipped files leave the review incomplete.
 
 Use the handoff command printed by the fix run to preserve its scope. For a project-wide maintainability fix, save the manual findings with `npx loadwise fix --handoff maintainability > loadwise-manual.md`.
 

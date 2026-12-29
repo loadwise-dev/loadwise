@@ -4,16 +4,7 @@ import path from 'node:path';
 import { checkOptions, recognizedCommands } from './check-options.js';
 import { nearestMatch } from './system/nearest-match.js';
 import { captureCommandOutput, helpOptionNames } from './command-help.js';
-import { parseCheckArgs } from './check-args.js';
-import { performanceUsage } from './cli-arguments.js';
-import { accessibilityUsage } from './usage/accessibility.js';
-import { maintainabilityUsage } from './usage/maintainability.js';
-import { reliabilityUsage } from './usage/reliability.js';
-import { securityUsage } from './usage/security.js';
-import { isWatchedCommand, runSourceWatch } from './source-watch-command.js';
-import { engineCommand } from './system/go-binary.js';
-import { CliUsageError } from './system/sentry.js';
-import { runGoCheck } from '../../bin/go-check.js';
+import { checkerSubcommands } from './system/checker-subcommands.js';
 
 // The baseline flags are stripped before parseArgs runs, so checkOptions does not list them.
 const checkOptionNames = [...Object.keys(checkOptions), 'baseline', 'write-baseline'];
@@ -49,13 +40,16 @@ function explainUnknownOption(typed: string, optionNames: readonly string[], hel
   return new Error(`Unknown option --${typed}.${didYouMean} Run loadwise ${helpCommand} --help for the options.`);
 }
 
-const checkerUsages: Readonly<Record<string, string>> = {
-  perf: performanceUsage,
-  rel: reliabilityUsage,
-  maint: maintainabilityUsage,
-  sec: securityUsage,
-  a11y: accessibilityUsage,
-};
+const watchedCheckers = new Set(['perf', 'rel', 'a11y']);
+
+async function checkerUsage(command: string): Promise<string | undefined> {
+  if (command === 'perf') return (await import('./cli-arguments.js')).performanceUsage;
+  if (command === 'rel') return (await import('./usage/reliability.js')).reliabilityUsage;
+  if (command === 'maint') return (await import('./usage/maintainability.js')).maintainabilityUsage;
+  if (command === 'sec') return (await import('./usage/security.js')).securityUsage;
+  if (command === 'a11y') return (await import('./usage/accessibility.js')).accessibilityUsage;
+  return undefined;
+}
 
 const removedEditorMessage =
   '`loadwise perf editor` was removed. Use the language server, `loadwise lsp`, in your editor.';
@@ -66,7 +60,7 @@ async function explainCommandOption(typed: string, command: string, rest: readon
   const subcommandHelp = subcommand ? await captureCommandOutput(() => main([subcommand, '--help'])) : '';
   if (subcommand && subcommandHelp.includes(`loadwise ${command} ${subcommand} `))
     return explainUnknownOption(typed, helpOptionNames(subcommandHelp), `${command} ${subcommand}`);
-  const help = checkerUsages[command] ?? (await captureCommandOutput(() => main(['--help'])));
+  const help = (await checkerUsage(command)) ?? (await captureCommandOutput(() => main(['--help'])));
   return explainUnknownOption(typed, helpOptionNames(help), command);
 }
 
@@ -83,6 +77,10 @@ async function runExplained(command: string, rest: readonly string[], main: Comm
 // `perf migrations` and `perf contracts` are the old names of the `rel` commands, which the Go engine answers.
 async function runRenamedCommand(args: string[]): Promise<number> {
   console.error(`Note: \`loadwise perf ${args[0]}\` is now \`loadwise rel ${args[0]}\`.`);
+  const [{ runGoCheck }, { engineCommand }] = await Promise.all([
+    import('../../bin/go-check.js'),
+    import('./system/go-binary.js'),
+  ]);
   return runGoCheck(engineCommand(args));
 }
 
@@ -91,7 +89,10 @@ async function keptSubcommand(command: string, args: string[]): Promise<CommandM
   const [subcommand] = args;
   const rest = args.slice(1);
   const name = `${command} ${subcommand}`;
-  if (name === 'perf editor') throw new CliUsageError(removedEditorMessage);
+  if (name === 'perf editor') {
+    const { CliUsageError } = await import('./system/sentry.js');
+    throw new CliUsageError(removedEditorMessage);
+  }
   if (name === 'perf agent' || name === 'maint agent')
     return async () => (await import('./agent/agent-init.js')).runAgentCommand(rest);
   if (name === 'perf migrations' || name === 'perf contracts') return () => runRenamedCommand(args);
@@ -111,18 +112,23 @@ async function keptSubcommand(command: string, args: string[]): Promise<CommandM
 
 async function commandMain(command: string | undefined): Promise<CommandMain | undefined> {
   if (command === 'fix') return (await import('./fix.js')).runFix;
-  if (command === undefined || !Object.hasOwn(checkerUsages, command)) return undefined;
+  if (command === undefined || !checkerSubcommands.has(command)) return undefined;
   return async (args) => {
     const kept = await keptSubcommand(command, args);
     if (kept) return kept(args);
     // The engine runs every scan of a checker on its own (bin/go-check.ts), so what is left is a watch.
-    if (isWatchedCommand(command)) return runSourceWatch(command, args);
+    if (watchedCheckers.has(command)) {
+      const { isWatchedCommand, runSourceWatch } = await import('./source-watch-command.js');
+      if (isWatchedCommand(command)) return runSourceWatch(command, args);
+    }
+    const { CliUsageError } = await import('./system/sentry.js');
     throw new CliUsageError(`loadwise ${command} has no --watch.`);
   };
 }
 
 // The engine runs every other check on its own (bin/go-check.ts).
 async function watchCheckCommand(args: string[]): Promise<number> {
+  const { parseCheckArgs } = await import('./check-args.js');
   const options = parseCheckArgs(args);
   return (await import('./check-watch-command.js')).runWatchedCheck(args, options);
 }

@@ -5,6 +5,9 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 )
 
 func TestFoldedIdentity(t *testing.T) {
@@ -67,5 +70,32 @@ func TestPinsAnyUniqueKey(t *testing.T) {
 func TestLoopMessage(t *testing.T) {
 	if got := LoopMessage("save", "Prisma", false); got[:30] != "save() can open a Prisma trans" {
 		t.Fatalf("message = %q", got)
+	}
+}
+
+func TestIntegerKeyValueMalformedBigInt(t *testing.T) {
+	for _, test := range []struct {
+		expr string
+		want string
+		ok   bool
+	}{
+		{"42n", "42", true},
+		{"-42n", "-42", true},
+		{"0x10n", "16", true},
+	} {
+		file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/bigint.ts", Path: "/bigint.ts"}, "("+test.expr+");", core.ScriptKindTS)
+		expr := file.Statements.Nodes[0].Expression().Expression()
+		got, ok := integerKeyValue(expr)
+		if got != test.want || ok != test.ok {
+			t.Errorf("integerKeyValue(%s) = (%q, %v), want (%q, %v)", test.expr, got, ok, test.want, test.ok)
+		}
+	}
+	var factory ast.NodeFactory
+	for _, raw := range []string{"", "n", "0xn", "0xZZn", "12.3n"} {
+		node := factory.NewBigIntLiteral(raw, 0)
+		got, ok := integerKeyValue(node)
+		if got != "" || ok {
+			t.Errorf("integerKeyValue(BigIntLiteral(%q)) = (%q, %v), want (\"\", false)", raw, got, ok)
+		}
 	}
 }

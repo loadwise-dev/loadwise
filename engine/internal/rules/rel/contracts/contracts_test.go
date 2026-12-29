@@ -49,6 +49,31 @@ func TestCompareOpenApiReportsRemovedOperationAndField(t *testing.T) {
 	}
 }
 
+func TestCompareOpenApiMatchesHeadersCaseInsensitively(t *testing.T) {
+	const original = `{"openapi":"3.0.3","paths":{"/orders":{"get":{"parameters":[
+		{"in":"header","name":"X-Trace","required":true,"schema":{"type":"string","enum":["one","two"]}}
+	],"responses":{"200":{"description":"ok"}}}}}}`
+	renamed := strings.Replace(original, "X-Trace", "x-trace", 1)
+	asQuery := func(document string) string { return strings.Replace(document, `"header"`, `"query"`, 1) }
+	for _, change := range []struct{ before, after, wantRule string }{
+		{original, renamed, ""},
+		{original, strings.Replace(renamed, `,"two"`, "", 1), "api-enum-value-removed"},
+		{original, strings.Replace(renamed, `"string","enum":["one","two"]`, `"integer"`, 1), "api-type-changed"},
+		{asQuery(original), asQuery(renamed), "api-required-input"},
+	} {
+		findings, err := compareOpenApi(change.before, change.after, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if change.wantRule == "" && len(findings) == 0 {
+			continue
+		}
+		if len(findings) != 1 || findings[0].RuleID() != change.wantRule || !strings.Contains(findings[0].String("message"), "x-trace") {
+			t.Errorf("want rule %q, got %s", change.wantRule, findingsJSON(findings))
+		}
+	}
+}
+
 func TestCompareOpenApiReadsReferencedFiles(t *testing.T) {
 	entry := `{"openapi":"3.1.0","webhooks":{"userCreated":{"$ref":"hooks.json#/userCreated"}}}`
 	options := &referenceOptions{entryFile: "api/openapi.json", readDocument: func(side string, file string) (string, bool) {
@@ -205,5 +230,76 @@ func TestCompareGraphqlReadsCRLFComments(t *testing.T) {
 	got, err := compareGraphql(crlf(oldSchema), crlf(newSchema))
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("CRLF: %v %v, want %v", got, err, want)
+	}
+}
+
+func TestCompareDtoLiteralUnionRoles(t *testing.T) {
+	dto := func(status string) string {
+		return "export class OrderDto { status: " + status + "; }"
+	}
+	tests := []struct {
+		name      string
+		before    string
+		after     string
+		roles     map[string]bool
+		wantRules []string
+	}{
+		{
+			name:      "output widening breaks clients",
+			before:    "'a' | 'b'",
+			after:     "'a' | 'b' | 'c'",
+			roles:     map[string]bool{roleOutput: true},
+			wantRules: []string{"api-type-changed"},
+		},
+		{
+			name:      "output replacement breaks clients",
+			before:    "'a'",
+			after:     "'b'",
+			roles:     map[string]bool{roleOutput: true},
+			wantRules: []string{"api-type-changed"},
+		},
+		{
+			name:      "output narrowing is safe",
+			before:    "'a' | 'b'",
+			after:     "'a'",
+			roles:     map[string]bool{roleOutput: true},
+			wantRules: nil,
+		},
+		{
+			name:      "dual-role narrowing reports removed input value only",
+			before:    "'a' | 'b'",
+			after:     "'a'",
+			roles:     map[string]bool{roleInput: true, roleOutput: true},
+			wantRules: []string{"api-enum-value-removed"},
+		},
+		{
+			name:      "dual-role widening reports output type change",
+			before:    "'a' | 'b'",
+			after:     "'a' | 'b' | 'c'",
+			roles:     map[string]bool{roleInput: true, roleOutput: true},
+			wantRules: []string{"api-type-changed"},
+		},
+		{
+			name:      "input-only widening is safe",
+			before:    "'a' | 'b'",
+			after:     "'a' | 'b' | 'c'",
+			roles:     map[string]bool{roleInput: true},
+			wantRules: nil,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			findings, err := compareDto(dto(tc.before), dto(tc.after), "OrderDto", tc.roles, dtoOptions{file: "order.dto.ts"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, finding := range findings {
+				got = append(got, finding.RuleID())
+			}
+			if !reflect.DeepEqual(got, tc.wantRules) {
+				t.Fatalf("got rules %v, want %v (%s)", got, tc.wantRules, findingsJSON(findings))
+			}
+		})
 	}
 }

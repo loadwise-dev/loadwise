@@ -44,6 +44,7 @@ func (stand *inputs) standsFor(query observed.Query) error {
 type followed struct {
 	working sync.WaitGroup
 	mutex   sync.Mutex
+	closed  bool
 	inputs  map[string]*inputs
 }
 
@@ -60,6 +61,10 @@ func (queries *followed) follow(query observed.Query) {
 	identity := identityOf(query)
 	result := &inputs{}
 	queries.mutex.Lock()
+	if queries.closed {
+		queries.mutex.Unlock()
+		return
+	}
 	_, known := queries.inputs[identity]
 	if !known {
 		if queries.inputs == nil {
@@ -67,31 +72,33 @@ func (queries *followed) follow(query observed.Query) {
 		}
 		queries.inputs[identity] = result
 	}
-	queries.mutex.Unlock()
-	if known {
-		return
+	if !known {
+		queries.working.Go(func() {
+			if treeSearch(query.Args) {
+				result.paths = map[string]observed.Kind{}
+				searchInputs(query, result)
+				return
+			}
+			answer, known := observed.Modelled(query.Directory, query.Args)
+			switch {
+			case !known:
+				result.err = fmt.Errorf("git %s reads what a stored result cannot follow", strings.Join(query.Args, " "))
+			case answer.Failure != "":
+				result.err = fmt.Errorf("the engine's own listing failed: %s", answer.Failure)
+			default:
+				digest := answer.Digest()
+				result.answer = &digest
+			}
+		})
 	}
-	queries.working.Go(func() {
-		if treeSearch(query.Args) {
-			result.paths = map[string]observed.Kind{}
-			searchInputs(query, result)
-			return
-		}
-		answer, known := observed.Modelled(query.Directory, query.Args)
-		switch {
-		case !known:
-			result.err = fmt.Errorf("git %s reads what a stored result cannot follow", strings.Join(query.Args, " "))
-		case answer.Failure != "":
-			result.err = fmt.Errorf("the engine's own listing failed: %s", answer.Failure)
-		default:
-			digest := answer.Digest()
-			result.answer = &digest
-		}
-	})
+	queries.mutex.Unlock()
 }
 
-// finished waits for the inputs of every query recorded so far.
+// finished stops accepting new queries and waits for the inputs of every query recorded so far.
 func (queries *followed) finished() map[string]*inputs {
+	queries.mutex.Lock()
+	queries.closed = true
+	queries.mutex.Unlock()
 	queries.working.Wait()
 	queries.mutex.Lock()
 	defer queries.mutex.Unlock()

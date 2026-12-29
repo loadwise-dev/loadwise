@@ -3,6 +3,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { isRecord } from '../system/is-record.js';
+import { childEnvironment } from '../system/child-environment.js';
 import { isPathInsideOrEqual } from '../system/path-inside.js';
 import type { FileFormatResult, FormatFile, LineHunk } from '../types/fix-presentation.js';
 import { lineHunks, splitRows } from './fix-presentation-rows.js';
@@ -106,6 +107,7 @@ function formatBiome(
       return spawnSync(executable, ['format', ...args], {
         cwd,
         input,
+        env: childEnvironment(),
         encoding: 'utf8',
         windowsHide: true,
         timeout: Math.min(fileProbeTimeout, remaining),

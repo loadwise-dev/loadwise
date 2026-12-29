@@ -54,17 +54,27 @@ const grammarGapCandidates: Record<string, object> = {
   C: { id: cTypeofCandidateId, rule: { kind: 'identifier', regex: '^(?:__typeof__|__typeof|typeof)$' } },
 };
 const candidateIds = new Set([csharpCandidateId, goNewCandidateId, kotlinAnnotatedFunctionTypeId, cTypeofCandidateId]);
-// A type-only argument (`new([]byte)`, `new(map[K]V)`) parses only in the built-in form.
-const goNewExpressionArgument = /^\s*\(\s*(?!\[|<-|(?:map|chan|func|struct|interface)\b)/;
+const goNewCallOpen = /^\s*\(/;
+const goTypeOnlyArgument = /^(?:\[|<-|(?:map|chan|func|struct|interface)\b)/;
 const kotlinAnnotationName = /^@[A-Za-z_][\w.]*/;
 const cTypeofAddress = /^(\s*\(\s*)&\s*[A-Za-z_]\w*\s*\)/;
 const maxRewriteLookaheadBytes = 256;
 const maxRetryRounds = 4;
 
-// Go 1.27 permits type parameters on methods. Only mask a single plain
-// [Name Constraint] when the parser rejected one of those two identifiers.
-const goGenericMethod =
-  /^func[ \t]+\([A-Za-z_]\w*[ \t]+\*?[A-Za-z_]\w*\)[ \t]+[A-Za-z_]\w*(\[([A-Za-z_]\w*)[ \t]+([A-Za-z_]\w*)\])(?=[ \t]*\()/;
+const goName = '[A-Za-z_]\\w*';
+const goMethodTypeParameter = `${goName}[ \\t]+(?:~\\[\\]${goName}|${goName}(?:\\[${goName}\\])?)`;
+const goLiteralValue = '(?:0|[1-9][0-9]*|"[^"\\\\\\r\\n\\x00]*")';
+const goSliceValues = `${goLiteralValue}(?:[ \\t]*,[ \\t]*${goLiteralValue})*`;
+// Go 1.27 permits type parameters on methods. Mask a complete, recognized list only when the parser rejected an
+// identifier inside it.
+const goGenericMethod = new RegExp(
+  `^func[ \\t]+\\(${goName}[ \\t]+\\*?${goName}\\)[ \\t]+${goName}(\\[${goMethodTypeParameter}(?:,[ \\t]*${goMethodTypeParameter})*\\])[ \\t]*\\(`,
+);
+const goParameterName = new RegExp(goName, 'g');
+// Retrying new as a regular function is valid for an expression, never a bare slice type.
+const goSliceLiteralArgument = new RegExp(
+  `^\\[\\]${goName}\\{[ \\t]*(?:${goSliceValues}[ \\t]*)?\\}(?:\\[${goName}\\])?[ \\t]*\\)`,
+);
 const goReserved = new Set(
   'break default func interface select case defer go map struct chan else goto package switch const fallthrough if range type continue for import return var'.split(
     ' ',
@@ -74,20 +84,42 @@ const goReserved = new Set(
 function maskGoMethodParameter(match: AstGrepMatch, original: Buffer, input: Buffer): boolean {
   const { start } = match.range.byteOffset;
   const line = start - match.range.start.column;
-  if (line < 0 || start - line >= maxRewriteLookaheadBytes) return false;
-  const signature = goGenericMethod.exec(original.toString('latin1', line, line + maxRewriteLookaheadBytes));
+  if (line < 0 || line >= original.length || start - line >= maxRewriteLookaheadBytes) return false;
+  const signature = goGenericMethod.exec(
+    original.toString('latin1', line, Math.min(original.length, line + maxRewriteLookaheadBytes)),
+  );
   if (!signature) return false;
-  const [prefix, parameters, name, constraint] = signature;
-  if (goReserved.has(name) || goReserved.has(constraint)) return false;
-  const end = line + prefix.length;
-  const begin = end - parameters.length;
-  if (
-    !(start === begin + 1 && match.text === name) &&
-    !(start === end - 1 - constraint.length && match.text === constraint)
-  )
-    return false;
-  input.fill(spaceByte, begin, end);
-  return true;
+  const tail = /[ \t]*\($/.exec(signature[0]);
+  const end = line + signature[0].length - (tail ? tail[0].length : 0);
+  const begin = end - signature[1].length;
+  let rejected = false;
+  const paramText = original.toString('latin1', begin, end);
+  for (const found of paramText.matchAll(goParameterName)) {
+    const name = found[0];
+    if (goReserved.has(name)) return false;
+    if (start === begin + found.index && match.text === name) rejected = true;
+  }
+  if (rejected) input.fill(spaceByte, begin, end);
+  return rejected;
+}
+
+// The C# 13 anti-constraint in a where clause, after the parameter name or another constraint.
+const csharpAntiConstraint = /\bwhere\s+@?\w+\s*:[^{};=]*?\ballows([ \t]+)ref([ \t]+)struct\b/g;
+
+// The bundled C# grammar predates `allows ref struct`. Joining its words into one type name keeps a constraint of the
+// same length and lines, which says nothing more about the body than the anti-constraint did.
+function maskCSharpAntiConstraints(source: Buffer, input: Buffer): boolean {
+  const text = source.toString('latin1');
+  let changed = false;
+  for (const found of text.matchAll(csharpAntiConstraint)) {
+    const prefix = found[0];
+    const firstGap = prefix.indexOf(found[1], prefix.lastIndexOf('allows') + 'allows'.length);
+    const secondGap = prefix.indexOf(found[2], firstGap + found[1].length + 'ref'.length);
+    input.fill(0x5f, found.index + firstGap, found.index + firstGap + found[1].length);
+    input.fill(0x5f, found.index + secondGap, found.index + secondGap + found[2].length);
+    changed = true;
+  }
+  return changed;
 }
 
 function grammarGapCandidate(parser: string): object | undefined {
@@ -108,7 +140,10 @@ function rewriteGrammarGap(match: AstGrepMatch, original: Buffer, input: Buffer)
   const { start, end } = match.range.byteOffset;
   const following = original.toString('latin1', end, end + maxRewriteLookaheadBytes);
   if (match.ruleId === goNewCandidateId) {
-    if (!goNewExpressionArgument.test(following)) return false;
+    const open = goNewCallOpen.exec(following);
+    if (!open) return false;
+    const rest = following.slice(open[0].length).trimStart();
+    if (goTypeOnlyArgument.test(rest) && !goSliceLiteralArgument.test(rest)) return false;
     // `ne_` is an ordinary function name, so the call takes any expression.
     input[end - 1] = '_'.charCodeAt(0);
     return true;
@@ -172,6 +207,9 @@ function applyRewrites(language: string, evidence: readonly AstGrepMatch[], sour
       input[start + match.text.indexOf('?')] = spaceByte;
       changed = true;
     }
+  }
+  if (language === 'CSharp' && evidence.some(syntaxError) && maskCSharpAntiConstraints(source, input)) {
+    changed = true;
   }
   return changed ? input : undefined;
 }
@@ -251,25 +289,82 @@ function phpTokenEnd(source: Buffer, text: string, index: number): number {
   return index + 1;
 }
 
-/** Reads PHP code from `start` up to the `?>` that closes it, and masks that tag and a comment it cuts short. */
-function maskPhpCode(source: Buffer, text: string, input: Buffer, start: number): { end: number; closed: boolean } {
+function isPHPIdentifierByte(value: number): boolean {
+  const lower = value | 0x20;
+  return value === 0x5f || value >= 0x80 || (value >= 0x30 && value <= 0x39) || (lower >= 0x61 && lower <= 0x7a);
+}
+
+function isPHPIdentifierStart(value: number): boolean {
+  const lower = value | 0x20;
+  return value === 0x5f || value >= 0x80 || (lower >= 0x61 && lower <= 0x7a);
+}
+
+// The PHP parser mistakes the leading name in e123::run() or e123\Model::class for a number.
+function isPHPExponentClass(source: Buffer, start: number): boolean {
+  if (start > 0) {
+    const previous = source[start - 1];
+    if (isPHPIdentifierByte(previous) || previous === 0x24 || previous === 0x5c) return false;
+  }
+  let end = start + 1;
+  while (end < source.length && source[end] >= 0x30 && source[end] <= 0x39) end++;
+  if (end === start + 1) return false;
+  while (end + 1 < source.length && source[end] === 0x5c && isPHPIdentifierStart(source[end + 1])) {
+    end += 2;
+    while (end < source.length && isPHPIdentifierByte(source[end])) end++;
+  }
+  return source[end] === 0x3a && source[end + 1] === 0x3a;
+}
+
+// NUL is data inside a single-quoted PHP string but ends a parser token.
+// Leave interpolated strings alone because they can contain code.
+function maskPHPStringNuls(input: Buffer, start: number, end: number): boolean {
+  if (end - start < 2 || input[start] !== 0x27 || input[end - 1] !== 0x27) return false;
+  let changed = false;
+  for (let index = start; index < end; index++) {
+    if (input[index] === 0) {
+      input[index] = 0x5f;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** Reads PHP code from `start` up to the `?>` that closes it, and masks that tag, comments it cuts short, quoted NULs and exponent-shaped class names. */
+function maskPhpCode(
+  source: Buffer,
+  text: string,
+  input: Buffer,
+  start: number,
+): { end: number; closed: boolean; masked: boolean } {
   let index = start;
+  let masked = false;
   while (index < text.length) {
     if (text.startsWith('?>', index)) {
       input[index] = ';'.charCodeAt(0);
       input[index + 1] = spaceByte;
-      return { end: index + 2, closed: true };
+      return { end: index + 2, closed: true, masked: true };
     }
     if (startsPhpLineComment(text, index)) {
       const commentEnd = phpLineCommentEnd(text, index);
       // `?>` ends the comment too; the statement terminator must not stay inside it.
       if (text.startsWith('?>', commentEnd)) blankPhpText(input, index, commentEnd);
       index = commentEnd;
+      continue;
+    }
+    const character = text[index];
+    if (character === "'" || character === '"' || character === '`') {
+      const end = phpStringEnd(source, index);
+      if (maskPHPStringNuls(input, index, end)) masked = true;
+      index = end;
+    } else if ((character === 'e' || character === 'E') && isPHPExponentClass(source, index)) {
+      input[index] = 0x5f;
+      masked = true;
+      index++;
     } else {
       index = phpTokenEnd(source, text, index);
     }
   }
-  return { end: index, closed: false };
+  return { end: index, closed: false, masked };
 }
 
 /**
@@ -289,7 +384,7 @@ export function maskPhpTemplate(source: Buffer): Buffer | undefined {
     const codeStart = open === text.length ? open : open + (text[open + 2] === '=' ? 3 : 5);
     blankPhpText(input, index, codeStart);
     const code = maskPhpCode(source, text, input, codeStart);
-    if (code.closed) masked = true;
+    if (code.closed || code.masked) masked = true;
     index = code.end;
   }
   return masked ? input : undefined;
@@ -399,6 +494,7 @@ async function scanInput(
 }
 
 export {
+  applyRewrites,
   csharpCandidate,
   csharpMissingRightSide,
   grammarGapCandidate,

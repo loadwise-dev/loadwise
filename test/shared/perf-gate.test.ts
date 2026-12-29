@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  assertFixtureReport,
   compareAll,
   compareScenario,
   defaultThresholds,
@@ -18,6 +19,34 @@ const uniformMeasurements = (measurement: Measurements['cold']): Measurements =>
   incremental: measurement,
   'changed-since': measurement,
   uncommitted: measurement,
+});
+
+test('the fixture requires complete checker runs even when a changed-line scope has no findings', () => {
+  const empty = { findings: [], scannedFiles: 0 };
+  const report = {
+    performance: { ...empty, skippedFiles: 0 },
+    reliability: { ...empty, skippedFiles: [] },
+    maintainability: empty,
+    security: empty,
+    accessibility: empty,
+  };
+  assertFixtureReport(0, JSON.stringify(report));
+  const findings = [{ ruleId: 'array-repeated-membership', message: 'Repeated membership lookup' }];
+  assertFixtureReport(1, JSON.stringify({ ...report, performance: { findings } }));
+  for (const invalid of [
+    {},
+    { ...report, performance: undefined },
+    {
+      ...report,
+      accessibility: null,
+      _coverage: { accessibility: { status: 'not-applicable', reason: 'no-frontend-sources' } },
+    },
+    { ...report, _coverage: { reliability: { status: 'incomplete', reason: 'no-source-config' } } },
+    { ...report, security: { ...empty, skippedFiles: 1 } },
+    { ...report, maintainability: { ...empty, skippedFiles: [{ file: 'module.ts', reason: 'parse failed' }] } },
+  ]) {
+    assert.throws(() => assertFixtureReport(0, JSON.stringify(invalid)), /fixture/);
+  }
 });
 
 test('median handles odd, even and unsorted input', () => {

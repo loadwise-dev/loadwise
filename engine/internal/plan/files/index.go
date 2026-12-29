@@ -35,11 +35,15 @@ func parseIndex(path string, hashSize int) ([]indexEntry, bool) {
 	if version < 2 || version > 4 {
 		return nil, false
 	}
-	count := int(binary.BigEndian.Uint32(data[8:12]))
-	entries := make([]indexEntry, 0, count)
+	count := binary.BigEndian.Uint32(data[8:12])
 	offset := 12
 	previous := ""
 	end := len(data) - hashSize
+	fixed := 40 + hashSize + 2
+	if uint64(count) > uint64(end-offset)/uint64(fixed) {
+		return nil, false
+	}
+	entries := make([]indexEntry, 0, count)
 	for range count {
 		fixed := 40 + hashSize + 2
 		if offset+fixed > end {

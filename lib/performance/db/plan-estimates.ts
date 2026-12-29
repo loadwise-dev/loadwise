@@ -205,6 +205,15 @@ function planFinding({ subject, location, candidate, fix, hypothetical, measured
   const scan =
     `${subject} plans a sequential scan of \`${postgresTableKey(table.schema, table.name)}\` (about ` +
     `${Math.round(table.rowEstimate).toLocaleString('en-US')} rows, estimated) filtering on ${columns}.`;
+  const site = location ?? { target: postgresTableKey(table.schema, table.name) };
+  if (measured && measured.after >= measured.before) {
+    return {
+      ...site,
+      ruleId: 'db-slow-query-plan',
+      message: scan + ' Building the index in a rolled-back transaction did not reduce the median execution time.',
+      impact: measured,
+    };
+  }
   const validated = Boolean(measured) || Boolean(hypothetical?.used);
   let advice: string;
   if (measured) {
@@ -219,7 +228,7 @@ function planFinding({ subject, location, candidate, fix, hypothetical, measured
     advice = ` Add \`${fix}\`, then confirm the plan change with HypoPG or \`--measure\` on staging.`;
   }
   const finding: DbFinding = {
-    ...(location ?? { target: postgresTableKey(table.schema, table.name) }),
+    ...site,
     ruleId: validated ? 'db-missing-index' : 'db-slow-query-plan',
     message: scan + advice,
     suggestion: fix,

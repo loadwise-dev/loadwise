@@ -29,6 +29,8 @@ func contractPanic(compare func()) (err error) {
 		case nil:
 		case contractError:
 			err = errors.New(failure.message)
+		case operationDocumentError:
+			err = failure
 		default:
 			err = fmt.Errorf("%v", failure)
 		}

@@ -132,7 +132,7 @@ func resolvesInProject(module string, exported string, root string, sources []*a
 	if exported == "default" {
 		return true
 	}
-	return jsre.MustCompile(`\b`+strings.ReplaceAll(exported, "$", `\$`)+`\b`, "").Test(file.Text())
+	return jsre.MustCompile(`(?<![\w$])`+strings.ReplaceAll(exported, "$", `\$`)+`(?![\w$])`, "").Test(file.Text())
 }
 
 // labelOf's method is "" when undefined.

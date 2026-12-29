@@ -339,7 +339,7 @@ function scopeArguments(values: { staged?: boolean; uncommitted?: boolean; 'chan
   return values['changed-since'] === undefined ? [] : ['--changed-since', values['changed-since']];
 }
 
-// The ids an outcomes file marks false-positive; a file that cannot be read adds nothing.
+// The ids an outcomes file marks false-positive; an unreadable or invalid file throws via readJson.
 function falsePositiveIds(outcomesFile: string | undefined): ReadonlySet<string> | undefined {
   if (outcomesFile === undefined) return;
   const parsed = readJson(outcomesFile);

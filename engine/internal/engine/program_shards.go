@@ -175,17 +175,6 @@ type fileResult struct {
 	tooling []toolingFunction
 }
 
-// shardFS is a job's file system as one shard reads it: reads are recorded for the job, and rule.ProgramOfFS finds the
-// shard's program.
-type shardFS struct {
-	*jobFS
-	program *rule.Program
-}
-
-func (fileSystem *shardFS) LoadwiseProgram() *rule.Program {
-	return fileSystem.program
-}
-
 // shardHost is the job's compiler host over a shard's file system.
 type shardHost struct {
 	*programHost
@@ -195,8 +184,8 @@ type shardHost struct {
 func (host shardHost) FS() vfs.FS { return host.fs }
 
 // forkProgram is a shard's program: a fork of the loaded program with its own checker, caches and notes.
-func forkProgram(loaded *loadedProgram) (*rule.Program, func()) {
-	view := &shardFS{jobFS: loaded.fs}
+func forkProgram(loaded *loadedProgram) (*rule.Program, *jobFS, func()) {
+	view := loaded.fs.fork()
 	fork := loaded.program.TS.LoadwiseFork(shardHost{programHost: loaded.host, fs: view})
 	typeChecker, release := fork.GetTypeChecker(context.Background())
 	program := &rule.Program{
@@ -212,7 +201,7 @@ func forkProgram(loaded *loadedProgram) (*rule.Program, func()) {
 	if loaded.job.EnablesSchemaTooling {
 		perfanalysis.EnableSchemaTooling(program)
 	}
-	return program, func() {
+	return program, view, func() {
 		untrack()
 		release()
 	}
@@ -233,8 +222,12 @@ func inShardsWithin(loaded *loadedProgram, inputs []programInput, budget shardBu
 	if agree(decisions) {
 		return hits
 	}
-	program, release := forkProgram(loaded)
+	slots := analysisSlots()
+	slots <- struct{}{}
+	defer func() { <-slots }()
+	program, view, release := forkProgram(loaded)
 	defer release()
+	defer loaded.fs.mergeRecorded(view.read, view.probed, view.listed, view.linked)
 	for index := range inputs {
 		analyze(program, index)
 	}
@@ -272,6 +265,7 @@ func inParallelShards(loaded *loadedProgram, inputs []programInput, budget shard
 	}
 	hits := make([]taintpath.TaintLimitHits, count)
 	decisions := make([]map[string]string, count)
+	views := make([]*jobFS, count)
 	failures := make([]any, count)
 	var wait sync.WaitGroup
 	for shard, members := range planShards(sizes, names, count) {
@@ -287,9 +281,10 @@ func inParallelShards(loaded *loadedProgram, inputs []programInput, budget shard
 			}()
 			program := loaded.program
 			if shard > 0 {
-				fork, release := forkProgram(loaded)
+				fork, view, release := forkProgram(loaded)
 				defer release()
 				program = fork
+				views[shard] = view
 			}
 			for _, index := range members {
 				analyze(program, index)
@@ -299,6 +294,11 @@ func inParallelShards(loaded *loadedProgram, inputs []programInput, budget shard
 		})
 	}
 	wait.Wait()
+	for _, view := range views {
+		if view != nil {
+			loaded.fs.mergeRecorded(view.read, view.probed, view.listed, view.linked)
+		}
+	}
 	for _, failure := range failures {
 		if failure != nil {
 			panic(failure)

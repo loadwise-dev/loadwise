@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
+import { parsePruneArguments } from '../../lib/shared/baseline-command.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const tsconfig = JSON.stringify({ compilerOptions: { strict: true }, include: ['*.ts'] });
@@ -164,4 +165,33 @@ test('baseline prune refuses a successful scan that left a workspace package unc
   assert.equal(run.code, 2, run.stdout + run.stderr);
   assert.match(run.stderr, /missing a source config: nested/);
   assert.equal(fs.readFileSync(path.join(root, 'loadwise-baseline.json'), 'utf8'), before);
+});
+
+test('parsePruneArguments stops consuming prune flags after --', () => {
+  const parsed = parsePruneArguments([
+    '--baseline',
+    'custom.json',
+    '--',
+    '--dry-run',
+    '--help',
+    '--baseline=other.json',
+  ]);
+  assert.equal(parsed.dryRun, false);
+  assert.equal(parsed.help, false);
+  assert.equal(parsed.file, 'custom.json');
+  assert.deepEqual(parsed.scanArgs, ['--', '--dry-run', '--help', '--baseline=other.json']);
+});
+
+test('baseline prune scans a directory named like an output flag after --', (context) => {
+  const root = project(context, { 'parent.ts': 'export const = ;\n' });
+  const directory = path.join(root, '--json');
+  fs.mkdirSync(directory);
+  fs.writeFileSync(path.join(directory, 'tsconfig.json'), tsconfig);
+  fs.writeFileSync(path.join(directory, 'index.ts'), swallowing('child'));
+  writeBaseline(directory);
+  assert.equal(recordedCount(directory), 1);
+
+  const run = loadwise(root, 'baseline', 'prune', '--dry-run', '--only', 'rel', '--', '--json');
+  assert.equal(run.code, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /No stale entries/);
 });

@@ -1,9 +1,6 @@
 package taintcall
 
 import (
-	"strconv"
-	"strings"
-
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -95,43 +92,53 @@ type settledResult struct {
 	value *model.TaintResult
 }
 
+type resolutionKey struct {
+	sinkKind       model.SinkKind
+	hops           int
+	summaryFn      *ast.Node
+	summaryIndex   int
+	hasSummary     bool
+	callChain      int
+	creation       *ast.Node
+	closure        *ast.Node
+	parameterModel *model.TaintParameterModel
+	summaryDepth   int
+}
+
+type callChainKey struct {
+	call  *ast.Node
+	outer int
+}
+
 // CreateResolutionCache wraps evaluate in the cycle-aware cache. summaries is nil for the TypeScript default noSummaries.
 func CreateResolutionCache(evaluate ResolveExpression, summaries *summaryState) ResolveExpression {
 	if summaries == nil {
 		summaries = noSummaries
 	}
 	incompleteEvents, summaryDepth, summaryEpoch := summaries.incompleteEvents, summaries.summaryDepth, summaries.summaryEpoch
-	results := map[*ast.Node]map[string]*settledResult{}
-	traversal := map[*ast.Node]map[string]*resolutionFrame{}
+	results := map[*ast.Node]map[resolutionKey]*settledResult{}
+	traversal := map[*ast.Node]map[resolutionKey]*resolutionFrame{}
 	var current *resolutionFrame
 	generation := 0
 	// Reusing a result that leaned on an unfinished summary makes the reader lean on it too.
 	provisionalReuses := 0
 	incompleteReads := func() int { return incompleteEvents() + provisionalReuses }
-	objectIds := map[any]int{}
-	nextObjectID := 1
-	objectID := func(value any) string {
-		id, known := objectIds[value]
-		if !known {
-			id = nextObjectID
-			nextObjectID++
-			objectIds[value] = id
-		}
-		return strconv.Itoa(id)
-	}
-	nodeID := func(node *ast.Node) string {
-		if node == nil {
-			return ""
-		}
-		return objectID(node)
-	}
+	callChains := map[callChainKey]int{}
+	nextCallChainID := 1
 	// Every pinned call in the chain, since an outer one still decides its function's parameters.
-	callChainID := func(pinned *model.TaintDefaultCall) string {
-		var ids []string
-		for link := pinned; link != nil; link = link.Outer {
-			ids = append(ids, nodeID(link.Call))
+	var callChainID func(pinned *model.TaintDefaultCall) int
+	callChainID = func(pinned *model.TaintDefaultCall) int {
+		if pinned == nil {
+			return 0
 		}
-		return strings.Join(ids, ",")
+		linkKey := callChainKey{call: pinned.Call, outer: callChainID(pinned.Outer)}
+		id, known := callChains[linkKey]
+		if !known {
+			id = nextCallChainID
+			nextCallChainID++
+			callChains[linkKey] = id
+		}
+		return id
 	}
 
 	reuseMiss := func(cached *resolutionFrame) bool {
@@ -163,7 +170,7 @@ func CreateResolutionCache(evaluate ResolveExpression, summaries *summaryState) 
 	// A clean result computed from an unfinished summary is never settled. Within the lookup it is kept
 	// for the summary state it was computed under, since recomputing it there walks the same path to
 	// the same miss; dropping it instead re-walks every path to it, which is exponential in their depth.
-	keepProvisional := func(frame *resolutionFrame, epochBefore int, byKey map[string]*resolutionFrame, key string) {
+	keepProvisional := func(frame *resolutionFrame, epochBefore int, byKey map[resolutionKey]*resolutionFrame, key resolutionKey) {
 		if summaryEpoch() == epochBefore {
 			frame.summaryEpoch = &epochBefore
 		} else {
@@ -172,37 +179,28 @@ func CreateResolutionCache(evaluate ResolveExpression, summaries *summaryState) 
 	}
 
 	return func(expression *ast.Node, state model.TaintState) *model.TaintResult {
-		summaryIndex := ""
-		summaryFn := ""
+		key := resolutionKey{
+			sinkKind:       state.SinkKind,
+			hops:           state.Hops,
+			callChain:      callChainID(state.DefaultCall),
+			closure:        state.Closure,
+			parameterModel: state.ParameterModel,
+			summaryDepth:   summaryDepth(),
+		}
 		if state.Summary != nil {
-			summaryIndex = strconv.Itoa(state.Summary.Index)
-			summaryFn = nodeID(state.Summary.Fn)
+			key.hasSummary = true
+			key.summaryFn = state.Summary.Fn
+			key.summaryIndex = state.Summary.Index
 		}
-		parameterModel := ""
-		if state.ParameterModel != nil {
-			parameterModel = objectID(state.ParameterModel)
-		}
-		creation := ""
 		if state.Instance != nil {
-			creation = nodeID(state.Instance.Creation)
+			key.creation = state.Instance.Creation
 		}
-		key := strings.Join([]string{
-			string(state.SinkKind),
-			strconv.Itoa(state.Hops),
-			summaryFn,
-			summaryIndex,
-			callChainID(state.DefaultCall),
-			creation,
-			nodeID(state.Closure),
-			parameterModel,
-			strconv.Itoa(summaryDepth()),
-		}, ":")
 		if result, settled := results[expression][key]; settled {
 			return result.value
 		}
 		byKey := traversal[expression]
 		if byKey == nil {
-			byKey = map[string]*resolutionFrame{}
+			byKey = map[resolutionKey]*resolutionFrame{}
 			traversal[expression] = byKey
 		}
 		if cached, seen := byKey[key]; seen && reuseMiss(cached) {
@@ -241,7 +239,7 @@ func CreateResolutionCache(evaluate ResolveExpression, summaries *summaryState) 
 		if value != nil || (blockers == nil && !incomplete) {
 			settled := results[expression]
 			if settled == nil {
-				settled = map[string]*settledResult{}
+				settled = map[resolutionKey]*settledResult{}
 				results[expression] = settled
 			}
 			settled[key] = &settledResult{value: value}

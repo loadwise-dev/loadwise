@@ -17,7 +17,7 @@ test('the extension starts for the inputs the server scans and skips the folders
   assert.deepEqual(extension.ignoredFolders.split(' ').toSorted(), [...ignoredFolders].toSorted());
 });
 
-test('named infrastructure files trigger discovery and subsequent rescans', async () => {
+test('source and infrastructure files trigger discovery and subsequent rescans regardless of suffix case', async () => {
   const extension: unknown = await import(pathToFileURL(packagePath('editor/startup-inputs.js')).href);
   assert.ok(
     typeof extension === 'object' &&
@@ -27,6 +27,13 @@ test('named infrastructure files trigger discovery and subsequent rescans', asyn
   );
   const root = path.resolve('workspace');
   for (const file of [
+    'src/app.TS',
+    'src/app.CPP',
+    'service/APP.PY',
+    'index.HTML.JINJA',
+    'deploy/service.YAML',
+    '.ENV.production',
+    'deploy/DOCKERFILE',
     'deploy/main.TF',
     'Jenkinsfile',
     'Jenkinsfile.release',

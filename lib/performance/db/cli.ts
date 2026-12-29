@@ -47,9 +47,9 @@ import type {
 
 const usage = `Usage: loadwise perf db [options]
 
-Inspects a live or staging database read-only. The connection comes from an environment variable, never a flag:
-DATABASE_URL (or the variable named by --url-env), else DB_HOST, DB_PORT, DB_USER|DB_USERNAME, DB_PASSWORD and
-DB_NAME|DB_DATABASE. The driver is the project's own pg, mysql2 or mongodb package. For MySQL without TLS,
+Database inspection is read-only by default. For a server connection, set DATABASE_URL (or the variable named
+by --url-env) or provide DB_HOST, DB_PORT, DB_USER|DB_USERNAME, DB_PASSWORD and DB_NAME|DB_DATABASE.
+Loadwise uses the project's own pg, mysql2 or mongodb package. For MySQL without TLS,
 DB_ALLOW_PUBLIC_KEY_RETRIEVAL=1 lets mysql2 fetch the server's public key (a man-in-the-middle can then read the
 password); prefer TLS.
 
@@ -61,11 +61,12 @@ Options:
   --schema-snapshot FILE      Write a version 1 schema snapshot for --schema
   --top N                     Slowest statements to explain (default 20)
   --queries FILE              Concrete SELECT statements to explain
-  --sqlite-file FILE          Existing local database for --engine sqlite and --queries
-  --analyze                   Run EXPLAIN ANALYZE on --queries SELECTs inside rolled-back read-only transactions
+  --sqlite-file FILE          Existing local database for --engine sqlite and --queries (query plans only)
+  --analyze                   PostgreSQL only. Run EXPLAIN ANALYZE on --queries SELECTs in read-only transactions
+                              and roll each one back.
   --measure --i-understand-this-locks-tables
-                              PostgreSQL staging only: time each suggested index for --queries by building it
-                              inside a rolled-back transaction (blocks writes to that table meanwhile)
+                              Use only on PostgreSQL staging. Build each suggested index in a read-write transaction
+                              and time the queries. Writes to the table are blocked until rollback.
   --runs N                    EXPLAIN ANALYZE runs per side for --measure (default 5)
   --all-findings              Show lower-confidence findings held back by default (alias: --include-contextual)
   --ignore RULE               Skip a rule (repeatable)

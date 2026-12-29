@@ -5,6 +5,7 @@ import { bottomFirst, lineHunks, splitRows } from './fix-presentation-rows.js';
 import { formatBiome, projectBiome } from './fix-presentation-biome.js';
 import { diagnoseTexts, syntaxErrorCount } from './fix-safety.js';
 import { syntaxOperation } from '../system/syntax-engine.js';
+import { childEnvironment } from '../system/child-environment.js';
 import { isPathInsideOrEqual } from '../system/path-inside.js';
 import { isRecord } from '../system/is-record.js';
 import { isTempRoot } from '../project-root.js';
@@ -151,9 +152,11 @@ function formatRanges(
   if (!prettierFiles.length) return results;
   const child = spawnSync(process.execPath, [entryFile], {
     input: JSON.stringify({ root, files: prettierFiles }),
+    env: childEnvironment(),
     encoding: 'utf8',
     maxBuffer: formatOutputLimit,
     timeout: formatTimeoutMs,
+    killSignal: 'SIGKILL',
     windowsHide: true,
   });
   let output: FormatOutput;

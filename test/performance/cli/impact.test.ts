@@ -29,3 +29,19 @@ test('every printed number carries a label and unmeasured milliseconds are withh
   );
   assert.equal(formatImpact(undefined), undefined);
 });
+
+test('compact formatting keeps distinct measured times distinguishable', () => {
+  const impact = { kind: 'measured' as const, unit: 'ms', method: 'median' };
+  assert.equal(
+    formatImpact({ ...impact, before: 5, after: 4.999 }),
+    'Impact: 5 ms measured -> 4.999 ms measured; method: median.',
+  );
+  assert.equal(
+    formatImpact({ ...impact, before: 2400, after: 2401 }),
+    'Impact: 2400 ms measured -> 2401 ms measured; method: median.',
+  );
+  assert.equal(
+    formatImpact({ ...impact, before: 2400, after: 2400 }),
+    'Impact: 2.4 s measured -> 2.4 s measured; method: median.',
+  );
+});

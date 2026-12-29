@@ -43,6 +43,33 @@ func committedProject(t *testing.T, files map[string]string) string {
 
 func everyFile(string) bool { return true }
 
+func TestGraphqlSkipsClientDocumentsButReportsMalformedSchemas(t *testing.T) {
+	const schema = "type Query { id: ID }"
+	directory := committedProject(t, map[string]string{
+		"truncated.graphql": schema,
+		"typo.gql":          schema,
+		"shorthand.gql":     "{ id }",
+		"operations.gql":    "query A { id }",
+		"fields.graphql":    "fragment Fields on Query { id }",
+	})
+	writeFiles(t, directory, map[string]string{
+		"truncated.graphql": schema + "\nextend",
+		"typo.gql":          "tyep Query { id: ID }",
+		"shorthand.gql":     "# Request\n{ id @skip(if: true) }",
+		"operations.gql":    "mutation A { save } subscription B { changed }",
+		"fields.graphql":    "fragment Fields on Query { id @include(if: true) }",
+	})
+	report, err := Check(directory, "HEAD", everyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes := strings.Join(report.Stderr, "\n")
+	if !report.Incomplete || len(report.Findings) != 0 || len(report.Stderr) != 2 ||
+		!strings.Contains(notes, "truncated.graphql") || !strings.Contains(notes, "typo.gql") {
+		t.Fatalf("expected only the two malformed schemas to be incomplete, got %+v", report)
+	}
+}
+
 const (
 	oldOpenAPI = `{"openapi":"3.0.0","info":{"title":"t","version":"1"},"paths":{"/a":{"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"$ref":"#/components/schemas/A"}}}}}}},"/b":{"post":{"requestBody":{"content":{"application/json":{"schema":{"$ref":"./schemas.json#/B"}}}},"responses":{"200":{"description":"ok"}}}}},"components":{"schemas":{"A":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}}}}}}
 `

@@ -70,7 +70,7 @@ func SafeExists(fileSystem vfs.FS, target string) bool {
 // IsTempRoot returns true when `directory` resolves to the OS temporary root, stopping upward project walks
 // so a manifest above `os.tmpdir()` never claims throwaway temp projects.
 func IsTempRoot(fileSystem vfs.FS, directory string) bool {
-	return RealDirectory(fileSystem, directory) == realTemporaryDirectory(fileSystem)
+	return foldPathCase(RealDirectory(fileSystem, directory)) == foldPathCase(realTemporaryDirectory(fileSystem))
 }
 
 // A path that does not exist yet, such as a file an ignore rule is asked about, keeps the real

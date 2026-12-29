@@ -34,3 +34,16 @@ export async function load(file: string) {
 		t.Fatalf("a concurrent update could be lost: %v", fix)
 	}
 }
+
+func TestSwappedImportRejectsTemplateLiteralSpecifier(t *testing.T) {
+	const source = "const { readFileSync } = require(`fs`);\nexport async function load(file: string) {\n  return readFileSync(file);\n}\n"
+	project := sourcetest.NewProject(t, Builders(), map[string]string{"load.ts": source})
+	result := project.Build(t, "node-sync-fs-in-async", "load.ts", "readFileSync(file)")
+	if result != nil {
+		for _, edit := range result.Edits {
+			if strings.Contains(edit.NewText, "`fs/promises`") {
+				t.Fatalf("must not emit template-literal module specifier: %+v", result.Edits)
+			}
+		}
+	}
+}

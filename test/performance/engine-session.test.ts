@@ -13,6 +13,7 @@ import {
   scanOnce,
   startEngineRun,
 } from '../../lib/shared/system/engine-session.js';
+import { errorCode } from '../../lib/shared/system/error-code.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from '../shared/temp-project.js';
 
@@ -242,6 +243,87 @@ test('awaiting closeEngineSession waits for the worker to exit', async (context)
   assert.equal(startEngineRun(engine, '{}').wait().status, 0);
   await closeEngineSession();
   assert.equal(closeEngineSession(), undefined);
+});
+
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    return errorCode(error) !== 'ESRCH';
+  }
+  if (process.platform === 'linux') {
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      const state = stat.slice(stat.lastIndexOf(') ') + 2).trimStart()[0];
+      if (state === 'Z' || state === 'X') return false;
+    } catch (error) {
+      if (errorCode(error) === 'ENOENT') return false;
+    }
+  }
+  return true;
+}
+
+async function waitForProcessExit(pid: number, timeoutMs = 3_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!isProcessAlive(pid)) return true;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return !isProcessAlive(pid);
+}
+
+const hungEngineScript = `
+// Ignore EOF and graceful termination, but bound the fixture's lifetime if the test fails.
+process.on('SIGTERM', () => {});
+setTimeout(() => process.exit(1), 15_000);
+let buffer = Buffer.alloc(0);
+process.stdin.on('data', (chunk) => {
+  buffer = Buffer.concat([buffer, chunk]);
+  for (;;) {
+    const newline = buffer.indexOf(10);
+    if (newline === -1) return;
+    const length = Number(buffer.subarray(0, newline).toString());
+    if (buffer.length < newline + 1 + length) return;
+    buffer = buffer.subarray(newline + 1 + length);
+    process.stdout.write(process.pid + '\\n' + JSON.stringify({ kind: 'end', status: 0 }) + '\\n');
+  }
+});
+`;
+
+function startHungEngine(context: TestContext): number {
+  const root = tempProject(context, { 'hung-engine.cjs': hungEngineScript });
+  resetEngineSession(() => ({ command: process.execPath, args: [path.join(root, 'hung-engine.cjs')] }));
+  context.after(() => resetEngineSession());
+  const answer = startEngineRun('hung-engine', '{}').wait();
+  assert.equal(answer.status, 0);
+  const childPid = Number(answer.stdout);
+  assert.equal(Number.isInteger(childPid) && childPid > 0, true);
+  assert.equal(isProcessAlive(childPid), true);
+  return childPid;
+}
+
+test(
+  'closeEngineSession terminates a hung worker and its engine child that ignores stdin EOF',
+  { timeout: 10_000 },
+  async (context) => {
+    const childPid = startHungEngine(context);
+    await closeEngineSession();
+    assert.equal(closeEngineSession(), undefined);
+    assert.equal(await waitForProcessExit(childPid), true, `expected hung child PID ${childPid} to exit`);
+  },
+);
+
+test('force-closing an engine session terminates a hung child process', { timeout: 10_000 }, async (context) => {
+  const childPid = startHungEngine(context);
+  const kill = context.mock.method(process, 'kill');
+  await closeEngineSession(true);
+  assert.deepEqual(
+    kill.mock.calls.map((call) => call.arguments),
+    [[childPid, 'SIGKILL']],
+  );
+  kill.mock.restore();
+  assert.equal(closeEngineSession(), undefined);
+  assert.equal(await waitForProcessExit(childPid), true, `expected force-closed child PID ${childPid} to exit`);
 });
 
 test(

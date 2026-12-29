@@ -82,10 +82,14 @@ function tomlLines(text: string): TomlLine[] {
   return lines;
 }
 
+function escapeRegExp(value: string): string {
+  return value.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 // The `[mcp_servers.loadwise]` table runs from its header to the next table header, ignoring bracket lines that are
 // part of a multi-line string or array.
 function ownTomlTable(lines: TomlLine[], serverName: string): TextRange | undefined {
-  const header = new RegExp(`^[ \\t]*\\[mcp_servers\\.${serverName}\\][ \\t]*(?:#[^\\r\\n]*)?\\r?\\n?$`);
+  const header = new RegExp(`^[ \\t]*\\[mcp_servers\\.${escapeRegExp(serverName)}\\][ \\t]*(?:#[^\\r\\n]*)?\\r?\\n?$`);
   const headerIndex = lines.findIndex((line) => line.startsStatement && header.test(line.text));
   if (headerIndex < 0) return undefined;
   const next = lines.slice(headerIndex + 1).find((line) => line.startsStatement && /^[ \t]*\[/.test(line.text));

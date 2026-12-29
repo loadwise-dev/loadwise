@@ -20,6 +20,33 @@
     "accessibility": {
       "$ref": "#/definitions/result"
     },
+    "unusedDismissals": {
+      "type": "array",
+      "description": "Present when --report-unused-dismissals was passed.",
+      "items": {
+        "type": "object",
+        "required": ["ruleId", "dismissedRule", "file", "line", "message"],
+        "properties": {
+          "ruleId": {
+            "const": "unused-dismissal"
+          },
+          "dismissedRule": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "_coverage": {
       "type": "object",
       "required": [],
@@ -31,7 +58,7 @@
           "$ref": "#/definitions/incomplete"
         },
         "maintainability": {
-          "$ref": "#/definitions/incomplete"
+          "$ref": "#/definitions/coverage"
         },
         "security": {
           "$ref": "#/definitions/incomplete"

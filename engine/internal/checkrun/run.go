@@ -13,6 +13,7 @@ import (
 	"os"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -113,6 +114,8 @@ type Context struct {
 	defective atomic.Bool
 	// crashed is set when a checker failed unexpectedly in a run that reports crashes.
 	crashed atomic.Bool
+	// baselineChecked is set once a checker ran its baseline step.
+	baselineChecked atomic.Bool
 	// report is the structured report, which --review saves.
 	report *jsv.Object
 }
@@ -333,6 +336,12 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*che
 	}
 	if err != nil {
 		return nil, err
+	}
+	if !context.baselineChecked.Load() &&
+		!slices.ContainsFunc(runs, func(run *text.ChildRun) bool { return run != nil && run.Code != 0 }) {
+		if err := context.validateBaseline(built.Check); err != nil {
+			return nil, &plan.Error{Message: err.Error(), ExitCode: invalidInputCode}
+		}
 	}
 	maintTime, programTime := setup.engineTimes()
 	return &checkScan{context: context, runs: runs, verdicts: verdicts, finished: scanned,

@@ -1,4 +1,4 @@
-// Performance regression gate: wall time and peak memory of the built CLI on a deterministic synthetic monorepo.
+// Performance regression gate: wall time and Node peak RSS on a deterministic synthetic monorepo.
 //
 // Scenarios (each run N times, median reported):
 //   cold          fresh scan cache directory every run
@@ -9,7 +9,8 @@
 //
 // Peak RSS: bench/profile-rss.mjs is preloaded into the CLI and every Node child it spawns (NODE_OPTIONS --import).
 // Each process samples its own resident set every 25 ms and writes the samples on exit. Samples from the same 25 ms
-// window are summed across processes and the largest window is the tree peak (never a sum of lifetime peaks).
+// window are summed across Node processes. This excludes the Go engine, so the figures cannot establish a change
+// in total memory use against older baselines where the checker work ran in Node.
 // On Windows the resident set is the working set, so the figure includes shared DLL pages and is not comparable with
 // Linux; baselines are therefore kept per platform key. Worker threads run inside a sampled process.
 // Only win32-x64 has a baseline so far. The linux-x64 entry the CI job compares against must be measured on that job's
@@ -28,6 +29,8 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { pillarOrder } from '../lib/shared/reporting/checker-names.js';
+import { scanResponse } from '../lib/shared/reporting/scan-response.js';
 import { gitExecutable } from '../lib/shared/system/git.js';
 import { cleanupBenchmarkFixture } from './cleanup.js';
 
@@ -249,8 +252,8 @@ interface RssRecord {
   samples: [number, number][];
 }
 
-// Sum samples from the same 25 ms window across processes; the largest window is the peak of the whole tree.
-function peakTreeMiB(directory: string): number {
+// Sum concurrent samples instead of adding the lifetime peaks of separate Node processes.
+function peakNodeMiB(directory: string): number {
   const windows = new Map<number, number>();
   const records = fs.readdirSync(directory).filter((name) => name.endsWith('.rss.json'));
   assert.ok(records.length > 0, 'The RSS preload wrote no samples');
@@ -260,6 +263,27 @@ function peakTreeMiB(directory: string): number {
     for (const [window, rss] of lastPerWindow) windows.set(window, (windows.get(window) ?? 0) + rss);
   }
   return Math.max(...windows.values()) / 1048576;
+}
+
+export function assertFixtureReport(exitCode: number, stdout: string): void {
+  const result = scanResponse(exitCode, stdout, '', pillarOrder);
+  if (result.status !== 'complete') {
+    const failures = result.status === 'incomplete' && result.incompleteCheckers;
+    const details = failures
+      ? failures.map(({ checker, reason }) => `${checker} (${reason})`).join(', ')
+      : result.notes;
+    assert.fail(`Incomplete fixture scan: ${details}`);
+  }
+  // The fixture has configured TypeScript and JSX sources for every checker, even when the diff yields no findings.
+  for (const checker of pillarOrder) {
+    const section = result.report[checker];
+    assert.ok(section, `No ${checker} result for the fixture`);
+    const skipped = section.skippedFiles;
+    assert.ok(
+      skipped === undefined || skipped === 0 || (Array.isArray(skipped) && skipped.length === 0),
+      `${checker} skipped fixture files`,
+    );
+  }
 }
 
 function scan(root: string, cacheRoot: string, flags: readonly string[], scratch: string): RunResult {
@@ -284,9 +308,8 @@ function scan(root: string, cacheRoot: string, flags: readonly string[], scratch
   const ms = performance.now() - started;
   if (run.error) throw run.error;
   assert.ok(run.status === 0 || run.status === 1, `check ${flags.join(' ')} exited ${run.status}\n${run.stderr}`);
-  const report = JSON.parse(run.stdout);
-  assert.ok(report && typeof report === 'object', 'check --json did not print a report');
-  return { ms, peakRssMiB: peakTreeMiB(rssDirectory) };
+  assertFixtureReport(run.status, run.stdout);
+  return { ms, peakRssMiB: peakNodeMiB(rssDirectory) };
 }
 
 function summarize(results: readonly RunResult[]): ScenarioMeasurement {
@@ -331,7 +354,7 @@ function readBaselineFile(file: string): BaselineFile {
 }
 
 function formatTable(comparisons: readonly Comparison[]): string {
-  const header = ['scenario', 'median ms', 'base ms', 'peak RSS MiB', 'base MiB', 'status'];
+  const header = ['scenario', 'median ms', 'base ms', 'Node peak RSS MiB', 'base MiB', 'status'];
   const rows = comparisons.map(({ scenario, measured, baseline, timeRegressed, rssRegressed }) => [
     scenario,
     String(measured.medianMs),
@@ -388,6 +411,7 @@ function main(argv: string[]): number {
             node: process.version,
             runs,
             fileCount,
+            rssScope: 'node-processes-only',
             thresholds: defaultThresholds,
             comparisons,
             regressed,
@@ -401,6 +425,7 @@ function main(argv: string[]): number {
         `${key}, ${process.version}, ${fileCount} files in ${workspaceCount} workspaces, median of ${runs} runs`,
       );
       console.log(formatTable(comparisons));
+      console.log('RSS excludes the Go engine. Older Node-only builds ran the checkers inside the measured processes.');
       if (!baseline) console.log(`No baseline for ${key}; nothing was compared.`);
       if (values['update-baseline']) console.log(`Baseline for ${key} written to ${baselinePath}`);
     }

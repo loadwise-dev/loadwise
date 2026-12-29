@@ -155,7 +155,7 @@ func Locate(finding *jsv.Object, loader Loader) (Location, bool) {
 	file := loader.Load(name)
 	line, lineOK := finding.Int("line")
 	column, columnOK := finding.Int("column")
-	if file == nil || !lineOK || !columnOK || line < 1 || line > len(file.LineStarts) {
+	if file == nil || !lineOK || !columnOK || line < 1 || line > len(file.LineStarts) || column < 1 {
 		return Location{}, false
 	}
 	offset := OffsetAt(file, line, column)

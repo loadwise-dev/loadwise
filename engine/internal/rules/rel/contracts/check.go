@@ -366,7 +366,8 @@ func (run *comparisonRun) comparison(file string, compare func(oldText, newText 
 		failure = err
 	}
 	if failure != nil {
-		if !isOperationDocumentMessage(failure.Error()) {
+		var operationDoc operationDocumentError
+		if !errors.As(failure, &operationDoc) {
 			run.skip("Skipped " + file + ": " + failure.Error())
 		}
 		return nil
@@ -375,12 +376,6 @@ func (run *comparisonRun) comparison(file string, compare func(oldText, newText 
 		finding.Set("file", file)
 	}
 	return findings
-}
-
-// isOperationDocumentMessage recognises OperationDocumentError: client operation documents share the .graphql
-// extension and are skipped quietly.
-func isOperationDocumentMessage(message string) bool {
-	return message == `Unexpected end of file after "extend"` || strings.HasSuffix(message, " is not a type-system definition")
 }
 
 // symlinkError is OpenApiSymlinkError.

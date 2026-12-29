@@ -22,6 +22,8 @@ func TestNameWrittenIntoEveryElementOfASelection(t *testing.T) {
 		example("cleared", toggle, `document.querySelectorAll(".auto").forEach((button) => { button.textContent = "" });`, false),
 		example("passing state", toggle, `document.querySelectorAll(".auto").forEach((button) => { button.textContent = "Loading…" });`, false),
 		example("after a click", toggle, `addEventListener("click", () => document.querySelectorAll(".auto").forEach((button) => { button.title = "Auto" }));`, false),
+		example("indexed loop", toggle, `const buttons = document.querySelectorAll(".auto"); for (let i = 0; i < buttons.length; i++) { buttons[i].textContent = "Auto" }`, true),
+		example("callback inside indexed loop", toggle, `const buttons = document.querySelectorAll(".auto"); for (let i = 0; i < buttons.length; i++) { setTimeout(() => { buttons[i].textContent = "Auto" }, 0) }`, false),
 	})
 }
 

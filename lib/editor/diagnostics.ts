@@ -143,7 +143,8 @@ function sourceRange(site: Pick<LocatedSite, 'line' | 'column'>, document: Edito
 
 function dedent(text: string): string {
   const lines = text.split('\n');
-  const width = Math.min(...lines.filter((line) => line.trim()).map((line) => /^[ \t]*/.exec(line)?.[0].length ?? 0));
+  const indents = lines.filter((line) => line.trim()).map((line) => /^[ \t]*/.exec(line)?.[0].length ?? 0);
+  const width = indents.length ? Math.min(...indents) : 0;
   return lines.map((line) => line.slice(width)).join('\n');
 }
 

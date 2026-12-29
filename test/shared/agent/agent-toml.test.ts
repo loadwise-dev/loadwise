@@ -13,6 +13,13 @@ test('an unmatched closing bracket does not hide a later managed table', () => {
   assert.ok(ownTomlTable(lines, 'loadwise'));
 });
 
+test('ownTomlTable escapes regex metacharacters in server names', () => {
+  const lines = tomlLines('[mcp_servers.fooxbar]\ncommand = "wrong"\n[mcp_servers.foo.bar]\ncommand = "right"\n');
+  const table = ownTomlTable(lines, 'foo.bar');
+  assert.equal(table?.header, '[mcp_servers.foo.bar]');
+  assert.equal(ownTomlTable(tomlLines('[mcp_servers.fooxbar]\ncommand = "wrong"\n'), 'foo.bar'), undefined);
+});
+
 test('escaped Codex server root keys prevent a second definition without matching ordinary strings', () => {
   for (const text of [
     '"mcp\\u005fservers" = { loadwise = { command = "mine" } }',

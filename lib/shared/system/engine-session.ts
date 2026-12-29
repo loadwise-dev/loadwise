@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import { MessageChannel, Worker, receiveMessageOnPort, type MessagePort } from 'node:worker_threads';
 import { packagePath } from '../package-root.js';
 import { childEnvironment } from './child-environment.js';
+import { errorCode } from './error-code.js';
 import type { SessionAnswer, SessionRequest, SessionWorkerData } from './engine-session-worker.js';
 
 /** What an engine process left, as spawnSync reports it. */
@@ -35,21 +36,43 @@ const pollMilliseconds = 1000;
 // The worker beats every second from an otherwise idle event loop, so only a worker that never started or has died
 // stays silent this long.
 const silenceLimitMilliseconds = 30_000;
+const shutdownGraceMilliseconds = 1_000;
 const answeredSlot = 0;
 const heartbeatSlot = 1;
+const pidSlot = 2;
 // Bundled editor entry points have different import.meta URLs but share one worker.
 const workerModule = packagePath('dist/lib/shared/system/engine-session-worker.js');
 
+type SessionKey = {
+  binary: string;
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+};
+
+function sameEnvironment(left: NodeJS.ProcessEnv, right: NodeJS.ProcessEnv): boolean {
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  if (leftKeys.length !== rightKeys.length) return false;
+  for (const name of leftKeys) {
+    if (!Object.hasOwn(right, name) || left[name] !== right[name]) return false;
+  }
+  return true;
+}
+
+function sameSessionKey(left: SessionKey, right: SessionKey): boolean {
+  return left.binary === right.binary && left.cwd === right.cwd && sameEnvironment(left.env, right.env);
+}
+
 class EngineSession {
-  readonly key: string;
+  readonly key: SessionKey;
   private readonly worker: Worker;
   private readonly port: MessagePort;
-  private readonly signal = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT * 2));
+  private readonly signal = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT * 3));
   private readonly answers = new Map<number, SessionAnswer>();
   private nextId = 0;
   private closed = false;
 
-  constructor(key: string, command: string, args: readonly string[], env: NodeJS.ProcessEnv) {
+  constructor(key: SessionKey, command: string, args: readonly string[], env: NodeJS.ProcessEnv) {
     this.key = key;
     const { port1, port2 } = new MessageChannel();
     const workerData: SessionWorkerData = {
@@ -107,18 +130,43 @@ class EngineSession {
     return undefined;
   }
 
-  close(keepEventLoop = false): Promise<void> {
+  private stopEngineChild(): void {
+    // Claim the PID only if the worker has not already observed the child's exit.
+    const pid = Atomics.exchange(this.signal, pidSlot, 0);
+    if (pid <= 0) return;
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch (error) {
+      const code = errorCode(error);
+      if (code !== 'ESRCH' && code !== 'EPERM') throw error;
+    }
+  }
+
+  close(keepEventLoop = false, force = false): Promise<void> {
     this.closed = true;
     // Closing the channel lets the worker deliver EOF to the engine before it exits.
     this.port.close();
-    if (this.worker.threadId === -1) return Promise.resolve();
+    if (this.worker.threadId === -1) {
+      this.stopEngineChild();
+      return Promise.resolve();
+    }
+    if (force) {
+      this.stopEngineChild();
+      return this.worker.terminate().then(() => undefined);
+    }
     if (keepEventLoop) this.worker.ref();
-    return new Promise((resolve) =>
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.stopEngineChild();
+        void this.worker.terminate();
+      }, shutdownGraceMilliseconds);
+      timer.unref();
       this.worker.once('exit', () => {
+        clearTimeout(timer);
         this.worker.unref();
         resolve();
-      }),
-    );
+      });
+    });
   }
 }
 
@@ -130,8 +178,8 @@ function engineSession(binary: string): EngineSession | undefined {
   // A bundle that left the worker module out scans one request per process.
   if (sessionFailed || process.env[sessionVariable] === '0' || !fs.existsSync(workerModule)) return;
   const env = childEnvironment();
-  const key = JSON.stringify([binary, process.cwd(), env]);
-  if (session?.key === key) return session;
+  const key: SessionKey = { binary, cwd: process.cwd(), env };
+  if (session && sameSessionKey(session.key, key)) return session;
   // The engine reads its working directory and environment when it starts.
   void session?.close();
   session = undefined;
@@ -165,7 +213,7 @@ function startEngineRun(binary: string, input: string): PendingEngineRun {
       if (answer) return { status: answer.status, stdout: answer.stdout, stderr: answer.stderr };
       if (current) {
         sessionFailed = true;
-        void session?.close();
+        void session?.close(false, true);
         session = undefined;
       }
       return scanOnce(binary, input);
@@ -174,8 +222,8 @@ function startEngineRun(binary: string, input: string): PendingEngineRun {
 }
 
 /** Detach immediately. Await the worker exit before removing its working directory on Windows. */
-function closeEngineSession(): Promise<void> | undefined {
-  const exited = session?.close(true);
+function closeEngineSession(force = false): Promise<void> | undefined {
+  const exited = session?.close(true, force);
   session = undefined;
   return exited;
 }

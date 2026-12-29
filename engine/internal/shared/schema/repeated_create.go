@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 )
 
 type statementCount struct {
@@ -16,13 +18,20 @@ type constraintGroup struct {
 
 type repeatedConstraints map[string]map[string]*constraintGroup
 
+var searchPathName = jsre.MustCompile("search_path", "i")
+
+// MentionsSearchPath keeps the migration reader and index comparison in sync on mixed-case SQL settings.
+func MentionsSearchPath(text string) bool {
+	return searchPathName.Test(text)
+}
+
 // One script cannot create the same table twice without dropping it first, so a second CREATE TABLE of it is
 // the other branch of a choice, such as PostgreSQL or SQLite, or does nothing. The constraints it repeats are
 // the same indexes, not more of them.
 func withoutRepeatedTables(events []migrationEvent, text string) []migrationEvent {
 	// The index comparison uses each statement's position to resolve its active schema and template
 	// branch. Discarding a declaration here would lose the constraint in that schema or branch.
-	if len(events) < 2 || strings.Contains(text, "{{") || strings.Contains(text, "search_path") || strings.Contains(text, "SEARCH_PATH") {
+	if len(events) < 2 || strings.Contains(text, "{{") || MentionsSearchPath(text) {
 		return events
 	}
 	// A non-unique index may be a prefix of a longer index in just one branch.

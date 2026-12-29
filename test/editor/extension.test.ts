@@ -126,11 +126,11 @@ test('extension retries startup after initial rejection, deduplicates pending st
   };
   state.workspaceFolders = [{ uri: { scheme: 'file', fsPath: '/repo' } }];
   for (const listener of state.folderListeners) listener();
-  await new Promise((r) => setTimeout(r, 10));
+  await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(state.startCalls, 1);
 
   for (const listener of state.trustListeners) listener();
-  await new Promise((r) => setTimeout(r, 10));
+  await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(state.startCalls, 2);
   assert.deepEqual(state.errors, [], 'retries after the activation attempt stay silent');
 

@@ -59,7 +59,33 @@ const languageBySuffix: Readonly<Record<string, string>> = {
 };
 
 // VS Code's default word definition, so a diagnostic covers the same token in every editor.
-const wordPattern = /(-?\d*\.\d\w*)|([^`~!@#$%^&*()\-=+[{\]}\\|;:'",.<>/?\s]+)/g;
+const wordSeparators = new Set('`~!@#$%^&*()-=+[{]}\\|;:\'",.<>/?');
+
+function isAsciiDigit(code: number): boolean {
+  return code >= 48 && code <= 57;
+}
+
+function isAsciiWord(code: number): boolean {
+  return isAsciiDigit(code) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
+}
+
+function isWordCharacter(text: string, index: number): boolean {
+  const ch = text[index];
+  return !wordSeparators.has(ch) && !/\s/.test(ch);
+}
+
+function matchNumberToken(text: string, start: number): number | undefined {
+  let cursor = start;
+  if (text[cursor] === '-') cursor++;
+  while (cursor < text.length && isAsciiDigit(text.charCodeAt(cursor))) cursor++;
+  if (text[cursor] !== '.') return undefined;
+  cursor++;
+  const fractionStart = cursor;
+  while (cursor < text.length && isAsciiDigit(text.charCodeAt(cursor))) cursor++;
+  if (cursor === fractionStart) return undefined;
+  while (cursor < text.length && isAsciiWord(text.charCodeAt(cursor))) cursor++;
+  return cursor;
+}
 
 function languageIdOf(filename: string): string {
   if (/^dockerfile(?:\.|$)/i.test(path.basename(filename))) return 'dockerfile';
@@ -114,12 +140,21 @@ function validateRange(document: EditorDocument, range: Range): Range {
 function wordRangeAt(document: EditorDocument, position: Position): Range | undefined {
   if (position.line < 0 || position.line >= document.lineCount) return;
   const text = document.lineAt(position.line).text;
-  for (const match of text.matchAll(wordPattern)) {
-    const start = match.index;
-    const end = start + match[0].length;
-    if (start <= position.character && position.character <= end) {
-      return { start: { line: position.line, character: start }, end: { line: position.line, character: end } };
+  let index = 0;
+  while (index < text.length) {
+    let end = matchNumberToken(text, index);
+    if (end === undefined && isWordCharacter(text, index)) {
+      end = index + 1;
+      while (end < text.length && isWordCharacter(text, end)) end++;
     }
+    if (end === undefined) {
+      index++;
+      continue;
+    }
+    if (index <= position.character && position.character <= end) {
+      return { start: { line: position.line, character: index }, end: { line: position.line, character: end } };
+    }
+    index = end;
   }
 }
 

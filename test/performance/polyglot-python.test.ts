@@ -89,6 +89,20 @@ def unrelated_helper(requests):
 async def still_bad(items, url):
     items.get(url)
     requests.post(url)
+
+async def loop_shadowed(items, url):
+    for requests in items:
+        requests.get(url)
+
+async def loop_tuple_shadowed(pairs, url):
+    for requests, _ in pairs:
+        requests.get(url)
+`,
+      'aliased_shadow.py': `import requests
+import other as requests
+
+async def fetch(url):
+    requests.get(url)
 `,
       'no_import.py': `async def dict_param(requests, url):
     requests.get(url)

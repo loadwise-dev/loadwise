@@ -1,6 +1,7 @@
 package changes
 
 import (
+	"maps"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -110,7 +111,11 @@ func CollectProjectChangedLines(opts SourceChangeOptions, project string, cwd st
 	if info, err := observed.Stat(target); err == nil && info.IsDir() {
 		directory = target
 	}
-	var repository string
+	// Git counts parent directories from the physical project, which may be deeper than its link.
+	requested := directory
+	if physical, err := observed.Realpath(directory); err == nil {
+		directory = physical
+	}
 	cdup := readGit(directory, []string{"rev-parse", "--show-cdup"})
 	if cdup.Error != nil && !cdup.NotFound {
 		// Without an answer the changes above the folder would go unread.
@@ -120,18 +125,20 @@ func CollectProjectChangedLines(opts SourceChangeOptions, project string, cwd st
 		}
 		return nil, nil, readFailure(flag, cdup.Error.Error())
 	}
+	repository := directory
 	if cdup.OK {
-		trimmed := strings.TrimSpace(cdup.Stdout)
-		if trimmed == "" {
-			repository = directory
-		} else {
-			repository = filepath.Clean(filepath.Join(directory, trimmed))
+		repository = filepath.Join(directory, strings.TrimSpace(cdup.Stdout))
+	}
+	changed, notices, err := CollectChangedLines(opts, repository)
+	if err == nil && system.FileKey(requested) != system.FileKey(directory) {
+		// Standalone checkers may report files under the requested link or under the resolved project.
+		for file, ranges := range maps.Clone(changed) {
+			if relative, err := filepath.Rel(directory, file); err == nil && filepath.IsLocal(relative) {
+				changed[system.FileKey(filepath.Join(requested, relative))] = ranges
+			}
 		}
 	}
-	if repository == "" {
-		repository = directory
-	}
-	return CollectChangedLines(opts, repository)
+	return changed, notices, err
 }
 
 func KeepChangedFindings(findings []*jsv.Object, changed map[string][]LineRange, directory string, flavor nodepath.Flavor) []*jsv.Object {

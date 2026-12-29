@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { spawn } from 'node:child_process';
@@ -12,9 +11,10 @@ import {
 } from '../../scripts/holdout-consultations.js';
 import { main, recordHoldoutConsultation } from '../../scripts/score-corpus.js';
 import { packagePath } from '../../lib/shared/package-root.js';
+import { tempDirectory, type CleanupContext } from './temp-project.js';
 
-function tempLog(budget = 2): string {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'holdout-log-'));
+function tempLog(context: CleanupContext, budget = 2): string {
+  const directory = tempDirectory(context, 'holdout-log-');
   const file = path.join(directory, 'consultations.json');
   fs.writeFileSync(file, JSON.stringify({ budget, consultations: [] }));
   return file;
@@ -27,8 +27,8 @@ const entry = (purpose: string, manifestDigest = 'set-1') => ({
   manifestDigest,
 });
 
-test('appendConsultation keeps earlier entries and counts uses of the same pinned set', () => {
-  const file = tempLog();
+test('appendConsultation keeps earlier entries and counts uses of the same pinned set', (context) => {
+  const file = tempLog(context);
   assert.deepEqual(appendConsultation(file, entry('first')), { used: 1, budget: 2 });
   assert.deepEqual(appendConsultation(file, entry('other set', 'set-2')), { used: 1, budget: 2 });
   assert.deepEqual(appendConsultation(file, entry('second')), { used: 2, budget: 2 });
@@ -43,8 +43,8 @@ test('budgetWarning fires only past the budget', () => {
   assert.match(budgetWarning({ used: 3, budget: 2 }) ?? '', /exceeds the budget of 2/);
 });
 
-test('readConsultationLog rejects a malformed log', () => {
-  const file = tempLog();
+test('readConsultationLog rejects a malformed log', (context) => {
+  const file = tempLog(context);
   fs.writeFileSync(file, JSON.stringify({ consultations: [] }));
   assert.throws(() => readConsultationLog(file), /budget/);
 });
@@ -53,8 +53,8 @@ test('todayUtc is a calendar day', () => {
   assert.equal(todayUtc(new Date('2026-12-16T23:30:00Z')), '2026-12-16');
 });
 
-test('recordHoldoutConsultation logs purpose, build and the pinned set', () => {
-  const file = tempLog(5);
+test('recordHoldoutConsultation logs purpose, build and the pinned set', (context) => {
+  const file = tempLog(context, 5);
   recordHoldoutConsultation('rule gate', packagePath(), 'digest-x', file);
   const [logged] = readConsultationLog(file).consultations;
   assert.equal(logged.purpose, 'rule gate');
@@ -70,8 +70,8 @@ test('a holdout run without a purpose is refused before anything is logged', asy
   assert.equal(fs.readFileSync(committed, 'utf8'), before);
 });
 
-test('simultaneous consultations all land in the log and each counts the others', async () => {
-  const file = tempLog(10);
+test('simultaneous consultations all land in the log and each counts the others', async (context) => {
+  const file = tempLog(context, 10);
   const moduleUrl = new URL('../../scripts/holdout-consultations.js', import.meta.url).href;
   const script = `import { appendConsultation } from ${JSON.stringify(moduleUrl)};
     console.log(JSON.stringify(appendConsultation(process.argv[1], { date: '2026-12-16', purpose: process.argv[2], build: 'b', manifestDigest: 's' })));`;
@@ -93,9 +93,9 @@ test('simultaneous consultations all land in the log and each counts the others'
   assert.equal(fs.existsSync(`${file}.lock`), false);
 });
 
-test('a replay records the build that saved the reports, not the scoring checkout', () => {
-  const file = tempLog(5);
-  const reports = fs.mkdtempSync(path.join(os.tmpdir(), 'holdout-reports-'));
+test('a replay records the build that saved the reports, not the scoring checkout', (context) => {
+  const file = tempLog(context, 5);
+  const reports = tempDirectory(context, 'holdout-reports-');
   recordHoldoutConsultation('replay', packagePath(), 'digest-y', file, reports);
   const [logged] = readConsultationLog(file).consultations;
   assert.equal(logged.build, 'unknown');

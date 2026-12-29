@@ -6,11 +6,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 )
 
 // Cases of the TypeScript changed-line tests (test/shared, test/maintainability/changed-diff-prefix and
@@ -256,6 +258,34 @@ func TestStagedTypeChangesReportReplacementSourceButNoSymlinkTarget(t *testing.T
 	git(t, root, "update-index", "--cacheinfo", "120000", link, "entry.ts")
 	got, err = sourceRanges(root, SourceChangeOptions{Staged: true})
 	assertRanges(t, "new link", got, err, map[string][]LineRange{})
+}
+
+func TestChangedLinesThroughALinkToANestedProject(t *testing.T) {
+	root, err := nativepath.Realpath(newRepository(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "packages/app/site.ts", fourLines)
+	write(t, root, "other.ts", fourLines)
+	git(t, root, "add", ".")
+	project := filepath.Join(root, "packages", "app")
+	link := filepath.Join(t.TempDir(), "linked")
+	if runtime.GOOS == "windows" {
+		if _, err := exec.LookPath("node"); err != nil {
+			t.Skip("node is unavailable to create a Windows junction")
+		}
+		if output, err := exec.Command("node", "-e", "require('fs').symlinkSync(...process.argv.slice(1), 'junction')", project, link).CombinedOutput(); err != nil {
+			t.Fatalf("create project junction: %v %s", err, output)
+		}
+	} else if err := os.Symlink(project, link); err != nil {
+		t.Skipf("cannot create project link: %v", err)
+	}
+	changed, _, err := CollectProjectChangedLines(SourceChangeOptions{Staged: true}, link, root)
+	assertRanges(t, "linked project", changed, err, map[string][]LineRange{
+		system.FileKey(filepath.Join(project, "site.ts")): WholeFile(),
+		system.FileKey(filepath.Join(link, "site.ts")):    WholeFile(),
+		system.FileKey(filepath.Join(root, "other.ts")):   WholeFile(),
+	})
 }
 
 func TestUnquoteGitPathRejectsOutOfRangeOctal(t *testing.T) {

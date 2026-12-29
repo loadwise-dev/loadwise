@@ -54,20 +54,14 @@ func hasOwnEntry(manifest map[string]any) bool {
 	return hasField(manifest, "main") || hasField(manifest, "exports") || hasField(manifest, "bin")
 }
 
-func (p *planner) workspaceFolderExclusions(directory string, patterns []string) []string {
-	folders := []string{}
-	for _, folder := range p.packageDirectories(directory, patterns, "", nil) {
-		folders = append(folders, relativePosix(directory, folder))
-	}
-	return folders
-}
-
 // inventory is WorkspaceFileInventory: the relative POSIX paths under a folder, minus the excluded sub-folders.
 type inventory func(directory string, exclude []string) []string
 
 type looseCoverage struct {
 	sources        []string
 	skippedSources []string
+	children       []string
+	nestedConfig   func(file string) string
 }
 
 // hasSourceManifest: a Deno manifest also marks a source root. Use the ordinary inventory
@@ -90,9 +84,18 @@ func (p *planner) configlessCoverage(directory string, list inventory) *looseCov
 	if len(patterns) > 0 && !hasOwnEntry(p.fs.readJSON(manifestFile)) {
 		return nil
 	}
-	packageFolders := p.workspaceFolderExclusions(directory, patterns)
+	children := p.packageDirectories(directory, patterns, "", nil)
+	packageFolders := make([]string, 0, len(children))
+	for _, folder := range children {
+		packageFolders = append(packageFolders, relativePosix(directory, folder))
+	}
 	nestedConfig := p.nestedConfigLookup(directory)
-	coverage := &looseCoverage{sources: []string{}, skippedSources: []string{}}
+	coverage := &looseCoverage{
+		sources:        []string{},
+		skippedSources: []string{},
+		children:       children,
+		nestedConfig:   nestedConfig,
+	}
 	for _, file := range list(directory, packageFolders) {
 		if !isImplementationSource(file) {
 			continue
@@ -163,7 +166,7 @@ func (p *planner) hasConfiglessProjects(directory string) bool {
 	if coverage == nil {
 		return false
 	}
-	return len(coverage.sources) > 0 || len(p.nestedProjectCoverage(directory, coverage.skippedSources).configs) > 0
+	return len(coverage.sources) > 0 || len(p.nestedProjectCoverage(directory, coverage.skippedSources, coverage.nestedConfig).configs) > 0
 }
 
 const noSourcesDetail = ", which has no JavaScript or TypeScript sources"
@@ -274,7 +277,14 @@ type packageCoverage struct {
 // the outer workspace selects independently.
 func (p *planner) workspacePackageCoverage(directory string, selectedDirectories []string, list inventory) packageCoverage {
 	coverage := p.configlessCoverage(directory, list)
-	children := p.packageDirectories(directory, p.workspacePatterns(directory, nil), "", nil)
+	var children []string
+	var lookup func(file string) string
+	if coverage != nil {
+		children = coverage.children
+		lookup = coverage.nestedConfig
+	} else {
+		children = p.packageDirectories(directory, p.workspacePatterns(directory, nil), "", nil)
+	}
 	selectedChildren := []string{}
 	for _, child := range selectedDirectories {
 		if child != directory && insideOrEqual(directory, child) {
@@ -302,7 +312,7 @@ func (p *planner) workspacePackageCoverage(directory string, selectedDirectories
 		sources = slices.DeleteFunc(slices.Clone(coverage.sources), func(file string) bool { return !outsideSelectedChildren(file) })
 		skipped = slices.DeleteFunc(slices.Clone(coverage.skippedSources), func(file string) bool { return !outsideSelectedChildren(file) })
 	}
-	nested := p.nestedProjectCoverage(directory, skipped)
+	nested := p.nestedProjectCoverage(directory, skipped, lookup)
 	return packageCoverage{
 		container:      len(nestedWorkspaceSkips) > 0,
 		sources:        append([]string{}, sources...),
@@ -320,8 +330,10 @@ type nestedCoverage struct {
 
 // nestedProjectCoverage: a package without a config, split into admin and server folders that each have one (as
 // Strapi plugins are), is checked through those folders' configs.
-func (p *planner) nestedProjectCoverage(directory string, skippedSources []string) nestedCoverage {
-	lookup := p.nestedConfigLookup(directory)
+func (p *planner) nestedProjectCoverage(directory string, skippedSources []string, lookup func(file string) string) nestedCoverage {
+	if lookup == nil {
+		lookup = p.nestedConfigLookup(directory)
+	}
 	owners := make([]string, len(skippedSources))
 	for index, file := range skippedSources {
 		owners[index] = lookup(file)

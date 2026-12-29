@@ -122,6 +122,33 @@ test('completion reads every help text in process, including wrapped usage lines
   const secDeps = scope('sec deps');
   assert.match(secDeps ?? '', /paths='--baseline --write-baseline';/);
   assert.match(secDeps ?? '', /operands='directory';/);
+  const baseline = scope('baseline');
+  assert.match(baseline ?? '', /children='prune';/);
+  const baselinePrune = scope('baseline prune');
+  assert.match(baselinePrune ?? '', /checker_options='--only --skip';/);
+  const baselinePruneOptions = baselinePrune?.split("options='")[1].split("'")[0].split(' ') ?? [];
+  for (const flag of ['--baseline', '--dry-run', '--only', '--skip', '--config', '--online']) {
+    assert.ok(baselinePruneOptions.includes(flag), `missing ${flag} in ${baselinePrune}`);
+  }
+  const agentTriage = scope('agent triage');
+  assert.match(agentTriage ?? '', /checker_options='--only';/);
+  const agentVerdicts = scope('agent verdicts');
+  assert.match(agentVerdicts ?? '', /children='list revoke stats';/);
+  const agentVerdictsOptions = agentVerdicts?.split("options='")[1].split("'")[0].split(' ') ?? [];
+  for (const flag of ['--rule', '--json']) {
+    assert.ok(agentVerdictsOptions.includes(flag), `missing ${flag} in ${agentVerdicts}`);
+  }
+  const perfOptions = scope('perf')?.split("options='")[1].split("'")[0].split(' ') ?? [];
+  assert.ok(!perfOptions.includes('--schema-snapshot'), 'prose flag --schema-snapshot leaked into perf completion');
+  assert.ok(
+    !perfOptions.includes('--include-contextual'),
+    'prose alias --include-contextual leaked into perf completion',
+  );
+  const secOptions = scope('sec')?.split("options='")[1].split("'")[0].split(' ') ?? [];
+  assert.ok(
+    !secOptions.includes('--include-contextual'),
+    'prose alias --include-contextual leaked into sec completion',
+  );
   for (const command of ['perf db', 'rel migrations', 'maint agent', 'editor setup'])
     assert.ok(scope(command), command);
 });

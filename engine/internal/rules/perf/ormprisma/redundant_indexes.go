@@ -1,11 +1,13 @@
 package ormprisma
 
 import (
+	"path/filepath"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
@@ -196,6 +198,10 @@ func isCoveredBy(index comparableIndex, indexPosition int, covering comparableIn
 // The highest-ranked replacement is named, so a primary key wins over a unique index with the same keys. One that is
 // known to be on the same table wins over any other.
 func redundantIndexes(indexes []comparableIndex) []redundantIndex {
+	return redundantIndexesForDialect(indexes, func(index comparableIndex) string { return index.dialect })
+}
+
+func redundantIndexesForDialect(indexes []comparableIndex, dialectOf func(comparableIndex) string) []redundantIndex {
 	var found []redundantIndex
 	for position, index := range indexes {
 		if index.primary || !isComparable(index) {
@@ -204,7 +210,7 @@ func redundantIndexes(indexes []comparableIndex) []redundantIndex {
 		var covering *comparableIndex
 		for candidatePosition, candidate := range indexes {
 			if candidatePosition != position && mayCoexist(index, candidate) && isCoveredBy(index, position, candidate, candidatePosition) &&
-				(covering == nil || isBetterReplacement(index, candidate, *covering)) {
+				(covering == nil || isBetterReplacement(index, candidate, *covering, dialectOf(index))) {
 				covering = &indexes[candidatePosition]
 			}
 		}
@@ -215,8 +221,8 @@ func redundantIndexes(indexes []comparableIndex) []redundantIndex {
 	return found
 }
 
-func isBetterReplacement(index, candidate, current comparableIndex) bool {
-	doubted, currentDoubted := doubtSameTable(index, candidate, "") != "", doubtSameTable(index, current, "") != ""
+func isBetterReplacement(index, candidate, current comparableIndex, dialect string) bool {
+	doubted, currentDoubted := doubtSameTable(index, candidate, dialect) != "", doubtSameTable(index, current, dialect) != ""
 	if doubted != currentDoubted {
 		return currentDoubted
 	}
@@ -775,16 +781,27 @@ func groupByTable(declarations []model.LiveIndex, skippedTables *jskit.Set[strin
 }
 
 // migrationText reads a migration file once for all the findings in it.
-func migrationText(context *rule.Context, texts map[string]string, file string) string {
+func migrationText(context *rule.Context, texts map[string]string, file string) (string, bool) {
 	if text, read := texts[file]; read {
-		return text
+		return text, true
 	}
-	text, exists := context.FS().ReadFile(file)
-	if !exists {
-		panic("unable to read migration file " + file)
+	text, code := rule.ReadFileOrFailure(context.FS(), file)
+	if code != "" {
+		program := context.Program
+		if program == nil {
+			program = rule.ProgramOfFS(context.FS())
+		}
+		if program != nil {
+			coveragenotes.NoteUnreadable(program, coveragenotes.UnreadableNote{
+				Code:        code,
+				Location:    filepath.FromSlash(file),
+				Consequence: "its migration index checks were skipped",
+			})
+		}
+		return "", false
 	}
 	texts[file] = text
-	return text
+	return text, true
 }
 
 // A workspace package can use a different driver from the scan root. An ambiguous
@@ -826,7 +843,13 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 		if layout, read := layouts[file]; read {
 			return layout
 		}
-		layout := readScriptLayout(file, migrationText(context, texts, file))
+		text, ok := migrationText(context, texts, file)
+		if !ok {
+			layout := readScriptLayout(file, "")
+			layouts[file] = layout
+			return layout
+		}
+		layout := readScriptLayout(file, text)
 		layouts[file] = layout
 		return layout
 	}
@@ -848,7 +871,12 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 			index := &group[position]
 			changes, read := pathChanges[index.file]
 			if !read {
-				changes = searchPathChanges(migrationText(context, texts, index.file))
+				text, ok := migrationText(context, texts, index.file)
+				if !ok {
+					pathChanges[index.file] = nil
+					continue
+				}
+				changes = searchPathChanges(text)
 				pathChanges[index.file] = changes
 			}
 			index.searchPath = searchPathAt(changes, index.at)
@@ -864,13 +892,13 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 		for position := range group {
 			group[position].unprovenEngine = unprovenEngines[group[position].file]
 		}
-		redundant := redundantIndexes(group)
+		redundant := redundantIndexesForDialect(group, adviceDialect)
 		// The search path and the engines that run each index decide which replacement is sure, so they are read
 		// before the final choice.
 		if len(redundant) > 0 {
 			selected := selectsSchemas(group)
 			if markCoexistence(group, layoutOf) || selected {
-				redundant = redundantIndexes(group)
+				redundant = redundantIndexesForDialect(group, adviceDialect)
 			}
 		}
 		for _, found := range redundant {
@@ -883,7 +911,10 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 				found.index.dialect = ""
 			}
 			index := found.index
-			text := migrationText(context, texts, index.file)
+			text, ok := migrationText(context, texts, index.file)
+			if !ok {
+				continue
+			}
 			found.index.testDump = generatedTestDump(found, text)
 			table := tableLabel{name: schema.TableSpelling(index.table), orm: model.SchemaOrmSQL}
 			message, details := findingParts(found, table, adviceDialect(index))

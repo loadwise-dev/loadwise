@@ -242,7 +242,8 @@ async function run(): Promise<{ exitCode: number; coverage: Coverage }> {
   const comparison = comparisonArgs(directory, process.env);
   const args = selectionArgs(directory, comparison.flags);
   const strictCoverage = LOADWISE_STRICT_COVERAGE === 'true';
-  const needsReports = upload || annotate || GITHUB_STEP_SUMMARY || strictCoverage;
+  const countExisting = LOADWISE_COUNT_EXISTING === 'true';
+  const needsReports = upload || annotate || GITHUB_STEP_SUMMARY || strictCoverage || countExisting;
   const check: Partial<CheckReports> & Omit<CheckReports, 'entries'> = needsReports
     ? await checkReports(args, directory)
     : await printCheck(args, directory);
@@ -255,7 +256,7 @@ async function run(): Promise<{ exitCode: number; coverage: Coverage }> {
   if (strictFailure) console.error('Loadwise: strict-coverage requires a report from every applicable checker.');
   if (comparison.flags.length) await announceGating();
   if (comparison.flags.length && entries && exitCode !== incompleteScanCode) {
-    if (LOADWISE_COUNT_EXISTING === 'true') await noteExistingFindings(directory, entries).catch(reportError);
+    if (countExisting) await noteExistingFindings(directory, entries).catch(reportError);
     else console.log(uncheckedNotice);
   }
   if (entries && GITHUB_STEP_SUMMARY)

@@ -147,6 +147,15 @@ test('the Action wires a pull request base and falls back to a full scan from a 
     GITHUB_EVENT_NAME: 'pull_request',
   });
   assert.match(counted.stdout, /\d+ existing findings? outside the changed lines (?:is|are) not shown/);
+  const countedOnly = fixtureRun.run({
+    ...changedOnly,
+    LOADWISE_ANNOTATIONS: 'false',
+    LOADWISE_STRICT_COVERAGE: 'false',
+    GITHUB_STEP_SUMMARY: '',
+    LOADWISE_COUNT_EXISTING: 'true',
+    GITHUB_EVENT_NAME: 'pull_request',
+  });
+  assert.match(countedOnly.stdout, /\d+ existing findings? outside the changed lines (?:is|are) not shown/);
   const everything = fixtureRun.run({
     ...changedOnly,
     LOADWISE_CHANGED_ONLY: '',
@@ -756,6 +765,16 @@ test('the cache key includes the staging script itself', (context) => {
   assert.equal(prepare(), original);
   fs.appendFileSync(script, '\n// updated staging logic\n');
   assert.notEqual(prepare(), original);
+});
+
+test('a runtime cached with an external engine cannot replace one that needs the published package', (context) => {
+  const script = cacheFixtureScript(context);
+  const env = { ...process.env, RUNNER_TEMP: tempDirectory(context) };
+  const prepare = (binary: string) =>
+    runNode(script, ['--prepare-cache'], { env: { ...env, LOADWISE_ENGINE_BINARY: binary } }).stdout;
+  const external = prepare('first-engine');
+  assert.equal(prepare('second-engine'), external);
+  assert.notEqual(prepare(''), external);
 });
 
 test('a failed cache restore leaves an unbuilt runtime ready for cold setup', (context) => {

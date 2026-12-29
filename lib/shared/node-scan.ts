@@ -40,12 +40,9 @@ function scanArguments({
 const invalidOptionsNote =
   'Expected scan options with string paths, lists of names and boolean scope and reporting flags.';
 
-const abortedResult: ScanResult = {
-  status: 'incomplete',
-  exitCode: 2,
-  report: null,
-  notes: 'The scan was aborted.',
-};
+function abortedResult(): ScanResult {
+  return { status: 'incomplete', exitCode: 2, report: null, notes: 'The scan was aborted.' };
+}
 
 function invalidInput(notes: string): ScanResult {
   return { status: 'invalid-input', exitCode: 2, notes };
@@ -79,7 +76,8 @@ async function selectionError(options: ScanOptions): Promise<string | undefined>
   if (options.checkers !== undefined && options.skip?.length) return 'Choose either checkers or skip.';
   if (options.checkers?.length === 0) return 'checkers requires at least one checker.';
   if (options.config !== undefined && !options.config.trim()) return 'config requires a file path.';
-  if (options.baseline === '') return 'baseline requires a file path.';
+  if (options.baseline !== undefined && !options.baseline.trim()) return 'baseline requires a file path.';
+  if (options.changedSince !== undefined && !options.changedSince.trim()) return 'changedSince requires a Git ref.';
   if (options.minImpact === undefined) return undefined;
   const { parseMinImpact } = await import('./reporting/impact-levels.js');
   try {
@@ -98,7 +96,7 @@ async function runScan(options: ScanOptions, root: string, signal?: AbortSignal)
   });
   const { spawnChecker } = await import('./reporting/spawn-checker.js');
   const { code, stdout, stderr } = await spawnChecker(['check', '--json', ...args], root, signal);
-  if (signal?.aborted) return abortedResult;
+  if (signal?.aborted) return abortedResult();
   const notes = stderr.trim();
   if (!stdout.trim()) {
     // A checker can stop before emitting JSON. Only a failed CLI argument/config check establishes invalid input.
@@ -120,7 +118,7 @@ export async function scan(options: ScanOptions = {}): Promise<ScanResult> {
   const root = path.resolve(options.directory ?? process.cwd());
   if (!(await isProjectDirectory(root))) return invalidInput('Expected a project directory.');
   const { signal } = options;
-  if (signal?.aborted) return abortedResult;
+  if (signal?.aborted) return abortedResult();
   if (options.workspace?.length) {
     const { discoverWorkspaces } = await import('./workspaces.js');
     try {

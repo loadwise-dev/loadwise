@@ -94,6 +94,9 @@ func holdingStatement(node *ast.Node) *ast.Node {
 	statement := node
 	for statement != nil && statement.Kind != ast.KindSourceFile {
 		parent := tsx.Parent(statement)
+		if parent == nil {
+			return nil
+		}
 		if parent.Kind == ast.KindSourceFile || parent.Kind == ast.KindBlock || parent.Kind == ast.KindModuleBlock ||
 			parent.Kind == ast.KindCaseClause || parent.Kind == ast.KindDefaultClause ||
 			(ast.IsClassElement(statement) && ast.IsClassLike(parent)) ||
@@ -167,7 +170,11 @@ func candidateStatements(file *File, edits []HunkEdit, findingOffset int) []*ast
 // it; present when that block already holds this rule's comment.
 func commentBlockTop(file *File, statement *ast.Node, row int, comment string) (top int, present bool) {
 	text, lineStarts := file.Text, file.LineStarts
-	rulePrefix := comment[:strings.IndexByte(comment, ':')+1]
+	colon := strings.IndexByte(comment, ':')
+	if colon < 0 {
+		return row, false
+	}
+	rulePrefix := comment[:colon+1]
 	top = row
 	var ranges []ast.CommentRange
 	for commentRange := range scanner.GetLeadingCommentRanges(nil, text, statement.Pos()) {

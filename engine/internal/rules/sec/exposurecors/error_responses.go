@@ -657,8 +657,11 @@ func filterClassNames(source *ast.SourceFile) []string {
 
 // Registered app-wide: app.useGlobalFilters(new Filter(...)) or { provide: APP_FILTER, useClass: Filter }.
 func registeredGlobally(text, name string) bool {
-	return jsre.MustCompile(`useGlobalFilters\([^;]*new\s+`+name+`\b`, "").Test(text) ||
-		jsre.MustCompile(`APP_FILTER[^}]*useClass:\s*`+name+`\b`, "").Test(text)
+	escaped := errorNameMetacharacters.Replace(name, func(match *jsre.Match) string {
+		return `\` + match.Groups[0]
+	})
+	return jsre.MustCompile(`useGlobalFilters\([^;]*new\s+`+escaped+`(?![\w$])`, "").Test(text) ||
+		jsre.MustCompile(`APP_FILTER[^}]*useClass:\s*`+escaped+`(?![\w$])`, "").Test(text)
 }
 
 var globalFilterRegistration = jsre.MustCompile(`useGlobalFilters|APP_FILTER`, "")

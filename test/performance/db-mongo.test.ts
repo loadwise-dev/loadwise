@@ -208,3 +208,40 @@ test('COLLSCANs that examined fewer documents than the size gate stay contextual
     'The scans examined at most 4 documents (measured), below the 10,000-document threshold.',
   );
 });
+
+test('unused index check ignores null or empty ops and flags numeric 0 and string "0"', async () => {
+  const cases: { ops: unknown; flagged: boolean }[] = [
+    { ops: null, flagged: false },
+    { ops: '', flagged: false },
+    { ops: '   ', flagged: false },
+    { ops: 0, flagged: true },
+    { ops: '0', flagged: true },
+  ];
+  for (const { ops, flagged } of cases) {
+    const since = new Date(now - 30 * day);
+    function reply<Result>(document: MongoCommand): Result;
+    function reply(document: MongoCommand): unknown {
+      const name = Object.keys(document)[0];
+      if (name === 'buildInfo') return { version: '8.0.4' };
+      if (name === 'listCollections') return cursor([{ name: 'orders' }]);
+      if (name === 'listIndexes') return cursor([{ name: 'status_1', key: { status: 1 } }]);
+      if (name === 'aggregate' && isCollStatsPipeline(document))
+        return cursor([{ storageStats: { count: 52000, size: 9_000_000 } }]);
+      if (name === 'aggregate') return cursor([{ name: 'status_1', accesses: { ops, since } }]);
+      if (name === 'profile') return { was: 0, ok: 1 };
+      throw new Error('unexpected ' + name);
+    }
+    const adapter: MongoAdapter = {
+      engine: 'mongo',
+      databaseName: 'shop',
+      async command<Result>(document: MongoCommand): Promise<Result> {
+        return reply<Result>(document);
+      },
+      close: async () => {},
+      destroy: async () => {},
+    };
+    const inspection = await inspectMongo(createMongoGateway(adapter), { now });
+    const unused = inspection.findings.filter(({ ruleId }) => ruleId === 'db-unused-index');
+    assert.equal(unused.length, flagged ? 1 : 0, `ops=${JSON.stringify(ops)}`);
+  }
+});

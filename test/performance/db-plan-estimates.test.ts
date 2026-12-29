@@ -167,6 +167,33 @@ test('a HypoPG-validated candidate is a missing-index finding with an estimated 
   assert.match(unused.message, /did not change the plan/);
 });
 
+test('a measured index must lower the median time even when HypoPG selected it', () => {
+  const [candidate] = seqScanCandidates(genericPlan('(customer_id = $1)'), tableModel());
+  const location = { file: 'queries.sql', line: 3, column: 1 };
+  const fix = 'CREATE INDEX ON orders (customer_id);';
+  const measured = { kind: 'measured' as const, before: 5, after: 4.999, unit: 'ms', method: 'median' };
+  const request = { subject: 'This query', location, candidate, fix };
+  const faster = planFinding({ ...request, measured });
+  assert.equal(faster.ruleId, 'db-missing-index');
+  assert.equal(faster.suggestion, fix);
+  assert.deepEqual(faster.impact, measured);
+
+  for (const after of [measured.before, 10]) {
+    const impact = { ...measured, after };
+    const finding = planFinding({
+      ...request,
+      measured: impact,
+      hypothetical: { before: 100, after: 10, used: true },
+    });
+    assert.equal(finding.ruleId, 'db-slow-query-plan');
+    assert.equal(finding.file, location.file);
+    assert.equal(finding.suggestion, undefined);
+    assert.deepEqual(finding.impact, impact);
+    assert.match(finding.message, /did not reduce the median execution time/);
+    assert.doesNotMatch(finding.message, /confirmed the gain|Add it|CREATE INDEX/);
+  }
+});
+
 test('MySQL full scans of large tables are read from nested FORMAT=JSON plans', () => {
   const model = tableModel();
   const plan: PlanRoot = {

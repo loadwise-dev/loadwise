@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -31,10 +32,10 @@ func inOtherSchema(first, second, dialect string) bool {
 func tableOwner(table, dialect string) (database, owner string) {
 	parts := nameParts(table)
 	if len(parts) > 2 {
-		database = bareName(parts[len(parts)-3])
+		database = ownerName(parts[len(parts)-3], dialect)
 	}
 	if len(parts) > 1 {
-		owner = bareName(parts[len(parts)-2])
+		owner = ownerName(parts[len(parts)-2], dialect)
 	}
 	if isDefaultSchema(owner, dialect) {
 		owner = ""
@@ -42,7 +43,11 @@ func tableOwner(table, dialect string) (database, owner string) {
 	return database, owner
 }
 
-func bareName(part string) string {
+func ownerName(part, dialect string) string {
+	// PostgreSQL folds only unquoted identifiers to lower case.
+	if dialect == "postgres" && len(part) >= 2 && part[0] == '"' && part[len(part)-1] == '"' {
+		return part[1 : len(part)-1]
+	}
 	return strings.ToLower(strings.Trim(part, "\"`[]"))
 }
 
@@ -69,7 +74,7 @@ type pathChange struct {
 }
 
 func searchPathChanges(script string) []pathChange {
-	if !strings.Contains(script, "search_path") && !strings.Contains(script, "SEARCH_PATH") {
+	if !schema.MentionsSearchPath(script) {
 		return nil
 	}
 	var changes []pathChange
@@ -81,7 +86,7 @@ func searchPathChanges(script string) []pathChange {
 		if match[2] >= 0 {
 			selected = strings.Trim(strings.TrimSpace(script[match[2]:match[3]]), "'")
 		}
-		if bare := bareName(selected); bare == "" || bare == "$user" || bare == "default" {
+		if bare := ownerName(selected, ""); bare == "" || bare == "$user" || bare == "default" {
 			selected = ""
 		}
 		changes = append(changes, pathChange{offset, selected})

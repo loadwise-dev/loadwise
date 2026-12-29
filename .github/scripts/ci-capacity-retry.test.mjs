@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
-import { decideRetry, isCapacityCancellation } from './ci-capacity-retry.mjs';
+import { parse } from 'yaml';
+import { decideRetry, isCapacityCancellation, MAX_RUN_ATTEMPTS } from './ci-capacity-retry.mjs';
 
 const capacityMessage = 'The job was not acquired by Runner of type hosted even after multiple attempts';
 const job = (id, name, conclusion, steps = []) => ({ id, name, conclusion, steps });
@@ -54,8 +56,19 @@ test('never hides a real failure', () => {
   assert.equal(decideRetry({ runConclusion: 'failure', runAttempt: 1, jobs }).retry, false);
 });
 
-test('stops at the attempt limit and ignores runs that passed', () => {
+test('the workflow starts the retry job up to the same attempt limit as the script', () => {
+  const workflow = parse(fs.readFileSync(new URL('../workflows/ci-capacity-retry.yml', import.meta.url), 'utf8'));
+  const limit = /github\.event\.workflow_run\.run_attempt\s*<\s*(\d+)/.exec(workflow.jobs.retry.if);
+  assert.equal(Number(limit?.[1]), MAX_RUN_ATTEMPTS);
+});
+
+test('retries up to attempt 4, stops at attempt 5, and ignores runs that passed', () => {
   const jobs = [job(2, 'VSIX', 'cancelled')];
-  assert.equal(decideRetry({ runConclusion: 'failure', runAttempt: 3, jobs }).retry, false);
+  const annotationsByJobId = { 2: [capacityMessage] };
+  assert.equal(decideRetry({ runConclusion: 'failure', runAttempt: 3, jobs, annotationsByJobId }).retry, true);
+  assert.equal(decideRetry({ runConclusion: 'failure', runAttempt: 4, jobs, annotationsByJobId }).retry, true);
+  const stopped = decideRetry({ runConclusion: 'failure', runAttempt: 5, jobs, annotationsByJobId });
+  assert.equal(stopped.retry, false);
+  assert.match(stopped.reason, /limit of 5/);
   assert.equal(decideRetry({ runConclusion: 'success', runAttempt: 1, jobs: [] }).retry, false);
 });

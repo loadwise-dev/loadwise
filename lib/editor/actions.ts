@@ -32,7 +32,9 @@ function kindRequested(only: readonly string[] | undefined, kind: string): boole
 
 // The lightbulb appears with the cursor anywhere on a flagged line, not only on the reported token.
 function onLines(flagged: Range, range: Range): boolean {
-  return flagged.start.line <= range.end.line && flagged.end.line >= range.start.line;
+  const endsBeforeLine = range.end.character === 0 && range.end.line > range.start.line;
+  const lastSelectedLine = endsBeforeLine ? range.end.line - 1 : range.end.line;
+  return flagged.start.line <= lastSelectedLine && flagged.end.line >= range.start.line;
 }
 
 function command(title: string, name: string, argument: WorkspaceFix | DismissalEntry | string): Command {

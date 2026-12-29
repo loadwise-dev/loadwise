@@ -53,6 +53,10 @@ runs:
         cache: false
     # Compiled packages for the next engine change. Go looks each one up by the content it was built from, so an old
     # entry saves less but never yields a wrong binary.
+    - id: packages-time
+      if: inputs.cache == 'true' && steps.verified.outputs.usable != 'true'
+      shell: bash
+      run: echo "restored-at=$(date +%s)" >> "$GITHUB_OUTPUT"
     - id: packages
       if: inputs.cache == 'true' && steps.verified.outputs.usable != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -87,6 +91,12 @@ runs:
           engine/bin/${{ steps.engine.outputs.target }}.json
         key: scan-engine-${{ steps.engine.outputs.target }}-${{ steps.engine.outputs.digest }}
         enableCrossOsArchive: true
+    - if: inputs.cache == 'true' && steps.verified.outputs.usable != 'true' && steps.packages.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        GOCACHE: ${{ runner.temp }}/engine-build-cache
+        GO_CACHE_RESTORED_AT: ${{ steps.packages-time.outputs.restored-at }}
+      run: node .github/actions/prepare-go-tests/keep/prune-go-cache.mjs
     - if: inputs.cache == 'true' && steps.verified.outputs.usable != 'true' && steps.packages.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

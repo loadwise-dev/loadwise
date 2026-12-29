@@ -69,10 +69,14 @@ func maskPHPStringNuls(literal []byte) bool {
 const cppDirective = `(?m)(?:^|\A\x{feff})[ \t]*#[ \t]*`
 
 var windowsHeader = regexp.MustCompile(cppDirective + `include[ \t]*<(?i:windows\.h)>[ \t]*\r?$`)
-var windowsConventionOverride = regexp.MustCompile(cppDirective + `(?:define|undef)[ \t]+WINAPI\b`)
-var windowsSignature = regexp.MustCompile(`^[ \t]*(?:BOOL|DWORD|HRESULT|INT|LONG|LRESULT|UINT|VOID|int|void)[ \t]+(WINAPI)[ \t]+[A-Za-z_]\w*[ \t]*\(`)
+var windowsConventionOverride = regexp.MustCompile(cppDirective + `(?:define|undef)[ \t]+(?:WINAPI|CALLBACK|NTAPI)\b`)
+var windowsSignature = regexp.MustCompile(`^[ \t]*(?:static[ \t]+)?(?:BOOL|DWORD|HRESULT|INT|LONG|LRESULT|UINT|VOID|int|void)[ \t]+(WINAPI|CALLBACK|NTAPI)[ \t]+[A-Za-z_]\w*[ \t]*\(`)
 
-// The C++ grammar sees the calling convention before the SDK preprocessor expands it.
+func windowsConventionError(parsed *match) bool {
+	return isSyntaxError(parsed) && (parsed.Text == "WINAPI" || parsed.Text == "CALLBACK" || parsed.Text == "NTAPI")
+}
+
+// The C and C++ grammars see the calling convention before the SDK preprocessor expands it.
 // Retry only if that exact token caused an error between a return type and a function.
 func maskWindowsCallingConvention(evidence []*match, source []byte) []byte {
 	header := windowsHeader.FindIndex(source)
@@ -81,7 +85,7 @@ func maskWindowsCallingConvention(evidence []*match, source []byte) []byte {
 	}
 	var input []byte
 	for _, parsed := range evidence {
-		if !isSyntaxError(parsed) || parsed.Text != "WINAPI" {
+		if !windowsConventionError(parsed) {
 			continue
 		}
 		start := parsed.Range.ByteOffset.Start

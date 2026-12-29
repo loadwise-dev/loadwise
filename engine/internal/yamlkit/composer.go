@@ -103,8 +103,13 @@ func (instance *composer) decorate(doc *Document, afterDoc bool) {
 					first = item
 				}
 			}
-			base := first.Base()
-			base.CommentBefore = appendCommentFirst(comment, base.CommentBefore)
+			if first != nil {
+				base := first.Base()
+				base.CommentBefore = appendCommentFirst(comment, base.CommentBefore)
+			} else {
+				base := contents.Base()
+				base.CommentBefore = appendCommentFirst(comment, base.CommentBefore)
+			}
 		default:
 			base := contents.Base()
 			base.CommentBefore = appendCommentFirst(comment, base.CommentBefore)

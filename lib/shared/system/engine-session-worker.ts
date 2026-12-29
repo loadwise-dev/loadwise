@@ -9,7 +9,7 @@ interface SessionWorkerData {
   args: string[];
   maxReplyLength: number;
   port: MessagePort;
-  /** Slot 0 counts answers, slot 1 counts heartbeats. */
+  /** Slot 0 counts answers, slot 1 counts heartbeats, slot 2 holds the engine PID when present. */
   signal: Int32Array;
 }
 
@@ -30,6 +30,8 @@ interface SessionEnd {
 
 const endLine = '{"kind":"end"';
 const heartbeatMilliseconds = 1000;
+const shutdownKillMilliseconds = 500;
+const pidSlot = 2;
 
 function startSession({ command, args, port, signal, maxReplyLength }: SessionWorkerData): void {
   const waiting: number[] = [];
@@ -45,6 +47,7 @@ function startSession({ command, args, port, signal, maxReplyLength }: SessionWo
     for (const id of waiting.splice(0)) answer({ id, lost: lostReason });
   };
 
+  let shutdownTimer: NodeJS.Timeout | undefined;
   const notStarted = (error: Error) => `the engine session did not start (${error.message})`;
   let engine: ChildProcessWithoutNullStreams;
   try {
@@ -56,7 +59,13 @@ function startSession({ command, args, port, signal, maxReplyLength }: SessionWo
     port.on('message', ({ id }: SessionRequest) => answer({ id, lost: reason }));
     return;
   }
+  if (signal.length > pidSlot) Atomics.store(signal, pidSlot, engine.pid ?? 0);
   engine.on('error', (error) => lose(notStarted(error)));
+  // An inherited pipe can delay close after the PID is free to be reused.
+  engine.once('exit', () => {
+    if (shutdownTimer) clearTimeout(shutdownTimer);
+    if (signal.length > pidSlot) Atomics.store(signal, pidSlot, 0);
+  });
   engine.on('close', (code, signalName) => lose(`the engine session ended (${signalName ?? `exit ${code}`})`));
   // A request that fails reports its own message; anything else the engine prints is not part of an answer.
   engine.stderr.resume();
@@ -111,6 +120,7 @@ function startSession({ command, args, port, signal, maxReplyLength }: SessionWo
       if (replyLength > maxReplyLength) {
         lose('the engine session reply exceeded the string length limit');
         engine.stdin.end();
+        engine.kill();
         return;
       }
       if (!piece.endsWith('\n')) continue;
@@ -132,6 +142,12 @@ function startSession({ command, args, port, signal, maxReplyLength }: SessionWo
   port.once('close', () => {
     clearInterval(heartbeat);
     engine.stdin.end();
+    if (engine.exitCode === null && engine.signalCode === null) {
+      shutdownTimer = setTimeout(() => {
+        if (engine.exitCode === null && engine.signalCode === null) engine.kill();
+      }, shutdownKillMilliseconds);
+      shutdownTimer.unref();
+    }
   });
 }
 

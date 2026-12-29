@@ -44,6 +44,17 @@ test('detection rejects skipped counts and files even when source counts match',
   for (const complete of [0, [], undefined]) assert.deepEqual(findings(complete), []);
 });
 
+test('detection checks incomplete coverage only for the requested checker', () => {
+  const performance = { scannedFiles: 1, findings: [] };
+  const incomplete = { status: 'incomplete', reason: 'no-source-config' } as const;
+  const project = 'advisory-adm-zip-slip';
+  assert.throws(
+    () => pillarFindings(project, 'perf', { performance, _coverage: { performance: incomplete } }),
+    /incomplete scan.*perf.*coverage/i,
+  );
+  assert.deepEqual(pillarFindings(project, 'perf', { performance, _coverage: { reliability: incomplete } }), []);
+});
+
 test('detection markers count only inside comments', () => {
   const source = [
     "const label = '// expect: sync-fs-in-handler';",

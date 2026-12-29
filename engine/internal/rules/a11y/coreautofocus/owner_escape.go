@@ -74,8 +74,8 @@ func ownerRunsOnEscape(prop string, context *RuleContext) bool {
 	component := strings.TrimSuffix(path.Base(tspath.NormalizePath(context.Document.File)), path.Ext(context.Document.File))
 	rendered := []string{component}
 	handsOn := regexp.MustCompile(givesPropsTo(rendered) + `(?:\b` + regexp.QuoteMeta(prop) + `=\{\s*(?:props\.)?` + regexp.QuoteMeta(prop) + `\s*\}|\{\s*\.\.\.props\s*\})`)
-	for name, source := range siblings {
-		if identifier.MatchString(name) && handsOn.MatchString(source) {
+	for _, name := range slices.Sorted(maps.Keys(siblings)) {
+		if identifier.MatchString(name) && handsOn.MatchString(siblings[name]) {
 			rendered = append(rendered, name)
 		}
 	}

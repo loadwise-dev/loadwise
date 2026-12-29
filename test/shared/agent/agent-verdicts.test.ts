@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
-import { formatStats, formatVerdicts } from '../../../lib/shared/agent/agent-verdicts.js';
+import { formatStats, formatVerdicts, runAgentVerdicts } from '../../../lib/shared/agent/agent-verdicts.js';
 import { listVerdicts, sourceFingerprint, verdictStats } from '../../../lib/shared/agent/remembered-verdicts.js';
 import { enableHistory, forgetReviewOutcomes, saveReviewOutcomes } from '../../../lib/shared/fix/fix-history.js';
 import { agentOnlySuffix, readableHistory, storage } from '../../../lib/shared/fix/history-store.js';
@@ -370,4 +370,16 @@ test('the verdict list replaces control characters in saved evidence', () => {
     { id: 'f1', checker: 'perf', ruleId: 'r', file: 'src/app.ts', line: 1, status: 'intentional', evidence },
   ]);
   assert.ok(listed.includes('a\uFFFD]0;x'));
+});
+
+test('runAgentVerdicts exits 2 when no subcommand is given and 0 for --help', (context) => {
+  const logged: string[] = [];
+  const originalLog = console.log;
+  console.log = (...values: unknown[]) => logged.push(values.join(' '));
+  context.after(() => {
+    console.log = originalLog;
+  });
+  assert.equal(runAgentVerdicts([]), 2);
+  assert.equal(runAgentVerdicts(['--help']), 0);
+  assert.match(logged[0], /Usage: loadwise agent verdicts list/);
 });

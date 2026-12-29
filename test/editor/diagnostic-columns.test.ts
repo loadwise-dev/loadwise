@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
 import { buildDiagnostics } from '../../lib/editor/diagnostics.js';
-import { createEditorDocument } from '../../lib/editor/editor-document.js';
+import { createEditorDocument, wordRangeAt } from '../../lib/editor/editor-document.js';
 
 test('a fallback range spans the complete supplementary character inside a token', () => {
   const root = path.resolve('project');
@@ -54,4 +54,32 @@ test('C# client aliases agree on diagnostic columns after a supplementary Unicod
     );
     assert.equal(entry.diagnostic.range.start.character, utf16, languageId);
   }
+});
+
+test('wordRangeAt preserves VS Code word boundaries across numbers, identifiers, punctuation, and Unicode', () => {
+  const line = 'const x = -12.34f + .5 + foo_bar(1.2.3) /*\u{1f600}*/ 42';
+  const doc = createEditorDocument('example.ts', line);
+  const textAt = (character: number) => {
+    const range = wordRangeAt(doc, { line: 0, character });
+    return range ? line.slice(range.start.character, range.end.character) : undefined;
+  };
+  assert.equal(textAt(0), 'const');
+  assert.equal(textAt(5), 'const');
+  assert.equal(textAt(line.indexOf('-12.34f')), '-12.34f');
+  assert.equal(textAt(line.indexOf('.34f')), '-12.34f');
+  assert.equal(textAt(line.indexOf('.5')), '.5');
+  assert.equal(textAt(line.indexOf('foo_bar')), 'foo_bar');
+  assert.equal(textAt(line.indexOf('1.2.3')), '1.2');
+  assert.equal(textAt(line.indexOf('.3)')), '1.2');
+  assert.equal(textAt(line.indexOf('.3)') + 1), '.3');
+  assert.equal(textAt(line.indexOf('\u{1f600}')), '\u{1f600}');
+  assert.equal(textAt(line.indexOf('42')), '42');
+  assert.equal(textAt(line.indexOf('+')), undefined);
+  assert.equal(wordRangeAt(doc, { line: -1, character: 0 }), undefined);
+  assert.equal(wordRangeAt(doc, { line: 1, character: 0 }), undefined);
+  const longDigits = createEditorDocument('digits.ts', '1'.repeat(50_000));
+  assert.deepEqual(wordRangeAt(longDigits, { line: 0, character: 100 }), {
+    start: { line: 0, character: 0 },
+    end: { line: 0, character: 50_000 },
+  });
 });

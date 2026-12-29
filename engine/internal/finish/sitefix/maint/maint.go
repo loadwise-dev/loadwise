@@ -382,7 +382,7 @@ func (r *run) builderInputFor(finding *jsv.Object, name string) (sitefix.Input, 
 	if file != nil && finding.Str("ruleId") == strictnessRule {
 		return sitefix.Input{Finding: finding, File: file, Load: r.load}, true
 	}
-	if file == nil || file.Source == nil || !lineOK || !columnOK || !(line >= 1 && int(line) <= len(file.LineStarts)) {
+	if file == nil || file.Source == nil || !lineOK || !columnOK || !(line >= 1 && int(line) <= len(file.LineStarts)) || column < 1 {
 		return sitefix.Input{}, false
 	}
 	if line != float64(int(line)) || column != float64(int(column)) {

@@ -9,6 +9,7 @@ import { reasonPrefix } from '../../../lib/shared/agent/remembered-verdicts.js';
 import { enableHistory, forgetReviewOutcomes, saveReviewOutcomes } from '../../../lib/shared/fix/fix-history.js';
 import { loadSettings } from '../../../lib/shared/config.js';
 import { hasRuleCriteria } from '../../../lib/shared/reporting/triage-criteria.js';
+import { packagePath } from '../../../lib/shared/package-root.js';
 import { reviewFirstRules, unprovenRuleReason } from '../../../lib/shared/review-first-rules.js';
 import type { Finding } from '../../../lib/shared/types.js';
 import type { ReviewOutcome } from '../../../lib/shared/types/review-history.js';
@@ -347,4 +348,25 @@ test('triage text output replaces control characters quoted from scanned code', 
   const report = { performance: { findings: [finding('orm-deep-offset', 3, { message })] } };
   const triage = buildTriage(report, { checkers: ['perf'], includeReviewFirst: true, fileBase: directory });
   assert.ok(formatTriage(triage).includes('Call \uFFFD[2J and \uFFFDtxt'));
+});
+
+test('triage report keys match schema/loadwise.triage.schema.json', (context) => {
+  const directory = tempProject(context, { 'src/app.ts': numberedLines });
+  const schema = JSON.parse(fs.readFileSync(packagePath('schema/loadwise.triage.schema.json'), 'utf8'));
+  const report = { performance: { findings: [finding('orm-deep-offset', 3)] } };
+  const triage = buildTriage(report, { checkers: ['perf'], includeReviewFirst: false, fileBase: directory });
+  for (const key of Object.keys(triage)) {
+    assert.ok(Object.hasOwn(schema.properties, key), `unexpected triage key: ${key}`);
+  }
+  for (const key of schema.required) {
+    assert.ok(Object.hasOwn(triage, key), `missing required triage key: ${key}`);
+  }
+  const itemProperties = schema.properties.findings.items.properties;
+  for (const key of Object.keys(triage.findings[0])) {
+    assert.ok(Object.hasOwn(itemProperties, key), `unexpected triage item key: ${key}`);
+  }
+  assert.equal(typeof itemProperties.excerpt.properties.withheld.type, 'string');
+  assert.equal(itemProperties.lineHash.type, 'string');
+  assert.equal(itemProperties.contextHash.type, 'string');
+  assert.equal(schema.properties.modelSuggestions.type, 'array');
 });

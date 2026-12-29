@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -68,6 +69,8 @@ type fileContent struct {
 	ok         bool
 	digestOnce sync.Once
 	digest     string
+	utf8Once   sync.Once
+	utf8Valid  bool
 	// failure is the code Node names for the error of reading the file (rule.FailureCode), set when ok is false on a
 	// disk file system.
 	failure string
@@ -75,6 +78,13 @@ type fileContent struct {
 	info vfs.FileInfo
 	// overLimit is whether the read stopped because the file is larger than asked for.
 	overLimit bool
+}
+
+func (content *fileContent) isValidUTF8() bool {
+	content.utf8Once.Do(func() {
+		content.utf8Valid = utf8.ValidString(content.text)
+	})
+	return content.utf8Valid
 }
 
 type directoryListing struct {
@@ -551,12 +561,24 @@ type jobFS struct {
 	*scanFS
 	virtual map[string]string // canonical path -> text of a Vue or Svelte script block
 	// program is set once the job's program is built.
-	program *rule.Program
-	mutex   sync.Mutex
-	read    map[string]struct{}
-	probed  map[string]struct{}
-	listed  map[string]struct{}
-	linked  map[string]string
+	program  *rule.Program
+	unshared bool
+	mutex    sync.Mutex
+	read     map[string]struct{}
+	probed   map[string]struct{}
+	listed   map[string]struct{}
+	linked   map[string]string
+}
+
+func (fileSystem *jobFS) fork() *jobFS {
+	view := &jobFS{scanFS: fileSystem.scanFS, virtual: fileSystem.virtual, unshared: true}
+	if !fileSystem.omitInputs {
+		view.read = map[string]struct{}{}
+		view.probed = map[string]struct{}{}
+		view.listed = map[string]struct{}{}
+		view.linked = map[string]string{}
+	}
+	return view
 }
 
 func newJobFS(shared *scanFS, virtualScripts [][2]string) *jobFS {
@@ -600,6 +622,10 @@ func (fileSystem *jobFS) skipVirtualWatch(path string) bool {
 
 func (fileSystem *jobFS) record(set map[string]struct{}, path string) {
 	if fileSystem.omitInputs || bundled.IsBundled(path) {
+		return
+	}
+	if fileSystem.unshared {
+		set[path] = struct{}{}
 		return
 	}
 	fileSystem.mutex.Lock()
@@ -692,11 +718,35 @@ func (fileSystem *jobFS) Realpath(path string) string {
 		resolved = fileSystem.scanFS.Realpath(path)
 	}
 	if !fileSystem.omitInputs && !bundled.IsBundled(path) {
-		fileSystem.mutex.Lock()
-		fileSystem.linked[path] = resolved
-		fileSystem.mutex.Unlock()
+		if fileSystem.unshared {
+			fileSystem.linked[path] = resolved
+		} else {
+			fileSystem.mutex.Lock()
+			fileSystem.linked[path] = resolved
+			fileSystem.mutex.Unlock()
+		}
 	}
 	return resolved
+}
+
+func (fileSystem *jobFS) mergeRecorded(read, probed, listed map[string]struct{}, linked map[string]string) {
+	if fileSystem.omitInputs || (len(read) == 0 && len(probed) == 0 && len(listed) == 0 && len(linked) == 0) {
+		return
+	}
+	fileSystem.mutex.Lock()
+	defer fileSystem.mutex.Unlock()
+	for path := range read {
+		fileSystem.read[path] = struct{}{}
+	}
+	for path := range probed {
+		fileSystem.probed[path] = struct{}{}
+	}
+	for path := range listed {
+		fileSystem.listed[path] = struct{}{}
+	}
+	for path, resolved := range linked {
+		fileSystem.linked[path] = resolved
+	}
 }
 
 func sortedKeys(set map[string]struct{}) []string {

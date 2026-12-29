@@ -42,10 +42,16 @@ const editorTimeoutMilliseconds = editorTimeoutMinutes * 60 * 1000;
 const maximumReportChars = 64 * 1024 * 1024;
 const stopSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
+// Drop --watch only before the end-of-options separator so a literal --watch positional after -- is preserved.
+function withoutWatchFlag(args: readonly string[]): string[] {
+  const endOfOptions = args.indexOf('--');
+  return args.filter((argument, index) => argument !== '--watch' || (endOfOptions !== -1 && index > endOfOptions));
+}
+
 // Each change runs one scan of the engine, without the --watch that the environment stands in for.
 function scanEngine(scanner: Scanner | undefined, args: readonly string[]) {
   const command = scanner ? ['checker', scanner.command] : ['check'];
-  const scanArgs = scanner ? args.filter((argument) => argument !== '--watch') : args;
+  const scanArgs = scanner ? withoutWatchFlag(args) : args;
   return engineCommand([...command, ...scanArgs]);
 }
 
@@ -155,8 +161,15 @@ function watchCheck({
       superseded = false;
       // Sustained edits should not cancel every scan before any report arrives.
       allowCompletion = replacement;
-      const inherited = inheritedConfigFiles?.() ?? [];
-      inputs.updateDependencies([...dependencyFiles, ...inherited, ...nextEnvAncestorDependencies(directory)]);
+      try {
+        const inherited = inheritedConfigFiles?.() ?? [];
+        inputs.updateDependencies([...dependencyFiles, ...inherited, ...nextEnvAncestorDependencies(directory)]);
+      } catch (error) {
+        // Reading an extended tsconfig can start the engine before the scan. Retry on the next edit.
+        printWatchError(error instanceof Error ? error.message : String(error));
+        printWaiting();
+        return;
+      }
       let stdout = '';
       let errorMessage: string | undefined;
       let child: ChildProcess;
