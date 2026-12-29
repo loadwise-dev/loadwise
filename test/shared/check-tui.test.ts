@@ -7,6 +7,7 @@ import {
   applyAction,
   buildVisibleRows,
   createInitialTuiState,
+  formatFindingForClipboard,
   parseCheckJsonToTuiFindings,
 } from '../../lib/shared/tui/state.js';
 import { renderFrame } from '../../lib/shared/tui/render.js';
@@ -136,7 +137,7 @@ test('renderFrame clearly labels manual-fix findings in the detail pane', () => 
   state = applyAction(state, { type: 'toggle' }); // open detail pane
 
   const frame = renderFrame(state, buildVisibleRows(state), 100, 20, false);
-  assert.ok(frame.includes('[Manual fix — no automatic fix · press o to open in editor]'));
+  assert.ok(frame.includes('[Manual fix — no automatic fix · y copy · o open in editor]'));
 });
 
 test('renderFrame surfaces suggestedRecipe in the detail pane', () => {
@@ -211,4 +212,75 @@ test('renderFrame wraps long finding messages across multiple lines in the detai
 
   const frame = renderFrame(state, buildVisibleRows(state), 60, 20, false);
   assert.ok(frame.includes('public package entry points'));
+});
+
+test('new navigation, filter reset, group toggle, and detail scroll actions work cleanly', () => {
+  const report = parseCheckJsonToTuiFindings(sampleJson(), process.cwd());
+  let state = createInitialTuiState(process.cwd(), report);
+  assert.equal(state.counts.fixable, 1);
+  assert.equal(state.counts.recipe, 0);
+
+  // Expand all groups and jump directly to findings.
+  state = applyAction(state, { type: 'toggleAllGroups' });
+  assert.equal(buildVisibleRows(state).length, 5);
+  state = applyAction(state, { type: 'jumpFinding', delta: 1 });
+  assert.equal(buildVisibleRows(state)[state.cursor]?.kind, 'finding');
+  state = applyAction(state, { type: 'expandOrDetail' });
+  assert.equal(state.detailOpen, true);
+
+  // Scroll detail and ensure cursor movement resets detailScroll.
+  state = applyAction(state, { type: 'scrollDetail', delta: 5 });
+  assert.equal(state.detailScroll, 5);
+  state = applyAction(state, { type: 'collapseOrParent' });
+  assert.equal(buildVisibleRows(state)[state.cursor]?.kind, 'group');
+  assert.equal(state.detailScroll, 0);
+
+  // Direct view switch and filter reset.
+  state = applyAction(state, { type: 'setMode', mode: 'file' });
+  assert.equal(state.mode, 'file');
+  state = applyAction(state, { type: 'setQuery', query: 'orders' });
+  state = applyAction(state, { type: 'toggleFixable' });
+  state = applyAction(state, { type: 'resetFilters' });
+  assert.equal(state.query, '');
+  assert.equal(state.fixableOnly, false);
+
+  // Mark fixed updates fixable and fixed counts.
+  state = applyAction(state, { type: 'markFixed', id: 'sec1' });
+  assert.equal(state.counts.fixed, 1);
+  assert.equal(state.counts.fixable, 0);
+});
+
+test('renderFrame displays source context, recipe badge, and sub-bar counts, and clipboard formatter includes details', () => {
+  const json = JSON.stringify({
+    maintainability: {
+      findings: [
+        {
+          ruleId: 'unused-export',
+          id: 'r1',
+          level: 'warn',
+          file: 'src/types.ts',
+          line: 3,
+          message: 'Unused type export',
+          suggestedRecipe: 'verified-private-types',
+        },
+      ],
+    },
+  });
+  const report = parseCheckJsonToTuiFindings(json, process.cwd());
+  let state = createInitialTuiState(process.cwd(), report);
+  state = applyAction(state, { type: 'toggle' });
+  state = applyAction(state, { type: 'move', delta: 1 });
+  state = applyAction(state, { type: 'toggle' });
+
+  const snippet = ['  2 │ const x = 1;', '▶ 3 │ export type Foo = string;', '  4 │ const y: Foo = "a";'];
+  const frame = renderFrame(state, buildVisibleRows(state), 110, 22, false, () => snippet);
+  assert.ok(frame.includes('0 fixable · 1 recipe · 0 manual'));
+  assert.ok(frame.includes('[recipe]'));
+  assert.ok(frame.includes('Source context:'));
+  assert.ok(frame.includes('▶ 3 │ export type Foo = string;'));
+
+  const copied = formatFindingForClipboard(report.findings[0], snippet);
+  assert.ok(copied.includes('maintainability/unused-export'));
+  assert.ok(copied.includes('npx loadwise fix --all --recipe verified-private-types'));
+  assert.ok(copied.includes('▶ 3 │ export type Foo = string;'));
 });

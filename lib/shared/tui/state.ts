@@ -76,6 +76,8 @@ export interface TuiCounts {
   warnings: number;
   notes: number;
   fixed: number;
+  fixable: number;
+  recipe: number;
 }
 
 export interface TuiState {
@@ -95,6 +97,7 @@ export interface TuiState {
   cursor: number;
   scrollTop: number;
   detailOpen: boolean;
+  detailScroll: number;
   helpOpen: boolean;
   confirmUnsafeId: string | null;
   statusMessage: string;
@@ -164,13 +167,17 @@ function computeCounts(findings: readonly TuiFinding[]): TuiCounts {
   let warnings = 0;
   let notes = 0;
   let fixed = 0;
+  let fixable = 0;
+  let recipe = 0;
   for (const f of findings) {
     if (f.fixed) fixed++;
+    else if (f.fixable) fixable++;
+    else if (f.suggestedRecipe) recipe++;
     if (f.level === 'error') errors++;
     else if (f.level === 'warning') warnings++;
     else notes++;
   }
-  return { errors, warnings, notes, fixed };
+  return { errors, warnings, notes, fixed, fixable, recipe };
 }
 
 function resolveFindingPath(projectDir: string, file: string, cwd = process.cwd()): string {
@@ -296,6 +303,7 @@ export function createInitialTuiState(projectDir: string, report: TuiParsedRepor
     cursor: 0,
     scrollTop: 0,
     detailOpen: false,
+    detailScroll: 0,
     helpOpen: false,
     confirmUnsafeId: null,
     statusMessage,
@@ -384,9 +392,18 @@ export type TuiAction =
   | { type: 'bottom' }
   | { type: 'toggle' }
   | { type: 'cycleMode' }
+  | { type: 'setMode'; mode: TuiMode }
+  | { type: 'resetFilters' }
   | { type: 'cycleSeverity' }
   | { type: 'cycleChecker' }
   | { type: 'toggleFixable' }
+  | { type: 'expandAll' }
+  | { type: 'collapseAll' }
+  | { type: 'toggleAllGroups' }
+  | { type: 'collapseOrParent' }
+  | { type: 'expandOrDetail' }
+  | { type: 'jumpFinding'; delta: 1 | -1 }
+  | { type: 'scrollDetail'; delta: number }
   | { type: 'startSearch' }
   | { type: 'setQuery'; query: string }
   | { type: 'endSearch' }
@@ -418,14 +435,16 @@ export function applyAction(state: TuiState, action: TuiAction, listHeight = 20)
   }
   if (action.type === 'markFixed') {
     next.confirmUnsafeId = null;
-    let newlyFixed = 0;
     next.findings = state.findings.map((f) => {
       if (f.id !== action.id || f.fixed) return f;
-      newlyFixed++;
       return { ...f, fixed: true };
     });
-    if (newlyFixed > 0) next.counts = { ...state.counts, fixed: state.counts.fixed + newlyFixed };
+    next.counts = computeCounts(next.findings);
     next.statusMessage = `Fixed #${action.id}.`;
+    return next;
+  }
+  if (action.type === 'scrollDetail') {
+    next.detailScroll = Math.max(0, state.detailScroll + action.delta);
     return next;
   }
   if (action.type === 'toggleHelp') {
@@ -460,6 +479,28 @@ export function applyAction(state: TuiState, action: TuiAction, listHeight = 20)
     next.cursor = 0;
     next.scrollTop = 0;
     next.detailOpen = false;
+    next.detailScroll = 0;
+    return next;
+  }
+  if (action.type === 'setMode') {
+    if (state.mode === action.mode) return next;
+    next.mode = action.mode;
+    next.cursor = 0;
+    next.scrollTop = 0;
+    next.detailOpen = false;
+    next.detailScroll = 0;
+    return next;
+  }
+  if (action.type === 'resetFilters') {
+    next.sevFilter = 'all';
+    next.checkerFilter = 'all';
+    next.fixableOnly = false;
+    next.query = '';
+    next.searchActive = false;
+    next.cursor = 0;
+    next.scrollTop = 0;
+    next.detailScroll = 0;
+    next.statusMessage = 'Filters reset.';
     return next;
   }
   if (action.type === 'cycleSeverity') {
@@ -467,6 +508,7 @@ export function applyAction(state: TuiState, action: TuiAction, listHeight = 20)
     next.sevFilter = severities[(idx + 1) % severities.length];
     next.cursor = 0;
     next.scrollTop = 0;
+    next.detailScroll = 0;
     return next;
   }
   if (action.type === 'cycleChecker') {
@@ -476,29 +518,107 @@ export function applyAction(state: TuiState, action: TuiAction, listHeight = 20)
     next.checkerFilter = options[(idx + 1) % options.length];
     next.cursor = 0;
     next.scrollTop = 0;
+    next.detailScroll = 0;
     return next;
   }
   if (action.type === 'toggleFixable') {
     next.fixableOnly = !state.fixableOnly;
     next.cursor = 0;
     next.scrollTop = 0;
+    next.detailScroll = 0;
     return next;
   }
 
   const rows = buildVisibleRows(next);
+  if (action.type === 'expandAll' || action.type === 'collapseAll' || action.type === 'toggleAllGroups') {
+    if (next.mode === 'flat') return next;
+    const groupRows = rows.filter((row): row is TuiGroupRow => row.kind === 'group');
+    const shouldExpand =
+      action.type === 'expandAll'
+        ? true
+        : action.type === 'collapseAll'
+          ? false
+          : groupRows.some((row) => !row.expanded);
+    const expanded = new Set(state.expandedGroups);
+    for (const group of groupRows) {
+      if (shouldExpand) expanded.add(group.key);
+      else expanded.delete(group.key);
+    }
+    next.expandedGroups = expanded;
+    next.detailOpen = shouldExpand ? next.detailOpen : false;
+    next.detailScroll = 0;
+    clampCursor(next, buildVisibleRows(next), listHeight);
+    next.statusMessage = shouldExpand ? 'Expanded all groups.' : 'Collapsed all groups.';
+    return next;
+  }
   if (action.type === 'top') {
     next.cursor = 0;
     next.scrollTop = 0;
+    next.detailScroll = 0;
     return next;
   }
   if (action.type === 'bottom') {
     next.cursor = Math.max(0, rows.length - 1);
+    next.detailScroll = 0;
     clampCursor(next, rows, listHeight);
     return next;
   }
   if (action.type === 'move') {
     next.cursor = state.cursor + action.delta;
     clampCursor(next, rows, listHeight);
+    if (next.cursor !== state.cursor) next.detailScroll = 0;
+    return next;
+  }
+  if (action.type === 'jumpFinding') {
+    if (!rows.length) return next;
+    for (let step = 1; step <= rows.length; step++) {
+      const idx = (state.cursor + action.delta * step + rows.length) % rows.length;
+      if (rows[idx]?.kind === 'finding') {
+        next.cursor = idx;
+        next.detailScroll = 0;
+        clampCursor(next, rows, listHeight);
+        return next;
+      }
+    }
+    return next;
+  }
+  if (action.type === 'collapseOrParent') {
+    const current = rows[state.cursor];
+    if (!current) return next;
+    if (current.kind === 'group' && current.expanded) {
+      const expanded = new Set(state.expandedGroups);
+      expanded.delete(current.key);
+      next.expandedGroups = expanded;
+      next.detailOpen = false;
+      next.detailScroll = 0;
+      clampCursor(next, buildVisibleRows(next), listHeight);
+      return next;
+    }
+    if (current.kind === 'finding' && current.indented) {
+      for (let i = state.cursor - 1; i >= 0; i--) {
+        if (rows[i]?.kind === 'group') {
+          next.cursor = i;
+          next.detailScroll = 0;
+          clampCursor(next, rows, listHeight);
+          return next;
+        }
+      }
+    }
+    return next;
+  }
+  if (action.type === 'expandOrDetail') {
+    const current = rows[state.cursor];
+    if (!current) return next;
+    if (current.kind === 'group' && !current.expanded) {
+      const expanded = new Set(state.expandedGroups);
+      expanded.add(current.key);
+      next.expandedGroups = expanded;
+      clampCursor(next, buildVisibleRows(next), listHeight);
+      return next;
+    }
+    if (current.kind === 'finding') {
+      next.detailOpen = true;
+    }
     return next;
   }
   if (action.type === 'toggle') {
@@ -510,11 +630,31 @@ export function applyAction(state: TuiState, action: TuiAction, listHeight = 20)
       else expanded.add(current.key);
       next.expandedGroups = expanded;
       next.detailOpen = false;
+      next.detailScroll = 0;
       clampCursor(next, buildVisibleRows(next), listHeight);
     } else {
       next.detailOpen = !state.detailOpen;
+      next.detailScroll = 0;
     }
     return next;
   }
   return next;
+}
+
+export function formatFindingForClipboard(finding: TuiFinding, snippet?: readonly string[]): string {
+  const parts = [
+    `### ${finding.level.toUpperCase()} \`${finding.pillar}/${finding.ruleId}\`${finding.id ? ` (#${finding.id})` : ''}`,
+    `Location: \`${finding.location}\``,
+    '',
+    finding.message,
+  ];
+  if (finding.fixDiff) {
+    parts.push('', '```diff', finding.fixDiff, '```');
+  } else if (snippet?.length) {
+    parts.push('', '```', ...snippet, '```');
+  }
+  if (finding.suggestedRecipe) {
+    parts.push('', `Recipe: \`npx loadwise fix --all --recipe ${finding.suggestedRecipe}\``);
+  }
+  return parts.join('\n');
 }

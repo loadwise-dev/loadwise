@@ -87,18 +87,17 @@ export function layoutHeights(rows: number, detailOpen: boolean): { listHeight: 
   return { listHeight, detailHeight };
 }
 
-function renderDetailLines(finding: TuiFinding, cols: number, height: number, color: boolean): string[] {
-  const title = ' Detail & Suggested Fix ';
-  const fillCount = Math.max(0, cols - title.length - 4);
-  const borderPlain = `╭─${title}${'─'.repeat(fillCount)}─╮`;
-  const lines: string[] = [
-    color
-      ? `${MUTED}╭─${RESET}${BOLD}${CYAN}${title}${RESET}${MUTED}${'─'.repeat(fillCount)}─╮${RESET}${CLEAR_EOL}`
-      : `${fit(borderPlain, cols)}${CLEAR_EOL}`,
-  ];
-
+function renderDetailLines(
+  finding: TuiFinding,
+  cols: number,
+  height: number,
+  color: boolean,
+  detailScroll: number,
+  snippet?: readonly string[],
+): string[] {
+  const headerLines: string[] = [];
   const header = `${finding.level.toUpperCase()}  ${finding.pillar}/${finding.ruleId}${finding.id ? ` #${finding.id}` : ''}  ${finding.location}`;
-  lines.push(
+  headerLines.push(
     formatLine(
       header,
       cols,
@@ -107,51 +106,83 @@ function renderDetailLines(finding: TuiFinding, cols: number, height: number, co
   );
 
   if (finding.fixed) {
-    lines.push(formatLine(' ✓ FIXED', cols, color ? ` ${GREEN}${BOLD}✓ FIXED${RESET}` : undefined));
+    headerLines.push(formatLine(' ✓ FIXED', cols, color ? ` ${GREEN}${BOLD}✓ FIXED${RESET}` : undefined));
   } else if (finding.fixable) {
     const tag =
       finding.fixSafety === 'unsafe'
-        ? ' [FIX: unsafe · press f then y to apply · o to open]'
-        : ' [FIX: safe · press f to apply · o to open]';
-    lines.push(formatLine(tag, cols, color ? `${CYAN}${fit(tag, cols)}${RESET}` : undefined));
+        ? ' [FIX: unsafe · f+y apply · y copy · o open]'
+        : ' [FIX: safe · f apply · F bulk safe · y copy · o open]';
+    headerLines.push(formatLine(tag, cols, color ? `${CYAN}${fit(tag, cols)}${RESET}` : undefined));
   } else if (finding.suggestedRecipe) {
-    const tag = ` [Recipe: npx loadwise fix --all --recipe ${finding.suggestedRecipe}${finding.absPath ? ' · press o to open in editor' : ''}]`;
-    lines.push(formatLine(tag, cols, color ? `${CYAN}${fit(tag, cols)}${RESET}` : undefined));
+    const tag = ` [Recipe: npx loadwise fix --all --recipe ${finding.suggestedRecipe}${finding.absPath ? ' · y copy · o open' : ''}]`;
+    headerLines.push(formatLine(tag, cols, color ? `${CYAN}${fit(tag, cols)}${RESET}` : undefined));
   } else {
     const tag = finding.absPath
-      ? ' [Manual fix — no automatic fix · press o to open in editor]'
-      : ' [Manual fix — no automatic fix]';
-    lines.push(formatLine(tag, cols, color ? `${MUTED}${fit(tag, cols)}${RESET}` : undefined));
+      ? ' [Manual fix — no automatic fix · y copy · o open in editor]'
+      : ' [Manual fix — no automatic fix · y copy]';
+    headerLines.push(formatLine(tag, cols, color ? `${MUTED}${fit(tag, cols)}${RESET}` : undefined));
   }
 
+  const bodyLines: string[] = [];
   const rawMsgLines = terminalSafe(finding.message).replaceAll('\r\n', '\n').split('\n');
   const msgWidth = Math.max(1, cols - 1);
   for (const rawLine of rawMsgLines) {
     for (const ml of wrapLine(rawLine, msgWidth)) {
-      if (lines.length >= height + 1) break;
-      lines.push(formatLine(` ${ml}`, cols));
+      bodyLines.push(formatLine(` ${ml}`, cols));
     }
-    if (lines.length >= height + 1) break;
   }
 
-  if (finding.fixDiff && lines.length < height + 1) {
-    lines.push(formatLine(' Suggested fix:', cols, color ? ` ${BOLD}${WHITE}Suggested fix:${RESET}` : undefined));
+  if (finding.fixDiff) {
+    bodyLines.push(formatLine(' Suggested fix:', cols, color ? ` ${BOLD}${WHITE}Suggested fix:${RESET}` : undefined));
     for (const dl of terminalSafe(finding.fixDiff).replaceAll('\r\n', '\n').split('\n')) {
-      if (lines.length >= height + 1) break;
       const padded = padRight(fit(` ${dl}`, cols), cols);
       if (!color) {
-        lines.push(`${fit(` ${dl}`, cols)}${CLEAR_EOL}`);
+        bodyLines.push(`${fit(` ${dl}`, cols)}${CLEAR_EOL}`);
       } else if (dl.startsWith('- ')) {
-        lines.push(`${BG_DIFF_DEL}${RED}${padded}${RESET}${CLEAR_EOL}`);
+        bodyLines.push(`${BG_DIFF_DEL}${RED}${padded}${RESET}${CLEAR_EOL}`);
       } else if (dl.startsWith('+ ')) {
-        lines.push(`${BG_DIFF_ADD}${GREEN}${padded}${RESET}${CLEAR_EOL}`);
+        bodyLines.push(`${BG_DIFF_ADD}${GREEN}${padded}${RESET}${CLEAR_EOL}`);
       } else {
-        lines.push(`${MUTED}${fit(` ${dl}`, cols)}${RESET}${CLEAR_EOL}`);
+        bodyLines.push(`${MUTED}${fit(` ${dl}`, cols)}${RESET}${CLEAR_EOL}`);
+      }
+    }
+  } else if (snippet?.length) {
+    bodyLines.push(formatLine(' Source context:', cols, color ? ` ${BOLD}${WHITE}Source context:${RESET}` : undefined));
+    for (const sl of snippet) {
+      const safe = terminalSafe(sl).replaceAll(/[\r\n]+/g, ' ');
+      const isTarget = safe.startsWith('▶');
+      if (!color) {
+        bodyLines.push(`${fit(` ${safe}`, cols)}${CLEAR_EOL}`);
+      } else if (isTarget) {
+        const padded = padRight(fit(` ${safe}`, cols), cols);
+        bodyLines.push(`${BG_SELECT}${YELLOW}${padded}${RESET}${CLEAR_EOL}`);
+      } else {
+        bodyLines.push(`${MUTED}${fit(` ${safe}`, cols)}${RESET}${CLEAR_EOL}`);
       }
     }
   }
+
+  const bodyBudget = Math.max(1, height - headerLines.length);
+  const maxScroll = Math.max(0, bodyLines.length - bodyBudget);
+  const clampedScroll = Math.min(Math.max(0, detailScroll), maxScroll);
+  const visibleBody = bodyLines.slice(clampedScroll, clampedScroll + bodyBudget);
+
+  const overflowHint =
+    bodyLines.length > bodyBudget
+      ? ` (lines ${clampedScroll + 1}-${clampedScroll + visibleBody.length}/${bodyLines.length} · [/] scroll)`
+      : '';
+  const title = ` Detail & Suggested Fix${overflowHint} `;
+  const fillCount = Math.max(0, cols - title.length - 4);
+  const borderPlain = `╭─${title}${'─'.repeat(fillCount)}─╮`;
+  const lines: string[] = [
+    color
+      ? `${MUTED}╭─${RESET}${BOLD}${CYAN}${title}${RESET}${MUTED}${'─'.repeat(fillCount)}─╮${RESET}${CLEAR_EOL}`
+      : `${fit(borderPlain, cols)}${CLEAR_EOL}`,
+    ...headerLines,
+    ...visibleBody,
+  ];
   while (lines.length < height + 1) lines.push(CLEAR_EOL);
-  return lines;
+  return lines.slice(0, height + 1);
 }
 
 export function renderFrame(
@@ -160,6 +191,7 @@ export function renderFrame(
   cols: number,
   termRows: number,
   color = true,
+  sourceSnippet?: (finding: TuiFinding) => readonly string[] | undefined,
 ): string {
   const safeCols = Math.max(20, cols);
   const safeTermRows = Math.max(6, termRows);
@@ -231,7 +263,11 @@ export function renderFrame(
     subLeft = ` Active:${filterChip}  (${state.ran}/${state.selected} checkers)`;
     subColor = CYAN;
   } else {
-    subLeft = ` ${state.ran}/${state.selected} checkers ran · ${state.findings.length} total findings`;
+    const manualCount = Math.max(0, state.findings.length - counts.fixed - counts.fixable - counts.recipe);
+    const parts = [`${counts.fixable} fixable`];
+    if (counts.recipe > 0) parts.push(`${counts.recipe} recipe`);
+    parts.push(`${manualCount} manual`);
+    subLeft = ` ${state.ran}/${state.selected} checkers · ${state.findings.length} findings (${parts.join(' · ')})`;
     subColor = MUTED;
   }
   const availLeft = Math.max(1, safeCols - posPlain.length);
@@ -250,19 +286,20 @@ export function renderFrame(
     const helpLines = [
       ' Keyboard shortcuts',
       ' ──────────────────────────────────────────────────────────────',
-      '  ↑/↓, j/k        Move selection',
+      '  ↑/↓, j/k        Move selection          n/N     Next/prev finding',
+      '  ←/→, l          Collapse/parent or expand/open detail',
       '  PgUp/PgDn, g/G  Page or jump to top / bottom',
-      '  Enter / Space   Expand group, or toggle detail & fix diff pane',
-      '  Tab             Cycle view: Rule -> File -> Flat',
-      '  /               Live search (file, rule, #id, message)',
-      '  s               Cycle severity filter (all -> err -> warn -> note)',
-      '  c               Cycle checker filter',
-      '  x               Toggle fixable-only filter',
-      '  f               Apply fix (prompts y for unsafe fixes)',
-      '  o               Open selected finding in VS Code',
+      '  Enter / Space   Expand group, or toggle detail & diff pane',
+      '  [/], Ctrl+U/D   Scroll detail pane up / down',
+      '  a               Expand or collapse all groups',
+      '  Tab, 1/2/3      Cycle or jump to Rule / File / Flat view',
+      '  /               Live search (file, rule, #id, message, recipe)',
+      '  s / c / x / 0   Severity / checker / fixable filter / reset all',
+      '  f / F           Apply fix (f single, F all safe in group/view)',
+      '  y               Copy finding markdown snippet to clipboard',
+      '  o               Open selected finding in your active editor',
       '  r               Rescan project',
-      '  ? / h           Toggle this help screen',
-      '  q / Ctrl+C      Quit',
+      '  ? / h, q        Toggle help / Quit (Ctrl+C aborts active task)',
     ];
     for (let i = 0; i < listHeight; i++) {
       const line = helpLines[i] ?? '';
@@ -309,7 +346,15 @@ export function renderFrame(
         const indent = row.indented ? '   ' : ' ';
         const pillPlain = f.level === 'error' ? 'ERR' : f.level === 'warning' ? 'WRN' : 'NTE';
         const idTag = f.id ? ` #${f.id}` : '';
-        const fixTag = f.fixed ? ' ✓ FIXED' : f.fixable ? (f.fixSafety === 'unsafe' ? ' [fix*]' : ' [fix]') : '';
+        const fixTag = f.fixed
+          ? ' ✓ FIXED'
+          : f.fixable
+            ? f.fixSafety === 'unsafe'
+              ? ' [fix*]'
+              : ' [fix]'
+            : f.suggestedRecipe
+              ? ' [recipe]'
+              : '';
         plain = `${isSelected ? '▌' : ' '}${indent}${pillPlain}  ${sanitize(f.location)}${idTag}${fixTag}  ${sanitize(f.ruleId)}  ${sanitize(f.message)}`;
         if (color && !isSelected) {
           const statusCol = f.fixed ? GREEN : CYAN;
@@ -335,7 +380,16 @@ export function renderFrame(
 
   // Optional detail split pane
   if (activeDetail && detailHeight > 0) {
-    out.push(...renderDetailLines(activeDetail, safeCols, detailHeight, color));
+    out.push(
+      ...renderDetailLines(
+        activeDetail,
+        safeCols,
+        detailHeight,
+        color,
+        state.detailScroll,
+        sourceSnippet?.(activeDetail),
+      ),
+    );
   }
 
   // Footer bar
@@ -348,7 +402,7 @@ export function renderFrame(
   } else {
     const footerPlain = padRight(
       fit(
-        ' ↑↓ move · Enter expand/diff · Tab view · / search · s sev · c checker · x fixable · f fix · o open · r rescan · ? help · q quit',
+        ' ↑↓ move · ←→ fold · Enter diff · [/] scroll · 1/2/3 view · / search · f/F fix · y copy · o open · r rescan · ? help · q quit',
         safeCols,
       ),
       safeCols,
@@ -356,19 +410,19 @@ export function renderFrame(
     if (color) {
       const styledFooter =
         ` ${CYAN}${BOLD}↑↓${RESET}${BG_HEADER}${MUTED} move · ` +
+        `${CYAN}${BOLD}←→${RESET}${BG_HEADER}${MUTED} fold · ` +
         `${CYAN}${BOLD}Enter${RESET}${BG_HEADER}${MUTED} diff · ` +
-        `${CYAN}${BOLD}Tab${RESET}${BG_HEADER}${MUTED} view · ` +
+        `${CYAN}${BOLD}[/]${RESET}${BG_HEADER}${MUTED} scroll · ` +
+        `${CYAN}${BOLD}1/2/3${RESET}${BG_HEADER}${MUTED} view · ` +
         `${CYAN}${BOLD}/${RESET}${BG_HEADER}${MUTED} search · ` +
-        `${CYAN}${BOLD}s${RESET}${BG_HEADER}${MUTED} sev · ` +
-        `${CYAN}${BOLD}c${RESET}${BG_HEADER}${MUTED} chk · ` +
-        `${CYAN}${BOLD}x${RESET}${BG_HEADER}${MUTED} fixable · ` +
-        `${CYAN}${BOLD}f${RESET}${BG_HEADER}${MUTED} fix · ` +
+        `${CYAN}${BOLD}f/F${RESET}${BG_HEADER}${MUTED} fix · ` +
+        `${CYAN}${BOLD}y${RESET}${BG_HEADER}${MUTED} copy · ` +
         `${CYAN}${BOLD}o${RESET}${BG_HEADER}${MUTED} open · ` +
         `${CYAN}${BOLD}r${RESET}${BG_HEADER}${MUTED} rescan · ` +
         `${CYAN}${BOLD}?${RESET}${BG_HEADER}${MUTED} help · ` +
         `${CYAN}${BOLD}q${RESET}${BG_HEADER}${MUTED} quit`;
       const compactLen =
-        ' ↑↓ move · Enter diff · Tab view · / search · s sev · c chk · x fixable · f fix · o open · r rescan · ? help · q quit'
+        ' ↑↓ move · ←→ fold · Enter diff · [/] scroll · 1/2/3 view · / search · f/F fix · y copy · o open · r rescan · ? help · q quit'
           .length;
       if (compactLen <= safeCols) {
         out.push(`${BG_HEADER}${styledFooter}${' '.repeat(safeCols - compactLen)}${RESET}${CLEAR_EOL}`);

@@ -10,7 +10,10 @@ import {
   buildVisibleRows,
   clampCursor,
   createInitialTuiState,
+  filterFindings,
+  formatFindingForClipboard,
   parseCheckJsonToTuiFindings,
+  type TuiFinding,
   type TuiParsedReport,
   type TuiRow,
   type TuiState,
@@ -120,6 +123,62 @@ function openInEditor(absPath: string, line?: number, column?: number): void {
   child.unref();
 }
 
+const maxCachedSourceFiles = 100;
+
+function readSourceSnippet(cache: Map<string, string[]>, finding: TuiFinding): readonly string[] | undefined {
+  if (!finding.absPath || !finding.line || finding.line < 1) return undefined;
+  let lines = cache.get(finding.absPath);
+  if (!lines) {
+    try {
+      const content = fs.readFileSync(finding.absPath, 'utf8');
+      lines = content.replaceAll('\r\n', '\n').split('\n');
+      if (cache.size >= maxCachedSourceFiles) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined) cache.delete(oldest);
+      }
+      cache.set(finding.absPath, lines);
+    } catch {
+      return undefined;
+    }
+  }
+  const start = Math.max(1, finding.line - 2);
+  const end = Math.min(lines.length, finding.line + 2);
+  if (start > end) return undefined;
+  const width = String(end).length;
+  const snippet: string[] = [];
+  for (let lineNo = start; lineNo <= end; lineNo++) {
+    const marker = lineNo === finding.line ? '▶' : ' ';
+    const num = String(lineNo).padStart(width, ' ');
+    snippet.push(`${marker} ${num} │ ${lines[lineNo - 1] ?? ''}`);
+  }
+  return snippet;
+}
+
+function copyToClipboard(text: string): Promise<boolean> {
+  const candidates: Array<[string, string[]]> =
+    process.platform === 'win32'
+      ? [[path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'clip.exe'), []]]
+      : process.platform === 'darwin'
+        ? [['/usr/bin/pbcopy', []]]
+        : [
+            ['/usr/bin/wl-copy', []],
+            ['/usr/bin/xclip', ['-selection', 'clipboard']],
+          ];
+
+  const attempt = (index: number): Promise<boolean> => {
+    const candidate = candidates[index];
+    if (!candidate) return Promise.resolve(false);
+    const [cmd, cmdArgs] = candidate;
+    return new Promise((resolve) => {
+      const child = spawn(cmd, cmdArgs, { stdio: ['pipe', 'ignore', 'ignore'] });
+      child.on('error', () => resolve(attempt(index + 1)));
+      child.on('close', (code) => resolve(code === 0 ? true : attempt(index + 1)));
+      child.stdin?.end(text);
+    });
+  };
+  return attempt(0);
+}
+
 const spinnerFrames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'] as const;
 
 export async function runCheckTui(args: readonly string[], options: ParsedCheckOptions): Promise<number> {
@@ -156,6 +215,14 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
   }
 
   let state: TuiState = createInitialTuiState(options.directory, parsed);
+  // Open immediately into the first finding's split-pane preview when results exist.
+  if (state.findings.length > 0) {
+    state = applyAction(state, { type: 'toggle' });
+    state = applyAction(state, { type: 'move', delta: 1 });
+    state = applyAction(state, { type: 'toggle' });
+  }
+  const sourceCache = new Map<string, string[]>();
+  const getSnippet = (finding: TuiFinding) => readSourceSnippet(sourceCache, finding);
   let cachedKey = '';
   let cachedFindings: TuiState['findings'] | undefined;
   let cachedExpanded: TuiState['expandedGroups'] | undefined;
@@ -183,7 +250,7 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
     if (cleanedUp) return;
     const cols = stdout.columns || 80;
     const termRows = stdout.rows || 24;
-    stdout.write(renderFrame(state, getRows(), cols, termRows, color));
+    stdout.write(renderFrame(state, getRows(), cols, termRows, color, getSnippet));
   };
 
   const getListHeight = () => {
@@ -256,6 +323,62 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
       }
     };
 
+    const runBulkSafeFixes = async () => {
+      const rows = getRows();
+      const current = rows[state.cursor];
+      let candidates: TuiFinding[];
+      if (current?.kind === 'group') {
+        const prefix = current.key.startsWith('rule:') ? current.key.slice(5) : undefined;
+        const fileKey = current.key.startsWith('file:') ? current.key.slice(5) : undefined;
+        candidates = state.findings.filter((f) => {
+          if (f.fixed || f.fixSafety !== 'safe') return false;
+          if (prefix !== undefined) return `${f.pillar}/${f.ruleId}` === prefix;
+          if (fileKey !== undefined) return (f.file || 'Project') === fileKey;
+          return false;
+        });
+      } else {
+        candidates = filterFindings(state).filter((f) => !f.fixed && f.fixSafety === 'safe');
+      }
+      if (!candidates.length) {
+        state = applyAction(state, {
+          type: 'setStatus',
+          message: 'No safe fixes in current view (unsafe fixes require individual f + y).',
+        });
+        render();
+        return;
+      }
+      busy = true;
+      let applied = 0;
+      let failed = 0;
+      try {
+        for (const [index, target] of candidates.entries()) {
+          if (cleanedUp) return;
+          state = applyAction(state, {
+            type: 'setStatus',
+            message: `Applying safe fix ${index + 1}/${candidates.length} (#${target.id})...`,
+          });
+          render();
+          const res = await runLoadwiseSubprocess(buildFixArgs(target.checkerShort, target.id, options), (child) => {
+            activeChild = child;
+          });
+          if (cleanedUp) return;
+          if (res.code === 0) {
+            state = applyAction(state, { type: 'markFixed', id: target.id });
+            applied++;
+          } else {
+            failed++;
+          }
+        }
+        state = applyAction(state, {
+          type: 'setStatus',
+          message: `Applied ${applied} safe fix${applied === 1 ? '' : 'es'}${failed ? ` (${failed} failed)` : ''}.`,
+        });
+      } finally {
+        busy = false;
+        render();
+      }
+    };
+
     const rescan = async () => {
       busy = true;
       state = applyAction(state, { type: 'setStatus', message: 'Rescanning...' });
@@ -265,6 +388,7 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
           activeChild = child;
         });
         if (cleanedUp) return;
+        sourceCache.clear();
         lastExitCode = scan.code;
         try {
           const nextParsed = parseCheckJsonToTuiFindings(scan.stdout, options.directory);
@@ -341,10 +465,21 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
       }
       if (name === 'up' || str === 'k') state = applyAction(state, { type: 'move', delta: -1 }, listHeight);
       else if (name === 'down' || str === 'j') state = applyAction(state, { type: 'move', delta: 1 }, listHeight);
+      else if (name === 'left') state = applyAction(state, { type: 'collapseOrParent' }, listHeight);
+      else if (name === 'right' || str === 'l') state = applyAction(state, { type: 'expandOrDetail' }, listHeight);
       else if (name === 'pageup') state = applyAction(state, { type: 'move', delta: -listHeight }, listHeight);
       else if (name === 'pagedown') state = applyAction(state, { type: 'move', delta: listHeight }, listHeight);
       else if (str === 'g') state = applyAction(state, { type: 'top' }, listHeight);
       else if (str === 'G') state = applyAction(state, { type: 'bottom' }, listHeight);
+      else if (str === 'n') state = applyAction(state, { type: 'jumpFinding', delta: 1 }, listHeight);
+      else if (str === 'N') state = applyAction(state, { type: 'jumpFinding', delta: -1 }, listHeight);
+      else if (str === '[' || (ctrl && name === 'u')) state = applyAction(state, { type: 'scrollDetail', delta: -3 });
+      else if (str === ']' || (ctrl && name === 'd')) state = applyAction(state, { type: 'scrollDetail', delta: 3 });
+      else if (str === 'a') state = applyAction(state, { type: 'toggleAllGroups' }, listHeight);
+      else if (str === '1') state = applyAction(state, { type: 'setMode', mode: 'rule' }, listHeight);
+      else if (str === '2') state = applyAction(state, { type: 'setMode', mode: 'file' }, listHeight);
+      else if (str === '3') state = applyAction(state, { type: 'setMode', mode: 'flat' }, listHeight);
+      else if (str === '0') state = applyAction(state, { type: 'resetFilters' }, listHeight);
       else if (name === 'return' || name === 'enter' || name === 'space') {
         state = applyAction(state, { type: 'toggle' }, listHeight);
       } else if (name === 'tab') state = applyAction(state, { type: 'cycleMode' }, listHeight);
@@ -355,6 +490,26 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
       else if (str === '?' || str === 'h') state = applyAction(state, { type: 'toggleHelp' }, listHeight);
       else if (str === 'r') {
         void rescan();
+        return;
+      } else if (str === 'y') {
+        const rows = getRows();
+        const row = rows[state.cursor];
+        if (row?.kind === 'finding') {
+          const text = formatFindingForClipboard(row.finding, getSnippet(row.finding));
+          void copyToClipboard(text).then((ok) => {
+            if (cleanedUp) return;
+            const label = row.finding.id ? `#${row.finding.id}` : row.finding.ruleId;
+            state = applyAction(state, {
+              type: 'setStatus',
+              message: ok ? `✓ Copied ${label} to clipboard.` : 'Could not copy to clipboard.',
+            });
+            render();
+          });
+        } else {
+          state = applyAction(state, { type: 'setStatus', message: 'Select a finding to copy.' });
+        }
+      } else if (str === 'F') {
+        void runBulkSafeFixes();
         return;
       } else if (str === 'o') {
         const rows = getRows();
