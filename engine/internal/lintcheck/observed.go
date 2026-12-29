@@ -177,6 +177,8 @@ var allowedUnrecorded = []Allowance{
 	{"internal/shared/system/git_windows.go", "exec.CommandContext", "the PowerShell cleanup after a git run that ended in an error; such an answer keeps the check from being stored"},
 	{"internal/shared/system/git.go", "time.Now", "when a git run started, used only by that cleanup to tell the processes the run left behind"},
 	{"internal/shared/system/git_windows.go", "time.Now", "when a git run ended, used only by that cleanup"},
+	{"internal/secfiles/open_unix.go", "os.OpenFile", "openNoFollow opens with O_NOFOLLOW|O_NONBLOCK; its callers in scan.go record the path and outcome with observed.Opened"},
+	{"internal/secfiles/open_windows.go", "windows.CreateFile", "openNoFollow opens with FILE_FLAG_OPEN_REPARSE_POINT; its callers in scan.go record the path and outcome with observed.Opened"},
 	{"internal/shared/system/fixwrite", "", "writes fixes and baselines, which only run under options that are never stored"},
 	{"internal/tsgo/vfs/osvfs", "", "the compiler's disk, which the engine and the compiler's other packages reach only through observed.FS and, for a cache that records each answer it gives, observed.UnrecordedFS"},
 	{"internal/tsgo/nativepath", "", "the system calls behind observed.Realpath, observed.IsSymlinkOrReparsePoint and the compiler's disk"},
