@@ -57,7 +57,7 @@ type baselineScan struct {
 	projectRules []lwconfig.DeclarativeImportRule
 }
 
-// validateBaseline checks a --baseline file eagerly before planning can skip every checker.
+// validateBaseline checks a --baseline file when every selected checker was skipped without applying it.
 func (c *Context) validateBaseline(check *lwconfig.CheckOptions) error {
 	if check.Baseline.WriteBaseline != nil || check.Baseline.Baseline == nil {
 		return nil
@@ -88,6 +88,7 @@ func (c *Context) baselineFor(scan baselineScan) finish.ApplyBaseline {
 		file = c.Env.Resolve(*option.File)
 	}
 	return func(report *jsv.Object, findings []*jsv.Object) finish.BaselineResult {
+		c.baselineChecked.Store(true)
 		if options.WriteBaseline != nil {
 			return c.writeBaseline(file, scan, report, findings)
 		}
