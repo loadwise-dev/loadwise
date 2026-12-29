@@ -16,6 +16,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintpath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/bundled"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
@@ -175,11 +177,115 @@ type fileResult struct {
 	tooling []toolingFunction
 }
 
-// shardFS is a job's file system as one shard reads it: reads are recorded for the job, and rule.ProgramOfFS finds the
-// shard's program.
+// shardFS is a job's file system as one shard reads it: reads are recorded in uncontended local maps and merged into
+// the job's sets after the shards finish, and rule.ProgramOfFS finds the shard's program.
 type shardFS struct {
 	*jobFS
 	program *rule.Program
+	read    map[string]struct{}
+	probed  map[string]struct{}
+	listed  map[string]struct{}
+	linked  map[string]string
+}
+
+func newShardFS(parent *jobFS) *shardFS {
+	view := &shardFS{jobFS: parent}
+	if !parent.omitInputs {
+		view.read = map[string]struct{}{}
+		view.probed = map[string]struct{}{}
+		view.listed = map[string]struct{}{}
+		view.linked = map[string]string{}
+	}
+	return view
+}
+
+func (fileSystem *shardFS) record(set map[string]struct{}, path string) {
+	if fileSystem.omitInputs || bundled.IsBundled(path) {
+		return
+	}
+	set[path] = struct{}{}
+}
+
+func (fileSystem *shardFS) merge() {
+	fileSystem.jobFS.mergeRecorded(fileSystem.read, fileSystem.probed, fileSystem.listed, fileSystem.linked)
+}
+
+func (fileSystem *shardFS) ReadFile(path string) (string, bool) {
+	if text, ok := fileSystem.virtualScript(path); ok {
+		return text, true
+	}
+	fileSystem.record(fileSystem.read, path)
+	return fileSystem.scanFS.ReadFile(path)
+}
+
+func (fileSystem *shardFS) ReadFileOrFailure(path string) (string, string) {
+	if text, ok := fileSystem.virtualScript(path); ok {
+		return text, ""
+	}
+	fileSystem.record(fileSystem.read, path)
+	return fileSystem.scanFS.ReadFileOrFailure(path)
+}
+
+func (fileSystem *shardFS) ReadFileBytes(path string) ([]byte, bool) {
+	if text, ok := fileSystem.virtualScript(path); ok {
+		return []byte(text), true
+	}
+	fileSystem.record(fileSystem.read, path)
+	return fileSystem.scanFS.ReadFileBytes(path)
+}
+
+func (fileSystem *shardFS) FileExists(path string) bool {
+	if _, ok := fileSystem.virtualScript(path); ok {
+		return true
+	}
+	fileSystem.record(fileSystem.probed, path)
+	return fileSystem.scanFS.FileExists(path)
+}
+
+func (fileSystem *shardFS) DirectoryExists(path string) bool {
+	fileSystem.record(fileSystem.probed, path)
+	if fileSystem.skipVirtualWatch(path) {
+		return fileSystem.FS.DirectoryExists(path)
+	}
+	return fileSystem.scanFS.DirectoryExists(path)
+}
+
+func (fileSystem *shardFS) GetAccessibleEntries(path string) vfs.Entries {
+	fileSystem.record(fileSystem.listed, tspath.RemoveTrailingDirectorySeparator(path))
+	return fileSystem.scanFS.GetAccessibleEntries(path)
+}
+
+func (fileSystem *shardFS) Stat(path string) vfs.FileInfo {
+	fileSystem.record(fileSystem.probed, path)
+	if fileSystem.skipVirtualWatch(path) {
+		return fileSystem.FS.Stat(path)
+	}
+	return fileSystem.scanFS.Stat(path)
+}
+
+func (fileSystem *shardFS) WalkDir(root string, walk vfs.WalkDirFunc) error {
+	if fileSystem.omitInputs {
+		return fileSystem.scanFS.WalkDir(root, walk)
+	}
+	return fileSystem.scanFS.WalkDir(root, func(path string, entry vfs.DirEntry, err error) error {
+		if entry != nil && entry.IsDir() {
+			fileSystem.record(fileSystem.listed, path)
+		}
+		return walk(path, entry, err)
+	})
+}
+
+func (fileSystem *shardFS) Realpath(path string) string {
+	var resolved string
+	if fileSystem.skipVirtualWatch(path) {
+		resolved = fileSystem.FS.Realpath(path)
+	} else {
+		resolved = fileSystem.scanFS.Realpath(path)
+	}
+	if !fileSystem.omitInputs && !bundled.IsBundled(path) {
+		fileSystem.linked[path] = resolved
+	}
+	return resolved
 }
 
 func (fileSystem *shardFS) LoadwiseProgram() *rule.Program {
@@ -195,8 +301,8 @@ type shardHost struct {
 func (host shardHost) FS() vfs.FS { return host.fs }
 
 // forkProgram is a shard's program: a fork of the loaded program with its own checker, caches and notes.
-func forkProgram(loaded *loadedProgram) (*rule.Program, func()) {
-	view := &shardFS{jobFS: loaded.fs}
+func forkProgram(loaded *loadedProgram) (*rule.Program, *shardFS, func()) {
+	view := newShardFS(loaded.fs)
 	fork := loaded.program.TS.LoadwiseFork(shardHost{programHost: loaded.host, fs: view})
 	typeChecker, release := fork.GetTypeChecker(context.Background())
 	program := &rule.Program{
@@ -212,7 +318,7 @@ func forkProgram(loaded *loadedProgram) (*rule.Program, func()) {
 	if loaded.job.EnablesSchemaTooling {
 		perfanalysis.EnableSchemaTooling(program)
 	}
-	return program, func() {
+	return program, view, func() {
 		untrack()
 		release()
 	}
@@ -233,8 +339,12 @@ func inShardsWithin(loaded *loadedProgram, inputs []programInput, budget shardBu
 	if agree(decisions) {
 		return hits
 	}
-	program, release := forkProgram(loaded)
+	slots := analysisSlots()
+	slots <- struct{}{}
+	defer func() { <-slots }()
+	program, view, release := forkProgram(loaded)
 	defer release()
+	defer view.merge()
 	for index := range inputs {
 		analyze(program, index)
 	}
@@ -272,6 +382,7 @@ func inParallelShards(loaded *loadedProgram, inputs []programInput, budget shard
 	}
 	hits := make([]taintpath.TaintLimitHits, count)
 	decisions := make([]map[string]string, count)
+	views := make([]*shardFS, count)
 	failures := make([]any, count)
 	var wait sync.WaitGroup
 	for shard, members := range planShards(sizes, names, count) {
@@ -287,9 +398,10 @@ func inParallelShards(loaded *loadedProgram, inputs []programInput, budget shard
 			}()
 			program := loaded.program
 			if shard > 0 {
-				fork, release := forkProgram(loaded)
+				fork, view, release := forkProgram(loaded)
 				defer release()
 				program = fork
+				views[shard] = view
 			}
 			for _, index := range members {
 				analyze(program, index)
@@ -299,6 +411,11 @@ func inParallelShards(loaded *loadedProgram, inputs []programInput, budget shard
 		})
 	}
 	wait.Wait()
+	for _, view := range views {
+		if view != nil {
+			view.merge()
+		}
+	}
 	for _, failure := range failures {
 		if failure != nil {
 			panic(failure)

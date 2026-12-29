@@ -50,6 +50,7 @@ func (s *standaloneRun) maint() (*Result, error) {
 		}
 	}
 	if empty {
+		s.note(check.Settings.Notes...)
 		return s.maintWithoutChangedFiles(root)
 	}
 	if config := args.value("config"); config != nil {
@@ -189,8 +190,14 @@ func (s *standaloneRun) graphScan(filename, directory, root string) (*plan.Maint
 		excluded := func(name string) bool { return file == name || strings.HasPrefix(file, name+"/") }
 		return slices.ContainsFunc(policy.Exclude, excluded) || settings.HasIgnore() && settings.IsIgnored(root, file, false)
 	})
+	fileSet := make(map[string]struct{}, len(files))
+	for _, file := range files {
+		fileSet[file] = struct{}{}
+	}
 	edges = slices.DeleteFunc(edges, func(edge model.ModuleEdge) bool {
-		return !slices.Contains(files, edge.From) || !slices.Contains(files, edge.To)
+		_, fromOK := fileSet[edge.From]
+		_, toOK := fileSet[edge.To]
+		return !fromOK || !toOK
 	})
 	boundaries := plan.FolderBoundaries(policy.Boundaries)
 	found := analysis.CheckGraph(analysis.GraphInput{Files: files, Edges: edges, Boundaries: boundaries})

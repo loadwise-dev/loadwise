@@ -248,18 +248,19 @@ func resolveAliasImport(fromFile string, specifier string, knownFiles map[string
 	return "", false
 }
 
-func addImporterEdge(importersByTarget map[string][]string, targetKey string, importerKey string) {
-	importers, found := importersByTarget[targetKey]
+func addImporterEdge(importersByTarget map[string][]string, seenImporters map[string]map[string]struct{}, targetKey string, importerKey string) {
+	seen, found := seenImporters[targetKey]
 	if !found {
+		seen = map[string]struct{}{importerKey: {}}
+		seenImporters[targetKey] = seen
 		importersByTarget[targetKey] = []string{importerKey}
 		return
 	}
-	for _, importer := range importers {
-		if importer == importerKey {
-			return
-		}
+	if _, exists := seen[importerKey]; exists {
+		return
 	}
-	importersByTarget[targetKey] = append(importers, importerKey)
+	seen[importerKey] = struct{}{}
+	importersByTarget[targetKey] = append(importersByTarget[targetKey], importerKey)
 }
 
 // importedFiles is `ts.preProcessFile(text, true, true).importedFiles` in source order.
@@ -494,6 +495,7 @@ func buildPackageImportGraph(fileSystem vfs.FS, root string) *packageImportGraph
 		knownFiles[system.FileKey(filePath)] = true
 	}
 	importersByTarget := map[string][]string{}
+	seenImporters := map[string]map[string]struct{}{}
 	cliEntrypoints := map[string]bool{}
 	loaded := <-aliasOptionsReady
 	if loaded.panicked != nil {
@@ -537,7 +539,7 @@ func buildPackageImportGraph(fileSystem vfs.FS, root string) *packageImportGraph
 				cliEntrypoints[edge.key] = true
 			}
 			for _, targetKey := range edge.targets {
-				addImporterEdge(importersByTarget, targetKey, edge.key)
+				addImporterEdge(importersByTarget, seenImporters, targetKey, edge.key)
 			}
 		}
 		return &packageImportGraph{importersByTarget: importersByTarget, cliEntrypoints: cliEntrypoints}
@@ -557,7 +559,7 @@ func buildPackageImportGraph(fileSystem vfs.FS, root string) *packageImportGraph
 			cliEntrypoints[edge.key] = true
 		}
 		for _, targetKey := range edge.targets {
-			addImporterEdge(importersByTarget, targetKey, edge.key)
+			addImporterEdge(importersByTarget, seenImporters, targetKey, edge.key)
 		}
 	}
 	return &packageImportGraph{importersByTarget: importersByTarget, cliEntrypoints: cliEntrypoints}

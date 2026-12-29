@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -68,6 +69,8 @@ type fileContent struct {
 	ok         bool
 	digestOnce sync.Once
 	digest     string
+	utf8Once   sync.Once
+	utf8Valid  bool
 	// failure is the code Node names for the error of reading the file (rule.FailureCode), set when ok is false on a
 	// disk file system.
 	failure string
@@ -75,6 +78,13 @@ type fileContent struct {
 	info vfs.FileInfo
 	// overLimit is whether the read stopped because the file is larger than asked for.
 	overLimit bool
+}
+
+func (content *fileContent) isValidUTF8() bool {
+	content.utf8Once.Do(func() {
+		content.utf8Valid = utf8.ValidString(content.text)
+	})
+	return content.utf8Valid
 }
 
 type directoryListing struct {
@@ -697,6 +707,26 @@ func (fileSystem *jobFS) Realpath(path string) string {
 		fileSystem.mutex.Unlock()
 	}
 	return resolved
+}
+
+func (fileSystem *jobFS) mergeRecorded(read, probed, listed map[string]struct{}, linked map[string]string) {
+	if fileSystem.omitInputs || (len(read) == 0 && len(probed) == 0 && len(listed) == 0 && len(linked) == 0) {
+		return
+	}
+	fileSystem.mutex.Lock()
+	defer fileSystem.mutex.Unlock()
+	for path := range read {
+		fileSystem.read[path] = struct{}{}
+	}
+	for path := range probed {
+		fileSystem.probed[path] = struct{}{}
+	}
+	for path := range listed {
+		fileSystem.listed[path] = struct{}{}
+	}
+	for path, resolved := range linked {
+		fileSystem.linked[path] = resolved
+	}
 }
 
 func sortedKeys(set map[string]struct{}) []string {
