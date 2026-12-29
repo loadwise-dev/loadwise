@@ -43,8 +43,28 @@ const pidSlot = 2;
 // Bundled editor entry points have different import.meta URLs but share one worker.
 const workerModule = packagePath('dist/lib/shared/system/engine-session-worker.js');
 
+type SessionKey = {
+  binary: string;
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+};
+
+function sameEnvironment(left: NodeJS.ProcessEnv, right: NodeJS.ProcessEnv): boolean {
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  if (leftKeys.length !== rightKeys.length) return false;
+  for (const name of leftKeys) {
+    if (!Object.hasOwn(right, name) || left[name] !== right[name]) return false;
+  }
+  return true;
+}
+
+function sameSessionKey(left: SessionKey, right: SessionKey): boolean {
+  return left.binary === right.binary && left.cwd === right.cwd && sameEnvironment(left.env, right.env);
+}
+
 class EngineSession {
-  readonly key: string;
+  readonly key: SessionKey;
   private readonly worker: Worker;
   private readonly port: MessagePort;
   private readonly signal = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT * 3));
@@ -52,7 +72,7 @@ class EngineSession {
   private nextId = 0;
   private closed = false;
 
-  constructor(key: string, command: string, args: readonly string[], env: NodeJS.ProcessEnv) {
+  constructor(key: SessionKey, command: string, args: readonly string[], env: NodeJS.ProcessEnv) {
     this.key = key;
     const { port1, port2 } = new MessageChannel();
     const workerData: SessionWorkerData = {
@@ -158,8 +178,8 @@ function engineSession(binary: string): EngineSession | undefined {
   // A bundle that left the worker module out scans one request per process.
   if (sessionFailed || process.env[sessionVariable] === '0' || !fs.existsSync(workerModule)) return;
   const env = childEnvironment();
-  const key = JSON.stringify([binary, process.cwd(), env]);
-  if (session?.key === key) return session;
+  const key: SessionKey = { binary, cwd: process.cwd(), env };
+  if (session && sameSessionKey(session.key, key)) return session;
   // The engine reads its working directory and environment when it starts.
   void session?.close();
   session = undefined;

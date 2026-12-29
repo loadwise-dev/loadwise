@@ -81,7 +81,7 @@ const recommendationsRequest = 'loadwise/recommendations';
 
 function startServer(connection: Connection): void {
   const documents = new TextDocuments(TextDocument);
-  let openSnapshots = new WeakMap<TextDocument, EditorDocument>();
+  const openSnapshots = new WeakMap<TextDocument, EditorDocument>();
   const openUris = new Map<string, string[]>();
   const savedVersions = new Map<string, number>();
   const pendingDiskChecks = new Map<string, number>();
@@ -326,7 +326,6 @@ function startServer(connection: Connection): void {
         },
         onPolicyFiles: (filenames) => updateInheritedPolicyWatches(folder, filenames),
         onReports: () => {
-          openSnapshots = new WeakMap();
           republish(folder);
         },
         onStatus: updateProgress,
@@ -350,6 +349,7 @@ function startServer(connection: Connection): void {
     folders.delete(fileKey(root));
     settingsRequests.get(folder)?.resolve();
     settingsRequests.delete(folder);
+    previousScanSettings.delete(folder);
     // The enclosing folders own its files again. Nested dismissal files still apply.
     republishAll();
     updateProgress();
@@ -362,6 +362,7 @@ function startServer(connection: Connection): void {
     for (const folder of folders.values()) folder.session.dispose();
     folders.clear();
     inheritedPolicyWatches.clear();
+    previousScanSettings.clear();
     for (const pending of settingsRequests.values()) pending.resolve();
     settingsRequests.clear();
     return closing ?? Promise.resolve();

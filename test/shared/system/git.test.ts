@@ -437,6 +437,33 @@ test('the repository config is refreshed after a config change, and not for a re
   );
 });
 
+test('the repository config probe is cached while unchanged and invalidated when .git/config changes', (t) => {
+  const repository = temporaryDirectory(t);
+  fixtureGit(repository, 'init', '-q');
+  const recorded = recordedGitArguments(t);
+  assert.ok(runGit(repository, ['ls-files']).ok);
+  assert.ok(runGit(repository, ['status', '--porcelain']).ok);
+  assert.equal(configProbes(recorded).length, 1);
+  fixtureGit(repository, 'config', 'filter.added.clean', 'program');
+  assert.ok(runGit(repository, ['ls-files']).ok);
+  assert.ok(recorded.at(-1)?.includes('filter.added.clean='));
+  assert.equal(configProbes(recorded).length, 2);
+});
+
+test('a repository config using include.path is never cached so external edits are always observed', (t) => {
+  const repository = temporaryDirectory(t);
+  const included = path.join(temporaryDirectory(t), 'extra.gitconfig');
+  fs.writeFileSync(included, '');
+  fixtureGit(repository, 'init', '-q');
+  fixtureGit(repository, 'config', 'include.path', included.replaceAll('\\', '/'));
+  const recorded = recordedGitArguments(t);
+  assert.ok(runGit(repository, ['ls-files']).ok);
+  fs.writeFileSync(included, '[filter "external"]\n\tclean = program\n');
+  assert.ok(runGit(repository, ['ls-files']).ok);
+  assert.ok(recorded.at(-1)?.includes('filter.external.clean='));
+  assert.equal(configProbes(recorded).length, 2);
+});
+
 test('a rev-parse that names a revision is probed, because reading an object can start a lazy fetch', (t) => {
   const repository = temporaryDirectory(t);
   fixtureGit(repository, 'init', '-q');

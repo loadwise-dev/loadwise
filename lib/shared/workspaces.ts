@@ -299,10 +299,6 @@ function hasOwnEntry(manifest: Record<string, unknown> | undefined): boolean {
   return ['main', 'exports', 'bin'].some((field) => manifest?.[field] !== undefined);
 }
 
-function workspaceFolderExclusions(directory: string, patterns: readonly string[]): string[] {
-  return packageDirectories(directory, patterns).map((folder) => relativePosix(directory, folder));
-}
-
 export type WorkspaceFileInventory = (directory: string, exclude?: readonly string[]) => readonly string[];
 
 function workspaceFileInventory(root: string, shareRepositoryListings: boolean): WorkspaceFileInventory {
@@ -317,13 +313,18 @@ function workspaceFileInventory(root: string, shareRepositoryListings: boolean):
 // own tsconfig.json or jsconfig.json needs that config's settings, such as paths and decorators, so
 // that folder is left out rather than checked with defaults that would misread it and let fixes
 // through.
-function configlessCoverage(directory: string, inventory: WorkspaceFileInventory = listFiles) {
+function configlessCoverage(
+  directory: string,
+  inventory: WorkspaceFileInventory = listFiles,
+  resolved?: { children: readonly string[]; nestedConfig: (file: string) => string | undefined },
+) {
   const manifestFile = path.join(directory, 'package.json');
   if (!isFile(manifestFile) || projectConfig(directory)) return undefined;
   const patterns = workspacePatterns(directory);
   if (patterns.length && !hasOwnEntry(readJson(manifestFile))) return undefined;
-  const packageFolders = workspaceFolderExclusions(directory, patterns);
-  const nestedConfig = nestedConfigLookup(directory);
+  const children = resolved?.children ?? packageDirectories(directory, patterns);
+  const packageFolders = children.map((folder) => relativePosix(directory, folder));
+  const nestedConfig = resolved?.nestedConfig ?? nestedConfigLookup(directory);
   const sources: string[] = [];
   const skippedSources: string[] = [];
   for (const file of inventory(directory, packageFolders)) {
@@ -341,8 +342,9 @@ function workspacePackageCoverage(
   selectedDirectories: readonly string[],
   inventory: WorkspaceFileInventory,
 ) {
-  const coverage = configlessCoverage(directory, inventory);
   const children = packageDirectories(directory, workspacePatterns(directory));
+  const nestedConfig = nestedConfigLookup(directory);
+  const coverage = configlessCoverage(directory, inventory, { children, nestedConfig });
   const selectedChildren = selectedDirectories.filter(
     (child) => child !== directory && isPathInsideOrEqual(directory, child),
   );
@@ -360,7 +362,7 @@ function workspacePackageCoverage(
           )
       : [];
   const skippedSources = (coverage?.skippedSources ?? []).filter(outsideSelectedChildren);
-  const nested = nestedProjectCoverage(directory, skippedSources);
+  const nested = nestedProjectCoverage(directory, skippedSources, nestedConfig);
   return {
     container: nestedWorkspaceSkips.length > 0,
     sources: (coverage?.sources ?? []).filter(outsideSelectedChildren),
@@ -374,8 +376,12 @@ function workspacePackageCoverage(
 // package's own config decides which of its sources are checked; a source under a deeper config stays skipped.
 const nestedProjectFolders = ['admin', 'server'];
 
-function nestedProjectCoverage(directory: string, skippedSources: readonly string[]) {
-  const owners = skippedSources.map(nestedConfigLookup(directory));
+function nestedProjectCoverage(
+  directory: string,
+  skippedSources: readonly string[],
+  nestedConfig: (file: string) => string | undefined = nestedConfigLookup(directory),
+) {
+  const owners = skippedSources.map(nestedConfig);
   const covered = nestedProjectFolders
     .map((folder) => path.resolve(directory, folder))
     .filter((folder) => owners.includes(folder));
