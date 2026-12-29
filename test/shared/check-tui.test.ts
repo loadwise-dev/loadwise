@@ -140,27 +140,31 @@ test('renderFrame clearly labels manual-fix findings in the detail pane', () => 
   assert.ok(frame.includes('[Manual fix — no automatic fix · y copy · o open in editor]'));
 });
 
-test('renderFrame surfaces suggestedRecipe in the detail pane', () => {
-  const json = JSON.stringify({
-    maintainability: {
-      findings: [
-        {
-          ruleId: 'unused-export',
-          id: 'm1',
-          level: 'warn',
-          file: 'src/types.ts',
-          line: 3,
-          message: 'Unused type export',
-          suggestedRecipe: 'verified-private-types',
-        },
-      ],
-    },
-  });
-  const report = parseCheckJsonToTuiFindings(json, process.cwd());
-  let state = createInitialTuiState(process.cwd(), report);
+function singleFindingJson(pillar: string, finding: Record<string, unknown>): string {
+  return JSON.stringify({ [pillar]: { findings: [finding] } });
+}
+
+function openFirstFindingDetail(json: string, dir = process.cwd()) {
+  const report = parseCheckJsonToTuiFindings(json, dir);
+  let state = createInitialTuiState(dir, report);
   state = applyAction(state, { type: 'toggle' });
   state = applyAction(state, { type: 'move', delta: 1 });
   state = applyAction(state, { type: 'toggle' });
+  return { report, state };
+}
+
+test('renderFrame surfaces suggestedRecipe in the detail pane', () => {
+  const { state } = openFirstFindingDetail(
+    singleFindingJson('maintainability', {
+      ruleId: 'unused-export',
+      id: 'm1',
+      level: 'warn',
+      file: 'src/types.ts',
+      line: 3,
+      message: 'Unused type export',
+      suggestedRecipe: 'verified-private-types',
+    }),
+  );
 
   const frame = renderFrame(state, buildVisibleRows(state), 110, 20, false);
   assert.ok(frame.includes('[Recipe: npx loadwise fix --all --recipe verified-private-types'));
@@ -199,16 +203,16 @@ test('parseCheckJsonToTuiFindings resolves both projectDir-relative and cwd-rela
 test('renderFrame wraps long finding messages across multiple lines in the detail pane', () => {
   const longMessage =
     'No scanned file imports this export anywhere in the workspace. Check external callers, dynamic requires, and public package entry points before removing it.';
-  const json = JSON.stringify({
-    maintainability: {
-      findings: [{ ruleId: 'unused-export', id: 'w1', level: 'warn', file: 'src/a.ts', line: 1, message: longMessage }],
-    },
-  });
-  const report = parseCheckJsonToTuiFindings(json, process.cwd());
-  let state = createInitialTuiState(process.cwd(), report);
-  state = applyAction(state, { type: 'toggle' });
-  state = applyAction(state, { type: 'move', delta: 1 });
-  state = applyAction(state, { type: 'toggle' });
+  const { state } = openFirstFindingDetail(
+    singleFindingJson('maintainability', {
+      ruleId: 'unused-export',
+      id: 'w1',
+      level: 'warn',
+      file: 'src/a.ts',
+      line: 1,
+      message: longMessage,
+    }),
+  );
 
   const frame = renderFrame(state, buildVisibleRows(state), 60, 20, false);
   assert.ok(frame.includes('public package entry points'));
@@ -251,26 +255,17 @@ test('new navigation, filter reset, group toggle, and detail scroll actions work
 });
 
 test('renderFrame displays source context, recipe badge, and sub-bar counts, and clipboard formatter includes details', () => {
-  const json = JSON.stringify({
-    maintainability: {
-      findings: [
-        {
-          ruleId: 'unused-export',
-          id: 'r1',
-          level: 'warn',
-          file: 'src/types.ts',
-          line: 3,
-          message: 'Unused type export',
-          suggestedRecipe: 'verified-private-types',
-        },
-      ],
-    },
-  });
-  const report = parseCheckJsonToTuiFindings(json, process.cwd());
-  let state = createInitialTuiState(process.cwd(), report);
-  state = applyAction(state, { type: 'toggle' });
-  state = applyAction(state, { type: 'move', delta: 1 });
-  state = applyAction(state, { type: 'toggle' });
+  const { report, state } = openFirstFindingDetail(
+    singleFindingJson('maintainability', {
+      ruleId: 'unused-export',
+      id: 'r1',
+      level: 'warn',
+      file: 'src/types.ts',
+      line: 3,
+      message: 'Unused type export',
+      suggestedRecipe: 'verified-private-types',
+    }),
+  );
 
   const snippet = ['  2 │ const x = 1;', '▶ 3 │ export type Foo = string;', '  4 │ const y: Foo = "a";'];
   const frame = renderFrame(state, buildVisibleRows(state), 110, 22, false, () => snippet);

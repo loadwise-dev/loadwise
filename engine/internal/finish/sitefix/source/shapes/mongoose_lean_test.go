@@ -1,106 +1,56 @@
 package shapes
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
-	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/sourcetest"
 )
 
 func TestMongooseLeanFix(t *testing.T) {
-	builder := Builders()["mongoose-missing-lean"]
-	cases := []struct {
-		name   string
-		code   string
-		target string
-		want   string
-	}{
+	sourcetest.RunSiteCases(t, "mongoose-missing-lean", Builders()["mongoose-missing-lean"], []sourcetest.SiteCase{
 		{
-			name:   "simple find",
-			code:   "return await User.find({ active: true });\n",
-			target: "User.find({ active: true })",
-			want:   "return await User.find({ active: true }).lean();\n",
+			Name:          "simple find",
+			File:          "users.ts",
+			Code:          "return await User.find({ active: true });\n",
+			Target:        "User.find({ active: true })",
+			Want:          "return await User.find({ active: true }).lean();\n",
+			RequireReview: true,
 		},
 		{
-			name:   "chained sort and limit",
-			code:   "return await User.find({ active: true }).sort({ createdAt: -1 }).limit(10);\n",
-			target: "User.find({ active: true })",
-			want:   "return await User.find({ active: true }).sort({ createdAt: -1 }).limit(10).lean();\n",
+			Name:          "chained sort and limit",
+			File:          "users.ts",
+			Code:          "return await User.find({ active: true }).sort({ createdAt: -1 }).limit(10);\n",
+			Target:        "User.find({ active: true })",
+			Want:          "return await User.find({ active: true }).sort({ createdAt: -1 }).limit(10).lean();\n",
+			RequireReview: true,
 		},
 		{
-			name:   "inserted before exec",
-			code:   "return await User.findById(id).select('name').exec();\n",
-			target: "User.findById(id)",
-			want:   "return await User.findById(id).select('name').lean().exec();\n",
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			file := sitefix.NewFile("users.ts", "/project/users.ts", tc.code, nil)
-			offset := strings.Index(tc.code, tc.target)
-			res := builder(sitefix.Input{
-				Finding: jsv.NewObject(jsv.Member{Key: "ruleId", Value: "mongoose-missing-lean"}),
-				File:    file,
-				Node:    sitefix.NodeAt(file, offset),
-				Offset:  offset,
-			})
-			if res == nil {
-				t.Fatal("expected fix result, got nil")
-			}
-			if !res.RequiresReview {
-				t.Error("expected RequiresReview = true")
-			}
-			if got := sitefix.ApplyEdits(tc.code, res.Edits); got != tc.want {
-				t.Errorf("got %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestMongooseLeanFix_Guards(t *testing.T) {
-	builder := Builders()["mongoose-missing-lean"]
-	cases := []struct {
-		name   string
-		code   string
-		target string
-		reason string
-	}{
-		{
-			name:   "already has lean",
-			code:   "return await User.find({ active: true }).lean();\n",
-			target: "User.find({ active: true })",
+			Name:          "inserted before exec",
+			File:          "users.ts",
+			Code:          "return await User.findById(id).select('name').exec();\n",
+			Target:        "User.findById(id)",
+			Want:          "return await User.findById(id).select('name').lean().exec();\n",
+			RequireReview: true,
 		},
 		{
-			name:   "contextualReason present",
-			code:   "return User.find({ active: true });\n",
-			target: "User.find({ active: true })",
-			reason: "The callback supplies a query builder. Check hydration where the query executes.",
+			Name:   "already has lean",
+			File:   "users.ts",
+			Code:   "return await User.find({ active: true }).lean();\n",
+			Target: "User.find({ active: true })",
 		},
 		{
-			name:   "unknown chained method",
-			code:   "return await User.find({ active: true }).customHelper();\n",
-			target: "User.find({ active: true })",
+			Name:   "contextualReason present",
+			File:   "users.ts",
+			Code:   "return User.find({ active: true });\n",
+			Target: "User.find({ active: true })",
+			Extra:  []jsv.Member{{Key: "contextualReason", Value: "The callback supplies a query builder. Check hydration where the query executes."}},
 		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			file := sitefix.NewFile("users.ts", "/project/users.ts", tc.code, nil)
-			offset := strings.Index(tc.code, tc.target)
-			finding := jsv.NewObject(jsv.Member{Key: "ruleId", Value: "mongoose-missing-lean"})
-			if tc.reason != "" {
-				finding.Set("contextualReason", tc.reason)
-			}
-			if got := builder(sitefix.Input{
-				Finding: finding,
-				File:    file,
-				Node:    sitefix.NodeAt(file, offset),
-				Offset:  offset,
-			}); got != nil {
-				t.Errorf("expected nil for %q, got %+v", tc.name, got)
-			}
-		})
-	}
+		{
+			Name:   "unknown chained method",
+			File:   "users.ts",
+			Code:   "return await User.find({ active: true }).customHelper();\n",
+			Target: "User.find({ active: true })",
+		},
+	})
 }

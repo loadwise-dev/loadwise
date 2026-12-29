@@ -417,6 +417,12 @@ export type TuiAction =
 const modes: readonly TuiMode[] = ['rule', 'file', 'flat'];
 const severities: readonly TuiSeverityFilter[] = ['all', 'error', 'warning', 'note'];
 
+function resetCursor(next: TuiState): void {
+  next.cursor = 0;
+  next.scrollTop = 0;
+  next.detailScroll = 0;
+}
+
 export function applyAction(state: TuiState, action: TuiAction, listHeight = 20): TuiState {
   const next: TuiState = { ...state };
   if (action.type === 'clearConfirm') {
@@ -458,8 +464,7 @@ export function applyAction(state: TuiState, action: TuiAction, listHeight = 20)
   }
   if (action.type === 'setQuery') {
     next.query = action.query;
-    next.cursor = 0;
-    next.scrollTop = 0;
+    resetCursor(next);
     return next;
   }
   if (action.type === 'endSearch') {
@@ -469,26 +474,21 @@ export function applyAction(state: TuiState, action: TuiAction, listHeight = 20)
   if (action.type === 'clearSearch') {
     next.query = '';
     next.searchActive = false;
-    next.cursor = 0;
-    next.scrollTop = 0;
+    resetCursor(next);
     return next;
   }
   if (action.type === 'cycleMode') {
     const idx = modes.indexOf(state.mode);
     next.mode = modes[(idx + 1) % modes.length];
-    next.cursor = 0;
-    next.scrollTop = 0;
+    resetCursor(next);
     next.detailOpen = false;
-    next.detailScroll = 0;
     return next;
   }
   if (action.type === 'setMode') {
     if (state.mode === action.mode) return next;
     next.mode = action.mode;
-    next.cursor = 0;
-    next.scrollTop = 0;
+    resetCursor(next);
     next.detailOpen = false;
-    next.detailScroll = 0;
     return next;
   }
   if (action.type === 'resetFilters') {
@@ -497,18 +497,14 @@ export function applyAction(state: TuiState, action: TuiAction, listHeight = 20)
     next.fixableOnly = false;
     next.query = '';
     next.searchActive = false;
-    next.cursor = 0;
-    next.scrollTop = 0;
-    next.detailScroll = 0;
+    resetCursor(next);
     next.statusMessage = 'Filters reset.';
     return next;
   }
   if (action.type === 'cycleSeverity') {
     const idx = severities.indexOf(state.sevFilter);
     next.sevFilter = severities[(idx + 1) % severities.length];
-    next.cursor = 0;
-    next.scrollTop = 0;
-    next.detailScroll = 0;
+    resetCursor(next);
     return next;
   }
   if (action.type === 'cycleChecker') {
@@ -516,16 +512,12 @@ export function applyAction(state: TuiState, action: TuiAction, listHeight = 20)
     const options: TuiCheckerFilter[] = ['all', ...present];
     const idx = options.indexOf(state.checkerFilter);
     next.checkerFilter = options[(idx + 1) % options.length];
-    next.cursor = 0;
-    next.scrollTop = 0;
-    next.detailScroll = 0;
+    resetCursor(next);
     return next;
   }
   if (action.type === 'toggleFixable') {
     next.fixableOnly = !state.fixableOnly;
-    next.cursor = 0;
-    next.scrollTop = 0;
-    next.detailScroll = 0;
+    resetCursor(next);
     return next;
   }
 
@@ -552,9 +544,7 @@ export function applyAction(state: TuiState, action: TuiAction, listHeight = 20)
     return next;
   }
   if (action.type === 'top') {
-    next.cursor = 0;
-    next.scrollTop = 0;
-    next.detailScroll = 0;
+    resetCursor(next);
     return next;
   }
   if (action.type === 'bottom') {
