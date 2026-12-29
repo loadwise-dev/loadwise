@@ -13,8 +13,28 @@ type NoticeConnection = Pick<Connection, 'sendNotification'> & {
 
 const maxReasonLength = 160;
 
+function isInformationalNote(line: string): boolean {
+  if (line.startsWith('Note: Checking ') && line.includes('additional source file(s) outside the initial projects')) {
+    return true;
+  }
+  if (line.startsWith('Note: dependency vulnerability checks need --online')) {
+    return true;
+  }
+  if (line.startsWith('Note: no frontend sources')) {
+    return true;
+  }
+  if (line.startsWith('Note: the project config in ') && line.includes('does not set "allowJs"')) {
+    return true;
+  }
+  return false;
+}
+
 function firstLine(note: string): string {
-  const line = note.trim().split(/\r?\n/, 1)[0];
+  const lines = note
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const line = lines.find((candidate) => !isInformationalNote(candidate)) ?? lines[0] ?? '';
   const shortened = line.length > maxReasonLength ? line.slice(0, maxReasonLength - 1) + '…' : line;
   return /[.!?…]$/.test(shortened) ? shortened : shortened + '.';
 }

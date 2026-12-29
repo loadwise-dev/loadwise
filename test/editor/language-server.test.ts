@@ -1856,7 +1856,7 @@ test('inline recommendations show exact and manual guidance at the end of each v
     .split(/(?<=\.) /)
     .map((sentence, index) => (index === 0 ? sentence : String.fromCodePoint(0x2460 + index - 1) + ' ' + sentence))
     .join('  ');
-  assert.equal(second.label, 'Manual · ' + numberedAdvice + ' +1');
+  assert.equal(second.label, 'Manual fix · ' + numberedAdvice + ' +1');
   const details = String(record(second.tooltip).value);
   assert.match(details, /Confirm the lookup contract afterwards/);
   assert.match(details, /Use the primary connection/);
@@ -1869,7 +1869,7 @@ test('inline recommendations show exact and manual guidance at the end of each v
 
   const [longLine] = list(await hints(2, 3)).map(record);
   assert.deepEqual(longLine.position, { line: 2, character: text.split('\n')[2].length });
-  assert.equal(longLine.label, 'Manual · Group the arguments.');
+  assert.equal(longLine.label, 'Manual fix · Group the arguments.');
 
   const [reviewLine] = list(await hints(3, 4)).map(record);
   assert.equal(reviewLine.label, 'Tab to fix · ' + replacement);
@@ -1886,7 +1886,7 @@ test('inline recommendations show exact and manual guidance at the end of each v
     { status: rows[0].status, replacement: rows[0].replacement, reason: rows[0].reason, steps: rows[0].steps },
     { status: 'Tab to fix', replacement: 'ONE();', reason: '', steps: [] },
   );
-  assert.equal(rows[1].status, 'Manual');
+  assert.equal(rows[1].status, 'Manual fix');
   assert.equal(rows[1].reason, firstSentence);
   assert.deepEqual(rows[1].steps, laterSentences);
   assert.equal(rows[1].replacement, '');

@@ -25,7 +25,7 @@ test('interactive editor hints guide setup and starting an inactive task', async
   const directory = tempDirectory(context, 'loadwise-editor-hint-');
   const code = { TERM_PROGRAM: 'vscode' };
   const hint = (env: NodeJS.ProcessEnv) => editorSetupHint(directory, env);
-  assert.match((await hint(code)) ?? '', /editor setup --no-extension$/);
+  assert.match((await hint(code)) ?? '', /editor setup \(or add --no-extension for Problems only\)$/);
   assert.match((await hint({ NVIM: 'running' })) ?? '', /--no-extension --editor nvim$/);
   assert.match((await hint({ TERMINAL_EMULATOR: 'JetBrains-JediTerm' })) ?? '', /--editor jetbrains$/);
   assert.match((await hint({})) ?? '', /editor setup --help$/);
@@ -559,7 +559,7 @@ test('a check that asks the launcher for the editor hint prints setup guidance',
   const printed: string[] = [];
   context.mock.method(console, 'error', (line: string) => printed.push(line));
   await handleLauncherRequest(request, ['check'], Date.now());
-  assert.match(printed.join('\n'), /npx loadwise editor setup --no-extension/);
+  assert.match(printed.join('\n'), /npx loadwise editor setup \(or add --no-extension for Problems only\)/);
 });
 
 for (const format of ['json', 'text'] as const) {
