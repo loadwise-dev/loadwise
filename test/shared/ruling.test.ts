@@ -15,10 +15,12 @@ import {
 } from '../../scripts/ruling.js';
 import type { RulingSnapshot } from '../../scripts/ruling.js';
 import { hashLabelLine } from '../../scripts/score-corpus-label-code.js';
+import { removeTempDirectory, type CleanupContext } from './temp-project.js';
 
 // Fixture checkout: <root>/corpus/demo/src/a.ts, scanned from <root>.
-function fixture() {
+function fixture(context: CleanupContext) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruling-'));
+  context.after(() => removeTempDirectory(root));
   const repoDir = path.join(root, 'corpus', 'demo');
   fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
   fs.writeFileSync(path.join(repoDir, 'src', 'a.ts'), ['const a = 1;', '  JSON.stringify(x);', 'done();'].join('\n'));
@@ -27,8 +29,8 @@ function fixture() {
 
 const repo = { name: 'demo', commit: 'c0ffee' };
 
-test('normalizeFindings stores repo-relative files, line hashes and flags, never absolute paths', () => {
-  const { root, repoDir } = fixture();
+test('normalizeFindings stores repo-relative files, line hashes and flags, never absolute paths', (context) => {
+  const { root, repoDir } = fixture(context);
   const likelyFinding = {
     ruleId: 'json-stringify-in-loop',
     file: path.join('corpus', 'demo', 'src', 'a.ts'),

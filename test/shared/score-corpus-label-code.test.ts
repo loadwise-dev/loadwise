@@ -12,11 +12,13 @@ import { scoreUnits } from '../../scripts/score-corpus-metrics.js';
 import { sampleWarnings } from '../../scripts/score-corpus-sample.js';
 import { computeLabelDigest } from '../../scripts/score-corpus.js';
 import type { Label, ScanUnit } from '../../scripts/score-corpus-metrics.js';
+import { removeTempDirectory, type CleanupContext } from './temp-project.js';
 
 const SOURCE = ['const a = 1;', '  await risky( x );', 'done();'].join('\n');
 
-function makeRepo(source: string): string {
+function makeRepo(context: CleanupContext, source: string): string {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'label-code-'));
+  context.after(() => removeTempDirectory(directory));
   fs.writeFileSync(path.join(directory, 'a.ts'), source);
   return directory;
 }
@@ -46,40 +48,40 @@ test('hash normalization trims and collapses whitespace', () => {
   assert.notEqual(hashLabelLine('x'), hashLabelLine('y'));
 });
 
-test('a shifted line matches by hash and is reported', () => {
-  const result = score([label()], [finding(2)], makeRepo(SOURCE));
+test('a shifted line matches by hash and is reported', (context) => {
+  const result = score([label()], [finding(2)], makeRepo(context, SOURCE));
   assert.equal(result.rules['rel/rule-x'].tp, 1);
   assert.equal(result.rules['rel/rule-x'].unlabelled, 0);
   assert.equal(result.labelResults[0].viaHash, true);
 });
 
-test('an exact line match does not use the hash', () => {
-  const result = score([label({ line: 2 })], [finding(2)], makeRepo(SOURCE));
+test('an exact line match does not use the hash', (context) => {
+  const result = score([label({ line: 2 })], [finding(2)], makeRepo(context, SOURCE));
   assert.equal(result.rules['rel/rule-x'].tp, 1);
   assert.equal(result.labelResults[0].viaHash, undefined);
 });
 
-test('a different rule or different line text does not match', () => {
-  const repo = makeRepo(SOURCE);
+test('a different rule or different line text does not match', (context) => {
+  const repo = makeRepo(context, SOURCE);
   assert.equal(score([label()], [finding(2, 'other-rule')], repo).rules['rel/rule-x'].missed, 1);
   assert.equal(score([label()], [finding(1)], repo).rules['rel/rule-x'].missed, 1);
 });
 
-test('one finding cannot satisfy two labels', () => {
-  const result = score([label({ line: 10 }), label({ line: 30 })], [finding(2)], makeRepo(SOURCE));
+test('one finding cannot satisfy two labels', (context) => {
+  const result = score([label({ line: 10 }), label({ line: 30 })], [finding(2)], makeRepo(context, SOURCE));
   assert.equal(result.rules['rel/rule-x'].tp, 1);
   assert.equal(result.rules['rel/rule-x'].missed, 1);
 });
 
-test('the nearest identical line wins', () => {
-  const repo = makeRepo(['dup();', 'dup();', 'x', 'x', 'dup();'].join('\n'));
+test('the nearest identical line wins', (context) => {
+  const repo = makeRepo(context, ['dup();', 'dup();', 'x', 'x', 'dup();'].join('\n'));
   const result = score([label({ line: 4, code: hashLabelLine('dup();') })], [finding(1), finding(5)], repo);
   assert.equal(result.rules['rel/rule-x'].tp, 1);
   assert.equal(result.rules['rel/rule-x'].unlabelled, 1);
 });
 
-test('a label whose line still holds its code is not moved to an identical line elsewhere', () => {
-  const repo = makeRepo(['dup();', 'x', 'dup();'].join('\n'));
+test('a label whose line still holds its code is not moved to an identical line elsewhere', (context) => {
+  const repo = makeRepo(context, ['dup();', 'x', 'dup();'].join('\n'));
   const result = score([label({ line: 3, verdict: 'fp', code: hashLabelLine('dup();') })], [finding(1)], repo);
   assert.equal(result.rules['rel/rule-x'].fp, 0);
   assert.equal(result.rules['rel/rule-x'].unlabelled, 1);
@@ -124,8 +126,8 @@ test('compareLabels reports agreement and disagreements', () => {
   );
 });
 
-test('exact-line labels consume findings one-to-one', () => {
-  const repo = makeRepo(SOURCE);
+test('exact-line labels consume findings one-to-one', (context) => {
+  const repo = makeRepo(context, SOURCE);
   const first = label({ line: 2, note: 'Icon' });
   const second = label({ line: 2, note: 'Text' });
   const one = score([first, second], [finding(2)], repo);
@@ -140,15 +142,16 @@ test('exact-line labels consume findings one-to-one', () => {
   assert.equal(two.rules['rel/rule-x'].unlabelled, 0);
 });
 
-test('a second finding on a labelled line is unlabelled', () => {
-  const result = score([label({ line: 2 })], [finding(2), finding(2)], makeRepo(SOURCE));
+test('a second finding on a labelled line is unlabelled', (context) => {
+  const result = score([label({ line: 2 })], [finding(2), finding(2)], makeRepo(context, SOURCE));
   assert.equal(result.rules['rel/rule-x'].tp, 1);
   assert.equal(result.rules['rel/rule-x'].unlabelled, 1);
 });
 
-test('hash matching picks the nearest label whatever the label order', () => {
+test('hash matching picks the nearest label whatever the label order', (context) => {
   // The labelled lines 10 and 20 changed, so both labels moved and the hash fallback applies.
   const repo = makeRepo(
+    context,
     Array.from({ length: 30 }, (_, index) => (index === 9 || index === 19 ? 'moved();' : 'dup();')).join('\n'),
   );
   const code = hashLabelLine('dup();');
@@ -165,9 +168,10 @@ test('hash matching picks the nearest label whatever the label order', () => {
   }
 });
 
-test('an equidistant match between opposite verdicts is left unresolved for review', () => {
+test('an equidistant match between opposite verdicts is left unresolved for review', (context) => {
   // The labelled lines 10 and 20 changed, so both labels moved and the hash fallback applies.
   const repo = makeRepo(
+    context,
     Array.from({ length: 30 }, (_, index) => (index === 9 || index === 19 ? 'moved();' : 'dup();')).join('\n'),
   );
   const code = hashLabelLine('dup();');
@@ -182,8 +186,8 @@ test('an equidistant match between opposite verdicts is left unresolved for revi
   }
 });
 
-test('the hash fallback reads the pinned commit, not uncommitted edits', () => {
-  const repo = makeRepo(SOURCE);
+test('the hash fallback reads the pinned commit, not uncommitted edits', (context) => {
+  const repo = makeRepo(context, SOURCE);
   const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
   git('init', '-q');
   git('add', 'a.ts');
@@ -206,8 +210,8 @@ test('findings hidden only by the visibility policy count when policy-hidden sco
   assert.deepEqual([candidate.tp, candidate.fp, candidate.contextual], [1, 0, 1]);
 });
 
-test('a finding a label claimed by hash is not sampled again as unreviewed', () => {
-  const repo = makeRepo(SOURCE);
+test('a finding a label claimed by hash is not sampled again as unreviewed', (context) => {
+  const repo = makeRepo(context, SOURCE);
   const unit: ScanUnit = { repo: 'r', pillar: 'rel', findings: [finding(2)], sourceDir: repo };
   const labels = { r: [label()] };
   const { labelResults, rules } = scoreUnits([unit], labels);

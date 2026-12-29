@@ -63,11 +63,8 @@ const allowedFixedWaits = new Map([
   [
     'test/editor/language-server.test.ts',
     {
-      waits: 2,
-      reason:
-        'One wait outlasts the scan debounce to prove no second watcher starts; the 100 ms one is ' +
-        pendingConversion +
-        '.',
+      waits: 1,
+      reason: 'Outlasts the scan debounce to prove no second watcher starts.',
     },
   ],
   [

@@ -43,6 +43,16 @@ function stopMarked(marker: string): void {
 
 const pause = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
+async function waitForNoMarkedProcesses(marker: string): Promise<number[]> {
+  const deadline = Date.now() + fixtureCleanupTimeoutMs;
+  let remaining = markedProcessIds(marker);
+  while (remaining.length > 0 && Date.now() < deadline) {
+    await pause(fixturePollMs);
+    remaining = markedProcessIds(marker);
+  }
+  return remaining;
+}
+
 function idleScript(marker: string, ready?: string): string {
   const signal = ready
     ? `const fs = require('node:fs');
@@ -94,8 +104,7 @@ test('killOrphanedDescendants stops the descendants of a process that is already
   assert.deepEqual(new Set(markedProcessIds(marker)), new Set(pids));
   const cleanup = killOrphanedDescendants(leaderPid, startedAt, endedAt, nodeRoot);
   assert.equal(cleanup.status, 0, cleanup.error?.message ?? `Cleanup exited with signal ${cleanup.signal}.`);
-  await pause(settleMs);
-  assert.deepEqual(markedProcessIds(marker), []);
+  assert.deepEqual(await waitForNoMarkedProcesses(marker), []);
 });
 
 test('the cleanup script also stops a child started after its first inventory', { skip }, async (context) => {
@@ -139,8 +148,7 @@ test('the cleanup script also stops a child started after its first inventory', 
   });
   assert.equal(cleanup.status, 0, cleanup.error?.message ?? cleanup.stderr);
   assert.ok(Number(fs.readFileSync(childReady, 'utf8')) > 0);
-  await pause(settleMs);
-  assert.deepEqual(markedProcessIds(marker), []);
+  assert.deepEqual(await waitForNoMarkedProcesses(marker), []);
 });
 
 // A leader that starts one marked child suspended, as MSYS2 does before it resumes a forked or spawned process, and

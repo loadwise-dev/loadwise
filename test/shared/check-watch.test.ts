@@ -487,7 +487,7 @@ test(
     });
     const lines = () => fs.readFileSync(output, 'utf8').split('\n').slice(0, -1);
     async function waitForReports(count: number) {
-      while (lines().length < count) await delay(100);
+      await until(() => lines().length >= count, `watch report ${count}`, scanBudgetMs);
       return lines().map((line) => JSON.parse(line));
     }
 
@@ -717,7 +717,11 @@ test(
       for (const exitCode of [0, 1, 99]) {
         const worker = Object.assign(new childProcess.ChildProcess(), { pid: -1 });
         const stopped = stopWatchWorker(worker);
-        while (worker.listenerCount('exit') === 0) await delay(1);
+        await until(
+          () => worker.listenerCount('exit') > 0,
+          'the stop request to register its exit listener',
+          eventDeadlineMilliseconds(),
+        );
         Object.assign(worker, { exitCode });
         worker.emit('exit', exitCode, null);
         assert.equal(await stopped, exitCode !== 99);
