@@ -248,10 +248,19 @@ test('awaiting closeEngineSession waits for the worker to exit', async (context)
 function isProcessAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
-    return true;
   } catch (error) {
     return errorCode(error) !== 'ESRCH';
   }
+  if (process.platform === 'linux') {
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      const state = stat.slice(stat.lastIndexOf(') ') + 2).trimStart()[0];
+      if (state === 'Z' || state === 'X') return false;
+    } catch (error) {
+      if (errorCode(error) === 'ENOENT') return false;
+    }
+  }
+  return true;
 }
 
 async function waitForProcessExit(pid: number, timeoutMs = 3_000): Promise<boolean> {
