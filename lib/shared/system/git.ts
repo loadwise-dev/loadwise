@@ -340,31 +340,32 @@ function resolveGitDirPaths(directory: string): RepositoryConfigPaths | undefine
   for (;;) {
     const marker = path.join(folder, '.git');
     const stat = fs.lstatSync(marker, { throwIfNoEntry: false });
-    if (stat) {
-      let gitDir: string;
-      if (stat.isDirectory()) {
-        gitDir = marker;
-      } else if (stat.isFile() && stat.size <= maxGitdirFileBytes) {
-        const match = /^gitdir:\s*(.+?)\r?\n?$/m.exec(fs.readFileSync(marker, 'utf8'));
-        if (!match) return undefined;
-        gitDir = path.resolve(folder, match[1]);
-      } else {
-        return undefined;
-      }
-      const commonFile = path.join(gitDir, 'commondir');
-      const commonStat = fs.lstatSync(commonFile, { throwIfNoEntry: false });
-      const commonDir =
-        commonStat?.isFile() && commonStat.size <= maxGitdirFileBytes
-          ? path.resolve(gitDir, fs.readFileSync(commonFile, 'utf8').trim())
-          : gitDir;
-      return {
-        gitDir: fs.realpathSync.native(gitDir),
-        commonDir: fs.realpathSync.native(commonDir),
-      };
+    if (!stat) {
+      const parent = path.dirname(folder);
+      if (parent === folder) return undefined;
+      folder = parent;
+      continue;
     }
-    const parent = path.dirname(folder);
-    if (parent === folder) return undefined;
-    folder = parent;
+    let gitDir: string;
+    if (stat.isDirectory()) {
+      gitDir = marker;
+    } else if (stat.isFile() && stat.size <= maxGitdirFileBytes) {
+      const match = /^gitdir:\s*(.+?)\r?\n?$/m.exec(fs.readFileSync(marker, 'utf8'));
+      if (!match) return undefined;
+      gitDir = path.resolve(folder, match[1]);
+    } else {
+      return undefined;
+    }
+    const commonFile = path.join(gitDir, 'commondir');
+    const commonStat = fs.lstatSync(commonFile, { throwIfNoEntry: false });
+    const commonDir =
+      commonStat?.isFile() && commonStat.size <= maxGitdirFileBytes
+        ? path.resolve(gitDir, fs.readFileSync(commonFile, 'utf8').trim())
+        : gitDir;
+    return {
+      gitDir: fs.realpathSync.native(gitDir),
+      commonDir: fs.realpathSync.native(commonDir),
+    };
   }
 }
 

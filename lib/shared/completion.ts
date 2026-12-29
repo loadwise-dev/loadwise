@@ -150,19 +150,7 @@ async function runCompletion(
     for (const child of subcommands) {
       const fullName = `${command} ${child}`;
       const childHelp = await readHelp([command, child]);
-      if (childHelp) {
-        const nested = discoverSubcommands(fullName, childHelp);
-        const childScope = scopeFromHelp(fullName, childHelp, nested);
-        if (nested.length) {
-          const nestedOptions = new Set(childScope.options);
-          for (const grandchild of nested) {
-            const subScope = scopeFromHelp(`${fullName} ${grandchild}`, childHelp);
-            for (const option of subScope.options) nestedOptions.add(option);
-          }
-          childScope.options = [...nestedOptions].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-        }
-        scopes[fullName] = childScope;
-      }
+      if (childHelp) scopes[fullName] = buildChildScope(fullName, childHelp);
     }
   }
   scopes.completion = { ...scopes.completion, subcommands: shells };
@@ -174,6 +162,18 @@ async function runCompletion(
   };
   console.log(generate(model));
   return 0;
+}
+
+function buildChildScope(fullName: string, childHelp: string): CompletionScope {
+  const nested = discoverSubcommands(fullName, childHelp);
+  const childScope = scopeFromHelp(fullName, childHelp, nested);
+  if (!nested.length) return childScope;
+  const nestedOptions = new Set(childScope.options);
+  for (const grandchild of nested) {
+    for (const option of scopeFromHelp(`${fullName} ${grandchild}`, childHelp).options) nestedOptions.add(option);
+  }
+  childScope.options = [...nestedOptions].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return childScope;
 }
 
 export { runCompletion };

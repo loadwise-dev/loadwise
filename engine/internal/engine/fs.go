@@ -561,12 +561,24 @@ type jobFS struct {
 	*scanFS
 	virtual map[string]string // canonical path -> text of a Vue or Svelte script block
 	// program is set once the job's program is built.
-	program *rule.Program
-	mutex   sync.Mutex
-	read    map[string]struct{}
-	probed  map[string]struct{}
-	listed  map[string]struct{}
-	linked  map[string]string
+	program  *rule.Program
+	unshared bool
+	mutex    sync.Mutex
+	read     map[string]struct{}
+	probed   map[string]struct{}
+	listed   map[string]struct{}
+	linked   map[string]string
+}
+
+func (fileSystem *jobFS) fork() *jobFS {
+	view := &jobFS{scanFS: fileSystem.scanFS, virtual: fileSystem.virtual, unshared: true}
+	if !fileSystem.omitInputs {
+		view.read = map[string]struct{}{}
+		view.probed = map[string]struct{}{}
+		view.listed = map[string]struct{}{}
+		view.linked = map[string]string{}
+	}
+	return view
 }
 
 func newJobFS(shared *scanFS, virtualScripts [][2]string) *jobFS {
@@ -610,6 +622,10 @@ func (fileSystem *jobFS) skipVirtualWatch(path string) bool {
 
 func (fileSystem *jobFS) record(set map[string]struct{}, path string) {
 	if fileSystem.omitInputs || bundled.IsBundled(path) {
+		return
+	}
+	if fileSystem.unshared {
+		set[path] = struct{}{}
 		return
 	}
 	fileSystem.mutex.Lock()
@@ -702,9 +718,13 @@ func (fileSystem *jobFS) Realpath(path string) string {
 		resolved = fileSystem.scanFS.Realpath(path)
 	}
 	if !fileSystem.omitInputs && !bundled.IsBundled(path) {
-		fileSystem.mutex.Lock()
-		fileSystem.linked[path] = resolved
-		fileSystem.mutex.Unlock()
+		if fileSystem.unshared {
+			fileSystem.linked[path] = resolved
+		} else {
+			fileSystem.mutex.Lock()
+			fileSystem.linked[path] = resolved
+			fileSystem.mutex.Unlock()
+		}
 	}
 	return resolved
 }

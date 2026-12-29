@@ -50,7 +50,9 @@ func (s *standaloneRun) maint() (*Result, error) {
 		}
 	}
 	if empty {
-		s.note(check.Settings.Notes...)
+		if check.Settings != nil {
+			s.note(check.Settings.Notes...)
+		}
 		return s.maintWithoutChangedFiles(root)
 	}
 	if config := args.value("config"); config != nil {

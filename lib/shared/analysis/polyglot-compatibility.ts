@@ -351,19 +351,19 @@ function maskPhpCode(
       // `?>` ends the comment too; the statement terminator must not stay inside it.
       if (text.startsWith('?>', commentEnd)) blankPhpText(input, index, commentEnd);
       index = commentEnd;
+      continue;
+    }
+    const character = text[index];
+    if (character === "'" || character === '"' || character === '`') {
+      const end = phpStringEnd(source, index);
+      if (maskPHPStringNuls(input, index, end)) masked = true;
+      index = end;
+    } else if ((character === 'e' || character === 'E') && isPHPExponentClass(source, index)) {
+      input[index] = 0x5f;
+      masked = true;
+      index++;
     } else {
-      const character = text[index];
-      if (character === "'" || character === '"' || character === '`') {
-        const end = phpStringEnd(source, index);
-        if (maskPHPStringNuls(input, index, end)) masked = true;
-        index = end;
-      } else if ((character === 'e' || character === 'E') && isPHPExponentClass(source, index)) {
-        input[index] = 0x5f;
-        masked = true;
-        index++;
-      } else {
-        index = phpTokenEnd(source, text, index);
-      }
+      index = phpTokenEnd(source, text, index);
     }
   }
   return { end: index, closed: false, masked };
