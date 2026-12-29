@@ -232,3 +232,74 @@ func TestCompareGraphqlReadsCRLFComments(t *testing.T) {
 		t.Errorf("CRLF: %v %v, want %v", got, err, want)
 	}
 }
+
+func TestCompareDtoLiteralUnionRoles(t *testing.T) {
+	dto := func(status string) string {
+		return "export class OrderDto { status: " + status + "; }"
+	}
+	tests := []struct {
+		name      string
+		before    string
+		after     string
+		roles     map[string]bool
+		wantRules []string
+	}{
+		{
+			name:      "output widening breaks clients",
+			before:    "'a' | 'b'",
+			after:     "'a' | 'b' | 'c'",
+			roles:     map[string]bool{roleOutput: true},
+			wantRules: []string{"api-type-changed"},
+		},
+		{
+			name:      "output replacement breaks clients",
+			before:    "'a'",
+			after:     "'b'",
+			roles:     map[string]bool{roleOutput: true},
+			wantRules: []string{"api-type-changed"},
+		},
+		{
+			name:      "output narrowing is safe",
+			before:    "'a' | 'b'",
+			after:     "'a'",
+			roles:     map[string]bool{roleOutput: true},
+			wantRules: nil,
+		},
+		{
+			name:      "dual-role narrowing reports removed input value only",
+			before:    "'a' | 'b'",
+			after:     "'a'",
+			roles:     map[string]bool{roleInput: true, roleOutput: true},
+			wantRules: []string{"api-enum-value-removed"},
+		},
+		{
+			name:      "dual-role widening reports output type change",
+			before:    "'a' | 'b'",
+			after:     "'a' | 'b' | 'c'",
+			roles:     map[string]bool{roleInput: true, roleOutput: true},
+			wantRules: []string{"api-type-changed"},
+		},
+		{
+			name:      "input-only widening is safe",
+			before:    "'a' | 'b'",
+			after:     "'a' | 'b' | 'c'",
+			roles:     map[string]bool{roleInput: true},
+			wantRules: nil,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			findings, err := compareDto(dto(tc.before), dto(tc.after), "OrderDto", tc.roles, dtoOptions{file: "order.dto.ts"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, finding := range findings {
+				got = append(got, finding.RuleID())
+			}
+			if !reflect.DeepEqual(got, tc.wantRules) {
+				t.Fatalf("got rules %v, want %v (%s)", got, tc.wantRules, findingsJSON(findings))
+			}
+		})
+	}
+}

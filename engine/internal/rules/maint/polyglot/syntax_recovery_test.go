@@ -73,16 +73,23 @@ func TestWindowsCallingConvention(t *testing.T) {
 	const header = "#include <Windows.h>\r\n"
 	const declaration = "BOOL WINAPI Dispatch(DWORD key) { return TRUE; }"
 	const callback = "  static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message);"
+	const ntapi = "static VOID NTAPI WorkerRoutine(PVOID ctx);"
 	for source, recoverable := range map[string]bool{
 		header + declaration:                               true,
 		header + "static " + declaration:                   true,
 		header + callback:                                  true,
 		header + "LRESULT CALLBACK Dispatch(HWND hwnd) {}": true,
+		header + ntapi:                                     true,
 		callback: false,
+		ntapi:    false,
 		header + "#define CALLBACK custom\n" + callback:        false,
 		header + "#undef CALLBACK\n" + callback:                false,
+		header + "#define NTAPI custom\n" + ntapi:              false,
+		header + "#undef NTAPI\n" + ntapi:                      false,
 		header + "return CALLBACK Dispatch(hwnd);":             false,
+		header + "return NTAPI WorkerRoutine(ctx);":            false,
 		header + "static LRESULT CALLBACK value;":              false,
+		header + "static VOID NTAPI value;":                    false,
 		"\ufeff" + header + declaration:                        true,
 		declaration:                                            false,
 		header + "#undef WINAPI\n" + declaration:               false,
@@ -91,8 +98,11 @@ func TestWindowsCallingConvention(t *testing.T) {
 		header + "BOOL WINAPI value;":                          false,
 	} {
 		convention := "WINAPI"
-		if strings.Contains(source, "CALLBACK") {
+		switch {
+		case strings.Contains(source, "CALLBACK"):
 			convention = "CALLBACK"
+		case strings.Contains(source, "NTAPI"):
+			convention = "NTAPI"
 		}
 		start := strings.LastIndex(source, convention)
 		evidence := match{RuleID: "syntax-error", Text: convention}

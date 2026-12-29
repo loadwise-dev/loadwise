@@ -80,6 +80,58 @@ CREATE INDEX item_lookup ON public.items(item_id);
 	}
 }
 
+func TestLiquibaseMixedCaseDropsAndReplacements(t *testing.T) {
+	const seed = `
+CREATE TABLE public.Users (id INT PRIMARY KEY, email TEXT);
+CREATE INDEX IDX_USERS_EMAIL ON public.Users(email);
+ALTER TABLE ONLY public.Users ADD CONSTRAINT UQ_USERS_EMAIL UNIQUE (email);
+`
+	const changelog = `databaseChangeLog:
+  - changeSet:
+      changes:
+        - sqlFile:
+            dbms: postgresql
+            path: seed/schema_postgres.sql
+            relativeToChangelogFile: true
+  - changeSet:
+      dbms: postgresql
+      changes:
+        - dropIndex:
+            tableName: Users
+            indexName: IDX_USERS_EMAIL
+        - dropUniqueConstraint:
+            tableName: Users
+            constraintName: UQ_USERS_EMAIL
+        - addUniqueConstraint:
+            tableName: Users
+            columnNames: id,email
+            constraintName: UQ_USERS_ID_EMAIL
+`
+	files := map[string]string{
+		"/project/migrations/seed/schema_postgres.sql": seed,
+		"/project/migrations/seed/schema_mysql.sql":    seed,
+		"/project/migrations/catalog.yaml":             changelog,
+	}
+	live := scanMigrations(vfstest.FromMap(files, false), "/project").Live
+	var postgres, mysql int
+	for _, index := range live {
+		if MigrationDialect(*index.Directory) == "mysql" {
+			mysql++
+			continue
+		}
+		postgres++
+		if index.Primary {
+			continue
+		}
+		if index.Name != "uq_users_id_email" || index.Spelling != "UQ_USERS_ID_EMAIL" || !index.Constraint || !index.Unique || len(index.Keys) != 2 {
+			t.Fatalf("unexpected surviving postgres index: %+v", index)
+		}
+	}
+	if postgres != 2 || mysql != 3 {
+		t.Fatalf("expected primary key and replacement constraint in postgres and untouched mysql, got %+v", live)
+	}
+}
+
 func TestLiquibaseLeavesUnprovenDropsAlone(t *testing.T) {
 	const seed = "CREATE INDEX old_index ON public.events(user_id);"
 	const valid = `databaseChangeLog:

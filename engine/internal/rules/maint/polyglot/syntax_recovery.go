@@ -69,11 +69,11 @@ func maskPHPStringNuls(literal []byte) bool {
 const cppDirective = `(?m)(?:^|\A\x{feff})[ \t]*#[ \t]*`
 
 var windowsHeader = regexp.MustCompile(cppDirective + `include[ \t]*<(?i:windows\.h)>[ \t]*\r?$`)
-var windowsConventionOverride = regexp.MustCompile(cppDirective + `(?:define|undef)[ \t]+(?:WINAPI|CALLBACK)\b`)
-var windowsSignature = regexp.MustCompile(`^[ \t]*(?:static[ \t]+)?(?:BOOL|DWORD|HRESULT|INT|LONG|LRESULT|UINT|VOID|int|void)[ \t]+(WINAPI|CALLBACK)[ \t]+[A-Za-z_]\w*[ \t]*\(`)
+var windowsConventionOverride = regexp.MustCompile(cppDirective + `(?:define|undef)[ \t]+(?:WINAPI|CALLBACK|NTAPI)\b`)
+var windowsSignature = regexp.MustCompile(`^[ \t]*(?:static[ \t]+)?(?:BOOL|DWORD|HRESULT|INT|LONG|LRESULT|UINT|VOID|int|void)[ \t]+(WINAPI|CALLBACK|NTAPI)[ \t]+[A-Za-z_]\w*[ \t]*\(`)
 
 func windowsConventionError(parsed *match) bool {
-	return isSyntaxError(parsed) && (parsed.Text == "WINAPI" || parsed.Text == "CALLBACK")
+	return isSyntaxError(parsed) && (parsed.Text == "WINAPI" || parsed.Text == "CALLBACK" || parsed.Text == "NTAPI")
 }
 
 // The C and C++ grammars see the calling convention before the SDK preprocessor expands it.

@@ -129,7 +129,7 @@ func linesAfter(text string, statement *ast.Node, sourceFile *ast.SourceFile, li
 func importLinesEdit(sourceFile *ast.SourceFile, anchor *ast.Node, namesByModule *orderedModuleImports) (sitefix.Edit, bool) {
 	text := sourceFile.Text()
 	specifier := moduleSpecifierOf(anchor)
-	if specifier == nil || !ast.IsStringLiteralLike(specifier) {
+	if specifier == nil || !ast.IsStringLiteral(specifier) {
 		return sitefix.Edit{}, false
 	}
 	quote := text[fixkit.Start(sourceFile, specifier) : fixkit.Start(sourceFile, specifier)+1]
@@ -262,7 +262,7 @@ func swappedImportEdits(sourceFile *ast.SourceFile, calleeName *ast.Node, promis
 	elements := found.elements
 	specifier := found.specifier
 	text := sourceFile.Text()
-	if !ast.IsStringLiteralLike(specifier) {
+	if !ast.IsStringLiteral(specifier) {
 		return nil
 	}
 	quote := text[fixkit.Start(sourceFile, specifier) : fixkit.Start(sourceFile, specifier)+1]

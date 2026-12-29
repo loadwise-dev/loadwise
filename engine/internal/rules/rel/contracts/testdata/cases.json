@@ -23,6 +23,13 @@
     "file": "src/dto.ts"
    },
    {
+    "ruleId": "api-type-changed",
+    "line": 1,
+    "column": 24,
+    "message": "Property UserDto.kind changed type from 'a' | 'b' to 'a' | 'b' | 'c'. Clients that parse the old type break.",
+    "file": "src/dto.ts"
+   },
+   {
     "ruleId": "api-removed-field",
     "line": 1,
     "column": 55,
@@ -79,6 +86,13 @@
     "line": 1,
     "column": 25,
     "message": "Response property UserDto.né was removed. Clients that read it get undefined. (removed; line 1 is in the version at HEAD)",
+    "file": "src/dto.ts"
+   },
+   {
+    "ruleId": "api-type-changed",
+    "line": 1,
+    "column": 25,
+    "message": "Property UserDto.kind changed type from 'a' | 'b' to 'a' | 'b' | 'c'. Clients that parse the old type break.",
     "file": "src/dto.ts"
    },
    {

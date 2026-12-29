@@ -426,7 +426,9 @@ func (c *dtoComparison) present(label string, oldProperty, newProperty dtoProper
 			c.report("api-enum-value-removed", "new", newProperty,
 				"Request property "+label+" no longer accepts "+strings.Join(removed, ", ")+". Clients that send it are rejected.")
 		}
-		return
+		if !c.isOutput || isSubset(newProperty.literals, oldProperty.literals) {
+			return
+		}
 	}
 	if oldProperty.typeText != "" && newProperty.typeText != "" && oldProperty.typeText != newProperty.typeText &&
 		c.breaksClients(oldProperty, newProperty) {
