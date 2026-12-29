@@ -2,7 +2,7 @@
 // are printed by each checker; the others are built from the same report objects json prints.
 import type { OutputFormat, ReportEntry } from '../types/report-formats.js';
 import { formatCheckstyle, formatGitlab, formatJunit } from './ci-consumers.js';
-import { formatHtml, formatMarkdown } from './readable.js';
+import { formatCompact, formatGrouped, formatHtml, formatMarkdown } from './readable.js';
 import { formatSarif } from './sarif.js';
 import { formatGithub } from './github.js';
 import { formatEditor } from './editor.js';
@@ -18,6 +18,8 @@ const combinedFormatNames: readonly OutputFormat[] = [
   'checkstyle',
   'markdown',
   'html',
+  'compact',
+  'grouped',
   'editor',
 ];
 const renderers: Record<RenderedFormat, FormatRenderer> = {
@@ -28,6 +30,8 @@ const renderers: Record<RenderedFormat, FormatRenderer> = {
   checkstyle: formatCheckstyle,
   markdown: formatMarkdown,
   html: formatHtml,
+  compact: formatCompact,
+  grouped: formatGrouped,
   editor: formatEditor,
 };
 

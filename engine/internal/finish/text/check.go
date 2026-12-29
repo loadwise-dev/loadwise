@@ -13,8 +13,10 @@ import (
 )
 
 const (
-	invalidInputCode = 2
-	thresholdMetCode = 1
+	invalidInputCode       = 2
+	thresholdMetCode       = 1
+	ttyFindingCapThreshold = 15
+	ttyMaxLinesPerChecker  = 35
 	// noSourceConfigReason is the coverage reason of a source checker skipped for lack of a tsconfig or jsconfig.
 	noSourceConfigReason        = "no-source-config"
 	skippedCheckerNextStep      = "To include the skipped checkers, run loadwise from the folder that holds the tsconfig.json or jsconfig.json, or add one to the project."
@@ -99,6 +101,8 @@ type CheckOptions struct {
 	Columns int
 	// Color enables ANSI terminal styling (supportsColor of lib/shared/system/terminal-style.ts).
 	Color bool
+	// Verbose disables automatic TTY truncation when many findings are reported.
+	Verbose bool
 
 	// UsesReadOnlyProjects is usesReadOnlyProjects(options): a source checker runs, no --config or --workspace was
 	// given, and the directory holds conventional (inferred) projects.
@@ -238,6 +242,37 @@ func CheckText(options CheckOptions, runs []*ChildRun, exitCode int) (stdout str
 	if hasPreview && !options.CompleteFixCoverage {
 		complete, preview, hasPreview = false, "", false
 	}
+	totalFindings := 0
+	for _, run := range runs {
+		if run != nil && run.FindingCount != nil {
+			totalFindings += *run.FindingCount
+		}
+	}
+	ttyCompact := options.Columns > 0 && !options.Verbose && totalFindings > ttyFindingCapThreshold
+	if ttyCompact {
+		out.WriteString(StyleSectionHeader("Summary", options.Color) + "\n")
+		for index, checker := range options.Selected {
+			run := runAt(runs, index)
+			if run == nil {
+				out.WriteString("  " + checker.Title + ": skipped\n")
+				continue
+			}
+			if run.NotApplicable != "" {
+				out.WriteString("  " + checker.Title + ": skipped (" + strings.ReplaceAll(run.NotApplicable, "-", " ") + ")\n")
+				continue
+			}
+			n := 0
+			if run.FindingCount != nil {
+				n = *run.FindingCount
+			}
+			plural := "s"
+			if n == 1 {
+				plural = ""
+			}
+			out.WriteString("  " + checker.Title + ": " + jskit.NumberToString(float64(n)) + " finding" + plural + "\n")
+		}
+		out.WriteByte('\n')
+	}
 	printedSection, skippedUnproven := false, false
 	count := 0
 	for index, checker := range options.Selected {
@@ -261,7 +296,11 @@ func CheckText(options CheckOptions, runs []*ChildRun, exitCode int) (stdout str
 			out.WriteString(checker.Title + " skipped (" + strings.ReplaceAll(run.NotApplicable, "-", " ") + ").\n")
 		} else {
 			out.WriteString(StyleSectionHeader(checker.Title, options.Color) + "\n")
-			layout := sectionLayout{hideBulkFix: hasPreview || !complete, columns: options.Columns, color: options.Color}
+			maxLines := 0
+			if ttyCompact {
+				maxLines = ttyMaxLinesPerChecker
+			}
+			layout := sectionLayout{hideBulkFix: hasPreview || !complete, columns: options.Columns, color: options.Color, maxLines: maxLines}
 			skippedUnproven = writeSection(&out, checker.Title, run, layout) || skippedUnproven
 			if run.ScriptsLeftOut {
 				out.WriteString("Some JavaScript or TypeScript files were not checked (" + options.skippedReason() + ").\n")
@@ -307,6 +346,9 @@ func CheckText(options CheckOptions, runs []*ChildRun, exitCode int) (stdout str
 	if skippedUnproven {
 		out.WriteString("Unproven rules were not run. Run loadwise check --all-findings to include them.\n")
 	}
+	if ttyCompact {
+		out.WriteString("Tip: use --verbose for full output, --format grouped, --format compact, or --format html --open.\n")
+	}
 	skippedChecker, leftOutFiles := false, false
 	for index := range options.Selected {
 		run := runAt(runs, index)
@@ -330,6 +372,29 @@ type sectionLayout struct {
 	hideBulkFix bool
 	columns     int
 	color       bool
+	maxLines    int
+}
+
+func truncateSectionText(formatted string, maxLines int) string {
+	if maxLines <= 0 {
+		return formatted
+	}
+	trimmed := strings.TrimSuffix(formatted, "\n")
+	lines := strings.Split(trimmed, "\n")
+	if len(lines) <= maxLines {
+		return formatted
+	}
+	cut := maxLines
+	for i := maxLines; i >= maxLines/2; i-- {
+		if strings.TrimSpace(lines[i-1]) == "" {
+			cut = i - 1
+			break
+		}
+	}
+	if cut <= 0 {
+		cut = maxLines
+	}
+	return strings.Join(lines[:cut], "\n") + "\n  ... output truncated for terminal readability (use --verbose for full output)\n"
 }
 
 // writeSection is printSection after its header: the checker's text laid out for the combined report.
@@ -352,6 +417,7 @@ func writeSection(out *strings.Builder, title string, run *ChildRun, layout sect
 	if formatted == "" {
 		formatted = "Nothing to check.\n"
 	}
+	formatted = truncateSectionText(formatted, layout.maxLines)
 	out.WriteString(formatted)
 	return skipped
 }

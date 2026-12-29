@@ -87,7 +87,12 @@ function validateUnusedDismissalScope(values: ParsedCheckValues): void {
 
 function resolveCheckFormat(values: ParsedCheckValues): OutputFormat {
   const defaultJson = (values.review || values.confidence) && values.format === undefined;
-  const format = resolveFormat({ format: values.format, json: values.json || defaultJson }, true);
+  const defaultHtml = values.open && values.format === undefined && !values.json && !defaultJson;
+  const format = resolveFormat(
+    { format: values.format ?? (defaultHtml ? 'html' : undefined), json: values.json || defaultJson },
+    true,
+  );
+  if (values.open && format !== 'html') throw new Error('--open requires --format html.');
   if (values.confidence && format !== 'json') throw new Error('--confidence requires JSON output.');
   if (values.review && format === 'text')
     throw new Error('--review cannot be combined with --format text. Use JSON or a rendered format such as markdown.');
@@ -96,6 +101,7 @@ function resolveCheckFormat(values: ParsedCheckValues): OutputFormat {
 
 function validateWatch(values: ParsedCheckValues, format: OutputFormat, baselineOptions: BaselineFlagOptions): void {
   if (!values.watch) return;
+  if (values.open) throw new Error('--watch cannot be combined with --open.');
   if (
     values.review ||
     values.staged ||

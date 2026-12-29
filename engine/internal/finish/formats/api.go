@@ -62,14 +62,14 @@ func NativeHost(fileSystem FileSystem, cwd string) Host {
 	return Host{FS: fileSystem, Cwd: cwd, Windows: runtime.GOOS == "windows"}
 }
 
-var renderedFormats = []string{"sarif", "github", "gitlab", "junit", "checkstyle", "markdown", "html", "editor"}
+var renderedFormats = []string{"sarif", "github", "gitlab", "junit", "checkstyle", "markdown", "html", "compact", "grouped", "editor"}
 
 // RenderedFormats lists the formats Render accepts.
 func RenderedFormats() []string { return append([]string(nil), renderedFormats...) }
 
 var (
 	formatNames         = []string{"text", "json", "sarif", "github"}
-	combinedFormatNames = append(append([]string(nil), formatNames...), "gitlab", "junit", "checkstyle", "markdown", "html", "editor")
+	combinedFormatNames = append(append([]string(nil), formatNames...), "gitlab", "junit", "checkstyle", "markdown", "html", "compact", "grouped", "editor")
 )
 
 // ResolveFormat is resolveFormat: the output format of --format and --json (format is "" when --format is absent).
@@ -109,6 +109,8 @@ func Render(format string, entries []Entry, host Host) (output string, err error
 		"checkstyle": (*renderer).formatCheckstyle,
 		"markdown":   (*renderer).formatMarkdown,
 		"html":       (*renderer).formatHTML,
+		"compact":    (*renderer).formatCompact,
+		"grouped":    (*renderer).formatGrouped,
 		"editor":     (*renderer).formatEditor,
 	}[format]
 	if !ok {
