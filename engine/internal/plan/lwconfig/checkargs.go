@@ -16,7 +16,7 @@ import (
 // is nil when absent.
 type CheckValues struct {
 	Help, JSON, Confidence, Review, Watch, Online, IncludeContextual, Staged, Uncommitted bool
-	ReportUnusedDismissals, ReportCrashes                                                 bool
+	ReportUnusedDismissals, ReportCrashes, Verbose, Open                                  bool
 	Format, ChangedSince, FailOn, MinImpact, Only, Skip, Config                           *string
 	Ignore, Workspace                                                                     []string
 }
@@ -61,7 +61,7 @@ type CheckOptions struct {
 var recognizedCommands = []string{"check", "perf", "rel", "maint", "sec", "a11y", "fix", "explain", "report-fp",
 	"baseline", "lsp", "editor", "agent", "completion", "--version", "-v", "--help", "-h"}
 
-var checkFormats = []string{"text", "json", "sarif", "github", "gitlab", "junit", "checkstyle", "markdown", "html", "editor"}
+var checkFormats = []string{"text", "json", "sarif", "github", "gitlab", "junit", "checkstyle", "markdown", "html", "compact", "grouped", "editor"}
 
 var impactLevels = []string{"low", "medium", "high", "critical"}
 
@@ -267,6 +267,7 @@ func checkValuesOf(parsed *parsedArgs) CheckValues {
 		Watch: flag["watch"], Online: flag["online"], IncludeContextual: flag["include-contextual"],
 		Staged: flag["staged"], Uncommitted: flag["uncommitted"],
 		ReportUnusedDismissals: flag["report-unused-dismissals"], ReportCrashes: flag["report-crashes"],
+		Verbose: flag["verbose"], Open: flag["open"],
 		Format: text("format"), ChangedSince: text("changed-since"), FailOn: text("fail-on"),
 		MinImpact: text("min-impact"), Only: text("only"), Skip: text("skip"), Config: text("config"),
 		Ignore: list("ignore"), Workspace: list("workspace"),
@@ -371,6 +372,11 @@ func resolveCheckFormat(values *CheckValues) (string, error) {
 		format = *values.Format
 	} else if json {
 		format = "json"
+	} else if values.Open {
+		format = "html"
+	}
+	if values.Open && format != "html" {
+		return "", usageError("--open requires --format html.")
 	}
 	if values.Confidence && format != "json" {
 		return "", usageError("--confidence requires JSON output.")
@@ -384,6 +390,9 @@ func resolveCheckFormat(values *CheckValues) (string, error) {
 func validateWatch(values *CheckValues, format string, baseline BaselineOptions) error {
 	if !values.Watch {
 		return nil
+	}
+	if values.Open {
+		return usageError("--watch cannot be combined with --open.")
 	}
 	if values.Review || values.Staged || values.Uncommitted || values.ChangedSince != nil || baseline.WriteBaseline != nil {
 		return usageError("--watch cannot be combined with --review, --write-baseline, or Git change filters.")

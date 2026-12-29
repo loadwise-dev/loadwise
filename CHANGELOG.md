@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [0.13.0-rc.1] - 2026-12-29
+## [0.13.0] - 2026-12-29
 
 > **Highlights & Breaking Changes.** Loadwise 0.13 switches exclusively to the Go scan engine (removing the TypeScript engine, `--engine js`, `--engine native` and `--native`), tightens default visibility for performance, reliability and security rules (use `--all-findings` to inspect hidden rules), defaults the GitHub Action to changed-line gating on pull requests (`scope: auto`), changes `LOADWISE_CHECKER_TIMEOUT_MS` to cover the entire check instead of each checker, and removes the editor's background watch process in favor of per-change `loadwise check` runs. Read [docs/guides/upgrade-0.13.mdx](docs/guides/upgrade-0.13.mdx) before upgrading.
 
@@ -1933,8 +1933,8 @@ Initial public open-source release of `loadwise` under the Apache-2.0 license.
 
 <!-- loadwise:release-links:start -->
 
-[Unreleased]: https://github.com/loadwise-dev/loadwise/compare/v0.13.0-rc.1...main
-[0.13.0-rc.1]: https://github.com/loadwise-dev/loadwise/compare/v0.12.3...v0.13.0-rc.1
+[Unreleased]: https://github.com/loadwise-dev/loadwise/compare/v0.13.0...main
+[0.13.0]: https://github.com/loadwise-dev/loadwise/compare/v0.12.3...v0.13.0
 [0.12.3]: https://github.com/loadwise-dev/loadwise/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/loadwise-dev/loadwise/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/loadwise-dev/loadwise/compare/v0.12.0...v0.12.1

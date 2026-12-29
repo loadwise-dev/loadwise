@@ -28,7 +28,9 @@ Scope and configuration
 Reports and thresholds
   --json                            Output JSON grouped by checker, with _coverage for incomplete or inapplicable checks
                                     With --watch, print one JSON snapshot per line
-  --format <format>                 text, json, sarif, github, gitlab, junit, checkstyle, markdown, html, or editor
+  --format <format>                 text, json, sarif, github, gitlab, junit, checkstyle, markdown, html, compact, grouped, or editor
+  --verbose                         Print full terminal output without automatic summary truncation
+  --open                            Write the HTML report to a temp file and open it in the default browser
   --all-findings                    Also show lower-confidence findings, under their own heading (alias: --include-contextual)
   --confidence                      Add confidence, reasoning and verification guidance to check JSON
   --ignore <rule-id>                Hide findings for a rule (repeatable)

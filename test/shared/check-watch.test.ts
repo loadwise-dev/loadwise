@@ -203,9 +203,11 @@ test('a change is checked by one run of the engine', async (context) => {
   });
   const engine = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
   const launch = context.mock.method(childProcess, 'spawn', () => engine);
+  const watcher = context.mock.method(fs, 'watch', () => Object.assign(new EventEmitter(), { close() {} }));
   syncBuiltinESMExports();
   context.after(() => {
     launch.mock.restore();
+    watcher.mock.restore();
     syncBuiltinESMExports();
   });
   const existing = new Set(process.rawListeners('SIGTERM'));
@@ -242,9 +244,11 @@ test('a source checker watch starts the engine without --watch and hands it the 
       return engine;
     },
   );
+  const watcher = context.mock.method(fs, 'watch', () => Object.assign(new EventEmitter(), { close() {} }));
   syncBuiltinESMExports();
   context.after(() => {
     launch.mock.restore();
+    watcher.mock.restore();
     syncBuiltinESMExports();
   });
   const existing = new Set(process.rawListeners('SIGTERM'));

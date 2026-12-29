@@ -76,6 +76,9 @@ func (c *Context) checkOutput(runs []*text.ChildRun, dismissals *dismissalReport
 			return nil, err
 		}
 		result.Stdout, result.Code = stdout, code
+		if check.Values.Open && check.Format == "html" {
+			result.Stdout = openHTMLReportOutput(stdout, &notes)
+		}
 		if check.Values.Review {
 			notes.WriteString(c.reviewHandoff(c.report, code, reviewNotes(selected, runs)))
 		}
@@ -187,6 +190,7 @@ func (c *Context) textOptions(check *lwconfig.CheckOptions, selected []text.Chec
 		BaselineWrite:    check.Baseline.WriteBaseline != nil,
 		Columns:          c.Options.StdoutColumns,
 		Color:            c.supportsColor(),
+		Verbose:          values.Verbose,
 		Windows:          runtime.GOOS == "windows",
 		HasProjectConfig: projectConfig(check.Directory) != "",
 	}, nil

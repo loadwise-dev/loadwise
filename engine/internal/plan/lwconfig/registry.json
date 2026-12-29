@@ -1744,6 +1744,14 @@
     {
       "name": "report-crashes",
       "type": "boolean"
+    },
+    {
+      "name": "verbose",
+      "type": "boolean"
+    },
+    {
+      "name": "open",
+      "type": "boolean"
     }
   ],
   "fixOptionNames": [

@@ -23,6 +23,8 @@ export const checkOptions = {
   workspace: { type: 'string', multiple: true, default: [] },
   'report-unused-dismissals': { type: 'boolean' },
   'report-crashes': { type: 'boolean' },
+  verbose: { type: 'boolean' },
+  open: { type: 'boolean' },
 } satisfies ParseArgsOptionsConfig;
 
 export const crashReportOption = '--report-crashes';

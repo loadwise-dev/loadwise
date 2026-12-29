@@ -958,7 +958,9 @@ test('combined shareable formats contain coverage and safely render markup, pipe
   assert.match(html, /1 finding/);
   assert.match(html, /security.*unavailable/i);
   assert.match(html, /Second &lt;img/);
-  assert.doesNotMatch(html, /<img|<script|<link/);
+  assert.doesNotMatch(html, /<img|<link|innerHTML/);
+  assert.equal((html.match(/<script\b/g) ?? []).length, 2);
+  assert.match(html, /<script id="loadwise-data" type="application\/json">/);
   assert.match(renderReports('html', []), /0 findings/);
   assert.match(renderReports('markdown', []), /0 findings/);
 });

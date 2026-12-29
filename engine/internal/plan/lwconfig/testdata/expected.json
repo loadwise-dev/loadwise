@@ -9401,7 +9401,7 @@
   "rejected": {
    "exitCode": 2,
    "stdout": "",
-   "stderr": "--format must be text, json, sarif, github, gitlab, junit, checkstyle, markdown, html, editor.\n"
+   "stderr": "--format must be text, json, sarif, github, gitlab, junit, checkstyle, markdown, html, compact, grouped, editor.\n"
   }
  },
  "json-and-format": {

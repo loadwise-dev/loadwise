@@ -59,7 +59,10 @@ func TestFixtureMatchesJavaScript(t *testing.T) {
 			t.Errorf("%s: %v", output.Key, err)
 			continue
 		}
+		slashDir := filepath.ToSlash(directory)
+		got = strings.ReplaceAll(got, "vscode://file/"+strings.TrimPrefix(slashDir, "/"), "vscode://file/<ROOT>")
 		got = strings.ReplaceAll(strings.ReplaceAll(got, directory, "<ROOT>"), quoted[1:len(quoted)-1], "<ROOT>")
+		got = strings.ReplaceAll(got, slashDir, "<ROOT>")
 		got = strings.ReplaceAll(got, filepath.Dir(directory), "<PARENT>")
 		if want := winrecording.Paths(output.Value.(string), `\`); got != want {
 			t.Errorf("%s: %s", output.Key, firstDifference(got, want))
