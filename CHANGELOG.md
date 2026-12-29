@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [0.13.0-rc.1] - 2026-12-28
+## [0.13.0-rc.1] - 2026-12-29
 
 > **Highlights & Breaking Changes.** Loadwise 0.13 switches exclusively to the Go scan engine (removing the TypeScript engine, `--engine js`, `--engine native` and `--native`), tightens default visibility for performance, reliability and security rules (use `--all-findings` to inspect hidden rules), defaults the GitHub Action to changed-line gating on pull requests (`scope: auto`), changes `LOADWISE_CHECKER_TIMEOUT_MS` to cover the entire check instead of each checker, and removes the editor's background watch process in favor of per-change `loadwise check` runs. Read [docs/guides/upgrade-0.13.mdx](docs/guides/upgrade-0.13.mdx) before upgrading.
 
@@ -266,6 +266,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `secret-in-url-query` reads the file name of a file-based route handler (a Next.js, Remix or SvelteKit `loader`, `action` or `GET`/`POST` export, such as Remix `invite-accept.tsx`), along with the handler name and route path, to tell what a `token` parameter is for. Requests to the Meta Graph API (`graph.facebook.com`, `graph.instagram.com`, `graph.threads.net`) get the third-party-key advice, since those APIs document their key in the query string.
 - On a busy Windows machine, `--watch` no longer stops with "could not confirm that the checker process tree stopped" when a scan happens to finish just as an edit replaces it.
 - Scans skip Yarn Plug'n'Play's generated `.pnp.cjs`, `.pnp.js` and `.pnp.loader.mjs`, as they already skip `.yarn/`, so they report no findings in files Yarn writes.
+- Keep workspace selections consistent across checks and baseline writes. Validate explicit settings even when the staged selection is empty.
+- Preserve paths in binary Git diffs, refresh watch results when an external schema changes, and stop unresponsive scan workers on shutdown.
+- Improve PostgreSQL schema comparisons, JSX attribute detection and PHP parsing. Index advice now reflects whether the measured query actually improved.
+- Align editor actions with the selected lines and accept standalone checker fix reports in `agent verify --checker`.
 
 ## [0.12.3] - 2026-12-16
 
