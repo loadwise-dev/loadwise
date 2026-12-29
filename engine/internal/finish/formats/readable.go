@@ -67,6 +67,29 @@ func vscodeFileURI(absPath string, line, column string) string {
 	return uri
 }
 
+func appendPrefixedLines(dst []string, text, prefix string) []string {
+	if text == "" {
+		return dst
+	}
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		dst = append(dst, prefix+line)
+	}
+	return dst
+}
+
+func appendChangeDiff(dst []string, ch *jsv.Object) []string {
+	file := ch.Str("file")
+	if file != "" {
+		line := ""
+		if rawLine := ch.Get("line"); !jsv.IsUndefined(rawLine) {
+			line = ":" + joinPart(rawLine)
+		}
+		dst = append(dst, "--- "+file+line)
+	}
+	dst = appendPrefixedLines(dst, ch.Str("before"), "- ")
+	return appendPrefixedLines(dst, ch.Str("after"), "+ ")
+}
+
 func formatFixDiff(fixVal any) string {
 	fixObj, ok := fixVal.(*jsv.Object)
 	if !ok || fixObj == nil {
@@ -82,24 +105,7 @@ func formatFixDiff(fixVal any) string {
 			if i > 0 {
 				lines = append(lines, "")
 			}
-			file := ch.Str("file")
-			line := ""
-			if rawLine := ch.Get("line"); !jsv.IsUndefined(rawLine) {
-				line = ":" + joinPart(rawLine)
-			}
-			if file != "" {
-				lines = append(lines, "--- "+file+line)
-			}
-			if before := ch.Str("before"); before != "" {
-				for _, l := range strings.Split(strings.ReplaceAll(before, "\r\n", "\n"), "\n") {
-					lines = append(lines, "- "+l)
-				}
-			}
-			if after := ch.Str("after"); after != "" {
-				for _, l := range strings.Split(strings.ReplaceAll(after, "\r\n", "\n"), "\n") {
-					lines = append(lines, "+ "+l)
-				}
-			}
+			lines = appendChangeDiff(lines, ch)
 		}
 	}
 	if note := fixObj.Str("note"); note != "" {
@@ -111,41 +117,49 @@ func formatFixDiff(fixVal any) string {
 	return strings.Join(lines, "\n")
 }
 
+func optionalPart(obj *jsv.Object, key string) string {
+	if v := obj.Get(key); !jsv.IsUndefined(v) {
+		return joinPart(v)
+	}
+	return ""
+}
+
+func (r *renderer) rowURI(entryRoot string, row reportRow) string {
+	rawFile := jsString(row.finding.Get("file"))
+	if row.file == "" || rawFile == "" {
+		return ""
+	}
+	return vscodeFileURI(r.resolve(entryRoot, rawFile), optionalPart(row.finding, "line"), optionalPart(row.finding, "column"))
+}
+
+func (r *renderer) summarizeRow(entryRoot string, row reportRow) ([]string, reportFindingItem) {
+	location := rowLocation(row)
+	ruleID := jsString(row.finding.Get("ruleId"))
+	id := ""
+	if rawID := row.finding.Get("id"); jsv.Truthy(rawID) {
+		id = jsString(rawID)
+	}
+	message := jsString(row.finding.Get("message"))
+	item := reportFindingItem{
+		pillar:   row.pillar,
+		location: location,
+		uri:      r.rowURI(entryRoot, row),
+		ruleID:   ruleID,
+		id:       id,
+		level:    row.level,
+		message:  message,
+		fixDiff:  formatFixDiff(row.finding.Get("fix")),
+	}
+	return []string{row.pillar, location, ruleID, row.level, message}, item
+}
+
 func (r *renderer) summarize(entries []Entry) reportSummary {
 	var summary reportSummary
 	for _, entry := range entries {
 		for _, row := range r.reportRows(entry) {
-			location := rowLocation(row)
-			uri := ""
-			if rawFile := jsString(row.finding.Get("file")); row.file != "" && rawFile != "" {
-				line := ""
-				if v := row.finding.Get("line"); !jsv.IsUndefined(v) {
-					line = joinPart(v)
-				}
-				column := ""
-				if v := row.finding.Get("column"); !jsv.IsUndefined(v) {
-					column = joinPart(v)
-				}
-				uri = vscodeFileURI(r.resolve(entry.Root, rawFile), line, column)
-			}
-			ruleID := jsString(row.finding.Get("ruleId"))
-			id := ""
-			if rawID := row.finding.Get("id"); jsv.Truthy(rawID) {
-				id = jsString(rawID)
-			}
-			message := jsString(row.finding.Get("message"))
-			fixDiff := formatFixDiff(row.finding.Get("fix"))
-			summary.rows = append(summary.rows, []string{row.pillar, location, ruleID, row.level, message})
-			summary.items = append(summary.items, reportFindingItem{
-				pillar:   row.pillar,
-				location: location,
-				uri:      uri,
-				ruleID:   ruleID,
-				id:       id,
-				level:    row.level,
-				message:  message,
-				fixDiff:  fixDiff,
-			})
+			tableRow, item := r.summarizeRow(entry.Root, row)
+			summary.rows = append(summary.rows, tableRow)
+			summary.items = append(summary.items, item)
 		}
 	}
 	for _, entry := range entries {

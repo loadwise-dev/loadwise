@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 )
 
 var openBrowserFunc = defaultOpenBrowser
@@ -19,6 +20,19 @@ func defaultOpenBrowser(file string) error {
 		cmd = exec.Command("xdg-open", file)
 	}
 	return cmd.Start()
+}
+
+func openHTMLReportOutput(stdout string, notes *strings.Builder) string {
+	file, openErr := writeAndOpenHTMLReport(stdout)
+	if openErr == nil {
+		return "Opened HTML report: " + file + "\n"
+	}
+	if file != "" {
+		notes.WriteString("Note: saved HTML report to " + file + " but could not open browser: " + openErr.Error() + "\n")
+		return "Saved HTML report: " + file + "\n"
+	}
+	notes.WriteString("Note: could not write HTML report: " + openErr.Error() + "\n")
+	return stdout
 }
 
 func writeAndOpenHTMLReport(html string) (string, error) {

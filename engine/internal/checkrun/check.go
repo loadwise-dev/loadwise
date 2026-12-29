@@ -77,18 +77,7 @@ func (c *Context) checkOutput(runs []*text.ChildRun, dismissals *dismissalReport
 		}
 		result.Stdout, result.Code = stdout, code
 		if check.Values.Open && check.Format == "html" {
-			file, openErr := writeAndOpenHTMLReport(stdout)
-			if file != "" {
-				result.Stdout = "Opened HTML report: " + file + "\n"
-			}
-			if openErr != nil {
-				if file != "" {
-					notes.WriteString("Note: saved HTML report to " + file + " but could not open browser: " + openErr.Error() + "\n")
-					result.Stdout = "Saved HTML report: " + file + "\n"
-				} else {
-					notes.WriteString("Note: could not write HTML report: " + openErr.Error() + "\n")
-				}
-			}
+			result.Stdout = openHTMLReportOutput(stdout, &notes)
 		}
 		if check.Values.Review {
 			notes.WriteString(c.reviewHandoff(c.report, code, reviewNotes(selected, runs)))

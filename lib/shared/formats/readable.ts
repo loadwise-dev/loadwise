@@ -161,10 +161,15 @@ export function formatCompact(entries: readonly ReportEntry[]): string {
   return lines.join('\n');
 }
 
-export function formatGrouped(entries: readonly ReportEntry[]): string {
-  const { items, coverage, ran, selected } = reportSummary(entries);
-  const sorted = sortFindingItems(items);
-  const groupsByKey = new Map<string, { pillar: string; ruleId: string; level: string; items: FindingItem[] }>();
+interface FindingGroup {
+  pillar: string;
+  ruleId: string;
+  level: string;
+  items: FindingItem[];
+}
+
+function groupFindingItems(sorted: readonly FindingItem[]): FindingGroup[] {
+  const groupsByKey = new Map<string, FindingGroup>();
   for (const item of sorted) {
     const key = `${item.pillar}\0${item.ruleId}`;
     let group = groupsByKey.get(key);
@@ -175,18 +180,40 @@ export function formatGrouped(entries: readonly ReportEntry[]): string {
     if (severityRank(item.level) < severityRank(group.level)) group.level = item.level;
     group.items.push(item);
   }
-  const groups = [...groupsByKey.values()].sort(
+  return [...groupsByKey.values()].sort(
     (a, b) =>
       severityRank(a.level) - severityRank(b.level) ||
       b.items.length - a.items.length ||
-      a.pillar.localeCompare(b.pillar) ||
-      a.ruleId.localeCompare(b.ruleId),
+      compareText(a.pillar, b.pillar) ||
+      compareText(a.ruleId, b.ruleId),
   );
+}
+
+function pluralSuffix(count: number): string {
+  return count === 1 ? '' : 's';
+}
+
+function groupedSummaryLine(
+  findingCount: number,
+  groupCount: number,
+  sorted: readonly FindingItem[],
+  ran: number,
+  selected: number,
+): string {
+  if (groupCount === 0) return `0 findings. ${ran} of ${selected} selected checkers ran.`;
+  return `${findingCount} finding${pluralSuffix(findingCount)} across ${groupCount} rule${pluralSuffix(groupCount)}${severityBreakdown(sorted)}. ${ran} of ${selected} selected checkers ran.`;
+}
+
+export function formatGrouped(entries: readonly ReportEntry[]): string {
+  const { items, coverage, ran, selected } = reportSummary(entries);
+  const sorted = sortFindingItems(items);
+  const groups = groupFindingItems(sorted);
   const lines: string[] = [];
   for (const [index, group] of groups.entries()) {
     if (index > 0) lines.push('');
-    const plural = group.items.length === 1 ? '' : 's';
-    lines.push(`${group.pillar}/${group.ruleId} (${group.level}, ${group.items.length} finding${plural})`);
+    lines.push(
+      `${group.pillar}/${group.ruleId} (${group.level}, ${group.items.length} finding${pluralSuffix(group.items.length)})`,
+    );
     lines.push(`  ${singleLine(group.items[0].message)}`);
     for (const item of group.items) {
       lines.push(`    - ${item.id ? `${item.location} (#${item.id})` : item.location}`);
@@ -197,15 +224,7 @@ export function formatGrouped(entries: readonly ReportEntry[]): string {
     lines.push('Coverage:', ...coverage.map((note) => `  - ${note}`));
   }
   if (lines.length) lines.push('');
-  if (groups.length === 0) {
-    lines.push(`0 findings. ${ran} of ${selected} selected checkers ran.`);
-  } else {
-    const fPlural = sorted.length === 1 ? '' : 's';
-    const rPlural = groups.length === 1 ? '' : 's';
-    lines.push(
-      `${sorted.length} finding${fPlural} across ${groups.length} rule${rPlural}${severityBreakdown(sorted)}. ${ran} of ${selected} selected checkers ran.`,
-    );
-  }
+  lines.push(groupedSummaryLine(sorted.length, groups.length, sorted, ran, selected));
   return lines.join('\n');
 }
 
