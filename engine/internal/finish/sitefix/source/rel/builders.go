@@ -19,5 +19,6 @@ func Builders() sitefix.Registry {
 		"browser-not-closed":              wrapInFinally,
 		"pool-without-connection-timeout": poolTimeoutFix,
 		"error-rethrown-without-cause":    errorCauseFix,
+		"numeric-array-default-sort":      numericSortFix,
 	}
 }
