@@ -145,7 +145,7 @@ test('the tagged run builds the engine packages, pins them before packing and st
   );
 });
 
-test('engine packages already on npm are skipped, and tarballs pack-smoke did not check are never staged', (context) => {
+test('engine packages already on npm are skipped, and tarballs pack-smoke did not check are never published', (context) => {
   const runner = withFixture(context);
   const directory = enginePackages(runner);
   const digest = engineDigest(directory);
@@ -155,46 +155,49 @@ test('engine packages already on npm are skipped, and tarballs pack-smoke did no
       echo "$*" >> "$RUNNER_TEMP/npm.log"
     }`;
   const env = { RUNNER_TEMP: runner, GITHUB_STEP_SUMMARY: path.join(runner, 'summary'), ENGINE_SHA256: digest };
-  const staged = () => fs.readFileSync(log, 'utf8').trim().split('\n');
-  runStep('Stage the engine packages', stubs, { ...env, GITHUB_REF_NAME: `v${version}` });
+  const published = () => fs.readFileSync(log, 'utf8').trim().split('\n');
+  runStep('Publish the engine packages', stubs, { ...env, GITHUB_REF_NAME: `v${version}` });
   const expected = engineTargets.filter((target) => target !== 'linux-x64');
-  assert.equal(staged().length, expected.length);
+  assert.equal(published().length, expected.length);
   for (const [index, target] of expected.entries()) {
-    assert.match(staged()[index], /^stage publish \S+ --ignore-scripts --provenance --access public$/);
-    assert.ok(staged()[index].includes(`engine-packages/loadwise-engine-${target}-${version}.tgz`), staged()[index]);
+    assert.match(published()[index], /^publish \S+ --ignore-scripts --provenance --access public$/);
+    assert.ok(
+      published()[index].includes(`engine-packages/loadwise-engine-${target}-${version}.tgz`),
+      published()[index],
+    );
   }
   const summary = fs.readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
   assert.match(
     summary,
-    /Approve @loadwise\/engine-darwin-arm64@0\.7\.0 at https:\/\/www\.npmjs\.com\/package\/@loadwise\/engine-darwin-arm64 /,
+    /Published @loadwise\/engine-darwin-arm64@0\.7\.0 to https:\/\/www\.npmjs\.com\/package\/@loadwise\/engine-darwin-arm64\./,
   );
   assert.doesNotMatch(summary, /engine-linux-x64/);
 
   fs.rmSync(log);
   fs.writeFileSync(path.join(directory, `loadwise-engine-win32-x64-${version}.tgz`), 'replaced after the check');
-  runStep('Stage the engine packages', stubs, { ...env, GITHUB_REF_NAME: `v${version}` }, 1);
+  runStep('Publish the engine packages', stubs, { ...env, GITHUB_REF_NAME: `v${version}` }, 1);
   assert.equal(fs.existsSync(log), false);
 });
 
-test('a prerelease stages its engine packages under the next tag', (context) => {
+test('a prerelease publishes its engine packages under the next tag', (context) => {
   const runner = withFixture(context);
   const directory = path.join(runner, 'engine-packages');
   fs.mkdirSync(directory);
   for (const target of engineTargets)
     fs.writeFileSync(path.join(directory, `loadwise-engine-${target}-${version}-rc.1.tgz`), target);
   const stubs = 'npm() { if [[ $1 == view ]]; then return 1; fi; echo "$*" >> "$RUNNER_TEMP/npm.log"; }';
-  runStep('Stage the engine packages', stubs, {
+  runStep('Publish the engine packages', stubs, {
     RUNNER_TEMP: runner,
     GITHUB_STEP_SUMMARY: path.join(runner, 'summary'),
     ENGINE_SHA256: engineDigest(directory),
     GITHUB_REF_NAME: `v${version}-rc.1`,
   });
-  const staged = fs.readFileSync(path.join(runner, 'npm.log'), 'utf8').trim().split('\n');
-  assert.equal(staged.length, engineTargets.length);
-  for (const line of staged) assert.match(line, / --access public --tag next$/);
+  const published = fs.readFileSync(path.join(runner, 'npm.log'), 'utf8').trim().split('\n');
+  assert.equal(published.length, engineTargets.length);
+  for (const line of published) assert.match(line, / --access public --tag next$/);
 });
 
-test('loadwise is staged only after npm holds the exact engine packages of this run', (context) => {
+test('loadwise is published only after npm holds the exact engine packages of this run', (context) => {
   const runner = withFixture(context);
   const directory = enginePackages(runner);
   const metadata = (target, bytes = `packed ${target}`) =>
@@ -213,12 +216,10 @@ test('loadwise is staged only after npm holds the exact engine packages of this 
       cat "$RUNNER_TEMP/registry-\${target%@${version}}.json"
     }
     git() { if [[ $# == 2 && $1 == rev-parse && $2 == HEAD ]]; then echo '${commit}'; else return 1; fi; }`;
-  const step = 'Verify the approved engine packages before staging loadwise';
+  const step = 'Verify the published engine packages before publishing loadwise';
   const env = { RUNNER_TEMP: runner, ENGINE_SHA256: engineDigest(directory) };
   const verifier = workflowJob(workflow, 'engine-verification');
-  assert.ok(
-    verifier.indexOf(`- name: ${step}`) > verifier.indexOf('- name: Wait for the npm approvals of the engine packages'),
-  );
+  assert.ok(verifier.indexOf(`- name: ${step}`) > verifier.indexOf('- name: Wait for the engine packages on npm'));
   runStep(step, stubs, env);
   // npm holds other bytes for one package: published by hand, or by an earlier run of other sources.
   metadata('darwin-x64', 'another build');
@@ -338,13 +339,13 @@ test('tag pushes require exact registry bytes before GitHub release finalization
   const metadata = JSON.stringify({ name: 'loadwise', version, dist: { integrity } });
   const stubs = `npm() { echo '${metadata}'; }
     git() { if [[ $# == 2 && $1 == rev-parse && $2 == HEAD ]]; then echo '${commit}'; else return 1; fi; }`;
-  const step = 'Verify the approved push package before finalizing';
+  const step = 'Verify the published push package before finalizing';
   const verifier = workflowJob(workflow, 'push-verification');
   const finalizer = workflowJob(workflow, 'github-release');
   assert.match(verifier, /needs: release\n/);
   assert.match(verifier, /permissions:\n      contents: read\n/);
   assert.match(verifier, /persist-credentials: false/);
-  assert.ok(verifier.indexOf(`- name: ${step}`) > verifier.indexOf('- name: Wait for the npm approval'));
+  assert.ok(verifier.indexOf(`- name: ${step}`) > verifier.indexOf('- name: Wait for the package on npm'));
   assert.match(finalizer, /needs: \[push-verification, resume-verification\]/);
   assert.match(finalizer, /needs\.push-verification\.result == 'success'/);
   assert.match(finalizer, /needs\.resume-verification\.result == 'success'/);

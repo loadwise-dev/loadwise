@@ -198,10 +198,10 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # loadwise names its engine packages at its own exact version, so they are staged first. loadwise is staged only
-  # after all six are approved and engine-verification finds this run's bytes on npm.
+  # loadwise names its engine packages at its own exact version, so they are published first. loadwise is published only
+  # after all six are live and engine-verification finds this run's bytes on npm.
   engine-release:
-    name: stage npm engine packages
+    name: publish npm engine packages
     needs: [pack-smoke, editor-package, verify, main-ci-green]
     runs-on: ubuntu-latest
     permissions:
@@ -217,13 +217,13 @@ jobs:
         with:
           node-version: '^26.15.0'
           registry-url: 'https://registry.npmjs.org'
-      - name: Stage the engine packages
+      - name: Publish the engine packages
         env:
           ENGINE_SHA256: ${{ needs.pack-smoke.outputs.engine-sha256 }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           cd "$RUNNER_TEMP/engine-packages"
-          # Only the six tarballs pack-smoke checked against the pins inside the verified loadwise tarball are staged.
+          # Only the six tarballs pack-smoke checked against the pins inside the verified loadwise tarball are published.
           actual=$(sha256sum loadwise-engine-*.tgz | LC_ALL=C sort | sha256sum)
           test "${actual%% *}" = "$ENGINE_SHA256"
           for target in win32-x64 win32-arm64 linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
@@ -236,21 +236,21 @@ jobs:
               continue
             fi
             if [[ "$GITHUB_REF_NAME" == *-* ]]; then
-              npm stage publish "$tarball" --ignore-scripts --provenance --access public --tag next
+              npm publish "$tarball" --ignore-scripts --provenance --access public --tag next
             else
-              npm stage publish "$tarball" --ignore-scripts --provenance --access public
+              npm publish "$tarball" --ignore-scripts --provenance --access public
             fi
-            echo "Approve $name@$version at https://www.npmjs.com/package/$name to make it live." >> "$GITHUB_STEP_SUMMARY"
+            echo "Published $name@$version to https://www.npmjs.com/package/$name." >> "$GITHUB_STEP_SUMMARY"
           done
 
   engine-verification:
-    name: verify approved npm engine packages
+    name: verify published npm engine packages
     needs: [pack-smoke, engine-release]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    timeout-minutes: 120
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -259,11 +259,11 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: Wait for the npm approvals of the engine packages
+      - name: Wait for the engine packages on npm
         run: |
           for target in win32-x64 win32-arm64 linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
             until npm view "@loadwise/engine-$target@${RELEASE_TAG#v}" version > /dev/null 2>&1; do
-              sleep 30
+              sleep 10
             done
           done
       - name: Download the engine packages from this run
@@ -271,7 +271,7 @@ jobs:
         with:
           name: go-engine-npm-packages
           path: ${{ runner.temp }}/engine-packages
-      - name: Verify the approved engine packages before staging loadwise
+      - name: Verify the published engine packages before publishing loadwise
         env:
           ENGINE_SHA256: ${{ needs.pack-smoke.outputs.engine-sha256 }}
         run: |
@@ -288,7 +288,7 @@ jobs:
           done
 
   release:
-    name: stage npm release
+    name: publish npm release
     needs: [pack-smoke, editor-package, verify, main-ci-green, engine-verification]
     runs-on: ubuntu-latest
     permissions:
@@ -300,17 +300,13 @@ jobs:
         with:
           name: verified-npm-package
           path: ${{ runner.temp }}/release-package
-      # Staged publishing through Trusted Publishing needs npm 11.20 or later, which Node 26 bundles from 26.11 and Node
-      # 24 only from 24.23. Switching Node for the publish alone keeps the tests on the version CI runs, and avoids installing
-      # an npm release that is not pinned by hash. The range keeps an older Node 26 cached on the runner from being used.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '^26.15.0'
           registry-url: 'https://registry.npmjs.org'
-      # npm Trusted Publishing authenticates this workflow through OIDC (id-token: write), so no token secret is stored.
-      # The trusted publisher may only stage: the version goes live after a maintainer approves it on npmjs.com with
-      # 2FA, so a compromised workflow run cannot release on its own.
-      - name: Stage the npm publish
+      # npm Trusted Publishing authenticates this workflow directly through OIDC (id-token: write), so no token secret
+      # is stored and no manual staging approval is required.
+      - name: Publish to npm
         env:
           PACKAGE_SHA256: ${{ needs.pack-smoke.outputs.package-sha256 }}
         run: |
@@ -323,20 +319,20 @@ jobs:
             exit 0
           fi
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
-            npm stage publish "$tarball" --ignore-scripts --provenance --access public --tag next
+            npm publish "$tarball" --ignore-scripts --provenance --access public --tag next
           else
-            npm stage publish "$tarball" --ignore-scripts --provenance --access public
+            npm publish "$tarball" --ignore-scripts --provenance --access public
           fi
-          echo "Approve loadwise@${GITHUB_REF_NAME#v} at https://www.npmjs.com/package/loadwise to make it live." >> "$GITHUB_STEP_SUMMARY"
+          echo "Published loadwise@${GITHUB_REF_NAME#v} to https://www.npmjs.com/package/loadwise." >> "$GITHUB_STEP_SUMMARY"
 
   push-verification:
-    name: verify approved npm package from this run
+    name: verify published npm package from this run
     needs: release
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    timeout-minutes: 120
+    timeout-minutes: 20
     outputs:
       commit: ${{ steps.approval.outputs.commit }}
       integrity: ${{ steps.approval.outputs.integrity }}
@@ -348,17 +344,17 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: Wait for the npm approval
+      - name: Wait for the package on npm
         run: |
           until npm view "loadwise@${RELEASE_TAG#v}" version > /dev/null 2>&1; do
-            sleep 30
+            sleep 10
           done
       - name: Download the verified npm package from this run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: verified-npm-package
           path: ${{ runner.temp }}/release-package
-      - name: Verify the approved push package before finalizing
+      - name: Verify the published push package before finalizing
         id: approval
         run: |
           version="${RELEASE_TAG#v}"
@@ -399,7 +395,7 @@ jobs:
             '.event == "push" and .path == ".github/workflows/release.yml" and .head_branch == $tag' <<< "$run"
           commit=$(jq -er '.head_sha | select(test("^[0-9a-f]{40}$"))' <<< "$run")
           gh api "/repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/jobs?filter=all" --paginate --jq \
-            '.jobs[] | select(.name == "stage npm release" and .conclusion == "success") | .id' > "$RUNNER_TEMP/staged-jobs"
+            '.jobs[] | select((.name == "publish npm release" or .name == "stage npm release") and .conclusion == "success") | .id' > "$RUNNER_TEMP/staged-jobs"
           test -s "$RUNNER_TEMP/staged-jobs"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
