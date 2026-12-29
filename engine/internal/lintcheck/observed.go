@@ -162,6 +162,7 @@ var allowedUnrecorded = []Allowance{
 	{"internal/checkrun/check_editor.go", "os.ReadDir", editorReason},
 	{"internal/checkrun/check_os_windows.go", "syscall.CreateFile", "linkCount records the path with observed.Path"},
 	{"internal/checkrun/online.go", "exec.CommandContext", "observed.Taint before the dependency helper keeps the check from being stored"},
+	{"internal/checkrun/open_html.go", "exec.Command", "opens the generated HTML report temp file in the user's browser and reads no scan input"},
 	{"internal/privatedir", "", "looks at who owns and who can write the folders of the engine's own caches (stored results, compiled code); a check prints the same with a cache and without"},
 	{"internal/plan/files/directories.go", "os.Open", "readEntries reads a listing once for users that depend on it to different degrees; Read, Sorted, Known, RegularFile and PlainEntry record what each hands out, and a failed read is recorded with observed.Opened"},
 	{"internal/plan/files/fsinfo_windows.go", "syscall.CreateFile", "openForQuery records the path and outcome with observed.Looked"},
