@@ -31,6 +31,7 @@ Reports and thresholds
   --format <format>                 text, json, sarif, github, gitlab, junit, checkstyle, markdown, html, compact, grouped, or editor
   --verbose                         Print full terminal output without automatic summary truncation
   --open                            Write the HTML report to a temp file and open it in the default browser
+  --tui                             Browse findings interactively in the terminal (keys, search, diffs, safe fixes)
   --all-findings                    Also show lower-confidence findings, under their own heading (alias: --include-contextual)
   --confidence                      Add confidence, reasoning and verification guidance to check JSON
   --ignore <rule-id>                Hide findings for a rule (repeatable)

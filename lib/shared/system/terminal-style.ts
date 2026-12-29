@@ -21,7 +21,7 @@ const ansi = {
 } as const;
 
 /** True when interactive ANSI color should be emitted for `stream`. */
-function supportsColor(stream: { isTTY?: boolean } = process.stdout): boolean {
+export function supportsColor(stream: { isTTY?: boolean } = process.stdout): boolean {
   if (process.env.NO_COLOR !== undefined && process.env.NO_COLOR !== '') return false;
   if (process.env.TERM === 'dumb') return false;
   const forced = process.env.FORCE_COLOR;
