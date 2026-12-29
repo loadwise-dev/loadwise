@@ -74,7 +74,7 @@ function runAgentVerdicts(args: string[]): number {
   const [command, ...rest] = args;
   if (command === undefined || command === '--help' || command === '-h') {
     console.log(usage);
-    return command === undefined ? 1 : 0;
+    return command === undefined ? 2 : 0;
   }
   if (rest.includes('--help') || rest.includes('-h')) {
     console.log(usage);

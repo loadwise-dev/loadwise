@@ -147,6 +147,15 @@ test('the Action wires a pull request base and falls back to a full scan from a 
     GITHUB_EVENT_NAME: 'pull_request',
   });
   assert.match(counted.stdout, /\d+ existing findings? outside the changed lines (?:is|are) not shown/);
+  const countedOnly = fixtureRun.run({
+    ...changedOnly,
+    LOADWISE_ANNOTATIONS: 'false',
+    LOADWISE_STRICT_COVERAGE: 'false',
+    GITHUB_STEP_SUMMARY: '',
+    LOADWISE_COUNT_EXISTING: 'true',
+    GITHUB_EVENT_NAME: 'pull_request',
+  });
+  assert.match(countedOnly.stdout, /\d+ existing findings? outside the changed lines (?:is|are) not shown/);
   const everything = fixtureRun.run({
     ...changedOnly,
     LOADWISE_CHANGED_ONLY: '',

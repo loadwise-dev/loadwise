@@ -168,4 +168,4 @@ async function runBaseline(args: readonly string[]): Promise<number> {
   return failures.size ? 2 : 0;
 }
 
-export { parsePruneArguments, runBaseline };
+export { baselineUsage, parsePruneArguments, runBaseline };
