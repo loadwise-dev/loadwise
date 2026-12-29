@@ -3,6 +3,7 @@ package checkrun
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 )
@@ -13,11 +14,15 @@ func defaultOpenBrowser(file string) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", file)
+		systemRoot := os.Getenv("SystemRoot")
+		if systemRoot == "" {
+			systemRoot = `C:\Windows`
+		}
+		cmd = exec.Command(filepath.Join(systemRoot, "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", file)
 	case "darwin":
-		cmd = exec.Command("open", file)
+		cmd = exec.Command("/usr/bin/open", file)
 	default:
-		cmd = exec.Command("xdg-open", file)
+		cmd = exec.Command("/usr/bin/xdg-open", file)
 	}
 	return cmd.Start()
 }
