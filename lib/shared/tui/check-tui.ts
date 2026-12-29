@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import type { ParsedCheckOptions } from '../check-args.js';
@@ -82,6 +83,17 @@ function buildFixArgs(checkerShort: string, id: string, options: ParsedCheckOpti
   return args;
 }
 
+function editorUriScheme(env: NodeJS.ProcessEnv = process.env): string {
+  const hint = [env.VSCODE_GIT_ASKPASS_NODE, env.VSCODE_GIT_ASKPASS_MAIN, env.VSCODE_CLI, env.TERM_PROGRAM]
+    .filter((value): value is string => typeof value === 'string' && value.length > 0)
+    .join(' ')
+    .toLowerCase();
+  if (hint.includes('vscodium')) return 'vscodium';
+  if (hint.includes('cursor')) return 'cursor';
+  if (hint.includes('windsurf')) return 'windsurf';
+  return 'vscode';
+}
+
 function openInEditor(absPath: string, line?: number, column?: number): void {
   const slashPath = absPath.replaceAll('\\', '/');
   const normalized = slashPath.startsWith('/') ? slashPath : `/${slashPath}`;
@@ -89,7 +101,7 @@ function openInEditor(absPath: string, line?: number, column?: number): void {
     .split('/')
     .map((part, index) => (index === 1 && /^[A-Za-z]:$/.test(part) ? part : encodeURIComponent(part)))
     .join('/');
-  let uri = `vscode://file${encoded}`;
+  let uri = `${editorUriScheme()}://file${encoded}`;
   if (line !== undefined) {
     uri += `:${line}`;
     if (column !== undefined) uri += `:${column}`;
@@ -348,8 +360,12 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
         const rows = getRows();
         const row = rows[state.cursor];
         if (row?.kind === 'finding' && row.finding.absPath) {
-          openInEditor(row.finding.absPath, row.finding.line, row.finding.column);
-          state = applyAction(state, { type: 'setStatus', message: `Opened ${row.finding.location} in editor.` });
+          if (!fs.existsSync(row.finding.absPath)) {
+            state = applyAction(state, { type: 'setStatus', message: `File not found: ${row.finding.absPath}` });
+          } else {
+            openInEditor(row.finding.absPath, row.finding.line, row.finding.column);
+            state = applyAction(state, { type: 'setStatus', message: `Opened ${row.finding.location} in editor.` });
+          }
         } else {
           state = applyAction(state, { type: 'setStatus', message: 'Select a finding with a file path to open.' });
         }

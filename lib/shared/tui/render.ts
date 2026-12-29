@@ -30,6 +30,22 @@ function fit(text: string, width: number): string {
   return `${text.slice(0, width - 1)}…`;
 }
 
+function wrapLine(text: string, width: number): string[] {
+  if (width <= 0) return [''];
+  if (!text) return [''];
+  const lines: string[] = [];
+  let rest = text;
+  while (rest.length > width) {
+    const slice = rest.slice(0, width + 1);
+    const space = slice.lastIndexOf(' ');
+    const cut = space > 0 ? space : width;
+    lines.push(rest.slice(0, cut));
+    rest = rest.slice(space > 0 ? cut + 1 : cut);
+  }
+  if (rest) lines.push(rest);
+  return lines;
+}
+
 function padRight(text: string, width: number): string {
   if (text.length >= width) return text.slice(0, width);
   return text + ' '.repeat(width - text.length);
@@ -108,10 +124,14 @@ function renderDetailLines(finding: TuiFinding, cols: number, height: number, co
     lines.push(formatLine(tag, cols, color ? `${MUTED}${fit(tag, cols)}${RESET}` : undefined));
   }
 
-  const msgLines = terminalSafe(finding.message).replaceAll('\r\n', '\n').split('\n');
-  for (const ml of msgLines) {
+  const rawMsgLines = terminalSafe(finding.message).replaceAll('\r\n', '\n').split('\n');
+  const msgWidth = Math.max(1, cols - 1);
+  for (const rawLine of rawMsgLines) {
+    for (const ml of wrapLine(rawLine, msgWidth)) {
+      if (lines.length >= height + 1) break;
+      lines.push(formatLine(` ${ml}`, cols));
+    }
     if (lines.length >= height + 1) break;
-    lines.push(formatLine(` ${ml}`, cols));
   }
 
   if (finding.fixDiff && lines.length < height + 1) {

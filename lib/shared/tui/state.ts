@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { findingLevel } from '../formats/finding-location.js';
 import type { Finding } from '../types.js';
@@ -172,6 +173,16 @@ function computeCounts(findings: readonly TuiFinding[]): TuiCounts {
   return { errors, warnings, notes, fixed };
 }
 
+function resolveFindingPath(projectDir: string, file: string, cwd = process.cwd()): string {
+  if (!file) return '';
+  if (path.isAbsolute(file)) return file;
+  const fromProject = path.resolve(projectDir, file);
+  if (fs.existsSync(fromProject)) return fromProject;
+  const fromCwd = path.resolve(cwd, file);
+  if (fs.existsSync(fromCwd)) return fromCwd;
+  return fromProject;
+}
+
 export function parseCheckJsonToTuiFindings(rawJson: string, projectDir: string): TuiParsedReport {
   const parsed: unknown = JSON.parse(rawJson);
   if (!isRecord(parsed)) return { findings: [], coverage: [], ran: 0, selected: 0 };
@@ -208,7 +219,7 @@ export function parseCheckJsonToTuiFindings(rawJson: string, projectDir: string)
       const line = typeof raw.line === 'number' ? raw.line : undefined;
       const column = typeof raw.column === 'number' ? raw.column : undefined;
       const location = file ? [file, line, column].filter((part) => part !== undefined).join(':') : 'Project';
-      const absPath = file ? path.resolve(projectDir, file) : '';
+      const absPath = resolveFindingPath(projectDir, file);
       const rawLevel = raw.level === 'error' || raw.level === 'warn' ? raw.level : undefined;
       const contextualReason = typeof raw.contextualReason === 'string' ? raw.contextualReason : undefined;
       const message = typeof raw.message === 'string' ? raw.message : '';

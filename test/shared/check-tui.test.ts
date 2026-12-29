@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import {
   applyAction,
@@ -160,4 +163,52 @@ test('renderFrame surfaces suggestedRecipe in the detail pane', () => {
 
   const frame = renderFrame(state, buildVisibleRows(state), 110, 20, false);
   assert.ok(frame.includes('[Recipe: npx loadwise fix --all --recipe verified-private-types'));
+});
+
+test('parseCheckJsonToTuiFindings resolves both projectDir-relative and cwd-relative paths', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-tui-paths-'));
+  try {
+    const projectDir = path.join(tmpRoot, 'proj');
+    fs.mkdirSync(path.join(projectDir, 'src'), { recursive: true });
+    const target = path.join(projectDir, 'src', 'a.ts');
+    fs.writeFileSync(target, 'export const a = 1;\n');
+    const relFromCwd = path.relative(process.cwd(), target).replaceAll('\\', '/');
+
+    const json = JSON.stringify({
+      maintainability: {
+        findings: [
+          { ruleId: 'r1', id: 'id1', level: 'warn', file: 'src/a.ts', line: 1, message: 'Relative to project' },
+        ],
+      },
+      performance: {
+        findings: [{ ruleId: 'r2', id: 'id2', level: 'warn', file: relFromCwd, line: 1, message: 'Relative to cwd' }],
+      },
+    });
+    const report = parseCheckJsonToTuiFindings(json, projectDir);
+    assert.equal(report.findings.length, 2);
+    for (const f of report.findings) {
+      assert.equal(f.absPath, target);
+      assert.ok(fs.existsSync(f.absPath));
+    }
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('renderFrame wraps long finding messages across multiple lines in the detail pane', () => {
+  const longMessage =
+    'No scanned file imports this export anywhere in the workspace. Check external callers, dynamic requires, and public package entry points before removing it.';
+  const json = JSON.stringify({
+    maintainability: {
+      findings: [{ ruleId: 'unused-export', id: 'w1', level: 'warn', file: 'src/a.ts', line: 1, message: longMessage }],
+    },
+  });
+  const report = parseCheckJsonToTuiFindings(json, process.cwd());
+  let state = createInitialTuiState(process.cwd(), report);
+  state = applyAction(state, { type: 'toggle' });
+  state = applyAction(state, { type: 'move', delta: 1 });
+  state = applyAction(state, { type: 'toggle' });
+
+  const frame = renderFrame(state, buildVisibleRows(state), 60, 20, false);
+  assert.ok(frame.includes('public package entry points'));
 });
