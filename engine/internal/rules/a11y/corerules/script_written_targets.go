@@ -51,7 +51,16 @@ func (reader targetReader) target(expression *ast.Node, steps int) (scriptTarget
 // countedLoop is the body of `for (let i = 0; i < buttons.length; i++)` around `buttons[i]`, nil for any other loop.
 func countedLoop(access *ast.ElementAccessExpression) *ast.Node {
 	selection := propertyChain(access.Expression)
-	loop := ast.FindAncestor(access.Expression, func(node *ast.Node) bool { return node.Kind == ast.KindForStatement })
+	var loop *ast.Node
+	for node := access.Expression; node != nil; node = node.Parent {
+		if ast.IsFunctionLike(node) {
+			break
+		}
+		if node.Kind == ast.KindForStatement {
+			loop = node
+			break
+		}
+	}
 	if loop == nil || selection == "" || !ast.IsIdentifier(access.ArgumentExpression) {
 		return nil
 	}

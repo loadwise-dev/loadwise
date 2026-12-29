@@ -201,8 +201,16 @@ func newMentionSearch(inventory []string, candidates []*mentionCandidate) *menti
 	for _, candidate := range candidates {
 		moduleName := nodepath.Posix.Basename(candidate.module)
 		search.moduleFiles[moduleName] = nil
-		for _, name := range []string{candidate.stem, moduleName, pascalCase(candidate.stem)} {
-			search.addWord(firstWord(name), candidate)
+		var seen [3]string
+		count := 0
+		for _, name := range [3]string{candidate.stem, moduleName, pascalCase(candidate.stem)} {
+			word := firstWord(name)
+			if slices.Contains(seen[:count], word) {
+				continue
+			}
+			seen[count] = word
+			count++
+			search.addWord(word, candidate)
 		}
 	}
 	for _, file := range inventory {
@@ -226,8 +234,12 @@ func newMentionSearch(inventory []string, candidates []*mentionCandidate) *menti
 }
 
 func (search *mentionSearch) addWord(word string, candidate *mentionCandidate) {
-	if isSearchable(word) && !slices.Contains(search.byWord[word], candidate) {
-		search.byWord[word] = append(search.byWord[word], candidate)
+	if !isSearchable(word) {
+		return
+	}
+	list := search.byWord[word]
+	if len(list) == 0 || list[len(list)-1] != candidate {
+		search.byWord[word] = append(list, candidate)
 	}
 }
 
