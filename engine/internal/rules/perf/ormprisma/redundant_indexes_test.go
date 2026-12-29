@@ -8,6 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -67,10 +68,29 @@ func TestRedundantNodeOnLine(t *testing.T) {
 }
 
 func TestMigrationTextMissingFile(t *testing.T) {
-	context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: schemaProject(map[string]string{})}}
+	scan := &rule.Scan{CurrentDirectory: "/project", FS: schemaProject(map[string]string{})}
+	program := &rule.Program{Scan: scan, FS: scan.FS}
+	context := &rule.Context{Program: program, Scan: scan}
 	texts := map[string]string{}
 	if text, ok := migrationText(context, texts, "/project/migrations/missing.sql"); ok || text != "" {
 		t.Fatalf("migrationText(missing) = (%q, %v), want (\"\", false)", text, ok)
+	}
+	if notes := program.TakeNotesSince(0); len(notes) != 0 {
+		t.Fatalf("unexpected note for missing migration: %+v", notes)
+	}
+	unreadable := &testprogram.UnreadableFS{
+		FS:    schemaProject(map[string]string{"migrations/bad.sql": "CREATE INDEX ix ON t(a);"}),
+		Paths: []string{"/project/migrations/bad.sql"},
+	}
+	unreadableScan := &rule.Scan{CurrentDirectory: "/project", FS: unreadable}
+	unreadableProgram := &rule.Program{Scan: unreadableScan, FS: unreadable}
+	unreadableCtx := &rule.Context{Program: unreadableProgram, Scan: unreadableScan}
+	if text, ok := migrationText(unreadableCtx, texts, "/project/migrations/bad.sql"); ok || text != "" {
+		t.Fatalf("migrationText(unreadable) = (%q, %v), want (\"\", false)", text, ok)
+	}
+	notes := unreadableProgram.TakeNotesSince(0)
+	if len(notes) != 1 || !strings.Contains(notes[0].Line, "its migration index checks were skipped") {
+		t.Fatalf("expected unreadable migration note, got %+v", notes)
 	}
 }
 

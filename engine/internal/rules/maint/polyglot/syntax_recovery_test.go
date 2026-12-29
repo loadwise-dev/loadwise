@@ -39,7 +39,10 @@ func TestGoMethodConstraints(t *testing.T) {
 func TestGoNewSliceLiterals(t *testing.T) {
 	for argument, recoverable := range map[string]bool{
 		"[]byte":              false,
+		" []byte":             false,
+		" map[string]int":     false,
 		"[]string{}":          true,
+		" []int{1, 2}":        true,
 		"[]int{,}":            false,
 		"[]int{3, 4}[index]":  true,
 		"[]string{\"value\"}": true,

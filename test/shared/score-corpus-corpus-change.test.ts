@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { PILLARS } from '../../scripts/scorecard.js';
 import { main, parseArgs } from '../../scripts/score-corpus.js';
-import { removeTempDirectory, type CleanupContext } from './temp-project.js';
+import { tempDirectory, type CleanupContext } from './temp-project.js';
 
 test('--reviewed-corpus-change only promotes', () => {
   assert.throws(() => parseArgs(['--from', 'x', '--reviewed-corpus-change']), /requires --write-scores/);
@@ -16,8 +15,7 @@ test('--reviewed-corpus-change only promotes', () => {
 });
 
 async function strictFailures(context: CleanupContext, argv: string[], baseline: unknown): Promise<string[]> {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'corpus-change-'));
-  context.after(() => removeTempDirectory(directory));
+  const directory = tempDirectory(context, 'corpus-change-');
   for (const [pillar, section] of Object.entries(PILLARS))
     fs.writeFileSync(path.join(directory, `NodeGoat.${pillar}.json`), JSON.stringify({ [section]: { findings: [] } }));
   const scores = path.join(directory, 'scores.json');

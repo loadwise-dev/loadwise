@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
@@ -15,12 +14,11 @@ import {
 } from '../../scripts/ruling.js';
 import type { RulingSnapshot } from '../../scripts/ruling.js';
 import { hashLabelLine } from '../../scripts/score-corpus-label-code.js';
-import { removeTempDirectory, type CleanupContext } from './temp-project.js';
+import { tempDirectory, type CleanupContext } from './temp-project.js';
 
 // Fixture checkout: <root>/corpus/demo/src/a.ts, scanned from <root>.
 function fixture(context: CleanupContext) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruling-'));
-  context.after(() => removeTempDirectory(root));
+  const root = tempDirectory(context, 'ruling-');
   const repoDir = path.join(root, 'corpus', 'demo');
   fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
   fs.writeFileSync(path.join(repoDir, 'src', 'a.ts'), ['const a = 1;', '  JSON.stringify(x);', 'done();'].join('\n'));

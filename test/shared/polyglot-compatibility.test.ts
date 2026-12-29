@@ -70,7 +70,10 @@ test('applyRewrites masks valid C# 13 allows ref struct anti-constraints only', 
 test('applyRewrites allows Go new() slice value literals and rejects bare/malformed slice types', () => {
   const cases: readonly [string, boolean][] = [
     ['[]byte', false],
+    [' []byte', false],
+    [' map[string]int', false],
     ['[]string{}', true],
+    [' []int{1, 2}', true],
     ['[]int{,}', false],
     ['[]int{3, 4}[index]', true],
     ['[]string{"value"}', true],

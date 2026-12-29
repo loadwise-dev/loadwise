@@ -1,11 +1,13 @@
 package ormprisma
 
 import (
+	"path/filepath"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
@@ -783,8 +785,19 @@ func migrationText(context *rule.Context, texts map[string]string, file string) 
 	if text, read := texts[file]; read {
 		return text, true
 	}
-	text, exists := context.FS().ReadFile(file)
-	if !exists {
+	text, code := rule.ReadFileOrFailure(context.FS(), file)
+	if code != "" {
+		program := context.Program
+		if program == nil {
+			program = rule.ProgramOfFS(context.FS())
+		}
+		if program != nil {
+			coveragenotes.NoteUnreadable(program, coveragenotes.UnreadableNote{
+				Code:        code,
+				Location:    filepath.FromSlash(file),
+				Consequence: "its migration index checks were skipped",
+			})
+		}
 		return "", false
 	}
 	texts[file] = text

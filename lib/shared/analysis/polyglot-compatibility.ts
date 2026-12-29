@@ -142,10 +142,8 @@ function rewriteGrammarGap(match: AstGrepMatch, original: Buffer, input: Buffer)
   if (match.ruleId === goNewCandidateId) {
     const open = goNewCallOpen.exec(following);
     if (!open) return false;
-    const rest = following.slice(open[0].length);
-    if (rest === '' || !/^\s/.test(rest)) {
-      if (goTypeOnlyArgument.test(rest) && !goSliceLiteralArgument.test(rest)) return false;
-    }
+    const rest = following.slice(open[0].length).trimStart();
+    if (goTypeOnlyArgument.test(rest) && !goSliceLiteralArgument.test(rest)) return false;
     // `ne_` is an ordinary function name, so the call takes any expression.
     input[end - 1] = '_'.charCodeAt(0);
     return true;

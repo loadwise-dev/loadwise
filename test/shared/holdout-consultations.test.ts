@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { spawn } from 'node:child_process';
@@ -12,11 +11,10 @@ import {
 } from '../../scripts/holdout-consultations.js';
 import { main, recordHoldoutConsultation } from '../../scripts/score-corpus.js';
 import { packagePath } from '../../lib/shared/package-root.js';
-import { removeTempDirectory, type CleanupContext } from './temp-project.js';
+import { tempDirectory, type CleanupContext } from './temp-project.js';
 
 function tempLog(context: CleanupContext, budget = 2): string {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'holdout-log-'));
-  context.after(() => removeTempDirectory(directory));
+  const directory = tempDirectory(context, 'holdout-log-');
   const file = path.join(directory, 'consultations.json');
   fs.writeFileSync(file, JSON.stringify({ budget, consultations: [] }));
   return file;
@@ -97,8 +95,7 @@ test('simultaneous consultations all land in the log and each counts the others'
 
 test('a replay records the build that saved the reports, not the scoring checkout', (context) => {
   const file = tempLog(context, 5);
-  const reports = fs.mkdtempSync(path.join(os.tmpdir(), 'holdout-reports-'));
-  context.after(() => removeTempDirectory(reports));
+  const reports = tempDirectory(context, 'holdout-reports-');
   recordHoldoutConsultation('replay', packagePath(), 'digest-y', file, reports);
   const [logged] = readConsultationLog(file).consultations;
   assert.equal(logged.build, 'unknown');

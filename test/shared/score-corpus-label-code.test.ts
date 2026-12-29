@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { unprovenRuleReason } from '../../lib/shared/review-first-rules.js';
@@ -12,13 +11,12 @@ import { scoreUnits } from '../../scripts/score-corpus-metrics.js';
 import { sampleWarnings } from '../../scripts/score-corpus-sample.js';
 import { computeLabelDigest } from '../../scripts/score-corpus.js';
 import type { Label, ScanUnit } from '../../scripts/score-corpus-metrics.js';
-import { removeTempDirectory, type CleanupContext } from './temp-project.js';
+import { tempDirectory, type CleanupContext } from './temp-project.js';
 
 const SOURCE = ['const a = 1;', '  await risky( x );', 'done();'].join('\n');
 
 function makeRepo(context: CleanupContext, source: string): string {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'label-code-'));
-  context.after(() => removeTempDirectory(directory));
+  const directory = tempDirectory(context, 'label-code-');
   fs.writeFileSync(path.join(directory, 'a.ts'), source);
   return directory;
 }

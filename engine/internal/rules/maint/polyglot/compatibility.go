@@ -347,11 +347,9 @@ func rewriteGrammarGap(parsed *match, original []byte, input []byte) bool {
 		if open == "" {
 			return false
 		}
-		rest := following[len(open):]
-		if first, _ := utf8.DecodeRuneInString(rest); rest == "" || !isLatin1Space(first) {
-			if goTypeOnlyArgument.MatchString(rest) && !goSliceLiteralArgument.MatchString(rest) {
-				return false
-			}
+		rest := strings.TrimLeftFunc(following[len(open):], isLatin1Space)
+		if goTypeOnlyArgument.MatchString(rest) && !goSliceLiteralArgument.MatchString(rest) {
+			return false
 		}
 		input[end-1] = '_'
 		return true
