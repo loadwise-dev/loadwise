@@ -76,8 +76,10 @@ func EndsInANumber(host string) bool {
 	if last != "" && strings.Trim(last, "0123456789") == "" {
 		return true
 	}
-	_, ok := ParseIPv4Number(last)
-	return ok && (strings.HasPrefix(last, "0x") || strings.HasPrefix(last, "0X"))
+	if len(last) >= 2 && (strings.HasPrefix(last, "0x") || strings.HasPrefix(last, "0X")) {
+		return strings.Trim(last[2:], "0123456789abcdefABCDEF") == ""
+	}
+	return false
 }
 
 // ParsesAsIPv4 reports whether a host that ends in a number is a valid IPv4 address.

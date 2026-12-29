@@ -8,6 +8,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -292,7 +293,8 @@ func (s *scanner) filesToRead(root string, unverifiedPaths *jskit.Set[string], l
 	// Only a lock file the scan itself may read (tracked, or untracked when requested) pins workflow actions.
 	for _, file := range listed.Files {
 		absolute := tspath.GetNormalizedAbsolutePath(file, s.options.CurrentDirectory)
-		if tspath.GetBaseFileName(file) == lockFileName && strings.HasSuffix(tspath.GetDirectoryPath(absolute), workflowsFolder) {
+		dir := tspath.GetDirectoryPath(absolute)
+		if tspath.GetBaseFileName(file) == lockFileName && (dir == workflowsFolder || strings.HasSuffix(dir, "/"+workflowsFolder)) {
 			lockFiles.Set(absolute, readPath(file))
 		}
 	}
@@ -404,9 +406,37 @@ func readScannedFile(absolute string, noteSkip func(string), templateCheck strin
 		}
 		return "", false
 	}
-	buffer, err := observed.ReadFile(native)
+	file, err := openNoFollow(native)
+	observed.Opened(native, err)
+	if err != nil {
+		if os.IsNotExist(err) || isNoFollowError(err) {
+			return "", false
+		}
+		return unreadable()
+	}
+	defer file.Close()
+	opened, err := file.Stat()
 	if err != nil {
 		return unreadable()
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(stat, opened) {
+		return "", false
+	}
+	if opened.Size() > maxFileBytes {
+		if templateCheck != "" {
+			noteSkip(markupKind + " exceeds the 1 MiB analysis limit.")
+		}
+		return "", false
+	}
+	buffer, err := io.ReadAll(io.LimitReader(file, maxFileBytes+1))
+	if err != nil {
+		return unreadable()
+	}
+	if len(buffer) > maxFileBytes {
+		if templateCheck != "" {
+			noteSkip(markupKind + " exceeds the 1 MiB analysis limit.")
+		}
+		return "", false
 	}
 	if slices.Contains(buffer[:min(len(buffer), binarySniffSize)], 0) {
 		return "", false
@@ -581,6 +611,15 @@ func ScanDockerfiles(options Options, paths []string) (Result, error) {
 		native := filepath.FromSlash(file)
 		info, err := observed.Lstat(native)
 		if !filesindex.IsDockerfile(tspath.GetBaseFileName(file)) || err != nil || !info.Mode().IsRegular() {
+			return Result{}, errors.New("Expected an existing Dockerfile: " + native)
+		}
+		opened, err := openNoFollow(native)
+		if err != nil {
+			return Result{}, errors.New("Expected an existing Dockerfile: " + native)
+		}
+		openedInfo, statErr := opened.Stat()
+		_ = opened.Close()
+		if statErr != nil || !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) {
 			return Result{}, errors.New("Expected an existing Dockerfile: " + native)
 		}
 		files = append(files, file)

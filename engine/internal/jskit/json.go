@@ -3,6 +3,7 @@ package jskit
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -56,7 +57,7 @@ func (w *jsonWriter) write(value any, depth int) {
 		w.out.WriteString(fmt.Sprint(typed))
 	case json.Number:
 		parsed, err := strconv.ParseFloat(string(typed), 64)
-		if err != nil {
+		if err != nil && !errors.Is(err, strconv.ErrRange) {
 			panic("jskit: invalid json.Number " + string(typed))
 		}
 		w.writeNumber(parsed)
