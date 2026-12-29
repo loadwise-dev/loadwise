@@ -515,9 +515,9 @@ jobs:
       # Seed linux-x64 from this job's own output, never from a local machine (see bench/perf-gate.ts).
       - run: npm run bench:perf-gate -- --runs 3
 
-  # Two macOS runners cover platform-sensitive suites on main code pushes, and full macOS shards when `full-ci` is set.
+  # One macOS runner covers platform-sensitive suites on main code pushes; two cover full shards when `full-ci` is set.
   macos:
-    name: tests (macos-latest, node 24, shards ${{ matrix.first }} and ${{ matrix.second }} of 4)
+    name: tests (macos-latest, node 24, ${{ matrix.label }})
     needs: [scope, build, engine-other]
     if: >-
       !cancelled() && needs.scope.result == 'success' && needs.build.result == 'success' &&
@@ -529,14 +529,10 @@ jobs:
       LOADWISE_REQUIRE_AST_GREP: '1'
       FIRST_SHARD: ${{ matrix.first }}
       SECOND_SHARD: ${{ matrix.second }}
-      PLATFORM_SHARD: ${{ matrix.half }}
     strategy:
       fail-fast: false
       matrix:
-        # `half` is this runner's share of the platform-sensitive suites.
-        include:
-          - { first: 1, second: 3, half: 1 }
-          - { first: 2, second: 4, half: 2 }
+        include: ${{ fromJSON(needs.scope.outputs.macos-full == 'true' && '[{"label":"shards 1 and 3 of 4","first":1,"second":3},{"label":"shards 2 and 4 of 4","first":2,"second":4}]' || '[{"label":"platform suites","first":0,"second":0}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -557,7 +553,7 @@ jobs:
       - name: Run platform-sensitive test suites
         if: needs.scope.outputs.macos-full != 'true'
         run: >-
-          node dist/scripts/run-tests.js --ci-shard="$PLATFORM_SHARD/2" --
+          node dist/scripts/run-tests.js --
           dist/test/editor/*.test.js
           dist/test/shared/*.test.js
           dist/test/shared/*/*.test.js

@@ -195,8 +195,9 @@ test('a watch reports an engine that cannot start at once and keeps watching', a
 });
 
 test('a change is checked by one run of the engine', async (context) => {
-  const root = tempProject(context, { 'loadwise-engine': '' });
-  const binary = path.join(root, 'loadwise-engine');
+  const binDir = tempProject(context, { 'loadwise-engine': '' });
+  const root = tempDirectory(context, 'loadwise-watch-');
+  const binary = path.join(binDir, 'loadwise-engine');
   withEnvironment(context, {
     LOADWISE_ENGINE_BINARY: binary,
   });
@@ -220,8 +221,9 @@ test('a change is checked by one run of the engine', async (context) => {
 });
 
 test('a source checker watch starts the engine without --watch and hands it the watch context', async (context) => {
-  const root = tempProject(context, { 'loadwise-engine': '' });
-  const binary = path.join(root, 'loadwise-engine');
+  const binDir = tempProject(context, { 'loadwise-engine': '' });
+  const root = tempDirectory(context, 'loadwise-watch-');
+  const binary = path.join(binDir, 'loadwise-engine');
   withEnvironment(context, {
     LOADWISE_ENGINE_BINARY: binary,
   });
