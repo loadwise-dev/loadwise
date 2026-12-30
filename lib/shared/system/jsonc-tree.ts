@@ -12,7 +12,7 @@ interface JsoncNode {
 }
 
 // Strings, punctuation, other words, and any character left over, such as the quote of an unfinished string.
-const tokens = /"(?:\\[\s\S]|[^"\\\r\n])*"|[{}[\]:,]|[^\s{}[\]:,"]+|\S/g;
+const tokens = /"(?:\\[\s\S]|[^"\\\r\n])*"|[{}[\]:,]|[^ \t\r\n{}[\]:,"]+|[^ \t\r\n]/g;
 
 function parseTokens(found: readonly RegExpExecArray[]): JsoncNode {
   let next = 0;
@@ -59,7 +59,9 @@ function parseTokens(found: readonly RegExpExecArray[]): JsoncNode {
 /** The document's value, or undefined for invalid JSONC. A file holding only comments reads as an empty object. */
 function parseJsonc(source: string): JsoncNode | undefined {
   try {
-    const found = [...maskJsonComments('', source).matchAll(tokens)];
+    // Treat a leading BOM as whitespace without shifting offsets in the original file.
+    const masked = maskJsonComments('', source).replace(/^\uFEFF/, ' ');
+    const found = [...masked.matchAll(tokens)];
     if (!found.length) return { kind: 'other', start: 0, end: 0, value: {}, members: [] };
     return parseTokens(found);
   } catch {
