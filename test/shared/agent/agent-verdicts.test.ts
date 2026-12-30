@@ -66,6 +66,16 @@ const finding = (ruleId: string, line: number): Finding => ({
   message: 'm',
 });
 
+test('saving a fixed finding after editing its line does not request another review', (context) => {
+  const directory = projectWith(context, 'const items = [];\n');
+  const warn = context.mock.method(console, 'error', () => {});
+  const changed = { ...outcome('array-repeated-find', 1, 'fixed'), lineHash: 'previous' };
+  assert.equal(saveReviewOutcomes(directory, [changed]), 1);
+  assert.equal(warn.mock.callCount(), 0);
+  saveReviewOutcomes(directory, [{ ...changed, status: 'intentional' }]);
+  assert.equal(warn.mock.callCount(), 1);
+});
+
 function outcome(ruleId: string, line: number, status: string): ReviewOutcome {
   return { id: ruleId + line, checker: 'perf', ruleId, file: 'src/app.ts', line, status, evidence: 'because' };
 }
@@ -407,6 +417,25 @@ test('reviewing one line again keeps a separately reviewed sibling in the same s
     listVerdicts(directory).map(({ id }) => id),
     [second.id],
   );
+});
+
+test('a later verdict without specific evidence neither hides the finding nor revives an earlier decision', (context) => {
+  const directory = projectWith(context, original);
+  const ruleId = 'array-repeated-find';
+  saveReviewOutcomes(directory, [outcome(ruleId, 2, 'false-positive')]);
+  const [store] = readableHistory(directory);
+  const [receipt] = fs.readdirSync(store.directory).filter((name) => name.endsWith('.review.json'));
+  const saved = JSON.parse(fs.readFileSync(path.join(store.directory, receipt), 'utf8')).outcomes[0];
+  const later = path.join(
+    store.directory,
+    '9999999999999-00000000000000000001-00000000-0000-0000-0000-000000000001.review.json',
+  );
+  for (const evidence of [undefined, null, '', '   ', '...', 'Reviewed!', 'n/a']) {
+    const outcomes = [{ ...saved, status: 'intentional', evidence }];
+    fs.writeFileSync(later, JSON.stringify({ outcomes }), { mode: 0o600 });
+    assert.deepEqual(listVerdicts(directory), []);
+  }
+  assert.equal(forgetReviewOutcomes(directory, { rule: ruleId }), 2);
 });
 
 test('a damaged history never applies only its earlier verdicts', (context) => {

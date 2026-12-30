@@ -47,7 +47,7 @@ func TestVerdictCandidatesKeepTheOrderTheirKeysWereSet(t *testing.T) {
 	var outcomes []reviewOutcome
 	for _, hash := range []string{"h01", "h02", "h03", "h04", "h05", "h06", "h07", "h08", "h09", "h10"} {
 		want = append(want, hash)
-		outcomes = append(outcomes, reviewOutcome{RuleID: "rule", RootFile: "a.ts", LineHash: hash, Status: "intentional"})
+		outcomes = append(outcomes, reviewOutcome{RuleID: "rule", RootFile: "a.ts", LineHash: hash, Status: "intentional", Evidence: "Unchanged fixture " + hash})
 	}
 	writeReviewFile(t, directory, "1700000000000-00000000000000000001-00000000-0000-0000-0000-000000000000.review.json", outcomes)
 	stores := loadVerdictStores([]historyStorage{{root: directory, directory: directory}})

@@ -1030,6 +1030,55 @@ fs.writeFileSync = function(file, content, ...args) {
   assert.equal(fs.readFileSync(decoy, 'utf8'), 'keep');
 });
 
+test('partial checker reports keep findings and flag incomplete coverage even with no findings', (context) => {
+  const finding = {
+    file: 'src/view.html',
+    line: 1,
+    ruleId: 'a11y-img-missing-alt',
+    id: 'partial1',
+    message: 'missing alt',
+  };
+  for (const findings of [[], [finding]]) {
+    const root = diagnosticProject(
+      context,
+      `
+      console.error('private checker detail');
+      console.log(JSON.stringify({ findings: ${JSON.stringify(findings)} }));
+      process.exitCode = 2;
+    `,
+    );
+    const result = runHook(root, 'src/view.html');
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout, 'an incomplete scan must not look clean');
+    const feedback: string = JSON.parse(result.stdout).reason;
+    assert.match(feedback, /^Loadwise feedback is incomplete.*a11y.*partial coverage/u);
+    assert.equal(feedback.includes('#partial1'), findings.length > 0);
+    assert.doesNotMatch(feedback, /private checker detail/u);
+  }
+});
+
+test('large partial reports keep the coverage warning in the locator and saved feedback', (context) => {
+  const root = diagnosticProject(
+    context,
+    `
+    const finding = { file: 'src/view.html', line: 1, ruleId: 'a11y-img-missing-alt', id: 'partial2', message: 'x'.repeat(51000) };
+    console.log(JSON.stringify({ findings: [finding] }));
+    process.exitCode = 2;
+  `,
+  );
+  const temp = tempDirectory(context, 'hook-partial-');
+  const result = runHook(root, 'src/view.html', { TMPDIR: temp, TEMP: temp, TMP: temp });
+  assert.equal(result.status, 0, result.stderr);
+  const feedback: string = JSON.parse(result.stdout).reason;
+  assert.match(feedback, /Feedback is incomplete/u);
+  assert.doesNotMatch(feedback, /raw output limit/u);
+  const locator = /^Loadwise hook report: ("[^\n]*")/u.exec(feedback);
+  assert.ok(locator);
+  const saved = fs.readFileSync(JSON.parse(locator[1]), 'utf8');
+  assert.match(saved, /a11y.*partial coverage/u);
+  assert.match(saved, /#partial2/u);
+});
+
 test('checker output beyond the raw report limit explicitly reports incomplete feedback', (context) => {
   const root = diagnosticProject(context, "process.stdout.write('x'.repeat((16 * 1024 * 1024) + 1));");
   const result = runHook(root, 'src/view.html');

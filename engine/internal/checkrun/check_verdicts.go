@@ -35,7 +35,10 @@ var (
 	reviewFilePattern    = regexp.MustCompile(`^\d{13}-\d{20}-[0-9a-f-]{36}\.review\.json$`)
 	verdictOccurrenceID  = regexp.MustCompile(`^([0-9a-f]{12})(?:-(\d+))?$`)
 	lineSplitPattern     = regexp.MustCompile(`\r\n|\n|\r`)
-	rememberedStatuses   = map[string]bool{
+	// Keep the same evidence standard as agent verify, including for older receipts.
+	evidenceText       = regexp.MustCompile(`[\p{L}\p{N}]`)
+	emptyEvidence      = regexp.MustCompile(`(?i)^(?:n/?a|none|tbd|todo|ok|done|passed|reviewed|fixed|verified|intentional|false[- ]positive|deferred)[.!]?$`)
+	rememberedStatuses = map[string]bool{
 		"false-positive": true,
 		"intentional":    true,
 	}
@@ -799,6 +802,10 @@ func loadVerdictStores(histories []historyStorage) []verdictStore {
 			for _, outcome := range index.latest[key] {
 				hasContext := outcome.ContextHash != nil && *outcome.ContextHash != ""
 				if hasContext != contextual || !rememberedStatuses[outcome.Status] {
+					continue
+				}
+				// Check evidence after replacement so an older verdict cannot come back.
+				if !evidenceText.MatchString(outcome.Evidence) || emptyEvidence.MatchString(strings.TrimSpace(outcome.Evidence)) {
 					continue
 				}
 				// A function rename can change the context while the same line keeps its finding id.

@@ -12,6 +12,7 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { createTempDirectory, removeTempDirectory, tempProject } from '../temp-project.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
+import { overflowMessage } from '../../../lib/shared/reporting/spawn-checker.js';
 import { isRecord } from '../../../lib/shared/system/is-record.js';
 
 interface JsonRpcRequest {
@@ -289,6 +290,59 @@ test('MCP batch limits apply before scan and cancellation registration', async (
   assert.equal(commands.length, 1);
 });
 
+test('queued MCP checks cannot replace unread scan pages, including after a retry or a gap', async (context) => {
+  const report = { performance: { findings: [{ message: '🧭'.repeat(16000) }] } };
+  const { commands } = mockedChecks(context, [report, {}]);
+  const send = openSession(context, tempProject(context));
+  await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
+  const [first, blocked] = await Promise.all([
+    send(call(2, 'loadwise_check', {})),
+    send(call(3, 'loadwise_check', {})),
+  ]);
+  const page: ReportPage = JSON.parse(textOf(first, 0));
+  assert.ok(page.nextOffset);
+  assert.equal(blocked.isError, true);
+  assert.ok(textOf(blocked, 0).includes(page.id));
+  assert.ok(textOf(blocked, 0).includes(String(page.nextOffset)));
+  assert.match(textOf(first, 1), /nextOffset/);
+  assert.match(textOf(first, 1), /agent history/);
+  assert.match(textOf(first, 1), /agent verify/);
+  const read = (offset: number) => send(call(4, 'loadwise_read_report', { id: page.id, offset }));
+  await read(page.totalLength - 1);
+  assert.equal((await send(call(5, 'loadwise_check', {}))).isError, true);
+  const middle: ReportPage = JSON.parse(textOf(await read(page.nextOffset), 0));
+  assert.ok(middle.nextOffset);
+  assert.deepEqual(JSON.parse(textOf(await read(0), 0)), page);
+  const retry = await send(call(6, 'loadwise_check', {}));
+  assert.equal(retry.isError, true);
+  assert.ok(textOf(retry, 0).includes(String(middle.nextOffset)));
+  assert.equal(commands.length, 1);
+  const last: ReportPage = JSON.parse(textOf(await read(middle.nextOffset), 0));
+  assert.equal(last.nextOffset, null);
+  assert.deepEqual(JSON.parse(page.text + middle.text + last.text).report, report);
+  assert.equal((await send(call(7, 'loadwise_check', {}))).isError, false);
+  assert.equal(commands.length, 2);
+});
+
+test('discarding unread MCP pages requires the current scan id and a successful replacement', async (context) => {
+  const report = { performance: { findings: [{ message: 'a'.repeat(15000) }] } };
+  const { commands } = mockedChecks(context, [report, {}, {}]);
+  const send = openSession(context, tempProject(context));
+  await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
+  const scan = (args: object) => send(call(2, 'loadwise_check', args));
+  const first = await scan({});
+  const page: ReportPage = JSON.parse(textOf(first, 0));
+  for (const discardReportId of [false, '', 'wrong-id']) {
+    assert.equal((await scan({ discardReportId })).isError, true);
+  }
+  assert.equal((await scan({ discardReportId: page.id, limit: -1 })).isError, true);
+  assert.equal((await scan({})).isError, true);
+  assert.equal(commands.length, 1);
+  assert.equal((await scan({ discardReportId: page.id })).isError, false);
+  assert.equal((await scan({ discardReportId: page.id })).isError, true);
+  assert.equal(commands.length, 2);
+});
+
 test('MCP keeps the last page retryable until the next successful check', async (context) => {
   const report = { reliability: { findings: [{ message: 'r'.repeat(18000) }] } };
   mockedChecks(context, [report, {}]);
@@ -306,6 +360,43 @@ test('MCP keeps the last page retryable until the next successful check', async 
   assert.deepEqual(JSON.parse(first.text + final.text).report, report);
   await send(call(4, 'loadwise_check', {}));
   assert.equal((await read()).isError, true);
+});
+
+test('oversized MCP reports give recovery instructions without forwarding scanner diagnostics', async (context) => {
+  const overflow = overflowMessage(['check', '--json']).trimEnd();
+  mockedChecks(context, [new Error('private diagnostic\n' + overflow)]);
+  const send = openSession(context, tempProject(context));
+  await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
+  const result = await send(call(2, 'loadwise_check', {}));
+  assert.equal(result.isError, true);
+  assert.match(textOf(result, 0), /loadwise check --json.*same scope.*agent verify/);
+  assert.doesNotMatch(textOf(result, 0), /private diagnostic/);
+});
+
+test('a one-rule MCP summary preserves every finding across many Unicode pages', async (context) => {
+  const findings = Array.from({ length: 2000 }, (_, index) => ({
+    id: String(index),
+    file: `src/📦-${index}.ts`,
+    ruleId: `rule-${index % 10}`,
+    impactLevel: 'high',
+    message: '📦'.repeat(index % 31),
+  }));
+  const report = { performance: { findings } };
+  mockedChecks(context, [report]);
+  const send = openSession(context, tempProject(context));
+  await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
+  let page: ReportPage = JSON.parse(textOf(await send(call(2, 'loadwise_check', { limit: 1 })), 0));
+  let document = page.text;
+  const { id } = page;
+  while (page.nextOffset !== null) {
+    assert.equal(page.nextOffset, document.length);
+    const reply = await send(call(3, 'loadwise_read_report', { id, offset: page.nextOffset }));
+    page = JSON.parse(textOf(reply, 0));
+    assert.ok(page.text.length > 0);
+    document += page.text;
+  }
+  assert.equal(document.length, page.totalLength);
+  assert.deepEqual(JSON.parse(document).report, report);
 });
 
 test('large MCP checks summarize reported findings without truncating the pages', async (context) => {

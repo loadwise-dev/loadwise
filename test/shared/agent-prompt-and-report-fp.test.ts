@@ -15,7 +15,12 @@ test('loadwise agent prompt builds default and PR-scoped prompts with high-signa
   const baseRun = spawnSync(process.execPath, [binEntry, 'agent', 'prompt'], { encoding: 'utf8' });
   assert.equal(baseRun.status, 0);
   const base = baseRun.stdout;
-  assert.ok(base.includes('npx loadwise check --only perf,rel --min-impact high --json'));
+  assert.ok(base.includes('npx loadwise check --only perf,rel --json'));
+  assert.match(base, /--min-impact high.*triage/i);
+  assert.ok(base.includes('npx loadwise agent history perf,rel'));
+  assert.match(base, /even if the current scan has no findings/);
+  assert.match(base, /agent verify --outcomes outcomes.json before.json triage.json history.json after.json/);
+  assert.match(base, /--save/);
   assert.ok(base.includes('pg-transaction-on-pool'));
   assert.ok(base.includes('array-repeated-find'));
   assert.ok(base.includes('if you do not have shell access'));
@@ -33,12 +38,14 @@ test('loadwise agent prompt builds default and PR-scoped prompts with high-signa
     { encoding: 'utf8' },
   );
   assert.equal(prRun.status, 0);
+  assert.ok(prRun.stdout.includes('npx loadwise check --only perf,rel,sec --changed-since origin/main --json'));
+  assert.ok(prRun.stdout.includes('npx loadwise report-fp --rule'));
+  assert.ok(prRun.stdout.includes('npx loadwise agent history perf,rel,sec'));
   assert.ok(
     prRun.stdout.includes(
-      'npx loadwise check --only perf,rel,sec --changed-since origin/main --min-impact high --json',
+      'npx loadwise agent triage --only perf,rel,sec --changed-since origin/main --include-review-first --json',
     ),
   );
-  assert.ok(prRun.stdout.includes('npx loadwise report-fp --rule'));
   assert.ok(
     prRun.stdout.includes('npx loadwise fix --only perf,rel,sec --changed-since origin/main --id FINDING_ID --dry-run'),
   );
@@ -47,7 +54,7 @@ test('loadwise agent prompt builds default and PR-scoped prompts with high-signa
     encoding: 'utf8',
   });
   assert.equal(reflog.status, 0);
-  assert.equal(reflog.stdout.split("--changed-since 'HEAD@{1}'").length - 1, 2);
+  assert.equal(reflog.stdout.split("--changed-since 'HEAD@{1}'").length - 1, 3);
 });
 
 test('sanitizeFpText strips Windows/POSIX paths, tokens, credentialed URLs, and emails', () => {
@@ -192,7 +199,7 @@ test('CLI smoke: loadwise agent prompt and loadwise report-fp run without networ
     encoding: 'utf8',
   });
   assert.equal(hotfixRef.status, 0);
-  assert.equal(hotfixRef.stdout.split("--changed-since 'release/v1+hotfix'").length - 1, 2);
+  assert.equal(hotfixRef.stdout.split("--changed-since 'release/v1+hotfix'").length - 1, 3);
 
   const badRef = spawnSync(process.execPath, [binEntry, 'agent', 'prompt', '--changed-since', 'main && id'], {
     encoding: 'utf8',
