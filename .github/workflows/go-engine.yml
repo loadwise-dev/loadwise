@@ -99,6 +99,7 @@ jobs:
           scripts/go-engine/package-platforms.test.mjs
           scripts/go-engine/engine-pins.test.mjs
           scripts/go-engine/compare-engines.test.mjs
+          scripts/go-engine/parity.test.mjs
       - name: Verify the compiler checkout and private module
         run: node scripts/go-engine/pin.mjs --check
       - name: Verify Go dependencies and formatting
