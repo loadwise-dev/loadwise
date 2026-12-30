@@ -136,6 +136,9 @@ const reliabilityCases: FixVerificationCase[] = [
   sample('invalid-typeof-comparison', { 'describe.js': typeofTypo }),
   sample('unreachable-code', { 'status.ts': unreachableCode }),
   sample('loop-index-past-length', { 'sum.ts': loopPastLength }),
+  sample('numeric-array-default-sort', {
+    'scores.ts': 'export function rank(scores: number[]) { return scores.sort(); }\n',
+  }),
   sample('unguarded-boundary-access', { 'email.ts': boundaryAccess }),
   sample('file-handle-not-closed', { 'read.ts': fileHandleLeak, ...anyNodeModules }),
   // The stub has no package.json, so the project must not be an ES module package: Node's ESM

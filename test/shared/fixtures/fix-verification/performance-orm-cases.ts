@@ -1,5 +1,4 @@
-// Performance fix samples for TypeORM, Prisma and Drizzle builders that had no verification sample
-// before.
+// Performance fix samples for ORM builders.
 import { drizzle } from './package-stubs.js';
 import type { FixVerificationCase } from '../../fix-verification-cases.js';
 import type { FileMap } from '../../../types/project-files.js';
@@ -112,6 +111,25 @@ model Article {
 };
 
 const performanceOrmCases: FixVerificationCase[] = [
+  sample(
+    'mongoose-missing-lean',
+    `import type { Model } from 'mongoose';
+declare const orders: Model<{ status: string }>;
+export async function recentOrders(status: string) {
+  return await orders.find({ status }).limit(20);
+}
+`,
+    {
+      'node_modules/mongoose/index.d.ts': `export class Query<T> extends Promise<T> {
+  lean(): this;
+  limit(count: number): this;
+}
+export class Model<T> {
+  find(filter: object): Query<T[]>;
+}
+`,
+    },
+  ),
   sample(
     'typeorm-wide-projection',
     `import { Column, Entity, PrimaryGeneratedColumn, Repository } from 'typeorm';

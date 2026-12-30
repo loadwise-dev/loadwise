@@ -5,7 +5,7 @@ description: "A request credential is hashed with MD5 or SHA-1."
 checker: security
 group: "Rules"
 impact: medium
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

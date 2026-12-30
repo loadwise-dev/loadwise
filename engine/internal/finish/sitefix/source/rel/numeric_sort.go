@@ -1,10 +1,9 @@
 package rel
 
 import (
-	"strings"
-
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
@@ -16,11 +15,8 @@ func numericSortFix(input sitefix.Input) *sitefix.Result {
 	}
 	source := input.File.Source
 	text := input.File.Text
-	nodeStart := fixkit.Start(source, input.Node)
-	call := fixkit.Ancestor(input.Node, func(candidate *ast.Node) bool {
-		return ast.IsCallExpression(candidate) && fixkit.Start(source, candidate) == nodeStart
-	})
-	if call == nil || len(call.Arguments()) != 0 {
+	call := fixkit.CalleeCall(input.Node)
+	if call == nil {
 		return nil
 	}
 	callee := fixkit.UnwrapExpression(call.Expression())
@@ -31,19 +27,25 @@ func numericSortFix(input sitefix.Input) *sitefix.Result {
 	if method != "sort" && method != "toSorted" {
 		return nil
 	}
-	relOpen := strings.IndexByte(text[callee.End():call.End()], '(')
-	if relOpen < 0 {
+	// The array-type proof reports the method name. Also accept the call's start.
+	if input.Node != callee.Name() && fixkit.Start(source, input.Node) != fixkit.Start(source, call) {
 		return nil
 	}
-	openParen := callee.End() + relOpen
-	if fixkit.HasCommentBetween(text, openParen, call.End()) {
+	arguments := call.ArgumentList()
+	if arguments == nil || len(arguments.Nodes) != 0 {
+		return nil
+	}
+	// A parenthesis in a leading comment is not the argument list. Only replace
+	// whitespace inside a complete call, preserving comments on either side.
+	closeParen := call.End() - 1
+	if closeParen < arguments.Pos() || text[closeParen] != ')' || jskit.Trim(text[arguments.Pos():closeParen]) != "" {
 		return nil
 	}
 	return &sitefix.Result{
 		Edits: []sitefix.Edit{{
-			Start:   openParen,
-			End:     call.End(),
-			NewText: "((a, b) => a - b)",
+			Start:   arguments.Pos(),
+			End:     closeParen,
+			NewText: "(a, b) => a - b",
 		}},
 		Note:           numericSortNote,
 		RequiresReview: true,
