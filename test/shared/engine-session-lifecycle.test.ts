@@ -56,6 +56,7 @@ test('a pending request retains its environment and cannot close a replacement s
 
 for (const [pipe, event] of [
   ['stdin', 'error'],
+  ['stdin', 'throw'],
   ['stderr', 'error'],
   ['stdout', 'error'],
   ['stdout', 'end'],
@@ -92,9 +93,14 @@ for (const [pipe, event] of [
     worker.searchParams.set('case', `${pipe}-${event}`);
     await import(worker.href);
     port.emit('message', { id: 0, input: '{}' });
+    if (event === 'throw') {
+      context.mock.method(engine.stdin, 'write', () => {
+        throw new Error('pipe closed');
+      });
+    }
     port.emit('message', { id: 1, input: '{}' });
     if (event === 'error') engine[pipe].emit(event, new Error('pipe closed'));
-    else engine[pipe].emit(event);
+    else if (event !== 'throw') engine[pipe].emit(event);
     port.emit('message', { id: 2, input: '{}' });
     assert.deepEqual(
       replies.map((reply) => 'lost' in reply && reply.id),

@@ -233,9 +233,39 @@ test('LOADWISE_ENGINE_BINARY and a local build come before the installed package
   assert.equal(resolveEngineBinary(lookup), built);
 });
 
+test('malformed Loadwise manifests produce an install error without printing the contents', (context) => {
+  const { lookup, root } = install(context);
+  fs.writeFileSync(path.join(root, 'package.json'), 'not-json');
+  assert.throws(
+    () => resolveEngineBinary(lookup),
+    (error) => {
+      assert.ok(error instanceof EngineInstallError);
+      assert.match(error.message, /package\.json contains invalid JSON/);
+      assert.doesNotMatch(error.message, /not-json/);
+      return true;
+    },
+  );
+});
+
+test('a failed stamp write removes its temporary file and still verifies the binary', (context) => {
+  const { lookup, root, binary } = install(context);
+  const write = fs.writeFileSync;
+  context.mock.method(fs, 'writeFileSync', (...args: Parameters<typeof write>) => {
+    if (typeof args[0] === 'number') throw new Error('disk full');
+    return write(...args);
+  });
+  assert.equal(resolveEngineBinary(lookup), binary);
+  assert.deepEqual(fs.readdirSync(path.join(root, 'cache', 'engine-verified')), []);
+});
+
+test('hashing handles multiple chunks and a short final read', (context) => {
+  const { lookup, binary } = install(context, { contents: 'x'.repeat(256 * 1024) + 'tail' });
+  assert.equal(resolveEngineBinary(lookup), binary);
+});
+
 test('the installed binary is hashed once, then trusted until the file changes', (context) => {
   const { lookup, binary } = install(context);
-  const reads = context.mock.method(fs, 'readFileSync');
+  const reads = context.mock.method(fs, 'openSync');
   const hashes = () => reads.mock.calls.filter(({ arguments: [file] }) => file === binary).length;
   assert.equal(resolveEngineBinary(lookup), binary);
   assert.equal(hashes(), 1);
@@ -258,7 +288,7 @@ test(
   { skip: process.platform === 'win32' && 'Windows has no file owner or mode to compare' },
   (context) => {
     const { lookup, binary, root } = install(context);
-    const reads = context.mock.method(fs, 'readFileSync');
+    const reads = context.mock.method(fs, 'openSync');
     const hashes = () => reads.mock.calls.filter(({ arguments: [file] }) => file === binary).length;
     assert.equal(resolveEngineBinary(lookup), binary);
     const stamps = path.join(root, 'cache', 'engine-verified');

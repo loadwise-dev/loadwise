@@ -212,6 +212,12 @@ test('killOrphanedDescendants leaves a process that only shares the leader id al
   assert.deepEqual(markedProcessIds(marker), [Number(bystander.pid)]);
 });
 
+test('the cleanup script requires a positive integer process ID', () => {
+  for (const invalid of [0, -1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => buildCleanupScript(invalid, new Date(0), new Date(1000), 'C:\\Git'), RangeError);
+  }
+});
+
 test('the cleanup script doubles every PowerShell single quote in the Git path', () => {
   for (const quote of "'\u2018\u2019\u201a\u201b") {
     const script = buildCleanupScript(42, new Date(0), new Date(1000), `C:\\team${quote}s Git`);

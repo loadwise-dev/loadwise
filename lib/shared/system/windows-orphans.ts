@@ -1,6 +1,7 @@
 // Windows only: stops what a killed process left running.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { childEnvironment } from './child-environment.js';
 import { buildCleanupScript } from './windows-orphans-script.js';
 
 const cleanupTimeoutMs = 20_000;
@@ -16,6 +17,7 @@ function killOrphanedDescendants(leaderPid: number, startedAt: Date, endedAt: Da
   );
   return spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], {
     stdio: 'ignore',
+    env: childEnvironment(),
     windowsHide: true,
     timeout: cleanupTimeoutMs,
   });

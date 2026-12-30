@@ -32,6 +32,7 @@ const packagePrefix = 'engine-';
 const stampFolder = 'engine-verified';
 const stampNameLength = 32;
 const stampMode = 0o600;
+const hashChunkBytes = 64 * 1024;
 const writableByOthers = 0o022;
 // The platforms a release publishes an engine package for.
 const releasePlatforms = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-arm64', 'win32-x64'];
@@ -86,8 +87,15 @@ function damagedPackage(name: string, packageFolder: string): EngineInstallError
   );
 }
 
-function readManifest(file: string): Record<string, unknown> {
-  const manifest: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+function readManifest(file: string, enginePackage?: string): Record<string, unknown> {
+  const contents = fs.readFileSync(file, 'utf8');
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(contents);
+  } catch {
+    if (enginePackage) throw damagedPackage(enginePackage, path.dirname(file));
+    throw new EngineInstallError(`The Loadwise package manifest at ${file} contains invalid JSON.`);
+  }
   if (!isRecord(manifest)) throw new EngineInstallError(`${file} is not a package manifest.`);
   return manifest;
 }
@@ -137,8 +145,13 @@ function writeStamp(file: string, stamp: string): void {
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(temporary, stamp, { mode: stampMode, flag: 'wx' });
+    const descriptor = fs.openSync(temporary, 'wx', stampMode);
     try {
+      try {
+        fs.writeFileSync(descriptor, stamp);
+      } finally {
+        fs.closeSync(descriptor);
+      }
       fs.renameSync(temporary, file);
     } catch {
       fs.unlinkSync(temporary);
@@ -148,24 +161,44 @@ function writeStamp(file: string, stamp: string): void {
   }
 }
 
+function binaryStamp(binary: string, pinned: string, { size, mtimeMs, ctimeMs }: fs.Stats): string {
+  return JSON.stringify({ binary, sha256: pinned, size, mtimeMs, ctimeMs });
+}
+
+function hashBinary(binary: string) {
+  const descriptor = fs.openSync(binary, 'r');
+  try {
+    const stats = fs.fstatSync(descriptor);
+    const hash = createHash('sha256');
+    const chunk = Buffer.alloc(hashChunkBytes);
+    for (;;) {
+      const bytes = fs.readSync(descriptor, chunk);
+      if (!bytes) return { stats, actual: hash.digest('hex') };
+      hash.update(chunk.subarray(0, bytes));
+    }
+  } finally {
+    fs.closeSync(descriptor);
+  }
+}
+
 /** Hashes the binary unless the stamp shows this very file already matched the pin. */
 function verifyPinnedBinary(
   binary: string,
-  { size, mtimeMs, ctimeMs }: fs.Stats,
+  binaryStats: fs.Stats,
   pinned: string,
   packageFolder: string,
   { environment, readOnly }: EngineLookup,
 ): void {
-  const stamp = JSON.stringify({ binary, sha256: pinned, size, mtimeMs, ctimeMs });
+  const stamp = binaryStamp(binary, pinned, binaryStats);
   const stampName = createHash('sha256').update(binary).digest('hex').slice(0, stampNameLength) + '.json';
   const stampFile = path.join(cacheDirectory(environment), stampFolder, stampName);
   if (readStamp(stampFile, Buffer.byteLength(stamp)) === stamp) return;
-  const actual = createHash('sha256').update(fs.readFileSync(binary)).digest('hex');
+  const { stats, actual } = hashBinary(binary);
   if (actual !== pinned)
     throw new EngineInstallError(
       `${binary} is not the engine this loadwise release was built with: its SHA-256 is ${actual}, and loadwise pins ${pinned}. The install is damaged or was changed. Delete ${packageFolder} and install loadwise again.`,
     );
-  if (!readOnly) writeStamp(stampFile, stamp);
+  if (!readOnly) writeStamp(stampFile, binaryStamp(binary, pinned, stats));
 }
 
 /**
@@ -184,6 +217,8 @@ function inspectInstalledEngine(lookup: EngineLookup, platform: string, arch: st
   } catch (error) {
     if (errorCode(error) === 'MODULE_NOT_FOUND') return undefined;
     if (errorCode(error) !== 'ERR_INVALID_PACKAGE_CONFIG') throw error;
+    // Resolution can fail on the parent manifest before reaching the engine package.
+    readManifest(loadwiseManifestFile);
     // Node names no folder, so find the one it was reading.
     const packageFolder = (loadwiseRequire.resolve.paths(name) ?? [])
       .map((directory) => path.join(directory, name))
@@ -193,13 +228,7 @@ function inspectInstalledEngine(lookup: EngineLookup, platform: string, arch: st
   }
   const packageFolder = path.dirname(manifestFile);
   const loadwise = readManifest(loadwiseManifestFile);
-  let installed: Record<string, unknown>;
-  try {
-    installed = readManifest(manifestFile);
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
-    throw damagedPackage(name, packageFolder);
-  }
+  const installed = readManifest(manifestFile, name);
   if (installed.name !== name)
     throw new EngineInstallError(`${manifestFile} is ${String(installed.name)}, and loadwise expects ${name} there.`);
   if (installed.version !== loadwise.version)

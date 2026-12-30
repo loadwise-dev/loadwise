@@ -47,6 +47,7 @@ function normalizeForComparison(filePath: string): string {
  * lies inside `gitRoot` (the Git installation that was run) is ever considered or stopped.
  */
 function buildCleanupScript(leaderPid: number, startedAt: Date, endedAt: Date, gitRoot: string): string {
+  if (!Number.isSafeInteger(leaderPid) || leaderPid <= 0) throw new RangeError('Expected a positive process ID.');
   const rootPrefix = `${normalizeForComparison(gitRoot)}\\`;
   return [
     `$root = '${rootPrefix.replaceAll(/['\u2018-\u201b]/g, '$&$&')}'`,

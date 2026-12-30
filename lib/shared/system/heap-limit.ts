@@ -67,7 +67,12 @@ function respawnWithLargerHeap(scriptPath: string, args: readonly string[]): voi
   const child = spawn(
     process.execPath,
     [`${heapFlagName}=${recommendedHeapMegabytes()}`, ...process.execArgv, scriptPath, ...args],
-    { stdio: 'inherit', windowsHide: true, env: childEnvironment({ [respawnMarker]: '1' }) },
+    {
+      stdio: 'inherit',
+      windowsHide: true,
+      // Only the replacement CLI owns the user's crash-report destination.
+      env: { ...childEnvironment({ [respawnMarker]: '1' }), LOADWISE_SENTRY_DSN: process.env.LOADWISE_SENTRY_DSN },
+    },
   );
   const forward = (signal: NodeJS.Signals) => child.kill(signal);
   for (const signal of forwardedSignals) process.on(signal, forward);
