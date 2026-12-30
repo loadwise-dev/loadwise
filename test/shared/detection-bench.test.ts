@@ -198,7 +198,7 @@ test('Svelte markers include nested markup, void elements and script comments, e
     '  let count: number = 0; // clean: script-check',
     '</script>',
     '<section>',
-    '  <input value={count}>',
+    '  <input value={count > 0 ? count : 0} title={"<!-- expect: ignored -->"}>',
     '  {#if count > 0}',
     '    <!-- expect-next: nested-check -->',
     '    <span>{count}</span>',
@@ -218,13 +218,11 @@ test('Svelte markers include nested markup, void elements and script comments, e
 });
 
 test('marker lines remain exact across repeated comments, CRLF and markers sharing a comment', () => {
-  const source = [
-    '// expect: first clean-next: second',
-    'const value = 1;',
-    '/* clean: third',
-    '   expect-next: fourth */',
-    'work(value);',
-  ].join('\r\n');
+  const source = `// expect: first clean-next: second
+const value = 1;
+/* clean: third
+   expect-next: fourth */
+work(value);`.replaceAll('\n', '\r\n');
   assert.deepEqual(locations('demo', 'sample.ts', source), [
     'expect first:1',
     'clean second:2',
