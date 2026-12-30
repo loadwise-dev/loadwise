@@ -162,3 +162,32 @@ test('parseRulingArgs limits repos to the ruling set', () => {
   assert.equal(parseRulingArgs(['--bootstrap']).bootstrap, true);
   assert.throws(() => parseRulingArgs(['--update', '--bootstrap']), /exclude each other/);
 });
+
+test('ruling options retain mixed forms and space-containing snapshot paths', () => {
+  const options = parseRulingArgs([
+    '--update',
+    '--repos=outline, rallly',
+    '--corpus',
+    'fixture corpus',
+    '--concurrency=2',
+    '--expected=fixture snapshots',
+  ]);
+  assert.deepEqual(options.repos, ['outline', 'rallly']);
+  assert.equal(options.update, true);
+  assert.equal(options.concurrency, 2);
+  assert.equal(options.corpus, path.resolve('fixture corpus'));
+  assert.equal(options.expected, path.resolve('fixture snapshots'));
+});
+
+test('ruling refuses ambiguous or empty selections before an update can fall back to defaults', () => {
+  for (const flag of ['--expected', '--corpus', '--repos', '--concurrency']) {
+    assert.throws(() => parseRulingArgs(['--update', flag]), new RegExp(flag));
+    assert.throws(() => parseRulingArgs([flag, '--update']), new RegExp(flag));
+    assert.throws(() => parseRulingArgs(['--update', flag, '  ']), new RegExp(flag));
+  }
+  assert.throws(() => parseRulingArgs(['--repos', ' , ']), /--repos/);
+  assert.throws(() => parseRulingArgs(['--repos', 'outline,outline']), /--repos/);
+  assert.throws(() => parseRulingArgs(['--repos', 'outline', '--repos=rallly']), /--repos/);
+  assert.throws(() => parseRulingArgs(['--update', '--expcted', 'somewhere']), /--expcted/);
+  assert.throws(() => parseRulingArgs(['--update', 'somewhere']), /somewhere/);
+});

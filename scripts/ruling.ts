@@ -10,6 +10,7 @@
 // the snapshots that do not exist yet. Either write mode validates every unit first and writes nothing if one failed.
 import fs from 'node:fs';
 import path from 'node:path';
+import { parseArgs } from 'node:util';
 import { writeFileAtomic } from '../lib/shared/system/atomic-write.js';
 import { packagePath, packageRoot } from '../lib/shared/package-root.js';
 import { parseJsonFile } from '../lib/shared/system/read-json.js';
@@ -212,32 +213,47 @@ interface RulingOptions {
   expected: string;
 }
 
-function optionValue(argv: readonly string[], flag: string): string | undefined {
-  const index = argv.indexOf(flag);
-  return index === -1 ? undefined : argv[index + 1];
-}
-
 export function parseRulingArgs(argv: readonly string[]): RulingOptions {
+  const { values, tokens } = parseArgs({
+    args: argv,
+    tokens: true,
+    options: {
+      update: { type: 'boolean' },
+      bootstrap: { type: 'boolean' },
+      corpus: { type: 'string' },
+      repos: { type: 'string' },
+      concurrency: { type: 'string' },
+      expected: { type: 'string' },
+    },
+  });
+  const supplied = new Set<string>();
+  for (const token of tokens) {
+    if (token.kind !== 'option' || token.value === undefined) continue;
+    if (!token.value.trim()) throw new Error(`--${token.name} requires a value.`);
+    if (supplied.has(token.name)) throw new Error(`Specify --${token.name} only once.`);
+    supplied.add(token.name);
+  }
   const repos =
-    optionValue(argv, '--repos')
+    values.repos
       ?.split(',')
       .map((name) => name.trim())
       .filter(Boolean) ?? RULING_REPOS;
+  if (!repos.length || new Set(repos).size !== repos.length)
+    throw new Error('--repos must name at least one repository without duplicates.');
   const unknown = repos.filter((name) => !RULING_REPOS.includes(name));
   if (unknown.length)
     throw new Error(`Not a ruling repo: ${unknown.join(', ')}. Choose from ${RULING_REPOS.join(', ')}.`);
-  const concurrency = Number(optionValue(argv, '--concurrency') ?? DEFAULT_CONCURRENCY);
+  const concurrency = Number(values.concurrency ?? DEFAULT_CONCURRENCY);
   if (!Number.isSafeInteger(concurrency) || concurrency < 1)
     throw new Error('--concurrency must be a positive integer.');
-  if (argv.includes('--update') && argv.includes('--bootstrap'))
-    throw new Error('--update and --bootstrap exclude each other.');
+  if (values.update && values.bootstrap) throw new Error('--update and --bootstrap exclude each other.');
   return {
-    update: argv.includes('--update'),
-    bootstrap: argv.includes('--bootstrap'),
-    corpus: path.resolve(optionValue(argv, '--corpus') ?? DEFAULT_CORPUS_DIR),
+    update: Boolean(values.update),
+    bootstrap: Boolean(values.bootstrap),
+    corpus: path.resolve(values.corpus ?? DEFAULT_CORPUS_DIR),
     repos,
     concurrency,
-    expected: path.resolve(optionValue(argv, '--expected') ?? DEFAULT_EXPECTED_DIR),
+    expected: path.resolve(values.expected ?? DEFAULT_EXPECTED_DIR),
   };
 }
 
