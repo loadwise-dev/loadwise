@@ -169,6 +169,21 @@ function dropIndexFix(collection: string, index: MongoIndexSpec) {
   return `db.getCollection(${JSON.stringify(collection)}).dropIndex(${JSON.stringify(index.name)})`;
 }
 
+function reportsZeroAccesses(stat: MongoIndexStat) {
+  const ops = stat.accesses?.ops;
+  return (typeof ops === 'number' || (typeof ops === 'string' && ops.trim() !== '')) && Number(ops) === 0;
+}
+
+function sharedStatisticsDays(readings: readonly MongoIndexStat[], now: number) {
+  let latestStart = Number.NEGATIVE_INFINITY;
+  for (const reading of readings) {
+    const since = reading.accesses?.since;
+    if (since === undefined || since === null) return;
+    latestStart = Math.max(latestStart, new Date(since).getTime());
+  }
+  if (Number.isFinite(latestStart)) return Math.max(0, (now - latestStart) / millisecondsPerDay);
+}
+
 function unusedIndexFindings(
   target: string,
   collection: string,
@@ -182,15 +197,12 @@ function unusedIndexFindings(
   for (const candidate of specs) {
     if (!specByName.has(candidate.name)) specByName.set(candidate.name, candidate);
   }
-  for (const stat of indexStats) {
-    const spec = specByName.get(stat.name);
-    const ops = stat.accesses?.ops;
-    const isZeroAccess =
-      (typeof ops === 'number' || (typeof ops === 'string' && ops.trim() !== '')) && Number(ops) === 0;
-    if (!spec || !isRemovable(spec) || !isZeroAccess) continue;
-    const since = stat.accesses?.since;
-    const started = since === undefined ? Number.NaN : new Date(since).getTime();
-    const days = Number.isFinite(started) ? Math.max(0, (now - started) / millisecondsPerDay) : undefined;
+  // A zero on one shard cannot outweigh a read on another or establish more shared history.
+  for (const [name, readings] of Map.groupBy(indexStats, (stat) => stat.name)) {
+    const spec = specByName.get(name);
+    if (!spec || !isRemovable(spec) || !readings.every(reportsZeroAccesses)) continue;
+    const days = sharedStatisticsDays(readings, now);
+    const scope = readings.length === 1 ? 'on the node that answered' : 'across the nodes that answered';
     const fix = dropIndexFix(collection, spec);
     const finding: DbFinding = {
       target,
@@ -198,7 +210,7 @@ function unusedIndexFindings(
       message:
         `Index \`${spec.name}\` ${describeKey(spec)} on \`${collection}\` had 0 accesses (measured by $indexStats) ` +
         sinceEvent(days, 'index statistics began') +
-        ` on the node that answered; other replica set members keep their own counters. It slows every write. ` +
+        ` ${scope}; other replica set members keep their own counters. It slows every write. ` +
         `If no member uses it, drop it: \`${fix}\``,
       suggestion: fix,
     };
@@ -314,11 +326,13 @@ async function collectionInfo(gateway: MongoGateway, collection: string) {
       maxTimeMS: maxTimeMs,
     }),
   ]);
-  return {
-    storage: stats[0]?.storageStats ?? {},
-    specs,
-    indexStats,
-  };
+  let rowEstimate = 0;
+  let sizeBytes = 0;
+  for (const { storageStats } of stats) {
+    rowEstimate += Number(storageStats?.count) || 0;
+    sizeBytes += Number(storageStats?.size) || 0;
+  }
+  return { rowEstimate, sizeBytes, specs, indexStats };
 }
 
 function snapshotIndex(spec: MongoIndexSpec): SnapshotIndex {
@@ -358,12 +372,12 @@ async function inspectMongo(gateway: MongoGateway, { now = Date.now() }: { now?:
   const tables: SnapshotTables = {};
   for (const collection of collections) {
     const target = tableKey(databaseName, collection);
-    const { storage, specs, indexStats } = await collectionInfo(gateway, collection);
+    const { rowEstimate, sizeBytes, specs, indexStats } = await collectionInfo(gateway, collection);
     findings.push(...unusedIndexFindings(target, collection, indexStats, specs, now));
     findings.push(...duplicateIndexFindings(target, collection, specs));
     tables[target] = {
-      rowEstimate: Number(storage.count) || 0,
-      sizeBytes: Number(storage.size) || 0,
+      rowEstimate,
+      sizeBytes,
       indexes: specs.map(snapshotIndex),
       foreignKeys: [],
     };

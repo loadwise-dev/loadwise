@@ -209,16 +209,22 @@ test('COLLSCANs that examined fewer documents than the size gate stay contextual
   );
 });
 
-test('unused index check ignores null or empty ops and flags numeric 0 and string "0"', async () => {
-  const cases: { ops: unknown; flagged: boolean }[] = [
-    { ops: null, flagged: false },
-    { ops: '', flagged: false },
-    { ops: '   ', flagged: false },
-    { ops: 0, flagged: true },
-    { ops: '0', flagged: true },
+test('unused indexes require measured zeroes across all nodes and use the shortest statistics window', async () => {
+  const since = new Date(now - 30 * day);
+  const old = { ops: 0, since };
+  const recent = { ops: '0', since: new Date(now - day) };
+  const cases: { readings: unknown[]; expected: ('contextual' | 'unused')[] }[] = [
+    ...[null, '', '   ', false, 1].map((ops) => ({ readings: [{ ops, since }], expected: [] })),
+    { readings: [old, { ops: 1, since }], expected: [] },
+    { readings: [{ ops: null, since }, old], expected: [] },
+    { readings: [old], expected: ['unused'] },
+    { readings: [{ ops: '0', since }], expected: ['unused'] },
+    { readings: [old, { ops: '0', since }], expected: ['unused'] },
+    { readings: [old, { ops: 0, since: null }], expected: ['contextual'] },
+    { readings: [old, recent], expected: ['contextual'] },
+    { readings: [recent, old], expected: ['contextual'] },
   ];
-  for (const { ops, flagged } of cases) {
-    const since = new Date(now - 30 * day);
+  for (const { readings, expected } of cases) {
     function reply<Result>(document: MongoCommand): Result;
     function reply(document: MongoCommand): unknown {
       const name = Object.keys(document)[0];
@@ -226,8 +232,8 @@ test('unused index check ignores null or empty ops and flags numeric 0 and strin
       if (name === 'listCollections') return cursor([{ name: 'orders' }]);
       if (name === 'listIndexes') return cursor([{ name: 'status_1', key: { status: 1 } }]);
       if (name === 'aggregate' && isCollStatsPipeline(document))
-        return cursor([{ storageStats: { count: 52000, size: 9_000_000 } }]);
-      if (name === 'aggregate') return cursor([{ name: 'status_1', accesses: { ops, since } }]);
+        return cursor([{ storageStats: { count: 7, size: 120 } }, { storageStats: { count: '3', size: '80' } }]);
+      if (name === 'aggregate') return cursor(readings.map((accesses) => ({ name: 'status_1', accesses })));
       if (name === 'profile') return { was: 0, ok: 1 };
       throw new Error('unexpected ' + name);
     }
@@ -242,6 +248,13 @@ test('unused index check ignores null or empty ops and flags numeric 0 and strin
     };
     const inspection = await inspectMongo(createMongoGateway(adapter), { now });
     const unused = inspection.findings.filter(({ ruleId }) => ruleId === 'db-unused-index');
-    assert.equal(unused.length, flagged ? 1 : 0, `ops=${JSON.stringify(ops)}`);
+    assert.deepEqual(
+      unused.map(({ contextualReason }) => (contextualReason ? 'contextual' : 'unused')),
+      expected,
+      JSON.stringify(readings),
+    );
+    const table = inspection.tables['shop.orders'];
+    assert.equal(table.rowEstimate, 10);
+    assert.equal(table.sizeBytes, 200);
   }
 });
