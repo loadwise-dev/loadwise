@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- expect-next: a11y-html-invalid-lang -->
+<html lang="en_US">
+  <head>
+    <title>Sign up for the workshop</title>
+    <!-- expect-next: a11y-viewport-zoom-disabled -->
+    <meta name="viewport" content="width=device-width, maximum-scale=1.0" />
+  </head>
+  <body>
+    <main>
+      <h1>Join the workshop</h1>
+      <!-- expect-next: a11y-heading-level-skipped -->
+      <h3>Your contact details</h3>
+      <form method="post">
+        <label for="guest">Your name</label>
+        <input id="guest" name="guest" autocomplete="name" autofocus />
+        <label for="email">Your email address</label>
+        <!-- expect-next: a11y-input-missing-autocomplete expect-next: a11y-competing-autofocus -->
+        <input id="email" name="email" type="email" autofocus />
+        <!-- expect-next: a11y-invalid-id-reference -->
+        <button type="submit" aria-describedby="privacy terms">Register</button>
+        <p id="privacy">We will send a confirmation email.</p>
+      </form>
+
+      <!-- expect-next: a11y-svg-image-missing-name -->
+      <svg role="image img" viewBox="0 0 32 32">
+        <circle cx="16" cy="16" r="8" />
+      </svg>
+      <!-- expect-next: a11y-link-text-not-descriptive -->
+      <a href="/schedule">Read more →</a>
+      <!-- expect-next: a11y-data-table-missing-headers -->
+      <table>
+        <caption>
+          Session times
+        </caption>
+        <tr>
+          <td>Track</td>
+          <td>Time</td>
+        </tr>
+        <tr>
+          <td>Design</td>
+          <td>10:00</td>
+        </tr>
+        <tr>
+          <td>Development</td>
+          <td>12:00</td>
+        </tr>
+      </table>
+      <!-- expect-next: a11y-media-autoplay -->
+      <audio src="/welcome.ogg" autoplay></audio>
+      <!-- expect-next: a11y-video-captions-review -->
+      <video src="/tour.mp4" controls></video>
+    </main>
+  </body>
+</html>
