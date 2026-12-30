@@ -600,14 +600,14 @@ function simulate({
   };
   // Merge reviewer-produced comments into what listIssueComments returns.
   client.listIssueComments = async () => evidenceNow().issueComments;
-  const run = ({ headSha = SHA, retry = false } = {}) =>
+  const run = ({ headSha = SHA, ...options } = {}) =>
     runRotation({
       client,
       triggerClient,
       prNumber,
       headSha,
       workflowRequestedAt,
-      retry,
+      ...options,
       reviewers,
       now: () => clock,
       sleep: async (milliseconds) => {
@@ -625,6 +625,9 @@ function simulate({
     deleted,
     minimized,
     logs,
+    advanceMinutes(minutes) {
+      clock += minutes * 60_000;
+    },
     minutes: () => (clock - START) / 60_000,
   };
 }
@@ -869,7 +872,7 @@ test('(e) when every reviewer is quota-limited the commit is deferred, not faile
   const visible = stateComments[0].body;
   assert.match(visible, /deferred: no reviewer was available/);
   assert.match(visible, /CodeRabbit reported a limit or failure; Qodo reported a limit or failure/);
-  assert.match(visible, /No review was completed\. To retry, re-run this workflow run/);
+  assert.match(visible, /No review was completed\. To retry, re-run the original AI review rotation/);
   assert.doesNotMatch(visible, /reviewed by/);
 
   // The documented retry path: a re-run of the workflow asks the reviewers again for the same commit.
@@ -891,6 +894,93 @@ test('a manual review by another reviewer ends the rotation without asking a sec
   );
   assert.equal(state.reviewedBy, 'cubic');
   assert.equal(state.attempts[0].outcome, 'superseded');
+});
+
+const singlePass = { singlePass: true, settleSeconds: 0 };
+const resume = { ...singlePass, resumeOnly: true };
+
+test('short jobs leave a pending request alone and record a later review only once', async () => {
+  const world = simulate({ prNumber: 1200, reviewers: REVIEWERS, behaviours: { coderabbit: succeeds('coderabbit') } });
+  assert.equal((await world.run(singlePass)).status, 'running');
+  assert.equal(world.minutes(), 0);
+  const writes = world.writes.length;
+  assert.equal((await world.run(resume)).status, 'running');
+  assert.equal(world.writes.length, writes);
+  world.advanceMinutes(5);
+  assert.equal((await world.run(resume)).reviewedBy, 'coderabbit');
+  const finishedWrites = world.writes.length;
+  assert.equal((await world.run({ ...resume, retry: true })).status, 'duplicate');
+  assert.equal(world.writes.length, finishedWrites);
+  assert.deepEqual(ids(world.requested), ['coderabbit']);
+  assert.equal(world.labels.size, 0);
+});
+
+test('short jobs time out once at the original deadline and preserve reviewer order', async () => {
+  const world = simulate({ prNumber: 1200, reviewers: REVIEWERS, behaviours: {} });
+  await world.run(singlePass);
+  world.advanceMinutes(reviewer('coderabbit').timeoutMinutes - 1);
+  await world.run(resume);
+  assert.deepEqual(ids(world.requested), ['coderabbit']);
+  world.advanceMinutes(1);
+  const fallback = await world.run(resume);
+  assert.equal(fallback.attempts[0].outcome, 'timeout');
+  await world.run(resume);
+  assert.deepEqual(ids(world.requested), ['coderabbit', 'sourcery']);
+});
+
+test('scheduled checks do not start missing or superseded rotations', async () => {
+  let head = SHA;
+  const world = simulate({ prNumber: 1200, behaviours: {}, headAt: () => head });
+  assert.equal((await world.run(resume)).status, 'inactive');
+  assert.deepEqual(world.writes, []);
+  await world.run(singlePass);
+  const writes = world.writes.length;
+  head = NEXT_SHA;
+  assert.equal((await world.run({ ...resume, headSha: NEXT_SHA })).status, 'inactive');
+  assert.equal(world.writes.length, writes);
+  assert.deepEqual(ids(world.requested), ['coderabbit']);
+});
+
+test('a missed schedule checks late results but never restarts an expired rotation', async () => {
+  for (const completed of [true, false]) {
+    const world = simulate({
+      prNumber: 1200,
+      behaviours: completed ? { coderabbit: succeeds('coderabbit') } : {},
+    });
+    await world.run(singlePass);
+    world.advanceMinutes(TOTAL_BUDGET_MINUTES + 5);
+    const result = await world.run(resume);
+    assert.equal(result.status, completed ? 'reviewed' : 'deferred');
+    assert.equal((await world.run({ ...resume, retry: true })).status, 'duplicate');
+    assert.deepEqual(ids(world.requested), ['coderabbit']);
+  }
+});
+
+test('short jobs remember pending inline comments before the first trigger without extending the wait', async () => {
+  const world = simulate({
+    prNumber: 1200,
+    behaviours: {},
+    extraReviews: [emptySourceryReview(22, { submitted_at: isoAfter(0) })],
+  });
+  assert.equal((await world.run(singlePass)).status, 'running');
+  const writes = world.writes.length;
+  world.advanceMinutes(5);
+  assert.equal((await world.run(resume)).status, 'running');
+  assert.equal(world.writes.length, writes);
+  assert.deepEqual(world.requested, []);
+  world.advanceMinutes(reviewer('sourcery').timeoutMinutes - 5);
+  await world.run(resume);
+  assert.deepEqual(ids(world.requested), ['coderabbit']);
+});
+
+test('short jobs keep the initial workflow window for delayed exact-head reviews', async () => {
+  const extraReviews = [];
+  const world = simulate({ prNumber: 1200, reviewers: REVIEWERS, behaviours: {}, extraReviews });
+  await world.run({ ...singlePass, workflowRequestedAt: isoAfter(-10 * 60_000) });
+  world.advanceMinutes(5);
+  extraReviews.push(emptySourceryReview(22, { submitted_at: isoAfter(-5 * 60_000), body: 'Review summary' }));
+  assert.equal((await world.run(resume)).reviewedBy, 'sourcery');
+  assert.deepEqual(ids(world.requested), ['coderabbit']);
 });
 
 test('a rerun resumes the recorded attempt instead of triggering again', async () => {
@@ -1725,18 +1815,23 @@ test('a running state with no attempt yet still renders', () => {
   assert.match(statusLine({ sha: SHA, status: 'running', attempts: [] }), /commit aaaaaaa: starting\./);
 });
 
-test('the rotation job reserves time for every enabled reviewer plus setup and polling overhead', () => {
-  const jobTimeout = workflow.match(/\n  rotate:\n[\s\S]*?\n    timeout-minutes: (\d+)/);
+test('short jobs share the original budget and preserve the reviewer windows', () => {
+  const definition = parse(workflow);
+  const job = definition.jobs.rotate;
+  assert.equal(job['timeout-minutes'], 8);
+  assert.equal(job['runs-on'], 'ubuntu-slim');
+  assert.equal(job.strategy['fail-fast'], false);
+  assert.equal(job.strategy['max-parallel'], 4);
+  assert.equal(job.strategy.matrix.include, '${{ fromJSON(needs.current-head.outputs.targets) }}');
+  assert.deepEqual(definition.on.schedule, [{ cron: '2-59/5 * * * *' }]);
+  assert.equal(TOTAL_BUDGET_MINUTES, 65);
+  for (const reviewer of enabledReviewers()) assert.equal(reviewer.timeoutMinutes, 15);
   const reviewMinutes = enabledReviewers().reduce((minutes, reviewer) => minutes + reviewer.timeoutMinutes, 0);
   const pendingDisabledMinutes = Math.max(
     0,
     ...REVIEWERS.filter((reviewer) => !reviewer.enabled).map((reviewer) => reviewer.timeoutMinutes),
   );
-  // Setup, settle wait, polling overshoot across reviewers, and final state cleanup.
-  const overheadMinutes = 10;
-  assert.equal(Number(jobTimeout?.[1]), reviewMinutes + pendingDisabledMinutes + overheadMinutes);
   assert.ok(TOTAL_BUDGET_MINUTES >= reviewMinutes + pendingDisabledMinutes);
-  assert.ok(TOTAL_BUDGET_MINUTES < Number(jobTimeout[1]));
 });
 
 test('the current-head preflight distinguishes a closed PR from a failed GitHub lookup', () => {
@@ -1775,15 +1870,17 @@ test('the workflow keeps the security-sensitive shape', () => {
   assert.match(workflow, /workflow_run\.head_repository\.full_name == github\.repository/);
   assert.match(workflow, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
   assert.doesNotMatch(workflow, /ref:.*pull_request\.head/);
-  assert.match(
-    workflow,
-    /group: ai-review-rotation-\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.number \}\}/,
-  );
+  assert.equal(parse(workflow).jobs.rotate.concurrency.group, 'ai-review-rotation-${{ matrix.number }}');
   assert.match(workflow, /concurrency:\s*\n\s*group: ai-review-rotation-[^\n]+\n\s*queue: max/);
   assert.doesNotMatch(workflow, /cancel-in-progress: true/);
-  assert.match(workflow, /rotate:\n\s*needs: current-head\n\s*if: needs\.current-head\.outputs\.current == 'true'/);
+  const job = parse(workflow).jobs.rotate;
+  assert.equal(job.needs, 'current-head');
+  assert.equal(job.if, "needs.current-head.outputs.targets != '' && needs.current-head.outputs.targets != '[]'");
   assert.ok(workflow.indexOf('concurrency:') > workflow.indexOf('rotate:'));
-  assert.match(workflow, /REVIEW_HEAD_SHA: \$\{\{ github\.event\.workflow_run\.head_sha \}\}/);
+  const env = job.steps.at(-1).env;
+  assert.equal(env.REVIEW_HEAD_SHA, '${{ matrix.sha }}');
+  assert.equal(env.REVIEW_PR_NUMBER, '${{ matrix.number }}');
+  assert.equal(env.REVIEW_RESUME_ONLY, "${{ github.event_name == 'schedule' }}");
   assert.match(workflow, /actions\/checkout@[0-9a-f]{40} # v/);
   assert.match(workflow, /workflow_run\.event == 'pull_request'/);
 });

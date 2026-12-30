@@ -486,6 +486,19 @@ const cases = [
     workflows: ['codeql'],
   },
   {
+    title: 'README shipped in the npm package and editor extension',
+    changed: ['README.md'],
+    jobs: ['scope', 'build', 'lint', 'docs-tests', 'engine', 'node-minimum', 'engine-other', 'editor-package'],
+    engines: ['linux-x64', 'win32-x64'],
+    vsix: ['linux-x64', 'win32-x64'],
+  },
+  {
+    title: 'documentation shipped only in the npm package',
+    changed: ['docs/assets/cli-workflow.gif'],
+    jobs: ['scope', 'build', 'lint', 'docs-tests', 'engine', 'node-minimum'],
+    engines: ['linux-x64'],
+  },
+  {
     title: 'documentation only',
     changed: ['docs/quickstart.mdx'],
     jobs: ['scope', 'build', 'lint', 'docs-tests'],
@@ -762,4 +775,28 @@ test('every engine file that behaves differently per system starts the platform 
   assert.deepEqual(missing, [], 'add these to on.pull_request.paths of go-engine-platforms.yml');
   for (const file of paths.filter((pattern) => !pattern.includes('*')))
     assert.ok(fs.existsSync(path.join(root, file)), file);
+});
+
+test('docs tests use exactly one engine and wait for required builds', () => {
+  const docs = check.jobs['docs-tests'];
+  assert.ok(docs.needs.includes('engine'));
+  assert.equal(docs['runs-on'], check.jobs.engine['runs-on']);
+  const providers = docs.steps.filter(({ uses }) => uses?.endsWith('scan-engine'));
+  for (const packaged of [false, true]) {
+    const needs = {
+      scope: { result: 'success', outputs: { 'docs-only': 'true', 'package-smoke': String(packaged) } },
+      build: { result: 'success' },
+      engine: { result: packaged ? 'success' : 'skipped' },
+    };
+    assert.equal(evaluate(docs.if, { needs }), true);
+    assert.equal(evaluate(docs.if, { needs: { ...needs, engine: { result: 'skipped' } } }), !packaged);
+    const active = providers.filter((step) => evaluate(step.if ?? 'true', { needs }));
+    assert.deepEqual(
+      active.map(({ uses }) => uses),
+      [packaged ? './.github/actions/scan-engine' : './.github/actions/build-scan-engine'],
+    );
+    for (const job of docs.needs) {
+      assert.equal(evaluate(docs.if, { needs: { ...needs, [job]: { ...needs[job], result: 'failure' } } }), false);
+    }
+  }
 });

@@ -361,8 +361,14 @@ jobs:
   # Fast docs-sync verification when only docs/metadata files changed.
   docs-tests:
     name: docs sync tests
-    needs: [scope, build]
-    if: needs.scope.outputs.docs-only == 'true'
+    needs: [scope, build, engine]
+    # Packaged docs already need a Linux engine for the Node minimum smoke test.
+    # Other docs skip that job, so allow only that intentional skip.
+    if: >-
+      ${{ !cancelled() && needs.scope.result == 'success' && needs.build.result == 'success' &&
+          needs.scope.outputs.docs-only == 'true' &&
+          (needs.engine.result == 'success' ||
+           (needs.engine.result == 'skipped' && needs.scope.outputs.package-smoke != 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -378,7 +384,10 @@ jobs:
         with:
           name: dist
           path: dist
-      - uses: ./.github/actions/build-scan-engine
+      - if: needs.engine.result == 'success'
+        uses: ./.github/actions/scan-engine
+      - if: needs.engine.result == 'skipped'
+        uses: ./.github/actions/build-scan-engine
       - run: node dist/scripts/run-tests.js dist/test/shared/docs-sync.test.js dist/test/shared/site-docs.test.js
 
   # Ubuntu + Node 24 shards run on code changes, unless a busy queue moves them into `check-serial`.
