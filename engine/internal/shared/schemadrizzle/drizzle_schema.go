@@ -1,6 +1,8 @@
 package schemadrizzle
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -126,7 +128,8 @@ func readColumn(table *model.SchemaTable, property *ast.Node, typeChecker *check
 	if !ok || name == "" || !ast.IsPropertyAssignment(property) {
 		return false
 	}
-	if declarations != nil && table.Columns.Has(name) {
+	replacing := table.Columns.Has(name)
+	if declarations != nil && replacing {
 		declarations.overridden = true
 		return false
 	}
@@ -159,6 +162,12 @@ func readColumn(table *model.SchemaTable, property *ast.Node, typeChecker *check
 	})
 	// An explicit empty column name stays empty in the TypeScript; CreateColumn would default it to the name.
 	column.DbName = dbName
+	if replacing {
+		// Only inline constraints exist before readExtras. A spread override replaces these with the column.
+		table.Indexes = slices.DeleteFunc(table.Indexes, func(index model.SchemaIndex) bool {
+			return index.Keys[0].Column == name
+		})
+	}
 	table.Columns.Set(name, column)
 	for _, modifier := range modifiers {
 		method, _ := perfanalysis.CalleeName(modifier)
