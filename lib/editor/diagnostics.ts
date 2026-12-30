@@ -654,15 +654,6 @@ function currentIssueRange(
   if (column >= 1) return sourceRange({ line, column }, document);
 }
 
-function fixLabel(fixes: readonly PublishedFinding[], tabAutofix: boolean): string {
-  if (!fixes.length) return 'Manual fix';
-  if (fixes.length !== 1) return 'Quick Fix';
-  const [entry] = fixes;
-  // The extension verifies the actual Quick Fix before taking over Tab.
-  if (tabAutofix) return entry.anchor.fix?.requiresExplicitSelection ? 'Tab to review' : 'Tab to fix';
-  return entry.anchor.fix?.requiresReview ? 'Review fix' : 'Quick Fix';
-}
-
 /** The hover for a position includes each distinct explanation at that site. */
 function hoverFor(
   document: EditorDocument,
@@ -692,12 +683,4 @@ function hoverFor(
   return { markdown: [...sections].join('\n\n---\n\n'), range: hoverRange };
 }
 
-export {
-  buildDiagnostics,
-  currentIssueRange,
-  examplesFor,
-  findingFixIsApplied,
-  fixLabel,
-  hoverFor,
-  mayHaveMovedToLine,
-};
+export { buildDiagnostics, currentIssueRange, examplesFor, findingFixIsApplied, hoverFor, mayHaveMovedToLine };

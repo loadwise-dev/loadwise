@@ -2,7 +2,7 @@
 // structured `loadwise/recommendations` request.
 import type { InlayHint, Position, Range } from 'vscode-languageserver';
 import { recipePreview } from '../shared/recipe-preview.js';
-import { currentIssueRange, examplesFor, fixLabel } from './diagnostics.js';
+import { currentIssueRange, examplesFor } from './diagnostics.js';
 import type { PublishedFinding } from './diagnostics.js';
 import { rangeContains } from './editor-document.js';
 import type { EditorDocument } from './editor-document.js';
@@ -89,6 +89,15 @@ function recommendationsByLine(
   return [...byLine.values()].sort((left, right) => left.position.line - right.position.line);
 }
 
+function fixLabel(fixes: readonly PublishedFinding[], preview: string | undefined, tabAutofix: boolean): string {
+  if (!fixes.length) return preview ? 'Recipe' : 'Manual fix';
+  if (fixes.length !== 1) return 'Quick Fix';
+  const [entry] = fixes;
+  // The extension verifies the actual Quick Fix before taking over Tab.
+  if (tabAutofix) return entry.anchor.fix?.requiresExplicitSelection ? 'Tab to review' : 'Tab to fix';
+  return entry.anchor.fix?.requiresReview ? 'Review fix' : 'Quick Fix';
+}
+
 function inlayHints(
   document: EditorDocument,
   entries: readonly PublishedFinding[],
@@ -100,7 +109,7 @@ function inlayHints(
     ({ position, recommendation, sections, findingCount, fixes, preview }) => ({
       position,
       label: recommendationLabel(
-        preview ? 'Recipe' : fixLabel(fixes, tabAutofix),
+        fixLabel(fixes, preview, tabAutofix),
         recommendationText(recommendation),
         findingCount - 1,
       ),
@@ -125,7 +134,7 @@ function recommendationRows(
       return {
         line: position.line,
         ruleIds: [...ruleIds],
-        status: preview ? 'Recipe' : fixLabel(fixes, tabAutofix),
+        status: fixLabel(fixes, preview, tabAutofix),
         replacement: 'replacement' in recommendation ? recommendation.replacement : '',
         ...prose,
         otherFindings: findingCount - 1,
