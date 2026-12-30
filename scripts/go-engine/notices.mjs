@@ -3,7 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { cloneDirectory, engineRoot, goCommand, repositoryRoot } from './common.mjs';
+import { cloneDirectory, engineRoot, goCommand, localCommandTimeoutMs, repositoryRoot } from './common.mjs';
 
 const compilerModule = 'github.com/loadwise-dev/loadwise/engine/internal/tsgo';
 const licenceFile = /^(?:licen[cs]e|copying|notice|patents|attrib)[^/]*$/i;
@@ -18,7 +18,7 @@ const embeddedComponents = [
 ];
 
 function goOutput(go, args) {
-  const result = spawnSync(go, args, { encoding: 'utf8', windowsHide: true });
+  const result = spawnSync(go, args, { encoding: 'utf8', windowsHide: true, timeout: localCommandTimeoutMs });
   if (result.status !== 0) throw new Error(`go ${args.join(' ')} failed: ${result.stderr || result.error?.message}`);
   return result.stdout;
 }

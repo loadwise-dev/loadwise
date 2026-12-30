@@ -15,6 +15,7 @@ import {
   engineRoot,
   expectedStamp,
   isPinned,
+  localCommandTimeoutMs,
   patchDirectory,
   readPin,
   run,
@@ -26,7 +27,11 @@ import { prepareCompilerModule } from './compiler-module.mjs';
 const sparsePatterns = ['/*', '!/testdata/', '!/_submodules/', '!/_extension/', '!/_packages/', '!/_tools/'];
 
 // Never fall back to the parent repository if the compiler checkout is incomplete.
-const git = (...args) => run('git', ['-C', cloneDirectory, '--git-dir=.git', ...args]);
+const git = (...args) => {
+  // A filtered clone can still fetch blobs during checkout.
+  const options = ['fetch', 'checkout'].includes(args[0]) ? {} : { timeout: localCommandTimeoutMs };
+  run('git', ['-C', cloneDirectory, '--git-dir=.git', ...args], options);
+};
 
 export function fetchPinnedCommit(directory, runGit, pin, source) {
   const metadata = path.join(directory, '.git');

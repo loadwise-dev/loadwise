@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { localCommandTimeoutMs } from './common.mjs';
 import { linkedModules, moduleDirectory, section } from './notices.mjs';
 import { engineSourceDigest, releasePinsProblem } from './release-pins.mjs';
 
@@ -45,6 +46,7 @@ function fixture(context, { license = 'license text', includeBinary = true } = {
     return spawnSync(process.execPath, ['scripts/go-engine/package-platforms.mjs', '--out', output, ...args], {
       cwd: root,
       encoding: 'utf8',
+      timeout: localCommandTimeoutMs,
       windowsHide: true,
       env: { ...process.env, GITHUB_REF_TYPE: '', ...env },
     });
