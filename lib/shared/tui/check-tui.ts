@@ -3,15 +3,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import type { ParsedCheckOptions } from '../check-args.js';
+import { checkerGroupVariable } from '../check-watch-process.js';
+import { stopChildGracefully, trackCheckerChild } from '../reporting/spawn-checker.js';
+import { childEnvironment } from '../system/child-environment.js';
 import { supportsColor } from '../system/terminal-style.js';
+import { buildFixArgs, bulkSafeTargets, fixBatches, readFixResult } from './fixes.js';
 import { navigationAction, searchAction } from './keyboard.js';
 import { canRenderFrame, renderFrame, layoutHeights } from './render.js';
 import {
   applyAction,
   buildVisibleRows,
-  clampCursor,
   createInitialTuiState,
-  filterFindings,
   formatFindingForClipboard,
   parseCheckJsonToTuiFindings,
   type TuiFinding,
@@ -26,65 +28,72 @@ interface CommandResult {
   stderr: string;
 }
 
-function stripTuiFlag(args: readonly string[]): string[] {
-  const result: string[] = [];
-  for (const arg of args) {
-    if (arg === '--tui') continue;
-    result.push(arg);
-  }
-  return result;
+const firstFailureExitCode = 2;
+
+function parseScan({ stdout, code }: CommandResult, directory: string): TuiParsedReport {
+  const report = parseCheckJsonToTuiFindings(stdout, directory);
+  if (code >= firstFailureExitCode && !report.coverage.length) report.coverage.push(`Scan incomplete (exit ${code})`);
+  return report;
+}
+
+function checkArgs(args: readonly string[], output: string[]): string[] {
+  const separator = args.indexOf('--');
+  const forwarded = args.filter((arg, index) => arg !== '--tui' || (separator !== -1 && index > separator));
+  return ['check', ...output, ...forwarded];
 }
 
 function runLoadwiseSubprocess(
   cliArgs: readonly string[],
   onSpawn?: (child: ChildProcess | undefined) => void,
+  safeOnly = false,
 ): Promise<CommandResult> {
   const entry = process.argv[1];
-  return new Promise((resolve) => {
+  return new Promise<CommandResult>((resolve) => {
+    const detached = process.platform !== 'win32' && process.env[checkerGroupVariable] !== '1';
     const child = spawn(process.execPath, [entry, ...cliArgs], {
-      env: process.env,
+      detached,
+      windowsHide: true,
+      env: childEnvironment({ [checkerGroupVariable]: '1', LOADWISE_TUI_SAFE_ONLY: safeOnly ? '1' : undefined }),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    trackCheckerChild(child, detached);
     onSpawn?.(child);
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
     child.stdout?.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
     child.stderr?.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
-    child.on('error', (error: Error) => {
-      onSpawn?.(undefined);
-      resolve({ code: 2, stdout: '', stderr: error.message });
-    });
+    child.on('error', (error: Error) => resolve({ code: 2, stdout: '', stderr: error.message }));
     child.on('close', (code) => {
-      onSpawn?.(undefined);
       resolve({
         code: code ?? 2,
         stdout: Buffer.concat(stdoutChunks).toString('utf8'),
         stderr: Buffer.concat(stderrChunks).toString('utf8'),
       });
     });
-  });
+  })
+    .catch((error: unknown) => ({
+      code: 2,
+      stdout: '',
+      stderr: error instanceof Error ? error.message : String(error),
+    }))
+    .finally(() => onSpawn?.(undefined));
 }
 
 function runNonTtyFallback(args: readonly string[]): Promise<number> {
   process.stderr.write('Note: stdout/stdin is not a TTY; falling back to --format grouped.\n');
-  const forwarded = ['check', ...stripTuiFlag(args), '--format', 'grouped'];
+  const forwarded = checkArgs(args, ['--format', 'grouped']);
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [process.argv[1], ...forwarded], {
-      env: process.env,
+      env: childEnvironment(),
       stdio: 'inherit',
     });
+    trackCheckerChild(child, false);
     child.on('error', (error: Error) => {
       process.stderr.write(`${error.message}\n`);
       resolve(2);
     });
     child.on('close', (code) => resolve(code ?? 2));
   });
-}
-
-function buildFixArgs(checkerShort: string, id: string, options: ParsedCheckOptions): string[] {
-  const args = [checkerShort, options.directory, '--fix', '--only', id];
-  if (options.values.config) args.push('--loadwise-config', options.values.config);
-  return args;
 }
 
 function editorUriScheme(env: NodeJS.ProcessEnv = process.env): string {
@@ -98,7 +107,7 @@ function editorUriScheme(env: NodeJS.ProcessEnv = process.env): string {
   return 'vscode';
 }
 
-function openInEditor(absPath: string, line?: number, column?: number): void {
+function openInEditor(absPath: string, line?: number, column?: number): Promise<boolean> {
   const slashPath = absPath.replaceAll('\\', '/');
   const normalized = slashPath.startsWith('/') ? slashPath : `/${slashPath}`;
   const encoded = normalized
@@ -119,28 +128,69 @@ function openInEditor(absPath: string, line?: number, column?: number): void {
       : process.platform === 'darwin'
         ? ['/usr/bin/open', [uri]]
         : ['/usr/bin/xdg-open', [uri]];
-  const child = spawn(cmd, cmdArgs, { detached: true, stdio: 'ignore' });
-  child.on('error', () => {});
-  child.unref();
+  return new Promise<boolean>((resolve) => {
+    const child = spawn(cmd, cmdArgs, { detached: true, stdio: 'ignore' });
+    child.once('error', () => resolve(false));
+    child.once('close', (code) => resolve(code === 0));
+    child.unref();
+  }).catch(() => false);
 }
 
 const maxCachedSourceFiles = 100;
+const maxCachedSourceChars = 4 * 1024 * 1024;
+const maxCachedSourceLines = 100_000;
 
-function readSourceSnippet(cache: Map<string, string[]>, finding: TuiFinding): readonly string[] | undefined {
-  if (!finding.absPath || !finding.line || finding.line < 1) return undefined;
-  let lines = cache.get(finding.absPath);
-  if (!lines) {
-    try {
-      const content = fs.readFileSync(finding.absPath, 'utf8');
-      lines = content.replaceAll('\r\n', '\n').split('\n');
-      if (cache.size >= maxCachedSourceFiles) {
-        const oldest = cache.keys().next().value;
-        if (oldest !== undefined) cache.delete(oldest);
-      }
-      cache.set(finding.absPath, lines);
-    } catch {
-      return undefined;
+function sourceSnippets() {
+  const files = new Map<string, { lines: string[]; length: number }>();
+  let chars = 0;
+  let lineCount = 0;
+  let selected: TuiFinding | undefined;
+  let snippet: readonly string[] | undefined;
+
+  function readLines(file: string) {
+    const cached = files.get(file);
+    if (cached) return cached.lines;
+    const content = fs.readFileSync(file, 'utf8');
+    const lines = content.split(/\r?\n/);
+    if (content.length > maxCachedSourceChars || lines.length > maxCachedSourceLines) return lines;
+    chars += content.length;
+    lineCount += lines.length;
+    files.set(file, { lines, length: content.length });
+    for (const [oldest, source] of files) {
+      if (files.size <= maxCachedSourceFiles && chars <= maxCachedSourceChars && lineCount <= maxCachedSourceLines)
+        break;
+      files.delete(oldest);
+      chars -= source.length;
+      lineCount -= source.lines.length;
     }
+    return lines;
+  }
+
+  return {
+    get(finding: TuiFinding) {
+      if (selected !== finding) {
+        selected = finding;
+        snippet = readSourceSnippet(readLines, finding);
+      }
+      return snippet;
+    },
+    clear() {
+      files.clear();
+      chars = 0;
+      lineCount = 0;
+      selected = undefined;
+      snippet = undefined;
+    },
+  };
+}
+
+function readSourceSnippet(readLines: (file: string) => string[], finding: TuiFinding): readonly string[] | undefined {
+  if (!finding.absPath || !finding.line || finding.line < 1) return undefined;
+  let lines: string[];
+  try {
+    lines = readLines(finding.absPath);
+  } catch {
+    return undefined;
   }
   const start = Math.max(1, finding.line - 2);
   const end = Math.min(lines.length, finding.line + 2);
@@ -155,7 +205,7 @@ function readSourceSnippet(cache: Map<string, string[]>, finding: TuiFinding): r
   return snippet;
 }
 
-function copyToClipboard(text: string): Promise<boolean> {
+async function copyToClipboard(text: string): Promise<boolean> {
   const candidates: Array<[string, string[]]> =
     process.platform === 'win32'
       ? [[path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'clip.exe'), []]]
@@ -166,30 +216,26 @@ function copyToClipboard(text: string): Promise<boolean> {
             ['/usr/bin/xclip', ['-selection', 'clipboard']],
           ];
 
-  const attempt = (index: number): Promise<boolean> => {
-    const candidate = candidates[index];
-    if (!candidate) return Promise.resolve(false);
-    const [cmd, cmdArgs] = candidate;
-    return new Promise((resolve) => {
+  const attempt = (cmd: string, cmdArgs: string[]) =>
+    new Promise<boolean>((resolve) => {
       const child = spawn(cmd, cmdArgs, { stdio: ['pipe', 'ignore', 'ignore'] });
-      child.on('error', () => resolve(attempt(index + 1)));
-      child.on('close', (code) => resolve(code === 0 ? true : attempt(index + 1)));
-      child.stdin?.end(text);
-    });
-  };
-  return attempt(0);
+      child.on('error', () => resolve(false));
+      child.on('close', (code) => resolve(code === 0));
+      child.stdin.on('error', () => resolve(false));
+      child.stdin.end(text);
+    }).catch(() => false);
+  for (const [command, args] of candidates) {
+    if (await attempt(command, args)) return true;
+  }
+  return false;
 }
 
 const spinnerFrames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'] as const;
+const spinnerIntervalMs = 80;
 
-export async function runCheckTui(args: readonly string[], options: ParsedCheckOptions): Promise<number> {
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    return runNonTtyFallback(args);
-  }
-
-  const scanArgs = ['check', ...stripTuiFlag(args), '--json'];
-  const color = supportsColor(process.stdout);
-
+async function initialScan(scanArgs: string[]): Promise<CommandResult> {
+  if (!process.stderr.isTTY) return runLoadwiseSubprocess(scanArgs);
+  const color = supportsColor(process.stderr);
   let frameIdx = 0;
   const spinner = setInterval(() => {
     const ch = spinnerFrames[frameIdx % spinnerFrames.length];
@@ -197,38 +243,42 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
     process.stderr.write(
       `\r\x1b[K${color ? '\x1b[38;5;81m' : ''}${ch}${color ? '\x1b[0m' : ''} Scanning project for Loadwise TUI...`,
     );
-  }, 80);
-  let scan: CommandResult;
+  }, spinnerIntervalMs);
   try {
-    scan = await runLoadwiseSubprocess(scanArgs);
+    return await runLoadwiseSubprocess(scanArgs);
   } finally {
     clearInterval(spinner);
     process.stderr.write('\r\x1b[K');
   }
+}
+
+export async function runCheckTui(args: readonly string[], options: ParsedCheckOptions): Promise<number> {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    return runNonTtyFallback(args);
+  }
+
+  const scanArgs = checkArgs(args, ['--json']);
+  const color = supportsColor(process.stdout);
+  const scan = await initialScan(scanArgs);
   let lastExitCode = scan.code;
 
   let parsed: TuiParsedReport;
   try {
-    parsed = parseCheckJsonToTuiFindings(scan.stdout, options.directory);
+    parsed = parseScan(scan, options.directory);
   } catch {
-    if (scan.stderr.trim()) process.stderr.write(`${scan.stderr.trim()}\n`);
-    return scan.code || 2;
+    process.stderr.write(`${scan.stderr.trim() || 'Loadwise returned an invalid scan report.'}\n`);
+    return 2;
   }
 
   let state: TuiState = createInitialTuiState(options.directory, parsed);
-  // Open immediately into the first finding's split-pane preview when results exist.
-  if (state.findings.length > 0) {
-    state = applyAction(state, { type: 'toggle' });
-    state = applyAction(state, { type: 'move', delta: 1 });
-    state = applyAction(state, { type: 'toggle' });
-  }
-  const sourceCache = new Map<string, string[]>();
-  const getSnippet = (finding: TuiFinding) => readSourceSnippet(sourceCache, finding);
+  const sourceCache = sourceSnippets();
+  const getSnippet = sourceCache.get;
   let cachedKey = '';
   let cachedFindings: TuiState['findings'] | undefined;
   let cachedExpanded: TuiState['expandedGroups'] | undefined;
   let cachedRows: TuiRow[] = [];
   let busy = false;
+  let stale = false;
   let cleanedUp = false;
   let activeChild: ChildProcess | undefined;
 
@@ -247,12 +297,47 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
     return cachedRows;
   };
 
+  // Open just the first group's preview without re-sorting the report for each simulated key.
+  const firstGroup = getRows()[0];
+  if (firstGroup?.kind === 'group') {
+    state.expandedGroups = new Set([firstGroup.key]);
+    state.cursor = 1;
+    state.detailOpen = true;
+  }
+
+  let waitingForDrain = false;
+  let lastFrame = '';
+  let lastCols = 0;
+  let lastRows = 0;
+
+  const onDrain = () => {
+    waitingForDrain = false;
+    render();
+  };
+
+  const onResize = () => {
+    if (lastCols !== (stdout.columns ?? 80) || lastRows !== (stdout.rows ?? 24)) render();
+  };
+
   const render = () => {
     if (cleanedUp) return;
-    const cols = stdout.columns || 80;
-    const termRows = stdout.rows || 24;
+    const cols = stdout.columns ?? 80;
+    const termRows = stdout.rows ?? 24;
+    if (state.confirmUnsafeId && !canRenderFrame(cols, termRows)) {
+      state = applyAction(state, { type: 'clearConfirm' });
+    }
+    if (waitingForDrain) return;
+    lastCols = cols;
+    lastRows = termRows;
+    // Windows consoles may wrap the last cell before the trailing clear-to-end sequence.
     const frameCols = process.platform === 'win32' && canRenderFrame(cols - 1, termRows) ? cols - 1 : cols;
-    stdout.write(renderFrame(state, getRows(), { cols: frameCols, termRows, color, sourceSnippet: getSnippet }));
+    const frame = renderFrame(state, getRows(), { cols: frameCols, termRows, color, sourceSnippet: getSnippet });
+    if (frame === lastFrame) return;
+    lastFrame = frame;
+    if (!stdout.write(frame)) {
+      waitingForDrain = true;
+      stdout.once('drain', onDrain);
+    }
   };
 
   const getListHeight = () => {
@@ -261,18 +346,17 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
     return layoutHeights(stdout.rows || 24, activeDetail).listHeight;
   };
 
-  const onResize = () => {
-    clampCursor(state, getRows().length, getListHeight());
-    render();
-  };
+  const wasRaw = Boolean(stdin.isRaw);
+  const wasFlowing = stdin.readableFlowing;
   let onKeypress: (str: string | undefined, key: readline.Key | undefined) => void = () => {};
   let onSigInt: () => void = () => {};
   let onSigTerm: () => void = () => {};
+  let onDisconnect: () => void = () => {};
 
   const stopActiveChild = () => {
     if (!activeChild) return;
     try {
-      activeChild.kill();
+      stopChildGracefully(activeChild);
     } catch {
       // Child may already have exited.
     }
@@ -284,253 +368,244 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
     cleanedUp = true;
     stopActiveChild();
     stdout.off('resize', onResize);
+    stdout.off('drain', onDrain);
     stdin.off('keypress', onKeypress);
+    stdin.off('end', onDisconnect);
+    stdin.off('close', onDisconnect);
     process.off('SIGINT', onSigInt);
     process.off('SIGTERM', onSigTerm);
     if (stdin.isTTY) {
       try {
-        stdin.setRawMode(false);
+        stdin.setRawMode(wasRaw);
       } catch {
         // Ignore raw mode restore errors on closed streams.
       }
     }
-    stdin.pause();
+    if (!wasFlowing) stdin.pause();
     stdout.write('\x1b[?25h\x1b[?1049l');
   };
 
-  return new Promise<number>((resolve) => {
+  return new Promise<number>((resolve, reject) => {
     const finish = (code: number) => {
       cleanup();
       resolve(code);
     };
 
-    const runFix = async (id: string, checkerShort: string) => {
-      busy = true;
-      state = applyAction(state, { type: 'setStatus', message: `Applying fix #${id}...` });
+    const setStatus = (message: string) => {
+      state = applyAction(state, { type: 'setStatus', message });
       render();
-      try {
-        const res = await runLoadwiseSubprocess(buildFixArgs(checkerShort, id, options), (child) => {
-          activeChild = child;
-        });
-        if (cleanedUp) return;
-        if (res.code === 0) {
-          state = applyAction(state, { type: 'markFixed', checkerShort, ids: new Set([id]) });
-        } else {
-          const detail = res.stderr.trim().split(/\r?\n/, 1)[0] || `exit ${res.code}`;
-          state = applyAction(state, { type: 'setStatus', message: `Fix #${id} failed: ${detail}` });
-        }
-      } finally {
-        busy = false;
-        render();
-      }
     };
 
-    const runBulkSafeFixes = async () => {
-      const rows = getRows();
-      const current = rows[state.cursor];
-      let candidates: TuiFinding[];
-      if (current?.kind === 'group') {
-        const prefix = current.key.startsWith('rule:') ? current.key.slice(5) : undefined;
-        const fileKey = current.key.startsWith('file:') ? current.key.slice(5) : undefined;
-        candidates = state.findings.filter((f) => {
-          if (f.fixed || f.fixSafety !== 'safe') return false;
-          if (prefix !== undefined) return `${f.pillar}/${f.ruleId}` === prefix;
-          if (fileKey !== undefined) return (f.file || 'Project') === fileKey;
-          return false;
-        });
-      } else {
-        candidates = filterFindings(state).filter((f) => !f.fixed && f.fixSafety === 'safe');
-      }
-      if (!candidates.length) {
-        state = applyAction(state, {
-          type: 'setStatus',
-          message: 'No safe fixes in current view (unsafe fixes require individual f + y).',
-        });
-        render();
+    const trackChild = (child: ChildProcess | undefined) => {
+      activeChild = child;
+    };
+
+    const runFixes = async (targets: TuiFinding[], bulk = false) => {
+      if (!targets.length) {
+        setStatus('No safe fixes in current view (unsafe fixes require individual f + y).');
         return;
       }
       busy = true;
       let applied = 0;
-      let failed = 0;
+      let failure = '';
+      const safeOnly = targets.every((target) => target.fixSafety === 'safe');
       try {
-        for (const [index, target] of candidates.entries()) {
+        for (const { checkerShort, ids } of fixBatches(targets)) {
+          const label = bulk
+            ? `${ids.length} safe ${checkerShort} fix${ids.length === 1 ? '' : 'es'}`
+            : `fix #${ids[0]}`;
+          setStatus(`Applying ${label}...`);
+          const result = await runLoadwiseSubprocess(buildFixArgs(checkerShort, ids, options), trackChild, safeOnly);
           if (cleanedUp) return;
-          state = applyAction(state, {
-            type: 'setStatus',
-            message: `Applying safe fix ${index + 1}/${candidates.length} (#${target.id})...`,
-          });
-          render();
-          const res = await runLoadwiseSubprocess(buildFixArgs(target.checkerShort, target.id, options), (child) => {
-            activeChild = child;
-          });
-          if (cleanedUp) return;
-          if (res.code === 0) {
-            state = applyAction(state, {
-              type: 'markFixed',
-              checkerShort: target.checkerShort,
-              ids: new Set([target.id]),
-            });
-            applied++;
-          } else {
-            failed++;
+          const { fixed, reason } = readFixResult(result.stdout, ids);
+          if (fixed.size) {
+            state = applyAction(state, { type: 'markFixed', ids: fixed, checkerShort });
+            sourceCache.clear();
+            applied += fixed.size;
+          }
+          if (fixed.size < ids.length) {
+            failure ||= reason || result.stderr.trim().split(/\r?\n/, 1)[0] || 'no applied fix reported';
           }
         }
-        state = applyAction(state, {
-          type: 'setStatus',
-          message: `Applied ${applied} safe fix${applied === 1 ? '' : 'es'}${failed ? ` (${failed} failed)` : ''}.`,
-        });
+        if (!bulk) {
+          const id = targets[0].id;
+          setStatus(applied ? `Fixed #${id}.` : `Fix #${id} failed: ${failure}`);
+          return;
+        }
+        const failed = targets.length - applied;
+        setStatus(
+          `Applied ${applied} safe fix${applied === 1 ? '' : 'es'}${failed ? ` (${failed} failed): ${failure}` : ''}.`,
+        );
       } finally {
         busy = false;
-        render();
       }
     };
 
     const rescan = async () => {
       busy = true;
-      state = applyAction(state, { type: 'setStatus', message: 'Rescanning...' });
-      render();
+      setStatus('Rescanning...');
       try {
-        scan = await runLoadwiseSubprocess(scanArgs, (child) => {
-          activeChild = child;
-        });
+        const result = await runLoadwiseSubprocess(scanArgs, trackChild);
         if (cleanedUp) return;
-        sourceCache.clear();
-        lastExitCode = scan.code;
+        lastExitCode = result.code;
+        let nextParsed: TuiParsedReport;
         try {
-          const nextParsed = parseCheckJsonToTuiFindings(scan.stdout, options.directory);
-          const fresh = createInitialTuiState(options.directory, nextParsed, 'Rescan complete.');
-          state = {
-            ...fresh,
-            mode: state.mode,
-            sevFilter: state.sevFilter,
-            checkerFilter: state.checkerFilter,
-            fixableOnly: state.fixableOnly,
-            query: state.query,
-            expandedGroups: new Set(state.expandedGroups),
-          };
-          clampCursor(state, getRows().length, getListHeight());
+          nextParsed = parseScan(result, options.directory);
         } catch {
-          state = applyAction(state, { type: 'setStatus', message: 'Rescan returned invalid JSON.' });
+          lastExitCode = 2;
+          stale = true;
+          const detail = result.stderr.trim().split(/\r?\n/, 1)[0] || 'invalid scan report';
+          state = applyAction(state, {
+            type: 'setStatus',
+            message: `Rescan failed: ${detail}. Showing previous scan.`,
+          });
+          return;
         }
+        sourceCache.clear();
+        stale = result.code >= firstFailureExitCode;
+        const message = result.code >= firstFailureExitCode ? 'Rescan incomplete.' : 'Rescan complete.';
+        state = {
+          ...createInitialTuiState(options.directory, nextParsed, message),
+          mode: state.mode,
+          sevFilter: state.sevFilter,
+          checkerFilter: state.checkerFilter,
+          fixableOnly: state.fixableOnly,
+          query: state.query,
+          expandedGroups: state.expandedGroups,
+        };
       } finally {
         busy = false;
         render();
       }
     };
 
-    onKeypress = (str: string | undefined, key: readline.Key | undefined) => {
-      const name = key?.name ?? '';
-      const ctrl = Boolean(key?.ctrl);
-
-      if (ctrl && name === 'c') {
-        finish(lastExitCode);
+    const copyFinding = async (row: TuiRow | undefined) => {
+      if (row?.kind !== 'finding') {
+        setStatus('Select a finding to copy.');
         return;
       }
-      if (busy) return;
+      const { finding } = row;
+      const beforeCopy = state;
+      const ok = await copyToClipboard(formatFindingForClipboard(finding, getSnippet(finding)));
+      if (cleanedUp || beforeCopy !== state) return;
+      const label = finding.id ? `#${finding.id}` : finding.ruleId;
+      setStatus(ok ? `✓ Copied ${label} to clipboard.` : 'Could not copy to clipboard.');
+    };
 
-      if (state.confirmUnsafeId) {
-        const pendingId = state.confirmUnsafeId;
+    const openFinding = async (row: TuiRow | undefined) => {
+      if (row?.kind !== 'finding' || !row.finding.absPath) {
+        setStatus('Select a finding with a file path to open.');
+        return;
+      }
+      const { finding } = row;
+      if (!fs.existsSync(finding.absPath)) {
+        setStatus(`File not found: ${finding.absPath}`);
+        return;
+      }
+      const beforeOpen = state;
+      const opened = await openInEditor(finding.absPath, finding.line, finding.column);
+      if (cleanedUp || beforeOpen !== state) return;
+      setStatus(opened ? `Opened ${finding.location} in editor.` : `Could not open ${finding.location} in editor.`);
+    };
+
+    const fixFinding = (row: TuiRow | undefined) => {
+      if (row?.kind !== 'finding' || !row.finding.fixable || row.finding.fixed) {
+        setStatus('Select a fixable finding to apply a fix.');
+      } else if (row.finding.fixSafety === 'unsafe') {
+        state = applyAction(state, { type: 'requestUnsafeConfirm', id: row.finding.id });
+        render();
+      } else {
+        void runFixes([row.finding]);
+      }
+    };
+
+    const confirmFix = (text: string) => {
+      const row = getRows()[state.cursor];
+      if (text.toLowerCase() === 'y' && row?.kind === 'finding' && row.finding.id === state.confirmUnsafeId) {
         state = { ...state, confirmUnsafeId: null };
-        if (str === 'y' || str === 'Y') {
-          const target = state.findings.find((f) => f.id === pendingId);
-          if (target) {
-            void runFix(target.id, target.checkerShort);
-            return;
-          }
-        }
-        state = applyAction(state, { type: 'clearConfirm' });
-        render();
+        void runFixes([row.finding]);
         return;
       }
-
-      if (state.searchActive) {
-        const action = searchAction(state.query, str ?? '', key ?? {});
-        if (action) state = applyAction(state, action);
-        render();
-        return;
-      }
-      const listHeight = getListHeight();
-      if (name === 'q' || (name === 'escape' && !state.query && !state.helpOpen && !state.detailOpen)) {
-        finish(lastExitCode);
-        return;
-      }
-      if (name === 'escape') {
-        if (state.helpOpen) state = applyAction(state, { type: 'toggleHelp' });
-        else if (state.detailOpen) state = { ...state, detailOpen: false };
-        else if (state.query) state = applyAction(state, { type: 'clearSearch' });
-        render();
-        return;
-      }
-      const action = navigationAction(str ?? '', key ?? {}, listHeight);
-      if (state.helpOpen && action?.type !== 'toggleHelp') {
-        if (action?.type === 'move') state.helpOffset = Math.max(0, (state.helpOffset ?? 0) + action.delta);
-        else if (action?.type === 'top') state.helpOffset = 0;
-        else if (action?.type === 'bottom') state.helpOffset = Number.MAX_SAFE_INTEGER;
-        else return;
-      } else if (action) state = applyAction(state, action, listHeight);
-      else if (str === 'r') {
-        void rescan();
-        return;
-      } else if (str === 'y') {
-        const rows = getRows();
-        const row = rows[state.cursor];
-        if (row?.kind === 'finding') {
-          const text = formatFindingForClipboard(row.finding, getSnippet(row.finding));
-          void copyToClipboard(text).then((ok) => {
-            if (cleanedUp) return;
-            const label = row.finding.id ? `#${row.finding.id}` : row.finding.ruleId;
-            state = applyAction(state, {
-              type: 'setStatus',
-              message: ok ? `✓ Copied ${label} to clipboard.` : 'Could not copy to clipboard.',
-            });
-            render();
-          });
-        } else {
-          state = applyAction(state, { type: 'setStatus', message: 'Select a finding to copy.' });
-        }
-      } else if (str === 'F') {
-        void runBulkSafeFixes();
-        return;
-      } else if (str === 'o') {
-        const rows = getRows();
-        const row = rows[state.cursor];
-        if (row?.kind === 'finding' && row.finding.absPath) {
-          if (!fs.existsSync(row.finding.absPath)) {
-            state = applyAction(state, { type: 'setStatus', message: `File not found: ${row.finding.absPath}` });
-          } else {
-            openInEditor(row.finding.absPath, row.finding.line, row.finding.column);
-            state = applyAction(state, { type: 'setStatus', message: `Opened ${row.finding.location} in editor.` });
-          }
-        } else {
-          state = applyAction(state, { type: 'setStatus', message: 'Select a finding with a file path to open.' });
-        }
-      } else if (str === 'f') {
-        const rows = getRows();
-        const row = rows[state.cursor];
-        if (row?.kind === 'finding' && row.finding.fixable && !row.finding.fixed) {
-          if (row.finding.fixSafety === 'unsafe') {
-            state = applyAction(state, { type: 'requestUnsafeConfirm', id: row.finding.id });
-          } else {
-            void runFix(row.finding.id, row.finding.checkerShort);
-            return;
-          }
-        } else {
-          state = applyAction(state, { type: 'setStatus', message: 'Select a fixable finding to apply a fix.' });
-        }
-      }
+      state = applyAction(state, { type: 'clearConfirm' });
       render();
     };
 
-    stdout.write('\x1b[?1049h\x1b[?25l');
-    readline.emitKeypressEvents(stdin);
-    stdin.setRawMode(true);
-    stdin.resume();
-    stdout.on('resize', onResize);
-    stdin.on('keypress', onKeypress);
+    const escape = () => {
+      if (state.helpOpen) state = applyAction(state, { type: 'toggleHelp' });
+      else if (state.detailOpen) state = { ...state, detailOpen: false };
+      else if (state.query) state = applyAction(state, { type: 'clearSearch' });
+      else return finish(lastExitCode);
+      render();
+    };
+
+    const handleCommand = (text: string, key: readline.Key) => {
+      const listHeight = getListHeight();
+      const action = navigationAction(text, key, listHeight);
+      if (state.helpOpen && action?.type !== 'toggleHelp') {
+        if (action?.type === 'move') state.helpOffset = Math.max(0, (state.helpOffset ?? 0) + action.delta);
+        else if (action?.type === 'top' || key.name === 'home') state.helpOffset = 0;
+        else if (action?.type === 'bottom' || key.name === 'end') state.helpOffset = Number.MAX_SAFE_INTEGER;
+        else return;
+        render();
+        return;
+      }
+      if (text === 'f' || text === 'F') {
+        if (waitingForDrain) return;
+        if (stale) return setStatus('Fixes paused. Press r to rescan successfully before applying fixes.');
+      }
+      const rows = getRows();
+      if (action) {
+        state = applyAction(state, action, listHeight, rows);
+        render();
+        return;
+      }
+      const row = rows[state.cursor];
+      if (text === 'r') void rescan();
+      else if (text === 'y') void copyFinding(row);
+      else if (text === 'o') void openFinding(row);
+      else if (text === 'f') fixFinding(row);
+      else if (text === 'F') void runFixes(bulkSafeTargets(state, row), true);
+    };
+
+    onKeypress = (text = '', key = {}) => {
+      if (key.ctrl && key.name === 'c') return finish(130);
+      if (busy) return;
+      if (!canRenderFrame(stdout.columns ?? 80, stdout.rows ?? 24)) {
+        if (key.name === 'q') finish(lastExitCode);
+        return;
+      }
+      if (state.confirmUnsafeId) return confirmFix(waitingForDrain ? '' : text);
+      if (state.searchActive) {
+        const action = searchAction(state.query, text, key);
+        if (action) {
+          state = applyAction(state, action);
+          render();
+        }
+        return;
+      }
+      if (key.name === 'q') return finish(lastExitCode);
+      if (key.name === 'escape') return escape();
+      handleCommand(text, key);
+    };
+
     onSigInt = () => finish(130);
     onSigTerm = () => finish(143);
-    process.once('SIGINT', onSigInt);
-    process.once('SIGTERM', onSigTerm);
-    render();
+    onDisconnect = () => finish(busy ? 130 : lastExitCode);
+    try {
+      stdout.write('\x1b[?1049h\x1b[?25l');
+      readline.emitKeypressEvents(stdin);
+      stdin.setRawMode(true);
+      stdout.on('resize', onResize);
+      stdin.on('keypress', onKeypress);
+      stdin.once('end', onDisconnect);
+      stdin.once('close', onDisconnect);
+      process.once('SIGINT', onSigInt);
+      process.once('SIGTERM', onSigTerm);
+      stdin.resume();
+      render();
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
   });
 }

@@ -82,6 +82,28 @@ If watch cannot confirm that a checker tree stopped, it reports an error and exi
 
 **No result cache by default.** Every `loadwise check` scans the project again, unless you set `LOADWISE_REPLAY=1`. An eligible local check can then reuse a matching result for up to 24 hours. CI, `LOADWISE_NO_CACHE=1`, changed-line checks and `--workspace` always trigger a fresh scan. See [scan time and memory](/guides/upgrade-0.13#scan-time-and-memory). `LOADWISE_SCAN_CACHE_ROOT` accepts an absolute directory for the files Loadwise does keep in its cache, such as the record that the installed engine was verified.
 
+### Interactive terminal
+
+Run `npx loadwise check --tui` to browse findings in the terminal. Add your usual scope, for example `--only perf,rel --uncommitted`. The first finding opens automatically.
+
+| Task                  | Keys                                                                                                                                         |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Navigate              | Move with ↑/↓ or `k`/`j`. Use Page Up/Down for a page, Home/End or `g`/`G` for the first/last row.                                           |
+| Jump between findings | Press `n` for the next visible finding or `N` for the previous one.                                                                          |
+| Inspect               | Enter or Space toggles a group or detail pane. Use ←/→ to fold or open. Scroll details with `[`/`]` or Ctrl+U/D.                             |
+| Change the view       | Tab and Shift+Tab cycle views. Press `1` for rules, `2` for files or `3` for a flat list. Press `a` to fold or expand all.                   |
+| Search                | Press `/` and type a file, rule, message or `#id`. Ctrl+W removes a word, Ctrl+U clears the input, Enter keeps the search and Esc clears it. |
+| Filter                | Press `s` for severity, `c` for checker or `x` for fixable findings. Press `0` to clear all filters.                                         |
+| Use a finding         | Press `o` to open its file in an editor or `y` to copy it as Markdown.                                                                       |
+| Help                  | Toggle help with `?` or `h`. Scroll with ↑/↓ or Page Up/Down, jump with Home/End and close with Esc.                                         |
+| Refresh or quit       | Press `r` to rescan or `q` to quit with the last scan's exit code. Ctrl+C aborts.                                                            |
+
+**Review the diff before pressing a fix key.** Lowercase `f` applies the selected safe fix immediately. For a fix marked for review, press `y` at the prompt to apply it or Esc to cancel. Uppercase `F` immediately applies safe fixes that match the current filters. On a group heading it only edits that group. On a finding it covers the whole filtered view, including collapsed groups.
+
+Press `r` after editing to check the new source. If a rescan fails or exits with code 2 or higher, fixes pause until a successful rescan. If the new report cannot be read, the previous results stay visible.
+
+Redirecting input or output gives a grouped text report. Use `--tui` separately from `--watch`, `--json`, `--format`, `--open`, `--review` and `--confidence`.
+
 ### CI and shareable check reports
 
 - `loadwise check --format gitlab` produces Code Quality JSON for GitLab's `artifacts:reports:codequality`. It includes findings with repository-relative locations and one `info` entry with `check_name` `loadwise.coverage` for each coverage gap, such as an incomplete checker or a skipped file. A gap without a file in the repository is attached to line 1 of the project's manifest file. Checkers that do not apply to the project are left out. [GitLab Code Quality](https://docs.gitlab.com/ci/testing/code_quality/)
