@@ -71,7 +71,8 @@ function parseWork(timings) {
 }
 
 function checkCounter(name, value) {
-  if (!Number.isSafeInteger(value) || value < 0) throw new Error(`Invalid ${name} count: ${value}`);
+  if (!Number.isSafeInteger(value) || value < 0)
+    throw new Error(`Invalid ${name} count. Expected a non-negative safe integer.`);
 }
 
 /** One check: the CPU and GC of its engine process, and the phases and counters the engine reported. */
@@ -109,7 +110,7 @@ const round = (value, digits = 3) => Number(value.toFixed(digits));
 function budgetLimit(value, tolerance, field) {
   const limit = value * (1 + tolerance);
   if (!Number.isFinite(tolerance) || tolerance < 0 || !Number.isFinite(limit))
-    throw new Error(`Invalid CPU budget ${field}: ${tolerance}`);
+    throw new Error(`Invalid CPU budget ${field}. Expected a non-negative finite number that yields a finite limit.`);
   return limit;
 }
 
@@ -136,7 +137,7 @@ function evaluate(budget, platform, runs, projectCommit) {
       problems: [`the budget was measured on ${projectName} ${budget.projectCommit}, not ${projectCommit}`],
     };
   if (!Number.isFinite(entry?.engineCpuSeconds) || entry.engineCpuSeconds <= 0)
-    throw new Error(`Invalid engineCpuSeconds budget for ${platform}.`);
+    throw new Error('Invalid engineCpuSeconds budget. Expected a positive finite number.');
   const tolerance = entry.tolerance === undefined ? budget.tolerance : entry.tolerance;
   const limit = budgetLimit(entry.engineCpuSeconds, tolerance, 'tolerance');
   const problems = [];

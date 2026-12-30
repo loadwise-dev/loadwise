@@ -122,6 +122,20 @@ test('malformed budgets cannot silently disable the CPU or counter gates', () =>
   assert.equal(run({ ...cpu, parses: 0 }).status, 'fail');
 });
 
+test('validation errors describe the field without repeating input values', () => {
+  const invalid = 'untrusted-input';
+  const evaluateEntry = (entry) => evaluate(baseBudget({ [invalid]: entry }), invalid, [summary(10)], pinned);
+  assert.throws(() => summarizeRun(record(), { parses: invalid }), {
+    message: 'Invalid parses count. Expected a non-negative safe integer.',
+  });
+  assert.throws(() => evaluateEntry({ engineCpuSeconds: 10, tolerance: invalid }), {
+    message: 'Invalid CPU budget tolerance. Expected a non-negative finite number that yields a finite limit.',
+  });
+  assert.throws(() => evaluateEntry({ engineCpuSeconds: invalid }), {
+    message: 'Invalid engineCpuSeconds budget. Expected a positive finite number.',
+  });
+});
+
 test('the median ignores an outlier run', () => {
   assert.equal(median([10, 50, 11]), 11);
   assert.equal(median([10, 12, 11, 13]), 11.5);
