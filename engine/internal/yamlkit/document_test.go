@@ -18,6 +18,30 @@ func TestErrorTokenDoesNotAddAnIndentError(t *testing.T) {
 	}
 }
 
+func TestRepeatedAliasesToEmptyCollections(t *testing.T) {
+	limit := 1
+	for _, collection := range []string{"[]", "{}", "[[], {}]"} {
+		doc := parseWorkflow(t, "item: &item "+collection+"\nrefs: [*item, *item, *item]\n")
+		if _, err := doc.ToJS(&ToJSOptions{MaxAliasCount: &limit}); err != nil {
+			t.Errorf("aliases of %s should have zero cost: %v", collection, err)
+		}
+	}
+	doc := parseWorkflow(t, "item: &item [one]\nrefs: [*item]\n")
+	if _, err := doc.ToJS(&ToJSOptions{MaxAliasCount: &limit}); err == nil {
+		t.Fatal("nonempty alias should exceed the limit")
+	}
+}
+
+func TestAliasCostsStayLocalToEachConversion(t *testing.T) {
+	doc := parseWorkflow(t, "empty: &empty []\nfull: &full [one]\nrefs: [*empty, *empty, *full, *full]\n")
+	for _, limit := range []int{3, 2, 3} {
+		_, err := doc.ToJS(&ToJSOptions{MaxAliasCount: &limit})
+		if (err != nil) != (limit < 3) {
+			t.Errorf("alias limit %d: %v", limit, err)
+		}
+	}
+}
+
 func TestLongFlowCollectionKey(t *testing.T) {
 	value := strings.Repeat("a", 78)
 	doc := parseWorkflow(t, "? { a: { b: "+value+" } }\n: 1\n")
