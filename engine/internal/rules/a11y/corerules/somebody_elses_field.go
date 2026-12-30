@@ -6,8 +6,10 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreproject"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 )
 
 // WCAG 1.3.5 covers only fields about the person filling in the form. A field
@@ -188,12 +190,29 @@ func formLines(document *template.MarkupDocument, element, form *template.Markup
 	return lines[:end], field
 }
 
+type projectPathKey struct{}
+
 // projectPath leaves out the folders above the scanned project, such as a home directory under `Users`.
 func projectPath(context *RuleContext) string {
 	if context.FileSystem == nil {
 		return context.Document.File
 	}
-	return strings.TrimPrefix(context.Document.File, system.CurrentDirectory(context.FileSystem))
+	return context.Document.Memo(projectPathKey{}, func() any {
+		file := context.Document.File
+		directory := system.CurrentDirectory(context.FileSystem)
+		if directory == "" {
+			return file
+		}
+		absolute := system.AbsolutePath(context.FileSystem, file)
+		// Another checkout may share a name prefix with the working directory.
+		if !strings.HasPrefix(absolute, tspath.EnsureTrailingDirectorySeparator(directory)) {
+			if root := coreproject.RepositoryRoot(context.FileSystem, tspath.GetDirectoryPath(absolute), nil); root != nil {
+				return strings.TrimPrefix(absolute, *root)
+			}
+			return file
+		}
+		return strings.TrimPrefix(file, directory)
+	}).(string)
 }
 
 func writtenAttributes(document *template.MarkupDocument, element *template.MarkupElement, names []string) string {

@@ -160,8 +160,7 @@ func followsSubmitControl(button, form *template.MarkupElement, context *RuleCon
 		}
 		return slices.ContainsFunc(control.Children, visit)
 	}
-	slices.ContainsFunc(form.Children, visit)
-	return found
+	return slices.ContainsFunc(form.Children, visit) && found
 }
 
 // surelySubmits leaves out a computed type, which may be "button", and a control that belongs to another form.
