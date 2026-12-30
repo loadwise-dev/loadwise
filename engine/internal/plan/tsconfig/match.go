@@ -102,7 +102,8 @@ func subPatternFromSpec(spec, basePath string, usage wildcardUsage) (string, boo
 // whether any character was replaced.
 func writeWildcardComponent(pattern *strings.Builder, component, singleAsterisk string) bool {
 	replaced := false
-	for _, char := range component {
+	var buffer [shortSegmentUnits]rune
+	for _, char := range wildcardUnits(buffer[:0], component) {
 		if char < 0x80 && (char == '_' || char == '/' || char >= '0' && char <= '9' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z') || isJSSpace(char) {
 			pattern.WriteRune(char)
 			continue
@@ -181,7 +182,7 @@ func compilePattern(pattern string, caseSensitive bool) *regexp2.Regexp {
 }
 
 func matches(expression *regexp2.Regexp, text string) bool {
-	matched, err := expression.MatchString(text)
+	matched, err := expression.MatchRunes(wildcardUnits(make([]rune, 0, len(text)), text))
 	return err == nil && matched
 }
 
