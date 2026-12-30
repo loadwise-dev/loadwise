@@ -110,6 +110,11 @@ export function createWorkspaceDiagnostics({
     for (const folder of folders.values()) yield { folder, store: folder.dismissals };
     yield* nestedStores.values();
   }
+  function dismissalStoreFor(filename: string): Dismissals | undefined {
+    // Stores are created lazily for ancestors with findings, including missing files.
+    const key = fileKey(path.dirname(path.dirname(filename)));
+    return folders.get(key)?.dismissals ?? nestedStores.get(key)?.store;
+  }
   function storesFor(directory: string): Dismissals[] {
     const owners = foldersFor(directory);
     const outermost = owners.at(-1);
@@ -317,9 +322,9 @@ export function createWorkspaceDiagnostics({
     rebuildEntries(folder, { newReportsOnly: true });
     sendDiagnostics();
   }
-  function republishAll(): void {
-    // Folder membership or a dismissal file may have changed, including a newly created store.
-    nestedStores.clear();
+  function republishAll({ reloadNestedStores = false } = {}): void {
+    // A settings change or a write through a live store needs no disk reads for other stores.
+    if (reloadNestedStores) nestedStores.clear();
     for (const folder of folders.values()) rebuildEntries(folder);
     sendDiagnostics();
   }
@@ -356,6 +361,7 @@ export function createWorkspaceDiagnostics({
 
   return {
     dismissalStores,
+    dismissalStoreFor,
     folderFor,
     foldersFor,
     entriesFor,

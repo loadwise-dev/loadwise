@@ -23,6 +23,7 @@ import {
 } from './editor-document.js';
 import { fileKey, insideRoot, isRealPathInside, realPathChecker } from './workspace-paths.js';
 import { editorSnapshotFileLimit, resolveSourceSnapshot } from '../shared/fix/fix-source-snapshot.js';
+import { canDismiss } from '../shared/system/can-dismiss.js';
 import { syntaxBatch } from '../shared/system/syntax-engine.js';
 import { ruleDocUrl } from '../shared/reporting/rule-docs.js';
 import { hoverMarkdown, readable } from './hover-markdown.js';
@@ -240,6 +241,17 @@ function findingFixIsApplied(entry: PublishedFinding, document: EditorDocument |
   const after = change.after.split(/\r?\n/);
   if (original.lineCount - before.length + after.length !== document.lineCount) return false;
   if (!after.every((line, index) => document.lineAt(row + index).text === line)) return false;
+  // A single-line replacement keeps the original terminator. Compare the untouched text
+  // directly instead of splitting and rebuilding the whole file when the new line matches.
+  if (before.length === 1 && after.length === 1) {
+    if (row < 0 || row >= original.lineCount || original.lineAt(row).text !== change.before) return false;
+    const saved = original.getText();
+    const current = document.getText();
+    if (saved.length - change.before.length + change.after.length !== current.length) return false;
+    let start = 0;
+    for (let line = 0; line < row; line++) start = saved.indexOf('\n', start) + 1;
+    return current.startsWith(saved.slice(0, start)) && current.endsWith(saved.slice(start + change.before.length));
+  }
   // Use the editor's replacement semantics, including mixed line endings and an unterminated EOF.
   return applyChangesToText(original.getText(), [change], { exactLocation: true }).text === document.getText();
 }
@@ -602,8 +614,8 @@ function buildDiagnostics(
   const entries = findings.flatMap((finding) => publishedFinding(finding, report) ?? []);
   const matchingLines = new Map<string, DiagnosticAnchor[]>();
   for (const { anchor } of entries) {
-    // Older project CLIs leave the occurrence calculation to the editor.
-    if (anchor.dismissal.occurrence !== undefined) continue;
+    // Only older project CLIs need scope lookup. Protected rules never use dismissal identities.
+    if (anchor.dismissal.occurrence !== undefined || !canDismiss(anchor.ruleId)) continue;
     const { file, ruleId, lineText } = anchor.dismissal;
     const key = JSON.stringify([fileKey(file), ruleId, lineText]);
     const matches = matchingLines.get(key);

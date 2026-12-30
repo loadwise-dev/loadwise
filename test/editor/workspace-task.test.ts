@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import * as ts from 'typescript';
 import { hasWorkspaceTask, setupWorkspaceTask } from '../../lib/editor/workspace-task.js';
+import { retryEditorWrite } from '../../lib/editor/retry-editor-write.js';
 import { editorSetupHint } from '../../lib/editor/check-setup-hint.js';
 import { handleLauncherRequest } from '../../lib/shared/system/launcher-request.js';
 import { listenForEditorRefresh } from '../../lib/shared/agent/editor-signal.js';
@@ -21,6 +22,19 @@ import { removeEditorSignalFolder } from '../shared/editor-signal-cleanup.js';
 import { installEditorServerFixture } from './setup-server-fixture.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
+
+test('task setup yields to another writer before reclaiming the task file', async (context) => {
+  const directory = tempDirectory(context, 'loadwise-editor-claim-');
+  const folder = path.join(directory, '.vscode');
+  fs.mkdirSync(folder);
+  const claim = path.join(folder, '.loadwise-tasks.reversal-active.lock');
+  fs.writeFileSync(claim, 'busy');
+  const release = setTimeout(() => fs.unlinkSync(claim), 0);
+  context.after(() => clearTimeout(release));
+  const file = await retryEditorWrite(() => setupWorkspaceTask(directory));
+  assert.equal(file, path.join(folder, 'tasks.json'));
+  assert.ok(hasWorkspaceTask(directory));
+});
 
 test('interactive editor hints guide setup and starting an inactive task', async (context) => {
   const directory = tempDirectory(context, 'loadwise-editor-hint-');

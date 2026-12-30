@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { childEnvironment } from '../shared/system/child-environment.js';
 import { projectFileGuard } from './doctor-host.js';
 import { writeManagedConfig } from './managed-config.js';
 import { absoluteSetting, ensureEditorServer, type EditorServerCommand } from './setup-server.js';
@@ -15,7 +16,12 @@ function unixVimOnWindows(): boolean {
     .find((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile() && !inProject(file));
   if (!vim) return false;
   // MSYS Vim uses ~/.vim just like Unix Vim. Native Windows Vim uses ~/vimfiles.
-  const version = spawnSync(vim, ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 5_000 });
+  const version = spawnSync(vim, ['--version'], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 5_000,
+    env: childEnvironment(),
+  });
   return version.status === 0 && version.stdout.includes('$HOME/.vimrc');
 }
 

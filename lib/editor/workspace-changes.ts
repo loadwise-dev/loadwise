@@ -2,6 +2,7 @@ import { FileChangeType } from 'vscode-languageserver/node';
 import { isPathInside } from '../shared/system/path-inside.js';
 import type { FolderState } from './language-server.js';
 import type { LoadwiseSettings } from './scan-session.js';
+import type { Dismissals } from './types/dismissal.js';
 import { classifyChange } from './workspace-files.js';
 import { fileKey } from './workspace-paths.js';
 
@@ -9,6 +10,7 @@ interface ChangeWorkspace {
   foldersFor(filename: string): FolderState[];
   settingsFor(folder: FolderState): LoadwiseSettings;
   inheritedPolicyWatches: ReadonlyMap<FolderState, ReadonlyMap<string, object>>;
+  dismissalStoreFor(filename: string): Dismissals | undefined;
   republishAll(): void;
 }
 
@@ -53,7 +55,47 @@ function deletedInput(folder: FolderState, { filename, type }: FileChange): bool
   );
 }
 
-function createFileChangeHandler({ foldersFor, settingsFor, inheritedPolicyWatches, republishAll }: ChangeWorkspace) {
+const dismissalDebounceMs = 50;
+
+function createFileChangeHandler({
+  foldersFor,
+  settingsFor,
+  inheritedPolicyWatches,
+  dismissalStoreFor,
+  republishAll,
+}: ChangeWorkspace) {
+  const pending = new Set<Dismissals>();
+  let timer: NodeJS.Timeout | undefined;
+  let active: AbortController | undefined;
+
+  function cancelReload(): void {
+    clearTimeout(timer);
+    active?.abort();
+    active = undefined;
+  }
+
+  async function reloadPending(): Promise<void> {
+    const controller = new AbortController();
+    active = controller;
+    // A checkout may update every nested store. Keep only one file buffer open at a time.
+    for (const store of pending) {
+      await store.reloadAsync(controller.signal);
+      if (controller.signal.aborted) return;
+    }
+    active = undefined;
+    pending.clear();
+    republishAll();
+  }
+
+  // An explicit command must see earlier watcher events even during the debounce interval.
+  function flushDismissals(): void {
+    if (!pending.size) return;
+    cancelReload();
+    for (const store of pending) store.reload();
+    pending.clear();
+    republishAll();
+  }
+
   function affectedFolders(filename: string, key: string): Set<FolderState> {
     const affected = new Set(foldersFor(filename));
     for (const [folder, watches] of inheritedPolicyWatches) {
@@ -62,10 +104,17 @@ function createFileChangeHandler({ foldersFor, settingsFor, inheritedPolicyWatch
     return affected;
   }
 
+  function queueDismissal(filename: string): boolean {
+    const store = dismissalStoreFor(filename);
+    if (!store) return false;
+    pending.add(store);
+    return true;
+  }
+
   // A change can affect several nested folders. Schedule each once per notification.
-  return function filesChanged(changes: readonly FileChange[], saved?: { knownExisting: boolean }): void {
+  function filesChanged(changes: readonly FileChange[], saved?: { knownExisting: boolean }): void {
     const touched = new Map<FolderState, ScanOptions>();
-    let dismissalsChanged = false;
+    let changedDismissals = false;
     for (const change of changes) {
       const { filename, type } = change;
       const key = fileKey(filename);
@@ -75,8 +124,7 @@ function createFileChangeHandler({ foldersFor, settingsFor, inheritedPolicyWatch
           : classifyChange(folder.root, filename, settingsFor(folder).project, type === FileChangeType.Deleted);
         if (kind === 'ignored' && !deletedInput(folder, change)) continue;
         if (kind === 'dismissals') {
-          folder.dismissals.reload();
-          dismissalsChanged = true;
+          changedDismissals = queueDismissal(filename) || changedDismissals;
           continue;
         }
         const options = touched.get(folder) ?? {
@@ -90,9 +138,13 @@ function createFileChangeHandler({ foldersFor, settingsFor, inheritedPolicyWatch
       }
     }
     // A nested folder's dismissals also hide its files' findings from the parent folder.
-    if (dismissalsChanged) republishAll();
+    if (changedDismissals) {
+      cancelReload();
+      timer = setTimeout(reloadPending, dismissalDebounceMs);
+    }
     for (const [folder, options] of touched) folder.session.schedule(options);
-  };
+  }
+  return { filesChanged, flushDismissals, cancelReload };
 }
 
 export { createFileChangeHandler };

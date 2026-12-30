@@ -1,13 +1,12 @@
-import { randomInt } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import semver from 'semver';
 import { readFixText } from '../shared/fix/read-fix-text.js';
-import { ReversalLockBusy, withReversalLock } from '../shared/fix/reversal-lock.js';
+import { withReversalLock } from '../shared/fix/reversal-lock.js';
 import { editorProblemPattern, editorScanBeginPattern, editorScanEnd } from '../shared/formats/editor.js';
 import { cliEntryPath, packageRoot } from '../shared/package-root.js';
-import { temporarySibling, writeResolvedFileAtomic } from '../shared/system/atomic-write.js';
+import { temporarySibling, writeResolvedFileAtomicOnce } from '../shared/system/atomic-write.js';
 import { errorCode } from '../shared/system/error-code.js';
 import { isRecord } from '../shared/system/is-record.js';
 import { parseJsonc } from '../shared/system/jsonc-tree.js';
@@ -211,20 +210,6 @@ function linkNewTaskFile(file: string, after: string): void {
   }
 }
 
-function withTaskClaim<Result>(folder: string, write: () => Result): Result {
-  const delays = [10, 20, 40, 80, 160, 320];
-  const pause = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return withReversalLock(folder, '.loadwise-tasks', write);
-    } catch (error) {
-      if (!(error instanceof ReversalLockBusy) || attempt >= delays.length) throw error;
-      // Stagger simultaneous contenders so they do not keep publishing claims in lockstep.
-      Atomics.wait(pause, 0, 0, delays[attempt] + randomInt(delays[attempt]));
-    }
-  }
-}
-
 function keepServer(cli: string, fallback: string): boolean {
   const installed = editorServerVersion(cli);
   if (!installed) return false;
@@ -241,7 +226,7 @@ export function setupWorkspaceTask(directory: string, fallback: string | null = 
   const file = path.join(folder, 'tasks.json');
   checkTaskFolder(folder);
   fs.mkdirSync(folder, { recursive: true });
-  return withTaskClaim(folder, () => {
+  return withReversalLock(folder, '.loadwise-tasks', () => {
     recoverTaskLink(file);
     const before = readTaskFile(file);
     const local = projectCli(directory);
@@ -255,7 +240,7 @@ export function setupWorkspaceTask(directory: string, fallback: string | null = 
     try {
       if (before === undefined) linkNewTaskFile(file, after);
       else
-        writeResolvedFileAtomic(file, after, () => {
+        writeResolvedFileAtomicOnce(file, after, () => {
           if (readTaskFile(file) !== before) throw new TaskFileChanged(file);
         });
     } catch (error) {

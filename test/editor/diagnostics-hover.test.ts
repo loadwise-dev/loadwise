@@ -82,6 +82,10 @@ test('a mixed-ending buffer hides only the exact edit and drops the stale bulk l
   const dirty = (text: string) => createEditorDocument(filename, text, { version: 2, isDirty: true });
   assert.ok(findingFixIsApplied(entries[0], dirty(edited)));
   assert.equal(findingFixIsApplied(entries[0], dirty(edited.replace('third', 'other'))), false);
+  const secondEdit = source.replace('second', 'SECOND');
+  assert.ok(findingFixIsApplied(entries[1], dirty(secondEdit)));
+  assert.equal(findingFixIsApplied(entries[1], dirty(secondEdit.replace('first', 'other'))), false);
+  assert.equal(findingFixIsApplied(entries[1], dirty(secondEdit.replace('\r\n', '\n'))), false);
   const lenses = codeLenses(entries, entries[0].uri, dirty(edited), root);
   assert.deepEqual(
     lenses.map(({ command }) => command?.title),

@@ -1098,7 +1098,7 @@ test('showDismissed pages beyond ten entries so any individual dismissal can be 
     lineText: `line-${i + 1}`,
   }));
   fs.writeFileSync(stored, JSON.stringify(eleven));
-  // The server reloads dismissals while handling this notification, before it reads the command below.
+  // The command must see this update even if watcher reads are still pending.
   client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: pathToFileURL(stored).href, type: 2 }] });
 
   let page = 0;
@@ -1919,9 +1919,10 @@ test('an exact unsaved fix clears its diagnostics and inline hint, and undo rest
     textDocument: { uri, version: 1, languageId: 'typescript', text: ordersText },
   });
   await until(() => client.diagnostics.get(uri)?.length === 2, 'both initial findings');
-  const change = (version: number, text: string) =>
-    client.notify('textDocument/didChange', { textDocument: { uri, version }, contentChanges: [{ text }] });
-  change(2, ordersText.replace('one();', 'ONE();'));
+  client.notify('textDocument/didChange', {
+    textDocument: { uri, version: 2 },
+    contentChanges: [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 3 } }, text: 'ONE' }],
+  });
   await until(() => client.diagnostics.get(uri)?.length === 1, 'only the fixed finding clears');
   const hints = list(
     await client.request('textDocument/inlayHint', {
@@ -1933,7 +1934,10 @@ test('an exact unsaved fix clears its diagnostics and inline hint, and undo rest
     hints.map(({ position }) => record(position).line),
     [1],
   );
-  change(3, ordersText);
+  client.notify('textDocument/didChange', {
+    textDocument: { uri, version: 3 },
+    contentChanges: [{ text: ordersText }],
+  });
   await until(() => client.diagnostics.get(uri)?.length === 2, 'undo restores both findings');
   assert.equal(fs.readFileSync(path.join(workspace.root, 'orders.ts'), 'utf8'), ordersText);
 });

@@ -3,13 +3,13 @@
 // stays hidden across rescans and line shifts and returns once that line changes. An entry without
 // line text hides the rule for the whole file. Paths are stored relative to the folder, so the file
 // can be shared through version control.
-import { randomInt } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { ReversalLockBusy, withReversalLock } from '../shared/fix/reversal-lock.js';
-import { writeResolvedFileAtomic } from '../shared/system/atomic-write.js';
+import { writeResolvedFileAtomicOnce } from '../shared/system/atomic-write.js';
+import { retryEditorWrite } from './retry-editor-write.js';
 import { realTarget } from '../shared/system/real-target.js';
+import { readPolicyText, readPolicyTextSync } from '../shared/system/read-policy-text.js';
 import { errorCode, errorMessage } from '../shared/system/error-code.js';
 import { isRecord } from '../shared/system/is-record.js';
 import { canDismiss } from '../shared/system/can-dismiss.js';
@@ -27,10 +27,9 @@ interface DismissalsOptions {
 }
 
 const dismissalsPath = path.join('.loadwise', 'dismissed.json');
-const retryDelaysMs = [10, 20, 40, 80, 160, 320];
-// The file is read synchronously on every change to it; a file this large is not a list of
-// dismissals anyone curates, and parsing it would stall the server.
+// Even with asynchronous watcher reads, parsing a huge dismissal list would stall the server.
 const maxDismissalBytes = 4 * 1024 * 1024;
+const readFlags = fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0);
 // A real source line never contains a newline. Older clients preserve this string through writes,
 // but cannot mistake an occurrence-specific dismissal for every statement with the same text.
 const occurrenceMarker = '\nloadwise-occurrence:';
@@ -77,25 +76,47 @@ function storedEntry(root: string, stored: unknown): DismissalEntry | undefined 
   return entry;
 }
 
+function readFailure(error: unknown): StoredDismissals {
+  if (errorCode(error) === 'ENOENT') return { entries: [] };
+  return { problem: 'cannot be read: ' + errorMessage(error) };
+}
+
 function readEntries(filename: string, root: string): StoredDismissals {
-  let stored: unknown;
   try {
-    const descriptor = fs.openSync(filename, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+    const descriptor = fs.openSync(filename, readFlags);
     try {
-      const stat = fs.fstatSync(descriptor);
+      const stat = fs.fstatSync(descriptor, { bigint: true });
       if (!stat.isFile()) return { problem: 'must be a regular file' };
-      if (stat.size > maxDismissalBytes) {
-        return { problem: 'is larger than ' + maxDismissalBytes / 1024 / 1024 + ' MB' };
-      }
-      // Windows editors may save the hand-editable file with a byte order mark.
-      stored = JSON.parse(fs.readFileSync(descriptor, 'utf8').replace(/^\uFEFF/, ''));
+      return parseEntries(readPolicyTextSync(descriptor, stat.size, maxDismissalBytes), root);
     } finally {
       fs.closeSync(descriptor);
     }
   } catch (error) {
-    if (errorCode(error) === 'ENOENT') return { entries: [] };
-    return { problem: 'cannot be read: ' + errorMessage(error) };
+    return readFailure(error);
   }
+}
+
+async function readWatchedEntries(filename: string, root: string, signal: AbortSignal): Promise<StoredDismissals> {
+  try {
+    const file = await fs.promises.open(filename, readFlags);
+    try {
+      const stat = await file.stat();
+      if (!stat.isFile()) return { problem: 'must be a regular file' };
+      const text = await readPolicyText(file, stat.size, maxDismissalBytes, signal);
+      signal.throwIfAborted();
+      return parseEntries(text, root);
+    } finally {
+      await file.close();
+    }
+  } catch (error) {
+    return readFailure(error);
+  }
+}
+
+function parseEntries(text: string | undefined, root: string): StoredDismissals {
+  if (text === undefined) return { problem: 'is larger than ' + maxDismissalBytes / 1024 / 1024 + ' MB' };
+  // Windows editors may save the hand-editable file with a byte order mark.
+  const stored: unknown = JSON.parse(text.replace(/^\uFEFF/, ''));
   if (!Array.isArray(stored)) return { problem: 'does not hold a list of dismissals' };
   const entries: DismissalEntry[] = [];
   for (const item of stored) {
@@ -117,19 +138,6 @@ function serialize(root: string, entries: readonly DismissalEntry[]): string {
   return JSON.stringify(stored, null, 2) + '\n';
 }
 
-async function retryContention(write: () => void): Promise<void> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return write();
-    } catch (error) {
-      if (!(error instanceof ReversalLockBusy)) throw error;
-      const wait = retryDelaysMs[attempt];
-      if (!wait) throw new Error('Retry after the other editor finishes. ' + error.message);
-      await delay(wait + randomInt(wait));
-    }
-  }
-}
-
 function createDismissals(root: string, { onProblem }: DismissalsOptions): Dismissals {
   const filename = path.join(root, dismissalsPath);
   const describe = (problem: string) => toPosixPath(dismissalsPath) + ' in ' + root + ' ' + problem + '.';
@@ -141,8 +149,7 @@ function createDismissals(root: string, { onProblem }: DismissalsOptions): Dismi
     matches = dismissalIndex(current);
   }
   // A broken file cannot suppress a finding, including a decision from a previous successful read.
-  function load(): void {
-    const stored = readEntries(filename, root);
+  function load(stored = readEntries(filename, root)): void {
     replace(stored.entries ?? []);
     if (stored.problem) onProblem(describe(stored.problem));
   }
@@ -150,12 +157,15 @@ function createDismissals(root: string, { onProblem }: DismissalsOptions): Dismi
   // one. The shown state changes only once the file holds it.
   function update(transform: (entries: DismissalEntry[]) => DismissalEntry[]): Promise<void> {
     function write(): void {
-      const target = realTarget(filename);
+      // Resolve the directory only. Following a linked dismissal file could replace another workspace file.
+      const target = path.join(realTarget(path.dirname(filename)), path.basename(filename));
       if (!isPathInsideOrEqual(realTarget(root), target)) {
         throw new Error(describe('resolves outside the workspace folder') + ' Nothing was written.');
       }
       fs.mkdirSync(path.dirname(target), { recursive: true });
       withReversalLock(path.dirname(target), path.basename(target), () => {
+        if (fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink())
+          throw new Error(describe('is a symbolic link') + ' Nothing was written.');
         // Older editors left no PID, so an existing legacy lock cannot be safely reclaimed.
         const legacyLock = target + '.lock';
         if (fs.lstatSync(legacyLock, { throwIfNoEntry: false }))
@@ -165,7 +175,7 @@ function createDismissals(root: string, { onProblem }: DismissalsOptions): Dismi
           throw new Error(describe(stored.problem) + ' Fix or remove it, then try again; it was left unchanged.');
         }
         const entries = transform(stored.entries);
-        writeResolvedFileAtomic(target, serialize(root, entries));
+        writeResolvedFileAtomicOnce(target, serialize(root, entries));
         replace(entries);
       });
     }
@@ -173,7 +183,7 @@ function createDismissals(root: string, { onProblem }: DismissalsOptions): Dismi
       .catch(() => {
         // A failed earlier write already reported its error to its own caller; this one starts afresh.
       })
-      .then(() => retryContention(write));
+      .then(() => retryEditorWrite(write));
     pendingWrite = next;
     return next;
   }
@@ -196,6 +206,12 @@ function createDismissals(root: string, { onProblem }: DismissalsOptions): Dismi
       return update((entries) => entries.filter((entry) => !matchesRemoved(entry)));
     },
     reload: load,
+    async reloadAsync(signal) {
+      const previous = current;
+      const stored = await readWatchedEntries(filename, root, signal);
+      // A local write or explicit reload supersedes a watcher read already in flight.
+      if (!signal.aborted && previous === current) load(stored);
+    },
   };
 }
 

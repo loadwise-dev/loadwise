@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { tempDirectory } from '../shared/temp-project.js';
+import { errorCode } from '../../lib/shared/system/error-code.js';
 import { codeActions, codeLenses, fixAllKind } from '../../lib/editor/actions.js';
 import { buildDiagnostics, hoverFor } from '../../lib/editor/diagnostics.js';
 import { createDismissals, dismissalsPath } from '../../lib/editor/dismissals.js';
@@ -257,6 +258,26 @@ test('a deleted project config spelled like the dismissals store stays a config'
   assert.equal(classifyChange(root, projectFile, path.relative(root, projectFile)), 'config');
 });
 
+test('dismissal rename retries yield and merge edits made during the wait', async (context) => {
+  const root = tempDirectory(context, 'loadwise-dismiss-rename-');
+  const stored = path.join(root, dismissalsPath);
+  const file = path.join(root, 'a.ts');
+  const store = createDismissals(root, options);
+  const rename = fs.renameSync;
+  let attempts = 0;
+  context.mock.method(fs, 'renameSync', (from: string, to: string) => {
+    if (to === stored && attempts++ === 0) {
+      setTimeout(() => fs.writeFileSync(stored, JSON.stringify([{ file: 'a.ts', ruleId: 'first' }])), 0);
+      throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    }
+    rename(from, to);
+  });
+  await store.add({ file, ruleId: 'second' });
+  assert.equal(attempts, 2);
+  assert.ok(store.has({ file, ruleId: 'first' }));
+  assert.ok(store.has({ file, ruleId: 'second' }));
+});
+
 test('dismissals wait out brief contention and recover a dead writer claim', async (context) => {
   const root = tempDirectory(context, 'loadwise-dismiss-retry-');
   const file = path.join(root, 'a.ts');
@@ -478,6 +499,46 @@ test('a dismissal file larger than the limit is not parsed', (context) => {
   const dismissals = createDismissals(root, options);
   assert.deepEqual(dismissals.entries(), []);
   assert.match(problems.join(), /larger than 4 MB/);
+});
+
+test('a dismissal file that grows beyond the limit during a read is rejected', (context) => {
+  const root = tempDirectory(context, 'loadwise-writes-');
+  const stored = path.join(root, dismissalsPath);
+  fs.mkdirSync(path.dirname(stored));
+  fs.writeFileSync(stored, '[]');
+  const originalStat = fs.fstatSync;
+  context.mock.method(
+    fs,
+    'fstatSync',
+    (descriptor: number, options: fs.StatOptions) => {
+      const observed = originalStat(descriptor, options);
+      fs.appendFileSync(stored, ' '.repeat(4 * 1024 * 1024));
+      return observed;
+    },
+    { times: 1 },
+  );
+  const messages: string[] = [];
+  createDismissals(root, { onProblem: (message) => messages.push(message) });
+  assert.match(messages.join(), /larger than 4 MB/);
+});
+
+test('a linked dismissal file cannot overwrite another JSON file in the workspace', async (context) => {
+  const root = tempDirectory(context, 'loadwise-writes-');
+  const stored = path.join(root, dismissalsPath);
+  const target = path.join(root, 'other.json');
+  fs.mkdirSync(path.dirname(stored));
+  fs.writeFileSync(target, '[]');
+  try {
+    fs.symlinkSync(target, stored, 'file');
+  } catch (error) {
+    if (process.platform !== 'win32' || errorCode(error) !== 'EPERM') throw error;
+    // A junction exercises realTarget's dangling-link resolution on Windows without symlink privileges.
+    fs.symlinkSync(target, stored, 'junction');
+  }
+  const dismissals = createDismissals(root, options);
+  await assert.rejects(dismissals.add({ file: path.join(root, 'a.ts'), ruleId: 'x' }), /symbolic link/);
+  assert.equal(fs.readFileSync(target, 'utf8'), '[]');
+  assert.ok(fs.lstatSync(stored).isSymbolicLink());
 });
 
 test('a .loadwise link that leaves the workspace folder is never written through', async (context) => {
