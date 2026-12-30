@@ -620,16 +620,13 @@ const DEFAULT_CASE_FILES = ['cases.json', 'advisory-cases.json', 'sampled-cases.
   path.join('bench', 'corpus', 'recall', file),
 );
 
-export function recallOutputPath(file: string, directory = process.cwd()): string {
-  const target = path.resolve(directory, file);
-  assertStrictlyInside(directory, target);
-  const name = path.basename(target);
-  if (!/^[\w-][\w.-]*\.json$/i.test(name)) throw new Error('--out requires a JSON report filename');
-  const parent = fs.realpathSync(path.dirname(target));
-  assertStrictlyInside(fs.realpathSync(directory), parent, true);
-  const report = path.join(parent, name);
-  if (fs.existsSync(report)) throw new Error('--out requires a new report file');
-  return report;
+const reportFile = 'recall.json';
+
+export function recallOutputMode(file: string | undefined) {
+  if (file === undefined) return 'summary';
+  if (file === '-') return 'stdout';
+  if (file !== reportFile) throw new Error('Use --out recall.json or redirect --out - to a custom path.');
+  return 'file';
 }
 
 function main(argv: string[]): number {
@@ -637,11 +634,13 @@ function main(argv: string[]): number {
   const loadwiseDirectory = options.loadwise;
   if (!loadwiseDirectory) {
     process.stderr.write(
-      'Usage: score-recall --loadwise <built loadwise dir> [--cases <a.json,b.json>] [--limit-per-file <n>] [--post-fix] [--mining <clones dir>] [--out <file>]\n',
+      'Usage: score-recall --loadwise <built loadwise dir> [--cases <a.json,b.json>] [--limit-per-file <n>] [--post-fix] [--mining <clones dir>] [--out recall.json|-]\n',
     );
     return 2;
   }
-  const outFile = options.out === undefined ? undefined : recallOutputPath(options.out);
+  const output = recallOutputMode(options.out);
+  if (output === 'file' && fs.existsSync(reportFile))
+    throw new Error('recall.json already exists. Move it or use --out -.');
   const caseFiles = options.cases?.split(',') ?? DEFAULT_CASE_FILES.filter((file) => fs.existsSync(file));
   const limitOption = options['limit-per-file'];
   const miningDirectory = path.resolve(options.mining ?? path.join('..', 'loadwise-recall-mining'));
@@ -657,12 +656,14 @@ function main(argv: string[]): number {
   const summary = summarizeByPillar(results);
   const intervals = pillarIntervals(results);
   const postFix = summarizePostFix(results);
-  if (outFile)
-    fs.writeFileSync(
-      outFile,
-      `${JSON.stringify({ loadwise: resolvedLoadwise, caseFiles, summary, intervals, uncovered, postFix, results }, null, 2)}\n`,
-      { flag: 'wx' },
-    );
+  if (output !== 'summary') {
+    const report = `${JSON.stringify({ loadwise: resolvedLoadwise, caseFiles, summary, intervals, uncovered, postFix, results }, null, 2)}\n`;
+    if (output === 'stdout') {
+      process.stdout.write(report);
+      return 0;
+    }
+    fs.writeFileSync(reportFile, report, { flag: 'wx' });
+  }
   process.stdout.write(formatSummary(summary, intervals));
   process.stdout.write(formatUncovered(uncovered));
   if (postFixRequested) process.stdout.write(`\n${formatPostFix(postFix, intervals)}`);

@@ -21,7 +21,7 @@ import {
   mapLineAcrossDiff,
   parseRecallArgs,
   parseRecallReport,
-  recallOutputPath,
+  recallOutputMode,
   pillarIntervals,
   summarizePostFix,
   findingsForPillar,
@@ -314,12 +314,12 @@ test('a cached recall checkout requires an available, matching origin', () => {
   assert.throws(() => verifyCloneOrigin(expected, 'https://github.com/other/project'), /different/i);
 });
 
-test('recall reports use a new JSON file under the working directory', () => {
-  const root = fs.realpathSync(process.cwd());
-  assert.equal(recallOutputPath('example-recall.json', root), path.join(root, 'example-recall.json'));
-  assert.throws(() => recallOutputPath('package.json', root), /new report/);
-  assert.throws(() => recallOutputPath('../outside.json', root), /not inside/);
-  assert.throws(() => recallOutputPath('result.txt', root), /JSON report/);
+test('recall reports accept the documented report or stdout and reject arbitrary output paths', () => {
+  assert.equal(recallOutputMode(undefined), 'summary');
+  assert.equal(recallOutputMode('-'), 'stdout');
+  assert.equal(recallOutputMode('recall.json'), 'file');
+  assert.throws(() => recallOutputMode('package.json'), /--out/);
+  assert.throws(() => recallOutputMode('../recall.json'), /--out/);
 });
 
 test('uncovered cases are counted per pillar and never scored', () => {

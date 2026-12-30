@@ -37,7 +37,7 @@ export function auditLabels(units: readonly ScanUnit[], labels: Record<string, L
   const ambiguousLabels = labelResults
     .filter(({ ambiguous }) => ambiguous)
     .map(({ key }) => key)
-    .sort();
+    .sort((left, right) => left.localeCompare(right, 'en'));
   const byUnit = new Map(units.map((unit) => [unit.repo + '.' + unit.pillar, unit]));
   const labelled = new Set(labelResults.map(({ key }) => key));
   const positiveLines = new Map<string, number[]>();
