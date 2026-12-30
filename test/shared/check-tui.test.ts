@@ -98,7 +98,10 @@ test('buildVisibleRows groups by rule, file, and flat with filters and expand/co
   // Switch to file mode.
   state = applyAction(state, { type: 'cycleMode' });
   assert.equal(state.mode, 'file');
-  assert.equal(buildVisibleRows(state).length, 3);
+  const fileRows = buildVisibleRows(state);
+  assert.equal(fileRows.length, 4);
+  const selected = fileRows[state.cursor];
+  assert.ok(selected?.kind === 'finding' && selected.finding.id === 'sec1');
 
   // Switch to flat mode and filter by query + fixableOnly.
   state = applyAction(state, { type: 'cycleMode' });
@@ -139,7 +142,9 @@ test('renderFrame clearly labels manual-fix findings in the detail pane', () => 
   state = applyAction(state, { type: 'toggle' }); // open detail pane
 
   const frame = renderFrame(state, buildVisibleRows(state), { cols: 100, termRows: 20, color: false });
-  assert.ok(frame.includes('[Manual fix — no automatic fix · y copy · o open in editor]'));
+  assert.ok(frame.includes('Manual fix · no automatic fix'));
+  assert.match(frame, /o open +y copy/);
+  assert.doesNotMatch(frame, /f fix/);
 });
 
 function singleFindingJson(pillar: string, finding: Record<string, unknown>): string {

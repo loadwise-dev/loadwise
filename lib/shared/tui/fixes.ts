@@ -34,7 +34,7 @@ export function buildFixArgs(checkerShort: string, ids: readonly string[], { dir
   // The unified writer validates every hunk against the selected Git and workspace scope.
   const args = scope.length
     ? ['fix', directory, '--only', checkerShort, '--id', ids.join(','), '--json']
-    : [checkerShort, directory, '--fix', '--only', ids.join(','), '--json'];
+    : [checkerShort, '-p', directory, '--fix', '--only', ids.join(','), '--json'];
   if (values.config !== undefined)
     args.push(...optionArguments(scope.length ? '--config' : '--loadwise-config', values.config));
   if (values['include-contextual']) args.push('--include-contextual');

@@ -12,7 +12,7 @@ import { navigationAction, searchAction } from './keyboard.js';
 import { canRenderFrame, renderFrame, layoutHeights } from './render.js';
 import {
   applyAction,
-  buildVisibleRows,
+  prepareRows,
   createInitialTuiState,
   formatFindingForClipboard,
   parseCheckJsonToTuiFindings,
@@ -277,6 +277,7 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
   let cachedFindings: TuiState['findings'] | undefined;
   let cachedExpanded: TuiState['expandedGroups'] | undefined;
   let cachedRows: TuiRow[] = [];
+  let rowsForGroups: ReturnType<typeof prepareRows> | undefined;
   let busy = false;
   let stale = scan.code >= firstFailureExitCode;
   let cleanedUp = false;
@@ -288,11 +289,15 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
   // Key row caching on row-affecting fields so cursor moves, detail toggles, and status updates stay O(1).
   const getRows = () => {
     const key = `${state.mode}\0${state.sevFilter}\0${state.checkerFilter}\0${state.fixableOnly}\0${state.query}`;
-    if (cachedKey !== key || cachedFindings !== state.findings || cachedExpanded !== state.expandedGroups) {
+    if (!rowsForGroups || cachedKey !== key || cachedFindings !== state.findings) {
       cachedKey = key;
       cachedFindings = state.findings;
+      rowsForGroups = prepareRows(state);
+      cachedExpanded = undefined;
+    }
+    if (cachedExpanded !== state.expandedGroups) {
       cachedExpanded = state.expandedGroups;
-      cachedRows = buildVisibleRows(state);
+      cachedRows = rowsForGroups(cachedExpanded);
     }
     return cachedRows;
   };
@@ -442,6 +447,8 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
     };
 
     const rescan = async () => {
+      const selection = getRows()[state.cursor];
+      const previous = state;
       busy = true;
       setStatus('Rescanning...');
       try {
@@ -473,6 +480,18 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
           query: state.query,
           expandedGroups: state.expandedGroups,
         };
+        const index = getRows().findIndex((row) => {
+          if (selection?.kind === 'group') return row.kind === 'group' && row.key === selection.key;
+          if (row.kind !== 'finding' || !selection?.finding.id) return false;
+          return row.finding.id === selection.finding.id && row.finding.checkerShort === selection.finding.checkerShort;
+        });
+        if (index >= 0) {
+          state.cursor = index;
+          state.scrollTop = previous.scrollTop;
+          state.detailOpen = previous.detailOpen;
+        } else if (getRows().length) {
+          state.cursor = Math.min(previous.cursor, getRows().length - 1);
+        }
       } finally {
         busy = false;
         render();

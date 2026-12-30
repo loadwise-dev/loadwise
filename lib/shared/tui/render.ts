@@ -69,18 +69,13 @@ function detailHeader(finding: TuiFinding, cols: number, color: boolean): string
   if (finding.fixed) {
     headerLines.push(formatLine(' ✓ FIXED', cols, color ? ` ${GREEN}${BOLD}✓ FIXED${RESET}` : undefined));
   } else if (finding.fixable) {
-    const tag =
-      finding.fixSafety === 'unsafe'
-        ? ' [FIX: unsafe · f+y apply · y copy · o open]'
-        : ' [FIX: safe · f apply · F bulk safe · y copy · o open]';
+    const tag = finding.fixSafety === 'unsafe' ? ' Unsafe fix · review before applying' : ' Safe fix';
     headerLines.push(formatLine(tag, cols, color ? `${CYAN}${fit(tag, cols)}${RESET}` : undefined));
   } else if (finding.suggestedRecipe) {
-    const tag = ` [Recipe: npx loadwise fix --all --recipe ${sanitize(finding.suggestedRecipe)}${finding.absPath ? ' · y copy · o open' : ''}]`;
+    const tag = ` [Recipe: npx loadwise fix --all --recipe ${sanitize(finding.suggestedRecipe)}]`;
     headerLines.push(formatLine(tag, cols, color ? `${CYAN}${fit(tag, cols)}${RESET}` : undefined));
   } else {
-    const tag = finding.absPath
-      ? ' [Manual fix — no automatic fix · y copy · o open in editor]'
-      : ' [Manual fix — no automatic fix · y copy]';
+    const tag = ' Manual fix · no automatic fix';
     headerLines.push(formatLine(tag, cols, color ? `${MUTED}${fit(tag, cols)}${RESET}` : undefined));
   }
 
@@ -253,7 +248,7 @@ function statusLine(state: TuiState, rows: readonly TuiRow[], safeCols: number, 
 
 const helpLines = [
   '↑↓  j/k     Move selection',
-  '←→          Fold / open',
+  '←→          Parent or fold / expand or enter',
   'Enter Space Detail or group',
   'n/N         Next / previous finding',
   'Home End    First / last row (g/G)',
@@ -265,7 +260,7 @@ const helpLines = [
   's/c/x       Severity / checker / fixable',
   '0           Reset all filters',
   '[/]         Scroll detail (Ctrl+U/D)',
-  'f/F         Fix one / all safe in group or view',
+  'f/F         Fix one / safe in group or view',
   'o/y         Open in editor / copy Markdown',
   'r           Rescan project',
   '? h         Toggle help · q quit · Ctrl+C abort',
@@ -304,7 +299,7 @@ function groupText(row: TuiGroupRow, marker: string, style: boolean, cols: numbe
   const chevron = row.expanded ? '▾' : '▸';
   const name = sanitize(row.label);
   const fixTag = row.fixableCount > 0 ? ` [${row.fixableCount} fix]` : '';
-  const detail = row.detail ? `  ${sanitize(row.detail)}` : '';
+  const detail = !row.expanded && row.detail ? `  ${sanitize(row.detail)}` : '';
   const prefix = `${marker}  ${chevron} `;
   const budget = Math.max(5, cols - cellWidth(prefix) - 8 - String(row.count).length - fixTag.length);
   const label = fileView ? fitTail(name, budget) : fit(name, budget);
@@ -332,19 +327,19 @@ function rowText(row: TuiRow, isSelected: boolean, color: boolean, cols: number,
   const fixTag = findingTag(finding);
   // Leave a cell for the trailing ellipsis so clipping never eats the line number.
   const budget = Math.max(6, cols - prefix.length - 6 - fixTag.length);
-  const id = finding.id ? ` #${sanitize(finding.id)}` : '';
-  const rule = sanitize(finding.ruleId);
+  const id = isSelected && finding.id ? ` #${sanitize(finding.id)}` : '';
+  const rule = row.indented && !fileView ? '' : sanitize(finding.ruleId) + '  ';
   // In flat and file views the path alone cannot distinguish different findings at the same site.
-  const ruleSpace = Math.min(Math.max(0, budget - 18), cellWidth(rule) + 2);
+  const ruleSpace = Math.min(Math.max(0, budget - 18), cellWidth(rule));
   const idTag = budget - ruleSpace >= 18 + cellWidth(id) ? id : '';
   const location = fitTail(sanitize(finding.location), budget - ruleSpace - cellWidth(idTag));
   const message = sanitize(finding.message);
-  const plain = `${prefix}${severityPill(finding.level, false)}  ${location}${idTag}${fixTag}  ${rule}  ${message}`;
+  const plain = `${prefix}${severityPill(finding.level, false)}  ${location}${idTag}${fixTag}  ${rule}${message}`;
   if (!style) return { plain, styled: '' };
   const shade = finding.fixed ? GREEN : CYAN;
   const styled =
     `${prefix}${severityPill(finding.level, true)}  ${location}${MUTED}${idTag}${RESET}` +
-    `${fixTag ? `${shade}${fixTag}${RESET}` : ''}  ${MUTED}${rule}${RESET}  ${message}`;
+    `${fixTag ? `${shade}${fixTag}${RESET}` : ''}  ${MUTED}${rule}${RESET}${message}`;
   return { plain, styled };
 }
 
@@ -384,26 +379,21 @@ function renderList(
   return out;
 }
 
-const actions = [
-  ['↑↓', 'move'],
-  ['←→', 'fold'],
-  ['Enter', 'diff'],
-  ['[/]', 'scroll'],
-  ['1/2/3', 'view'],
-  ['/', 'search'],
-  ['f/F', 'fix'],
-  ['y', 'copy'],
-  ['o', 'open'],
-  ['r', 'rescan'],
-  ['?', 'help'],
-  ['q', 'quit'],
-];
-const footer = ' ' + actions.map(([key, label]) => key + ' ' + label).join(' · ');
-const coloredFooter =
-  ' ' + actions.map(([key, label]) => `${CYAN}${BOLD}${key}${RESET}${BG_HEADER}${MUTED} ${label}`).join(' · ');
-const compactFooter = ' ↑↓ move · Enter diff · / search · f fix · ? help · q quit';
+function shortcutHints(state: TuiState, row: TuiRow | undefined): string[] {
+  if (!row) return state.findings.length ? ['0 reset filters', '/ search'] : ['r rescan'];
+  if (row.kind === 'group')
+    return [row.expanded ? 'Enter fold' : 'Enter expand', 'n next finding', '/ search', 'Tab view'];
+  const { finding } = row;
+  const hints = [state.detailOpen ? 'Esc back' : 'Enter details'];
+  if (finding.fixable && !finding.fixed) hints.push(finding.fixSafety === 'unsafe' ? 'f review' : 'f fix');
+  if (state.detailOpen) {
+    if (finding.absPath) hints.push('o open');
+    hints.push('y copy');
+  } else hints.push('/ search', 'Tab view');
+  return hints;
+}
 
-function footerLine(state: TuiState, cols: number, color: boolean): string {
+function footerLine(state: TuiState, row: TuiRow | undefined, cols: number, color: boolean): string {
   if (state.confirmUnsafeId) {
     const explanation = ` ⚠ Unsafe fix #${sanitize(state.confirmUnsafeId)} — press y to apply, any other key to cancel`;
     const confirm = padRight(cellWidth(explanation) <= cols ? explanation : ' y apply · Esc back', cols);
@@ -414,13 +404,19 @@ function footerLine(state: TuiState, cols: number, color: boolean): string {
     const text = padRight(hint, cols);
     return color ? BG_HEADER + CYAN + text + RESET + CLEAR_EOL : text + CLEAR_EOL;
   }
-  if (cols >= footer.length) {
-    const padding = ' '.repeat(cols - footer.length);
-    return color ? `${BG_HEADER}${coloredFooter}${padding}${RESET}${CLEAR_EOL}` : footer + padding + CLEAR_EOL;
-  }
-  const compact = cols >= compactFooter.length ? compactFooter : ' ? help · q quit';
-  const plain = padRight(compact, cols);
-  return color ? `${BG_HEADER}${MUTED}${plain}${RESET}${CLEAR_EOL}` : plain + CLEAR_EOL;
+  const hints = shortcutHints(state, row);
+  const always = ['? help', 'q quit'];
+  const gap = '   ';
+  while (hints.length && [...hints, ...always].join(gap).length + 1 > cols) hints.pop();
+  const visible = [...hints, ...always];
+  const plain = ' ' + visible.join(gap);
+  const padding = ' '.repeat(cols - plain.length);
+  if (!color) return plain + padding + CLEAR_EOL;
+  const highlighted = visible.map((hint) => {
+    const split = hint.indexOf(' ');
+    return CYAN + BOLD + hint.slice(0, split) + RESET + BG_HEADER + MUTED + hint.slice(split);
+  });
+  return BG_HEADER + ' ' + highlighted.join(gap) + padding + RESET + CLEAR_EOL;
 }
 
 function synchronizedOutput(out: string[]): string {
@@ -448,6 +444,6 @@ export function renderFrame(state: TuiState, rows: readonly TuiRow[], options: F
   if (state.helpOpen) out.push(...renderHelp(state, cols, listHeight, color));
   else out.push(statusLine(state, rows, cols, color), ...renderList(state, rows, listHeight, cols, color));
   if (detail && detailHeight > 0) out.push(...renderDetailLines(state, detail, detailHeight, options));
-  out.push(footerLine(state, cols, color));
+  out.push(footerLine(state, selected, cols, color));
   return synchronizedOutput(out);
 }

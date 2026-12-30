@@ -139,29 +139,34 @@ function groupRow(state: TuiState, key: string, finding: TuiFinding): TuiGroupRo
 }
 
 export function buildVisibleRows(state: TuiState): TuiRow[] {
+  return prepareRows(state)(state.expandedGroups);
+}
+
+// Folding changes the visible rows, but not the filtered groups or their ordering.
+export function prepareRows(state: TuiState): (expanded: ReadonlySet<string>) => TuiRow[] {
   const matches = findingFilter(state);
   if (state.mode === 'flat') {
     const rows: TuiFindingRow[] = [];
     for (const finding of state.findings) {
       if (!matches || matches(finding)) rows.push({ kind: 'finding', finding, indented: false });
     }
-    return rows;
+    return () => rows;
   }
 
-  const groups = new Map<string, { row: TuiGroupRow; items?: TuiFinding[] }>();
+  const groups = new Map<string, { row: TuiGroupRow; items: TuiFinding[] }>();
   for (const finding of state.findings) {
     if (matches && !matches(finding)) continue;
     const key = findingGroupKey(state.mode, finding);
     let group = groups.get(key);
     if (!group) {
-      group = { row: groupRow(state, key, finding) };
+      group = { row: groupRow(state, key, finding), items: [] };
       groups.set(key, group);
     }
     const { row } = group;
     if (severityRank(finding.level) < severityRank(row.level)) row.level = finding.level;
     row.count++;
     if (finding.fixable && !finding.fixed) row.fixableCount++;
-    if (row.expanded) (group.items ??= []).push(finding);
+    group.items.push(finding);
   }
 
   const sortedGroups = [...groups.values()].sort(
@@ -171,15 +176,16 @@ export function buildVisibleRows(state: TuiState): TuiRow[] {
       left.label.localeCompare(right.label),
   );
 
-  const rows: TuiRow[] = [];
-  for (const { row, items } of sortedGroups) {
-    rows.push(row);
-    if (!items) continue;
-    for (const finding of items) {
-      rows.push({ kind: 'finding', finding, indented: true });
+  return (expanded) => {
+    const rows: TuiRow[] = [];
+    for (const { row, items } of sortedGroups) {
+      const open = expanded.has(row.key);
+      rows.push(open === row.expanded ? row : { ...row, expanded: open });
+      if (!open) continue;
+      for (const finding of items) rows.push({ kind: 'finding', finding, indented: true });
     }
-  }
-  return rows;
+    return rows;
+  };
 }
 
 export function clampCursor(state: TuiState, rowCount: number, listHeight: number): void {
@@ -316,9 +322,15 @@ export function applyAction(
   }
   if (updateSearch(next, action)) return next;
   if (action.type === 'setMode' && action.mode === state.mode) return next;
-  if (action.type === 'jumpFinding' && state.mode !== 'flat' && !state.expandedGroups.size) return next;
   if (changeFilters(next, action)) {
     resetCursor(next);
+    if (next.mode === state.mode) return next;
+    const selected = (visibleRows ?? buildVisibleRows(state))[state.cursor];
+    if (selected?.kind !== 'finding') return next;
+    if (next.mode !== 'flat') {
+      next.expandedGroups = new Set(next.expandedGroups).add(findingGroupKey(next.mode, selected.finding));
+    }
+    restoreSelection(next, selected, listHeight);
     return next;
   }
   return navigate(next, action, visibleRows ?? buildVisibleRows(state), listHeight);
@@ -393,12 +405,24 @@ function changeAllGroups(next: TuiState, action: TuiAction, rows: readonly TuiRo
   return next;
 }
 
-function nextFindingIndex(rows: readonly TuiRow[], cursor: number, delta: number): number {
-  for (let step = 1; step < rows.length; step++) {
-    const index = (cursor + delta * step + rows.length) % rows.length;
-    if (rows[index]?.kind === 'finding') return index;
+function jumpFinding(next: TuiState, rows: readonly TuiRow[], delta: 1 | -1, listHeight: number): TuiState {
+  if (!rows.length) return next;
+  const cursor = next.cursor;
+  // A collapsed group stands in for its children. Moving forward from its header enters it.
+  const step = (index: number) => (index + delta + rows.length) % rows.length;
+  const index = delta === 1 && rows[cursor]?.kind === 'group' ? cursor : step(cursor);
+  const candidate = rows[index];
+  next.cursor = candidate.kind === 'group' && candidate.expanded ? step(index) : index;
+  const target = rows[next.cursor];
+  let rowCount = rows.length;
+  if (target.kind === 'group') {
+    next.expandedGroups = new Set(next.expandedGroups).add(target.key);
+    rowCount += target.count;
+    next.cursor += delta === 1 ? 1 : target.count;
   }
-  return cursor;
+  if (next.cursor !== cursor || target.kind === 'group') next.detailScroll = 0;
+  clampCursor(next, rowCount, listHeight);
+  return next;
 }
 
 function activateRow(next: TuiState, action: TuiAction, rows: readonly TuiRow[], listHeight: number): TuiState {
@@ -417,8 +441,9 @@ function activateRow(next: TuiState, action: TuiAction, rows: readonly TuiRow[],
     clampCursor(next, rowCount, listHeight);
     return next;
   }
-  if (action.type === 'collapseOrParent' && current.indented) {
-    next.cursor = parentIndex(rows, next.cursor);
+  if (action.type === 'collapseOrParent') {
+    if (current.indented) next.cursor = parentIndex(rows, next.cursor);
+    next.detailOpen = false;
     next.detailScroll = 0;
     clampCursor(next, rows.length, listHeight);
   } else if (action.type === 'expandOrDetail') {
@@ -447,10 +472,14 @@ function navigate(next: TuiState, action: TuiAction, rows: readonly TuiRow[], li
       next.cursor += action.delta;
       break;
     case 'jumpFinding':
-      next.cursor = nextFindingIndex(rows, cursor, action.delta);
+      return jumpFinding(next, rows, action.delta, listHeight);
+    case 'expandOrDetail': {
+      const row = rows[cursor];
+      if (row?.kind !== 'group' || !row.expanded) return activateRow(next, action, rows, listHeight);
+      next.cursor++;
       break;
+    }
     case 'toggle':
-    case 'expandOrDetail':
     case 'collapseOrParent':
       return activateRow(next, action, rows, listHeight);
     default:

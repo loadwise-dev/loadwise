@@ -114,11 +114,11 @@ test('TUI bulk fixes only safe matches in the filtered group and tracks partial 
   view.key('match');
   view.key('', 'return');
   view.key('F');
-  assert.deepEqual(view.commands[1], ['perf', process.cwd(), '--fix', '--only', 'a,b', '--json']);
+  assert.deepEqual(view.commands[1], ['perf', '-p', process.cwd(), '--fix', '--only', 'a,b', '--json']);
   await view.respond({ applied: ['a'], failed: [{ id: 'b', reason: 'stale' }] }, 2);
   assert.match(view.frames.at(-1) ?? '', /Applied 1 safe fix \(1 failed\)/);
   view.key('F');
-  assert.deepEqual(view.commands[2], ['perf', process.cwd(), '--fix', '--only', 'b', '--json']);
+  assert.deepEqual(view.commands[2], ['perf', '-p', process.cwd(), '--fix', '--only', 'b', '--json']);
   await view.respond({ applied: ['b'] });
   view.key('q');
   assert.equal(await exit, 0);
@@ -383,6 +383,27 @@ test('TUI exits alternate screen if raw-mode setup fails', async (context) => {
   assert.equal(view.frames.at(-1), '\x1b[?25h\x1b[?1049l');
 });
 
+test('TUI follows the selected finding after earlier rows disappear on rescan', async (context) => {
+  const view = terminal(context);
+  const exit = view.start();
+  const findings = Array.from({ length: 120 }, (_, index) => ({
+    ...finding(String(index), 'item ' + index),
+    line: index + 1,
+  }));
+  await view.respond({ performance: { findings } });
+  view.key('3');
+  view.key('G');
+  view.key('k');
+  view.key('r');
+  await view.respond({ performance: { findings: findings.slice(35) } });
+  assert.match(view.frames.at(-1) ?? '', /84\/85/);
+  view.key('f');
+  assert.ok(view.commands[2].includes('118'));
+  await view.respond({ applied: ['118'] });
+  view.key('q');
+  await exit;
+});
+
 test('TUI pauses single and bulk fixes after an incomplete initial scan', async (context) => {
   const view = terminal(context);
   const exit = view.start();
@@ -451,6 +472,7 @@ test('TUI keeps all-findings and scope arguments on both fix paths', () => {
   const command = () => buildFixArgs('perf', ['a', 'b'], options);
   assert.deepEqual(command(), [
     'perf',
+    '-p',
     options.directory,
     '--fix',
     '--only',
