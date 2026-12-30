@@ -631,27 +631,35 @@ function readLockfilePackages(lockfile: LockfileLocation, onSkipped?: (count: nu
   return lockfile.parse(text, { root: lockfile.root, filename: lockfile.filename, onSkipped });
 }
 
-// The 1-based line of `"name":` in the package.json files that declare the dependency, or
-// undefined.
-function manifestLocation(
-  declarations: readonly ManifestDeclaration[],
-  root: string,
-): { file: string; line: number } | undefined {
-  for (const { name, directory } of declarations) {
-    const needle = JSON.stringify(name);
-    const filename = path.join(directory, 'package.json');
-    let lines: string[];
+// Cache only for this scan so edits and workspace link changes are visible on the next run.
+function createManifestLocator(root: string) {
+  let realRoot: string | undefined;
+  const manifests = new Map<string, string[]>();
+  function readManifest(filename: string): string[] {
     try {
+      realRoot ??= fs.realpathSync.native(root);
       const manifest = fs.realpathSync.native(filename);
-      if (!isPathInside(fs.realpathSync.native(root), manifest)) continue;
-      lines = fs.readFileSync(manifest, 'utf8').split(/\r?\n/);
+      if (!isPathInside(realRoot, manifest)) return [];
+      return fs.readFileSync(manifest, 'utf8').split(/\r?\n/);
     } catch {
-      continue;
+      // Missing and unreadable manifests fall back to the lockfile.
+      return [];
     }
-    const index = lines.findIndex((lineText) => lineText.trimStart().startsWith(needle + ':'));
-    if (index >= 0) return { file: filename, line: index + 1 };
   }
-  return undefined;
+
+  return (declarations: readonly ManifestDeclaration[]) => {
+    for (const { name, directory } of declarations) {
+      const filename = path.join(directory, 'package.json');
+      let lines = manifests.get(filename);
+      if (!lines) {
+        lines = readManifest(filename);
+        manifests.set(filename, lines);
+      }
+      const needle = JSON.stringify(name) + ':';
+      const index = lines.findIndex((lineText) => lineText.trimStart().startsWith(needle));
+      if (index >= 0) return { file: filename, line: index + 1 };
+    }
+  };
 }
 
-export { findLockfile, readLockfilePackages, manifestLocation };
+export { findLockfile, readLockfilePackages, createManifestLocator };

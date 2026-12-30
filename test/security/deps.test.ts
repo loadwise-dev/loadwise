@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { scanDependencies } from '../../lib/security/deps/scan.js';
 import { applyBaselineOptions } from '../../lib/shared/reporting/baseline.js';
 import { assignFindingIds } from '../../lib/shared/reporting/declared-finding-ids.js';
-import { findLockfile, manifestLocation, readLockfilePackages } from '../../lib/security/deps/lockfiles.js';
+import { findLockfile, createManifestLocator, readLockfilePackages } from '../../lib/security/deps/lockfiles.js';
 import { cvssScore } from '../../lib/security/deps/cvss-score.js';
 import { main as depsMain } from '../../lib/security/deps/cli.js';
 import { findVulnerabilities } from '../../lib/security/deps/osv.js';
@@ -356,7 +356,7 @@ dependencies = [
  "fixture-leaf",
 ]
 
-[[package]]
+[[package]] # registry dependency
 name = "fixture-leaf"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -882,7 +882,18 @@ packages:
   assert.ok(entry);
   assert.equal(entry.direct, false);
   assert.deepEqual(entry.declarations, []);
-  assert.equal(manifestLocation(entry.declarations, root), undefined);
+  assert.equal(createManifestLocator(root)(entry.declarations), undefined);
+});
+
+test('manifest locations reuse lines within a scan and refresh them between scans', (context) => {
+  const root = project(context, { 'package.json': manifest });
+  const filename = path.join(root, 'package.json');
+  const locate = createManifestLocator(root);
+  assert.deepEqual(locate([{ directory: root, name: 'alpha' }]), { file: filename, line: 4 });
+  fs.writeFileSync(filename, '\n' + manifest);
+  const declarations = [{ directory: root, name: 'beta' }];
+  assert.deepEqual(locate(declarations), { file: filename, line: 7 });
+  assert.deepEqual(createManifestLocator(root)(declarations), { file: filename, line: 8 });
 });
 
 test('manifest locations follow workspace links only within the lockfile root', (context) => {
@@ -895,8 +906,9 @@ test('manifest locations follow workspace links only within the lockfile root', 
   fs.symlinkSync(external, externalLink, linkType);
   const outside = { directory: externalLink, name: 'alpha' };
   const inside = { directory: workspaceLink, name: 'alpha' };
-  assert.equal(manifestLocation([outside], root), undefined);
-  assert.deepEqual(manifestLocation([outside, inside], root), {
+  const locate = createManifestLocator(root);
+  assert.equal(locate([outside]), undefined);
+  assert.deepEqual(locate([outside, inside]), {
     file: path.join(workspaceLink, 'package.json'),
     line: 4,
   });
@@ -1559,6 +1571,21 @@ test('a second run within 24 hours is served from the cache and an older cache i
   assert.deepEqual(second.findings, first.findings);
   await scanAt(start + dayMs + 60_000);
   assert.equal(osv.calls.length, callsAfterFirst * 2);
+});
+
+test('an oversized but otherwise fresh OSV cache is replaced', async (context) => {
+  const root = project(context, { 'package-lock.json': npmLock });
+  const cache = cacheDirectory(context);
+  const osv = fakeOsv({});
+  const scan = () => scanDependencies(root, { fetchImpl: osv.fetchImpl, cacheDirectory: cache });
+  await scan();
+  const cacheFile = path.join(cache, 'osv-ecosystem-v2.json');
+  const originalSize = fs.statSync(cacheFile).size;
+  const padding = Buffer.alloc(1024 * 1024, ' ');
+  for (let i = 0; i < 32; i++) fs.appendFileSync(cacheFile, padding);
+  await scan();
+  assert.equal(osv.calls.length, 2);
+  assert.equal(fs.statSync(cacheFile).size, originalSize);
 });
 
 test('a network failure rejects with a clear message instead of passing', async (context) => {
