@@ -30,6 +30,15 @@ func init() {
 	RegisterScanKind(ScanKind{Name: "maint", UsesGit: true, Handler: runMaint})
 }
 
+// ReadRegularUTF8 lets maintainability workers reuse the immutable compiler text and the stat of the same handle.
+func (files *kindFS) ReadRegularUTF8(filename string) (string, bool) {
+	content := files.content(filename)
+	if content.info == nil || !content.info.Mode().IsRegular() || !content.unchangedUTF8() {
+		return "", false
+	}
+	return content.text, true
+}
+
 // maintPayload is a MaintRequest whose polyglot analysis may still be running in this process.
 type maintPayload struct {
 	protocol.MaintRequest

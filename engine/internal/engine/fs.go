@@ -88,6 +88,11 @@ func (content *fileContent) isValidUTF8() bool {
 	return content.utf8Valid
 }
 
+// The compiler can strip a BOM or decode UTF-16. Only unchanged, valid UTF-8 can stand in for the stored bytes.
+func (content *fileContent) unchangedUTF8() bool {
+	return content.ok && content.raw != nil && string(content.raw) == content.text && content.isValidUTF8()
+}
+
 type directoryListing struct {
 	once sync.Once
 	// loaded is set once the fields below are, for a reader that does not want to wait for them.

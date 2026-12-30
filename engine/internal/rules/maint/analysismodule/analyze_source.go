@@ -55,6 +55,12 @@ func ReadSourceFiles(fileSystem vfs.FS, root string, files []string) []model.Sou
 }
 
 func readSourceFile(fileSystem vfs.FS, filename string) model.SourceRead {
+	if reader, ok := fileSystem.(interface{ ReadRegularUTF8(string) (string, bool) }); ok {
+		if text, unchanged := reader.ReadRegularUTF8(filename); unchanged {
+			size := len(text)
+			return model.SourceRead{Text: &text, Size: &size}
+		}
+	}
 	// Reading first lets the engine's file system answer the stat from the read.
 	contents, readable := rule.ReadFileBytes(fileSystem, filename)
 	info := fileSystem.Stat(filename)
