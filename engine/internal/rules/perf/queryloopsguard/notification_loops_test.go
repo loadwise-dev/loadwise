@@ -11,6 +11,22 @@ import (
 
 func TestNotificationProviderSelection(t *testing.T) {
 	all := providers()
+	byMethod := providersByMethod()
+	for method, candidates := range byMethod {
+		index := 0
+		for _, provider := range all {
+			if !provider.Methods.Has(method) {
+				continue
+			}
+			if index >= len(candidates) || candidates[index].Label != provider.Label {
+				t.Fatalf("%s: expected %s at index %d", method, provider.Label, index)
+			}
+			index++
+		}
+		if index != len(candidates) {
+			t.Fatalf("%s: unexpected provider count %d, want %d", method, len(candidates), index)
+		}
+	}
 	for _, test := range []struct {
 		name, path, want string
 	}{
@@ -25,9 +41,9 @@ func TestNotificationProviderSelection(t *testing.T) {
 		{"sendEmail", "Postmark/index.d.ts", ""},
 	} {
 		var label string
-		for i := range all {
-			if matchesProvider(&all[i], nil, test.name, test.path, nil) {
-				label = all[i].Label
+		for _, provider := range byMethod[test.name] {
+			if matchesProvider(provider, nil, test.name, test.path, nil) {
+				label = provider.Label
 				break
 			}
 		}

@@ -20,7 +20,15 @@ func TestExpoNotificationChunks(t *testing.T) {
  }`,
 		"notifications.ts": `import {Expo} from 'expo-server-sdk'
  const expo = new Expo()
+ class Delivery {
+   notifySubscribers(person: string) {
+     person.trim()
+     return expo.sendPushNotificationsAsync([person])
+   }
+ }
+ const delivery = new Delivery()
  async function send(messages: string[], custom: {chunkPushNotifications(input: string[]): string[][]}) {
+   for (const subscriber of messages) await delivery.notifySubscribers(subscriber)
    for (const batch of expo.chunkPushNotifications(messages)) await expo.sendPushNotificationsAsync(batch)
    for (const batch of expo['chunkPushNotifications'](messages)) await expo.sendPushNotificationsAsync(batch)
    for (const batch of (expo.chunkPushNotifications)(messages)) await expo.sendPushNotificationsAsync(batch)
@@ -78,7 +86,7 @@ func TestExpoNotificationChunks(t *testing.T) {
 			NotificationLoopsCheck(node, context)
 		}
 	})
-	if want := []string{"[message]", "[recipient]", "[packet[0]]", "opaque", "item", "current", "part", "original", "carry", "changed", "aliased"}; !slices.Equal(got, want) {
+	if want := []string{"subscriber", "[message]", "[recipient]", "[packet[0]]", "opaque", "item", "current", "part", "original", "carry", "changed", "aliased"}; !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }

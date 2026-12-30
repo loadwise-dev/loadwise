@@ -58,7 +58,19 @@ type wrappedSend struct {
 	provider *Provider
 }
 
-var providersKey = rule.NewKey[[]Provider]("R-perf-query-loops-guard.providers")
+var providersKey = rule.NewKey[map[string][]*Provider]("R-perf-query-loops-guard.providers")
+
+// Several SDKs share method names. Preserve the declaration order for each name.
+func providersByMethod() map[string][]*Provider {
+	all := providers()
+	byMethod := make(map[string][]*Provider)
+	for i := range all {
+		for _, method := range all[i].Methods.Values() {
+			byMethod[method] = append(byMethod[method], &all[i])
+		}
+	}
+	return byMethod
+}
 
 // `level` is 'default' when the provider documents a batch call that fits the loop, and
 // 'contextual' when the batch shape depends on whether the content is identical or the provider
@@ -192,6 +204,11 @@ func providerOf(call *ast.Node, context *model.PerformanceRuleContext) *Provider
 	if name == "" {
 		return nil
 	}
+	// Resolving an unrelated call can force type inference across its entire argument list.
+	candidates := providersKey.InProgram(context.Program, providersByMethod)[name]
+	if len(candidates) == 0 {
+		return nil
+	}
 	signature := context.Checker.GetResolvedSignature(call)
 	if signature == nil || signature.Declaration() == nil {
 		return nil
@@ -202,9 +219,7 @@ func providerOf(call *ast.Node, context *model.PerformanceRuleContext) *Provider
 		return nil
 	}
 	owner := ownerName(declaration)
-	allProviders := providersKey.InProgram(context.Program, providers)
-	for i := range allProviders {
-		provider := &allProviders[i]
+	for _, provider := range candidates {
 		if (provider.Owners == nil || owner != "" && provider.Owners.Has(owner)) &&
 			matchesProvider(provider, call, name, modulePath, context) {
 			return provider
