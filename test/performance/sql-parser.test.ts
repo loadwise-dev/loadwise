@@ -67,6 +67,13 @@ function startOf(action: AlterAction): number {
 }
 
 describe('locations', () => {
+  test('an unpaired surrogate does not swallow the next line break', () => {
+    const prefix = 'x\ud800\n';
+    const index = createPositionIndex(prefix + 'SELECT');
+    assert.deepEqual(index.fromCharOffset(prefix.length), { line: 2, column: 1 });
+    assert.deepEqual(index.fromByteOffset(Buffer.byteLength(prefix)), { line: 2, column: 1 });
+  });
+
   test('converts UTF-8 byte offsets to line and UTF-16 column', () => {
     const text = 'a\nمرحبا x\n😀y';
     const bytesBeforeX = Buffer.byteLength('a\nمرحبا ');
@@ -81,6 +88,19 @@ describe('locations', () => {
 
 describe('postgres parser', () => {
   before(ensureLoaded);
+
+  test('syntax errors after supplementary characters use UTF-16 editor columns', () => {
+    const sql = "SELECT '😀😀', FROM orders";
+    assert.equal(errorOf(only(sql)).column, sql.indexOf('FROM') + 1);
+    const multiline = errorOf(only("SELECT '😀😀',\nFROM orders"));
+    assert.deepEqual([multiline.line, multiline.column], [2, 1]);
+  });
+
+  test('long dollar tags keep embedded semicolons inside the quoted string', () => {
+    const tag = '$' + 'part'.repeat(25) + '$';
+    const sql = `SELECT ${tag}left; right${tag}; SELECT 1;`;
+    assert.deepEqual(kinds(parseStatements(sql)), ['SelectStmt', 'SelectStmt']);
+  });
 
   test('throws a clear error when used before loading is awaited', () => {
     const script = "require('./lib/performance/sql/pg-parser.js').parseStatements('SELECT 1')";

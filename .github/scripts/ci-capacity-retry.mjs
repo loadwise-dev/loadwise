@@ -40,8 +40,8 @@ export function decideRetry({
   if (runAttempt >= maxAttempts)
     return { retry: false, reason: `attempt ${runAttempt} reached the limit of ${maxAttempts}` };
   const unsuccessful = jobs.filter((job) => !settledConclusions.has(job.conclusion));
-  // `CI passed` fails whenever another job does, so it carries no information of its own.
-  const causes = unsuccessful.filter((job) => job.name !== 'CI passed');
+  // The summary fails when a dependency fails. A cancelled summary can itself have lost its runner.
+  const causes = unsuccessful.filter((job) => job.name !== 'CI passed' || job.conclusion !== 'failure');
   if (causes.length === 0) return { retry: false, reason: 'no unsuccessful job to retry' };
   const other = causes.filter((job) => !isCapacityCancellation(job, annotationsByJobId[job.id]));
   if (other.length > 0)

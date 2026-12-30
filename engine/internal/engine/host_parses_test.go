@@ -2,6 +2,7 @@ package engine
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -96,6 +97,58 @@ func TestSharedParsesParseScriptsAgainWhenOptionsDecideTheIndicator(t *testing.T
 	if parsed := parses.parsed.Load(); parsed != 3 {
 		t.Fatalf("parsed %d times, want 3", parsed)
 	}
+}
+
+func TestSharedParsesReusePlainScriptsWithJSXDetection(t *testing.T) {
+	for _, example := range []struct{ name, text string }{
+		{"/project/plain.ts", "const values: Array<string> = [];"},
+		{"/project/plain.tsx", "const title = 'Order summary';"},
+		{"/project/plain.js", "console.log('hello');"},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			var parses sharedParses
+			kind := core.GetScriptKindFromFileName(example.name)
+			jsxTree := parses.get(parseOptionsFor(example.name, jsxIndicator), example.text, kind)
+			defaultTree := parses.get(parseOptionsFor(example.name, ast.ExternalModuleIndicatorOptions{}), example.text, kind)
+			if jsxTree != defaultTree || jsxTree.ExternalModuleIndicator != nil || parses.parsed.Load() != 1 {
+				t.Fatalf("plain script parsed %d times, want one non-module tree", parses.parsed.Load())
+			}
+			forced := ast.ExternalModuleIndicatorOptions{JSX: true, Force: true}
+			forcedTree := parses.get(parseOptionsFor(example.name, forced), example.text, kind)
+			if forcedTree == defaultTree || forcedTree.ExternalModuleIndicator != forcedTree.AsNode() {
+				t.Fatal("forced module detection must still mark the script as a module")
+			}
+		})
+	}
+}
+
+func TestSharedParsesUseRecoveredTSXForJSXDetection(t *testing.T) {
+	var parses sharedParses
+	const fileName = "/project/view.ts"
+	const text = "const view = <div />;"
+	tree := parses.get(parseOptionsFor(fileName, jsxIndicator), text, core.ScriptKindTS)
+	if !scannedAsTSX(tree) || tree.ExternalModuleIndicator == nil {
+		t.Fatal("the JSX script recovered from .ts should be a module under react-jsx")
+	}
+}
+
+func BenchmarkSharedParses(benchmark *testing.B) {
+	options := parseOptionsFor("/project/plain.tsx", jsxIndicator)
+	text := strings.Repeat("console.log('hello');\n", 64)
+	benchmark.Run("plain-script", func(benchmark *testing.B) {
+		for benchmark.Loop() {
+			var parses sharedParses
+			parses.get(options, text, core.ScriptKindTSX)
+		}
+	})
+	benchmark.Run("cached-module", func(benchmark *testing.B) {
+		var parses sharedParses
+		const module = "export const value = 1;"
+		parses.get(options, module, core.ScriptKindTSX)
+		for benchmark.Loop() {
+			parses.get(options, module, core.ScriptKindTSX)
+		}
+	})
 }
 
 func TestScanParsesOnlyRecoverCleanJSXInTypeScript(t *testing.T) {

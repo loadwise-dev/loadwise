@@ -85,6 +85,7 @@ export function createClient({ token, repository, fetchImplementation = fetch })
     return items;
   }
   return {
+    listOpenPulls: () => paginate('/pulls?state=open'),
     getPull: (number) => request('GET', `/pulls/${safeSegment(number, 'pull number')}`),
     listIssueComments: (number) => paginate(`/issues/${safeSegment(number, 'issue number')}/comments`),
     listReviews: (number) => paginate(`/pulls/${safeSegment(number, 'pull number')}/reviews`),

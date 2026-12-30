@@ -68,8 +68,8 @@ function parseSentryDsn(dsn: string): ParsedDsn | null {
 }
 
 class CliUsageError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = 'CliUsageError';
   }
 }

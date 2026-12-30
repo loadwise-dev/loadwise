@@ -38,14 +38,16 @@ func wordStartsAt(text string, index int) bool { return index == 0 || !isWordByt
 
 func wordEndsAt(text string, index int) bool { return index == len(text) || !isWordByte(text[index]) }
 
-// lineContents calls visit with the index after the leading `[^\S\n]*` of each line, as `^[^\S\n]*` with the m flag
+// lineContents calls visit with each distinct index after the leading `[^\S\n]*`, as `^[^\S\n]*` with the m flag
 // sees lines, until visit returns true.
 func lineContents(text string, visit func(index int) bool) bool {
 	for start := 0; ; {
-		if visit(skipSpace(text, start, false)) {
+		content := skipSpace(text, start, false)
+		if visit(content) {
 			return true
 		}
-		start = nextLine(text, start)
+		// CR and Unicode separators inside the skipped whitespace lead to the same content.
+		start = nextLine(text, content)
 		if start < 0 {
 			return false
 		}
