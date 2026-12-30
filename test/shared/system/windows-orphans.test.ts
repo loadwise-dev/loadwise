@@ -261,9 +261,11 @@ test(
 test('the cleanup script only selects executables under the normalised Git root, case-insensitively', () => {
   const script = buildCleanupScript(42, new Date(0), new Date(1000), 'C:\\Program Files\\Git\\');
   assert.match(script, /\$root = 'c:\\program files\\git\\'/);
-  assert.match(
-    script,
-    /\(\$executable = ImagePath \$_\) -and \$executable\.Replace\('\/', '\\'\)\.ToLowerInvariant\(\)\.StartsWith\(\$root\)/,
+  assert.ok(script.includes('    $executable = ImagePath $entry'));
+  assert.ok(
+    script.includes(
+      "if (!$executable -or !$executable.Replace('/', '\\').ToLowerInvariant().StartsWith($root)) { continue }",
+    ),
   );
 });
 

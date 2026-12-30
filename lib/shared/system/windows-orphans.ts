@@ -13,16 +13,7 @@ function killOrphanedDescendants(leaderPid: number, startedAt: Date, endedAt: Da
   return spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], {
     stdio: ['ignore', 'pipe', 'ignore'],
     encoding: 'utf8',
-    // Resolve CimCmdlets from Windows without probing user or runner-installed modules during cleanup.
-    env: {
-      ...childEnvironment(),
-      COMPUTERNAME: process.env.COMPUTERNAME,
-      USERDOMAIN: process.env.USERDOMAIN,
-      USERDOMAIN_ROAMINGPROFILE: process.env.USERDOMAIN_ROAMINGPROFILE,
-      ALLUSERSPROFILE: process.env.ALLUSERSPROFILE,
-      PUBLIC: process.env.PUBLIC,
-      PSModulePath: path.join(powershellHome, 'Modules'),
-    },
+    env: { ...childEnvironment(), PSModulePath: path.join(powershellHome, 'Modules') },
     windowsHide: true,
     timeout: cleanupTimeoutMs,
   });
