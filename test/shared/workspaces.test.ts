@@ -264,6 +264,31 @@ function gitListingDirectory(command: unknown, args: unknown): string | undefine
   return directoryIndex > 0 ? args[directoryIndex] : undefined;
 }
 
+test('workspace inventory applies exact exclusions before opening nested Git repositories', (context) => {
+  const root = monorepo(context, {
+    'nested/.git': '',
+    'nested/inside.ts': '',
+    'packages/Web/app.ts': '',
+    'packages/WebKit/keep.ts': '',
+    'Api.ts': '',
+  });
+  const visited: string[] = [];
+  const excluded = ['nested', './packages/web/', 'api.ts'];
+  const files = listFiles(root, excluded, undefined, (directory) => {
+    const folder = path.relative(root, directory);
+    visited.push(folder);
+    const entries = folder ? ['inside.ts'] : ['nested/', 'packages/Web/app.ts', 'packages/WebKit/keep.ts', 'Api.ts'];
+    return { entries, links: new Set<string>() };
+  });
+  const expected =
+    process.platform === 'win32'
+      ? ['packages/WebKit/keep.ts']
+      : ['Api.ts', 'packages/Web/app.ts', 'packages/WebKit/keep.ts'];
+  assert.deepEqual(visited, ['']);
+  assert.deepEqual(files, expected);
+  assert.deepEqual(listFiles(root, excluded), expected);
+});
+
 test('workspace discovery reuses the repository listing without crossing package and nested Git boundaries', (context) => {
   const root = monorepo(context, {
     'package.json': { workspaces: ['packages/*'] },

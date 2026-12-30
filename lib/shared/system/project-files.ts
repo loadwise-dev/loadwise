@@ -75,13 +75,20 @@ function regularSiblings(directory: string): Set<string> {
   return names;
 }
 
+// Git can append a slash to a nested repository. Preserve the original spelling for callbacks and reports.
+function exclusionKey(relative: string): string {
+  const name = relative.endsWith('/') ? relative.slice(0, -1) : relative;
+  return process.platform === 'win32' ? name.toLowerCase() : name;
+}
+
 function visitFiles(
   root: string,
   { exclude = [], isIgnored, gitEntries, coverage }: InventoryOptions,
   stopAt: (file: string) => boolean,
 ): boolean {
   const directory = path.resolve(root);
-  const exclusions = new Set(exclude.map((value) => path.posix.normalize(normalizeSlashes(value)).replace(/\/$/, '')));
+  const exclusions = new Set(exclude.map((value) => exclusionKey(path.posix.normalize(normalizeSlashes(value)))));
+  const excluded = (relative: string) => exclusions.size > 0 && exclusions.has(exclusionKey(relative));
   const folders = new Map<string, boolean>([['.', true]]);
 
   function noteLink(entry: fs.Dirent | fs.Stats | undefined): void {
@@ -96,7 +103,7 @@ function visitFiles(
   function safeFolder(relative: string): boolean {
     const known = folders.get(relative);
     if (known !== undefined) return known;
-    const visible = !ignoredFolder(relative) && !exclusions.has(relative) && safeFolder(path.posix.dirname(relative));
+    const visible = !ignoredFolder(relative) && !excluded(relative) && safeFolder(path.posix.dirname(relative));
     const stat = visible ? fs.lstatSync(path.join(directory, relative), { throwIfNoEntry: false }) : undefined;
     noteLink(stat);
     const permitted = stat?.isDirectory() === true;
@@ -104,7 +111,7 @@ function visitFiles(
     return permitted;
   }
   function ignoredPath(relative: string, subtree = false): boolean {
-    return exclusions.has(relative) || isIgnored(relative, subtree) || generatedFile.test(relative);
+    return excluded(relative) || isIgnored(relative, subtree) || generatedFile.test(relative);
   }
   function addGitEntries(relative: string, { entries, links }: GitEntries): boolean {
     const batchSiblings = process.platform === 'win32';
@@ -171,5 +178,5 @@ function visitFiles(
     }
     return false;
   }
-  return !exclusions.has('.') && scan('.', true);
+  return !excluded('.') && scan('.', true);
 }
