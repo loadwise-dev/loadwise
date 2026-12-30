@@ -18,7 +18,8 @@ function quotedWorkspacePattern(value: string): string | undefined {
 function pnpmFlowPatterns(text: string, filename: string): string[] {
   const patterns: string[] = [];
   const separator = /(?:\s|#[^\r\n]*(?:\r?\n|$))*/y;
-  const value = /"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\r\n]|'')*'|([^\n\r,[\]{}"'#]+)(?=[,\]]|[\r\n]\s*[,\]])/y;
+  // In a plain entry, a hash only starts a comment after whitespace.
+  const value = /"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\r\n]|'')*'|((?:[^\s,[\]{}"'#]#*|[ \t])+)/y;
   let offset = 1;
   while (offset < text.length) {
     separator.lastIndex = offset;
@@ -56,23 +57,22 @@ function pnpmBlockPattern(value: string, filename: string): string {
 
 // Read only the top-level packages list, which may use either sequence layout.
 function pnpmPatterns(text: string, filename: string): string[] {
-  const flow = /^packages[ \t]*:[ \t]*(?=\[)/m.exec(text);
+  const flow = /^packages[ \t]*:[ \t]*(?:(?:#[^\r\n]*)?\r?\n(?:[ \t]*(?:#[^\r\n]*)?\r?\n)*[ \t]+)?(?=\[)/m.exec(text);
   if (flow) return pnpmFlowPatterns(text.slice(flow.index + flow[0].length), filename);
+  const unsupported = `Unsupported packages list in ${filename}. Put each workspace glob on its own "- pattern" line under "packages:".`;
   const patterns: string[] = [];
   let inPackages = false;
   for (const line of text.split(/\r?\n/)) {
     const content = line.trimEnd();
     if (!content.trim() || content.trim().startsWith('#')) continue;
     const item = inPackages && /^\s*-\s+(\S.*)$/.exec(content);
-    if (item) {
+    if (item && !item[1].startsWith('#')) {
       patterns.push(pnpmBlockPattern(item[1], filename));
+    } else if (inPackages && /^(?:\s|-(?:\s|$))/.test(content)) {
+      throw new Error(unsupported);
     } else if (/^\S/.test(content)) {
       inPackages = /^packages\s*:(?:\s+#.*)?$/.test(content);
-      if (!inPackages && /^packages\s*:/.test(content)) {
-        throw new Error(
-          `Unsupported packages list in ${filename}. Put each workspace glob on its own "- pattern" line under "packages:".`,
-        );
-      }
+      if (!inPackages && /^packages\s*:/.test(content)) throw new Error(unsupported);
     }
   }
   return patterns;

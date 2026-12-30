@@ -501,6 +501,24 @@ test('plain workspace globs keep embedded hashes and trim whitespace before comm
   assert.deepEqual(names(root), ['selected']);
 });
 
+test('pnpm flow lists keep embedded hashes and allow trailing comments on plain entries', (context) => {
+  const root = monorepo(context, {
+    'pnpm-workspace.yaml': 'packages: # members\n  [packages/a#b, apps/* # note, ignored/*\n  ]\n',
+    ...packageFiles('packages/a#b', 'selected'),
+    ...packageFiles('apps/web', 'web'),
+    ...packageFiles('ignored/other', 'other'),
+  });
+  assert.deepEqual(names(root), ['web', 'selected']);
+});
+
+test('pnpm block lists reject missing entries and nested mappings', (context) => {
+  const root = monorepo(context, { ...packageFiles('apps/web', 'web') });
+  for (const content of ['  -\n  - apps/*', '  - # empty\n  - apps/*', '  nested:\n    - apps/*']) {
+    fs.writeFileSync(path.join(root, 'pnpm-workspace.yaml'), 'packages:\n' + content);
+    assert.throws(() => names(root), /packages.*pnpm-workspace\.yaml/, content);
+  }
+});
+
 test('pnpm block entries reject YAML scalars that are not plain string globs', (context) => {
   const root = monorepo(context, { 'pnpm-workspace.yaml': 'packages:\n  - true\n' });
   assert.throws(() => names(root), /Invalid unquoted workspace glob/);
