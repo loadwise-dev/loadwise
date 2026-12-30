@@ -84,13 +84,10 @@ export function parseSmokeArguments(argv: readonly string[]): SmokeArguments {
     const argument = argv[index];
     if (argument === '--previous-versions' || argument.startsWith('--previous-versions=')) {
       const value = argument.includes('=') ? argument.slice(argument.indexOf('=') + 1) : argv[++index];
-      if (!value) throw new Error('--previous-versions needs a comma-separated list of versions');
-      parsed.previousVersions.push(
-        ...value
-          .split(',')
-          .map((version) => version.trim())
-          .filter(Boolean),
-      );
+      const versions = value?.split(',').map((version) => version.trim());
+      if (!versions || versions.includes(''))
+        throw new Error('--previous-versions needs a comma-separated list of versions');
+      parsed.previousVersions.push(...versions);
     } else if (!argument.startsWith('--') && parsed.tarball === undefined) {
       parsed.tarball = argument;
     } else {
