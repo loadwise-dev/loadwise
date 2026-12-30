@@ -81,6 +81,22 @@ test('rerunning Vim setup preserves edits beneath the generated header', (contex
   assert.equal(fs.readFileSync(filename, 'utf8'), edited);
 });
 
+test('an edit saved while setup stages a plugin upgrade survives the replacement', (context) => {
+  const directory = tempDirectory(context, 'loadwise-vim-concurrent-');
+  const server: EditorServerCommand = { command: process.execPath, args: ['server.js', 'lsp', '--stdio'] };
+  const filename = writeVimPlugin(directory, server);
+  const edited = fs.readFileSync(filename, 'utf8') + '" User customizations\n';
+  const synchronize = fs.fsyncSync;
+  context.mock.method(fs, 'fsyncSync', (descriptor: number) => {
+    synchronize(descriptor);
+    fs.writeFileSync(filename, edited);
+  });
+  server.args[0] = 'new-server.js';
+  assert.throws(() => writeVimPlugin(directory, server), /changed during setup/);
+  assert.equal(fs.readFileSync(filename, 'utf8'), edited);
+  assert.deepEqual(fs.readdirSync(path.dirname(filename)), [path.basename(filename)]);
+});
+
 test('Vim setup accepts CRLF conversion and keeps the original line endings across updates', (context) => {
   const directory = tempDirectory(context, 'loadwise-vim-crlf-');
   const server: EditorServerCommand = { command: process.execPath, args: ['server.js', 'lsp', '--stdio'] };

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { writeResolvedFileAtomic } from '../shared/system/atomic-write.js';
 import { errorCode } from '../shared/system/error-code.js';
+import { CliUsageError } from '../shared/system/sentry.js';
 
 function digest(content: string): string {
   return createHash('sha256').update(content).digest('hex');
@@ -35,6 +36,11 @@ export function writeManagedConfig(
   const verified = newline >= 0 && previous.slice(0, newline) === signature + digest(previous.slice(newline + 1));
   // Early Vim setup wrote an unsigned header. Migrate only an exact copy of the generated plugin.
   if (!verified && previous !== header + '\n' + content) return 'conflict';
-  writeResolvedFileAtomic(file, original.includes('\r\n') ? generated.replaceAll('\n', '\r\n') : generated);
+  const replacement = original.includes('\r\n') ? generated.replaceAll('\n', '\r\n') : generated;
+  writeResolvedFileAtomic(file, replacement, () => {
+    const current = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!current?.isFile() || current.nlink !== 1 || fs.readFileSync(file, 'utf8') !== original)
+      throw new CliUsageError(`${file} changed during setup. Run setup again.`);
+  });
   return 'updated';
 }
