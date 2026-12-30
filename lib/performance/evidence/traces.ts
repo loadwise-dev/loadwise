@@ -209,6 +209,16 @@ function operationIdentity(attributes: OtlpAttributes, system: string, spanName?
   return null;
 }
 
+// Zipkin tags are text. OTLP and Jaeger exporters can also encode the index as a decimal string.
+function normalizeRedisDatabaseIndex(attributes: Map<string, OtlpValue>) {
+  const key = 'db.redis.database_index';
+  const index = attributes.get(key);
+  const text = index?.intValue ?? index?.stringValue;
+  if (typeof text !== 'string' || !/^\d+$/.test(text)) return;
+  const parsedIndex = Number(text);
+  if (Number.isSafeInteger(parsedIndex)) attributes.set(key, { intValue: parsedIndex });
+}
+
 function redisCommand(attributes: OtlpAttributes, spanName: unknown): string {
   const operation = stringAttribute(attributes, 'db.operation.name', 'db.operation');
   const text = stringAttribute(attributes, 'db.query.text', 'db.statement');
@@ -362,6 +372,7 @@ function addSpan(rawSpan: OtlpRecord, resource: string, state: TraceState): void
   const system = databaseSystem(attributes);
   if (!system) return;
   const isRedis = system === 'redis' || system === 'valkey';
+  if (isRedis) normalizeRedisDatabaseIndex(attributes);
   const command = isRedis ? redisCommand(attributes, span.name) : '';
   const isRedisBatch =
     isRedis &&
