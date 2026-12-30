@@ -56,6 +56,24 @@ test('never hides a real failure', () => {
   assert.equal(decideRetry({ runConclusion: 'failure', runAttempt: 1, jobs }).retry, false);
 });
 
+test('a cancelled CI summary still needs its own hosted-runner capacity annotation', () => {
+  const summary = job(3, 'CI passed', 'cancelled');
+  const run = { runConclusion: 'cancelled', runAttempt: 1 };
+  const summaryOnly = decideRetry({
+    ...run,
+    jobs: [job(1, 'tests', 'success', [doneStep]), summary],
+    annotationsByJobId: { 3: [capacityMessage] },
+  });
+  assert.equal(summaryOnly.retry, true);
+  assert.match(summaryOnly.reason, /CI passed/);
+  const manualCancellation = decideRetry({
+    ...run,
+    jobs: [job(2, 'macos', 'cancelled'), summary],
+    annotationsByJobId: { 2: [capacityMessage] },
+  });
+  assert.equal(manualCancellation.retry, false);
+});
+
 test('the workflow starts the retry job up to the same attempt limit as the script', () => {
   const workflow = parse(fs.readFileSync(new URL('../workflows/ci-capacity-retry.yml', import.meta.url), 'utf8'));
   const limit = /github\.event\.workflow_run\.run_attempt\s*<\s*(\d+)/.exec(workflow.jobs.retry.if);
