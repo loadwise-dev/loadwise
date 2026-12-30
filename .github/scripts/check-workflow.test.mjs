@@ -285,7 +285,7 @@ const bash = process.env.LOADWISE_TEST_BASH || 'bash';
 const scopeStep = check.jobs.scope.steps.find(({ id }) => id === 'scope');
 
 // Answers for the three GitHub reads of the scope step; an empty answer reads as "no queue delay, no earlier run".
-const ghStub = 'gh() { case "$*" in */labels*) echo "$STUB_FULL_CI" ;; esac; }';
+const ghStub = 'gh() { case "$*" in */jobs*) echo "$STUB_QUEUE" ;; */labels*) echo "$STUB_FULL_CI" ;; esac; }';
 
 function temporaryRepository(context, files) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-check-scope-'));
@@ -409,6 +409,20 @@ const capacityTest = '.github/scripts/ci-capacity-retry.test.mjs';
 
 // `jobs` are check.yml's besides `CI passed`; `engines` the targets built; `windows` and `node22` their shard counts.
 const cases = [
+  {
+    title: 'a three-minute queue still runs parallel Linux shards',
+    changed: [engineRule],
+    queue: '2026-01-01T00:00:00Z 2026-01-01T00:03:00Z',
+    jobs: [...linuxJobs, 'detection-bench'],
+    engines: ['linux-x64'],
+  },
+  {
+    title: 'a longer queue switches Linux tests to one job and keeps the minimum Node smoke',
+    changed: [engineRule],
+    queue: '2026-01-01T00:00:00Z 2026-01-01T00:03:01Z',
+    jobs: ['scope', 'build', 'engine', 'lint', 'check-serial', 'node-minimum', 'detection-bench'],
+    engines: ['linux-x64'],
+  },
   {
     title: 'isolated workflow tests run in lint',
     changed: [capacityTest, '.github/scripts/check-workflow.test.mjs'],
@@ -610,7 +624,8 @@ test('check runs the jobs and builds the engines each change needs, and CI passe
     const outputs = repository.run(scopeStep.run, {
       GITHUB_EVENT_NAME: event,
       PUSH_BEFORE: repository.base,
-      BUSY_QUEUE_SECONDS: '480',
+      BUSY_QUEUE_SECONDS: String(scopeStep.env.BUSY_QUEUE_SECONDS),
+      STUB_QUEUE: expected.queue ?? '',
       STUB_FULL_CI: String(Boolean(expected.fullCi)),
     });
     const results = startedJobs(outputs, github);

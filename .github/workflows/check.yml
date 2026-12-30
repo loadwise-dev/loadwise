@@ -57,7 +57,7 @@ jobs:
           MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           PUSH_BEFORE: ${{ github.event.before }}
           # Queue delay of this run's first job above which hosted runners are treated as busy.
-          BUSY_QUEUE_SECONDS: 480
+          BUSY_QUEUE_SECONDS: 180
         run: |
           # A merge group's commit sits on the queued pull requests ahead of it, so it is compared with the main commit
           # the group starts from. A pull request's merge commit is compared with its first parent, the base branch.
