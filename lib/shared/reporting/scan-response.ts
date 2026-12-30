@@ -10,6 +10,15 @@ export function hasRequiredFindingFields(value: unknown): boolean {
 const noReportReason = 'no-report';
 const firstFailureExitCode = 2;
 
+export function isNotApplicable(name: string, result: unknown, detail: unknown): boolean {
+  if (result !== null && result !== undefined) return false;
+  if (!isRecord(detail) || detail.status !== 'not-applicable' || 'exitCode' in detail) return false;
+  return (
+    (name === 'accessibility' && detail.reason === 'no-frontend-sources') ||
+    (name === 'maintainability' && detail.reason === 'no-supported-sources')
+  );
+}
+
 function coverageReason(coverage: unknown, fallback: string): string {
   return isRecord(coverage) && typeof coverage.reason === 'string' ? coverage.reason : fallback;
 }
@@ -68,4 +77,10 @@ export function scanResponse(
   return exitCode === 2 || missing
     ? { status: 'incomplete', exitCode, report, notes, incompleteCheckers }
     : { status: 'complete', exitCode, report, notes, incompleteCheckers };
+}
+
+export function reportedSkipCount(skipped: unknown): number | undefined {
+  if (skipped === undefined) return 0;
+  if (Array.isArray(skipped)) return skipped.length;
+  if (typeof skipped === 'number' && Number.isSafeInteger(skipped) && skipped >= 0) return skipped;
 }

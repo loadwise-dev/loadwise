@@ -4,8 +4,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
-import { buildTriage, formatTriage } from '../../../lib/shared/agent/agent-triage.js';
-import { reasonPrefix } from '../../../lib/shared/agent/remembered-verdicts.js';
+import { buildTriage, formatTriage, runAgentTriage } from '../../../lib/shared/agent/agent-triage.js';
+import { hashLine, reasonPrefix } from '../../../lib/shared/agent/remembered-verdicts.js';
 import { enableHistory, forgetReviewOutcomes, saveReviewOutcomes } from '../../../lib/shared/fix/fix-history.js';
 import { loadSettings } from '../../../lib/shared/config.js';
 import { hasRuleCriteria } from '../../../lib/shared/reporting/triage-criteria.js';
@@ -27,6 +27,32 @@ function finding(ruleId: string, line: number, extra: Partial<Finding> = {}): Fi
 test('every review-first rule has its own decision criteria', () => {
   const missing = [...reviewFirstRules].filter((ruleId) => !hasRuleCriteria(ruleId));
   assert.deepEqual(missing, []);
+});
+
+test('triage reads one source snapshot per file for excerpts and fingerprints, refreshed on each report', (context) => {
+  const file = 'src/app.vue';
+  const directory = tempProject(context, { [file]: numberedLines });
+  const source = fs.realpathSync.native(path.join(directory, file));
+  const reads = context.mock.method(fs, 'readFileSync');
+  const countReads = () => reads.mock.calls.filter((call) => call.arguments[0] === source).length;
+  const report = {
+    performance: { findings: [finding('array-repeated-find', 1, { file }), finding('orm-deep-offset', 2, { file })] },
+    reliability: { findings: [finding('http-call-without-timeout', 3, { file })] },
+  };
+  const triage = () =>
+    buildTriage(report, { checkers: ['perf', 'rel'], includeReviewFirst: false, fileBase: directory });
+  const first = triage();
+  assert.equal(first.findings.length, 3);
+  assert.equal(countReads(), 1);
+  for (const item of first.findings) {
+    assert.equal(item.lineHash, hashLine(item.excerpt.lines[item.line - 1]));
+  }
+  const edited = 'const value1 = 100;';
+  fs.writeFileSync(source, numberedLines.replace('const value1 = 1;', edited));
+  const [second] = triage().findings;
+  assert.equal(countReads(), 2);
+  assert.equal(second.excerpt.lines[0], edited);
+  assert.equal(second.lineHash, hashLine(edited));
 });
 
 test('triage items carry an excerpt of 8 lines either side and a three-part checklist', (context) => {
@@ -155,6 +181,71 @@ test('a checker missing from the report is listed as incomplete', () => {
     { checkers: ['perf', 'rel'], includeReviewFirst: false, fileBase: process.cwd() },
   );
   assert.deepEqual(triage.incompleteCheckers, ['rel']);
+});
+
+test('an exemption must match the checker and cannot hide a partial report', (context) => {
+  const directory = tempProject(context);
+  const triage = buildTriage(
+    {
+      performance: { findings: [finding('array-repeated-find', 1)], skippedFiles: 5 },
+      reliability: { findings: [] },
+      maintainability: null,
+      accessibility: null,
+      _coverage: {
+        performance: { status: 'not-applicable', reason: 'no-supported-sources' },
+        maintainability: { status: 'not-applicable', reason: 'no-supported-sources' },
+        accessibility: { status: 'not-applicable', reason: 'no-frontend-sources', exitCode: 2 },
+      },
+    },
+    { checkers: ['perf', 'rel', 'maint', 'a11y'], includeReviewFirst: false, fileBase: directory },
+  );
+  assert.deepEqual(triage.incompleteCheckers, ['perf', 'a11y']);
+  assert.deepEqual(triage.skippedFilesByChecker, { perf: 5 });
+  assert.deepEqual(
+    triage.findings.map((item) => item.ruleId),
+    ['array-repeated-find'],
+  );
+});
+
+test('malformed skip counts and coverage stay incomplete without inventing skipped files', () => {
+  const options = { checkers: ['perf', 'rel'] as const, includeReviewFirst: false, fileBase: process.cwd() };
+  const reliability = { findings: [] };
+  for (const skippedFiles of [-1, 0.5, {}, null]) {
+    const triage = buildTriage({ performance: { findings: [], skippedFiles }, reliability }, options);
+    assert.deepEqual(triage.incompleteCheckers, ['perf']);
+    assert.equal(triage.skippedFiles, undefined);
+  }
+  const invalid = buildTriage({ performance: { findings: [] }, reliability, _coverage: [] }, options);
+  assert.deepEqual(invalid.incompleteCheckers, ['perf', 'rel']);
+});
+
+test('triage marks skipped files incomplete even without separate coverage metadata', (context) => {
+  const directory = tempProject(context);
+  const triage = buildTriage(
+    {
+      performance: { findings: [], skippedFiles: 2 },
+      reliability: { findings: [], skippedFiles: ['src/broken.ts'] },
+      maintainability: { findings: [], skippedFiles: [] },
+    },
+    { checkers: ['perf', 'rel', 'maint'], includeReviewFirst: false, fileBase: directory },
+  );
+  assert.equal(triage.skippedFiles, 3);
+  assert.deepEqual(triage.skippedFilesByChecker, { perf: 2, rel: 1 });
+  assert.deepEqual(triage.incompleteCheckers, ['perf', 'rel']);
+});
+
+test('triage rejects conflicting Git scopes before starting a scan', async (context) => {
+  const directory = tempProject(context);
+  for (const flags of [
+    ['--staged', '--uncommitted'],
+    ['--staged', '--changed-since', 'HEAD'],
+    ['--uncommitted', '--changed-since', 'HEAD'],
+  ]) {
+    await assert.rejects(
+      runAgentTriage([directory, ...flags]),
+      /Choose one of --uncommitted, --staged, or --changed-since/,
+    );
+  }
 });
 
 function rememberedProject(context: TestContext) {
@@ -353,7 +444,7 @@ test('triage text output replaces control characters quoted from scanned code', 
 test('triage report keys match schema/loadwise.triage.schema.json', (context) => {
   const directory = tempProject(context, { 'src/app.ts': numberedLines });
   const schema = JSON.parse(fs.readFileSync(packagePath('schema/loadwise.triage.schema.json'), 'utf8'));
-  const report = { performance: { findings: [finding('orm-deep-offset', 3)] } };
+  const report = { performance: { findings: [finding('orm-deep-offset', 3)], skippedFiles: 1 } };
   const triage = buildTriage(report, { checkers: ['perf'], includeReviewFirst: false, fileBase: directory });
   for (const key of Object.keys(triage)) {
     assert.ok(Object.hasOwn(schema.properties, key), `unexpected triage key: ${key}`);
