@@ -1,6 +1,6 @@
 // Runs the test suite: `npm test` and each CI shard share this one list of test files.
-// Full-suite CI uses --ci-shard=I/N (or I,J/N) for stable file assignments. Other options, including Node's
-// --test-shard, are forwarded before the test files so Node parses them as options.
+// Full-suite CI uses --ci-shard=I/N (or I,J/N) for stable file assignments. Node's --test-shard is an alternative.
+// Forward Node options before the test files so Node parses them as options.
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -64,9 +64,11 @@ function runnerArguments(args: readonly string[]) {
   const options: string[] = [];
   const files: string[] = [];
   let shardOption: string | undefined;
+  let nodeShard = false;
   let unitOnly = false;
   for (let index = 0; index < args.length; index += 1) {
-    const argument = args[index];
+    // Node accepts the underscore alias for sharding, including a separate shard value.
+    const argument = args[index].replace(/^--test_shard(?==|$)/, '--test-shard');
     if (argument === '--') {
       files.push(...args.slice(index + 1));
       break;
@@ -77,6 +79,7 @@ function runnerArguments(args: readonly string[]) {
       if (shardOption) throw new Error('Pass --ci-shard once.');
       shardOption = argument;
     } else if (argument.startsWith('-')) {
+      if (argument === '--test-shard' || argument.startsWith('--test-shard=')) nodeShard = true;
       options.push(argument);
       if (nodeOptionsWithValues.has(argument) && index + 1 < args.length) {
         index += 1;
@@ -86,6 +89,7 @@ function runnerArguments(args: readonly string[]) {
       files.push(argument);
     }
   }
+  if (shardOption && nodeShard) throw new Error('--ci-shard cannot be combined with --test-shard.');
   if (unitOnly && files.length) throw new Error('--unit cannot be combined with explicit test files.');
   return { options, files, shardOption, unitOnly };
 }
@@ -103,8 +107,10 @@ function discoverUnitTests(): string[] {
 // Every suite is listed by path, so the linear-time suites can be split from the others on every platform.
 function discoverTests(): string[] {
   if (fs.existsSync('test/manual-session.ts')) return testFiles.flatMap((glob) => currentTests(glob, true));
-  // A linked runner can also run against a compiled-only tree.
-  return fs.globSync(testFiles);
+  // A shard can legitimately be empty, but the compiled-only tree must contain tests before sharding.
+  const compiled = fs.globSync(testFiles);
+  if (!compiled.length) throw new Error('No compiled tests found. Run npm run build.');
+  return compiled;
 }
 
 function ciShard(files: readonly string[], option: string): string[] {
