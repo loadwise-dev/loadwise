@@ -7,7 +7,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { buildScorecard, classifyStatus, formatCoverageSection, formatScorecard } from '../../scripts/scorecard.js';
-import { MAX_OUTPUT_BYTES, createBoundedCapture, spawnWithBoundedOutput } from '../../scripts/bounded-spawn.js';
+import {
+  MAX_OUTPUT_BYTES,
+  createBoundedCapture,
+  spawnCaptured,
+  spawnWithBoundedOutput,
+} from '../../scripts/bounded-spawn.js';
 import { selectCorpusRepos } from '../../scripts/corpus-selection.js';
 import {
   MINIMUM_LABELS_FOR_FLOOR,
@@ -389,6 +394,16 @@ test('scorecard displays active denominators and exact one-sided lower confidenc
 
 test('the default output cap fits in one string, so oversized output is reported instead of crashing', () => {
   assert.ok(MAX_OUTPUT_BYTES <= constants.MAX_STRING_LENGTH);
+});
+
+test('a per-step deadline stops a long-running benchmark command', async () => {
+  const deadlineMs = 50;
+  await assert.rejects(
+    spawnCaptured(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], process.cwd(), 'fixture', {
+      timeoutMs: deadlineMs,
+    }),
+    /fixture: timed out/,
+  );
 });
 
 test('bounded capture enforces UTF-8 byte limits and exposes overflow and stderr on child failures', async () => {

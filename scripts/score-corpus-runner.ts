@@ -371,7 +371,7 @@ async function captureCorpusCheck({ loadwiseDir, repoDir, pillars, label, maxOut
       ],
       loadwiseDir,
       label,
-      maxOutputBytes,
+      { maxOutputBytes },
     );
     return { report: decodeCorpusReport(stdout), status };
   } catch (error) {
