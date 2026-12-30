@@ -10,16 +10,18 @@ A high-level map of how Loadwise is built.
 ```
 bin/loadwise.ts ──► bin/go-check.ts ──► loadwise-engine (Go, engine/)
    │                 check, perf, rel, maint, sec, a11y,
-   │                 rel contracts, rel migrations, sec dockerfile
+   │                 perf plan, perf traces, rel contracts, rel migrations, sec dockerfile
    ▼
 lib/shared/cli-dispatch.ts and the command modules in lib/
    explain, lsp, editor, agent, report-fp, completion, fix,
-   perf db | plan | traces | polyglot
+   perf db | polyglot
 ```
 
 ## CLI entry
 
 `bin/loadwise.ts` handles `--version`, `--help` and crash-reporting opt-in. `bin/go-check.ts` starts the engine for scans, before the CLI loads any command module. Other commands are TypeScript modules under `lib/`; `fix` and `--fix` get their findings and edits from the engine and write the files in TypeScript.
+
+For `perf plan` and `perf traces`, the launcher starts the Go command directly. Go parses the options, reads the bounded file, analyzes the document and formats the report. During `perf db`, Node reads and normalizes the PostgreSQL, MySQL or MongoDB catalog. Go checks the catalog in the same engine session used for plan inspections. A missing engine stops the inspection with an error. Live database connections and standalone polyglot orchestration still use Node.
 
 ## The scan engine
 

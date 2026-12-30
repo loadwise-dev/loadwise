@@ -15,7 +15,7 @@ A `find` or `findIndex` that runs inside a loop, so the same array is searched a
 
 A lookup such as `records.find(({ id }) => id === row.id)` can usually be replaced by a `Map` built once. Check what should happen when two records share an ID: a plain `Map` assignment keeps the last one, while `find` returns the first.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. A loop over dynamic records searches the same data array by key on each iteration. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix
 
