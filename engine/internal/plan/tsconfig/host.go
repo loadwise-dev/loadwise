@@ -210,8 +210,8 @@ func (host *osHost) PrefetchDirectories(paths []string) {
 		}
 		go func() {
 			prefetchSlots <- struct{}{}
+			defer func() { <-prefetchSlots }()
 			listing.read(path, host.directoryReads)
-			<-prefetchSlots
 		}()
 	}
 }

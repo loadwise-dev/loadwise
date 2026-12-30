@@ -5,6 +5,18 @@ import (
 	"testing"
 )
 
+func TestIncludeBasePathWithWindowsSeparators(t *testing.T) {
+	for pattern, want := range map[string]string{
+		`C:\project\src\*.ts`:     "C:/project/src",
+		`\\server\share\src\?.ts`: "//server/share/src",
+		`*.ts`:                    "",
+	} {
+		if got := includeBasePath(pattern); got != want {
+			t.Errorf("includeBasePath(%q) = %q, want %q", pattern, got, want)
+		}
+	}
+}
+
 func TestWildcardUsesTypeScriptCodeUnits(t *testing.T) {
 	host := tree(emptyFiles("a.ts", "ab.ts", "中.ts", "😀.ts", "😀/a.ts", "😀/😀.ts"), nil)
 	selectFiles := func(include, exclude string) []string {

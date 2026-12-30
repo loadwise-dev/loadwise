@@ -402,6 +402,7 @@ func basePaths(root string, includes []string, caseSensitive bool) []string {
 
 // includeBasePath is getIncludeBasePath.
 func includeBasePath(absolute string) string {
+	absolute = tspath.NormalizeSlashes(absolute)
 	wildcard := strings.IndexAny(absolute, "*?")
 	if wildcard < 0 {
 		if !tspath.HasExtension(absolute) {
@@ -409,5 +410,5 @@ func includeBasePath(absolute string) string {
 		}
 		return tspath.RemoveTrailingDirectorySeparator(tspath.GetDirectoryPath(absolute))
 	}
-	return absolute[:strings.LastIndex(absolute[:wildcard+1], "/")]
+	return absolute[:max(0, strings.LastIndexByte(absolute[:wildcard], '/'))]
 }
