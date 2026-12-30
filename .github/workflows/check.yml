@@ -150,6 +150,11 @@ jobs:
             if git diff --quiet --no-renames "$base" HEAD -- engine/ scripts/go-engine/ lib/ bench/ bin/ polyglot/ package.json package-lock.json \
               npm-shrinkwrap.json ':(top,glob)tsconfig*.json' .github/workflows/check.yml; then
               detection_bench=false
+            elif [[ "$GITHUB_EVENT_NAME" == pull_request && "$HAS_FULL_CI_LABEL" != true ]] &&
+              git diff --quiet --no-renames "$base" HEAD -- . ':(exclude,glob)engine/internal/**/*_test.go' \
+                ':(exclude)engine/internal/engine/testdata/replay/' ':(exclude,glob)changes/*.md'; then
+              # These inputs are exercised by go-engine.yml and never shipped in the benchmark binary.
+              detection_bench=false
             fi
 
             # release.yml builds and signs all 6 VSIXs on tag push, so CI builds VSIXs only when editor/packaging inputs change or full-ci is set.
