@@ -7,6 +7,7 @@ import { PILLARS } from './scorecard.js';
 import { digest } from './score-corpus-evidence.js';
 import { workspaceArguments } from './score-corpus-scope.js';
 import type { RepoScope } from './score-corpus-scope.js';
+import { reportedSkipCount } from '../lib/shared/reporting/scan-response.js';
 import { isRecord } from '../lib/shared/system/is-record.js';
 import type { UnitTiming } from './score-corpus-timings.js';
 
@@ -139,8 +140,12 @@ function isScoredFinding(finding: unknown): finding is ScoredFinding {
   return (
     isRecord(finding) &&
     typeof finding.ruleId === 'string' &&
+    finding.ruleId.trim() !== '' &&
     typeof finding.file === 'string' &&
-    typeof finding.line === 'number'
+    finding.file.trim() !== '' &&
+    typeof finding.line === 'number' &&
+    Number.isSafeInteger(finding.line) &&
+    finding.line > 0
   );
 }
 
@@ -194,7 +199,13 @@ function parsePillar(
   }
   const skipped = section.skippedFiles;
   const engine = typeof section.engine === 'string' ? section.engine : undefined;
-  const skippedFiles = Array.isArray(skipped) ? skipped.length : typeof skipped === 'number' ? skipped : 0;
+  const skippedFiles = reportedSkipCount(skipped);
+  if (skippedFiles === undefined)
+    return {
+      findings: [],
+      skippedFiles: 0,
+      incompleteReason: savedExitReason ?? exitReason ?? 'incomplete scan (invalid skipped file count)',
+    };
   const skippedFilesCoverage = coverage?.status === 'incomplete' && coverage.exitCode === incompleteExitCode;
   const scannedFiles = section.scannedFiles;
   // Reliability's reported file count excludes the standalone JavaScript/TypeScript sweep.
@@ -311,16 +322,16 @@ export function readFromDirectory(
   const body = fs.readFileSync(file, 'utf8');
   if (expectedDigest && digest(body) !== expectedDigest)
     return { findings: [], skippedFiles: 0, incompleteReason: 'saved report differs from the recorded run' };
-  const scan = parseScan(body, pillar);
+  const report = decodeCorpusReport(body);
+  const scan = parsePillar(report, pillar, 0, false);
   if (file === failedAttempt && !scan?.incompleteReason)
     return { findings: [], skippedFiles: 0, incompleteReason: 'invalid saved failure report' };
   if (!scan) return { findings: [], skippedFiles: 0, incompleteReason: 'invalid saved report' };
-  const scope = readSavedScope(body);
+  const scope = readSavedScope(report?._corpusScope);
   return scope ? { ...scan, scope } : scan;
 }
 
-function readSavedScope(body: string): RepoScope | undefined {
-  const saved = decodeCorpusReport(body)?._corpusScope;
+function readSavedScope(saved: unknown): RepoScope | undefined {
   if (!isRecord(saved)) return undefined;
   if (
     saved.mode === 'labelled' &&
