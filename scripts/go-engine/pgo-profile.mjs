@@ -3,6 +3,8 @@
 //
 //   node scripts/go-engine/pgo-profile.mjs [--corpus <folder>] [--repos <name>,<name>] [--work <folder>] [--out <file>]
 //                                          [--concurrency <scans at once>]
+//   node scripts/go-engine/pgo-profile.mjs --profile-rules
+// The rule benchmarks include parsing one file per operation and never regenerate default.pgo.
 //
 // It builds a profiling copy of the engine without PGO, runs `loadwise check` with every checker over each repo, once
 // by default and once with --all-findings, and merges the CPU profiles of every engine process into one. The profiling
@@ -181,9 +183,48 @@ async function waitForScan(scan, label) {
   if (status !== 0 && status !== 1) throw new Error(`loadwise check ${label} exited with ${status}: ${stderr}`);
 }
 
+// Generous regression ceilings for the fixed fixtures, including parse cost.
+// Keep wall time slack for shared runners and check allocations independently.
+const ruleBenchmarks = {
+  SwallowedSubmit: { path: './internal/rules/a11y/corerules', ms: 25, bytes: 400_000, allocations: 8500 },
+  UnprovenClick: { path: './internal/rules/a11y/coreautofocus', ms: 15, bytes: 300_000, allocations: 7500 },
+  StrayConsole: { path: './internal/rules/maint/quality', ms: 15, bytes: 600_000, allocations: 5000 },
+};
+const sampleCount = 3;
+
+export function checkRuleSamples(output) {
+  const rows = [
+    ...output.matchAll(/^Benchmark(\w+)File(?:-\d+)?\s+\d+\s+([\d.]+) ns\/op\s+(\d+) B\/op\s+(\d+) allocs\/op\s*$/gm),
+  ];
+  for (const [rule, budget] of Object.entries(ruleBenchmarks)) {
+    const samples = rows.filter((row) => row[1] === rule);
+    if (samples.length !== sampleCount) throw new Error(`Expected ${sampleCount} benchmark samples for ${rule}`);
+    const median = (column) => samples.map((row) => Number(row[column])).sort((left, right) => left - right)[1];
+    const measured = { ms: median(2) / 1e6, bytes: median(3), allocations: median(4) };
+    for (const [unit, value] of Object.entries(measured)) {
+      if (!Number.isFinite(value) || value > budget[unit]) {
+        throw new Error(`${rule} median ${unit} per file: ${value}, budget ${budget[unit]}`);
+      }
+    }
+  }
+}
+
+function profileRules(go) {
+  const selector = `^Benchmark(${Object.keys(ruleBenchmarks).join('|')})File$`;
+  const packages = Object.values(ruleBenchmarks).map((budget) => budget.path);
+  const args = ['test', '-p', '1', '-run', '^$', '-bench', selector, '-benchmem', `-count=${sampleCount}`, ...packages];
+  const { stdout } = run(go, args, { cwd: engineRoot, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' });
+  process.stdout.write(stdout);
+  checkRuleSamples(stdout);
+}
+
 async function main() {
   const go = goCommand();
   if (!go) throw new Error('Go is not installed; set LOADWISE_GO to the Go command.');
+  if (process.argv.includes('--profile-rules')) {
+    if (process.argv.length !== 3) throw new Error('--profile-rules runs separately from PGO generation');
+    return profileRules(go);
+  }
   const corpus = path.resolve(option('--corpus', path.join(repositoryRoot, '..', 'loadwise-corpus')));
   const repos = option('--repos', defaultRepos.join(',')).split(',');
   const work = path.resolve(option('--work') ?? fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-pgo-')));
@@ -216,9 +257,11 @@ async function main() {
   if (collected.length === 0) throw new Error('No engine process wrote a profile.');
   const merged = spawnSync(go, ['tool', 'pprof', '-proto', ...collected], {
     cwd: engineRoot,
+    timeout: scanTimeoutMs,
     maxBuffer: 1024 ** 3,
     windowsHide: true,
   });
+  if (merged.error) throw merged.error;
   if (merged.status !== 0) throw new Error(`go tool pprof exited with ${merged.status}: ${merged.stderr}`);
   fs.writeFileSync(output, merged.stdout);
   console.error(`merged ${collected.length} profiles into ${path.relative(process.cwd(), output)}`);

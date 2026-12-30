@@ -4,7 +4,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
-import { profilingSources, waitForProfiles, waitForScan } from './pgo-profile.mjs';
+import { checkRuleSamples, profilingSources, waitForProfiles, waitForScan } from './pgo-profile.mjs';
+
+test('rule budgets require complete samples and tolerate a single noisy run', () => {
+  const sample = '100000 ns/op 200000 B/op 2000 allocs/op';
+  const report = ['SwallowedSubmit', 'UnprovenClick', 'StrayConsole']
+    .map((rule) => `Benchmark${rule}File-4  100  ${sample}\r\n`.repeat(3))
+    .join('');
+  assert.throws(() => checkRuleSamples(report.split('BenchmarkStrayConsole')[0]), /samples for StrayConsole/);
+  for (const [metric, noisy] of [
+    ['ms', sample.replace('100000 ns', '100000000 ns')],
+    ['bytes', sample.replace('200000 B', '1000000 B')],
+    ['allocations', sample.replace('2000 allocs', '12000 allocs')],
+  ]) {
+    const once = report.replace(sample, noisy);
+    checkRuleSamples(once);
+    assert.throws(() => checkRuleSamples(once.replace(sample, noisy)), new RegExp('median ' + metric));
+  }
+});
 
 test('the profiling overlay flushes explicit exits in each engine command', () => {
   const directory = path.resolve(import.meta.dirname, '../../engine/cmd/loadwise-engine');

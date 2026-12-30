@@ -161,6 +161,23 @@ test('the race detector exercises the shared checker and replay packages', () =>
     assert.ok(packages.includes(`internal/${folder}`), folder);
 });
 
+test('the race detector selects concurrent cache tests in each additional package', () => {
+  const race = workflow('go-engine-platforms').jobs.race;
+  const caches = race.steps.find(({ name }) => name === 'Race-test concurrent cache access');
+  assert.equal(caches.env.RACE, 'true');
+  assert.equal(caches.env.CGO_ENABLED, '1');
+  const pattern = new RegExp(caches.run.match(/-run='([^']+)'/)[1]);
+  for (const folder of caches.env.PACKAGES.split(' ')) {
+    const directory = new URL(`../../engine/${folder}/`, import.meta.url);
+    const tests = fs.readdirSync(directory).filter((file) => file.endsWith('_test.go'));
+    const selected = tests.some((file) => {
+      const source = fs.readFileSync(new URL(file, directory), 'utf8');
+      return [...source.matchAll(/^func (Test\w+)\(/gm)].some(([, name]) => pattern.test(name));
+    });
+    assert.ok(selected, `No race tests selected in ${folder}`);
+  }
+});
+
 test('the Go test shards of each system leave no package out', () => {
   for (const name of ['go-engine', 'go-engine-platforms']) {
     const matrix = workflow(name).jobs.test.strategy.matrix.include;
