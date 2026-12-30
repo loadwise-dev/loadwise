@@ -1,0 +1,57 @@
+{
+  "failures": [],
+  "inventory": {
+    "pg-count-materialization": {
+      "expect": ["detection-perf-data-extra/postgres.ts:7"],
+      "clean": ["detection-perf-data-extra/postgres.ts:11"]
+    },
+    "pg-filter-materialization": {
+      "expect": ["detection-perf-data-extra/postgres.ts:15"],
+      "clean": ["detection-perf-data-extra/postgres.ts:19"]
+    },
+    "pg-top-k-materialization": {
+      "expect": ["detection-perf-data-extra/postgres.ts:23"],
+      "clean": ["detection-perf-data-extra/postgres.ts:27"]
+    },
+    "pg-unreleased-checkout": {
+      "expect": ["detection-perf-data-extra/postgres.ts:31"],
+      "clean": ["detection-perf-data-extra/postgres.ts:35"]
+    },
+    "pool-created-per-request-or-item": {
+      "expect": ["detection-perf-data-extra/postgres.ts:45"],
+      "clean": ["detection-perf-data-extra/postgres.ts:4"]
+    },
+    "prisma-count-for-existence": {
+      "expect": ["detection-perf-data-extra/prisma.ts:7"],
+      "clean": ["detection-perf-data-extra/prisma.ts:11"]
+    },
+    "prisma-count-materialization": {
+      "expect": ["detection-perf-data-extra/prisma.ts:15"],
+      "clean": ["detection-perf-data-extra/prisma.ts:19"]
+    },
+    "prisma-distinct-in-memory": {
+      "expect": ["detection-perf-data-extra/prisma.ts:23"],
+      "clean": ["detection-perf-data-extra/prisma.ts:27"]
+    },
+    "prisma-filter-materialization": {
+      "expect": ["detection-perf-data-extra/prisma.ts:31"],
+      "clean": ["detection-perf-data-extra/prisma.ts:35"]
+    },
+    "prisma-first-materialization": {
+      "expect": ["detection-perf-data-extra/prisma.ts:39"],
+      "clean": ["detection-perf-data-extra/prisma.ts:43"]
+    },
+    "prisma-relation-count-in-list": {
+      "expect": ["detection-perf-data-extra/prisma.ts:47"],
+      "clean": ["detection-perf-data-extra/prisma.ts:51"]
+    },
+    "prisma-top-k-materialization": {
+      "expect": ["detection-perf-data-extra/prisma.ts:55"],
+      "clean": ["detection-perf-data-extra/prisma.ts:59"]
+    },
+    "promise-combinator-serial-await": {
+      "expect": ["detection-perf-data-extra/dashboard.ts:6", "detection-perf-data-extra/dashboard.ts:14"],
+      "clean": ["detection-perf-data-extra/dashboard.ts:10", "detection-perf-data-extra/dashboard.ts:18"]
+    }
+  }
+}

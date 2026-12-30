@@ -1,0 +1,9 @@
+{
+  "name": "detection-perf-data-extra",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@prisma/client": "^5.22.0",
+    "pg": "^8.13.0"
+  }
+}
