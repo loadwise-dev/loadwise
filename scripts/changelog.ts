@@ -184,7 +184,9 @@ function foldFragments(rootDir: string, release?: Release): string[] {
     if (release) startRelease(lines, release);
   }
   separateLongEntries(lines);
+  const gitTimeoutMs = 60_000;
   const tags = spawnSync(requireProgram('git'), ['tag', '--list', 'v*'], {
+    timeout: gitTimeoutMs,
     cwd: rootDir,
     encoding: 'utf8',
     windowsHide: true,

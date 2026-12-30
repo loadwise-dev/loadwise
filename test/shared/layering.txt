@@ -3,8 +3,6 @@ security/polyglot.ts -> performance/polyglot.ts
 shared/analysis/polyglot-compatibility.ts -> performance/types/ast-grep-match.ts
 shared/baseline-command.ts -> security/deps/scan.ts
 shared/cli-dispatch.ts -> performance/db/cli.ts
-shared/cli-dispatch.ts -> performance/evidence/commands.ts
-shared/cli-dispatch.ts -> performance/evidence/commands.ts
 shared/cli-dispatch.ts -> performance/polyglot-command.ts
 shared/cli-dispatch.ts -> performance/polyglot-command.ts
 shared/cli-dispatch.ts -> security/deps/cli.ts
