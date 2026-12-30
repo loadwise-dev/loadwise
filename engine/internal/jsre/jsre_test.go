@@ -1,11 +1,31 @@
 package jsre
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestMatchBudget(t *testing.T) {
+	pattern := MustCompile(`\bname`, "")
+	for _, text := range []string{"name", "éname"} {
+		if budget := pattern.engineFor(text).MatchTimeout; budget <= 0 || budget > 2*time.Second {
+			t.Fatalf("unexpected match budget for %q: %v", text, budget)
+		}
+	}
+}
+
+func TestMatchFailureOmitsSource(t *testing.T) {
+	defer func() {
+		if failure := recover(); failure != "JavaScript regular expression match failed or timed out" {
+			t.Fatalf("unexpected match failure: %v", failure)
+		}
+	}()
+	checkedMatch(nil, errors.New("match timeout on input private source"))
+}
 
 func TestJavaScriptSemantics(t *testing.T) {
 	cases := []struct {

@@ -22,7 +22,7 @@ func (r *Regexp) ExecTail(input *Input, byteOffset int) *Match {
 	}
 	engine, characters := r.prepared(input, byteOffset)
 	characters = characters[from:]
-	found, _ := engine.FindRunesMatchStartingAt(characters, 0)
+	found := checkedMatch(engine.FindRunesMatchStartingAt(characters, 0))
 	if found == nil {
 		return nil
 	}
