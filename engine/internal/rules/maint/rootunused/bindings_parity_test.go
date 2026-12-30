@@ -112,7 +112,7 @@ import { late } from './helpers';`
 
 func TestUnusedLocalVariablesKeepJSXFactories(test *testing.T) {
 	const file = "/project/src/view.tsx"
-	for _, sample := range []struct {
+	for _, sample := range []*struct {
 		name    string
 		text    string
 		options core.CompilerOptions
