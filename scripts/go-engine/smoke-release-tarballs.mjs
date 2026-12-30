@@ -26,6 +26,7 @@ if (!npmCli) throw new Error(`Could not locate npm-cli.js relative to ${process.
 
 const loadwiseTarball = path.join(runnerTemp, 'release-package', `loadwise-${version}.tgz`);
 const engineTarball = path.join(runnerTemp, 'engine-packages', `loadwise-engine-linux-x64-${version}.tgz`);
+const smokeOptions = { cwd: smokeDir, stdio: 'inherit', timeout: 5 * 60_000 };
 
 execFileSync(
   process.execPath,
@@ -39,16 +40,13 @@ execFileSync(
     loadwiseTarball,
     engineTarball,
   ],
-  { cwd: smokeDir, stdio: 'inherit' },
+  smokeOptions,
 );
 
 const engineBin = path.join(smokeDir, 'node_modules', '@loadwise', 'engine-linux-x64', 'bin', 'loadwise-engine');
-execFileSync(engineBin, ['hello'], { cwd: smokeDir, stdio: 'inherit' });
+execFileSync(engineBin, ['hello'], smokeOptions);
 execFileSync(
   process.execPath,
   [npmCli, 'exec', '--no', '--', 'loadwise', 'check', path.join(workspace, 'examples', 'clean')],
-  {
-    cwd: smokeDir,
-    stdio: 'inherit',
-  },
+  smokeOptions,
 );
