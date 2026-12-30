@@ -401,10 +401,12 @@ func (p *literalParser) sequence() (literalSet, bool) {
 	}
 	for p.more() && p.peek() != '|' && p.peek() != ')' {
 		atoms++
+		start := p.position
 		literal, group, isLiteral, ok := p.atom()
 		if !ok {
 			return literalSet{}, false
 		}
+		atom := p.pattern[start:p.position]
 		minimum, quantified, ok := p.quantifier()
 		if !ok {
 			return literalSet{}, false
@@ -420,6 +422,11 @@ func (p *literalParser) sequence() (literalSet, bool) {
 			flush()
 		default:
 			onlyRun = false
+			// A required horizontal separator rules out longer words sharing a short prefix.
+			if minimum > 0 && len(run) > 0 && atom == `[ \t]` {
+				prefix := string(run)
+				consider(literalSet{literals: []string{prefix + " ", prefix + "\t"}})
+			}
 			flush()
 			if minimum > 0 && group.literals != nil {
 				consider(group)

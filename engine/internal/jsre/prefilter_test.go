@@ -37,6 +37,8 @@ func TestPrefilterLiterals(t *testing.T) {
 		exact          bool
 	}{
 		{`PRIVATE KEY`, "", []string{"PRIVATE KEY"}, true},
+		{`(?:open|go[ \t]+-x)`, "", []string{"open", "go ", "go\t"}, false},
+		{`go[ \t]*-x`, "", []string{"go"}, false},
 		{`md5|sha-?1`, "i", []string{"md5", "sha"}, false},
 		{`before|\.pre\b`, "i", []string{"before", ".pre"}, false},
 		{`\baction|\bexport\s*\*`, "", []string{"action", "export"}, false},
