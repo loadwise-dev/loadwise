@@ -19,6 +19,12 @@ const settleMs = 1500;
 const bystanderAgeMs = 60_000;
 const leaderLifetimeMs = 30_000;
 
+function assertCleanupCompleted(cleanup: ReturnType<typeof killOrphanedDescendants>) {
+  const stages = cleanup.stdout?.match(/^(?:startup|ready|inventory|stopping) \d+ms$/gm) ?? [];
+  const reason = cleanup.error?.message ?? `Cleanup exited with signal ${cleanup.signal}.`;
+  assert.equal(cleanup.status, 0, `${reason} (${stages.join(', ') || 'no startup marker'})`);
+}
+
 // Every process in a test tree carries the marker in its command line, so survivors can be found and removed
 // without touching anything else.
 function markedProcessIds(marker: string): number[] {
@@ -103,7 +109,7 @@ test('killOrphanedDescendants stops the descendants of a process that is already
   const pids = ready.map((file) => Number(fs.readFileSync(file, 'utf8')));
   assert.deepEqual(new Set(markedProcessIds(marker)), new Set(pids));
   const cleanup = killOrphanedDescendants(leaderPid, startedAt, endedAt, nodeRoot);
-  assert.equal(cleanup.status, 0, cleanup.error?.message ?? `Cleanup exited with signal ${cleanup.signal}.`);
+  assertCleanupCompleted(cleanup);
   assert.deepEqual(await waitForNoMarkedProcesses(marker), []);
 });
 
@@ -194,7 +200,7 @@ test('killOrphanedDescendants stops a child that its stopped parent never resume
   const endedAt = new Date();
   assert.deepEqual(markedProcessIds(marker), [child]);
   const cleanup = killOrphanedDescendants(Number(leader.pid), startedAt, endedAt, nodeRoot);
-  assert.equal(cleanup.status, 0, cleanup.error?.message ?? `Cleanup exited with signal ${cleanup.signal}.`);
+  assertCleanupCompleted(cleanup);
   assert.deepEqual(markedProcessIds(marker), []);
 });
 

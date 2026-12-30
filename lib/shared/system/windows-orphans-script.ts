@@ -51,12 +51,18 @@ function buildCleanupScript(leaderPid: number, startedAt: Date, endedAt: Date, g
   const rootPrefix = `${normalizeForComparison(gitRoot)}\\`;
   return [
     `$root = '${rootPrefix.replaceAll(/['\u2018-\u201b]/g, '$&$&')}'`,
+    // Only fixed stage names and elapsed times go to the private pipe. Never emit process details.
+    '$clock = [Diagnostics.Stopwatch]::StartNew()',
+    'function Stage($name) { [Console]::Out.WriteLine("$name $($clock.ElapsedMilliseconds)ms") }',
+    "Stage 'startup'",
     `$leader = ${leaderPid}; $endedAt = [datetime]'${endedAt.toISOString()}'`,
     `$known = @{ $leader = [datetime]'${startedAt.toISOString()}' }; $ended = @{ $leader = $endedAt }`,
     ...imagePathLookup,
+    "Stage 'ready'",
     '$quietRound = $false',
     `for ($round = 0; $round -lt ${maxCleanupRounds}; $round++) {`,
     "  $all = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate,ExecutablePath | Where-Object { $_.CreationDate -ge $known[$leader] -and ($executable = ImagePath $_) -and $executable.Replace('/', '\\').ToLowerInvariant().StartsWith($root) })",
+    "  Stage 'inventory'",
     '  $found = @()',
     '  do {',
     '    $added = $false',
@@ -78,6 +84,7 @@ function buildCleanupScript(leaderPid: number, startedAt: Date, endedAt: Date, g
     '    continue',
     '  }',
     '  $quietRound = $false',
+    "  Stage 'stopping'",
     '  foreach ($process in $found) {',
     '    $live = Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue',
     '    if ($live -and [math]::Abs(($live.StartTime - $process.CreationDate).TotalSeconds) -lt 1) {',
