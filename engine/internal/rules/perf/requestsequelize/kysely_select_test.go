@@ -12,8 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-func TestKyselyDerivedTablesAndExecutedQueries(t *testing.T) {
-	const client = `export interface Kysely { selectFrom(source: unknown): SelectQueryBuilder }
+const kyselyTestClient = `export interface Kysely { selectFrom(source: unknown): SelectQueryBuilder }
 	export interface SelectQueryBuilder {
 		selectAll(): SelectQueryBuilder;
 		select(column: string): SelectQueryBuilder;
@@ -21,7 +20,27 @@ func TestKyselyDerivedTablesAndExecutedQueries(t *testing.T) {
 		where(condition: boolean): SelectQueryBuilder;
 		as(name: string): unknown;
 		execute(): Promise<unknown[]>;
+		executeTakeFirst(): Promise<unknown>;
+		executeTakeFirstOrThrow(): Promise<unknown>;
+		compile(): unknown;
 	}`
+
+func TestKyselyIdentifierVariants(t *testing.T) {
+	testprogram.IdentifierVariants(t, "client", `
+import type { Kysely } from "kysely";
+declare const db: Kysely;
+const client = db;
+function query() { {{ref}}.selectFrom("actual").selectAll().execute(); }
+function local(client: any) { {{ref}}.selectFrom("shadow").selectAll().execute(); }
+`, func(t *testing.T, source string) {
+		got := kyselySelectAllReports(t, source)
+		if len(got) != 1 || !strings.Contains(got[0], `selectFrom("actual")`) {
+			t.Errorf("reported %v, want only the aliased Kysely client", got)
+		}
+	})
+}
+
+func TestKyselyDerivedTablesAndExecutedQueries(t *testing.T) {
 	const source = `import type { Kysely } from "kysely";
 	declare const db: Kysely, filter: boolean;
 	declare function consume(rows: Promise<unknown[]>): void;
@@ -35,9 +54,33 @@ func TestKyselyDerivedTablesAndExecutedQueries(t *testing.T) {
 	db.selectFrom("unawaited").selectAll().execute();
 	const pending = db.selectFrom("stored").selectAll().execute();
 	consume(pending);
+	const first = db.selectFrom("first").selectAll();
+	first.compile();
+	first.executeTakeFirst();
+	const required = db.selectFrom("required").selectAll();
+	required.executeTakeFirstOrThrow();
+	required.compile();
+	const preview = db.selectFrom("preview").selectAll();
+	preview.compile();
 	db.selectFrom("cleared").selectAll().clearSelect().select("id").execute();
 	db.selectFrom("unused").selectAll();`
-	project := testprogram.New(t, map[string]string{"main.ts": source, "node_modules/kysely/index.d.ts": client})
+	calls := kyselySelectAllReports(t, source)
+	want := []string{
+		`db.selectFrom("both").selectAll()`,
+		`db.selectFrom("direct").selectAll()`,
+		`db.selectFrom("unawaited").selectAll()`,
+		`db.selectFrom("stored").selectAll()`,
+		`db.selectFrom("first").selectAll()`,
+		`db.selectFrom("required").selectAll()`,
+	}
+	if !slices.Equal(calls, want) {
+		t.Errorf("reported %v, want %v", calls, want)
+	}
+}
+
+func kyselySelectAllReports(t *testing.T, source string) []string {
+	t.Helper()
+	project := testprogram.New(t, map[string]string{"main.ts": source, "node_modules/kysely/index.d.ts": kyselyTestClient})
 	main := project.File(t, "main.ts")
 	context := rule.NewContext(project.Engine.Scan, project.Engine, main, "perf")
 	var calls []string
@@ -49,15 +92,7 @@ func TestKyselyDerivedTablesAndExecutedQueries(t *testing.T) {
 			checkKyselySelectAll(node, context)
 		}
 	})
-	want := []string{
-		`db.selectFrom("both").selectAll()`,
-		`db.selectFrom("direct").selectAll()`,
-		`db.selectFrom("unawaited").selectAll()`,
-		`db.selectFrom("stored").selectAll()`,
-	}
-	if !slices.Equal(calls, want) {
-		t.Errorf("reported %v, want %v", calls, want)
-	}
+	return calls
 }
 
 func BenchmarkBuilderChain(b *testing.B) {

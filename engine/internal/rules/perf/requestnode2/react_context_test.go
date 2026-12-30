@@ -5,10 +5,101 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+func TestReactContextConfirmsOnlyForwardedInputs(t *testing.T) {
+	const source = `
+	import {createContext as create, useId as makeId, useState} from 'react';
+	const Theme = create(null);
+	export function ThemeRoot({children: content, mode, enabled = true}) {
+		return (<Theme.Provider value={{mode, enabled, dark: false}}>{content}</Theme.Provider>);
+	}
+	export const Field = ({children}) => {
+		const id = makeId();
+		return <Theme value={{field: id}}>{children}</Theme>;
+	};
+	export function Stateful({children}) {
+		const [mode] = useState();
+		return <Theme.Provider value={{mode}}>{children}</Theme.Provider>;
+	}
+	export const Child = ({mode}) => <Theme.Provider value={{mode}}><Item /></Theme.Provider>;
+	export function Shadow({children, mode}) {
+		if (mode) {
+			const mode = getMode();
+			return <Theme.Provider value={{mode}}>{children}</Theme.Provider>;
+		}
+	}
+	export const Spread = ({children, ...rest}) => <Theme value={{...rest}}>{children}</Theme>;
+	export const Dynamic = ({children, mode = getMode()}) => <Theme value={{mode}}>{children}</Theme>;
+	export const Cached = ({children, mode}) => useMemo(() => <Theme value={{mode}}>{children}</Theme>, [mode]);
+	`
+	project := testprogram.New(t, map[string]string{"provider.tsx": source})
+	main := project.File(t, "provider.tsx")
+	context := rule.NewContext(project.Engine.Scan, project.Engine, main, "perf")
+	var confirmations []bool
+	context.Reporter = func(_ *rule.Context, report rule.Report) {
+		confirmations = append(confirmations, report.Details != nil &&
+			report.Details.String("confidence") == "confirmed" && report.Details.String("confidenceReason") == evidence.FreshProviderValue)
+	}
+	tsx.ForEachDescendant(main.AsNode(), func(node *ast.Node) {
+		if ast.IsJsxOpeningElement(node) {
+			checkReactContextValueRecreated(node, context)
+		}
+	})
+	if !slices.Equal(confirmations, []bool{true, true, false, false, false, false, false, false}) {
+		t.Errorf("provider confirmations = %v", confirmations)
+	}
+}
+
+func TestPhase5ProviderProofOnly(t *testing.T) {
+	const source = `
+	import {createContext, forwardRef, useId} from 'react';
+	const Theme = createContext(null);
+	export const Wrapper = ({children, mode}) => <Theme.Provider value={{mode}}><section><>{children}</></section></Theme.Provider>;
+	const Input = forwardRef(({className, ...rest}, ref) => {
+		const id = useId();
+		return <Theme.Provider value={{id}}><div ref={ref} {...rest} /></Theme.Provider>;
+	});
+	export const Render = ({children, mode}) => <Theme.Provider value={{mode}}><Child render={() => children} /></Theme.Provider>;
+	const Missing = forwardRef(({children: ignored, ...rest}, ref) =>
+		<Theme.Provider value={{empty: false}}><div {...rest} /></Theme.Provider>);
+	const Replaced = forwardRef(({...rest}, ref) =>
+		<Theme.Provider value={{empty: false}}><div {...rest} children="replacement" /></Theme.Provider>);
+	`
+	project := testprogram.New(t, map[string]string{"provider.tsx": source})
+	file := project.File(t, "provider.tsx")
+	scan := project.Engine.Scan
+	scan.SkipRules = map[string]bool{"unbounded-promise-all": true, "json-stringify-in-loop": true}
+	const provider = "react-context-value-recreated"
+	for _, example := range []struct {
+		onlyProof, skip bool
+		expected        []bool
+	}{
+		{false, false, []bool{true, true, false, false, false}},
+		{true, false, []bool{true, true}},
+		{false, true, nil},
+	} {
+		scan.ProofOnlyRules = map[string]bool{provider: example.onlyProof}
+		scan.SkipRules[provider] = example.skip
+		context := rule.NewContext(scan, project.Engine, file, "perf")
+		var confirmations []bool
+		context.Reporter = func(_ *rule.Context, report rule.Report) {
+			confirmations = append(confirmations, report.Details != nil && report.Details.String("confidenceReason") == evidence.FreshProviderValue)
+		}
+		tsx.ForEachDescendant(file.AsNode(), func(node *ast.Node) {
+			if ast.IsJsxOpeningElement(node) {
+				CheckPhase5PerfNode(context, node)
+			}
+		})
+		if !slices.Equal(confirmations, example.expected) {
+			t.Errorf("onlyProof=%v skip=%v got %v want %v", example.onlyProof, example.skip, confirmations, example.expected)
+		}
+	}
+}
 
 func TestReactContextUsesEffectiveValue(t *testing.T) {
 	const source = `

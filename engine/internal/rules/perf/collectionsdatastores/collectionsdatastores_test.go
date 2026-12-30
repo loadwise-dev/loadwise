@@ -424,7 +424,7 @@ func TestParsingCallee(t *testing.T) {
 			t.Errorf("parsingCallee(%q) = %v, want %v", text, got, want)
 		}
 	}
-	if !requestedFileSuffix.Test("name.endsWith( '.yaml'") || requestedFileSuffix.Test("name.endsWith('.txt'") {
+	if !requestedFileSuffix.Test(".yaml") || requestedFileSuffix.Test(".txt") || requestedFileSuffix.Test("name.endsWith('.yaml')") {
 		t.Error("requestedFileSuffix")
 	}
 }

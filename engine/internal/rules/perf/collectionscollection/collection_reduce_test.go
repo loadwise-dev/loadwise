@@ -145,3 +145,49 @@ func TestFiniteLiteralDomain(t *testing.T) {
 		t.Error("string is unbounded")
 	}
 }
+
+func TestCopiesArrayPrefix(t *testing.T) {
+	examples := []struct {
+		reducer string
+		want    bool
+	}{
+		{"(acc, item) => [...acc, item]", true},
+		{"(acc, item) => item.ok ? [...acc, item] : acc", true},
+		{"(acc, item) => { if (!item.ok) return acc; return acc.concat([item]); }", true},
+		{"(acc, item) => { if (item.ok) return [...acc, item]; return []; }", false},
+		{"(acc, item) => { acc.length = 0; return [...acc, item]; }", false},
+		{"(acc, item) => { mutate(acc); return [...acc, item]; }", false},
+		{"(acc, item) => { if (item.ok) return [...acc, item]; }", false},
+		{"(acc, item) => [...acc, ...config]", false},
+		{"(acc, item) => acc.concat(item.children)", false},
+		{"(acc, item) => [...item, ...acc]", false},
+	}
+	var source strings.Builder
+	source.WriteString("interface Array<T> {length: number; [index: number]: T;} declare const rows: number[];\n")
+	for _, example := range examples {
+		source.WriteString("rows.reduce(" + example.reducer + ", []);\n")
+	}
+	statements, typeChecker := reducerStatements(t, source.String())
+	for index, example := range examples {
+		call := statements[index+2].Expression()
+		arguments := tsx.Arguments(call)
+		callback := arguments[0]
+		var copySite *ast.Node
+		tsx.ForEachDescendant(callback.Body(), func(node *ast.Node) {
+			if ast.IsIdentifier(node) && node.Text() == "acc" {
+				parent := tsx.Parent(node)
+				if ast.IsSpreadElement(parent) {
+					copySite = parent
+				} else if ast.IsPropertyAccessExpression(parent) && parent.Name().Text() == "concat" {
+					copySite = node
+				}
+			}
+		})
+		if copySite == nil {
+			t.Fatalf("missing copy in %s", example.reducer)
+		}
+		if got := copiesArrayPrefix(call.Expression().Expression(), arguments[1], callback, copySite, typeChecker); got != example.want {
+			t.Errorf("%s: copiesArrayPrefix = %t, want %t", example.reducer, got, example.want)
+		}
+	}
+}

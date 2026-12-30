@@ -150,8 +150,9 @@ func TestPrisma8EmittedContract(t *testing.T) {
 	"fields":{"authorId":{"column":"author_id"},"title":{"column":"title"}}}}}}}},
 	"storage":{"namespaces":{"public":{"entries":{"table":{"posts":{
 	"columns":{"author_id":{"dataType":"pg/int4"},"title":{"dataType":"pg/text"}},
-	"indexes":[{"columns":["author_id"],"name":"by_author"},{"columns":["title"],"name":"by_title"}],
-	"uniques":[{"columns":["title"]}],
+	"indexes":[{"columns":["author_id"],"name":"by_author","where":null},{"columns":["title"],"name":"by_title"},
+	{"columns":["title"],"name":"partial","where":{"active":true}}],
+	"uniques":[{"columns":["title"],"where":null}],
 	"foreignKeys":[{"index":{"name":"by_author"},"source":{"columns":["author_id"]},"target":{"tableName":"User","columns":["id"]}}]
 	}}}}}}}`
 	files := schemaProject(map[string]string{

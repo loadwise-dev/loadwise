@@ -4,10 +4,74 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+func TestMongooseRepositoryHydrationProof(t *testing.T) {
+	for _, example := range []struct {
+		name, arguments, mutation, conversion string
+		confirmed                             bool
+	}{
+		{"omitted options", "filter", "", "", true},
+		{"provided options", "filter, options", "", "", false},
+		{"injected lean", "filter", "builder.lean();", "", false},
+		{"assigned options", "filter", "options.enhance = configure;", "", false},
+		{"custom conversion", "filter", "", "{ getters: true }", false},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			project := testprogram.New(t, map[string]string{
+				"main.ts": `import type { Model } from 'mongoose';
+class Repository {
+  constructor(private model: Model<Row>) {}
+  async findOne(filter, options: any = {}) {
+    const { session, ...rest } = options;
+    let builder = this.model.findOne(filter, null, rest.query).read('primary');
+    if (session) builder.session(session);
+    ` + example.mutation + `
+    if (options.enhance) builder = options.enhance(builder);
+    const doc = await builder;
+    if (!doc) return null;
+    return doc.toObject(` + example.conversion + `);
+  }
+  async get() { return this.findOne(` + example.arguments + `); }
+}`,
+			})
+			file := project.File(t, "main.ts")
+			var reports []rule.Report
+			context := &rule.Context{Program: project.Engine, Scan: project.Engine.Scan, File: file, Checker: project.Checker,
+				Reporter: func(_ *rule.Context, report rule.Report) { reports = append(reports, report) },
+			}
+			var caller *ast.Node
+			tsx.ForEachDescendant(file.AsNode(), func(node *ast.Node) {
+				if ast.IsCallExpression(node) && tsx.Text(file, node.Expression()) == "this.findOne" {
+					caller = node
+				}
+			})
+			if caller == nil {
+				t.Fatal("repository call missing")
+			}
+			checkMongooseMissingLean(caller, file, context)
+			if len(reports) != 1 {
+				t.Fatalf("expected one repository finding, got %d", len(reports))
+			}
+			details := reports[0].Details
+			confirmed := details != nil && details.String("confidence") == "confirmed" &&
+				details.String("confidenceReason") == evidence.HydratedProjection
+			if confirmed != example.confirmed {
+				t.Fatalf("expected confirmed=%v, got %+v", example.confirmed, details)
+			}
+			reports = nil
+			context.Scan.ProofOnlyRules = map[string]bool{"mongoose-missing-lean": true}
+			checkMongooseMissingLean(caller, file, context)
+			if (len(reports) != 0) != example.confirmed {
+				t.Fatalf("proof-only scan returned %d findings, expected confirmed=%v", len(reports), example.confirmed)
+			}
+		})
+	}
+}
 
 func TestMongooseLeanReturnContracts(t *testing.T) {
 	for _, example := range []struct {

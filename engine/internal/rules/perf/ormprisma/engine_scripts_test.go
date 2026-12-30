@@ -195,6 +195,8 @@ func TestTableOwner(t *testing.T) {
 	for table, want := range map[string][2]string{
 		"items": {"", ""}, "app.items": {"", "app"}, "[shop].[dbo].[items]": {"shop", ""}, "[shop].[old].[items]": {"shop", "old"},
 		"shop..items": {"shop", ""}, `"a.b".items`: {"", "a.b"},
+		`"a..b".items`: {"", "a..b"}, "[a..b]..items": {"a..b", ""},
+		"`a..b`.items": {"", "a..b"}, `"a""..b".items`: {"", `a""..b`},
 	} {
 		if database, owner := tableOwner(table, ""); database != want[0] || owner != want[1] {
 			t.Errorf("%s: got %q and %q, want %q", table, database, owner, want)

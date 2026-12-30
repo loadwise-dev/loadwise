@@ -36,9 +36,9 @@ func init() {
 
 // TraceInspection is TraceInspection of traces.ts.
 type TraceInspection struct {
-	ScannedSpans    int
-	EligibleDbSpans int
-	Findings        []*rule.Finding
+	ScannedSpans    int             `json:"scannedSpans"`
+	EligibleDbSpans int             `json:"eligibleDbSpans"`
+	Findings        []*rule.Finding `json:"findings"`
 }
 
 const (
@@ -891,7 +891,7 @@ func traceImpactObject(impact *model.LoopImpact) *rule.Object {
 
 // InspectTraces is inspectTraces(document, { threshold }) of traces.ts.
 func InspectTraces(document any, threshold int) (*TraceInspection, error) {
-	if threshold < 2 {
+	if threshold < 2 || float64(threshold) > maxSafeInteger {
 		return nil, fmt.Errorf("Trace threshold must be an integer of at least 2.")
 	}
 	duplicateReads := datastoresevidence.NewDuplicateReads()

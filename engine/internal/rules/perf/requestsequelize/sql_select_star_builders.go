@@ -149,6 +149,7 @@ var knexNonRowSteps = map[string]bool{
 	"toQuery":       true,
 }
 var kyselyNonRowSteps = map[string]bool{"as": true, "compile": true, "union": true, "unionAll": true, "clearSelect": true}
+var kyselyExecutors = map[string]bool{"execute": true, "executeTakeFirst": true, "executeTakeFirstOrThrow": true}
 var singleRowSteps = map[string]bool{"first": true, "executeTakeFirst": true, "executeTakeFirstOrThrow": true}
 
 const singleRowReasonText = "A single-row lookup transfers little data; an explicit column list still keeps newly added sensitive columns out of the result."
@@ -804,7 +805,7 @@ func executesStoredKyselyQuery(top *ast.Node, typeChecker *checker.Checker) bool
 		if coresyntaxast.EnclosingFunction(use) != owner {
 			continue
 		}
-		if next, ok := nextChainStep(use); ok && next.name == "execute" {
+		if next, ok := nextChainStep(use); ok && kyselyExecutors[next.name] {
 			return true
 		}
 	}
@@ -856,8 +857,7 @@ func checkKyselySelectAll(call *ast.Node, context *rule.Context) {
 		if kyselyNonRowSteps[step.name] && step.name != "clearSelect" {
 			return
 		}
-		switch step.name {
-		case "execute", "executeTakeFirst", "executeTakeFirstOrThrow":
+		if kyselyExecutors[step.name] {
 			executed = true
 		}
 	}

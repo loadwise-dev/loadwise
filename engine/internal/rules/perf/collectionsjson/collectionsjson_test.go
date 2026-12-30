@@ -6,6 +6,19 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
+func TestOptionalTotalCondition(t *testing.T) {
+	for _, name := range []string{"country", "account", "discount", "firstName", "subtotal", "redistribute"} {
+		if optionalTotalCondition.Test("req.query." + name) {
+			t.Errorf("unrelated guard %q", name)
+		}
+	}
+	for _, name := range []string{"includeCount", "withTotal", "firstPage", "isFirstPage", "cachedTotal", "include_count", "redis", "page === 1"} {
+		if !optionalTotalCondition.Test("req.query." + name) {
+			t.Errorf("missed guard %q", name)
+		}
+	}
+}
+
 func TestSqlCountOnly(t *testing.T) {
 	cases := []struct {
 		text  string

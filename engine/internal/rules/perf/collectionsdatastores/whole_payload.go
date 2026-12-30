@@ -399,25 +399,59 @@ func requestDerivedSymbols(
 	return symbols
 }
 
-var smallTextFilePattern = jsre.MustCompile(`['"]\.(?:ya?ml|json|toml|ini|tf|md)['"]|['"]Dockerfile['"]`, "")
+var smallTextFilePattern = jsre.MustCompile(`^(?:\.(?:ya?ml|json|toml|ini|tf|md)|Dockerfile)$`, "")
 var parsingCallee = jsre.MustCompile(`^(?:JSON\.parse|yaml\.load|toml\.parse|ini\.parse)$`, "i")
-var requestedFileSuffix = jsre.MustCompile(`\.endsWith\(\s*['"]\.(?:ya?ml|tf|json|md)['"]`, "")
-var splitCall = jsre.MustCompile(`\.split\(`, "")
+var requestedFileSuffix = jsre.MustCompile(`^\.(?:ya?ml|tf|json|md)$`, "")
 
-func isParsedOrTransformedRead(call *ast.Node) bool {
+func isParsedOrTransformedRead(call, path *ast.Node) bool {
 	parent := tsx.Parent(skipByteWrappers(call))
 	if ast.IsCallExpression(parent) {
-		calleeText := nodeText(expressionOf(parent))
-		if parsingCallee.Test(calleeText) {
+		if name, ok := coresyntaxast.MemberPath(expressionOf(parent)); ok && parsingCallee.Test(name) {
 			return true
 		}
 	}
-	handler := requestsources.EnclosingRequestHandler(call)
-	if handler == nil || !coresyntaxast.HasFunctionBody(handler) {
+	// Only a fixed final component determines the suffix. A fallback literal does not.
+	value := sharedmisc.UnwrapExpression(path)
+	if ast.IsBinaryExpression(value) && value.AsBinaryExpression().OperatorToken.Kind == ast.KindPlusToken {
+		value = sharedmisc.UnwrapExpression(value.AsBinaryExpression().Right)
+	} else if ast.IsCallExpression(value) {
+		name, _ := coresyntaxast.CalleeName(value, nil)
+		arguments := tsx.Arguments(value)
+		if len(arguments) == 0 || (name != "join" && name != "resolve") {
+			return false
+		}
+		value = sharedmisc.UnwrapExpression(arguments[len(arguments)-1])
+	}
+	return ast.IsStringLiteralLike(value) && smallTextFilePattern.Test(value.Text())
+}
+
+func splitsReadText(call, path, body *ast.Node, typeChecker *checker.Checker) bool {
+	pathName, known := coresyntaxast.MemberPath(path)
+	if !known {
 		return false
 	}
-	text := nodeText(call)
-	return smallTextFilePattern.Test(text)
+	read := skipByteWrappers(call)
+	declaration := tsx.Parent(read)
+	hasSuffix, splits := false, false
+	tsx.ForEachDescendant(body, func(node *ast.Node) {
+		if !ast.IsCallExpression(node) || !ast.IsPropertyAccessExpression(expressionOf(node)) {
+			return
+		}
+		access := expressionOf(node)
+		receiver := expressionOf(access)
+		switch access.Name().Text() {
+		case "endsWith":
+			suffix := astkit.Argument(node, 0)
+			if suffix != nil && ast.IsStringLiteralLike(suffix) && requestedFileSuffix.Test(suffix.Text()) {
+				name, ok := coresyntaxast.MemberPath(receiver)
+				hasSuffix = hasSuffix || ok && name == pathName
+			}
+		case "split":
+			splits = splits || receiver == read || (ast.IsVariableDeclaration(declaration) &&
+				ast.IsIdentifier(receiver) && astkit.FirstDeclaration(receiver, typeChecker) == declaration)
+		}
+	})
+	return hasSuffix && splits
 }
 
 // A decoded text response may be a template or a manifest. If one branch
@@ -462,15 +496,15 @@ func checkRequestFileRead(call *ast.Node, context *rule.Context) {
 		return
 	}
 	handler := requestsources.EnclosingRequestHandler(call)
-	if handler == nil || !coresyntaxast.HasFunctionBody(handler) || isParsedOrTransformedRead(call) {
+	if handler == nil || !coresyntaxast.HasFunctionBody(handler) || isParsedOrTransformedRead(call, path) {
 		return
 	}
 	requestMention := requestMentions(handler, context.Checker)
 	if !requestMention(path, requestDerivedSymbols(handler, context.Checker, requestMention)) {
 		return
 	}
-	handlerText := nodeText(handler.Body())
-	if requestedFileSuffix.Test(handlerText) && splitCall.Test(handlerText) {
+	if strings.Contains(context.Text, "endsWith") && strings.Contains(context.Text, "split") &&
+		splitsReadText(call, path, handler.Body(), context.Checker) {
 		return
 	}
 	anchor := expressionOf(call)
@@ -639,13 +673,16 @@ func pushesFromStream(pushCall *ast.Node) bool {
 	return false
 }
 
-func accumulatesStream(chunks *ast.Node, scope *ast.Node) bool {
+func accumulatesStream(chunks *ast.Node, scope *ast.Node, typeChecker *checker.Checker) bool {
+	binding := typeChecker.GetSymbolAtLocation(chunks)
 	for _, use := range collectionsjson.IdentifierUses(scope, chunks.Text(), nil) {
 		access := tsx.Parent(use)
 		call := tsx.Parent(access)
 		if ast.IsPropertyAccessExpression(access) &&
+			expressionOf(access) == use &&
 			access.Name().Text() == "push" &&
-			ast.IsCallExpression(call) &&
+			ast.IsCallExpression(call) && expressionOf(call) == access &&
+			typeChecker.GetSymbolAtLocation(use) == binding &&
 			pushesFromStream(call) {
 			return true
 		}
@@ -653,8 +690,20 @@ func accumulatesStream(chunks *ast.Node, scope *ast.Node) bool {
 	return false
 }
 
-func isBufferConcat(access *ast.Node) bool {
-	return ast.IsPropertyAccessExpression(access) && access.Name().Text() == "concat" && nodeText(expressionOf(access)) == "Buffer"
+func isBufferConcat(access *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsPropertyAccessExpression(access) || access.Name().Text() != "concat" {
+		return false
+	}
+	receiver := expressionOf(access)
+	if !ast.IsIdentifier(receiver) || receiver.Text() != "Buffer" {
+		return false
+	}
+	if coresyntaxast.IsUnshadowedGlobal(receiver, "Buffer", typeChecker) {
+		return true
+	}
+	binding := coresyntaxast.ImportedMember(receiver, typeChecker)
+	return binding != nil && binding.Exported != nil && *binding.Exported == "Buffer" &&
+		(binding.Module == "node:buffer" || binding.Module == "buffer")
 }
 
 func checkBufferedStream(call *ast.Node, access *ast.Node, context *rule.Context) {
@@ -663,14 +712,14 @@ func checkBufferedStream(call *ast.Node, access *ast.Node, context *rule.Context
 	if chunks != nil {
 		chunkList = sharedmisc.UnwrapExpression(chunks)
 	}
-	if !isBufferConcat(access) || chunkList == nil || !ast.IsIdentifier(chunkList) {
+	if !isBufferConcat(access, context.Checker) || chunkList == nil || !ast.IsIdentifier(chunkList) {
 		return
 	}
 	var scope *ast.Node
 	if owner := tsx.FindAncestor(call, coresyntaxast.HasFunctionBody); owner != nil {
 		scope = owner.Body()
 	}
-	if scope == nil || !accumulatesStream(chunkList, scope) || !isOnlyWrittenOut(call, scope, false, context.Checker) {
+	if scope == nil || !accumulatesStream(chunkList, scope, context.Checker) || !isOnlyWrittenOut(call, scope, false, context.Checker) {
 		return
 	}
 	context.Report(

@@ -47,7 +47,7 @@ const (
 
 // Conditions that mean the total is optional or only worked out once.
 var (
-	optionalTotalCondition = jsre.MustCompile(`total|count|cache|redis|first|page\s*(?:===?|<=?)\s*[01]\b|offset\s*===?\s*0|!\s*(?:cursor|skip|offset)`, "i")
+	optionalTotalCondition = jsre.MustCompile(`(?:^|[^a-z0-9$])(?:(?:include|with|need|show|fetch|skip|cached)?(?:total|count|totalCount)|cache(?:d|Hit|Miss)?|redis|(?:is)?first(?:Page)?)(?![a-z0-9$])|page\s*(?:===?|<=?)\s*[01]\b|offset\s*===?\s*0|!\s*(?:cursor|skip|offset)`, "i")
 	cacheCallee            = jsre.MustCompile(`cache|memo|remember|getOrSet|wrap`, "i")
 	parentKey              = jsre.MustCompile(`^(?:_?id|\w+Id|\w+_id)$`, "")
 	numericCallee          = jsre.MustCompile(`^(?:Math\.|Number$)`, "")

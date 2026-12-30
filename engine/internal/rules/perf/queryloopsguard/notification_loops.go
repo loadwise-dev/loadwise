@@ -65,7 +65,7 @@ func providersByMethod() map[string][]*Provider {
 	all := providers()
 	byMethod := make(map[string][]*Provider)
 	for i := range all {
-		for _, method := range all[i].Methods.Values() {
+		for method := range all[i].Methods.All {
 			byMethod[method] = append(byMethod[method], &all[i])
 		}
 	}

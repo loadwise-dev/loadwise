@@ -67,6 +67,17 @@ func normalizeRelativeSubdir(value string) string {
 	return cleaned
 }
 
+var nuxtPagePatterns = rule.NewKey[*rule.Memo[string, *jsre.Regexp]]("frontendseo.nuxtPagePatterns")
+
+func configuredPagePattern(scan *rule.Scan, directory string) *jsre.Regexp {
+	patterns := nuxtPagePatterns.InScan(scan, func() *rule.Memo[string, *jsre.Regexp] {
+		return &rule.Memo[string, *jsre.Regexp]{}
+	})
+	return patterns.Get(directory, func() *jsre.Regexp {
+		return jsre.MustCompile("^"+escapeRegExp(directory)+`/(.+)\.vue$`, "i")
+	})
+}
+
 func nuxtPage(context *rule.Context, sourceFile *ast.SourceFile) *nuxtPageInfo {
 	page := scriptComponent(context.FS(), sourceFile, ".vue")
 	if page == nil {
@@ -91,7 +102,7 @@ func nuxtPage(context *rule.Context, sourceFile *ast.SourceFile) *nuxtPageInfo {
 		pattern = defaultSourcePage
 	}
 	if configuredPages != "" {
-		pattern = jsre.MustCompile("^"+escapeRegExp(configuredPages)+`/(.+)\.vue$`, "i")
+		pattern = configuredPagePattern(context.Scan, configuredPages)
 	}
 	match := pattern.Exec(relativeTarget)
 	if match == nil {

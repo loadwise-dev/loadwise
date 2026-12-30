@@ -56,10 +56,16 @@ func isDefaultSchema(owner, dialect string) bool {
 }
 
 // A quoted part of a name can hold a dot. SQL Server leaves the default schema empty, as in `shop..items`.
-var namePart = regexp.MustCompile("\\[[^\\]]*\\]|\"[^\"]*\"|`[^`]*`|[^.]+")
+var namePart = regexp.MustCompile("\\[(?:[^\\]]|\\]\\])*\\]|\"(?:[^\"]|\"\")*\"|`(?:[^`]|``)*`|\\.\\.|[^.]+")
 
 func nameParts(name string) []string {
-	return namePart.FindAllString(strings.ReplaceAll(name, "..", ".dbo."), -1)
+	parts := namePart.FindAllString(name, -1)
+	for index, part := range parts {
+		if part == ".." {
+			parts[index] = "dbo"
+		}
+	}
+	return parts
 }
 
 // A SET inside a function's definition has no semicolon in front of it and changes nothing for later statements. In a

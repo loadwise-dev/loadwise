@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -15,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
@@ -479,14 +479,21 @@ func findKeySides(call *ast.Node) *model.FindKeySides {
 	sides := [2]*ast.Node{callsyntax.SkipOuterExpressions(comparison.Left), callsyntax.SkipOuterExpressions(comparison.Right)}
 	for index, side := range sides {
 		root := side
+		var segments []string
 		for ast.IsPropertyAccessExpression(root) {
-			root = tsx.Unreparse(root.Expression())
+			separator := "."
+			if root.QuestionDotToken() != nil {
+				separator = "?."
+			}
+			segments = append(segments, separator+root.Name().Text())
+			root = callsyntax.SkipOuterExpressions(tsx.Unreparse(root.Expression()))
 		}
-		if side != root && ast.IsIdentifier(root) && root.Text() == parameterName {
+		if len(segments) > 0 && ast.IsIdentifier(root) && root.Text() == parameterName {
+			slices.Reverse(segments)
 			return &model.FindKeySides{
 				Parameter: found.InnerBinding,
 				Item:      side,
-				Path:      jskit.SliceFrom(tsx.Text(ast.GetSourceFileOfNode(side), side), jskit.Length(parameterName)),
+				Path:      strings.Join(segments, ""),
 				Probe:     sides[1-index],
 			}
 		}
@@ -775,13 +782,62 @@ func findExitsLoop(call model.MethodCall, owner model.RepeatOwner) bool {
 	return parent == owner
 }
 
+// A returned map over two caller-supplied arrays has no internal size limit.
+// Require a direct projection so short-circuit searches or guarded calls don't qualify.
+func projectsLookupInputs(call model.MethodCall, owner model.RepeatOwner, context *rule.Context) bool {
+	if !ast.IsArrowFunction(owner) {
+		return false
+	}
+	mapping := tsx.Parent(sharedmisc.OutermostExpression(owner))
+	if !ast.IsCallExpression(mapping) || !ast.IsPropertyAccessExpression(mapping.Expression()) ||
+		mapping.Expression().Name().Text() != "map" {
+		return false
+	}
+	result := sharedmisc.OutermostExpression(mapping)
+	parent := tsx.Parent(result)
+	if !ast.IsReturnStatement(parent) && !(ast.IsArrowFunction(parent) && parent.Body() == result) {
+		return false
+	}
+	projection := owner.Body()
+	if ast.IsBlock(projection) {
+		statements := tsx.Statements(projection)
+		if len(statements) != 1 || !ast.IsReturnStatement(statements[0]) || statements[0].Expression() == nil {
+			return false
+		}
+		projection = statements[0].Expression()
+	}
+	for current := call; current != projection; current = tsx.Parent(current) {
+		switch tsx.Parent(current).Kind {
+		case ast.KindParenthesizedExpression, ast.KindPropertyAccessExpression, ast.KindPropertyAssignment, ast.KindObjectLiteralExpression,
+			ast.KindNonNullExpression, ast.KindAsExpression, ast.KindSatisfiesExpression, ast.KindTypeAssertionExpression:
+		default:
+			return false
+		}
+	}
+	iteration := collections.IterationInput(owner)
+	receiver := tsx.Unreparse(call.Expression().Expression())
+	return independentLookupInputs(context, receiver, iteration) && collections.IsStandardArrayCall(mapping, context.Checker) &&
+		context.Checker.IsArrayType(context.Checker.GetTypeAtLocation(iteration)) &&
+		context.Checker.IsArrayType(context.Checker.GetTypeAtLocation(receiver))
+}
+
 func CheckFind(call model.MethodCall, context *rule.Context) {
 	found := findComparison(call)
 	if found == nil {
 		return
 	}
+	proofOnly := context.Scan.ProofOnly(findRuleID)
+	var projectedOwner *ast.Node
+	if proofOnly {
+		// A direct projection cannot cross a function boundary. Rule out other
+		// shapes before tracing array provenance and scanning for writes.
+		projectedOwner = tsx.FindAncestor(call, ast.IsFunctionLike)
+		if projectedOwner == nil || call.Expression().Name().Text() != "find" || !projectsLookupInputs(call, projectedOwner, context) {
+			return
+		}
+	}
 	owner := collections.ReusableArrayOwner(call, context.Checker)
-	if owner == nil || findExitsLoop(call, owner) {
+	if owner == nil || findExitsLoop(call, owner) || proofOnly && projectedOwner != owner {
 		return
 	}
 	comparison := found.Comparison.AsBinaryExpression()
@@ -821,6 +877,11 @@ func CheckFind(call model.MethodCall, context *rule.Context) {
 	// Evidence alone decides confirmation; settings withdraw it when a contextual reason survives.
 	if confirmed != nil {
 		details = rule.NewObject().Assign(details).Assign(confirmed)
+	}
+	if reviewReason == "" && method == "find" && (proofOnly || projectsLookupInputs(call, owner, context)) {
+		details = rule.NewObject().Assign(details).Set("confidence", "confirmed").Set("confidenceReason", evidence.RepeatedSearch)
+	} else if proofOnly {
+		return
 	}
 	context.Report(call.Expression().Name(), "array-repeated-find", fmt.Sprintf("Each item can rescan the lookup array with %s(), so cost grows with items times rows. Build `const byKey = new Map()` once (first match wins) and call `byKey.get(key)`; keep the original key-equality semantics.", method), reviewReason, details)
 }

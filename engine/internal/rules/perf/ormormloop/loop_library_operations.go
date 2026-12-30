@@ -17,6 +17,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -463,15 +464,65 @@ func objectionOperation(call *ast.Node, name string, context *rule.Context) *lib
 	return &libraryOperation{executes: !batched, write: write}
 }
 
+func mysqlBindings(call *ast.Node, context *rule.Context) *ast.Node {
+	values := skipOuterExpressions(astkit.Argument(call, 1))
+	if configured := propertyValue(astkit.Argument(call, 0), "values"); configured != nil &&
+		(values == nil || ast.IsArrowFunction(values) || ast.IsFunctionExpression(values)) {
+		values = skipOuterExpressions(configured)
+	}
+	if values != nil && ast.IsIdentifier(values) {
+		if initializer := perfanalysis.InitializerOf(values, context.Checker); initializer != nil && ast.IsArrayLiteralExpression(initializer) {
+			return initializer
+		}
+	}
+	return values
+}
+
+func mysqlBindsList(call *ast.Node, sql string, context *rule.Context) bool {
+	placeholders := mysqlListPlaceholder.All(sql)
+	if len(placeholders) == 0 {
+		return false
+	}
+	values := mysqlBindings(call, context)
+	if values == nil {
+		return false
+	}
+	if !ast.IsArrayLiteralExpression(values) {
+		// A typed array of arrays supplies a list at each placeholder.
+		if !isArrayType(values, context) {
+			return false
+		}
+		types := context.Checker.GetTypeArguments(context.Checker.GetTypeAtLocation(values))
+		return len(types) == 1 && collections.IsArrayType(types[0], context.Checker)
+	}
+	// mysql2 consumes one value per ? or ??, including identifier placeholders.
+	position, offset := 0, 0
+	for _, placeholder := range placeholders {
+		prefix := sql[offset:placeholder.Index]
+		position += strings.Count(prefix, "?") - strings.Count(prefix, "??")
+		if position >= len(values.Elements()) {
+			break
+		}
+		binding := skipOuterExpressions(values.Elements()[position])
+		boundType := context.Checker.GetTypeAtLocation(binding)
+		if ast.IsArrayLiteralExpression(binding) || (boundType != nil && (checker.IsTupleType(boundType) || collections.IsArrayType(boundType, context.Checker))) {
+			return true
+		}
+		offset = placeholder.Index
+	}
+	return false
+}
+
 func mysqlOperation(call *ast.Node, name string, context *rule.Context) *libraryOperation {
 	if !mysqlMethods[name] {
 		return nil
 	}
 	statement := astkit.Argument(call, 0)
 	text, hasText := leadingSqlText(statement)
-	if (hasText && (nonBatchableSql.Test(text) || (name == "query" && mysqlListPlaceholder.Test(text)))) ||
+	if hasText && nonBatchableSql.Test(text) ||
 		runsLoopItemAsSql(statement, context) ||
-		!iteratesCollection(call, context) {
+		!iteratesCollection(call, context) ||
+		(hasText && name == "query" && mysqlBindsList(call, text, context)) {
 		return &libraryOperation{executes: false, write: false}
 	}
 	return &libraryOperation{executes: true, write: hasText && writeSql.Test(text)}

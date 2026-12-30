@@ -14,7 +14,7 @@ func TestMySQLMixinQueries(t *testing.T) {
 	const mixins = `
 		type Constructor = new (...args: any[]) => {};
 		declare function QueryableBase<T extends Constructor>(base: T): {
-			new (...args: any[]): { query(sql: string, values: number[], cb?: Function): any };
+			new (...args: any[]): { query(sql: string | {sql: string, values: unknown[]}, values?: unknown[], cb?: Function): any };
 		} & T;
 		declare function ExecutableBase<T extends Constructor>(base: T): {
 			new (...args: any[]): { execute(sql: string, values: number[]): Promise<unknown> };
@@ -34,6 +34,15 @@ func TestMySQLMixinQueries(t *testing.T) {
 					await conn.execute(sql, [id]);
 					await cache.query(sql, [id]);
 					await pool.query("SELECT id FROM items WHERE id IN (?)", [id]);
+					await pool.query("SELECT id FROM items WHERE id IN (?)", [ids]);
+					const keys = [id, id + 1] as const;
+					await pool.query("SELECT ?? FROM items WHERE id IN (?)", ["id", keys]);
+					const params = [id, ids];
+					await pool.query("SELECT id FROM items WHERE tenant IN (?) AND id IN (?)", params);
+					await pool.query("SELECT id FROM items WHERE tenant = ? AND id IN (?)", [id, ids]);
+					await pool.query({sql: "SELECT id FROM items WHERE id IN (?)", values: [[id, id + 1]]});
+					await pool.query("INSERT INTO items VALUES ?", [[[id], [id + 1]]]);
+					await pool.query("INSERT INTO items VALUES ?", [id]);
 				}
 				await Promise.all(ids.map(id => pool.query(sql, [id])));
 			}`,
@@ -43,7 +52,7 @@ func TestMySQLMixinQueries(t *testing.T) {
 	var findings []string
 	context.Reporter = func(_ *rule.Context, report rule.Report) {
 		if report.RuleID == "orm-query-in-loop" {
-			findings = append(findings, testprogram.Text(main, report.Node))
+			findings = append(findings, testprogram.Text(main, tsx.Parent(tsx.Parent(report.Node))))
 		}
 	}
 	tsx.ForEachDescendant(main.AsNode(), func(node *ast.Node) {
@@ -51,7 +60,14 @@ func TestMySQLMixinQueries(t *testing.T) {
 			CheckOrmQuery(node, context)
 		}
 	})
-	if !slices.Equal(findings, []string{"query", "execute", "query"}) {
+	want := []string{
+		"pool.query(sql, [id], () => {})",
+		"conn.execute(sql, [id])",
+		`pool.query("SELECT id FROM items WHERE id IN (?)", [id])`,
+		`pool.query("INSERT INTO items VALUES ?", [id])`,
+		"pool.query(sql, [id])",
+	}
+	if !slices.Equal(findings, want) {
 		t.Fatalf("mysql2 loop methods = %v", findings)
 	}
 }

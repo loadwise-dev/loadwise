@@ -21,7 +21,7 @@ import (
 // A Sequelize or Mongoose record loaded by key only to change a few scalar fields
 // and `save()` it, which costs a read and a write where one UPDATE would do. Instance hooks, save
 // middleware, custom validators, optimistic versioning and virtual fields make `save()` do more than
-// the write, so any of them in the project keeps the rule quiet.
+// the write. Check Mongoose field validators on the model's own schema.
 const instanceRuleID = "orm-load-then-save"
 
 type ormFlavor struct {
@@ -42,7 +42,7 @@ var sequelize = &ormFlavor{
 var mongoose = &ormFlavor{
 	packages:   []string{"mongoose"},
 	loads:      []string{"findById", "findOne"},
-	saveExtras: jsre.MustCompile(`\.(?:pre|post)\s*\(\s*(?:\[[^\]]*?)?['"](?:init|save|validate|find(?:One)?|update(?:One|Many))['"]|\.path\s*\([^)]*\)\s*\.validate\s*\(|\bvalidate\s*:|\brequired\s*:\s*(?:function\b|\()|\boptimisticConcurrency['"]?\s*:\s*(?:true\b|\[)`, ""),
+	saveExtras: jsre.MustCompile(`\.(?:pre|post)\s*\(\s*(?:\[[^\]]*?)?['"](?:init|save|validate|find(?:One)?|update(?:One|Many))['"]|\.path\s*\([^)]*\)\s*\.validate\s*\(|\brequired\s*:\s*(?:function\b|\()|\boptimisticConcurrency['"]?\s*:\s*(?:true\b|\[)`, ""),
 	skipped:    "save() middleware will not run.",
 }
 

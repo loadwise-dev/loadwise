@@ -6,6 +6,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -124,6 +125,29 @@ func TestModelAttributeKindsAndAliases(t *testing.T) {
 		alias := astkit.Argument(statements[3].Expression(), index)
 		if got := unwrapConstAlias(alias, typeChecker).Text(); got != expected {
 			t.Errorf("alias %s resolved as %s, want %s", alias.Text(), got, expected)
+		}
+	}
+}
+
+func TestMongooseValidationIsScopedToReferencedFields(t *testing.T) {
+	project := testprogram.New(t, map[string]string{
+		"config.ts": `// validate: true
+			export const options = { validate: true };`,
+		"fields.ts": `export const checked = { type: String, validate: value => !!value };`,
+		"model.ts": `import { checked } from "./fields";
+			const nickname = { type: String, validate: Boolean };
+			const plain = { type: String };
+			check({ name: String, note: plain, other: plain }, { nickname }, { note: checked },
+				{ names: [checked] }, { name: { type: String, validate: Boolean } });`,
+	})
+	if programSourceMatches(project.Engine, mongoose.saveExtras) {
+		t.Fatal("a comment, config or unrelated validator suppressed the entire program")
+	}
+	main := project.File(t, "model.ts")
+	arguments := tsx.Arguments(testprogram.Find(main, ast.IsCallExpression))
+	for index, fields := range arguments {
+		if got := hasDocumentValidation(fields, project.Checker); got != (index != 0) {
+			t.Errorf("schema %s validation = %v", testprogram.Text(main, fields), got)
 		}
 	}
 }

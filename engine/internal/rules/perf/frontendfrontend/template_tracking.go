@@ -422,6 +422,7 @@ func bindingNames(text string) []string {
 // A key such as `item` in `{ item: true }` names a property and reads nothing; the shorthand `{ item }` is a read.
 var objectKeyBefore = jsre.MustCompile(`[{,]\s*$`, "")
 var objectKeyAfter = jsre.MustCompile(`^\s*:`, "")
+var loopVariableRead = jsre.MustCompile(`(?<![.\w$])[$A-Z_a-z][$\w]*(?![\w$])`, "g")
 
 func isObjectKey(text string, start int, length int) bool {
 	return objectKeyBefore.Test(text[:start]) && objectKeyAfter.Test(text[start+length:])
@@ -439,11 +440,12 @@ func readsLoopVariable(loop frontendjsx.Attribute, condition frontendjsx.Attribu
 	aliases := bindingNames(withoutDefaults)
 	expression := quotedText.ReplaceClosable(*condition.Value, func(*jsre.Match) string { return "''" }, quotedTextRules...)
 	for _, alias := range aliases {
-		escaped := strings.ReplaceAll(alias, "$", `\$`)
+		if !strings.Contains(expression, alias) {
+			continue
+		}
 		visible := withoutShadowingCallbacks(expression, alias)
-		reads := jsre.MustCompile(`(?<![.\w$])`+escaped+`(?![\w$])`, "g")
-		for _, match := range reads.All(visible) {
-			if !isObjectKey(visible, match.Index, len(alias)) {
+		for _, match := range loopVariableRead.All(visible) {
+			if match.Groups[0] == alias && !isObjectKey(visible, match.Index, len(alias)) {
 				return true
 			}
 		}

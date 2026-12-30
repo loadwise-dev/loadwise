@@ -21,12 +21,16 @@ import (
 
 // SignatureDeclaration returns nil where the TS returns undefined.
 func SignatureDeclaration(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	if declaration := singleCallDeclaration(call, typeChecker); declaration != nil {
+	if declaration, known := directCallDeclaration(call, typeChecker); known {
 		return declaration
 	}
 	if signature := typeChecker.GetResolvedSignature(call); signature != nil && signature.Declaration() != nil {
 		return signature.Declaration()
 	}
+	return calleeSymbolDeclaration(call, typeChecker)
+}
+
+func calleeSymbolDeclaration(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	name := tsx.Unreparse(call.Expression())
 	if ast.IsPropertyAccessExpression(name) {
 		name = name.Name()
@@ -40,23 +44,29 @@ func SignatureDeclaration(call *ast.Node, typeChecker *checker.Checker) *ast.Nod
 
 // With one callable signature, argument checking and generic inference cannot select a different declaration.
 // Look up the callee's type at this call site so aliases and flow narrowing still apply.
-func singleCallDeclaration(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
+func directCallDeclaration(call *ast.Node, typeChecker *checker.Checker) (*ast.Node, bool) {
 	if !ast.IsCallExpression(call) || len(call.Arguments()) == 0 {
-		return nil
+		return nil, false
 	}
 	callee := call.Expression()
 	if !ast.IsIdentifier(callee) && !ast.IsPropertyAccessExpression(callee) && !ast.IsElementAccessExpression(callee) {
-		return nil
+		return nil, false
 	}
 	calleeType := typeChecker.GetTypeAtLocation(callee)
+	// For an any call the checker visits every argument but always returns a signature
+	// without a declaration. Use the same symbol fallback, even when it too is absent.
+	if calleeType == typeChecker.GetAnyType() {
+		return calleeSymbolDeclaration(call, typeChecker), true
+	}
 	if calleeType.Flags()&checker.TypeFlagsObject == 0 {
-		return nil
+		return nil, false
 	}
 	signatures := typeChecker.GetCallSignatures(typeChecker.GetApparentType(calleeType))
 	if len(signatures) != 1 {
-		return nil
+		return nil, false
 	}
-	return signatures[0].Declaration()
+	declaration := signatures[0].Declaration()
+	return declaration, declaration != nil
 }
 
 // IsProjectFunction is the type guard `declaration is FunctionWithBody`.
