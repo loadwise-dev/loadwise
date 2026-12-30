@@ -48,7 +48,7 @@ type openingWindow struct {
 
 func parseScript(file, source string) *ast.SourceFile {
 	kind := core.ScriptKindTS
-	if strings.HasSuffix(file, "x") {
+	if strings.HasSuffix(file, "x") || strings.HasSuffix(file, "X") {
 		kind = core.ScriptKindTSX
 	}
 	return parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/window.ts", Path: tspath.Path("/window.ts")}, source, kind)

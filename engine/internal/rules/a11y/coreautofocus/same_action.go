@@ -228,8 +228,12 @@ func loopNames(element *template.MarkupElement, document *template.MarkupDocumen
 	}).([]string)
 }
 
+func hasFileSuffix(file, suffix string) bool {
+	return len(file) >= len(suffix) && strings.EqualFold(file[len(file)-len(suffix):], suffix)
+}
+
 func isScriptFile(file string) bool {
-	return strings.HasSuffix(file, ".tsx") || strings.HasSuffix(file, ".jsx") || strings.HasSuffix(file, ".js") || strings.HasSuffix(file, ".ts")
+	return hasFileSuffix(file, ".tsx") || hasFileSuffix(file, ".jsx") || hasFileSuffix(file, ".js") || hasFileSuffix(file, ".ts")
 }
 
 var forwardedClick = regexp.MustCompile(`^(?:this\.)?(?:\$refs\.)?([\w$]+)(?:\.current|\.value|\.nativeElement)?\.click\(\)$`)
@@ -243,7 +247,7 @@ func forwardsClick(element *template.MarkupElement, context *RuleContext, ancest
 		return false
 	}
 	name := regexp.QuoteMeta(target[1])
-	named := regexp.MustCompile(`\s(?:ref|bind:this)\s*=\s*[{"']?\s*` + name + `\s*[}"']?[\s/>]|\s#` + name + `[\s=/>]`)
+	named := template.DynamicPattern(`\s(?:ref|bind:this)\s*=\s*[{"']?\s*` + name + `\s*[}"']?[\s/>]|\s#` + name + `[\s=/>]`)
 	return slices.ContainsFunc(template.WalkElements(element.Children), func(child *template.MarkupElement) bool {
 		// Stylesheets often remove a file input from the page, and from the Tab order with it.
 		return forwardTargets[child.TagName] && !template.IsStaticValue(child, "type", "file") && !child.IsConditional && !child.HasSpreadAttributes && !hiddenByClass(child) &&

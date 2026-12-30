@@ -228,7 +228,7 @@ func isLayerClass(styles, name string) bool {
 	if !strings.Contains(styles, "."+name) {
 		return false
 	}
-	rule := regexp.MustCompile(`\.` + regexp.QuoteMeta(name) + `\s*(?:,[^{}]*)?\{([^{}]*)`).FindStringSubmatch(styles)
+	rule := template.DynamicPattern(`\.` + regexp.QuoteMeta(name) + `\s*(?:,[^{}]*)?\{([^{}]*)`).FindStringSubmatch(styles)
 	return rule != nil && fixedStyle.MatchString(rule[1]) && edgeStyle.MatchString(rule[1])
 }
 
@@ -251,10 +251,21 @@ var comment = regexp.MustCompile(`(?m)(?:^|\s)//[^\n]*$|/\*[^*]*\*/`)
 // Sound or video that a closing function stops belongs to what it closes.
 var stoppingCall = regexp.MustCompile(`\bstop(?:All)?(?:Sound|Audio|Video|Music|Playback)s?\(`)
 
+type closingHandlerKey struct {
+	handler string
+	empty   bool
+}
+
 // closesSomething reports that the handler closes, hides or clears and does nothing that reads as another action. An
 // empty layer over the screen exists only while something is open, so a toggle closes it too.
 func closesSomething(handler string, context *RuleContext, empty bool) bool {
-	body := stoppingCall.ReplaceAllString(namedBody(context, handler), "")
+	return context.Document.Memo(closingHandlerKey{handler, empty}, func() any {
+		return closesByAction(handler, namedBody(context, handler), empty)
+	}).(bool)
+}
+
+func closesByAction(handler, body string, empty bool) bool {
+	body = stoppingCall.ReplaceAllString(body, "")
 	handler = strings.ReplaceAll(comment.ReplaceAllString(handler, ""), "closest", "")
 	if switchedOn.MatchString(handler) || otherAction.MatchString(handler) || otherAction.MatchString(functionHeader.ReplaceAllString(body, "")) {
 		return false
@@ -275,7 +286,7 @@ func isReceived(name string, document *template.MarkupDocument) bool {
 	if strings.Contains(name, "props.") {
 		return true
 	}
-	return regexp.MustCompile(`\{[^{}();]*\b` + regexp.QuoteMeta(name) + `\b[^{}();]*\}\s*(?::[^=;]*)?(?:\)\s*(?:=>|\{)|=\s*(?:this\.)?props\b)`).MatchString(document.Text)
+	return template.DynamicPattern(`\{[^{}();]*\b` + regexp.QuoteMeta(name) + `\b[^{}();]*\}\s*(?::[^=;]*)?(?:\)\s*(?:=>|\{)|=\s*(?:this\.)?props\b)`).MatchString(document.Text)
 }
 
 // isOwnersHandler accepts a callback or event of the component, which the file itself does not define.
@@ -376,7 +387,7 @@ func escapeCloses(context *RuleContext, layer closing) bool {
 // holdsLatest is true when `<name>Ref` is kept pointing at the function, as React code does for listeners.
 func holdsLatest(context *RuleContext, name string) bool {
 	quoted := regexp.QuoteMeta(name)
-	return regexp.MustCompile(`\b` + quoted + `Ref\s*=\s*useRef\(\s*` + quoted + `\s*\)|\b` + quoted + `Ref\.current\s*=\s*` + quoted + `\b`).
+	return template.DynamicPattern(`\b` + quoted + `Ref\s*=\s*useRef\(\s*` + quoted + `\s*\)|\b` + quoted + `Ref\.current\s*=\s*` + quoted + `\b`).
 		MatchString(context.Document.Text)
 }
 
@@ -412,9 +423,9 @@ func closingOf(handler string, context *RuleContext) closing {
 	if cleared := clearedState.FindStringSubmatch(handler); cleared != nil {
 		layer.states = append(layer.states, cleared[1]+cleared[2])
 		// The control must be able to clear the state, so one that only sets it to true opens the layer instead.
-		change := `\b` + regexp.QuoteMeta(cleared[2]) + `(?:\.value)?\s*=\s*(?:[^=\st]|t[^r])`
+		change := `(?:^|[^\w$])` + regexp.QuoteMeta(cleared[2]) + `(?:\.value)?\s*=\s*(?:[^=\st]|t[^r])`
 		if cleared[1] != "" {
-			change = `\bset` + cleared[1] + `\(\s*(?:[^\st]|t[^r])`
+			change = `\bset` + regexp.QuoteMeta(cleared[1]) + `\(\s*(?:[^\st]|t[^r])`
 		}
 		layer.clears = regexp.MustCompile(change)
 	}
@@ -423,7 +434,7 @@ func closingOf(handler string, context *RuleContext) closing {
 
 // excludesBranch: `v-if="wide"` and `v-if="!wide"` never render together.
 func excludesBranch(layer, control *template.MarkupElement, document *template.MarkupDocument) bool {
-	if !layer.IsConditional || !control.IsConditional || !strings.HasSuffix(document.File, ".vue") {
+	if !layer.IsConditional || !control.IsConditional || !hasFileSuffix(document.File, ".vue") {
 		return false
 	}
 	shown := vueIfFlag.FindStringSubmatch(template.TextFrom(document, layer.Line, layer.Column))
@@ -433,7 +444,7 @@ func excludesBranch(layer, control *template.MarkupElement, document *template.M
 
 // insideInertTemplate: Vue leaves a `<template>` without a directive out of the page, and the markup tree drops it.
 func insideInertTemplate(layer, control *template.MarkupElement, document *template.MarkupDocument) bool {
-	if !strings.HasSuffix(document.File, ".vue") {
+	if !hasFileSuffix(document.File, ".vue") {
 		return false
 	}
 	from, to := template.TextFrom(document, layer.Line, layer.Column), template.TextFrom(document, control.Line, control.Column)
@@ -468,4 +479,4 @@ func standsAlone(layer *template.MarkupElement, document *template.MarkupDocumen
 
 type usableElementsKey struct{}
 
-var clearedName = regexp.MustCompile(`\bset([A-Z]\w*)\(|([A-Za-z_$][\w$]*)(?:\.value)?\s*=\s*(?:false|null|undefined|!|''|"")|toggle([A-Z]\w*)\(`)
+var clearedName = regexp.MustCompile(`\bset([A-Z$][\w$]*)\(|([A-Za-z_$][\w$]*)(?:\.value)?\s*=\s*(?:false|null|undefined|!|''|"")|toggle([A-Z]\w*)\(`)

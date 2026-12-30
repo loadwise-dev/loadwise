@@ -9,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontext"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 )
 
@@ -18,9 +19,9 @@ func init() {
 	rule.RegisterAnalyzer(rule.Analyzer{Pillar: pillar, AnalyzeFile: analyzeFile, Order: order})
 }
 
-// Both patterns use no class of Go regexp that differs from JavaScript; `(?i)` is the `i` flag.
 var (
-	jsxExtension = regexp.MustCompile(`(?i)\.[jt]sx$`)
+	jsxExtension      = regexp.MustCompile(`(?i)\.[jt]sx$`)
+	inlineTemplateKey = regexp.MustCompile(`\btemplate\b`)
 	// TypeScript parses every JavaScript file with JSX enabled, so React projects may keep components in `.js` files.
 	javaScriptExtension = regexp.MustCompile(`(?i)\.[cm]?js$`)
 )
@@ -44,14 +45,16 @@ func HasJsx(context *rule.Context) bool {
 			return true
 		}
 		return javaScriptExtension.MatchString(fileName) &&
-			(strings.Contains(context.Text, "</") || strings.Contains(context.Text, "/>"))
+			(strings.Contains(context.Text, "</") || strings.Contains(context.Text, "/>")) &&
+			context.File.AsNode().SubtreeFacts()&ast.SubtreeContainsJsx != 0
 	})
 }
 
 // HasAngularComponent is `hasAngularComponent` of analyzeFile.
 func HasAngularComponent(context *rule.Context) bool {
 	return hasAngularComponent.InFile(context, func() bool {
-		return strings.Contains(context.Text, "@angular/core") && strings.Contains(context.Text, "template")
+		// Component may be imported under an alias, and template may be quoted.
+		return strings.Contains(context.Text, "@angular/core") && inlineTemplateKey.MatchString(context.Text)
 	})
 }
 

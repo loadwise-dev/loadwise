@@ -145,17 +145,19 @@ func (reader menuReader) isRepeated(part *template.MarkupElement) bool {
 	return isRepeated(part, document) || loopBefore.MatchString(document.Text[max(offsetOf(reader.wrapper, document), at-loopLead):at])
 }
 
+var returnedLink = regexp.MustCompile(`(?:\breturn\b|=>)\s*\(?\s*(<(?:a|Nav[Ll]ink|Link|RouterLink|NuxtLink)\s)`)
+
 // drawsLinkFrom also reads a component that is declared inside the one that uses it.
 func drawsLinkFrom(component, prop string, context *RuleContext) bool {
 	if rendersLinkFrom(component, prop, context) {
 		return true
 	}
 	body := onlyBody(context, component)
-	link := regexp.MustCompile(`(?:\breturn\b|=>)\s*\(?\s*(<(?:a|Nav[Ll]ink|Link|RouterLink|NuxtLink)\s)`).FindStringSubmatchIndex(body)
+	link := returnedLink.FindStringSubmatchIndex(body)
 	if link == nil || branchWord.MatchString(body[:link[0]]) {
 		return false
 	}
 	tag := body[link[2]:]
 	tag = tag[:contentStart(tag)]
-	return !unreachableLink.MatchString(tag) && regexp.MustCompile(`\s(?:href|to)=\{`+prop+`\}`).MatchString(tag)
+	return !unreachableLink.MatchString(tag) && template.DynamicPattern(`\s(?:href|to)=\{`+regexp.QuoteMeta(prop)+`\}`).MatchString(tag)
 }

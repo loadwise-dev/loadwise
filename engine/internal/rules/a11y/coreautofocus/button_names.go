@@ -147,16 +147,34 @@ func scriptWritesName(element *template.MarkupElement, context *RuleContext) boo
 }
 
 var templateReference = regexp.MustCompile(`\s#([A-Za-z_$][\w$]*)[\s=/>]`)
+var viewChild = regexp.MustCompile(`(?:^|[^\w$])ViewChild\(\s*['"]([\w$]+)['"][^\n]*?\)\s*(?:(?:private|public|protected|readonly)\s+)*([\w$]+)`)
+
+const nativeElement = `this\.([\w$]+)\??\.nativeElement`
+
+var localElement = regexp.MustCompile(`([\w$]+)\s*=\s*(?:<[\w$]+>\s*)?` + nativeElement + `\b`)
+var elementNameWrite = regexp.MustCompile(`(?:` + nativeElement + `|([\w$]+))` + nameProperties)
 
 func writesNameByReference(source, reference string) bool {
-	property := regexp.MustCompile(`ViewChild\(\s*['"]` + regexp.QuoteMeta(reference) + `['"][^\n]*\)\s*(?:(?:private|public|protected|readonly)\s+)*([\w$]+)`).FindStringSubmatch(source)
-	if property == nil {
+	var property string
+	for _, child := range viewChild.FindAllStringSubmatch(source, -1) {
+		if child[1] == reference {
+			property = child[2]
+			break
+		}
+	}
+	if property == "" {
 		return false
 	}
-	native := `this\.` + regexp.QuoteMeta(property[1]) + `\??\.nativeElement`
-	holders := []string{native}
-	for _, local := range regexp.MustCompile(`([\w$]+)\s*=\s*(?:<[\w$]+>\s*)?`+native+`\b`).FindAllStringSubmatch(source, -1) {
-		holders = append(holders, `\b`+regexp.QuoteMeta(local[1]))
+	locals := map[string]bool{}
+	for _, local := range localElement.FindAllStringSubmatch(source, -1) {
+		if local[2] == property {
+			locals[local[1]] = true
+		}
 	}
-	return regexp.MustCompile(`(?:` + strings.Join(holders, "|") + `)` + nameProperties).MatchString(source)
+	for _, write := range elementNameWrite.FindAllStringSubmatch(source, -1) {
+		if write[1] == property || locals[write[2]] {
+			return true
+		}
+	}
+	return false
 }

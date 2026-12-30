@@ -97,12 +97,24 @@ func followsOwnersHighlight(element *template.MarkupElement, handler string, con
 }
 
 func scrollsWhenCurrent(source, flag string) bool {
-	return regexp.MustCompile(`\b\w*[Ss]croll\w*\(\s*` + flag + `\b|\bref=\{\s*` + flag + `\s*\?\s*\w*[Rr]ef\b|` +
+	return template.DynamicPattern(`\b\w*[Ss]croll\w*\(\s*` + flag + `\b|\bref=\{\s*` + flag + `\s*\?\s*\w*[Rr]ef\b|` +
 		`\bif\s*\(\s*` + flag + `\b[^;]*scrollIntoView`).MatchString(source)
 }
 
+var directProp = regexp.MustCompile(`(?:^|[^\w$])props\.([A-Za-z_$][\w$]*)`)
+var destructuredProps = regexp.MustCompile(`\(\s*\{([^{}]*)\}\s*[:)]|\{([^{}]*)\}\s*=\s*(?:this\.)?props(?:$|[^\w$])`)
+
 // isParameterProp: the name is one the component takes out of its props, in the parameter or in the body.
 func isParameterProp(name, source string) bool {
-	return strings.Contains(source, "props."+name) ||
-		regexp.MustCompile(`\(\s*\{[^{}]*\b`+name+`\b[^{}]*\}\s*[:)]|\{[^{}]*\b`+name+`\b[^{}]*\}\s*=\s*(?:this\.)?props\b`).MatchString(source)
+	for _, prop := range directProp.FindAllStringSubmatch(source, -1) {
+		if prop[1] == name {
+			return true
+		}
+	}
+	for _, props := range destructuredProps.FindAllStringSubmatch(source, -1) {
+		if mentionsName(props[1]+props[2], name) {
+			return true
+		}
+	}
+	return false
 }

@@ -144,10 +144,10 @@ func rendersLinkFrom(component, prop string, context *RuleContext) bool {
 		}
 		name := regexp.QuoteMeta(prop)
 		// An attribute is written without spaces around the `=`, an assignment with them.
-		if regexp.MustCompile(`(?m)(?:^|[;{]|\b(?:const|let|var))\s*` + name + `\s+=\s`).MatchString(source) {
+		if template.DynamicPattern(`(?m)(?:^|[;{]|\b(?:const|let|var))\s*` + name + `\s+=\s`).MatchString(source) {
 			return false
 		}
-		takesProp := regexp.MustCompile(`\s(?:href|to)=\{` + name + `\}`)
+		takesProp := template.DynamicPattern(`\s(?:href|to)=\{` + name + `\}`)
 		return slices.ContainsFunc(linkTag.FindAllStringIndex(source, -1), func(start []int) bool {
 			tag := source[start[0]:]
 			tag = tag[:contentStart(tag)]

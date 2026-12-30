@@ -19,7 +19,7 @@ const noSubmitEffectReason = "Submitting this form runs nothing the file shows, 
 
 // submitEffectReason says why a click on the typeless button does nothing beyond its own handler, or "". The missing
 // type only matters when submitting the form visibly does something else.
-func submitEffectReason(element, form *template.MarkupElement, click *template.MarkupAttribute, context *RuleContext) string {
+func submitEffectReason(element, form *template.MarkupElement, click *template.MarkupAttribute, context *RuleContext, defaultClick bool) string {
 	document := context.Document
 	if setsOwnType(element) {
 		return "The directive on this button sets type=\"button\" itself."
@@ -35,7 +35,7 @@ func submitEffectReason(element, form *template.MarkupElement, click *template.M
 		return noSubmitEffectReason
 	}
 	if submit == nil {
-		if angularCancelsSubmit(form, click, document) && isDefaultButton(form, click) && isMainAction(element, click, document) {
+		if defaultClick && isMainAction(element, click, document) {
 			return "This looks like the form's first submit button and its main action, which the default submit type fits. Check that Angular handles this form, so the page does not reload, and that Enter should run the action."
 		}
 		if isOnlySubmitOfItsForm(element, form, document) {

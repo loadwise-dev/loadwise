@@ -35,6 +35,8 @@ export class DeviceComponent {}`
 		"first is of another form":      {map[string]string{page: first(`<button form="search"`)}, true},
 		"first is in a tab":             {map[string]string{page: strings.Replace(strings.Replace(markup, "<button", "<mat-tab><button", 1), "</button>", "</button></mat-tab>", 1)}, true},
 		"both in a tab":                 {map[string]string{page: strings.Replace(strings.Replace(markup, "<button", "<mat-tab><button", 1), "</form>", "</mat-tab></form>", 1)}, false},
+		"nested conditional branch":     {map[string]string{page: `<form><input><mat-tab><div *ngIf="open"><button (click)="stepBack()">Previous</button></div><button (click)="discardAll()">Discard</button></mat-tab></form>`}, true},
+		"earlier sibling after branch":  {map[string]string{page: `<form><input><mat-tab><ng-template><button type="submit">Other</button></ng-template><button type="submit">Save</button><button (click)="discardAll()">Discard</button></mat-tab></form>`}, false},
 		"global error style":            {map[string]string{"/app/src/styles.scss": `form.ng-submitted .ng-invalid { border-color: red; }`}, true},
 		"own error style":               {map[string]string{folder + "device.component.css": `.ng-submitted .ng-invalid { color: red; }`}, true},
 		"child fields with Material":    {map[string]string{page: strings.Replace(markup, "<input", "<app-address></app-address><input", 1), "/app/package.json": material}, true},

@@ -25,7 +25,7 @@ func vueDismissAction(element *template.MarkupElement, document *template.Markup
 // in its own container. A different modal's close button cannot dismiss it.
 func repeatsBackdropDismissal(layer *template.MarkupElement, context *RuleContext) bool {
 	document, ancestors := context.Document, context.Ancestors
-	if len(ancestors) == 0 || !strings.HasSuffix(document.File, ".vue") || len(layer.Children) > 0 {
+	if len(ancestors) == 0 || !hasFileSuffix(document.File, ".vue") || len(layer.Children) > 0 {
 		return false
 	}
 	if !fillsContainer(layer) {

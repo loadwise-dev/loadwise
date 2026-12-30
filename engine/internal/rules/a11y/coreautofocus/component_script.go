@@ -82,7 +82,10 @@ var namedHandler = regexp.MustCompile(`^(?:this\.)?([A-Za-z_$][\w$]*)(?:\(\s*(?:
 
 // clickHandlerName is the function a click runs when the handler is only its name or a call passing the event on.
 func clickHandlerName(element *template.MarkupElement, document *template.MarkupDocument) string {
-	handler := strings.TrimSpace(handlerSource(document, template.AttributeNamed(element, "onclick")))
+	return handlerNameOf(strings.TrimSpace(handlerSource(document, template.AttributeNamed(element, "onclick"))))
+}
+
+func handlerNameOf(handler string) string {
 	if match := namedHandler.FindStringSubmatch(handler); match != nil {
 		return match[1]
 	}

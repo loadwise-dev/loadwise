@@ -293,7 +293,7 @@ func runsAction(context *RuleContext, code, action string) bool {
 	if closer != nil && flagIsAboutFocus(context, closer[1]) {
 		wanted = regexp.QuoteMeta(closer[1]) + `\((?:true|false)?\)`
 	}
-	if regexp.MustCompile(`(?:^|[^\w$.])` + wanted).MatchString(written) {
+	if template.DynamicPattern(`(?:^|[^\w$.])` + wanted).MatchString(written) {
 		return true
 	}
 	if soleAction(context, strings.TrimSpace(code), 0) == action {
@@ -317,7 +317,7 @@ func openerShutsLayer(element *template.MarkupElement, handler string, context *
 		return false
 	}
 	name := regexp.QuoteMeta(state)
-	flips := regexp.MustCompile(`^` + name + `=(?:!` + name + `$|` + name + `===?[\w$.]+\?(?:null|false):)|` +
+	flips := template.DynamicPattern(`^` + name + `=(?:!` + name + `$|` + name + `===?[\w$.]+\?(?:null|false):)|` +
 		`^` + regexp.QuoteMeta(setter) + `\((?:!` + name + `\)|\(?([\w$]+)\)?=>!|` + name + `===?[\w$.]+\?(?:null|false):)`)
 	component := componentAt(document, offsetOf(element, document))
 	return slices.ContainsFunc(flippingButtons(context), func(button flippingButton) bool {
@@ -339,10 +339,10 @@ func drawnWhile(element *template.MarkupElement, state string, context *RuleCont
 	name := regexp.QuoteMeta(state)
 	before := offsetOf(element, document)
 	lead := document.Text[max(before-conditionLead, 0):before]
-	if regexp.MustCompile(`(?:\{\s*(?:!!)?` + name + `\b[^{}<>]*&&\s*\(?(?:\s*<>)?|\{#if\s+` + name + `\b[^{}]*\})\s*$`).MatchString(lead) {
+	if template.DynamicPattern(`(?:\{\s*(?:!!)?` + name + `\b[^{}<>]*&&\s*\(?(?:\s*<>)?|\{#if\s+` + name + `\b[^{}]*\})\s*$`).MatchString(lead) {
 		return true
 	}
-	directive := regexp.MustCompile(`(?:v-if|v-show|\*ngIf)="\s*(?:!!)?` + name + `\b`)
+	directive := template.DynamicPattern(`(?:v-if|v-show|\*ngIf)="\s*(?:!!)?` + name + `\b`)
 	return directive.MatchString(startTag(element, document))
 }
 
@@ -406,7 +406,7 @@ func runsForItem(context *RuleContext, keyHandler, function string) bool {
 	if !strings.Contains(body, "ArrowLeft") && !strings.Contains(body, "ArrowDown") {
 		return false
 	}
-	call := regexp.MustCompile(`(?:^|[^\w$])` + regexp.QuoteMeta(function) + `\(`)
+	call := template.DynamicPattern(`(?:^|[^\w$])` + regexp.QuoteMeta(function) + `\(`)
 	return slices.ContainsFunc(actingKey.FindAllStringIndex(body, -1), func(key []int) bool {
 		if !asksForKey(body, key) {
 			return false

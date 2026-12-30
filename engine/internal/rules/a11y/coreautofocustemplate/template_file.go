@@ -220,13 +220,21 @@ func openingTagEnds(text string) []int {
 	return ends
 }
 
-func skipBlock(input *jsre.Input, name string, from int) int {
-	closing := jsre.MustCompile("</"+name+`\s*>`, "ig")
-	match := closing.ExecInput(input, from)
-	if match == nil {
-		return -1
+func skipBlock(text, name string, from int) int {
+	for {
+		offset := strings.Index(text[from:], "</")
+		if offset == -1 {
+			return -1
+		}
+		from += offset + len("</")
+		end := from + len(name)
+		if end <= len(text) && strings.EqualFold(text[from:end], name) {
+			rest := jskit.TrimStart(text[end:])
+			if strings.HasPrefix(rest, ">") {
+				return len(text) - len(rest) + 1
+			}
+		}
 	}
-	return match.End()
 }
 
 // UnsupportedVuePreprocessorError is the error the TS class of that name throws; it travels as a panic value.
@@ -278,7 +286,6 @@ func langAttribute(openingTag string) string {
 // reportMalformed is set.
 func vueTemplateStart(text string, reportMalformed bool) (start int, ok bool) {
 	index := 0
-	input := jsre.NewInput(text)
 	var tagEnds []int
 	for index < len(text) {
 		relativeTagStart := strings.IndexByte(text[index:], '<')
@@ -330,7 +337,7 @@ func vueTemplateStart(text string, reportMalformed bool) (start int, ok bool) {
 			index = tagEnd
 			continue
 		}
-		blockEnd := skipBlock(input, name, tagEnd)
+		blockEnd := skipBlock(text, name, tagEnd)
 		if blockEnd == -1 {
 			if reportMalformed {
 				panic(newUnterminatedVueComponentError("top-level block"))
