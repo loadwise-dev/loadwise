@@ -1,0 +1,8 @@
+{
+  "name": "detection-perf-indexes",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@prisma/client": "^5.22.0"
+  }
+}

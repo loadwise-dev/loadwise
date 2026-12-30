@@ -1,0 +1,16 @@
+datasource db {
+  provider = "postgresql"
+}
+
+model Customer {
+  id        Int      @id
+  storeId   Int
+  adviserId Int
+  name      String
+  email     String   @unique
+  createdAt DateTime @map("created_at")
+  lastVisit DateTime
+
+  @@index([storeId, createdAt])
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
+}
