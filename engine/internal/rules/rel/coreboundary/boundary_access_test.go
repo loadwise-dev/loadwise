@@ -171,6 +171,20 @@ func TestBoundaryBodyAndLibrarySyntax(t *testing.T) {
 	}
 }
 
+func TestAmbientAxiosDataRequiresDeclaredClient(t *testing.T) {
+	const file = "client.ts"
+	const source = `declare const axios: { get(url: string): Promise<{ data: any }> };
+declare const other: typeof axios;
+export async function remote() { const response = await axios.get("/x"); return response.data.page.total }
+export async function local(axios: typeof other) { const response = await axios.get("/x"); return response.data.page.total }
+export async function unrelated() { const response = await other.get("/x"); return response.data.page.total }`
+	project := testprogram.New(t, map[string]string{file: source})
+	context := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, file), "rel")
+	if findings := CheckBoundaryAccess(context, file); len(findings) != 1 || findings[0].Line() != 3 {
+		t.Errorf("expected only the declared client's response to be flagged, got %v", findings)
+	}
+}
+
 func TestAxiosImportRequiresModuleSyntax(t *testing.T) {
 	for source, want := range map[string]bool{
 		"// import client from 'axios'":              false,
@@ -182,8 +196,8 @@ func TestAxiosImportRequiresModuleSyntax(t *testing.T) {
 		"import client = require('axios')":           true,
 		"const http = await import('axios')":         true,
 	} {
-		if got := importsAxios(boundaryContext(source)); got != want {
-			t.Errorf("importsAxios(%q) = %v, want %v", source, got, want)
+		if got := axiosClients(boundaryContext(source)).imported; got != want {
+			t.Errorf("axiosClients(%q).imported = %v, want %v", source, got, want)
 		}
 	}
 }
@@ -194,7 +208,7 @@ func TestBoundaryFilePatternsAndPosition(t *testing.T) {
 			t.Errorf("unexpected config file classification for %q", filename)
 		}
 	}
-	if !importsAxios(boundaryContext("import axios from 'axios'")) || importsAxios(boundaryContext("import client from 'axios-extra'")) {
+	if !axiosClients(boundaryContext("import axios from 'axios'")).imported || axiosClients(boundaryContext("import client from 'axios-extra'")).imported {
 		t.Error("axios import cache must be per file and match a quoted module name")
 	}
 	expression := boundaryExpression("req.body['😀']\u2028  .email")
