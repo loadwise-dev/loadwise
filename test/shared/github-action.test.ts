@@ -539,6 +539,28 @@ test('a SARIF write failure preserves completed scan coverage', (context) => {
   assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'complete' });
 });
 
+test('a markup report with unchecked scripts is incomplete even when the checker returns zero', (context) => {
+  const { directory, run } = fixture(context);
+  const project = path.join(directory, 'markup');
+  fs.mkdirSync(project);
+  fs.writeFileSync(path.join(project, 'index.html'), '<p>Text</p>\n');
+  fs.writeFileSync(path.join(project, 'app.js'), 'export const count = 1;\n');
+  const options = { LOADWISE_PATH: project };
+  const strict = run({ ...options, LOADWISE_STRICT_COVERAGE: 'true' });
+  assert.deepEqual(strict.outputs, { 'exit-code': '2', coverage: 'incomplete' });
+  assert.match(strict.stderr, /left out 1 JavaScript or TypeScript file/);
+  assert.doesNotMatch(strict.stderr, /strict-coverage requires a report/);
+
+  const plain = run({ ...options, LOADWISE_UPLOAD_SARIF: 'false', LOADWISE_ANNOTATIONS: 'false' });
+  assert.deepEqual(plain.outputs, { 'exit-code': '0', coverage: 'incomplete' });
+  assert.match(plain.stdout, /Some JavaScript or TypeScript files were not checked/);
+
+  const ordinary = run(options);
+  assert.equal(ordinary.outputs['exit-code'], '0');
+  assert.equal(ordinary.outputs.coverage, 'incomplete');
+  assert.ok(ordinary.outputs['sarif-file']);
+});
+
 test('strict coverage keeps partial checker diagnostics without claiming a missing report', (context) => {
   const actionRun = fixture(context);
   fs.writeFileSync(path.join(actionRun.project, 'broken.ts'), 'export const broken = ;');

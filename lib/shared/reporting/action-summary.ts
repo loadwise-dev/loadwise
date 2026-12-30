@@ -1,3 +1,4 @@
+import { skippedFileCount } from './exit-code-with-skips.js';
 import { printFindings } from './finding-text.js';
 import { terminalPrinter } from '../system/terminal-safe.js';
 import { impactRankOf } from '../formats/finding-impact.js';
@@ -44,11 +45,10 @@ function findingsTable(entries: readonly ReportEntry[]): string[] {
 
 function actionSummary(entries: readonly ReportEntry[]): string {
   const rows = entries.map(({ pillar, report, coverage }) => {
-    const state = coverage?.status ?? (report ? 'complete' : 'unavailable');
+    const skipped = skippedFileCount(report?.skippedFiles);
+    const state = coverage?.status ?? (!report ? 'unavailable' : skipped > 0 ? 'incomplete' : 'complete');
     const findings = report?.findings.length ?? '—';
-    const skippedFiles = report?.skippedFiles;
-    const skipped = typeof skippedFiles === 'number' ? skippedFiles : (skippedFiles?.length ?? (report ? 0 : '—'));
-    return `| ${pillar} | ${findings} | ${skipped} | ${state} |`;
+    return `| ${pillar} | ${findings} | ${report ? skipped : '—'} | ${state} |`;
   });
   return [
     '## Loadwise check',

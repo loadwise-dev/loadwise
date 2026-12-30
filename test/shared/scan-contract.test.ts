@@ -75,6 +75,61 @@ test('a malformed finding cannot be returned as a typed checker result', () => {
   }
 });
 
+test('malformed skipped files or contradictory coverage cannot produce a complete scan', () => {
+  const performance = { findings: [] };
+  const malformedSkips = [null, {}, -1, 0.5, '0', [null], [{ file: 'a.ts' }], [{ file: 1, reason: 'parse' }]];
+  const malformedCoverage = [
+    null,
+    [],
+    { unknown: { status: 'incomplete', exitCode: 2 } },
+    { performance: null },
+    { performance: { exitCode: 2 } },
+    { performance: { status: 'not-applicable', reason: 'no-supported-sources' } },
+  ];
+  for (const report of [
+    ...malformedSkips.map((skippedFiles) => ({ performance: { ...performance, skippedFiles } })),
+    ...malformedCoverage.map((_coverage) => ({ performance, _coverage })),
+    {
+      performance,
+      accessibility: null,
+      _coverage: { accessibility: { status: 'not-applicable', reason: 'no-frontend-sources', exitCode: 2 } },
+    },
+  ]) {
+    const result = scanResponse(0, JSON.stringify(report), 'partial output');
+    assert.equal(result.status, 'incomplete', JSON.stringify(report));
+    assert.equal(result.exitCode, 2);
+    assert.equal(result.report, null);
+    assert.match(result.notes, /partial output/);
+  }
+});
+
+test('skipped files keep partial checker reports incomplete even without coverage metadata', () => {
+  const findings = [{ ruleId: 'example', message: 'Review.' }];
+  for (const skippedFiles of [2, [{ file: 'a.ts', reason: 'parse error' }]]) {
+    const report = { performance: { findings, skippedFiles }, reliability: { findings: [] } };
+    for (const code of [0, 1, 2]) {
+      const result = scanResponse(code, JSON.stringify(report), 'note');
+      assert.equal(result.status, 'incomplete');
+      assert.equal(result.exitCode, code);
+      assert.deepEqual(result.report, report);
+      assert.deepEqual(result.incompleteCheckers, [{ checker: 'performance', reason: 'skipped-files' }]);
+    }
+    for (const [metadata, reason] of [
+      [{ exitCode: 2 }, 'exit-code-2'],
+      [{ reason: 'no-source-config' }, 'no-source-config'],
+    ] as const) {
+      const _coverage = { performance: { status: 'incomplete', ...metadata } };
+      const result = scanResponse(0, JSON.stringify({ ...report, _coverage }), '');
+      assert.equal(result.status, 'incomplete');
+      assert.deepEqual(result.incompleteCheckers, [{ checker: 'performance', reason }]);
+    }
+  }
+  for (const skippedFiles of [0, []]) {
+    const report = { performance: { findings, skippedFiles } };
+    assert.equal(scanResponse(1, JSON.stringify(report), '').status, 'complete');
+  }
+});
+
 test('explicit checker names and aliases require a report even when another checker succeeded', () => {
   const performance = { findings: [] };
   const stdout = JSON.stringify({ performance });
@@ -121,7 +176,7 @@ test('a checker that could not start for lack of source configuration is incompl
 });
 
 test('explicitly incomplete coverage stays incomplete without a usable reason or exit code', () => {
-  for (const detail of [{}, { reason: null }, { exitCode: null }, { exitCode: 0 }, { exitCode: 2 }]) {
+  for (const detail of [{}, { reason: null }, { reason: ' ' }, { exitCode: null }, { exitCode: 0 }, { exitCode: 2 }]) {
     const performance = { status: 'incomplete', ...detail };
     const stdout = JSON.stringify({ performance: null, _coverage: { performance } });
     const result = scanResponse(0, stdout, '', ['perf']);
