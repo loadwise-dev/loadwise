@@ -404,9 +404,44 @@ const engineReplay = 'engine/internal/engine/testdata/replay/perf.jsonl.gz';
 const windowsGoFile = 'engine/internal/shared/system/git_windows.go';
 const engineWorkflows = ['codeql', 'go-engine', 'go-engine-cpu'];
 const everyTarget = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-arm64', 'win32-x64'];
+const capacityScript = '.github/scripts/ci-capacity-retry.mjs';
+const capacityTest = '.github/scripts/ci-capacity-retry.test.mjs';
 
 // `jobs` are check.yml's besides `CI passed`; `engines` the targets built; `windows` and `node22` their shard counts.
 const cases = [
+  {
+    title: 'CI capacity retry changes run their tests in lint',
+    changed: [capacityScript, capacityTest, 'changes/retry.md'],
+    jobs: ['scope', 'lint'],
+    engines: [],
+    workflows: ['codeql'],
+  },
+  {
+    title: 'CI capacity retry alongside engine code',
+    changed: [capacityScript, capacityTest, engineRule],
+    jobs: [...linuxJobs, 'detection-bench'],
+    engines: ['linux-x64'],
+    workflows: engineWorkflows,
+  },
+  {
+    title: 'CI capacity retry on main',
+    changed: [capacityScript, capacityTest],
+    push: true,
+    jobs: [...linuxJobs, 'engine-other', 'check-compat', 'macos'],
+    engines: ['darwin-arm64', 'linux-x64', 'win32-x64'],
+    windows: 4,
+    node22: 4,
+  },
+  {
+    title: 'CI capacity retry with full-ci',
+    changed: [capacityScript, capacityTest],
+    fullCi: true,
+    jobs: [...linuxJobs, 'engine-other', 'check-compat', 'macos', 'editor-package'],
+    engines: everyTarget,
+    windows: 4,
+    node22: 4,
+    vsix: everyTarget,
+  },
   {
     title: 'Go tests and replay data only',
     changed: [engineTest, engineReplay, 'changes/replay.md'],
@@ -546,6 +581,17 @@ const cases = [
   },
 ];
 
+test('the tooling shortcut requires the retry test and leaves merge groups on normal CI', (context) => {
+  assert.ok(check.jobs.lint.steps.some((step) => !step.if && step.run === 'npm run test:workflows'));
+  assert.equal(manifest.scripts['test:workflows'], 'node --test ".github/scripts/*.test.mjs"');
+  const repository = temporaryRepository(context, ['README.md']);
+  repository.change([capacityScript]);
+  assert.equal(repository.run(scopeStep.run, { GITHUB_EVENT_NAME: 'pull_request' })['tooling-only'], 'false');
+  repository.change([capacityScript, capacityTest]);
+  const queued = repository.run(scopeStep.run, { GITHUB_EVENT_NAME: 'merge_group', MERGE_GROUP_BASE: repository.base });
+  assert.equal(queued['tooling-only'], 'false');
+});
+
 test('check runs the jobs and builds the engines each change needs, and CI passed expects exactly those', (context) => {
   const repository = temporaryRepository(context, ['README.md']);
   const gate = check.jobs.passed.steps.find(({ name }) => name === 'Verify required job results').run;
@@ -561,6 +607,7 @@ test('check runs the jobs and builds the engines each change needs, and CI passe
       STUB_FULL_CI: String(Boolean(expected.fullCi)),
     });
     const results = startedJobs(outputs, github);
+    if (expected.changed.includes(capacityScript)) assert.equal(outputs['package-smoke'], 'false', expected.title);
     const started = Object.keys(results).filter((job) => results[job].result === 'success');
     assert.deepEqual(started.sort(), [...expected.jobs].sort(), expected.title);
 
