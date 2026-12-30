@@ -314,7 +314,15 @@ test('large MCP checks summarize reported findings without truncating the pages'
     impactLevel: index < 50 ? 'critical' : 'high',
     message: 'x'.repeat(160),
   }));
-  const report = { reliability: { findings }, performance: null };
+  const report = {
+    reliability: { findings },
+    performance: null,
+    accessibility: null,
+    _coverage: {
+      reliability: { status: 'incomplete', exitCode: 2 },
+      accessibility: { status: 'not-applicable', reason: 'no-frontend-sources' },
+    },
+  };
   const { commands } = mockedChecks(context, [report]);
   const send = openSession(context, tempProject(context));
   await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
@@ -328,6 +336,8 @@ test('large MCP checks summarize reported findings without truncating the pages'
   assert.equal(commands[0][commands[0].indexOf('--min-impact') + 1], 'high');
   const summary = JSON.parse(textOf(first, 2));
   assert.deepEqual(summary.byChecker, { reliability: 75 });
+  assert.deepEqual(summary.incompleteCheckers, ['performance', 'reliability']);
+  assert.deepEqual(summary.notApplicableCheckers, ['accessibility']);
   assert.deepEqual(summary.byImpact, { critical: 50, high: 25 });
   assert.deepEqual(summary.topRules, [{ ruleId: 'first', count: 60 }]);
   assert.equal(summary.distinctRules, 2);
@@ -338,15 +348,17 @@ test('large MCP checks summarize reported findings without truncating the pages'
   assert.deepEqual(JSON.parse(page.text + JSON.parse(textOf(last, 0)).text).report, report);
 });
 
-test('MCP summary stays bounded for unusually long rule IDs', async (context) => {
-  const report = { reliability: { findings: [{ ruleId: 'r'.repeat(16000) }] } };
+test('MCP summary skips oversized rule IDs without losing shorter rules or skipped coverage', async (context) => {
+  const report = { reliability: { findings: [{ ruleId: 'r'.repeat(16000) }, { ruleId: 'short' }], skippedFiles: 1 } };
   mockedChecks(context, [report]);
   const send = openSession(context, tempProject(context));
   await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
   const first = await send(call(2, 'loadwise_check', {}));
   const summary = textOf(first, 2);
   assert.ok(summary.length < 12000);
-  assert.equal(JSON.parse(summary).distinctRules, 1);
+  assert.equal(JSON.parse(summary).distinctRules, 2);
+  assert.deepEqual(JSON.parse(summary).topRules, [{ ruleId: 'short', count: 1 }]);
+  assert.deepEqual(JSON.parse(summary).incompleteCheckers, ['reliability']);
   assert.ok(JSON.parse(textOf(first, 0)).nextOffset);
 });
 
@@ -782,12 +794,15 @@ test('tools read only original validated receipts from the configured package wi
   const firstPage: ReportPage = JSON.parse(textOf(resultOf(first), 0));
   const openFile = fs.open;
   const openSpy = context.mock.method(fs, 'open', openFile);
-  const [, cachedFirst, cachedLast] = await exchange(selectedProject, [
+  const [, cachedFirst, split, invalid, cachedLast] = await exchange(selectedProject, [
     initialize,
     call(2, 'loadwise_read_report', { id }),
-    call(3, 'loadwise_read_report', { id, offset: firstPage.nextOffset }),
+    call(3, 'loadwise_read_report', { id, offset: JSON.stringify(large).indexOf('🥘') + 1 }),
+    call(4, 'loadwise_read_report', { id, offset: firstPage.totalLength }),
+    call(5, 'loadwise_read_report', { id, offset: firstPage.nextOffset }),
   ]);
-  assert.ok(cachedFirst && cachedLast);
+  assert.ok(cachedFirst && split && invalid && cachedLast);
+  assert.ok(resultOf(split).isError && resultOf(invalid).isError);
   assert.equal(openSpy.mock.calls.filter(({ arguments: [file] }) => file === largeFile).length, 1);
   openSpy.mock.restore();
   assert.deepEqual(

@@ -185,13 +185,17 @@ async function readReport(directory: string, args: ToolArguments, session: McpSe
   }
   // Keep at most the report currently being paged so each chunk doesn't reread and serialize the
   // entire file.
-  session.saved = offset + pageLength < document.length ? { id, document } : undefined;
-  return reportPage(document, args, offset);
+  const page = reportPage(document, args, offset);
+  if (!page.isError) session.saved = offset + pageLength < document.length ? { id, document } : undefined;
+  return page;
 }
 
 function reportPage(document: string, args: ToolArguments, offset: number): ToolResult {
   if (offset >= document.length) return toolText('Offset exceeds the report length.', true);
   if (document.length <= pageLength && args.offset === undefined) return toolText(document);
+  const first = document.charCodeAt(offset);
+  if (first >= 0xdc00 && first <= 0xdfff)
+    return toolText('Offset splits a UTF-16 surrogate pair. Use nextOffset from the previous page.', true);
   let end = Math.min(offset + pageLength, document.length);
   if (end < document.length && end > offset) {
     const last = document.charCodeAt(end - 1);
@@ -282,7 +286,26 @@ async function workspaceArguments(directory: string, value: unknown): Promise<st
   return [...packages, ...withoutConfig].flatMap(({ directory }) => optionArguments('--workspace', directory));
 }
 
-// Count only findings actually present. Null and skipped checkers are not clean scans.
+// A missing checker may be outside the requested scope. Explicit null and skipped reports are not clean scans.
+function summaryCoverage(checks: Record<string, unknown>) {
+  const coverage = isRecord(checks._coverage) ? checks._coverage : {};
+  const incompleteCheckers: string[] = [];
+  const notApplicableCheckers: string[] = [];
+  for (const checker of checkerFlags.keys()) {
+    const result = checks[checker];
+    const detail = coverage[checker];
+    const status = isRecord(detail) ? detail.status : undefined;
+    const skipped = isRecord(result) ? result.skippedFiles : undefined;
+    const hasSkippedFiles = Array.isArray(skipped) ? skipped.length > 0 : typeof skipped === 'number' && skipped > 0;
+    if (status === 'not-applicable') notApplicableCheckers.push(checker);
+    else if (result === null || status === 'incomplete' || hasSkippedFiles) incompleteCheckers.push(checker);
+  }
+  return {
+    ...(incompleteCheckers.length && { incompleteCheckers }),
+    ...(notApplicableCheckers.length && { notApplicableCheckers }),
+  };
+}
+
 function reportSummary({ report, exitCode }: Awaited<ReturnType<typeof scanProject>>, limit: number) {
   const byChecker: Record<string, number> = {};
   const impacts = new Map<string, number>();
@@ -302,14 +325,17 @@ function reportSummary({ report, exitCode }: Awaited<ReturnType<typeof scanProje
   const topRules = [];
   let remaining = summaryRuleBudget;
   for (const [ruleId, count] of [...rules].sort((left, right) => right[1] - left[1])) {
-    if (topRules.length === limit || ruleId.length > remaining) break;
-    remaining -= JSON.stringify(ruleId).length;
-    if (remaining < 0) break;
+    if (topRules.length === limit) break;
+    if (ruleId.length > remaining) continue;
+    const length = JSON.stringify(ruleId).length;
+    if (length > remaining) continue;
+    remaining -= length;
     topRules.push({ ruleId, count });
   }
   return JSON.stringify({
     exitCode,
     byChecker,
+    ...summaryCoverage(checks),
     byImpact: Object.fromEntries(impacts),
     distinctRules: rules.size,
     topRules,
