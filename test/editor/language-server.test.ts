@@ -1234,7 +1234,8 @@ test('saves and watched-file changes rescan, workspace folders come and go, and 
 
   // A checker that never finishes, so shutdown finds it running.
   const pidFile = path.join(shop.reports, 'checker.pid');
-  const hang = `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+  const hang = `process.once('SIGTERM', () => setTimeout(() => process.exit(0), 150));
+require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
 setInterval(() => {}, 1 << 30);
 return;
 `;
@@ -1246,6 +1247,7 @@ return;
   );
   assert.ok(isRunning(checker));
   await client.request('shutdown');
+  assert.equal(isRunning(checker), false, 'shutdown must wait for the checker to exit');
   client.notify('exit');
   await client.exited;
   await until(() => !isRunning(checker), 'the checker to stop');
