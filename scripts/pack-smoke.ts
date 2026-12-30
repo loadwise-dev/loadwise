@@ -6,6 +6,7 @@
 import { checkInstalledCommands } from './pack-commands.js';
 import { parseSmokeArguments, runEnvironmentChecks } from './pack-smoke-environments.js';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -282,6 +283,34 @@ function installedBytes(directory: string): number {
   return total;
 }
 
+export function checkInstalledAssets(project: string): void {
+  // Resolve from the consumer so the checkout's own package exports cannot satisfy a missing asset.
+  const consumer = createRequire(path.join(project, 'package.json'));
+  const installed = fs.realpathSync(path.join(project, 'node_modules', 'loadwise'));
+  const schemas = fs.readdirSync(path.join(packageRoot, 'schema')).filter((name) => name.endsWith('.schema.json'));
+  const paths = [
+    'package.json',
+    'examples/slow.ts',
+    'examples/tsconfig.json',
+    'examples/clean/source.ts',
+    'examples/clean/avatar.html',
+    'examples/clean/tsconfig.json',
+    ...schemas.map((name) => 'schema/' + name),
+  ];
+  for (const relative of paths) {
+    const specifier = 'loadwise/' + relative;
+    const resolved = consumer.resolve(specifier);
+    if (path.relative(installed, resolved) !== path.normalize(relative))
+      throw new Error(`${specifier} resolved to the wrong file: ${resolved}`);
+    const text = fs.readFileSync(resolved, 'utf8');
+    if (!text.trim()) throw new Error(`${specifier} is empty`);
+    if (relative.startsWith('schema/')) {
+      const schema = parseJson(text, specifier);
+      if (!isRecord(schema) || typeof schema.$schema !== 'string') throw new Error(`${specifier} is not a JSON Schema`);
+    }
+  }
+}
+
 function checkInstalledTypes(project: string): void {
   const consumer = path.join(project, 'consumer.mts');
   fs.writeFileSync(
@@ -479,6 +508,7 @@ async function main(argv: readonly string[]): Promise<number> {
     step(`npm install ${path.basename(tarball)}`, () => createProject(project, tarball));
     const cli = path.join(project, 'node_modules', 'loadwise', 'dist', 'bin', 'loadwise.js');
     console.log('Installed bytes including optional dependencies:', installedBytes(path.join(project, 'node_modules')));
+    step('installed package exports its metadata, examples and schemas', () => checkInstalledAssets(project));
     step('strict NodeNext consumer', () => checkInstalledTypes(project));
     step('npm exec loadwise --version', () => checkBinShim(project));
     step('strict default hides unproven rules', () => checkStrictDefaults(cli, project));

@@ -75,13 +75,18 @@ function checkDatabase(project: string, run: Run): void {
     database.close();
   }
   fs.writeFileSync(path.join(project, 'queries.sql'), 'SELECT id FROM items WHERE id = 1;');
-  const report = JSON.parse(
+  verifySqlitePlan(
     run(['perf', 'db', '--engine', 'sqlite', '--sqlite-file', 'sample.sqlite', '--queries', 'queries.sql', '--json']),
   );
+}
+
+export function verifySqlitePlan(output: string): void {
+  const report = JSON.parse(output);
   assert.equal(report.engine, 'sqlite');
   const plans = report.plans;
   assert.ok(Array.isArray(plans), 'Expected SQLite plans');
   assert.equal(plans.length, 1);
+  assert.match(plans[0]?.details?.[0] ?? '', /SEARCH.*PRIMARY KEY/);
 }
 
 export function checkCheckerCommands(project: string, run: Run): void {
