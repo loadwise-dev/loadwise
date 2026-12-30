@@ -1,0 +1,20 @@
+id: php-eloquent-query-in-loop
+valid:
+  - '<?php use App\Models\Order; foreach ($ids as $id) { Order::find($fixed); }'
+  - '<?php use App\Models\Order; foreach ($ids as $id) { $load = fn () => Order::find($id); }'
+invalid:
+  - '<?php use App\Models\Order; foreach ($ids as $id) { Order::find($id); }'
+---
+id: ruby-active-record-query-in-loop
+valid:
+  - 'ids.each { |id| Order.find(fixed) }'
+  - 'ids.each { |id| defer = -> { Order.find(id) } }'
+invalid:
+  - 'ids.each { |id| Order.find(id) }'
+---
+id: ruby-active-record-model-evidence
+valid:
+  - 'class Order; end'
+  - 'class Order < ApplicationRecord; def self.find(id); cached(id); end; end'
+invalid:
+  - 'class Order < ApplicationRecord; end'

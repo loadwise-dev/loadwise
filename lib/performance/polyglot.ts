@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
+import { childEnvironment } from '../shared/system/child-environment.js';
 import {
   syntaxError,
   compatibilityMatch,
@@ -491,6 +492,7 @@ async function runPolyglotBatch({
 }: PolyglotBatchOptions): Promise<void> {
   const child = spawn(binary, [...baseArgs, '--', ...batchInputs], {
     cwd,
+    env: childEnvironment(),
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });

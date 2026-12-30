@@ -11,14 +11,20 @@ rule:
     - inside:
         stopBy:
           kind: function_definition
+        kind: for_statement
+        field: body
         all:
-          - pattern: |
-              for $ITEM in $ITER:
-                  $ACC = $ACC + [$VALUE]
+          - has: { field: left, kind: identifier, pattern: $ITEM }
+          - has: { field: right, pattern: $ITER }
+          - not: { has: { field: left, pattern: $ACC } }
           - not:
-              pattern: |
-                for $ACC in $ITER:
-                    $ACC = $ACC + [$VALUE]
+              has:
+                field: body
+                has:
+                  stopBy: end
+                  kind: assignment
+                  has: { field: left, pattern: $ACC }
+                  not: { pattern: '$ACC = $ACC + [$VALUE]' }
           - follows:
               pattern:
                 context: $ACC = []
@@ -277,10 +283,49 @@ message: This loop builds or executes a query per item. Check when lazy queries 
 rule:
   all:
     - any:
-        - pattern: session.query($$$ARGS)
-        - pattern: session.execute($$$ARGS)
-        - pattern: session.scalars($$$ARGS)
-        - pattern: cursor.execute($$$ARGS)
+        - all:
+            - kind: call
+            - has:
+                field: function
+                kind: attribute
+                all:
+                  - has: { field: object, pattern: $RECEIVER, regex: '^(self\.)?(session|cursor|db|cur|conn)$' }
+                  - has: { field: attribute, regex: '^(query|execute|scalars)$' }
+            - any:
+                # Preserve the established lazy ORM signal for injected sessions.
+                - all:
+                    - any:
+                        - pattern: session.query($$$ARGS)
+                        - pattern: session.scalars($$$ARGS)
+                    - inside:
+                        kind: function_definition
+                        stopBy: { kind: function_definition }
+                        has:
+                          field: parameters
+                          has: { kind: identifier, pattern: session }
+                - inside:
+                    kind: function_definition
+                    stopBy: { kind: function_definition }
+                    has:
+                      field: parameters
+                      has:
+                        kind: typed_parameter
+                        all:
+                          - has: { kind: identifier, pattern: $RECEIVER }
+                          - has:
+                              {
+                                field: type,
+                                regex: '^((sqlalchemy(\.ext\.asyncio|\.orm)?|sqlite3|psycopg2?)\.)?(AsyncSession|Session|Cursor|Connection)$',
+                              }
+                - inside:
+                    kind: module
+                    stopBy: end
+                    has:
+                      any: [{ kind: import_statement }, { kind: import_from_statement }]
+                      regex: '^(from|import)\s+(sqlalchemy|sqlite3|psycopg2?|pymysql|mysql\.connector|asyncpg|django\.db)\b'
+                - has:
+                    field: arguments
+                    has: { kind: string, nthChild: 1, regex: '(?i)^[fr]*["'']+\s*(select|insert|update|delete|with)\b' }
         - pattern: $MODEL.objects.get($$$ARGS)
         - pattern: $MODEL.objects.filter($$$ARGS)
         - pattern: $MODEL.objects.all()

@@ -1,0 +1,6 @@
+id: polyglot-parse-error-kotlin
+valid:
+  - 'val answer = 42'
+  - 'class Worker<T> : Base<T>(), Runnable { override fun run() {} }'
+invalid:
+  - 'fun broken( {'

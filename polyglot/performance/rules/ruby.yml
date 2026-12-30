@@ -5,12 +5,20 @@ message: This Active Record lookup runs once per loop item. Batch independent re
 rule:
   all:
     - kind: call
-    - has: { field: receiver, kind: constant, pattern: $MODEL }
+    - has: { field: receiver, any: [{ kind: constant }, { kind: scope_resolution }], pattern: $MODEL }
     - has:
         field: method
         all:
           - pattern: $LOOKUP
           - regex: '^find(_by)?$'
+    - has:
+        field: arguments
+        has:
+          any:
+            - kind: identifier
+              pattern: $ITEM
+            - kind: pair
+              has: { field: value, kind: identifier, pattern: $ITEM }
     - inside:
         stopBy:
           any:
@@ -23,7 +31,11 @@ rule:
           - any: [{ kind: do_block }, { kind: block }]
             inside:
               kind: call
-              has: { field: method, regex: '^(each|map|collect|flat_map|collect_concat)$' }
+              has:
+                {
+                  field: method,
+                  regex: '^(each|map|collect|flat_map|collect_concat|each_with_object|each_with_index|filter_map|select|reject|inject|reduce)$',
+                }
             has:
               field: parameters
               has: { kind: identifier, pattern: $ITEM }
@@ -31,14 +43,13 @@ rule:
             inside:
               kind: for
               has: { field: pattern, kind: identifier, pattern: $ITEM }
-    - has:
-        field: arguments
-        has:
-          any:
-            - kind: identifier
-              pattern: $ITEM
-            - kind: pair
-              has: { field: value, kind: identifier, pattern: $ITEM }
+          - kind: do
+            inside:
+              any: [{ kind: while }, { kind: until }]
+              has:
+                field: condition
+                kind: assignment
+                has: { field: left, kind: identifier, pattern: $ITEM }
     - any:
         - inside:
             stopBy:
@@ -75,7 +86,7 @@ utils:
   matched-class-receiver:
     any:
       - kind: self
-      - kind: constant
+      - any: [{ kind: constant }, { kind: scope_resolution }]
         pattern: $MODEL
   active-record-model:
     kind: class
@@ -106,7 +117,7 @@ language: Ruby
 severity: hint
 message: Top-level Active Record model with inherited lookups.
 rule:
-  kind: constant
+  any: [{ kind: constant }, { kind: scope_resolution }]
   inside:
     kind: class
     field: name
@@ -118,5 +129,10 @@ rule:
         has:
           any:
             - kind: singleton_class
+              has:
+                field: body
+                has:
+                  kind: method
+                  has: { field: name, regex: '^find(_by)?$' }
             - kind: singleton_method
               has: { field: name, regex: '^find(_by)?$' }

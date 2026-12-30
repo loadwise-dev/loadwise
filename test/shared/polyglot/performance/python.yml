@@ -1,0 +1,96 @@
+id: python-copy-growing-list
+valid:
+  - |
+    for x in values:
+        out.append(x)
+invalid:
+  - |
+    out = []
+    for item in items:
+        out = out + [item]
+  - |
+    class Collect(Base):
+        def build(self, items):
+            out = []
+            for item in items:
+                # preserve order
+                out = out + [item]
+            return out
+---
+id: python-sync-requests-in-async
+valid:
+  - |
+    import requests
+    def read(url):
+        return requests.get(url)
+  - |
+    import requests
+    async def read(url):
+        def worker():
+            return requests.get(url)
+        return worker
+invalid:
+  - |
+    import requests
+    async def read(url):
+        return requests.get(url)
+---
+id: python-blocking-sleep-in-async
+valid:
+  - |
+    import time
+    def wait():
+        time.sleep(1)
+  - |
+    import time
+    async def wait():
+        return lambda: time.sleep(1)
+invalid:
+  - |
+    import time
+    async def wait():
+        time.sleep(1)
+---
+id: python-fixed-regex-in-loop
+valid:
+  - |
+    import re
+    pattern = re.compile("fixed")
+  - |
+    import re
+    for value in values:
+        # re.compile("fixed")
+        re.compile(value)
+invalid:
+  - |
+    import re
+    for value in values:
+        re.compile("fixed")
+---
+id: python-n-plus-one-orm-loop
+valid:
+  - |
+    for key in keys:
+        cache.get(key)
+invalid:
+  - |
+    from sqlalchemy.orm import Session
+    def load(session: Session, keys):
+        for key in keys:
+            session.query(key)
+  - |
+    from django.db import models
+    class User(models.Model):
+        pass
+    for key in keys:
+        User.objects.get(pk=key)
+---
+id: python-unbounded-comprehension
+valid:
+  - 'sum(x for x in values)'
+  - |
+    class Aggregator(Base):
+        def run(self, sum):
+            return sum([x for x in values])
+invalid:
+  - 'sum([x for x in values])'

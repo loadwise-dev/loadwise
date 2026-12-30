@@ -2771,3 +2771,191 @@ class Reader {
     );
   },
 );
+
+test('C# static waits honor Task imports, async scopes and zero-timeout polls', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'Tasks.cs': `namespace App;
+using System.Threading.Tasks;
+class Worker {
+    async Task Read(Task task, Task[] tasks) {
+        task.Wait();
+        Task.WaitAll(tasks);
+        Task.WaitAny(task, task);
+        Task.WaitAny(tasks, 0);
+        Task.WaitAll(tasks, TimeSpan.Zero);
+        Action deferred = () => Task.WaitAll(tasks);
+        await task;
+    }
+}
+`,
+    'Custom.cs': `using Task = Other.Task;
+class Worker {
+    async System.Threading.Tasks.Task Read(System.Threading.Tasks.Task[] tasks) {
+        Task.WaitAny(tasks);
+        System.Threading.Tasks.Task.WaitAll(tasks);
+        await System.Threading.Tasks.Task.Yield();
+    }
+}
+`,
+  });
+  assert.deepEqual(await reliabilityIds(directory), [
+    'Custom.cs:5:csharp-sync-task-wait-in-async',
+    'Tasks.cs:5:csharp-sync-task-wait-in-async',
+    'Tasks.cs:6:csharp-sync-task-wait-in-async',
+    'Tasks.cs:7:csharp-sync-task-wait-in-async',
+  ]);
+});
+
+test('only direct resource assignments establish ownership transfer', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'Owner.cs': `using System.IO;
+class Owner {
+    StreamReader kept;
+    void Read(string path, bool save) {
+        var conditional = new StreamReader(path);
+        if (save) kept = conditional;
+        var deferred = new StreamReader(path);
+        Action store = () => kept = deferred;
+        var stored = new StreamReader(path);
+        kept = stored;
+    }
+}
+`,
+    'Owner.java': `import java.io.*;
+class Owner {
+    FileReader kept;
+    void read(String path, boolean save) throws Exception {
+        var conditional = new FileReader(path);
+        if (save) kept = conditional;
+        var deferred = new FileReader(path);
+        Runnable store = () -> kept = deferred;
+        var stored = new FileReader(path);
+        try { inspect(stored); } finally { kept = stored; }
+    }
+}
+`,
+  });
+  assert.deepEqual(await reliabilityIds(directory), [
+    'Owner.cs:5:csharp-disposable-without-using',
+    'Owner.cs:7:csharp-disposable-without-using',
+    'Owner.java:5:java-resource-without-try',
+    'Owner.java:7:java-resource-without-try',
+  ]);
+});
+
+test(
+  'Go queries can scan before returning and HTTP package shadowing starts after declaration',
+  nativeOnly,
+  async (context) => {
+    const directory = fixture(context, {
+      'scan.go': `package demo
+import "database/sql"
+import "net/http"
+func read(db *sql.DB) (int, error) {
+  rows, err := db.Query("SELECT 1")
+  if err != nil { return 0, err }
+  for rows.Next() {
+    var id int
+    if err := rows.Scan(&id); err != nil { return 0, err }
+    return id, nil
+  }
+  return 0, rows.Err()
+}
+func transferred(db *sql.DB) (bool, error) {
+  rows, err := db.Query("SELECT 1")
+  if err != nil { return false, err }
+  for rows.Next() { release(rows); return true, nil }
+  return false, rows.Err()
+}
+func fetch(req *http.Request) {
+  http.Get(url)
+  http := custom
+  if ready { http.Get(url) }
+}
+func another(req *http.Request) {
+  if ready { http.Get(url) }
+  var http = custom
+  http.Get(url)
+}
+`,
+    });
+    assert.deepEqual(await reliabilityIds(directory), [
+      'scan.go:5:go-sql-rows-leaked',
+      'scan.go:21:go-http-call-without-deadline',
+      'scan.go:26:go-http-call-without-deadline',
+    ]);
+  },
+);
+
+test('Python default constructors must refer to mutable builtins', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'defaults.py': `def record(xs=list(), ids=set(), options=dict(), other=vendor.list()):
+    xs.append(1)
+    ids.add(1)
+    options["k"] = 1
+    other.append(1)
+`,
+    'shadowed.py': `from vendor import list
+def record(xs=list()):
+    xs.append(1)
+`,
+  });
+  assert.deepEqual(await reliabilityIds(directory), [
+    'defaults.py:2:python-mutated-mutable-default',
+    'defaults.py:3:python-mutated-mutable-default',
+    'defaults.py:4:python-mutated-mutable-default',
+  ]);
+});
+
+test(
+  'Kotlin resolves local interface members before accepting an imported coroutine bridge',
+  nativeOnly,
+  async (context) => {
+    const directory = fixture(context, {
+      'loader.kt': `import kotlinx.coroutines.runBlocking
+interface Loader { suspend fun load() }
+class Worker : Loader {
+    override suspend fun load() { runBlocking { Unit } }
+}
+interface Bridge {
+    fun runBlocking(work: () -> Unit) = work()
+}
+class Custom : Bridge {
+    suspend fun load() { runBlocking { Unit } }
+}
+class Unknown : External {
+    suspend fun load() { runBlocking { Unit } }
+}
+`,
+    });
+    assert.deepEqual(await reliabilityIds(directory), ['loader.kt:4:kotlin-run-blocking-in-suspend']);
+  },
+);
+
+test(
+  'Java resolves qualified and wildcard date types but honors explicit vendor imports',
+  nativeOnly,
+  async (context) => {
+    const directory = fixture(context, {
+      'Dates.java': `import java.text.*;
+class Dates {
+    static final SimpleDateFormat FORMAT = new SimpleDateFormat();
+    String read() { return FORMAT.format(new java.util.Date()); }
+}
+`,
+      'Other.java': `import java.text.*;
+import vendor.SimpleDateFormat;
+class Other {
+    static final SimpleDateFormat VENDOR = new SimpleDateFormat();
+    static final java.text.SimpleDateFormat FORMAT = new java.text.SimpleDateFormat();
+    String read() { return FORMAT.format(new java.util.Date()); }
+    String skip() { return VENDOR.format(new java.util.Date()); }
+}
+`,
+    });
+    assert.deepEqual(await reliabilityIds(directory), [
+      'Dates.java:4:java-shared-date-format',
+      'Other.java:6:java-shared-date-format',
+    ]);
+  },
+);

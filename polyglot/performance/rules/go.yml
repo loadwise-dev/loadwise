@@ -149,6 +149,12 @@ message: Concatenating strings inside a loop allocates a new string on every ite
 utils:
   function:
     any: [{ kind: function_declaration }, { kind: method_declaration }, { kind: func_literal }]
+  accumulator-declaration:
+    any:
+      - kind: short_var_declaration
+        has: { field: left, has: { kind: identifier, pattern: $ACC } }
+      - kind: var_declaration
+        has: { kind: var_spec, has: { field: name, pattern: $ACC } }
   string-binding:
     any:
       - pattern: var $ACC string
@@ -173,6 +179,13 @@ rule:
         field: body
         stopBy:
           kind: func_literal
+    - not:
+        any:
+          - follows: { stopBy: end, matches: accumulator-declaration }
+          - inside:
+              stopBy: { kind: for_statement }
+              not: { kind: for_statement }
+              follows: { stopBy: end, matches: accumulator-declaration }
     - any:
         - all:
             - pattern: $ACC += $LIT

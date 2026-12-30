@@ -1,0 +1,25 @@
+id: kotlin-run-blocking-in-suspend
+valid:
+  - |
+    import kotlinx.coroutines.runBlocking
+    fun main() { runBlocking { work() } }
+  - |
+    import kotlinx.coroutines.runBlocking
+    suspend fun prepare() {
+        val later = { runBlocking { work() } }
+        schedule(later)
+    }
+invalid:
+  - |
+    import kotlinx.coroutines.runBlocking
+    suspend fun run() { runBlocking { work() } }
+  - |
+    import kotlinx.coroutines.runBlocking
+    interface Worker { suspend fun run() }
+    class Task : Worker {
+        override suspend fun run() { runBlocking { work() } }
+    }
+  - |
+    class Derived<T> : Base<T>() {
+        suspend fun load() { kotlinx.coroutines.runBlocking { work() } }
+    }

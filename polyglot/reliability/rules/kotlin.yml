@@ -30,7 +30,22 @@ rule:
                     - kind: class_body
                       inside:
                         any: [{ kind: class_declaration }, { kind: object_declaration }]
-                        not: { has: { kind: delegation_specifier } }
+                        not:
+                          has:
+                            kind: delegation_specifier
+                            not:
+                              all:
+                                - has: { kind: user_type, pattern: $BASE }
+                                - inside:
+                                    kind: source_file
+                                    stopBy: end
+                                    has:
+                                      kind: class_declaration
+                                      regex: '\binterface\s'
+                                      all:
+                                        - has: { kind: type_identifier, pattern: $BASE }
+                                        - not: { has: { kind: delegation_specifier } }
+                                        - not: { has: { kind: simple_identifier, pattern: $CALLEE, stopBy: end } }
                 not:
                   has: { field: receiver, kind: receiver_type }
             - any:

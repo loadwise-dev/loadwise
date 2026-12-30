@@ -1,0 +1,20 @@
+id: java-fixed-regex-in-loop
+valid:
+  - 'class X { void run() { java.util.regex.Pattern.compile("x"); } }'
+invalid:
+  - 'class X { void run() { while (more) { java.util.regex.Pattern.compile("x"); } } }'
+  - 'class X<T> extends Base implements Worker { public void run() { for (T item : items) { java.util.regex.Pattern.compile("x"); } } }'
+---
+id: java-string-concat-in-loop
+valid:
+  - 'class X { void run() { int count = 0; for (int i : ids) { count += i; } } }'
+  - 'class X<T> extends Parent { void run() { for (T item : items) { String label = ""; label += "!"; } } }'
+invalid:
+  - 'class X { void run() { String label = ""; for (String item : items) { label += item; } } }'
+---
+id: java-jdbc-query-in-loop
+valid:
+  - 'class X { void run(Client client) { for (String item : items) { client.executeQuery(item); } } }'
+invalid:
+  - 'import java.sql.Statement; class X { void run(Statement stmt) throws Exception { for (int id : ids) { stmt.executeQuery("SELECT 1"); } } }'
+  - 'import java.sql.Statement; class X<T> extends Base { void run(Statement stmt) throws Exception { for (T item : items) { /* batch */ stmt.executeQuery("SELECT 1"); } } }'

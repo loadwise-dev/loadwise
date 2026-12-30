@@ -1,0 +1,11 @@
+id: polyglot-parse-error-php
+valid:
+  - '<?php echo 1;'
+  - '<?php class Child extends ParentType implements Marker {}'
+invalid: ['<?php function ( {']
+---
+id: polyglot-parse-error-ruby
+valid:
+  - 'x = 1'
+  - 'class Child < Parent; def run; end; end'
+invalid: ['class { !']

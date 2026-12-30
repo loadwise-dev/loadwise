@@ -1,0 +1,20 @@
+id: go-fixed-regexp-in-loop
+valid:
+  - 'package demo; import "regexp"; func run() { regexp.MustCompile("abc") }'
+  - 'package demo; import "regexp"; func run[T any](items []T) { for _, x := range items { /* compile */ regexp.MustCompile(x.Pattern()) } }'
+invalid:
+  - 'package demo; import "regexp"; func run() { for _, item := range items { regexp.MustCompile("abc") } }'
+---
+id: go-sql-query-in-loop
+valid:
+  - 'package demo; import "database/sql"; func run(db *sql.DB) { db.Query("SELECT 1") }'
+invalid:
+  - 'package demo; import "database/sql"; func run(db *sql.DB) { for _, id := range ids { db.Query("SELECT * FROM orders WHERE id = $1", id) } }'
+  - 'package demo; import "database/sql"; func run[T any](db *sql.DB, ids []T) { for _, id := range ids { /* batch */ db.Query("SELECT * FROM orders WHERE id = $1", id) } }'
+---
+id: go-string-concat-in-loop
+valid:
+  - 'package demo; func run() { count := 0; for _, n := range items { count += n } }'
+  - 'package demo; func run[T any](items []T) { for _, item := range items { msg := ""; msg += "!" } }'
+invalid:
+  - 'package demo; func run() { msg := ""; for _, s := range items { msg += s } }'

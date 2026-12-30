@@ -1,0 +1,20 @@
+id: rust-fixed-regex-in-loop
+valid:
+  - 'fn run() { regex::Regex::new("fixed"); }'
+  - 'fn run<T>() { for pattern in patterns { /* fixed? */ regex::Regex::new(pattern); } }'
+invalid:
+  - 'fn run() { for item in items { regex::Regex::new("fixed"); } }'
+---
+id: rust-clone-in-loop
+valid:
+  - 'fn run() { let copy = names.clone(); }'
+  - 'fn run<T>() { for item in items { /* names.clone() */ use_ref(&names); } }'
+invalid:
+  - 'fn run() { for item in items { out.push(item.clone()); } }'
+---
+id: rust-format-in-loop
+valid:
+  - 'fn run() { let s = format!("{}", item); }'
+invalid:
+  - 'fn run() { for item in items { let s = format!("{}", item); } }'
+  - 'fn run<T: Display>(items: &[T]) { for item in items { /* output */ let s = format!("{}", item); } }'

@@ -1,0 +1,85 @@
+id: python-bare-except
+valid:
+  - |
+    try:
+        run()
+    except ValueError:
+        recover()
+  - |
+    try:
+        run()
+    except:
+        log_failure()
+        raise
+invalid:
+  - |
+    try:
+        run()
+    except:
+        recover()
+---
+id: python-file-not-closed
+valid:
+  - |
+    def load(path):
+        with open(path) as stream:
+            return stream.read()
+  - |
+    def load(path, open):
+        stream = open(path)
+        return stream.read()
+invalid:
+  - |
+    def load(path):
+        stream = open(path)
+        return stream.read()
+---
+id: python-swallowed-exception
+valid:
+  - |
+    try:
+        run()
+    except Exception:
+        raise
+  - |
+    try:
+        run()
+    except FileNotFoundError:
+        pass
+invalid:
+  - |
+    try:
+        run()
+    except Exception as error:
+        pass  # log(error)
+---
+id: python-mutated-mutable-default
+valid:
+  - |
+    def add(item, items=None):
+        if items is None:
+            items = []
+        items.append(item)
+  - |
+    def render(items=[]):
+        def reset(items):
+            items.clear()
+        return len(items)
+invalid:
+  - |
+    def add(item, items=[]):
+        items.append(item)
+---
+id: python-requests-without-timeout
+valid:
+  - |
+    import requests
+    requests.get(url, timeout=10)
+  - |
+    import requests
+    def load(requests):
+        return requests.get(key)
+invalid:
+  - |
+    import requests as client
+    client.get(url)  # timeout=10

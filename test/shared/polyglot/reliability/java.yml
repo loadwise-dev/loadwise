@@ -1,0 +1,23 @@
+id: java-shared-date-format
+valid:
+  - 'class Formatter { String show(Date value) { return new java.text.SimpleDateFormat().format(value); } }'
+  - |
+    import java.text.SimpleDateFormat;
+    class Formatter {
+        private static final SimpleDateFormat FORMAT = new SimpleDateFormat();
+        static synchronized String show(Date value) { return FORMAT.format(value); }
+    }
+invalid:
+  - |
+    import java.text.SimpleDateFormat;
+    class Formatter<T> extends Base<T> {
+        private static final SimpleDateFormat FORMAT = new SimpleDateFormat();
+        String show(Date value) { return FORMAT.format(value); }
+    }
+---
+id: java-resource-without-try
+valid:
+  - 'class Reader { int read() throws Exception { try (var file = new FileReader(path)) { return file.read(); } } }'
+  - 'class Reader { FileReader open() throws Exception { var file = new FileReader(path); return file; } }'
+invalid:
+  - 'class Reader { int read() throws Exception { var file = new FileReader(path); /* file.close(); */ return file.read(); } }'

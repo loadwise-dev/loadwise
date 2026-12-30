@@ -215,12 +215,24 @@ rule:
                   - kind: invocation_expression
                     has: { field: function, regex: '^nameof$' }
             - inside: { kind: implicit_parameter }
+    # Global usings may be in another file. Keep the typed SET guard below
+    # and require an async terminal or a DbContext subclass in their absence.
+    - any:
+        - inside:
+            kind: compilation_unit
+            stopBy: end
+            has:
+              { kind: using_directive, regex: '^(global\s+)?using\s+Microsoft\.EntityFrameworkCore\s*;', stopBy: end }
+        - has:
+            field: function
+            has: { field: name, regex: 'Async$' }
+        - inside:
+            kind: class_declaration
+            stopBy: { kind: class_declaration }
+            has: { kind: base_list, regex: '\bDbContext\b' }
     - inside:
         kind: compilation_unit
         stopBy: end
-        has:
-          pattern: using Microsoft.EntityFrameworkCore;
-          stopBy: end
         not:
           has:
             stopBy: end

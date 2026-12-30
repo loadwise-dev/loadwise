@@ -8,6 +8,26 @@ utils:
     any:
       - kind: class_body
       - kind: lambda_expression
+  formatter-type:
+    any:
+      - regex: '^java\.text\.SimpleDateFormat$'
+      - regex: '^SimpleDateFormat$'
+        inside:
+          kind: program
+          stopBy: end
+          has:
+            any:
+              - pattern: import java.text.SimpleDateFormat;
+              - pattern: import java.text.*;
+                not:
+                  inside:
+                    kind: program
+                    has: { kind: import_declaration, regex: '\.SimpleDateFormat\s*;$' }
+          not:
+            has:
+              stopBy: end
+              any: [{ kind: class_declaration }, { kind: interface_declaration }, { kind: enum_declaration }]
+              has: { field: name, regex: '^SimpleDateFormat$' }
   static-field:
     kind: field_declaration
     has:
@@ -78,7 +98,7 @@ utils:
                 has:
                   all:
                     - matches: private-static-final-field
-                    - has: { field: type, regex: '^SimpleDateFormat$' }
+                    - has: { field: type, matches: formatter-type }
                     - has:
                         kind: variable_declarator
                         all:
@@ -86,7 +106,7 @@ utils:
                           - has:
                               field: value
                               kind: object_creation_expression
-                              has: { field: type, regex: '^SimpleDateFormat$' }
+                              has: { field: type, matches: formatter-type }
                               not:
                                 has: { kind: class_body }
             - has:
@@ -136,19 +156,10 @@ rule:
               has:
                 all:
                   - matches: static-field
-                  - has: { field: type, regex: '^SimpleDateFormat$' }
+                  - has: { field: type, matches: formatter-type }
                   - has:
                       kind: variable_declarator
                       has: { field: name, pattern: $FORMAT }
-    - inside:
-        kind: program
-        stopBy: end
-        has: { pattern: import java.text.SimpleDateFormat; }
-        not:
-          has:
-            stopBy: end
-            any: [{ kind: class_declaration }, { kind: interface_declaration }, { kind: enum_declaration }]
-            has: { field: name, regex: '^SimpleDateFormat$' }
     - not:
         inside:
           kind: synchronized_statement
@@ -261,17 +272,18 @@ rule:
                         has: { stopBy: end, pattern: $VAR }
                     - kind: return_statement
                       has: { pattern: $VAR, stopBy: { not: { kind: parenthesized_expression } } }
-                    - has:
-                        stopBy: end
-                        kind: assignment_expression
-                        has: { field: right, pattern: $VAR }
+                    - matches: ownership-assignment
+                      inside: { kind: block, inside: { kind: finally_clause } }
             - kind: try_with_resources_statement
               has:
                 kind: resource_specification
                 has: { stopBy: end, pattern: $VAR }
             - kind: return_statement
               has: { pattern: $VAR, stopBy: { not: { kind: parenthesized_expression } } }
-            - has:
-                stopBy: end
-                kind: assignment_expression
-                has: { field: right, pattern: $VAR }
+            - matches: ownership-assignment
+utils:
+  ownership-assignment:
+    kind: expression_statement
+    has:
+      kind: assignment_expression
+      has: { field: right, pattern: $VAR }
