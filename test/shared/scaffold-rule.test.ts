@@ -63,6 +63,23 @@ test('scaffolding writes a canonical maintainability page, positive/control test
   assert.equal([...schemaText.matchAll(/"array-iteration-example"/g)].length, 2);
 });
 
+test('appending to a registry without trailing commas keeps its comments and separates the new entries', (context) => {
+  const root = fixture(context);
+  const filename = path.join(root, registry);
+  const tables = [
+    "const knownRules = new Set([\n  'old-rule' // list\n]);",
+    "const impactByRule = {\n  'old-rule': 'low' // level\n};",
+    "const descriptionByRule = {\n  'old-rule': 'Original.' // text\n};",
+  ];
+  fs.writeFileSync(filename, tables.join('\n').replaceAll('\n', '\r\n'));
+  const result = scaffold(root, 'second-rule');
+  assert.equal(result.status, 0, result.stderr);
+  const updated = fs.readFileSync(filename, 'utf8');
+  for (const comment of ['list', 'level', 'text']) {
+    assert.ok(updated.includes(', // ' + comment + "\r\n  'second-rule'"), updated);
+  }
+});
+
 test('scaffolding refuses duplicate IDs, invalid names, and existing destinations before editing metadata', (context) => {
   const root = fixture(context);
   const originalRegistry = fs.readFileSync(path.join(root, registry), 'utf8');
@@ -125,6 +142,29 @@ test('scaffolding rejects hard-linked metadata before creating outputs', (contex
   assert.match(failed.stderr, /Expected an ordinary repository file/);
   for (const output of [page, regression]) assert.equal(fs.existsSync(path.join(root, output)), false);
   assert.deepEqual(fs.readFileSync(path.join(root, registry)), fs.readFileSync(packagePath(registry)));
+});
+
+test('scaffolding preserves an edit saved while the registry replacement is being flushed', (context) => {
+  const root = fixture(context);
+  const preload = path.join(root, 'edit-during-flush.cjs');
+  fs.writeFileSync(
+    preload,
+    [
+      "const fs = require('node:fs');",
+      'const flush = fs.fsyncSync;',
+      'fs.fsyncSync = function (descriptor) {',
+      '  flush(descriptor);',
+      '  fs.writeFileSync(' + JSON.stringify(registry) + ", 'changed registry');",
+      '  fs.fsyncSync = flush;',
+      '};',
+    ].join('\n'),
+  );
+  const failed = scaffold(root, ruleId, ['--require', preload]);
+  assert.equal(failed.status, 2, failed.stderr);
+  assert.match(failed.stderr, /File changed during scaffolding/);
+  assert.equal(fs.readFileSync(path.join(root, registry), 'utf8'), 'changed registry');
+  assert.deepEqual(fs.readFileSync(path.join(root, schema)), fs.readFileSync(packagePath(schema)));
+  for (const output of [page, regression]) assert.equal(fs.existsSync(path.join(root, output)), false);
 });
 
 test('scaffolding rolls back its registry change and preserves concurrent edits', (context) => {
