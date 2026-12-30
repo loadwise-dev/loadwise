@@ -329,12 +329,13 @@ function resolveWorkspaceFix(
     editorSnapshotFileLimit,
   );
   if (fix.sourceSnapshot !== undefined && !sourceSnapshot) return;
+  const requiresSelection = fix.requiresExplicitSelection === true || fix.safety === 'unsafe';
   return {
     changes,
     ...(sourceSnapshot && { sourceSnapshot }),
     note: typeof fix.note === 'string' ? fix.note : undefined,
-    requiresReview: fix.requiresReview === true || fix.requiresExplicitSelection === true,
-    ...(fix.requiresExplicitSelection === true && { requiresExplicitSelection: true }),
+    requiresReview: fix.requiresReview === true || requiresSelection,
+    ...(requiresSelection && { requiresExplicitSelection: true }),
   };
 }
 
@@ -352,6 +353,7 @@ function workspaceFix(report: ReportContext, reported: Finding): WorkspaceFix | 
 
 // A report can outlive a save. A different occurrence can then have the same text at the old row.
 function anchoredFix(report: ReportContext, reported: Finding): WorkspaceFix | undefined {
+  if (reported.fixable === false) return;
   const fix = resolveWorkspaceFix(report.rootPath, reported.fix, report.isInsideFolder);
   if (!fix) return;
   const savedHashes: Record<string, string> = {};
@@ -372,7 +374,10 @@ function anchoredFix(report: ReportContext, reported: Finding): WorkspaceFix | u
 function severityFor(finding: Finding, setting: string | undefined): DiagnosticSeverity {
   const isError = finding.level === 'error' || (finding.level !== 'warn' && contracts.has(finding.ruleId));
   const chosen = setting === undefined ? undefined : severityNames[setting];
-  return chosen ?? (isError ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning);
+  if (chosen !== undefined) return chosen;
+  if (isError) return DiagnosticSeverity.Error;
+  if (finding.level !== 'warn' && finding.contextualReason) return DiagnosticSeverity.Information;
+  return DiagnosticSeverity.Warning;
 }
 
 /** The text each file had when the report was made, read at most once per report. */
@@ -480,8 +485,7 @@ function publishedFinding(reported: Finding, report: ReportContext): PublishedFi
     suggestion: finding.suggestion,
     comparison: finding.comparison,
     fix: workspaceFix(report, reported),
-    suggestedRecipe:
-      'suggestedRecipe' in finding && typeof finding.suggestedRecipe === 'string' ? finding.suggestedRecipe : undefined,
+    suggestedRecipe: finding.suggestedRecipe,
     dismissal,
   };
   const diagnostic = buildDiagnostic(site, finding, anchor, options);

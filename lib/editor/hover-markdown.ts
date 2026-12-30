@@ -1,3 +1,4 @@
+import { recipePreview } from '../shared/recipe-preview.js';
 import { findingReview } from './finding-comparison.js';
 import type { Comparison } from './types/comparison.js';
 import type { FixExample } from './types/fix-example.js';
@@ -119,12 +120,10 @@ function hoverMarkdown(
   }
   const note = comparison ? comparison.note : example?.note;
   if (note) parts.push('**Follow-up**', paragraphs(note));
-  if (!anchor.fix && comparison?.kind !== 'source') {
-    parts.push(
-      anchor.suggestedRecipe
-        ? `_Automatic recipe available: run \`npx loadwise fix --all --recipe ${anchor.suggestedRecipe}\`._`
-        : manualFixNote,
-    );
+  if (!anchor.fix) {
+    const preview = recipePreview(anchor.suggestedRecipe);
+    if (preview) parts.push(`**Recipe** · Preview project-wide changes for review with \`${preview}\`.`);
+    else if (comparison?.kind !== 'source') parts.push(manualFixNote);
   }
   return parts.join('\n\n');
 }

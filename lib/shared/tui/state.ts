@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { recipePreview } from '../recipe-preview.js';
 import type { FormatPillar } from '../types/report-formats.js';
 import { severityRank, type TuiFinding, type TuiParsedReport } from './report.js';
 
@@ -503,7 +504,7 @@ export function formatFindingForClipboard(finding: TuiFinding, snippet?: readonl
     parts.push('', '```', ...snippet, '```');
   }
   if (finding.suggestedRecipe) {
-    parts.push('', `Recipe: \`npx loadwise fix --all --recipe ${finding.suggestedRecipe}\``);
+    parts.push('', `Recipe: \`${recipePreview(finding.suggestedRecipe)}\``);
   }
   return parts.join('\n');
 }
