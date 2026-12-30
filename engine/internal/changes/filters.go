@@ -4,6 +4,7 @@ import (
 	"maps"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
@@ -220,12 +221,24 @@ func maintFindingLines(finding *jsv.Object) (int, int) {
 
 func FilterMaintToChangedLines(findings []*jsv.Object, changes Changes) []*jsv.Object {
 	kept := make([]*jsv.Object, 0, len(findings))
+	if len(findings) == 0 || len(changes.Ranges) == 0 {
+		return kept
+	}
+	// Both paths are project-relative. Git and the compiler may spell the same path differently.
+	byFile := make(map[string][]LineRange, len(changes.Ranges))
+	for file, ranges := range changes.Ranges {
+		key := system.FileKey(file)
+		if previous, exists := byFile[key]; exists {
+			ranges = slices.Concat(previous, ranges)
+		}
+		byFile[key] = ranges
+	}
 	for _, finding := range findings {
 		file, ok := finding.Get("file").(string)
-		if !ok {
+		if !ok || file == "" {
 			continue
 		}
-		ranges, exists := changes.Ranges[file]
+		ranges, exists := byFile[system.FileKey(file)]
 		if !exists {
 			continue
 		}
