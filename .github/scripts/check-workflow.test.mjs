@@ -399,12 +399,28 @@ function pullRequestWorkflows(changed) {
 
 const linuxJobs = ['scope', 'build', 'engine', 'lint', 'check', 'node-minimum'];
 const engineRule = 'engine/internal/rules/perf/nplusone/rule.go';
+const engineTest = 'engine/internal/rules/perf/nplusone/rule_test.go';
+const engineReplay = 'engine/internal/engine/testdata/replay/perf.jsonl.gz';
 const windowsGoFile = 'engine/internal/shared/system/git_windows.go';
 const engineWorkflows = ['codeql', 'go-engine', 'go-engine-cpu'];
 const everyTarget = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-arm64', 'win32-x64'];
 
 // `jobs` are check.yml's besides `CI passed`; `engines` the targets built; `windows` and `node22` their shard counts.
 const cases = [
+  {
+    title: 'Go tests and replay data only',
+    changed: [engineTest, engineReplay, 'changes/replay.md'],
+    jobs: linuxJobs,
+    engines: ['linux-x64'],
+    workflows: engineWorkflows,
+  },
+  {
+    title: 'an engine rule alongside its tests and replay data',
+    changed: [engineTest, engineReplay, engineRule],
+    jobs: [...linuxJobs, 'detection-bench'],
+    engines: ['linux-x64'],
+    workflows: engineWorkflows,
+  },
   {
     title: 'an engine rule',
     changed: [engineRule],
@@ -426,6 +442,19 @@ const cases = [
     engines: ['linux-x64', 'win32-x64'],
     vsix: ['linux-x64', 'win32-x64'],
     workflows: ['codeql'],
+  },
+  {
+    title: 'README shipped in the npm package and editor extension',
+    changed: ['README.md'],
+    jobs: ['scope', 'build', 'lint', 'docs-tests', 'engine', 'node-minimum', 'engine-other', 'editor-package'],
+    engines: ['linux-x64', 'win32-x64'],
+    vsix: ['linux-x64', 'win32-x64'],
+  },
+  {
+    title: 'documentation shipped only in the npm package',
+    changed: ['docs/assets/cli-workflow.gif'],
+    jobs: ['scope', 'build', 'lint', 'docs-tests', 'engine', 'node-minimum'],
+    engines: ['linux-x64'],
   },
   {
     title: 'documentation only',
@@ -618,6 +647,26 @@ test('go-engine selects reproducibility builds on pull requests by toolchain, bu
     assert.equal(evaluate(build.if, { needs: { scope: { outputs: { build: output } } } }), started);
 });
 
+test('the CPU budget skips only pull requests limited to Go tests and replay data', (context) => {
+  const repository = temporaryRepository(context, ['README.md']);
+  const steps = workflow('go-engine-cpu').jobs['cpu-budget'].steps;
+  const index = steps.findIndex(({ id }) => id === 'workflow');
+  assert.equal(steps[index].if, "github.event_name == 'pull_request'");
+  for (const [changed, skip] of [
+    [[engineTest], true],
+    [[engineReplay, 'changes/replay.md'], true],
+    [[engineTest, engineRule], false],
+    [[engineReplay, 'bin/loadwise.ts'], false],
+    [['scripts/go-engine/cpu-gate.test.mjs'], false],
+  ]) {
+    repository.change(changed);
+    assert.equal(repository.run(steps[index].run).tests_only === 'true', skip, changed.join(', '));
+  }
+  for (const step of steps.slice(index + 1)) {
+    assert.match(step.if ?? '', /steps\.workflow\.outputs\.tests_only != 'true'/, step.name ?? step.uses ?? step.run);
+  }
+});
+
 test('the small-machine jobs run on a pull request only when their workflow changed', (context) => {
   const repository = temporaryRepository(context, ['README.md']);
   const { jobs } = workflow('go-engine-cpu');
@@ -672,4 +721,28 @@ test('every engine file that behaves differently per system starts the platform 
   assert.deepEqual(missing, [], 'add these to on.pull_request.paths of go-engine-platforms.yml');
   for (const file of paths.filter((pattern) => !pattern.includes('*')))
     assert.ok(fs.existsSync(path.join(root, file)), file);
+});
+
+test('docs tests use exactly one engine and wait for required builds', () => {
+  const docs = check.jobs['docs-tests'];
+  assert.ok(docs.needs.includes('engine'));
+  assert.equal(docs['runs-on'], check.jobs.engine['runs-on']);
+  const providers = docs.steps.filter(({ uses }) => uses?.endsWith('scan-engine'));
+  for (const packaged of [false, true]) {
+    const needs = {
+      scope: { result: 'success', outputs: { 'docs-only': 'true', 'package-smoke': String(packaged) } },
+      build: { result: 'success' },
+      engine: { result: packaged ? 'success' : 'skipped' },
+    };
+    assert.equal(evaluate(docs.if, { needs }), true);
+    assert.equal(evaluate(docs.if, { needs: { ...needs, engine: { result: 'skipped' } } }), !packaged);
+    const active = providers.filter((step) => evaluate(step.if ?? 'true', { needs }));
+    assert.deepEqual(
+      active.map(({ uses }) => uses),
+      [packaged ? './.github/actions/scan-engine' : './.github/actions/build-scan-engine'],
+    );
+    for (const job of docs.needs) {
+      assert.equal(evaluate(docs.if, { needs: { ...needs, [job]: { ...needs[job], result: 'failure' } } }), false);
+    }
+  }
 });

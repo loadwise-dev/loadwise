@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { isUtf8 } from 'node:buffer';
+import { CliUsageError } from '../../shared/system/sentry.js';
 
 const MAX_EVIDENCE_BYTES = 128 * 1024 * 1024;
 const BINARY_SNIFF_BYTES = 4096;
@@ -49,30 +50,35 @@ function oversizedMessage(label: string, size?: number) {
   return `${label} file ${found} over the ${formatMebibytes(MAX_EVIDENCE_BYTES)} limit. Export a smaller time window and try again.`;
 }
 
-// Reads at most the cap plus one byte, so a file that grows after the size check still cannot
-// be loaded in full.
-function readCapped(descriptor: number, label: string) {
-  const chunks: Buffer[] = [];
+// The extra byte detects growth without a separate allocation on an ordinary read.
+function readCapped(descriptor: number, label: string, expectedSize: number) {
+  let content = Buffer.allocUnsafe(expectedSize + 1);
   let total = 0;
   while (total <= MAX_EVIDENCE_BYTES) {
-    const chunk = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, MAX_EVIDENCE_BYTES + 1 - total));
-    const bytesRead = fs.readSync(descriptor, chunk, 0, chunk.length, null);
-    if (bytesRead === 0) return Buffer.concat(chunks, total);
-    chunks.push(chunk.subarray(0, bytesRead));
+    if (total === content.length) {
+      const capacity = Math.min(MAX_EVIDENCE_BYTES + 1, Math.max(READ_CHUNK_BYTES, total * 2));
+      const larger = Buffer.allocUnsafe(capacity);
+      content.copy(larger);
+      content = larger;
+    }
+    const length = Math.min(READ_CHUNK_BYTES, content.length - total);
+    const bytesRead = fs.readSync(descriptor, content, total, length, null);
+    if (bytesRead === 0) return content.subarray(0, total);
     total += bytesRead;
   }
-  throw new Error(oversizedMessage(label));
+  throw new CliUsageError(oversizedMessage(label));
 }
 
 function readEvidenceBytes(filename: string, label: string) {
-  const descriptor = fs.openSync(filename, 'r');
+  // Opening a pipe must not wait for a writer before we can reject it below.
+  const descriptor = fs.openSync(filename, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
   try {
     const stats = fs.fstatSync(descriptor);
     if (!stats.isFile()) {
-      throw new Error(`${label} file is not a regular file. Pass an exported JSON file.`);
+      throw new CliUsageError(`${label} file is not a regular file. Pass an exported JSON file.`);
     }
-    if (stats.size > MAX_EVIDENCE_BYTES) throw new Error(oversizedMessage(label, stats.size));
-    return readCapped(descriptor, label);
+    if (stats.size > MAX_EVIDENCE_BYTES) throw new CliUsageError(oversizedMessage(label, stats.size));
+    return readCapped(descriptor, label, stats.size);
   } finally {
     fs.closeSync(descriptor);
   }
@@ -85,14 +91,16 @@ function readEvidenceBytes(filename: string, label: string) {
 function readEvidenceJson(filename: string, label: string): unknown {
   const content = readEvidenceBytes(filename, label);
   if (looksLikeBinary(content)) {
-    throw new Error(`${label} file is not JSON. Binary OTLP protobuf is not supported; export the data as JSON.`);
+    throw new CliUsageError(
+      `${label} file is not JSON. Binary OTLP protobuf is not supported; export the data as JSON.`,
+    );
   }
-  if (!isUtf8(content)) throw new Error(`${label} file must be UTF-8 encoded JSON.`);
+  if (!isUtf8(content)) throw new CliUsageError(`${label} file must be UTF-8 encoded JSON.`);
   try {
     return JSON.parse(content.toString('utf8').replace(LEADING_BYTE_ORDER_MARK, ''));
   } catch (error) {
     if (error instanceof SyntaxError) {
-      throw new Error(`${label} file contains invalid JSON.`, { cause: error });
+      throw new CliUsageError(`${label} file contains invalid JSON.`, { cause: error });
     }
     throw error;
   }

@@ -62,8 +62,7 @@ function requireLoaded(): LibpgQuery {
   return queryModule;
 }
 
-const DOLLAR_TAG = /^\$(?:[A-Za-z_\u0080-￿][A-Za-z0-9_\u0080-￿]*)?\$/;
-const DOLLAR_TAG_MAX_LENGTH = 80;
+const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-￿][A-Za-z0-9_\u0080-￿]*)?\$/y;
 
 function skipBlockComment(text: string, index: number) {
   // PostgreSQL block comments nest.
@@ -96,7 +95,8 @@ function skipQuoted(text: string, index: number, quote: string, backslashEscapes
 }
 
 function skipDollarQuoted(text: string, index: number) {
-  const tag = DOLLAR_TAG.exec(text.slice(index, index + DOLLAR_TAG_MAX_LENGTH));
+  DOLLAR_TAG.lastIndex = index;
+  const tag = DOLLAR_TAG.exec(text);
   if (!tag) return -1;
   const close = text.indexOf(tag[0], index + tag[0].length);
   return close === -1 ? text.length : close + tag[0].length;
@@ -248,10 +248,18 @@ function readCursorPosition(failure: unknown): unknown {
   return details.cursorPosition;
 }
 
-function errorOffsetInChunk(failure: unknown, chunkLength: number): number {
+function errorOffsetInChunk(failure: unknown, chunk: string): number {
   const cursor = readCursorPosition(failure);
-  // libpg-query reports a 0-based character offset into the parsed text.
-  return typeof cursor === 'number' && Number.isInteger(cursor) ? Math.max(0, Math.min(cursor, chunkLength)) : 0;
+  if (typeof cursor !== 'number' || !Number.isInteger(cursor) || cursor <= 0) return 0;
+  // libpg-query counts Unicode code points. Editor columns count UTF-16 code units.
+  let offset = 0;
+  let remaining = cursor;
+  for (const character of chunk) {
+    if (!remaining) break;
+    offset += character.length;
+    remaining--;
+  }
+  return offset;
 }
 
 function describeFailure(failure: unknown): string {
@@ -276,7 +284,7 @@ function buildStatement({ range, fileIndex, chunk, node, failure }: StatementPar
     },
   };
   if (failure) {
-    const position = fileIndex.fromCharOffset(range.start + errorOffsetInChunk(failure, chunk.length));
+    const position = fileIndex.fromCharOffset(range.start + errorOffsetInChunk(failure, chunk));
     statement.error = { message: describeFailure(failure), line: position.line, column: position.column };
   }
   return statement;
