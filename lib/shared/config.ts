@@ -516,7 +516,7 @@ function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly st
     // Drops ignored paths and "off" rules and tags the rest with their "warn" or "error" level.
     // fileBase is the folder the findings' file paths are relative to.
     apply(findings: Finding[], fileBase: string): Finding[] {
-      const remembered = rememberedVerdicts(fileBase);
+      const remembered = rememberedVerdicts(fileBase, { findings });
       return findings.filter((finding: Finding) => {
         if (finding.file && isIgnoredIn(fileBase, finding.file)) return false;
         const level = levelFor(finding.ruleId, finding.file ? path.resolve(fileBase, finding.file) : undefined);

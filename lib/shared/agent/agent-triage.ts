@@ -178,9 +178,9 @@ function sitesToJudge(report: unknown, options: TriageOptions) {
     const result = isRecord(report) ? report[reportNames[checker]] : undefined;
     if (!isRecord(result) || !isFindingList(result.findings)) return [];
     const findingRoot = options.findingRoots?.[checker] ?? options.fileBase;
-    return result.findings.flatMap(({ file, line, column, contextualReason }) =>
+    return result.findings.flatMap(({ file, line, column, contextualReason, ruleId, id }) =>
       file && needsJudgement({ contextualReason }, options.includeReviewFirst)
-        ? [{ file: path.resolve(findingRoot, file), line, column }]
+        ? [{ file: path.resolve(findingRoot, file), line, column, ruleId, id }]
         : [],
     );
   });
@@ -270,13 +270,14 @@ function buildTriage(report: unknown, options: TriageOptions): TriageReport {
   };
   const coverage = isRecord(report) && isRecord(report._coverage) ? report._coverage : {};
   // A cached report can predate a verdict saved since; apply current verdicts on top of it.
-  const remembered = rememberedVerdicts(options.fileBase, { announce: false });
+  const sites = sitesToJudge(report, options);
+  const remembered = rememberedVerdicts(options.fileBase, { announce: false, findings: sites });
   let skipped = 0;
   const traceSites = new Map<string, TraceSite[]>();
   const sessionVerdicts = new Map<string, FalsePositiveVerdict>();
   const confirmedItems: TriageItem[] = [];
   const credentialLines = credentialLinesIn(report, options);
-  primeVerdictContexts(sitesToJudge(report, options));
+  primeVerdictContexts(sites);
   for (const checker of options.checkers) {
     const result = isRecord(report) ? report[reportNames[checker]] : undefined;
     // A checker with nothing to scan, such as accessibility in a project without frontend sources, is complete.
