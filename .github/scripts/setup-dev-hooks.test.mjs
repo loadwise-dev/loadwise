@@ -63,6 +63,15 @@ test('dependency setup respects local and inherited hooks, clean clones, and non
 
   fixture('staged-runtime').run();
 
+  const occupied = fixture('occupied');
+  assert.equal(occupied.git('init', '-q').status, 0);
+  const hook = path.join(temporary, 'occupied', '.git', 'hooks', 'post-merge');
+  fs.mkdirSync(path.dirname(hook), { recursive: true });
+  fs.writeFileSync(hook, '#!/bin/sh\necho custom\n', { mode: 0o755 });
+  occupied.run();
+  assert.equal(occupied.git('config', '--get', 'core.hooksPath').status, 1);
+  assert.equal(fs.readFileSync(hook, 'utf8'), '#!/bin/sh\necho custom\n');
+
   const clean = fixture('clean');
   assert.equal(clean.git('init', '-q').status, 0);
   clean.run();
