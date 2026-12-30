@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
@@ -8,6 +10,18 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/bundled"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
+
+func BenchmarkListedNamesOf(benchmark *testing.B) {
+	const files = 4096
+	roots := make([]string, files)
+	for index := range roots {
+		roots[index] = fmt.Sprintf("C:\\Projects\\Sample\\src\\File%d.ts", index)
+	}
+	jobs := []protocol.Job{{Roots: roots, Inputs: slices.Clone(roots)}}
+	for benchmark.Loop() {
+		listedNamesOf(jobs, "C:/Projects/Sample", false)
+	}
+}
 
 func TestImportedFileKeepsItsListedName(t *testing.T) {
 	const listed = "/project/ExecutionRuntime/index.ts"
