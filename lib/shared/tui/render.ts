@@ -333,9 +333,11 @@ function rowText(row: TuiRow, isSelected: boolean, color: boolean, cols: number,
   // Leave a cell for the trailing ellipsis so clipping never eats the line number.
   const budget = Math.max(6, cols - prefix.length - 6 - fixTag.length);
   const id = finding.id ? ` #${sanitize(finding.id)}` : '';
-  const idTag = budget >= 18 + cellWidth(id) ? id : '';
-  const location = fitTail(sanitize(finding.location), budget - cellWidth(idTag));
   const rule = sanitize(finding.ruleId);
+  // In flat and file views the path alone cannot distinguish different findings at the same site.
+  const ruleSpace = Math.min(Math.max(0, budget - 18), cellWidth(rule) + 2);
+  const idTag = budget - ruleSpace >= 18 + cellWidth(id) ? id : '';
+  const location = fitTail(sanitize(finding.location), budget - ruleSpace - cellWidth(idTag));
   const message = sanitize(finding.message);
   const plain = `${prefix}${severityPill(finding.level, false)}  ${location}${idTag}${fixTag}  ${rule}  ${message}`;
   if (!style) return { plain, styled: '' };

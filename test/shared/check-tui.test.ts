@@ -349,6 +349,7 @@ test('narrow screens preserve the location suffix, active mode, search cursor an
   const frame = stripVTControlCharacters(renderFrame(state, rows, size));
   assert.match(frame, /\[flat\]/);
   assert.match(frame, /db\.ts:123/);
+  assert.match(stripVTControlCharacters(renderFrame(state, rows, { ...size, cols: 48 })), /db\.ts:123.*slow/);
   const search = { ...state, searchActive: true, query: 'very long path ending in 結果' };
   assert.match(stripVTControlCharacters(renderFrame(search, [], size)), /….*結果▌/);
   const help = { ...state, helpOpen: true, helpOffset: Number.MAX_SAFE_INTEGER };
