@@ -8,6 +8,7 @@ import fs from 'node:fs';
 const scope = '@loadwise';
 const packagePrefix = 'engine-';
 const binaryName = 'loadwise-engine';
+const hashBufferBytes = 128 * 1024;
 
 /** `@loadwise/engine-linux-x64`, named after Node's `process.platform` and `process.arch`. */
 function enginePackageName(platform, arch) {
@@ -20,7 +21,18 @@ function engineBinaryRelativePath(platform) {
 }
 
 function sha256Of(file) {
-  return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  const hash = createHash('sha256');
+  const buffer = Buffer.allocUnsafe(hashBufferBytes);
+  const descriptor = fs.openSync(file, 'r');
+  try {
+    for (;;) {
+      const bytesRead = fs.readSync(descriptor, buffer);
+      if (!bytesRead) return hash.digest('hex');
+      hash.update(buffer.subarray(0, bytesRead));
+    }
+  } finally {
+    fs.closeSync(descriptor);
+  }
 }
 
 export { binaryName, enginePackageName, engineBinaryRelativePath, scope, sha256Of };
