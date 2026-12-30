@@ -1752,6 +1752,10 @@
     {
       "name": "open",
       "type": "boolean"
+    },
+    {
+      "name": "tui",
+      "type": "boolean"
     }
   ],
   "fixOptionNames": [
