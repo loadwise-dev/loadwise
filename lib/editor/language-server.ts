@@ -354,18 +354,19 @@ function startServer(connection: Connection): void {
     republishAll();
     updateProgress();
   }
-  function disposeAll(): Promise<void> {
+  async function disposeAll(): Promise<void> {
     const closing = closeEngineSession();
     disposed = true;
     progress?.done();
     progress = undefined;
-    for (const folder of folders.values()) folder.session.dispose();
+    // Reap cancelled checkers before acknowledging shutdown. The client can send exit immediately.
+    const scans = Array.from(folders.values(), (folder) => folder.session.dispose());
     folders.clear();
     inheritedPolicyWatches.clear();
     previousScanSettings.clear();
     for (const pending of settingsRequests.values()) pending.resolve();
     settingsRequests.clear();
-    return closing ?? Promise.resolve();
+    await Promise.all([closing, Promise.allSettled(scans)]);
   }
 
   const filesChanged = createFileChangeHandler({ foldersFor, settingsFor, inheritedPolicyWatches, republishAll });

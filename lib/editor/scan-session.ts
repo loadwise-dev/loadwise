@@ -112,7 +112,7 @@ export interface ScanSession {
   reports(): Iterable<CheckerReport>;
   isScanning(): boolean;
   hasInputDirectory(filename: string): boolean;
-  dispose(): void;
+  dispose(): Promise<boolean> | undefined;
 }
 
 /** What the server lists for one checker run on a folder. */
@@ -635,6 +635,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
       policyObserver?.abort();
       invalidateInputs();
       refreshListener.close();
+      return running;
     },
   };
 }
