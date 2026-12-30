@@ -4,8 +4,21 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
+
+func TestConsoleIdentifierVariants(t *testing.T) {
+	testprogram.IdentifierVariants(t, "console", "{{ref}}.warn('status');", func(t *testing.T, source string) {
+		const file = "src/worker.ts"
+		if got := countStrayConsole(file, source); got != 1 {
+			t.Errorf("global console produced %d findings, want 1", got)
+		}
+		if got := countStrayConsole(file, "function run(console: any) { "+source+" }"); got != 0 {
+			t.Errorf("shadowed console produced %d findings, want 0", got)
+		}
+	})
+}
 
 func TestStrayConsoleStaticMembers(t *testing.T) {
 	const file = "src/worker.ts"

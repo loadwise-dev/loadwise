@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -102,7 +103,7 @@ func angularLeavesOut(fileSystem vfs.FS, workspace string, relative string) bool
 		holdsFile := root == "" || strings.HasPrefix(relative, root+"/")
 		for _, target := range testTargets(project) {
 			lists, explicit := includeLists(target)
-			if holdsFile && !explicit || listsSpec(lists, relative, root, sourceRoot) {
+			if holdsFile && !explicit || listsSpec(fileSystem, lists, relative, root, sourceRoot) {
 				return false
 			}
 			if holdsFile && strings.HasPrefix(relative, sourceRoot+"/") {
@@ -122,6 +123,14 @@ func cleanFolder(value any) string {
 	return folder
 }
 
+func targetBuilder(target map[string]any) string {
+	if executor, ok := target["executor"].(string); ok {
+		return executor
+	}
+	builder, _ := target["builder"].(string)
+	return builder
+}
+
 // testTargets are the targets that run specs, by their name or their builder.
 func testTargets(project map[string]any) []map[string]any {
 	targets, _ := project["architect"].(map[string]any)
@@ -131,10 +140,7 @@ func testTargets(project map[string]any) []map[string]any {
 	found := []map[string]any{}
 	for name, value := range targets {
 		target, _ := value.(map[string]any)
-		builder, _ := target["builder"].(string)
-		if executor, ok := target["executor"].(string); ok {
-			builder = executor
-		}
+		builder := targetBuilder(target)
 		if name == "test" || strings.Contains(builder, "karma") || strings.Contains(builder, "jest") || strings.HasSuffix(builder, ":unit-test") {
 			found = append(found, target)
 		}
@@ -145,7 +151,7 @@ func testTargets(project map[string]any) []map[string]any {
 // includeLists is every include entry of a Karma or unit-test target. explicit is false when the target can run
 // specs that no list names: no list, a `main` script that loads specs itself, or a runner config of its own.
 func includeLists(target map[string]any) (entries []string, explicit bool) {
-	builder, _ := target["builder"].(string)
+	builder := targetBuilder(target)
 	known := strings.HasSuffix(builder, ":karma") || strings.HasSuffix(builder, ":unit-test")
 	options, _ := target["options"].(map[string]any)
 	settings := []map[string]any{options}
@@ -169,9 +175,22 @@ func includeLists(target map[string]any) (entries []string, explicit bool) {
 	return entries, explicit && len(entries) > 0
 }
 
+var specGlobs = rule.NewKey[*rule.Memo[string, *system.GlobPattern]]("quality.spec-globs")
+
+func specGlob(fileSystem vfs.FS, pattern string) *system.GlobPattern {
+	carrier, ok := fileSystem.(interface{ LoadwiseScan() *rule.Scan })
+	if !ok || carrier.LoadwiseScan() == nil {
+		return system.GlobExpression(pattern)
+	}
+	globs := specGlobs.InScan(carrier.LoadwiseScan(), func() *rule.Memo[string, *system.GlobPattern] {
+		return &rule.Memo[string, *system.GlobPattern]{}
+	})
+	return globs.Get(pattern, func() *system.GlobPattern { return system.GlobExpression(pattern) })
+}
+
 // listsSpec reads an entry as Angular does, from the workspace or from the project's own folders. An entry that names
 // a source file stands for the spec beside it. One that climbs out of its folder is not resolved and counts as a match.
-func listsSpec(entries []string, relative, root, sourceRoot string) bool {
+func listsSpec(fileSystem vfs.FS, entries []string, relative, root, sourceRoot string) bool {
 	candidates := []string{relative}
 	for _, folder := range []string{root, sourceRoot} {
 		if folder != "" && strings.HasPrefix(relative, folder+"/") {
@@ -184,10 +203,14 @@ func listsSpec(entries []string, relative, root, sourceRoot string) bool {
 			return true
 		}
 		besideSource := strings.TrimSuffix(pattern, ".ts") + ".spec.ts"
-		isFolder := !strings.ContainsAny(pattern, "*?{[(") && !strings.HasSuffix(pattern, ".ts")
-		matcher := system.GlobExpression(pattern)
+		isGlob := strings.ContainsAny(pattern, "*?{[(")
+		isFolder := !isGlob && !strings.HasSuffix(pattern, ".ts")
+		matches := func(candidate string) bool { return candidate == pattern }
+		if isGlob {
+			matches = specGlob(fileSystem, pattern).Test
+		}
 		return slices.ContainsFunc(candidates, func(candidate string) bool {
-			return matcher.Test(candidate) || candidate == besideSource || isFolder && strings.HasPrefix(candidate, pattern+"/")
+			return matches(candidate) || candidate == besideSource || isFolder && strings.HasPrefix(candidate, pattern+"/")
 		})
 	})
 }

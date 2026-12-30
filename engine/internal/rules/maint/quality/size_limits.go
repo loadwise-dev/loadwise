@@ -474,11 +474,11 @@ func largeModuleContext(source *ast.SourceFile, file string, lines int, limit in
 // isGenerated is nil when the caller has not decided. It reads the file system (test-path probes), so it takes the
 // leading fileSystem parameter.
 func CheckSizeLimits(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string, limits *model.AnalysisLimits, isGenerated *bool) []model.LocatedFinding {
-	return CheckSizeLimitsIn(analysis.TestProbe{FileSystem: fileSystem}, sourceFile, file, limits, isGenerated, nil)
+	return CheckSizeLimitsIn(analysis.TestProbe{FileSystem: fileSystem}, sourceFile, file, limits, analysis.DeclarationFacts{Generated: isGenerated})
 }
 
 // CheckSizeLimitsIn is CheckSizeLimits that answers its test-path probe through probe.
-func CheckSizeLimitsIn(probe analysis.TestProbe, sourceFile *ast.SourceFile, file string, limits *model.AnalysisLimits, isGenerated *bool, declarations []*ast.Node) []model.LocatedFinding {
+func CheckSizeLimitsIn(probe analysis.TestProbe, sourceFile *ast.SourceFile, file string, limits *model.AnalysisLimits, facts analysis.DeclarationFacts) []model.LocatedFinding {
 	limitValues := model.AnalysisLimits{SizeLimits: DefaultLimits}
 	if limits != nil {
 		limitValues = *limits
@@ -487,8 +487,8 @@ func CheckSizeLimitsIn(probe analysis.TestProbe, sourceFile *ast.SourceFile, fil
 		return []model.LocatedFinding{}
 	}
 	generated := false
-	if isGenerated != nil {
-		generated = *isGenerated
+	if facts.Generated != nil {
+		generated = *facts.Generated
 	} else {
 		generated = analysis.GeneratedSource(sourceFile, file)
 	}
@@ -579,10 +579,10 @@ func CheckSizeLimitsIn(probe analysis.TestProbe, sourceFile *ast.SourceFile, fil
 			)
 		}
 	}
-	if declarations == nil {
+	if facts.Declarations == nil {
 		maintanalysis.WalkNodes(sourceFile.AsNode(), checkDeclaration)
 	} else {
-		for _, declaration := range declarations {
+		for _, declaration := range facts.Declarations {
 			checkDeclaration(declaration)
 		}
 	}

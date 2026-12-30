@@ -10,8 +10,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 )
 
 const (
@@ -150,11 +152,11 @@ func (s *scan) onlyPassedAsValue(file, before string) bool {
 	passed := false
 	sources := s.goPackageSources(path.Dir(file))
 	for _, source := range sources {
-		if !strings.Contains(source, name) {
+		if !strings.Contains(source.text, name) {
 			continue
 		}
-		for _, start := range goIdentifierOffsets(source, name) {
-			use := goReferenceAt(source, start, start+len(name), isMethod)
+		for _, start := range goIdentifierOffsets(source.text, name) {
+			use := goReferenceAt(source.text, start, start+len(name), isMethod)
 			if use == goCall {
 				return false
 			}
@@ -184,9 +186,9 @@ func goIdentifierOffsets(source, name string) []int {
 
 // calledByOwnFunction finds `retry(putBranch)` where the package's own `retry` calls the function it is given: the
 // package then decides the parameters after all.
-func calledByOwnFunction(sources []string, name string, isMethod bool) bool {
+func calledByOwnFunction(sources []goSource, name string, isMethod bool) bool {
 	for _, source := range sources {
-		if !strings.Contains(source, name) {
+		if !strings.Contains(source.text, name) {
 			continue
 		}
 		for _, call := range goNodes[*ast.CallExpr](source) {
@@ -202,13 +204,13 @@ func calledByOwnFunction(sources []string, name string, isMethod bool) bool {
 }
 
 // callsItsParameter is whether a function of the package calls the parameter at a position.
-func callsItsParameter(sources []string, called ast.Expr, position int) bool {
+func callsItsParameter(sources []goSource, called ast.Expr, position int) bool {
 	function := goNameOf(called)
 	if function == "" {
 		return false
 	}
 	for _, source := range sources {
-		if !strings.Contains(source, function) {
+		if !strings.Contains(source.text, function) {
 			continue
 		}
 		for _, declaration := range goNodes[*ast.FuncDecl](source) {
@@ -244,8 +246,8 @@ func parameterNameAt(declaration *ast.FuncDecl, position int) string {
 }
 
 // goNodes are the nodes of one kind in a Go file, none when the file does not parse.
-func goNodes[Kind ast.Node](source string) []Kind {
-	parsed := parsedGo(source)
+func goNodes[Kind ast.Node](source goSource) []Kind {
+	parsed := source.parse()
 	if parsed == nil {
 		return nil
 	}
@@ -315,22 +317,31 @@ func goReferenceAt(source string, start, end int, isMethod bool) goReference {
 	return goUnrelated
 }
 
+type goSource struct {
+	text  string
+	parse func() *ast.File
+}
+
+func newGoSource(text string) goSource {
+	return goSource{text: text, parse: sync.OnceValue(func() *ast.File { return parsedGo(text) })}
+}
+
 // goPackageSources are the package's own files, without tests: a test may call a handler that nothing else calls.
-func (s *scan) goPackageSources(folder string) []string {
+func (s *scan) goPackageSources(folder string) []goSource {
 	if known, found := s.goPackages[folder]; found {
 		return known
 	}
-	var sources []string
+	var sources []goSource
 	for _, file := range s.request.Files {
 		if path.Dir(file) != folder || !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") {
 			continue
 		}
 		if content, err := observed.ReadFile(filepath.Join(s.request.Root, filepath.FromSlash(file))); err == nil {
-			sources = append(sources, string(content))
+			sources = append(sources, newGoSource(string(content)))
 		}
 	}
 	if s.goPackages == nil {
-		s.goPackages = map[string][]string{}
+		s.goPackages = map[string][]goSource{}
 	}
 	s.goPackages[folder] = sources
 	return sources
@@ -362,7 +373,7 @@ func calledInRustFile(before, after string) bool {
 		return false
 	}
 	// The group finds a declaration `fn get(` or an attribute `#[get(`, which are no calls.
-	call := regexp.MustCompile(`(?:^|[^\w.:]|\bself\.|\b[sS]elf::)(\bfn\s+|#\[\s*)?` + declaration[1] + `\s*(?:::<[^()]*>\s*)?\(`)
+	call := maintanalysis.IdentifierPattern(`(?:^|[^\w.:]|\bself\.|\b[sS]elf::)(\bfn\s+|#\[\s*)?` + regexp.QuoteMeta(declaration[1]) + `\s*(?:::<[^()]*>\s*)?\(`)
 	source := before + after
 	for _, found := range call.FindAllStringSubmatchIndex(source, -1) {
 		line := strings.TrimSpace(lastLine(source[:found[1]]))

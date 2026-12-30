@@ -3,6 +3,7 @@ package architecturequalitydata
 import (
 	"regexp"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -57,7 +58,7 @@ func savesReflectMethod(text, name, method string) bool {
 	if name == method {
 		destructured = method
 	}
-	saved := regexp.MustCompile(`(?:^|[^\w$.])` + quoted + `\s*[:=]\s*Reflect\.` + method + `(?:[^\w$]|$)` +
+	saved := maintanalysis.IdentifierPattern(`(?:^|[^\w$.])` + quoted + `\s*[:=]\s*Reflect\.` + method + `(?:[^\w$]|$)` +
 		`|\{(?:[^{}]*[\s,])?` + destructured + `\s*(?:,[^{}]*)?\}\s*=\s*Reflect\s*(?:[;,\n]|$)`)
 	return saved.MatchString(text)
 }

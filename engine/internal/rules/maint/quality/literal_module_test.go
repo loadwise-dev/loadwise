@@ -39,6 +39,8 @@ func TestLargeModuleLiteralData(t *testing.T) {
 		{"unused dictionary", labels + "export default {ok: true}", nil, false},
 		{"dynamic style", "export default { title: { color: palette.accent }, body: " + table + "}", nil, false},
 		{"spread", labels + "export default {...labels, ...foreign}", nil, false},
+		{"multiple imports", "import { english, spanish } from './translations';\n" + labels + "export default {...english, ...spanish, labels}", nil, true},
+		{"unknown second spread", "import { english } from './translations';\n" + labels + "export default {...english, ...unknown, labels}", nil, false},
 	}
 	fileSystem := vfstest.FromMap(map[string]any{"/project/package.json": "{}"}, true)
 	for _, test := range tests {

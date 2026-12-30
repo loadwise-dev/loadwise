@@ -8,7 +8,29 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 )
+
+func TestRestoreListEntryWithoutChange(t *testing.T) {
+	if RestoreListEntry(nil, nil) || RestoreListEntry(&MakePrivateFix{}, nil) {
+		t.Fatal("a missing edit cannot remove a list entry")
+	}
+}
+
+func TestRestoreListEntrySkipsSingleExports(t *testing.T) {
+	const single, list = "export { first };", "export { second, third };"
+	source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/a.ts", Path: "/a.ts"}, single+"\n"+list, core.ScriptKindTS)
+	fix := &MakePrivateFix{Changes: []model.FixChange{{Line: 1, Before: single, After: "export { };"}}}
+	if RestoreListEntry(fix, source) {
+		t.Fatal("accepted a single export as a list removal")
+	}
+	fix.Changes[0] = model.FixChange{Line: 2, Before: list, After: "export { third };"}
+	if !RestoreListEntry(fix, source) || fix.listEntry.NamedList.Index != 0 {
+		t.Fatal("missed the following multi-entry export")
+	}
+}
 
 func readExpected(t *testing.T, name string) string {
 	t.Helper()

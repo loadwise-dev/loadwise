@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -494,7 +495,7 @@ func isConstructorFallback(typeNode *ast.Node) bool {
 		return false
 	}
 	signature := tsx.Parent(tsx.Parent(parent))
-	if !ast.IsConstructorTypeNode(signature) || signature.Type().Kind != ast.KindUnknownKeyword {
+	if !ast.IsConstructorTypeNode(signature) || signature.Type() == nil || signature.Type().Kind != ast.KindUnknownKeyword {
 		return false
 	}
 	conditional := tsx.Parent(signature)
@@ -575,7 +576,7 @@ func lineOf(sourceFile *ast.SourceFile, node *ast.Node) int {
 }
 
 // contextOf returns "" where the TS returns undefined.
-func contextOf(candidate *escape, sourceFile *ast.SourceFile, disabled func(line int) bool, exportedNames map[string]bool) string {
+func contextOf(candidate *escape, sourceFile *ast.SourceFile, disabled func(line int) bool, exportedNames map[string]bool, usesMetadata func() bool) string {
 	nodes := append([]*ast.Node{candidate.owner}, candidate.typeNodes...)
 	if slices.ContainsFunc(nodes, func(node *ast.Node) bool { return disabled(lineOf(sourceFile, node)) }) {
 		return eslintReason
@@ -598,7 +599,7 @@ func contextOf(candidate *escape, sourceFile *ast.SourceFile, disabled func(line
 	if candidate.typeText == "Function" && allNodes(candidate.typeNodes, mapsFunctionTag) {
 		return functionTagReason
 	}
-	if candidate.typeText == "Function" && (metadataAPI.Test(sourceFile.Text()) || namesClassConstructor(candidate)) {
+	if candidate.typeText == "Function" && (usesMetadata() || namesClassConstructor(candidate)) {
 		return metadataReason
 	}
 	return ""
@@ -678,9 +679,10 @@ func checkEscapeCandidates(fileSystem vfs.FS, sourceFile *ast.SourceFile, file s
 		return []*rule.Finding{}
 	}
 	exportedNames := exportedLocalNames(sourceFile)
-	anyDisabled := lintDisabledLines(sourceFile, escapeRuleExplicitAny)
-	wideDisabled := lintDisabledLines(sourceFile, escapeRuleUnsafeWideType)
-	support := testSupportOf(fileSystem, sourceFile, file)
+	anyDisabled := sync.OnceValue(func() func(int) bool { return lintDisabledLines(sourceFile, escapeRuleExplicitAny) })
+	wideDisabled := sync.OnceValue(func() func(int) bool { return lintDisabledLines(sourceFile, escapeRuleUnsafeWideType) })
+	support := sync.OnceValue(func() *testSupport { return testSupportOf(fileSystem, sourceFile, file) })
+	usesMetadata := sync.OnceValue(func() bool { return metadataAPI.Test(sourceFile.Text()) })
 	findings := make([]*rule.Finding, 0, len(candidates))
 	for _, candidate := range candidates {
 		line, character := tsx.ECMALineAndCharacter(sourceFile, tsx.Start(sourceFile, candidate.owner))
@@ -688,9 +690,9 @@ func checkEscapeCandidates(fileSystem vfs.FS, sourceFile *ast.SourceFile, file s
 		if candidate.ruleID == escapeRuleExplicitAny {
 			disabled = anyDisabled
 		}
-		contextualReason := contextOf(candidate, sourceFile, disabled, exportedNames)
+		contextualReason := contextOf(candidate, sourceFile, disabled(), exportedNames, usesMetadata)
 		if contextualReason == "" {
-			contextualReason = support.reasonFor(candidate.owner)
+			contextualReason = support().reasonFor(candidate.owner)
 		}
 		finding := rule.NewFinding(file, line+1, character+1, string(candidate.ruleID), escapeMessage(candidate))
 		finding.SetIf(contextualReason != "", "contextualReason", contextualReason)

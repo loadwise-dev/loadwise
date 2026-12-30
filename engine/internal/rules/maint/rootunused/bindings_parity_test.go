@@ -105,8 +105,19 @@ import { late } from './helpers';`
 			test.Errorf("got %s on line %d, want %s on line %d", finding.RuleID(), finding.Line(), want[index], index+1)
 		}
 	}
-	if findings := CheckUnusedBindings(parse(source+"\nobj.eval();"), file, nil); len(findings) != 0 {
-		test.Errorf("dynamic scope produced %d findings", len(findings))
+	view := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/view.tsx", Path: "/view.tsx"}, "export const view = <Comp eval={x} />;", core.ScriptKindTSX)
+	if gatherFacts(view).hasDynamicScope {
+		test.Fatal("a JSX attribute named eval cannot read locals")
+	}
+	for _, expression := range []string{"obj.eval();", "consume({eval: used});", "interface Options { eval: boolean }", "(0, eval)('local');", "eval?.('local');"} {
+		if findings := CheckUnusedBindings(parse(source+"\n"+expression), file, nil); len(findings) != len(want) {
+			test.Errorf("%s produced %d findings, want %d", expression, len(findings), len(want))
+		}
+	}
+	for _, expression := range []string{"eval('local');", "(eval)('local');", "(eval as Function)('local');", "with (obj) { callback(); }"} {
+		if findings := CheckUnusedBindings(parse(source+"\n"+expression), file, nil); len(findings) != 0 {
+			test.Errorf("dynamic scope %s produced %d findings", expression, len(findings))
+		}
 	}
 }
 
@@ -204,13 +215,7 @@ func TestCheckUnusedBindingsMatchesTheTypeScript(t *testing.T) {
 			t.Fatalf("%s: %d findings, want %d: %v", name, len(got), len(want), got)
 		}
 		for _, expected := range want {
-			found := false
-			for _, finding := range got {
-				if finding == expected {
-					found = true
-				}
-			}
-			if !found {
+			if !slices.Contains(got, expected) {
 				t.Errorf("%s: missing %v in %v", name, expected, got)
 			}
 		}

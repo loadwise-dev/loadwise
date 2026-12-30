@@ -3,6 +3,7 @@ package quality
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 )
@@ -33,13 +34,15 @@ func isPrismaJsonInput(target *ast.Node, sourceFile *ast.SourceFile) bool {
 
 // importsPrisma does not ask which module: projects re-export the generated client from a package of their own.
 func importsPrisma(sourceFile *ast.SourceFile) bool {
-	imported := false
-	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
-		if ast.IsImportSpecifier(node) && node.Name().Text() == prismaNamespace {
-			imported = true
+	return maintanalysis.SearchNodes(sourceFile.AsNode(), func(node *ast.Node) model.WalkStep {
+		if node.Parent == sourceFile.AsNode() && !ast.IsImportDeclaration(node) && !ast.IsModuleDeclaration(node) {
+			return model.WalkStepSkipChildren
 		}
+		if ast.IsImportSpecifier(node) && node.Name().Text() == prismaNamespace {
+			return model.WalkStepStop
+		}
+		return model.WalkStepContinue
 	})
-	return imported
 }
 
 func isDateValue(typeChecker *checker.Checker, value *ast.Node) bool {

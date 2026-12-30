@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 )
 
 const (
@@ -41,7 +43,7 @@ func injectedByFramework(before, after string) bool {
 	if name == nil {
 		return false
 	}
-	call := regexp.MustCompile(`\b` + name[1] + `\s*\(`)
+	call := maintanalysis.IdentifierPattern(`\b` + regexp.QuoteMeta(name[1]) + `\s*\(`)
 	return len(call.FindAllStringIndex(before+after, 2)) == 1
 }
 

@@ -137,6 +137,9 @@ func (fix *MakePrivateFix) MarshalJSON() ([]byte, error) {
 // RestoreListEntry gives a fix read back from a report the list entry ShareListRemovals groups it by: the entry of
 // an `export { a, b }` list in sourceFile whose removal is the fix's edit. False when the fix removes none.
 func RestoreListEntry(fix *MakePrivateFix, sourceFile *ast.SourceFile) bool {
+	if fix == nil || len(fix.Changes) == 0 {
+		return false
+	}
 	change := fix.Changes[0]
 	namedList, listed := listEntryRemovedBy(sourceFile, change)
 	if listed {
@@ -442,8 +445,13 @@ func CreateWorkspaceResolver(fileSet map[string]bool, workspacePackages *jskit.M
 	incompleteDirectories := jskit.NewSet[string]()
 	// Every consumer uses the same inventory. Reuse misses too, including external packages.
 	resolutions := map[string]resolution{}
+	var packageNames []string
+	if workspacePackages != nil {
+		packageNames = workspacePackages.Keys()
+		slices.SortFunc(packageNames, func(left, right string) int { return len(right) - len(left) })
+	}
 	lookup := func(specifier string) (string, bool) {
-		for _, name := range workspacePackages.Keys() {
+		for _, name := range packageNames {
 			if specifier != name && !strings.HasPrefix(specifier, name+"/") {
 				continue
 			}

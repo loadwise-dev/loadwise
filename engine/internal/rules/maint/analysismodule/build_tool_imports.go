@@ -15,8 +15,7 @@ import (
 
 var relativeImport = regexp.MustCompile(`(?m)^\s*import\b[^\n'"]*['"](\.{1,2}/[^'"]+)['"]`)
 
-// explainAutoImportModules reads the auto-import plugins of a module that a bundler configuration imports. The
-// configuration itself is read elsewhere.
+// explainAutoImportModules reads component plugins in bundler configs and auto-import plugins in imported modules.
 func explainAutoImportModules(project scannedProject, inventory []string, open []*rule.Finding) {
 	present := fileSet(inventory)
 	for _, config := range inventory {
@@ -24,7 +23,11 @@ func explainAutoImportModules(project scannedProject, inventory []string, open [
 			continue
 		}
 		root := nodepath.Posix.Dirname(config)
-		for _, found := range relativeImport.FindAllStringSubmatch(readSmallFile(project.fileSystem, project.root, config), -1) {
+		text := readSmallFile(project.fileSystem, project.root, config)
+		if strings.Contains(text, "unplugin-vue-components/") {
+			hideLoaded(autoImportFolders(project, root, config), open)
+		}
+		for _, found := range relativeImport.FindAllStringSubmatch(text, -1) {
 			module := moduleFileOf(present, nodepath.Posix.Join(root, found[1]))
 			if module != "" && strings.Contains(readSmallFile(project.fileSystem, project.root, module), "unplugin-") {
 				hideLoaded(autoImportFolders(project, root, module), open)
@@ -92,13 +95,30 @@ func autoImportFolders(project scannedProject, root, module string) []configured
 	return loads
 }
 
+func pluginExtensions(options *ast.Node, ofComponents bool) []string {
+	if !ofComponents || !ast.IsObjectLiteralExpression(options) {
+		return nil
+	}
+	if field := literalField(options, "extensions"); field != nil {
+		return literalTexts(field)
+	}
+	// A dynamic option can override the default.
+	for _, property := range options.Properties() {
+		if ast.IsSpreadAssignment(property) || ast.IsComputedPropertyName(property.Name()) || property.Name().Text() == "extensions" {
+			return nil
+		}
+	}
+	return []string{"vue"}
+}
+
 func pluginCallFolders(root, module, plugin string, options *ast.Node) []configuredLoad {
 	ofComponents := plugin == "unplugin-vue-components"
 	if ofComponents && literalField(options, "globs") != nil {
 		// The component plugin ignores its folders when it gets patterns.
 		return nil
 	}
-	extensions, entries := literalTexts(literalField(options, "extensions")), literalTexts(literalField(options, "dirs"))
+	extensions := pluginExtensions(options, ofComponents)
+	entries := literalTexts(literalField(options, "dirs"))
 	leftOut := excludedFolders(root, entries)
 	var loads []configuredLoad
 	for _, entry := range entries {

@@ -622,15 +622,22 @@ func (encoder *keyEncoder) canonicalKey(function *ast.Node) (string, bool) {
 	return "", false
 }
 
+// DeclarationFacts holds optional results from earlier checks on the same file.
+// A nil slice requests a walk, while an empty slice means the walk found no declarations.
+type DeclarationFacts struct {
+	Generated    *bool
+	Declarations []*ast.Node
+}
+
 // ExtractImplementations reads one parsed file into plain data (safe to send between threads); nil (undefined in
 // TypeScript) for files that are never compared. isGenerated is nil when the caller has not decided;
 // minimumBodyNodes is nil for the default (30).
 func ExtractImplementations(fileSystem vfs.FS, file *ast.SourceFile, relativePath string, isGenerated *bool, minimumBodyNodes *int) *model.ExtractedImplementations {
-	return ExtractImplementationsIn(TestProbe{FileSystem: fileSystem}, file, relativePath, isGenerated, minimumBodyNodes, nil)
+	return ExtractImplementationsIn(TestProbe{FileSystem: fileSystem}, file, relativePath, minimumBodyNodes, DeclarationFacts{Generated: isGenerated})
 }
 
 // ExtractImplementationsIn is ExtractImplementations that answers its test-path probe through probe.
-func ExtractImplementationsIn(probe TestProbe, file *ast.SourceFile, relativePath string, isGenerated *bool, minimumBodyNodes *int, declarations []*ast.Node) *model.ExtractedImplementations {
+func ExtractImplementationsIn(probe TestProbe, file *ast.SourceFile, relativePath string, minimumBodyNodes *int, facts DeclarationFacts) *model.ExtractedImplementations {
 	minimum := defaultMinimumBodyNodes
 	if minimumBodyNodes != nil {
 		minimum = *minimumBodyNodes
@@ -639,8 +646,8 @@ func ExtractImplementationsIn(probe TestProbe, file *ast.SourceFile, relativePat
 		return nil
 	}
 	generated := false
-	if isGenerated != nil {
-		generated = *isGenerated
+	if facts.Generated != nil {
+		generated = *facts.Generated
 	} else {
 		generated = GeneratedSource(file, relativePath)
 	}
@@ -666,8 +673,8 @@ func ExtractImplementationsIn(probe TestProbe, file *ast.SourceFile, relativePat
 			implementations = append(implementations, model.Implementation{Key: key, Line: line + 1, Column: character + 1})
 		}
 	}
-	if declarations != nil && !testSource {
-		for _, declaration := range declarations {
+	if facts.Declarations != nil && !testSource {
+		for _, declaration := range facts.Declarations {
 			inspect(declaration)
 		}
 	} else {

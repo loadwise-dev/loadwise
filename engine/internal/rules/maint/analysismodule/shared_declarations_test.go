@@ -49,11 +49,12 @@ func TestSharedDeclarationsMatchIndependentWalks(test *testing.T) {
 		files := vfstest.FromMap(map[string]string{}, true)
 		probe := analysis.TestProbe{FileSystem: files}
 		minimum := 1
-		duplicates := analysis.ExtractImplementationsIn(probe, source, file, nil, &minimum, declarations)
+		facts := analysis.DeclarationFacts{Declarations: declarations}
+		duplicates := analysis.ExtractImplementationsIn(probe, source, file, &minimum, facts)
 		if !reflect.DeepEqual(duplicates, analysis.ExtractImplementations(files, source, file, nil, &minimum)) {
 			test.Errorf("%s: duplicate extraction differs", file)
 		}
-		sizes := quality.CheckSizeLimitsIn(probe, source, file, nil, nil, declarations)
+		sizes := quality.CheckSizeLimitsIn(probe, source, file, nil, facts)
 		if !reflect.DeepEqual(sizes, quality.CheckSizeLimits(files, source, file, nil, nil)) {
 			test.Errorf("%s: size findings differ", file)
 		}

@@ -27,6 +27,8 @@ func TestStrayConsoleSkipsWhatItsPagePromises(test *testing.T) {
 		{"oxlint directive for the file", file, "/* oxlint-disable no-console */\n" + call, 0},
 		{"oxlint directive with a reason", file, "/* oxlint-disable no-console -- prints for the operator */\n" + call, 0},
 		{"oxlint line with a reason", file, "// oxlint-disable-next-line no-console - startup\n" + call, 0},
+		{"oxlint line in a string", file, "const example = '// oxlint-disable-next-line no-console';\n" + call, 1},
+		{"oxlint line before a statement", file, "// oxlint-disable-next-line no-console\nif (ready) " + call + "\n" + call, 1},
 		{"oxlint directive for another rule", file, "/* oxlint-disable no-var */\n" + call, 1},
 		{"after oxlint-enable", file, "/* oxlint-disable no-console */\n" + call + "\n/* oxlint-enable no-console */\n" + call, 1},
 		{"oxlint directive in a string", file, "const help = '/* oxlint-disable no-console */';\n" + call, 1},

@@ -223,6 +223,29 @@ func TestUsageIndexEverythingAndThen(t *testing.T) {
 	}
 }
 
+func TestWorkspaceResolverPrefersLongestPackageName(t *testing.T) {
+	files := map[string]bool{"parent/web/index.ts": true, "parent/web/helper.ts": true, "child/index.ts": true, "declared.ts": true}
+	packages := jskit.NewMap[string, string]()
+	packages.Set("app", "parent")
+	packages.Set("app/web", "child")
+	entries := jskit.NewMap[string, string]()
+	entries.Set("app/web/explicit", "declared.ts")
+	resolver := CreateWorkspaceResolver(files, packages, entries)
+	for specifier, want := range map[string]string{
+		"app/web":          "child/index.ts",
+		"app/web/index":    "child/index.ts",
+		"app/web/explicit": "declared.ts",
+		"app/web/helper":   "",
+	} {
+		if got, ok := resolver.ResolveSpecifier(specifier); got != want || ok != (want != "") {
+			t.Errorf("%q resolved to %q (%v), want %q", specifier, got, ok, want)
+		}
+	}
+	if !reflect.DeepEqual(resolver.IncompleteDirectories.Values(), []string{"child"}) {
+		t.Errorf("incomplete directories = %v", resolver.IncompleteDirectories.Values())
+	}
+}
+
 func TestWorkspaceResolver(t *testing.T) {
 	fileSet := map[string]bool{"packages/ui/src/index.ts": true, "packages/ui/src/button.tsx": true, "packages/core/index.ts": true}
 	packages := jskit.NewMap[string, string]()

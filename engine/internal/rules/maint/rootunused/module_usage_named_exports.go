@@ -216,6 +216,9 @@ func ecmaLineStarts(sourceFile *ast.SourceFile) []int {
 
 // removeEntry works in byte offsets of the file text; the strings it returns are the same as the TS slices.
 func removeEntry(sourceFile *ast.SourceFile, elements []*ast.Node, index int) (listEdit, bool) {
+	if len(elements) < 2 {
+		return listEdit{}, false
+	}
 	text := sourceFile.Text()
 	entry := elements[index]
 	var next *ast.Node
@@ -288,14 +291,10 @@ func RecordLocalNamedExportFixes(sourceFile *ast.SourceFile, file string, namedE
 // listEntryRemovedBy finds the local export list entry whose removal makes change.
 func listEntryRemovedBy(sourceFile *ast.SourceFile, change model.FixChange) (model.NamedExportListEntry, bool) {
 	for _, statement := range sourceFile.Statements.Nodes {
-		if !ast.IsExportDeclaration(statement) || statement.ModuleSpecifier() != nil {
+		if !isLocalNamedExportList(statement) {
 			continue
 		}
-		clause := statement.AsExportDeclaration().ExportClause
-		if clause == nil || !ast.IsNamedExports(clause) {
-			continue
-		}
-		elements := clause.Elements()
+		elements := namedExportElements(statement)
 		for index := range elements {
 			edit, removable := removeEntry(sourceFile, elements, index)
 			if removable && edit.line == change.Line && edit.before == change.Before && edit.after == change.After {

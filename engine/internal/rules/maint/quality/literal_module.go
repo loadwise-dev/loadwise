@@ -147,6 +147,7 @@ func literalTable(value *ast.Node, used map[string]bool) bool {
 
 // onlyLiterals allows literals and the names in used, which it marks.
 func onlyLiterals(value *ast.Node, used map[string]bool) bool {
+	var imports map[string]bool
 	return !maintanalysis.SearchNodes(value, func(node *ast.Node) model.WalkStep {
 		switch node.Kind {
 		case ast.KindObjectLiteralExpression, ast.KindArrayLiteralExpression, ast.KindPropertyAssignment,
@@ -181,8 +182,13 @@ func onlyLiterals(value *ast.Node, used map[string]bool) bool {
 				return model.WalkStepContinue
 			}
 			// `{ ...english, save: "Guardar" }` completes the table that another module exports.
-			if ast.IsSpreadAssignment(parent) && importedBindingNames(ast.GetSourceFileOfNode(node))[node.Text()] {
-				return model.WalkStepContinue
+			if ast.IsSpreadAssignment(parent) {
+				if imports == nil {
+					imports = importedBindingNames(ast.GetSourceFileOfNode(node))
+				}
+				if imports[node.Text()] {
+					return model.WalkStepContinue
+				}
 			}
 		}
 		return model.WalkStepStop
