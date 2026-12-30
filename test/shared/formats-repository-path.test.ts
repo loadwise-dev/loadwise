@@ -23,6 +23,36 @@ test('a report resolves each file it names once, however many findings point at 
   assert.equal(realpath.mock.callCount(), 2);
 });
 
+test('CI reports use the workspace root for package paths and fallback files in archives', (context) => {
+  const workspace = tempProject(context, { 'app/src/a.ts': '' });
+  const root = path.join(workspace, 'app');
+  const entries: ReportEntry[] = [
+    {
+      pillar: 'performance',
+      root,
+      workspace,
+      report: {
+        findings: [
+          { ruleId: 'source', file: 'src/a.ts', message: 'Source' },
+          { ruleId: 'project', message: 'Project' },
+        ],
+        skippedFiles: 1,
+      },
+    },
+  ];
+  const problems = JSON.parse(renderReports('gitlab', entries));
+  assert.deepEqual(
+    problems.map((problem: { location: { path: string } }) => problem.location.path),
+    ['app/src/a.ts', 'package.json', 'package.json'],
+  );
+  const checkstyle = renderReports('checkstyle', entries);
+  assert.match(checkstyle, /<file name="app\/src\/a\.ts">/);
+  assert.match(checkstyle, /<file name="package\.json">/);
+  assert.match(renderReports('github', entries), /file=package\.json,line=1,title=project/);
+  const [run] = JSON.parse(renderReports('sarif', entries)).runs;
+  assert.equal(run.results[1].locations[0].physicalLocation.artifactLocation.uri, 'package.json');
+});
+
 test('GitHub only resolves locations that survive impact ranking and display limits', (context) => {
   const findings: Finding[] = Array.from({ length: 109 }, () => ({
     file: 'src/common.ts',
@@ -47,4 +77,18 @@ test('GitHub only resolves locations that survive impact ranking and display lim
   assert.match(summary, /priority \| src\/last\.ts \| high/);
   assert.match(summary, /11 more findings not listed/);
   assert.equal(sourceLookups(), 2);
+});
+
+test('CI exporters resolve each source once even with repeated findings', (context) => {
+  const root = tempProject(context, { 'src/example.ts': '' });
+  const findings = Array.from({ length: 5 }, () => ({ file: 'src/example.ts', ruleId: 'source', message: 'Source' }));
+  const entries: ReportEntry[] = [{ pillar: 'reliability', root, report: { findings } }];
+  const realpath = context.mock.method(fs.realpathSync, 'native');
+  for (const format of ['gitlab', 'checkstyle']) {
+    realpath.mock.resetCalls();
+    const output = renderReports(format, entries);
+    assert.equal(output.match(/Source/g)?.length, findings.length);
+    const resolvedFiles = realpath.mock.calls.filter(({ arguments: [file] }) => String(file).endsWith('.ts'));
+    assert.equal(resolvedFiles.length, 1);
+  }
 });

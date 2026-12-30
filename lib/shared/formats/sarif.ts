@@ -244,7 +244,7 @@ function invocationsFor(
 }
 
 function runFor(
-  { pillar, root, repositoryDirectory, report, coverage }: ReportEntry,
+  { pillar, root, repositoryDirectory, workspace, report, coverage }: ReportEntry,
   repositoryPath: RepositoryPath,
   fixes: readonly (VerifiedFix | undefined)[],
 ) {
@@ -266,7 +266,7 @@ function runFor(
   // Findings can be relative to the caller's cwd even when this scan only covers a package.
   const scanRoot = path.resolve(repositoryDirectory ?? root);
   const scope = repositoryPath(scanRoot);
-  const findingFile = findingFileFor(repositoryPath, scanRoot);
+  const findingFile = findingFileFor(repositoryPath, scanRoot, workspace);
   const category = scope
     ? `loadwise/${pillar}/${scope.split('/').map(encodeURIComponent).join('/')}/`
     : `loadwise/${pillar}/`;

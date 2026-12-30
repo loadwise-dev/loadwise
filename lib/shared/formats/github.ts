@@ -122,7 +122,7 @@ function formatGithub(entries: readonly ReportEntry[]): string {
     }
     if (!report) continue;
     const repositoryPath = repositoryPathFor(root, repositoryDirectory, workspace);
-    const findingFile = findingFileFor(repositoryPath, repositoryDirectory ?? root);
+    const findingFile = findingFileFor(repositoryPath, repositoryDirectory ?? root, workspace);
     for (const finding of report.findings) add(annotation(pillar, findingFile, finding));
     for (const skipped of skippedFileNotes(report.skippedFiles)) add(skippedFileAnnotation(repositoryPath, skipped));
   }

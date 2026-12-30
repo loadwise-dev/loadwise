@@ -76,8 +76,10 @@ export function coverageNotes({
   } else if (!report) {
     notes.push({ pillar, reason: 'Checker report unavailable.' });
   }
+  const skipped = skippedFileNotes(report?.skippedFiles);
+  if (!skipped.length) return notes;
   const repositoryPath = repositoryPathFor(root, repositoryDirectory, workspace);
-  for (const { file, reason } of skippedFileNotes(report?.skippedFiles)) {
+  for (const { file, reason } of skipped) {
     const location = repositoryFilePath(repositoryPath, file);
     notes.push({ pillar, reason, ...(location && { file: location }) });
   }
