@@ -170,7 +170,9 @@ export async function runEditor(args: readonly string[]): Promise<number> {
   }
   const launcher = editorLauncher(editor);
   const host = doctorHost(editor, launcher, process.cwd());
-  if (host.status !== 'compatible' && host.status !== 'incompatible')
+  // A local VSIX can target an older API than this release. Let the host check its own manifest.
+  const checkLocalVsix = values.vsix !== undefined && host.status === 'incompatible';
+  if (host.status !== 'compatible' && !checkLocalVsix)
     throw new CliUsageError(host.reason ?? 'Cannot verify the editor launcher.');
   if (values.vsix !== undefined) {
     const local = path.resolve(values.vsix);
