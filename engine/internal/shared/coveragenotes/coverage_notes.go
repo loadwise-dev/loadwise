@@ -75,25 +75,21 @@ type SkippedFiles struct {
 	// Flow is nil until the first Flow-typed file or hand-over of a count.
 	Flow *FlowState
 
-	keys map[string]struct{}
+	keys map[model.SkippedFile]struct{}
 	size int
 	last model.SkippedFile
 }
 
-func skippedKey(skipped model.SkippedFile) string {
-	return jskit.JSONStringify([]string{skipped.File, skipped.Reason})
-}
-
 // skippedKeys catches the index up with entries appended since it last looked and rebuilds it when the list no longer
 // starts with the entries it saw: other code appends to and splices the same list.
-func (skippedFiles *SkippedFiles) skippedKeys() map[string]struct{} {
+func (skippedFiles *SkippedFiles) skippedKeys() map[model.SkippedFile]struct{} {
 	if skippedFiles.keys == nil || skippedFiles.size > len(skippedFiles.Entries) ||
 		(skippedFiles.size > 0 && skippedFiles.Entries[skippedFiles.size-1] != skippedFiles.last) {
-		skippedFiles.keys = map[string]struct{}{}
+		skippedFiles.keys = make(map[model.SkippedFile]struct{}, len(skippedFiles.Entries))
 		skippedFiles.size = 0
 	}
 	for _, skipped := range skippedFiles.Entries[skippedFiles.size:] {
-		skippedFiles.keys[skippedKey(skipped)] = struct{}{}
+		skippedFiles.keys[skipped] = struct{}{}
 	}
 	skippedFiles.size = len(skippedFiles.Entries)
 	if skippedFiles.size > 0 {
@@ -104,7 +100,7 @@ func (skippedFiles *SkippedFiles) skippedKeys() map[string]struct{} {
 
 // IsSkippedFileRecorded is isSkippedFileRecorded.
 func IsSkippedFileRecorded(skippedFiles *SkippedFiles, skipped model.SkippedFile) bool {
-	_, recorded := skippedFiles.skippedKeys()[skippedKey(skipped)]
+	_, recorded := skippedFiles.skippedKeys()[skipped]
 	return recorded
 }
 

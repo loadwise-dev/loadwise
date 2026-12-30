@@ -160,11 +160,10 @@ func (environment *Environment) InTestLocation(filename string, reported string)
 	if sharedmisc.TestPathKindInProject(environment.FS, filename, nil) != sharedmisc.TestPathNone {
 		return true
 	}
-	return !hasPrefix(reported, "../") && sharedmisc.TestPathKindOf(reported) != sharedmisc.TestPathNone
-}
-
-func hasPrefix(text string, prefix string) bool {
-	return len(text) >= len(prefix) && text[:len(prefix)] == prefix
+	if strings.HasPrefix(reported, "../") || strings.HasPrefix(reported, `..\`) {
+		return false
+	}
+	return sharedmisc.TestPathKindOf(reported) != sharedmisc.TestPathNone
 }
 
 func flowStateOf(skippedFiles *coveragenotes.SkippedFiles) *coveragenotes.FlowState {
