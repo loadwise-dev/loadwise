@@ -7,71 +7,27 @@ import (
 )
 
 func TestNumericSortFix(t *testing.T) {
-	sourcetest.RunSiteCases(t, "numeric-array-default-sort", Builders()["numeric-array-default-sort"], []sourcetest.SiteCase{
-		{
-			Name:          "sort",
+	const ruleID = "numeric-array-default-sort"
+	reviewed := func(name, beforeArguments, target string) sourcetest.SiteCase {
+		statement := "const ordered = " + beforeArguments
+		return sourcetest.SiteCase{
+			Name:          name,
 			File:          "scores.ts",
-			Code:          "const ordered = scores.sort();\n",
-			Target:        "scores.sort()",
-			Want:          "const ordered = scores.sort((a, b) => a - b);\n",
+			Code:          statement + "();\n",
+			Target:        target,
+			Want:          statement + "((a, b) => a - b);\n",
 			RequireReview: true,
-		},
-		{
-			Name:          "reported method on a chained call",
-			File:          "scores.ts",
-			Code:          "const ordered = scores.slice().sort();\n",
-			Target:        "sort()",
-			Want:          "const ordered = scores.slice().sort((a, b) => a - b);\n",
-			RequireReview: true,
-		},
-		{
-			Name:          "toSorted",
-			File:          "scores.ts",
-			Code:          "const ordered = scores.toSorted();\n",
-			Target:        "scores.toSorted()",
-			Want:          "const ordered = scores.toSorted((a, b) => a - b);\n",
-			RequireReview: true,
-		},
-		{
-			Name:          "reported toSorted method",
-			File:          "scores.ts",
-			Code:          "const ordered = scores.toSorted();\n",
-			Target:        "toSorted()",
-			Want:          "const ordered = scores.toSorted((a, b) => a - b);\n",
-			RequireReview: true,
-		},
-		{
-			Name:          "optional chain",
-			File:          "scores.ts",
-			Code:          "const ordered = scores?.sort();\n",
-			Target:        "scores?.sort()",
-			Want:          "const ordered = scores?.sort((a, b) => a - b);\n",
-			RequireReview: true,
-		},
-		{
-			Name:          "reported optional chain method",
-			File:          "scores.ts",
-			Code:          "const ordered = scores?.sort();\n",
-			Target:        "sort()",
-			Want:          "const ordered = scores?.sort((a, b) => a - b);\n",
-			RequireReview: true,
-		},
-		{
-			Name:          "opening parenthesis in a leading line comment",
-			File:          "scores.ts",
-			Code:          "const ordered = scores.sort // (ascending)\n  ();\n",
-			Target:        "scores.sort //",
-			Want:          "const ordered = scores.sort // (ascending)\n  ((a, b) => a - b);\n",
-			RequireReview: true,
-		},
-		{
-			Name:          "opening parenthesis in a leading block comment",
-			File:          "scores.ts",
-			Code:          "const ordered = scores.toSorted /* (ascending) */ ();\n",
-			Target:        "toSorted /*",
-			Want:          "const ordered = scores.toSorted /* (ascending) */ ((a, b) => a - b);\n",
-			RequireReview: true,
-		},
+		}
+	}
+	sourcetest.RunSiteCases(t, ruleID, Builders()[ruleID], []sourcetest.SiteCase{
+		reviewed("sort", "scores.sort", "scores.sort()"),
+		reviewed("reported method on a chained call", "scores.slice().sort", "sort()"),
+		reviewed("toSorted", "scores.toSorted", "scores.toSorted()"),
+		reviewed("reported toSorted method", "scores.toSorted", "toSorted()"),
+		reviewed("optional chain", "scores?.sort", "scores?.sort()"),
+		reviewed("reported optional chain method", "scores?.sort", "sort()"),
+		reviewed("opening parenthesis in a leading line comment", "scores.sort // (ascending)\n  ", "scores.sort //"),
+		reviewed("opening parenthesis in a leading block comment", "scores.toSorted /* (ascending) */ ", "toSorted /*"),
 		{
 			Name:   "already has comparator",
 			File:   "scores.ts",
