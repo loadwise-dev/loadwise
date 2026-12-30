@@ -329,8 +329,7 @@ func (r *Regexp) Test(text string) bool {
 
 func (r *Regexp) testWithoutFilter(text string) bool {
 	if len(text) > maxPooledTextBytes {
-		matched, _ := r.engineFor(text).MatchRunes(r.engineInput(text, []rune(text)))
-		return matched
+		return checkedMatch(r.engineFor(text).MatchRunes(r.engineInput(text, []rune(text))))
 	}
 	buffer := matchBuffers.Get().(*[]rune)
 	if cap(*buffer) < len(text) {
@@ -340,9 +339,9 @@ func (r *Regexp) testWithoutFilter(text string) bool {
 	for _, character := range text {
 		runes = append(runes, character)
 	}
-	matched, _ := r.engineFor(text).MatchRunes(r.engineInput(text, runes))
+	matched, err := r.engineFor(text).MatchRunes(r.engineInput(text, runes))
 	matchBuffers.Put(buffer)
-	return matched
+	return checkedMatch(matched, err)
 }
 
 // Exec is `pattern.exec(text)` from the start of the text; nil when there is no match.
@@ -408,7 +407,7 @@ func (r *Regexp) prepared(input *Input, start int) (*regexp2.Regexp, []rune) {
 
 // Fail the scan instead of reporting an incomplete search as a non-match.
 // regexp2 includes the entire source in timeout errors, so never forward them.
-func checkedMatch(match *regexp2.Match, err error) *regexp2.Match {
+func checkedMatch[T bool | *regexp2.Match](match T, err error) T {
 	if err != nil {
 		panic("JavaScript regular expression match failed or timed out")
 	}

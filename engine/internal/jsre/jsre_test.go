@@ -24,7 +24,26 @@ func TestMatchFailureOmitsSource(t *testing.T) {
 			t.Fatalf("unexpected match failure: %v", failure)
 		}
 	}()
-	checkedMatch(nil, errors.New("match timeout on input private source"))
+	checkedMatch(false, errors.New("match timeout on input private source"))
+}
+
+func TestBooleanMatchFailure(t *testing.T) {
+	for _, size := range []int{32, maxPooledTextBytes + 1} {
+		pattern, err := Compile("a+", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := strings.Repeat("a", size)
+		pattern.engineFor(text).MatchTimeout = -time.Second
+		func() {
+			defer func() {
+				if recover() != "JavaScript regular expression match failed or timed out" {
+					t.Errorf("expected sanitized match failure for %d bytes", size)
+				}
+			}()
+			pattern.Test(text)
+		}()
+	}
 }
 
 func TestJavaScriptSemantics(t *testing.T) {
