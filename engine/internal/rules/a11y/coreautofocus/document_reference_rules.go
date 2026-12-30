@@ -39,9 +39,6 @@ var inlineVisibility = jsre.MustCompile(`(?:^|;)\s*visibility\s*:([^;]+)`, "gi")
 var visibleValue = jsre.MustCompile(`^\s*visible\s*(?:!\s*important\s*)?$`, "i")
 var idRefSeparator = jsre.MustCompile(`[\t\n\f\r ]+`, "")
 
-// ARIA 1.3 adds `image` as a synonym of `img`, so either names an SVG that must have an accessible name.
-var imageRoles = []string{"img", "image"}
-
 func styleMayHide(element *template.MarkupElement) bool {
 	attribute := template.AttributeNamed(element, "style")
 	if attribute == nil {
@@ -107,14 +104,8 @@ func SvgImageMissingName(element *template.MarkupElement, context *DocumentRefer
 	if element.TagName != "svg" || isUncertainMarkup(element) {
 		return []*rule.Finding{}
 	}
-	hasImageRole := false
-	for _, role := range imageRoles {
-		if template.IsStaticValue(element, "role", role) {
-			hasImageRole = true
-			break
-		}
-	}
-	if !hasImageRole {
+	// ARIA 1.3 adds image as a synonym of img.
+	if role := template.ExplicitRole(element); role != "img" && role != "image" {
 		return []*rule.Finding{}
 	}
 	visibility := elementVisibility(element, svgVisibility)

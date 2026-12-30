@@ -11,6 +11,17 @@ type recordedNote struct{ key, line string }
 
 type recorder struct{ notes []recordedNote }
 
+func BenchmarkSkippedFileLookup(benchmark *testing.B) {
+	entry := model.SkippedFile{File: "packages/application/src/components/legacy.js", Reason: "Flow syntax is not supported"}
+	skipped := &SkippedFiles{Entries: []model.SkippedFile{entry}}
+	benchmark.ReportAllocs()
+	for benchmark.Loop() {
+		if !IsSkippedFileRecorded(skipped, entry) {
+			benchmark.Fatal("missing recorded entry")
+		}
+	}
+}
+
 func (r *recorder) Note(line string) { r.notes = append(r.notes, recordedNote{"", line}) }
 func (r *recorder) NoteOnce(key string, line string) {
 	r.notes = append(r.notes, recordedNote{key, line})

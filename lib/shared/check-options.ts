@@ -25,6 +25,7 @@ export const checkOptions = {
   'report-crashes': { type: 'boolean' },
   verbose: { type: 'boolean' },
   open: { type: 'boolean' },
+  tui: { type: 'boolean' },
 } satisfies ParseArgsOptionsConfig;
 
 export const crashReportOption = '--report-crashes';

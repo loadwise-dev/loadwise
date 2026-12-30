@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"math/big"
-	"strconv"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -32,7 +31,6 @@ var (
 	reLegacySpanID   = jsre.MustCompile(`^[a-f\d]{16}$`, "i")
 	reLegacyZeroID   = jsre.MustCompile(`^0+$`, "")
 	reLegacyDigits20 = jsre.MustCompile(`^\d{1,20}$`, "")
-	reLegacyDigits   = jsre.MustCompile(`^\d+$`, "")
 	reLegacyInt      = jsre.MustCompile(`^-?\d+$`, "")
 )
 
@@ -158,7 +156,7 @@ func tagStringValue(tag model.OtlpRecord) (string, bool) {
 	return text, ok
 }
 
-func tagBoolTrue(tag model.OtlpRecord) bool {
+func jaegerError(tag model.OtlpRecord) bool {
 	val, ok := tag.Get("value")
 	if !ok {
 		return false
@@ -167,12 +165,11 @@ func tagBoolTrue(tag model.OtlpRecord) bool {
 	if !ok {
 		return false
 	}
-	raw, ok := valRecord.Get("boolValue")
-	if !ok {
-		return false
+	if raw, ok := valRecord.Get("boolValue"); ok {
+		return raw == true
 	}
-	flag, ok := raw.(bool)
-	return ok && flag
+	text, _ := valRecord.Get("stringValue")
+	return text == "true"
 }
 
 func legacyService(value any, present bool, format string) ([]model.OtlpRecord, error) {
@@ -262,14 +259,6 @@ func zipkinTags(value any, present bool) ([]model.OtlpRecord, error) {
 		if key == "" || !ok {
 			tagErr = fmt.Errorf("Invalid Zipkin tag value.")
 			return
-		}
-		if key == "db.redis.database_index" && reLegacyDigits.Test(text) {
-			if parsed, err := strconv.ParseFloat(text, 64); err == nil {
-				if _, safe := isSafeInteger(parsed); safe {
-					tags = append(tags, makeTag(key, "intValue", parsed))
-					return
-				}
-			}
 		}
 		tags = append(tags, makeTag(key, "stringValue", text))
 	})
@@ -373,6 +362,9 @@ func jaegerResourceTags(processes any, processID any) ([]model.OtlpRecord, error
 	extra, err := jaegerTags(rawTags, hasTags)
 	if err != nil {
 		return nil, err
+	}
+	if len(tags) == 0 {
+		return extra, nil
 	}
 	for _, tag := range extra {
 		if key, _ := tag.Get("key"); key != "service.name" {
@@ -520,7 +512,7 @@ func addJaegerSpan(span model.OtlpRecord, trace jaegerTrace, groups *jskit.Map[l
 	}
 	failed := false
 	for _, tag := range attributes {
-		if key, _ := tag.Get("key"); key == "error" && tagBoolTrue(tag) {
+		if key, _ := tag.Get("key"); key == "error" && jaegerError(tag) {
 			failed = true
 			break
 		}

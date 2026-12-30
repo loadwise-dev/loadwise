@@ -13,6 +13,7 @@ import { createIndexNamer } from '../../lib/performance/db/measure.js';
 import type { connect as connectToDatabase } from '../../lib/performance/db/drivers.js';
 import type { DbDriver, PgClient } from '../../lib/performance/types/db-connection.js';
 import type { DbFinding } from '../../lib/performance/types/db-model.js';
+import type { Finding } from '../../lib/shared/types.js';
 import type { RecordedResponse } from '../types/db-fake.js';
 import type { SchemaSnapshot } from '../../lib/performance/types/db-snapshot.js';
 import {
@@ -452,7 +453,27 @@ test('a failed close keeps inspection results and reports no driver secrets', as
   const report = JSON.parse(stdout);
   assert.ok(report.findings.length);
   assert.match(report.notes.join(' '), /could not confirm connection closure/);
+  assert.equal(adapter.destroyed, true);
   assertNoSentinels(stdout, stderr);
+});
+
+test('two statements on the same line keep separate findings for the same index suggestion', async (context) => {
+  const queries = path.join(temporaryDirectory(context), 'queries.sql');
+  const first = 'SELECT * FROM orders WHERE customer_id = 1;';
+  fs.writeFileSync(queries, first + ' SELECT * FROM orders WHERE customer_id = 2;');
+  const { code, stdout, stderr } = await runDb(['--json', '--queries', queries]);
+  assert.equal(code, 1, stderr);
+  const { findings }: { findings: Finding[] } = JSON.parse(stdout);
+  const statements = findings.filter((finding) => finding.file === queries && finding.ruleId === 'db-missing-index');
+  assert.deepEqual(
+    statements.map(({ line, column }) => [line, column]),
+    [
+      [1, 1],
+      [1, first.length + 2],
+    ],
+  );
+  assert.ok(statements.every((statement) => statement.id));
+  assert.notEqual(statements[0].id, statements[1].id);
 });
 
 test('JSON output, --ignore and the contextual count', async () => {

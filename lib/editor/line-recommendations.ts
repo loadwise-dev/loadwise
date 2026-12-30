@@ -26,7 +26,7 @@ interface LineRecommendation {
 interface RecommendationRow {
   line: number;
   ruleIds: string[];
-  /** The same text as the inlay label's status: Manual, Quick Fix, Tab to fix, Review fix or Tab to review. */
+  /** The same text as the inlay label's status: Manual fix, Quick Fix, Tab to fix, Review fix or Tab to review. */
   status: string;
   /** The code that replaces the line; empty when the recommendation is prose. */
   replacement: string;

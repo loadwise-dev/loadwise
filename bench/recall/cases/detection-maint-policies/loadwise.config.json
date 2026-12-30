@@ -1,0 +1,8 @@
+{
+  "maintainability": {
+    "boundaries": [{ "from": "src/domain", "disallow": ["src/http"] }],
+    "placement": [{ "suffix": ".controller.ts", "under": ["src/http"] }],
+    "dataAccess": { "modules": ["node:sqlite"], "allowIn": ["src/data"] },
+    "limits": { "largeModuleLines": 12, "largeClassMembers": 2 }
+  }
+}

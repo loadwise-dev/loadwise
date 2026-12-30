@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { BigIntStats } from 'node:fs';
 import { rejectDuplicateKeys } from './query-policy.js';
+import { errorCode } from './system/error-code.js';
 import { isRecord } from './system/is-record.js';
 import { isPathInside } from './system/path-inside.js';
 
@@ -47,15 +48,19 @@ function checkOpenedPack(checked: BigIntStats, opened: BigIntStats, requested: s
   checkPackFile(opened, requested);
 }
 
-function resolvePack(directory: string, requested: string): string {
+function resolvePack(directory: string, requested: string, onDependency?: (filename: string) => void): string {
   const candidate = packCandidate(directory, requested);
   let real: string;
   try {
     real = fs.realpathSync(candidate);
   } catch (error) {
+    // A config can be saved before the new pack is written.
+    if (errorCode(error) === 'ENOENT') onDependency?.(candidate);
     throw new Error('Cannot find rule pack ' + candidate, { cause: error });
   }
   checkPackLocation(fs.realpathSync(directory), real, requested);
+  // Watch the configured path, including any links, even if the pack contents are being edited.
+  onDependency?.(candidate);
   return real;
 }
 
@@ -169,10 +174,11 @@ export function loadRulePacks(
   directory: string,
   paths: readonly string[],
   builtInIds: ReadonlySet<string>,
+  onDependency?: (filename: string) => void,
 ): DeclarativeImportRule[] {
   const rules = new Map<string, DeclarativeImportRule>();
   for (const requested of paths) {
-    const filename = resolvePack(directory, requested);
+    const filename = resolvePack(directory, requested, onDependency);
     addPackRules(readPack(filename, requested), filename, rules, builtInIds);
   }
   return [...rules.values()];

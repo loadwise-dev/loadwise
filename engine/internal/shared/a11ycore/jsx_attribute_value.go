@@ -46,7 +46,7 @@ func attributeValue(attribute *ast.Node, name string) template.MarkupAttributeVa
 	}
 	if ast.IsStringLiteral(initializer) {
 		text := initializer.Text()
-		if name == "tabindex" && strings.Contains(text, "&") {
+		if (name == "role" || name == "tabindex") && strings.Contains(text, "&") {
 			text = template.DecodeCharacterReferences(text, nil)
 		}
 		return template.MarkupAttributeValue{Kind: template.MarkupValueStatic, Text: text}

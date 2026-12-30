@@ -29,75 +29,32 @@ func isDeviceRoot(character byte) bool {
 	return character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z'
 }
 
-// popSegment removes the last segment for a ".."; false when there is none to remove, the result being empty or
-// ending in ".." itself.
-func popSegment(result string, lastSegmentLength int, separator string) (string, int, bool) {
-	if len(result) >= 2 && lastSegmentLength == 2 && result[len(result)-1] == '.' && result[len(result)-2] == '.' {
-		return result, lastSegmentLength, false
-	}
-	if len(result) > 2 {
-		lastSlashIndex := strings.LastIndex(result, separator)
-		if lastSlashIndex == -1 {
-			return "", 0, true
-		}
-		result = result[:lastSlashIndex]
-		return result, len(result) - 1 - strings.LastIndex(result, separator), true
-	}
-	if len(result) != 0 {
-		return "", 0, true
-	}
-	return result, lastSegmentLength, false
-}
-
-func appendParent(result, separator string) string {
-	if len(result) > 0 {
-		return result + separator + ".."
-	}
-	return ".."
-}
-
-// normalizeString resolves "." and ".." segments; it is Node's normalizeString. Separators are ASCII, so byte
-// indices give the same cuts as Node's UTF-16 ones.
+// normalizeString resolves "." and ".." segments before joining once, so long paths avoid repeated prefix copies.
 func normalizeString(path string, allowAboveRoot bool, separator string, isSeparator func(byte) bool) string {
-	result := ""
-	lastSegmentLength := 0
-	lastSlash := -1
-	dots := 0
-	var character byte
+	const typicalDepth = 16
+	segments := make([]string, 0, typicalDepth)
+	start := 0
 	for index := 0; index <= len(path); index++ {
-		if index < len(path) {
-			character = path[index]
-		} else if isSeparator(character) {
-			break
-		} else {
-			character = '/'
+		if index < len(path) && !isSeparator(path[index]) {
+			continue
 		}
-		if isSeparator(character) {
-			switch {
-			case lastSlash == index-1 || dots == 1:
-			case dots == 2:
-				if popped, length, ok := popSegment(result, lastSegmentLength, separator); ok {
-					result, lastSegmentLength = popped, length
-				} else if allowAboveRoot {
-					result, lastSegmentLength = appendParent(result, separator), 2
-				}
-			default:
-				if len(result) > 0 {
-					result += separator + path[lastSlash+1:index]
-				} else {
-					result = path[lastSlash+1 : index]
-				}
-				lastSegmentLength = index - lastSlash - 1
+		segment := path[start:index]
+		start = index + 1
+		switch segment {
+		case "", ".":
+			continue
+		case "..":
+			if last := len(segments) - 1; last >= 0 && segments[last] != ".." {
+				segments = segments[:last]
+				continue
 			}
-			lastSlash = index
-			dots = 0
-		} else if character == '.' && dots != -1 {
-			dots++
-		} else {
-			dots = -1
+			if !allowAboveRoot {
+				continue
+			}
 		}
+		segments = append(segments, segment)
 	}
-	return result
+	return strings.Join(segments, separator)
 }
 
 // uncRoot reads the `\\server\share` prefix of a Windows path that starts with two separators. It returns the server

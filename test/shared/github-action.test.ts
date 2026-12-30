@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncOptionsWithStringEncoding } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -539,6 +540,28 @@ test('a SARIF write failure preserves completed scan coverage', (context) => {
   assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'complete' });
 });
 
+test('a markup report with unchecked scripts is incomplete even when the checker returns zero', (context) => {
+  const { directory, run } = fixture(context);
+  const project = path.join(directory, 'markup');
+  fs.mkdirSync(project);
+  fs.writeFileSync(path.join(project, 'index.html'), '<p>Text</p>\n');
+  fs.writeFileSync(path.join(project, 'app.js'), 'export const count = 1;\n');
+  const options = { LOADWISE_PATH: project };
+  const strict = run({ ...options, LOADWISE_STRICT_COVERAGE: 'true' });
+  assert.deepEqual(strict.outputs, { 'exit-code': '2', coverage: 'incomplete' });
+  assert.match(strict.stderr, /left out 1 JavaScript or TypeScript file/);
+  assert.doesNotMatch(strict.stderr, /strict-coverage requires a report/);
+
+  const plain = run({ ...options, LOADWISE_UPLOAD_SARIF: 'false', LOADWISE_ANNOTATIONS: 'false' });
+  assert.deepEqual(plain.outputs, { 'exit-code': '0', coverage: 'incomplete' });
+  assert.match(plain.stdout, /Some JavaScript or TypeScript files were not checked/);
+
+  const ordinary = run(options);
+  assert.equal(ordinary.outputs['exit-code'], '0');
+  assert.equal(ordinary.outputs.coverage, 'incomplete');
+  assert.ok(ordinary.outputs['sarif-file']);
+});
+
 test('strict coverage keeps partial checker diagnostics without claiming a missing report', (context) => {
   const actionRun = fixture(context);
   fs.writeFileSync(path.join(actionRun.project, 'broken.ts'), 'export const broken = ;');
@@ -756,6 +779,46 @@ function cacheFixtureScript(context: TestContext): string {
   fs.copyFileSync(path.join(repository, 'scripts/stage-action.ts'), script);
   return script;
 }
+
+test('runtime fingerprints stream complete files including a short last chunk and empty files', (context) => {
+  const script = cacheFixtureScript(context);
+  const runnerTemp = tempDirectory(context);
+  const env = { ...process.env, RUNNER_TEMP: runnerTemp };
+  const runtime = tempDirectory(context);
+  const asset = 'node_modules/engine.bin';
+  const empty = 'dist/empty.js';
+  const bytes = Buffer.alloc(512 * 1024 + 1, 0xab);
+  bytes[bytes.length - 1] = 0xcd;
+  fs.mkdirSync(path.join(runtime, 'node_modules'));
+  fs.mkdirSync(path.join(runtime, 'dist'));
+  fs.writeFileSync(path.join(runtime, asset), bytes);
+  fs.writeFileSync(path.join(runtime, empty), '');
+
+  const preload = path.join(runnerTemp, 'no-whole-engine.cjs');
+  fs.writeFileSync(
+    preload,
+    `const fs = require('node:fs');
+     const read = fs.readFileSync;
+     fs.readFileSync = (file, ...options) => {
+       if (String(file).endsWith('engine.bin')) throw new Error('read the whole binary');
+       return read(file, ...options);
+     };`,
+  );
+  runNode('--require', [preload, script, '--store-cache', runtime, 'key'], { env });
+  const cache = path.join(runnerTemp, 'loadwise-runtime-cache');
+  const manifest = JSON.parse(fs.readFileSync(path.join(cache, 'loadwise-runtime-manifest.json'), 'utf8'));
+  assert.equal(manifest.files[asset], createHash('sha256').update(bytes).digest('hex'));
+  assert.equal(manifest.files[empty], createHash('sha256').digest('hex'));
+
+  bytes[bytes.length - 1] = 0;
+  fs.writeFileSync(path.join(cache, asset), bytes);
+  const restore = spawnSync(process.execPath, [script, '--restore-cache', tempDirectory(context), 'key'], {
+    env,
+    encoding: 'utf8',
+  });
+  assert.equal(restore.status, 1, restore.stderr);
+  assert.match(restore.stdout, /did not match its manifest/);
+});
 
 test('the cache key includes the staging script itself', (context) => {
   const script = cacheFixtureScript(context);

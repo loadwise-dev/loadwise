@@ -537,6 +537,8 @@ func (r *run) methodCalls(fn *ast.Node, source *ast.SourceFile, absolute string)
 			ast.IsCallExpression(access.Parent) && access.Parent.Expression() == access &&
 			typeChecker.GetSymbolAtLocation(node) == method {
 			calls = append(calls, access.Parent)
+		} else if isReturnTypeOfThisMethod(node, method, source, typeChecker) {
+			// ReturnType<typeof this.method> depends only on the return type, not the parameter list.
 		} else {
 			indirect = true
 		}
@@ -545,6 +547,36 @@ func (r *run) methodCalls(fn *ast.Node, source *ast.SourceFile, absolute string)
 		return nil, true
 	}
 	return calls, true
+}
+
+// isReturnTypeOfThisMethod reports whether node is the method name in `ReturnType<typeof this.method>`,
+// which stays valid when the method's parameters are grouped into an options object.
+func isReturnTypeOfThisMethod(node *ast.Node, method *ast.Symbol, source *ast.SourceFile, typeChecker *checker.Checker) bool {
+	qualified := node.Parent
+	if qualified == nil || qualified.Kind != ast.KindQualifiedName || qualified.AsQualifiedName().Right != node {
+		return false
+	}
+	left := qualified.AsQualifiedName().Left
+	if left == nil || (left.Kind != ast.KindThisKeyword && !(ast.IsIdentifier(left) && left.Text() == "this")) {
+		return false
+	}
+	query := qualified.Parent
+	if query == nil || query.Kind != ast.KindTypeQuery || query.AsTypeQueryNode().ExprName != qualified ||
+		query.AsTypeQueryNode().TypeArguments != nil {
+		return false
+	}
+	ref := query.Parent
+	if ref == nil || !ast.IsTypeReferenceNode(ref) {
+		return false
+	}
+	typeRef := ref.AsTypeReferenceNode()
+	if !ast.IsIdentifier(typeRef.TypeName) || typeRef.TypeName.Text() != "ReturnType" || hasLocal(source, "ReturnType") {
+		return false
+	}
+	if typeRef.TypeArguments == nil || len(typeRef.TypeArguments.Nodes) != 1 || typeRef.TypeArguments.Nodes[0] != query {
+		return false
+	}
+	return typeChecker.GetSymbolAtLocation(node) == method
 }
 
 // callsForHelper: false when the JavaScript would have thrown.

@@ -1,6 +1,7 @@
 // Performance regression gate: wall time and Node peak RSS on a deterministic synthetic monorepo.
 //
-// Scenarios (each run N times, median reported):
+// Scenarios (each run N times, median reported). The cache includes engine verification. Checks always rescan,
+// matching the default CLI and CI. bench/incremental.ts exercises opt-in result replay separately.
 //   cold          fresh scan cache directory every run
 //   warm          same cache, nothing changed since the priming scan
 //   incremental   one file edited since the previous scan, cache kept
@@ -8,8 +9,8 @@
 //   uncommitted   `check --uncommitted` with one edited file (fresh cache every run)
 //
 // Peak RSS: bench/profile-rss.mjs is preloaded into the CLI and every Node child it spawns (NODE_OPTIONS --import).
-// Each process samples its own resident set every 25 ms and writes the samples on exit. Samples from the same 25 ms
-// window are summed across Node processes. This excludes the Go engine, so the figures cannot establish a change
+// Each process samples its own resident set every 25 ms and writes the samples on exit. Within each 25 ms window we
+// sum the highest sample per Node process. This excludes the Go engine, so the figures cannot establish a change
 // in total memory use against older baselines where the checker work ran in Node.
 // On Windows the resident set is the working set, so the figure includes shared DLL pages and is not comparable with
 // Linux; baselines are therefore kept per platform key. Worker threads run inside a sampled process.
@@ -32,6 +33,7 @@ import { parseArgs } from 'node:util';
 import { pillarOrder } from '../lib/shared/reporting/checker-names.js';
 import { scanResponse } from '../lib/shared/reporting/scan-response.js';
 import { gitExecutable } from '../lib/shared/system/git.js';
+import { isRecord } from '../lib/shared/system/is-record.js';
 import { cleanupBenchmarkFixture } from './cleanup.js';
 
 export const scenarioNames = ['cold', 'warm', 'incremental', 'changed-since', 'uncommitted'] as const;
@@ -56,7 +58,7 @@ export const defaultThresholds: Thresholds = { timeRatio: 1.25, timeSlackMs: 500
 export interface PlatformBaseline {
   node: string;
   runs: number;
-  scenarios: Measurements;
+  scenarios: Partial<Measurements>;
 }
 export interface BaselineFile {
   schema: 1;
@@ -96,7 +98,7 @@ export function compareScenario(
 
 export function compareAll(
   measured: Measurements,
-  baseline: Measurements | undefined,
+  baseline: Partial<Measurements> | undefined,
   thresholds: Thresholds = defaultThresholds,
 ): Comparison[] {
   return scenarioNames.map((name) => compareScenario(name, measured[name], baseline?.[name], thresholds));
@@ -252,20 +254,32 @@ interface RssRecord {
   samples: [number, number][];
 }
 
+const rssWindowMs = 25;
+const bytesPerMiB = 1024 * 1024;
+
 // Sum concurrent samples instead of adding the lifetime peaks of separate Node processes.
-function peakNodeMiB(directory: string): number {
+export function peakNodeMiB(directory: string): number {
   const windows = new Map<number, number>();
   const records = fs.readdirSync(directory).filter((name) => name.endsWith('.rss.json'));
   assert.ok(records.length > 0, 'The RSS preload wrote no samples');
   for (const name of records) {
     const record: RssRecord = JSON.parse(fs.readFileSync(path.join(directory, name), 'utf8'));
-    const lastPerWindow = new Map(record.samples.map(([time, rss]) => [Math.floor(time / 25), rss]));
-    for (const [window, rss] of lastPerWindow) windows.set(window, (windows.get(window) ?? 0) + rss);
+    assert.ok(Array.isArray(record.samples) && record.samples.length, `No RSS samples in ${name}`);
+    const peakPerWindow = new Map<number, number>();
+    for (const [time, rss] of record.samples) {
+      assert.ok(
+        Number.isSafeInteger(time) && time >= 0 && Number.isSafeInteger(rss) && rss > 0,
+        `Invalid RSS sample in ${name}`,
+      );
+      const window = Math.floor(time / rssWindowMs);
+      peakPerWindow.set(window, Math.max(peakPerWindow.get(window) ?? 0, rss));
+    }
+    for (const [window, rss] of peakPerWindow) windows.set(window, (windows.get(window) ?? 0) + rss);
   }
-  return Math.max(...windows.values()) / 1048576;
+  return Math.max(...windows.values()) / bytesPerMiB;
 }
 
-export function assertFixtureReport(exitCode: number, stdout: string): void {
+export function assertFixtureReport(exitCode: number, stdout: string, minimumFiles?: number): void {
   const result = scanResponse(exitCode, stdout, '', pillarOrder);
   if (result.status !== 'complete') {
     const failures = result.status === 'incomplete' && result.incompleteCheckers;
@@ -278,6 +292,13 @@ export function assertFixtureReport(exitCode: number, stdout: string): void {
   for (const checker of pillarOrder) {
     const section = result.report[checker];
     assert.ok(section, `No ${checker} result for the fixture`);
+    if (minimumFiles !== undefined) {
+      const count = section.scannedFiles;
+      assert.ok(
+        typeof count === 'number' && Number.isSafeInteger(count) && count >= minimumFiles,
+        `${checker} reported ${count} scanned files for a fixture with ${minimumFiles} source files`,
+      );
+    }
     const skipped = section.skippedFiles;
     assert.ok(
       skipped === undefined || skipped === 0 || (Array.isArray(skipped) && skipped.length === 0),
@@ -301,6 +322,7 @@ function scan(root: string, cacheRoot: string, flags: readonly string[], scratch
       LOADWISE_CRASH_REPORTS: '0',
       LOADWISE_SCAN_CACHE_ROOT: cacheRoot,
       LOADWISE_NO_CACHE: '0',
+      LOADWISE_REPLAY: '0',
       NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${rssPreload}`].filter(Boolean).join(' '),
       BENCH_RSS_DIRECTORY: rssDirectory,
     },
@@ -308,7 +330,7 @@ function scan(root: string, cacheRoot: string, flags: readonly string[], scratch
   const ms = performance.now() - started;
   if (run.error) throw run.error;
   assert.ok(run.status === 0 || run.status === 1, `check ${flags.join(' ')} exited ${run.status}\n${run.stderr}`);
-  assertFixtureReport(run.status, run.stdout);
+  assertFixtureReport(run.status, run.stdout, flags.length ? undefined : workspaceCount * filesPerWorkspace);
   return { ms, peakRssMiB: peakNodeMiB(rssDirectory) };
 }
 
@@ -346,10 +368,33 @@ export function measure(runs: number, scratch: string): { measurements: Measurem
 
 // Reporting ----------------------------------------------------------------------------------------------------
 
-function readBaselineFile(file: string): BaselineFile {
-  if (!fs.existsSync(file)) return { schema: 1, platforms: {} };
-  const parsed: BaselineFile = JSON.parse(fs.readFileSync(file, 'utf8'));
+export function readBaselineFile(file: string, requiredPlatform?: string): BaselineFile {
+  const parsed: BaselineFile = fs.existsSync(file)
+    ? JSON.parse(fs.readFileSync(file, 'utf8'))
+    : { schema: 1, platforms: {} };
   assert.equal(parsed.schema, 1, `Unsupported baseline schema in ${file}`);
+  assert.ok(isRecord(parsed.platforms), `Invalid baseline platforms in ${file}`);
+  if (requiredPlatform && !Object.hasOwn(parsed.platforms, requiredPlatform))
+    throw new Error(`No baseline for ${requiredPlatform} in ${file}`);
+  for (const [platform, baseline] of Object.entries(parsed.platforms)) {
+    const scenarios = baseline?.scenarios;
+    assert.ok(
+      isRecord(scenarios) && scenarioNames.some((name) => Object.hasOwn(scenarios, name)),
+      `No baseline scenarios for ${platform}`,
+    );
+    for (const name of scenarioNames) {
+      const measurement = scenarios[name];
+      if (measurement === undefined && platform !== requiredPlatform) continue;
+      assert.ok(
+        measurement &&
+          Number.isFinite(measurement.medianMs) &&
+          measurement.medianMs >= 0 &&
+          Number.isFinite(measurement.peakRssMiB) &&
+          measurement.peakRssMiB > 0,
+        `Missing or invalid ${name} measurements for ${platform}`,
+      );
+    }
+  }
   return parsed;
 }
 
@@ -389,10 +434,9 @@ function main(argv: string[]): number {
   const runs = Number(values.runs);
   if (!Number.isSafeInteger(runs) || runs < 1) throw new Error('--runs must be a positive integer');
   const key = platformKey();
-  const baselineFile = readBaselineFile(baselinePath);
+  const requiredPlatform = values['require-baseline'] && !values['update-baseline'] ? key : undefined;
+  const baselineFile = readBaselineFile(baselinePath, requiredPlatform);
   const baseline = baselineFile.platforms[key];
-  if (!baseline && values['require-baseline'] && !values['update-baseline'])
-    throw new Error(`No baseline for ${key} in ${baselinePath}`);
 
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-perf-gate-'));
   try {
@@ -412,6 +456,7 @@ function main(argv: string[]): number {
             runs,
             fileCount,
             rssScope: 'node-processes-only',
+            resultReplay: false,
             thresholds: defaultThresholds,
             comparisons,
             regressed,
@@ -425,6 +470,7 @@ function main(argv: string[]): number {
         `${key}, ${process.version}, ${fileCount} files in ${workspaceCount} workspaces, median of ${runs} runs`,
       );
       console.log(formatTable(comparisons));
+      console.log('Checks rescan the fixture. Warm runs reuse the cache directory with result replay off.');
       console.log('RSS excludes the Go engine. Older Node-only builds ran the checkers inside the measured processes.');
       if (!baseline) console.log(`No baseline for ${key}; nothing was compared.`);
       if (values['update-baseline']) console.log(`Baseline for ${key} written to ${baselinePath}`);

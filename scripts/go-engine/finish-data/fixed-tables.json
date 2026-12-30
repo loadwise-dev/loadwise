@@ -281,6 +281,10 @@
         ]
       },
       {
+        "module": "site-fixes/mongoose-lean",
+        "rules": ["mongoose-missing-lean"]
+      },
+      {
         "module": "site-fixes/batch-loops",
         "rules": ["drizzle-query-in-loop", "orm-query-in-loop", "notification-send-in-loop"]
       },
@@ -473,6 +477,10 @@
         ]
       },
       {
+        "module": "reliability/site-fixes/numeric-sort",
+        "rules": ["numeric-array-default-sort"]
+      },
+      {
         "module": "reliability/site-fixes/boundary-access",
         "rules": ["unguarded-boundary-access"]
       },
@@ -538,6 +546,7 @@
         "rules": [
           "tls-verification-disabled",
           "bcrypt-low-cost",
+          "weak-hash",
           "insecure-random-for-secret",
           "jwt-verify-without-algorithms",
           "insecure-cipher"

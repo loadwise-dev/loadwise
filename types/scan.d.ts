@@ -128,7 +128,7 @@ export interface ScanReport {
 
 export interface IncompleteChecker {
   checker: 'performance' | 'reliability' | 'maintainability' | 'security' | 'accessibility';
-  /** The `_coverage` reason, `exit-code-<n>` or `no-report` when the checker gave none. */
+  /** The `_coverage` reason or `exit-code-<n>`. Without details, `skipped-files` or `no-report`. */
   reason: string;
 }
 

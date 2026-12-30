@@ -22,6 +22,21 @@ func describeAs(file string) func(index int) UnparsedNote {
 	return func(index int) UnparsedNote { return UnparsedFileNote(file, "reason") }
 }
 
+func TestReportedTestLocationStaysInsideScannedFolder(t *testing.T) {
+	environment := &Environment{
+		CurrentDirectory: "/work/app",
+		FS: vfstest.FromMap(map[string]string{
+			"/work/tests/lib/package.json": "{}",
+			"/work/tests/lib/src/view.js":  "const x = (;",
+		}, false),
+	}
+	for _, reported := range []string{"../tests/lib/src/view.js", `..\tests\lib\src\view.js`} {
+		if environment.InTestLocation("/work/tests/lib/src/view.js", reported) {
+			t.Errorf("outside path %q classified by the parent of its package", reported)
+		}
+	}
+}
+
 func TestRecordUnparsedFile(t *testing.T) {
 	environment := &Environment{
 		CurrentDirectory: "/repo",

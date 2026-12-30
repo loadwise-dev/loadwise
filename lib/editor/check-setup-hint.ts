@@ -27,7 +27,7 @@ export async function editorSetupHint(
       return 'To show Loadwise findings in Problems, trust this workspace and allow automatic tasks, or start Loadwise: watch from Terminal → Run Task.';
     if (configured)
       return 'A parent folder has Loadwise diagnostics configured. In the workspace open in your editor, allow automatic tasks or run Loadwise: watch. If you opened a separate folder, run npx loadwise editor setup --no-extension there.';
-    return 'Show findings in Problems with no extension: npx loadwise editor setup --no-extension';
+    return 'Show findings and quick fixes in your editor: npx loadwise editor setup (or add --no-extension for Problems only)';
   }
   if (editor === 'nvim' || editor === 'helix' || editor === 'emacs')
     return `Enable Loadwise diagnostics with your built-in language client: npx loadwise editor setup --no-extension --editor ${editor}`;

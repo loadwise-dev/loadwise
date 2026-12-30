@@ -1,0 +1,21 @@
+{
+  "failures": [],
+  "inventory": {
+    "index-missing-filter": {
+      "expect": ["detection-perf-indexes/customers.ts:6"],
+      "clean": ["detection-perf-indexes/customers.ts:7"]
+    },
+    "index-missing-order": {
+      "expect": ["detection-perf-indexes/customers.ts:11"],
+      "clean": ["detection-perf-indexes/customers.ts:12"]
+    },
+    "index-unusable-expression": {
+      "expect": ["detection-perf-indexes/customers.ts:16"],
+      "clean": ["detection-perf-indexes/customers.ts:17"]
+    },
+    "index-unusable-pattern": {
+      "expect": ["detection-perf-indexes/customers.ts:19"],
+      "clean": ["detection-perf-indexes/customers.ts:20"]
+    }
+  }
+}

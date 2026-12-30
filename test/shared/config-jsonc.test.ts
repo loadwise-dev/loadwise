@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { loadQueryPolicy } from '../../lib/shared/query-policy.js';
 import { loadConfig, parseConfigFile } from '../../lib/shared/config.js';
+import { parseJsonc } from '../../lib/shared/system/jsonc-tree.js';
 import { maintPolicyRun } from './maint-policy-run.js';
 import { tempDirectory } from './temp-project.js';
 
@@ -55,6 +56,25 @@ test('JSONC config diagnoses syntax at its original location', () => {
       () => parseConfigFile('policy.jsonc', text),
       new RegExp('Invalid JSONC in policy\\.jsonc:' + location),
     );
+  }
+});
+
+test('strict JSON reports a leading comment or invalid whitespace before any later syntax error', () => {
+  for (const invalid of ['// note', '/* note */', '\u00a0', '\v', '\f', '\u2028', '\uFEFF']) {
+    assert.throws(
+      () => parseConfigFile('strict.json', '\r\n  ' + invalid + '\r\n{broken}'),
+      /Invalid JSON in strict\.json:2:3:/,
+    );
+  }
+});
+
+test('editor JSONC accepts a leading BOM and keeps offsets but rejects invalid whitespace', () => {
+  const contents = '\uFEFF/* note */\r\n{ "tasks": ["\u00A0",], }';
+  const parsed = parseJsonc(contents);
+  assert.deepEqual(parsed?.value, { tasks: ['\u00A0'] });
+  assert.equal(parsed?.start, contents.indexOf('{'));
+  for (const invalid of ['\u00a0', '\uFEFF', '\v', '\f', '\u2028']) {
+    assert.equal(parseJsonc('{' + invalid + '"tasks": []}'), undefined);
   }
 });
 

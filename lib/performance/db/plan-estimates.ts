@@ -126,9 +126,14 @@ function resolveTable(model: SchemaModel, node: PlanNode): TableModel | undefine
   const name = node['Relation Name'];
   if (!name) return;
   if (node.Schema) return model.get(postgresTableKey(node.Schema, name));
-  const matches = [...model.values()].filter((table) => table.name === name);
-  if (matches.length === 1) return matches[0];
-  return matches.find((table) => table.schema === 'public');
+  // An unqualified plan does not identify which schema the session's search path selected.
+  let match: TableModel | undefined;
+  for (const table of model.values()) {
+    if (table.name !== name) continue;
+    if (match) return;
+    match = table;
+  }
+  return match;
 }
 
 function coversFilter(table: TableModel, equality: readonly string[], range: string | undefined) {

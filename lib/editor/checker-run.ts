@@ -1,6 +1,7 @@
 // Runs for the language server, read as JSON: one `loadwise check` of a folder, or one checker command. Both start
 // the Go engine directly, because a Node process per scan costs more than the scan itself.
 import { spawn } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 import { goCheck } from '../../bin/go-check.js';
 import { checkerGroupVariable } from '../shared/check-watch-process.js';
@@ -13,15 +14,48 @@ import { isRecord } from '../shared/system/is-record.js';
 import type { Pillar } from '../shared/types.js';
 import type { Finding } from '../shared/types.js';
 
+const minEditorThreads = 1;
+const maxEditorThreads = 4;
+const minEditorMemoryMiB = 512;
+const maxEditorMemoryMiB = 2048;
+const bytesPerMiB = 1024 * 1024;
+const defaultCheckerTimeoutMs = 300_000;
+
+/**
+ * Resource limits for background editor scans so an IDE never saturates CPU or RAM.
+ * Explicit user or test values already present in `env` always win.
+ */
+export function editorResourceEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const next: NodeJS.ProcessEnv = { ...env };
+  if (next.GOMAXPROCS === undefined) {
+    next.GOMAXPROCS = String(
+      Math.max(minEditorThreads, Math.min(maxEditorThreads, Math.floor(os.availableParallelism() / 2))),
+    );
+  }
+  if (next.GOGC === undefined) next.GOGC = '100';
+  if (next.GOMEMLIMIT === undefined) {
+    const shareMiB = Math.floor(os.totalmem() / bytesPerMiB / 8);
+    next.GOMEMLIMIT = `${Math.min(maxEditorMemoryMiB, Math.max(minEditorMemoryMiB, shareMiB))}MiB`;
+  }
+  return next;
+}
+
 function startEditorChecker(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv) {
   const detached = process.platform !== 'win32' && process.env[checkerGroupVariable] !== '1';
   const child = spawn(command, args, {
     cwd,
     detached,
     windowsHide: true,
-    env: { ...env, [checkerGroupVariable]: '1' },
+    env: { ...editorResourceEnv(env), [checkerGroupVariable]: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  if (child.pid !== undefined) {
+    try {
+      os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+    } catch {
+      // Setting process priority is best-effort on restricted hosts and mocked children.
+    }
+  }
   trackCheckerChild(child, detached);
   return child;
 }
@@ -48,15 +82,54 @@ const timeoutVariable = 'LOADWISE_CHECKER_TIMEOUT_MS';
 const maxTimerMilliseconds = 2_147_483_647;
 const pipeIdleMilliseconds = 3000;
 
-// Match the Go engine's opt-in deadline, including for a custom CLI that ignores it.
-function checkerTimeout(env: NodeJS.ProcessEnv): number {
-  const value = env[timeoutVariable]?.trim() ?? '';
+// Default to 5 minutes for background editor scans so a hung checker cannot leave the IDE spinning forever.
+// Explicit `0` disables the deadline; explicit positive integers override it.
+export function checkerTimeout(env: NodeJS.ProcessEnv): number {
+  const raw = env[timeoutVariable];
+  if (raw === undefined) return defaultCheckerTimeoutMs;
+  const value = raw.trim();
   return /^\d+$/.test(value) ? Math.min(Number(value), maxTimerMilliseconds) : 0;
 }
 
-/** A descendant can inherit a pipe, delaying close indefinitely after the checker exits. */
-async function runEditorProcess({ command, args, cwd, signal, env }: EditorProcess) {
+let editorScanActive = false;
+const editorScanQueue: Array<() => void> = [];
+
+/** Run one editor scan at a time inside an LSP server; aborting while queued skips spawning entirely. */
+async function withEditorScanSlot<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
   signal.throwIfAborted();
+  if (editorScanActive) {
+    await new Promise<void>((resolve, reject) => {
+      const entry = () => {
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      };
+      const onAbort = () => {
+        const index = editorScanQueue.indexOf(entry);
+        if (index !== -1) editorScanQueue.splice(index, 1);
+        reject(signal.reason);
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      editorScanQueue.push(entry);
+    });
+  }
+  editorScanActive = true;
+  try {
+    // Cancellation can land after the slot is granted but before the waiter resumes.
+    signal.throwIfAborted();
+    return await run();
+  } finally {
+    const next = editorScanQueue.shift();
+    if (next) next();
+    else editorScanActive = false;
+  }
+}
+
+/** A descendant can inherit a pipe, delaying close indefinitely after the checker exits. */
+async function runEditorProcess(options: EditorProcess) {
+  return withEditorScanSlot(options.signal, () => spawnEditorProcess(options));
+}
+
+async function spawnEditorProcess({ command, args, cwd, signal, env }: EditorProcess) {
   const child = startEditorChecker(command, args, cwd, env);
   const output = new ChildOutput();
   const diagnostics = new ChildOutput();

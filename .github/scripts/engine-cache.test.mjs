@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -69,6 +70,26 @@ test('the build scripts import no file the cache key leaves out', () => {
     for (const [, imported] of source.matchAll(/from '\.\/([^']+)'/g))
       assert.ok(buildFiles.includes(`scripts/go-engine/${imported}`), `${file} imports ${imported}`);
   }
+});
+
+test('engine records hash the full binary without loading it in one read', (context) => {
+  const { root, write } = checkout(context);
+  const binary = 'engine/bin/linux-x64/loadwise-engine';
+  const bytes = Buffer.alloc(512 * 1024 + 1, 0xab);
+  bytes[bytes.length - 1] = 0xcd;
+  write(binary, bytes);
+  const readFile = fs.readFileSync;
+  context.mock.method(fs, 'readFileSync', (file, ...options) => {
+    assert.notEqual(file, path.join(root, binary));
+    return readFile(file, ...options);
+  });
+  recordEngine('linux-x64', root);
+  const record = JSON.parse(fs.readFileSync(path.join(root, 'engine/bin/linux-x64.json'), 'utf8'));
+  assert.equal(record.sha256, createHash('sha256').update(bytes).digest('hex'));
+  assert.equal(engineProblem('linux-x64', root), undefined);
+  bytes[bytes.length - 1] = 0;
+  write(binary, bytes);
+  assert.match(engineProblem('linux-x64', root), /differs from the one that was built/);
 });
 
 test('a restored engine is used only when it is the binary built from this checkout', (context) => {

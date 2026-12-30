@@ -85,10 +85,6 @@ function zipkinTags(value: unknown): Tag[] {
   if (!isRecord(value)) throw new TypeError('Invalid Zipkin tags object.');
   return Object.entries(value).map(([key, tag]) => {
     if (!key || typeof tag !== 'string') throw new TypeError('Invalid Zipkin tag value.');
-    if (key === 'db.redis.database_index' && /^\d+$/.test(tag)) {
-      const databaseIndex = Number(tag);
-      if (Number.isSafeInteger(databaseIndex)) return { key, value: { intValue: databaseIndex } };
-    }
     return { key, value: { stringValue: tag } };
   });
 }
@@ -112,7 +108,11 @@ function jaegerResourceTags(processes: unknown, processId: unknown): Tag[] {
       : undefined;
   if (process !== undefined && !isRecord(process)) throw new TypeError('Invalid Jaeger process.');
   const tags = service(process?.serviceName, 'Jaeger');
-  tags.push(...jaegerTags(process?.tags).filter(({ key }) => key !== 'service.name'));
+  const processTags = jaegerTags(process?.tags);
+  if (!tags.length) return processTags;
+  for (const tag of processTags) {
+    if (tag.key !== 'service.name') tags.push(tag);
+  }
   return tags;
 }
 
@@ -146,7 +146,9 @@ function* jaegerBatches(traces: OtlpRecord[]): Generator<LegacyBatch> {
         kind: kind(attributes.find(({ key }) => key === 'span.kind')?.value.stringValue, 'Jaeger'),
         status: legacyStatus(
           attributes,
-          attributes.some(({ key, value }) => key === 'error' && value.boolValue === true),
+          attributes.some(
+            ({ key, value }) => key === 'error' && (value.boolValue === true || value.stringValue === 'true'),
+          ),
         ),
         attributes: attributes.filter(({ key }) => key !== 'otel.status_code'),
         ...clock,

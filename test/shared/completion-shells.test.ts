@@ -56,6 +56,11 @@ test('zsh removes the option name and earlier list items from PREFIX before offe
   assert.doesNotMatch(zsh, /compadd -P/);
 });
 
+test('zsh and fish leave filenames like --name=value intact after the option separator', () => {
+  assert.ok(zshCompletion(model).includes('if [[ "$end_of_options" == false && "$current" == --*=* ]]'));
+  assert.ok(fishCompletion(model).includes("if test $end_of_options = false; and string match -q -r -- '^--[^=]+='"));
+});
+
 test('zsh avoids special parameters and registers with compdef; fish registers a completion function', () => {
   const zsh = zshCompletion(model);
   assert.doesNotMatch(zsh, /(?:^|\s)(?:options|path)=/);

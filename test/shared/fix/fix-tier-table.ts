@@ -92,6 +92,7 @@ export const expectedFixTiers: Record<string, 'safe' | 'site' | 'unsafe'> = {
   'migration-set-not-null-scan': 'site',
   'migration-table-rewrite-command': 'site',
   'migration-volatile-default': 'site',
+  'mongoose-missing-lean': 'site',
   'mysql-dynamic-query-text': 'unsafe',
   'nan-comparison': 'site',
   'nest-validation-without-whitelist': 'site',
@@ -101,6 +102,7 @@ export const expectedFixTiers: Record<string, 'safe' | 'site' | 'unsafe'> = {
   'node-sync-process-in-async': 'site',
   'nosql-operator-injection': 'unsafe',
   'notification-send-in-loop': 'site',
+  'numeric-array-default-sort': 'site',
   'numeric-sort-for-extreme': 'safe',
   'open-redirect': 'unsafe',
   'orm-cartesian-include': 'site',
@@ -174,5 +176,6 @@ export const expectedFixTiers: Record<string, 'safe' | 'site' | 'unsafe'> = {
   'upload-without-size-limit': 'site',
   'var-declaration': 'safe',
   'vue-v-for-missing-key': 'site',
+  'weak-hash': 'site',
   'xml-external-entities': 'site',
 };

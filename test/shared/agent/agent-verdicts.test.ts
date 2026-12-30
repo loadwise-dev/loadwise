@@ -4,11 +4,17 @@ import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { formatStats, formatVerdicts, runAgentVerdicts } from '../../../lib/shared/agent/agent-verdicts.js';
-import { listVerdicts, sourceFingerprint, verdictStats } from '../../../lib/shared/agent/remembered-verdicts.js';
+import {
+  listVerdicts,
+  primeVerdictContexts,
+  sourceFingerprint,
+  verdictStats,
+} from '../../../lib/shared/agent/remembered-verdicts.js';
 import { enableHistory, forgetReviewOutcomes, saveReviewOutcomes } from '../../../lib/shared/fix/fix-history.js';
 import { agentOnlySuffix, readableHistory, storage } from '../../../lib/shared/fix/history-store.js';
 import { loadSettings } from '../../../lib/shared/config.js';
 import { applyBaselineOptions } from '../../../lib/shared/reporting/baseline.js';
+import { assignLineFindingIds } from '../../../lib/shared/reporting/finding-ids.js';
 import { reasonPrefix } from '../../../lib/shared/agent/remembered-verdicts.js';
 import type { Finding } from '../../../lib/shared/types.js';
 import type { BaselineDocument, BaselineFiltered, BaselineWritten } from '../../../lib/shared/types/baseline.js';
@@ -251,6 +257,24 @@ test('a verdict for one of two identical lines hides only that line, whichever i
   ]);
 });
 
+test('removing the reviewed declaration does not transfer its verdict to the surviving copy', (context) => {
+  const declaration = (name: string) => 'function ' + name + '() {\n  return rows.find(match);\n}\n';
+  const directory = projectWith(context, declaration('left') + declaration('right'));
+  const file = path.join(directory, 'src/app.ts');
+  const rule = 'array-repeated-find';
+  const occurrence = (line: number) => ({ ...finding(rule, line), file, column: 10 });
+  const [reviewed] = assignLineFindingIds([occurrence(2), occurrence(5)], directory, () => (_file, line) => [
+    line === 2 ? 'left' : 'right',
+  ]);
+  assert.ok(reviewed.id);
+  saveReviewOutcomes(directory, [{ ...outcome(rule, 2, 'intentional'), id: reviewed.id, column: 10 }]);
+  fs.writeFileSync(file, declaration('right'));
+  const [remaining] = assignLineFindingIds([occurrence(2)], directory);
+  assert.notEqual(reviewed.id, remaining.id);
+  const [result] = loadSettings({ directory }).apply([remaining], directory);
+  assert.notEqual(result.contextualReason?.startsWith(reasonPrefix), true);
+});
+
 test('a verdict judged on a report whose line has since changed is not remembered', (context) => {
   const directory = projectWith(context, original);
   const file = path.join(directory, 'src/app.ts');
@@ -300,6 +324,101 @@ test('a newer decision in the initialized store lifts an older agent-session ver
   assert.equal(verdictStats(directory)[0].verified, 1);
 });
 
+test('a repository history preserves package-local verdicts until a later decision replaces them', (context) => {
+  const root = tempProject(context, { 'packages/app/package.json': '{}', 'packages/app/src/app.vue': '<template />' });
+  const directory = path.join(root, 'packages/app');
+  const file = 'src/app.vue';
+  const rule = 'example';
+  enableHistory(directory);
+  saveReviewOutcomes(directory, [{ ...outcome(rule, 1, 'intentional'), file }]);
+  fs.mkdirSync(path.join(root, '.git'));
+  enableHistory(root);
+  const repositoryFile = 'packages/app/' + file;
+  assert.deepEqual(
+    listVerdicts(directory).map((item) => item.file),
+    [repositoryFile],
+  );
+  const [reviewed] = loadSettings({ directory }).apply([{ ...finding(rule, 1), file }], directory);
+  assert.ok(reviewed.contextualReason?.startsWith(reasonPrefix));
+  saveReviewOutcomes(root, [{ ...outcome(rule, 1, 'verified'), file: repositoryFile }]);
+  assert.deepEqual(listVerdicts(directory), []);
+});
+
+test('reviewing a rewrapped statement replaces both fingerprints of its older verdict', (context) => {
+  const directory = projectWith(context, original);
+  const file = path.join(directory, 'src/app.ts');
+  const rule = 'array-repeated-find';
+  saveReviewOutcomes(directory, [outcome(rule, 2, 'false-positive')]);
+  fs.writeFileSync(file, rewrapped);
+  saveReviewOutcomes(directory, [{ ...outcome(rule, 2, 'verified'), id: 'rewrapped' }]);
+  assert.deepEqual(listVerdicts(directory), []);
+  for (const source of [rewrapped, original]) {
+    fs.writeFileSync(file, source);
+    const [reviewed] = loadSettings({ directory }).apply([finding(rule, 2)], directory);
+    assert.notEqual(reviewed.contextualReason?.startsWith(reasonPrefix), true);
+  }
+});
+
+test('a new review after a function rename replaces the previous verdict for the same id', (context) => {
+  const directory = projectWith(context, original);
+  const file = path.join(directory, 'src/app.ts');
+  const rule = 'array-repeated-find';
+  const current = () => assignLineFindingIds([{ ...finding(rule, 2), file }], directory)[0];
+  const { id } = current();
+  assert.ok(id);
+  const before = contextOf(file, 2);
+  assert.ok(before);
+  const reviewed = { ...outcome(rule, 2, 'false-positive'), id };
+  saveReviewOutcomes(directory, [reviewed]);
+  fs.writeFileSync(file, original.replace('function load', 'function reload'));
+  assert.equal(current().id, id);
+  assert.notEqual(contextOf(file, 2), before);
+  saveReviewOutcomes(directory, [{ ...reviewed, status: 'verified' }]);
+  const [result] = loadSettings({ directory }).apply([current()], directory);
+  assert.notEqual(result.contextualReason?.startsWith(reasonPrefix), true);
+  assert.deepEqual(listVerdicts(directory), []);
+});
+
+test('reviewing one line again keeps a separately reviewed sibling in the same statement', (context) => {
+  const directory = projectWith(
+    context,
+    'function load() {\n  return [\n    rows.find(left),\n    rows.find(right)\n  ];\n}',
+  );
+  const rule = 'array-repeated-find';
+  const file = path.join(directory, 'src/app.ts');
+  const sites = [3, 4].map((line) => ({ file, line, column: 5 }));
+  primeVerdictContexts(sites);
+  assert.ok(contextOf(file, 3, 5));
+  assert.equal(contextOf(file, 3, 5), contextOf(file, 4, 5));
+  const [first, second] = assignLineFindingIds(
+    sites.map((site) => ({ ...finding(rule, site.line), ...site })),
+    directory,
+  );
+  assert.ok(first.id && second.id);
+  const left = { ...outcome(rule, 3, 'intentional'), id: first.id, column: 5 };
+  const right = { ...outcome(rule, 4, 'false-positive'), id: second.id, column: 5 };
+  saveReviewOutcomes(directory, [left, right]);
+  assert.deepEqual(
+    listVerdicts(directory).map(({ line }) => line),
+    [3, 4],
+  );
+  saveReviewOutcomes(directory, [{ ...left, status: 'verified' }]);
+  assert.deepEqual(
+    listVerdicts(directory).map(({ id }) => id),
+    [second.id],
+  );
+});
+
+test('a damaged history never applies only its earlier verdicts', (context) => {
+  const directory = projectWith(context, original);
+  saveReviewOutcomes(directory, [outcome('array-repeated-find', 2, 'intentional')]);
+  assert.equal(listVerdicts(directory).length, 1);
+  const [store] = readableHistory(directory);
+  const later = '9999999999999-00000000000000000001-00000000-0000-0000-0000-000000000001.review.json';
+  fs.writeFileSync(path.join(store.directory, later), '{', { mode: 0o600 });
+  assert.deepEqual(listVerdicts(directory), []);
+});
+
 test('a baseline row for a line repeated in two functions keeps the context of each occurrence', (context) => {
   const twin = (name: string) => [
     `export function ${name}(ids: string[]) {`,
@@ -337,31 +456,106 @@ test('a baseline row for a line repeated in two functions keeps the context of e
   assert.deepEqual(run('baseline', [2, 6]), { findings: [], hidden: 2, stale: 0 });
 });
 
-// Review fix: the claim key had no column, so a verdict for one finding also hid a second finding of the same rule
-// on the same line.
-test('a verdict for one of two same-rule findings on a line hides only one of them', (context) => {
-  const directory = projectWith(context, original);
-  const atColumn = (column: number, evidence: string): ReviewOutcome => ({
-    ...outcome('array-repeated-find', 2, 'false-positive'),
-    id: 'c' + column,
-    column,
-    evidence,
-  });
-  const reasons = (columns: number[]) =>
+test('a same-line verdict follows the reviewed call in either order and after reindentation', (context) => {
+  const source = 'const pair = [rows.find(left), rows.find(right)];';
+  const directory = projectWith(context, source);
+  const file = path.join(directory, 'src/app.ts');
+  const rule = 'array-repeated-find';
+  const occurrences = (text: string) => {
+    const columns = [text.indexOf('rows.find') + 1, text.lastIndexOf('rows.find') + 1];
+    return assignLineFindingIds(
+      columns.map((column) => ({ ...finding(rule, 1), file, column })),
+      directory,
+    );
+  };
+  const reasons = (items: Finding[]) =>
     loadSettings({ directory })
       .apply(
-        columns.map((column) => ({ ...finding('array-repeated-find', 2), id: 'c' + column, column })),
+        items.map((item) => ({ ...item })),
         directory,
       )
       .map((item) => {
         const reason = item.contextualReason ?? '';
-        return [item.column, reason.startsWith(reasonPrefix) ? reason.slice(reasonPrefix.length) : undefined];
+        return reason.startsWith(reasonPrefix) ? reason.slice(reasonPrefix.length) : undefined;
       });
-  saveReviewOutcomes(directory, [atColumn(16, 'first')]);
-  assert.deepEqual(reasons([16, 30]), [
-    [16, 'first'],
-    [30, undefined],
+  const [first, second] = occurrences(source);
+  assert.ok(first.id && second.id && first.column && second.column);
+  assert.equal(second.id, first.id + '-2');
+  saveReviewOutcomes(directory, [
+    { ...outcome(rule, 1, 'false-positive'), id: second.id, column: second.column, evidence: 'second call' },
   ]);
+  assert.deepEqual(reasons([first, second]), [undefined, 'second call']);
+  assert.deepEqual(reasons([second, first]), ['second call', undefined]);
+  assert.deepEqual(reasons([{ ...second, id: 'another-root' }]), ['second call']);
+  // The unreviewed call moves into the old column of the reviewed one.
+  const indented = ' '.repeat(second.column - first.column) + source;
+  fs.writeFileSync(file, indented);
+  assert.deepEqual(reasons(occurrences(indented)), [undefined, 'second call']);
+  fs.writeFileSync(file, source);
+  saveReviewOutcomes(directory, [
+    { ...outcome(rule, 1, 'intentional'), id: first.id, column: first.column, evidence: 'left' },
+    { ...outcome(rule, 1, 'false-positive'), id: second.id, column: second.column, evidence: 'right' },
+  ]);
+  assert.deepEqual(reasons([second, first]), ['right', 'left']);
+  assert.equal(listVerdicts(directory).length, 2);
+  saveReviewOutcomes(directory, [{ ...outcome(rule, 1, 'verified'), id: first.id, column: first.column }]);
+  assert.deepEqual(reasons([first, second]), [undefined, 'right']);
+  assert.deepEqual(
+    listVerdicts(directory).map((entry) => entry.id),
+    [second.id],
+  );
+});
+
+test('a rewrap keeps a verdict on the second call and leaves ambiguous split calls visible', (context) => {
+  const directory = projectWith(context, '');
+  const file = path.join(directory, 'src/app.ts');
+  const rule = 'array-repeated-find';
+  const calls = (body: string) => {
+    const source = 'function load() {\n' + body + '\n}';
+    fs.writeFileSync(file, source);
+    const sites = source
+      .split('\n')
+      .flatMap((text, index) =>
+        [...text.matchAll(/rows\.find/g)].map((match) => ({ file, line: index + 1, column: match.index + 1 })),
+      );
+    primeVerdictContexts(sites);
+    return assignLineFindingIds(
+      sites.map((site) => ({ ...finding(rule, site.line), ...site })),
+      directory,
+    );
+  };
+  const hidden = (...items: Finding[]) =>
+    loadSettings({ directory })
+      .apply(
+        items.map((item) => ({ ...item })),
+        directory,
+      )
+      .map((item) => item.contextualReason?.startsWith(reasonPrefix) === true);
+  const [originalFirst, reviewed] = calls('  return [rows.find(left), rows.find(right)];');
+  assert.ok(originalFirst.id && originalFirst.column && reviewed.id && reviewed.id.endsWith('-2') && reviewed.column);
+  saveReviewOutcomes(directory, [{ ...outcome(rule, 2, 'intentional'), id: reviewed.id, column: reviewed.column }]);
+  const [first, second] = calls('  return [\n    rows.find(left), rows.find(right)\n  ];');
+  assert.ok(second.id?.endsWith('-2'));
+  assert.notEqual(second.id, reviewed.id);
+  assert.deepEqual(hidden(first, second), [false, true]);
+  assert.deepEqual(hidden(second, first), [true, false]);
+  const [left, right] = calls('  return [\n    rows.find(left),\n    rows.find(right)\n  ];');
+  assert.deepEqual(hidden(left, right), [false, false]);
+  assert.deepEqual(hidden(right, left), [false, false]);
+  calls('  return [rows.find(left), rows.find(right)];');
+  saveReviewOutcomes(directory, [
+    { ...outcome(rule, 2, 'intentional'), id: originalFirst.id, column: originalFirst.column },
+  ]);
+  calls('  return [\n    rows.find(left),\n    rows.find(right)\n  ];');
+  assert.deepEqual(hidden(left, right), [false, false]);
+  assert.deepEqual(hidden(right, left), [false, false]);
+  // An unsuffixed id on the second line cannot safely transfer to the first call when those lines are joined.
+  forgetReviewOutcomes(directory, { rule });
+  assert.ok(right.id && right.column);
+  saveReviewOutcomes(directory, [{ ...outcome(rule, 4, 'intentional'), id: right.id, column: right.column }]);
+  calls('  return [\n    rows.find(left), rows.find(right)\n  ];');
+  assert.deepEqual(hidden(first, second), [false, false]);
+  assert.deepEqual(hidden(second, first), [false, false]);
 });
 
 test('the verdict list replaces control characters in saved evidence', () => {

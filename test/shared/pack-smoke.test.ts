@@ -1,12 +1,52 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
 import { recognizedCommands } from '../../lib/shared/check-options.js';
+import { packagePath } from '../../lib/shared/package-root.js';
+import { mcpArguments, verifyMcpOutput, verifyVerdictOutput } from '../../scripts/pack-agent-smoke.js';
+import { verifySqlitePlan } from '../../scripts/pack-checker-smoke.js';
 import { verifyCommandCoverage } from '../../scripts/pack-commands.js';
-import { installWithRetry, isNetworkFailure, runNpm } from '../../scripts/pack-smoke.js';
+import { checkEditorCommands } from '../../scripts/pack-editor-smoke.js';
+import { checkInstalledAssets, installWithRetry, isNetworkFailure, runNpm } from '../../scripts/pack-smoke.js';
 import { tempProject } from './temp-project.js';
+
+function installedConsumer(context: TestContext, omit?: string) {
+  const project = tempProject(context, {
+    'node_modules/loadwise/package.json': fs.readFileSync(packagePath('package.json'), 'utf8'),
+  });
+  const installed = path.join(project, 'node_modules', 'loadwise');
+  for (const directory of ['examples', 'schema']) {
+    fs.cpSync(packagePath(directory), path.join(installed, directory), {
+      recursive: true,
+      filter: (source) => !omit || source !== packagePath(omit),
+    });
+  }
+  return { project, installed };
+}
+
+test('installed assets resolve through the public package exports', (context) => {
+  checkInstalledAssets(installedConsumer(context).project);
+  for (const missing of ['examples/slow.ts', 'examples/clean/source.ts', 'schema/loadwise.scan.schema.json']) {
+    const { project } = installedConsumer(context, missing);
+    assert.throws(() => checkInstalledAssets(project), { code: 'MODULE_NOT_FOUND' });
+  }
+});
+
+test('installed assets reject redirected exports and malformed schemas', (context) => {
+  const redirected = installedConsumer(context);
+  const manifest = path.join(redirected.installed, 'package.json');
+  const metadata = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  metadata.exports['./examples/slow.ts'] = './examples/indexed.ts';
+  fs.writeFileSync(manifest, JSON.stringify(metadata));
+  assert.throws(() => checkInstalledAssets(redirected.project), /slow\.ts resolved to the wrong file/);
+
+  const malformed = installedConsumer(context);
+  fs.writeFileSync(path.join(malformed.installed, 'schema/loadwise.config.schema.json'), '{}');
+  assert.throws(() => checkInstalledAssets(malformed.project), /config\.schema\.json is not a JSON Schema/);
+});
 
 function setNpmEnvironment(context: { after: (restore: () => void) => void }, key: string, value?: string): void {
   const previous = process.env[key];
@@ -109,6 +149,58 @@ test('installed smoke coverage rejects unknown commands, subcommands and shells'
   assert.throws(() => verifyCommandCoverage('perf', 'Usage: loadwise perf new-route [options]'), /perf new-route/);
   assert.throws(() => verifyCommandCoverage('completion', 'Usage: loadwise completion <bash|another>'));
   verifyCommandCoverage('perf', '  loadwise perf plan <file>');
+});
+
+test('installed MCP configuration must name the actual Node executable', (context) => {
+  const project = tempProject(context, {});
+  const cli = path.join(project, 'node_modules', 'loadwise', 'dist', 'bin', 'loadwise.js');
+  const args = [cli, 'agent', 'mcp', project];
+  const config = (command: string) => JSON.stringify({ type: 'stdio', command, args });
+  assert.deepEqual(mcpArguments(project, config(process.execPath)), args);
+  const basename = path.basename(process.execPath);
+  assert.throws(() => mcpArguments(project, config(basename)), /absolute/);
+  const unrelated = path.join(project, basename);
+  fs.writeFileSync(unrelated, '');
+  assert.throws(() => mcpArguments(project, config(unrelated)), /executable/);
+});
+
+test('installed verdict commands must return their documented JSON arrays', () => {
+  const listing = JSON.stringify({ verdicts: [] });
+  const stats = JSON.stringify({ rules: [], modelSuggestions: [] });
+  verifyVerdictOutput(listing, stats);
+  assert.throws(() => verifyVerdictOutput('text', stats), SyntaxError);
+  assert.throws(() => verifyVerdictOutput('{}', stats), /verdicts/);
+  assert.throws(() => verifyVerdictOutput(listing, 'text'), SyntaxError);
+  assert.throws(() => verifyVerdictOutput(listing, '{}'), /rules/);
+  assert.throws(() => verifyVerdictOutput(listing, '{"rules":[],"modelSuggestions":false}'), /modelSuggestions/);
+});
+
+test('installed MCP replies must advertise the review tools', () => {
+  const greeting = { serverInfo: { name: 'loadwise' }, protocolVersion: '2025-11-25' };
+  const reply = (tools: unknown) =>
+    [JSON.stringify({ id: 1, result: greeting }), JSON.stringify({ id: 2, result: { tools } })].join('\n');
+  const tools = ['loadwise_check', 'loadwise_list_reports', 'loadwise_read_report'].map((name) => ({ name }));
+  verifyMcpOutput(reply(tools));
+  assert.throws(() => verifyMcpOutput(reply(tools.slice(1))), /loadwise_check/);
+  assert.throws(() => verifyMcpOutput(reply('placeholder')), /tools/);
+});
+
+test('installed SQLite check must expose a primary-key lookup plan', () => {
+  const output = (details: string[]) => JSON.stringify({ engine: 'sqlite', plans: [{ details }] });
+  verifySqlitePlan(output(['SEARCH items USING INTEGER PRIMARY KEY (rowid=?)']));
+  assert.throws(() => verifySqlitePlan(output([])), /PRIMARY KEY/);
+  assert.throws(() => verifySqlitePlan(output(['SCAN items'])), /PRIMARY KEY/);
+});
+
+test('installed editor doctor must report the packaged version before LSP startup', async (context) => {
+  const project = tempProject(context, {
+    'node_modules/loadwise/dist/bin/loadwise.js': '',
+    'node_modules/loadwise/dist/lib/shared/formats/editor.js': '',
+  });
+  for (const loadwise of [undefined, '0.0.0-stale']) {
+    const run = () => JSON.stringify({ task: { status: 'configured' }, loadwise });
+    await assert.rejects(checkEditorCommands(project, run), /editor doctor version/);
+  }
 });
 
 test('installed smoke coverage knows every command and subcommand in the current help output', () => {

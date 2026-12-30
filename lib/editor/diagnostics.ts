@@ -42,6 +42,7 @@ interface DiagnosticAnchor {
   suggestion: unknown;
   comparison: unknown;
   fix: WorkspaceFix | undefined;
+  suggestedRecipe?: string;
   dismissal: DismissalEntry;
 }
 
@@ -462,6 +463,8 @@ function publishedFinding(reported: Finding, report: ReportContext): PublishedFi
     suggestion: finding.suggestion,
     comparison: finding.comparison,
     fix: workspaceFix(rootPath, reported, isInsideFolder),
+    suggestedRecipe:
+      'suggestedRecipe' in finding && typeof finding.suggestedRecipe === 'string' ? finding.suggestedRecipe : undefined,
     dismissal,
   };
   const diagnostic = buildDiagnostic(site, finding, anchor, options);
@@ -626,7 +629,7 @@ function currentIssueRange(
 }
 
 function fixLabel(fixes: readonly PublishedFinding[], tabAutofix: boolean): string {
-  if (!fixes.length) return 'Manual';
+  if (!fixes.length) return 'Manual fix';
   if (fixes.length !== 1) return 'Quick Fix';
   const [entry] = fixes;
   // The extension verifies the actual Quick Fix before taking over Tab.

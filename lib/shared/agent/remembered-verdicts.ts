@@ -13,6 +13,8 @@ import type { HistoryStorage, ReviewOutcome } from '../types/review-history.js';
 const rememberedStatuses: ReadonlySet<string> = new Set(['false-positive', 'intentional']);
 const reasonPrefix = 'Reviewed by an agent: ';
 const lineHashLength = 12;
+// disambiguateLineFindingIds appends an ordinal to later occurrences of the same generated id.
+const occurrenceId = /^([0-9a-f]{12})(?:-(\d+))?$/;
 
 /**
  * The flagged line's anchor: the file relative to the history root and a hash of its text. The context hash
@@ -24,7 +26,7 @@ interface VerdictAnchor {
   contextHash?: string;
 }
 
-type FindingLocation = Pick<Finding, 'ruleId' | 'file' | 'line' | 'column'>;
+type FindingLocation = Pick<Finding, 'id' | 'ruleId' | 'file' | 'line' | 'column'>;
 
 // Same normalization as the corpus label hashes: reindenting or reflowing spaces keeps a verdict.
 function hashLine(text: string): string {
@@ -47,9 +49,13 @@ function realFile(file: string): string | undefined {
   }
 }
 
-interface VerdictSite {
+interface VerdictSource {
   real: string;
   text: string;
+  lines?: string[];
+}
+
+interface VerdictSite extends VerdictSource {
   line: number;
   column?: number;
 }
@@ -83,10 +89,11 @@ function contextHashAt(site: VerdictSite): string | undefined {
 
 /**
  * Reads the context hashes of many findings in one engine request, ahead of the calls that ask for them one at a
- * time. Paths are absolute.
+ * time. Triage can use the same source for its excerpts and fingerprints. Saving a decision still reads the file
+ * again to detect intervening edits. Paths are absolute.
  */
-function primeVerdictContexts(locations: readonly { file: string; line?: number; column?: number }[]): void {
-  const sources = new Map<string, { real: string; text: string } | undefined>();
+function primeVerdictContexts(locations: readonly { file: string; line?: number; column?: number }[]) {
+  const sources = new Map<string, VerdictSource | undefined>();
   const sourceOf = (file: string) => {
     if (!sources.has(file)) {
       const real = realFile(file);
@@ -101,10 +108,16 @@ function primeVerdictContexts(locations: readonly { file: string; line?: number;
       return source && line ? [{ ...source, line, column }] : [];
     }),
   );
+  return (file: string) => {
+    const source = sources.get(file);
+    if (!source) return;
+    source.lines ??= source.text.split(/\r\n|\n|\r/);
+    return source;
+  };
 }
 
 function hashesAt(site: VerdictSite): Pick<VerdictAnchor, 'lineHash' | 'contextHash'> | undefined {
-  const flagged = site.text.split(/\r\n|\n|\r/)[site.line - 1];
+  const flagged = (site.lines ?? site.text.split(/\r\n|\n|\r/))[site.line - 1];
   if (flagged === undefined) return;
   const contextHash = contextHashAt(site);
   return { lineHash: hashLine(flagged), ...(contextHash && { contextHash }) };
@@ -134,11 +147,12 @@ function verdictAnchor(
 
 /** The flagged line's hashes as a report captured them, so a verdict saved later is checked against the same code. */
 function sourceFingerprint(
-  absoluteFile: string,
+  source: string | VerdictSource,
   line: number,
   column: number | undefined,
 ): Pick<VerdictAnchor, 'lineHash' | 'contextHash'> | undefined {
-  const real = realFile(absoluteFile);
+  if (typeof source !== 'string') return hashesAt({ ...source, line, column });
+  const real = realFile(source);
   if (real !== undefined) return createVerdictSourceReader()(real, line, column);
 }
 
@@ -167,64 +181,116 @@ function readHistories(fileBase: string): HistoryStorage[] {
   }
 }
 
+interface RecordedOutcome extends ReviewOutcome {
+  receipt: string;
+}
+
 // Every readable store's review decisions, oldest first across stores: a project initialized after an agent session
 // keeps both stores, and the newest decision must win whichever store holds it. A damaged store is skipped so its
 // verdicts leave findings visible rather than failing the scan.
-function mergedReviewOutcomes(histories: readonly HistoryStorage[]): ReviewOutcome[] {
-  const records: { name: string; outcomes: readonly ReviewOutcome[] }[] = [];
+function* mergedReviewOutcomes(histories: readonly HistoryStorage[]): Generator<RecordedOutcome> {
+  const records: { name: string; root: string; outcomes: readonly ReviewOutcome[] }[] = [];
   for (const history of histories) {
+    const start = records.length;
     try {
       for (const { name, receipt } of storedRecords([history], reviewFile))
-        records.push({ name, outcomes: receipt.outcomes ?? [] });
+        if (Array.isArray(receipt.outcomes)) records.push({ name, root: history.root, outcomes: receipt.outcomes });
     } catch {
-      continue;
+      // A later unreadable record could have reversed any of this store's earlier decisions.
+      records.length = start;
     }
   }
   records.sort((first, second) => first.name.localeCompare(second.name));
-  return records.flatMap(({ outcomes }) => outcomes);
+  for (const { name, root, outcomes } of records) {
+    for (const outcome of outcomes) {
+      const recorded = { ...outcome, receipt: name };
+      // Older releases wrote package-local receipts. A later repository-wide decision must match the same file.
+      if (root !== histories[0].root && typeof recorded.rootFile === 'string' && recorded.rootFile)
+        recorded.rootFile = relativePosix(histories[0].root, path.resolve(root, recorded.rootFile));
+      yield recorded;
+    }
+  }
 }
 
-/** The decisions that currently hold findings back, found by the one-line hash or, for a reformatted line, the context hash. */
-interface VerdictIndex {
-  byLine: Map<string, ReviewOutcome>;
-  byContext: Map<string, ReviewOutcome>;
+type VerdictIndex = Map<string, RecordedOutcome[]>;
+
+// A rewrap changes the base id. The ordinal still distinguishes siblings that remain together on one line.
+function differentOccurrences(left?: string, right?: string, sameBase = false): boolean {
+  if (!left || !right || left === right) return false;
+  const saved = occurrenceId.exec(left);
+  const current = occurrenceId.exec(right);
+  return !!saved && !!current && (!sameBase || saved[1] === current[1]) && saved[2] !== current[2];
+}
+
+// An update saves only changed decisions. Preserve other occurrences judged together or distinguished by id.
+function indexDecision(index: VerdictIndex, key: string, outcome: RecordedOutcome): void {
+  let group = index.get(key) ?? [];
+  if (group.length && group[0].receipt !== outcome.receipt) {
+    const updatesKnownId = outcome.id && group.some((item) => item.id === outcome.id);
+    group = group.filter(
+      (item) =>
+        item.receipt === outcome.receipt ||
+        (updatesKnownId ? item.id !== outcome.id : differentOccurrences(item.id, outcome.id, true)),
+    );
+  }
+  group.push(outcome);
+  index.set(key, group);
 }
 
 // The latest decision per rule and anchored line wins, so a later "verified" for the same line lifts an older
 // false-positive verdict even when the finding id changed in between. The context index follows the same rule.
-function verdictsIn(outcomes: readonly ReviewOutcome[]): VerdictIndex {
-  const byLine = new Map<string, ReviewOutcome>();
-  const byContext = new Map<string, ReviewOutcome>();
+function verdictsIn(outcomes: Iterable<RecordedOutcome>): Set<ReviewOutcome> {
+  const byLine: VerdictIndex = new Map();
+  const byContext: VerdictIndex = new Map();
+  const latestReceipt = new Map<string, string>();
+  const lineIdentity = ({ ruleId, rootFile, lineHash, id }: RecordedOutcome) =>
+    [ruleId, rootFile, lineHash, id].join('\0');
   for (const outcome of outcomes) {
-    if (!outcome.ruleId || !outcome.rootFile) continue;
-    if (outcome.lineHash) byLine.set(verdictKey(outcome.ruleId, outcome.rootFile, outcome.lineHash), outcome);
-    if (outcome.contextHash) byContext.set(contextKey(outcome.ruleId, outcome.rootFile, outcome.contextHash), outcome);
+    const { ruleId, rootFile, lineHash, contextHash } = outcome;
+    if (!ruleId || !rootFile) continue;
+    if (lineHash) {
+      const key = verdictKey(ruleId, rootFile, lineHash);
+      if (outcome.id && byLine.has(key)) latestReceipt.set(lineIdentity(outcome), outcome.receipt);
+      indexDecision(byLine, key, outcome);
+    }
+    if (contextHash) indexDecision(byContext, contextKey(ruleId, rootFile, contextHash), outcome);
   }
-  for (const index of [byLine, byContext])
-    for (const [key, outcome] of index) if (!isRemembered(outcome)) index.delete(key);
-  return { byLine, byContext };
+  // Context-bearing verdicts are replayed from their newest context group only. Otherwise a rewrapped
+  // statement can still recover a superseded verdict through its old line hash.
+  const active = new Set<ReviewOutcome>();
+  for (const group of byLine.values())
+    for (const outcome of group) if (!outcome.contextHash && isRemembered(outcome)) active.add(outcome);
+  for (const group of byContext.values()) {
+    for (const outcome of group) {
+      if (!isRemembered(outcome)) continue;
+      // Renaming a declaration changes its context, but a unique unchanged line keeps its finding id.
+      const newer = latestReceipt.size ? latestReceipt.get(lineIdentity(outcome)) : undefined;
+      if (newer !== undefined && newer !== outcome.receipt) continue;
+      active.add(outcome);
+    }
+  }
+  return active;
 }
 
 interface VerdictStore {
   root: string;
-  verdicts: VerdictIndex & {
-    /** Active verdicts per rule and file, so a finding in a file without verdicts never reads or parses it. */
-    byFile: ReadonlyMap<string, readonly ReviewOutcome[]>;
-  };
+  /** Active verdicts per rule and file, so a finding in a file without verdicts never reads or parses it. */
+  byFile: ReadonlyMap<string, readonly ReviewOutcome[]>;
 }
 
-// All stores of one project share its root, so they form one merged index.
+// The loader normalizes all receipts against the first store before indexing.
 function loadVerdicts(histories: readonly HistoryStorage[]): VerdictStore[] {
   if (!histories.length) return [];
-  const { byLine, byContext } = verdictsIn(mergedReviewOutcomes(histories));
   const byFile = new Map<string, ReviewOutcome[]>();
-  for (const outcome of new Set([...byLine.values(), ...byContext.values()])) {
+  for (const outcome of verdictsIn(mergedReviewOutcomes(histories))) {
     if (!outcome.ruleId || !outcome.rootFile) continue;
     const key = fileKey(outcome.ruleId, outcome.rootFile);
-    byFile.set(key, [...(byFile.get(key) ?? []), outcome]);
+    const candidates = byFile.get(key);
+    if (candidates) candidates.push(outcome);
+    else byFile.set(key, [outcome]);
   }
   if (!byFile.size) return [];
-  return [{ root: histories[0].root, verdicts: { byLine, byContext, byFile } }];
+  return [{ root: histories[0].root, byFile }];
 }
 
 const hiddenByVerdict = new Set<string>();
@@ -232,7 +298,7 @@ let reportsHiddenAtExit = false;
 
 // The summary goes to stderr once per process, so scans that apply verdicts repeatedly still print one line.
 function noteHiddenByVerdict(finding: FindingLocation, absoluteFile: string): void {
-  hiddenByVerdict.add([finding.ruleId, absoluteFile, finding.line].join('\0'));
+  hiddenByVerdict.add([finding.ruleId, absoluteFile, finding.line, finding.column].join('\0'));
   if (reportsHiddenAtExit) return;
   reportsHiddenAtExit = true;
   process.once('exit', () => {
@@ -267,6 +333,49 @@ function readFileLines(absoluteFile: string): FileLines | undefined {
   return { real, text, hashes, hashCounts };
 }
 
+// A statement's hash describes every diagnostic in it. After a rewrap, two different calls can both be the
+// first occurrence on their new line. Only index peers when matching a moved verdict, once per rule and file.
+function ambiguousContexts(fileBase: string, findings: readonly FindingLocation[]) {
+  let peers: Map<string, FindingLocation[]> | undefined;
+  const ambiguous = new Set<string>();
+  return (finding: FindingLocation, absolute: string, file: FileLines, context: string) => {
+    if (findings.length < 2 || !finding.id || !occurrenceId.test(finding.id)) return false;
+    if (!peers) {
+      peers = new Map();
+      for (const item of findings) {
+        if (!item.file || !item.line) continue;
+        const key = fileKey(item.ruleId, path.resolve(fileBase, item.file));
+        const group = peers.get(key) ?? [];
+        group.push(item);
+        peers.set(key, group);
+      }
+    }
+    const key = fileKey(finding.ruleId, absolute);
+    const group = peers.get(key);
+    const identity = (id: string | undefined, hash: string) => [key, hash, occurrenceId.exec(id ?? '')?.[2]].join('\0');
+    if (group && group.length > 1) {
+      peers.delete(key);
+      const sites = group.map(({ line, column }) => ({ ...file, line: line ?? 0, column }));
+      readContextHashes(sites);
+      const seen = new Set<string>();
+      const record = (candidate: string) => {
+        if (seen.has(candidate)) ambiguous.add(candidate);
+        seen.add(candidate);
+      };
+      for (const [index, site] of sites.entries()) {
+        const hash = contextHashAt(site);
+        if (!hash) continue;
+        // Without a suffix the saved id may have named the only call on a line before two lines were joined.
+        const anyOccurrence = identity(undefined, hash);
+        record(anyOccurrence);
+        const specific = identity(group[index].id, hash);
+        if (specific !== anyOccurrence) record(specific);
+      }
+    }
+    return ambiguous.has(identity(finding.id, context));
+  };
+}
+
 /**
  * Returns a lookup from a finding to its remembered verdict reason. File paths in findings are relative to
  * fileBase. History is read from each finding's own project, so scanning a project from a parent folder still
@@ -277,9 +386,10 @@ function readFileLines(absoluteFile: string): FileLines | undefined {
  */
 function rememberedVerdicts(
   fileBase: string,
-  options: { announce?: boolean } = {},
+  options: { announce?: boolean; findings?: readonly FindingLocation[] } = {},
 ): (finding: FindingLocation) => string | undefined {
   const { announce = true } = options;
+  const ambiguous = ambiguousContexts(fileBase, options.findings ?? []);
   const storesByProject = new Map<string, VerdictStore[]>();
   const projectByDirectory = new Map<string, string>();
   const storesFor = (directory: string) => {
@@ -308,10 +418,10 @@ function rememberedVerdicts(
     const { line, column } = finding;
     if (!line) return;
     const asker = [finding.ruleId, absolute, line, column].join('\0');
-    for (const { root, verdicts } of storesFor(path.dirname(absolute))) {
+    for (const { root, byFile } of storesFor(path.dirname(absolute))) {
       const real = realFile(absolute);
       if (real === undefined) continue;
-      const candidates = verdicts.byFile.get(fileKey(finding.ruleId, relativePosix(root, real)));
+      const candidates = byFile.get(fileKey(finding.ruleId, relativePosix(root, real)));
       if (!candidates) continue;
       const file = linesOf(absolute);
       const lineHash = file?.hashes[line - 1];
@@ -320,8 +430,10 @@ function rememberedVerdicts(
       const direct = candidates.find(
         (outcome) =>
           outcome.lineHash === lineHash &&
+          sameLineOccurrence(outcome, finding) &&
           claimable(outcome, asker) &&
-          (!repeated || sameSite(outcome, contextHashAt({ ...file, line, column }), line)),
+          (!needsSiteCheck(outcome, finding, repeated) ||
+            sameSite(outcome, contextHashAt({ ...file, line, column }), line)),
       );
       const fallback =
         direct ??
@@ -329,8 +441,10 @@ function rememberedVerdicts(
           (outcome) =>
             outcome.contextHash !== undefined &&
             !file.hashCounts.has(outcome.lineHash ?? '') &&
+            !differentOccurrences(outcome.id, finding.id) &&
             claimable(outcome, asker) &&
-            outcome.contextHash === contextHashAt({ ...file, line, column }),
+            outcome.contextHash === contextHashAt({ ...file, line, column }) &&
+            !ambiguous(finding, absolute, file, outcome.contextHash),
         );
       if (!fallback) continue;
       claimedBy.set(fallback, asker);
@@ -345,6 +459,19 @@ function rememberedVerdicts(
     if (announce) noteHiddenByVerdict(finding, absolute);
     return reasonPrefix + outcome.evidence;
   };
+}
+
+// Reindentation keeps the id, even when a sibling moves into the saved column. A different scan root can change
+// the id, so a matching column still counts unless the two ids explicitly name different occurrences.
+function sameLineOccurrence(outcome: ReviewOutcome, finding: FindingLocation): boolean {
+  if (!outcome.id || !finding.id || outcome.id === finding.id) return true;
+  if (outcome.column !== undefined && finding.column !== undefined && outcome.column !== finding.column) return false;
+  return !differentOccurrences(outcome.id, finding.id);
+}
+
+// Removing one of two identical lines can make its unreviewed twin unique and change its declaration-based id.
+function needsSiteCheck(outcome: ReviewOutcome, finding: FindingLocation, repeated: boolean): boolean {
+  return repeated || !!(outcome.contextHash && outcome.id && finding.id && outcome.id !== finding.id);
 }
 
 // For a line repeated in the file, the context tells the copies apart; a verdict saved without one needs its line.
@@ -367,8 +494,7 @@ interface ListedVerdict {
 /** The verdicts that hold findings back right now. The line is the one the verdict was saved at. */
 function listVerdicts(project: string, selection: { rule?: string } = {}): ListedVerdict[] {
   const listed: ListedVerdict[] = [];
-  const { byLine, byContext } = verdictsIn(mergedReviewOutcomes(readHistories(project)));
-  for (const outcome of new Set([...byLine.values(), ...byContext.values()])) {
+  for (const outcome of verdictsIn(mergedReviewOutcomes(readHistories(project)))) {
     if (!outcome.ruleId || !outcome.rootFile) continue;
     if (selection.rule !== undefined && outcome.ruleId !== selection.rule) continue;
     listed.push({

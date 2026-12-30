@@ -1,0 +1,44 @@
+{
+  "rules": [
+    {
+      "ruleId": "a11y-aria-role-missing-checked",
+      "pillar": "a11y",
+      "highImpact": true,
+      "projects": ["detection-a11y-markup"]
+    },
+    { "ruleId": "a11y-button-missing-type", "pillar": "a11y", "projects": ["detection-a11y-markup"] },
+    { "ruleId": "a11y-competing-autofocus", "pillar": "a11y", "projects": ["detection-a11y-markup"] },
+    { "ruleId": "a11y-data-table-missing-headers", "pillar": "a11y", "projects": ["detection-a11y-markup"] },
+    { "ruleId": "a11y-heading-level-skipped", "pillar": "a11y", "projects": ["detection-a11y-markup"] },
+    { "ruleId": "a11y-html-invalid-lang", "pillar": "a11y", "projects": ["detection-a11y-markup"] },
+    { "ruleId": "a11y-input-missing-autocomplete", "pillar": "a11y", "projects": ["detection-a11y-markup"] },
+    {
+      "ruleId": "a11y-invalid-id-reference",
+      "pillar": "a11y",
+      "highImpact": true,
+      "projects": ["detection-a11y-markup"]
+    },
+    { "ruleId": "a11y-link-text-not-descriptive", "pillar": "a11y", "projects": ["detection-a11y-markup"] },
+    { "ruleId": "a11y-media-autoplay", "pillar": "a11y", "projects": ["detection-a11y-markup"] },
+    {
+      "ruleId": "a11y-nested-interactive",
+      "pillar": "a11y",
+      "highImpact": true,
+      "projects": ["detection-a11y-markup"]
+    },
+    { "ruleId": "a11y-placeholder-link-action", "pillar": "a11y", "projects": ["detection-a11y-markup"] },
+    {
+      "ruleId": "a11y-svg-image-missing-name",
+      "pillar": "a11y",
+      "highImpact": true,
+      "projects": ["detection-a11y-markup"]
+    },
+    { "ruleId": "a11y-video-captions-review", "pillar": "a11y", "projects": ["detection-a11y-markup"] },
+    {
+      "ruleId": "a11y-viewport-zoom-disabled",
+      "pillar": "a11y",
+      "highImpact": true,
+      "projects": ["detection-a11y-markup"]
+    }
+  ]
+}

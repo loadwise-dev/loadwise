@@ -30,6 +30,7 @@ const reasonsByRule = {
   'db-unused-index': liveDatabaseReason,
   'db-duplicate-index': liveDatabaseReason,
   'upload-client-filename': reviewVerificationReason,
+  'weak-hash': reviewVerificationReason,
   'path-traversal': reviewVerificationReason,
   'open-redirect': reviewVerificationReason,
   'regex-from-input': reviewVerificationReason,

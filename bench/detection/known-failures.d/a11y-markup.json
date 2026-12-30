@@ -1,0 +1,65 @@
+{
+  "failures": [],
+  "inventory": {
+    "a11y-aria-role-missing-checked": {
+      "expect": ["detection-a11y-markup/actions.tsx:5"],
+      "clean": ["detection-a11y-markup/actions.tsx:7", "detection-a11y-markup/actions.tsx:11"]
+    },
+    "a11y-button-missing-type": {
+      "expect": ["detection-a11y-markup/actions.tsx:14"],
+      "clean": ["detection-a11y-markup/actions.tsx:16"]
+    },
+    "a11y-competing-autofocus": {
+      "expect": ["detection-a11y-markup/signup.html:19"],
+      "clean": ["detection-a11y-markup/account.html:25"]
+    },
+    "a11y-data-table-missing-headers": {
+      "expect": ["detection-a11y-markup/signup.html:32"],
+      "clean": ["detection-a11y-markup/account.html:36"]
+    },
+    "a11y-heading-level-skipped": {
+      "expect": ["detection-a11y-markup/signup.html:13"],
+      "clean": ["detection-a11y-markup/account.html:13"]
+    },
+    "a11y-html-invalid-lang": {
+      "expect": ["detection-a11y-markup/signup.html:3"],
+      "clean": ["detection-a11y-markup/account.html:3"]
+    },
+    "a11y-input-missing-autocomplete": {
+      "expect": ["detection-a11y-markup/signup.html:19"],
+      "clean": ["detection-a11y-markup/account.html:17"]
+    },
+    "a11y-invalid-id-reference": {
+      "expect": ["detection-a11y-markup/signup.html:21"],
+      "clean": ["detection-a11y-markup/account.html:19"]
+    },
+    "a11y-link-text-not-descriptive": {
+      "expect": ["detection-a11y-markup/signup.html:30"],
+      "clean": ["detection-a11y-markup/account.html:34"]
+    },
+    "a11y-media-autoplay": {
+      "expect": ["detection-a11y-markup/signup.html:50"],
+      "clean": ["detection-a11y-markup/account.html:54"]
+    },
+    "a11y-nested-interactive": {
+      "expect": ["detection-a11y-markup/actions.tsx:22"],
+      "clean": ["detection-a11y-markup/actions.tsx:26"]
+    },
+    "a11y-placeholder-link-action": {
+      "expect": ["detection-a11y-markup/actions.tsx:29"],
+      "clean": ["detection-a11y-markup/actions.tsx:31"]
+    },
+    "a11y-svg-image-missing-name": {
+      "expect": ["detection-a11y-markup/signup.html:26"],
+      "clean": ["detection-a11y-markup/account.html:29"]
+    },
+    "a11y-video-captions-review": {
+      "expect": ["detection-a11y-markup/signup.html:52"],
+      "clean": ["detection-a11y-markup/account.html:56"]
+    },
+    "a11y-viewport-zoom-disabled": {
+      "expect": ["detection-a11y-markup/signup.html:7"],
+      "clean": ["detection-a11y-markup/account.html:7"]
+    }
+  }
+}

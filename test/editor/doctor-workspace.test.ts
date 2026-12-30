@@ -50,6 +50,7 @@ test('doctor distinguishes customized, duplicate and malformed workspace tasks w
     [' '.repeat(1024 * 1024) + '{}', 'unverified'],
     ['{', 'invalid'],
     ['{"tasks":{}}', 'invalid'],
+    ['{"tasks":[],"tasks":[]}', 'invalid'],
     ['{"tasks":[]}', 'absent'],
     [`{"tasks":[${task},${task}]}`, 'duplicate'],
     [`{ // custom task\n"tasks":[${task}]}`, 'unverified'],

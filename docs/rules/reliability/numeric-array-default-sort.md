@@ -5,7 +5,7 @@ description: "An array of numbers is sorted without a comparator."
 checker: reliability
 group: "Source rules"
 impact: medium
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags
@@ -16,4 +16,4 @@ This rule is hidden by default: its precision on projects Loadwise was not tuned
 
 ## How to review or fix
 
-Confirm the intended order before choosing a comparator. Consider how to order `NaN` if it can appear. Numeric typed arrays use a numeric default order.
+Loadwise can suggest an ascending numeric comparator for eligible calls. Review the intended order before applying the edit. Consider how to order `NaN` if it can appear. Numeric typed arrays use a numeric default order.

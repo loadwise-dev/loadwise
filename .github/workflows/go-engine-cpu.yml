@@ -69,8 +69,10 @@ jobs:
           if ! git diff --quiet --no-renames HEAD^1 HEAD -- .github/workflows/go-engine-cpu.yml; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
-          # Use the entire merge diff, so a production file anywhere in a large PR keeps the CPU gate.
+          # Package pin checks run after compilation and never enter the benchmark.
+          # Check the full merge diff so mixed changes still run the CPU gate.
           if git diff --quiet --no-renames HEAD^1 HEAD -- . ':(exclude,glob)engine/internal/**/*_test.go' \
+            ':(exclude)scripts/go-engine/engine-pins.mjs' ':(exclude)scripts/go-engine/engine-pins.test.mjs' \
             ':(exclude)engine/internal/engine/testdata/replay/' ':(exclude,glob)changes/*.md'; then
             echo "tests_only=true" >> "$GITHUB_OUTPUT"
           fi

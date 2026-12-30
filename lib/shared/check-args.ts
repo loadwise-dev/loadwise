@@ -86,6 +86,9 @@ function validateUnusedDismissalScope(values: ParsedCheckValues): void {
 }
 
 function resolveCheckFormat(values: ParsedCheckValues): OutputFormat {
+  if (values.tui && (values.json || values.format !== undefined || values.open || values.review || values.confidence)) {
+    throw new Error('--tui cannot be combined with --json, --format, --open, --review, or --confidence.');
+  }
   const defaultJson = (values.review || values.confidence) && values.format === undefined;
   const defaultHtml = values.open && values.format === undefined && !values.json && !defaultJson;
   const format = resolveFormat(
@@ -101,6 +104,7 @@ function resolveCheckFormat(values: ParsedCheckValues): OutputFormat {
 
 function validateWatch(values: ParsedCheckValues, format: OutputFormat, baselineOptions: BaselineFlagOptions): void {
   if (!values.watch) return;
+  if (values.tui) throw new Error('--watch cannot be combined with --tui.');
   if (values.open) throw new Error('--watch cannot be combined with --open.');
   if (
     values.review ||
@@ -178,4 +182,7 @@ function parseCheckArgs(args: readonly string[]) {
   return { values, format, directory, selected: selectCheckers(values, settings), settings, baselineOptions };
 }
 
+type ParsedCheckOptions = ReturnType<typeof parseCheckArgs>;
+
 export { parseCheckArgs, requireFullScan };
+export type { ParsedCheckOptions };

@@ -118,7 +118,7 @@ const handInputs = {
     '\u00e9:\n  \u00fc: [\u{1F600},\n    \u00e9]\n  "\u{1F600}": |\n    \u{1F600}\n    \u00e9\n',
 };
 
-function parseArguments(argv) {
+export function parseArguments(argv) {
   const options = {
     show: defaultShown,
     corpus: defaultCorpus,
@@ -130,15 +130,22 @@ function parseArguments(argv) {
   for (let index = 0; index < argv.length; index++) {
     const name = argv[index];
     const value = () => {
-      if (index + 1 >= argv.length) throw new Error(`${name} needs a value`);
+      if (!argv[index + 1] || argv[index + 1].startsWith('--')) throw new Error(`${name} needs a value`);
       return argv[++index];
+    };
+    const count = (minimum) => {
+      const raw = value();
+      const parsed = Number(raw);
+      if (!/^\d+$/.test(raw) || !Number.isSafeInteger(parsed) || parsed < minimum)
+        throw new Error(`${name} needs an integer of at least ${minimum}`);
+      return parsed;
     };
     if (name === '--corpus') options.corpus = value();
     else if (name === '--goldens') options.goldens = value();
     else if (name === '--binary') options.binary = value();
     else if (name === '--files') options.files = value();
-    else if (name === '--limit') options.limit = Number(value());
-    else if (name === '--show') options.show = Number(value());
+    else if (name === '--limit') options.limit = count(1);
+    else if (name === '--show') options.show = count(0);
     else if (name === '--no-hand') options.hand = false;
     else if (name === '--no-goldens') options.useGoldens = false;
     else throw new Error(`unknown option ${name}`);
@@ -231,7 +238,6 @@ function firstDifference(left, right, where = '$') {
   if (left === right) return undefined;
   const bothObjects = left && right && typeof left === 'object' && typeof right === 'object';
   if (!bothObjects || Array.isArray(left) !== Array.isArray(right)) return { where, npm: left, go: right };
-  const keys = [...new Set([...Object.keys(left), ...Object.keys(right)])];
   if (Array.isArray(left)) {
     for (let index = 0; index < Math.max(left.length, right.length); index++) {
       const found = firstDifference(left[index], right[index], `${where}[${index}]`);
@@ -239,9 +245,10 @@ function firstDifference(left, right, where = '$') {
     }
     return undefined;
   }
-  const leftKeys = Object.keys(left).join();
-  const rightKeys = Object.keys(right).join();
-  if (leftKeys !== rightKeys) return { where: `${where} (keys)`, npm: leftKeys, go: rightKeys };
+  const keys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  if (keys.length !== rightKeys.length || keys.some((key, index) => key !== rightKeys[index]))
+    return { where: `${where} (keys)`, npm: keys.join(), go: rightKeys.join() };
   for (const key of keys) {
     const found = firstDifference(left[key], right[key], `${where}.${key}`);
     if (found) return found;
@@ -257,6 +264,14 @@ function shorten(value) {
 async function main() {
   const options = parseArguments(process.argv.slice(2));
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'yaml-parity-'));
+  try {
+    return await runParity(options, scratch);
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+async function runParity(options, scratch) {
   const inputs = [];
   const corpusFiles = [];
   collectYamlFiles(options.corpus, corpusFiles);
@@ -277,19 +292,37 @@ async function main() {
     }
   }
   if (options.limit) inputs.length = Math.min(inputs.length, options.limit);
+  if (!inputs.length) throw new Error('No YAML inputs to compare');
 
   const binary = ensureBinary(options.binary, scratch);
   const listFile = path.join(scratch, 'list.txt');
   fs.writeFileSync(listFile, inputs.map((input) => input.file).join('\n'));
   const dumpFile = path.join(scratch, 'go-dump.jsonl');
   const run = spawnSync(binary, ['--list', listFile, '--out', dumpFile], { encoding: 'utf8', timeout: 3_000_000 });
+  if (run.error) throw run.error;
   if (run.status !== 0) throw new Error(`yaml-dump failed (${run.status}): ${run.stderr}`);
-  const totals = {};
-  const differences = [];
   const reader = readline.createInterface({
     input: fs.createReadStream(dumpFile, { encoding: 'utf8' }),
     crlfDelay: Infinity,
   });
+  const { totals, compared, differenceCount, differences } = await compareDumps(inputs, reader, options.show);
+  for (const [group, counts] of Object.entries(totals)) {
+    console.log(`${group}: compared ${counts.compared}, skipped ${counts.skipped}, different ${counts.different}`);
+  }
+  console.log(
+    `token streams equal: ${compared - differenceCount} of ${compared} inputs (${differenceCount} differences)`,
+  );
+  for (const difference of differences) {
+    console.log(`DIFF ${difference.input.group} ${difference.input.label} at ${difference.where}`);
+    console.log(`  npm ${difference.npm}`);
+    console.log(`  go  ${difference.go}`);
+  }
+  return differenceCount > 0 ? 1 : 0;
+}
+
+export async function compareDumps(inputs, reader, show) {
+  const totals = {};
+  const differences = [];
   let position = 0;
   for await (const line of reader) {
     const tab = line.indexOf('\t');
@@ -299,6 +332,7 @@ async function main() {
     const group = (totals[input.group] ??= { compared: 0, skipped: 0, different: 0 });
     const goDump = JSON.parse(line.slice(tab + 1));
     if (goDump.skipped) {
+      if (goDump.skipped !== 'invalid utf-8') throw new Error(`yaml-dump skipped ${input.file}: ${goDump.skipped}`);
       group.skipped++;
       continue;
     }
@@ -306,24 +340,17 @@ async function main() {
     const npmDump = dumpWithNpm(fs.readFileSync(input.file, 'utf8'));
     if (JSON.stringify(npmDump) !== JSON.stringify(goDump)) {
       group.different++;
-      differences.push({ input, ...firstDifference(npmDump, goDump) });
+      if (differences.length < show) {
+        const { where, npm, go } = firstDifference(npmDump, goDump);
+        differences.push({ input, where, npm: shorten(npm), go: shorten(go) });
+      }
     }
   }
   if (position !== inputs.length) throw new Error(`yaml-dump answered ${position} of ${inputs.length} inputs`);
-  for (const [group, counts] of Object.entries(totals)) {
-    console.log(`${group}: compared ${counts.compared}, skipped ${counts.skipped}, different ${counts.different}`);
-  }
   const compared = Object.values(totals).reduce((sum, counts) => sum + counts.compared, 0);
-  console.log(
-    `token streams equal: ${compared - differences.length} of ${compared} inputs (${differences.length} differences)`,
-  );
-  for (const difference of differences.slice(0, options.show)) {
-    console.log(`DIFF ${difference.input.group} ${difference.input.label} at ${difference.where}`);
-    console.log(`  npm ${shorten(difference.npm)}`);
-    console.log(`  go  ${shorten(difference.go)}`);
-  }
-  fs.rmSync(scratch, { recursive: true, force: true });
-  process.exit(differences.length > 0 ? 1 : 0);
+  if (!compared) throw new Error('No YAML inputs could be compared');
+  const differenceCount = Object.values(totals).reduce((sum, counts) => sum + counts.different, 0);
+  return { totals, compared, differenceCount, differences };
 }
 
-await main();
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) process.exitCode = await main();

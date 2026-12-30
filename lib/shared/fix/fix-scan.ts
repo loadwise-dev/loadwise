@@ -5,6 +5,7 @@ import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { Readable } from 'node:stream';
 import path from 'node:path';
 import { parseCheckArgs } from '../check-args.js';
+import { needsFixReview } from './review-fix-mode.js';
 import { checkerGroupVariable } from '../check-watch-process.js';
 import { hasRequiredFindingFields } from '../reporting/scan-response.js';
 import { trackCheckerChild } from '../reporting/spawn-checker.js';
@@ -247,5 +248,29 @@ async function scanForFixes(request: FixScanRequest = {}): Promise<Finding[]> {
   });
 }
 
-export { printEngineNotes, scanForFixes, startEngine };
+// TUI safe actions name IDs to preserve the selection, not to approve a newly unsafe edit.
+function requireSafeTuiFixes(
+  findings: readonly Pick<Finding, 'id' | 'fixable' | 'fix'>[],
+  ids: Iterable<string> | undefined,
+) {
+  if (process.env.LOADWISE_TUI_SAFE_ONLY !== '1') return;
+  const selected = new Set(ids);
+  const pending = new Set(selected);
+  const stale = 'The selected safe fixes changed. Rescan and review them before applying.';
+  if (!pending.size) throw new CliUsageError(stale);
+  for (const { id, fixable, fix } of findings) {
+    if (!id || !selected.has(id)) continue;
+    if (
+      !pending.delete(id) ||
+      fixable === false ||
+      !fix?.changes.length ||
+      fix.safety !== 'safe' ||
+      needsFixReview(fix)
+    )
+      throw new CliUsageError(stale);
+  }
+  if (pending.size) throw new CliUsageError(stale);
+}
+
+export { printEngineNotes, requireSafeTuiFixes, scanForFixes, startEngine };
 export type { EngineRuns };

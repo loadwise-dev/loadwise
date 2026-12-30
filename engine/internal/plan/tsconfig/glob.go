@@ -1,8 +1,10 @@
 package tsconfig
 
 import (
+	"math/bits"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
@@ -17,7 +19,7 @@ type globTokenKind int
 
 const (
 	tokenLiteral globTokenKind = iota
-	// tokenAnyChar is `?`: any character.
+	// tokenAnyChar is `?`: any UTF-16 code unit.
 	tokenAnyChar
 	// tokenFirstChar is a leading `?`: any character but a dot.
 	tokenFirstChar
@@ -33,11 +35,11 @@ type globToken struct {
 }
 
 type globComponent struct {
-	doubleStar bool
-	literal    bool
-	tokens     []globToken
-	// star is the index of the only star token, or -1.
-	star int
+	literal string
+	tokens  []globToken
+	// star is the index of the first star token, or -1.
+	star          int
+	multipleStars bool
 	// skipsPackageFolders is TypeScript's implicit exclusion of node_modules, bower_components and
 	// jspm_packages before a component with a wildcard or an escaped character.
 	skipsPackageFolders bool
@@ -47,8 +49,9 @@ type specMatcher struct {
 	usage         wildcardUsage
 	caseSensitive bool
 	// empty is the "" spec, whose expression matches only an empty path or, when excluding, a leading slash.
-	empty      bool
-	components []globComponent
+	empty       bool
+	components  []globComponent
+	doubleStars uint64
 }
 
 // wildcardSet is a set of specs compiled for one usage; a path matches when any spec does.
@@ -119,18 +122,23 @@ func compileSpec(spec, basePath string, usage wildcardUsage, caseSensitive bool)
 	if len(components) >= 63 {
 		return nil, false, false
 	}
-	matcher = &specMatcher{usage: usage, caseSensitive: caseSensitive}
-	for _, component := range components {
+	matcher = &specMatcher{usage: usage, caseSensitive: caseSensitive, components: make([]globComponent, len(components))}
+	for index, component := range components {
 		if component == "**" {
-			matcher.components = append(matcher.components, globComponent{doubleStar: true})
+			matcher.doubleStars |= 1 << index
 			continue
 		}
-		matcher.components = append(matcher.components, compileComponent(component, usage))
+		matcher.components[index] = compileComponent(component, usage)
 	}
 	return matcher, true, true
 }
 
+const shortSegmentUnits = 64
+
 func compileComponent(component string, usage wildcardUsage) globComponent {
+	if !strings.ContainsAny(component, "*?") {
+		return globComponent{literal: component, star: -1}
+	}
 	var result globComponent
 	if usage != usageExclude {
 		switch {
@@ -144,15 +152,13 @@ func compileComponent(component string, usage wildcardUsage) globComponent {
 			result.skipsPackageFolders = true
 		}
 	}
-	literal := len(result.tokens) == 0
-	for _, char := range component {
+	var buffer [shortSegmentUnits]rune
+	for _, char := range wildcardUnits(buffer[:0], component) {
 		switch char {
 		case '*':
 			result.tokens = append(result.tokens, globToken{kind: tokenStar})
-			literal = false
 		case '?':
 			result.tokens = append(result.tokens, globToken{kind: tokenAnyChar})
-			literal = false
 		default:
 			result.tokens = append(result.tokens, globToken{kind: tokenLiteral, char: char})
 		}
@@ -160,12 +166,11 @@ func compileComponent(component string, usage wildcardUsage) globComponent {
 			result.skipsPackageFolders = usage != usageExclude
 		}
 	}
-	result.literal = literal
 	result.star = -1
 	for index, token := range result.tokens {
 		if token.kind == tokenStar || token.kind == tokenLeadingStar {
 			if result.star >= 0 {
-				result.star = -1
+				result.multipleStars = true
 				break
 			}
 			result.star = index
@@ -272,10 +277,9 @@ func (spec *specMatcher) initial(segments []string) uint64 {
 }
 
 func (spec *specMatcher) closure(state uint64) uint64 {
-	for index := range spec.components {
-		if state&(1<<index) != 0 && spec.components[index].doubleStar {
-			state |= 1 << (index + 1)
-		}
+	// Each active ** can also match zero segments, including consecutive ** components.
+	for active := state & spec.doubleStars; active != 0; active = (active << 1) & spec.doubleStars {
+		state |= active << 1
 	}
 	return state
 }
@@ -284,22 +288,21 @@ func (spec *specMatcher) step(state uint64, segment string, last bool) uint64 {
 	if spec.empty || state == 0 {
 		return state
 	}
-	count := len(spec.components)
+	end := uint64(1) << len(spec.components)
 	var next uint64
 	if spec.usage == usageExclude {
-		next = state & (1 << count)
+		next = state & end
 	}
-	for index := range spec.components {
-		if state&(1<<index) == 0 {
-			continue
-		}
-		component := &spec.components[index]
-		if component.doubleStar {
+	// Do not revisit the fixed prefix of an absolute spec for every file under its directory.
+	for active := state &^ end; active != 0; active &= active - 1 {
+		index := bits.TrailingZeros64(active)
+		if spec.doubleStars&(1<<index) != 0 {
 			if spec.usage == usageExclude || spec.recursiveSegment(segment) {
 				next |= 1 << index
 			}
 			continue
 		}
+		component := &spec.components[index]
 		if component.skipsPackageFolders && spec.isPackageFolder(segment) {
 			continue
 		}
@@ -326,8 +329,9 @@ func (spec *specMatcher) recursiveSegment(segment string) bool {
 }
 
 func (spec *specMatcher) isPackageFolder(segment string) bool {
+	// These names are ASCII, and canonicalRune keeps non-ASCII characters distinct.
 	for _, folder := range [...]string{"node_modules", "bower_components", "jspm_packages"} {
-		if spec.equal(segment, folder) {
+		if len(segment) == len(folder) && spec.equal(segment, folder) {
 			return true
 		}
 	}
@@ -335,8 +339,11 @@ func (spec *specMatcher) isPackageFolder(segment string) bool {
 }
 
 func (spec *specMatcher) equal(left, right string) bool {
+	if left == right {
+		return true
+	}
 	if spec.caseSensitive {
-		return left == right
+		return false
 	}
 	for left != "" && right != "" {
 		leftRune, leftSize := utf8.DecodeRuneInString(left)
@@ -364,6 +371,9 @@ func canonicalRune(char rune) rune {
 		}
 		return char
 	}
+	if utf16.RuneLen(char) == 2 {
+		return char
+	}
 	upper := unicode.ToUpper(char)
 	if char >= 0x80 && upper < 0x80 {
 		return char
@@ -371,26 +381,35 @@ func canonicalRune(char rune) rune {
 	return upper
 }
 
-func (spec *specMatcher) matchComponent(component *globComponent, segment string, lastSegment bool) bool {
-	if component.literal {
-		for _, token := range component.tokens {
-			char, size := utf8.DecodeRuneInString(segment)
-			if size == 0 || !spec.equalRune(char, token.char) {
-				return false
-			}
-			segment = segment[size:]
+// TypeScript's wildcard expressions work on UTF-16 code units, so ? consumes half of a surrogate pair.
+func wildcardUnits(units []rune, text string) []rune {
+	for _, char := range text {
+		if utf16.RuneLen(char) == 2 {
+			// regexp2 interns literals as Go strings, which would collapse all surrogate units to U+FFFD.
+			// Map them to distinct private-use runes. No input unit is above the BMP after splitting.
+			const privateUsePlane = 0xF0000
+			high, low := utf16.EncodeRune(char)
+			units = append(units, privateUsePlane+high, privateUsePlane+low)
+		} else {
+			units = append(units, char)
 		}
-		return segment == ""
 	}
-	var charBuffer [64]rune
-	chars := charBuffer[:0]
-	for _, char := range segment {
-		chars = append(chars, char)
+	return units
+}
+
+func (spec *specMatcher) matchComponent(component *globComponent, segment string, lastSegment bool) bool {
+	if len(component.tokens) == 0 {
+		return spec.equal(component.literal, segment)
 	}
-	if component.star >= 0 {
-		return spec.matchSingleStar(component, chars, lastSegment)
+	var buffer [shortSegmentUnits]rune
+	chars := wildcardUnits(buffer[:0], segment)
+	if component.multipleStars {
+		return spec.matchTokens(component.tokens, chars, lastSegment)
 	}
-	return spec.matchTokens(component.tokens, chars, lastSegment)
+	if component.star < 0 {
+		return len(component.tokens) == len(chars) && spec.matchFixed(component.tokens, chars)
+	}
+	return spec.matchSingleStar(component, chars, lastSegment)
 }
 
 // matchSingleStar matches tokens holding one star: the tokens around it fix the characters it consumes.
@@ -438,39 +457,34 @@ func (spec *specMatcher) matchFixed(tokens []globToken, chars []rune) bool {
 	return true
 }
 
-// matchTokens matches a segment against glob tokens with a dynamic program over suffixes: next[c] tells whether
-// the tokens after the current one match chars[c:].
+// matched[i] records whether the suffix of tokens processed so far matches chars[i:].
+// Stars can consume another character, so they read the updated suffix. Fixed tokens read the old one.
 func (spec *specMatcher) matchTokens(tokens []globToken, chars []rune, lastSegment bool) bool {
-	var buffers [2][65]bool
-	var current, next []bool
-	if len(chars) < len(buffers[0]) {
-		current, next = buffers[0][:len(chars)+1], buffers[1][:len(chars)+1]
-	} else {
-		current, next = make([]bool, len(chars)+1), make([]bool, len(chars)+1)
+	var buffer [shortSegmentUnits + 1]bool
+	matched := buffer[:]
+	if len(chars) >= len(matched) {
+		matched = make([]bool, len(chars)+1)
 	}
-	next[len(chars)] = true
+	matched[len(chars)] = true
 	for tokenIndex := len(tokens) - 1; tokenIndex >= 0; tokenIndex-- {
 		token := tokens[tokenIndex]
-		for charIndex := len(chars); charIndex >= 0; charIndex-- {
-			matched := false
-			hasChar := charIndex < len(chars)
-			switch token.kind {
-			case tokenLiteral:
-				matched = hasChar && spec.equalRune(chars[charIndex], token.char) && next[charIndex+1]
-			case tokenAnyChar:
-				matched = hasChar && next[charIndex+1]
-			case tokenFirstChar:
-				matched = hasChar && chars[charIndex] != '.' && next[charIndex+1]
-			case tokenStar:
-				matched = next[charIndex] || hasChar && spec.starConsumes(chars, charIndex, lastSegment) && current[charIndex+1]
-			case tokenLeadingStar:
-				matched = next[charIndex] || hasChar && chars[charIndex] != '.' && spec.starMatches(chars, charIndex+1, next, lastSegment)
+		switch token.kind {
+		case tokenLeadingStar:
+			return matched[0] || len(chars) > 0 && chars[0] != '.' && spec.starMatches(chars, 1, matched, lastSegment)
+		case tokenFirstChar:
+			return len(chars) > 0 && chars[0] != '.' && matched[1]
+		case tokenStar:
+			for index := len(chars) - 1; index >= 0; index-- {
+				matched[index] = matched[index] || matched[index+1] && spec.starConsumes(chars, index, lastSegment)
 			}
-			current[charIndex] = matched
+		default:
+			for index, char := range chars {
+				matched[index] = matched[index+1] && (token.kind == tokenAnyChar || spec.equalRune(char, token.char))
+			}
+			matched[len(chars)] = false
 		}
-		current, next = next, current
 	}
-	return next[0]
+	return matched[0]
 }
 
 // starMatches reports whether a star consuming chars from index on lets the following tokens match.

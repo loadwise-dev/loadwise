@@ -1,0 +1,64 @@
+{
+  "rules": [
+    {
+      "ruleId": "known-reads-awaited-serially",
+      "pillar": "perf",
+      "highImpact": false,
+      "projects": ["detection-perf-runtime-extra"]
+    },
+    {
+      "ruleId": "loop-copy-accumulator",
+      "pillar": "perf",
+      "highImpact": false,
+      "projects": ["detection-perf-runtime-extra"]
+    },
+    {
+      "ruleId": "mongoose-hydrate-for-to-object",
+      "pillar": "perf",
+      "highImpact": false,
+      "projects": ["detection-perf-runtime-extra"]
+    },
+    {
+      "ruleId": "mongoose-missing-lean",
+      "pillar": "perf",
+      "highImpact": false,
+      "projects": ["detection-perf-runtime-extra"]
+    },
+    {
+      "ruleId": "node-event-listener-leak",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-perf-runtime-extra"]
+    },
+    {
+      "ruleId": "node-sync-compression-in-async",
+      "pillar": "perf",
+      "highImpact": false,
+      "projects": ["detection-perf-runtime-extra"]
+    },
+    {
+      "ruleId": "node-sync-process-in-async",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-perf-runtime-extra"]
+    },
+    {
+      "ruleId": "numeric-sort-for-extreme",
+      "pillar": "perf",
+      "highImpact": false,
+      "projects": ["detection-perf-runtime-extra"]
+    },
+    {
+      "ruleId": "orm-count-materialization",
+      "pillar": "perf",
+      "highImpact": false,
+      "projects": ["detection-perf-runtime-extra"]
+    },
+    {
+      "ruleId": "password-hash-pure-js",
+      "pillar": "perf",
+      "highImpact": false,
+      "projects": ["detection-perf-runtime-extra"]
+    }
+  ]
+}

@@ -95,7 +95,7 @@ function commandLine(argv: readonly string[]) {
 // never starts either, because the engine answers that option whatever else the command line asks for.
 function keptByNode(options: readonly string[], checker: string | undefined): boolean {
   if (namesRemovedEngine(options)) return false;
-  if (checker === undefined) return options.includes('--watch');
+  if (checker === undefined) return options.includes('--watch') || options.includes('--tui');
   return options.includes('--fix') || (options.includes('--watch') && watchedCheckers.has(checker));
 }
 

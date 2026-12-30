@@ -18,6 +18,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
@@ -314,10 +315,7 @@ func (fileSystem *scanFS) ReadFile(path string) (string, bool) {
 }
 
 func (fileSystem *scanFS) entryName(name string) string {
-	if fileSystem.UseCaseSensitiveFileNames() {
-		return name
-	}
-	return strings.ToLower(name)
+	return tspath.GetCanonicalFileName(name, fileSystem.UseCaseSensitiveFileNames())
 }
 
 // listingOf returns the listing of a directory, empty when the directory does not exist.
@@ -477,12 +475,20 @@ func (fileSystem *scanFS) DirectoryExists(path string) bool {
 	return found
 }
 
+// Listing keys must stay absolute, including the separator in "/" and "C:/".
+func trimNonRootSeparator(path string) string {
+	if tspath.HasTrailingDirectorySeparator(path) && len(path) > tspath.GetRootLength(path) {
+		return tspath.RemoveTrailingDirectorySeparator(path)
+	}
+	return path
+}
+
 func (fileSystem *scanFS) GetAccessibleEntries(path string) vfs.Entries {
 	fileSystem.watch.listing(path)
 	if bundled.IsBundled(path) {
 		return fileSystem.FS.GetAccessibleEntries(path)
 	}
-	return fileSystem.observedListing(tspath.RemoveTrailingDirectorySeparator(path)).entries
+	return fileSystem.observedListing(trimNonRootSeparator(path)).entries
 }
 
 // resolvedPath is one realpath answer. Goroutines that ask for the same path together wait for one resolution: the
@@ -598,9 +604,13 @@ func newJobFS(shared *scanFS, virtualScripts [][2]string) *jobFS {
 	return fileSystem
 }
 
-// Node sends canonical names with platform separators. Preserve case on case-sensitive hosts.
+// Virtual scripts use the planner's JavaScript casing, which can differ from the compiler's disk keys.
 func (fileSystem *scanFS) virtualKey(path string) string {
-	return fileSystem.entryName(tspath.NormalizeSlashes(path))
+	path = tspath.NormalizeSlashes(path)
+	if fileSystem.UseCaseSensitiveFileNames() {
+		return path
+	}
+	return jskit.ToLowerCase(path)
 }
 
 func (fileSystem *jobFS) virtualScript(path string) (string, bool) {
@@ -686,7 +696,7 @@ func (fileSystem *jobFS) DirectoryExists(path string) bool {
 }
 
 func (fileSystem *jobFS) GetAccessibleEntries(path string) vfs.Entries {
-	fileSystem.record(fileSystem.listed, tspath.RemoveTrailingDirectorySeparator(path))
+	fileSystem.record(fileSystem.listed, trimNonRootSeparator(path))
 	return fileSystem.scanFS.GetAccessibleEntries(path)
 }
 

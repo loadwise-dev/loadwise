@@ -122,6 +122,10 @@ func forThisSystem(recorded string) string {
 func currentModeOutput(name, recorded string) string {
 	switch name {
 	case "help":
+		recorded = strings.Replace(recorded, "The scan leaves source files untouched.",
+			"Source files stay unchanged unless you apply fixes in --tui.", 1)
+		recorded = strings.Replace(recorded, "Browse findings interactively in the terminal (keys, search, diffs, safe fixes)",
+			"Browse findings, review diffs and apply selected fixes in the terminal", 1)
 		return strings.Replace(recorded, "Report loadwise-reviewed comments that dismiss nothing (full scan)",
 			"Report unused loadwise-reviewed comments and dismissed.json entries (full scan)", 1)
 	case "changed-no-config", "changed-staged-nothing", "no-sources", "write-baseline-skipped-checker":

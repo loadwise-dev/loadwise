@@ -104,13 +104,21 @@ export function parseArgs(argv: readonly string[]): ScoreOptions {
     throw new Error(
       'Save a candidate with --save-reports first, then review and promote with --from <directory> --write-scores.',
     );
-  if (options.scorecard && (options.strict || options['write-scores']))
+  if (options.scorecard && Object.keys(options).length > 1)
     throw new Error('--scorecard is a separate rendering step.');
   if (options['labelled-scope'] && (options.from || options['compare-scope']))
     throw new Error('--labelled-scope selects what to scan. A replay reads the scope recorded with the reports.');
   if (options['compare-scope'] && !options.from)
     throw new Error('--compare-scope requires --from <scoped reports> and compares them with the full reports.');
-  if (options['compare-scope'] && (options.strict || options['write-scores'] || options.scorecard || options.holdout))
+  if (
+    options['compare-scope'] &&
+    (options.strict ||
+      options['write-scores'] ||
+      options.holdout ||
+      options['min-precision'] ||
+      options.sample ||
+      options['allow-partial'])
+  )
     throw new Error('--compare-scope is a replay comparison only.');
   return options;
 }

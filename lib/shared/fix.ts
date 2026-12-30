@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { fixScopeGuard, type FixScopeGuard } from './fix/fix-scope.js';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { scanForFixes } from './fix/fix-scan.js';
+import { requireSafeTuiFixes, scanForFixes } from './fix/fix-scan.js';
 import { pillars } from './reporting/pillars.js';
 import { realTarget } from './system/real-target.js';
 import type { Finding, FixChange } from './types.js';
@@ -479,6 +479,7 @@ async function runFix(args: string[]): Promise<number> {
     return 0;
   }
   const prepared = await prepareFixes(scanned, options);
+  requireSafeTuiFixes(prepared, ids);
   // Named ids are explicit, so only a bulk selection holds doubtful findings back.
   const { findings, held } = holdDoubtfulFixes(prepared, scope.directory);
   const approved = ids ? prepared : findings;

@@ -585,7 +585,7 @@ test('both redirected output files are excluded from tree and dependency refresh
 });
 
 test('watch ignores generated output while retaining source folders and explicitly tracked files', (context) => {
-  const root = tempProject(context, { 'app/package.json': '{}', 'dist/config.json': '{}' });
+  const root = tempProject(context, { 'app/package.json': '{}', 'dist/config.json': '{}', 'src/venv/index.py': '' });
   type Change = (event: string, file: string | null) => void;
   const callbacks: { change?: Change; poll?: (current: fs.Stats, previous: fs.Stats) => void } = {};
   context.mock.method(fs, 'watch', (folder: string, options: Change | fs.WatchOptions, listener?: Change) => {
@@ -621,6 +621,15 @@ test('watch ignores generated output while retaining source folders and explicit
   const stats = fs.statSync(config);
   callbacks.poll(stats, stats);
   assert.equal(changes, 6);
+
+  // Creating the marker removes existing source files from the inventory in the next scan.
+  const marker = path.join('src', 'venv', 'pyvenv.cfg');
+  fs.writeFileSync(path.join(root, marker), '');
+  callbacks.change('rename', marker);
+  assert.equal(changes, 7);
+  callbacks.change('change', 'src/venv/index.py');
+  callbacks.change('rename', 'dist/venv/pyvenv.cfg');
+  assert.equal(changes, 7);
 });
 
 test('watch keeps stop-signal handlers installed until its active worker closes', async (context) => {

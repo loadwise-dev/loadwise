@@ -11,6 +11,10 @@ import { tempDirectory } from './temp-project.js';
 test('malformed Git quoting preserves the input instead of silently changing filenames', () => {
   assert.equal(unquoteGitPath('"missing.ts'), '"missing.ts');
   assert.equal(unquoteGitPath('"\\😃"'), '"\\😃"');
+  for (const quoted of ['"\\400.ts"', '"\\777.ts"', '"\\303.ts"', '"\\377.ts"']) {
+    assert.equal(unquoteGitPath(quoted), quoted);
+  }
+  assert.equal(unquoteGitPath('"\\357\\277\\275.ts"'), '\uFFFD.ts');
 });
 
 test('Git C-quoted paths round-trip Unicode bytes and literal astral characters', (context) => {

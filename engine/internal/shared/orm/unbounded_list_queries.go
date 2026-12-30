@@ -13,6 +13,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormtypeorm"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestsequelize"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/ormresolverslibrary"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
@@ -89,8 +90,7 @@ const idListReason = "The id list comes from request input and no size cap on it
 var sqlIdAny = jsre.MustCompile(`\b(?:\w+\.)?_?id\s*=\s*any\s*\(\s*\$(\d+)\s*\)`, "i")
 var builderPinnedRow = jsre.MustCompile(`(?:^|\.)id\s*=\s*:`, "i")
 
-// Whether an options argument carries no limit; a spread or a variable could hold one, so those are
-// not judged.
+// A spread or dynamic key can supply a cap that is invisible at this site.
 func lacksLimit(options *ast.Node, limitName string) bool {
 	if options == nil {
 		return true
@@ -100,12 +100,8 @@ func lacksLimit(options *ast.Node, limitName string) bool {
 		return false
 	}
 	for _, property := range literal.Properties() {
-		if ast.IsSpreadAssignment(property) {
-			return false
-		}
-	}
-	for _, property := range literal.Properties() {
-		if propertyNameOf(property) == limitName {
+		name, known := coresyntaxast.StaticPropertyName(property.Name(), nil)
+		if !known || name == limitName {
 			return false
 		}
 	}

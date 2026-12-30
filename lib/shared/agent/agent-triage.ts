@@ -1,12 +1,12 @@
 // `loadwise agent triage`: scans the project and lists the findings that need a judgement only project context can
 // give, each with its code, a decision checklist and the outcome shape `agent verify --outcomes` accepts. Verdicts
 // saved with `agent verify --save` hold matching findings back on later scans until the flagged line changes.
-import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { pillars } from '../reporting/pillars.js';
 import { spawnChecker } from '../reporting/spawn-checker.js';
 import { reportNames } from '../reporting/checker-names.js';
+import { isNotApplicable, reportedSkipCount } from '../reporting/scan-response.js';
 import { verification } from '../reporting/confidence.js';
 import { decisionCriteria } from '../reporting/triage-criteria.js';
 import { isDefaultHidingReason } from '../review-first-rules.js';
@@ -55,6 +55,7 @@ interface TriageReport {
   modelSuggestions: ModelSuggestion[];
   incompleteCheckers: Pillar[];
   skippedFiles?: number;
+  skippedFilesByChecker?: Partial<Record<Pillar, number>>;
   outcome: typeof outcomeShape;
 }
 
@@ -96,26 +97,27 @@ function selectedCheckers(only: string | undefined): Pillar[] {
   const unknown = names.find((name) => !isPillar(name));
   if (unknown !== undefined)
     throw new Error('Unknown checker in --only: ' + unknown + '. Use perf, rel, maint, sec or a11y.');
-  return names.filter(isPillar);
+  return [...new Set(names.filter(isPillar))];
 }
 
 // The lines each file's credential findings flag, by absolute path, so an excerpt around another finding hides them.
 type CredentialLines = ReadonlyMap<string, ReadonlySet<number>>;
+
+interface TriageSources {
+  credentialLines: CredentialLines;
+  snapshot: ReturnType<typeof primeVerdictContexts>;
+}
 
 function excerptAt(
   absoluteFile: string,
   line: number,
   ruleId: string,
   credentialLines: CredentialLines,
+  lines: readonly string[] | undefined,
 ): TriageItem['excerpt'] {
   const withheld = withheldExcerptReason(ruleId, absoluteFile);
   if (withheld) return { startLine: line, lines: [], withheld };
-  let lines: string[];
-  try {
-    lines = fs.readFileSync(absoluteFile, 'utf8').split(/\r\n|\n|\r/);
-  } catch {
-    return { startLine: line, lines: [] };
-  }
+  if (!lines) return { startLine: line, lines: [] };
   const startLine = Math.max(1, line - excerptRadius);
   const excerptLines = lines.slice(startLine - 1, line + excerptRadius);
   return { startLine, lines: redactExcerpt(excerptLines, startLine, credentialLines.get(absoluteFile)) };
@@ -136,11 +138,12 @@ function triageItem(
   finding: Finding,
   checker: Pillar,
   fileBase: string,
-  credentialLines: CredentialLines,
+  sources: TriageSources,
 ): TriageItem | undefined {
   if (!finding.id || !finding.file || !finding.line) return;
   const absoluteFile = path.resolve(fileBase, finding.file);
-  const excerpt = excerptAt(absoluteFile, finding.line, finding.ruleId, credentialLines);
+  const source = sources.snapshot(absoluteFile);
+  const excerpt = excerptAt(absoluteFile, finding.line, finding.ruleId, sources.credentialLines, source?.lines);
   return {
     id: finding.id,
     checker,
@@ -152,7 +155,7 @@ function triageItem(
     reviewFirst: isDefaultHidingReason(finding.contextualReason),
     excerpt,
     // A hash of a credential line could be guessed offline, so withheld excerpts carry none.
-    ...(!excerpt.withheld && sourceFingerprint(absoluteFile, finding.line, finding.column)),
+    ...(!excerpt.withheld && source && sourceFingerprint(source, finding.line, finding.column)),
     checklist: checklistFor(finding, checker),
   };
 }
@@ -178,18 +181,12 @@ function sitesToJudge(report: unknown, options: TriageOptions) {
     const result = isRecord(report) ? report[reportNames[checker]] : undefined;
     if (!isRecord(result) || !isFindingList(result.findings)) return [];
     const findingRoot = options.findingRoots?.[checker] ?? options.fileBase;
-    return result.findings.flatMap(({ file, line, column, contextualReason }) =>
+    return result.findings.flatMap(({ file, line, column, contextualReason, ruleId, id }) =>
       file && needsJudgement({ contextualReason }, options.includeReviewFirst)
-        ? [{ file: path.resolve(findingRoot, file), line, column }]
+        ? [{ file: path.resolve(findingRoot, file), line, column, ruleId, id }]
         : [],
     );
   });
-}
-
-function skippedCount(result: Record<string, unknown>): number {
-  const skipped = result.skippedFiles;
-  if (typeof skipped === 'number') return skipped;
-  return Array.isArray(skipped) ? skipped.length : 0;
 }
 
 // The places a finding's trace passes through, for saved verdicts that no longer carry them, and the finding itself
@@ -231,10 +228,10 @@ function queueForJudgement(
   checker: Pillar,
   options: TriageOptions,
   queues: { confirmed: TriageItem[]; others: TriageItem[] },
-  credentialLines: CredentialLines,
+  sources: TriageSources,
 ): void {
   if (!needsJudgement(finding, options.includeReviewFirst)) return;
-  const item = triageItem(finding, checker, options.fileBase, credentialLines);
+  const item = triageItem(finding, checker, options.fileBase, sources);
   if (!item) return;
   (finding.confidence === 'confirmed' ? queues.confirmed : queues.others).push(item);
 }
@@ -257,6 +254,13 @@ function credentialLinesIn(report: unknown, options: TriageOptions): Map<string,
   return credentialLines;
 }
 
+function checkerFindings(result: unknown): { findings: Finding[]; skipped: number | undefined; incomplete: boolean } {
+  if (!isRecord(result)) return { findings: [], skipped: 0, incomplete: true };
+  const skipped = reportedSkipCount(result.skippedFiles);
+  if (!isFindingList(result.findings)) return { findings: [], skipped, incomplete: true };
+  return { findings: result.findings, skipped, incomplete: skipped !== 0 };
+}
+
 /** Builds the triage report from a combined `check --json --include-contextual` report. */
 function buildTriage(report: unknown, options: TriageOptions): TriageReport {
   const triage: TriageReport = {
@@ -268,27 +272,34 @@ function buildTriage(report: unknown, options: TriageOptions): TriageReport {
     incompleteCheckers: [],
     outcome: outcomeShape,
   };
-  const coverage = isRecord(report) && isRecord(report._coverage) ? report._coverage : {};
+  const coverage = isRecord(report) ? report._coverage : undefined;
+  const malformedCoverage = coverage !== undefined && !isRecord(coverage);
   // A cached report can predate a verdict saved since; apply current verdicts on top of it.
-  const remembered = rememberedVerdicts(options.fileBase, { announce: false });
+  const sites = sitesToJudge(report, options);
+  const remembered = rememberedVerdicts(options.fileBase, { announce: false, findings: sites });
   let skipped = 0;
+  const skippedFilesByChecker: Partial<Record<Pillar, number>> = {};
   const traceSites = new Map<string, TraceSite[]>();
   const sessionVerdicts = new Map<string, FalsePositiveVerdict>();
   const confirmedItems: TriageItem[] = [];
-  const credentialLines = credentialLinesIn(report, options);
-  primeVerdictContexts(sitesToJudge(report, options));
+  const sources = {
+    credentialLines: credentialLinesIn(report, options),
+    snapshot: primeVerdictContexts(sites),
+  };
   for (const checker of options.checkers) {
-    const result = isRecord(report) ? report[reportNames[checker]] : undefined;
+    const name = reportNames[checker];
+    const result = isRecord(report) ? report[name] : undefined;
     // A checker with nothing to scan, such as accessibility in a project without frontend sources, is complete.
-    const checkerCoverage = coverage[reportNames[checker]];
-    if (isRecord(checkerCoverage) && checkerCoverage.status === 'not-applicable') continue;
-    if (!isRecord(result) || !isFindingList(result.findings) || reportNames[checker] in coverage) {
-      triage.incompleteCheckers.push(checker);
-      if (!isRecord(result)) continue;
+    const checkerCoverage = isRecord(coverage) ? coverage[name] : undefined;
+    if (isNotApplicable(name, result, checkerCoverage)) continue;
+    const { findings, skipped: skippedByChecker, incomplete } = checkerFindings(result);
+    if (incomplete || malformedCoverage || checkerCoverage !== undefined) triage.incompleteCheckers.push(checker);
+    if (skippedByChecker) {
+      skippedFilesByChecker[checker] = skippedByChecker;
+      skipped += skippedByChecker;
     }
-    skipped += skippedCount(result);
     const findingRoot = options.findingRoots?.[checker] ?? options.fileBase;
-    for (const reported of isFindingList(result.findings) ? result.findings : []) {
+    for (const reported of findings) {
       const finding = relocated(reported, findingRoot, options.fileBase);
       noteTraceSites(finding, options, traceSites, sessionVerdicts);
       const verdict = finding.contextualReason ? undefined : remembered(finding);
@@ -296,18 +307,15 @@ function buildTriage(report: unknown, options: TriageOptions): TriageReport {
         triage.remembered++;
         continue;
       }
-      queueForJudgement(
-        finding,
-        checker,
-        options,
-        { confirmed: confirmedItems, others: triage.findings },
-        credentialLines,
-      );
+      queueForJudgement(finding, checker, options, { confirmed: confirmedItems, others: triage.findings }, sources);
     }
   }
   // A rule's confirmation is the strongest evidence a hidden finding carries, so those items come first.
-  triage.findings.unshift(...confirmedItems);
-  if (skipped) triage.skippedFiles = skipped;
+  if (confirmedItems.length) triage.findings = confirmedItems.concat(triage.findings);
+  if (skipped) {
+    triage.skippedFiles = skipped;
+    triage.skippedFilesByChecker = skippedFilesByChecker;
+  }
   triage.modelSuggestions = suggestionsFor(options.fileBase, traceSites, sessionVerdicts);
   return triage;
 }
@@ -334,6 +342,8 @@ function formatTriage(triage: TriageReport): string {
 }
 
 function scopeArguments(values: { staged?: boolean; uncommitted?: boolean; 'changed-since'?: string }): string[] {
+  if ([values.staged, values.uncommitted, values['changed-since'] !== undefined].filter(Boolean).length > 1)
+    throw new Error('Choose one of --uncommitted, --staged, or --changed-since.');
   if (values.staged) return ['--staged'];
   if (values.uncommitted) return ['--uncommitted'];
   return values['changed-since'] === undefined ? [] : ['--changed-since', values['changed-since']];

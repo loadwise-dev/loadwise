@@ -23,9 +23,10 @@ func escapeProperty(text string) string {
 }
 
 type annotation struct {
-	level   string
-	rank    float64
-	command string
+	level string
+	rank  float64
+	// Resolving a source location may touch disk. Only do it for visible annotations.
+	command func() string
 }
 
 func (r *renderer) annotationPosition(lookup *findingFileLookup, finding *jsv.Object) []string {
@@ -55,25 +56,28 @@ func (r *renderer) impactRankOf(finding *jsv.Object) float64 {
 }
 
 func (r *renderer) annotation(pillar string, lookup *findingFileLookup, finding *jsv.Object) annotation {
-	properties := append(r.annotationPosition(lookup, finding), "title="+escapeProperty(jsString(finding.Get("ruleId"))))
 	level := r.findingLevel(pillar, finding)
 	return annotation{
-		level:   level,
-		rank:    r.impactRankOf(finding),
-		command: "::" + r.tables.CommandNames[level] + " " + strings.Join(properties, ",") + "::" + escapeData(jsString(finding.Get("message"))),
+		level: level,
+		rank:  r.impactRankOf(finding),
+		command: func() string {
+			properties := append(r.annotationPosition(lookup, finding), "title="+escapeProperty(jsString(finding.Get("ruleId"))))
+			return "::" + r.tables.CommandNames[level] + " " + strings.Join(properties, ",") + "::" + escapeData(jsString(finding.Get("message")))
+		},
 	}
 }
 
 func (r *renderer) skippedFileAnnotation(repository *repositoryPath, skipped skippedFileNote) annotation {
-	var properties []string
-	if location, ok := repository.filePath(skipped.file); ok {
-		properties = append(properties, "file="+escapeProperty(location))
-	}
-	properties = append(properties, "title="+escapeProperty("skipped-file"))
 	return annotation{
-		level:   "warning",
-		rank:    r.tables.UnrankedImpact,
-		command: "::warning " + strings.Join(properties, ",") + "::" + escapeData(jsString(skipped.reason)),
+		level: "warning",
+		rank:  r.tables.UnrankedImpact,
+		command: func() string {
+			property := ""
+			if location, ok := repository.filePath(skipped.file); ok {
+				property = "file=" + escapeProperty(location) + ","
+			}
+			return "::warning " + property + "title=skipped-file::" + escapeData(jsString(skipped.reason))
+		},
 	}
 }
 
@@ -102,15 +106,14 @@ func keepHighestImpact(ranked []annotation, limits map[string]int) []annotation 
 
 // limitAnnotations keeps the highest-impact annotations GitHub shows per level (at most 10 each) and counts the rest
 // in a closing notice, which takes a note slot when notes were cut.
-func (r *renderer) limitAnnotations(annotations []annotation) []string {
-	ranked := append([]annotation(nil), annotations...)
+func (r *renderer) limitAnnotations(ranked []annotation) []string {
 	stableSort(ranked, func(left, right annotation) float64 { return right.rank - left.rank })
 	limit := r.tables.MaxAnnotationsPerLevel
 	kept := keepHighestImpact(ranked, map[string]int{"error": limit, "warning": limit, "note": limit})
 	commands := func(items []annotation) []string {
 		lines := make([]string, len(items))
 		for index, item := range items {
-			lines[index] = item.command
+			lines[index] = item.command()
 		}
 		return lines
 	}
@@ -134,9 +137,11 @@ func (r *renderer) formatGithub(entries []Entry) string {
 	for _, entry := range entries {
 		if entry.coverageStatus() == "incomplete" {
 			annotations = append(annotations, annotation{
-				level:   "warning",
-				rank:    math.Inf(1),
-				command: "::warning title=loadwise::" + escapeData(entry.Pillar+": "+r.incompleteReason(entry)),
+				level: "warning",
+				rank:  math.Inf(1),
+				command: func() string {
+					return "::warning title=loadwise::" + escapeData(entry.Pillar+": "+r.incompleteReason(entry))
+				},
 			})
 		}
 		if entry.Report == nil {

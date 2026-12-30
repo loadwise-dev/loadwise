@@ -19,18 +19,15 @@ import { tempDirectory, tempProject } from '../shared/temp-project.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 
-function writeProduct(install: string, applicationName: string): void {
+function writeProduct(install: string, applicationName: string, vscodeVersion = '1.101.0'): void {
   const application = path.join(install, 'resources/app');
   fs.mkdirSync(application, { recursive: true });
-  fs.writeFileSync(
-    path.join(application, 'product.json'),
-    JSON.stringify({ applicationName, vscodeVersion: '1.101.0' }),
-  );
+  fs.writeFileSync(path.join(application, 'product.json'), JSON.stringify({ applicationName, vscodeVersion }));
 }
 
-function fakeEditor(root: string, product: 'code' | 'codium'): string {
+function fakeEditor(root: string, product: 'code' | 'codium', vscodeVersion?: string): string {
   const directory = path.join(root, product);
-  writeProduct(process.platform === 'win32' ? path.join(directory, 'deadbeef') : directory, product);
+  writeProduct(process.platform === 'win32' ? path.join(directory, 'deadbeef') : directory, product, vscodeVersion);
   const bin = path.join(directory, 'bin');
   fs.mkdirSync(bin, { recursive: true });
   if (process.platform === 'win32') {
@@ -638,6 +635,28 @@ test('discovery skips unresolvable files and locked Windows launchers on PATH', 
     return read(file, encoding);
   });
   assert.ok(editorLauncher('trae').executable.startsWith(path.dirname(usable)));
+});
+
+test('setup skips the release download for an older host but lets it evaluate an explicit local VSIX', async (context) => {
+  const root = tempDirectory(context, 'loadwise-editor-older-');
+  const log = path.join(root, 'arguments.txt');
+  const original = process.env;
+  process.env = editorTestEnv([fakeEditor(root, 'code', '1.100.0')], log);
+  context.after(() => {
+    process.env = original;
+  });
+  const download = context.mock.method(globalThis, 'fetch', () => {
+    throw new Error('unexpected release request');
+  });
+  await assert.rejects(runEditor(['setup', '--editor', 'code']), /Update the editor.*--no-extension --editor code/);
+  assert.equal(download.mock.callCount(), 0);
+  assert.equal(fs.existsSync(log), false);
+
+  const vsix = path.join(root, 'older.vsix');
+  fs.writeFileSync(vsix, '');
+  process.env.EDITOR_TEST_EXTENSIONS = 'loadwise.loadwise';
+  assert.equal(await runEditor(['setup', '--editor', 'code', '--vsix', vsix]), 0);
+  assert.match(fs.readFileSync(log, 'utf8'), /--install-extension/);
 });
 
 test('a nonempty VSIX staging folder does not mask the download error', async (context) => {

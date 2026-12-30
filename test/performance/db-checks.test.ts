@@ -234,6 +234,7 @@ test('retains covering, differently sorted or collated, protected, and unavailab
   const base = index('orders', 'plain', ['code'], { key_semantics: ['42:100:0'] });
   for (const extra of [
     { duplicate_comparable: false },
+    { key_opclasses: ['text_pattern_ops'] },
     { key_semantics: ['42:200:0'] },
     { key_semantics: ['42:100:2'] },
     { key_semantics: ['71:100:0'] },

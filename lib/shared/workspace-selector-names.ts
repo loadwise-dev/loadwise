@@ -8,15 +8,31 @@ interface NamedWorkspace {
 
 const maxListedNames = 10;
 
-// `web` selects `@org/web` when it is the only package with that unscoped name.
-function matchUnscopedName<Workspace extends NamedWorkspace>(
+// Keep indexes local to one selection. Single selectors need no buckets.
+function workspaceLookup<Workspace>(
   workspaces: readonly Workspace[],
-  selector: string,
-): Workspace[] {
-  const scopedMatches = workspaces.filter(
-    ({ name }) => name.startsWith('@') && name.slice(name.indexOf('/') + 1) === selector,
+  key: (workspace: Workspace) => string | undefined,
+  multiple: boolean,
+): (selector: string) => readonly Workspace[] {
+  if (!multiple) return (selector) => workspaces.filter((workspace) => key(workspace) === selector);
+  let index: Map<string | undefined, Workspace[]> | undefined;
+  return (selector) => (index ??= Map.groupBy(workspaces, key)).get(selector) ?? [];
+}
+
+function workspaceNameLookup<Workspace extends NamedWorkspace>(workspaces: readonly Workspace[], multiple: boolean) {
+  const exact = workspaceLookup(workspaces, ({ name }) => name, multiple);
+  const unscoped = workspaceLookup(
+    workspaces,
+    ({ name }) => (name.startsWith('@') ? name.slice(name.indexOf('/') + 1) : undefined),
+    multiple,
   );
-  return scopedMatches.length === 1 ? scopedMatches : [];
+  return (selector: string, hasPathMatch: boolean): readonly Workspace[] => {
+    const matches = exact(selector);
+    if (hasPathMatch || matches.length) return matches;
+    // `web` selects `@org/web` only if no other package has that unscoped name.
+    const aliases = unscoped(selector);
+    return aliases.length === 1 ? aliases : [];
+  };
 }
 
 function unmatchedWorkspaceMessage(selector: string, workspaces: readonly NamedWorkspace[]): string {
@@ -31,4 +47,4 @@ function unmatchedWorkspaceMessage(selector: string, workspaces: readonly NamedW
   return `${base} Available: ${available}.${didYouMean(selector, names)}`;
 }
 
-export { matchUnscopedName, unmatchedWorkspaceMessage };
+export { unmatchedWorkspaceMessage, workspaceLookup, workspaceNameLookup };

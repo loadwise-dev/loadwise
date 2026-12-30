@@ -4,8 +4,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { CliUsageError } from '../shared/system/sentry.js';
 import { childEnvironment } from '../shared/system/child-environment.js';
-import { absoluteSetting } from './setup-server.js';
-import { accessibleFile } from './doctor-runtime.js';
+import { absoluteSetting, accessibleFile } from './setup-server.js';
 
 // Devin (formerly Windsurf) and Grok Build (formerly Cursor) keep their old product ids; windsurf also accepts the new
 // Devin launcher, executable and folder, and cursor the grok-build launcher. `terminal` matches the environment

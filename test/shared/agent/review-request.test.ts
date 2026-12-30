@@ -56,6 +56,9 @@ test('a saved handoff keeps its exact data in a unique private report', async (c
 test('invalid and oversized reports create no private files', async (context) => {
   const { state, event } = await fixture(context);
   await assert.rejects(prepareReviewRequest({ ...event, command: 'other' }), /Invalid/);
+  await assert.rejects(prepareReviewRequest({ ...event, report: [] }), /Invalid/);
+  await assert.rejects(prepareReviewRequest({ ...event, directory: event.directory + '\0' }), /Invalid/);
+  await assert.rejects(prepareReviewRequest({ ...event, directory: event.directory + '/child/..' }), /Invalid/);
   event.report.findings.push('x'.repeat(maxReportBytes));
   await assert.rejects(prepareReviewRequest(event), /size limit/);
   assert.deepEqual(await fs.readdir(state), []);

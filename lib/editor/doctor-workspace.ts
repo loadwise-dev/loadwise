@@ -28,7 +28,10 @@ function taskStatus(directory: string) {
         status: 'unverified',
         reason: 'Check .vscode/tasks.json manually. Doctor reads UTF-8 files up to 1 MiB.',
       };
-    const config = parseJsonc(source)?.value;
+    const root = parseJsonc(source);
+    if (root && root.members.filter((member) => member.name === 'tasks').length > 1)
+      return { status: 'invalid', reason: 'Keep only one tasks array in .vscode/tasks.json.' };
+    const config = root?.value;
     if (!isRecord(config) || (config.tasks !== undefined && !Array.isArray(config.tasks)))
       return { status: 'invalid', reason: 'Fix the JSONC object and tasks array in .vscode/tasks.json.' };
     const tasks = config.tasks?.filter((entry: unknown) => isRecord(entry) && entry.label === 'Loadwise: watch');

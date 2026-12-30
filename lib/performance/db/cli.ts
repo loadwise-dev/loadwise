@@ -225,7 +225,7 @@ function dedupe(findings: DbFinding[]) {
   const seen = new Set<string>();
   return findings.filter((finding) => {
     const key = [
-      finding.target ?? `${finding.file}:${finding.line}`,
+      finding.target ?? `${finding.file}:${finding.line}:${finding.column}`,
       finding.ruleId,
       finding.suggestion ?? finding.message,
     ].join('\0');
@@ -576,6 +576,7 @@ async function executeWithConnection(
     await adapter.close();
   } catch {
     // Keep the completed inspection but never include untrusted driver diagnostics in the report.
+    await adapter.destroy().catch(() => {});
     inspected.notes.push('The inspection finished, but the database driver could not confirm connection closure.');
   }
   if (options['schema-snapshot']) {

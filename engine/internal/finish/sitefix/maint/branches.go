@@ -322,14 +322,79 @@ func simpleTarget(expression *ast.Node, statement *ast.Node) bool {
 	return receiver.Kind == ast.KindThisKeyword || (ast.IsIdentifier(receiver) && localConstBefore(statement, receiver.Text()))
 }
 
-// logicalAssignment: `if (!x) x = value;` becomes `x ||= value;`.
+// strictNullishCheck reports whether expr is `target === null`, `null === target`,
+// `target === undefined`, or `undefined === target`, returning the literal kind matched.
+func strictNullishCheck(expr *ast.Node, target string) (ast.Kind, bool) {
+	if !ast.IsBinaryExpression(expr) {
+		return ast.KindUnknown, false
+	}
+	binary := expr.AsBinaryExpression()
+	if binary.OperatorToken.Kind != ast.KindEqualsEqualsEqualsToken {
+		return ast.KindUnknown, false
+	}
+	left, right := withoutParentheses(binary.Left), withoutParentheses(binary.Right)
+	if text(left) == target {
+		if right.Kind == ast.KindNullKeyword {
+			return ast.KindNullKeyword, true
+		}
+		if isUndefinedLiteral(right) {
+			return ast.KindUndefinedKeyword, true
+		}
+	}
+	if text(right) == target {
+		if left.Kind == ast.KindNullKeyword {
+			return ast.KindNullKeyword, true
+		}
+		if isUndefinedLiteral(left) {
+			return ast.KindUndefinedKeyword, true
+		}
+	}
+	return ast.KindUnknown, false
+}
+
+// logicalAssignmentMatch returns the compound assignment operator and branch count removed when
+// condition tests target equivalently (`||=`, `&&=`, or `??=`).
+func logicalAssignmentMatch(condition *ast.Node, target string) (string, int) {
+	bare := withoutParentheses(condition)
+	// if (!x) x = value;  =>  x ||= value;
+	if bare.Kind == ast.KindPrefixUnaryExpression &&
+		bare.AsPrefixUnaryExpression().Operator == ast.KindExclamationToken &&
+		text(bare.AsPrefixUnaryExpression().Operand) == target {
+		return "||=", 1
+	}
+	// if (x) x = value;  =>  x &&= value;
+	if text(bare) == target {
+		return "&&=", 1
+	}
+	if !ast.IsBinaryExpression(bare) {
+		return "", 0
+	}
+	binary := bare.AsBinaryExpression()
+	op := binary.OperatorToken.Kind
+	// if (x == null) x = value; or if (null == x) x = value;  =>  x ??= value;
+	if op == ast.KindEqualsEqualsToken {
+		left, right := withoutParentheses(binary.Left), withoutParentheses(binary.Right)
+		if (text(left) == target && right.Kind == ast.KindNullKeyword) ||
+			(left.Kind == ast.KindNullKeyword && text(right) == target) {
+			return "??=", 1
+		}
+	}
+	// if (x === null || x === undefined) x = value; (or reversed)  =>  x ??= value;
+	if op == ast.KindBarBarToken {
+		leftKind, leftOK := strictNullishCheck(withoutParentheses(binary.Left), target)
+		rightKind, rightOK := strictNullishCheck(withoutParentheses(binary.Right), target)
+		if leftOK && rightOK && leftKind != rightKind {
+			return "??=", 2
+		}
+	}
+	return "", 0
+}
+
+// logicalAssignment: `if (!x) x = value;` -> `x ||= value;`, `if (x) x = value;` -> `x &&= value;`,
+// `if (x == null) x = value;` / `if (x === null || x === undefined) x = value;` -> `x ??= value;`.
 func logicalAssignment(statement *ast.Node) *countedEdit {
 	ifStatement := statement.AsIfStatement()
 	if ifStatement.ElseStatement != nil || !ownsLines(statement) || hasComments(statement) || !cleanHeader(statement) {
-		return nil
-	}
-	condition := ifCondition(statement)
-	if condition.Kind != ast.KindPrefixUnaryExpression || condition.AsPrefixUnaryExpression().Operator != ast.KindExclamationToken {
 		return nil
 	}
 	body := ifStatement.ThenStatement
@@ -352,10 +417,14 @@ func logicalAssignment(statement *ast.Node) *countedEdit {
 		return nil
 	}
 	target := text(binary.Left)
-	if text(condition.AsPrefixUnaryExpression().Operand) != target {
+	operator, removed := logicalAssignmentMatch(ifCondition(statement), target)
+	if operator == "" {
 		return nil
 	}
-	return &countedEdit{Edit: sitefix.Edit{Start: start(statement), End: statement.End(), NewText: target + " ||= " + text(binary.Right) + ";"}, removed: 1}
+	return &countedEdit{
+		Edit:    sitefix.Edit{Start: start(statement), End: statement.End(), NewText: target + " " + operator + " " + text(binary.Right) + ";"},
+		removed: removed,
+	}
 }
 
 // valueOf is the value a statement returns or assigns to a name.

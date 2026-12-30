@@ -141,8 +141,8 @@ func plainAttribute(dialect TemplateDialect, name string, rawValue string, isBra
 		return dynamicAttribute(name)
 	}
 	source := rawValue
-	// Decode literal values before comparing browser-recognized focus and input-type tokens.
-	needsDecoding := name == "tabindex" || (dialect == DialectHTML && name == "type")
+	// Decode literal values before comparing browser-recognized roles, focus and input-type tokens.
+	needsDecoding := name == "role" || name == "tabindex" || (dialect == DialectHTML && name == "type")
 	text := source
 	if needsDecoding && strings.Contains(source, "&") {
 		text = DecodeCharacterReferences(source, nil)

@@ -2,8 +2,9 @@ import { constants } from 'node:fs';
 import type { BigIntStats, Stats } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { findProjectRoot } from './agent-init.js';
+import { findProjectRoot } from '../fix/history-store.js';
 import { historyCandidates, pendingReviewStorage } from '../fix/fix-history.js';
+import { isRecord } from '../system/is-record.js';
 import type { HistoryStorage } from '../types/review-history.js';
 import type { ReviewEvent } from '../types/review-event.js';
 
@@ -55,22 +56,20 @@ function isIgnorableReceiptError(error: unknown): boolean {
   );
 }
 
-function isPendingEvent(event: unknown): event is ReviewEvent & { directory: string } {
+function isReviewEvent(
+  event: unknown,
+): event is ReviewEvent & { command: 'check' | 'fix'; directory: string; report: Record<string, unknown> } {
   return (
-    typeof event === 'object' &&
-    event !== null &&
-    'version' in event &&
+    isRecord(event) &&
     event.version === 1 &&
-    'command' in event &&
-    typeof event.command === 'string' &&
-    ['check', 'fix'].includes(event.command) &&
-    'directory' in event &&
+    (event.command === 'check' || event.command === 'fix') &&
     typeof event.directory === 'string' &&
+    !event.directory.includes('\0') &&
     path.isAbsolute(event.directory) &&
     !event.directory.split(process.platform === 'win32' ? /[\\/]/ : '/').includes('..') &&
-    'report' in event &&
-    Boolean(event.report) &&
-    typeof event.report === 'object'
+    (event.cwd === undefined ||
+      (typeof event.cwd === 'string' && !event.cwd.includes('\0') && path.isAbsolute(event.cwd))) &&
+    isRecord(event.report)
   );
 }
 
@@ -87,7 +86,7 @@ async function readReceipt(inbox: HistoryStorage, name: string): Promise<Pending
     const opened = await handle.stat({ bigint: true });
     if (stat.ino !== opened.ino || stat.dev !== opened.dev) return;
     const event: unknown = JSON.parse(await handle.readFile('utf8'));
-    if (!isPendingEvent(event)) return;
+    if (!isReviewEvent(event)) return;
     const reportRoot = findProjectRoot(await fs.realpath(event.directory));
     // Workspace packages can share the repository inbox, but never cross a nested Git root.
     if (!historyCandidates(reportRoot).includes(inbox.root)) return;
@@ -127,4 +126,4 @@ async function readPendingReview(directory: string, id: unknown): Promise<Review
   }
 }
 
-export { savePendingReview, pendingReviews, readPendingReview, maxReportBytes };
+export { savePendingReview, pendingReviews, readPendingReview, maxReportBytes, isReviewEvent };

@@ -1,9 +1,9 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
-import { maxReportBytes, savePendingReview } from './pending-review.js';
+import { isReviewEvent, maxReportBytes, savePendingReview } from './pending-review.js';
 import path from 'node:path';
 import type { ReviewEvent, ReviewHandoffReceipt } from '../types/review-event.js';
-import { findProjectRoot } from './agent-init.js';
+import { findProjectRoot } from '../fix/history-store.js';
 
 async function reportBase(project: string): Promise<string> {
   // Windows temp settings can point at a machine-wide folder. LocalAppData inherits the user's ACL.
@@ -37,16 +37,8 @@ async function prepareReviewRequest(
   event: ReviewEvent,
   { pending = false }: { pending?: boolean } = {},
 ): Promise<ReviewHandoffReceipt> {
+  if (!isReviewEvent(event)) throw new Error('Invalid Loadwise review event.');
   const { directory } = event;
-  if (
-    event?.version !== 1 ||
-    !['check', 'fix'].includes(event.command) ||
-    directory === undefined ||
-    !path.isAbsolute(directory) ||
-    !event.report ||
-    typeof event.report !== 'object'
-  )
-    throw new Error('Invalid Loadwise review event.');
   const document = JSON.stringify(event);
   if (Buffer.byteLength(document) > maxReportBytes) throw new Error('Loadwise review event exceeds the size limit.');
   const file = pending ? await savePendingReview(directory, document) : await saveTemporaryReport(directory, document);

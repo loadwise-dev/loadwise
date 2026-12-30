@@ -2,6 +2,7 @@ package formats
 
 import (
 	iofs "io/fs"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -167,6 +168,42 @@ func TestGithubAnnotationLimit(t *testing.T) {
 	if len(lines) != 10 || lines[0] != "::notice file=package.json,line=1,title=r::m" ||
 		!strings.HasPrefix(lines[9], "::notice title=loadwise::4 more annotations are not shown") {
 		t.Errorf("github:\n%s", output)
+	}
+}
+
+type observedPaths struct {
+	memFS
+	sources []string
+}
+
+func (files *observedPaths) Realpath(path string) (string, error) {
+	if strings.HasSuffix(path, ".ts") {
+		files.sources = append(files.sources, path)
+	}
+	return files.memFS.Realpath(path)
+}
+
+func TestGithubResolvesOnlyVisibleAnnotations(t *testing.T) {
+	files := &observedPaths{memFS: memFS{"/repo/.git/HEAD": "ref", "/repo/priority.ts": ""}}
+	var findings []any
+	const warningLimit = 10
+	for index := range warningLimit * 2 {
+		file := strconv.Itoa(index) + ".ts"
+		files.memFS["/repo/"+file] = ""
+		findings = append(findings, object(member("file", file), member("ruleId", "source"), member("message", "Source")))
+	}
+	findings = append(findings, object(member("file", "priority.ts"), member("ruleId", "priority"), member("message", "Important"), member("impactLevel", "high")))
+	report := object(member("findings", findings), member("skippedFiles", []any{object(member("file", "skip.ts"), member("reason", "Skipped"))}))
+	host := Host{FS: files, Cwd: "/repo"}
+	output, err := Render("github", []Entry{{Pillar: "performance", Root: "/repo", Report: report}}, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(output, "::warning file=priority.ts,") || !strings.Contains(output, "12 more annotations are not shown") {
+		t.Fatalf("wrong priority or omitted count:\n%s", output)
+	}
+	if len(files.sources) != warningLimit {
+		t.Errorf("resolved %d source paths for %d displayed warnings", len(files.sources), warningLimit)
 	}
 }
 

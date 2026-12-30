@@ -229,17 +229,23 @@ async function connectPostgres(driver: PgDriver, connection: DbConnection): Prom
   });
   // An idle-socket error must not crash the process with an unredacted stack.
   client.on('error', () => {});
-  await client.connect();
+  // A failed handshake can leave a socket open before the caller has an adapter to close.
+  async function destroy() {
+    client.connection?.stream?.destroy();
+    await client.end();
+  }
+  try {
+    await client.connect();
+  } catch (error) {
+    await destroy().catch(() => {});
+    throw error;
+  }
   return {
     engine: 'postgres',
     query: async <Row>(text: string, params?: readonly unknown[]) =>
       (await client.query<Row>(params ? { text, values: params } : text)).rows,
     close: () => client.end(),
-    // Destroying the socket ends the server session, so an open transaction cannot linger.
-    destroy: async () => {
-      client.connection?.stream?.destroy();
-      await client.end();
-    },
+    destroy,
   };
 }
 
@@ -294,28 +300,28 @@ async function connectMongo(driver: MongoDriver, connection: DbConnection): Prom
     socketTimeoutMS: queryTimeoutMs,
     appName: applicationName,
   });
-  await client.connect();
-  let databaseName: string;
   try {
-    databaseName = connection.databaseName || client.db().databaseName;
+    await client.connect();
+    const database = client.db(connection.databaseName || undefined);
+    const runCursorCommand = database.runCursorCommand?.bind(database);
+    return {
+      engine: 'mongo',
+      databaseName: connection.databaseName || database.databaseName,
+      cursor: runCursorCommand
+        ? <Item>(document: MongoCommand) =>
+            runCursorCommand<Item>(document, { readPreference: 'secondaryPreferred' }).toArray()
+        : undefined,
+      command: <Result>(document: MongoCommand, databaseOverride?: string) => {
+        const target = databaseOverride === undefined ? database : client.db(databaseOverride);
+        return target.command<Result>(document, { readPreference: 'secondaryPreferred' });
+      },
+      close: () => client.close(),
+      destroy: () => client.close(true),
+    };
   } catch (error) {
     await client.close(true).catch(() => {});
     throw error;
   }
-  const database = client.db(databaseName);
-  const runCursorCommand = database.runCursorCommand?.bind(database);
-  return {
-    engine: 'mongo',
-    databaseName,
-    cursor: runCursorCommand
-      ? <Item>(document: MongoCommand) =>
-          runCursorCommand<Item>(document, { readPreference: 'secondaryPreferred' }).toArray()
-      : undefined,
-    command: <Result>(document: MongoCommand, databaseOverride?: string) =>
-      client.db(databaseOverride ?? databaseName).command<Result>(document, { readPreference: 'secondaryPreferred' }),
-    close: () => client.close(),
-    destroy: () => client.close(true),
-  };
 }
 
 function connect(driver: DbDriver, connection: DbConnection): Promise<DbAdapter> {

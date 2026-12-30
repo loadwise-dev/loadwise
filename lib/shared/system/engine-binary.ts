@@ -54,6 +54,8 @@ interface EngineLookup {
   arch?: string;
   /** Answers for LOADWISE_ENGINE_BINARY and engine/bin in place of the disk. An installed package is always read. */
   exists?: (file: string) => boolean;
+  /** Inspect the current installation without memoizing it or writing a verification stamp. */
+  readOnly?: boolean;
 }
 
 type InstalledEngine = { binary: string | undefined } | { error: EngineInstallError };
@@ -152,7 +154,7 @@ function verifyPinnedBinary(
   { size, mtimeMs, ctimeMs }: fs.Stats,
   pinned: string,
   packageFolder: string,
-  environment: NodeJS.ProcessEnv,
+  { environment, readOnly }: EngineLookup,
 ): void {
   const stamp = JSON.stringify({ binary, sha256: pinned, size, mtimeMs, ctimeMs });
   const stampName = createHash('sha256').update(binary).digest('hex').slice(0, stampNameLength) + '.json';
@@ -163,7 +165,7 @@ function verifyPinnedBinary(
     throw new EngineInstallError(
       `${binary} is not the engine this loadwise release was built with: its SHA-256 is ${actual}, and loadwise pins ${pinned}. The install is damaged or was changed. Delete ${packageFolder} and install loadwise again.`,
     );
-  writeStamp(stampFile, stamp);
+  if (!readOnly) writeStamp(stampFile, stamp);
 }
 
 /**
@@ -171,12 +173,8 @@ function verifyPinnedBinary(
  * dependencies left out, or a platform no package exists for). Throws EngineInstallError when one is installed and is
  * not the one this loadwise pins.
  */
-function inspectInstalledEngine(
-  packageRoot: string,
-  platform: string,
-  arch: string,
-  environment: NodeJS.ProcessEnv,
-): string | undefined {
+function inspectInstalledEngine(lookup: EngineLookup, platform: string, arch: string): string | undefined {
+  const { packageRoot } = lookup;
   const name = enginePackageName(platform, arch);
   const loadwiseManifestFile = path.join(packageRoot, 'package.json');
   const loadwiseRequire = createRequire(loadwiseManifestFile);
@@ -219,16 +217,17 @@ function inspectInstalledEngine(
     throw new EngineInstallError(
       `${loadwiseManifestFile} has no SHA-256 pin for ${name}, so the engine installed at ${packageFolder} cannot be checked. A published loadwise always has the pin. In a checkout, build the engine with npm run build:engine or delete that folder.`,
     );
-  verifyPinnedBinary(binary, binaryStats, pinned, packageFolder, environment);
+  verifyPinnedBinary(binary, binaryStats, pinned, packageFolder, lookup);
   return binary;
 }
 
 function installedEngine(lookup: EngineLookup, platform: string, arch: string): string | undefined {
+  if (lookup.readOnly) return inspectInstalledEngine(lookup, platform, arch);
   const key = [lookup.packageRoot, platform, arch].join('\0');
   let installed = installedEngines.get(key);
   if (!installed) {
     try {
-      installed = { binary: inspectInstalledEngine(lookup.packageRoot, platform, arch, lookup.environment) };
+      installed = { binary: inspectInstalledEngine(lookup, platform, arch) };
     } catch (error) {
       if (!(error instanceof EngineInstallError)) throw error;
       installed = { error };

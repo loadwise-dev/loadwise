@@ -20,5 +20,6 @@ func Builders() sitefix.Registry {
 		"redis-keys-command":           redisKeysFix,
 		"queue-add-in-loop":            queueAddWrappedFix,
 		"external-call-in-transaction": moveExternalCall,
+		"mongoose-missing-lean":        mongooseLeanFix,
 	}
 }

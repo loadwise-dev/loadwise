@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { packageManifest, packagePath } from '../../lib/shared/package-root.js';
 import { tempDirectory } from '../shared/temp-project.js';
+import { installEditorServerFixture } from './setup-server-fixture.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 
@@ -32,13 +33,14 @@ function setupFixture(context: { after(cleanup: () => void): void }) {
     'bin',
     'loadwise.js',
   );
-  fs.mkdirSync(path.dirname(binary), { recursive: true });
-  fs.writeFileSync(binary, '');
+  const npmCli = path.join(root, 'npm-cli.js');
+  fs.writeFileSync(npmCli, installEditorServerFixture);
   function run(editor: string) {
     return spawnSync(process.execPath, [cli, 'editor', 'setup', '--editor', editor], {
       cwd: root,
       env: {
         ...process.env,
+        npm_execpath: npmCli,
         USERPROFILE: home,
         HOME: home,
         XDG_CONFIG_HOME: roaming,

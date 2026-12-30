@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -69,6 +70,19 @@ func TestMatchesNodePath(t *testing.T) {
 			check("relative", input, flavor.Relative(cases.Cwd, pair.From, pair.To), pair.Relative)
 			check("resolve", input, flavor.Resolve(cases.Cwd, pair.From, pair.To), pair.Resolve)
 			check("join", input, flavor.Join(pair.From, pair.To), pair.Join)
+		}
+	}
+}
+
+func TestNormalizeDeepParentTraversal(t *testing.T) {
+	const depth = 512
+	traversal := strings.Repeat("src/α/./", depth) + strings.Repeat("../../", depth) + "../main.ts"
+	for _, flavor := range []Flavor{Posix, Win32} {
+		if got, want := flavor.Normalize(traversal), ".."+flavor.Sep()+"main.ts"; got != want {
+			t.Errorf("relative traversal = %q, want %q", got, want)
+		}
+		if got, want := flavor.Normalize("/"+traversal), flavor.Sep()+"main.ts"; got != want {
+			t.Errorf("rooted traversal = %q, want %q", got, want)
 		}
 	}
 }

@@ -43,6 +43,24 @@ function event(directory: string, name: string, payload: unknown): NodeJS.Proces
   return { GITHUB_EVENT_NAME: name, GITHUB_EVENT_PATH: filename };
 }
 
+test('a successful comparison needs no shallow-checkout diagnostic probe', () => {
+  let shallowProbes = 0;
+  const result = comparisonArgs(
+    '.',
+    { GITHUB_EVENT_NAME: 'pull_request', LOADWISE_BASE_SHA: knownCommit },
+    {
+      resolveBase: (base) => base,
+      holdsBase: () => false,
+      isShallow: () => {
+        shallowProbes++;
+        return false;
+      },
+    },
+  );
+  assert.deepEqual(result, { flags: ['--changed-since', knownCommit], incomplete: false });
+  assert.equal(shallowProbes, 0);
+});
+
 test('changed-only reads the base field for each GitHub event and accepts explicit bases', (context) => {
   const project = tempDirectory(context);
   const base = knownCommit;

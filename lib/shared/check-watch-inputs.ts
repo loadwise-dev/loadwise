@@ -25,8 +25,11 @@ function watchWithErrors(watcher: FSWatcher, failed: (error: Error) => void): Wa
 }
 
 function isIgnoredPath(root: string, file: string): boolean {
+  const segments = path.relative(root, file).split(path.sep);
+  // The marker can turn a source tree into an ignored virtual environment. Only its ancestors can hide it.
+  if (segments.at(-2) === 'venv' && segments.at(-1)?.toLowerCase() === 'pyvenv.cfg') segments.splice(-2);
   let relative = '';
-  for (const segment of path.relative(root, file).split(path.sep)) {
+  for (const segment of segments) {
     relative = relative ? relative + '/' + segment : segment;
     if (isIgnoredProjectFolder(root, relative)) return true;
   }

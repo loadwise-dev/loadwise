@@ -191,6 +191,7 @@ test('a report suggestion stays visible when a refreshed hover has no usable com
   assert.ok(markdown);
   assert.match(markdown, /\*\*What to change\*\*/);
   assert.match(markdown, /Batch the lookup only after confirming that caller order is stable/);
+  assert.match(markdown, /_Manual fix — no one-click autofix is available for this finding\._/);
   assert.doesNotMatch(markdown, /(?:Suggested|Illustrative) replacement|Apply fix/);
 });
 

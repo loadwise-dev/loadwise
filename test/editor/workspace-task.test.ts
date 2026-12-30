@@ -18,6 +18,7 @@ import { temporarySibling } from '../../lib/shared/system/atomic-write.js';
 import { packageManifest, packageRoot } from '../../lib/shared/package-root.js';
 import { tempDirectory, tempProject } from '../shared/temp-project.js';
 import { removeEditorSignalFolder } from '../shared/editor-signal-cleanup.js';
+import { installEditorServerFixture } from './setup-server-fixture.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 
@@ -25,7 +26,7 @@ test('interactive editor hints guide setup and starting an inactive task', async
   const directory = tempDirectory(context, 'loadwise-editor-hint-');
   const code = { TERM_PROGRAM: 'vscode' };
   const hint = (env: NodeJS.ProcessEnv) => editorSetupHint(directory, env);
-  assert.match((await hint(code)) ?? '', /editor setup --no-extension$/);
+  assert.match((await hint(code)) ?? '', /editor setup \(or add --no-extension for Problems only\)$/);
   assert.match((await hint({ NVIM: 'running' })) ?? '', /--no-extension --editor nvim$/);
   assert.match((await hint({ TERMINAL_EMULATOR: 'JetBrains-JediTerm' })) ?? '', /--editor jetbrains$/);
   assert.match((await hint({})) ?? '', /editor setup --help$/);
@@ -33,20 +34,10 @@ test('interactive editor hints guide setup and starting an inactive task', async
   assert.match((await hint(code)) ?? '', /automatic tasks.*Loadwise: watch/);
 });
 
-// Setup prepares the per-user server with npm. This stand-in installs only the CLI entry, or fails.
+// Setup prepares the per-user server with npm.
 function perUserFixture(directory: string, npmSucceeds: boolean) {
   const npmCli = path.join(directory, 'npm-cli.js');
-  fs.writeFileSync(
-    npmCli,
-    npmSucceeds
-      ? `const fs = require('node:fs');
-const path = require('node:path');
-const stage = process.argv[process.argv.indexOf('--prefix') + 1];
-const bin = path.join(stage, 'node_modules', 'loadwise', 'dist', 'bin');
-fs.mkdirSync(bin, { recursive: true });
-fs.writeFileSync(path.join(bin, 'loadwise.js'), '');`
-      : 'process.exitCode = 1;',
-  );
+  fs.writeFileSync(npmCli, npmSucceeds ? installEditorServerFixture : 'process.exitCode = 1;');
   const home = path.join(directory, 'home');
   const data = process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support') : home;
   const servers = path.join(data, 'loadwise', 'editor', 'servers');
@@ -354,6 +345,27 @@ test('a generated task lets each editor folder allocate its own matcher owner', 
   assert.equal(hasWorkspaceTask(directory), true);
 });
 
+test('setup preserves a watch task whose only customization is its CLI argument', (context) => {
+  const directory = tempProject(context, {
+    'node_modules/loadwise/dist/bin/loadwise.js': '',
+    'node_modules/loadwise/dist/lib/shared/formats/editor.js': '',
+  });
+  const file = setupWorkspaceTask(directory);
+  const task = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const wrapper of [
+    '${workspaceFolder}/scripts/loadwise-wrapper.js',
+    './scripts/loadwise.js',
+    path.join(directory, 'tools/dist/bin/loadwise.js'),
+  ]) {
+    task.tasks[0].args[0] = wrapper;
+    const custom = JSON.stringify(task);
+    fs.writeFileSync(file, custom);
+    assert.equal(hasWorkspaceTask(directory), false);
+    assert.throws(() => setupWorkspaceTask(directory), /already exists/);
+    assert.equal(fs.readFileSync(file, 'utf8'), custom);
+  }
+});
+
 test('setup repairs a moved generated CLI without rewriting the other task text', (context) => {
   const home = tempProject(context, {
     'node_modules/loadwise/dist/bin/loadwise.js': '',
@@ -559,7 +571,7 @@ test('a check that asks the launcher for the editor hint prints setup guidance',
   const printed: string[] = [];
   context.mock.method(console, 'error', (line: string) => printed.push(line));
   await handleLauncherRequest(request, ['check'], Date.now());
-  assert.match(printed.join('\n'), /npx loadwise editor setup --no-extension/);
+  assert.match(printed.join('\n'), /npx loadwise editor setup \(or add --no-extension for Problems only\)/);
 });
 
 for (const format of ['json', 'text'] as const) {
@@ -712,6 +724,31 @@ test('repeating setup after an interrupted publish accepts the complete installe
   assert.equal(setupWorkspaceTask(directory), file);
   assert.equal(fs.readFileSync(file, 'utf8'), live);
   assert.equal(fs.existsSync(abandoned), false);
+});
+
+test('setup and hints reject ambiguous watch tasks before provisioning a server', (context) => {
+  const directory = tempDirectory(context, 'loadwise-task-duplicate-');
+  const file = setupWorkspaceTask(directory);
+  const { tasks } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const source of [
+    JSON.stringify({ version: '2.0.0', tasks: [...tasks, { label: 'Loadwise: watch', command: 'custom' }] }),
+    `{"version":"2.0.0","tasks":[],"tasks":${JSON.stringify(tasks)}}`,
+  ]) {
+    fs.writeFileSync(file, source);
+    assert.equal(hasWorkspaceTask(directory), false);
+    assert.throws(() => setupWorkspaceTask(directory, null), /already exists|Expected one tasks array/);
+    assert.throws(() => setupWorkspaceTask(directory), /already exists|Expected one tasks array/);
+    assert.equal(fs.readFileSync(file, 'utf8'), source);
+  }
+});
+
+test('setup refuses to rewrite non-UTF-8 comments in a workspace task file', (context) => {
+  const directory = tempProject(context, { '.vscode/tasks.json': '' });
+  const file = path.join(directory, '.vscode', 'tasks.json');
+  const original = Buffer.from('// Café\n{"version":"2.0.0","tasks":[]}', 'latin1');
+  fs.writeFileSync(file, original);
+  assert.throws(() => setupWorkspaceTask(directory), /UTF-8/);
+  assert.deepEqual(fs.readFileSync(file), original);
 });
 
 test('extension-free setup preserves existing JSONC tasks and customized tasks', (context) => {

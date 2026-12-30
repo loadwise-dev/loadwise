@@ -96,6 +96,8 @@ test('ruleClusters counts outcomes per repo like scoreUnits', () => {
     result('a', 'r', 'fp', true),
     result('a', 'r', 'fp', false),
     result('b', 'r', 'fp', true),
+    { ...result('a', 'r', 'tp', false), ambiguous: true },
+    { ...result('c', 'r', 'fp', false), ambiguous: true },
   ]);
   assert.deepEqual(clusters, {
     'perf/r': { a: { tp: 2, fp: 1, missed: 1 }, b: { tp: 0, fp: 1, missed: 0 } },

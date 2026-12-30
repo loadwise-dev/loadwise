@@ -129,6 +129,16 @@ const selectedCase: ManifestCase = {
   line: 10,
 };
 
+test('recall requires positive integer line numbers even when a malformed finding coerces to a match', () => {
+  const finding = { ruleId: selectedCase.ruleId, file: selectedCase.file, message: '' };
+  const firstLine = { ...selectedCase, line: 1 };
+  for (const line of [0, -1, 1.5, '1', 'unknown', null]) {
+    const findings: Finding[] = JSON.parse(JSON.stringify([{ ...finding, line }]));
+    assert.equal(evaluateCase(firstLine, findings).matched, false);
+  }
+  assert.equal(evaluateCase(firstLine, [{ ...finding, line: 2 }]).matched, true);
+});
+
 function recallFixture(context: test.TestContext, cases: ManifestCase[], extraFiles: Record<string, string> = {}) {
   const polyglotFiles = Object.fromEntries(
     cases
@@ -152,6 +162,7 @@ function recallFixture(context: test.TestContext, cases: ManifestCase[], extraFi
       'bench/recall/cases/app/server-fixed.ts': '',
       'dist/bench/recall/runner.js': fs.readFileSync(runnerPath, 'utf8'),
       'dist/lib/shared/package-root.js': fs.readFileSync(packagePath('dist/lib/shared/package-root.js'), 'utf8'),
+      'dist/scripts/test-timeout.js': fs.readFileSync(packagePath('dist/scripts/test-timeout.js'), 'utf8'),
       'dist/bin/loadwise.js': '',
       ...polyglotFiles,
       ...extraFiles,
@@ -219,6 +230,41 @@ test('recall can run a bounded group of selected cases in one gate', (context) =
   assert.match(unknown.stderr, /unknown recall case.*unknown-case/i);
 });
 
+test('recall refuses duplicate case IDs and duplicate targets before scanning', (context) => {
+  const duplicateId = recallFixture(context, [selectedCase, { ...selectedCase, line: 40 }]);
+  const byId = duplicateId.run('--case', selectedCase.id);
+  assert.equal(byId.status, 2);
+  assert.match(byId.stderr, /duplicate recall case ID.*selected-case/i);
+
+  const duplicateTarget = recallFixture(context, [
+    selectedCase,
+    { ...selectedCase, id: 'second-case', file: '.\\server.ts' },
+  ]).run();
+  assert.equal(duplicateTarget.status, 2);
+  assert.match(duplicateTarget.stderr, /duplicate recall target.*selected-case.*second-case/i);
+});
+
+test('overlapping recall windows share a scan but require distinct findings', (context) => {
+  const later = { ...selectedCase, id: 'later', line: selectedCase.line + 2 };
+  const fixture = recallFixture(context, [later, selectedCase]);
+  const shared = { ruleId: selectedCase.ruleId, line: selectedCase.line + 1, file: selectedCase.file, message: '' };
+  fixture.setChecker({ performance: { scannedFiles: 2, findings: [shared] } }, 1);
+  const one = fixture.run();
+  assert.equal(one.status, 1, one.stderr);
+  assert.equal(JSON.parse(one.stdout).hits, 1);
+
+  const earlier = { ...shared, line: selectedCase.line - 1 };
+  fixture.setChecker({ performance: { scannedFiles: 2, findings: [shared, earlier] } }, 1);
+  const both = fixture.run();
+  assert.equal(both.status, 0, both.stderr);
+  const report = JSON.parse(both.stdout);
+  assert.equal(report.hits, 2);
+  assert.deepEqual(
+    report.results.map((entry: ManifestCase) => entry.id),
+    [later.id, selectedCase.id],
+  );
+});
+
 test('recall refuses partial checker output even when the target finding is present', (context) => {
   const fixture = recallFixture(context, [selectedCase]);
   const finding = { ruleId: selectedCase.ruleId, line: selectedCase.line, file: selectedCase.file, message: '' };
@@ -244,6 +290,21 @@ test('recall refuses partial checker output even when the target finding is pres
   const miss = fixture.run('--case', selectedCase.id);
   assert.equal(miss.status, 1, miss.stderr);
   assert.equal(JSON.parse(miss.stdout).missed, 1);
+});
+
+test('recall checks rule coverage for all selected cases sharing one scan', (context) => {
+  const first = { ...selectedCase, pillar: 'maint' as const };
+  const second = { ...first, id: 'other-case', ruleId: 'unused-export' };
+  const fixture = recallFixture(context, [first, second]);
+  const findings = [first, second].map(({ ruleId, file, line }) => ({ ruleId, file, line, message: '' }));
+  for (const field of ['skippedRules', 'partialRules']) {
+    fixture.setChecker({ maintainability: { scannedFiles: 2, findings, [field]: [second.ruleId] } }, 1);
+    const incomplete = fixture.run();
+    assert.equal(incomplete.status, 2);
+    assert.match(incomplete.stderr, /incomplete scan.*maint.*unused-export/i);
+    const selected = fixture.run('--case', first.id);
+    assert.equal(selected.status, 0, selected.stderr);
+  }
 });
 
 test('recall checks incomplete coverage only for the requested checker even with a matching finding', (context) => {

@@ -1,0 +1,80 @@
+{
+  "rules": [
+    {
+      "ruleId": "react-async-effect-callback",
+      "pillar": "rel",
+      "projects": ["detection-rel-control-extra"]
+    },
+    {
+      "ruleId": "react-list-missing-key",
+      "pillar": "rel",
+      "projects": ["detection-rel-control-extra"]
+    },
+    {
+      "ruleId": "redis-incr-then-expire",
+      "pillar": "rel",
+      "projects": ["detection-rel-control-extra"]
+    },
+    {
+      "ruleId": "return-in-finally",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-control-extra"]
+    },
+    {
+      "ruleId": "return-newline",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-control-extra"]
+    },
+    {
+      "ruleId": "same-file-stream-truncation",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-control-extra"]
+    },
+    {
+      "ruleId": "sql-insert-truncated-at-semicolon",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-control-extra"]
+    },
+    {
+      "ruleId": "stream-pipe-unhandled-error",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-control-extra"]
+    },
+    {
+      "ruleId": "test-cleanup-after-await",
+      "pillar": "rel",
+      "projects": ["detection-rel-control-extra"]
+    },
+    {
+      "ruleId": "throw-non-error",
+      "pillar": "rel",
+      "projects": ["detection-rel-control-extra"]
+    },
+    {
+      "ruleId": "typeorm-transaction-client-escape",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-control-extra"]
+    },
+    {
+      "ruleId": "unchecked-json-cast",
+      "pillar": "rel",
+      "projects": ["detection-rel-control-extra"]
+    },
+    {
+      "ruleId": "unguarded-boundary-access",
+      "pillar": "rel",
+      "projects": ["detection-rel-control-extra"]
+    },
+    {
+      "ruleId": "unreachable-code",
+      "pillar": "rel",
+      "projects": ["detection-rel-control-extra"]
+    }
+  ]
+}

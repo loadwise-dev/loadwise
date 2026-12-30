@@ -94,10 +94,10 @@ function isFile(file: string): boolean {
 // GitHub code scanning drops a result without a location, so a finding with no file in the repository
 // is attached to a real project file instead: the scanned project's manifest or Loadwise config, then
 // the repository's package.json.
-function fallbackFilePath(repositoryPath: RepositoryPath, scanRoot: string): string | undefined {
+function fallbackFilePath(repositoryPath: RepositoryPath, scanRoot: string, workspace?: string): string | undefined {
   const candidates = [
     ...scanRootFallbackFiles.map((name) => path.join(scanRoot, name)),
-    path.join(findRepositoryRoot(scanRoot), 'package.json'),
+    path.join(findRepositoryRoot(scanRoot, workspace), 'package.json'),
   ];
   for (const candidate of candidates) {
     if (!isFile(candidate)) continue;
@@ -114,12 +114,12 @@ interface FindingFile {
 type FindingFileLookup = (file: string | undefined) => FindingFile | undefined;
 
 // The fallback file is looked up once per report and only when a finding needs it.
-function findingFileFor(repositoryPath: RepositoryPath, scanRoot: string): FindingFileLookup {
+function findingFileFor(repositoryPath: RepositoryPath, scanRoot: string, workspace?: string): FindingFileLookup {
   let fallback: { path: string | undefined } | undefined;
   return (file) => {
     const local = repositoryFilePath(repositoryPath, file);
     if (local !== undefined) return { path: local, fallback: false };
-    fallback ??= { path: fallbackFilePath(repositoryPath, path.resolve(scanRoot)) };
+    fallback ??= { path: fallbackFilePath(repositoryPath, path.resolve(scanRoot), workspace) };
     return fallback.path === undefined ? undefined : { path: fallback.path, fallback: true };
   };
 }

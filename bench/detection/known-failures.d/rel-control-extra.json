@@ -1,0 +1,61 @@
+{
+  "failures": [],
+  "inventory": {
+    "react-async-effect-callback": {
+      "expect": ["detection-rel-control-extra/queue.tsx:13"],
+      "clean": ["detection-rel-control-extra/queue.tsx:28"]
+    },
+    "react-list-missing-key": {
+      "expect": ["detection-rel-control-extra/queue.tsx:20"],
+      "clean": ["detection-rel-control-extra/queue.tsx:35"]
+    },
+    "redis-incr-then-expire": {
+      "expect": ["detection-rel-control-extra/counters.ts:5"],
+      "clean": ["detection-rel-control-extra/counters.ts:10"]
+    },
+    "return-in-finally": {
+      "expect": ["detection-rel-control-extra/control.ts:9"],
+      "clean": ["detection-rel-control-extra/control.ts:17"]
+    },
+    "return-newline": {
+      "expect": ["detection-rel-control-extra/control.ts:25"],
+      "clean": ["detection-rel-control-extra/control.ts:30"]
+    },
+    "same-file-stream-truncation": {
+      "expect": ["detection-rel-control-extra/archive.ts:7"],
+      "clean": ["detection-rel-control-extra/archive.ts:12"]
+    },
+    "sql-insert-truncated-at-semicolon": {
+      "expect": ["detection-rel-control-extra/archive.ts:24"],
+      "clean": ["detection-rel-control-extra/archive.ts:35"]
+    },
+    "stream-pipe-unhandled-error": {
+      "expect": ["detection-rel-control-extra/archive.ts:16"],
+      "clean": ["detection-rel-control-extra/archive.ts:20"]
+    },
+    "test-cleanup-after-await": {
+      "expect": ["detection-rel-control-extra/refresh.test.ts:9"],
+      "clean": ["detection-rel-control-extra/refresh.test.ts:17"]
+    },
+    "throw-non-error": {
+      "expect": ["detection-rel-control-extra/control.ts:44"],
+      "clean": ["detection-rel-control-extra/control.ts:49"]
+    },
+    "typeorm-transaction-client-escape": {
+      "expect": ["detection-rel-control-extra/counters.ts:19"],
+      "clean": ["detection-rel-control-extra/counters.ts:26"]
+    },
+    "unchecked-json-cast": {
+      "expect": ["detection-rel-control-extra/messages.ts:8"],
+      "clean": ["detection-rel-control-extra/messages.ts:13"]
+    },
+    "unguarded-boundary-access": {
+      "expect": ["detection-rel-control-extra/messages.ts:19"],
+      "clean": ["detection-rel-control-extra/messages.ts:23"]
+    },
+    "unreachable-code": {
+      "expect": ["detection-rel-control-extra/control.ts:26", "detection-rel-control-extra/control.ts:35"],
+      "clean": ["detection-rel-control-extra/control.ts:39"]
+    }
+  }
+}
