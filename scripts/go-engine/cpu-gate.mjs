@@ -42,6 +42,7 @@ const measuredEnvironment = {
   GOMEMLIMIT: 'off',
 };
 const phaseNames = ['configMs', 'buildMs', 'bindMs', 'rulesMs'];
+const counterNames = ['parses', 'fileLoads'];
 const gcCpuPattern = / ([\d.]+)\+([\d.]+)\/([\d.]+)\/([\d.]+)\+([\d.]+) ms cpu/;
 
 /**
@@ -69,9 +70,15 @@ function parseWork(timings) {
   return JSON.parse(line);
 }
 
+function checkCounter(name, value) {
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error(`Invalid ${name} count: ${value}`);
+}
+
 /** One check: the CPU and GC of its engine process, and the phases and counters the engine reported. */
 function summarizeRun(record, work) {
   const gc = parseGcTrace(record.gcTrace);
+  // The engine omits zero counters from the work line.
+  for (const name of counterNames) if (work[name] !== undefined) checkCounter(name, work[name]);
   return {
     engineCpuSeconds: record.userSeconds + record.systemSeconds,
     userSeconds: record.userSeconds,
@@ -99,16 +106,28 @@ function medianRun(runs) {
 
 const round = (value, digits = 3) => Number(value.toFixed(digits));
 
+function budgetLimit(value, tolerance, field) {
+  const limit = value * (1 + tolerance);
+  if (!Number.isFinite(tolerance) || tolerance < 0 || !Number.isFinite(limit))
+    throw new Error(`Invalid CPU budget ${field}: ${tolerance}`);
+  return limit;
+}
+
 /**
  * Compares the median run with the platform's budget. `fail` when the engine CPU is over budget × (1 + tolerance), or a
  * deterministic counter (parses, file loads) is over its baseline × (1 + counterTolerance); `unbaselined` when the
  * platform has no budget yet; `stale` when the budget was measured on another pin of the project.
  */
 function evaluate(budget, platform, runs, projectCommit) {
+  if (
+    budget.platforms !== undefined &&
+    (!budget.platforms || typeof budget.platforms !== 'object' || Array.isArray(budget.platforms))
+  )
+    throw new Error('Invalid CPU budget platforms.');
   const entry = budget.platforms?.[platform];
   const measured = medianRun(runs);
   const cpu = median(runs.map((runSummary) => runSummary.engineCpuSeconds));
-  if (!entry) return { status: 'unbaselined', cpu, measured, problems: [] };
+  if (entry === undefined) return { status: 'unbaselined', cpu, measured, problems: [] };
   if (budget.projectCommit !== projectCommit)
     return {
       status: 'stale',
@@ -116,16 +135,19 @@ function evaluate(budget, platform, runs, projectCommit) {
       measured,
       problems: [`the budget was measured on ${projectName} ${budget.projectCommit}, not ${projectCommit}`],
     };
-  const tolerance = entry.tolerance ?? budget.tolerance;
-  const limit = entry.engineCpuSeconds * (1 + tolerance);
+  if (!Number.isFinite(entry?.engineCpuSeconds) || entry.engineCpuSeconds <= 0)
+    throw new Error(`Invalid engineCpuSeconds budget for ${platform}.`);
+  const tolerance = entry.tolerance === undefined ? budget.tolerance : entry.tolerance;
+  const limit = budgetLimit(entry.engineCpuSeconds, tolerance, 'tolerance');
   const problems = [];
   if (cpu > limit)
     problems.push(
       `engine CPU ${cpu.toFixed(2)}s is over the budget of ${entry.engineCpuSeconds}s + ${Math.round(tolerance * 100)}% = ${limit.toFixed(2)}s`,
     );
-  for (const counter of ['parses', 'fileLoads']) {
+  for (const counter of counterNames) {
     if (entry[counter] === undefined) continue;
-    const counterLimit = entry[counter] * (1 + budget.counterTolerance);
+    checkCounter(counter, entry[counter]);
+    const counterLimit = budgetLimit(entry[counter], budget.counterTolerance, 'counterTolerance');
     if (measured[counter] > counterLimit)
       problems.push(
         `${counter} ${measured[counter]} is over the baseline of ${entry[counter]} (limit ${Math.floor(counterLimit)})`,
@@ -164,8 +186,10 @@ function formatReport({ platform, projectCommit, runs, evaluation, updating = fa
   const seconds = (value) => `${value.toFixed(2)}s`.padStart(9);
   const lines = [
     `Go engine CPU for a cold check of ${projectName} ${projectCommit.slice(0, 12)} on ${platform}, ${runs.length} runs`,
-    '  run   engine CPU     user   system   GC CPU  GC cycles',
   ];
+  const processors = os.cpus();
+  if (processors.length) lines.push(`Runner CPU: ${processors[0].model} (${processors.length} logical processors)`);
+  lines.push('  run   engine CPU     user   system   GC CPU  GC cycles');
   runs.forEach((runSummary, index) =>
     lines.push(
       `  ${String(index + 1).padStart(3)}  ${seconds(runSummary.engineCpuSeconds)}  ${seconds(runSummary.userSeconds)}` +
@@ -248,6 +272,11 @@ function checkRecord(record) {
     throw new Error(`the engine did not run the whole check (it ran: ${record.args.join(' ')})`);
   if (record.status !== 0 && record.status !== 1)
     throw new Error(`the engine (${record.args.join(' ')}) exited with ${record.status}`);
+  for (const field of ['userSeconds', 'systemSeconds']) {
+    if (!Number.isFinite(record[field]) || record[field] < 0) throw new Error(`Invalid probe ${field}.`);
+  }
+  const seconds = record.userSeconds + record.systemSeconds;
+  if (!Number.isFinite(seconds) || seconds === 0) throw new Error('The probe recorded no CPU time for the check.');
 }
 
 /** One cold check through the probe. */
@@ -310,9 +339,10 @@ const options = {
 
 function count(value, fallback, name, minimum) {
   if (value === undefined) return fallback;
-  if (!/^\d+$/.test(value) || Number(value) < minimum)
+  const parsed = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(parsed) || parsed < minimum)
     throw new Error(`--${name} must be a whole number >= ${minimum}.`);
-  return Number(value);
+  return parsed;
 }
 
 /**
@@ -363,7 +393,11 @@ function runGate(
 
   const budget = readJson(budgetFile);
   const evaluation = evaluate(budget, platform, summaries, pin.commit);
-  const entry = proposedEntry(summaries, { loadwiseCommit: loadwiseCommit(), date: now.toISOString().slice(0, 10) });
+  // Only persisted entries need a checkout fingerprint, which costs a full Git status.
+  const entry =
+    values.update || values['measurement-out']
+      ? proposedEntry(summaries, { loadwiseCommit: loadwiseCommit(), date: now.toISOString().slice(0, 10) })
+      : undefined;
   const lines = formatReport({
     platform,
     projectCommit: pin.commit,

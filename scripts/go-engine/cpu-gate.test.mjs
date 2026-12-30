@@ -98,6 +98,30 @@ test('a whole check may report findings, and every other exit or engine form fai
   assert.throws(() => checkRecord(record({ args: ['serve'] })), /did not run the whole check/);
 });
 
+test('the probe rejects invalid CPU or work counters but accepts omitted zero counters', () => {
+  for (const user of [-1, '1', NaN, Infinity]) assert.throws(() => checkRecord(record({ user })), /userSeconds/);
+  assert.throws(() => checkRecord(record({ user: 0, system: 0 })), /no CPU/);
+  checkRecord(record({ system: 0 }));
+  assert.equal(summarizeRun(record(), { parses: 1 }).fileLoads, 0);
+  for (const parses of [-1, null, 1.5, '1']) assert.throws(() => summarizeRun(record(), { parses }), /parses/);
+});
+
+test('malformed budgets cannot silently disable the CPU or counter gates', () => {
+  const run = (entry, overrides = {}) =>
+    evaluate({ ...baseBudget({ 'linux-x64': entry }), ...overrides }, 'linux-x64', [summary(10)], pinned);
+  for (const engineCpuSeconds of [undefined, null, 0, -1, '10', Infinity]) {
+    assert.throws(() => run({ engineCpuSeconds }), /engineCpuSeconds/);
+  }
+  const cpu = { engineCpuSeconds: 10 };
+  assert.throws(() => run(cpu, { platforms: [] }), /platforms/);
+  assert.throws(() => run({ ...cpu, tolerance: '0.25' }), /tolerance/);
+  assert.throws(() => run(cpu, { tolerance: -1 }), /tolerance/);
+  assert.throws(() => run({ ...cpu, parses: '100' }), /parses/);
+  assert.throws(() => run({ ...cpu, parses: 100 }, { counterTolerance: undefined }), /counterTolerance/);
+  assert.equal(run({ ...cpu, tolerance: 0 }, { counterTolerance: undefined }).status, 'pass');
+  assert.equal(run({ ...cpu, parses: 0 }).status, 'fail');
+});
+
 test('the median ignores an outlier run', () => {
   assert.equal(median([10, 50, 11]), 11);
   assert.equal(median([10, 12, 11, 13]), 11.5);
@@ -125,6 +149,15 @@ test('a platform without a budget and a budget for another pin are told apart', 
   assert.equal(evaluate(baseBudget({}), 'linux-x64', [summary(10)], pinned).status, 'unbaselined');
   const stale = { ...baseBudget({ 'linux-x64': { engineCpuSeconds: 10 } }), projectCommit: '0'.repeat(40) };
   assert.equal(evaluate(stale, 'linux-x64', [summary(10)], pinned).status, 'stale');
+});
+
+test('the human report identifies the runner CPU when available', (context) => {
+  const file = budgetFixture(context, baseBudget({ 'linux-x64': { engineCpuSeconds: 10 } }));
+  const report = () => gate(['--budget', file, '--warmup', '0'], [summary(10), summary(10), summary(10)]).output;
+  const processors = context.mock.method(os, 'cpus', () => [{ model: 'Sample CPU' }, { model: 'Sample CPU' }]);
+  assert.match(report(), /Runner CPU: Sample CPU \(2 logical processors\)/);
+  processors.mock.mockImplementation(() => []);
+  assert.doesNotMatch(report(), /Runner CPU:/);
 });
 
 test('the gate passes within budget and fails over it, after the warm-up run', (context) => {
@@ -233,4 +266,8 @@ test('a re-baseline on a new pin drops the other platforms, which no longer appl
 test('invalid run counts are rejected', () => {
   assert.throws(() => gate(['--runs', '0'], []), /--runs must be a whole number >= 1/);
   assert.throws(() => gate(['--warmup', 'x'], []), /--warmup must be a whole number >= 0/);
+  const unexpected = new Error('an invalid run count must not start measuring');
+  for (const flag of ['--runs', '--warmup']) {
+    assert.throws(() => gate([flag, '9'.repeat(400)], [unexpected, unexpected]), /must be a whole number/);
+  }
 });
